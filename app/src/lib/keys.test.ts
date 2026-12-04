@@ -93,11 +93,6 @@ describe('palette hints come from the table', () => {
   })
 })
 
-test("SPEC's table is the generator's output", async () => {
-  const spec = await Bun.file(new URL('../../../docs/SPEC.md', import.meta.url)).text()
-  expect(keys.withSpecTable(spec)).toBe(spec)
-})
-
 test('the shell registers the global keys', async () => {
   const rs = await Bun.file(new URL('../../src-tauri/src/lib.rs', import.meta.url)).text()
   for (const k of ALL.filter((k) => k.scope === 'global')) for (const x of k.keys) expect(rs).toContain(`"${x}"`)

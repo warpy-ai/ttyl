@@ -1,0 +1,275 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Working, in dither: box and tab options</title>
+<style>
+  /* Standalone fallbacks (the ttyl artifact frame sets these itself). Warm ink, dark. */
+  :root { --bg: #141110; --surface: #1c1917; --text: #ede6e1; --text-dim: #9a918b; --edge: rgba(255,220,200,.09); --fill: rgba(255,235,220,.08); --font: -apple-system, system-ui, sans-serif; --mono: ui-monospace, Menlo, monospace; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font, system-ui); }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 19px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 28px 0 4px; }
+  p { margin: 4px 0 10px; color: var(--text-dim); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .opt { background: var(--surface); border: 1px solid var(--edge); border-radius: 12px; padding: 12px; }
+  .opt.pick { border-color: var(--text-dim); }
+  .opt h3 { margin: 0 0 2px; font-size: 13px; display: flex; gap: 6px; align-items: baseline; }
+  .opt h3 .tag { font: 500 10px var(--mono); color: var(--text-dim); border: 1px solid var(--edge); border-radius: 4px; padding: 0 4px; }
+  .opt .why { font-size: 12px; color: var(--text-dim); margin: 8px 0 0; }
+  .stage { background: var(--bg); border-radius: 9px; padding: 14px 10px; display: flex; justify-content: center; align-items: center; min-height: 92px; position: relative; }
+  /* a box */
+  .box { position: relative; width: 100%; max-width: 230px; height: 70px; border-radius: 10px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--edge); overflow: visible; }
+  .box .hair { position: absolute; left: 0; right: 0; top: 0; height: 2px; border-radius: 10px 10px 0 0; background: var(--t); opacity: .9; }
+  .box .head { display: flex; align-items: center; gap: 7px; white-space: nowrap; padding: 9px 10px 0; font-size: 12px; position: relative; }
+  .box .head .st { margin-left: auto; color: var(--text-dim); font-size: 11px; white-space: nowrap; }
+  .box .body { margin: 9px 10px 0; height: 6px; border-radius: 3px; background: var(--fill); width: 70%; }
+  .box .body + .body { width: 45%; margin-top: 5px; }
+  /* a tile */
+  .tile { position: relative; width: 18px; height: 18px; border-radius: 6px; flex: none; background: color-mix(in srgb, var(--t) 28%, var(--surface)); box-shadow: inset 0 0 0 .7px color-mix(in srgb, var(--t) 45%, transparent); display: grid; place-items: center; }
+  .tile::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--t); }
+  .box .tile { width: 20px; height: 20px; }
+  /* a tab */
+  .tabrow { display: flex; gap: 8px; align-items: center; }
+  .tab { position: relative; display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px 0 8px; border-radius: 8px; background: var(--fill); font-size: 13px; font-weight: 500; }
+  .tab .num { font: 500 11px var(--mono); color: var(--text-dim); }
+  .stack { display: flex; align-items: center; position: relative; }
+  .stack .tile + .tile { margin-left: -7px; }
+  .stack .tile { box-shadow: 0 0 0 1.5px var(--fill), inset 0 0 0 .7px color-mix(in srgb, var(--t) 45%, transparent); }
+  canvas.fx { position: absolute; pointer-events: none; image-rendering: pixelated; }
+  .now svg { position: absolute; left: -2.5px; top: -2.5px; overflow: visible; pointer-events: none; }
+  .note { font-size: 12px; color: var(--text-dim); border-left: 2px solid var(--edge); padding-left: 10px; margin-top: 14px; }
+  code { font: 12px var(--mono); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Working, in dither</h1>
+  <p><b>Picked 2026-12-04: T3, Shimmer through the tile</b>, in the tab and the box header. Built in <code>app/src/components/WorkingShimmer.tsx</code> with a fuller, wider band than this page's (it was faint at 18 px).</p>
+  <p>The status outline goes away for <b>running</b> only. In its place, a small dithered mark like the phone's honeycomb: soft glows turned into square cells against the same 8×8 Bayer matrix (<code>Dither.metal</code>), in ink. <b>Ask</b>, <b>error</b> and <b>stalled</b> keep their outlines, so only what needs you stays loud.</p>
+
+  <h2>Now, for reference</h2>
+  <div class="grid">
+    <div class="opt now">
+      <h3>Today's running outline</h3>
+      <div class="stage"><div class="box" id="now-box" style="--t:#5b8def">
+        <div class="hair"></div>
+        <div class="head"><span class="tile"></span>#3 research<span class="st">running · reading 4 files</span></div>
+        <div class="body"></div><div class="body"></div>
+      </div></div>
+      <div class="why">The trace runs round the whole border every 1.6 s, on every box and tab with a working mate.</div>
+    </div>
+  </div>
+
+  <h2>In the box</h2>
+  <p>Small, and only while the box isn't focused (the focused box already says "running" in its header).</p>
+  <div class="grid">
+    <div class="opt pick">
+      <h3>B1 · Comet on the tile <span class="tag">pick</span></h3>
+      <div class="stage"><div class="box" data-fx="comet-tile" style="--t:#5b8def">
+        <div class="hair"></div>
+        <div class="head"><span class="tile"></span>#3 research<span class="st">reading 4 files</span></div>
+        <div class="body"></div><div class="body"></div>
+      </div></div>
+      <div class="why">The phone's comet, shrunk to the header's 20 px tile: a dithered arc circling it every 1.4 s. The same mark as the tab, so one sign means "working" everywhere.</div>
+    </div>
+    <div class="opt">
+      <h3>B2 · Ember in the corner</h3>
+      <div class="stage"><div class="box" data-fx="ember" style="--t:#5b8def">
+        <div class="hair"></div>
+        <div class="head"><span class="tile"></span>#3 research<span class="st">reading 4 files</span></div>
+        <div class="body"></div><div class="body"></div>
+      </div></div>
+      <div class="why">A small patch of cells breathing at the box's top-right corner. Quietest, but it's a new sign that only the box has.</div>
+    </div>
+    <div class="opt">
+      <h3>B3 · Scan on the hairline</h3>
+      <div class="stage"><div class="box" data-fx="scan" style="--t:#5b8def">
+        <div class="hair"></div>
+        <div class="head"><span class="tile"></span>#3 research<span class="st">reading 4 files</span></div>
+        <div class="body"></div><div class="body"></div>
+      </div></div>
+      <div class="why">A short run of cells travels along the 2 px tint hairline at the top. Reads well across a grid of boxes, but it's a bar, not "small".</div>
+    </div>
+  </div>
+
+  <h2>In the tab</h2>
+  <p>The tab's border stays plain for running; the working mate's own tile carries the mark. Here #3 (blue) works and #5 (violet) is idle.</p>
+  <div class="grid">
+    <div class="opt pick">
+      <h3>T1 · Comet on the mate's tile <span class="tag">pick</span></h3>
+      <div class="stage"><div class="tabrow"><div class="tab" data-fx="comet-stack">
+        <span class="num">1</span>
+        <span class="stack"><span class="tile" style="--t:#5b8def" data-working></span><span class="tile" style="--t:#b07cf0"></span><span class="tile" style="--t:#e5708f"></span></span>
+        ttyl
+      </div></div></div>
+      <div class="why">Matches B1 and the phone. Two working mates get two comets, out of phase, so you can count them.</div>
+    </div>
+    <div class="opt">
+      <h3>T2 · Glow under the tile</h3>
+      <div class="stage"><div class="tabrow"><div class="tab" data-fx="glow-stack">
+        <span class="num">1</span>
+        <span class="stack"><span class="tile" style="--t:#5b8def" data-working></span><span class="tile" style="--t:#b07cf0"></span><span class="tile" style="--t:#e5708f"></span></span>
+        ttyl
+      </div></div></div>
+      <div class="why">A dithered halo breathes behind the working tile. Softer, but two working neighbours in the stack blur into one glow.</div>
+    </div>
+    <div class="opt">
+      <h3>T3 · Shimmer through the tile</h3>
+      <div class="stage"><div class="tabrow"><div class="tab" data-fx="shimmer-stack">
+        <span class="num">1</span>
+        <span class="stack"><span class="tile" style="--t:#5b8def" data-working></span><span class="tile" style="--t:#b07cf0"></span><span class="tile" style="--t:#e5708f"></span></span>
+        ttyl
+      </div></div></div>
+      <div class="why">A diagonal band of cells sweeps across the tile's face. Nothing outside the tile, but at 18 px it's hard to see.</div>
+    </div>
+  </div>
+
+  <h2>T1 with two working mates</h2>
+  <div class="grid">
+    <div class="opt">
+      <div class="stage"><div class="tabrow">
+        <div class="tab" data-fx="comet-stack">
+          <span class="num">1</span>
+          <span class="stack"><span class="tile" style="--t:#5b8def" data-working></span><span class="tile" style="--t:#b07cf0"></span><span class="tile" style="--t:#e5708f" data-working></span></span>
+          ttyl
+        </div>
+        <div class="tab">
+          <span class="num">2</span>
+          <span class="stack"><span class="tile" style="--t:#4fb39a"></span></span>
+          site
+        </div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="note">How it'd be built: one small <code>&lt;canvas&gt;</code> per working tile, the cells drawn in JS against the phone's Bayer matrix (cells of 1.5 px on the 18 px tile, 2 px on the box's 20 px tile), redrawn on <code>requestAnimationFrame</code> only while a mate runs. Under Reduce Motion it holds one frame: a still three-quarter arc, as the outline does today.</div>
+</main>
+<script>
+const B = [0,32,8,40,2,34,10,42,48,16,56,24,50,18,58,26,12,44,4,36,14,46,6,38,60,28,52,20,62,30,54,22,3,35,11,43,1,33,9,41,51,19,59,27,49,17,57,25,15,47,7,39,13,45,5,37,63,31,55,23,61,29,53,21];
+const thr = (i, j) => (B[(((j % 8) + 8) % 8) * 8 + (((i % 8) + 8) % 8)] + 0.5) / 64;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ink = () => getComputedStyle(document.documentElement).getPropertyValue('--text').trim() || '#ddd';
+const TAU = Math.PI * 2;
+
+// A field: (x, y, t) -> alpha 0..1, in CSS px around the canvas origin.
+function comet(cx, cy, r, phase) {
+  const R = r * 1.3, w = r * 0.3, span = TAU / 3;
+  return (x, y, t) => {
+    const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy);
+    const radial = Math.exp(-(((d - R) / (w * 0.9)) ** 2));
+    if (radial < 0.02) return 0;
+    const head = (t * TAU / 1.4 + phase) % TAU;
+    let a = Math.atan2(dy, dx); // behind the head, 0..span
+    let back = ((head - a) % TAU + TAU) % TAU;
+    if (back > span) return 0;
+    const f = 1 - back / span;
+    return 0.95 * radial * f * f;
+  };
+}
+function ember(cx, cy, t0) {
+  return (x, y, t) => {
+    const reach = 7 + 1.6 * Math.sin(t * TAU / 1.8);
+    const d = Math.hypot(x - cx, y - cy);
+    return 0.85 * Math.exp(-((d / reach) ** 2) * 1.6);
+  };
+}
+function scan(width, y0) {
+  return (x, y, t) => {
+    const head = ((t / 1.8) % 1) * (width + 60) - 30;
+    const dx = x - head, dy = y - y0;
+    return 0.95 * Math.exp(-((dx / 16) ** 2)) * Math.exp(-((dy / 2.2) ** 2));
+  };
+}
+function glow(cx, cy, r, phase) {
+  return (x, y, t) => {
+    const reach = r * (1.75 + 0.2 * Math.sin(t * TAU / 1.6 + phase));
+    const d = Math.hypot(x - cx, y - cy);
+    if (d < r * 0.95) return 0;
+    return 0.8 * Math.exp(-(((d - r) / (reach - r)) ** 2) * 2.2);
+  };
+}
+function shimmer(cx, cy, r, phase) {
+  return (x, y, t) => {
+    if (Math.abs(x - cx) > r - 1 || Math.abs(y - cy) > r - 1) return 0;
+    const u = ((x - cx) + (y - cy)) / (2 * r);
+    const pos = ((t / 1.4 + phase) % 1) * 3 - 1.5;
+    return 0.9 * Math.exp(-(((u - pos) / 0.3) ** 2));
+  };
+}
+
+const layers = [];
+function layer(host, rect, cell, fields) {
+  const c = document.createElement('canvas');
+  c.className = 'fx';
+  const dpr = devicePixelRatio || 1;
+  c.style.left = rect.x + 'px'; c.style.top = rect.y + 'px';
+  c.style.width = rect.w + 'px'; c.style.height = rect.h + 'px';
+  c.width = Math.round(rect.w * dpr); c.height = Math.round(rect.h * dpr);
+  host.appendChild(c);
+  layers.push({ c, ctx: c.getContext('2d'), rect, cell, fields, dpr });
+}
+function draw(t) {
+  const col = ink();
+  for (const L of layers) {
+    const { ctx, rect, cell, fields, dpr } = L;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, rect.w, rect.h);
+    ctx.fillStyle = col;
+    ctx.globalAlpha = 0.8;
+    const ox = rect.x, oy = rect.y;
+    // cells sit on a grid fixed to the host, like the phone's
+    for (let j = Math.floor(oy / cell); j * cell < oy + rect.h; j++) {
+      for (let i = Math.floor(ox / cell); i * cell < ox + rect.w; i++) {
+        const x = (i + 0.5) * cell, y = (j + 0.5) * cell;
+        let a = 0;
+        for (const f of fields) a = Math.max(a, f(x, y, t));
+        if (a > 0.004 && a > thr(i, j)) ctx.fillRect(i * cell - ox, j * cell - oy, cell, cell);
+      }
+    }
+  }
+}
+
+function setup() {
+  // boxes
+  for (const box of document.querySelectorAll('.box[data-fx]')) {
+    const kind = box.dataset.fx, W = box.clientWidth, H = box.clientHeight;
+    const tile = box.querySelector('.tile');
+    const tr = tile.getBoundingClientRect(), br = box.getBoundingClientRect();
+    const cx = tr.left - br.left + tr.width / 2, cy = tr.top - br.top + tr.height / 2, r = tr.width / 2;
+    if (kind === 'comet-tile') layer(box, { x: cx - r * 2, y: cy - r * 2, w: r * 4, h: r * 4 }, 2, [comet(cx, cy, r, 0)]);
+    if (kind === 'ember') layer(box, { x: W - 26, y: -6, w: 32, h: 30 }, 2, [ember(W - 9, 7)]);
+    if (kind === 'scan') layer(box, { x: 0, y: -4, w: W, h: 10 }, 2, [scan(W, 1)]);
+  }
+  // tabs
+  for (const tab of document.querySelectorAll('.tab[data-fx]')) {
+    const kind = tab.dataset.fx, stack = tab.querySelector('.stack');
+    const sr = stack.getBoundingClientRect();
+    const fields = [];
+    [...stack.querySelectorAll('.tile[data-working]')].forEach((tile, k) => {
+      const tr = tile.getBoundingClientRect();
+      const cx = tr.left - sr.left + tr.width / 2, cy = tr.top - sr.top + tr.height / 2, r = tr.width / 2;
+      const ph = k * 1.7;
+      if (kind === 'comet-stack') fields.push(comet(cx, cy, r, ph));
+      if (kind === 'glow-stack') fields.push(glow(cx, cy, r, ph));
+      if (kind === 'shimmer-stack') fields.push(shimmer(cx, cy, r, ph / TAU));
+    });
+    if (!fields.length) continue;
+    const pad = 14;
+    layer(stack, { x: -pad, y: -pad, w: sr.width + pad * 2, h: sr.height + pad * 2 }, 1.5, fields);
+  }
+  // today's outline, for reference
+  const nb = document.getElementById('now-box');
+  const W = nb.clientWidth + 5, H = nb.clientHeight + 5;
+  const svg = `<svg width="${W}" height="${H}"><rect x="1.25" y="1.25" width="${W - 2.5}" height="${H - 2.5}" rx="12" fill="none" stroke="currentColor" stroke-opacity=".8" stroke-width="1.5" pathLength="100" stroke-dasharray="75 100"><animate attributeName="stroke-dashoffset" values="100;0;-100" dur="1.6s" repeatCount="${reduce ? 0 : 'indefinite'}"/></rect></svg>`;
+  nb.insertAdjacentHTML('beforeend', svg);
+}
+
+setup();
+if (reduce) draw(0.9);
+else (function loop(ms) { draw(ms / 1000); requestAnimationFrame(loop); })(0);
+</script>
+</body>
+</html>

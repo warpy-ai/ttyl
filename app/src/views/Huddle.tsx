@@ -28,10 +28,10 @@ interface Group {
 
 export type HuddleView = { kind: 'group'; group: Group } | { kind: 'run'; run: RunView } | null
 
-/** What the huddle shows: whichever changed last, a group message or a run. */
-export function useHuddle(bridge: Bridge): HuddleView {
+/** What the huddle shows: whichever changed last, a group message or a run of workspace `workspace`'s. */
+export function useHuddle(bridge: Bridge, workspace?: number): HuddleView {
   const [group, setGroup] = useState<Group | null>(null)
-  const runs = useRuns(bridge)
+  const runs = useRuns(bridge, workspace)
   const [latest, setLatest] = useState<'group' | 'run'>('run')
   useEffect(
     () =>

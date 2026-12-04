@@ -24,6 +24,7 @@ export type ChannelFrame =
   | { type: 'handoff'; req: number; to: string; task: string; context?: string }
   | { type: 'request_merge'; req: number; pr: string; summary: string }
   | { type: 'start_branch'; req: number; name: string }
+  | { type: 'browser'; req: number; call: BrowserCall }
   | {
       type: 'search'
       req: number
@@ -63,6 +64,35 @@ export interface EventMeta {
 }
 
 export type Theme = 'light' | 'dark'
+
+/**
+ * One call on the workspace's shared browser (ttyld's browser.rs). `tab`
+ * left out is the caller's latest open tab.
+ */
+export type BrowserCall =
+  | { action: 'tabs' }
+  | { action: 'open'; url: string }
+  | { action: 'navigate'; tab?: string; url: string }
+  | { action: 'go'; tab?: string; to: 'back' | 'forward' | 'reload' }
+  | { action: 'snapshot'; tab?: string }
+  | {
+      action: 'act'
+      tab?: string
+      kind: 'click' | 'hover' | 'type' | 'press' | 'select' | 'scroll'
+      ref?: string
+      text?: string
+    }
+  | { action: 'screenshot'; tab?: string; full_page?: boolean }
+  | { action: 'console'; tab?: string }
+  | { action: 'evaluate'; tab?: string; expression: string }
+  | { action: 'wait_for'; tab?: string; text: string; timeout_ms?: number }
+  | { action: 'close'; tab?: string }
+
+/** What a browser call did, with a PNG when it took one. */
+export interface BrowserAnswer {
+  text: string
+  png_b64?: string
+}
 
 /**
  * What a `preview` saw (ttyld's `PreviewAnswer`): the page as the Mac's frame
@@ -129,6 +159,8 @@ export type DaemonFrame =
   | { type: 'answer'; req: number; text: string }
   /** What a preview rendered; a failure is an ack. */
   | { type: 'preview'; req: number; answer: PreviewAnswer }
+  /** What a browser call did; a refusal is an ack. */
+  | { type: 'browser'; req: number; text: string; png_b64?: string }
 
 /** What a recall searches: each takes in the one before it. */
 export type RecallScope = 'mine' | 'project' | 'team'
@@ -164,6 +196,8 @@ export type Request =
   | { type: 'request_merge'; pr: string; summary: string }
   /** One branch across every worktree the mate has. */
   | { type: 'start_branch'; name: string }
+  /** Drives the workspace's shared browser. */
+  | { type: 'browser'; call: BrowserCall }
   /** Helpers: mates of their own that take part of this mate's work. */
   | { type: 'start_helper'; task: string; name?: string; model?: string; agent_type?: string }
   | { type: 'message_helper'; helper: string; text: string }
@@ -189,6 +223,14 @@ export type Request =
    * (null clears it), and `done` ends the turn.
    */
   | { type: 'activity'; turn: string; entries?: SubagentEntry[]; draft?: ActivityDraft | null; done?: boolean }
+  /**
+   * A tool call is running (src/busy.ts): sent every minute while one is
+   * open, `tool` the oldest open one, `since` when it started (Unix ms),
+   * `working` whether its processes used CPU since the last beat. `tool:
+   * null` once none is open. ttyld's watchdog doesn't count a beat as a
+   * sign of life, only a working tool as a reason to wait.
+   */
+  | { type: 'busy'; tool: string | null; since: number | null; working: boolean }
   /**
    * One of Claude Code's subagents: sent when it starts and on each change,
    * with only the fields that changed. `entries` add to its transcript.

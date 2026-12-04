@@ -1,7 +1,7 @@
 // Copied from Rare UI (https://rareui.com, https://github.com/swamimalode07/rare-ui).
 // Copyright (c) 2026 Swami Malode. MIT + Commons Clause License Condition v1.0 + Attribution.
 // The copyright notice and credit must stay; see app/THIRD_PARTY.md.
-// Changed for ttyl: a `label` for the trigger, a `footer` under the model's
+// Changed for ttyl: a `label` and a quieter `detail` for the trigger, a `footer` under the model's
 // description (a mate's effort and permissions) that doesn't close the panel,
 // `width`, `onOpenChange` and `returnFocus` props, every typed word matched from a word's start
 // in name, group, description and `keywords`, ttyl's colour tokens, and t().
@@ -113,6 +113,8 @@ export type ModelPickerProps = Omit<React.ComponentProps<'div'>, 'onChange' | 'd
     searchable?: boolean
     /** What the trigger reads, when it isn't the selected model's name. */
     label?: string
+    /** Quieter words after the label on the trigger (the mate's effort and mode). */
+    detail?: string
     /** Under the description; clicks in it leave the panel open. */
     footer?: React.ReactNode
     width?: number
@@ -129,6 +131,7 @@ function ModelPicker({
     onChange,
     searchable = true,
     label,
+    detail,
     footer,
     width = PANEL_WIDTH,
     onOpenChange,
@@ -464,7 +467,7 @@ function ModelPicker({
                 aria-haspopup="listbox"
                 aria-expanded={open}
                 aria-controls={open ? listId : undefined}
-                aria-label={t('Model: {model}', { model: label ?? selected.name })}
+                aria-label={t('Model: {model}', { model: [label ?? selected.name, detail].filter(Boolean).join(' ') })}
                 title={title}
                 onClick={() => (open ? close(selectedId, 'pointer') : show())}
                 onKeyDown={onTriggerKey}
@@ -489,6 +492,11 @@ function ModelPicker({
                     </AnimatePresence>
                 </span>
                 <RollingText text={label ?? selected.name} roll={roll} />
+                {detail && (
+                    <span aria-hidden data-slot="model-picker-detail" className="whitespace-pre text-[var(--text-dim)]">
+                        {detail}
+                    </span>
+                )}
                 <motion.span
                     className="grid place-items-center"
                     animate={{ opacity: phase === 'closed' ? 0.45 : 0 }}

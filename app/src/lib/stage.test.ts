@@ -141,3 +141,14 @@ describe('clicking a workspace brings back the boxes you kept open there', () =>
     expect([...stage.get().open.keys()]).toEqual(['a1'])
   })
 })
+
+describe("a fresh merge card (another workspace's doesn't take this one over)", () => {
+  test('the stand-up opens for a mate in the workspace on screen, not for one elsewhere', () => {
+    const stage = createStage(shell, () => [mate('ws1', 1), mate('ws7', 7), mate('h7', 7, 'ws7')])
+    stage.setWorkspace(7)
+    stage.show({ kind: 'merge', mate_id: 'ws1' })
+    expect(stage.get().huddle).toBe(false)
+    stage.show({ kind: 'merge', mate_id: 'h7' })
+    expect(stage.get().huddle).toBe(true)
+  })
+})

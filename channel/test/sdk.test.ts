@@ -624,6 +624,16 @@ describe('compliance', () => {
       'mcp__ttyl__close_helper',
       'mcp__ttyl__start_branch',
       'mcp__ttyl__request_merge',
+      'mcp__ttyl__browser_open',
+      'mcp__ttyl__browser_tabs',
+      'mcp__ttyl__browser_navigate',
+      'mcp__ttyl__browser_snapshot',
+      'mcp__ttyl__browser_act',
+      'mcp__ttyl__browser_screenshot',
+      'mcp__ttyl__browser_console',
+      'mcp__ttyl__browser_evaluate',
+      'mcp__ttyl__browser_wait_for',
+      'mcp__ttyl__browser_close',
     ])
     expect(o.disallowedTools).toContain('AskUserQuestion')
   })
@@ -994,6 +1004,25 @@ describe('plugins', () => {
     expect(readPlugins(file)).toEqual([{ name: 'kit', path: dir }])
     writeFileSync(file, 'not json')
     expect(readPlugins(file)).toEqual([])
+  })
+
+  test('readPlugins skips plugins switched off', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-plugins-'))
+    const file = join(dir, 'plugins.json')
+    writeFileSync(
+      file,
+      JSON.stringify({
+        plugins: [
+          { name: 'on', path: dir, enabled: true },
+          { name: 'off', path: dir, enabled: false },
+          { name: 'old', path: dir },
+        ],
+      }),
+    )
+    expect(readPlugins(file)).toEqual([
+      { name: 'on', path: dir },
+      { name: 'old', path: dir },
+    ])
   })
 })
 

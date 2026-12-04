@@ -479,6 +479,8 @@ export interface IntegrationView {
   address?: string
   /** GitHub App sign-in: where to install ttyl on an account or organization. */
   install_url?: string
+  /** `false`: switched off; it stays signed in but mates don't get it. Missing means on. */
+  enabled?: boolean
 }
 
 export interface ConnectStarted {
@@ -811,6 +813,8 @@ export interface PluginView {
   mcp_servers: string[]
   /** Hooks run commands on the owner's Mac. */
   hooks: boolean
+  /** `false`: switched off; mates don't load it. Missing means on. */
+  enabled?: boolean
 }
 
 export interface PluginCommand {

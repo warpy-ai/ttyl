@@ -67,4 +67,4 @@ Todo parça roda sem interface pelo worker do Agent SDK por padrão, então não
 
 ## A API {#the-api}
 
-A API HTTP do ttyld no socket Unix é o que o app, a CLI, o `ttyl mcp` e um celular pareado usam. As mudanças chegam como eventos (`GET /v1/stream`). Veja `docs/SPEC.md` no repositório pra todas as rotas.
+A API HTTP do ttyld no socket Unix é o que o app, a CLI, o `ttyl mcp` e um celular pareado usam. As mudanças chegam como eventos (`GET /v1/stream`). Veja `crates/ttyld/src/api.rs` no repositório pra todas as rotas.

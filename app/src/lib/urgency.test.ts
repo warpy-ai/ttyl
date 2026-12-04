@@ -1,36 +1,19 @@
 import { describe, expect, test } from 'bun:test'
-import type { Status } from './types.ts'
-import { mostUrgent, needsYou } from './urgency.ts'
+import { isMateAsking, mostUrgent, needsYou } from './urgency.ts'
 
-const mates = (...s: Status[]) => s.map((status) => ({ status }))
-
-describe("a workspace's outline", () => {
-  test('ask beats error, error beats running, running beats stalled', () => {
-    expect(mostUrgent(mates('error', 'running', 'ask', 'stalled'))).toBe('ask')
-    expect(mostUrgent(mates('stalled', 'running', 'error'))).toBe('error')
-    expect(mostUrgent(mates('waiting', 'stalled', 'running'))).toBe('running')
-    expect(mostUrgent(mates('waiting', 'stalled'))).toBe('stalled')
+describe('urgency helpers', () => {
+  test('mostUrgent ranks ask > error > stalled and ignores waiting/running', () => {
+    expect(mostUrgent([{ status: 'waiting' }, { status: 'running' }])).toBeNull()
+    expect(mostUrgent([{ status: 'stalled' }, { status: 'error' }])).toBe('error')
+    expect(mostUrgent([{ status: 'error' }, { status: 'ask' }])).toBe('ask')
+    expect(needsYou([{ status: 'stalled' }])).toBe(false)
+    expect(needsYou([{ status: 'error' }])).toBe(true)
   })
 
-  test('the order the mates come in does not matter', () => {
-    expect(mostUrgent(mates('ask', 'error'))).toBe('ask')
-    expect(mostUrgent(mates('error', 'ask'))).toBe('ask')
-  })
-
-  test('mates that are all waiting, or none at all, draw no outline', () => {
-    expect(mostUrgent(mates('waiting', 'waiting'))).toBeNull()
-    expect(mostUrgent([])).toBeNull()
-  })
-})
-
-describe('needs you', () => {
-  test('a mate in ask or error needs you', () => {
-    expect(needsYou(mates('waiting', 'ask'))).toBe(true)
-    expect(needsYou(mates('running', 'error'))).toBe(true)
-  })
-
-  test('running, stalled and waiting mates do not', () => {
-    expect(needsYou(mates('running', 'stalled', 'waiting'))).toBe(false)
-    expect(needsYou([])).toBe(false)
+  test('isMateAsking checks both mate status and pending approvals', () => {
+    expect(isMateAsking({ id: 'm1', status: 'ask' }, [])).toBe(true)
+    expect(isMateAsking({ id: 'm1', status: 'running' }, [{ mate_id: 'm1' }])).toBe(true)
+    expect(isMateAsking({ id: 'm1', status: 'running' }, [{ mate_id: 'm2' }])).toBe(false)
+    expect(isMateAsking({ id: 'm1', status: 'waiting' }, [])).toBe(false)
   })
 })

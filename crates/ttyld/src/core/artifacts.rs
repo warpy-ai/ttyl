@@ -405,14 +405,14 @@ impl Core {
 
     /// A tool call on `conn` counts as the mate's activity and answers any
     /// prompt it raised. `None` when `conn` is no longer the mate's channel.
-    fn touch_channel(&self, mate_id: &str, conn: u64) -> Option<()> {
+    pub(super) fn touch_channel(&self, mate_id: &str, conn: u64) -> Option<()> {
         let mut inner = self.lock();
         let l = inner
             .live
             .get_mut(mate_id)
             .filter(|l| l.channel.as_ref().map(|c| c.0) == Some(conn))?;
         l.last_activity_at = now_ms();
-        l.nudged = false;
+        l.nudged_at = None;
         self.resolve_in_terminal(&mut inner, mate_id);
         self.refresh(&mut inner, mate_id, false);
         Some(())

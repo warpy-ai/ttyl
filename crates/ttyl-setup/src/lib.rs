@@ -477,8 +477,39 @@ pub fn check_agent(env: &Env, ttyld: Option<&Path>) -> Check {
     c
 }
 
-/// Writes the agent and (re)loads it with launchctl.
-pub fn install_agent(env: &Env, program: &Path, log: &Path) -> Result<(), String> {
+/// Stops process `pid` and waits up to 5 s for it to exit, so the socket
+/// it held is free.
+fn stop_process(env: &Env, pid: u32) {
+    let id = pid.to_string();
+    let _ = env.run(Path::new("/bin/kill"), &[&id], Duration::from_secs(5));
+    for _ in 0..50 {
+        // A zombie (the app's own child, not reaped yet) has let go too.
+        let alive = env
+            .run(
+                Path::new("/bin/ps"),
+                &["-o", "stat=", "-p", &id],
+                Duration::from_secs(2),
+            )
+            .is_some_and(|o| {
+                o.success && !o.stdout.trim().is_empty() && !o.stdout.trim().starts_with('Z')
+            });
+        if !alive {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Writes the agent and (re)loads it with launchctl. `running` is the pid
+/// of the ttyld answering now, if any: once the service is unloaded it can
+/// only be one the app started itself, and it is stopped so launchd's
+/// ttyld can take the socket.
+pub fn install_agent(
+    env: &Env,
+    program: &Path,
+    log: &Path,
+    running: Option<u32>,
+) -> Result<(), String> {
     let plist = agent_plist_path(&env.home);
     if let Some(dir) = plist.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -494,11 +525,17 @@ pub fn install_agent(env: &Env, program: &Path, log: &Path) -> Result<(), String
     let service = format!("{domain}/{AGENT_LABEL}");
     // Unload any older copy first; this fails harmlessly when none is loaded.
     let _ = launchctl(env, &["bootout", &service]);
+    // With the service unloaded, a ttyld still running is one the app
+    // started by hand (the first run). It would hold the socket forever and
+    // every launchd start would fail "already running", so it goes first.
+    if let Some(pid) = running {
+        stop_process(env, pid);
+    }
     let plist_s = plist.display().to_string();
     let out = launchctl(env, &["bootstrap", &domain, &plist_s]).ok_or("launchctl didn't answer")?;
     if !out.success {
-        // A ttyld that the app started by hand may still hold the socket;
-        // launchd retries, so only a real refusal is an error.
+        // A ttyld that is still letting go of the socket makes launchd
+        // retry, so only a real refusal is an error.
         let msg = first_line(&out.stderr).unwrap_or_default();
         if !msg.contains("already") {
             return Err(format!("launchctl couldn't load the service: {msg}"));
@@ -520,11 +557,22 @@ pub fn agent_installed(env: &Env) -> bool {
 /// owns the restart.
 pub fn replace_ttyld(env: &Env, program: Option<&Path>, log: &Path, pid: Option<u32>) -> bool {
     if agent_plist_path(&env.home).is_file() {
+        // The old ttyld may not be launchd's: one the app started before the
+        // agent was installed, or left over from an earlier load of it. It
+        // keeps the socket, so launchd's restarts fail ("already running")
+        // until it is stopped too.
+        if let Some(pid) = pid {
+            let _ = env.run(
+                Path::new("/bin/kill"),
+                &[&pid.to_string()],
+                Duration::from_secs(5),
+            );
+        }
         let current = std::fs::read_to_string(agent_plist_path(&env.home))
             .ok()
             .and_then(|t| agent_program(&t));
         if let Some(p) = program.filter(|p| current.as_deref() != Some(&p.display().to_string())) {
-            if install_agent(env, p, log).is_ok() {
+            if install_agent(env, p, log, None).is_ok() {
                 return true;
             }
         }
@@ -593,6 +641,17 @@ pub fn mark_onboarded(data_dir: &Path, finished_at_ms: i64) -> std::io::Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ttyld_the_app_started_is_stopped_and_waited_for() {
+        let mut child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let env = Env::current();
+        let started = std::time::Instant::now();
+        stop_process(&env, child.id());
+        // Exited (a zombie until reaped), well before its 30 s.
+        assert!(child.wait().is_ok());
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
 
     fn exe(dir: &Path, name: &str, script: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;

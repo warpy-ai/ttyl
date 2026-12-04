@@ -126,8 +126,10 @@ pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
             let bin =
                 ttyld_bin().ok_or("ttyl's background service isn't in this copy of the app")?;
             let log = data_dir().join("ttyld.log");
+            // On a first run the app started ttyld itself; launchd takes over.
+            let running = app.state::<Arc<Daemon>>().pid().await;
             tauri::async_runtime::spawn_blocking(move || {
-                ttyl_setup::install_agent(&env, &bin, &log)
+                ttyl_setup::install_agent(&env, &bin, &log, running)
             })
             .await
             .map_err(|e| e.to_string())?

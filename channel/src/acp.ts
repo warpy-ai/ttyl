@@ -276,9 +276,13 @@ export function createAcp(o: AcpOptions): Backend {
         shown.add(u.toolCallId)
         live.step({ kind: 'tool', text: line })
       }
+      if (typeof u.toolCallId === 'string' && u.status !== 'completed' && u.status !== 'failed') live.toolStart?.(u.toolCallId, line ?? 'a tool')
     } else if (u.sessionUpdate === 'tool_call_update' && u.status === 'failed') {
       const title = acpToolLine(u)
       live.step({ kind: 'error', text: title ? `${title} failed` : 'Tool failed' })
+      live.toolEnd?.(u.toolCallId)
+    } else if (u.sessionUpdate === 'tool_call_update' && u.status === 'completed') {
+      live.toolEnd?.(u.toolCallId)
     } else if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') {
       chunks.add('text', u.content.text)
     } else if (u.sessionUpdate === 'agent_thought_chunk' && u.content?.type === 'text') {

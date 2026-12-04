@@ -127,7 +127,10 @@ button { font: inherit; color: inherit; }
   background: color-mix(in srgb, var(--t) 18%, var(--under, var(--window-bg)));
   box-shadow: inset 0 0 0 0.7px color-mix(in srgb, var(--t) 35%, transparent);
 }
-.mate-tile > svg { width: 62%; height: 62%; }
+.mate-tile > svg { width: 62%; height: 62%; position: relative; z-index: 1; }
+/* A running mate's shimmer (components/WorkingShimmer.tsx), on the tile's face
+   but under its glyph, so the glyph stays readable as the band passes. */
+.working-shimmer { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; pointer-events: none; image-rendering: pixelated; }
 .mate-tile > span { position: absolute; z-index: 2; }
 .tile-num {
   left: -4px; bottom: -3px; z-index: 1 !important; min-width: 9px; height: 9px; padding: 0 1.5px; border-radius: 3px;
@@ -156,10 +159,6 @@ button { font: inherit; color: inherit; }
 /* A status outline (components/StatusOutline.tsx): its host's rounded
    border, 2.5 px outside it. */
 .status-outline { position: absolute; left: -2.5px; top: -2.5px; pointer-events: none; overflow: visible; fill: none; stroke-width: 1.5; }
-.ring-running { animation: trace 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
-/* With `pathLength="100"` and a dash of 100 then a gap of 100, the offset runs
-   empty (100), full (0), then empty again from the start (-100). */
-@keyframes trace { from { stroke-dashoffset: 100; } to { stroke-dashoffset: -100; } }
 .ring-ask { animation: breathe 1.2s ease-in-out infinite alternate; }
 
 /* A tab's hover card (views/TabCard.tsx), dropped under its tab. */
@@ -227,7 +226,8 @@ button { font: inherit; color: inherit; }
 
 /* The bar's width; the huddle and focus mode's box are as wide. */
 :root { --bar-w: 720px; }
-.bar-line { position: relative; }
+/* The pill and the quiet rail under it (Layout A): one column, bar-wide. */
+.bar-line { position: relative; display: flex; flex-direction: column; width: var(--bar-w); max-width: calc(100vw - 16px); }
 .bar-wrap {
   position: relative;
   height: 100%;
@@ -240,19 +240,52 @@ button { font: inherit; color: inherit; }
 
 .bar {
   position: relative;
-  width: var(--bar-w);
+  width: 100%;
   min-height: 52px;
-  border-radius: 14px;
+  border-radius: 16px;
   display: flex;
-  align-items: flex-end;
-  gap: 6px;
-  padding: 10px 10px 10px 10px;
+  flex-direction: column;
   box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
+  transition: box-shadow 180ms var(--ease), background-color 180ms var(--ease);
 }
-/* Everything on the bar's line shares one 32px row: the field's first
-   line, the mic, and the 26px pills and buttons centred on it (3px above
-   the bottom). Longer text grows the field upwards; the controls stay on
-   the last line, like a chat composer. */
+/* Grown past its resting line (more text, or the tray), the bar floats
+   over the boxes: opaque, and lifted further off them. */
+.bar.expanded {
+  background: var(--solid);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-dim) 40%, var(--edge)), 0 14px 40px rgba(0, 0, 0, 0.32), var(--shadow);
+}
+/* The field's row: +, the field, stop and the mic share one 32px line (the
+   26px stop button centred on it, 3px above the bottom). Longer text grows
+   the field upwards; the buttons stay on the last line, like a chat composer. */
+.bar-row { display: flex; align-items: flex-end; gap: 6px; padding: 10px 10px 10px 8px; }
+.bar-row > .stop-btn { margin-bottom: 3px; }
+.plus-btn {
+  width: 32px; height: 32px; flex: none; display: grid; place-items: center;
+  border: 0; border-radius: 10px; background: transparent; color: var(--text-dim); cursor: pointer;
+}
+.plus-btn:hover, .plus-btn.on { background: var(--fill); color: var(--text); }
+.plus-btn svg { transition: transform 160ms var(--ease); }
+.plus-btn.on svg { transform: rotate(45deg); }
+/* What goes with the message, docked on top of the field. */
+.bar-tray { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 8px; border-bottom: 1px solid var(--edge); }
+.bar-tray > .notes-strip, .bar-tray > .attach-strip {
+  width: auto; margin: 0; padding: 0; border-radius: 0; box-shadow: none;
+  background: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+/* The quiet rail under the pill: chips on the left, usage and the model on the right. */
+.bar-rail { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; padding: 6px 4px 0; box-sizing: border-box; }
+.rail-left { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; }
+.rail-left > .chips { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; max-width: none; padding: 0; overflow: hidden; }
+.rail-right { flex: none; display: flex; align-items: center; gap: 2px; }
+.bar-rail .chip, .bar-rail .ib-count, .bar-rail .stash-count, .bar-rail .usage-meter { height: 24px; }
+.bar-rail .model-pick > button { height: 24px; padding: 0 6px 0 8px; background: transparent; color: var(--text); font: 500 12px var(--font); }
+.bar-rail .model-pick > button:hover { background: var(--fill); }
+.bar-rail .model-pick [data-slot='model-picker-detail'] { font-weight: 400; }
+/* The + menu, over the pill's left end. */
+.popover.plus-menu { position: absolute; left: 0; bottom: calc(100% + 8px); width: 248px; margin: 0; z-index: 40; outline: none; animation: rise 140ms var(--ease); }
+.plus-menu .row { cursor: default; }
+.plus-menu .plus-icon { width: 16px; display: grid; place-items: center; color: var(--text-dim); }
+.plus-menu kbd { margin-left: auto; font: 11px var(--mono); }
 .bar textarea {
   flex: 1;
   min-width: 0;
@@ -263,14 +296,12 @@ button { font: inherit; color: inherit; }
   color: var(--text);
   font: 15px/22px var(--font);
   padding: 5px 0;
-  max-height: 132px;
+  max-height: 220px;
   user-select: text;
   -webkit-user-select: text;
 }
 .bar textarea::placeholder { color: var(--text-dim); text-overflow: ellipsis; }
 .bar textarea[wrap='off'] { overflow: hidden; }
-.bar > .chips, .bar > .ib-count, .bar > .stash-count, .bar > .stop-btn, .bar > .usage-meter, .bar > .model-pick { margin-bottom: 3px; }
-.bar > .chips { padding: 0; max-width: 220px; }
 .chips { display: flex; gap: 4px; flex-wrap: wrap; max-width: 260px; padding: 2px 0; }
 .chip {
   display: inline-flex;
@@ -437,7 +468,7 @@ button { font: inherit; color: inherit; }
 /* Editing happens on the role line itself. The column takes the header's free
    width, the status and chips step aside, and the header keeps its height. */
 .box-header .who.editing-role { flex: 1; max-width: none; }
-.box-header .who.editing-role ~ .box-info > :is(.state:not(.name-error), .away-chip, .branch-chip, .pr-chip, .sessions-anchor) { display: none; }
+.box-header .who.editing-role ~ .box-info > .state:not(.name-error) { display: none; }
 .box-header .role-edit {
   width: calc(100% + 8px); height: 15px; margin: 0 -4px; padding: 0 4px; border: 0; outline: none; border-radius: 4px;
   background: var(--fill); color: var(--text); font: inherit; font-size: 11px; line-height: 15px;
@@ -506,26 +537,24 @@ button { font: inherit; color: inherit; }
 .msg.inline-status { align-self: stretch; white-space: normal; color: var(--text-dim); }
 .msg.inline-status .mate-status { color: var(--text-dim); height: 20px; }
 .msg.inline-status.live .mate-status { color: var(--text); }
+.msg.inline-status .status-row { display: flex; align-items: center; gap: 8px; }
+.btn.stalled-restart { padding: 2px 8px; font-size: 12px; line-height: 16px; }
 /* Rare UI's AI status line (components/MateStatus.tsx), sized for a box
    header and a tab's card. */
 .mate-status { height: 22px; font: 500 12px/16px var(--font); color: var(--text); }
 .mate-status [data-slot='ai-status-detail'] span:last-child { max-width: 200px; }
 /* A turn's steps (components/TurnSteps.tsx): live under the status while
-   the mate works, and unfolded from a reply's "Worked for" line. Tools are
-   one quiet mono line each, thinking is italic and clamped, the words being
-   written now are full colour with a caret. */
+   the mate works, and unfolded from a reply's "Worked for" line. The mate's
+   words stay in the open, each run of tools folds to a summary row that
+   opens to quiet one-line rows, thinking is italic and clamped, and the
+   words being written now are full colour with a caret. */
 .turn-steps {
-  display: flex; flex-direction: column; gap: 3px;
+  display: flex; flex-direction: column; gap: 4px;
   margin: 4px 0 2px 7px; padding-left: 12px;
   border-left: 1px solid var(--edge);
   font-size: 12.5px; line-height: 18px; color: var(--text-dim);
 }
 .turn-step { min-width: 0; }
-.turn-step.tool { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.turn-step.tool .mono { overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; }
-.turn-tool { color: var(--text); font-weight: 500; }
-.turn-glyph { flex: none; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .55; }
-.turn-step.error { color: var(--error); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .turn-step.text .reply { font-size: 12.5px; line-height: 18px; color: var(--text-dim); }
 .turn-step.text.draft .reply { color: var(--text); }
 .turn-step.text.draft .reply :is(p, li):last-child::after {
@@ -534,14 +563,39 @@ button { font: inherit; color: inherit; }
   animation: turn-caret 1s steps(2, start) infinite;
 }
 @keyframes turn-caret { to { visibility: hidden; } }
+.turn-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.turn-group-toggle {
+  all: unset; cursor: pointer; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px;
+  border-radius: 6px; font: 500 12px/18px var(--font); color: var(--text-dim);
+}
+.turn-group-toggle.failed { color: var(--error); }
+.turn-group-toggle .chev { transition: transform .15s ease; opacity: .7; }
+.turn-group-toggle.open .chev { transform: rotate(90deg); }
+.turn-group-toggle:not(.failed):hover, .turn-group-toggle:not(.failed):focus-visible { color: var(--text); }
+.turn-group-toggle:focus-visible { outline: 1px solid var(--edge); outline-offset: 2px; }
+.turn-group-latest, .turn-row {
+  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: 12px; color: var(--text-dim);
+}
+.turn-group-latest { opacity: .75; }
+.turn-group-latest.error, .turn-row.error { color: var(--error); }
+.turn-group-rows {
+  display: flex; flex-direction: column; gap: 2px; margin-top: 2px; padding: 6px 10px;
+  border: 1px solid var(--edge); border-radius: 8px;
+  animation: turn-group-open .15s ease-out;
+}
+@keyframes turn-group-open { from { opacity: 0; transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) {
+  .turn-group-rows { animation: none; }
+  .turn-group-toggle .chev { transition: none; }
+}
 .turn-step.thinking {
   all: unset; cursor: pointer; font-style: italic; white-space: pre-wrap; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
 .turn-step.thinking.open { display: block; }
 .turn-step.thinking.live { -webkit-line-clamp: 3; }
-.turn-more { all: unset; cursor: pointer; font-size: 11.5px; color: var(--text-dim); opacity: .8; }
-.turn-more:hover, .turn-step.thinking:hover { color: var(--text); }
+.turn-step.thinking:hover { color: var(--text); }
 .worked-toggle {
   all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
   border-radius: 6px; padding-right: 4px;
@@ -719,7 +773,6 @@ button { font: inherit; color: inherit; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 120ms !important; animation-iteration-count: 1 !important; transition-duration: 120ms !important; }
-  .ring-running { animation: none !important; }
   .ring-ask { animation: none !important; opacity: 1; }
 }
 
@@ -2264,7 +2317,8 @@ button.route-chip:hover span { text-decoration: underline; }
 body { background: var(--window-bg); }
 .window { position: relative; height: 100%; overflow: hidden; }
 .window-title { position: absolute; left: 0; right: 0; top: 0; height: 44px; display: flex; align-items: center; gap: 8px; padding-right: 16px; user-select: none; -webkit-user-select: none; z-index: 8; }
-.window-lights { width: 104px; height: 100%; flex: none; }
+.window-lights { width: 76px; height: 100%; flex: none; }
+.window-sidebar-btn { flex: none; margin-right: 4px; }
 .window-ws { min-width: 0; display: flex; align-items: center; }
 .window-title .menu.ws-rename { bottom: auto; top: calc(100% + 8px); }
 .window-title-end { margin-left: auto; align-self: stretch; display: flex; gap: 2px; align-items: center; flex: 1; justify-content: flex-end; }
@@ -2293,7 +2347,8 @@ body { background: var(--window-bg); }
 .status-dot.ask { background: var(--ask); }
 .status-dot.error { background: var(--error); }
 .window-bar { position: absolute; left: 0; right: 0; bottom: 14px; display: flex; justify-content: center; z-index: 9; }
-.window-bar .bar { max-width: calc(100vw - 16px); }
+/* The strips over the bar are bar-wide; in a narrow window they fit it. */
+.window-bar .bar-wrap > * { max-width: calc(100vw - 16px); }
 /* Tiles here glide into place: quick, no overshoot. */
 /* A box's place. Its radius is the box's, so the status outline follows it. */
 /* Boxes glide to new places on Hyprland's curve and a new one pops in, as
@@ -2313,10 +2368,10 @@ body { background: var(--window-bg); }
   padding: 0 8px 8px; background: var(--window-bg); animation: rise 160ms var(--ease); outline: none;
 }
 .window-sheet > .manage, .window-sheet > .onboarding, .window-sheet > .import-sheet { width: 100%; }
-.window-huddle { position: absolute; left: 50%; bottom: 92px; width: min(720px, calc(100vw - 16px)); transform: translateX(-50%); z-index: 8; }
+.window-huddle { position: absolute; left: 50%; bottom: calc(var(--bar-rest, 90px) + 24px); width: min(720px, calc(100vw - 16px)); transform: translateX(-50%); z-index: 8; }
 /* A run with many merge asks scrolls inside the panel instead of running
    off the top of the window (the 44px title bar plus a gap). */
-.window-huddle > .huddle { max-height: calc(100vh - 92px - 52px); overflow-y: auto; overscroll-behavior: contain; }
+.window-huddle > .huddle { max-height: calc(100vh - var(--bar-rest, 90px) - 24px - 52px); overflow-y: auto; overscroll-behavior: contain; }
 .window-huddle > .huddle > * { flex: none; }
 
 /* Cards: one header row (name, state, Stream and terminal tabs, actions).
@@ -2329,46 +2384,21 @@ body { background: var(--window-bg); }
 .box.pane .hairline { display: none; }
 .box.pane .box-header { height: 40px; border-bottom: 1px solid var(--edge); }
 .box.pane:not(.focused):not(:hover) .box-header > .icon-btn { display: none; }
-.box-header .session-tabs { flex: none; padding: 2px; gap: 1px; border: 0; border-radius: 7px; background: var(--fill-soft); }
-.box-header .session-tab > button, .box-header button.session-tab { height: 20px; padding: 0 7px; font-size: 11.5px; }
-.box-header .session-tab.on { background: var(--solid); box-shadow: inset 0 0 0 1px var(--edge); }
-.box-header .session-add .icon-btn { width: 20px; height: 20px; }
 /* A narrow box (three columns at 1440 pt, down to the 320 pt minimum): the
-   tabs show their icons only and the header tightens, so the tabs and the
-   buttons still leave the name room. */
+   header tightens, so the mode symbols and the buttons still leave the
+   name room. */
 .box-main { container: box / inline-size; }
 @container box (max-width: 480px) {
   .box-header { gap: 4px; padding: 0 6px 0 10px; }
   .box-header > .icon-btn { width: 22px; }
-  .box-header .session-tab :is(.tab-label, .mono) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .box-header .session-tab:not(.on) .tab-x { display: none; }
 }
-/* Near the minimum, Minimize and Focus step aside (⌘M and ⌘⇧F still work). */
+/* Near the minimum, the agent icon steps aside. */
 @container box (max-width: 360px) {
-  .box-header .title .agent-icon, .box-header > .icon-btn.spare { display: none; }
+  .box-header .title .agent-icon { display: none; }
 }
 
-.session-tabs { display: flex; align-items: center; gap: 2px; padding: 0 8px 6px; flex: none; position: relative; border-bottom: 1px solid var(--edge); }
-.session-tab { display: inline-flex; align-items: center; border-radius: 6px; color: var(--text-dim); }
-.session-tab > button, button.session-tab {
-  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 0; border-radius: 6px;
-  background: none; color: inherit; font: 500 12px/1 var(--font); cursor: default; white-space: nowrap;
-}
-.session-tab .mono { font-family: var(--mono); font-size: 11.5px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
-.session-tab:hover { color: var(--text); background: var(--fill-soft); }
-.session-tab.on { color: var(--text); background: var(--fill); }
-.session-tab.exited .mono { text-decoration: line-through; opacity: 0.7; }
-.session-tab .tab-x { width: 18px; height: 18px; padding: 0; justify-content: center; opacity: 0; font-size: 14px; }
-.session-tab:hover .tab-x, .session-tab.on .tab-x { opacity: 0.7; }
-.session-tab .tab-x:hover { opacity: 1; background: var(--fill); }
 .tab-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--link); display: inline-block; }
 .tab-dot.ask { background: var(--ask); }
-.session-add { position: relative; }
-.session-add .icon-btn { font-size: 15px; line-height: 1; }
-.menu.session-menu { position: absolute; top: 26px; left: 0; z-index: 20; }
-.menu.session-menu button { display: flex; align-items: center; gap: 8px; }
-.menu.session-menu .key { margin-left: auto; font-size: 11px; color: var(--text-dim); }
-.session-ask input { height: 22px; width: 220px; border: 0; outline: none; border-radius: 6px; padding: 0 8px; background: var(--fill); color: var(--text); font-size: 12px; }
 .session-body { flex: 1; min-height: 0; display: flex; position: relative; }
 .term-view { flex: 1; min-width: 0; min-height: 0; position: relative; padding: 6px 4px 4px 10px; display: flex; }
 .term-host { flex: 1; min-width: 0; min-height: 0; }
@@ -2386,8 +2416,8 @@ body { background: var(--window-bg); }
 .sessions-chip:hover, .sessions-chip.on { color: var(--text); }
 /* Under the header (2 px hairline + 36 px), as wide as the box. */
 .switcher {
-  position: absolute; top: 40px; left: 8px; right: 8px; z-index: 20;
-  display: flex; flex-direction: column; max-height: min(460px, calc(100% - 56px));
+  position: absolute; bottom: 34px; left: 8px; right: 8px; z-index: 20;
+  display: flex; flex-direction: column; max-height: min(460px, calc(100% - 82px));
   padding: 6px; border-radius: 10px; background: var(--solid);
   box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
   animation: switcher-in 140ms var(--ease);
@@ -2584,3 +2614,102 @@ body { background: var(--window-bg); }
   .project-col + .project-col { box-shadow: inset 0 1px 0 var(--edge); }
 }
 @media (prefers-reduced-motion: reduce) { .window-sheet { animation: none; } }
+/* The + menu's Plugins › submenu (components/PluginsSubmenu.tsx): apps and plugins with switches. */
+.plus-menu .plus-chevron { margin-left: auto; color: var(--text-dim); }
+.plus-menu .row.open { background: var(--fill); }
+.popover.plugins-sub {
+  position: absolute; width: 296px; max-width: calc(100vw - 16px); margin: 0; z-index: 41;
+  display: flex; flex-direction: column; max-height: min(400px, calc(100vh - 96px)); outline: none;
+  animation: rise 140ms var(--ease);
+}
+.plugins-sub .plugins-search {
+  margin: 2px 2px 4px; padding: 6px 8px; border: 0; border-radius: 8px; outline: none;
+  background: var(--fill); color: var(--text); font: 13px var(--font);
+}
+.plugins-sub .plugins-search::placeholder { color: var(--text-dim); }
+.plugins-sub .plugins-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.plugins-sub .plugins-head { padding: 8px 8px 3px; font-size: 11px; font-weight: 600; color: var(--text-dim); letter-spacing: 0.02em; }
+.plugins-sub .plugins-empty { padding: 14px 8px; font-size: 12px; color: var(--text-dim); text-align: center; }
+.plugins-sub .row { cursor: default; outline: none; }
+.plugins-sub .row:focus-visible { box-shadow: inset 0 0 0 1px var(--ring); }
+.plugins-sub .app-tile { width: 22px; height: 22px; border-radius: 6px; font-size: 9px; }
+.plugins-sub .plugins-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.plugins-sub .plugins-name, .plugins-sub .plugins-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plugins-sub .plugins-detail { font-size: 11px; color: var(--text-dim); }
+.plugins-sub .plugins-detail.err { color: var(--error); }
+.plugins-sub .plugins-row.off .app-tile, .plugins-sub .plugins-row.off .plugins-name { opacity: 0.55; }
+.plugins-sub .plugins-row[aria-busy] .mini-switch { opacity: 0.6; }
+.plugins-sub .plugins-foot { margin-top: 4px; border-radius: 0 0 8px 8px; box-shadow: 0 -1px 0 var(--edge); font-size: 12px; color: var(--text-dim); }
+.plugins-sub .plugins-foot .dim { margin-left: 4px; }
+.mini-switch {
+  position: relative; flex: none; width: 26px; height: 16px; border-radius: 8px;
+  background: var(--fill); box-shadow: inset 0 0 0 1px var(--edge); transition: background 0.15s var(--ease);
+}
+.mini-switch::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 6px;
+  background: var(--text-dim); transition: transform 0.15s var(--ease), background 0.15s;
+}
+.mini-switch.on { background: var(--text); }
+.mini-switch.on::after { transform: translateX(10px); background: var(--glass); }
+
+/* ---- Look & feel (2026-12-04): calmer boxes, after Rex ----------------- */
+
+/* The focused box is in full colour; the others step back, like Rex's
+   panes: their ink dims and loses colour, their surface sinks toward the
+   window. The mate's tile and any card asking for you (an approval, a
+   merge) keep their colour, so a mate that needs you shows from across
+   the window. Pointing at a box brings it back. */
+.box.pane { transition: background 220ms var(--ease), box-shadow 220ms var(--ease); }
+.box.pane.focused { background: color-mix(in srgb, var(--mate) 3%, var(--solid)); }
+.window.has-focus .box.pane:not(.focused) { background: color-mix(in srgb, var(--solid) 55%, var(--window-bg)); }
+.box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main + * {
+  transition: opacity 220ms var(--ease), filter 220ms var(--ease);
+}
+.window.has-focus .box.pane:not(.focused) :is(.box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main ~ *) {
+  opacity: 0.6; filter: saturate(0.35);
+}
+.window.has-focus .box.pane:not(.focused):hover :is(.box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main ~ *) {
+  opacity: 0.88; filter: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .box.pane, .box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main + * { transition: none; }
+}
+
+/* The header keeps two controls and a close: one switch for Stream,
+   terminals and Neovim, and one menu for the rest. The switch shows the
+   view you are in; the menu and the close show only on the focused box or
+   under the pointer, as Rex's pane controls do. */
+.header-menu { position: relative; flex: none; display: inline-flex; }
+.header-menu > .icon-btn { position: relative; width: 24px; height: 24px; padding: 0; display: grid; place-items: center; color: var(--text-dim); }
+.header-menu > .icon-btn:hover, .header-menu > .icon-btn.on { color: var(--text); background: var(--fill-soft); }
+.header-menu > .icon-btn .tab-dot { position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; }
+.header-menu > .menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 200px; background: var(--solid); }
+.header-menu > .menu button { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.header-menu > .menu button[aria-checked='true'] { background: var(--fill); }
+.header-menu > .menu button.exited .mono { text-decoration: line-through; opacity: 0.7; }
+.header-menu > .menu .mono { font-family: var(--mono); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.header-menu > .menu .key { margin-left: auto; font-size: 11px; color: var(--text-dim); }
+.header-menu > .menu .menu-ico { width: 12px; text-align: center; }
+.box.pane:not(.focused):not(:hover) .box-more { display: none; }
+.header-menu .session-ask { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 10px; }
+.header-menu .session-ask input { flex: 1; min-width: 0; height: 24px; border: 0; outline: none; border-radius: 6px; padding: 0 8px; background: var(--fill); color: var(--text); font: 12px var(--mono); }
+
+/* The session, branch and pull requests, at the foot like a status line. */
+.box-meta {
+  flex: none; display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 12px;
+  border-top: 1px solid var(--edge); overflow: hidden; font-size: 11px; color: var(--faint);
+}
+.box-meta .sessions-chip, .box-meta .branch-chip, .box-meta .pr-chip, .box-meta .away-chip { background: none; padding: 0; height: 18px; font-size: 11px; color: var(--faint); }
+.box-meta .sessions-chip:hover, .box-meta .pr-chip:hover { color: var(--text); }
+.box-meta .sessions-anchor { margin-right: auto; min-width: 0; overflow: hidden; }
+.box-meta .sessions-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Text, after Rex: three steps of ink. The reply is a soft body, emphasis
+   and headings are bright, and the turn's bookkeeping (worked for, times,
+   steps) is faint. Code is coloured ink instead of grey pills. */
+:root { --code-ink: color-mix(in srgb, var(--tint-5) 70%, var(--text)); --body-ink: color-mix(in srgb, var(--text) 80%, var(--text-dim)); }
+:root.dark { --code-ink: color-mix(in srgb, var(--tint-5) 55%, var(--text)); }
+.msg.mate .reply { color: var(--body-ink); }
+.msg.mate .reply :is(strong, b, h1, h2, h3, h4, a) { color: var(--text); }
+.msg.mate .reply :not(pre) > code { background: none; padding: 0; color: var(--code-ink); }
+.msg.mate .reply :is(pre, .reply-code) code { color: inherit; }

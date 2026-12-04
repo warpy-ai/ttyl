@@ -191,7 +191,7 @@ impl Core {
         if let Some(l) = inner.live.get_mut(to) {
             l.last_user_msg_at = Some(now);
             l.last_activity_at = now;
-            l.nudged = false;
+            l.nudged_at = None;
         }
         self.emit(StreamEvent::Message {
             message: msg.clone(),

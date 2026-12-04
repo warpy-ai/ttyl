@@ -474,6 +474,14 @@ struct Entry {
     /// In the `*` scope: the profiles that get it (`None`: every profile).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     only: Option<Vec<String>>,
+    /// `false` when the owner switched it off: the sign-in stays, but no
+    /// mate gets the server until it is switched back on.
+    #[serde(default = "default_true")]
+    enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// The secret half of a connection, kept in the store.
@@ -741,7 +749,7 @@ impl Integrations {
             };
             let entry = &state.profiles[&scope][id];
             let Ok(p) = self.provider(id) else { continue };
-            if entry.expired.is_some() {
+            if entry.expired.is_some() || !entry.enabled {
                 continue;
             }
             if let Some(cmd) = &p.command {
@@ -895,6 +903,7 @@ impl Integrations {
             custom: p.custom,
             address: p.custom.then(|| custom::address(p)),
             install_url: github.and_then(|g| g.install_link()),
+            enabled: entry.is_none_or(|e| e.enabled),
         }
     }
 
@@ -922,14 +931,17 @@ impl Integrations {
     }
 
     /// Names of integrations a profile's mates get: its own and the
-    /// shared ones that include it.
+    /// shared ones that include it, unless switched off.
     pub fn connected(&self, profile: &str) -> Vec<String> {
         let state = self.state.lock().unwrap();
         let mut ids: Vec<String> = [profile, SHARED]
             .iter()
             .filter_map(|k| state.profiles.get(*k))
             .flat_map(|m| m.keys().cloned())
-            .filter(|id| Self::scope_for(&state, id, profile).is_some())
+            .filter(|id| {
+                Self::scope_for(&state, id, profile)
+                    .is_some_and(|scope| state.profiles[&scope][id].enabled)
+            })
             .collect();
         ids.sort();
         ids.dedup();
@@ -975,6 +987,35 @@ impl Integrations {
         }
         self.emit(id, SHARED);
         Ok(self.view(&p, SHARED))
+    }
+
+    /// Switches the connection `profile` uses for `id` off for its mates,
+    /// or back on: its own, or the shared one it gets (which switches it
+    /// for every profile that shares it). The sign-in stays in the store;
+    /// only the MCP fragments change.
+    pub fn set_enabled(&self, id: &str, profile: &str, enabled: bool) -> Result<IntegrationView> {
+        let p = self.provider(id)?.clone();
+        self.check_profile(profile)?;
+        let scope = {
+            let mut state = self.state.lock().unwrap();
+            let scope = Self::scope_for(&state, id, profile)
+                .ok_or_else(|| CoreError::NotFound(format!("{} isn't connected", p.name)))?;
+            let entry = state
+                .profiles
+                .get_mut(&scope)
+                .and_then(|m| m.get_mut(id))
+                .expect("scope_for found it");
+            if entry.enabled == enabled {
+                drop(state);
+                return Ok(self.view(&p, profile));
+            }
+            entry.enabled = enabled;
+            self.save_state(&state)?;
+            self.write_fragment(&state, &scope)?;
+            scope
+        };
+        self.emit(id, &scope);
+        Ok(self.view(&p, profile))
     }
 
     /// Saves the owner's OAuth app for a provider without dynamic
@@ -1594,6 +1635,7 @@ impl Integrations {
                     connected_at: now_ms(),
                     expired: None,
                     only,
+                    enabled: true,
                 },
             );
         self.save_state(&state)?;

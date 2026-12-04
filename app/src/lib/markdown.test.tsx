@@ -94,9 +94,15 @@ test("GitHub's own HTML loses its chrome and keeps the code's language", () => {
   expect(langs).toEqual(['rust'])
   expect(out).toContain('fn main() {}')
   expect(out).not.toMatch(/clipboard|copy<|anchor|<svg/)
-  expect(out).toContain('<h2><span>What</span></h2>')
-  expect(out).toContain('<span>#81</span></a>')
-  expect(out).toContain('<span>@lucas</span></a>')
+  expect(out).toContain('<h2>What</h2>')
+  expect(out).toContain('>#81</a>')
+  expect(out).toContain('>@lucas</a>')
+})
+
+test('history is plain text, with no span per word', () => {
+  const out = renderToStaticMarkup(<StreamingResponse text={'Two words and `code`'} refs={refs} actions={false} />)
+  expect(out).toContain('<p>Two words and <code')
+  expect(out).not.toContain('<span>')
 })
 
 test('text written on GitHub keeps paths as prose; a mate turns them into code', () => {

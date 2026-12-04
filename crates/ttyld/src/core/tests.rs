@@ -1130,6 +1130,192 @@ async fn stalled_gets_one_nudge() {
     assert!(events(&mut rx).is_empty());
 }
 
+fn stall_recoveries(core: &Core, id: &str) -> u8 {
+    core.lock().live.get(id).unwrap().stall_recoveries
+}
+
+/// Ages mate `id` past the stall line and lets the watchdog nudge it.
+fn stall(core: &Arc<Core>, id: &str, rx: &mut mpsc::UnboundedReceiver<DaemonFrame>) {
+    core.age(id, crate::status::STALL_AFTER_MS + 1);
+    core.tick();
+    assert_eq!(core.get(id).unwrap().status, Status::Stalled);
+    let nudge = events(rx);
+    assert_eq!(nudge.len(), 1);
+    assert_eq!(nudge[0].0, NUDGE_TEXT);
+}
+
+#[tokio::test]
+async fn a_stalled_mate_is_restarted_once_then_put_in_error() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (_conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "big job")).unwrap();
+    events(&mut rx);
+    stall(&f.core, &a.id, &mut rx);
+    // Not yet: the nudge gets its two minutes.
+    f.core.age(&a.id, STALL_RECOVER_AFTER_MS - 1_000);
+    f.core.tick();
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Stalled);
+    assert_eq!(stall_recoveries(&f.core, &a.id), 0);
+
+    f.core.age(&a.id, 1_000);
+    f.core.tick();
+    assert_eq!(stall_recoveries(&f.core, &a.id), 1);
+    let log = f.core.messages(&a.id, None, 50).unwrap();
+    assert!(log.iter().any(
+        |m| m.role == Role::System && m.text == "Quiet for 12 minutes: restarting its session"
+    ));
+    // The new session gets the request the old one sat on.
+    let (_conn, mut rx) = connect(&f.core, &a.id);
+    let got = events(&mut rx);
+    assert_eq!(got.last().unwrap().0, "big job");
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Running);
+
+    // It stalls again: no second restart, an error for the owner.
+    stall(&f.core, &a.id, &mut rx);
+    f.core.age(&a.id, STALL_RECOVER_AFTER_MS);
+    f.core.tick();
+    let view = f.core.get(&a.id).unwrap();
+    assert_eq!(view.status, Status::Error);
+    assert_eq!(view.status_note.as_deref(), Some(STALLED_AGAIN));
+    f.core.tick();
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Error);
+
+    // The owner's restart starts over, and the request goes out again.
+    f.core.restart(&a.id).unwrap();
+    assert_eq!(stall_recoveries(&f.core, &a.id), 0);
+    let (_conn, mut rx) = connect(&f.core, &a.id);
+    assert_eq!(events(&mut rx).last().unwrap().0, "big job");
+}
+
+fn busy(core: &Arc<Core>, id: &str, conn: u64, tool: Option<&str>, working: bool) {
+    // The tool's start, as the first beat gave it; `age` moves it back.
+    let since = {
+        let inner = core.lock();
+        let l = inner.live.get(id).unwrap();
+        l.busy.as_ref().map_or(l.last_activity_at, |b| b.since)
+    };
+    let ack = core.channel_frame(
+        id,
+        conn,
+        ChannelFrame::Busy {
+            req: 9,
+            tool: tool.map(Into::into),
+            since: Some(since),
+            working,
+        },
+    );
+    assert!(
+        matches!(ack, Some(DaemonFrame::Ack { ok: true, .. })),
+        "{ack:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_long_tool_that_keeps_working_is_never_restarted() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "build it")).unwrap();
+    events(&mut rx);
+    // An hour of a busy build, beats every minute, no other frame.
+    for _ in 0..60 {
+        f.core.age(&a.id, 60_000);
+        busy(&f.core, &a.id, conn, Some("Bash cargo build"), true);
+        f.core.tick();
+        let view = f.core.get(&a.id).unwrap();
+        assert_eq!(view.status, Status::Running);
+        assert_eq!(
+            view.status_note.as_deref(),
+            Some("running Bash cargo build")
+        );
+    }
+    assert!(events(&mut rx).is_empty(), "no nudge");
+    assert_eq!(stall_recoveries(&f.core, &a.id), 0);
+    // The beats alone aren't life: with the tool asleep it stalls at 30.
+    for _ in 0..30 {
+        f.core.age(&a.id, 60_000);
+        busy(&f.core, &a.id, conn, Some("Bash cargo build"), false);
+        f.core.tick();
+    }
+    f.core.age(&a.id, 60_000);
+    busy(&f.core, &a.id, conn, Some("Bash cargo build"), false);
+    f.core.tick();
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Stalled);
+    // The tool ends: back to the plain rule.
+    busy(&f.core, &a.id, conn, None, false);
+    assert!(f.core.lock().live.get(&a.id).unwrap().busy.is_none());
+}
+
+#[tokio::test]
+async fn an_answer_after_the_automatic_restart_resets_the_count() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (_conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "big job")).unwrap();
+    events(&mut rx);
+    stall(&f.core, &a.id, &mut rx);
+    f.core.age(&a.id, STALL_RECOVER_AFTER_MS);
+    f.core.tick();
+    assert_eq!(stall_recoveries(&f.core, &a.id), 1);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    events(&mut rx);
+    reply(&f.core, &a.id, conn, "Done.");
+    f.core.tick();
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Waiting);
+    assert_eq!(stall_recoveries(&f.core, &a.id), 0);
+}
+
+#[tokio::test]
+async fn the_owners_restart_of_a_stalled_mate_resends_its_request() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (_conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "big job")).unwrap();
+    events(&mut rx);
+    stall(&f.core, &a.id, &mut rx);
+    f.core.restart(&a.id).unwrap();
+    let (_conn, mut rx) = connect(&f.core, &a.id);
+    assert_eq!(events(&mut rx).last().unwrap().0, "big job");
+}
+
+#[tokio::test]
+async fn a_handoff_to_a_stalled_mate_restarts_it_now() {
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let (pc, mut prx) = connect(&f.core, &pm.id);
+    let (_ec, mut erx) = connect(&f.core, &eng.id);
+    f.core.send(to(&[&eng.id], "big job")).unwrap();
+    events(&mut erx);
+    stall(&f.core, &eng.id, &mut erx);
+    f.core.send(to(&[&pm.id], "take LIN-42")).unwrap();
+    events(&mut prx);
+    let answer = f.core.channel_frame(
+        &pm.id,
+        pc,
+        ChannelFrame::Handoff {
+            req: 9,
+            to: "@eng".into(),
+            task: "LIN-42: CSV export".into(),
+            context: None,
+        },
+    );
+    let Some(DaemonFrame::Answer { text, .. }) = answer else {
+        panic!("unexpected {answer:?}");
+    };
+    assert!(text.contains("restarted its session"), "{text}");
+    assert_eq!(stall_recoveries(&f.core, &eng.id), 1);
+    // The new session takes up what the old one sat on; the task waits in
+    // the run until it's done, as for any busy receiver.
+    let (_ec, mut erx) = connect(&f.core, &eng.id);
+    assert_eq!(events(&mut erx).last().unwrap().0, "big job");
+    let log = f.core.messages(&eng.id, None, 50).unwrap();
+    assert!(log
+        .iter()
+        .any(|m| m.role == Role::User && m.text == "LIN-42: CSV export"));
+}
+
 #[tokio::test]
 async fn send_file_is_stored() {
     let f = fixture();
@@ -2294,6 +2480,30 @@ fn in_ws(core: &Core, name: &str, profile: Option<&str>, ws: u32) -> MateView {
 }
 
 #[tokio::test]
+async fn a_workspaces_runs_are_any_of_its_mates_runs_and_no_others() {
+    let f = fixture();
+    let lead = in_ws(&f.core, "lead", None, 2);
+    let dev = in_ws(&f.core, "dev", None, 2);
+    let lead3 = in_ws(&f.core, "lead", None, 3);
+    let dev3 = in_ws(&f.core, "dev", None, 3);
+    for (from, to_name) in [(&lead, "dev"), (&lead3, "dev")] {
+        let (c, _rx) = connect(&f.core, &from.id);
+        f.core.send(to(&[&from.id], "take it")).unwrap();
+        handoff(&f.core, &from.id, c, to_name, "build the thing").unwrap();
+    }
+    let _ = (dev, dev3);
+    // Not team mates (pm, eng, review): the team filter has none of them.
+    assert!(f.core.runs(10, true, Some(2)).unwrap().is_empty());
+    let in2 = f.core.runs(10, false, Some(2)).unwrap();
+    let in3 = f.core.runs(10, false, Some(3)).unwrap();
+    assert_eq!((in2.len(), in3.len()), (1, 1));
+    assert_ne!(in2[0].id, in3[0].id);
+    assert_eq!(in2[0].steps[0].from_id, lead.id);
+    assert!(f.core.runs(10, false, Some(4)).unwrap().is_empty());
+    assert_eq!(f.core.runs(10, false, None).unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn each_workspace_has_its_own_team_and_handoffs_stay_inside_it() {
     let f = fixture();
     // Names repeat across workspaces, never inside one.
@@ -2936,6 +3146,90 @@ async fn plugins_are_added_once_for_every_mate() {
         f.core.remove_plugin("kit"),
         Err(CoreError::NotFound(_))
     ));
+}
+
+#[tokio::test]
+async fn plugins_switch_off_and_on_without_losing_files() {
+    let f = fixture();
+    let src = f._dir.path().join("src/kit");
+    sample_plugin(&src);
+    let p = f
+        .core
+        .add_plugin(ttyl_api::api::AddPlugin {
+            source: src.display().to_string(),
+            plugin: None,
+        })
+        .unwrap();
+    assert!(p.enabled);
+    let copy = PathBuf::from(&p.path);
+    let mate = new(&f.core);
+    let launch = || {
+        let inner = f.core.lock();
+        let rec = inner.live.get(&mate.id).unwrap().rec.clone();
+        f.core.prepare_launch(&inner, &rec).unwrap()
+    };
+    let (_, mut events) = f.core.subscribe();
+
+    let off = f.core.set_plugin_enabled("kit", false).unwrap();
+    assert!(!off.enabled);
+    assert_eq!(off.commands.len(), 2);
+    assert!(matches!(
+        events.try_recv(),
+        Ok(StreamEvent::Plugins { plugins }) if plugins.len() == 1 && !plugins[0].enabled
+    ));
+    // Still listed and still on disk, but no session loads it.
+    assert_eq!(f.core.plugins().len(), 1);
+    assert!(copy.join("commands/ship.md").is_file());
+    let spec = launch();
+    assert!(spec.plugins.is_empty());
+    let list: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&spec.plugins_file).unwrap()).unwrap();
+    assert_eq!(list["plugins"][0]["enabled"], false);
+
+    // An update keeps it off.
+    let again = f
+        .core
+        .add_plugin(ttyl_api::api::AddPlugin {
+            source: src.display().to_string(),
+            plugin: None,
+        })
+        .unwrap();
+    assert!(!again.enabled);
+
+    assert!(f.core.set_plugin_enabled("kit", true).unwrap().enabled);
+    assert_eq!(launch().plugins, vec![copy]);
+    assert!(matches!(
+        f.core.set_plugin_enabled("nope", false),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
+#[test]
+fn plugin_lists_from_before_the_switch_are_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let kit = dir.path().join("plugins/kit");
+    std::fs::create_dir_all(&kit).unwrap();
+    std::fs::write(
+        dir.path().join("plugins.json"),
+        serde_json::json!({"plugins": [{
+            "name": "kit",
+            "path": kit,
+            "source": "owner/kit",
+            "installed_at": 1
+        }]})
+        .to_string(),
+    )
+    .unwrap();
+    let list = plugins::load(dir.path());
+    assert_eq!(list.len(), 1);
+    assert!(list[0].enabled);
+    // Views from an older ttyld (no field) read as on too.
+    let view: ttyl_api::api::PluginView = serde_json::from_value(serde_json::json!({
+        "name": "kit", "version": null, "description": null, "source": "s",
+        "path": "p", "installed_at": 1
+    }))
+    .unwrap();
+    assert!(view.enabled);
 }
 
 #[tokio::test]
@@ -6887,6 +7181,26 @@ async fn a_wrap_up_asks_to_merge_subjects_when_an_index_is_over_its_cap() {
     assert!(!prompt.contains(&format!("mates/{}/CLAUDE.md is over", a.id)));
 }
 
+#[test]
+fn artifact_folder_lives_under_data_dir_not_workspace() {
+    let f = fixture();
+    let checkout = f._dir.path().join("checkout");
+    std::fs::create_dir_all(&checkout).unwrap();
+    let folder = f.core.artifact_folder("c_test", 1).unwrap();
+    let canon_data = f.core.cfg.data_dir.canonicalize().unwrap();
+    let canon_checkout = checkout.canonicalize().unwrap();
+    assert!(
+        folder.starts_with(&canon_data),
+        "expected {} inside {}",
+        folder.display(),
+        canon_data.display()
+    );
+    assert!(
+        !folder.starts_with(&canon_checkout),
+        "artifact folder must never pollute workspace checkout"
+    );
+}
+
 mod backlog;
 mod consolidate;
 mod grants;
@@ -6902,3 +7216,30 @@ mod router;
 mod routes;
 mod team;
 mod undo;
+
+#[tokio::test]
+async fn a_mates_browser_call_is_answered_on_its_channel_only() {
+    use ttyl_api::channel::BrowserCall;
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let tabs = f.core.on_browser(&a.id, conn, 7, BrowserCall::Tabs).await;
+    assert!(
+        matches!(&tabs, Some(DaemonFrame::Browser { req: 7, text, png_b64: None }) if text.starts_with("No tabs")),
+        "{tabs:?}"
+    );
+    let snap = f
+        .core
+        .on_browser(&a.id, conn, 8, BrowserCall::Snapshot { tab: None })
+        .await;
+    assert!(
+        matches!(&snap, Some(DaemonFrame::Ack { req: 8, ok: false, error: Some(e), .. }) if e.contains("browser_open")),
+        "{snap:?}"
+    );
+    assert_eq!(
+        f.core
+            .on_browser(&a.id, conn + 1, 9, BrowserCall::Tabs)
+            .await,
+        None
+    );
+}

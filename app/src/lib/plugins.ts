@@ -4,9 +4,10 @@
 import type { PluginCommand, PluginView } from './types.ts'
 import { t, tn } from './i18n/index.ts'
 
-/** Every plugin command and skill, sorted by name, for the slash menu. */
+/** Every command and skill of the plugins switched on, sorted by name, for the slash menu. */
 export function pluginCommands(plugins: PluginView[]): (PluginCommand & { plugin: string })[] {
   return plugins
+    .filter((p) => p.enabled !== false)
     .flatMap((p) => p.commands.map((c) => ({ ...c, plugin: p.name })))
     .sort((a, b) => a.name.localeCompare(b.name))
 }
@@ -103,13 +104,23 @@ export function createDemoPlugins(emit: (plugins: PluginView[]) => void) {
       emit([...list])
       return null
     }
+    if (method === 'PATCH' && name) {
+      const i = list.findIndex((p) => p.name === name)
+      if (i < 0) throw new Error(`no plugin named \`${name}\``)
+      const { enabled } = (body ?? {}) as { enabled?: boolean }
+      if (typeof enabled !== 'boolean') throw new Error('say whether it is enabled')
+      list[i] = { ...list[i]!, enabled }
+      emit([...list])
+      return list[i]
+    }
     if (method === 'POST') {
       const { source, plugin } = (body ?? {}) as { source?: string; plugin?: string }
       const s = (source ?? '').trim()
       if (!s) throw new Error('say where the plugin is')
-      const view = demoPluginView(s, plugin)
-      const base = view.name
+      const base = demoPluginView(s, plugin).name
       const i = list.findIndex((p) => p.name === base)
+      // An update keeps the owner's switch.
+      const view = { ...demoPluginView(s, plugin), ...(list[i]?.enabled === false ? { enabled: false } : {}) }
       if (i >= 0) list.splice(i, 1, view)
       else list.push(view)
       emit([...list])

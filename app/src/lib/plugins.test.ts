@@ -28,6 +28,28 @@ describe('plugins', () => {
     ])
   })
 
+  test('plugins switched off bring no commands', () => {
+    const cmd = (name: string) => ({ name, description: '', kind: 'command' as const })
+    const names = pluginCommands([
+      view('on', [cmd('on:a')]),
+      view('off', [cmd('off:b')], { enabled: false }),
+      view('yes', [cmd('yes:c')], { enabled: true }),
+    ]).map((c) => c.name)
+    expect(names).toEqual(['on:a', 'yes:c'])
+  })
+
+  test('the demo daemon switches a plugin off and keeps it off on update', () => {
+    const seen: PluginView[][] = []
+    const api = createDemoPlugins((p) => seen.push(p))
+    const off = api('PATCH', 'pstack', { enabled: false }) as PluginView
+    expect(off.enabled).toBe(false)
+    expect(seen.at(-1)![0]!.enabled).toBe(false)
+    const again = api('POST', undefined, { source: '~/pstack.zip' }) as PluginView
+    expect(again.enabled).toBe(false)
+    expect((api('PATCH', 'pstack', { enabled: true }) as PluginView).enabled).toBe(true)
+    expect(() => api('PATCH', 'nope', { enabled: false })).toThrow()
+  })
+
   test('/plugin arguments', () => {
     expect(parsePluginArgs('')).toEqual({ action: 'list' })
     expect(parsePluginArgs('add ~/Downloads/pstack.zip')).toEqual({ action: 'add', source: '~/Downloads/pstack.zip' })

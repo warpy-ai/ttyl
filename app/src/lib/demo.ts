@@ -663,11 +663,13 @@ export function createDemoBridge(): Shell {
       turn: suite.id,
       started_at: at(290_000),
       entries: [
-        { kind: 'tool', text: 'Bash bun test', at: at(285_000) },
+        { kind: 'tool', text: 'Bash Run the app test suite', at: at(285_000) },
         { kind: 'text', text: '3 of 226 tests fail, all in `lib/routing.test.ts`: the `@workspace:N` target resolves before workspaces load.', at: at(250_000) },
         { kind: 'tool', text: 'Read app/src/lib/routing.ts', at: at(240_000) },
         { kind: 'tool', text: 'Grep resolveTargets app/src', at: at(230_000) },
+        { kind: 'tool', text: 'Read app/src/lib/store.ts', at: at(225_000) },
         { kind: 'thinking', text: 'resolveTargets reads state.workspaces synchronously. On first paint it is empty, so @workspace:2 falls through to "no such mate". Waiting for the list or resolving lazily at send time would both work; lazily is smaller.', at: at(200_000) },
+        { kind: 'text', text: '`resolveTargets` runs before the workspace list loads. Resolving at send time is the smaller fix.', at: at(190_000) },
         { kind: 'tool', text: 'Edit app/src/lib/routing.ts', at: at(150_000) },
         { kind: 'tool', text: 'Bash bun test src/lib/routing.test.ts', at: at(120_000) },
         { kind: 'error', text: 'expect(received).toEqual(expected): 1 test still fails (empty workspace)', at: at(110_000) },
@@ -676,13 +678,15 @@ export function createDemoBridge(): Shell {
       draft: { kind: 'text', text: '' },
     }
     turns.set('c_demo2', [live])
-    // The words arrive a few at a time, like the real stream.
+    // A few seconds on the last tool, then the words arrive a few at a
+    // time, like the real stream.
     const words = 'Fixed: targets now resolve when the message is sent, so an empty workspace starts a mate there instead of failing. Running the whole suite once more before I open the PR.'.split(' ')
+    const pause = 12
     let w = 0
     const tick = setInterval(() => {
       if (live.ended_at) return clearInterval(tick)
-      w = w >= words.length ? 0 : w + 1
-      live.draft = { kind: 'text', text: words.slice(0, w).join(' ') }
+      w = w >= words.length + pause ? 0 : w + 1
+      live.draft = { kind: 'text', text: words.slice(0, Math.max(0, w - pause)).join(' ') }
       events.emit({ type: 'turn', mate_id: 'c_demo2', turn: live.turn, started_at: live.started_at, draft: live.draft })
     }, 260)
   }
@@ -949,6 +953,8 @@ export function createDemoBridge(): Shell {
   // `?github=off` starts with GitHub not connected (the ttyl GitHub App flow).
   if (typeof location === 'undefined' || new URLSearchParams(location.search).get('github') !== 'off') conns.set('*/github', 'connected')
   const only = new Map<string, string[]>([['linear', ['code', 'default']]])
+  // Connections switched off (`PATCH /v1/integrations/{id}`), by `scope/id`.
+  const off = new Set<string>()
   const integrationView = (iid: string, profile: string): IntegrationView => {
     const [, name, blurb, category, signIn] = CATALOG.find((c) => c[0] === iid)!
     const app = iid === 'slack' || iid === 'github' ? iid : iid === 'outlook' ? 'microsoft' : 'google'
@@ -984,6 +990,7 @@ export function createDemoBridge(): Shell {
       ...(state === 'expired' ? { note: 'Sentry refused the saved sign-in' } : {}),
       ...(customAddress.has(iid) ? { custom: true, address: customAddress.get(iid) } : {}),
       ...(signIn === 'github_app' ? { install_url: github.install_url ?? undefined } : {}),
+      ...(off.has(`${scope}/${iid}`) ? { enabled: false } : {}),
     }
   }
   const customApi = (method: string, cid: string | undefined, body: unknown): unknown => {
@@ -993,6 +1000,7 @@ export function createDemoBridge(): Shell {
       CATALOG.splice(at, 1)
       customAddress.delete(cid!)
       for (const k of [...conns.keys()]) if (k.endsWith(`/${cid}`)) conns.delete(k)
+      for (const k of [...off]) if (k.endsWith(`/${cid}`)) off.delete(k)
       only.delete(cid!)
       events.emit({ type: 'integration_removed', id: cid! })
       return null
@@ -2301,7 +2309,7 @@ export function createDemoBridge(): Shell {
     }
     if (res === 'integrations') {
       const q = new URLSearchParams(path.split('?')[1] ?? '')
-      const b = (body ?? {}) as { profile?: string; client_id?: string; profiles?: string[] | null }
+      const b = (body ?? {}) as { profile?: string; client_id?: string; profiles?: string[] | null; enabled?: boolean }
       const profile = q.get('profile') ?? b.profile ?? 'default'
       if (!rid && method === 'GET') return CATALOG.map(([iid]) => integrationView(iid, profile)) as T
       if (!CATALOG.some((c) => c[0] === rid)) fail(`no integration named \`${rid}\``)
@@ -2355,7 +2363,17 @@ export function createDemoBridge(): Shell {
         for (const s of shared) emitIntegration(s, '*')
         return shared.map((s) => integrationView(s, 'default')) as T
       }
+      if (!sub && method === 'PATCH') {
+        const v = integrationView(rid!, profile)
+        if (v.state === 'disconnected') fail(`${v.name} isn't connected`)
+        const scope = v.shared || profile === '*' ? '*' : profile
+        if (b.enabled === false) off.add(`${scope}/${rid}`)
+        else off.delete(`${scope}/${rid}`)
+        emitIntegration(rid!, scope)
+        return integrationView(rid!, profile) as T
+      }
       if (method === 'DELETE') {
+        off.delete(`${profile}/${rid}`)
         conns.delete(`${profile}/${rid}`)
         emitIntegration(rid!, profile)
         return integrationView(rid!, profile) as T
@@ -2518,6 +2536,8 @@ export function createDemoBridge(): Shell {
     pasteText: async () => (await navigator.clipboard?.readText().catch(() => '')) ?? '',
     // The demo has no Finder: a picked folder is always the same project.
     pickFolder: async () => '~/code/ttyl',
+    // Files come from the bar's <input type=file> here; a folder is pretend.
+    pickFiles: async (folders) => (folders ? ['/Users/you/code/ttyl'] : null),
     pickFile: async () => '~/code/acme/acme.code-workspace',
     inspectFolder: async (dir) => {
       const known = /\/(ttyl|app|clippy)$/.test(dir.replace(/\/+$/, ''))

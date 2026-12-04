@@ -22,7 +22,7 @@ import {
     TriangleAlert,
 } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion, type Transition, type Variants } from 'motion/react'
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { cn } from './utils.ts'
 import { refSegments, urlLabel, type Refs, type RefTarget } from '../../lib/refs.ts'
@@ -149,19 +149,20 @@ function words(text: string, ctx: Ctx, key: string): React.ReactNode[] {
         if (/^\s+$/.test(token)) {
             return token.includes('\n') ? <br key={`b${key}-${t}`} /> : token
         }
-        ctx.i += 1
-        return (
-            <Word key={`w${ctx.i}`} animate={ctx.i > ctx.from} ink={ctx.ink}>
-                {token}
-            </Word>
-        )
+        return word(ctx, token)
     })
 }
 
+// ttyl: only a word that develops in gets a span of its own. Settled text,
+// like a box's history, is plain text: a span and an effect per word cost
+// more than the markdown when a panel of long replies opens.
 function word(ctx: Ctx, node: React.ReactNode): React.ReactNode {
     ctx.i += 1
+    if (ctx.i <= ctx.from) {
+        return typeof node === 'string' ? node : <React.Fragment key={`w${ctx.i}`}>{node}</React.Fragment>
+    }
     return (
-        <Word key={`w${ctx.i}`} animate={ctx.i > ctx.from} ink={ctx.ink}>
+        <Word key={`w${ctx.i}`} animate ink={ctx.ink}>
             {node}
         </Word>
     )
@@ -319,9 +320,13 @@ function renderPre(el: Element, w: Walk, key: string): React.ReactNode {
         return (
             <React.Fragment key={`l${ctx.i}`}>
                 {n > 0 && '\n'}
-                <Word animate={ctx.i > ctx.from} ink={ctx.ink}>
-                    {line}
-                </Word>
+                {ctx.i > ctx.from ? (
+                    <Word animate ink={ctx.ink}>
+                        {line}
+                    </Word>
+                ) : (
+                    line
+                )}
             </React.Fragment>
         )
     })
@@ -621,11 +626,9 @@ function StreamingResponse({
     // text that is already there on mount, like history, shows at once without animating
     const [initial] = useState(() => (status === 'streaming' ? 0 : text.length))
     const [shown, setShown] = useState(initial)
-    const [initialWords] = useState(() => {
-        const ctx: Ctx = { i: 0, from: Infinity, ink, caret: null, refs, scan: !html, autoCode }
-        renderTree(buildTree(text.slice(0, initial), html, false, false), ctx, true, 0)
-        return ctx.i
-    })
+    // How many words were there on mount: the first render counts them, so
+    // history isn't parsed and walked a second time just for the number.
+    const initialWords = useRef<number | null>(null)
     const count = useRef(wordEnds(text.slice(0, initial), true).length)
     const wait = useRef(0)
     const [run, setRun] = useState(0)
@@ -677,9 +680,15 @@ function StreamingResponse({
     const caretTrack = useRef<CaretTrack>(null)
     const caret = !settled ? <Caret key="caret" ink={ink} reduced={reduced} trackRef={caretTrack} /> : null
 
-    const ctx: Ctx = { i: 0, from: reduced ? Infinity : run ? 0 : initialWords, ink, caret, renderCode, refs, scan: !html, autoCode }
+    const ctx: Ctx = { i: 0, from: reduced ? Infinity : run ? 0 : (initialWords.current ?? Infinity), ink, caret, renderCode, refs, scan: !html, autoCode }
     // GitHub's HTML is only ever history, so it shows whole
-    const content = renderTree(buildTree(html ? text : visible, html, !settled, !!caret && !html), ctx, !streaming, run)
+    // Parsing is the dear part (markdown, then DOMParser): do it again only
+    // when what it reads changes, not on every render of the box around it.
+    const source = html ? text : visible
+    const withCaret = !!caret && !html
+    const tree = useMemo(() => buildTree(source, html, !settled, withCaret), [source, html, settled, withCaret])
+    const content = renderTree(tree, ctx, !streaming, run)
+    initialWords.current ??= ctx.i
 
     const [feedback, setFeedback] = useState<StreamingResponseFeedback>(defaultFeedback)
     const [copied, setCopied] = useState(false)

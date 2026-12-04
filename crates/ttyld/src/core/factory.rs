@@ -672,6 +672,12 @@ impl Core {
         let Some(to_label) = inner.live.get(&to_id).map(Live::label) else {
             return Some(Err("that mate just closed".into()));
         };
+        // Taken before the task lands, which counts as the receiver's activity.
+        let stalled = inner
+            .live
+            .get(&to_id)
+            .filter(|l| l.derived.status == Status::Stalled)
+            .map(|l| now - l.last_activity_at);
         let sent = self
             .hand_over_from(&mut inner, &h, &format!("Handed to {to_label}"))
             .and_then(|()| self.receive_handoff(&mut inner, &h, &to_id, None));
@@ -682,7 +688,10 @@ impl Core {
         // Into its session in the run now, unless it is mid-turn; then the
         // tick does it once the turn ends.
         self.switch_due(Some(&to_id));
-        Some(Ok(None))
+        // Not into a wedged turn's queue, unseen.
+        Some(Ok(
+            stalled.map(|q| self.handoff_to_stalled(&to_id, &to_label, q))
+        ))
     }
 
     /// The sender's side of handoff `h`: its work is answered and waits in
@@ -811,7 +820,7 @@ impl Core {
         if let Some(l) = inner.live.get_mut(to) {
             l.last_user_msg_at = Some(now);
             l.last_activity_at = now;
-            l.nudged = false;
+            l.nudged_at = None;
         }
         Self::audit(
             inner,
@@ -1043,10 +1052,16 @@ impl Core {
         workspace: Option<u32>,
     ) -> Result<Vec<RunView>> {
         let inner = self.lock();
-        let filter = if team_only || workspace.is_some() {
-            format!("WHERE run IN ({})", team_runs(workspace))
-        } else {
-            String::new()
+        let filter = match (team_only, workspace) {
+            (true, w) => format!("WHERE run IN ({})", team_runs(w)),
+            // Any mate's runs in workspace `n`: where the run started, or a
+            // merge card one of its mates filed.
+            (false, Some(n)) => format!(
+                "WHERE run IN (SELECT id FROM runs WHERE workspace = {n}
+                   UNION SELECT g.run FROM merges g JOIN mates m ON m.id = g.mate_id
+                   WHERE g.run IS NOT NULL AND m.workspace = {n})"
+            ),
+            (false, None) => String::new(),
         };
         let mut stmt = inner.db.prepare(&format!(
             "SELECT run, MIN(created_at), MAX(created_at) FROM handoffs {filter}

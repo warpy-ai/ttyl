@@ -10,7 +10,7 @@ for a crash). Under it, what needs you comes first, then what's working, put
 off and done. An ask opens on its own review screen with a sticky Deny /
 Allow bar. Colours come from the Mac's theme table,
 `app/src/lib/themes.json`, which the app bundles: TtylKit's theme engine
-mixes them the way the Mac does (docs/DESIGN.md, "Theming"). Settings ›
+mixes them the way the Mac does (`app/src/lib/theme.ts`). Settings ›
 Appearance picks the theme, Auto, Light or Dark, the accent and the density.
 
 - `TtylKit/` is the core, Foundation only: the session server's types, the
@@ -53,7 +53,7 @@ running Simulator to install it.
    Mac's Tailscale name and the code.
 
 The phone talks to `ttyld` at `http://<mac>.<tailnet>.ts.net:37130`
-(docs/SPEC.md, "Remote access"). Only `*.ts.net` is allowed over plain HTTP,
+(`crates/ttyld/src/remote.rs`). Only `*.ts.net` is allowed over plain HTTP,
 and that traffic stays inside Tailscale's WireGuard tunnel.
 
 ## TestFlight
@@ -85,6 +85,5 @@ key, relay at push.ttyl.sh, session server phase 4), and HTTPS with
 
 The app speaks English and Brazilian Portuguese and follows the phone's
 language (iOS Settings › ttyl › Language picks one for ttyl alone). Strings
-live in `App/Localizable.xcstrings`, keyed by the English text; see
-docs/I18N.md. `python3 scripts/check-i18n.py` fails when a string has no
-pt-BR entry.
+live in `App/Localizable.xcstrings`, keyed by the English text.
+`python3 scripts/check-i18n.py` fails when a string has no pt-BR entry.

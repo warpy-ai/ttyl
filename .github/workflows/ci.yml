@@ -65,6 +65,8 @@ jobs:
               - 'crates/**'
               - 'channel/**'
               - 'profiles/**'
+              - 'app/src/lib/frameHost.ts'
+              - 'ios/TtylKit/Sources/TtylKit/ArtifactFrame.swift'
               - 'site/public/oauth/client.json'
               - 'Cargo.toml'
               - 'Cargo.lock'
@@ -76,7 +78,10 @@ jobs:
               - *ci
               - 'app/*'
               - 'app/src/**'
+              - 'app/src-tauri/src/lib.rs'
               - 'crates/ttyld/src/apps.json'
+              - 'site/src/lib/glyphs.tsx'
+              - 'ios/TtylKit/Sources/TtylKit/Glyphs.swift'
             app-shell:
               - *ci
               - 'app/src-tauri/**'

@@ -11,6 +11,7 @@ import {
   type Attachment,
   type Behavior,
   type Control,
+  type BrowserAnswer,
   type PreviewAnswer,
   type Request,
 } from './protocol.ts'
@@ -28,6 +29,7 @@ interface Reply {
   text?: string
   artifact?: ArtifactAck
   preview?: PreviewAnswer
+  browser?: BrowserAnswer
 }
 
 interface Pending {
@@ -35,6 +37,9 @@ interface Pending {
   reject(err: Error): void
   timer: ReturnType<typeof setTimeout>
 }
+
+/** ttyld gives a browser call up to 30 s per step and a page 15 s to load. */
+const BROWSER_TIMEOUT_MS = 90_000
 
 export class HubClient {
   private ws: WebSocket | null = null
@@ -92,14 +97,21 @@ export class HubClient {
     return preview
   }
 
-  private ask(req: Request): Promise<Reply> {
+  /** Drives the workspace's browser; pages may take a while to load. */
+  async browser(req: Extract<Request, { type: 'browser' }>): Promise<BrowserAnswer> {
+    const { browser } = await this.ask(req, BROWSER_TIMEOUT_MS)
+    if (!browser) throw new Error('ttyld did not answer the browser call')
+    return browser
+  }
+
+  private ask(req: Request, timeoutMs = this.ackTimeoutMs): Promise<Reply> {
     const n = this.nextReq++
     const frame = { ...req, req: n } as ChannelFrame
     return new Promise<Reply>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(n)
         reject(new Error('the ttyl app did not answer; it may not be running'))
-      }, this.ackTimeoutMs)
+      }, timeoutMs)
       this.pending.set(n, { resolve, reject, timer })
       this.send(frame)
     })
@@ -205,6 +217,14 @@ export class HubClient {
         this.pending.delete(frame.req)
         clearTimeout(p.timer)
         p.resolve({ preview: frame.answer })
+        return
+      }
+      case 'browser': {
+        const p = this.pending.get(frame.req)
+        if (!p) return
+        this.pending.delete(frame.req)
+        clearTimeout(p.timer)
+        p.resolve({ browser: { text: frame.text, ...(frame.png_b64 ? { png_b64: frame.png_b64 } : {}) } })
         return
       }
       case 'event':

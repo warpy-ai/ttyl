@@ -2,6 +2,7 @@ import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import { t } from '../lib/i18n/index.ts'
 import { guestIn } from '../lib/roster.ts'
 import type { MateView } from '../lib/types.ts'
+import { WorkingShimmer, phaseOf } from './WorkingShimmer.tsx'
 
 /**
  * A mate's tile (docs/DESIGN.md, "Workspaces"): its clip glyph in its tint
@@ -10,12 +11,14 @@ import type { MateView } from '../lib/types.ts'
  * top-right, the unread dot bottom-right, the Later crescent top-left, and a
  * globe at its foot for a global mate, on a dashed rim where it is a guest
  * of workspace `n`. The mate's badge emoji shows only where `emoji` is on:
- * the hover card and the box header don't repeat it.
+ * the hover card and the box header don't repeat it. Where `shimmer` is set
+ * (the dither cell, in px), a running mate's tile shimmers (WorkingShimmer).
  */
-export function Tile({ mate: c, n, num = false, emoji = true }: { mate: MateView; n?: number; num?: boolean; emoji?: boolean }) {
+export function Tile({ mate: c, n, num = false, emoji = true, shimmer }: { mate: MateView; n?: number; num?: boolean; emoji?: boolean; shimmer?: number }) {
   return (
     <span className="mate-tile" style={{ '--t': tintVar(c.slot) } as React.CSSProperties}>
       <Glyph slot={c.slot} />
+      {shimmer && c.status === 'running' && <WorkingShimmer cell={shimmer} phase={phaseOf(c.number)} />}
       {num && <span className="tile-num">{c.number}</span>}
       <Badge c={c} emoji={emoji ? c.status_emoji : null} />
       {c.status === 'waiting' && c.unread > 0 && <span className="tile-unread" />}

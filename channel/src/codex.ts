@@ -257,10 +257,12 @@ export function createCodex(o: CodexOptions): Backend {
     if (!line) return
     chunks.settle()
     live.step({ kind: 'tool', text: line })
+    if (typeof p.item.id === 'string') live.toolStart?.(p.item.id, line)
   })
 
   o.rpc.on('item/completed', (p: any) => {
     const item = p?.item
+    if (typeof item?.id === 'string') live.toolEnd?.(item.id)
     if (item?.type === 'fileChange') changes.delete(item.id)
     const line = codexItemLine(item)
     if (line) record(o.home, [line])

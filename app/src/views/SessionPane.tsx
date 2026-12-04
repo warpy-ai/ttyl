@@ -1,5 +1,5 @@
 // One mate as a session in the one window: its stream first (the mate's
-// box), then the terminals the session owns as tabs, like a Rex session.
+// box), then the terminals the session owns, picked from one header button.
 // Mates can open tabs too (a dev server in Run, a file in nvim); those
 // never take the keyboard from you, they just show up with a dot.
 
@@ -11,6 +11,7 @@ import { t } from '../lib/i18n/index.ts'
 import { keyIndex, matches } from '../lib/keys.ts'
 import { Box } from './Box.tsx'
 import { TerminalView } from './TerminalView.tsx'
+import { HeaderMenu } from './HeaderMenu.tsx'
 
 export type SessionTab = 'stream' | string
 
@@ -84,9 +85,6 @@ export function SessionPane({ bridge, state, mate, focused, expanded, focusMode 
   const [tab, setTab] = useState<SessionTab>('stream')
   // Tabs a mate opened that you haven't looked at yet.
   const [fresh, setFresh] = useState<Set<string>>(new Set())
-  const [menu, setMenu] = useState(false)
-  const [asking, setAsking] = useState<null | 'run' | 'nvim'>(null)
-  const [draft, setDraft] = useState('')
   const seen = useRef<Set<string> | null>(null)
 
   useEffect(() => {
@@ -112,9 +110,6 @@ export function SessionPane({ bridge, state, mate, focused, expanded, focusMode 
     if (fresh.has(id)) setFresh((f) => new Set([...f].filter((x) => x !== id)))
   }
   const open = async (kind: 'shell' | 'run' | 'nvim', command?: string) => {
-    setMenu(false)
-    setAsking(null)
-    setDraft('')
     await bridge.api('POST', `/v1/mates/${mate.id}/terms`, { kind, ...(command ? { command } : {}) }).catch(() => {})
   }
   const closeTab = (id: string) => void bridge.api('DELETE', `/v1/terms/${id}`).catch(() => {})
@@ -142,55 +137,50 @@ export function SessionPane({ bridge, state, mate, focused, expanded, focusMode 
     return () => window.removeEventListener('keydown', onKey, true)
   })
 
+  // Stream, Terminal and Neovim are one control: a button that shows where
+  // you are, and a short menu of the session's views (the stream, each open
+  // terminal) and what you can open. ⌃Tab still walks them without the menu.
+  const [menu, setMenu] = useState(false)
+  // Run a command… and Neovim… ask in the menu itself before they open.
+  const [asking, setAsking] = useState<null | 'run' | 'nvim'>(null)
+  const [draft, setDraft] = useState('')
+  const setMenuOpen = (o: boolean) => {
+    setMenu(o)
+    if (!o) (setAsking(null), setDraft(''))
+  }
+  const here = terms.find((x) => x.id === tab)
+  const kindName: Record<TermView['kind'], string> = { shell: t('Terminal'), run: t('Run'), nvim: t('Neovim') }
+  const choose = (act: () => void) => () => {
+    setMenuOpen(false)
+    act()
+  }
   const tabs = (
-    <div className="session-tabs" role="tablist" aria-label={t('Session tabs')}>
-      <button role="tab" aria-selected={tab === 'stream'} className={`session-tab${tab === 'stream' ? ' on' : ''}`} onClick={() => pick('stream')}>
-        <KindIcon kind="stream" />
-        <span className="tab-label">{t('Stream')}</span>
-      </button>
-      {terms.map((x) => (
-        <span key={x.id} className={`session-tab${tab === x.id ? ' on' : ''}${x.exited != null ? ' exited' : ''}`}>
-          <button
-            role="tab"
-            aria-selected={tab === x.id}
-            title={`${x.command.join(' ')}\n${x.cwd}${x.opened_by !== 'owner' ? `\n${t('Opened by the mate')}` : ''}`}
-            onClick={() => pick(x.id)}
-          >
-            <KindIcon kind={x.kind} />
-            <span className="mono">{x.title}</span>
-            {fresh.has(x.id) && <span className="tab-dot" aria-label={t('new')} />}
-          </button>
-          <button className="tab-x" aria-label={t('Close {name}', { name: x.title })} title={t('Close (⌘⇧W)')} onClick={() => closeTab(x.id)}>
-            ×
-          </button>
-        </span>
-      ))}
-      <span className="session-add">
-        <button className="icon-btn" title={t('New tab (⌘T for a terminal)')} aria-label={t('New tab')} onClick={() => setMenu((m) => !m)}>
-          +
-        </button>
-        {menu && (
-          <div className="menu session-menu glass" onMouseLeave={() => setMenu(false)}>
-            <button onClick={() => void open('shell')}>
-              <KindIcon kind="shell" /> {t('Terminal')} <kbd className="key">⌘T</kbd>
-            </button>
-            <button onClick={() => (setMenu(false), setAsking('run'))}>
-              <KindIcon kind="run" /> {t('Run a command…')}
-            </button>
-            <button onClick={() => (setMenu(false), setAsking('nvim'))}>
-              <KindIcon kind="nvim" /> {t('Neovim…')}
-            </button>
-          </div>
-        )}
-      </span>
-      {asking && (
+    <HeaderMenu
+      open={menu}
+      setOpen={setMenuOpen}
+      className="session-switch"
+      label={here ? `${kindName[here.kind]}: ${here.title}` : t('Stream')}
+      title={t('Stream, terminals and Neovim (⌃Tab walks them)')}
+      button={
+        <>
+          <KindIcon kind={here ? here.kind : 'stream'} />
+          {fresh.size > 0 && <span className="tab-dot" aria-label={t('new')} />}
+        </>
+      }
+    >
+      {asking ? (
         <form
           className="session-ask"
           onSubmit={(e) => {
             e.preventDefault()
-            void open(asking, draft.trim() || undefined)
+            const command = draft.trim() || undefined
+            if (asking === 'run' && !command) return
+            const kind = asking
+            setMenuOpen(false)
+            void open(kind, command)
           }}
         >
+          <KindIcon kind={asking} />
           <input
             autoFocus
             className="mono"
@@ -198,12 +188,44 @@ export function SessionPane({ bridge, state, mate, focused, expanded, focusMode 
             placeholder={asking === 'run' ? t('bun run dev') : t('a file, or empty for the folder')}
             aria-label={asking === 'run' ? t('Command to run') : t('File to open in Neovim')}
             onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && (e.preventDefault(), setAsking(null))}
-            onBlur={() => setAsking(null)}
           />
         </form>
+      ) : (
+        <>
+      <button role="menuitemradio" aria-checked={tab === 'stream'} onClick={choose(() => pick('stream'))}>
+        <KindIcon kind="stream" /> {t('Stream')}
+      </button>
+      {terms.map((x) => (
+        <button
+          key={x.id}
+          role="menuitemradio"
+          aria-checked={tab === x.id}
+          className={x.exited != null ? 'exited' : undefined}
+          title={`${x.command.join(' ')}\n${x.cwd}${x.opened_by !== 'owner' ? `\n${t('Opened by the mate')}` : ''}`}
+          onClick={choose(() => pick(x.id))}
+        >
+          <KindIcon kind={x.kind} /> <span className="mono">{x.title}</span>
+          {fresh.has(x.id) && <span className="tab-dot" aria-label={t('new')} />}
+        </button>
+      ))}
+      <hr />
+      <button role="menuitem" onClick={choose(() => void open('shell'))}>
+        <KindIcon kind="shell" /> {t('New terminal')} <kbd className="key">⌘T</kbd>
+      </button>
+      <button role="menuitem" onClick={() => setAsking('run')}>
+        <KindIcon kind="run" /> {t('Run a command…')}
+      </button>
+      <button role="menuitem" onClick={() => setAsking('nvim')}>
+        <KindIcon kind="nvim" /> {t('Neovim…')}
+      </button>
+      {here && (
+        <button role="menuitem" onClick={choose(() => closeTab(here.id))}>
+          <span className="menu-ico" aria-hidden>×</span> {t('Close {name}', { name: here.title })} <kbd className="key">⌘⇧W</kbd>
+        </button>
       )}
-    </div>
+        </>
+      )}
+    </HeaderMenu>
   )
 
   // Terminals stay mounted while the stream shows, so their screens keep.

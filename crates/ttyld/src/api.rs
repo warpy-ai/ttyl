@@ -82,7 +82,10 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/routes/proposed", get(proposals))
         .route("/v1/routes/{id}/accept", post(accept_route))
         .route("/v1/plugins", get(plugins).post(add_plugin))
-        .route("/v1/plugins/{name}", delete(remove_plugin))
+        .route(
+            "/v1/plugins/{name}",
+            delete(remove_plugin).patch(set_plugin_enabled),
+        )
         .route("/v1/skills", get(skills).post(add_skills))
         .route("/v1/skills/catalog", get(skill_catalog))
         .route("/v1/skills/preview", post(preview_skills))
@@ -115,7 +118,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/integrations", get(integrations))
         .route(
             "/v1/integrations/{id}",
-            axum::routing::delete(disconnect_integration),
+            axum::routing::delete(disconnect_integration).patch(set_integration_enabled),
         )
         .route("/v1/integrations/{id}/connect", post(connect_integration))
         .route(
@@ -530,6 +533,14 @@ async fn remove_plugin(
 ) -> ApiResult<impl IntoResponse> {
     core.remove_plugin(&name)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn set_plugin_enabled(
+    State(core): State<Arc<Core>>,
+    Path(name): Path<String>,
+    Json(req): Json<ttyl_api::api::SetEnabled>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.set_plugin_enabled(&name, req.enabled)?))
 }
 
 async fn skills(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
@@ -1065,6 +1076,19 @@ async fn disconnect_integration(
     Query(q): Query<ProfileQuery>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.integrations()?.disconnect(&id, q.name())?))
+}
+
+async fn set_integration_enabled(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Query(q): Query<ProfileQuery>,
+    Json(req): Json<ttyl_api::api::SetEnabled>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.integrations()?.set_enabled(
+        &id,
+        q.name(),
+        req.enabled,
+    )?))
 }
 
 async fn set_integration_app(

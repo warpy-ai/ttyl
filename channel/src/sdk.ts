@@ -60,15 +60,18 @@ export interface PluginEntry {
   path: string
 }
 
-/** Reads ttyld's `plugins.json`; nothing when it is absent or broken. */
+/**
+ * Reads ttyld's `plugins.json`: the plugins switched on (an entry without
+ * `enabled` is on). Nothing when it is absent or broken.
+ */
 export function readPlugins(path: string | undefined): PluginEntry[] {
   if (!path || !existsSync(path)) return []
   try {
     const raw = JSON.parse(readFileSync(path, 'utf8')) as { plugins?: unknown }
     if (!Array.isArray(raw.plugins)) return []
     return raw.plugins.flatMap((p) => {
-      const e = p as Partial<PluginEntry>
-      return typeof e.name === 'string' && typeof e.path === 'string' && existsSync(e.path)
+      const e = p as Partial<PluginEntry> & { enabled?: unknown }
+      return typeof e.name === 'string' && typeof e.path === 'string' && e.enabled !== false && existsSync(e.path)
         ? [{ name: e.name, path: e.path }]
         : []
     })
@@ -450,6 +453,11 @@ export function createWorker(o: WorkerOptions): Worker {
     async preview(req) {
       await gate
       return o.hub.preview(req)
+    },
+    async browser(req) {
+      await gate
+      if (!o.hub.browser) throw new Error('the browser is not available here')
+      return o.hub.browser(req)
     },
     send: (f) => o.hub.send(f),
   }

@@ -909,3 +909,45 @@ async fn a_project_search_reads_every_roster_mate_its_memory_and_its_sessions() 
         .unwrap()
         .is_empty());
 }
+
+#[tokio::test]
+async fn recall_fts_uses_unicode61_and_keeps_all_query_words() {
+    let f = fixture();
+    let pm = in_ws(&f.core, "pm", None, 2);
+    subject(
+        &f,
+        "projects/2",
+        "needle.md",
+        "Rare tail term\n\nzebrafishneedle only appears here.",
+    );
+    sync(&f);
+
+    let ddl: String = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'recall_fts'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(
+        ddl.contains("unicode61"),
+        "expected unicode61 in DDL: {ddl}"
+    );
+    assert!(
+        !ddl.contains("porter"),
+        "unexpected porter stemmer in DDL: {ddl}"
+    );
+
+    // 40 distinct query terms with the sole matching token at position 40
+    // guards against rarest-N truncation regressions.
+    let mut terms: Vec<String> = (1..=39).map(|i| format!("fillerword{i}")).collect();
+    terms.push("zebrafishneedle".into());
+    let query = terms.join(" ");
+    let roster = [pm.id.clone()];
+    let hits = crate::core::recall::project_hits(&f.core.lock().db, 2, &roster, &query, 5).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].title, "Rare tail term");
+}

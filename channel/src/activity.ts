@@ -17,8 +17,12 @@
 
 import type { ActivityDraft, Request, SubagentEntry } from './protocol.ts'
 import { AGENT_TOOLS, toolLine } from './subagents.ts'
+import { BUSY_EVERY_MS, workSampler } from './busy.ts'
 
 type ActivityRequest = Extract<Request, { type: 'activity' }>
+type BusyRequest = Extract<Request, { type: 'busy' }>
+/** What the live turn sends ttyld. */
+type LiveRequest = ActivityRequest | BusyRequest
 
 /** Characters kept per entry, and of the draft (its tail). */
 const MAX_TEXT = 4000
@@ -87,9 +91,12 @@ export function partialJsonString(json: string, key: string): string | null {
  * and the reason logged once, rather than every 120 ms. The app replaces a
  * ttyld that doesn't match it (app/src-tauri/src/daemon.rs).
  */
-export function activitySender(hub: { request(r: ActivityRequest): Promise<unknown> }, log: (m: string) => void) {
+export function activitySender(hub: { request(r: LiveRequest): Promise<unknown> }, log: (m: string) => void) {
   let off = false
-  return (f: ActivityRequest) => {
+  return (f: LiveRequest) => {
+    // A ttyld from before `busy` refuses it; that's no reason to stop
+    // showing the turn's steps.
+    if (f.type === 'busy') return void hub.request(f).catch(() => {})
     if (off) return
     hub.request(f).catch((e) => {
       if (off) return
@@ -105,6 +112,17 @@ export interface LiveSink {
   step(...entries: { kind: SubagentEntry['kind']; text: string }[]): void
   /** The text being written now, or null when it landed or went away. */
   draft(d: ActivityDraft | null): void
+  /** A tool call started (`line` says what it runs), for ttyld's watchdog. */
+  toolStart?(id: string, line: string): void
+  /** That tool call ended. */
+  toolEnd?(id: string): void
+}
+
+export interface BusyOptions {
+  /** How often a beat goes out while a tool call is open. */
+  everyMs?: number
+  /** Whether the tools did work since the last call (src/busy.ts). */
+  work?: () => boolean
 }
 
 /**
@@ -112,8 +130,28 @@ export interface LiveSink {
  * message it answers), steps and drafts, `end`. Frames go to `send`, never
  * awaited by the caller. Steps and drafts outside a turn are dropped.
  */
-export function liveTurn(send: (f: ActivityRequest) => void, now: () => number = Date.now, throttleMs = THROTTLE_MS) {
+export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Date.now, throttleMs = THROTTLE_MS, busy: BusyOptions = {}) {
   let turn: string | null = null
+  /** Open tool calls, oldest first, and their beat (src/busy.ts). */
+  const tools = new Map<string, { line: string; since: number }>()
+  let beat: ReturnType<typeof setInterval> | null = null
+  let beaten = false
+  let work = busy.work
+
+  function beatNow() {
+    const [oldest] = tools.values()
+    if (!oldest) return
+    beaten = true
+    send({ type: 'busy', tool: oldest.line, since: oldest.since, working: work!() })
+  }
+
+  function toolsDone() {
+    if (beat) clearInterval(beat)
+    beat = null
+    tools.clear()
+    if (beaten) send({ type: 'busy', tool: null, since: null, working: false })
+    beaten = false
+  }
   let draft: ActivityDraft | null = null
   /** The draft the app last saw ('' for none). */
   let sentDraft = ''
@@ -150,6 +188,7 @@ export function liveTurn(send: (f: ActivityRequest) => void, now: () => number =
       if (!turn) return
       if (timer) clearTimeout(timer)
       timer = null
+      toolsDone()
       send({ type: 'activity', turn, done: true })
       turn = null
       draft = null
@@ -170,6 +209,21 @@ export function liveTurn(send: (f: ActivityRequest) => void, now: () => number =
       draft = d
       if (!d) return flush()
       if (!timer) timer = setTimeout(() => flush(), throttleMs)
+    },
+    toolStart(id: string, line: string) {
+      if (!turn || tools.has(id)) return
+      if (!tools.size) {
+        work ??= workSampler()
+        // The baseline the first beat measures from.
+        work()
+        beat = setInterval(beatNow, busy.everyMs ?? BUSY_EVERY_MS)
+        ;(beat as { unref?: () => void }).unref?.()
+      }
+      tools.set(id, { line: clip(line.trim() || 'a tool', 200), since: now() })
+    },
+    toolEnd(id: string) {
+      if (!tools.delete(id) || tools.size) return
+      toolsDone()
     },
     /** Steps and a cleared draft in one frame, as a whole message lands. */
     land(entries: { kind: SubagentEntry['kind']; text: string }[]) {
@@ -218,8 +272,10 @@ export function chunkedDraft(live: LiveSink) {
  * Follows the mate's Claude Code stream for one turn at a time. `begin`
  * starts a turn, `feed` takes every SDK message, `end` closes the turn.
  */
-export function activityTracker(send: (f: ActivityRequest) => void, now: () => number = Date.now, throttleMs = THROTTLE_MS) {
-  const live = liveTurn(send, now, throttleMs)
+export function activityTracker(send: (f: LiveRequest) => void, now: () => number = Date.now, throttleMs = THROTTLE_MS, busy: BusyOptions = {}) {
+  const live = liveTurn(send, now, throttleMs, busy)
+  /** Tool calls in the message landing now, started once it has. */
+  const pending: [string, string][] = []
   /** The block being streamed: text, thinking, or the reply tool's input. */
   let block: { kind: 'text' | 'thinking'; text: string } | { kind: 'reply'; json: string } | null = null
   /** Calls to ttyl's own tools, whose refusals the mate handles itself. */
@@ -283,17 +339,20 @@ export function activityTracker(send: (f: ActivityRequest) => void, now: () => n
           } else if (b.type === 'tool_use' && typeof b.name === 'string') {
             // A subagent shows as its own chip; here it is one line.
             const line = toolLine(b.name, b.input)
+            if (typeof b.id === 'string') pending.push([b.id, line])
             entries.push({ kind: 'tool', text: AGENT_TOOLS.has(b.name) ? line.replace(/^(Agent|Task)\b/, 'Subagent') : line })
           }
         }
         block = null
         live.land(entries)
+        for (const [id, line] of pending.splice(0)) live.toolStart(id, line)
         return
       }
 
       if (message.type === 'user') {
         const entries: { kind: SubagentEntry['kind']; text: string }[] = []
         for (const b of blocks(message)) {
+          if (b.type === 'tool_result' && typeof b.tool_use_id === 'string') live.toolEnd(b.tool_use_id)
           if (b.type !== 'tool_result' || b.is_error !== true) continue
           if (typeof b.tool_use_id === 'string' && quietIds.has(b.tool_use_id)) continue
           const c = b.content

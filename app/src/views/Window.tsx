@@ -33,6 +33,12 @@ const TITLE_H = 44
 /** The input bar's distance from the bottom, and the gap above it (styles.css, .window-bar). */
 const BAR_BOTTOM = 14
 const BAR_GAP = 10
+/**
+ * The input bar at rest (styles.css, .bar-wrap): the 52px pill, the 6px gap
+ * and 24px rail under it, and 8px below. The boxes end above this and never
+ * move for the bar: more lines, attachments or a strip float over them.
+ */
+const BAR_REST = 90
 const MARGIN = 8
 /** The Inbox column's width (⌘B). */
 const INBOX_W = 248
@@ -52,7 +58,7 @@ export function Window({ shell, sheet }: Props) {
   const [s, setS] = useState<StageState>(stage.get())
   useEffect(() => stage.on(setS), [stage])
   const [target, setTarget] = useTarget(bridge)
-  const huddle = useHuddle(bridge)
+  const huddle = useHuddle(bridge, s.workspace)
   useWindowShortcuts(bridge)
 
   // ⌘1–9 in the bar picks mate N; show its box here too.
@@ -103,11 +109,10 @@ export function Window({ shell, sheet }: Props) {
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
-  // The cards end above the input bar as tall as it is now: with a
-  // permission strip, a note or an error on top, the cards make room
-  // instead of hiding under it.
+  // The bar's live height only bounds the menus over it (`--bar-room`), so
+  // they never run under the title bar; the boxes keep BAR_REST.
   const barRef = useRef<HTMLDivElement>(null)
-  const [barH, setBarH] = useState(56)
+  const [barH, setBarH] = useState(BAR_REST)
   useEffect(() => {
     const el = barRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
@@ -120,7 +125,7 @@ export function Window({ shell, sheet }: Props) {
     x: left,
     y: TITLE_H,
     w: Math.max(MIN_W, view.w - left - MARGIN),
-    h: Math.max(200, view.h - TITLE_H - BAR_BOTTOM - barH - BAR_GAP),
+    h: Math.max(200, view.h - TITLE_H - BAR_BOTTOM - BAR_REST - BAR_GAP),
   }
   // Focus mode: the box attached above the bar, bar-wide.
   const panelW = Math.min(760, area.w)
@@ -185,19 +190,20 @@ export function Window({ shell, sheet }: Props) {
 
   const rects = tiling.rects(area)
   return (
-    <div className="window">
+    <div className={`window${s.focused && !s.sheet ? ' has-focus' : ''}`} style={{ ['--bar-rest' as string]: `${BAR_REST}px` }}>
       <div className="window-title" data-tauri-drag-region>
         <div className="window-lights" data-tauri-drag-region />
+        {/* The sidebar opens on the left, so its switch sits there, after the traffic lights (as in Rex). */}
+        <button className={`icon-btn window-sidebar-btn${inbox ? ' on' : ''}`} title={t('Inbox (⌘B)')} aria-label={t('Inbox')} aria-pressed={inbox} onClick={() => setInbox((v) => !v)}>
+          <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
+            <rect x="1" y="1.5" width="10" height="9" rx="2" />
+            <path d="M4.2 1.5v9" />
+          </svg>
+        </button>
         <div className="window-ws">
           <Workspaces bridge={bridge} state={state} target={target} setTarget={setTarget} active={s.workspace} setActive={stage.setWorkspace} reserve={120} />
         </div>
         <div className="window-title-end" data-tauri-drag-region>
-          <button className={`icon-btn${inbox ? ' on' : ''}`} title={t('Inbox (⌘B)')} aria-label={t('Inbox')} aria-pressed={inbox} onClick={() => setInbox((v) => !v)}>
-            <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
-              <rect x="1" y="1.5" width="10" height="9" rx="2" />
-              <path d="M4.2 1.5v9" />
-            </svg>
-          </button>
           <button className="icon-btn" title={t('Settings')} aria-label={t('Settings')} onClick={() => void bridge.showManage()}>
             <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
               <circle cx="6" cy="6" r="1.8" />

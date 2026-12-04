@@ -369,6 +369,11 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       void focusBar()
     }
     else if (what.kind === 'huddle') void bridge.showHuddle()
+    // Another workspace's merge card doesn't take this one over: its mate
+    // needs you in the badge and the notification.
+    else if (what.kind === 'merge') {
+      if (workspaceOf(what.mate_id) === s.workspace) void bridge.showHuddle()
+    }
     else if (what.kind === 'arrange') void bridge.arrangeBoxes()
     else if (what.kind === 'setup') void bridge.showOnboarding()
     else {
