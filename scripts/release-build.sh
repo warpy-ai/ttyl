@@ -106,6 +106,26 @@ case "$os" in
   # ttyl-worker anyway. --verbose shows what the bundler ran if it fails.
   linux) bundles=deb,appimage verbose=--verbose; export NO_STRIP=true ;;
 esac
+if [ "$os" = linux ]; then
+  # The AppImage bundler runs ldd on every program in the bundle to copy
+  # its libraries, and aborts when ldd fails. On aarch64 ldd fails on the
+  # Bun-compiled ttyl-worker, which needs nothing but the system's libc.
+  # This ldd answers "no libraries" for the worker and is ldd otherwise.
+  shim=$(mktemp -d)
+  real_ldd=$(command -v ldd)
+  cat > "$shim/ldd" <<EOF
+#!/bin/sh
+"$real_ldd" "\$@" && exit 0
+code=\$?
+case "\$*" in
+  *ttyl-worker*) echo "release-build: ldd failed on \$* (\$code); bundling no libraries for it" >&2; exit 0 ;;
+esac
+exit \$code
+EOF
+  chmod +x "$shim/ldd"
+  PATH="$shim:$PATH"
+  export PATH
+fi
 # shellcheck disable=SC2086
 sh "$here/tauri.sh" build --target "$target" --bundles "$bundles" --config "$overlay" $verbose
 
