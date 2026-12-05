@@ -346,6 +346,11 @@ impl Terms {
                                 asked = left.is_some();
                                 left.unwrap_or(n)
                             };
+                            // The read was ConPTY's question and nothing else.
+                            #[cfg(windows)]
+                            if n == 0 {
+                                continue;
+                            }
                             let chunk: Arc<[u8]> = Arc::from(&buf[..n]);
                             push_back(&mut term.scrollback.lock().unwrap(), &chunk);
                             let _ = term.out.send(chunk);
