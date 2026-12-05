@@ -1,6 +1,7 @@
 //! First-run checks for ttyl, shared by the desktop app's onboarding and
 //! `ttyl doctor`: which tools are installed (Claude Code), the ttyld
-//! launch agent, and whether Claude Code reports a sign-in.
+//! service (a launchd agent, or a systemd user unit on Linux), and whether
+//! Claude Code reports a sign-in.
 //!
 //! ttyl never handles Claude credentials (docs/SPEC.md, rule 2). Sign-in
 //! status comes from `claude auth status`, which is Claude Code describing
@@ -19,6 +20,7 @@ use serde::Serialize;
 
 mod coding;
 pub use coding::*;
+mod systemd;
 
 /// The launchd label for ttyld.
 pub const AGENT_LABEL: &str = "ai.warpy.ttyl.ttyld";
@@ -50,6 +52,8 @@ const EXTRA_DIRS: &[&str] = &[
 pub struct Env {
     pub home: PathBuf,
     pub path: Option<OsString>,
+    /// What keeps ttyld running.
+    pub manager: Manager,
 }
 
 impl Env {
@@ -59,6 +63,7 @@ impl Env {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("/tmp")),
             path: std::env::var_os("PATH"),
+            manager: Manager::for_os(std::env::consts::OS),
         }
     }
 
@@ -449,6 +454,103 @@ fn launchctl(env: &Env, args: &[&str]) -> Option<Output> {
     env.run(Path::new("/bin/launchctl"), args, Duration::from_secs(15))
 }
 
+/// What starts ttyld and restarts it when it fails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Manager {
+    /// A launchd agent in `~/Library/LaunchAgents`, started at login.
+    Launchd,
+    /// A systemd user unit in `~/.config/systemd/user`, started at boot
+    /// once lingering is on.
+    Systemd,
+}
+
+const NOT_RUNNING: &str = "Installed but not running.";
+
+impl Manager {
+    /// systemd on Linux; launchd on macOS and, as before, everywhere else.
+    fn for_os(os: &str) -> Self {
+        match os {
+            "linux" => Self::Systemd,
+            _ => Self::Launchd,
+        }
+    }
+
+    /// Where the service is defined.
+    pub fn file(self, home: &Path) -> PathBuf {
+        match self {
+            Self::Launchd => agent_plist_path(home),
+            Self::Systemd => systemd::unit_path(home),
+        }
+    }
+
+    /// A service that runs `program` with `path_env` as its `PATH`.
+    fn definition(
+        self,
+        program: &Path,
+        path_env: &str,
+        claude: Option<&Path>,
+        log: &Path,
+    ) -> String {
+        match self {
+            Self::Launchd => agent_plist(program, path_env, claude, log),
+            Self::Systemd => systemd::unit(program, path_env, claude, log),
+        }
+    }
+
+    /// Whether `definition` runs `program`.
+    fn runs(self, definition: &str, program: &Path) -> bool {
+        match self {
+            Self::Launchd => {
+                agent_program(definition).as_deref() == Some(&program.display().to_string())
+            }
+            Self::Systemd => systemd::runs(definition, program),
+        }
+    }
+
+    /// Whether ttyld is up as the manager sees it, or why not. `None` when
+    /// the manager doesn't answer.
+    fn up(self, env: &Env) -> Option<Result<(), &'static str>> {
+        match self {
+            Self::Launchd => {
+                let u = uid(env)?;
+                let out = launchctl(env, &["print", &format!("gui/{u}/{AGENT_LABEL}")])?;
+                Some(if out.success {
+                    Ok(())
+                } else {
+                    Err(NOT_RUNNING)
+                })
+            }
+            Self::Systemd => systemd::up(env),
+        }
+    }
+
+    /// (Re)loads the service just written to `file` and starts it.
+    fn load(self, env: &Env, file: &Path, running: Option<u32>) -> Result<(), String> {
+        match self {
+            Self::Launchd => launchd_load(env, file, running),
+            Self::Systemd => systemd::load(env, running),
+        }
+    }
+
+    /// Starts ttyld unless it's running; with `restart`, replaces the one
+    /// that is.
+    fn start(self, env: &Env, restart: bool) -> bool {
+        match self {
+            Self::Launchd => {
+                let Some(u) = uid(env) else { return false };
+                let service = format!("gui/{u}/{AGENT_LABEL}");
+                let args: &[&str] = if restart {
+                    &["kickstart", "-k", &service]
+                } else {
+                    &["kickstart", &service]
+                };
+                launchctl(env, args).is_some_and(|o| o.success)
+            }
+            Self::Systemd => systemd::start(env, restart),
+        }
+    }
+}
+
 /// Is the agent installed, pointing at this copy of ttyld, and loaded?
 pub fn check_agent(env: &Env, ttyld: Option<&Path>) -> Check {
     let mut c = Check::new("ttyld", State::Ok);
@@ -464,25 +566,21 @@ pub fn check_agent(env: &Env, ttyld: Option<&Path>) -> Check {
         return c;
     };
     c.path = Some(program.display().to_string());
-    let plist = agent_plist_path(&env.home);
-    let Ok(text) = std::fs::read_to_string(&plist) else {
+    let Ok(text) = std::fs::read_to_string(env.manager.file(&env.home)) else {
         c.state = State::Missing;
         c.detail = Some("Not set to start at login yet.".into());
         return c;
     };
-    if agent_program(&text).as_deref() != Some(&program.display().to_string()) {
+    if !env.manager.runs(&text, program) {
         c.state = State::Problem;
         c.detail = Some("Set up for an older copy of ttyl. Setting it up again fixes it.".into());
         return c;
     }
-    let loaded = uid(env)
-        .and_then(|u| launchctl(env, &["print", &format!("gui/{u}/{AGENT_LABEL}")]))
-        .map(|o| o.success);
-    match loaded {
-        Some(true) => {}
-        Some(false) => {
+    match env.manager.up(env) {
+        Some(Ok(())) => {}
+        Some(Err(why)) => {
             c.state = State::Problem;
-            c.detail = Some("Installed but not running.".into());
+            c.detail = Some(why.into());
         }
         None => c.state = State::Unknown,
     }
@@ -512,10 +610,10 @@ fn stop_process(env: &Env, pid: u32) {
     }
 }
 
-/// Writes the agent and (re)loads it with launchctl. `running` is the pid
-/// of the ttyld answering now, if any: once the service is unloaded it can
-/// only be one the app started itself, and it is stopped so launchd's
-/// ttyld can take the socket.
+/// Writes the service and (re)loads it with launchctl or systemctl.
+/// `running` is the pid of the ttyld answering now, if any: once the
+/// service is unloaded it can only be one the app started itself, and it
+/// is stopped so the service's ttyld can take the socket.
 pub fn install_agent(
     env: &Env,
     program: &Path,
@@ -525,16 +623,22 @@ pub fn install_agent(
     if cfg!(windows) {
         return Err(NO_SERVICE.into());
     }
-    let plist = agent_plist_path(&env.home);
-    if let Some(dir) = plist.parent() {
+    let file = env.manager.file(&env.home);
+    if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     if let Some(dir) = log.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
     let claude = env.find("claude");
-    let text = agent_plist(program, &env.search_path(), claude.as_deref(), log);
-    std::fs::write(&plist, text).map_err(|e| e.to_string())?;
+    let text = env
+        .manager
+        .definition(program, &env.search_path(), claude.as_deref(), log);
+    std::fs::write(&file, text).map_err(|e| e.to_string())?;
+    env.manager.load(env, &file, running)
+}
+
+fn launchd_load(env: &Env, plist: &Path, running: Option<u32>) -> Result<(), String> {
     let u = uid(env).ok_or("couldn't read your user id")?;
     let domain = format!("gui/{u}");
     let service = format!("{domain}/{AGENT_LABEL}");
@@ -560,47 +664,41 @@ pub fn install_agent(
     Ok(())
 }
 
-/// Whether the launch agent is installed (launchd starts ttyld).
+/// Whether the service is installed (launchd or systemd starts ttyld).
 pub fn agent_installed(env: &Env) -> bool {
-    agent_plist_path(&env.home).is_file()
+    env.manager.file(&env.home).is_file()
 }
 
 /// Replaces a running ttyld that is older than the app with `program`.
-/// With the launch agent installed, it is pointed at `program` (if it ran
-/// another copy) and restarted by launchd; otherwise the old process is
-/// stopped and the caller starts the new one. Returns whether launchd
-/// owns the restart.
+/// With the service installed, it is pointed at `program` (if it ran
+/// another copy) and restarted by its manager; otherwise the old process
+/// is stopped and the caller starts the new one. Returns whether the
+/// manager owns the restart.
 pub fn replace_ttyld(env: &Env, program: Option<&Path>, log: &Path, pid: Option<u32>) -> bool {
-    if agent_plist_path(&env.home).is_file() {
-        // The old ttyld may not be launchd's: one the app started before the
-        // agent was installed, or left over from an earlier load of it. It
-        // keeps the socket, so launchd's restarts fail ("already running")
-        // until it is stopped too.
+    let file = env.manager.file(&env.home);
+    if file.is_file() {
+        // The old ttyld may not be the service's: one the app started before
+        // the service was installed, or left over from an earlier load of
+        // it. It keeps the socket, so the service's restarts fail ("already
+        // running") until it is stopped too.
         if let Some(pid) = pid {
             stop_process(env, pid);
         }
-        let current = std::fs::read_to_string(agent_plist_path(&env.home))
-            .ok()
-            .and_then(|t| agent_program(&t));
-        if let Some(p) = program.filter(|p| current.as_deref() != Some(&p.display().to_string())) {
+        let current = std::fs::read_to_string(&file).ok();
+        if let Some(p) =
+            program.filter(|p| !current.as_ref().is_some_and(|t| env.manager.runs(t, p)))
+        {
             if install_agent(env, p, log, None).is_ok() {
                 return true;
             }
         }
-        if let Some(u) = uid(env) {
-            let service = format!("gui/{u}/{AGENT_LABEL}");
-            // When the old ttyld was launchd's, KeepAlive has already
-            // respawned it from the new binary. `-k` would kill that fresh
-            // one, and launchd throttles a job that ran under 10 s, so the
-            // app sat on "Can't reach ttyld" for 10 s after every update.
-            // Plain kickstart only starts it if nothing is running.
-            let args: &[&str] = match pid {
-                Some(_) => &["kickstart", &service],
-                None => &["kickstart", "-k", &service],
-            };
-            if launchctl(env, args).is_some_and(|o| o.success) {
-                return true;
-            }
+        // When the old ttyld was launchd's, KeepAlive has already respawned
+        // it from the new binary. `-k` would kill that fresh one, and
+        // launchd throttles a job that ran under 10 s, so the app sat on
+        // "Can't reach ttyld" for 10 s after every update. A plain start
+        // only starts it if nothing is running.
+        if env.manager.start(env, pid.is_none()) {
+            return true;
         }
     }
     match pid {
@@ -623,13 +721,9 @@ pub fn replace_ttyld(env: &Env, program: Option<&Path>, log: &Path, pid: Option<
     false
 }
 
-/// Asks launchd to start ttyld now, if the agent is installed.
+/// Asks the service manager to start ttyld now, if the service is installed.
 pub fn kickstart_agent(env: &Env) -> bool {
-    if !agent_plist_path(&env.home).is_file() {
-        return false;
-    }
-    let Some(u) = uid(env) else { return false };
-    launchctl(env, &["kickstart", &format!("gui/{u}/{AGENT_LABEL}")]).is_some_and(|o| o.success)
+    agent_installed(env) && env.manager.start(env, false)
 }
 
 // ---- onboarding state -----------------------------------------------------
@@ -688,6 +782,7 @@ mod tests {
         Env {
             home: home.to_path_buf(),
             path: Some(OsString::from("/nonexistent")),
+            manager: Manager::Launchd,
         }
     }
 
@@ -806,6 +901,139 @@ mod tests {
         .unwrap();
         assert_eq!(check_agent(&env, Some(&bin)).state, State::Problem);
         assert_eq!(find_ttyld(&env, Some(&t.path().join("app"))), Some(bin));
+    }
+
+    #[test]
+    fn linux_uses_a_systemd_user_unit_and_macos_a_launch_agent() {
+        assert_eq!(Manager::for_os("linux"), Manager::Systemd);
+        assert_eq!(Manager::for_os("macos"), Manager::Launchd);
+        let home = Path::new("/home/me");
+        assert_eq!(
+            Manager::Systemd.file(home),
+            Path::new("/home/me/.config/systemd/user/ttyld.service")
+        );
+        assert_eq!(
+            Manager::Launchd.file(home),
+            Path::new("/home/me/Library/LaunchAgents/ai.warpy.ttyl.ttyld.plist")
+        );
+    }
+
+    /// A home with fake `systemctl` and `loginctl` that log each call to
+    /// the returned file. `systemctl` succeeds, `loginctl show-user` says
+    /// `linger`.
+    #[cfg(unix)]
+    fn fake_systemd(home: &Path, linger: &str) -> (Env, PathBuf) {
+        let calls = home.join("calls");
+        let bin = home.join(".local/bin");
+        let log = |name: &str| format!("echo \"{name} $*\" >> '{}'", calls.display());
+        exe(
+            &bin,
+            "systemctl",
+            &format!(
+                "{}\n[ \"$2\" = is-active ] && echo active\nexit 0",
+                log("systemctl")
+            ),
+        );
+        exe(
+            &bin,
+            "loginctl",
+            &format!("{}\necho {linger}", log("loginctl")),
+        );
+        let env = Env {
+            manager: Manager::Systemd,
+            ..env_at(home)
+        };
+        (env, calls)
+    }
+
+    #[cfg(unix)]
+    fn calls(file: &Path) -> Vec<String> {
+        let text = std::fs::read_to_string(file).unwrap_or_default();
+        text.lines().map(str::to_owned).collect()
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn systemd_unit_is_written_enabled_checked_and_restarted() {
+        let t = tempfile::tempdir().unwrap();
+        let (env, log_file) = fake_systemd(t.path(), "yes");
+        let u = uid(&env).unwrap();
+        // A space, a specifier and a variable, which the unit must escape.
+        let bin = Path::new("/opt/my ttyl/100%/$HOME/ttyld");
+        let log = t.path().join("data/ttyld.log");
+        assert_eq!(check_agent(&env, Some(bin)).state, State::Missing);
+        install_agent(&env, bin, &log, None).unwrap();
+        let unit =
+            std::fs::read_to_string(t.path().join(".config/systemd/user/ttyld.service")).unwrap();
+        assert!(unit.contains("ExecStart=\"/opt/my ttyl/100%%/$$HOME/ttyld\"\n"));
+        assert!(unit.contains(&format!("Environment=\"PATH={}\"\n", env.search_path())));
+        assert!(unit.contains("Restart=on-failure\n"));
+        assert!(unit.contains("KillMode=process\n"));
+        assert!(unit.contains(&format!("StandardOutput=append:{}\n", log.display())));
+        assert!(unit.contains("WantedBy=default.target\n"));
+        assert_eq!(
+            calls(&log_file),
+            [
+                "systemctl --user daemon-reload".to_owned(),
+                "systemctl --user stop ttyld.service".to_owned(),
+                "systemctl --user enable --now ttyld.service".to_owned(),
+                format!("loginctl enable-linger {u}"),
+            ]
+        );
+        std::fs::remove_file(&log_file).unwrap();
+
+        assert_eq!(check_agent(&env, Some(bin)).state, State::Ok);
+        assert!(kickstart_agent(&env));
+        // ttyld's pid unknown: systemd restarts it. Known (and stopped):
+        // systemd only starts it.
+        assert!(replace_ttyld(&env, Some(bin), &log, None));
+        assert_eq!(
+            calls(&log_file),
+            [
+                "systemctl --user is-active ttyld.service".to_owned(),
+                format!("loginctl show-user {u} --property=Linger --value"),
+                "systemctl --user start ttyld.service".to_owned(),
+                "systemctl --user restart ttyld.service".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn systemd_check_spots_an_older_copy_and_no_lingering() {
+        let t = tempfile::tempdir().unwrap();
+        let (env, log_file) = fake_systemd(t.path(), "no");
+        let log = t.path().join("ttyld.log");
+        let (old, new) = (Path::new("/old/ttyld"), Path::new("/new/ttyld"));
+        install_agent(&env, old, &log, None).unwrap();
+        assert_eq!(check_agent(&env, Some(new)).state, State::Problem);
+        let c = check_agent(&env, Some(old));
+        assert_eq!(c.state, State::Problem);
+        assert!(c.detail.unwrap().contains("loginctl enable-linger"));
+        // Replacing it with another copy rewrites the unit.
+        std::fs::remove_file(&log_file).unwrap();
+        assert!(replace_ttyld(&env, Some(new), &log, None));
+        assert_eq!(calls(&log_file)[0], "systemctl --user daemon-reload");
+        assert!(std::fs::read_to_string(Manager::Systemd.file(t.path()))
+            .unwrap()
+            .contains("ExecStart=\"/new/ttyld\"\n"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn systemd_refusals_reach_the_person() {
+        let t = tempfile::tempdir().unwrap();
+        exe(
+            &t.path().join(".local/bin"),
+            "systemctl",
+            "echo 'Failed to connect to bus: No medium found' >&2; exit 1",
+        );
+        let env = Env {
+            manager: Manager::Systemd,
+            ..env_at(t.path())
+        };
+        let err = install_agent(&env, Path::new("/x/ttyld"), &t.path().join("l"), None);
+        assert!(err.unwrap_err().contains("Failed to connect to bus"));
     }
 
     #[test]

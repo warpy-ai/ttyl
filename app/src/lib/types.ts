@@ -541,6 +541,8 @@ export interface SetPr {
 
 /** Which of a set to merge when only some are green. */
 export type MergeScope = 'all' | 'green' | 'wait'
+/** How GitHub merges (`MergeMethod` in crates/ttyl-api/src/api.rs); a merge commit by default. */
+export type MergeMethod = 'merge' | 'squash' | 'rebase'
 
 
 /** One chain of handoffs, oldest step first. */
