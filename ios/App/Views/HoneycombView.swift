@@ -29,7 +29,7 @@ struct HoneycombView: View {
     private let base: CGFloat = 46
     private let falloff: Double = 172
     /// The dither cell, in points.
-    private let cell: Float = 3
+    private let cell = Theme.ditherCell
 
     /// Only asks and working mates move; with none of them the comb holds still.
     private var animate: Bool {
@@ -58,7 +58,7 @@ struct HoneycombView: View {
         let cells = Honeycomb.cells(Self.filled(mates.count))
         let shown = appeared && !launchCovered
         GeometryReader { geo in
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animate)) { ctx in
+            TimelineView(.animation(minimumInterval: 1 / Theme.ditherFPS, paused: !animate)) { ctx in
                 let time = animate ? ctx.date.timeIntervalSinceReferenceDate : 0
                 let placed = place(cells, in: geo.size)
                 ZStack {
