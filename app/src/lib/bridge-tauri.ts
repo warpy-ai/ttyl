@@ -7,6 +7,7 @@ import type { SpeechEvent } from './speech.ts'
 import type { StreamEvent } from './types.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent } from './voice.ts'
+import { replayAccelerator } from './menuKey.ts'
 
 function sub<T>(event: string, cb: (payload: T) => void): () => void {
   let off: (() => void) | null = null
@@ -22,6 +23,8 @@ function sub<T>(event: string, cb: (payload: T) => void): () => void {
 }
 
 export function createTauriBridge(): Shell {
+  // Menu bar items replay their shortcut here (lib/menuKey.ts).
+  sub<string>('ttyl://menu-key', (accel) => void replayAccelerator(accel))
   return {
     demo: false,
     api: (method, path, body) => invoke('api', { method, path, body: body ?? null }),

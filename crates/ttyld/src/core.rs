@@ -161,6 +161,8 @@ struct Live {
     /// A turn ended since its artifacts folder was last published
     /// (core/artifacts.rs).
     turn_ended: bool,
+    /// Bytes of the draft clients last got whole (core/activity.rs).
+    draft_whole: usize,
     /// Inbox state (core/attention.rs).
     inbox: attention::Inbox,
     /// Since when its session has been stopped for being idle (core/sleep.rs).
@@ -203,6 +205,7 @@ impl Live {
             subagents: Vec::new(),
             turns: Vec::new(),
             turn_ended: false,
+            draft_whole: 0,
             inbox: attention::Inbox::default(),
             asleep: None,
             wrap_up: None,

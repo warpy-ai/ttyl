@@ -24,9 +24,8 @@ type BusyRequest = Extract<Request, { type: 'busy' }>
 /** What the live turn sends ttyld. */
 type LiveRequest = ActivityRequest | BusyRequest
 
-/** Characters kept per entry, and of the draft (its tail). */
+/** Characters kept per entry. The draft goes whole: the app only ever appends to it. */
 const MAX_TEXT = 4000
-const MAX_DRAFT = 4000
 export const THROTTLE_MS = 120
 
 /** ttyl's own tools: the reply lands as a message, the rest are bookkeeping. */
@@ -36,7 +35,6 @@ const REPLY_TOOLS = /^mcp__ttyl__reply$/
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
-const tail = (s: string, n: number) => (s.length > n ? `…${s.slice(s.length - n + 1)}` : s)
 
 function blocks(message: Record<string, unknown>): Record<string, unknown>[] {
   const content = isRecord(message.message) ? message.message.content : undefined
@@ -168,7 +166,7 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
     if (!entries.length && !changed) return
     const frame: ActivityRequest = { type: 'activity', turn }
     if (entries.length) frame.entries = entries
-    if (changed) frame.draft = key ? { kind: draft!.kind, text: tail(draft!.text, MAX_DRAFT) } : null
+    if (changed) frame.draft = key ? { kind: draft!.kind, text: draft!.text } : null
     sentDraft = key
     send(frame)
   }

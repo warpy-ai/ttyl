@@ -73,8 +73,6 @@ button { font: inherit; color: inherit; }
 .tab.lifted { cursor: grabbing; z-index: 1; color: var(--text); background: var(--fill-soft); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); }
 .tab.on { --under: var(--raised); color: var(--text); }
 .tab.error { animation: shake 360ms var(--ease) 1; }
-.tab-num { font: 500 11px var(--mono); color: var(--faint); min-width: 7px; }
-.tab.on .tab-num { color: var(--text-dim); }
 .tab-name { all: unset; font-weight: 500; font-size: 13px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
 .tab-name:focus-visible { box-shadow: 0 0 0 2px var(--accent-ring); border-radius: 4px; }
 .tab.empty .tab-name { color: var(--faint); }
@@ -193,7 +191,6 @@ button { font: inherit; color: inherit; }
 /* The workspaces folded into "…": number, stack, name and "needs you". */
 .menu.ws-folded { --under: var(--solid); min-width: 270px; }
 .menu.ws-folded button { display: flex; align-items: center; gap: 8px; }
-.menu.ws-folded .tab-num { min-width: 12px; }
 .menu.ws-folded .stack .mate-tile + .mate-tile { margin-left: -7px; }
 .menu.ws-folded kbd.needs { margin-left: auto; padding: 2px 4px; border-radius: 4px; background: var(--fill-soft); font: 500 10.5px/1 var(--mono); color: var(--ask); }
 .menu.ws-folded .foot { margin-top: 4px; padding: 6px 10px 4px; border-top: 0.7px solid var(--edge); color: var(--faint); font-size: 11px; }
