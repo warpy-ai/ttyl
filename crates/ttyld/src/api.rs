@@ -842,14 +842,23 @@ async fn delete_profile(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn routines(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.routines()?))
+#[derive(Debug, Deserialize)]
+struct RoutinesQuery {
+    workspace: Option<u32>,
+}
+
+async fn routines(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<RoutinesQuery>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.routines_in(q.workspace)?))
 }
 
 async fn create_routine(
     State(core): State<Arc<Core>>,
-    Json(req): Json<CreateRoutine>,
+    req: Result<Json<CreateRoutine>, axum::extract::rejection::JsonRejection>,
 ) -> ApiResult<impl IntoResponse> {
+    let Json(req) = req.map_err(|e| CoreError::BadRequest(e.body_text()))?;
     Ok((StatusCode::CREATED, Json(core.create_routine(req)?)))
 }
 

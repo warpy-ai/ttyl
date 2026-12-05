@@ -1224,7 +1224,7 @@ impl Core {
         };
         if let (Some(old), Some(new)) = (&old, &name) {
             if old != new {
-                self.routines_follow_rename(inner, id, old, new, ws);
+                self.routines_follow_rename(inner, old, new, ws);
             }
         }
         let _ = inner.db.execute(

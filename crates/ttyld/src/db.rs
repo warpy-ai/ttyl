@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS routines (
     id            TEXT PRIMARY KEY,
     mate          TEXT NOT NULL,
     profile       TEXT NOT NULL,
+    workspace     INTEGER NOT NULL,
     schedule      TEXT NOT NULL,
     prompt        TEXT NOT NULL,
     enabled       INTEGER NOT NULL DEFAULT 1,
@@ -591,6 +592,60 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
             }
         }
     }
+    migrate_routines_workspace(conn)?;
     conn.execute_batch(RECALL_STALE)?;
     crate::core::sessions::backfill(conn)
+}
+
+/// Migrates unscoped routines (from before `routines.workspace` was NOT NULL):
+/// each row with `workspace IS NULL` moves to the workspace of the
+/// lowest-numbered open mate with its name, or workspace 1 when none is open.
+/// The table is then rebuilt with `workspace INTEGER NOT NULL`. Idempotent: a
+/// table whose `workspace` column is already `NOT NULL` is left alone.
+pub(crate) fn migrate_routines_workspace(conn: &Connection) -> rusqlite::Result<()> {
+    let not_null = conn
+        .prepare("PRAGMA table_info(routines)")?
+        .query_map([], |r| Ok((r.get::<_, String>(1)?, r.get::<_, i64>(3)?)))?
+        .filter_map(|r| r.ok())
+        .find(|(name, _)| name == "workspace")
+        .is_some_and(|(_, nn)| nn != 0);
+    if not_null {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(
+        "UPDATE routines
+         SET workspace = COALESCE(
+             (SELECT workspace FROM mates
+              WHERE closed_at IS NULL AND name = routines.mate
+              ORDER BY number ASC
+              LIMIT 1),
+             1
+         )
+         WHERE workspace IS NULL;
+         CREATE TABLE routines_new (
+             id            TEXT PRIMARY KEY,
+             mate          TEXT NOT NULL,
+             profile       TEXT NOT NULL,
+             workspace     INTEGER NOT NULL,
+             schedule      TEXT NOT NULL,
+             prompt        TEXT NOT NULL,
+             enabled       INTEGER NOT NULL DEFAULT 1,
+             created_at    INTEGER NOT NULL,
+             next_run_at   INTEGER,
+             last_run_at   INTEGER,
+             last_result   TEXT
+         );
+         INSERT INTO routines_new (
+             id, mate, profile, workspace, schedule, prompt, enabled,
+             created_at, next_run_at, last_run_at, last_result
+         )
+         SELECT
+             id, mate, profile, workspace, schedule, prompt, enabled,
+             created_at, next_run_at, last_run_at, last_result
+         FROM routines;
+         DROP TABLE routines;
+         ALTER TABLE routines_new RENAME TO routines;",
+    )?;
+    tx.commit()
 }
