@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { closeDangling, guessLanguage, languageName, prismLanguage, toHtml } from './markdown.ts'
+import { closeDangling, guessLanguage, languageName, prismLanguage, streamBlocks, toHtml } from './markdown.ts'
 import { StreamingResponse } from '../components/rare/streaming-response.tsx'
 import type { Refs } from './refs.ts'
 
@@ -148,4 +148,44 @@ test('#N in bold, lists and ranges link; in code it stays code', () => {
   const out = render('- **#880, #881:** ready, see #868–#878 and #887/#888.\n\nRun `gh pr view #882`.\n\n```\n#883\n```', { refs })
   for (const n of [880, 881, 868, 878, 887, 888]) expect(out).toContain(`title="#${n}"`)
   for (const n of [882, 883]) expect(out).not.toContain(`title="#${n}"`)
+})
+
+test('a streaming reply splits at blank lines that close every block', () => {
+  expect(streamBlocks('one\n\ntwo\nmore\n\n# three')).toEqual(['one\n\n', 'two\nmore\n\n', '# three'])
+  // a list and an item's indented lines stay together across blank lines
+  expect(streamBlocks('- a\n\n- b\n\n  b2\n\nafter')).toEqual(['- a\n\n- b\n\n  b2\n\n', 'after'])
+  // a fence is one piece, blank lines and all
+  expect(streamBlocks('x\n\n```ts\na\n\nb\n```\n\ny')).toEqual(['x\n\n', '```ts\na\n\nb\n```\n\n', 'y'])
+  // an open fence keeps everything after it
+  expect(streamBlocks('x\n\n~~~\na\n\n# not a heading')).toEqual(['x\n\n', '~~~\na\n\n# not a heading'])
+  // "```a``` b" is a code span, not a fence
+  expect(streamBlocks('```a``` b\n\nc')).toEqual(['```a``` b\n\n', 'c'])
+  // link definitions and raw HTML can tie blocks together
+  expect(streamBlocks('see [a]\n\n[a]: https://x.dev')).toBeNull()
+  expect(streamBlocks('<details>\n\nbody\n\n</details>')).toBeNull()
+})
+
+test('the pieces render as the whole does', () => {
+  const flat = (h: string) => h.replace(/>\s+</g, '><').trim()
+  const samples = [
+    '## Step 1\n\nThe **resolver** waits.\n\n- one `a`\n- two\n\n```ts\nconst a = 1\n\nconst b = 2\n```\n\nDone.',
+    '1. a\n\n2. b\n\n   more of b\n\n3. c\n\ntext',
+    '> quote\n\n> another\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n---\n\nTitle\n===\n\n    indented code\n\n    more',
+    '- [x] done\n- [ ] open\n\n> [!NOTE]\n> a note\n\n~~old~~ *new*',
+  ]
+  for (const md of samples) {
+    const pieces = streamBlocks(md)!
+    expect(pieces.length).toBeGreaterThan(1)
+    expect(pieces.join('')).toBe(md)
+    expect(flat(pieces.map((p) => toHtml(p)).join(''))).toBe(flat(toHtml(md)))
+  }
+})
+
+test('a streamed reply renders its pieces as the whole', () => {
+  const md = 'Intro with #12.\n\n- a\n- b\n\n```ts\nconst a = 1\n```\n\nEnd **bold**.'
+  const out = render(md, { refs })
+  expect(out).toContain('title="#12"')
+  expect(out).toContain('<ul><li>a</li><li>b</li></ul>')
+  expect(out).toContain('const a = 1')
+  expect(out).toContain('<strong>bold</strong>')
 })

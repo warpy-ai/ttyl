@@ -26,7 +26,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 
 import { cn } from './utils.ts'
 import { refSegments, urlLabel, type Refs, type RefTarget } from '../../lib/refs.ts'
-import { alertOf, BLOCKISH, DROP, imageAllowed, KEEP, parseHtml, preLanguage, safeHref, takeAlert, toHtml, type AlertKind } from '../../lib/markdown.ts'
+import { alertOf, BLOCKISH, DROP, imageAllowed, KEEP, parseHtml, preLanguage, safeHref, streamBlocks, takeAlert, toHtml, type AlertKind } from '../../lib/markdown.ts'
 
 export type StreamingResponseStatus = 'streaming' | 'done' | 'stopped'
 export type StreamingResponseFeedback = 'up' | 'down' | null
@@ -470,6 +470,50 @@ function renderTree(root: HTMLElement, ctx: Ctx, final: boolean, run: number): R
     return out
 }
 
+type BlockProps = {
+    text: string
+    /** The last piece, still growing: what's open in it closes at its end. */
+    open: boolean
+    final: boolean
+    caret: React.ReactNode
+    /** On screen when the reply mounted, so the words there now don't develop in. */
+    history: boolean
+    reduced: boolean
+    ink?: string
+    renderCode?: (lang: string, text: string) => React.ReactNode
+    refs?: Refs
+    autoCode: boolean
+}
+
+// ttyl: one piece of the reply (lib/markdown.ts streamBlocks). A finished
+// piece doesn't change, so it parses and walks once; only the last one
+// does again as the reply grows, and a long reply costs a frame what a
+// short one does.
+const Block = React.memo(
+    function Block({ text, open, final, caret, history, reduced, ink, renderCode, refs, autoCode }: BlockProps) {
+        // how many words it had when it mounted, if they were history
+        const base = useRef<number | null>(null)
+        const withCaret = !!caret
+        const tree = useMemo(() => buildTree(text, undefined, open, withCaret), [text, open, withCaret])
+        const from = reduced ? Infinity : (base.current ?? (history ? Infinity : 0))
+        const ctx: Ctx = { i: 0, from, ink, caret, renderCode, refs, scan: true, autoCode }
+        const content = renderTree(tree, ctx, final, 0)
+        base.current ??= history ? ctx.i : 0
+        return <>{content}</>
+    },
+    // `history` only counts on mount; the caret, only whether there is one
+    (a, b) =>
+        a.text === b.text &&
+        a.open === b.open &&
+        a.final === b.final &&
+        !!a.caret === !!b.caret &&
+        a.reduced === b.reduced &&
+        a.ink === b.ink &&
+        a.renderCode === b.renderCode &&
+        a.refs === b.refs &&
+        a.autoCode === b.autoCode,
+)
+
 type CaretTrack = { x: number; y: number; glide?: Animation } | null
 
 function Caret({ ink, reduced, trackRef }: { ink?: string; reduced: boolean; trackRef: React.RefObject<CaretTrack> }) {
@@ -626,9 +670,8 @@ function StreamingResponse({
     // text that is already there on mount, like history, shows at once without animating
     const [initial] = useState(() => (status === 'streaming' ? 0 : text.length))
     const [shown, setShown] = useState(initial)
-    // How many words were there on mount: the first render counts them, so
-    // history isn't parsed and walked a second time just for the number.
-    const initialWords = useRef<number | null>(null)
+    // Words on screen at the first render are history and show at once.
+    const mounted = useRef(false)
     const count = useRef(wordEnds(text.slice(0, initial), true).length)
     const wait = useRef(0)
     const [run, setRun] = useState(0)
@@ -680,15 +723,40 @@ function StreamingResponse({
     const caretTrack = useRef<CaretTrack>(null)
     const caret = !settled ? <Caret key="caret" ink={ink} reduced={reduced} trackRef={caretTrack} /> : null
 
-    const ctx: Ctx = { i: 0, from: reduced ? Infinity : run ? 0 : (initialWords.current ?? Infinity), ink, caret, renderCode, refs, scan: !html, autoCode }
     // GitHub's HTML is only ever history, so it shows whole
     // Parsing is the dear part (markdown, then DOMParser): do it again only
     // when what it reads changes, not on every render of the box around it.
-    const source = html ? text : visible
-    const withCaret = !!caret && !html
-    const tree = useMemo(() => buildTree(source, html, !settled, withCaret), [source, html, settled, withCaret])
-    const content = renderTree(tree, ctx, !streaming, run)
-    initialWords.current ??= ctx.i
+    const tree = useMemo(() => (html ? buildTree(text, html, false, false) : null), [text, html])
+    // Markdown goes piece by piece, so only the last piece parses again as it grows.
+    const pieces = useMemo(() => (html ? [] : (streamBlocks(visible) ?? [visible])), [html, visible])
+    let content: React.ReactNode[]
+    if (tree) {
+        const ctx: Ctx = { i: 0, from: reduced || !run ? Infinity : 0, ink, caret, renderCode, refs, scan: false, autoCode }
+        content = renderTree(tree, ctx, !streaming, run)
+    } else {
+        const history = !mounted.current
+        content = pieces.map((piece, n) => {
+            const last = n === pieces.length - 1
+            return (
+                <Block
+                    key={`p${run}-${n}`}
+                    text={piece}
+                    open={last && !settled}
+                    final={!streaming}
+                    caret={last ? caret : null}
+                    history={history}
+                    reduced={reduced}
+                    ink={ink}
+                    renderCode={renderCode}
+                    refs={refs}
+                    autoCode={autoCode}
+                />
+            )
+        })
+    }
+    useEffect(() => {
+        mounted.current = true
+    }, [])
 
     const [feedback, setFeedback] = useState<StreamingResponseFeedback>(defaultFeedback)
     const [copied, setCopied] = useState(false)

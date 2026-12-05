@@ -73,6 +73,47 @@ export function closeDangling(src: string): string {
   return tail && !/\s$/.test(src) ? src + tail : src
 }
 
+// Link definitions and raw HTML can tie blocks across blank lines.
+const SPANS_BLOCKS = /^ {0,3}(?:\[[^\]\n]+\]:|<[A-Za-z!?/])/m
+// A backtick fence's info string has no backtick, so "```a``` b" is a code span.
+const FENCE = /^ {0,3}(`{3,}(?![^`\n]*`)|~{3,})/
+// After a blank line these still belong to the block before: indented lines and list items.
+const CONTINUES = /^(?:[ \t]|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$))/
+
+/**
+ * Markdown cut at the blank lines that close every open block, so each
+ * piece renders alone as it does in the whole: a streaming reply then
+ * re-parses only its last piece as it grows. A fenced code block is one
+ * piece, and one still open runs to the end. Null when the text uses
+ * something that ties blocks together (link definitions, raw HTML).
+ */
+export function streamBlocks(src: string): string[] | null {
+  if (src.includes('\r') || SPANS_BLOCKS.test(src)) return null
+  const blocks: string[] = []
+  let start = 0
+  let at = 0
+  let fence: string | null = null
+  let blank = false
+  for (const line of src.split('\n')) {
+    const opener = FENCE.exec(line)?.[1]
+    if (fence !== null) {
+      if (opener && opener[0] === fence[0] && opener.length >= fence.length && line.trim() === opener) fence = null
+    } else if (!line.trim()) {
+      blank = true
+    } else {
+      if (blank && at > start && !CONTINUES.test(line)) {
+        blocks.push(src.slice(start, at))
+        start = at
+      }
+      blank = false
+      fence = opener ?? null
+    }
+    at += line.length + 1
+  }
+  blocks.push(src.slice(start))
+  return blocks
+}
+
 /** Markdown to HTML, GitHub flavoured. `streaming` closes what's still open. */
 export function toHtml(src: string, streaming = false): string {
   const text = streaming ? closeDangling(src) : src
