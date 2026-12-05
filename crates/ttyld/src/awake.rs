@@ -185,7 +185,7 @@ mod tests {
 
     #[test]
     fn caffeinate_on_macos_systemd_inhibit_on_linux_else_nothing() {
-        let inhibit = |p: &str| Some(PathBuf::from("/usr/bin").join(p));
+        let inhibit = |p: &str| Some(PathBuf::from(format!("/usr/bin/{p}")));
         let mac = keep_awake("macos", 42, |_| None).unwrap();
         assert_eq!(argv(&mac), ["/usr/bin/caffeinate", "-i", "-w", "42"]);
         let linux = keep_awake("linux", 42, inhibit).unwrap();

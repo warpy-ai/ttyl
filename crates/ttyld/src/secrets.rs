@@ -148,7 +148,7 @@ mod tests {
             Some("abc")
         );
         let path = store.path("token:default:linear");
-        assert!(!path.to_string_lossy().contains(':'));
+        assert!(!path.file_name().unwrap().to_string_lossy().contains(':'));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

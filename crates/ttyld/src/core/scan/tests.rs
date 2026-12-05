@@ -673,7 +673,9 @@ fn snapshot(dir: &Path) -> BTreeMap<PathBuf, (u64, SystemTime)> {
     let mut dirs = vec![dir.to_path_buf()];
     while let Some(d) = dirs.pop() {
         for e in std::fs::read_dir(&d).unwrap().flatten() {
-            let m = e.metadata().unwrap();
+            // Not `e.metadata()`: on Windows that is the copy in the parent
+            // folder's listing, which NTFS brings up to date late.
+            let m = std::fs::symlink_metadata(e.path()).unwrap();
             if m.is_dir() {
                 dirs.push(e.path());
             }

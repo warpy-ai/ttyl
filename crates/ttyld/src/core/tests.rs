@@ -2857,7 +2857,7 @@ fn the_old_global_team_moves_into_the_workspace_with_its_repository() {
     std::fs::create_dir_all(profiles.join("pm")).unwrap();
     std::fs::write(
         profiles.join("pm/ttyl.json"),
-        format!("{{\"role\": \"pm\", \"repos\": [\"{}\"]}}", repo.display()),
+        serde_json::json!({"role": "pm", "repos": [repo]}).to_string(),
     )
     .unwrap();
     let db = crate::db::open_memory().unwrap();
@@ -3730,7 +3730,7 @@ async fn attachments_reach_the_session_by_path() {
         )
         .unwrap();
     assert_eq!(shot.kind, AttachmentKind::Image);
-    assert!(shot.path.ends_with("/Screen Shot.png"));
+    assert!(Path::new(&shot.path).ends_with("Screen Shot.png"));
     let folder = f._dir.path().join("project");
     std::fs::create_dir_all(&folder).unwrap();
     let mut req = to(&[&m.id], "what's wrong here?");
@@ -5156,8 +5156,16 @@ async fn the_sweep_clears_what_closed_mates_left_and_keeps_unsaved_work() {
         PathBuf::from(&set.repos[1].path),
     );
     // The sweep reports worktrees as git lists them, symlinks resolved: on
-    // macOS the temporary folder's /var is /private/var.
-    let real = |p: &Path| std::fs::canonicalize(p).unwrap().display().to_string();
+    // macOS the temporary folder's /var is /private/var. On Windows git
+    // writes `C:/…`, with no `\\?\`.
+    let real = |p: &Path| {
+        let real = std::fs::canonicalize(p).unwrap().display().to_string();
+        if cfg!(windows) {
+            real.trim_start_matches(r"\\?\").replace('\\', "/")
+        } else {
+            real
+        }
+    };
     let (api_real, web_real) = (real(&api), real(&web));
     f.core.start_branch(&a.id, "ttyl/done").unwrap();
     // api: committed and pushed. web: committed, never pushed, and a file
@@ -7192,12 +7200,14 @@ async fn a_clear_wraps_the_session_up_then_switches_after_the_answer() {
         prompt.starts_with("Wrap up this session, “fix the login redirect”"),
         "{prompt}"
     );
+    // Windows paths take `\`; the folders are the same either way.
+    let slashed = prompt.replace('\\', "/");
     for folder in [
         "profiles/default/memory/".to_owned(),
         "projects/1/memory/".to_owned(),
         format!("mates/{}/memory/", a.id),
     ] {
-        assert!(prompt.contains(&folder), "{folder} in {prompt}");
+        assert!(slashed.contains(&folder), "{folder} in {prompt}");
     }
 
     // A reply to something else doesn't end it; the one to the prompt does.
@@ -7549,7 +7559,8 @@ async fn a_wrap_up_asks_to_merge_subjects_when_an_index_is_over_its_cap() {
         .unwrap();
     }
     f.core.switch_session(&a.id, None).unwrap();
-    let prompt = events(&mut rx).remove(0).0;
+    // Windows paths take `\`; the folders are the same either way.
+    let prompt = events(&mut rx).remove(0).0.replace('\\', "/");
     assert!(
         prompt.contains("projects/1/CLAUDE.md is over its 4 KB cap: merge related subjects"),
         "{prompt}"
