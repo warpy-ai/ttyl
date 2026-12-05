@@ -25,8 +25,9 @@ struct WorkspaceStory: View {
     }
 
     var body: some View {
-        let mate = pages.indices.contains(index)
-            ? model.board.mates[pages[index].id] ?? pages[index].mate : nil
+        // A mate closed while you watch drops out (`prune`), so a page never
+        // shows, or opens, a mate that's gone.
+        let mate = pages.indices.contains(index) ? model.board.mates[pages[index].id] : nil
         VStack(spacing: 0) {
             progress
             header
@@ -58,6 +59,8 @@ struct WorkspaceStory: View {
             .presentationBackground(Theme.surface)
         }
         .accessibilityAddTraits(.isModal)
+        .onAppear(perform: prune)
+        .onChange(of: pages.filter { model.board.mates[$0.id] == nil }.count) { prune() }
     }
 
     // ---- top: progress and the workspace ------------------------------------
@@ -138,7 +141,8 @@ struct WorkspaceStory: View {
                 @unknown default: break
                 }
             }
-            Button { go(ask ? .review(m.id) : .mate(m.id)) } label: {
+            // Every mate opens on its conversation; an ask waits there.
+            Button { go(.mate(m.id)) } label: {
                 Text(verbatim: ask ? t("Review the ask") : t("Open {name}", ["name": m.label]))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.bg)
@@ -236,6 +240,17 @@ struct WorkspaceStory: View {
                 if vertical && v.translation.height < -60 { showRoster = true }
                 withAnimation(Motion.settle) { drag = 0 }
             }
+    }
+
+    /// Drops the pages of mates that have closed, keeping you on the page
+    /// you were on (or the next one); no pages left closes the story.
+    private func prune() {
+        let gone = { (p: StoryPage) in model.board.mates[p.id] == nil }
+        guard pages.contains(where: gone) else { return }
+        let before = pages.prefix(index).filter(gone).count
+        pages.removeAll(where: gone)
+        if pages.isEmpty { close(); return }
+        index = min(index - before, pages.count - 1)
     }
 
     /// HomeView animates the story out.

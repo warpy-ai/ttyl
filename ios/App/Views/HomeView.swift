@@ -74,6 +74,9 @@ struct HomeView: View {
             }
             .animation(reduceMotion ? Motion.fade : Motion.settle, value: model.story)
         }
+        // Anything that pushes while the story is open (a notification tap)
+        // would land under it: close the story so the push shows.
+        .onChange(of: model.path) { model.story = nil }
     }
 
     /// Both pages stay mounted so home keeps its scroll and the comb doesn't

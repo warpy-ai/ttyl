@@ -120,8 +120,8 @@ struct ProjectScreen: View {
                     .listRowBackground(rowBackground)
             }
             ForEach(p.roster) { r in
-                let ask = model.board.approvalIncludingHelpers(for: r.mate.id) != nil
-                Button { go(ask ? .review(r.mate.id) : .mate(r.mate.id)) } label: { RosterRowView(row: r) }
+                // Every mate opens on its conversation; an ask waits there.
+                Button { go(.mate(r.mate.id)) } label: { RosterRowView(row: r) }
                     .buttonStyle(.plain)
             }
             .listRowBackground(rowBackground)
