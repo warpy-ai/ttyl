@@ -224,7 +224,7 @@ jobs:
           cp -r packaging/arch /home/builder/pkg
           cp dist/linux/ttyl_*_amd64.deb /home/builder/pkg/
           chown -R builder /home/builder/pkg
-          su builder -c 'cd ~/pkg && TTYL_DEB=$(ls "$PWD"/ttyl_*_amd64.deb) makepkg --nodeps'
+          su builder -c 'cd ~/pkg && TTYL_DEB=$(ls ttyl_*_amd64.deb) makepkg --nodeps'
           mkdir -p dist/release
           cp /home/builder/pkg/ttyl-bin-*.pkg.tar.zst dist/release/
           ls -l dist/release

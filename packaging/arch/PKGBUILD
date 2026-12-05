@@ -5,9 +5,11 @@
 # The Release workflow runs this in an Arch container and attaches the
 # package; install it with `sudo pacman -U ttyl-bin-*.pkg.tar.zst`.
 pkgname=ttyl-bin
+: "${TTYL_DEB:?set TTYL_DEB to the release .deb}"
+# Absolute, because the file:// source below needs it.
+_deb=$(realpath "$TTYL_DEB")
 # From the .deb's name. A prerelease's dash (0.1.0-beta.1) isn't allowed
 # in a pacman version, so it becomes 0.1.0beta.1, which sorts before 0.1.0.
-_deb=${TTYL_DEB:?set TTYL_DEB to the release .deb}
 _version=${_deb##*/ttyl_}
 _version=${_version%_amd64.deb}
 pkgver=${_version//-/}
@@ -32,6 +34,6 @@ noextract=('ttyl.deb')
 
 package() {
   bsdtar -xOf "$srcdir/ttyl.deb" 'data.tar.*' | bsdtar -xf - -C "$pkgdir"
-  # A .deb's root is world-writable on some builders; pacman wants 755.
-  chmod 755 "$pkgdir" "$pkgdir/usr" "$pkgdir/usr/bin"
+  # pacman wants every folder 755, whatever modes the .deb's builder used.
+  find "$pkgdir" -type d -exec chmod 755 {} +
 }
