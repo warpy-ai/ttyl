@@ -55,6 +55,8 @@ pub fn action(shortcut: &Shortcut, state: ShortcutState) -> Option<AppAction> {
 }
 
 pub fn register(app: &AppHandle) {
+    // On Wayland the plugin is not attached, and `global_shortcut()` would
+    // panic.
     if wayland() {
         eprintln!(
             "ttyl: Wayland has no global keys for apps; bind `ttyl app toggle` and \
@@ -117,8 +119,8 @@ pub fn boot_script() -> &'static str {
 }
 
 /// A Wayland session, where the X11 key grabs behind the global shortcut
-/// plugin never fire.
-fn wayland() -> bool {
+/// plugin never fire. The shell leaves the plugin out there.
+pub(crate) fn wayland() -> bool {
     cfg!(target_os = "linux") && wayland_session(|k| std::env::var_os(k))
 }
 

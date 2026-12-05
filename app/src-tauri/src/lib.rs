@@ -42,12 +42,12 @@ pub fn run() {
             windows::open(app)
         }))
     };
-    builder
-        .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_dialog::init())
-        .register_asynchronous_uri_scheme_protocol(artifact_scheme::SCHEME, artifact_scheme::handle)
-        .manage(Arc::new(artifact_scheme::Nonces::default()))
-        .plugin(
+    // Wayland has no global keys for the plugin to grab, so it stays out
+    // and the desktop binds `ttyl app …` instead (hotkeys::register).
+    let builder = if hotkeys::wayland() {
+        builder
+    } else {
+        builder.plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
                     if let Some(action) = hotkeys::action(shortcut, event.state()) {
@@ -56,6 +56,12 @@ pub fn run() {
                 })
                 .build(),
         )
+    };
+    builder
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
+        .register_asynchronous_uri_scheme_protocol(artifact_scheme::SCHEME, artifact_scheme::handle)
+        .manage(Arc::new(artifact_scheme::Nonces::default()))
         .menu(|app| menus::app_menu(app, &[]))
         .on_menu_event(|app, event| menus::handle(app, event.id().as_ref()))
         .invoke_handler(tauri::generate_handler![
