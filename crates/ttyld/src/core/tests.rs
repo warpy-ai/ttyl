@@ -554,6 +554,7 @@ async fn a_turn_streams_live_and_is_kept_after_it_ends() {
         req,
         turn: "m_1".into(),
         entries,
+        updates: vec![],
         draft,
         done,
     };
@@ -577,6 +578,10 @@ async fn a_turn_streams_live_and_is_kept_after_it_ends() {
         kind: SubagentEntryKind::Tool,
         text: " Bash ls ".into(),
         at: 5,
+        id: None,
+        status: None,
+        exit_code: None,
+        ended_at: None,
     };
     f.core
         .channel_frame(&a.id, conn, frame(3, vec![step], Some(None), false));
@@ -596,6 +601,61 @@ async fn a_turn_streams_live_and_is_kept_after_it_ends() {
     let turns = f.core.turns(&a.id).unwrap();
     assert!(turns[0].ended_at.is_some());
     assert_eq!(turns[0].entries.len(), 1);
+}
+
+#[tokio::test]
+async fn a_step_is_updated_by_its_id() {
+    use ttyl_api::api::{StepStatus, StepUpdate, SubagentEntry, SubagentEntryKind};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    while rx.try_recv().is_ok() {}
+    let frame = |req, entries, updates| ChannelFrame::Activity {
+        req,
+        turn: "m_1".into(),
+        entries,
+        updates,
+        draft: None,
+        done: false,
+    };
+    let step = SubagentEntry {
+        kind: SubagentEntryKind::Tool,
+        text: "Bash cargo test".into(),
+        at: 5,
+        id: Some("toolu_1".into()),
+        status: Some(StepStatus::Running),
+        exit_code: None,
+        ended_at: None,
+    };
+    f.core
+        .channel_frame(&a.id, conn, frame(1, vec![step], vec![]));
+    let (_, mut stream) = f.core.subscribe();
+    let done = StepUpdate {
+        id: "toolu_1".into(),
+        status: Some(StepStatus::Failed),
+        exit_code: Some(101),
+        ended_at: Some(9),
+    };
+    let stray = StepUpdate {
+        id: "toolu_gone".into(),
+        status: Some(StepStatus::Done),
+        exit_code: None,
+        ended_at: None,
+    };
+    f.core
+        .channel_frame(&a.id, conn, frame(2, vec![], vec![done.clone(), stray]));
+    let step = &f.core.turns(&a.id).unwrap()[0].entries[0];
+    assert_eq!(step.status, Some(StepStatus::Failed));
+    assert_eq!(step.exit_code, Some(101));
+    assert_eq!(step.ended_at, Some(9));
+    // Only the update that found its step goes out.
+    let mut sent = None;
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::Turn { updates, .. } = ev {
+            sent = Some(updates);
+        }
+    }
+    assert_eq!(sent, Some(vec![done]));
 }
 
 #[tokio::test]
@@ -637,6 +697,10 @@ async fn subagents_are_tracked_stopped_and_sent_notes() {
                     kind: SubagentEntryKind::Tool,
                     text: "Grep x".into(),
                     at: 5,
+                    id: None,
+                    status: None,
+                    exit_code: None,
+                    ended_at: None,
                 }],
                 ..Default::default()
             },
@@ -5614,6 +5678,7 @@ fn run_turn(core: &Arc<Core>, id: &str, conn: u64, turn: &str) {
                 req: 1,
                 turn: turn.into(),
                 entries: vec![],
+                updates: vec![],
                 draft: None,
                 done,
             },
@@ -5701,6 +5766,7 @@ async fn the_artifacts_folder_is_published_when_a_turn_ends() {
             req: 1,
             turn: "m_4".into(),
             entries: vec![],
+            updates: vec![],
             draft: None,
             done: false,
         },
@@ -5814,6 +5880,7 @@ async fn a_clear_announces_the_last_turns_file_in_the_session_that_wrote_it() {
             req: 1,
             turn: "m_1".into(),
             entries: vec![],
+            updates: vec![],
             draft: None,
             done: false,
         },
@@ -6629,6 +6696,7 @@ async fn a_handoff_waits_for_a_busy_receivers_turn_and_arrives_once() {
         req: 1,
         turn: "t1".into(),
         entries: vec![],
+        updates: vec![],
         draft: None,
         done,
     };

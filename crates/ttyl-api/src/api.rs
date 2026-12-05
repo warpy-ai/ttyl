@@ -2091,15 +2091,18 @@ pub enum StreamEvent {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         entries: Vec<SubagentEntry>,
     },
-    /// A mate's turn moved on: `entries` are its new steps, `draft` the
-    /// text being written now (absent when it didn't change, null when it
-    /// cleared), `ended_at` set when the turn ended.
+    /// A mate's turn moved on: `entries` are its new steps, `updates` what
+    /// changed about earlier ones, `draft` the text being written now
+    /// (absent when it didn't change, null when it cleared), `ended_at` set
+    /// when the turn ended.
     Turn {
         mate_id: String,
         turn: String,
         started_at: i64,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         entries: Vec<SubagentEntry>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        updates: Vec<StepUpdate>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         draft: Option<Option<TurnDraft>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2411,13 +2414,46 @@ pub enum SubagentStatus {
     Stopped,
 }
 
-/// One line of a subagent's transcript.
+/// One line of a subagent's transcript, or one step of a mate's turn.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SubagentEntry {
     pub kind: SubagentEntryKind,
     pub text: String,
     /// Unix milliseconds.
     pub at: i64,
+    /// A tool step's call id, which later [`StepUpdate`]s and its output name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<StepStatus>,
+    /// A command's exit code, once it exited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    /// Unix milliseconds, once the step finished.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<i64>,
+}
+
+/// Where a tool step stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepStatus {
+    Running,
+    Done,
+    Failed,
+}
+
+/// What changed about an earlier step of the running turn, found by its
+/// `id`. Absent fields stay as they were.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StepUpdate {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<StepStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

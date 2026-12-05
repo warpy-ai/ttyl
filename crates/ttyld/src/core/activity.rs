@@ -6,7 +6,7 @@
 //! written to disk: it is a view of the session, not the conversation.
 
 use super::*;
-use ttyl_api::api::{SubagentEntry, TurnDraft, TurnView};
+use ttyl_api::api::{StepUpdate, SubagentEntry, TurnDraft, TurnView};
 
 /// Finished turns kept per mate.
 const KEPT: usize = 8;
@@ -14,15 +14,19 @@ const KEPT: usize = 8;
 const MAX_ENTRIES: usize = 300;
 /// Characters kept per step and of the draft.
 const MAX_TEXT: usize = 4000;
+/// Longest step id kept: tool call ids are short.
+const MAX_ID: usize = 128;
 
 impl Core {
     /// Applies a worker's `activity` frame and publishes the change.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn on_activity(
         &self,
         inner: &mut Inner,
         mate_id: &str,
         turn: String,
         entries: Vec<SubagentEntry>,
+        updates: Vec<StepUpdate>,
         draft: Option<Option<TurnDraft>>,
         done: bool,
     ) -> std::result::Result<(), String> {
@@ -57,15 +61,35 @@ impl Core {
             .into_iter()
             .take(MAX_ENTRIES)
             .map(|e| SubagentEntry {
-                kind: e.kind,
                 text: truncate(e.text.trim(), MAX_TEXT),
-                at: e.at,
+                id: e.id.filter(|id| !id.is_empty() && id.len() <= MAX_ID),
+                ..e
             })
             .filter(|e| !e.text.is_empty())
             .collect();
         a.entries.extend(entries.iter().cloned());
         let over = a.entries.len().saturating_sub(MAX_ENTRIES);
         a.entries.drain(..over);
+        // An update names a step by id; one for a step we no longer keep,
+        // or never had, is dropped rather than passed on.
+        let updates: Vec<StepUpdate> = updates
+            .into_iter()
+            .take(MAX_ENTRIES)
+            .filter(|u| {
+                let Some(step) = a
+                    .entries
+                    .iter_mut()
+                    .rev()
+                    .find(|e| e.id.as_deref() == Some(u.id.as_str()))
+                else {
+                    return false;
+                };
+                step.status = u.status.or(step.status);
+                step.exit_code = u.exit_code.or(step.exit_code);
+                step.ended_at = u.ended_at.or(step.ended_at);
+                true
+            })
+            .collect();
         let draft = draft.map(|d| {
             d.filter(|d| !d.text.trim().is_empty()).map(|d| TurnDraft {
                 kind: d.kind,
@@ -86,6 +110,7 @@ impl Core {
             turn: a.turn.clone(),
             started_at: a.started_at,
             entries,
+            updates,
             draft,
             ended_at: a.ended_at,
         });
@@ -108,6 +133,7 @@ impl Core {
             turn: a.turn.clone(),
             started_at: a.started_at,
             entries: Vec::new(),
+            updates: Vec::new(),
             draft: Some(None),
             ended_at: Some(now),
         });

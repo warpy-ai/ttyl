@@ -212,13 +212,16 @@ pub enum ChannelFrame {
         update: Box<crate::api::SubagentUpdate>,
     },
     /// The running turn, live: its first frame has no entries or draft,
-    /// `entries` add steps, `draft` replaces the text being written (null
-    /// clears it), `done` ends the turn. Never resolves an approval.
+    /// `entries` add steps, `updates` change earlier ones by id, `draft`
+    /// replaces the text being written (null clears it), `done` ends the
+    /// turn. Never resolves an approval.
     Activity {
         req: u64,
         turn: String,
         #[serde(default)]
         entries: Vec<crate::api::SubagentEntry>,
+        #[serde(default)]
+        updates: Vec<crate::api::StepUpdate>,
         /// Absent: unchanged. Null: cleared.
         #[serde(
             default,

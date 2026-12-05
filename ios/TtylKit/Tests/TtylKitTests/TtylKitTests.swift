@@ -272,7 +272,7 @@ final class BubbleTests: XCTestCase {
 
 final class TurnTests: XCTestCase {
     func testDecodesTurnFrames() {
-        let f = StreamFrame.parse(#"{"seq":12,"type":"turn","mate_id":"m1","turn":"u1","started_at":100,"entries":[{"kind":"tool","text":"Bash bun test","at":101},{"kind":"plan","text":"?","at":102}],"draft":{"kind":"text","text":"Tests pa"}}"#)
+        let f = StreamFrame.parse(#"{"seq":12,"type":"turn","mate_id":"m1","turn":"u1","started_at":100,"entries":[{"kind":"tool","text":"Bash bun test","at":101,"id":"toolu_1","status":"running"},{"kind":"plan","text":"?","at":102}],"updates":[{"id":"toolu_0","status":"failed","exit_code":1,"ended_at":99}],"draft":{"kind":"text","text":"Tests pa"}}"#)
         guard case .turn(let u)? = f?.event else { return XCTFail("not a turn") }
         XCTAssertEqual(u.mateId, "m1")
         XCTAssertEqual(u.entries.map(\.kind), [.tool, .text])

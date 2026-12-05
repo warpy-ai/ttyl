@@ -295,15 +295,22 @@ export function useTurns(bridge: Shell, mateId: string): TurnView[] {
   return turns
 }
 
-/** Folds one `turn` event in: new steps added, the draft replaced when sent. */
+/** Folds one `turn` event in: new steps added, earlier ones updated by id, the draft replaced when sent. */
 export function mergeTurn(list: TurnView[], ev: Extract<StreamEvent, { type: 'turn' }>): TurnView[] {
   const i = list.findIndex((t) => t.turn === ev.turn)
   const prev: TurnView = i >= 0 ? list[i] : { turn: ev.turn, started_at: ev.started_at, entries: [] }
   const seen = new Set(prev.entries.map((e) => `${e.at}|${e.kind}|${e.text}`))
   const added = (ev.entries ?? []).filter((e) => !seen.has(`${e.at}|${e.kind}|${e.text}`))
+  const updates = new Map((ev.updates ?? []).map((u) => [u.id, u]))
+  const entries = updates.size
+    ? prev.entries.map((e) => {
+        const u = e.id ? updates.get(e.id) : undefined
+        return u ? { ...e, status: u.status ?? e.status, exit_code: u.exit_code ?? e.exit_code, ended_at: u.ended_at ?? e.ended_at } : e
+      })
+    : prev.entries
   const next: TurnView = {
     ...prev,
-    entries: [...prev.entries, ...added].slice(-300),
+    entries: [...entries, ...added].slice(-300),
     draft: ev.draft !== undefined ? ev.draft : prev.draft,
     ended_at: ev.ended_at ?? prev.ended_at ?? null,
   }

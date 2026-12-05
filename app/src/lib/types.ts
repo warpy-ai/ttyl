@@ -627,6 +627,8 @@ export type StreamEvent =
       turn: string
       started_at: number
       entries?: SubagentEntry[]
+      /** What changed about earlier steps. */
+      updates?: StepUpdate[]
       draft?: TurnDraft | null
       ended_at?: number | null
     }
@@ -1058,6 +1060,24 @@ export interface SubagentEntry {
   kind: 'text' | 'tool' | 'error' | 'thinking'
   text: string
   at: number
+  /** A tool step's call id, which later updates and its output name. */
+  id?: string
+  status?: StepStatus
+  /** A command's exit code, once it exited. */
+  exit_code?: number
+  /** Unix milliseconds, once the step finished. */
+  ended_at?: number
+}
+
+/** Where a tool step stands. */
+export type StepStatus = 'running' | 'done' | 'failed'
+
+/** What changed about an earlier step of the running turn, found by `id`. */
+export interface StepUpdate {
+  id: string
+  status?: StepStatus
+  exit_code?: number
+  ended_at?: number
 }
 
 /** The text or thinking a mate is writing right now. */
