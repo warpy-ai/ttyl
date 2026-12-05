@@ -8,7 +8,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import type { DaemonState } from '../lib/store.ts'
 import type { MateView, TermView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
-import { keyIndex, keyLabel, matches } from '../lib/keys.ts'
+import { keyIndex, keyLabel, matches, terminalKeeps } from '../lib/keys.ts'
 import { Box } from './Box.tsx'
 import { TerminalView } from './TerminalView.tsx'
 import { HeaderMenu } from './HeaderMenu.tsx'
@@ -123,6 +123,7 @@ export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, exp
   useEffect(() => {
     if (!focused) return
     const onKey = (e: KeyboardEvent) => {
+      if (terminalKeeps(e)) return
       const step = keyIndex(e, 'box-tab')
       if (step >= 0) {
         e.preventDefault()

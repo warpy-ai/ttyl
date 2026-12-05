@@ -21,7 +21,7 @@ import { Bar } from './Bar.tsx'
 import { Huddle, useHuddle } from './Huddle.tsx'
 import { Manage } from './Manage.tsx'
 import { Onboarding } from './Onboarding.tsx'
-import { keyLabel, matches, platform } from '../lib/keys.ts'
+import { keyLabel, matches, platform, terminalKeeps } from '../lib/keys.ts'
 import { ImportSheet } from './Import.tsx'
 import { ProjectSheet } from './Project.tsx'
 import { SessionPane } from './SessionPane.tsx'
@@ -96,7 +96,7 @@ export function Window({ shell, sheet }: Props) {
   }, [inbox])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!matches(e, 'inbox-column')) return
+      if (terminalKeeps(e) || !matches(e, 'inbox-column')) return
       e.preventDefault()
       setInbox((v) => !v)
     }

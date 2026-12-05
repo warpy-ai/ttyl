@@ -143,8 +143,8 @@ describe('the platform', () => {
   test('a terminal keeps the Ctrl keys its programs need', () => {
     const toProgram = (k: string) => keys.toProgram(pressOf(k))
     setPlatformForTests('mac')
-    expect(['Mod+T', 'Mod+1', 'Mod+K', 'Mod+Shift+W'].filter(toProgram)).toEqual([])
-    expect(['Ctrl+C', 'Ctrl+D', 'Ctrl+R', 'Ctrl+Tab', 'Alt+F', 'A'].every(toProgram)).toBe(true)
+    expect(['Mod+T', 'Mod+1', 'Mod+K', 'Mod+Shift+W', 'Ctrl+Tab', 'Ctrl+Shift+Tab'].filter(toProgram)).toEqual([])
+    expect(['Ctrl+C', 'Ctrl+D', 'Ctrl+R', 'Ctrl+B', 'Ctrl+T', 'Alt+F', 'A'].every(toProgram)).toBe(true)
     for (const p of ['linux', 'windows'] as const) {
       setPlatformForTests(p)
       // ^C ^D ^R ^W ^L ^Z ^A ^E ^K ^U ^T ^P ^N: the shell's and the editor's.
@@ -157,7 +157,8 @@ describe('the platform', () => {
   test('the keys a terminal tab answers reach the window on every platform', () => {
     for (const p of PLATFORMS) {
       setPlatformForTests(p)
-      const kept = ALL.filter((k) => k.scope === 'terminal').flatMap((k) => k.keys.filter((x) => keys.toProgram(pressOf(x))))
+      const answered = ALL.filter((k) => k.scope === 'terminal' || k.id === 'box-tab')
+      const kept = answered.flatMap((k) => k.keys.filter((x) => keys.toProgram(pressOf(x))))
       expect(`${p}: ${kept.join(' ')}`).toBe(`${p}: `)
     }
   })
@@ -267,9 +268,14 @@ test('no file but this module spells ⌘ or reads metaKey', async () => {
 // Each key is pressed where its scope is live, and the test reads which
 // table entries the handlers matched it to.
 
-/** A keydown as a browser sends it: happy-dom reads AltGraph as any Alt, a browser only as AltGr. */
+/**
+ * A keydown as a browser sends it: with the keyCode a terminal reads to
+ * spell ^B or a tab, and AltGraph only for AltGr (happy-dom reads it as any Alt).
+ */
 function eventFor(k: string): KeyboardEvent {
-  const e = new KeyboardEvent('keydown', { ...pressOf(k), bubbles: true, cancelable: true })
+  const p = pressOf(k)
+  const keyCode = p.code === 'Tab' ? 9 : /^(Key[A-Z]|Digit\d)$/.test(p.code) ? p.code.charCodeAt(p.code.length - 1) : 0
+  const e = new KeyboardEvent('keydown', { ...p, keyCode, bubbles: true, cancelable: true })
   const state = e.getModifierState.bind(e)
   Object.defineProperty(e, 'getModifierState', { value: (m: string) => m !== 'AltGraph' && state(m) })
   return e
@@ -594,6 +600,42 @@ for (const platform of ['mac', 'linux'] as const)
       expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(mac ? [] : ['Minimize', 'Maximize', 'Close'])
       expect(asked).toEqual(mac ? [] : ['minimize', 'maximize', 'close'])
     })
+
+    test('in a terminal tab a key goes to the program or the window, never both', async () => {
+      await fresh()
+      const sent: string[] = []
+      const write = bridge.termWrite
+      bridge.termWrite = (_id, data) => void sent.push(data)
+      const column = () => $('.window-sidebar-btn')!.getAttribute('aria-pressed')
+      const tabs = () => document.querySelectorAll('.box .term-view').length
+      // research's session has a terminal tab: ⌃Tab walks to it, and it takes the keyboard.
+      await box('c_demo1')
+      await press(document.body, 'Ctrl+Tab')
+      await until(() => document.activeElement?.closest('.xterm'))
+      const term = document.activeElement!
+      expect(term.closest('.xterm')).not.toBeNull()
+      const before = tabs()
+
+      // tmux's prefix and the shell's ^T are the program's off a Mac; ⌘B and ⌘T are the window's on one.
+      await press(term, 'Mod+B')
+      await press(term, 'Mod+T')
+      await settle(100)
+      if (platform === 'mac') {
+        expect([column(), tabs(), sent]).toEqual(['true', before + 1, []])
+        await press(document.body, 'Mod+B')
+      } else {
+        expect([column(), tabs(), sent]).toEqual(['false', before, ['\x02', '\x14']])
+      }
+
+      // ⌃Tab walks the tabs on every platform, and sends the program no tab.
+      const shown = () => [...document.querySelectorAll<HTMLElement>('.box .term-view')].find((x) => x.style.display !== 'none')
+      const from = shown()
+      sent.length = 0
+      await press(document.activeElement!, 'Ctrl+Tab')
+      expect([shown() !== from, sent]).toEqual([true, []])
+      bridge.termWrite = write
+      await fresh()
+    }, 20_000)
     // The shell's own keys never reach the window (the test above checks lib.rs).
     const SHELL_ONLY = new Set(['summon', 'talk'])
     // Alt+Mod+V leaves the demo's bar transcribing for a while, so global goes last.

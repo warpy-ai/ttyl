@@ -299,14 +299,24 @@ export function modAlone(e: KeyPress): boolean {
 
 /**
  * Whether a key pressed in a terminal tab goes to the program in it rather
- * than the window. On a Mac ⌘ chords are the window's. Elsewhere the mod key
- * is Ctrl, and programs need Ctrl (^C, ^D, ^R, ^W, ^L…): the window takes
- * only the Ctrl chords a terminal has no use for, those with Shift or Alt
- * or on a digit, ` or Tab.
+ * than the window. On a Mac ⌘ chords are the window's, and so is ⌃Tab, which
+ * walks the box's tabs. Elsewhere the mod key is Ctrl, and programs need
+ * Ctrl (^C, ^D, ^R, ^W, ^L…): the window takes only the Ctrl chords a
+ * terminal has no use for, those with Shift or Alt or on a digit, ` or Tab.
  */
 export function toProgram(e: KeyPress): boolean {
-  if (platform === 'mac') return !e.metaKey
+  if (platform === 'mac') return !e.metaKey && !(e.ctrlKey && e.code === 'Tab')
   return !(e.ctrlKey && (e.shiftKey || e.altKey || /^(Digit|Numpad)\d$|^(Backquote|Tab)$/.test(e.code)))
+}
+
+/**
+ * Whether a keydown was pressed in a terminal and goes to its program. A
+ * window listener in the capture phase hears every key before the terminal
+ * does, so it checks this first and lets the key go. Off a Mac, Ctrl+B and
+ * Ctrl+T then reach tmux and the shell without the window acting on them too.
+ */
+export function terminalKeeps(e: KeyboardEvent): boolean {
+  return !!(e.target as Partial<Element> | null)?.closest?.('.xterm') && toProgram(e)
 }
 
 /** A key in Markdown code: Mod+` needs a double fence. */
