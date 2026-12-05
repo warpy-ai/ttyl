@@ -323,6 +323,7 @@ fn read_small(path: &Path) -> Option<String> {
 /// Python's `os.path.realpath` does it. `std::fs::canonicalize` asks the
 /// volume for its free space on macOS, which costs milliseconds a folder on
 /// an external drive. `None` when part of it doesn't exist.
+#[cfg(unix)]
 pub(crate) fn real_path(path: &Path) -> Option<PathBuf> {
     let mut out = PathBuf::from("/");
     let mut todo: Vec<std::ffi::OsString> = path
@@ -358,6 +359,14 @@ pub(crate) fn real_path(path: &Path) -> Option<PathBuf> {
         }
     }
     Some(out)
+}
+
+/// On Windows, `canonicalize` itself. The walk above loses the drive at the
+/// root, and only `canonicalize` expands short names (`RUNNER~1`) the way
+/// ttyld's other canonical paths do.
+#[cfg(not(unix))]
+pub(crate) fn real_path(path: &Path) -> Option<PathBuf> {
+    std::fs::canonicalize(path).ok()
 }
 
 /// `path` with `.` and `..` worked out, without touching the disk.
