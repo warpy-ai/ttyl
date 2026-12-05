@@ -197,6 +197,10 @@ export function Window({ shell, sheet }: Props) {
   }, [tiling, area.w, area.h])
 
   const rects = tiling.rects(area)
+  // The project tabs leave 80px of title bar to drag the window by, left of
+  // its end buttons. Settings takes 40px on a Mac. Settings with minimize,
+  // maximize and close takes 120px elsewhere (both measured).
+  const titleEnd = (platform === 'mac' ? 40 : 120) + 80
   return (
     <div className={`window${s.focused && !s.sheet ? ' has-focus' : ''}`} style={{ ['--bar-rest' as string]: `${BAR_REST}px` }}>
       <div className={`window-title${platform === 'mac' ? '' : ' own-controls'}`} data-tauri-drag-region>
@@ -209,7 +213,7 @@ export function Window({ shell, sheet }: Props) {
           </svg>
         </button>
         <div className="window-ws">
-          <Workspaces bridge={bridge} state={state} target={target} setTarget={setTarget} active={s.workspace} setActive={stage.setWorkspace} reserve={120} />
+          <Workspaces bridge={bridge} state={state} target={target} setTarget={setTarget} active={s.workspace} setActive={stage.setWorkspace} reserve={titleEnd} />
         </div>
         <div className="window-title-end" data-tauri-drag-region>
           <button className="icon-btn" title={t('Settings')} aria-label={t('Settings')} onClick={() => void bridge.showManage()}>
