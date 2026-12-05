@@ -224,8 +224,11 @@ impl Core {
     ) -> anyhow::Result<(String, usize)> {
         let _slot = self.quick_slots.acquire().await?;
         let mut cmd = tokio::process::Command::from(cmd);
-        cmd.process_group(0)
-            .stdin(Stdio::piped())
+        // Its own group, so `Group` can kill what it leaves running. Windows
+        // has no process groups; there only the worker itself is killed.
+        #[cfg(unix)]
+        cmd.process_group(0);
+        cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
@@ -305,14 +308,16 @@ impl Drop for Group {
     }
 }
 
-/// Sends `sig` to process group `pgid`; false when the group is gone.
+/// Sends `sig` to process group `pgid`; false when the group is gone, and
+/// always on Windows, where the worker has no group.
 fn signal(sig: &str, pgid: u32) -> bool {
-    std::process::Command::new("kill")
-        .args([sig, "--", &format!("-{pgid}")])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+    cfg!(unix)
+        && std::process::Command::new("kill")
+            .args([sig, "--", &format!("-{pgid}")])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
 }
 
 #[cfg(test)]

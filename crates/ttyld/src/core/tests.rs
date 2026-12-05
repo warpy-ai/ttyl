@@ -1681,6 +1681,7 @@ async fn reopened_core_keeps_open_mates() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn env_file_and_mcp_config_are_private() {
     use std::os::unix::fs::PermissionsExt;
     let f = fixture();
@@ -2942,10 +2943,10 @@ async fn a_workspace_gives_its_mates_a_folder_variables_and_context() {
     assert!(spec.add_dirs.contains(&spec.workspace));
     assert_eq!(spec.env, vec![("API_BASE".into(), "http://x".into())]);
     // Values stay in a private file, never in the view.
-    let file = workspaces::env_path(&f.core.cfg.data_dir, 2);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        let file = workspaces::env_path(&f.core.cfg.data_dir, 2);
         assert_eq!(
             std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
             0o600
@@ -6032,6 +6033,7 @@ async fn the_artifacts_folder_is_published_when_a_turn_ends() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn the_folder_publishes_its_own_files_in_write_order_and_skips_the_rest() {
     let f = fixture();
     let a = new(&f.core);

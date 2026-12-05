@@ -1,18 +1,26 @@
-//! Default locations. On macOS these follow docs/SPEC.md; elsewhere (CI and
-//! development on Linux) they follow XDG.
+//! Default locations. On macOS these follow docs/SPEC.md; on Windows they
+//! are in the user's profile; elsewhere (CI and development on Linux) they
+//! follow XDG.
 
 use std::path::PathBuf;
 
+/// `HOME`, or `USERPROFILE` on Windows.
 pub fn home() -> PathBuf {
-    std::env::var_os("HOME")
+    std::env::var_os(ttyl_setup::HOME_VAR)
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/tmp"))
 }
 
-/// `~/Library/Application Support/ttyl` on macOS.
+/// `~/Library/Application Support/ttyl` on macOS, `%LOCALAPPDATA%\ttyl`
+/// on Windows.
 pub fn data_dir() -> PathBuf {
     if cfg!(target_os = "macos") {
         home().join("Library/Application Support/ttyl")
+    } else if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home().join("AppData").join("Local"))
+            .join("ttyl")
     } else {
         std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)

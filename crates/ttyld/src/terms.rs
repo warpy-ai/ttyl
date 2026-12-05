@@ -98,6 +98,35 @@ pub struct Terms {
     all: Mutex<HashMap<String, Arc<Term>>>,
 }
 
+/// The owner's shell: `$SHELL`, else zsh. On Windows, PowerShell 7
+/// (`pwsh`), else Windows PowerShell, else `%COMSPEC%`.
+fn default_shell() -> String {
+    if cfg!(windows) {
+        let env = ttyl_setup::Env::current();
+        ["pwsh.exe", "powershell.exe"]
+            .into_iter()
+            .find_map(|name| env.find(name))
+            .map(|p| p.display().to_string())
+            .or_else(|| std::env::var("COMSPEC").ok())
+            .unwrap_or_else(|| "cmd.exe".into())
+    } else {
+        std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into())
+    }
+}
+
+/// The flags `shell` takes to start interactively, and to run one command
+/// (the command follows them).
+fn shell_flags(shell: &str) -> (&'static [&'static str], &'static [&'static str]) {
+    let name = Path::new(shell)
+        .file_stem()
+        .map(|n| n.to_string_lossy().to_ascii_lowercase());
+    match name.as_deref() {
+        Some("pwsh" | "powershell") => (&["-NoLogo"], &["-NoLogo", "-Command"]),
+        Some("cmd") => (&[], &["/C"]),
+        _ => (&["-l"], &["-lc"]),
+    }
+}
+
 /// The program a kind of terminal runs.
 pub fn command_for(
     kind: &str,
@@ -105,11 +134,20 @@ pub fn command_for(
     shell: &str,
 ) -> Result<Vec<String>, TermError> {
     let command = command.map(str::trim).filter(|c| !c.is_empty());
+    let (interactive, run) = shell_flags(shell);
+    let with = |flags: &[&str]| -> Vec<String> {
+        std::iter::once(shell)
+            .chain(flags.iter().copied())
+            .map(str::to_owned)
+            .collect()
+    };
     Ok(match kind {
-        "shell" => vec![shell.to_owned(), "-l".to_owned()],
+        "shell" => with(interactive),
         "run" => {
             let c = command.ok_or_else(|| TermError::BadRequest("`run` needs a command".into()))?;
-            vec![shell.to_owned(), "-lc".to_owned(), c.to_owned()]
+            let mut v = with(run);
+            v.push(c.to_owned());
+            v
         }
         "nvim" => {
             let mut v = vec!["nvim".to_owned()];
@@ -189,8 +227,7 @@ impl Terms {
             )));
         }
         let kind = req.kind.as_deref().unwrap_or("shell");
-        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-        let argv = command_for(kind, req.command.as_deref(), &shell)?;
+        let argv = command_for(kind, req.command.as_deref(), &default_shell())?;
         let size = PtySize {
             rows: req.rows.unwrap_or(30).clamp(2, 500),
             cols: req.cols.unwrap_or(100).clamp(10, 1000),
@@ -205,7 +242,7 @@ impl Terms {
         let cwd: PathBuf = if cwd.is_dir() {
             cwd.to_path_buf()
         } else {
-            std::env::var_os("HOME")
+            std::env::var_os(ttyl_setup::HOME_VAR)
                 .map(PathBuf::from)
                 .unwrap_or_else(|| "/".into())
         };
@@ -349,6 +386,18 @@ mod tests {
             ["/bin/zsh", "-lc", "bun dev"]
         );
         assert!(command_for("run", Some("  "), "/bin/zsh").is_err());
+        assert_eq!(
+            command_for("shell", None, "pwsh.exe").unwrap(),
+            ["pwsh.exe", "-NoLogo"]
+        );
+        assert_eq!(
+            command_for("run", Some("bun dev"), "powershell.exe").unwrap(),
+            ["powershell.exe", "-NoLogo", "-Command", "bun dev"]
+        );
+        assert_eq!(
+            command_for("run", Some("bun dev"), "cmd.exe").unwrap(),
+            ["cmd.exe", "/C", "bun dev"]
+        );
         assert_eq!(
             command_for("nvim", Some("a.ts b.ts"), "sh").unwrap(),
             ["nvim", "a.ts", "b.ts"]

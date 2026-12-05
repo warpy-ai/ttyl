@@ -11,7 +11,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read as _;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -97,7 +96,7 @@ pub(crate) enum Place {
 /// A project: a git checkout, or a folder in no repository.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Checkout {
-    /// `inode:<dev>:<ino>`.
+    /// `inode:<dev>:<ino>`, or `path:<canonical path>` on Windows.
     pub key: String,
     pub root: PathBuf,
     /// `owner/name` from the `origin` remote.
@@ -255,13 +254,29 @@ pub(crate) fn git_root(dir: &Path) -> Option<(PathBuf, PathBuf, Option<PathBuf>)
 }
 
 fn checkout(root: &Path, config: Option<&Path>) -> Option<Checkout> {
-    let meta = std::fs::metadata(root).ok()?;
     Some(Checkout {
-        key: format!("inode:{}:{}", meta.dev(), meta.ino()),
+        key: checkout_key(root)?,
         root: root.to_path_buf(),
         repo: config.and_then(read_small).and_then(|c| origin(&c)),
         git: config.is_some(),
     })
+}
+
+/// The checkout's inode, the same for every path to it.
+#[cfg(unix)]
+fn checkout_key(root: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::metadata(root).ok()?;
+    Some(format!("inode:{}:{}", meta.dev(), meta.ino()))
+}
+
+/// Windows has no inode on stable Rust, so the key is the canonical path.
+#[cfg(not(unix))]
+fn checkout_key(root: &Path) -> Option<String> {
+    Some(format!(
+        "path:{}",
+        std::fs::canonicalize(root).ok()?.display()
+    ))
 }
 
 /// `owner/name` of the `origin` remote in a git `config`.
@@ -388,6 +403,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn real_path_follows_relative_and_absolute_links_as_canonicalize_does() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();

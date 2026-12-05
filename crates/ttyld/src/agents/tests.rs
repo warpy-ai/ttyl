@@ -170,6 +170,7 @@ fn reads_each_agents_answer() {
     assert!(acp_models(&json!({"sessionId": "s"})).is_empty());
 }
 
+#[cfg(unix)]
 fn script(dir: &Path, name: &str, body: &str) {
     use std::os::unix::fs::PermissionsExt;
     let p = dir.join(name);
@@ -177,6 +178,7 @@ fn script(dir: &Path, name: &str, body: &str) {
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+#[cfg(unix)]
 async fn settled(c: &Catalog) {
     for _ in 0..200 {
         if !c.lock().asking {
@@ -188,6 +190,7 @@ async fn settled(c: &Catalog) {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn asks_installed_agents_and_remembers() {
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin");
@@ -274,11 +277,13 @@ done"#,
     assert!(!again.lock().asking);
 }
 
+#[cfg(unix)]
 fn listers(c: &Catalog) -> Vec<&'static str> {
     c.listers().into_iter().map(|(a, _)| a.id).collect()
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn with_asking_off_the_scans_helper_says_who_lists() {
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin");
@@ -327,6 +332,7 @@ async fn with_asking_off_the_scans_helper_says_who_lists() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn asking_off_starts_no_agent() {
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin");

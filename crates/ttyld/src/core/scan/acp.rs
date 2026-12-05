@@ -200,5 +200,6 @@ fn failure(e: &CoreError) -> ListFailure {
     }
 }
 
-#[cfg(test)]
+// The tests' helpers and stand-in agents are shell scripts.
+#[cfg(all(test, unix))]
 mod tests;

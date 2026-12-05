@@ -421,6 +421,7 @@ async fn it_runs_in_its_own_folder_while_current_and_in_the_projects_after_a_cle
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn the_projects_folder_named_through_a_link_is_not_added_beside_it() {
     let f = fixture();
     let (_, shop) = checkout(&f, false);

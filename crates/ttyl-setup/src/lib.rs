@@ -23,6 +23,13 @@ pub use coding::*;
 /// The launchd label for ttyld.
 pub const AGENT_LABEL: &str = "ai.warpy.ttyl.ttyld";
 
+/// The variable that names the home folder: `USERPROFILE` on Windows.
+pub const HOME_VAR: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+
+/// What the ttyld check and install say on Windows, which has no login
+/// service for ttyld yet.
+const NO_SERVICE: &str = "Starting ttyld at login isn't available on Windows yet.";
+
 /// Where to look besides `PATH`: the native Claude Code installer, Bun's
 /// (development runs the worker on it, and `bun add -g` puts agents and
 /// MCP servers there), Homebrew on Apple silicon and Intel, then the system.
@@ -48,7 +55,7 @@ pub struct Env {
 impl Env {
     pub fn current() -> Self {
         Self {
-            home: std::env::var_os("HOME")
+            home: std::env::var_os(HOME_VAR)
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("/tmp")),
             path: std::env::var_os("PATH"),
@@ -164,7 +171,7 @@ pub struct Output {
     pub stderr: String,
 }
 
-fn is_executable(p: &Path) -> bool {
+pub fn is_executable(p: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -445,6 +452,11 @@ fn launchctl(env: &Env, args: &[&str]) -> Option<Output> {
 /// Is the agent installed, pointing at this copy of ttyld, and loaded?
 pub fn check_agent(env: &Env, ttyld: Option<&Path>) -> Check {
     let mut c = Check::new("ttyld", State::Ok);
+    if cfg!(windows) {
+        c.state = State::Unknown;
+        c.detail = Some(NO_SERVICE.into());
+        return c;
+    }
     let Some(program) = ttyld else {
         c.state = State::Missing;
         c.detail =
@@ -510,6 +522,9 @@ pub fn install_agent(
     log: &Path,
     running: Option<u32>,
 ) -> Result<(), String> {
+    if cfg!(windows) {
+        return Err(NO_SERVICE.into());
+    }
     let plist = agent_plist_path(&env.home);
     if let Some(dir) = plist.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -648,6 +663,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(unix)]
     fn a_ttyld_the_app_started_is_stopped_and_waited_for() {
         let mut child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
         let env = Env::current();
@@ -658,6 +674,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(3));
     }
 
+    #[cfg(unix)]
     fn exe(dir: &Path, name: &str, script: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(dir).unwrap();
@@ -675,6 +692,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn finds_tools_where_installers_put_them_even_with_a_bare_path() {
         let t = tempfile::tempdir().unwrap();
         let claude = exe(
@@ -718,6 +736,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_tool_that_fails_to_start_is_a_problem() {
         let t = tempfile::tempdir().unwrap();
         exe(&t.path().join(".local/bin"), "tmux", "exit 3");
@@ -739,6 +758,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn auth_runs_the_real_command() {
         let t = tempfile::tempdir().unwrap();
         exe(
@@ -770,6 +790,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn agent_check_spots_missing_and_stale_installs() {
         let t = tempfile::tempdir().unwrap();
         let env = env_at(t.path());
