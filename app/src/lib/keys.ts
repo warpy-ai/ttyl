@@ -205,6 +205,7 @@ export const KEYS = [
   { id: 'project-remove', scope: 'sheet:project', keys: ['Mod+Backspace'], label: 'Roster: remove the guest from the project (its sessions there are kept)' },
   { id: 'project-new', scope: 'sheet:project', keys: ['Mod+N'], label: 'Start a new mate in the project' },
   { id: 'project-reassign', scope: 'sheet:project', keys: ['Mod+R'], label: 'Sessions: reassign the session to a mate you pick (1–9 or a name)' },
+  { id: 'project-routes', scope: 'sheet:project', keys: ['Mod+Y'], label: 'Routing history: each message sent to the project and who got it, or back to the columns' },
   { id: 'project-close', scope: 'sheet:project', keys: ['Esc'], label: 'Close the project view' },
 ] as const satisfies readonly KeyDef[]
 

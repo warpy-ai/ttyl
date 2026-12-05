@@ -50,8 +50,27 @@ export function mergeMessage(ms: MessageView[], m: MessageView, mate?: string): 
   if (mate !== undefined && m.mate_id !== mate) return ms.some((x) => x.id === m.id) ? ms.filter((x) => x.id !== m.id) : ms
   const i = ms.findIndex((x) => x.id === m.id)
   if (i < 0) return [...ms, m]
-  if (ms[i]!.session !== m.session) return [...ms.slice(0, i), ...ms.slice(i + 1), m]
+  // A later place: it landed in a session the mate has just moved into,
+  // so it goes where the mate moved, after what it did before.
+  const later = m.seq != null && ms[i]!.seq != null && m.seq > ms[i]!.seq!
+  if (ms[i]!.session !== m.session || later) return [...ms.slice(0, i), ...ms.slice(i + 1), m]
   return ms.map((x) => (x.id === m.id ? m : x))
+}
+
+/**
+ * The box's conversation and, apart, what waits for another session: what
+ * you sent that the router gave to one of the mate's other sessions, which
+ * it moves to once it is idle. Those wait at the end of the box, under
+ * what it is doing now, and join the conversation where it moves.
+ */
+export function splitWaiting(
+  ms: MessageView[],
+  current: string | undefined,
+  queued: ReadonlySet<string>,
+): { flow: MessageView[]; waiting: MessageView[] } {
+  const waits = (m: MessageView) => m.role === 'user' && !m.wrap_up && !!current && !!m.session && m.session !== current && queued.has(m.id)
+  const waiting = ms.filter(waits)
+  return waiting.length ? { flow: ms.filter((m) => !waits(m)), waiting } : { flow: ms, waiting }
 }
 
 /** A line in the box where the mate moved from one session to another. */

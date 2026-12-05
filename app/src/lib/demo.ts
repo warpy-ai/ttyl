@@ -1907,6 +1907,14 @@ export function createDemoBridge(): Shell {
     if (res === 'workspaces' && sub === 'memory') return { path: `/Users/you/ttyl/memory/projects/${rid}` } as T
     if (res === 'workspaces' && sub === 'roster') return rosterApi(method, Number(rid), method === 'POST' ? (body as { mate_id: string }).mate_id : parts[4]!) as T
     // A project's sessions, `?state=backlog` for its backlog (docs/PROJECTS-PHASE-5.md, 5.4).
+    if (res === 'workspaces' && sub === 'routes' && method === 'GET') {
+      // The project's routing history, newest first: what the demo router placed.
+      const n = Number(rid)
+      return [...demoRoutes.values()]
+        .filter((r) => (r.route.workspace ?? 1) === n)
+        .reverse()
+        .map((r) => ({ route: { ...r.route }, sent: r.text, created_at: r.msg?.created_at ?? Date.now(), ...(r.msg ? { msg_id: r.msg.id } : {}) })) as T
+    }
     if (res === 'workspaces' && sub === 'sessions' && method === 'GET') {
       const q = new URLSearchParams(path.split('?')[1] ?? '')
       const state = q.get('state')

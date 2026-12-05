@@ -1953,6 +1953,7 @@ impl Core {
         }
         let mut stmt = inner.db.prepare(&format!(
             "{SELECT_MESSAGES} WHERE m.mate_id = ?1 AND m.kind != 'system' AND m.seq < ?2
+               AND NOT ({WAITS_TO_SHOW})
              ORDER BY m.seq DESC LIMIT ?3"
         ))?;
         let rows = stmt.query_map(
@@ -3605,6 +3606,7 @@ fn insert_message(
         memory_pass: None,
         route: None,
         withdrawn: false,
+        seq: Some(inner.seq),
     };
     let role_s = match role {
         Role::User => "user",
@@ -4202,6 +4204,17 @@ macro_rules! route_json {
     };
 }
 
+/// A message in a session its mate hasn't moved into since the message
+/// landed there (core/sessions.rs, `arrive`): its box shows it once the
+/// mate moves in, after what it does until then. What the owner or a
+/// handoff sent and the mate hasn't got yet shows at once, waiting at the
+/// end of the box.
+const WAITS_TO_SHOW: &str =
+    "m.session_id IS NOT (SELECT c.session_id FROM mates c WHERE c.id = m.mate_id)
+     AND m.seq > COALESCE((SELECT s.left_seq FROM sessions s WHERE s.id = m.session_id),
+                          9223372036854775807)
+     AND NOT (m.role = 'user' AND m.delivered_at IS NULL AND m.kind IN ('chat', 'handoff'))";
+
 /// The columns [`row_to_message`] reads, in its order.
 const SELECT_MESSAGES: &str = concat!(
     "SELECT m.id, m.mate_id, m.role, m.text, m.grp, m.recipients, m.reply_to,
@@ -4214,7 +4227,7 @@ const SELECT_MESSAGES: &str = concat!(
                 'resolved_at', p.resolved_at) END,
             CASE WHEN r.id IS NOT NULL THEN ",
     route_json!(),
-    " END, m.withdrawn_at IS NOT NULL
+    " END, m.withdrawn_at IS NOT NULL, m.seq
      FROM messages m
      LEFT JOIN files f ON f.id = m.file_id
      LEFT JOIN artifacts a ON a.id = m.artifact_id
@@ -4281,6 +4294,7 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
             .and_then(|o| routes::parse_view(&o).ok())
             .map(Box::new),
         withdrawn: r.get(26)?,
+        seq: r.get(27)?,
     })
 }
 

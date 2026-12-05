@@ -1488,6 +1488,9 @@ const ptBR: Record<string, string> = {
   'Take it back into the field': 'Trazer de volta para o campo',
   'Send it to another mate instead': 'Enviar para outro parça',
   'Undo': 'Desfazer',
+  // A message waiting for another of the mate's sessions (views/Box.tsx).
+  'Waits for “{title}”: {name} moves there once it is idle': 'Espera por “{title}”: {name} vai pra lá assim que ficar livre',
+  'another session': 'outra sessão',
   'Reassign…': 'Reatribuir…',
   'withdrawn': 'retirada',
   'withdrawn · {line}': 'retirada · {line}',
@@ -1593,7 +1596,6 @@ const ptBR: Record<string, string> = {
   '{mates} mates · {backlog} in backlog · {sessions} sessions': '{mates} parças · {backlog} no backlog · {sessions} sessões',
   'Type to filter': 'Digite pra filtrar',
   'Filter {column}': 'Filtrar {column}',
-  '⇥ columns · ↑↓ move · type to filter · Esc closes': '⇥ colunas · ↑↓ move · digite pra filtrar · Esc fecha',
   // 6.4: the session switcher (views/Switcher.tsx, views/Box.tsx, lib/palette.ts)
   "Switch {name}'s session…": 'Trocar a sessão de {name}…',
   'its sessions and the project’s backlog': 'as sessões dele e o backlog do projeto',
@@ -1665,6 +1667,25 @@ const ptBR: Record<string, string> = {
   'Space': 'Espaço',
   // views/Window.tsx: the title bar's own buttons, off a Mac
   'Maximize': 'Maximizar',
+  // The routing history (components/RouteLog.tsx, views/Project.tsx).
+  'Routing history': 'Histórico de roteamento',
+  'Filter by message or mate': 'Filtre por mensagem ou parça',
+  'Filter the routing history': 'Filtrar o histórico de roteamento',
+  'Nothing sent to this project yet.': 'Nada enviado a este projeto ainda.',
+  '(no message)': '(sem mensagem)',
+  'mention': 'menção',
+  'named first': 'nome no início',
+  'sticky': 'fixo',
+  'from its box': 'pela caixa',
+  'only mate': 'único parça',
+  'router': 'roteador',
+  'you reassigned': 'você reatribuiu',
+  'handoff': 'repasse',
+  'import': 'importação',
+  'Routing history: each message sent to the project and who got it ({key})': 'Histórico de roteamento: cada mensagem enviada ao projeto e quem recebeu ({key})',
+  'Routing': 'Roteamento',
+  '↑↓ move · ⏎ opens the mate · type to filter · {key} columns · Esc closes': '↑↓ move · ⏎ abre o parça · digite pra filtrar · {key} colunas · Esc fecha',
+  '⇥ columns · ↑↓ move · type to filter · {key} routing · Esc closes': '⇥ colunas · ↑↓ move · digite pra filtrar · {key} roteamento · Esc fecha',
 }
 
 export default ptBR

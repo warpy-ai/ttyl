@@ -254,14 +254,42 @@ async fn the_history_moves_after_the_line_and_the_mate_moves_in_once_it_wraps_up
     assert_eq!(view.state, SessionState::Waiting);
     assert!(view.imported.is_some(), "it still says where it came from");
     assert!(backlog_of(&f).is_empty());
-    // The line, then what was said outside ttyl, after eng's own messages.
+    // eng's box is still its own session: what was said outside ttyl
+    // waits until eng moves in.
+    let own = [
+        (Role::User, "Run the tests".to_owned()),
+        (Role::Mate, "All green.".to_owned()),
+    ];
+    assert_eq!(box_of(&f, &eng.id), own);
+    while let Ok(ev) = stream.try_recv() {
+        match ev {
+            StreamEvent::Session { session } if session.id == s => {
+                assert_eq!(session.mate_id.as_deref(), Some(eng.id.as_str()))
+            }
+            StreamEvent::Message { message } if message.session.as_deref() == Some(&s) => {
+                panic!("{message:?} reached the box before eng moved in")
+            }
+            _ => {}
+        }
+    }
     let line = "Picked up “Why does the login redirect loop?” from the backlog: it ran in Codex \
                 until 12 Nov";
+
+    // It wraps its own up, then moves in. Codex isn't Claude, so it gets
+    // the history, the brief and the note.
+    answer_wrap_up(&f.core, &eng.id, ec, &mut erx, "Ran the tests.");
+    assert_eq!(current(&f, &eng.id), s);
+    // Now the line, then the history, after everything eng did before,
+    // its wrap-up included: the box reads in the order eng worked.
+    let all = f.core.messages(&eng.id, None, 100).unwrap();
+    let last_wrap = all.iter().rposition(|m| m.wrap_up).expect("a wrap-up");
+    let after: Vec<(Role, String)> = all[last_wrap + 1..]
+        .iter()
+        .map(|m| (m.role, m.text.clone()))
+        .collect();
     assert_eq!(
-        box_of(&f, &eng.id),
+        after,
         [
-            (Role::User, "Run the tests".into()),
-            (Role::Mate, "All green.".into()),
             (Role::System, line.into()),
             (Role::User, TITLE.into()),
             (Role::Mate, "The callback sets the cookie twice.".into()),
@@ -269,24 +297,15 @@ async fn the_history_moves_after_the_line_and_the_mate_moves_in_once_it_wraps_up
     );
     let mut moved = Vec::new();
     while let Ok(ev) = stream.try_recv() {
-        match ev {
-            StreamEvent::Session { session } if session.id == s => {
-                assert_eq!(session.mate_id.as_deref(), Some(eng.id.as_str()))
-            }
-            StreamEvent::Message { message } if message.session.as_deref() == Some(&s) => {
+        if let StreamEvent::Message { message } = ev {
+            if message.session.as_deref() == Some(&s) {
                 assert_eq!(message.mate_id, eng.id);
                 moved.push(message.text);
             }
-            _ => {}
         }
     }
     assert_eq!(moved.first().map(String::as_str), Some(line), "{moved:?}");
     assert_eq!(moved.len(), 3, "{moved:?}");
-
-    // It wraps its own up, then moves in. Codex isn't Claude, so it gets
-    // the history, the brief and the note.
-    answer_wrap_up(&f.core, &eng.id, ec, &mut erx, "Ran the tests.");
-    assert_eq!(current(&f, &eng.id), s);
     let heard = heard_on_connect(&f, &eng.id);
     assert_eq!(heard.len(), 3, "{heard:?}");
     assert!(heard[0].contains(&format!(
