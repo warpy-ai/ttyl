@@ -719,6 +719,9 @@ pub(crate) fn refresh_menu(app: AppHandle) {
         ) {
             let _ = tray.set_menu(Some(menu));
         }
+        if let Ok(menu) = crate::menus::app_menu(&app, &archived) {
+            let _ = app.set_menu(menu);
+        }
     });
 }
 
