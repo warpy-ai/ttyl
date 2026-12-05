@@ -4231,16 +4231,6 @@
         }
       }
     },
-    "{n} new": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "{n} novos"
-          }
-        }
-      }
-    },
     "{n} open comments": {
       "localizations": {
         "pt-BR": {
