@@ -483,7 +483,8 @@ async fn before_the_mate_moves_in_an_undo_puts_the_session_back_in_the_backlog()
     let before = box_of(&f, &eng.id);
     answering(&f, &pick("eng", &s));
     let route = decided(&f, &routed(&f, 1, SENT)).await;
-    assert_eq!(box_of(&f, &eng.id).len(), before.len() + 4);
+    // Only the message shows in eng's box until eng moves in.
+    assert_eq!(box_of(&f, &eng.id).len(), before.len() + 1);
     wrapping(&f, &eng.id).await;
 
     let (_, mut stream) = f.core.subscribe();
@@ -703,11 +704,12 @@ async fn with_a_second_message_waiting_there_a_pickups_undo_or_reassign_takes_on
         }
         // Only the first message went. The session stays eng's, with its
         // history, the pickup's line and the second message, and eng
-        // moves in once it has wrapped up.
+        // moves in once it has wrapped up. Until then eng's box shows the
+        // second message waiting, and the history only once eng moves in.
         let shown = box_of(&f, &eng.id);
-        let has = |text: &str| shown.iter().any(|(_, t)| t == text);
+        let has = |shown: &[(Role, String)], text: &str| shown.iter().any(|(_, t)| t == text);
         assert!(
-            has(PICKED) && has(ASKED) && has(AGAIN) && !has(SENT),
+            has(&shown, AGAIN) && !has(&shown, SENT) && !has(&shown, PICKED) && !has(&shown, ASKED),
             "reassign: {reassign}: {shown:?}"
         );
         assert_eq!(
@@ -716,6 +718,12 @@ async fn with_a_second_message_waiting_there_a_pickups_undo_or_reassign_takes_on
         );
         wrap_up_with(&f, &eng.id, &mut chan, "Ran the tests.").await;
         until_in(&f, &eng.id, &s).await;
+        let shown = box_of(&f, &eng.id);
+        let at = |text: &str| shown.iter().position(|(_, t)| t == text);
+        assert!(
+            at(PICKED) < at(ASKED) && at(ASKED) < at(AGAIN) && at(PICKED).is_some(),
+            "reassign: {reassign}: {shown:?}"
+        );
     }
 }
 

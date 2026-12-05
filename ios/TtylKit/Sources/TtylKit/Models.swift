@@ -372,22 +372,26 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     public var route: RouteView?
     /// You took it back after the mate's turn took it.
     public var withdrawn: Bool
+    /// Its place in the mate's conversation, which reads in the order the
+    /// mate worked. It grows when the mate moves into the session the
+    /// message waited in (a routed message, a picked-up session's history).
+    public var seq: Int64?
 
     enum CodingKeys: String, CodingKey {
         case id, mateId, role, text, replyTo, options, createdAt, from, file, attachments, artifact
-        case wrapUp, memoryPass, route, withdrawn
+        case wrapUp, memoryPass, route, withdrawn, seq
     }
 
     public init(id: String, mateId: String, role: Role, text: String, createdAt: Int64,
                 options: [String] = [], replyTo: String? = nil, from: String? = nil,
                 file: FileRef? = nil, attachments: [Attachment] = [],
                 artifact: ArtifactRef? = nil, wrapUp: Bool = false, memoryPass: MemoryPass? = nil,
-                route: RouteView? = nil, withdrawn: Bool = false) {
+                route: RouteView? = nil, withdrawn: Bool = false, seq: Int64? = nil) {
         self.id = id; self.mateId = mateId; self.role = role; self.text = text
         self.createdAt = createdAt; self.options = options; self.replyTo = replyTo
         self.from = from; self.file = file; self.attachments = attachments
         self.artifact = artifact; self.wrapUp = wrapUp; self.memoryPass = memoryPass
-        self.route = route; self.withdrawn = withdrawn
+        self.route = route; self.withdrawn = withdrawn; self.seq = seq
     }
 
     public init(from decoder: Decoder) throws {
@@ -407,6 +411,20 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
         memoryPass = try? c.decodeIfPresent(MemoryPass.self, forKey: .memoryPass)
         route = try? c.decodeIfPresent(RouteView.self, forKey: .route)
         withdrawn = (try? c.decodeIfPresent(Bool.self, forKey: .withdrawn)) ?? false
+        seq = try? c.decodeIfPresent(Int64.self, forKey: .seq)
+    }
+
+    /// Whether it comes before `other` in the conversation: by place when
+    /// both have one, else by when it was said.
+    public func comesBefore(_ other: Message) -> Bool {
+        // Messages without a seq (an older ttyld) come first, so the order
+        // stays a strict weak ordering when a list mixes the two.
+        switch (seq, other.seq) {
+        case let (a?, b?): return a < b
+        case (nil, nil): return createdAt < other.createdAt
+        case (nil, _?): return true
+        case (_?, nil): return false
+        }
     }
 
     /// The prompt ttyld itself sent the mate in your place, if this is one.

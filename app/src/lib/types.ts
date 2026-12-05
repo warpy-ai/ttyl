@@ -192,6 +192,9 @@ export interface MessageView {
   artifact?: ArtifactRef
   /** The session it was said in: the box draws a divider where this changes. */
   session?: string
+  /** Its place in the mate's box. It grows when the mate moves into the
+   *  session it waited in, and the box moves it there. */
+  seq?: number
   /** Part of a session's wrap-up: ttyld's prompt (a `user` message, shown as "Wrapping up …") or the mate's answer. */
   wrap_up?: boolean
   /** On ttyld's prompt for a consolidation pass: the pass as it stands. The message comes again when it changes. */

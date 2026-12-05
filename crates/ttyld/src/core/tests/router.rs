@@ -1115,14 +1115,13 @@ async fn a_backlog_hit_is_listed_and_a_pick_up_lands_its_message_after_the_histo
     let view = f.core.mate_sessions(&eng.id).unwrap();
     let picked = view.iter().find(|v| v.id == s).unwrap();
     assert_eq!(picked.state, SessionState::Waiting);
+    // Until eng moves in, its box is its own session's, with the message
+    // waiting at the end.
     assert_eq!(
         box_of(&f, &eng.id),
         [
             (Role::User, "run the tests".into()),
             (Role::Mate, "All green.".into()),
-            (Role::System, PICKED.into()),
-            (Role::User, ASKED.into()),
-            (Role::Mate, "The callback sets the cookie twice.".into()),
             (Role::User, SENT.into()),
         ]
     );
@@ -1130,6 +1129,20 @@ async fn a_backlog_hit_is_listed_and_a_pick_up_lands_its_message_after_the_histo
     // note, then the message.
     wrap_up_with(&f, &eng.id, &mut chan, "Ran the tests.").await;
     until_in(&f, &eng.id, &s).await;
+    // The box now reads in the order eng worked: its own session, its
+    // wrap-up, then the picked-up history and the message after it.
+    let shown = box_of(&f, &eng.id);
+    let n = shown.len();
+    assert_eq!(
+        &shown[n - 4..],
+        [
+            (Role::System, PICKED.into()),
+            (Role::User, ASKED.into()),
+            (Role::Mate, "The callback sets the cookie twice.".into()),
+            (Role::User, SENT.into()),
+        ],
+        "{shown:?}"
+    );
     let (_c, mut rx) = connect(&f.core, &eng.id);
     let heard: Vec<String> = events(&mut rx).into_iter().map(|(c, _)| c).collect();
     assert!(

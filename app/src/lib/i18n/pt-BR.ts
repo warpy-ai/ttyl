@@ -1488,6 +1488,9 @@ const ptBR: Record<string, string> = {
   'Take it back into the field': 'Trazer de volta para o campo',
   'Send it to another mate instead': 'Enviar para outro parça',
   'Undo': 'Desfazer',
+  // A message waiting for another of the mate's sessions (views/Box.tsx).
+  'Waits for “{title}”: {name} moves there once it is idle': 'Espera por “{title}”: {name} vai pra lá assim que ficar livre',
+  'another session': 'outra sessão',
   'Reassign…': 'Reatribuir…',
   'withdrawn': 'retirada',
   'withdrawn · {line}': 'retirada · {line}',

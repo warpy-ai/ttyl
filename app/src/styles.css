@@ -2478,6 +2478,9 @@ body { background: var(--window-bg); }
 }
 .msg.session-divider::before, .msg.session-divider::after { content: ''; flex: 1; border-top: 1px solid var(--edge); }
 .msg.session-divider span { max-width: 80%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What you sent for another of the mate's sessions waits under what it does now (lib/sessions.ts, splitWaiting). */
+.waits-for { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.waits-for-note { font-size: 11px; color: var(--text-dim); max-width: 80%; text-align: right; }
 
 /* ---- the memory pass (components/MemoryPass.tsx): docs/PROJECTS-PHASE-3.md, 3.6 ---- */
 .memory-pass .q { background: var(--tint-2); color: white; }
