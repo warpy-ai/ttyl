@@ -7613,3 +7613,21 @@ async fn a_mates_browser_call_is_answered_on_its_channel_only() {
         None
     );
 }
+
+#[tokio::test]
+async fn ttyl_app_reaches_the_desktop_app_on_the_stream() {
+    use ttyl_api::api::AppAction;
+    let f = fixture();
+    let (_, mut stream) = f.core.subscribe();
+    let (status, _, body) = api_with(&f.core, "POST", "/v1/app/action", r#""talk_toggle""#).await;
+    assert_eq!(status, 204, "{}", String::from_utf8_lossy(&body));
+    let (status, _, _) = api_with(&f.core, "POST", "/v1/app/action", r#""reboot""#).await;
+    assert!(status.is_client_error(), "{status}");
+    let mut relayed = Vec::new();
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::AppAction { action } = ev {
+            relayed.push(action);
+        }
+    }
+    assert_eq!(relayed, [AppAction::TalkToggle]);
+}

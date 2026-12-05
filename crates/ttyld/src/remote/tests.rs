@@ -262,6 +262,11 @@ fn a_phone_reads_the_macs_appearance_but_never_sets_it() {
 }
 
 #[test]
+fn a_phone_never_presses_the_macs_global_keys() {
+    assert!(!allowed(&Method::POST, "/v1/app/action"));
+}
+
+#[test]
 fn a_phone_reads_the_agents_and_nothing_beside() {
     assert!(allowed(&Method::GET, "/v1/agents"));
     assert!(!allowed(&Method::POST, "/v1/agents"));
