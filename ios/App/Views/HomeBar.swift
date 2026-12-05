@@ -47,11 +47,16 @@ struct HomeBar: View {
     @State private var picked = StartMode.ask
     @State private var started = 0
     @State private var voice = VoiceRecorder()
+    @State private var files = Attachments()
+    @State private var panel: ComposerPanel?
     @Namespace private var selection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var open: Bool { composing.wrappedValue }
-    private var empty: Bool { task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// Nothing to send yet: no words and no files, or a file still uploading.
+    private var empty: Bool { (task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty) || files.uploading }
+    /// No words and no files.
+    private var blank: Bool { task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty }
     /// The project the field sends to.
     private var project: Int { workspace ?? model.board.workspaceGroups.first?.workspace.n ?? 1 }
     /// A project with mates can be asked; one without starts a mate.
@@ -70,11 +75,18 @@ struct HomeBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if open {
-                sendTo.transition(Motion.slide(.bottom, reduce: reduceMotion))
+                if panel != nil {
+                    HomePanel(panel: $panel, files: files, text: $task, mateModel: $mateModel)
+                        .transition(Motion.slide(.bottom, reduce: reduceMotion))
+                }
+                if panel?.covers != true {
+                    sendTo.transition(Motion.slide(.bottom, reduce: reduceMotion))
+                }
             } else if let r = asked {
                 AskStrip(route: r).transition(Motion.slide(.bottom, reduce: reduceMotion))
             }
-            VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                AttachTray(files: files)
                 if voice.isIdle {
                     field
                 } else {
@@ -100,6 +112,7 @@ struct HomeBar: View {
         .sensoryFeedback(.selection, trigger: picked)
         .sensoryFeedback(.selection, trigger: workspace)
         .sensoryFeedback(.success, trigger: started)
+        .attachPickers(files) { composing.wrappedValue = true }
         .onChange(of: open) { _, isOpen in
             if isOpen { Task { await model.loadAgents() } }
         }
@@ -176,13 +189,13 @@ struct HomeBar: View {
         }
     }
 
-    /// Under the text while typing: the new mate's agent, then the mic,
-    /// Watch, Cancel and send.
+    /// Under the text while typing: attach and, for a new mate, its first
+    /// command and its agent and model (`HomeTools`), then Watch, Cancel
+    /// and send, or the mic while there is nothing to send.
     private var toolbar: some View {
         HStack(spacing: 6) {
-            if mode == .newMate { agentMenu }
+            HomeTools(panel: $panel, newMate: mode == .newMate, mateModel: mateModel, text: task)
             Spacer(minLength: 0)
-            mic
             Button { watch.toggle() } label: {
                 Image(systemName: watch ? "eye.fill" : "eye").font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(watch ? Theme.bg : Theme.text)
@@ -198,7 +211,8 @@ struct HomeBar: View {
                 .padding(.horizontal, 12)
                 .frame(height: 36)
                 .buttonStyle(.plain)
-            send(size: 36)
+            // The mic has send's place until there is something to send.
+            if blank { mic.frame(width: 36, height: 36) } else { send(size: 36) }
         }
         .padding(.top, 6)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: mode)
@@ -313,57 +327,13 @@ struct HomeBar: View {
         }
     }
 
-    /// Each agent the Mac has, for the new mate.
-    private var agentMenu: some View {
-        Menu {
-            agentChoices
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "sparkle").font(.system(size: 12, weight: .semibold))
-                Text(verbatim: model.agents.title(of: mateModel)).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(Theme.faint)
-            }
-            .font(.system(size: 13.5, weight: .medium))
-            .foregroundStyle(Theme.text)
-            .padding(.horizontal, 12)
-            .frame(height: 36)
-            .background(Theme.raised, in: Capsule())
-        }
-        .accessibilityLabel(t("Agent"))
-        .transition(Motion.slide(.leading, reduce: reduceMotion))
-    }
-
-    /// Each agent the Mac has; one with several models opens to them.
-    @ViewBuilder private var agentChoices: some View {
-        let on = model.agents.agent(of: mateModel)?.id
-        ForEach(model.agents.offered) { a in
-            if a.models.count == 1, let only = a.models.first {
-                choice(only, title: a.label)
-            } else {
-                Menu {
-                    ForEach(a.models, id: \.self) { choice($0, title: $0.label) }
-                } label: {
-                    if a.id == on { Label(a.label, systemImage: "checkmark") } else { Text(verbatim: a.label) }
-                    Text(verbatim: a.maker)
-                }
-            }
-        }
-    }
-
-    private func choice(_ m: ModelView, title: String) -> some View {
-        Button { mateModel = m.id } label: {
-            if m.id == mateModel { Label(say(title), systemImage: "checkmark") } else { Text(verbatim: say(title)) }
-            if !m.hint.isEmpty { Text(verbatim: say(m.hint)) }
-        }
-    }
-
     private func start() {
         switch mode {
-        case .ask: model.ask(task, project: project, watch: watch)
-        case .newMate: model.startMate(task, workspace: project, model: mateModel, watch: watch)
+        case .ask: model.ask(task, project: project, watch: watch, attachments: files.sent)
+        case .newMate: model.startMate(task, workspace: project, model: mateModel, watch: watch, attachments: files.sent)
         }
         task = ""
+        files.clear()
         started += 1
         composing.wrappedValue = false
     }
@@ -468,7 +438,7 @@ func say(_ s: String) -> String {
     }
 }
 
-private extension View {
+extension View {
     /// The bar's frosted fill and hairline.
     func glass<S: InsettableShape>(_ shape: S) -> some View {
         background(.ultraThinMaterial, in: shape)

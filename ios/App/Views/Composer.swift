@@ -1,7 +1,5 @@
-import PhotosUI
 import SwiftUI
 import TtylKit
-import UniformTypeIdentifiers
 
 /// A mate's input bar, as the Mac's (app/src/views/Bar.tsx): `+` for photos,
 /// files and slash commands, what goes with the message docked on top of the
@@ -12,26 +10,17 @@ struct MateComposer: View {
     let mate: Mate
     @State private var draft = ""
     @State private var atReset = false
-    @State private var files: [PendingFile] = []
-    @State private var choosingPhotos = false
-    @State private var photos: [PhotosPickerItem] = []
-    @State private var choosingFiles = false
+    @State private var files = Attachments()
     @FocusState private var focused: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// The most a message carries (`MAX_ATTACHMENTS` in ttyld).
-    private let maxFiles = 20
 
     var body: some View {
         let limited = model.board.usage.limitedUntil
-        let uploading = files.contains { $0.attachment == nil }
+        let uploading = files.uploading
         let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty
         VStack(spacing: 8) {
             ForEach(mate.queued) { q in queuedRow(q) }
             VStack(spacing: 0) {
-                if !files.isEmpty {
-                    tray.transition(Motion.slide(.bottom, reduce: reduceMotion))
-                }
+                AttachTray(files: files)
                 HStack(alignment: .bottom, spacing: 4) {
                     plusMenu
                     TextField(mate.isHelper ? t("Note for {name}", ["name": mate.statusNote ?? mate.label]) : t("Message {name}…", ["name": mate.label]),
@@ -41,9 +30,9 @@ struct MateComposer: View {
                         .focused($focused)
                         .padding(.vertical, 11)
                     Button {
-                        model.send(draft, to: mate.id, atReset: atReset && limited != nil, attachments: files.compactMap(\.attachment))
+                        model.send(draft, to: mate.id, atReset: atReset && limited != nil, attachments: files.sent)
                         draft = ""
-                        files = []
+                        files.clear()
                     } label: {
                         Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold))
                             .foregroundStyle(empty || uploading ? Theme.faint : Theme.bg)
@@ -59,7 +48,6 @@ struct MateComposer: View {
             }
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.edge))
-            .animation(reduceMotion ? nil : Motion.settle, value: files.map(\.id))
             rail(limited)
         }
         .padding(.horizontal, 12)
@@ -67,18 +55,7 @@ struct MateComposer: View {
         .padding(.bottom, 8)
         .background(Theme.bg)
         .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
-        .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: max(1, maxFiles - files.count), matching: .images)
-        .onChange(of: photos) { _, picked in
-            guard !picked.isEmpty else { return }
-            photos = []
-            for item in picked { addPhoto(item) }
-        }
-        .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            switch result {
-            case .success(let urls): for url in urls.prefix(maxFiles - files.count) { addFile(url) }
-            case .failure(let error): model.show(error)
-            }
-        }
+        .attachPickers(files)
         // The models the Mac has now, for the picker.
         .task(id: mate.id) { await model.loadAgents() }
     }
@@ -104,16 +81,15 @@ struct MateComposer: View {
     // ---- `+`: photos, files, slash commands ----------------------------------
 
     private var plusMenu: some View {
-        let full = files.count >= maxFiles
         let commands = offersCommands ? SlashCommands.offered(mate.commands) : []
         return Menu {
-            Button(t("Photos"), systemImage: "photo.on.rectangle") { choosingPhotos = true }.disabled(full)
-            Button(t("Files"), systemImage: "doc") { choosingFiles = true }.disabled(full)
+            Button(t("Photos"), systemImage: "photo.on.rectangle") { files.pickingPhotos = true }.disabled(files.full)
+            Button(t("Files"), systemImage: "doc") { files.pickingFiles = true }.disabled(files.full)
             if !commands.isEmpty {
                 Menu {
                     ForEach(commands, id: \.self) { c in
                         Button {
-                            draft = "/\(c) "
+                            draft = SlashCommands.insert(c, into: draft)
                             focused = true
                         } label: {
                             Text(verbatim: "/\(c)")
@@ -135,79 +111,6 @@ struct MateComposer: View {
     /// Claude Code runs slash commands; another agent would take one as text.
     private var offersCommands: Bool {
         !mate.commands.isEmpty || model.agents.agent(of: mate.model)?.id == "claude"
-    }
-
-    private func addPhoto(_ item: PhotosPickerItem) {
-        let id = UUID()
-        files.append(PendingFile(id: id, name: t("Photo")))
-        Task {
-            do {
-                guard let data = try await item.loadTransferable(type: Data.self) else { throw ComposerError.unreadable }
-                // HEIC and the rest go as JPEG, which every agent can look at.
-                let ext = item.supportedContentTypes.first?.preferredFilenameExtension?.lowercased() ?? ""
-                let keep = ["png", "jpg", "jpeg", "gif", "webp"].contains(ext)
-                let image = UIImage(data: data)
-                guard let bytes = keep ? data : image?.jpegData(compressionQuality: 0.85) else { throw ComposerError.unreadable }
-                let name = "photo-\(Self.stamp()).\(keep ? ext : "jpg")"
-                update(id) { $0.name = name; $0.thumb = image?.preparingThumbnail(of: CGSize(width: 160, height: 160)) }
-                let saved = try await model.upload(bytes, name: name)
-                update(id) { $0.attachment = saved }
-            } catch {
-                files.removeAll { $0.id == id }
-                model.show(error)
-            }
-        }
-    }
-
-    private func addFile(_ url: URL) {
-        let id = UUID()
-        let name = url.lastPathComponent
-        files.append(PendingFile(id: id, name: name))
-        Task {
-            do {
-                let data = try await Task.detached {
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                       size > maxUploadBytes {
-                        throw ComposerError.tooLarge(name)
-                    }
-                    return try Data(contentsOf: url)
-                }.value
-                if AppModel.isImage(name), let image = UIImage(data: data) {
-                    update(id) { $0.thumb = image.preparingThumbnail(of: CGSize(width: 160, height: 160)) }
-                }
-                let saved = try await model.upload(data, name: name)
-                update(id) { $0.attachment = saved }
-            } catch {
-                files.removeAll { $0.id == id }
-                model.show(error)
-            }
-        }
-    }
-
-    private func update(_ id: UUID, _ change: (inout PendingFile) -> Void) {
-        guard let i = files.firstIndex(where: { $0.id == id }) else { return }
-        change(&files[i])
-    }
-
-    private static func stamp() -> String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyyMMdd-HHmmss"
-        return f.string(from: Date())
-    }
-
-    /// What goes with the message, docked on top of the field.
-    private var tray: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(files) { f in
-                    PendingChip(file: f) { files.removeAll { $0.id == f.id } }
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, 10)
-        }
     }
 
     // ---- the rail: model, limit, Later and Settle -------------------------------
@@ -235,58 +138,6 @@ struct MateComposer: View {
                 Button("Settle") { model.settle(mate.id) }.buttonStyle(ChipStyle())
             }
         }
-    }
-}
-
-/// A photo or file on its way to the Mac, then waiting for the send.
-struct PendingFile: Identifiable, Equatable {
-    let id: UUID
-    var name: String
-    var thumb: UIImage?
-    /// Where the Mac saved it; `nil` while it uploads.
-    var attachment: Attachment?
-}
-
-enum ComposerError: LocalizedError {
-    case unreadable
-    case tooLarge(String)
-    var errorDescription: String? {
-        switch self {
-        case .unreadable: return t("Couldn't read that photo.")
-        case .tooLarge(let name): return t("{name} is over 25 MB.", ["name": name])
-        }
-    }
-}
-
-private struct PendingChip: View {
-    let file: PendingFile
-    let onRemove: () -> Void
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ZStack {
-                if let thumb = file.thumb {
-                    Image(uiImage: thumb).resizable().scaledToFill()
-                } else {
-                    Image(systemName: "doc").font(.system(size: 13)).foregroundStyle(Theme.dim)
-                }
-                if file.attachment == nil {
-                    Color.black.opacity(0.35)
-                    ProgressView().controlSize(.mini).tint(.white)
-                }
-            }
-            .frame(width: 32, height: 32)
-            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-            Text(verbatim: file.name).font(.system(size: 12.5)).lineLimit(1).frame(maxWidth: 120, alignment: .leading)
-            Button(action: onRemove) {
-                Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.dim)
-                    .frame(width: 24, height: 24)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(t("Remove {name}", ["name": file.name]))
-        }
-        .padding(.leading, 4).padding(.trailing, 2).padding(.vertical, 4)
-        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 
