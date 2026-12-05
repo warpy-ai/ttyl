@@ -6,7 +6,7 @@
 // an allowlist, so nothing reaches the page as raw HTML. GitHub's own HTML
 // (`body_html` from ttyld) takes the same walk.
 
-import { Marked, type Tokens } from 'marked'
+import { Marked, type Token, type Tokens } from 'marked'
 
 /** Tags kept as they are. Anything else is unwrapped to its children, except
  * DROP, which goes with its children. Mirrors GitHub's sanitizer. */
@@ -73,9 +73,90 @@ export function closeDangling(src: string): string {
   return tail && !/\s$/.test(src) ? src + tail : src
 }
 
-/** Markdown to HTML, GitHub flavoured. `streaming` closes what's still open. */
-export function toHtml(src: string, streaming = false): string {
-  const text = streaming ? closeDangling(src) : src
+// A line of raw HTML: an open or close tag, a comment, a declaration. An
+// autolink like <https://x.dev> or <a@b.dev> is not one.
+const HTML_LINE = /^ {0,3}<(?:\/?[A-Za-z][A-Za-z0-9-]*(?:[\s/>]|$)|!--|![A-Za-z]|\?)/
+// A line that may start a link definition; marked's lexer decides whether it does.
+const MAYBE_DEF = /^(?:[ \t]*>)*[ \t]*\[[^\]\n]+\]:/m
+// A backtick fence's info string has no backtick, so "```a``` b" is a code span.
+const FENCE = /^ {0,3}(`{3,}(?![^`\n]*`)|~{3,})/
+// After a blank line these still belong to the block before: indented lines and list items.
+const CONTINUES = /^(?:[ \t]|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$))/
+
+/** A reply cut for streaming (streamBlocks). */
+export interface StreamPieces {
+  pieces: string[]
+  /** Every link definition in the text, for each piece to render with, since any of them may use one. */
+  defs: string
+}
+
+// The definitions marked reads in a piece. A finished piece never changes,
+// so it's lexed once; only the last one is again as it grows.
+const pieceDefs = new Map<string, string[]>()
+function defsIn(piece: string): string[] {
+  if (!MAYBE_DEF.test(piece)) return []
+  let found = pieceDefs.get(piece)
+  if (!found) {
+    const out: string[] = []
+    const walk = (tokens: readonly Token[]) => {
+      for (const t of tokens) {
+        if (t.type === 'def') out.push(t.raw.trim())
+        else if ('tokens' in t && t.tokens) walk(t.tokens)
+        if (t.type === 'list') walk((t as Tokens.List).items)
+      }
+    }
+    walk(marked.lexer(piece))
+    found = out
+    if (pieceDefs.size > 500) pieceDefs.clear()
+    pieceDefs.set(piece, found)
+  }
+  return found
+}
+
+/**
+ * Markdown cut at the blank lines that close every open block, so each
+ * piece renders alone as it does in the whole: a streaming reply then
+ * re-parses only its last piece as it grows. A fenced code block is one
+ * piece, and one still open runs to the end. Raw HTML may open a tag that
+ * closes blocks later, so from its first line on the rest is one piece.
+ * Text that grows only ever adds pieces or grows the last one: what's cut
+ * stays cut, so a finished piece never changes.
+ */
+export function streamBlocks(src: string): StreamPieces {
+  const text = src.includes('\r') ? src.replace(/\r\n?/g, '\n') : src
+  const pieces: string[] = []
+  let start = 0
+  let at = 0
+  let fence: string | null = null
+  let blank = false
+  let whole = false
+  for (const line of text.split('\n')) {
+    const opener = FENCE.exec(line)?.[1]
+    if (fence !== null) {
+      if (opener && opener[0] === fence[0] && opener.length >= fence.length && line.trim() === opener) fence = null
+    } else if (!line.trim()) {
+      blank = true
+    } else {
+      if (blank && !whole && at > start && !CONTINUES.test(line)) {
+        pieces.push(text.slice(start, at))
+        start = at
+      }
+      blank = false
+      fence = opener ?? null
+      if (HTML_LINE.test(line)) whole = true
+    }
+    at += line.length + 1
+  }
+  pieces.push(text.slice(start))
+  const defs = pieces.flatMap(defsIn)
+  return { pieces, defs: defs.length ? `${defs.join('\n\n')}\n\n` : '' }
+}
+
+/** Markdown to HTML, GitHub flavoured. `streaming` closes what's still open;
+ * `defs` are link definitions from elsewhere in the text (streamBlocks). They
+ * go first, where they render nothing and can't fall inside an open block. */
+export function toHtml(src: string, streaming = false, defs = ''): string {
+  const text = defs + (streaming ? closeDangling(src) : src)
   return marked.parse(text, { async: false }) as string
 }
 

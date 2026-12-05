@@ -4,7 +4,7 @@
 // shows at once. Fenced code hands off to Rare UI's code block once it has
 // landed, so it keeps highlighting and the copy button.
 
-import { lazy, Suspense, useEffect, useState, type CSSProperties } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { StreamingResponse } from './rare/streaming-response.tsx'
 import type { Refs } from '../lib/refs.ts'
 import { guessLanguage, languageName, prismLanguage } from '../lib/markdown.ts'
@@ -45,6 +45,28 @@ export function Reply({
     const f = requestAnimationFrame(() => setStatus('done'))
     return () => cancelAnimationFrame(f)
   }, [status])
+  // The same function every render, so the finished pieces of a growing reply don't redraw.
+  const renderCode = useCallback(
+    (lang: string, code: string) => {
+      // The fence's language, or a guess for an unlabelled one; GitHub's colours for it.
+      const prism = lang ? prismLanguage(lang) : guessLanguage(code)
+      return (
+        <Suspense fallback={<pre className="mono">{code}</pre>}>
+          <CodeBlock
+            className="reply-code"
+            code={code}
+            language={prism}
+            filename={prism === 'text' ? lang || 'code' : languageName(prism)}
+            accent={accent}
+            palette="github"
+            showLineNumbers={code.split('\n').length > 4}
+            style={GLASS}
+          />
+        </Suspense>
+      )
+    },
+    [accent],
+  )
   const classes = ['reply', 'md', className].filter(Boolean).join(' ')
   return (
     <StreamingResponse
@@ -57,24 +79,7 @@ export function Reply({
       ink={accent}
       speed={40}
       actions={false}
-      renderCode={(lang, code) => {
-        // The fence's language, or a guess for an unlabelled one; GitHub's colours for it.
-        const prism = lang ? prismLanguage(lang) : guessLanguage(code)
-        return (
-          <Suspense fallback={<pre className="mono">{code}</pre>}>
-            <CodeBlock
-              className="reply-code"
-              code={code}
-              language={prism}
-              filename={prism === 'text' ? lang || 'code' : languageName(prism)}
-              accent={accent}
-              palette="github"
-              showLineNumbers={code.split('\n').length > 4}
-              style={GLASS}
-            />
-          </Suspense>
-        )
-      }}
+      renderCode={renderCode}
     />
   )
 }

@@ -146,7 +146,7 @@ export function ApprovalCard({
   )
 }
 
-const Message = memo(function Message({
+export const Message = memo(function Message({
   m,
   prev,
   onFile,
@@ -158,7 +158,8 @@ const Message = memo(function Message({
   asked,
   queued,
   bridge,
-  refs,
+  refs: stableRefs,
+  refsKey,
   turn,
   latest,
   grants,
@@ -207,6 +208,10 @@ const Message = memo(function Message({
   const worked = asked ? workedFor(m, asked) : null
   const steps = turn?.entries.length ?? 0
   const [unfolded, setUnfolded] = useState(false)
+  // `refs` keeps one identity; this one changes with what it resolves to,
+  // so the reply's finished pieces render their links again.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const refs = useMemo<Refs>(() => ({ ...stableRefs }), [stableRefs, refsKey])
   return (
     <>
       {gap && <div className="msg system">{time}</div>}
@@ -903,6 +908,10 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
     ...[mate, ...helpers].flatMap((m) => (m.prs ?? []).map((p) => `${p.repo}#${p.number} ${p.state} ${p.title ?? ''}`)),
     ...allMates.map((m) => `${m.id} ${m.number} ${label(m)}`),
   ].join('\n')
+  // The live draft's refs: a new identity only when what links resolve to
+  // changes, so its finished pieces don't redraw on every update.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const liveRefs = useMemo<Refs>(() => ({ ...stable.refs }), [stable, refsKey])
   const panelWidth = rowW.current ? clampPanel(panelW, rowW.current) : panelW
   const working = mate.status === 'running' || mate.status === 'stalled'
 
@@ -1162,7 +1171,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
               <MateStatus mate={mate} className="mate-status" />
               {mate.status === 'stalled' && <StalledRestart bridge={bridge} mate={mate} />}
             </div>
-            {running && <TurnSteps key={running.turn} turn={running} live refs={refs} />}
+            {running && <TurnSteps key={running.turn} turn={running} live refs={liveRefs} />}
           </div>
         )}
         {(() => {
