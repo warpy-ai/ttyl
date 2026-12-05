@@ -33,9 +33,9 @@ pub const TRAY_ID: &str = "ttyl";
 pub fn run() {
     let builder = tauri::Builder::default();
     // Opening ttyl again brings this copy forward instead of starting a
-    // second one. A debug build runs beside the installed app, so it stays
-    // out of this.
-    let builder = if cfg!(debug_assertions) {
+    // second one. A debug build or a copy on its own ttyld runs beside the
+    // installed app, so it stays out of this.
+    let builder = if cfg!(debug_assertions) || daemon::own_socket() {
         builder
     } else {
         builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
