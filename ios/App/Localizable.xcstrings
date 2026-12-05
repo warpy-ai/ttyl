@@ -41,6 +41,16 @@
         }
       }
     },
+    "1 idle": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 ocioso"
+          }
+        }
+      }
+    },
     "1 mate working": {
       "localizations": {
         "pt-BR": {
@@ -77,6 +87,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 resposta"
+          }
+        }
+      }
+    },
+    "1 stalled": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 travado"
           }
         }
       }
@@ -267,16 +287,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chega junto com as notificações push"
-          }
-        }
-      }
-    },
-    "Ask": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pergunta"
           }
         }
       }
@@ -591,16 +601,6 @@
         }
       }
     },
-    "Crashed": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Falhou"
-          }
-        }
-      }
-    },
     "Dark": {
       "localizations": {
         "pt-BR": {
@@ -901,16 +901,6 @@
         }
       }
     },
-    "Go through {n}": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Revisar {n}"
-          }
-        }
-      }
-    },
     "Graphite": {
       "localizations": {
         "pt-BR": {
@@ -937,16 +927,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Os halos respiram e giram. Desliga com Reduzir Movimento."
-          }
-        }
-      }
-    },
-    "Held": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Na espera"
           }
         }
       }
@@ -1271,6 +1251,16 @@
         }
       }
     },
+    "No output for {time}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem saída há {time}"
+          }
+        }
+      }
+    },
     "No sessions yet.": {
       "localizations": {
         "pt-BR": {
@@ -1411,16 +1401,6 @@
         }
       }
     },
-    "Open": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abrir"
-          }
-        }
-      }
-    },
     "Open project {name}": {
       "localizations": {
         "pt-BR": {
@@ -1437,6 +1417,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abrir a conversa"
+          }
+        }
+      }
+    },
+    "Open {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir {name}"
           }
         }
       }
@@ -1747,16 +1737,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Remover {name}"
-          }
-        }
-      }
-    },
-    "Reply": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Resposta"
           }
         }
       }
@@ -2801,16 +2781,6 @@
         }
       }
     },
-    "Working": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trabalhando"
-          }
-        }
-      }
-    },
     "Working…": {
       "localizations": {
         "pt-BR": {
@@ -3731,6 +3701,16 @@
         }
       }
     },
+    "{n} idle": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} ociosos"
+          }
+        }
+      }
+    },
     "{n} mates working": {
       "localizations": {
         "pt-BR": {
@@ -3751,6 +3731,16 @@
         }
       }
     },
+    "{n} new": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} novos"
+          }
+        }
+      }
+    },
     "{n} open comments": {
       "localizations": {
         "pt-BR": {
@@ -3767,6 +3757,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "{n} respostas"
+          }
+        }
+      }
+    },
+    "{n} stalled": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} travados"
           }
         }
       }
