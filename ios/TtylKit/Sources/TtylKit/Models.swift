@@ -417,8 +417,14 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     /// Whether it comes before `other` in the conversation: by place when
     /// both have one, else by when it was said.
     public func comesBefore(_ other: Message) -> Bool {
-        if let a = seq, let b = other.seq { return a < b }
-        return createdAt < other.createdAt
+        // Messages without a seq (an older ttyld) come first, so the order
+        // stays a strict weak ordering when a list mixes the two.
+        switch (seq, other.seq) {
+        case let (a?, b?): return a < b
+        case (nil, nil): return createdAt < other.createdAt
+        case (nil, _?): return true
+        case (_?, nil): return false
+        }
     }
 
     /// The prompt ttyld itself sent the mate in your place, if this is one.

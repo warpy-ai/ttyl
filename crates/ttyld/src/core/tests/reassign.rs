@@ -593,6 +593,54 @@ async fn a_message_for_a_session_its_mate_no_longer_has_goes_to_its_current_one(
 }
 
 #[tokio::test]
+async fn an_owner_message_waiting_in_the_session_reaches_the_new_mates_live_box() {
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let (s, _pc, _prx) = pm_waiting_session(&f, &pm.id);
+    // eng is mid-turn, so the session waits for it.
+    let (_ec, _erx) = connect(&f.core, &eng.id);
+    f.core.send(to(&[&eng.id], "Run the tests")).unwrap();
+    // The owner's follow-up waits in that session for pm to come back.
+    let msg = {
+        let mut inner = f.core.lock();
+        f.core
+            .deliver(
+                &mut inner,
+                &pm.id,
+                EventKind::Chat,
+                "and the logout redirect?",
+                &[],
+                None,
+                None,
+                None,
+                IntoSession::Session(s.clone()),
+                None,
+                now_ms(),
+            )
+            .unwrap()
+    };
+    assert_eq!(msg.session.as_deref(), Some(s.as_str()));
+    let (_, mut stream) = f.core.subscribe();
+
+    f.core.reassign_session(&s, &eng.id).unwrap();
+    // eng hasn't moved in, but its box shows the waiting message on a GET,
+    // so a live box hears it too, as eng's.
+    assert_ne!(current(&f, &eng.id), s);
+    assert!(box_of(&f, &eng.id).contains(&said(Role::User, "and the logout redirect?")));
+    let mut heard = Vec::new();
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::Message { message } = ev {
+            if message.id == msg.id {
+                assert_eq!(message.mate_id, eng.id);
+                heard.push(message.text);
+            }
+        }
+    }
+    assert_eq!(heard, ["and the logout redirect?"]);
+}
+
+#[tokio::test]
 async fn a_mate_whose_session_is_starting_moves_once_it_has_started() {
     let f = fixture();
     let pm = named(&f.core, "pm", None);

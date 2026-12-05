@@ -1054,6 +1054,15 @@ impl Core {
         to: &str,
     ) -> Result<()> {
         let to_label = inner.live[to].label();
+        // What leaves the giver's box, read before the move adds its lines.
+        let said: Vec<String> = match &from {
+            Source::Mate(_) => inner
+                .db
+                .prepare("SELECT id FROM messages WHERE session_id = ?1 AND kind != 'system'")?
+                .query_map([&s.id], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?,
+            _ => Vec::new(),
+        };
         inner.db.execute_batch("BEGIN")?;
         let moved = move_rows(inner, s, &from, to, &to_label);
         let left = match moved.and_then(|l| inner.db.execute_batch("COMMIT").map(|_| l)) {
@@ -1068,11 +1077,6 @@ impl Core {
         // mate's once that mate moves in (`arrive`), after what it is
         // doing now, so nothing is sent to its box yet.
         if let Source::Mate(h) = &from {
-            let said: Vec<String> = inner
-                .db
-                .prepare("SELECT id FROM messages WHERE session_id = ?1 AND kind != 'system'")?
-                .query_map([&s.id], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
             for id in said {
                 self.emit(StreamEvent::MessageDeleted {
                     id,
@@ -1080,7 +1084,20 @@ impl Core {
                 });
             }
         }
-        if let Some(message) = left {
+        // Except what the owner or a handoff sent that no agent has got yet:
+        // the new mate's box shows that at once (`WAITS_TO_SHOW`), so a live
+        // box hears it now too.
+        let waiting: Vec<MessageView> = inner
+            .db
+            .prepare(&format!(
+                "{SELECT_MESSAGES} WHERE m.session_id = ?1 AND m.mate_id = ?2
+                   AND m.role = 'user' AND m.delivered_at IS NULL
+                   AND m.kind IN ('chat', 'handoff')
+                 ORDER BY m.seq"
+            ))?
+            .query_map(params![&s.id, to], row_to_message)?
+            .collect::<rusqlite::Result<_>>()?;
+        for message in waiting.into_iter().chain(left) {
             self.emit(StreamEvent::Message { message });
         }
         let (action, detail, gave) = match from {

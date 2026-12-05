@@ -448,10 +448,15 @@ export function railSections(messages: MessageView[], max = 40) {
 export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey = null, expanded, focusMode, pane }: Props) {
   const mate = state.mates.find((c) => c.id === mateId)
   const all = useMessages(bridge, mateId)
-  const queuedIds = new Set((mate?.queued ?? []).map((q) => q.id))
+  const queued = mate?.queued
+  const queuedIds = useMemo(() => new Set((queued ?? []).map((q) => q.id)), [queued])
   // The box reads as one conversation: what you sent for another of its
-  // sessions waits at the end until the mate moves there.
-  const { flow: messages, waiting } = splitWaiting(all, mate?.session, queuedIds)
+  // sessions waits at the end until the mate moves there. Memoized, so an
+  // unrelated render doesn't look like new messages and scroll to the end.
+  const { flow: messages, waiting } = useMemo(
+    () => splitWaiting(all, mate?.session, queuedIds),
+    [all, mate?.session, queuedIds],
+  )
   // Its sessions, for the header's switcher and the dividers between them.
   const sessions = useSessions(bridge, mateId)
   const [sessionsOpen, setSessionsOpen] = useState(false)
@@ -1147,7 +1152,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         </form>
       )}
       <div className="messages" ref={list} tabIndex={-1}>
-        {messages.length === 0 && <div className="empty">Say something to {name}.</div>}
+        {messages.length === 0 && waiting.length === 0 && <div className="empty">Say something to {name}.</div>}
         {shown.map((m, i) => [
           dividers.has(start + i) && <Divider key={`d-${m.id}`} d={dividers.get(start + i)!} />,
           <Message

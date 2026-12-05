@@ -27,6 +27,19 @@ final class RouteWireTests: XCTestCase {
         XCTAssertFalse(plain.withdrawn)
     }
 
+    func testOrdersAListMixingMessagesWithAndWithoutASeq() throws {
+        // Comparing seqs where both have one and times otherwise isn't
+        // transitive here (a < b < c < a); unsequenced messages go first.
+        let a = try decode(Message.self, #"{"id":"a","mate_id":"m","role":"user","text":"a","created_at":100,"seq":10}"#)
+        let b = try decode(Message.self, #"{"id":"b","mate_id":"m","role":"user","text":"b","created_at":150}"#)
+        let c = try decode(Message.self, #"{"id":"c","mate_id":"m","role":"user","text":"c","created_at":200,"seq":5}"#)
+        let d = try decode(Message.self, #"{"id":"d","mate_id":"m","role":"user","text":"d","created_at":50}"#)
+        for list in [[a, b, c, d], [d, c, b, a], [c, a, d, b]] {
+            XCTAssertEqual(list.sorted { $0.comesBefore($1) }.map(\.id), ["d", "b", "c", "a"])
+        }
+        for x in [a, b, c, d] { XCTAssertFalse(x.comesBefore(x)) }
+    }
+
     func testEncodesAnAskWithItsProjectAndNoVia() throws {
         let ask = String(decoding: try Wire.encoder().encode(SendMessage(ask: "write the CSV spec", project: 2)), as: UTF8.self)
         XCTAssertTrue(ask.contains(#""route":2"#), ask)
