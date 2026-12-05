@@ -552,7 +552,7 @@ async fn comments_reviews_and_merges_as_the_owner() {
     ));
     assert_eq!(
         *writes.lock().unwrap(),
-        ["comment Ship it", "review APPROVE", "merge squash"]
+        ["comment Ship it", "review APPROVE", "merge merge"]
     );
 }
 

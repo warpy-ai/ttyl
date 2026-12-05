@@ -118,9 +118,8 @@ async fn fake_provider(refuse_refresh: bool) -> Fake {
                  headers: axum::http::HeaderMap,
                  Json(body): Json<Value>| async move {
                     assert_eq!(headers["authorization"], "Bearer gh-token");
-                    assert_eq!(body["merge_method"], "squash");
+                    assert_eq!(body["merge_method"], "merge");
                     if n == 7 {
-                        assert_eq!(body["commit_title"], "Add CSV export (#7)");
                         (
                             axum::http::StatusCode::OK,
                             Json(json!({ "merged": true, "sha": "deadbeef" })),

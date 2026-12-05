@@ -2795,7 +2795,7 @@ pub struct PullReview {
 /// `POST /v1/github/pulls/{owner}/{repo}/{number}/merge`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PullMerge {
-    /// `squash` (the default), `merge` or `rebase`.
+    /// `merge` (the default, a merge commit), `squash` or `rebase`.
     #[serde(default)]
     pub method: Option<String>,
 }

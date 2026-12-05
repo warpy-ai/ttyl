@@ -1865,7 +1865,8 @@ impl Integrations {
         Ok(map)
     }
 
-    /// Squash-merges a pull request with the profile's GitHub sign-in, or
+    /// Merges a pull request with a merge commit (the owner's choice: no
+    /// squash, no rebase), with the profile's GitHub sign-in, or
     /// `gh`'s when the profile has none, and returns the merge commit. Only
     /// ever called for a merge card the owner said yes to.
     pub async fn github_merge(
@@ -1915,13 +1916,12 @@ impl Integrations {
         if pr["state"].as_str() == Some("closed") {
             anyhow::bail!("{repo}#{number} was closed without merging");
         }
-        let title = pr["title"].as_str().map(|t| format!("{t} (#{number})"));
         let res = self
             .http
             .put(format!("{url}/merge"))
             .header(reqwest::header::AUTHORIZATION, &auth)
             .header(reqwest::header::ACCEPT, "application/vnd.github+json")
-            .json(&json!({ "merge_method": "squash", "commit_title": title }))
+            .json(&json!({ "merge_method": "merge" }))
             .send()
             .await?;
         let status = res.status();

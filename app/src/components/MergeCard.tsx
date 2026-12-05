@@ -162,7 +162,7 @@ export function MergeCard({
           </div>
           {choice === 'lone' || choice === 'ready' ? (
             <button className="btn primary" disabled={busy || merging} onClick={() => answer('merge', primary)}>
-              {merging ? t('Merging…') : choice === 'ready' ? t('Squash and merge all {n}', { n: open }) : t('Squash and merge')}
+              {merging ? t('Merging…') : choice === 'ready' ? t('Merge all {n}', { n: open }) : t('Merge')}
               {live && !merging && <kbd>⌘⏎</kbd>}
             </button>
           ) : merging ? (
