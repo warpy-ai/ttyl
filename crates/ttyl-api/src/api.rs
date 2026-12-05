@@ -1029,6 +1029,12 @@ pub struct MessageView {
     /// stopped, and the box shows it withdrawn.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub withdrawn: bool,
+    /// Its place in the mate's box, which shows a mate's work in the order
+    /// it did it. A message that landed in a session the mate wasn't in
+    /// (a routed message, a handoff, a picked-up session's history) gets a
+    /// later one when the mate moves in, and comes again: the box moves it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<i64>,
 }
 
 /// Where a consolidation pass of a project's memory stands
@@ -1812,6 +1818,37 @@ pub struct SetPr {
     pub green: Option<bool>,
 }
 
+/// How GitHub merges a pull request. A merge commit unless the owner picks
+/// another on the merge card or the pull request tab.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeMethod {
+    #[default]
+    Merge,
+    Squash,
+    Rebase,
+}
+
+impl MergeMethod {
+    /// GitHub's `merge_method`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MergeMethod::Merge => "merge",
+            MergeMethod::Squash => "squash",
+            MergeMethod::Rebase => "rebase",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "merge" => Some(MergeMethod::Merge),
+            "squash" => Some(MergeMethod::Squash),
+            "rebase" => Some(MergeMethod::Rebase),
+            _ => None,
+        }
+    }
+}
+
 /// Which of a set's pull requests to merge, when not all are green.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1841,6 +1878,9 @@ pub struct AnswerMerge {
     /// are green, and the answer is refused when only some are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<MergeScope>,
+    /// A merge commit when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<MergeMethod>,
 }
 
 /// One chain of handoffs, oldest step first, with its merge requests.
@@ -2819,7 +2859,7 @@ pub struct PullReview {
 /// `POST /v1/github/pulls/{owner}/{repo}/{number}/merge`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PullMerge {
-    /// `squash` (the default), `merge` or `rebase`.
+    /// `merge` (the default, a merge commit), `squash` or `rebase`.
     #[serde(default)]
     pub method: Option<String>,
 }

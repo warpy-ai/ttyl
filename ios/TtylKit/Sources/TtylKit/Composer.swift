@@ -39,4 +39,27 @@ public enum SlashCommands {
         func rank(_ n: String) -> Int { known.firstIndex(of: n) ?? known.count }
         return names.sorted { (rank($0), $0) < (rank($1), $1) }
     }
+
+    /// What a new Claude Code mate can take as its first message. Before a
+    /// session lists its own commands it runs only Claude Code's built-in
+    /// ones (`BUILTIN_COMMANDS` in channel/src/sdk.ts); of those, these
+    /// start work instead of acting on a conversation it doesn't have yet.
+    public static let firstMessage = ["goal", "review", "security-review", "init"]
+
+    /// The command being typed: `/go` is `go`, a lone `/` is empty, and a
+    /// draft that isn't a bare command is `nil`.
+    public static func typed(_ draft: String) -> String? {
+        guard draft.hasPrefix("/"), !draft.contains(where: \.isWhitespace) else { return nil }
+        return String(draft.dropFirst())
+    }
+
+    /// The draft with `/name` at its head: it takes the place of a command
+    /// already there and keeps the rest (`/review 12` → `/goal 12`).
+    public static func insert(_ name: String, into draft: String) -> String {
+        let trimmed = draft.drop(while: \.isWhitespace)
+        let rest = trimmed.hasPrefix("/")
+            ? trimmed.drop { !$0.isWhitespace }.drop(while: \.isWhitespace)
+            : trimmed
+        return "/\(name) " + rest
+    }
 }

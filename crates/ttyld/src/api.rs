@@ -1046,7 +1046,10 @@ async fn answer_merge(
 ) -> ApiResult<impl IntoResponse> {
     let view = match req.action {
         MergeAction::Decline => core.decline_merge(&id, req.note)?,
-        MergeAction::Merge => core.merge_card(&id, req.scope).await?,
+        MergeAction::Merge => {
+            core.merge_card(&id, req.scope, req.method.unwrap_or_default())
+                .await?
+        }
     };
     Ok(Json(view))
 }

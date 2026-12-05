@@ -33,7 +33,7 @@ struct WorkspacesView: View {
                     }
                 }
                 .padding([.horizontal, .top], 16)
-                .padding(.bottom, 96)
+                .padding(.bottom, HomeBar.clearance)
             }
         }
         .background(Theme.bg)
@@ -44,23 +44,36 @@ struct WorkspacesView: View {
         let needs = mates.filter { model.board.priority(of: $0) <= 2 }.count
         return dropZone(n: w.n) {
             VStack(alignment: .leading, spacing: 10) {
-                // The title opens the project's roster, backlog and sessions.
-                Button { model.path.append(.project(w.n)) } label: {
-                    HStack(spacing: 6) {
-                        Text(verbatim: "\(w.n)").font(Theme.mono(11, .semibold))
-                        Text((w.name ?? "workspace").uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.8)
-                        if needs > 0 {
-                            Text(verbatim: "\(needs)").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.bg)
-                                .padding(.horizontal, 6).background(Theme.ask, in: Capsule())
+                // The ring plays the workspace's story; the title opens its roster and backlog.
+                HStack(spacing: 2) {
+                    if !mates.isEmpty {
+                        let story = model.board.story(of: w.n)
+                        let fresh = story.filter(\.new).count
+                        Button { model.story = w.n } label: {
+                            StoryRing(pages: story, size: 24).frame(width: 36, height: 36).contentShape(Rectangle())
                         }
-                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                        .buttonStyle(.plain)
+                        .padding(.leading, -6)
+                        .accessibilityLabel(fresh > 0
+                            ? t("{name}: {n} new, play", ["name": WorkspaceStory.title(w.n, model.board), "n": fresh])
+                            : t("{name}: nothing new, play", ["name": WorkspaceStory.title(w.n, model.board)]))
                     }
-                    .foregroundStyle(Theme.dim)
-                    .frame(minHeight: 32)
-                    .contentShape(Rectangle())
+                    Button { model.path.append(.project(w.n)) } label: {
+                        HStack(spacing: 6) {
+                            Text((w.name ?? "workspace").uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.8)
+                            if needs > 0 {
+                                Text(verbatim: "\(needs)").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.bg)
+                                    .padding(.horizontal, 6).background(Theme.ask, in: Capsule())
+                            }
+                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                        }
+                        .foregroundStyle(Theme.dim)
+                        .frame(minHeight: 32)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(t("Open project {name}", ["name": WorkspaceStory.title(w.n, model.board)]))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(t("Open project {name}", ["name": w.name ?? "\(w.n)"]))
                 if mates.isEmpty {
                     Text("Empty").font(.system(size: 13)).foregroundStyle(Theme.faint)
                 } else {

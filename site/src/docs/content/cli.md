@@ -109,12 +109,16 @@ ttyl team decline <id> please add a test
 
 ```sh
 ttyl doctor                               # check Claude Code, the service and sign-in
+ttyl service install                      # run ttyld as a service (launchd; systemd on Linux)
+ttyl service status
 ttyl mcp [--allow-approvals]              # serve ttyl over MCP on stdio
 ```
 
 ## The daemon
 
 `ttyld` runs as a launch agent (`ai.warpy.ttyl.ttyld`) installed by first-run setup, so mates and routines keep running when the app is closed.
+
+On Linux, `ttyl service install` writes a systemd user unit (`~/.config/systemd/user/ttyld.service`) and turns on lingering, so ttyld starts at boot and keeps running after you log out of SSH. Its log is `~/.local/share/ttyl/ttyld.log`.
 
 ```sh
 ttyld                     # default engine: the Agent SDK worker, no terminals

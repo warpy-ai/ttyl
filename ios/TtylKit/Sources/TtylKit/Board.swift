@@ -73,11 +73,13 @@ public struct Board: Equatable, Sendable {
             }
             // Only conversations the phone has loaded; the rest load on open.
             guard var list = messages[m.mateId] else { break }
-            if let i = list.firstIndex(where: { $0.id == m.id }) {
+            if let i = list.firstIndex(where: { $0.id == m.id }), list[i].seq == m.seq {
                 list[i] = m
             } else {
+                // New, or moved to where the mate moved into its session.
+                list.removeAll { $0.id == m.id }
                 list.append(m)
-                list.sort { $0.createdAt < $1.createdAt }
+                list.sort { $0.comesBefore($1) }
             }
             messages[m.mateId] = list
         case .approval(let a):

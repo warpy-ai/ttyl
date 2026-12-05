@@ -322,7 +322,7 @@ private struct GrantPrompt: View {
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(Theme.ask)
                     .frame(width: 36, height: 36)
-                    .background(Theme.ask.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Theme.ask.opacity(0.14), in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
                 Text(verbatim: grant.asking)
                     .font(.system(size: Theme.Size.body, weight: .medium))
                     .foregroundStyle(Theme.text)

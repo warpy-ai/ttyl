@@ -82,25 +82,53 @@ export function partialJsonString(json: string, key: string): string | null {
   return out
 }
 
+/** How long the steps pause after a ttyld that never took one fails one. */
+export const STEPS_RETRY_MS = 60_000
+
 /**
- * Sends activity frames to ttyld, never awaited. A ttyld older than this
- * worker doesn't know the frame and never answers it (it logs "unknown
- * variant `activity`"); after the first such failure the rest are dropped
- * and the reason logged once, rather than every 120 ms. The app replaces a
- * ttyld that doesn't match it (app/src-tauri/src/daemon.rs).
+ * Sends activity frames to ttyld, never awaited. ttyld's acks are also how
+ * its watchdog hears the agent is alive, so a failure never turns the steps
+ * off for good:
+ *
+ * - Once ttyld has acked a step, it knows the frame: a later failure is a
+ *   slow or restarting ttyld (an ack past the hub's 15 s), and the steps
+ *   keep going.
+ * - Before that, a failure may be a ttyld older than this worker, which
+ *   never answers a frame it doesn't know. The steps pause for
+ *   STEPS_RETRY_MS, rather than piling up a request every 120 ms, then try
+ *   again. The app replaces a ttyld that doesn't match it
+ *   (app/src-tauri/src/daemon.rs).
+ *
+ * Each outage is logged once, and again when the steps come back.
  */
-export function activitySender(hub: { request(r: LiveRequest): Promise<unknown> }, log: (m: string) => void) {
-  let off = false
+export function activitySender(hub: { request(r: LiveRequest): Promise<unknown> }, log: (m: string) => void, now: () => number = Date.now) {
+  let known = false
+  let failing = false
+  let pausedUntil = 0
   return (f: LiveRequest) => {
     // A ttyld from before `busy` refuses it; that's no reason to stop
     // showing the turn's steps.
     if (f.type === 'busy') return void hub.request(f).catch(() => {})
-    if (off) return
-    hub.request(f).catch((e) => {
-      if (off) return
-      off = true
-      log(`live turn steps are off: ttyld refused them (${(e as Error).message}); it may be older than this worker, so restart the ttyl app`)
-    })
+    if (now() < pausedUntil) return
+    hub.request(f).then(
+      () => {
+        known = true
+        if (!failing) return
+        failing = false
+        log('live turn steps are back')
+      },
+      (e) => {
+        if (!known) pausedUntil = Math.max(pausedUntil, now() + STEPS_RETRY_MS)
+        if (failing) return
+        failing = true
+        const why = (e as Error).message
+        log(
+          known
+            ? `live turn steps failed (${why}); still sending them`
+            : `live turn steps paused for ${STEPS_RETRY_MS / 1000} s: ttyld didn't take them (${why}); if it's older than this worker, restart the ttyl app`,
+        )
+      },
+    )
   }
 }
 
