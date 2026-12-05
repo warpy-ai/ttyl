@@ -150,6 +150,24 @@ if [ "$os" = linux ]; then
     echo "$listing" | grep -Eq "[ /]usr/bin/$f\$" ||
       { echo "release-build: the .deb has no usr/bin/$f" >&2; exit 1; }
   done
+  debroot=$(mktemp -d)
+  dpkg-deb -x "$deb" "$debroot"
+  worker_loads "$debroot/usr/bin/ttyl-worker"
+  rm -rf "$debroot"
+
+  # The bundler rewrites every program's library path in place. That
+  # breaks the Bun-compiled worker, which finds its JavaScript by offsets
+  # in its own file (on aarch64 it then crashes at start). Put the
+  # untouched worker back and pack the AppImage again, with the bundler's
+  # own packer.
+  appdir="$bundle/appimage/ttyl.AppDir"
+  cp "$bin_dir/ttyl-worker" "$appdir/usr/bin/ttyl-worker"
+  packer=$(ls "$bundle"/appimage/tools/linuxdeploy-plugin-appimage*.AppImage | head -n 1)
+  rm -f "$appimage"
+  (cd "$bundle/appimage" && APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$arch" \
+    OUTPUT="$appimage" LDAI_OUTPUT="$appimage" "$packer" --appdir "$appdir")
+  test -f "$appimage" || { echo "release-build: repacking the AppImage made no file" >&2; exit 1; }
+
   unpacked=$(mktemp -d)
   chmod +x "$appimage"
   (cd "$unpacked" && "$appimage" --appimage-extract >/dev/null)
@@ -158,6 +176,7 @@ if [ "$os" = linux ]; then
       { echo "release-build: the AppImage has no usr/bin/$f" >&2; exit 1; }
   done
   "$unpacked/squashfs-root/usr/bin/ttyld" --version >/dev/null
+  cmp "$bin_dir/ttyl-worker" "$unpacked/squashfs-root/usr/bin/ttyl-worker"
   worker_loads "$unpacked/squashfs-root/usr/bin/ttyl-worker"
   rm -rf "$unpacked"
 
