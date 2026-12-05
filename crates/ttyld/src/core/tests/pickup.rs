@@ -642,6 +642,7 @@ async fn an_acp_session_resumes_only_while_its_agent_lists_it_still_for_ten_minu
 /// frame or the stop and restart handlers ask it from a runtime's thread:
 /// meanwhile the runtime runs its other tasks.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+#[cfg(unix)]
 async fn asking_an_acp_agent_leaves_the_runtime_free() {
     let flag = tempfile::tempdir().unwrap();
     let asked = flag.path().join("asked");
