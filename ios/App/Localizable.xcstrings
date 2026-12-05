@@ -1291,6 +1291,16 @@
         }
       }
     },
+    "No mates here yet.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum parça aqui ainda."
+          }
+        }
+      }
+    },
     "No mates in {workspace} yet: starts the first one.": {
       "localizations": {
         "pt-BR": {
@@ -1851,6 +1861,26 @@
         }
       }
     },
+    "Reply to {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Responder pro {name}"
+          }
+        }
+      }
+    },
+    "Reply to {name}…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Responder pro {name}…"
+          }
+        }
+      }
+    },
     "Restart": {
       "localizations": {
         "pt-BR": {
@@ -1891,6 +1921,16 @@
         }
       }
     },
+    "Review the ask": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver a pergunta"
+          }
+        }
+      }
+    },
     "Review the pending changes for security issues": {
       "localizations": {
         "pt-BR": {
@@ -1927,6 +1967,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Equipe"
+          }
+        }
+      }
+    },
+    "Roster & backlog": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Equipe e backlog"
           }
         }
       }
@@ -3121,6 +3171,16 @@
         }
       }
     },
+    "asks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pergunta"
+          }
+        }
+      }
+    },
     "asks before edits and commands": {
       "localizations": {
         "pt-BR": {
@@ -3267,6 +3327,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "convidado"
+          }
+        }
+      }
+    },
+    "held": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "na espera"
           }
         }
       }
@@ -3831,12 +3901,22 @@
         }
       }
     },
-    "{mates} mates · {backlog} in backlog · {sessions} sessions": {
+    "{i} of {n}": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "{mates} parças · {backlog} no backlog · {sessions} sessões"
+            "value": "{i} de {n}"
+          }
+        }
+      }
+    },
+    "{i} of {n} new": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{i} de {n} novos"
           }
         }
       }
@@ -3937,6 +4017,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "{name} · líder"
+          }
+        }
+      }
+    },
+    "{name}: nothing new, play": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{name}: nada novo, tocar"
+          }
+        }
+      }
+    },
+    "{name}: {n} new, play": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{name}: {n} novos, tocar"
           }
         }
       }

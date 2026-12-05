@@ -65,6 +65,19 @@ struct HomeView: View {
             }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .overlay {
+            ZStack {
+                if let n = model.story {
+                    WorkspaceStory(n: n, pages: model.board.story(of: n))
+                        .id(n)
+                        .transition(Motion.slide(.bottom, reduce: reduceMotion))
+                }
+            }
+            .animation(reduceMotion ? Motion.fade : Motion.settle, value: model.story)
+        }
+        // Anything that pushes while the story is open (a notification tap)
+        // would land under it: close the story so the push shows.
+        .onChange(of: model.path) { model.story = nil }
     }
 
     /// Both pages stay mounted so home keeps its scroll and the comb doesn't
