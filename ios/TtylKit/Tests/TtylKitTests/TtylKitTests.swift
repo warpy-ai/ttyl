@@ -288,6 +288,22 @@ final class TurnTests: XCTestCase {
         XCTAssertEqual(k.endedAt, 190)
     }
 
+    func testDraftGrowsByAppendsThatFollowIt() {
+        var t = Turn(id: "u1", startedAt: 1)
+        let frame = { (json: String) -> TurnUpdate in
+            guard case .turn(let u)? = StreamFrame.parse(json)?.event else { fatalError("not a turn") }
+            return u
+        }
+        t.apply(frame(#"{"type":"turn","mate_id":"m1","turn":"u1","started_at":1,"draft":{"kind":"text","text":"Hel","rev":1}}"#))
+        t.apply(frame(#"{"type":"turn","mate_id":"m1","turn":"u1","started_at":1,"draft_append":{"rev":2,"text":"lo"}}"#))
+        XCTAssertEqual(t.draft, TurnDraft(kind: .text, text: "Hello", rev: 2))
+        // A missed append: the next one waits for a whole draft.
+        t.apply(frame(#"{"type":"turn","mate_id":"m1","turn":"u1","started_at":1,"draft_append":{"rev":4,"text":"!"}}"#))
+        XCTAssertEqual(t.draft?.text, "Hello")
+        t.apply(frame(#"{"type":"turn","mate_id":"m1","turn":"u1","started_at":1,"draft":{"kind":"text","text":"Hello there","rev":5}}"#))
+        XCTAssertEqual(t.draft?.text, "Hello there")
+    }
+
     func testBoardKeepsTheLatestTurn() {
         var b = Board()
         b.apply(StreamFrame(seq: nil, event: .snapshot(mates: [Mate(id: "m1", number: 1)], approvals: [])))
