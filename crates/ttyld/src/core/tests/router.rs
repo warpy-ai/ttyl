@@ -1330,6 +1330,7 @@ async fn send_now_on_a_message_waiting_in_another_session_takes_the_mate_there()
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn a_switch_back_while_busy_lands_in_the_route_log_with_who_got_it() {
     const BACK: &str = "the login redirect is back after the deploy";
     let f = routed_fixture();
