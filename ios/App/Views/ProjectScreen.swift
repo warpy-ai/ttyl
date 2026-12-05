@@ -205,7 +205,7 @@ struct RosterRowView: View {
         let agent = model.agents.agent(of: m.model)?.label
         let modelName = m.model.map { model.agents.title(of: $0) }
         HStack(spacing: 12) {
-            MateBubble(mate: m, state: look.state, size: 34, badge: false)
+            StatusCell(mate: m, state: CellState(look.state, status: m.status), size: 34)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(verbatim: m.label).font(.system(size: 15, weight: .semibold)).lineLimit(1)

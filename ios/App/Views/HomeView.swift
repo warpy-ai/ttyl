@@ -271,27 +271,36 @@ struct WorkspaceChips: View {
         let w = g.workspace
         let name = w.name ?? t("workspace {n}", ["n": w.n])
         let news = news(g)
-        return Button { model.path.append(.project(w.n)) } label: {
-            HStack(spacing: 0) {
+        // The ring plays the workspace's story; the name opens its roster.
+        return HStack(spacing: 0) {
+            Button { model.story = w.n } label: {
                 ChipRing(arcs: news, color: color(w.n))
                     .padding(.leading, 13)
                     .padding(.trailing, 11)
-                Text(verbatim: name).font(.system(size: Theme.Size.body))
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.faint)
-                    .padding(.leading, 6)
+                    .frame(height: 44)
+                    .contentShape(Rectangle())
             }
-            .foregroundStyle(Theme.text)
-            .padding(.trailing, 12)
-            .frame(height: 44)
-            .background(Theme.surface, in: Capsule())
-            .overlay(Capsule().stroke(Theme.edge))
-            .contentShape(Capsule())
+            .disabled(g.mates.isEmpty)
+            .accessibilityLabel(news > 0
+                ? t("{name}: {n} new, play", ["name": name, "n": news])
+                : t("{name}: nothing new, play", ["name": name]))
+            Button { model.path.append(.project(w.n)) } label: {
+                HStack(spacing: 6) {
+                    Text(verbatim: name).font(.system(size: Theme.Size.body))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.faint)
+                }
+                .padding(.trailing, 12)
+                .frame(height: 44)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(t("Open project {name}", ["name": name]))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(t("Open project {name}", ["name": name]))
-        .accessibilityValue(news > 0 ? t("{n} new", ["n": news]) : "")
+        .foregroundStyle(Theme.text)
+        .background(Theme.surface, in: Capsule())
+        .overlay(Capsule().stroke(Theme.edge).allowsHitTesting(false))
     }
 
     /// The workspace's own mates with something to see, as its story has them.
@@ -441,7 +450,9 @@ struct QueueRow: View {
     @EnvironmentObject var model: AppModel
     let mate: Mate
     /// Every other cell sits further in, so the cells zigzag down the edge.
-    let zag: Bool
+    var zag = false
+    /// In a workspace's card: a smaller cell, and the card's own insets.
+    var inCard = false
     var onOpen: () -> Void
 
     var body: some View {
@@ -449,9 +460,13 @@ struct QueueRow: View {
         let cell = CellState(bubble, status: mate.status)
         Button(action: onOpen) {
             HStack(spacing: 0) {
-                StatusCell(mate: mate, state: cell)
-                    .padding(.leading, zag ? 28 : 2)
-                    .frame(width: 84, alignment: .leading)
+                if inCard {
+                    StatusCell(mate: mate, state: cell, size: 36).padding(.trailing, 12)
+                } else {
+                    StatusCell(mate: mate, state: cell)
+                        .padding(.leading, zag ? 28 : 2)
+                        .frame(width: 84, alignment: .leading)
+                }
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
                         Text(verbatim: mate.label).fontWeight(.semibold).layoutPriority(1)
@@ -478,8 +493,9 @@ struct QueueRow: View {
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.dim)
             }
-            .padding(.trailing, 4)
-            .padding(.vertical, 4)
+            .padding(.leading, inCard ? 16 : 0)
+            .padding(.trailing, inCard ? 14 : 4)
+            .padding(.vertical, inCard ? 11 : 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

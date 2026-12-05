@@ -14,8 +14,8 @@ import os
     private(set) var state = Voice.State.idle
     var isIdle: Bool { state == .idle }
 
-    /// The microphone's loudness, 0 to 1, written on the audio thread.
-    private let loudness = OSAllocatedUnfairLock(initialState: 0.0)
+    /// The wave's level, fed on the audio thread.
+    private let meter = OSAllocatedUnfairLock(initialState: VoiceMeter())
     @ObservationIgnored private var engine: AVAudioEngine?
     @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
     @ObservationIgnored private var recognition: SFSpeechRecognitionTask?
@@ -28,7 +28,7 @@ import os
         #if DEBUG
         if Demo.isOn { return Self.demoLevel(date) }
         #endif
-        return loudness.withLock { $0 }
+        return meter.withLock { $0.level(at: date.timeIntervalSinceReferenceDate) }
     }
 
     /// The mic button: asks for the microphone and speech recognition the
@@ -110,7 +110,7 @@ import os
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
             guard format.sampleRate > 0 else { return .broken }
-            input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tap(request, loudness))
+            input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tap(request, meter))
             engine.prepare()
             try engine.start()
         } catch {
@@ -127,7 +127,7 @@ import os
         engine.inputNode.removeTap(onBus: 0)
         request?.endAudio()
         (self.engine, request) = (nil, nil)
-        loudness.withLock { $0 = 0 }
+        meter.withLock { $0 = VoiceMeter() }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -144,12 +144,12 @@ import os
     // queue call these.
 
     private nonisolated static func tap(_ request: SFSpeechAudioBufferRecognitionRequest,
-                                        _ loudness: OSAllocatedUnfairLock<Double>) -> AVAudioNodeTapBlock {
+                                        _ meter: OSAllocatedUnfairLock<VoiceMeter>) -> AVAudioNodeTapBlock {
         { buffer, _ in
             request.append(buffer)
-            let level = level(of: buffer)
-            // Quick to rise, slow to fall, like a meter.
-            loudness.withLock { $0 = level > $0 ? level : $0 * 0.85 + level * 0.15 }
+            guard let db = loudness(of: buffer) else { return }
+            let seconds = Double(buffer.frameLength) / buffer.format.sampleRate
+            meter.withLock { $0.hear(db: db, for: seconds) }
         }
     }
 
@@ -163,14 +163,12 @@ import os
         }
     }
 
-    /// A buffer's loudness: −50 dB (a quiet room) is 0, −10 dB (a raised
-    /// voice) is 1.
-    private nonisolated static func level(of buffer: AVAudioPCMBuffer) -> Double {
-        guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
+    /// A buffer's loudness in dB, where 0 is the loudest the microphone hears.
+    private nonisolated static func loudness(of buffer: AVAudioPCMBuffer) -> Double? {
+        guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return nil }
         var rms: Float = 0
         vDSP_rmsqv(samples, 1, &rms, vDSP_Length(buffer.frameLength))
-        let db = 20 * log10(max(Double(rms), 1e-6))
-        return min(max((db + 50) / 40, 0), 1)
+        return 20 * log10(max(Double(rms), 1e-6))
     }
 
     private nonisolated static func permission() async -> Voice.Failure? {

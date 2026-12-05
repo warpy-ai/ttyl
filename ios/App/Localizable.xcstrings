@@ -61,6 +61,16 @@
         }
       }
     },
+    "1 mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 parça"
+          }
+        }
+      }
+    },
     "1 mate working": {
       "localizations": {
         "pt-BR": {
@@ -127,6 +137,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 trabalhando"
+          }
+        }
+      }
+    },
+    "1 workspace": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 workspace"
           }
         }
       }
@@ -1027,16 +1047,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Alto"
-          }
-        }
-      }
-    },
-    "Hold a mate and drag it to another workspace. Pinch in to go back.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Segure um parça e arraste pra outro workspace. Junte os dedos pra voltar."
           }
         }
       }
@@ -4191,6 +4201,16 @@
         }
       }
     },
+    "{n} mates": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} parças"
+          }
+        }
+      }
+    },
     "{n} mates working": {
       "localizations": {
         "pt-BR": {
@@ -4267,6 +4287,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "{n} trabalhando"
+          }
+        }
+      }
+    },
+    "{n} workspaces": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} workspaces"
           }
         }
       }
