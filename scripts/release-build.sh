@@ -83,22 +83,25 @@ done
 echo "release-build: the app, version $version"
 (cd "$root/app" && bun install --frozen-lockfile)
 overlay=$(mktemp -t ttyl-release.XXXXXX)
-trap 'rm -f "$overlay"' EXIT
+shim=
+trap 'rm -rf "$overlay" ${shim:+"$shim"}' EXIT
 # The release overlay plus the version from the tag. macOS bundle versions
 # are numbers only, so a prerelease (0.1.0-beta.1) bundles as 0.1.0; the
 # file names keep the full version.
 bundle_version=${version%%-*}
-bun -e "
-const base = JSON.parse(require('fs').readFileSync('$root/app/src-tauri/tauri.release.conf.json', 'utf8'));
-base.version = '$bundle_version';
-base.bundle.externalBin = '$helpers'.split(' ').map((h) => 'binaries/' + h);
-if ('$os' !== 'macos') {
+bun -e '
+const fs = require("fs");
+const [root, version, helpers, os, overlay] = process.argv.slice(-5);
+const base = JSON.parse(fs.readFileSync(root + "/app/src-tauri/tauri.release.conf.json", "utf8"));
+base.version = version;
+base.bundle.externalBin = helpers.split(" ").map((h) => "binaries/" + h);
+if (os !== "macos") {
   // The .lproj folder names the Mac app in Finder; null drops it.
   base.bundle.resources = null;
   delete base.bundle.macOS;
 }
-require('fs').writeFileSync('$overlay', JSON.stringify(base));
-"
+fs.writeFileSync(overlay, JSON.stringify(base));
+' "$root" "$bundle_version" "$helpers" "$os" "$overlay"
 case "$os" in
   macos) bundles=app,dmg verbose= ;;
   # NO_STRIP: the AppImage bundler's own strip can't read binaries from
