@@ -45,7 +45,8 @@ pub enum TermError {
 /// One live terminal.
 pub struct Term {
     view: Mutex<TermView>,
-    master: Mutex<Box<dyn MasterPty + Send>>,
+    /// Gone once the program exits on Windows (see `open`).
+    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     writer: Mutex<Box<dyn Write + Send>>,
     child: Mutex<Box<dyn Child + Send + Sync>>,
     scrollback: Mutex<VecDeque<u8>>,
@@ -78,6 +79,8 @@ impl Term {
         self.master
             .lock()
             .unwrap()
+            .as_ref()
+            .ok_or_else(|| TermError::BadRequest("its program has exited".into()))?
             .resize(PtySize {
                 rows,
                 cols,
@@ -125,6 +128,20 @@ fn shell_flags(shell: &str) -> (&'static [&'static str], &'static [&'static str]
         Some("cmd") => (&[], &["/C"]),
         _ => (&["-l"], &["-lc"]),
     }
+}
+
+/// ConPTY starts by asking where the cursor is (`ESC[6n`) and runs nothing
+/// until it hears back, so a terminal nobody watched would never start.
+/// ttyld answers, the top left of a fresh screen, and takes the question
+/// out of `out` so a client doesn't answer it again. `out`'s new length,
+/// or `None` when it doesn't ask.
+#[cfg(windows)]
+fn answer_cursor_query(term: &Term, out: &mut [u8]) -> Option<usize> {
+    const ASK: &[u8] = b"\x1b[6n";
+    let at = out.windows(ASK.len()).position(|w| w == ASK)?;
+    let _ = term.write(b"\x1b[1;1R");
+    out.copy_within(at + ASK.len().., at);
+    Some(out.len() - ASK.len())
 }
 
 /// The program a kind of terminal runs.
@@ -284,7 +301,7 @@ impl Terms {
         let (out, _) = broadcast::channel(256);
         let term = Arc::new(Term {
             view: Mutex::new(view.clone()),
-            master: Mutex::new(pair.master),
+            master: Mutex::new(Some(pair.master)),
             writer: Mutex::new(writer),
             child: Mutex::new(child),
             scrollback: Mutex::new(VecDeque::new()),
@@ -293,15 +310,42 @@ impl Terms {
         self.all.lock().unwrap().insert(id.clone(), term.clone());
         let _ = events.send(StreamEvent::Term { term: view.clone() });
 
+        // ConPTY keeps its output open after the program exits, until the
+        // pseudo console closes. Close it then, so the reader sees the end.
+        #[cfg(windows)]
+        {
+            let term = term.clone();
+            std::thread::Builder::new()
+                .name(format!("term-{id}-exit"))
+                .spawn(move || {
+                    while matches!(term.child.lock().unwrap().try_wait(), Ok(None)) {
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                    let master = term.master.lock().unwrap().take();
+                    drop(master);
+                })
+                .map_err(|e| TermError::Spawn(e.to_string()))?;
+        }
+
         // The pty is blocking: read it on its own thread.
         std::thread::Builder::new()
             .name(format!("term-{id}"))
             .spawn(move || {
                 let mut buf = [0u8; 16 * 1024];
+                #[cfg(windows)]
+                let mut asked = false;
                 loop {
                     match reader.read(&mut buf) {
                         Ok(0) | Err(_) => break,
                         Ok(n) => {
+                            #[cfg(windows)]
+                            let n = if asked {
+                                n
+                            } else {
+                                let left = answer_cursor_query(&term, &mut buf[..n]);
+                                asked = left.is_some();
+                                left.unwrap_or(n)
+                            };
                             let chunk: Arc<[u8]> = Arc::from(&buf[..n]);
                             push_back(&mut term.scrollback.lock().unwrap(), &chunk);
                             let _ = term.out.send(chunk);
@@ -434,7 +478,12 @@ mod tests {
                 "c_1",
                 &OpenTerm {
                     kind: Some("run".into()),
-                    command: Some("echo hello-$TTYL_MATE; pwd".into()),
+                    // On Windows the shell is PowerShell.
+                    command: Some(if cfg!(windows) {
+                        "echo hello-$env:TTYL_MATE; pwd".into()
+                    } else {
+                        "echo hello-$TTYL_MATE; pwd".into()
+                    }),
                     ..Default::default()
                 },
                 dir.path(),
@@ -492,7 +541,10 @@ mod tests {
         let t = terms.get(&v.id).unwrap();
         let (_, mut rx) = t.attach();
         t.resize(120, 40).unwrap();
-        t.write(b"echo typed-$((40+2))\n").unwrap();
+        // PowerShell reads `$(...)` the same way; ConPTY's Enter is `\r`.
+        let enter = if cfg!(windows) { "\r" } else { "\n" };
+        t.write(format!("echo typed-$((40+2)){enter}").as_bytes())
+            .unwrap();
         let mut seen = String::new();
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while !seen.contains("typed-42") {

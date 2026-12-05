@@ -5383,9 +5383,13 @@ async fn session_terminals_over_the_socket() {
         .ws(&format!("/v1/terms/{}/io", term.id))
         .await
         .unwrap();
-    ws.send(WsMessage::Text("echo ws-$((6*7)) $TTYL_MATE\n".into()))
-        .await
-        .unwrap();
+    // On Windows the shell is PowerShell, and ConPTY's Enter is `\r`.
+    let line = if cfg!(windows) {
+        "echo \"ws-$((6*7)) $env:TTYL_MATE\"\r"
+    } else {
+        "echo ws-$((6*7)) $TTYL_MATE\n"
+    };
+    ws.send(WsMessage::Text(line.into())).await.unwrap();
     let mut seen = String::new();
     let want = format!("ws-42 {}", mate.id);
     let read = async {
