@@ -65,6 +65,9 @@ targets:
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSCameraUsageDescription: ttyl scans the pairing code shown on your Mac.
+        # Voice messages from home's field: transcribed on the phone, sent as text.
+        NSMicrophoneUsageDescription: ttyl records your voice messages and turns them into text.
+        NSSpeechRecognitionUsageDescription: ttyl turns your voice messages into text. Your iPhone does this itself where it can, otherwise Apple’s speech service does. Only the text goes to your Mac.
         CFBundleURLTypes:
           - CFBundleURLName: sh.ttyl.pair
             CFBundleURLSchemes:

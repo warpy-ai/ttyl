@@ -42,6 +42,7 @@ struct HomeBar: View {
     @State private var watch = false
     @State private var picked = StartMode.ask
     @State private var started = 0
+    @State private var voice = VoiceRecorder()
     @Namespace private var selection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -68,12 +69,19 @@ struct HomeBar: View {
                 if !open {
                     tabs.transition(.move(edge: .leading).combined(with: .opacity))
                 }
-                field
+                if voice.isIdle {
+                    field
+                } else {
+                    VoiceRow(voice: voice, lead: mode == .ask ? model.board.roster(of: project).first : nil,
+                             sendLabel: sendLabel, send: send(voice:))
+                        .glass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                }
             }
         }
         .padding(.horizontal, 16)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: open)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: asked?.id)
+        .animation(reduceMotion ? Motion.fade : Motion.settle, value: voice.isIdle)
         .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
         .sensoryFeedback(.selection, trigger: tab)
         .sensoryFeedback(.selection, trigger: picked)
@@ -131,6 +139,11 @@ struct HomeBar: View {
                 .focused(composing)
                 .padding(.leading, 18)
                 .padding(.vertical, 15)
+            MicButton {
+                composing.wrappedValue = false
+                voice.record()
+            }
+            .padding(.vertical, 6)
             Button(action: start) {
                 Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold))
                     .foregroundStyle(empty ? Theme.faint : Theme.bg)
@@ -276,6 +289,12 @@ struct HomeBar: View {
         task = ""
         started += 1
         composing.wrappedValue = false
+    }
+
+    /// A voice message's words go where typed ones do, after anything typed.
+    private func send(voice words: String) {
+        task = empty ? words : task + " " + words
+        start()
     }
 }
 
