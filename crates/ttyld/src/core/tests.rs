@@ -605,6 +605,35 @@ async fn a_turn_streams_live_and_is_kept_after_it_ends() {
 }
 
 #[tokio::test]
+async fn step_output_is_kept_off_the_stream_and_only_from_the_live_worker() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    while rx.try_recv().is_ok() {}
+    let (_, mut stream) = f.core.subscribe();
+    let out = |id: &str, chunk: &str| ChannelFrame::StepOutput {
+        req: 1,
+        id: id.into(),
+        chunk: chunk.into(),
+    };
+    let ack = f
+        .core
+        .channel_frame(&a.id, conn, out("toolu_1", "running 3 tests\n"));
+    assert!(matches!(ack, Some(DaemonFrame::Ack { ok: true, .. })));
+    // A worker that is no longer the mate's is ignored.
+    assert!(f
+        .core
+        .channel_frame(&a.id, conn + 1, out("toolu_1", "stale\n"))
+        .is_none());
+    let (back, _) = f.core.step_output(&a.id, "toolu_1").unwrap().attach();
+    assert_eq!(back, b"running 3 tests\n");
+    assert!(
+        stream.try_recv().is_err(),
+        "output must not become a stream event"
+    );
+}
+
+#[tokio::test]
 async fn a_step_is_updated_by_its_id() {
     use ttyl_api::api::{StepStatus, StepUpdate, SubagentEntry, SubagentEntryKind};
     let f = fixture();
@@ -5223,6 +5252,53 @@ fn the_appearance_is_validated_and_kept() {
             ..Appearance::default()
         }
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn step_output_over_the_socket() {
+    use futures_util::StreamExt;
+    use tokio_tungstenite::tungstenite::Message as WsMessage;
+    let f = fixture();
+    let mate = f.core.create(CreateMate::default()).unwrap();
+    let socket = f._dir.path().join("s.sock");
+    let core = f.core.clone();
+    let sock = socket.clone();
+    tokio::spawn(async move { crate::serve_socket(core, &sock).await });
+    for _ in 0..100 {
+        if socket.exists() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let client = ttyl_client::Client::new(&socket);
+    async fn next<S, E>(ws: &mut S) -> String
+    where
+        S: futures_util::Stream<Item = Result<WsMessage, E>> + Unpin,
+        E: std::fmt::Debug,
+    {
+        match tokio::time::timeout(std::time::Duration::from_secs(5), ws.next()).await {
+            Ok(Some(Ok(WsMessage::Binary(b)))) => String::from_utf8_lossy(&b).into_owned(),
+            other => panic!("no output: {other:?}"),
+        }
+    }
+    f.core
+        .step_outputs
+        .append(&mate.id, "toolu_1", "compiling\n")
+        .unwrap();
+    let path = format!("/v1/mates/{}/steps/toolu_1/output", mate.id);
+    let mut ws = client.ws(&path).await.unwrap();
+    // What it printed so far, then what comes next.
+    assert_eq!(next(&mut ws).await, "compiling\n");
+    f.core
+        .step_outputs
+        .append(&mate.id, "toolu_1", "3 passed\n")
+        .unwrap();
+    assert_eq!(next(&mut ws).await, "3 passed\n");
+    // A mate that isn't open has no steps to show.
+    assert!(client
+        .ws("/v1/mates/c_nobody/steps/toolu_1/output")
+        .await
+        .is_err());
 }
 
 #[tokio::test(flavor = "multi_thread")]

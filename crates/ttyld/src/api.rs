@@ -100,6 +100,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/terms/{id}/input", post(term_input))
         .route("/v1/terms/{id}/resize", post(resize_term))
         .route("/v1/terms/{id}/io", get(term_io))
+        .route("/v1/mates/{id}/steps/{step}/output", get(step_output))
         .route("/v1/mates/{id}/messages", get(messages))
         .route("/v1/messages", post(send))
         .route("/v1/approvals", get(approvals))
@@ -1690,6 +1691,45 @@ async fn term_pump(mut socket: WebSocket, term: Arc<crate::terms::Term>) {
             },
         }
     }
+}
+
+/// A running step's output, read-only: on connect, the tail ttyld kept as
+/// one binary frame (none when it printed nothing yet), then output as it
+/// comes. Opened while the step's row is open, closed with it.
+async fn step_output(
+    ws: WebSocketUpgrade,
+    State(core): State<Arc<Core>>,
+    Path((mate_id, step)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    let out = core.step_output(&mate_id, &step)?;
+    Ok(ws.on_upgrade(move |mut socket| async move {
+        let (back, mut rx) = out.attach();
+        // Held only by ttyld's list from here, so a step it drops closes
+        // the viewers it had.
+        drop(out);
+        // A viewer that falls behind skips ahead to new output, unmarked,
+        // as terminals do.
+        if !back.is_empty() && socket.send(Message::Binary(back.into())).await.is_err() {
+            return;
+        }
+        loop {
+            tokio::select! {
+                chunk = rx.recv() => match chunk {
+                    Ok(chunk) => {
+                        if socket.send(Message::Binary(chunk.to_vec().into())).await.is_err() {
+                            return;
+                        }
+                    }
+                    Err(RecvError::Lagged(_)) => continue,
+                    Err(RecvError::Closed) => return,
+                },
+                msg = socket.recv() => match msg {
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                    _ => {}
+                },
+            }
+        }
+    }))
 }
 
 /// A downloaded file's media type, by its name, so a client can show it.
