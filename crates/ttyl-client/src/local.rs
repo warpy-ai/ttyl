@@ -45,16 +45,20 @@ pub async fn connect(socket: &Path) -> io::Result<LocalStream> {
 
 /// The named pipe for `socket`: `\\.\pipe\ttyl-<hash of the path>`. A
 /// path that already is a pipe name (a worker's `TTYL_TOOLS_SOCKET`) is
-/// used as it is.
+/// used as it is. Only Windows has pipes, so `socket` is read the way
+/// Windows reads a path: either slash, any case, and with or without the
+/// `\\?\` that `canonicalize` adds all name one pipe.
 pub fn pipe_name(socket: &Path) -> String {
     const PREFIX: &str = r"\\.\pipe\";
     let path = socket.to_string_lossy();
-    if path.starts_with(PREFIX) {
+    let key = path.replace('/', r"\").to_ascii_lowercase();
+    if key.starts_with(PREFIX) {
         return path.into_owned();
     }
+    let key = key.strip_prefix(r"\\?\").unwrap_or(&key);
     // FNV-1a: stable across builds and Rust versions, unlike `DefaultHasher`,
     // so the app, the CLI and ttyld always agree.
-    let hash = path.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+    let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     });
     format!("{PREFIX}ttyl-{hash:016x}")
@@ -77,10 +81,21 @@ mod tests {
     }
 
     #[test]
+    fn every_spelling_of_a_path_names_one_pipe() {
+        let pipe = pipe_name(Path::new(r"C:\Users\me\AppData\Local\ttyl\ttyld.sock"));
+        for spelling in [
+            r"c:\users\ME\appdata\local\TTYL\ttyld.sock",
+            "C:/Users/me/AppData/Local/ttyl/ttyld.sock",
+            r"\\?\C:\Users\me\AppData\Local\ttyl\ttyld.sock",
+        ] {
+            assert_eq!(pipe_name(Path::new(spelling)), pipe, "{spelling}");
+        }
+    }
+
+    #[test]
     fn a_pipe_name_is_kept() {
-        assert_eq!(
-            pipe_name(Path::new(r"\\.\pipe\ttyl-worker-1")),
-            r"\\.\pipe\ttyl-worker-1"
-        );
+        for name in [r"\\.\pipe\ttyl-worker-1", r"\\.\PIPE\ttyl-worker-1"] {
+            assert_eq!(pipe_name(Path::new(name)), name);
+        }
     }
 }
