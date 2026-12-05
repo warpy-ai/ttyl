@@ -104,8 +104,8 @@ pub(super) fn start(
     };
     db.execute(
         "INSERT INTO sessions (id, workspace, mate_id, run_id, title, state, agent, created_at,
-                               updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+                               updated_at, left_seq)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9)",
         params![
             id,
             workspace,
@@ -114,7 +114,9 @@ pub(super) fn start(
             title,
             state.as_str(),
             crate::agents::agent_of(mate.model.as_deref()).id,
-            at
+            at,
+            // One that waits for the mate shows in its box once it moves in.
+            (state == SessionState::Waiting).then_some(0)
         ],
     )?;
     Ok(id)
@@ -383,6 +385,12 @@ impl Core {
             params![mate_id, SessionState::Waiting.as_str(), agent, native, cwd],
             |r| r.get(0),
         )?;
+        // Where the box left it: what lands in it from here on waits for
+        // the mate to come back, and shows then (see `arrived` below).
+        tx.execute(
+            "UPDATE sessions SET left_seq = ?2 WHERE id = ?1",
+            params![saved, inner.seq],
+        )?;
         let next = match to {
             To::New(n) => start(&tx, &rec, rec.starts_in(*n), now, Start::Current)?,
             To::Session(to) => to.clone(),
@@ -485,6 +493,7 @@ impl Core {
             "UPDATE mates SET session_id = ?2 WHERE id = ?1",
             params![mate_id, next],
         )?;
+        let arrived = arrive(&tx, &mut inner.seq, mate_id, &next)?;
         // What the owner sent that the old session never got (some of it
         // while the mate wrapped up) goes to the new one, after everything
         // said there. Messages tied to a session stay where they are: one
@@ -517,7 +526,7 @@ impl Core {
         );
         self.publish_session_id(inner, &saved)?;
         self.publish_session(inner, mate_id)?;
-        for id in &moved {
+        for id in arrived.iter().chain(&moved) {
             let message = inner.db.query_row(
                 &format!("{SELECT_MESSAGES} WHERE m.id = ?1"),
                 [id],
@@ -1055,14 +1064,23 @@ impl Core {
             }
         };
         self.publish_session_id(inner, &s.id)?;
-        let mut stmt = inner.db.prepare(&format!(
-            "{SELECT_MESSAGES} WHERE m.session_id = ?1 AND m.kind != 'system' ORDER BY m.seq"
-        ))?;
-        let said: Vec<MessageView> = stmt
-            .query_map([&s.id], row_to_message)?
-            .collect::<rusqlite::Result<_>>()?;
-        drop(stmt);
-        for message in said.into_iter().chain(left) {
+        // The session leaves the giver's box now. It shows in the new
+        // mate's once that mate moves in (`arrive`), after what it is
+        // doing now, so nothing is sent to its box yet.
+        if let Source::Mate(h) = &from {
+            let said: Vec<String> = inner
+                .db
+                .prepare("SELECT id FROM messages WHERE session_id = ?1 AND kind != 'system'")?
+                .query_map([&s.id], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            for id in said {
+                self.emit(StreamEvent::MessageDeleted {
+                    id,
+                    mate_id: h.id.clone(),
+                });
+            }
+        }
+        if let Some(message) = left {
             self.emit(StreamEvent::Message { message });
         }
         let (action, detail, gave) = match from {
@@ -1142,7 +1160,7 @@ fn move_rows(
     };
     inner.db.execute(
         "UPDATE sessions SET mate_id = ?2, reassign_to = NULL, ran_by = COALESCE(ran_by, ?3),
-                state = ?4, updated_at = ?5
+                state = ?4, updated_at = ?5, left_seq = 0
          WHERE id = ?1",
         params![
             s.id,
@@ -1232,6 +1250,62 @@ fn move_rows(
         None,
     )
     .map(Some)
+}
+
+/// The messages that landed in session `next` while mate `mate` worked
+/// elsewhere: a routed message waiting for it, a handoff, a picked-up or
+/// reassigned session's history. The box shows a mate's work in the order
+/// it did it, so they are renumbered to come now, where the mate moves in,
+/// after the wrap-up of the session it left, and the wrap-up mark follows
+/// them. Returns the ones a box shows, in order.
+fn arrive(
+    tx: &Connection,
+    seq_now: &mut i64,
+    mate: &str,
+    next: &str,
+) -> rusqlite::Result<Vec<String>> {
+    let (left, wrapped): (Option<i64>, Option<i64>) = tx.query_row(
+        "SELECT left_seq, wrapped_at FROM sessions WHERE id = ?1",
+        [next],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    tx.execute("UPDATE sessions SET left_seq = NULL WHERE id = ?1", [next])?;
+    // NULL: the box has shown everything in it (a session from before
+    // ttyld kept this mark).
+    let Some(left) = left else {
+        return Ok(Vec::new());
+    };
+    let rows: Vec<(String, i64, bool)> = tx
+        .prepare(
+            "SELECT id, seq, kind != 'system' FROM messages
+             WHERE session_id = ?1 AND mate_id = ?2 AND seq > ?3 ORDER BY seq",
+        )?
+        .query_map(params![next, mate, left], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut wrapped_now = None;
+    let mut shown = Vec::new();
+    for (id, seq, box_shows) in rows {
+        *seq_now += 1;
+        tx.execute(
+            "UPDATE messages SET seq = ?2 WHERE id = ?1",
+            params![id, *seq_now],
+        )?;
+        if wrapped.is_some_and(|w| w > left && seq <= w) {
+            wrapped_now = Some(*seq_now);
+        }
+        if box_shows {
+            shown.push(id);
+        }
+    }
+    if let Some(w) = wrapped_now {
+        tx.execute(
+            "UPDATE sessions SET wrapped_at = ?2 WHERE id = ?1",
+            params![next, w],
+        )?;
+    }
+    Ok(shown)
 }
 
 /// `12 Nov`: a day as a box's line names it.

@@ -1005,6 +1005,12 @@ pub struct MessageView {
     /// stopped, and the box shows it withdrawn.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub withdrawn: bool,
+    /// Its place in the mate's box, which shows a mate's work in the order
+    /// it did it. A message that landed in a session the mate wasn't in
+    /// (a routed message, a handoff, a picked-up session's history) gets a
+    /// later one when the mate moves in, and comes again: the box moves it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<i64>,
 }
 
 /// Where a consolidation pass of a project's memory stands

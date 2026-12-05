@@ -11,7 +11,7 @@ import { HeaderMenu } from './HeaderMenu.tsx'
 import { ago, label, useArtifactComments, useArtifacts, useMessages, useSubagents, useTurns, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import { projectName } from '../lib/roster.ts'
 import { JOURNAL_TAB, JournalTab } from '../components/Journal.tsx'
-import { sessionDividers, useSessions, type SessionDivider } from '../lib/sessions.ts'
+import { sessionDividers, splitWaiting, useSessions, type SessionDivider } from '../lib/sessions.ts'
 import { Switcher } from './Switcher.tsx'
 import { artifactTabId, onLatest, parseArtifactTab, reopen, type ArtifactTab } from '../lib/artifacts.ts'
 import { isOpen } from '../lib/docEdit.ts'
@@ -447,7 +447,11 @@ export function railSections(messages: MessageView[], max = 40) {
 
 export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey = null, expanded, focusMode, pane }: Props) {
   const mate = state.mates.find((c) => c.id === mateId)
-  const messages = useMessages(bridge, mateId)
+  const all = useMessages(bridge, mateId)
+  const queuedIds = new Set((mate?.queued ?? []).map((q) => q.id))
+  // The box reads as one conversation: what you sent for another of its
+  // sessions waits at the end until the mate moves there.
+  const { flow: messages, waiting } = splitWaiting(all, mate?.session, queuedIds)
   // Its sessions, for the header's switcher and the dividers between them.
   const sessions = useSessions(bridge, mateId)
   const [sessionsOpen, setSessionsOpen] = useState(false)
@@ -858,7 +862,6 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const away = mate.global && here ? projectOf(here) : null
   // The state word, in ink for running, amber for ask and red for error, then what it is doing.
   const stateMore = mate.asleep ? ` · ${t('asleep')}` : mate.status_note && !live ? ` · ${mate.status_note}` : ''
-  const queuedIds = new Set((mate.queued ?? []).map((q) => q.id))
   // Links and #N in the mate's words: helpers open in the side panel,
   // other mates in their box, the rest on GitHub.
   const parent = mate.parent ? state.mates.find((m) => m.id === mate.parent) : undefined
@@ -1183,6 +1186,33 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
             {running && <TurnSteps key={running.turn} turn={running} live refs={liveRefs} />}
           </div>
         )}
+        {waiting.map((m) => (
+          // Sent for another of its sessions: it waits here, under what
+          // the mate does now, and joins the conversation where it moves.
+          <div key={m.id} className="waits-for">
+            <div className="waits-for-note">
+              {t('Waits for “{title}”: {name} moves there once it is idle', {
+                title: sessions.find((s) => s.id === m.session)?.title ?? t('another session'),
+                name,
+              })}
+            </div>
+            <Message
+              m={m}
+              onFile={stable.onFile}
+              speaking={reading === m.id}
+              onSpeak={stable.onSpeak}
+              accent={accent}
+              fresh={m.created_at > openedAt}
+              onOpen={stable.onOpen}
+              queued
+              bridge={bridge}
+              refs={stable.refs}
+              refsKey={refsKey}
+              onArtifact={stable.onArtifact}
+              nameOf={stable.nameOf}
+            />
+          </div>
+        ))}
         {(() => {
           // Suggested answers show under the latest message while it is
           // still the mate's question.

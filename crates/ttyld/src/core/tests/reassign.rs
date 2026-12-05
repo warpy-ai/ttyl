@@ -96,35 +96,24 @@ async fn a_waiting_session_moves_with_its_messages_and_its_new_mate_goes_there()
             "Reassigned “What does the login redirect do?” to #2 eng"
         )]
     );
-    // eng's box has the session after its own messages, in one piece.
-    assert_eq!(
-        box_of(&f, &eng.id),
-        [
-            said(Role::User, "Run the tests"),
-            said(Role::Mate, "All green."),
-            said(Role::User, "What does the login redirect do?"),
-            said(Role::Mate, "It sends you to /home."),
-            said(Role::System, "Reassigned from #1 pm by the owner"),
-        ]
-    );
-    // The app hears the session and each of its messages with their new mate.
-    let mut moved = Vec::new();
+    // eng's box is its own session's until eng moves in: nothing of the
+    // session reaches it yet.
+    let own = [
+        said(Role::User, "Run the tests"),
+        said(Role::Mate, "All green."),
+    ];
+    assert_eq!(box_of(&f, &eng.id), own);
     while let Ok(ev) = stream.try_recv() {
         match ev {
             StreamEvent::Session { session } if session.id == s => {
                 assert_eq!(session.mate_id.as_deref(), Some(eng.id.as_str()))
             }
             StreamEvent::Message { message } if message.session.as_deref() == Some(&s) => {
-                assert_eq!(message.mate_id, eng.id);
-                moved.push(message.text);
+                panic!("{message:?} reached eng's box before eng moved in")
             }
             _ => {}
         }
     }
-    assert!(
-        moved.contains(&"It sends you to /home.".to_owned()),
-        "{moved:?}"
-    );
 
     // eng is idle, so it wraps its own session up and goes there; pm's
     // conversation ran in pm's own folder, so eng gets its last messages,
@@ -132,6 +121,31 @@ async fn a_waiting_session_moves_with_its_messages_and_its_new_mate_goes_there()
     answer_wrap_up(&f.core, &eng.id, ec, &mut erx, "Ran the tests.");
     assert_eq!(current(&f, &eng.id), s);
     assert_eq!(session(&f, &s), (eng.id.clone(), SessionState::Active));
+    // Now eng's box has the session after its own work, in one piece, and
+    // the app hears each of its messages with their new mate.
+    let shown = box_of(&f, &eng.id);
+    assert_eq!(&shown[..2], &own);
+    assert_eq!(
+        &shown[shown.len() - 3..],
+        [
+            said(Role::User, "What does the login redirect do?"),
+            said(Role::Mate, "It sends you to /home."),
+            said(Role::System, "Reassigned from #1 pm by the owner"),
+        ]
+    );
+    let mut moved = Vec::new();
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::Message { message } = ev {
+            if message.session.as_deref() == Some(&s) {
+                assert_eq!(message.mate_id, eng.id);
+                moved.push(message.text);
+            }
+        }
+    }
+    assert!(
+        moved.contains(&"It sends you to /home.".to_owned()),
+        "{moved:?}"
+    );
     let heard = heard_on_connect(&f, &eng.id);
     assert_eq!(heard.len(), 2, "{heard:?}");
     assert!(

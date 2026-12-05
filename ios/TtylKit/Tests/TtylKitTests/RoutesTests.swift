@@ -356,6 +356,22 @@ final class RouteBoardTests: XCTestCase {
         XCTAssertEqual(b.messages["pm"]?.first?.text, "plan!")
     }
 
+    func testAPickedUpHistoryReadsWhereTheMateMovedInNotWhenItWasSaid() {
+        var b = Board()
+        b.load(messages: [
+            Message(id: "a1", mateId: "eng", role: .user, text: "run the tests", createdAt: 100, seq: 1),
+            Message(id: "a2", mateId: "eng", role: .mate, text: "All green.", createdAt: 101, seq: 2),
+        ], for: "eng")
+        // eng moves into a session picked up from the backlog: its history,
+        // said days ago, comes after what eng just did.
+        b.apply(frame(.message(Message(id: "h1", mateId: "eng", role: .user, text: "why the loop?", createdAt: 1, seq: 7))))
+        b.apply(frame(.message(Message(id: "h2", mateId: "eng", role: .mate, text: "the cookie", createdAt: 2, seq: 8))))
+        XCTAssertEqual(b.messages["eng"]?.map(\.id), ["a1", "a2", "h1", "h2"])
+        // A message sent again with a later place moves there.
+        b.apply(frame(.message(Message(id: "a1", mateId: "eng", role: .user, text: "run the tests", createdAt: 100, seq: 9))))
+        XCTAssertEqual(b.messages["eng"]?.map(\.id), ["a2", "h1", "h2", "a1"])
+    }
+
     func testTheRosterHoldsOwnAndInvitedMatesButNoHelpers() {
         var b = Board()
         for m in [
