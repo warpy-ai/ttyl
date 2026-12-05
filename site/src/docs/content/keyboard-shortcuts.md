@@ -87,6 +87,38 @@ The short version: [[⌥Space]] to bring the window up and type, `@name` or [[�
 | [[⌥⌘V]] | Open mic on or off. |
 | [[Esc]] | Cancel during the send window. |
 
+## Linux on Wayland
+
+Wayland desktops such as Hyprland and GNOME don't let an app take keys from other apps, so ttyl can't register its global keys there. Bind keys to these commands in your desktop instead. They reach the running app through ttyld, so the app must be open.
+
+| Command | Does |
+| --- | --- |
+| `ttyl app toggle` | What [[⌥Space]] does: the window with the input bar ready, or away when it has the keyboard. |
+| `ttyl app talk start` | Push to talk: start recording. |
+| `ttyl app talk stop` | Stop recording and send. |
+| `ttyl app talk toggle` | Start, or stop and send: for a desktop that can't run a command when you let go of a key. |
+| `ttyl app open-mic` | What [[⌥⌘V]] does: open mic on or off. |
+
+### Hyprland and Omarchy
+
+Add these lines to `~/.config/hypr/hyprland.conf` (on Omarchy, `~/.config/hypr/bindings.conf`):
+
+```ini
+bind = ALT, SPACE, exec, ttyl app toggle
+bind = CTRL ALT, SPACE, exec, ttyl app talk start
+bindr = CTRL ALT, SPACE, exec, ttyl app talk stop
+```
+
+`bind` runs on press and `bindr` on release, so holding Ctrl+Alt+Space records and letting go sends. If Hyprland can't find `ttyl`, write its full path.
+
+### GNOME
+
+1. Open Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts.
+2. Add a shortcut with the command `ttyl app toggle` and press Alt+Space. GNOME uses Alt+Space for the window menu, so replace that one or pick another key.
+3. Add another with the command `ttyl app talk toggle` and press Ctrl+Alt+Space.
+
+GNOME's custom shortcuts run only on key press, so push to talk works as a toggle there: press once to talk, again to send.
+
 ## Mouse
 
 | Input | Do |

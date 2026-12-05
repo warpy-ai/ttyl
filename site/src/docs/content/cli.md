@@ -114,6 +114,18 @@ ttyl service status
 ttyl mcp [--allow-approvals]              # serve ttyl over MCP on stdio
 ```
 
+## The app's hotkeys
+
+What the global keys do, as commands for a desktop to bind where ttyl can't register keys itself ([Linux on Wayland](/docs/keyboard-shortcuts/#linux-on-wayland)):
+
+```sh
+ttyl app toggle                           # what ⌥Space does
+ttyl app talk start                       # push to talk: press…
+ttyl app talk stop                        # …and release
+ttyl app talk toggle                      # start, or stop and send
+ttyl app open-mic                         # what ⌥⌘V does
+```
+
 ## The daemon
 
 `ttyld` runs as a launch agent (`ai.warpy.ttyl.ttyld`) installed by first-run setup, so mates and routines keep running when the app is closed.
