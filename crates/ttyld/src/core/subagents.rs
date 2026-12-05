@@ -127,6 +127,9 @@ impl Core {
             .take(MAX_SUBAGENT_ENTRIES)
             .map(|e| SubagentEntry {
                 text: clean(e.text, MAX_TEXT),
+                id: e
+                    .id
+                    .filter(|id| !id.is_empty() && id.len() <= super::activity::MAX_ID),
                 ..e
             })
             .filter(|e| !e.text.is_empty())

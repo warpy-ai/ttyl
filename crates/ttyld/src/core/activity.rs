@@ -15,7 +15,7 @@ const MAX_ENTRIES: usize = 300;
 /// Characters kept per step and of the draft.
 const MAX_TEXT: usize = 4000;
 /// Longest step id kept: tool call ids are short.
-const MAX_ID: usize = 128;
+pub(super) const MAX_ID: usize = 128;
 
 impl Core {
     /// Applies a worker's `activity` frame and publishes the change.
@@ -67,7 +67,8 @@ impl Core {
             })
             .filter(|e| !e.text.is_empty())
             .collect();
-        a.entries.extend(entries.iter().cloned());
+        let added = entries.len();
+        a.entries.extend(entries);
         let over = a.entries.len().saturating_sub(MAX_ENTRIES);
         a.entries.drain(..over);
         // An update names a step by id; one for a step we no longer keep,
@@ -90,6 +91,9 @@ impl Core {
                 true
             })
             .collect();
+        // The new steps go out as they stand now, so a step that started and
+        // finished within this frame doesn't reach clients still running.
+        let entries = a.entries[a.entries.len().saturating_sub(added)..].to_vec();
         let draft = draft.map(|d| {
             d.filter(|d| !d.text.trim().is_empty()).map(|d| TurnDraft {
                 kind: d.kind,

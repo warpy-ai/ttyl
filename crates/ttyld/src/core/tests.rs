@@ -659,6 +659,77 @@ async fn a_step_is_updated_by_its_id() {
 }
 
 #[tokio::test]
+async fn a_step_and_its_update_in_one_frame_go_out_updated() {
+    use ttyl_api::api::{StepStatus, StepUpdate, SubagentEntry, SubagentEntryKind};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    while rx.try_recv().is_ok() {}
+    let (_, mut stream) = f.core.subscribe();
+    let step = |id: &str| SubagentEntry {
+        kind: SubagentEntryKind::Tool,
+        text: format!("Bash {id}"),
+        at: 5,
+        id: Some(id.into()),
+        status: Some(StepStatus::Running),
+        exit_code: None,
+        ended_at: None,
+    };
+    let done = |id: &str| StepUpdate {
+        id: id.into(),
+        status: Some(StepStatus::Done),
+        exit_code: Some(0),
+        ended_at: Some(6),
+    };
+    let frame = |req, entries, updates, done| ChannelFrame::Activity {
+        req,
+        turn: "m_1".into(),
+        entries,
+        updates,
+        draft: None,
+        done,
+    };
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        frame(1, vec![step("ls")], vec![done("ls")], false),
+    );
+    let mut sent = Vec::new();
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::Turn { entries, .. } = ev {
+            sent.extend(entries);
+        }
+    }
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].status, Some(StepStatus::Done));
+
+    // A step trimmed away (only the newest 300 stay) takes no update.
+    let many = (0..300).map(|i| step(&format!("s{i}"))).collect();
+    f.core
+        .channel_frame(&a.id, conn, frame(2, many, vec![done("ls")], false));
+    while stream.try_recv().is_ok() {}
+    f.core
+        .channel_frame(&a.id, conn, frame(3, vec![], vec![done("ls")], false));
+    let mut updates = None;
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::Turn { updates: u, .. } = ev {
+            updates = Some(u);
+        }
+    }
+    assert_eq!(updates, Some(vec![]));
+
+    // A finished turn takes no more updates.
+    f.core
+        .channel_frame(&a.id, conn, frame(4, vec![], vec![], true));
+    f.core
+        .channel_frame(&a.id, conn, frame(5, vec![], vec![done("s299")], false));
+    let turns = f.core.turns(&a.id).unwrap();
+    let last = turns[0].entries.last().unwrap();
+    assert_eq!(last.id.as_deref(), Some("s299"));
+    assert_eq!(last.status, Some(StepStatus::Running));
+}
+
+#[tokio::test]
 async fn subagents_are_tracked_stopped_and_sent_notes() {
     use ttyl_api::api::{SubagentEntry, SubagentEntryKind, SubagentStatus, SubagentUpdate};
     let f = fixture();

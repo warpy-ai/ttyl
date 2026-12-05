@@ -2441,6 +2441,10 @@ pub enum StepStatus {
     Running,
     Done,
     Failed,
+    /// One a newer worker sends that this build doesn't know: the frame
+    /// still parses, so its other steps and draft aren't lost.
+    #[serde(other)]
+    Unknown,
 }
 
 /// What changed about an earlier step of the running turn, found by its

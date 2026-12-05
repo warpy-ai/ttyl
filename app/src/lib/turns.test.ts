@@ -27,3 +27,20 @@ test('a turn event updates its earlier steps by id and adds new ones', () => {
   ])
   expect(next.entries[1].ended_at).toBe(9)
 })
+
+test('an update reaches a step added in the same event, and only the newest step with its id', () => {
+  const [next] = mergeTurn([running], {
+    type: 'turn',
+    mate_id: 'c_1',
+    turn: 'm_1',
+    started_at: 1,
+    entries: [{ kind: 'tool', text: 'Bash ls', at: 11, id: 'toolu_1', status: 'running' }],
+    updates: [{ id: 'toolu_1', status: 'done', exit_code: 0 }],
+  })
+  expect(next.entries.map((e) => [e.at, e.status])).toEqual([
+    [2, 'done'],
+    [3, 'running'],
+    [11, 'done'],
+  ])
+  expect(next.entries[0]).toBe(running.entries[0])
+})
