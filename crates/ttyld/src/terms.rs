@@ -511,9 +511,11 @@ mod tests {
         let text = String::from_utf8_lossy(&back);
         assert!(text.contains("hello-c_1"), "{text}");
         let real = std::fs::canonicalize(dir.path()).unwrap();
+        let real = real.display().to_string();
+        // A shell prints Windows' canonical path without its `\\?\`.
+        let real = real.trim_start_matches(r"\\?\");
         assert!(
-            text.contains(&*real.display().to_string())
-                || text.contains(&*dir.path().display().to_string()),
+            text.contains(real) || text.contains(&*dir.path().display().to_string()),
             "{text}"
         );
         assert_eq!(terms.list("c_1").len(), 1);
