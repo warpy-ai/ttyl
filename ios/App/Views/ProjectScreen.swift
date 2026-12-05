@@ -125,6 +125,23 @@ struct ProjectScreen: View {
                     .buttonStyle(.plain)
             }
             .listRowBackground(rowBackground)
+            Button {
+                model.starting = n
+                model.story = nil
+                model.path = []
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "plus").font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.dim)
+                        .frame(width: 34, height: 34)
+                        .overlay(Circle().stroke(Theme.faint, style: StrokeStyle(lineWidth: 1.2, dash: [3, 3])))
+                    Text("Add a mate").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .listRowBackground(rowBackground)
         }
     }
 

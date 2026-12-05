@@ -251,6 +251,16 @@
         }
       }
     },
+    "Add a mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar um parça"
+          }
+        }
+      }
+    },
     "Add a note…": {
       "localizations": {
         "pt-BR": {
@@ -447,6 +457,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Trazer de volta"
+          }
+        }
+      }
+    },
+    "Camera": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Câmera"
           }
         }
       }
@@ -3097,6 +3117,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Acompanhar"
+          }
+        }
+      }
+    },
+    "While you were away": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enquanto você estava fora"
           }
         }
       }

@@ -84,6 +84,9 @@ struct MateComposer: View {
         let commands = offersCommands ? SlashCommands.offered(mate.commands) : []
         return Menu {
             Button(t("Photos"), systemImage: "photo.on.rectangle") { files.pickingPhotos = true }.disabled(files.full)
+            if Camera.available {
+                Button(t("Camera"), systemImage: "camera") { files.takingPhoto = true }.disabled(files.full)
+            }
             Button(t("Files"), systemImage: "doc") { files.pickingFiles = true }.disabled(files.full)
             if !commands.isEmpty {
                 Menu {

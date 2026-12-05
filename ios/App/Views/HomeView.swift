@@ -648,29 +648,20 @@ struct BriefingCard: View {
 
 // ---- empty and connecting ------------------------------------------------------
 
-/// Home before the first mate: an empty comb and a big +.
+/// Home before the first mate: one dashed cell to add it.
 struct EmptyHome: View {
     var onStart: () -> Void
 
     var body: some View {
         VStack(spacing: 12) {
             ZStack {
-                ForEach(Array(Honeycomb.cells(19).enumerated().dropFirst()), id: \.offset) { _, c in
-                    let p = Honeycomb.point(q: c.q, r: c.r, spacing: 64)
-                    let lens = Honeycomb.lens(distance: hypot(p.x, p.y), falloff: 200)
-                    Circle()
-                        .stroke(Theme.edge, style: StrokeStyle(lineWidth: 1.5, dash: [3, 4]))
-                        .frame(width: 46 * lens.scale, height: 46 * lens.scale)
-                        .opacity(lens.opacity)
-                        .offset(x: CGFloat(p.x), y: CGFloat(p.y))
-                }
                 Button(action: onStart) {
                     Image(systemName: "plus")
                         .font(.system(size: 26, weight: .medium))
                         .foregroundStyle(Theme.text)
                         .frame(width: 76, height: 76)
                         .background(Theme.surface, in: Circle())
-                        .overlay(Circle().stroke(Theme.edge, lineWidth: 1.5))
+                        .overlay(Circle().stroke(Theme.faint, style: StrokeStyle(lineWidth: 1.5, dash: [4, 5])))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Start a mate")

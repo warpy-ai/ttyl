@@ -17,6 +17,7 @@ struct WorkspaceStory: View {
     @State private var showRoster = false
     @State private var reply = ""
     @FocusState private var replying: Bool
+    @State private var voice = VoiceRecorder()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(n: Int, pages: [StoryPage]) {
@@ -185,6 +186,14 @@ struct WorkspaceStory: View {
                 }
                 .buttonStyle(.plain)
             }
+            if !voice.isIdle {
+                // A spoken reply goes the way a typed one does.
+                VoiceRow(voice: voice, lead: m, sendLabel: t("Send")) { words in
+                    reply = words
+                    send(to: m)
+                }
+                .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Theme.edge))
+            } else {
             HStack(spacing: 8) {
                 TextField(t("Reply to {name}…", ["name": m.label]), text: $reply)
                     .font(.system(size: 16))
@@ -201,13 +210,20 @@ struct WorkspaceStory: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Send")
+                } else {
+                    MicButton {
+                        replying = false
+                        voice.record()
+                    }
                 }
             }
             .padding(.leading, 18)
             .padding(.trailing, 6)
             .frame(minHeight: 52)
             .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Theme.edge))
+            }
         }
+        .animation(reduceMotion ? Motion.fade : Motion.settle, value: voice.isIdle)
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
     }
