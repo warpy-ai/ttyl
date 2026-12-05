@@ -140,16 +140,23 @@ struct HomePanel: View {
     private var slash: some View {
         let typed = SlashCommands.typed(text) ?? ""
         let agent = model.agents.agent(of: mateModel)
-        let runs = agent?.id == "claude"
+        // Before the Mac lists its agents, the default mate is still Claude.
+        let runs = agent.map { $0.id == "claude" } ?? (mateModel == nil)
+        let label = agent?.label ?? model.agents.title(of: mateModel)
         let own = "model".hasPrefix(typed)
         let first = runs ? SlashCommands.firstMessage.filter { $0.hasPrefix(typed) } : []
         return VStack(alignment: .leading, spacing: 0) {
             if own {
                 header("ttyl")
-                row("model", hint: t("Pick the new mate's agent and model")) { show(.model) }
+                row("model", hint: t("Pick the new mate's agent and model")) {
+                    // `/model` is ttyl's, not a message: drop the typed `/mo`
+                    // so the next words don't go out as a slash command.
+                    if SlashCommands.typed(text) != nil { text = "" }
+                    show(.model)
+                }
             }
-            if let agent, !first.isEmpty {
-                header(t("{agent} · as its first message", ["agent": agent.label]))
+            if !first.isEmpty {
+                header(t("{agent} · as its first message", ["agent": label]))
                 ForEach(first, id: \.self) { c in
                     row(c, hint: commandHint(c)) {
                         text = SlashCommands.insert(c, into: text)
@@ -158,7 +165,7 @@ struct HomePanel: View {
                 }
             }
             if !runs {
-                note(t("{agent} takes a slash command as plain text.", ["agent": agent?.label ?? model.agents.title(of: mateModel)]))
+                note(t("{agent} takes a slash command as plain text.", ["agent": label]))
             } else if !own && first.isEmpty {
                 note(t("No command starts with /{name}.", ["name": typed]))
             }
