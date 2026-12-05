@@ -45,6 +45,13 @@ const WAIT_LIMIT_MS = 120_000
 /** The page Setup is on, so a reopen (Screen Recording needs one) comes back to it. */
 const PAGE_KEY = 'ttyl.setup.page'
 
+declare global {
+  interface Window {
+    /** Set by the Tauri shell on Wayland, where the desktop binds `ttyl app …` instead of ttyl's global keys. */
+    __TTYL_BIND__?: boolean
+  }
+}
+
 const errText = (e: unknown) => String((e as Error).message ?? e)
 const clamp = (page: number) => Math.min(Math.max(page, 0), STEPS.length - 1)
 
@@ -975,7 +982,11 @@ function FirstMate({ bridge, state: { status }, agent, setAgent }: PageProps) {
     return (
       <div className="ob-card first-done">
         <b>{name ? t('{name} is on its way', { name }) : t('Your first mate is on its way')}</b>
-        <p className="dim">{t('Its box is open. Press ⌥Space any time to talk to your mates.')}</p>
+        <p className="dim">
+          {window.__TTYL_BIND__
+            ? tx('Its box is open. To talk to your mates from any app, bind a key to {command} in your desktop’s settings.', { command: <code>ttyl app toggle</code> })
+            : t('Its box is open. Press ⌥Space any time to talk to your mates.')}
+        </p>
       </div>
     )
   }

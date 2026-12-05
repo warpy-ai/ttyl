@@ -7,6 +7,7 @@ mod alerts;
 mod artifact_scheme;
 mod daemon;
 mod folders;
+mod hotkeys;
 mod language;
 mod menus;
 mod platform;
@@ -22,9 +23,7 @@ use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
-use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut, ShortcutState};
 use ttyl_api::i18n::tr;
-use windows::Show;
 
 pub use daemon::Daemon;
 
@@ -32,35 +31,27 @@ pub const TRAY_ID: &str = "ttyl";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let toggle = Shortcut::new(Some(Modifiers::ALT), Code::Space);
-    // Held for push-to-talk. Fn cannot be registered as a global shortcut,
-    // so the default is ⌃⌥Space plus holding the bar's mic button.
-    let ptt = Shortcut::new(Some(Modifiers::ALT | Modifiers::CONTROL), Code::Space);
-    let open_mic = Shortcut::new(Some(Modifiers::ALT | Modifiers::SUPER), Code::KeyV);
-
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Opening ttyl again brings this copy forward instead of starting a
+    // second one. A debug build runs beside the installed app, so it stays
+    // out of this.
+    let builder = if cfg!(debug_assertions) {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            windows::open(app)
+        }))
+    };
+    builder
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(artifact_scheme::SCHEME, artifact_scheme::handle)
         .manage(Arc::new(artifact_scheme::Nonces::default()))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(move |app, shortcut, event| {
-                    let pressed = event.state() == ShortcutState::Pressed;
-                    if shortcut == &toggle && pressed {
-                        windows::toggle(app);
-                    } else if shortcut == &ptt {
-                        let app = app.clone();
-                        tauri::async_runtime::spawn(async move {
-                            if pressed {
-                                windows::show(&app, Show::Bar);
-                            }
-                            if let Err(message) = voice::push_to_talk(app.clone(), pressed).await {
-                                voice::report(&app, message);
-                            }
-                        });
-                    } else if shortcut == &open_mic && pressed {
-                        toggle_open_mic(app);
+                .with_handler(|app, shortcut, event| {
+                    if let Some(action) = hotkeys::action(shortcut, event.state()) {
+                        hotkeys::dispatch(app, action);
                     }
                 })
                 .build(),
@@ -138,12 +129,8 @@ pub fn run() {
             // A dev copy on its own ttyld leaves the hotkeys and the
             // snapshot keys to the installed app.
             let installed = !daemon::own_socket();
-            use tauri_plugin_global_shortcut::GlobalShortcutExt;
-            let shortcuts = [(toggle, "⌥Space"), (ptt, "⌃⌥Space"), (open_mic, "⌥⌘V")];
-            for (shortcut, label) in shortcuts.into_iter().filter(|_| installed) {
-                if let Err(e) = app.global_shortcut().register(shortcut) {
-                    eprintln!("ttyl: could not register {label}: {e}");
-                }
+            if installed {
+                hotkeys::register(app.handle());
             }
 
             daemon::spawn_stream(app.handle().clone(), daemon);
@@ -322,13 +309,4 @@ pub(crate) fn set_voice(app: &AppHandle, mode: voice::Mode) {
         }
         refresh_voice_menu(&app);
     });
-}
-
-/// ⌥⌘V: open mic on, or back to push-to-talk.
-fn toggle_open_mic(app: &AppHandle) {
-    let mode = match app.state::<voice::Voice>().mode() {
-        voice::Mode::OpenMic => voice::Mode::PushToTalk,
-        _ => voice::Mode::OpenMic,
-    };
-    set_voice(app, mode);
 }

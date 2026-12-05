@@ -94,7 +94,7 @@ describe('palette hints come from the table', () => {
 })
 
 test('the shell registers the global keys', async () => {
-  const rs = await Bun.file(new URL('../../src-tauri/src/lib.rs', import.meta.url)).text()
+  const rs = await Bun.file(new URL('../../src-tauri/src/hotkeys.rs', import.meta.url)).text()
   for (const k of ALL.filter((k) => k.scope === 'global')) for (const x of k.keys) expect(rs).toContain(`"${x}"`)
 })
 

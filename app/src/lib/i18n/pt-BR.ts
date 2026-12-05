@@ -375,6 +375,7 @@ const ptBR: Record<string, string> = {
   'Let your phone reach this Mac': 'Deixar seu celular acessar este Mac',
   'Hi! What can you help me with?': 'Oi! Em que você pode me ajudar?',
   'Its box is open. Press ⌥Space any time to talk to your mates.': 'A janela dele está aberta. Aperte ⌥Espaço quando quiser falar com seus parças.',
+  'Its box is open. To talk to your mates from any app, bind a key to {command} in your desktop’s settings.': 'A janela dele está aberta. Pra falar com seus parças de qualquer app, ligue uma tecla a {command} nas configurações do seu desktop.',
   '{name} is on its way': '{name} está a caminho',
   'Your first mate is on its way': 'Seu primeiro parça está a caminho',
   'Give it a name if you like, or leave it blank and it will suggest one.': 'Dê um nome se quiser, ou deixe em branco que ele sugere um.',
