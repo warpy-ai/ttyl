@@ -1515,9 +1515,35 @@ async fn a_long_tool_that_keeps_working_is_never_restarted() {
     busy(&f.core, &a.id, conn, Some("Bash cargo build"), false);
     f.core.tick();
     assert_eq!(f.core.get(&a.id).unwrap().status, Status::Stalled);
-    // The tool ends: back to the plain rule.
+    // The tool ends: its result reached the agent, a sign of life, and
+    // the plain 10-minute rule counts from there.
     busy(&f.core, &a.id, conn, None, false);
     assert!(f.core.lock().live.get(&a.id).unwrap().busy.is_none());
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Running);
+}
+
+#[tokio::test]
+async fn a_long_build_ending_is_not_read_as_a_stall() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "build it")).unwrap();
+    events(&mut rx);
+    // Fifteen minutes of a working build, then it ends before the model
+    // has streamed anything since.
+    for _ in 0..15 {
+        f.core.age(&a.id, 60_000);
+        busy(&f.core, &a.id, conn, Some("Bash cargo build"), true);
+    }
+    busy(&f.core, &a.id, conn, None, false);
+    f.core.tick();
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Running);
+    assert!(events(&mut rx).is_empty(), "no nudge");
+    // Ten quiet minutes after it, the plain rule still applies.
+    f.core.age(&a.id, crate::status::STALL_AFTER_MS + 1);
+    f.core.tick();
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Stalled);
+    assert_eq!(events(&mut rx).len(), 1);
 }
 
 #[tokio::test]

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { activitySender, activityTracker, liveTurn } from '../src/activity.ts'
+import { activitySender, activityTracker, liveTurn, STEPS_RETRY_MS } from '../src/activity.ts'
 import { psSeconds, treeCpu, workSampler, type Proc } from '../src/busy.ts'
 import type { Request } from '../src/protocol.ts'
 
@@ -104,5 +104,60 @@ describe('busy', () => {
     await Bun.sleep(1)
     expect(sent).toEqual(['activity'])
     expect(logs).toEqual([])
+  })
+
+  test('a slow ttyld that took steps before never turns them off', async () => {
+    let down = false
+    const sent: string[] = []
+    const logs: string[] = []
+    const hub = {
+      request: async (r: Request) => {
+        if (down) throw new Error('the ttyl app did not answer; it may not be running')
+        sent.push((r as { turn: string }).turn)
+      },
+    }
+    const send = activitySender(hub, (m) => logs.push(m))
+    send({ type: 'activity', turn: 'a' })
+    await Bun.sleep(1)
+    down = true
+    send({ type: 'activity', turn: 'b' })
+    send({ type: 'activity', turn: 'c' })
+    await Bun.sleep(1)
+    down = false
+    send({ type: 'activity', turn: 'd' })
+    await Bun.sleep(1)
+    expect(sent).toEqual(['a', 'd'])
+    expect(logs).toEqual([
+      'live turn steps failed (the ttyl app did not answer; it may not be running); still sending them',
+      'live turn steps are back',
+    ])
+  })
+
+  test('a ttyld that never took a step pauses them, then they try again', async () => {
+    let t = 0
+    let old = true
+    const sent: string[] = []
+    const logs: string[] = []
+    const hub = {
+      request: async (r: Request) => {
+        if (old) throw new Error('the ttyl app did not answer; it may not be running')
+        sent.push((r as { turn: string }).turn)
+      },
+    }
+    const send = activitySender(hub, (m) => logs.push(m), () => t)
+    send({ type: 'activity', turn: 'a' })
+    await Bun.sleep(1)
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toStartWith('live turn steps paused for 60 s')
+    old = false
+    t = STEPS_RETRY_MS - 1
+    send({ type: 'activity', turn: 'b' })
+    await Bun.sleep(1)
+    expect(sent).toEqual([])
+    t = STEPS_RETRY_MS
+    send({ type: 'activity', turn: 'c' })
+    await Bun.sleep(1)
+    expect(sent).toEqual(['c'])
+    expect(logs.at(-1)).toBe('live turn steps are back')
   })
 })
