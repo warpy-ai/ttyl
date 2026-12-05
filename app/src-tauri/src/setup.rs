@@ -19,6 +19,7 @@ use tauri::{AppHandle, Manager};
 use ttyl_setup::{Auth, Check, Env, State};
 
 use crate::daemon::{data_dir, Daemon};
+use crate::platform::{self, run_in_terminal, Open};
 
 #[derive(Serialize)]
 pub struct SetupStatus {
@@ -93,22 +94,6 @@ pub async fn setup_tailscale() -> Result<ttyl_setup::TailscaleCheck, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Opens a new Terminal window running `command`, so installs and sign-in
-/// happen where the owner can see and answer them.
-pub fn run_in_terminal(command: &str) -> Result<(), String> {
-    let escaped = command.replace('\\', "\\\\").replace('"', "\\\"");
-    std::process::Command::new("osascript")
-        .args([
-            "-e",
-            &format!("tell application \"Terminal\" to do script \"{escaped}\""),
-            "-e",
-            "tell application \"Terminal\" to activate",
-        ])
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
 /// One fix from the setup window:
 /// `install:claude|tmux`, `agent`, `model`, `sign-in`, `key-file:<profile>`,
 /// `install-agent:<id>`, `login:<id>` (a coding agent's own sign-in), and
@@ -152,7 +137,7 @@ pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
                     "brew install --cask tailscale-app && open /Applications/Tailscale.app",
                 )
             } else {
-                open(ttyl_setup::TAILSCALE_APP_STORE)
+                platform::open(Open::Item(ttyl_setup::TAILSCALE_APP_STORE.as_ref()))
             }
         }
         // Tailscale.app signs in from its own window; the command-line
@@ -160,11 +145,7 @@ pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
         // `tailscale up` visibly in Terminal, which prints a sign-in link.
         "tailscale:open" => match ttyl_setup::find_tailscale(&env) {
             Some(ttyl_setup::TailscaleInstall::App { app, .. }) => {
-                std::process::Command::new("open")
-                    .arg(&app)
-                    .spawn()
-                    .map(|_| ())
-                    .map_err(|e| e.to_string())
+                platform::open(Open::Item(app.as_os_str()))
             }
             Some(ttyl_setup::TailscaleInstall::Cli { bin }) => {
                 run_in_terminal(&ttyl_setup::tailscale_cli_start(&env, &bin))
@@ -200,14 +181,6 @@ pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
     }
 }
 
-fn open(url: &str) -> Result<(), String> {
-    std::process::Command::new("open")
-        .arg(url)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
-}
-
 /// API-key mode: creates the profile's owner-only `.env` with a placeholder
 /// line if it's missing and opens it in TextEdit. The owner pastes the key;
 /// ttyl never reads it.
@@ -241,12 +214,7 @@ async fn open_key_file(app: &AppHandle, profile: &str) -> Result<(), String> {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
     }
-    std::process::Command::new("open")
-        .arg("-e")
-        .arg(&path)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    platform::open(Open::Edit(&path))
 }
 
 // ---- permissions ----------------------------------------------------------
@@ -289,10 +257,7 @@ pub async fn request_permission(app: AppHandle, id: String) -> Result<String, St
             mac::screen_recording(true);
         }
         "terminal" => {
-            // macOS can only ask about an app that is running.
-            let _ = std::process::Command::new("open")
-                .args(["-g", "-a", "Terminal"])
-                .status();
+            mac::start_terminal();
             tokio::time::sleep(Duration::from_millis(800)).await;
             let s = tauri::async_runtime::spawn_blocking(|| mac::automate_terminal(true))
                 .await
@@ -334,11 +299,7 @@ fn settings_url(id: &str) -> Option<&'static str> {
 #[tauri::command]
 pub fn open_permission_settings(id: String) -> Result<(), String> {
     let url = settings_url(&id).ok_or("no settings pane for that")?;
-    std::process::Command::new("open")
-        .arg(url)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    platform::open(Open::Item(url.as_ref()))
 }
 
 /// Opens the default input for a moment, which triggers the microphone
@@ -497,6 +458,14 @@ mod mac {
         }
     }
 
+    /// Starts Terminal in the background: macOS can only ask about an app
+    /// that is running.
+    pub fn start_terminal() {
+        let _ = std::process::Command::new("open")
+            .args(["-g", "-a", "Terminal"])
+            .status();
+    }
+
     /// Permission to tell Terminal to open a window (sign-in, installs and a
     /// new mate's channel prompt all open there).
     pub fn automate_terminal(ask: bool) -> &'static str {
@@ -543,6 +512,7 @@ mod mac {
     pub fn screen_recording(_ask: bool) -> &'static str {
         "unknown"
     }
+    pub fn start_terminal() {}
     pub fn automate_terminal(_ask: bool) -> &'static str {
         "unknown"
     }

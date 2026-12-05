@@ -2304,6 +2304,10 @@ button.route-chip:hover span { text-decoration: underline; }
 .merge-card .merge-no { display: flex; align-items: center; gap: 4px; flex: none; }
 .merge-card .merge-no .btn { white-space: nowrap; }
 .merge-card .merge-no .btn.link { font-size: 12px; }
+.merge-card .merge-method {
+  flex: none; margin-left: auto; height: 26px; border-radius: 7px; border: 1px solid var(--edge);
+  background: var(--fill-soft); color: var(--text); font-size: 12px; padding: 0 6px;
+}
 .merge-card .merge-choices { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
 /* Workspace settings: the cleanup sweep's line and what it kept. */

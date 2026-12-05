@@ -124,8 +124,8 @@ struct ReviewView: View {
                 .frame(maxHeight: 220)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(14)
-                .background(Theme.deep, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.edge))
+                .background(Theme.deep, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).stroke(Theme.edge))
             }
             if !a.description.isEmpty && a.description != a.inputPreview {
                 Text(verbatim: a.description).font(.system(size: Theme.Size.body)).foregroundStyle(Theme.dim)

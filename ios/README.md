@@ -48,6 +48,8 @@ CI builds the app for the Simulator on every pull request and uploads it
 as the `ttyl-simulator` artifact. Unzip it and drag `ttyl.app` onto a
 running Simulator to install it.
 
+The Apple Watch app is designed but not built: [docs/IOS-WATCH.md](../docs/IOS-WATCH.md).
+
 ## Pairing
 
 1. Tailscale on the Mac and the phone, signed in to the same account,
