@@ -100,10 +100,14 @@ if ('$os' !== 'macos') {
 require('fs').writeFileSync('$overlay', JSON.stringify(base));
 "
 case "$os" in
-  macos) bundles=app,dmg ;;
-  linux) bundles=deb,appimage ;;
+  macos) bundles=app,dmg verbose= ;;
+  # NO_STRIP: the AppImage bundler's own strip can't read binaries from
+  # newer toolchains, and stripping would break the Bun-compiled
+  # ttyl-worker anyway. --verbose shows what the bundler ran if it fails.
+  linux) bundles=deb,appimage verbose=--verbose; export NO_STRIP=true ;;
 esac
-sh "$here/tauri.sh" build --target "$target" --bundles "$bundles" --config "$overlay"
+# shellcheck disable=SC2086
+sh "$here/tauri.sh" build --target "$target" --bundles "$bundles" --config "$overlay" $verbose
 
 cli_tarball() {
   cli=$(mktemp -d)
@@ -121,8 +125,9 @@ if [ "$os" = linux ]; then
   # Fail early if either package is missing the app or what ttyld needs
   # to start mates. The app looks for ttyld beside itself (usr/bin).
   listing=$(dpkg-deb -c "$deb")
+  echo "$listing" | grep 'usr/bin/' || true
   for f in ttyl-app $helpers; do
-    echo "$listing" | grep -q " \./usr/bin/$f\$" ||
+    echo "$listing" | grep -Eq "[ /]usr/bin/$f\$" ||
       { echo "release-build: the .deb has no usr/bin/$f" >&2; exit 1; }
   done
   unpacked=$(mktemp -d)

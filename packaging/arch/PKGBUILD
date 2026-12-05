@@ -1,0 +1,37 @@
+# ttyl for Arch Linux and Omarchy, repacked from the release .deb.
+#
+#   TTYL_DEB=/path/to/ttyl_<version>_amd64.deb makepkg
+#
+# The Release workflow runs this in an Arch container and attaches the
+# package; install it with `sudo pacman -U ttyl-bin-*.pkg.tar.zst`.
+pkgname=ttyl-bin
+# From the .deb's name. A prerelease's dash (0.1.0-beta.1) isn't allowed
+# in a pacman version, so it becomes 0.1.0beta.1, which sorts before 0.1.0.
+_deb=${TTYL_DEB:?set TTYL_DEB to the release .deb}
+_version=${_deb##*/ttyl_}
+_version=${_version%_amd64.deb}
+pkgver=${_version//-/}
+pkgrel=1
+pkgdesc='Mates on your desktop: Claude Code, Codex, Gemini CLI and more'
+arch=('x86_64')
+url='https://ttyl.sh'
+license=('Apache-2.0')
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'alsa-lib')
+optdepends=('tmux: mates in tmux sessions'
+            'tailscale: reach this machine from the iPhone app'
+            'wl-clipboard: copy and paste on Wayland'
+            'xdg-terminal-exec: open sign-ins in your terminal')
+provides=('ttyl')
+conflicts=('ttyl')
+# The binaries are release builds; stripping them again would break the
+# Bun-compiled ttyl-worker, which carries its program after the ELF.
+options=('!strip' '!debug')
+source=("ttyl.deb::file://$_deb")
+sha256sums=('SKIP')
+noextract=('ttyl.deb')
+
+package() {
+  bsdtar -xOf "$srcdir/ttyl.deb" 'data.tar.*' | bsdtar -xf - -C "$pkgdir"
+  # A .deb's root is world-writable on some builders; pacman wants 755.
+  chmod 755 "$pkgdir" "$pkgdir/usr" "$pkgdir/usr/bin"
+}
