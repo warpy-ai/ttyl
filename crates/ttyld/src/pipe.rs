@@ -148,6 +148,12 @@ fn user_sid() -> io::Result<String> {
         if ok == 0 {
             return Err(err);
         }
+        if (len as usize) < std::mem::size_of::<TOKEN_USER>() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("the token's user is {len} bytes, too short for TOKEN_USER"),
+            ));
+        }
         let user = &*buf.as_ptr().cast::<TOKEN_USER>();
         let mut s = null_mut();
         if ConvertSidToStringSidW(user.User.Sid, &mut s) == 0 {
