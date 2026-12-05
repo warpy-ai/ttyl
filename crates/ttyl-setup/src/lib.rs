@@ -562,11 +562,7 @@ pub fn replace_ttyld(env: &Env, program: Option<&Path>, log: &Path, pid: Option<
         // keeps the socket, so launchd's restarts fail ("already running")
         // until it is stopped too.
         if let Some(pid) = pid {
-            let _ = env.run(
-                Path::new("/bin/kill"),
-                &[&pid.to_string()],
-                Duration::from_secs(5),
-            );
+            stop_process(env, pid);
         }
         let current = std::fs::read_to_string(agent_plist_path(&env.home))
             .ok()
@@ -578,7 +574,16 @@ pub fn replace_ttyld(env: &Env, program: Option<&Path>, log: &Path, pid: Option<
         }
         if let Some(u) = uid(env) {
             let service = format!("gui/{u}/{AGENT_LABEL}");
-            if launchctl(env, &["kickstart", "-k", &service]).is_some_and(|o| o.success) {
+            // When the old ttyld was launchd's, KeepAlive has already
+            // respawned it from the new binary. `-k` would kill that fresh
+            // one, and launchd throttles a job that ran under 10 s, so the
+            // app sat on "Can't reach ttyld" for 10 s after every update.
+            // Plain kickstart only starts it if nothing is running.
+            let args: &[&str] = match pid {
+                Some(_) => &["kickstart", &service],
+                None => &["kickstart", "-k", &service],
+            };
+            if launchctl(env, args).is_some_and(|o| o.success) {
                 return true;
             }
         }
