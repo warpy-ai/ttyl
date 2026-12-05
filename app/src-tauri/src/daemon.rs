@@ -184,10 +184,7 @@ fn open_copy(bytes: &[u8], name: &str, fallback: &str, reveal: bool) -> Result<(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| fallback.to_string());
-    let dir = std::env::var_os(ttyl_setup::HOME_VAR)
-        .map(PathBuf::from)
-        .unwrap_or_default()
-        .join("Downloads");
+    let dir = ttyl_setup::home().join("Downloads");
     let mut path = dir.join(&name);
     let mut n = 1;
     while path.exists() && std::fs::read(&path).ok().as_deref() != Some(bytes) {
