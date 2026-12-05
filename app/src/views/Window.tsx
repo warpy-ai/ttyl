@@ -10,7 +10,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Shell } from '../lib/bridge.ts'
 import { createStage, type Sheet, type StageState } from '../lib/stage.ts'
-import { label, useDaemon, useTarget, type DaemonState } from '../lib/store.ts'
+import { label, useDaemon, useTarget, useWorkspaceList, type DaemonState } from '../lib/store.ts'
+import { keyOf, projectRoster } from '../lib/project.ts'
 import { GROUPS, groupMates, rowLine } from '../lib/inbox.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import { GAP, MIN_W, PANEL_W, Tiling, type Edge, type Rect } from '../lib/tiling.ts'
@@ -152,6 +153,13 @@ export function Window({ shell, sheet }: Props) {
   for (const id of here) if (s.open.get(id)?.panel && !widened.has(id)) widened.add(id), tiling.widen(id, area, PANEL_W)
   const zoomed = here.filter((id) => s.open.get(id)?.expanded).pop()
   const focus = s.focus && here.includes(s.focus) ? s.focus : null
+  // The ring goes to the box the input bar addresses (⌘1–9 or a click),
+  // even while the caret stays in the bar; else to the focused box.
+  const addressed = target.length === 1 && target[0]!.kind === 'mate' && here.includes(target[0]!.id) ? target[0]!.id : null
+  const ringed = s.sheet ? null : (addressed ?? s.focused)
+  // Each box shows the ⌘ key that addresses its mate in this project.
+  const wsList = useWorkspaceList(bridge)
+  const roster = projectRoster(s.workspace, wsList.get(s.workspace)?.lead, state.mates)
 
   const gesture = useRef<
     | { kind: 'drag'; id: string; dx: number; dy: number; x: number; y: number; target?: string; moved: boolean }
@@ -252,13 +260,15 @@ export function Window({ shell, sheet }: Props) {
               }
             }}
           >
-            {/* A box that isn't focused wears its mate's status outline; the focused one says it in its header. */}
-            <StatusOutline status={focused ? null : mostUrgent([mate])} />
+            {/* A box that isn't ringed wears its mate's status outline; the ringed one says it in its header. */}
+            <StatusOutline status={ringed === id ? null : mostUrgent([mate])} />
             <SessionPane
               bridge={bridge}
               state={state}
               mate={mate}
               focused={focused}
+              ringed={ringed === id}
+              mateKey={keyOf(roster, id)}
               expanded={id === zoomed}
               focusMode={id === focus}
             />
