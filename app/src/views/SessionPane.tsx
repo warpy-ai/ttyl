@@ -8,7 +8,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import type { DaemonState } from '../lib/store.ts'
 import type { MateView, TermView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
-import { keyIndex, matches } from '../lib/keys.ts'
+import { keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { Box } from './Box.tsx'
 import { TerminalView } from './TerminalView.tsx'
 import { HeaderMenu } from './HeaderMenu.tsx'
@@ -75,11 +75,11 @@ interface Props {
   focused: boolean
   /** Wears the focus ring: the box the input bar addresses, else the focused one. */
   ringed: boolean
-  /** Its mate's ⌘ key in the current project, if it has one. */
+  /** Its mate's Mod key in the current project, if it has one. */
   mateKey: number | null
-  /** Expanded over the other tiles (⌘⇧E). */
+  /** Expanded over the other tiles (Mod+Shift+E). */
   expanded: boolean
-  /** Focus mode (⌘⇧F). */
+  /** Focus mode (Mod+Shift+F). */
   focusMode: boolean
 }
 
@@ -118,7 +118,7 @@ export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, exp
   }
   const closeTab = (id: string) => void bridge.api('DELETE', `/v1/terms/${id}`).catch(() => {})
 
-  // ⌘T a terminal, ⌃Tab / ⌃⇧Tab walk the tabs, ⌘⇧W on a terminal closes it.
+  // Mod+T a terminal, ⌃Tab / ⌃⇧Tab walk the tabs, Mod+Shift+W on a terminal closes it.
   const order = useMemo(() => ['stream', ...terms.map((x) => x.id)], [terms])
   useEffect(() => {
     if (!focused) return
@@ -164,7 +164,7 @@ export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, exp
       setOpen={setMenuOpen}
       className="session-switch"
       label={here ? `${kindName[here.kind]}: ${here.title}` : t('Stream')}
-      title={t('Stream, terminals and Neovim (⌃Tab walks them)')}
+      title={t('Stream, terminals and Neovim ({ctrl}Tab walks them)', { ctrl: keyLabel('Ctrl+') })}
       button={
         <>
           <KindIcon kind={here ? here.kind : 'stream'} />
@@ -214,7 +214,7 @@ export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, exp
       ))}
       <hr />
       <button role="menuitem" onClick={choose(() => void open('shell'))}>
-        <KindIcon kind="shell" /> {t('New terminal')} <kbd className="key">⌘T</kbd>
+        <KindIcon kind="shell" /> {t('New terminal')} <kbd className="key">{keyLabel('Mod+T')}</kbd>
       </button>
       <button role="menuitem" onClick={() => setAsking('run')}>
         <KindIcon kind="run" /> {t('Run a command…')}
@@ -224,7 +224,7 @@ export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, exp
       </button>
       {here && (
         <button role="menuitem" onClick={choose(() => closeTab(here.id))}>
-          <span className="menu-ico" aria-hidden>×</span> {t('Close {name}', { name: here.title })} <kbd className="key">⌘⇧W</kbd>
+          <span className="menu-ico" aria-hidden>×</span> {t('Close {name}', { name: here.title })} <kbd className="key">{keyLabel('Mod+Shift+W')}</kbd>
         </button>
       )}
         </>

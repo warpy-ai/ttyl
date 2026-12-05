@@ -72,7 +72,7 @@ export const tickedKeys = (candidates: Candidate[], own: ReadonlyMap<string, boo
 export const flip = (c: Candidate, own: ReadonlyMap<string, boolean>, imports: Imports): ReadonlyMap<string, boolean> =>
   importing(imports, c.key) ? own : new Map(own).set(c.key, !isTicked(c, own, imports))
 
-/** ⌘A: ticks every candidate whose import isn't going, or unticks them all when every one is ticked. */
+/** Mod+A: ticks every candidate whose import isn't going, or unticks them all when every one is ticked. */
 export function tickAll(candidates: Candidate[], own: ReadonlyMap<string, boolean>, imports: Imports): ReadonlyMap<string, boolean> {
   const free = candidates.filter((c) => !importing(imports, c.key))
   const all = free.every((c) => isTicked(c, own, imports))

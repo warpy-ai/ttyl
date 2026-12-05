@@ -1,10 +1,10 @@
 // The one ttyl window (docs/DESIGN.md, "The one window"): the desktop
 // app, inside a window. The workspaces row sits in the title bar like
 // tabs, the mates' boxes tile below it exactly as they tile on the
-// desktop (drag a header to swap, drag a gap to resize, ⌘⇧E expand, ⌘⇧F
-// focus, ⌘M / ⌘W put away, ⌥⌘A arrange, ⌥⌘M minimize all, ⌘` cycle),
+// desktop (drag a header to swap, drag a gap to resize, Mod+Shift+E expand, Mod+Shift+F
+// focus, Mod+M / Mod+W put away, Alt+Mod+A arrange, Alt+Mod+M minimize all, Mod+` cycle),
 // and the input bar runs along the bottom. Each box is a session with
-// terminal tabs. ⌘B shows the Inbox as a column on the left (closed at
+// terminal tabs. Mod+B shows the Inbox as a column on the left (closed at
 // first). Settings and Setup open as a sheet over the sessions.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -21,7 +21,7 @@ import { Bar } from './Bar.tsx'
 import { Huddle, useHuddle } from './Huddle.tsx'
 import { Manage } from './Manage.tsx'
 import { Onboarding } from './Onboarding.tsx'
-import { matches } from '../lib/keys.ts'
+import { keyLabel, matches } from '../lib/keys.ts'
 import { ImportSheet } from './Import.tsx'
 import { ProjectSheet } from './Project.tsx'
 import { SessionPane } from './SessionPane.tsx'
@@ -41,7 +41,7 @@ const BAR_GAP = 10
  */
 const BAR_REST = 90
 const MARGIN = 8
-/** The Inbox column's width (⌘B). */
+/** The Inbox column's width (Mod+B). */
 const INBOX_W = 248
 
 interface Props {
@@ -62,7 +62,7 @@ export function Window({ shell, sheet }: Props) {
   const huddle = useHuddle(bridge, s.workspace)
   useWindowShortcuts(bridge)
 
-  // ⌘1–9 in the bar picks mate N; show its box here too.
+  // Mod+1–9 in the bar picks mate N; show its box here too.
   useEffect(() => {
     const ids = target.flatMap((x) => (x.kind === 'mate' ? [x.id] : []))
     if (ids.length === 1 && !s.open.has(ids[0]!)) void bridge.openBox(ids[0]!, { focus: false })
@@ -85,7 +85,7 @@ export function Window({ shell, sheet }: Props) {
     for (const id of s.open.keys()) if (!mates.current.some((m) => m.id === id)) void bridge.hideBox(id)
   }, [state.mates, state.connected])
 
-  // ⌘B: the Inbox column, every workspace's mates by what they need.
+  // Mod+B: the Inbox column, every workspace's mates by what they need.
   const [inbox, setInbox] = useState(false)
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
@@ -153,11 +153,11 @@ export function Window({ shell, sheet }: Props) {
   for (const id of here) if (s.open.get(id)?.panel && !widened.has(id)) widened.add(id), tiling.widen(id, area, PANEL_W)
   const zoomed = here.filter((id) => s.open.get(id)?.expanded).pop()
   const focus = s.focus && here.includes(s.focus) ? s.focus : null
-  // The ring goes to the box the input bar addresses (⌘1–9 or a click),
+  // The ring goes to the box the input bar addresses (Mod+1–9 or a click),
   // even while the caret stays in the bar; else to the focused box.
   const addressed = target.length === 1 && target[0]!.kind === 'mate' && here.includes(target[0]!.id) ? target[0]!.id : null
   const ringed = s.sheet ? null : (addressed ?? s.focused)
-  // Each box shows the ⌘ key that addresses its mate in this project.
+  // Each box shows the Mod key that addresses its mate in this project.
   const wsList = useWorkspaceList(bridge)
   const roster = projectRoster(s.workspace, wsList.get(s.workspace)?.lead, state.mates)
 
@@ -202,7 +202,7 @@ export function Window({ shell, sheet }: Props) {
       <div className="window-title" data-tauri-drag-region>
         <div className="window-lights" data-tauri-drag-region />
         {/* The sidebar opens on the left, so its switch sits there, after the traffic lights (as in Rex). */}
-        <button className={`icon-btn window-sidebar-btn${inbox ? ' on' : ''}`} title={t('Inbox (⌘B)')} aria-label={t('Inbox')} aria-pressed={inbox} onClick={() => setInbox((v) => !v)}>
+        <button className={`icon-btn window-sidebar-btn${inbox ? ' on' : ''}`} title={t('Inbox ({key})', { key: keyLabel('Mod+B') })} aria-label={t('Inbox')} aria-pressed={inbox} onClick={() => setInbox((v) => !v)}>
           <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
             <rect x="1" y="1.5" width="10" height="9" rx="2" />
             <path d="M4.2 1.5v9" />
@@ -233,7 +233,7 @@ export function Window({ shell, sheet }: Props) {
       {here.length === 0 && (
         <div className="window-empty" style={{ top: area.y, height: area.h }}>
           <div className="head">{t('No boxes open')}</div>
-          <div className="dim">{t('Click a mate above, press ⌘1–9, or type below to start one.')}</div>
+          <div className="dim">{t('Click a mate above, press {key}–9, or type below to start one.', { key: keyLabel('Mod+1') })}</div>
         </div>
       )}
       {rects.map(([id, r]) => {
@@ -252,7 +252,7 @@ export function Window({ shell, sheet }: Props) {
             style={{ position: 'absolute', ...at, width: place.w, height: place.h, zIndex: g || id === zoomed ? 6 : s.focused === id ? 3 : 2 }}
             onMouseDownCapture={(e) => {
               if (s.focused !== id) void bridge.openBox(id, { focus: true })
-              // Clicking a box addresses the input to its mate, as ⌘1–9 does.
+              // Clicking a box addresses the input to its mate, as Mod+1–9 does.
               if (target.length !== 1 || target[0]!.kind !== 'mate' || target[0]!.id !== id) setTarget([{ kind: 'mate', id }])
               const el = e.target as HTMLElement
               if (id !== zoomed && id !== focus && el.closest('.box-header') && !el.closest('button, input') && e.detail < 2) {

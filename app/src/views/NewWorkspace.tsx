@@ -8,6 +8,7 @@ import type { ClonedRepo, FactoryView, PutWorkspace, WorkspaceUpdate } from '../
 import { rowsToEnv, sourcesOf, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
 import { EnvEditor, FolderField, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
 import { t } from '../lib/i18n/index.ts'
+import { keyLabel, modDown } from '../lib/keys.ts'
 
 /**
  * Local paths for the chosen repositories, cloning the GitHub ones first
@@ -106,7 +107,7 @@ export function NewWorkspace({ bridge, name: initial, onDone }: { bridge: Bridge
           e.preventDefault()
           onDone(created)
         }
-        if (e.key === 'Enter' && e.metaKey) {
+        if (e.key === 'Enter' && modDown(e)) {
           e.preventDefault()
           void create()
         }
@@ -115,7 +116,7 @@ export function NewWorkspace({ bridge, name: initial, onDone }: { bridge: Bridge
       <header>
         {created != null && <span className="mono num">{created}</span>}
         <b>{t('New workspace')}</b>
-        <span className="dim">{t('⌘⏎ to create · Esc to cancel')}</span>
+        <span className="dim">{t('{key} to create · Esc to cancel', { key: keyLabel('Mod+Enter') })}</span>
       </header>
       <div className="grid">
         <label>

@@ -19,6 +19,7 @@ import { ArtifactGlyph, ArtifactTab } from './ArtifactTab.tsx'
 import { parseArtifactTab, type ArtifactTab as ArtTab } from '../lib/artifacts.ts'
 import { JOURNAL_TAB, JournalGlyph } from './Journal.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
+import { keyLabel } from '../lib/keys.ts'
 
 const STATUS_WORD: Record<SubagentStatus, string> = {
   running: t('running'),
@@ -276,7 +277,7 @@ export function SubagentPanel({
             </svg>
           </button>
         )}
-        <button className="icon-btn" title={t('Close the panel (⌘[)')} aria-label={t('Close panel')} onClick={onClose}>
+        <button className="icon-btn" title={t('Close the panel ({key})', { key: keyLabel('Mod+[') })} aria-label={t('Close panel')} onClick={onClose}>
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
             <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
           </svg>

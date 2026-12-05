@@ -1,6 +1,6 @@
 // A workspace tab's hover card (docs/DESIGN.md, "Workspaces"): the
 // workspace's number, name and counts, then one row per mate in roster
-// order with its state, a quiet tag and its key. Holding ⌘ opens the
+// order with its state, a quiet tag and its key. Holding Mod opens the
 // current tab's, to show each mate's key.
 
 import { MateStatus } from '../components/MateStatus.tsx'
@@ -18,7 +18,7 @@ interface Props {
   /** In roster order: the lead first. */
   mates: readonly MateView[]
   lead: string | undefined
-  /** Each mate's ⌘ key, in the current workspace only. */
+  /** Each mate's Mod key, in the current workspace only. */
   keys: ReadonlyMap<string, number | null>
   backlog: number
   names: ReadonlyMap<number, string>

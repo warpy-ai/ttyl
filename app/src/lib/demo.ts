@@ -199,7 +199,7 @@ export function createDemoBridge(): Shell {
   const messages = new Map<string, MessageView[]>()
   /**
    * Each mate's sessions, newest first (docs/PROJECTS.md, "Session"): /clear
-   * saves the one it is in, ⌘⇧S resumes one. Made when its box first loads.
+   * saves the one it is in, Mod+Shift+S resumes one. Made when its box first loads.
    */
   const sessions = new Map<string, SessionView[]>()
   const newSession = (c: MateView, title = 'New session', workspace = c.workspace ?? 1): SessionView => ({
@@ -275,8 +275,8 @@ export function createDemoBridge(): Shell {
     morning.setHours(9, 0, 0, 0)
     Object.assign(seed[5]!, { later_until: morning.getTime(), last_reply: 'Paddle is 5% + 50¢, Lemon Squeezy 5% + 50¢ plus 1.5% for EU cards.' })
     Object.assign(seed[6]!, { settled_since: now() - 3_600_000, last_reply: 'README now says bun, not npm, in all four places.' })
-    // site, project 2, has #4, #7 and #12 with #7 leading (below): ⌘1 reaches
-    // #7, ⌘2 #4 and ⌘3 #12 there (docs/PROJECTS-PHASE-6.md, 6.2).
+    // site, project 2, has #4, #7 and #12 with #7 leading (below): Mod+1 reaches
+    // #7, Mod+2 #4 and Mod+3 #12 there (docs/PROJECTS-PHASE-6.md, 6.2).
     for (const c of [seed[3]!, seed[6]!, seed[10]!]) c.workspace = 2
   }
   /** Mates archived in the last 30 days, for the inbox's Settled group. */
@@ -541,7 +541,7 @@ export function createDemoBridge(): Shell {
     if (c && last && !c.last_reply) c.last_reply = last.text.split('\n').find((l) => l.trim())?.trim()
   }
   // research is a global mate (docs/PROJECTS-PHASE-3.md, 3.3), at home in
-  // ttyl: ⌘K "Invite research to site" makes it site's guest, after its own
+  // ttyl: Mod+K "Invite research to site" makes it site's guest, after its own
   // mates. Its wrapped-up sessions keep the line the wrap-up left, which its
   // journal and session menu show; one ran in site while it was invited.
   {
@@ -1721,7 +1721,7 @@ export function createDemoBridge(): Shell {
   /**
    * The demo router picks `s` up for `to` (docs/PROJECTS-PHASE-5.md, 5.6):
    * the message waits after its history while `to` wraps its own session up,
-   * so ⌘Z puts it back and ⌘R gives it to another mate.
+   * so Mod+Z puts it back and Mod+R gives it to another mate.
    */
   function pickUpRouted(kept: DemoRoute, to: MateView, s: SessionView, text: string, rule: RouteView['rule'] = 'router') {
     const route: RouteView = {
@@ -1736,7 +1736,7 @@ export function createDemoBridge(): Shell {
     const m = msg(to.id, 'user', text, 0, { route, session: s.id })
     messages.get(to.id)!.push(m)
     events.emit({ type: 'message', message: m })
-    // Long enough to try ⌘Z and ⌘R before it moves in.
+    // Long enough to try Mod+Z and Mod+R before it moves in.
     const leaving = sessionsOf(to).find((x) => x.id === to.session && x !== s)
     const wait = leaving ? 15_000 : 0
     if (leaving) setStatus(to, 'running', `wrapping up “${leaving.title}”`)

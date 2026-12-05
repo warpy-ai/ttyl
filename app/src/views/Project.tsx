@@ -1,5 +1,5 @@
-// The project view (docs/PROJECTS-PHASE-6.md, 6.3): ⌘P shows the current
-// project as a sheet, ⌘K "Open {project}" any project. Three columns, the
+// The project view (docs/PROJECTS-PHASE-6.md, 6.3): Mod+P shows the current
+// project as a sheet, Mod+K "Open {project}" any project. Three columns, the
 // roster, the backlog and the project's other sessions, read one model
 // (lib/project.ts, `projectModel`), so a mate's key here is the key that
 // reaches it. ⇥ moves between columns, ↑↓ between rows, typing filters the
@@ -13,7 +13,7 @@ import { agentOf, agentView } from '../lib/agents.ts'
 import { pickUp, pickupActions, useBacklog } from '../lib/backlog.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import { ago } from '../lib/inbox.ts'
-import { hint, keyIndex, matches, type KeyId } from '../lib/keys.ts'
+import { hint, keyIndex, keyLabel, matches, type KeyId } from '../lib/keys.ts'
 import type { PaletteAction } from '../lib/palette.ts'
 import { lastActive, mateOnKey, matchesQuery, projectModel, useProjectSessions, type RosterRow } from '../lib/project.ts'
 import { canInvite, rosterCalls } from '../lib/roster.ts'
@@ -282,14 +282,14 @@ export function ProjectSheet({ bridge, state, n }: { bridge: Bridge; state: Daem
 
   const sessionsCount = `${model.sessions.length}${others.more ? '+' : ''}`
   const heads: Record<Col, { title: string; count: number | string; empty: string }> = {
-    roster: { title: t('Roster'), count: model.roster.length, empty: t('No mates here yet. ⌘N starts one.') },
-    backlog: { title: t('Backlog'), count: model.backlog.length, empty: t('Nothing in the backlog. ⌘K Import projects… brings sessions in.') },
+    roster: { title: t('Roster'), count: model.roster.length, empty: t('No mates here yet. {key} starts one.', { key: keyLabel('Mod+N') }) },
+    backlog: { title: t('Backlog'), count: model.backlog.length, empty: t('Nothing in the backlog. {key} Import projects… brings sessions in.', { key: keyLabel('Mod+K') }) },
     sessions: { title: t('Sessions'), count: sessionsCount, empty: t('No sessions here yet.') },
   }
   const foot: Record<Col, string> = {
-    roster: t('⏎ open · ⌘⇧L make lead · ⌘I invite · ⌘⌫ remove guest · ⌘N new mate'),
-    backlog: t('⏎ pick up · 1–9 to that mate · ⌘N new mate'),
-    sessions: t('⏎ open in its box · ⌘R reassign'),
+    roster: t('⏎ open · {key} make lead · {key2} invite · {key3} remove guest · {key4} new mate', { key: keyLabel('Mod+Shift+L'), key2: keyLabel('Mod+I'), key3: keyLabel('Mod+Backspace'), key4: keyLabel('Mod+N') }),
+    backlog: t('⏎ pick up · 1–9 to that mate · {key} new mate', { key: keyLabel('Mod+N') }),
+    sessions: t('⏎ open in its box · {key} reassign', { key: keyLabel('Mod+R') }),
   }
 
   /** The rows column `c` renders: its window, stretched to keep the cursor and the rows under it in. */

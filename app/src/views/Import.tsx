@@ -1,8 +1,8 @@
-// The import sheet (docs/PROJECTS-PHASE-5.md, 5.5): ⌘K "Import projects…"
+// The import sheet (docs/PROJECTS-PHASE-5.md, 5.5): Mod+K "Import projects…"
 // and Setup's Projects step list the projects ttyl found in other agents'
 // sessions, newest first. The session files' candidates paint at once; each
 // ACP agent's sessions fold in as its list returns. ↑↓ move, space ticks,
-// ⌘A ticks all, ⏎ imports the ticked, and each row shows its import as it
+// Mod+A ticks all, ⏎ imports the ticked, and each row shows its import as it
 // goes. Esc closes the sheet; an import keeps going in ttyld.
 
 import { useEffect, useRef, useState } from 'react'
@@ -27,11 +27,11 @@ import {
 } from '../lib/import.ts'
 import { useWorkspaceList } from '../lib/store.ts'
 import type { PageProps } from '../onboarding/steps.ts'
-import { keyIndex, matches } from '../lib/keys.ts'
+import { keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import type { Candidate } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
 
-/** ⌘K "Import projects…": the list as a sheet over the sessions. */
+/** Mod+K "Import projects…": the list as a sheet over the sessions. */
 export function ImportSheet({ bridge }: { bridge: Bridge }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -204,7 +204,7 @@ export function ImportList({ bridge }: { bridge: Bridge }) {
       </ul>
       {sendError && <div className="manage-error">{sendError}</div>}
       <div className="import-foot">
-        <span className="dim keys">{t('↑↓ move · space ticks · ⌘A all · ⏎ imports')}</span>
+        <span className="dim keys">{t('↑↓ move · space ticks · {key} all · ⏎ imports', { key: keyLabel('Mod+A') })}</span>
         <button className="btn primary" disabled={!sendable.length} onClick={send}>
           {importLabel(sendable.length)}
           <kbd>⏎</kbd>

@@ -47,7 +47,7 @@ export interface MateView {
   agent_type?: string
   /** Its inbox group (ttyld works it out; lib/inbox.ts mirrors it). */
   attention?: Attention
-  /** Put off (⌘L) until this Unix ms; 0 until it next replies, asks or fails. */
+  /** Put off (Mod+L) until this Unix ms; 0 until it next replies, asks or fails. */
   later_until?: number
   /** Back from Later and not looked at yet. */
   back?: boolean

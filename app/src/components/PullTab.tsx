@@ -21,6 +21,7 @@ import {
 import { Reply } from './Reply.tsx'
 import { IssueTab } from './IssueTab.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
+import { keyLabel, modDown } from '../lib/keys.ts'
 
 type View = 'summary' | 'files' | 'conversation'
 
@@ -348,12 +349,12 @@ function ReviewBox({
           placeholder={t('Comment on GitHub as you…')}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim()) (e.preventDefault(), void run(() => onComment(text)))
+            if (e.key === 'Enter' && (modDown(e) || e.ctrlKey) && text.trim()) (e.preventDefault(), void run(() => onComment(text)))
           }}
         />
       </div>
       <div className="pr-row">
-        <button className="pr-btn" disabled={!text.trim() || busy != null} onClick={() => void run(() => onComment(text))} title="⌘⏎">
+        <button className="pr-btn" disabled={!text.trim() || busy != null} onClick={() => void run(() => onComment(text))} title={keyLabel('Mod+Enter')}>
           {busy === 'comment' ? t('Sending…') : t('Comment')}
         </button>
         {open && (

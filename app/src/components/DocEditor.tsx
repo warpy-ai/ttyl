@@ -14,6 +14,7 @@ import { diffRows } from '../lib/pulls.ts'
 import { typingIn } from '../lib/asks.ts'
 import { Reply } from './Reply.tsx'
 import { t } from '../lib/i18n/index.ts'
+import { keyLabel, modDown } from '../lib/keys.ts'
 
 const errorText = (e: unknown) => String((e as Error).message ?? e)
 
@@ -88,7 +89,7 @@ export function DocView({
     }
   }
   const onKey = (e: KeyboardEvent) => {
-    if (typingIn(e.target) || e.metaKey || e.ctrlKey || e.altKey || !blocks.length) return
+    if (typingIn(e.target) || modDown(e) || e.ctrlKey || e.altKey || !blocks.length) return
     const k = e.key
     const at = picked ?? -1
     if (k === 'ArrowDown' || k === 'j') (e.preventDefault(), setPicked(Math.min(at + 1, blocks.length - 1)))
@@ -198,7 +199,7 @@ function useDiffsTo(bridge: Bridge, id: string, to: number, from: number[]): Rea
 }
 
 /**
- * The doc as plain Markdown, while you edit it. ⌘S saves, Esc leaves when
+ * The doc as plain Markdown, while you edit it. Mod+S saves, Esc leaves when
  * nothing changed. A newer version arriving first stops the save and shows
  * what it changed, with ways on.
  */
@@ -247,7 +248,7 @@ export function DocEditor({
             <button className="btn" disabled={edit.at === 'saving'} title="Esc" onClick={leave}>
               {t('Cancel')}
             </button>
-            <button className="btn primary" disabled={edit.at !== 'editing'} title="⌘S" onClick={() => edit.at === 'editing' && save(edit.base, edit.text)}>
+            <button className="btn primary" disabled={edit.at !== 'editing'} title={keyLabel('Mod+S')} onClick={() => edit.at === 'editing' && save(edit.base, edit.text)}>
               {t('Save')}
             </button>
           </>
@@ -265,7 +266,7 @@ export function DocEditor({
         aria-label={t('The doc’s Markdown')}
         onChange={(e) => update({ do: 'type', text: e.target.value })}
         onKeyDown={(e) => {
-          if (e.metaKey && (e.key === 's' || e.key === 'Enter')) {
+          if (modDown(e) && (e.key === 's' || e.key === 'Enter')) {
             e.preventDefault()
             if (edit.at === 'editing') save(edit.base, edit.text)
           } else if (e.key === 'Escape') {
