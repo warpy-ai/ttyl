@@ -824,7 +824,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(3));
     }
 
-    fn exe(dir: &Path, name: &str, script: &str) -> PathBuf {
+    pub(crate) fn exe(dir: &Path, name: &str, script: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(dir).unwrap();
         let p = dir.join(name);

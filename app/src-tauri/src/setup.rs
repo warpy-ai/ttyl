@@ -165,7 +165,7 @@ pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
                     a,
                     env.packages,
                     env.find("brew").is_some(),
-                    env.find("npm").is_some(),
+                    ttyl_setup::Npm::find(&env),
                 )
                 .ok_or_else(|| {
                     format!(

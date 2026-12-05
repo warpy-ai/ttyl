@@ -170,6 +170,46 @@ pub struct AgentCheck {
     pub login: String,
 }
 
+/// The npm on the search path, by who owns the folder it is in. The
+/// distro's npm is in `/usr/bin`, and its `npm install -g` writes where only
+/// root can, so it needs `sudo`. An npm in the owner's own folders, such as
+/// mise's, nvm's or Homebrew's, installs as the owner and must not get it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Npm {
+    Missing,
+    User,
+    System,
+}
+
+impl Npm {
+    pub fn find(env: &Env) -> Self {
+        match env.find("npm") {
+            Some(bin) => Self::at(&bin, &env.home),
+            None => Self::Missing,
+        }
+    }
+
+    /// `System` only when the folder and `home` have different owners. A
+    /// missing `sudo` fails in plain sight. A wrong one leaves root's files
+    /// in the owner's folders.
+    fn at(bin: &Path, home: &Path) -> Self {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let owner = |p: &Path| std::fs::metadata(p).map(|m| m.uid()).ok();
+            match (bin.parent().and_then(owner), owner(home)) {
+                (Some(npm), Some(me)) if npm != me => Self::System,
+                _ => Self::User,
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (bin, home);
+            Self::User
+        }
+    }
+}
+
 /// The visible command that installs an agent: Homebrew when the Mac has
 /// it, then the maker's script, then npm, else Homebrew first. Linux never
 /// gets Homebrew: npm comes from the distro's packages instead.
@@ -177,7 +217,7 @@ pub fn agent_install_command(
     a: &CodingAgent,
     packages: Packages,
     has_brew: bool,
-    has_npm: bool,
+    npm: Npm,
 ) -> Option<String> {
     if a.id == "claude" {
         // Anthropic's native installer, as everywhere else in setup.
@@ -190,11 +230,11 @@ pub fn agent_install_command(
     if let Some(s) = a.script {
         return Some(s.to_owned());
     }
-    match (a.npm, has_npm) {
-        (Some(pkg), true) => Some(format!("npm install -g {pkg}")),
+    match (a.npm, npm) {
+        (Some(pkg), Npm::User) => Some(format!("npm install -g {pkg}")),
+        (Some(pkg), Npm::System) => Some(format!("sudo npm install -g {pkg}")),
         _ if mac => Some(format!("{HOMEBREW} && brew install {}", a.brew)),
-        // The distro's npm installs globally as root.
-        (Some(pkg), false) => packages
+        (Some(pkg), Npm::Missing) => packages
             .install("npm", false)
             .map(|npm| format!("{npm} && sudo npm install -g {pkg}")),
         (None, _) => None,
@@ -249,7 +289,7 @@ fn parse_cursor_status(out: &str) -> (State, Option<String>, Option<String>) {
     }
 }
 
-pub fn check_coding_agent(env: &Env, a: &CodingAgent, has_brew: bool, has_npm: bool) -> AgentCheck {
+pub fn check_coding_agent(env: &Env, a: &CodingAgent, has_brew: bool, npm: Npm) -> AgentCheck {
     let path = env.find(a.command);
     let (signed_in, method, detail) = match &path {
         Some(bin) => sign_in(env, a, bin),
@@ -268,7 +308,7 @@ pub fn check_coding_agent(env: &Env, a: &CodingAgent, has_brew: bool, has_npm: b
         signed_in,
         method,
         detail,
-        install: agent_install_command(a, env.packages, has_brew, has_npm),
+        install: agent_install_command(a, env.packages, has_brew, npm),
         login: a.login.into(),
     }
 }
@@ -276,11 +316,11 @@ pub fn check_coding_agent(env: &Env, a: &CodingAgent, has_brew: bool, has_npm: b
 /// Every agent, checked side by side so a slow one doesn't hold the rest.
 pub fn check_coding_agents(env: &Env) -> Vec<AgentCheck> {
     let has_brew = env.find("brew").is_some();
-    let has_npm = env.find("npm").is_some();
+    let npm = Npm::find(env);
     std::thread::scope(|s| {
         let handles: Vec<_> = CODING_AGENTS
             .iter()
-            .map(|a| s.spawn(move || check_coding_agent(env, a, has_brew, has_npm)))
+            .map(|a| s.spawn(move || check_coding_agent(env, a, has_brew, npm)))
             .collect();
         handles
             .into_iter()
@@ -295,7 +335,7 @@ pub fn check_coding_agents(env: &Env) -> Vec<AgentCheck> {
                     signed_in: State::Unknown,
                     method: None,
                     detail: None,
-                    install: agent_install_command(a, env.packages, has_brew, has_npm),
+                    install: agent_install_command(a, env.packages, has_brew, npm),
                     login: a.login.into(),
                 })
             })
@@ -562,13 +602,13 @@ mod tests {
     fn install_prefers_brew_then_script_then_npm() {
         let mac = |a, brew, npm| agent_install_command(a, Packages::Homebrew, brew, npm).unwrap();
         let codex = coding_agent("codex").unwrap();
-        assert_eq!(mac(codex, true, true), "brew install --cask codex");
-        assert_eq!(mac(codex, false, true), "npm install -g @openai/codex");
-        assert!(mac(codex, false, false).ends_with("brew install --cask codex"));
+        assert_eq!(mac(codex, true, Npm::User), "brew install --cask codex");
+        assert_eq!(mac(codex, false, Npm::User), "npm install -g @openai/codex");
+        assert!(mac(codex, false, Npm::Missing).ends_with("brew install --cask codex"));
         let oc = coding_agent("opencode").unwrap();
-        assert!(mac(oc, false, false).starts_with("curl -fsSL https://opencode.ai"));
+        assert!(mac(oc, false, Npm::Missing).starts_with("curl -fsSL https://opencode.ai"));
         let claude = coding_agent("claude").unwrap();
-        assert!(mac(claude, true, true).contains("claude.ai/install.sh"));
+        assert!(mac(claude, true, Npm::User).contains("claude.ai/install.sh"));
     }
 
     #[test]
@@ -578,29 +618,53 @@ mod tests {
         let kimi = coding_agent("kimi").unwrap();
         // Linuxbrew on the PATH changes nothing: the maker's script, then npm.
         assert_eq!(
-            agent_install_command(cursor, Packages::Pacman, true, true).as_deref(),
+            agent_install_command(cursor, Packages::Pacman, true, Npm::User).as_deref(),
             cursor.script
         );
         assert_eq!(
-            agent_install_command(codex, Packages::Pacman, true, true).as_deref(),
+            agent_install_command(codex, Packages::Pacman, true, Npm::User).as_deref(),
             Some("npm install -g @openai/codex")
         );
         assert_eq!(
-            agent_install_command(codex, Packages::Pacman, false, false).as_deref(),
+            agent_install_command(codex, Packages::Pacman, false, Npm::Missing).as_deref(),
             Some("sudo pacman -S --needed npm && sudo npm install -g @openai/codex")
         );
         assert_eq!(
-            agent_install_command(codex, Packages::Apt, false, false).as_deref(),
+            agent_install_command(codex, Packages::Apt, false, Npm::Missing).as_deref(),
             Some("sudo apt install -y npm && sudo npm install -g @openai/codex")
         );
         // No script, no npm package, or no known package manager: no guess.
         assert_eq!(
-            agent_install_command(kimi, Packages::Pacman, true, true),
+            agent_install_command(kimi, Packages::Pacman, true, Npm::User),
             None
         );
         assert_eq!(
-            agent_install_command(codex, Packages::Unknown, false, false),
+            agent_install_command(codex, Packages::Unknown, false, Npm::Missing),
             None
+        );
+    }
+
+    #[test]
+    fn npm_installs_with_sudo_only_where_root_owns_npm() {
+        let t = tempfile::tempdir().unwrap();
+        let codex = coding_agent("codex").unwrap();
+        let install = |npm| agent_install_command(codex, Packages::Pacman, false, npm);
+        // mise's, nvm's or Homebrew's npm sits in a folder the owner owns.
+        crate::tests::exe(&t.path().join(".local/bin"), "npm", "exit 0");
+        let env = Env {
+            home: t.path().into(),
+            path: Some("/nonexistent".into()),
+            manager: Manager::Systemd,
+            packages: Packages::Pacman,
+        };
+        assert_eq!(
+            install(Npm::find(&env)).as_deref(),
+            Some("npm install -g @openai/codex")
+        );
+        // The distro's npm, already installed or just installed, is in /usr/bin.
+        assert_eq!(
+            install(Npm::at(Path::new("/usr/bin/npm"), t.path())).as_deref(),
+            Some("sudo npm install -g @openai/codex")
         );
     }
 
@@ -650,7 +714,7 @@ mod tests {
         let list: Vec<_> = CODING_AGENTS
             .iter()
             .filter(|a| a.id != "claude" && env.find(a.command).is_none())
-            .map(|a| check_coding_agent(&env, a, false, false))
+            .map(|a| check_coding_agent(&env, a, false, Npm::Missing))
             .collect();
         assert!(list
             .iter()
