@@ -4,9 +4,10 @@
 #   sh scripts/release-build.sh [target] [version]
 #
 # Targets: aarch64-apple-darwin and x86_64-apple-darwin build the Mac app;
-# x86_64-unknown-linux-gnu and aarch64-unknown-linux-gnu build the CLI
-# tarball alone (ttyl, ttyld and ttyl-worker), on a machine of that
-# architecture. There is no Linux desktop app yet.
+# x86_64-unknown-linux-gnu and aarch64-unknown-linux-gnu build the Linux
+# app as a .deb and an AppImage, on a machine of that architecture with
+# Tauri's Linux libraries installed (.github/workflows/release.yml lists
+# them). Every target also gets a CLI tarball.
 #
 # The app bundle carries ttyld, ttyl-preview (the helper it renders a
 # mate's preview with) and ttyl-worker (the channel and the Agent SDK
@@ -20,7 +21,7 @@
 # Apple Silicon but makes Gatekeeper ask the first time.
 #
 # Results go to dist/release/: the .dmg, a zipped .app and a CLI tarball
-# (on Linux, the CLI tarball).
+# (on Linux: the .deb, the AppImage and a CLI tarball).
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -31,8 +32,8 @@ version=${2:-$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$root/app/src-tauri/tau
 case "$target" in
   aarch64-apple-darwin) os=macos arch=aarch64 bun_target=bun-darwin-arm64 ;;
   x86_64-apple-darwin) os=macos arch=x64 bun_target=bun-darwin-x64 ;;
-  x86_64-unknown-linux-gnu) os=linux arch=x64 bun_target=bun-linux-x64 ;;
-  aarch64-unknown-linux-gnu) os=linux arch=aarch64 bun_target=bun-linux-arm64 ;;
+  x86_64-unknown-linux-gnu) os=linux arch=x86_64 deb_arch=amd64 bun_target=bun-linux-x64 ;;
+  aarch64-unknown-linux-gnu) os=linux arch=aarch64 deb_arch=arm64 bun_target=bun-linux-arm64 ;;
   *) echo "release-build: unsupported target $target" >&2; exit 1 ;;
 esac
 export COPYFILE_DISABLE=1
@@ -65,29 +66,19 @@ worker_loads() {
   esac
 }
 
-# Linux: the CLI tarball is the whole release. ttyl-preview renders with
-# the Mac's WebKit, so it isn't in it.
-if [ "$os" = linux ]; then
-  worker_loads "$root/channel/dist/ttyl-worker"
-  "$bin_dir/ttyl" --version >/dev/null
-  "$bin_dir/ttyld" --version >/dev/null
-  cli=$(mktemp -d)
-  cp "$bin_dir/ttyl" "$bin_dir/ttyld" "$root/channel/dist/ttyl-worker" "$cli/"
-  tar -C "$cli" -czf "$out/ttyl-cli_${version}_${target}.tar.gz" ttyl ttyld ttyl-worker
-  rm -rf "$cli"
-  echo "release-build: done"
-  ls -l "$out"
-  exit 0
+# What the app carries beside itself. ttyl-preview renders with the Mac's
+# WebKit, so only the Mac has it.
+helpers="ttyld ttyl ttyl-worker"
+[ "$os" = macos ] && helpers="$helpers ttyl-preview"
+cp "$root/channel/dist/ttyl-worker" "$bin_dir/ttyl-worker"
+if [ "$os" = macos ]; then
+  echo "release-build: ttyl-preview for $target"
+  sh "$here/build-preview.sh" "$target" "$bin_dir/ttyl-preview"
 fi
-
 mkdir -p "$root/app/src-tauri/binaries"
-cp "$bin_dir/ttyld" "$root/app/src-tauri/binaries/ttyld-$target"
-cp "$bin_dir/ttyl" "$root/app/src-tauri/binaries/ttyl-$target"
-cp "$root/channel/dist/ttyl-worker" "$root/app/src-tauri/binaries/ttyl-worker-$target"
-
-echo "release-build: ttyl-preview for $target"
-sh "$here/build-preview.sh" "$target" "$bin_dir/ttyl-preview"
-cp "$bin_dir/ttyl-preview" "$root/app/src-tauri/binaries/ttyl-preview-$target"
+for h in $helpers; do
+  cp "$bin_dir/$h" "$root/app/src-tauri/binaries/$h-$target"
+done
 
 echo "release-build: the app, version $version"
 (cd "$root/app" && bun install --frozen-lockfile)
@@ -100,9 +91,58 @@ bundle_version=${version%%-*}
 bun -e "
 const base = JSON.parse(require('fs').readFileSync('$root/app/src-tauri/tauri.release.conf.json', 'utf8'));
 base.version = '$bundle_version';
+base.bundle.externalBin = '$helpers'.split(' ').map((h) => 'binaries/' + h);
+if ('$os' !== 'macos') {
+  // The .lproj folder names the Mac app in Finder; null drops it.
+  base.bundle.resources = null;
+  delete base.bundle.macOS;
+}
 require('fs').writeFileSync('$overlay', JSON.stringify(base));
 "
-sh "$here/tauri.sh" build --target "$target" --bundles app,dmg --config "$overlay"
+case "$os" in
+  macos) bundles=app,dmg ;;
+  linux) bundles=deb,appimage ;;
+esac
+sh "$here/tauri.sh" build --target "$target" --bundles "$bundles" --config "$overlay"
+
+cli_tarball() {
+  cli=$(mktemp -d)
+  for h in $helpers; do cp "$bin_dir/$h" "$cli/"; done
+  # shellcheck disable=SC2086
+  tar -C "$cli" -czf "$out/ttyl-cli_${version}_${target}.tar.gz" $helpers
+  rm -rf "$cli"
+}
+
+if [ "$os" = linux ]; then
+  bundle="${CARGO_TARGET_DIR:-$root/app/src-tauri/target}/$target/release/bundle"
+  deb=$(ls "$bundle"/deb/*.deb | head -n 1)
+  appimage=$(ls "$bundle"/appimage/*.AppImage | head -n 1)
+
+  # Fail early if either package is missing the app or what ttyld needs
+  # to start mates. The app looks for ttyld beside itself (usr/bin).
+  listing=$(dpkg-deb -c "$deb")
+  for f in ttyl-app $helpers; do
+    echo "$listing" | grep -q " \./usr/bin/$f\$" ||
+      { echo "release-build: the .deb has no usr/bin/$f" >&2; exit 1; }
+  done
+  unpacked=$(mktemp -d)
+  chmod +x "$appimage"
+  (cd "$unpacked" && "$appimage" --appimage-extract >/dev/null)
+  for f in ttyl-app $helpers; do
+    test -x "$unpacked/squashfs-root/usr/bin/$f" ||
+      { echo "release-build: the AppImage has no usr/bin/$f" >&2; exit 1; }
+  done
+  "$unpacked/squashfs-root/usr/bin/ttyld" --version >/dev/null
+  worker_loads "$unpacked/squashfs-root/usr/bin/ttyl-worker"
+  rm -rf "$unpacked"
+
+  cp "$deb" "$out/ttyl_${version}_${deb_arch}.deb"
+  cp "$appimage" "$out/ttyl_${version}_${arch}.AppImage"
+  cli_tarball
+  echo "release-build: done"
+  ls -l "$out"
+  exit 0
+fi
 
 # tauri.sh may have moved the app's target dir (repo on exFAT); look there too.
 bundle=
@@ -144,9 +184,6 @@ hdiutil detach "$mnt" >/dev/null || hdiutil detach -force "$mnt" >/dev/null
 
 cp "$dmg" "$out/ttyl_${version}_${arch}.dmg"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$out/ttyl_${version}_${arch}.app.zip"
-cli=$(mktemp -d)
-cp "$bin_dir/ttyl" "$bin_dir/ttyld" "$bin_dir/ttyl-preview" "$root/channel/dist/ttyl-worker" "$cli/"
-tar -C "$cli" -czf "$out/ttyl-cli_${version}_${target}.tar.gz" ttyl ttyld ttyl-preview ttyl-worker
-rm -rf "$cli"
+cli_tarball
 echo "release-build: done"
 ls -l "$out"
