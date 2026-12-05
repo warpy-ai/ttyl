@@ -300,15 +300,25 @@ function extend(d: TurnDraft | null | undefined, ap: { rev: number; text: string
   return d && d.rev === ap.rev - 1 ? { ...d, text: d.text + ap.text, rev: ap.rev } : d
 }
 
-/** Folds one `turn` event in: new steps added, the draft replaced or extended when sent. */
+/** Folds one `turn` event in: new steps added, earlier ones updated by id, the draft replaced or extended when sent. */
 export function mergeTurn(list: TurnView[], ev: Extract<StreamEvent, { type: 'turn' }>): TurnView[] {
   const i = list.findIndex((t) => t.turn === ev.turn)
   const prev: TurnView = i >= 0 ? list[i] : { turn: ev.turn, started_at: ev.started_at, entries: [] }
   const seen = new Set(prev.entries.map((e) => `${e.at}|${e.kind}|${e.text}`))
   const added = (ev.entries ?? []).filter((e) => !seen.has(`${e.at}|${e.kind}|${e.text}`))
+  const entries = [...prev.entries, ...added].slice(-300)
+  // As ttyld does: an update changes the newest step with its id, which may
+  // be one this same event added.
+  for (const u of ev.updates ?? []) {
+    let j = entries.length - 1
+    while (j >= 0 && entries[j].id !== u.id) j--
+    if (j < 0) continue
+    const e = entries[j]
+    entries[j] = { ...e, status: u.status ?? e.status, exit_code: u.exit_code ?? e.exit_code, ended_at: u.ended_at ?? e.ended_at }
+  }
   const next: TurnView = {
     ...prev,
-    entries: [...prev.entries, ...added].slice(-300),
+    entries,
     draft: ev.draft !== undefined ? ev.draft : ev.draft_append ? extend(prev.draft, ev.draft_append) : prev.draft,
     ended_at: ev.ended_at ?? prev.ended_at ?? null,
   }

@@ -219,10 +219,10 @@ export type Request =
   /**
    * The running turn, live (src/activity.ts): `turn` is the owner message it
    * answers. The first frame of a turn has neither entries nor draft; then
-   * `entries` add finished steps, `draft` replaces the text being written
+   * `entries` add steps, `updates` change earlier ones by id, `draft` replaces the text being written
    * (null clears it), and `done` ends the turn.
    */
-  | { type: 'activity'; turn: string; entries?: SubagentEntry[]; draft?: ActivityDraft | null; done?: boolean }
+  | { type: 'activity'; turn: string; entries?: SubagentEntry[]; updates?: StepUpdate[]; draft?: ActivityDraft | null; done?: boolean }
   /**
    * What a running step (a tool call, by its id) printed since the last
    * frame. ttyld keeps a tail per step for whoever opens it; it never goes on
@@ -275,6 +275,24 @@ export interface SubagentEntry {
   text: string
   /** Unix milliseconds. */
   at: number
+  /** A tool step's call id, which later updates and its output name. */
+  id?: string
+  status?: StepStatus
+  /** A command's exit code, once it exited. */
+  exit_code?: number
+  /** Unix milliseconds, once the step finished. */
+  ended_at?: number
+}
+
+/** Where a tool step stands. */
+export type StepStatus = 'running' | 'done' | 'failed'
+
+/** What changed about an earlier step of the running turn, found by `id`. */
+export interface StepUpdate {
+  id: string
+  status?: StepStatus
+  exit_code?: number
+  ended_at?: number
 }
 
 /** The text or thinking a mate is writing right now, as it streams. */
