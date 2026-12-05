@@ -582,6 +582,18 @@ for (const platform of ['mac', 'linux'] as const)
       expect((head!.closest('.box-stream') as HTMLElement).style.display).not.toBe('none')
       await fresh()
     }, 20_000)
+
+    test('the title bar leaves room for the traffic lights on a Mac, and has its own buttons elsewhere', async () => {
+      await fresh()
+      const asked: string[] = []
+      bridge.windowControl = async (action) => void asked.push(action)
+      const buttons = [...document.querySelectorAll<HTMLElement>('.window-title .window-controls button')]
+      for (const b of buttons) await act(async () => b.click())
+      const mac = platform === 'mac'
+      expect(!!$('.window-title .window-lights')).toBe(mac)
+      expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(mac ? [] : ['Minimize', 'Maximize', 'Close'])
+      expect(asked).toEqual(mac ? [] : ['minimize', 'maximize', 'close'])
+    })
     // The shell's own keys never reach the window (the test above checks lib.rs).
     const SHELL_ONLY = new Set(['summon', 'talk'])
     // Alt+Mod+V leaves the demo's bar transcribing for a while, so global goes last.

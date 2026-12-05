@@ -86,6 +86,8 @@ export interface Shell {
   /** A memory folder in Finder: a mate's own, or a project's (`GET /v1/mates/{id}/memory`). */
   openMemory(of: MemoryOf): Promise<void>
   onFocusChange(cb: (focused: boolean) => void): () => void
+  /** The window's own buttons, off a Mac, where it draws its title bar (src-tauri windows.rs). */
+  windowControl(action: 'minimize' | 'maximize' | 'close'): Promise<void>
   /**
    * Files dragged from Finder over the window: `over` while hovering,
    * `drop` with their full paths, `leave` when the drag goes away. The demo

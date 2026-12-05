@@ -2328,6 +2328,10 @@ body { background: var(--window-bg); }
 .window-ws { min-width: 0; display: flex; align-items: center; }
 .window-title .menu.ws-rename { bottom: auto; top: calc(100% + 8px); }
 .window-title-end { margin-left: auto; align-self: stretch; display: flex; gap: 2px; align-items: center; flex: 1; justify-content: flex-end; }
+/* Off a Mac the window draws its own title bar: no traffic lights on the left, its buttons on the right. */
+.window-title.own-controls { padding-left: 12px; padding-right: 10px; }
+.window-controls { display: flex; gap: 2px; margin-left: 8px; }
+.window-controls .window-close:hover { background: var(--error); color: #fff; }
 .window .dim { color: var(--text-dim); }
 .window-empty { position: absolute; left: 0; right: 0; display: grid; place-content: center; text-align: center; font-size: 13px; gap: 4px; pointer-events: none; }
 .window-empty .head { font-weight: 600; }

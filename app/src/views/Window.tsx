@@ -8,7 +8,7 @@
 // first). Settings and Setup open as a sheet over the sessions.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Shell } from '../lib/bridge.ts'
+import type { Bridge, Shell } from '../lib/bridge.ts'
 import { createStage, type Sheet, type StageState } from '../lib/stage.ts'
 import { label, useDaemon, useTarget, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import { keyOf, projectRoster } from '../lib/project.ts'
@@ -21,7 +21,7 @@ import { Bar } from './Bar.tsx'
 import { Huddle, useHuddle } from './Huddle.tsx'
 import { Manage } from './Manage.tsx'
 import { Onboarding } from './Onboarding.tsx'
-import { keyLabel, matches } from '../lib/keys.ts'
+import { keyLabel, matches, platform } from '../lib/keys.ts'
 import { ImportSheet } from './Import.tsx'
 import { ProjectSheet } from './Project.tsx'
 import { SessionPane } from './SessionPane.tsx'
@@ -199,8 +199,8 @@ export function Window({ shell, sheet }: Props) {
   const rects = tiling.rects(area)
   return (
     <div className={`window${s.focused && !s.sheet ? ' has-focus' : ''}`} style={{ ['--bar-rest' as string]: `${BAR_REST}px` }}>
-      <div className="window-title" data-tauri-drag-region>
-        <div className="window-lights" data-tauri-drag-region />
+      <div className={`window-title${platform === 'mac' ? '' : ' own-controls'}`} data-tauri-drag-region>
+        {platform === 'mac' && <div className="window-lights" data-tauri-drag-region />}
         {/* The sidebar opens on the left, so its switch sits there, after the traffic lights (as in Rex). */}
         <button className={`icon-btn window-sidebar-btn${inbox ? ' on' : ''}`} title={t('Inbox ({key})', { key: keyLabel('Mod+B') })} aria-label={t('Inbox')} aria-pressed={inbox} onClick={() => setInbox((v) => !v)}>
           <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
@@ -218,6 +218,7 @@ export function Window({ shell, sheet }: Props) {
               <path d="M6 1v1.4M6 9.6V11M1 6h1.4M9.6 6H11M2.5 2.5l1 1M8.5 8.5l1 1M9.5 2.5l-1 1M3.5 8.5l-1 1" strokeLinecap="round" />
             </svg>
           </button>
+          {platform !== 'mac' && <WindowControls bridge={bridge} />}
         </div>
       </div>
 
@@ -323,6 +324,32 @@ export function Window({ shell, sheet }: Props) {
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * Minimize, maximize and close, off a Mac: there the window has no title
+ * bar of the desktop's (src-tauri windows.rs), and this one is its own.
+ */
+function WindowControls({ bridge }: { bridge: Bridge }) {
+  return (
+    <div className="window-controls">
+      <button className="icon-btn" title={t('Minimize')} aria-label={t('Minimize')} onClick={() => void bridge.windowControl('minimize')}>
+        <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
+          <path d="M2.5 6h7" strokeLinecap="round" />
+        </svg>
+      </button>
+      <button className="icon-btn" title={t('Maximize')} aria-label={t('Maximize')} onClick={() => void bridge.windowControl('maximize')}>
+        <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
+          <rect x="2.5" y="2.5" width="7" height="7" rx="1.5" />
+        </svg>
+      </button>
+      <button className="icon-btn window-close" title={t('Close')} aria-label={t('Close')} onClick={() => void bridge.windowControl('close')}>
+        <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
+          <path d="M3 3l6 6M9 3l-6 6" strokeLinecap="round" />
+        </svg>
+      </button>
     </div>
   )
 }

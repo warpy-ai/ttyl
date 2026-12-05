@@ -2524,6 +2524,7 @@ export function createDemoBridge(): Shell {
     openMateFolder: async () => {},
     openMemory: async () => {},
     onFocusChange: () => () => {},
+    windowControl: async () => {},
     onFileDrop: () => () => {},
     onSnapshot: () => () => {},
     openUrl: async (url) => {

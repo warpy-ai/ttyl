@@ -1663,6 +1663,8 @@ const ptBR: Record<string, string> = {
   'Nothing matches “{query}”.': 'Nada encontrado para “{query}”.',
   // lib/keys.ts
   'Space': 'Espaço',
+  // views/Window.tsx: the title bar's own buttons, off a Mac
+  'Maximize': 'Maximizar',
 }
 
 export default ptBR
