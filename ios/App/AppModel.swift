@@ -89,6 +89,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var connection: Connection = .offline(nil)
     /// Screens opened from home.
     @Published var path: [Route] = []
+    /// The workspace whose story is open over everything (WorkspaceStory).
+    @Published var story: Int?
     /// What happened while the phone was away, until dismissed.
     @Published var briefing: Briefing?
     /// The conversation on screen, so its alerts stay quiet.
@@ -139,6 +141,9 @@ final class AppModel: ObservableObject {
             }
             // `-demoOpen <mate id>`: start in that mate's conversation.
             if let id = UserDefaults.standard.string(forKey: "demoOpen") { path = [.mate(id)] }
+            // `-demoStory <workspace>`: start in that workspace's story.
+            let storyOf = UserDefaults.standard.integer(forKey: "demoStory")
+            if storyOf > 0 { story = storyOf }
             // `-demoPublishEvery <seconds>`: the demo artifact gets a new version that often.
             let every = UserDefaults.standard.double(forKey: "demoPublishEvery")
             if every > 0 {

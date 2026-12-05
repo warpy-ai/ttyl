@@ -1,75 +1,46 @@
 import SwiftUI
 import TtylKit
 
-/// A project, as the Mac's project view shows it (docs/PROJECTS-PHASE-6.md,
-/// 6.6): its roster, lead first and guests marked; the backlog a mate can
-/// pick up, by swiping a row or from its menu; and its other sessions,
-/// each opening its mate.
+/// A workspace in two tabs (docs/PROJECTS-PHASE-6.md, 6.6). Roster: its
+/// mates, lead first and guests marked, each opening its conversation (an
+/// ask opens its review). Backlog: what a mate can pick up, from the row,
+/// a swipe or its menu; then the workspace's other sessions. Pushed from
+/// Workspaces, or a sheet over the workspace's story, which passes `open`.
 struct ProjectScreen: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let n: Int
+    /// In a sheet: closes it and opens the route underneath. Pushed: nil.
+    var open: ((Route) -> Void)?
+    @State private var tab = Tab.roster
     /// The backlog session whose mate you're choosing.
     @State private var picking: SessionView?
     @State private var loaded = false
 
+    private enum Tab { case roster, backlog }
+
+    private var inSheet: Bool { open != nil }
+    /// Rows sit a step away from what's behind them.
+    private var rowBackground: Color { inSheet ? Theme.bg : Theme.surface }
+
     var body: some View {
         let p = model.board.project(n)
         VStack(spacing: 0) {
-            header(p)
-            Rectangle().fill(Theme.line).frame(height: 1)
+            header
+            tabs(p)
             List {
-                Section {
-                    ForEach(p.roster) { r in
-                        NavigationLink(value: Route.mate(r.mate.id)) { RosterRowView(row: r, project: p) }
-                    }
-                    .listRowBackground(Theme.surface)
-                } header: {
-                    SectionLabel(title: t("Roster"), count: p.roster.count)
-                }
-                Section {
-                    if p.backlog.isEmpty {
-                        Text(loaded ? t("Nothing in the backlog. Import sessions on the Mac.") : t("Loading…"))
-                            .font(.system(size: 14)).foregroundStyle(Theme.dim)
-                            .listRowBackground(Theme.surface)
-                    }
-                    ForEach(p.backlog) { s in
-                        Button { picking = s } label: { BacklogRow(session: s) }
-                            .buttonStyle(.plain)
-                            .swipeActions(edge: .trailing) {
-                                Button(t("Pick up")) { picking = s }
-                            }
-                            .contextMenu { pickMenu(s, roster: p.roster) }
-                            .accessibilityHint(t("Pick it up with a mate"))
-                    }
-                    .listRowBackground(Theme.surface)
-                } header: {
-                    SectionLabel(title: t("Backlog"), count: p.backlog.count)
-                }
-                Section {
-                    if loaded && p.sessions.isEmpty {
-                        Text("No sessions yet.").font(.system(size: 14)).foregroundStyle(Theme.dim)
-                            .listRowBackground(Theme.surface)
-                    }
-                    ForEach(p.sessions) { s in
-                        if let id = s.mateId, model.board.mates[id] != nil {
-                            NavigationLink(value: Route.mate(id)) { ProjectSessionRow(session: s) }
-                        } else {
-                            ProjectSessionRow(session: s)
-                        }
-                    }
-                    .listRowBackground(Theme.surface)
-                } header: {
-                    SectionLabel(title: t("Sessions"), count: p.sessions.count)
+                switch tab {
+                case .roster: roster(p)
+                case .backlog: backlog(p)
                 }
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .environment(\.defaultMinListRowHeight, 52)
+            .environment(\.defaultMinListRowHeight, 60)
             .animation(Motion.settle, value: p.backlog.map(\.id))
             .refreshable { await model.loadProject(n) }
         }
-        .background(Theme.bg.ignoresSafeArea())
+        .background((inSheet ? Theme.surface : Theme.bg).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .task {
             await model.loadProject(n)
@@ -86,30 +57,128 @@ struct ProjectScreen: View {
         }
     }
 
-    private func header(_ p: Project) -> some View {
-        HStack(spacing: 10) {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                    .frame(width: 44, height: 44)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Back")
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text(verbatim: "\(p.n)").font(Theme.mono(13, .medium)).foregroundStyle(Theme.dim)
-                    Text(verbatim: p.name ?? t("workspace {n}", ["n": p.n]))
-                        .font(.system(size: 17, weight: .semibold)).lineLimit(1)
-                }
-                Text(t("{mates} mates · {backlog} in backlog · {sessions} sessions",
-                       ["mates": p.roster.count, "backlog": p.backlog.count, "sessions": p.sessions.count]))
-                    .font(.system(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1)
-            }
-            Spacer()
+    // ---- header and tabs ---------------------------------------------------------
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            if !inSheet { closeButton("chevron.left", label: t("Back")) }
+            WorkspaceMark(mates: model.board.roster(of: n).filter { $0.workspace == n }, size: 44)
+            Text(verbatim: WorkspaceStory.title(n, model.board))
+                .font(.system(size: 22, weight: .bold)).tracking(-0.2).lineLimit(1)
+            Spacer(minLength: 0)
+            if inSheet { closeButton("xmark", label: t("Close")) }
         }
-        .padding(.horizontal, 6)
-        .padding(.top, 4)
-        .padding(.bottom, 8)
+        .padding(.leading, inSheet ? 20 : 6)
+        .padding(.trailing, 10)
+        .padding(.top, inSheet ? 24 : 4)
+    }
+
+    private func closeButton(_ icon: String, label: String) -> some View {
+        Button { dismiss() } label: {
+            Image(systemName: icon).font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(inSheet ? Theme.dim : Theme.text)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private func tabs(_ p: Project) -> some View {
+        HStack(spacing: 4) {
+            tabButton(.roster, "\(t("Roster")) · \(p.roster.count)")
+            tabButton(.backlog, "\(t("Backlog")) · \(p.backlog.count)")
+        }
+        .padding(4)
+        .frame(height: 40)
+        .background(inSheet ? Theme.bg : Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+    }
+
+    private func tabButton(_ to: Tab, _ title: String) -> some View {
+        let on = tab == to
+        return Button { withAnimation(Motion.fade) { tab = to } } label: {
+            Text(verbatim: title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(on ? Theme.text : Theme.dim)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(on ? Theme.raised : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? [.isSelected, .isHeader] : .isHeader)
+    }
+
+    // ---- the tabs' rows -------------------------------------------------------------
+
+    @ViewBuilder
+    private func roster(_ p: Project) -> some View {
+        Section {
+            if p.roster.isEmpty {
+                Text("No mates here yet.").font(.system(size: 14)).foregroundStyle(Theme.dim)
+                    .listRowBackground(rowBackground)
+            }
+            ForEach(p.roster) { r in
+                let ask = model.board.approvalIncludingHelpers(for: r.mate.id) != nil
+                Button { go(ask ? .review(r.mate.id) : .mate(r.mate.id)) } label: { RosterRowView(row: r) }
+                    .buttonStyle(.plain)
+            }
+            .listRowBackground(rowBackground)
+        }
+    }
+
+    @ViewBuilder
+    private func backlog(_ p: Project) -> some View {
+        Section {
+            if p.backlog.isEmpty {
+                Text(loaded ? t("Nothing in the backlog. Import sessions on the Mac.") : t("Loading…"))
+                    .font(.system(size: 14)).foregroundStyle(Theme.dim)
+                    .listRowBackground(rowBackground)
+            }
+            ForEach(p.backlog) { s in
+                Button { picking = s } label: {
+                    HStack(spacing: 10) {
+                        BacklogRow(session: s)
+                        Text("Pick up")
+                            .font(.system(size: 13, weight: .medium))
+                            .padding(.horizontal, 12)
+                            .frame(height: 34)
+                            .background(Theme.raised, in: Capsule())
+                    }
+                }
+                .buttonStyle(.plain)
+                .swipeActions(edge: .trailing) {
+                    Button(t("Pick up")) { picking = s }
+                }
+                .contextMenu { pickMenu(s, roster: p.roster) }
+                .accessibilityHint(t("Pick it up with a mate"))
+            }
+            .listRowBackground(rowBackground)
+        }
+        Section {
+            if loaded && p.sessions.isEmpty {
+                Text("No sessions yet.").font(.system(size: 14)).foregroundStyle(Theme.dim)
+                    .listRowBackground(rowBackground)
+            }
+            ForEach(p.sessions) { s in
+                if let id = s.mateId, model.board.mates[id] != nil {
+                    Button { go(.mate(id)) } label: {
+                        ProjectSessionRow(session: s).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    ProjectSessionRow(session: s)
+                }
+            }
+            .listRowBackground(rowBackground)
+        } header: {
+            SectionLabel(title: t("Sessions"), count: p.sessions.count)
+        }
+    }
+
+    private func go(_ route: Route) {
+        if let open { open(route) } else { model.path.append(route) }
     }
 
     @ViewBuilder
@@ -124,22 +193,22 @@ struct ProjectScreen: View {
     }
 }
 
-/// A mate in the roster: its tile, name, lead or guest, and what it's on here.
+/// A mate in the roster: its cell, name, lead or guest, where it stands, the
+/// agent and model it runs on, and since when.
 struct RosterRowView: View {
     @EnvironmentObject var model: AppModel
     let row: RosterRow
-    let project: Project
 
     var body: some View {
         let m = row.mate
-        // Its session here; a guest working in another project has none.
-        let here = project.sessions.first { $0.id == m.session }
-        HStack(spacing: 10) {
-            GlyphTile(slot: m.slot, size: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
-                    Text(verbatim: "#\(m.number)").font(Theme.mono(13, .medium)).foregroundStyle(Theme.dim)
-                    if let name = m.name { Text(verbatim: name).font(.system(size: 15, weight: .semibold)).lineLimit(1) }
+        let look = MateLook(m, model.board)
+        let agent = model.agents.agent(of: m.model)?.label
+        let modelName = m.model.map { model.agents.title(of: $0) }
+        HStack(spacing: 12) {
+            MateBubble(mate: m, state: look.state, size: 34, badge: false)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(verbatim: m.label).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                     if row.lead {
                         Image(systemName: "crown.fill").font(.system(size: 10)).foregroundStyle(Theme.ask)
                             .accessibilityLabel(t("lead"))
@@ -151,13 +220,17 @@ struct RosterRowView: View {
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Theme.raised, in: Capsule())
                     }
+                    Text(verbatim: look.tag).font(.system(size: 13)).foregroundStyle(look.color)
                 }
-                if let line = here?.title ?? m.statusNote, !line.isEmpty {
-                    Text(verbatim: line).font(.system(size: 13)).foregroundStyle(Theme.dim).lineLimit(1)
-                }
+                Text(verbatim: [agent, modelName == agent ? nil : modelName].compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1)
             }
+            Spacer(minLength: 6)
+            Text(verbatim: Theme.ago(m.statusSince)).font(.system(size: 12)).foregroundStyle(Theme.dim)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 
