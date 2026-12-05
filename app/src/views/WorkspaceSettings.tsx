@@ -14,6 +14,7 @@ import type { CleanupView, MateView, MemoryFolder, PutWorkspace, WorkspaceUpdate
 import { rowsToEnv, sameChoices, sourcesOf, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
 import { resolveRepos } from './NewWorkspace.tsx'
 import { WorkspaceTeam } from './Team.tsx'
+import { WorkspaceRoutines } from './Routines.tsx'
 import { EnvEditor, FolderField, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
 
@@ -45,7 +46,18 @@ const toDraft = (w: WorkspaceView): Draft => ({
   env: {},
 })
 
-export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge: Bridge; workspace: number; setWorkspace(n: number): void }) {
+export function WorkspaceSettings({
+  bridge,
+  workspace,
+  setWorkspace,
+  schedule,
+}: {
+  bridge: Bridge
+  workspace: number
+  setWorkspace(n: number): void
+  /** "Schedule…" from a mate's menu: the routine form for that mate. */
+  schedule?: { mate: string; at: number } | null
+}) {
   const [list, setList] = useState<WorkspaceView[]>([])
   const [mates, setMates] = useState<MateView[]>([])
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -251,6 +263,8 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
       </div>
 
       <WorkspaceTeam bridge={bridge} workspace={workspace} saved={!!current} hasRepo={!!current && ((current.resolved ?? []).length > 0 || dirsOf(current).length > 0)} />
+
+      {current && <WorkspaceRoutines bridge={bridge} workspace={workspace} mates={mates} schedule={schedule} />}
 
       {current && <ProjectMemory bridge={bridge} workspace={workspace} />}
 

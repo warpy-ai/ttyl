@@ -811,13 +811,14 @@ export function createDemoBridge(): Shell {
   for (const r of [
     { mate: 'morning-brief', schedule: '0 8 * * 1-5', prompt: "Summarise my inbox and today's calendar. Lead with anything that needs me.", next: [1, 8, 0], last: 'sent' },
     { mate: 'code', schedule: '0 17 * * 5', prompt: 'List my open PRs with failing CI or unanswered reviews.', next: [2, 17, 0], last: null, profile: 'code' },
-    { mate: 'deps', schedule: '30 9 1 * *', prompt: 'Check the ttyl repo for outdated dependencies and draft a PR.', next: [6, 9, 30], last: 'skipped: 9 mates are open; close one first', profile: 'code', enabled: false },
+    { mate: 'deps', schedule: '30 9 1 * *', prompt: 'Check the ttyl repo for outdated dependencies and draft a PR.', next: [6, 9, 30], last: 'skipped: 9 mates are open; close one first', profile: 'code', enabled: false, workspace: 2 },
   ]) {
     const rid = id('r')
     routines.set(rid, {
       id: rid,
       mate: r.mate,
       profile: r.profile ?? 'default',
+      workspace: r.workspace,
       schedule: r.schedule,
       prompt: r.prompt,
       enabled: r.enabled ?? true,
@@ -2416,6 +2417,7 @@ export function createDemoBridge(): Shell {
           id: id('r'),
           mate: b.mate!,
           profile: b.profile ?? 'default',
+          workspace: b.workspace ?? 1,
           schedule: b.schedule!,
           prompt: b.prompt!,
           enabled: true,
@@ -2430,7 +2432,7 @@ export function createDemoBridge(): Shell {
       }
       const r = routines.get(rid!) ?? fail('no such routine')!
       if (sub === 'run') {
-        const target = [...mates.values()].find((c) => c.name === r.mate) ?? create(r.mate)
+        const target = [...mates.values()].find((c) => c.name === r.mate && (r.workspace == null || (c.workspace ?? 1) === r.workspace)) ?? create(r.mate, r.workspace)
         const m = msg(target.id, 'user', r.prompt, 0, { routine: r.id })
         messages.get(target.id)!.push(m)
         events.emit({ type: 'message', message: m })

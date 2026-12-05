@@ -49,7 +49,19 @@ const ptBR: Record<string, string> = {
   'Custom (cron)': 'Personalizado (cron)',
   'Pick at least one GitHub event.': 'Escolha pelo menos um evento do GitHub.',
   'Mate': 'Parça',
-  "Runs in the mate with this name, and starts it if it isn't open.": 'Roda no parça com esse nome, e abre ele se não estiver aberto.',
+  "Runs in the mate with this name in this workspace, and starts it if it isn't open.": 'Roda no parça com esse nome neste workspace, e abre ele se não estiver aberto.',
+  'Runs in @{mate}, open in this workspace.': 'Roda no @{mate}, aberto neste workspace.',
+  'Used when the routine has to start the mate.': 'Usado quando a rotina precisa abrir o parça.',
+  // views/Routines.tsx
+  'Workspace settings': 'Ajustes do workspace',
+  'No routines here yet.': 'Nenhuma rotina aqui ainda.',
+  "A routine sends a prompt to a mate in this workspace on a schedule, and starts the mate if it isn't open.": 'Uma rotina manda um prompt para um parça deste workspace num horário, e abre o parça se ele não estiver aberto.',
+  // components/RoutineMark.tsx
+  'Routines: {list}': 'Rotinas: {list}',
+  // views/Box.tsx, views/Workspaces.tsx: the mate menu
+  'Schedule…': 'Agendar…',
+  'A prompt it gets on a schedule or on GitHub events': 'Um prompt que ele recebe num horário ou em eventos do GitHub',
+  'Name it first: routines find their mate by name': 'Dê um nome antes: rotinas acham o parça pelo nome',
   'When': 'Quando',
   'Day': 'Dia',
   'Minute': 'Minuto',

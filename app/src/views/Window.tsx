@@ -318,6 +318,7 @@ export function Window({ shell, sheet }: Props) {
               tab={s.sheet.tab}
               setTab={(tab) => void bridge.showManage(tab)}
               workspace={s.sheet.workspace}
+              schedule={s.sheet.schedule}
               setWorkspace={(n) => void bridge.showManage('workspaces', n)}
             />
           )}

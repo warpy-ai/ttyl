@@ -56,7 +56,15 @@ export interface StageState {
   sheet: Sheet | null
 }
 
-export type Sheet = { kind: 'settings'; tab: ManageTab; workspace: number } | { kind: 'setup' } | { kind: 'import' } | { kind: 'project'; n: number }
+export type Sheet =
+  | {
+      kind: 'settings'
+      tab: ManageTab
+      workspace: number
+      /** "Schedule…": the routine form for this mate, opened at `at`. */
+      schedule?: { mate: string; at: number }
+    }
+  | { kind: 'setup' } | { kind: 'import' } | { kind: 'project'; n: number }
 
 /**
  * A settings tab by name, from the menu bar menu or a command
@@ -310,12 +318,13 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       }
       return () => void boxes.delete(cb)
     },
-    showManage: async (tab, workspace) => {
+    showManage: async (tab, workspace, schedule) => {
       const prev = s.sheet?.kind === 'settings' ? s.sheet : null
       s.sheet = {
         kind: 'settings',
         tab: workspace ? 'workspaces' : (tab ?? prev?.tab ?? 'routines'),
         workspace: workspace ?? prev?.workspace ?? s.workspace,
+        ...(schedule != null && workspace ? { schedule: { mate: schedule, at: Date.now() } } : {}),
       }
       publish()
     },
