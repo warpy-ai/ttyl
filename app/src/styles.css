@@ -459,6 +459,9 @@ button { font: inherit; color: inherit; }
 .box-header .name-edit { width: 128px; border: 0; outline: none; background: var(--fill); color: var(--text); border-radius: 6px; padding: 2px 6px; font-size: 12px; box-shadow: inset 0 0 0 1px transparent; }
 .box-header .name-edit.bad { box-shadow: inset 0 0 0 1px var(--error); }
 .box-header .state.name-error { color: var(--error); }
+/* The mate's ⌘ key, at the right of the status and chips. */
+.box-header .box-key { flex: none; margin-left: auto; font: 500 11px var(--mono); color: var(--faint); background: none; padding: 0 2px; }
+.box.pane.focused .box-header .box-key { color: var(--text-dim); }
 /* The name, with the mate's role under it (docs/PROJECTS-PHASE-4.md, 4.1). */
 .box-header .who { display: flex; flex-direction: column; justify-content: center; min-width: 0; max-width: 45%; }
 .box-header .role { font-size: 11px; line-height: 13px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

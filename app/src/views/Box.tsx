@@ -45,6 +45,10 @@ interface Props {
   state: DaemonState
   mateId: string
   focused: boolean
+  /** Wears the focus ring (views/Window.tsx): the addressed box, else the focused one. */
+  ringed?: boolean
+  /** Its mate's ⌘ key in the current project, shown at the header's right. */
+  mateKey?: number | null
   /** Expanded over the other tiles (⌘⇧E). */
   expanded: boolean
   /** Focus mode (⌘⇧F): attached above the input bar. */
@@ -441,7 +445,7 @@ export function railSections(messages: MessageView[], max = 40) {
     }))
 }
 
-export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane }: Props) {
+export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey = null, expanded, focusMode, pane }: Props) {
   const mate = state.mates.find((c) => c.id === mateId)
   const messages = useMessages(bridge, mateId)
   // Its sessions, for the header's switcher and the dividers between them.
@@ -917,7 +921,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
 
   return (
     <div
-      className={`box glass pane${focused ? ' focused' : ''}`}
+      className={`box glass pane${ringed ? ' focused' : ''}`}
       style={{ '--mate': tintVar(mate.slot) } as React.CSSProperties}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -973,7 +977,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
               title={t('Double-click or right-click to rename (or /rename <name>)')}
             >
               <AgentIcon agent={agentOf(mate.model).id} size={12} />
-              <span className="mono">#{mate.number}</span> {mate.name}
+              {mate.name ?? <span className="mono">#{mate.number}</span>}
             </span>
           )}
           {editingRole ? (
@@ -1032,6 +1036,11 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
                 ×
               </button>
             </span>
+          )}
+          {mateKey != null && (
+            <kbd className="key box-key" title={t('⌘{k} addresses {name} from anywhere in this project', { k: mateKey, name: label(mate) })}>
+              ⌘{mateKey}
+            </kbd>
           )}
         </span>
         {pane.tabs}

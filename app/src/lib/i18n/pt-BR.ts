@@ -842,6 +842,7 @@ const ptBR: Record<string, string> = {
   'Opens in the side panel. ⌘-click for GitHub.': 'Abre no painel lateral. ⌘-clique pro GitHub.',
   'Drag to resize': 'Arraste pra redimensionar',
   'Double-click or right-click to rename (or /rename <name>)': 'Clique duas vezes ou com o botão direito pra renomear (ou /rename <nome>)',
+  '⌘{k} addresses {name} from anywhere in this project': '⌘{k} chama {name} de qualquer lugar deste projeto',
   'On {branch} in every repository it has. /branch <name> cuts another.': 'Em {branch} em todos os repositórios dele. /branch <nome> cria outro.',
   'It settles when this merges.': 'Ele se resolve quando isso entrar.',
   'Click to open it in the side panel, ⌘-click for GitHub.': 'Clique pra abrir no painel lateral, ⌘-clique pro GitHub.',

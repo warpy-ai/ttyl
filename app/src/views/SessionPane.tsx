@@ -73,13 +73,17 @@ interface Props {
   state: DaemonState
   mate: MateView
   focused: boolean
+  /** Wears the focus ring: the box the input bar addresses, else the focused one. */
+  ringed: boolean
+  /** Its mate's ⌘ key in the current project, if it has one. */
+  mateKey: number | null
   /** Expanded over the other tiles (⌘⇧E). */
   expanded: boolean
   /** Focus mode (⌘⇧F). */
   focusMode: boolean
 }
 
-export function SessionPane({ bridge, state, mate, focused, expanded, focusMode }: Props) {
+export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, expanded, focusMode }: Props) {
   const listed = useTerms(bridge, mate.id)
   const terms = listed ?? NO_TERMS
   const [tab, setTab] = useState<SessionTab>('stream')
@@ -244,6 +248,8 @@ export function SessionPane({ bridge, state, mate, focused, expanded, focusMode 
       state={state}
       mateId={mate.id}
       focused={focused}
+      ringed={ringed}
+      mateKey={mateKey}
       expanded={expanded}
       focusMode={focusMode}
       pane={{ tabs, body, stream: tab === 'stream', showStream: () => pick('stream') }}

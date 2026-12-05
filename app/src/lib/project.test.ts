@@ -137,7 +137,9 @@ describe('⌘1–⌘9 and ⌥⌘1–⌥⌘9 in the window', () => {
   const targeted = () => targets.at(-1)?.flatMap((t) => (t.kind === 'mate' ? [t.id] : []))
   const hints = () => [...document.querySelectorAll('.tab-card kbd')].map((e) => e.textContent)
   const project = () => Number(document.querySelector('[aria-current][data-ws]')?.getAttribute('data-ws'))
-  const boxOpen = (name: string) => [...document.querySelectorAll('.tile')].some((t) => t.textContent?.includes(name))
+  // A box by its mate's name, as its header shows it.
+  const titled = (t: Element, name: string) => t.querySelector('.box-header .title')?.textContent?.trim() === name
+  const boxOpen = (name: string) => [...document.querySelectorAll('.tile')].some((t) => titled(t, name))
 
   beforeAll(async () => {
     GlobalRegistrator.register({ url: 'http://localhost:5173/' })
@@ -171,7 +173,7 @@ describe('⌘1–⌘9 and ⌥⌘1–⌥⌘9 in the window', () => {
     expect(project()).toBe(2)
     await press('1', { metaKey: true })
     expect(targeted()).toEqual(['c_demo7'])
-    expect(boxOpen('#7 docs')).toBe(true)
+    expect(boxOpen('docs')).toBe(true)
     await press('3', { metaKey: true })
     expect(targeted()).toEqual(['c_demo12'])
   })
@@ -219,17 +221,29 @@ describe('⌘1–⌘9 and ⌥⌘1–⌥⌘9 in the window', () => {
     // Project 1: ⌘3 is #3 inbox (ask), ⌘2 is #2 code (running). Then focus code's box.
     await press('3', { metaKey: true })
     await press('2', { metaKey: true })
-    const box = (name: string) => [...document.querySelectorAll('.window .tile')].find((t) => t.textContent?.includes(name))!
-    await act(async () => void box('#2 code').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
+    const box = (name: string) => [...document.querySelectorAll('.window .tile')].find((t) => titled(t, name))!
+    await act(async () => void box('code').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
     await settle(60)
     const outline = (name: string) => box(name).querySelector(':scope > .status-outline')?.getAttribute('data-status') ?? null
-    expect(box('#2 code').querySelector('.box.focused')).not.toBeNull()
-    expect(outline('#2 code')).toBeNull()
+    expect(box('code').querySelector('.box.focused')).not.toBeNull()
+    expect(outline('code')).toBeNull()
     // Running shows as the tile's dither, so the header spends no word on it.
-    expect(box('#2 code').querySelector('.state-word')).toBeNull()
-    expect(outline('#3 inbox')).toBe('ask')
+    expect(box('code').querySelector('.state-word')).toBeNull()
+    expect(outline('inbox')).toBe('ask')
     // A waiting mate's box has none.
-    expect(outline('#1 research')).toBeNull()
+    expect(outline('research')).toBeNull()
+  })
+
+  test('⌘2 rings its box while the caret stays in the bar, and each box shows its ⌘ key', async () => {
+    await press('1', { metaKey: true })
+    await press('2', { metaKey: true })
+    await settle(60)
+    const box = (name: string) => [...document.querySelectorAll('.window .tile')].find((t) => titled(t, name))!
+    expect(box('code').querySelector('.box.focused')).not.toBeNull()
+    expect(box('research').querySelector('.box.focused')).toBeNull()
+    expect(document.activeElement?.tagName).toBe('TEXTAREA')
+    expect(box('code').querySelector('.box-key')?.textContent).toBe('⌘2')
+    expect(box('research').querySelector('.box-key')?.textContent).toBe('⌘1')
   })
 })
 
