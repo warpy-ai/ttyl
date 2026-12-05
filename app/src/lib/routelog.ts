@@ -2,7 +2,7 @@
 // message you sent to the project and who got it, newest first, kept
 // current as the router decides and you undo or reassign.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
 import { t } from './i18n/index.ts'
 import type { RouteLogEntry, RouteRule, RouteView } from './types.ts'
@@ -48,13 +48,18 @@ export function ruleLabel(rule: RouteRule): string {
 /** Project `n`'s routing history, newest first. */
 export function useRouteLog(bridge: Shell, n: number, limit = 200): RouteLogEntry[] {
   const [log, setLog] = useState<RouteLogEntry[]>([])
+  const current = useRef(log)
+  const setShown = (l: RouteLogEntry[]) => {
+    current.current = l
+    setLog(l)
+  }
   useEffect(() => {
     let live = true
     let pending: ReturnType<typeof setTimeout> | undefined
     const load = () =>
       bridge
         .api<RouteLogEntry[]>('GET', `/v1/workspaces/${n}/routes?limit=${limit}`)
-        .then((l) => live && setLog(Array.isArray(l) ? l : []))
+        .then((l) => live && setShown(Array.isArray(l) ? l : []))
         .catch(() => {})
     // Several sends in a burst load once.
     const reloadSoon = () => {
@@ -65,11 +70,10 @@ export function useRouteLog(bridge: Shell, n: number, limit = 200): RouteLogEntr
     const off = bridge.onEvent((ev) => {
       const r = ev.type === 'route' ? ev.route : ev.type === 'message' ? ev.message.route : undefined
       if (!r || (r.workspace != null && r.workspace !== n)) return
-      setLog((l) => {
-        const next = withRoute(l, r)
-        if (next.reload) reloadSoon()
-        return next.log
-      })
+      // Not in a setLog updater, which StrictMode runs twice.
+      const next = withRoute(current.current, r)
+      setShown(next.log)
+      if (next.reload) reloadSoon()
     })
     return () => {
       live = false

@@ -31,7 +31,7 @@ const COLS: readonly Col[] = ['roster', 'backlog', 'sessions']
 type Picker = { kind: 'pickup' | 'reassign'; session: SessionView } | { kind: 'invite' }
 
 /** The sheet's keys, in the order a press is matched. */
-const SHEET_KEYS = ['project-routes', 'project-column', 'project-move', 'project-enter', 'project-pick', 'project-lead', 'project-invite', 'project-remove', 'project-new', 'project-reassign'] as const satisfies readonly KeyId[]
+const SHEET_KEYS = ['project-column', 'project-move', 'project-enter', 'project-pick', 'project-lead', 'project-invite', 'project-remove', 'project-new', 'project-reassign'] as const satisfies readonly KeyId[]
 type SheetKey = (typeof SHEET_KEYS)[number]
 /** A key's action; `false` lets the press through (a digit typed into a filter). */
 type Act = (i: number) => void | false
@@ -109,8 +109,8 @@ export function ProjectSheet({ bridge, state, n }: { bridge: Bridge; state: Daem
   // The active column's filter has the keyboard from the commit that opens the sheet or closes a
   // picker, so the next key lands in it; Window.tsx leaves a sheet's own focus alone.
   useLayoutEffect(() => {
-    if (!picker) inputs.current[col]?.focus()
-  }, [col, picker])
+    if (!picker && !routes) inputs.current[col]?.focus()
+  }, [col, picker, routes])
 
   const holder =(s: SessionView) => (s.mate_id ? mateById.get(s.mate_id) : undefined)
   const rows = {
@@ -329,7 +329,7 @@ export function ProjectSheet({ bridge, state, n }: { bridge: Bridge; state: Daem
           className={`chip routes-toggle${routes ? ' on' : ''}`}
           aria-pressed={routes}
           title={t('Routing history: each message sent to the project and who got it ({key})', { key: hint('project-routes') ?? '⌘Y' })}
-          onClick={() => setRoutes((r) => !r)}
+          onClick={() => (setPicker(null), setRoutes((r) => !r))}
         >
           {t('Routing')}
         </button>
@@ -339,7 +339,15 @@ export function ProjectSheet({ bridge, state, n }: { bridge: Bridge; state: Daem
       </header>
       {routes ? (
         <div className="project-cols routes">
-          <RouteLog bridge={bridge} n={n} now={now} nameOf={(id) => (mateById.get(id) ? label(mateById.get(id)!) : id)} />
+          <RouteLog
+            bridge={bridge}
+            n={n}
+            now={now}
+            onOpen={(id) => {
+              const c = mateById.get(id)
+              if (c) void openMate(c)
+            }}
+            nameOf={(id) => (mateById.get(id) ? label(mateById.get(id)!) : id)} />
         </div>
       ) : (
       <div className="project-cols">

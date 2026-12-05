@@ -10,7 +10,20 @@ import { matchesQuery } from '../lib/project.ts'
 import { ruleLabel, useRouteLog } from '../lib/routelog.ts'
 import { routedTo, routeLine } from '../lib/routing.ts'
 
-export function RouteLog({ bridge, n, nameOf, now }: { bridge: Bridge; n: number; nameOf(id: string): string; now: number }) {
+/** `onOpen` shows a mate's box as the sheet's other rows do: the sheet closes and the input bar addresses it. */
+export function RouteLog({
+  bridge,
+  n,
+  nameOf,
+  now,
+  onOpen,
+}: {
+  bridge: Bridge
+  n: number
+  nameOf(id: string): string
+  now: number
+  onOpen(mateId: string): void
+}) {
   const log = useRouteLog(bridge, n)
   const [query, setQuery] = useState('')
   const [at, setAt] = useState(0)
@@ -26,10 +39,10 @@ export function RouteLog({ bridge, n, nameOf, now }: { bridge: Bridge; n: number
 
   const open = (i: number) => {
     const to = rows[i] && routedTo(rows[i]!.route)
-    if (to) void bridge.openBox(to, { focus: true })
+    if (to) onOpen(to)
   }
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowDown') (e.preventDefault(), setAt(Math.min(cursor + 1, rows.length - 1)))
+    if (e.key === 'ArrowDown') (e.preventDefault(), setAt(Math.max(0, Math.min(cursor + 1, rows.length - 1))))
     else if (e.key === 'ArrowUp') (e.preventDefault(), setAt(Math.max(cursor - 1, 0)))
     else if (e.key === 'Enter') (e.preventDefault(), open(cursor))
   }
