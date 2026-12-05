@@ -170,7 +170,8 @@ jobs:
           sudo apt-get install -y ./dist/release/*.deb
           ttyld --version
           ttyl --version
-          if ldd /usr/bin/ttyl-app | grep 'not found'; then exit 1; fi
+          libs=$(ldd /usr/bin/ttyl-app)
+          if echo "$libs" | grep 'not found'; then exit 1; fi
       # A screenshot of the mounted .dmg's Finder window, to check the
       # installer art without downloading the build.
       - name: DMG preview
@@ -232,7 +233,8 @@ jobs:
           pacman -U --noconfirm dist/release/ttyl-bin-*.pkg.tar.zst
           ttyld --version
           ttyl --version
-          if ldd /usr/bin/ttyl-app | grep 'not found'; then exit 1; fi
+          libs=$(ldd /usr/bin/ttyl-app)
+          if echo "$libs" | grep 'not found'; then exit 1; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ttyl-arch-x64
