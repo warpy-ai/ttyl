@@ -34,47 +34,20 @@ fn tilde(p: &Path) -> String {
     p.display().to_string()
 }
 
-/// Puts text on the clipboard (a GitHub sign-in code) with `pbcopy`.
+/// Puts text on the clipboard (a GitHub sign-in code).
 #[tauri::command]
 pub fn copy_text(text: String) -> Result<(), String> {
     if text.len() > 4096 {
         return Err("too long to copy".into());
     }
-    pbcopy(text.as_bytes())
+    crate::platform::copy(text.as_bytes())
 }
 
-/// Puts text on the clipboard with `pbcopy`.
-pub fn pbcopy(text: &[u8]) -> Result<(), String> {
-    use std::io::Write;
-    let mut child = std::process::Command::new("pbcopy")
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    child
-        .stdin
-        .take()
-        .ok_or("no stdin")?
-        .write_all(text)
-        .map_err(|e| e.to_string())?;
-    let status = child.wait().map_err(|e| e.to_string())?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err("pbcopy failed".into())
-    }
-}
-
-/// The clipboard's text, with `pbpaste`: ⌘⇧V in the input bar pastes a
-/// long text inline, which the webview has no menu item for.
+/// The clipboard's text: ⌘⇧V in the input bar pastes a long text inline,
+/// which the webview has no menu item for.
 #[tauri::command]
 pub fn paste_text() -> Result<String, String> {
-    let out = std::process::Command::new("pbpaste")
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        return Err("pbpaste failed".into());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    crate::platform::paste()
 }
 
 /// Opens the macOS folder picker. `None` when the owner cancels.
