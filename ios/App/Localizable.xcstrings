@@ -331,16 +331,6 @@
         }
       }
     },
-    "Ask {project}…": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Perguntar a {project}…"
-          }
-        }
-      }
-    },
     "Auto": {
       "localizations": {
         "pt-BR": {
@@ -1161,6 +1151,26 @@
         }
       }
     },
+    "Message {project} or start a mate…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mensagem pro {project} ou um parça novo…"
+          }
+        }
+      }
+    },
+    "Message {project}…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mensagem pro {project}…"
+          }
+        }
+      }
+    },
     "Model": {
       "localizations": {
         "pt-BR": {
@@ -1221,12 +1231,22 @@
         }
       }
     },
-    "New workspace {n}": {
+    "New workspace": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Novo workspace {n}"
+            "value": "Novo workspace"
+          }
+        }
+      }
+    },
+    "No mates in {workspace} yet: starts the first one.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{workspace} ainda não tem parças: começa o primeiro."
           }
         }
       }
@@ -1821,6 +1841,16 @@
         }
       }
     },
+    "Routes to the {workspace} mate that fits.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vai pro parça de {workspace} que combina."
+          }
+        }
+      }
+    },
     "Runs": {
       "localizations": {
         "pt-BR": {
@@ -1897,6 +1927,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Enviar agora"
+          }
+        }
+      }
+    },
+    "Send to": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar para"
           }
         }
       }
@@ -2067,6 +2107,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pula os testes de integração, eles precisam do Docker"
+          }
+        }
+      }
+    },
+    "Skips routing: starts a new mate in a new workspace.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem encaminhar: começa um parça novo num workspace novo."
+          }
+        }
+      }
+    },
+    "Skips routing: starts a new mate in {workspace}.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem encaminhar: começa um parça novo em {workspace}."
           }
         }
       }
@@ -3141,16 +3201,6 @@
         }
       }
     },
-    "new": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "novo"
-          }
-        }
-      }
-    },
     "new mate": {
       "localizations": {
         "pt-BR": {
@@ -3527,16 +3577,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "trabalhando"
-          }
-        }
-      }
-    },
-    "workspace": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "workspace"
           }
         }
       }
