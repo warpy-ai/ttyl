@@ -411,7 +411,7 @@ struct ApprovalInline: View {
                 Text(verbatim: approval.inputPreview).font(Theme.mono(13)).lineLimit(4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
-                    .background(Theme.deep, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Theme.deep, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
             }
             HStack(spacing: 8) {
                 Button(action: onDenyNote) {

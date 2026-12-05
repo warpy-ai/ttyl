@@ -11,7 +11,7 @@
 use super::factory::{current_run, merge_state_str};
 use super::prs::Watch;
 use super::*;
-use ttyl_api::api::{MergeScope, MergeState, MergeView, PrState, SetPr};
+use ttyl_api::api::{MergeMethod, MergeScope, MergeState, MergeView, PrState, SetPr};
 
 /// What `begin_set_merge` decided.
 enum Plan {
@@ -110,12 +110,13 @@ impl Core {
         m.set = members(&rows, &m.repo, m.number);
     }
 
-    /// The owner said merge. A lone pull request merges as before; a set
-    /// merges by `scope` (see the module comment).
+    /// The owner said merge, with `method`. A lone pull request merges as
+    /// before; a set merges by `scope` (see the module comment).
     pub async fn merge_card(
         self: &Arc<Self>,
         id: &str,
         scope: Option<MergeScope>,
+        method: MergeMethod,
     ) -> Result<MergeView> {
         let lone = {
             let inner = self.lock();
@@ -126,17 +127,17 @@ impl Core {
         };
         if lone {
             let (profile, repo, number) = self.begin_merge(id)?;
-            let result = self.github_merge(&profile, &repo, number).await;
+            let result = self.github_merge(&profile, &repo, number, method).await;
             return self.finish_merge(id, result);
         }
-        let (profile, targets) = match self.begin_set_merge(id, scope)? {
+        let (profile, targets) = match self.begin_set_merge(id, scope, method)? {
             Plan::Waiting(view) => return Ok(view),
             Plan::Merge { profile, targets } => (profile, targets),
         };
         let mut merged = Vec::new();
         let mut failed = None;
         for (i, (repo, number)) in targets.iter().enumerate() {
-            match self.github_merge(&profile, repo, *number).await {
+            match self.github_merge(&profile, repo, *number, method).await {
                 Ok(sha) => {
                     self.member_merged(id, repo, *number, &sha);
                     merged.push(pr_name(repo, *number));
@@ -159,17 +160,23 @@ impl Core {
         profile: &str,
         repo: &str,
         number: u64,
+        method: MergeMethod,
     ) -> std::result::Result<String, String> {
         match self.integrations() {
             Ok(i) => i
-                .github_merge(profile, repo, number)
+                .github_merge(profile, repo, number, method)
                 .await
                 .map_err(|e| e.to_string()),
             Err(e) => Err(e.to_string()),
         }
     }
 
-    fn begin_set_merge(&self, id: &str, scope: Option<MergeScope>) -> Result<Plan> {
+    fn begin_set_merge(
+        &self,
+        id: &str,
+        scope: Option<MergeScope>,
+        method: MergeMethod,
+    ) -> Result<Plan> {
         let mut inner = self.lock();
         let m = Self::merge_row(&inner, id)
             .ok_or_else(|| CoreError::NotFound(format!("no merge request `{id}`")))?;
@@ -199,8 +206,8 @@ impl Core {
             }
             Some(MergeScope::Wait) => {
                 inner.db.execute(
-                    "UPDATE merges SET wait_green = 1, note = NULL WHERE id = ?1",
-                    [id],
+                    "UPDATE merges SET wait_green = 1, merge_method = ?2, note = NULL WHERE id = ?1",
+                    rusqlite::params![id, method.as_str()],
                 )?;
                 Self::audit(
                     &inner,
@@ -400,18 +407,29 @@ impl Core {
     /// stops waiting and is left for the owner. Runs after each watch
     /// round in `check_prs`.
     pub(super) async fn merge_waiting(self: &Arc<Self>) {
-        let ready: Vec<String> = {
+        let ready: Vec<(String, MergeMethod)> = {
             let inner = self.lock();
-            let ids: Vec<String> = inner
+            let ids: Vec<(String, MergeMethod)> = inner
                 .db
-                .prepare("SELECT id FROM merges WHERE wait_green = 1 AND state = 'open'")
+                .prepare(
+                    "SELECT id, merge_method FROM merges WHERE wait_green = 1 AND state = 'open'",
+                )
                 .and_then(|mut stmt| {
-                    stmt.query_map([], |r| r.get(0))
-                        .map(|rows| rows.filter_map(|r| r.ok()).collect())
+                    stmt.query_map([], |r| {
+                        let method: Option<String> = r.get(1)?;
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            method
+                                .as_deref()
+                                .and_then(MergeMethod::parse)
+                                .unwrap_or_default(),
+                        ))
+                    })
+                    .map(|rows| rows.filter_map(|r| r.ok()).collect())
                 })
                 .unwrap_or_default();
             let mut ready = Vec::new();
-            for id in ids {
+            for (id, method) in ids {
                 let Some(m) = Self::merge_row(&inner, &id) else {
                     continue;
                 };
@@ -423,13 +441,13 @@ impl Core {
                         self.emit(StreamEvent::Merge { merge: v });
                     }
                 } else if m.set.iter().filter(|p| live(p)).all(green) {
-                    ready.push(id);
+                    ready.push((id, method));
                 }
             }
             ready
         };
-        for id in ready {
-            if let Err(e) = self.merge_card(&id, Some(MergeScope::All)).await {
+        for (id, method) in ready {
+            if let Err(e) = self.merge_card(&id, Some(MergeScope::All), method).await {
                 tracing::warn!("couldn't merge the set on {id}: {e}");
             }
         }

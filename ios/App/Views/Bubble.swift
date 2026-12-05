@@ -167,49 +167,6 @@ struct GlyphTile: View {
     }
 }
 
-/// The small pill at the end of a row: what the mate wants, or how long it
-/// has been working.
-struct StatusPill: View {
-    enum Kind { case ask, reply, error, running, quiet }
-    let text: String
-    let kind: Kind
-
-    var body: some View {
-        HStack(spacing: 5) {
-            if kind == .running {
-                Circle().fill(Theme.running).frame(width: 5, height: 5)
-            }
-            Text(verbatim: text)
-                .font(kind == .running ? Theme.mono(11, .medium) : .system(size: 11, weight: .semibold))
-        }
-        .foregroundStyle(foreground)
-        .padding(.horizontal, 8)
-        .frame(height: 22)
-        .background(background, in: Capsule())
-        .fixedSize()
-    }
-
-    private var foreground: Color {
-        switch kind {
-        case .ask: return Theme.ask
-        case .reply: return Theme.text
-        case .error: return Theme.errorText
-        case .running: return Theme.running
-        case .quiet: return Theme.dim
-        }
-    }
-
-    private var background: Color {
-        switch kind {
-        case .ask: return Theme.ask.opacity(0.14)
-        case .reply: return Theme.raised
-        case .error: return Theme.error.opacity(0.14)
-        case .running: return Theme.running.opacity(0.12)
-        case .quiet: return Theme.raised
-        }
-    }
-}
-
 /// The tiny bubble for a helper, orbiting its parent in the honeycomb.
 struct HelperDot: View {
     let state: BubbleState

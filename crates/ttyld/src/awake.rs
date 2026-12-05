@@ -3,9 +3,15 @@
 //! It only blocks idle sleep: closing the lid still sleeps the Mac.
 //!
 //! On macOS this runs `caffeinate -i -w <ttyld's pid>`, which also lets go
-//! by itself if ttyld exits. Set `TTYL_NO_KEEP_AWAKE=1` to turn it off.
+//! by itself if ttyld exits. On Linux it holds a systemd-inhibit sleep
+//! lock around a `tail` that also ends with ttyld. logind ignores the lock
+//! for the lid switch by default (`LidSwitchIgnoreInhibited`), so closing
+//! the lid still suspends. Without systemd-inhibit it does nothing. Set
+//! `TTYL_NO_KEEP_AWAKE=1` to turn it off.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
+use std::process::Command;
 use std::time::Duration;
 
 use tokio::sync::broadcast;
@@ -49,31 +55,63 @@ impl Working {
     }
 }
 
+/// What keeps `os` awake until it's killed or process `pid` exits. `find`
+/// looks a program up on the search path.
+fn keep_awake(os: &str, pid: u32, find: impl Fn(&str) -> Option<PathBuf>) -> Option<Command> {
+    let pid = pid.to_string();
+    match os {
+        "macos" => {
+            let mut cmd = Command::new("/usr/bin/caffeinate");
+            cmd.args(["-i", "-w", &pid]);
+            Some(cmd)
+        }
+        "linux" => {
+            let mut cmd = Command::new(find("systemd-inhibit")?);
+            cmd.args([
+                "--what=sleep",
+                "--mode=block",
+                "--who=ttyl",
+                "--why=mates are working",
+                "tail",
+                &format!("--pid={pid}"),
+                "-f",
+                "/dev/null",
+            ]);
+            Some(cmd)
+        }
+        _ => None,
+    }
+}
+
 struct Assertion(Option<tokio::process::Child>);
 
 impl Assertion {
     fn hold(&mut self) {
-        if self.0.is_some() || !cfg!(target_os = "macos") {
+        if self.0.is_some() {
             return;
         }
-        let pid = std::process::id().to_string();
-        match tokio::process::Command::new("/usr/bin/caffeinate")
-            .args(["-i", "-w", &pid])
+        let env = ttyl_setup::Env::current();
+        let Some(cmd) = keep_awake(std::env::consts::OS, std::process::id(), |p| env.find(p))
+        else {
+            return;
+        };
+        let program = cmd.get_program().to_string_lossy().into_owned();
+        match tokio::process::Command::from(cmd)
             .kill_on_drop(true)
             .spawn()
         {
             Ok(child) => {
-                tracing::info!("keeping the Mac awake while mates work");
+                tracing::info!("keeping this machine awake while mates work");
                 self.0 = Some(child);
             }
-            Err(e) => tracing::warn!("couldn't run caffeinate: {e}"),
+            Err(e) => tracing::warn!("couldn't run {program}: {e}"),
         }
     }
 
     fn release(&mut self) {
         if let Some(mut child) = self.0.take() {
             let _ = child.start_kill();
-            tracing::info!("mates are idle; the Mac may sleep");
+            tracing::info!("mates are idle; this machine may sleep");
         }
     }
 }
@@ -136,6 +174,37 @@ mod tests {
             }
         }))
         .unwrap()
+    }
+
+    fn argv(cmd: &Command) -> Vec<String> {
+        std::iter::once(cmd.get_program())
+            .chain(cmd.get_args())
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn caffeinate_on_macos_systemd_inhibit_on_linux_else_nothing() {
+        let inhibit = |p: &str| Some(PathBuf::from("/usr/bin").join(p));
+        let mac = keep_awake("macos", 42, |_| None).unwrap();
+        assert_eq!(argv(&mac), ["/usr/bin/caffeinate", "-i", "-w", "42"]);
+        let linux = keep_awake("linux", 42, inhibit).unwrap();
+        assert_eq!(
+            argv(&linux),
+            [
+                "/usr/bin/systemd-inhibit",
+                "--what=sleep",
+                "--mode=block",
+                "--who=ttyl",
+                "--why=mates are working",
+                "tail",
+                "--pid=42",
+                "-f",
+                "/dev/null",
+            ]
+        );
+        assert!(keep_awake("linux", 42, |_| None).is_none());
+        assert!(keep_awake("windows", 42, inhibit).is_none());
     }
 
     #[test]

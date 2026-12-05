@@ -239,14 +239,14 @@ impl Github {
         self.pull(repo, number).await
     }
 
-    /// Merges as the owner. `method`: squash (default), merge or rebase.
+    /// Merges as the owner. `method`: merge (default, a merge commit), squash or rebase.
     pub async fn pull_merge(
         &self,
         repo: &str,
         number: u64,
         method: Option<&str>,
     ) -> Result<PullDetail> {
-        let method = method.unwrap_or("squash");
+        let method = method.unwrap_or("merge");
         if !["squash", "merge", "rebase"].contains(&method) {
             return Err(bad(format!(
                 "{method} isn't a merge method: squash, merge or rebase"
