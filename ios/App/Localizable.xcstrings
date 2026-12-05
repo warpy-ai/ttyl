@@ -261,6 +261,26 @@
         }
       }
     },
+    "Allow Speech Recognition in Settings to send voice messages.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permita o Reconhecimento de Fala nos Ajustes para enviar mensagens de voz."
+          }
+        }
+      }
+    },
+    "Allow the microphone in Settings to send voice messages.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permita o microfone nos Ajustes para enviar mensagens de voz."
+          }
+        }
+      }
+    },
     "Allowed {name}": {
       "localizations": {
         "pt-BR": {
@@ -737,6 +757,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Detalhes"
+          }
+        }
+      }
+    },
+    "Didn’t catch that. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não entendi. Tente de novo."
+          }
+        }
+      }
+    },
+    "Discard recording": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar gravação"
           }
         }
       }
@@ -1821,6 +1861,36 @@
         }
       }
     },
+    "Record a voice message": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gravar uma mensagem de voz"
+          }
+        }
+      }
+    },
+    "Recording a voice message": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gravando uma mensagem de voz"
+          }
+        }
+      }
+    },
+    "Recording stopped. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A gravação parou. Tente de novo."
+          }
+        }
+      }
+    },
     "Rejected the memory changes: nothing changed": {
       "localizations": {
         "pt-BR": {
@@ -2361,6 +2431,16 @@
         }
       }
     },
+    "Speech recognition isn’t available right now.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O reconhecimento de fala não está disponível agora."
+          }
+        }
+      }
+    },
     "Start a mate": {
       "localizations": {
         "pt-BR": {
@@ -2737,6 +2817,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ferramenta"
+          }
+        }
+      }
+    },
+    "Transcribing…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcrevendo…"
           }
         }
       }

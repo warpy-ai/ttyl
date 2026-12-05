@@ -46,6 +46,7 @@ struct HomeBar: View {
     @State private var watch = false
     @State private var picked = StartMode.ask
     @State private var started = 0
+    @State private var voice = VoiceRecorder()
     @State private var files = Attachments()
     @State private var panel: ComposerPanel?
     @Namespace private var selection
@@ -54,6 +55,8 @@ struct HomeBar: View {
     private var open: Bool { composing.wrappedValue }
     /// Nothing to send yet: no words and no files, or a file still uploading.
     private var empty: Bool { (task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty) || files.uploading }
+    /// No words and no files.
+    private var blank: Bool { task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty }
     /// The project the field sends to.
     private var project: Int { workspace ?? model.board.workspaceGroups.first?.workspace.n ?? 1 }
     /// A project with mates can be asked; one without starts a mate.
@@ -84,7 +87,12 @@ struct HomeBar: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 AttachTray(files: files)
-                field
+                if voice.isIdle {
+                    field
+                } else {
+                    VoiceRow(voice: voice, lead: mode == .ask ? model.board.roster(of: project).first : nil,
+                             sendLabel: sendLabel, send: send(voice:))
+                }
                 if open {
                     toolbar.transition(.opacity)
                 } else {
@@ -98,6 +106,7 @@ struct HomeBar: View {
         .padding(.horizontal, open ? 12 : 16)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: open)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: asked?.id)
+        .animation(reduceMotion ? Motion.fade : Motion.settle, value: voice.isIdle)
         .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
         .sensoryFeedback(.selection, trigger: tab)
         .sensoryFeedback(.selection, trigger: picked)
@@ -163,17 +172,26 @@ struct HomeBar: View {
                 .focused(composing)
                 .padding(.leading, open ? 8 : 20)
                 .frame(minHeight: open ? 32 : 56)
-            if !open && !empty {
-                send(size: 40).transition(.opacity)
+            if !open {
+                mic
+                if !empty { send(size: 40).transition(.opacity) }
             }
         }
         .padding(.trailing, 8)
         .animation(Motion.fade, value: empty)
     }
 
+    /// Starts a voice message; the keyboard goes away for the recording row.
+    private var mic: some View {
+        MicButton {
+            composing.wrappedValue = false
+            voice.record()
+        }
+    }
+
     /// Under the text while typing: attach and, for a new mate, its first
-    /// command and its agent and model (`HomeTools`), then Watch,
-    /// Cancel and send.
+    /// command and its agent and model (`HomeTools`), then Watch, Cancel
+    /// and send, or the mic while there is nothing to send.
     private var toolbar: some View {
         HStack(spacing: 6) {
             HomeTools(panel: $panel, newMate: mode == .newMate, mateModel: mateModel, text: task)
@@ -193,7 +211,8 @@ struct HomeBar: View {
                 .padding(.horizontal, 12)
                 .frame(height: 36)
                 .buttonStyle(.plain)
-            send(size: 36)
+            // The mic has send's place until there is something to send.
+            if blank { mic.frame(width: 36, height: 36) } else { send(size: 36) }
         }
         .padding(.top, 6)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: mode)
@@ -317,6 +336,12 @@ struct HomeBar: View {
         files.clear()
         started += 1
         composing.wrappedValue = false
+    }
+
+    /// A voice message's words go where typed ones do, after anything typed.
+    private func send(voice words: String) {
+        task = empty ? words : task + " " + words
+        start()
     }
 }
 

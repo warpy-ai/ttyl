@@ -40,6 +40,10 @@ conversation, `-demoSettings appearance` to start in Settings ›
 Appearance). You can edit and comment on the release notes, and the mate
 answers with a version of its own. It never touches the network.
 
+The mic in home's field records a voice message. The phone turns it into
+text with Apple's Speech framework, on the phone where it can, and sends
+the text the way typed text goes. In the demo, a made-up voice speaks.
+
 CI builds the app for the Simulator on every pull request and uploads it
 as the `ttyl-simulator` artifact. Unzip it and drag `ttyl.app` onto a
 running Simulator to install it.
