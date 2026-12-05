@@ -145,6 +145,7 @@ pub async fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use ttyl_api::api::{ArtifactGrant, ConsoleKind, ConsoleLevel};
 
     #[tokio::test]

@@ -1,5 +1,9 @@
 //! The router (docs/PROJECTS-PHASE-4.md, 4.4), with a stub quick call.
 
+// Most tests here run a /bin/sh script as the quick-call worker, so on
+// Windows, where they are left out, their helpers go unused.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
+
 use std::time::Duration;
 
 use super::*;
@@ -805,6 +809,7 @@ async fn a_project_with_no_mate_starts_one_and_a_lone_mate_takes_it_with_no_call
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn the_routers_pick_continues_its_current_session() {
     let f = routed_fixture();
     let (pm, _eng, _review) = team(&f);
@@ -842,6 +847,7 @@ async fn the_routers_pick_continues_its_current_session() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn a_switch_back_and_a_clear_wait_in_their_session_and_the_mate_moves_there() {
     let f = routed_fixture();
     let (_pm, eng, _review) = team(&f);
@@ -913,6 +919,7 @@ async fn a_switch_back_and_a_clear_wait_in_their_session_and_the_mate_moves_ther
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn every_failure_goes_to_the_lead_with_why() {
     let f = routed_fixture();
     let (pm, eng, _review) = team(&f);
@@ -977,6 +984,7 @@ async fn every_failure_goes_to_the_lead_with_why() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn routed_messages_keep_their_order() {
     let f = routed_fixture();
     let (_pm, eng, _review) = team(&f);
@@ -1005,6 +1013,7 @@ async fn routed_messages_keep_their_order() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn a_sleeping_lead_stays_asleep_and_the_saved_pick_decides() {
     let f = routed_fixture();
     let (pm, eng, _review) = team(&f);
@@ -1069,6 +1078,7 @@ async fn a_named_target_never_routes() {
 // ---- picking up from the backlog (docs/PROJECTS-PHASE-5.md, 5.6) --------
 
 #[tokio::test]
+#[cfg(unix)]
 async fn a_backlog_hit_is_listed_and_a_pick_up_lands_its_message_after_the_history() {
     let f = routed_fixture();
     let (_pm, eng, _review) = team(&f);
@@ -1159,6 +1169,7 @@ async fn a_backlog_hit_is_listed_and_a_pick_up_lands_its_message_after_the_histo
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn a_backlog_id_it_didnt_list_or_one_a_mate_took_meanwhile_goes_to_the_lead() {
     let f = routed_fixture();
     let (pm, eng, review) = team(&f);
@@ -1228,6 +1239,7 @@ async fn a_backlog_id_it_didnt_list_or_one_a_mate_took_meanwhile_goes_to_the_lea
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[cfg(unix)]
 async fn a_clear_for_a_sleeping_mate_wakes_it_into_the_new_session() {
     let f = routed_fixture();
     let (_pm, eng, _review) = team(&f);
@@ -1275,6 +1287,7 @@ async fn a_clear_for_a_sleeping_mate_wakes_it_into_the_new_session() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[cfg(unix)]
 async fn send_now_on_a_message_waiting_in_another_session_takes_the_mate_there() {
     let f = routed_fixture();
     let (_pm, eng, _review) = team(&f);
@@ -1317,6 +1330,7 @@ async fn send_now_on_a_message_waiting_in_another_session_takes_the_mate_there()
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn a_switch_back_while_busy_lands_in_the_route_log_with_who_got_it() {
     const BACK: &str = "the login redirect is back after the deploy";
     let f = routed_fixture();

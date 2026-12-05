@@ -441,11 +441,7 @@ impl Remote {
         }
         let tmp = self.file.with_extension("json.tmp");
         if std::fs::write(&tmp, bytes).is_ok() {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-            }
+            let _ = crate::util::restrict_to_owner(&tmp, 0o600);
             let _ = std::fs::rename(&tmp, &self.file);
         }
     }

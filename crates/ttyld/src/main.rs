@@ -89,8 +89,9 @@ fn enc(s: &str) -> String {
 }
 
 /// `ttyld mcp`: fetch the launch, then exec it with stdio untouched.
+/// Windows has no exec, so there it runs the server and exits with its
+/// code.
 async fn exec_mcp(socket: PathBuf, id: &str, profile: &str) -> anyhow::Result<()> {
-    use std::os::unix::process::CommandExt;
     let client = ttyl_client::Client::new(socket);
     let launch: ttyl_api::api::McpLaunch = client
         .get(&format!(
@@ -99,10 +100,15 @@ async fn exec_mcp(socket: PathBuf, id: &str, profile: &str) -> anyhow::Result<()
             enc(profile)
         ))
         .await?;
-    let err = std::process::Command::new(&launch.command)
-        .args(&launch.args)
-        .envs(&launch.env)
-        .exec();
+    let mut cmd = std::process::Command::new(&launch.command);
+    cmd.args(&launch.args).envs(&launch.env);
+    #[cfg(unix)]
+    let err = std::os::unix::process::CommandExt::exec(&mut cmd);
+    #[cfg(windows)]
+    let err = match cmd.status() {
+        Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+        Err(e) => e,
+    };
     anyhow::bail!("can't start {}: {err}", launch.command)
 }
 
@@ -144,7 +150,7 @@ async fn print_headers(socket: PathBuf, id: &str, profile: &str) -> anyhow::Resu
 /// `bun ttyl-<role>`.
 fn default_worker(exe_dir: Option<&Path>, role: &str, source: &str) -> Vec<String> {
     if let Some(worker) = exe_dir
-        .map(|d| d.join("ttyl-worker"))
+        .map(|d| d.join(format!("ttyl-worker{}", std::env::consts::EXE_SUFFIX)))
         .filter(|w| w.is_file())
     {
         return vec![worker.display().to_string(), role.into()];
@@ -223,6 +229,9 @@ async fn main() -> anyhow::Result<()> {
     };
     let subscription: Box<dyn Engine> = match args.engine {
         EngineKind::Sdk => sdk_engine(),
+        EngineKind::Tmux if cfg!(windows) => {
+            anyhow::bail!("--engine tmux isn't available on Windows")
+        }
         EngineKind::Tmux => Box::new(TmuxEngine {
             claude: args.claude.clone(),
             extra_args: vec![],
@@ -344,11 +353,13 @@ mod tests {
         let source = default_worker(Some(dir.path()), "sdk", "sdk-main.ts");
         assert_eq!(source[0], "bun");
         assert!(
-            source[1].ends_with("/channel/src/sdk-main.ts"),
+            Path::new(&source[1]).ends_with("channel/src/sdk-main.ts"),
             "{source:?}"
         );
 
-        let worker = dir.path().join("ttyl-worker");
+        let worker = dir
+            .path()
+            .join(format!("ttyl-worker{}", std::env::consts::EXE_SUFFIX));
         std::fs::write(&worker, "").unwrap();
         assert_eq!(
             default_worker(Some(dir.path()), "sdk", "sdk-main.ts"),

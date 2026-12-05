@@ -25,6 +25,27 @@ mod systemd;
 /// The launchd label for ttyld.
 pub const AGENT_LABEL: &str = "ai.warpy.ttyl.ttyld";
 
+/// The variable that names the home folder: `USERPROFILE` on Windows.
+pub const HOME_VAR: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+
+/// The home folder named by [`HOME_VAR`]. Without it, `/tmp`, or the temp
+/// folder on Windows.
+pub fn home() -> PathBuf {
+    std::env::var_os(HOME_VAR)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            if cfg!(windows) {
+                std::env::temp_dir()
+            } else {
+                PathBuf::from("/tmp")
+            }
+        })
+}
+
+/// What the ttyld check and install say on Windows, which has no login
+/// service for ttyld yet.
+const NO_SERVICE: &str = "Starting ttyld at login isn't available on Windows yet.";
+
 /// Where to look besides `PATH`: the native Claude Code installer, Bun's
 /// (development runs the worker on it, and `bun add -g` puts agents and
 /// MCP servers there), Homebrew on Apple silicon and Intel, then the system.
@@ -52,9 +73,7 @@ pub struct Env {
 impl Env {
     pub fn current() -> Self {
         Self {
-            home: std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("/tmp")),
+            home: home(),
             path: std::env::var_os("PATH"),
             manager: Manager::for_os(std::env::consts::OS),
         }
@@ -169,7 +188,7 @@ pub struct Output {
     pub stderr: String,
 }
 
-fn is_executable(p: &Path) -> bool {
+pub fn is_executable(p: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -547,6 +566,11 @@ impl Manager {
 /// Is the agent installed, pointing at this copy of ttyld, and loaded?
 pub fn check_agent(env: &Env, ttyld: Option<&Path>) -> Check {
     let mut c = Check::new("ttyld", State::Ok);
+    if cfg!(windows) {
+        c.state = State::Unknown;
+        c.detail = Some(NO_SERVICE.into());
+        return c;
+    }
     let Some(program) = ttyld else {
         c.state = State::Missing;
         c.detail =
@@ -608,6 +632,9 @@ pub fn install_agent(
     log: &Path,
     running: Option<u32>,
 ) -> Result<(), String> {
+    if cfg!(windows) {
+        return Err(NO_SERVICE.into());
+    }
     let file = env.manager.file(&env.home);
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -742,6 +769,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(unix)]
     fn a_ttyld_the_app_started_is_stopped_and_waited_for() {
         let mut child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
         let env = Env::current();
@@ -752,6 +780,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(3));
     }
 
+    #[cfg(unix)]
     fn exe(dir: &Path, name: &str, script: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(dir).unwrap();
@@ -770,6 +799,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn finds_tools_where_installers_put_them_even_with_a_bare_path() {
         let t = tempfile::tempdir().unwrap();
         let claude = exe(
@@ -813,6 +843,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_tool_that_fails_to_start_is_a_problem() {
         let t = tempfile::tempdir().unwrap();
         exe(&t.path().join(".local/bin"), "tmux", "exit 3");
@@ -834,6 +865,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn auth_runs_the_real_command() {
         let t = tempfile::tempdir().unwrap();
         exe(
@@ -865,6 +897,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn agent_check_spots_missing_and_stale_installs() {
         let t = tempfile::tempdir().unwrap();
         let env = env_at(t.path());
@@ -900,6 +933,7 @@ mod tests {
     /// A home with fake `systemctl` and `loginctl` that log each call to
     /// the returned file. `systemctl` succeeds, `loginctl show-user` says
     /// `linger`.
+    #[cfg(unix)]
     fn fake_systemd(home: &Path, linger: &str) -> (Env, PathBuf) {
         let calls = home.join("calls");
         let bin = home.join(".local/bin");
@@ -924,12 +958,14 @@ mod tests {
         (env, calls)
     }
 
+    #[cfg(unix)]
     fn calls(file: &Path) -> Vec<String> {
         let text = std::fs::read_to_string(file).unwrap_or_default();
         text.lines().map(str::to_owned).collect()
     }
 
     #[test]
+    #[cfg(unix)]
     fn systemd_unit_is_written_enabled_checked_and_restarted() {
         let t = tempfile::tempdir().unwrap();
         let (env, log_file) = fake_systemd(t.path(), "yes");
@@ -975,6 +1011,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn systemd_check_spots_an_older_copy_and_no_lingering() {
         let t = tempfile::tempdir().unwrap();
         let (env, log_file) = fake_systemd(t.path(), "no");
@@ -995,6 +1032,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn systemd_refusals_reach_the_person() {
         let t = tempfile::tempdir().unwrap();
         exe(

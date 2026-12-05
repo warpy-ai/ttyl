@@ -270,7 +270,7 @@ pub(crate) fn parse_source(raw: &str) -> Result<Source> {
     let home = crate::paths::home();
     let local = if let Some(rest) = s.strip_prefix("~/") {
         Some(home.join(rest))
-    } else if s.starts_with('/') {
+    } else if Path::new(s).has_root() {
         Some(PathBuf::from(s))
     } else {
         None

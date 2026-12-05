@@ -379,6 +379,9 @@ fn first_line(s: &str) -> &str {
 }
 
 #[cfg(test)]
+// Most tests here run a /bin/sh script as the quick-call worker, so on
+// Windows, where they are left out, their helpers go unused.
+#[cfg_attr(not(unix), allow(dead_code, unused_imports))]
 mod tests {
     use std::path::Path;
 
@@ -555,6 +558,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn an_answer_comes_from_what_the_mate_knows_and_its_worker_hears_nothing() {
         let tmp = tempfile::tempdir().unwrap();
         let core = core_on(
@@ -659,6 +663,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn the_prompt_stays_within_8_kb_and_keeps_the_most_useful_parts() {
         let tmp = tempfile::tempdir().unwrap();
         let core = core_on(tmp.path(), &answering("ok"));
@@ -745,6 +750,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn the_answer_is_wrapped_and_cut_to_2_kb() {
         let tmp = tempfile::tempdir().unwrap();
         let core = core_on(tmp.path(), &answering(&"a".repeat(5_000)));
@@ -763,6 +769,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn only_another_open_mate_in_the_project_that_isnt_a_helper_answers() {
         let tmp = tempfile::tempdir().unwrap();
         let core = core_on(tmp.path(), &answering("ok"));
@@ -829,6 +836,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn each_mate_consults_at_most_20_times_an_hour() {
         let tmp = tempfile::tempdir().unwrap();
         let core = core_on(tmp.path(), &answering("ok"));

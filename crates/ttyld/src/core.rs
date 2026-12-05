@@ -2123,11 +2123,9 @@ impl Core {
         let path = dir.join(&name);
         {
             use std::io::Write;
-            use std::os::unix::fs::OpenOptionsExt;
-            let mut f = std::fs::OpenOptions::new()
+            let mut f = crate::util::private_file()
                 .write(true)
                 .create_new(true)
-                .mode(0o600)
                 .open(&path)
                 .map_err(anyhow::Error::from)?;
             f.write_all(&data).map_err(anyhow::Error::from)?;
