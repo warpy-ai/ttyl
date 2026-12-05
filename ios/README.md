@@ -58,10 +58,20 @@ The phone talks to `ttyld` at `http://<mac>.<tailnet>.ts.net:37130`
 (`crates/ttyld/src/remote.rs`). Only `*.ts.net` is allowed over plain HTTP,
 and that traffic stays inside Tailscale's WireGuard tunnel.
 
+## Share to ttyl
+
+`Share/` is a share extension (`sh.ttyl.phone.share`): text, links, Safari
+pages, files and pictures shared from any app go to a workspace on the
+paired Mac, where ttyld picks the mate, or to a new mate, with an optional
+note. Pictures go as images or as the text Vision reads from them on the
+phone. It reads the pairing from the Keychain group `sh.ttyl.shared`, which
+the app moves an older pairing into on launch, so it needs a signed build:
+the unsigned CI Simulator build can't share the pairing.
+
 ## TestFlight
 
 The app is `sh.ttyl.phone` in team `4Q82Y5P7LU`, App Store Connect app
-6840314019.
+6840314019, with its share extension `sh.ttyl.phone.share` inside.
 
 - **From GitHub:** Actions › TestFlight › Run workflow (or push a tag
   `ios-v0.1.0`). It archives with the iOS 26 SDK, signed ad hoc, then signs

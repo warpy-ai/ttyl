@@ -30,6 +30,34 @@ final class ComposerTests: XCTestCase {
         XCTAssertFalse(without.contains("attachments"), without)
     }
 
+    func testAnAskAndANewMateCarryTheirAttachments() throws {
+        func json(_ m: SendMessage) throws -> String { String(decoding: try Wire.encoder().encode(m), as: UTF8.self) }
+        let file = [AttachIn(path: "/u/ci-run.log")]
+        let ask = try json(SendMessage(ask: "why does this fail?", project: 2, attachments: file))
+        XCTAssertTrue(ask.contains(#""attachments":[{"path":"\/u\/ci-run.log"}]"#), ask)
+        XCTAssertTrue(ask.contains(#""route":2"#), ask)
+        let new = try json(SendMessage(newMate: "", workspace: 2, model: "codex", attachments: file))
+        XCTAssertTrue(new.contains(#""attachments":[{"path":"\/u\/ci-run.log"}]"#), new)
+        XCTAssertTrue(new.contains(#""new_model":"codex""#), new)
+        XCTAssertFalse(try json(SendMessage(ask: "hi", project: 2)).contains("attachments"))
+        XCTAssertFalse(try json(SendMessage(newMate: "hi", workspace: nil, model: nil)).contains("attachments"))
+    }
+
+    func testReadsTheCommandBeingTyped() {
+        XCTAssertEqual(SlashCommands.typed("/"), "")
+        XCTAssertEqual(SlashCommands.typed("/go"), "go")
+        XCTAssertNil(SlashCommands.typed("/goal ship it"))
+        XCTAssertNil(SlashCommands.typed("fix /goal"))
+        XCTAssertNil(SlashCommands.typed(""))
+    }
+
+    func testPutsACommandAtTheHeadOfTheDraft() {
+        XCTAssertEqual(SlashCommands.insert("goal", into: ""), "/goal ")
+        XCTAssertEqual(SlashCommands.insert("goal", into: "/go"), "/goal ")
+        XCTAssertEqual(SlashCommands.insert("goal", into: "/review 12"), "/goal 12")
+        XCTAssertEqual(SlashCommands.insert("review", into: "  make CI green"), "/review make CI green")
+    }
+
     func testOffersSlashCommandsLikeTheMac() {
         XCTAssertEqual(SlashCommands.offered([]), ["goal", "compact", "context"])
         XCTAssertEqual(SlashCommands.offered(["zeta", "compact", "model", "clear", "plug:x", "goal", "alpha"]),
