@@ -41,6 +41,16 @@
         }
       }
     },
+    "1 idle": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 ocioso"
+          }
+        }
+      }
+    },
     "1 mate working": {
       "localizations": {
         "pt-BR": {
@@ -77,6 +87,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 resposta"
+          }
+        }
+      }
+    },
+    "1 stalled": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 travado"
           }
         }
       }
@@ -271,16 +291,6 @@
         }
       }
     },
-    "Ask": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pergunta"
-          }
-        }
-      }
-    },
     "Ask a quick side question without changing the task": {
       "localizations": {
         "pt-BR": {
@@ -327,16 +337,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Perguntar a {project} e acompanhar"
-          }
-        }
-      }
-    },
-    "Ask {project}…": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Perguntar a {project}…"
           }
         }
       }
@@ -597,16 +597,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Não deu pra ler essa foto."
-          }
-        }
-      }
-    },
-    "Crashed": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Falhou"
           }
         }
       }
@@ -911,16 +901,6 @@
         }
       }
     },
-    "Go through {n}": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Revisar {n}"
-          }
-        }
-      }
-    },
     "Graphite": {
       "localizations": {
         "pt-BR": {
@@ -947,16 +927,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Os halos respiram e giram. Desliga com Reduzir Movimento."
-          }
-        }
-      }
-    },
-    "Held": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Na espera"
           }
         }
       }
@@ -1161,6 +1131,26 @@
         }
       }
     },
+    "Message {project} or start a mate…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mensagem pro {project} ou um parça novo…"
+          }
+        }
+      }
+    },
+    "Message {project}…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mensagem pro {project}…"
+          }
+        }
+      }
+    },
     "Model": {
       "localizations": {
         "pt-BR": {
@@ -1221,12 +1211,12 @@
         }
       }
     },
-    "New workspace {n}": {
+    "New workspace": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Novo workspace {n}"
+            "value": "Novo workspace"
           }
         }
       }
@@ -1237,6 +1227,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nenhum parça aqui ainda."
+          }
+        }
+      }
+    },
+    "No mates in {workspace} yet: starts the first one.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{workspace} ainda não tem parças: começa o primeiro."
           }
         }
       }
@@ -1257,6 +1257,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sem mais perguntas"
+          }
+        }
+      }
+    },
+    "No output for {time}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem saída há {time}"
           }
         }
       }
@@ -1397,16 +1407,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "No Mac, abra Ajustes › Celular"
-          }
-        }
-      }
-    },
-    "Open": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abrir"
           }
         }
       }
@@ -1751,16 +1751,6 @@
         }
       }
     },
-    "Reply": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Resposta"
-          }
-        }
-      }
-    },
     "Reply to {name}": {
       "localizations": {
         "pt-BR": {
@@ -1881,6 +1871,16 @@
         }
       }
     },
+    "Routes to the {workspace} mate that fits.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vai pro parça de {workspace} que combina."
+          }
+        }
+      }
+    },
     "Runs": {
       "localizations": {
         "pt-BR": {
@@ -1957,6 +1957,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Enviar agora"
+          }
+        }
+      }
+    },
+    "Send to": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar para"
           }
         }
       }
@@ -2127,6 +2137,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pula os testes de integração, eles precisam do Docker"
+          }
+        }
+      }
+    },
+    "Skips routing: starts a new mate in a new workspace.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem encaminhar: começa um parça novo num workspace novo."
+          }
+        }
+      }
+    },
+    "Skips routing: starts a new mate in {workspace}.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem encaminhar: começa um parça novo em {workspace}."
           }
         }
       }
@@ -2801,16 +2831,6 @@
         }
       }
     },
-    "Working": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trabalhando"
-          }
-        }
-      }
-    },
     "Working…": {
       "localizations": {
         "pt-BR": {
@@ -3221,16 +3241,6 @@
         }
       }
     },
-    "new": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "novo"
-          }
-        }
-      }
-    },
     "new mate": {
       "localizations": {
         "pt-BR": {
@@ -3611,16 +3621,6 @@
         }
       }
     },
-    "workspace": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "workspace"
-          }
-        }
-      }
-    },
     "workspace {n}": {
       "localizations": {
         "pt-BR": {
@@ -3801,6 +3801,16 @@
         }
       }
     },
+    "{n} idle": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} ociosos"
+          }
+        }
+      }
+    },
     "{n} mates working": {
       "localizations": {
         "pt-BR": {
@@ -3821,6 +3831,16 @@
         }
       }
     },
+    "{n} new": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} novos"
+          }
+        }
+      }
+    },
     "{n} open comments": {
       "localizations": {
         "pt-BR": {
@@ -3837,6 +3857,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "{n} respostas"
+          }
+        }
+      }
+    },
+    "{n} stalled": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} travados"
           }
         }
       }

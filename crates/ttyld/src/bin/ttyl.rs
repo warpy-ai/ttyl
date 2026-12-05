@@ -147,6 +147,12 @@ enum Cmd {
     /// Check what ttyl needs: Claude Code, the background service and
     /// Claude Code's sign-in.
     Doctor,
+    /// The background service that keeps ttyld running (a launch agent on
+    /// macOS, a systemd user unit on Linux): `install` or `status`.
+    Service {
+        #[command(subcommand)]
+        cmd: ServiceCmd,
+    },
     /// The coding team (pm, eng, review): status, or
     /// `setup`/`runs`/`merges`/`merge`/`decline`.
     Team {
@@ -208,6 +214,15 @@ enum TermCmd {
     },
     /// Close a terminal and stop its program.
     Close { id: String },
+}
+
+#[derive(Debug, Subcommand)]
+enum ServiceCmd {
+    /// Start ttyld at login (at boot on Linux) and restart it when it
+    /// fails. Takes over from a ttyld you started by hand.
+    Install,
+    /// Whether it's installed, runs this ttyld, and is up.
+    Status,
 }
 
 #[derive(Debug, Subcommand)]
@@ -736,6 +751,12 @@ async fn main() -> anyhow::Result<()> {
         );
         std::process::exit(2);
     }
+    // The service serves the default socket; a ttyl pointed elsewhere
+    // talks to a ttyld of its own (a dev or throwaway copy).
+    let own_socket = cli
+        .socket
+        .as_ref()
+        .is_some_and(|s| *s != paths::socket_path());
     let client = Client::new(cli.socket.unwrap_or_else(paths::socket_path));
     match cli.cmd {
         Cmd::Handoff { to, task, context } => {
@@ -771,6 +792,7 @@ async fn main() -> anyhow::Result<()> {
             shell_tool("show_box", args).await
         }
         Cmd::Doctor => doctor(&client).await,
+        Cmd::Service { cmd } => service(&client, cmd, own_socket).await?,
         Cmd::Mcp { allow_approvals } => {
             ttyld::mcp::serve_stdio(ttyld::mcp::Server::new(client, allow_approvals)).await?
         }
@@ -1167,8 +1189,11 @@ async fn main() -> anyhow::Result<()> {
                     started.auth_url
                 ),
             }
-            if cfg!(target_os = "macos") {
-                let _ = std::process::Command::new("open")
+            let desktop = ["DISPLAY", "WAYLAND_DISPLAY"]
+                .iter()
+                .any(|v| std::env::var_os(v).is_some());
+            if let Some(opener) = url_opener(std::env::consts::OS, desktop) {
+                let _ = std::process::Command::new(opener)
                     .arg(&started.auth_url)
                     .spawn();
             }
@@ -1315,6 +1340,7 @@ async fn main() -> anyhow::Result<()> {
                         action: MergeAction::Merge,
                         note: None,
                         scope: None,
+                        method: None,
                     },
                 )
                 .await?;
@@ -1331,6 +1357,7 @@ async fn main() -> anyhow::Result<()> {
                         action: MergeAction::Decline,
                         note: Some(note).filter(|n| !n.trim().is_empty()),
                         scope: None,
+                        method: None,
                     },
                 )
                 .await?;
@@ -1565,12 +1592,6 @@ async fn answer(client: &Client, id: &str, behavior: Behavior) -> anyhow::Result
 async fn doctor(client: &Client) {
     use ttyl_setup::{Env, State};
     let env = Env::current();
-    let mark = |s: State| match s {
-        State::Ok => "ok  ",
-        State::Missing => "miss",
-        State::Problem => "warn",
-        State::Unknown => "??  ",
-    };
     for c in ttyl_setup::check_tools(&env) {
         let what = c.version.or(c.path).or(c.detail).unwrap_or_default();
         println!("{}  {:<8} {what}", mark(c.state), c.id);
@@ -1578,17 +1599,7 @@ async fn doctor(client: &Client) {
             println!("           fix: {fix}");
         }
     }
-    let beside = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(|d| d.to_path_buf()));
-    let ttyld = ttyl_setup::find_ttyld(&env, beside.as_deref());
-    let agent = ttyl_setup::check_agent(&env, ttyld.as_deref());
-    println!(
-        "{}  {:<8} {}",
-        mark(agent.state),
-        "service",
-        agent.detail.unwrap_or_else(|| "starts at login".into())
-    );
+    print_service(&env, local_ttyld(&env).as_deref());
     let up = client
         .raw(Method::GET, "/v1/health", None::<&()>)
         .await
@@ -1613,6 +1624,79 @@ async fn doctor(client: &Client) {
     if auth.state == State::Missing && env.find("claude").is_some() {
         println!("           fix: {}", ttyl_setup::SIGN_IN_COMMAND);
     }
+}
+
+/// What opens a URL in the person's browser: `open` on macOS, `xdg-open`
+/// in a Linux desktop session. Over SSH there is no browser to open, and
+/// xdg-open would start a text one in this terminal, so the printed URL
+/// is the way.
+fn url_opener(os: &str, desktop: bool) -> Option<&'static str> {
+    match os {
+        "macos" => Some("open"),
+        "linux" if desktop => Some("xdg-open"),
+        _ => None,
+    }
+}
+
+fn mark(s: ttyl_setup::State) -> &'static str {
+    use ttyl_setup::State;
+    match s {
+        State::Ok => "ok  ",
+        State::Missing => "miss",
+        State::Problem => "warn",
+        State::Unknown => "??  ",
+    }
+}
+
+/// This ttyl's ttyld: `TTYLD_BIN`, the one beside ttyl, else the search
+/// path.
+fn local_ttyld(env: &ttyl_setup::Env) -> Option<PathBuf> {
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|d| d.to_path_buf()));
+    ttyl_setup::find_ttyld(env, beside.as_deref())
+}
+
+/// The `service` row of `ttyl doctor` and `ttyl service`.
+fn print_service(env: &ttyl_setup::Env, ttyld: Option<&std::path::Path>) {
+    let agent = ttyl_setup::check_agent(env, ttyld);
+    let ok = match env.manager {
+        ttyl_setup::Manager::Launchd => "starts at login",
+        ttyl_setup::Manager::Systemd => "starts at boot",
+    };
+    println!(
+        "{}  {:<8} {}",
+        mark(agent.state),
+        "service",
+        agent.detail.as_deref().unwrap_or(ok)
+    );
+}
+
+/// `ttyl service install|status`.
+async fn service(client: &Client, cmd: ServiceCmd, own_socket: bool) -> anyhow::Result<()> {
+    let env = ttyl_setup::Env::current();
+    let ttyld = local_ttyld(&env);
+    if let ServiceCmd::Install = cmd {
+        anyhow::ensure!(
+            !own_socket,
+            "this ttyl talks to its own ttyld (TTYL_SOCKET), not the service"
+        );
+        let Some(bin) = ttyld.as_deref() else {
+            anyhow::bail!("no ttyld beside ttyl or on PATH; set TTYLD_BIN to one");
+        };
+        // A ttyld started by hand holds the socket; the service takes over.
+        let running = client
+            .get::<serde_json::Value>("/v1/version")
+            .await
+            .ok()
+            .and_then(|v| v["pid"].as_u64())
+            .and_then(|p| u32::try_from(p).ok());
+        let log = paths::data_dir().join("ttyld.log");
+        ttyl_setup::install_agent(&env, bin, &log, running).map_err(anyhow::Error::msg)?;
+        println!("Installed {}", env.manager.file(&env.home).display());
+    }
+    print_service(&env, ttyld.as_deref());
+    Ok(())
 }
 
 /// `5h 72% · 7d 40%`, and when work can go again if a limit is hit.
@@ -1681,7 +1765,7 @@ async fn shell_tool(tool: &str, args: serde_json::Value) {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_mate_shell_cmd, parse_mentions, Cli};
+    use super::{is_mate_shell_cmd, parse_mentions, url_opener, Cli, Cmd, ServiceCmd};
     use clap::Parser;
 
     #[test]
@@ -1691,6 +1775,26 @@ mod tests {
             (vec!["2".into(), "research".into()], "hi there".into())
         );
         assert_eq!(parse_mentions("hello @2"), (vec![], "hello @2".into()));
+    }
+
+    #[test]
+    fn opens_the_browser_only_where_there_is_one() {
+        assert_eq!(url_opener("macos", false), Some("open"));
+        assert_eq!(url_opener("linux", true), Some("xdg-open"));
+        assert_eq!(url_opener("linux", false), None);
+        assert_eq!(url_opener("windows", true), None);
+    }
+
+    #[test]
+    fn service_install_is_an_owner_command() {
+        let cmd = Cli::parse_from(["ttyl", "service", "install"]).cmd;
+        assert!(matches!(
+            cmd,
+            Cmd::Service {
+                cmd: ServiceCmd::Install
+            }
+        ));
+        assert!(!is_mate_shell_cmd(&cmd));
     }
 
     #[test]

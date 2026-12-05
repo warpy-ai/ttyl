@@ -317,8 +317,8 @@ struct StaleEdit: View {
                 .fixedSize(horizontal: false, vertical: true)
             ArtifactChangesView(id: view.id, from: base, to: latest)
                 .frame(height: 150)
-                .background(Theme.bg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(Theme.bg, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
             if let error = ready?.error {
                 Text(verbatim: error).font(.system(size: 13)).foregroundStyle(Theme.errorText)
             }
@@ -349,8 +349,8 @@ struct StaleEdit: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.ask.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.ask.opacity(0.35)))
+        .background(Theme.ask.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).stroke(Theme.ask.opacity(0.35)))
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .accessibilityElement(children: .contain)

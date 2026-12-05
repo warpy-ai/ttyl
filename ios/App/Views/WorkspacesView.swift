@@ -33,7 +33,7 @@ struct WorkspacesView: View {
                     }
                 }
                 .padding([.horizontal, .top], 16)
-                .padding(.bottom, 96)
+                .padding(.bottom, HomeBar.clearance)
             }
         }
         .background(Theme.bg)

@@ -50,7 +50,7 @@ describe('a card leaves the input bar alone while you type', () => {
     await m.press(m.field, 'Enter')
     expect(m.calls).toEqual([])
     await m.press(document.body, 'Enter')
-    expect(m.calls).toEqual(['POST /v1/merges/g1 {"action":"merge"}'])
+    expect(m.calls).toEqual(['POST /v1/merges/g1 {"action":"merge","method":"merge"}'])
     await m.unmount()
 
     const { MemoryPassCard } = await import('../components/MemoryPass.tsx')

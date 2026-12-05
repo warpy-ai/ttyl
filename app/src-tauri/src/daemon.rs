@@ -14,6 +14,7 @@ use ttyl_api::Status;
 use ttyl_client::{Client, Method};
 use ttyl_desk::alerts::AlertKind;
 
+use crate::platform::{self, Open};
 use crate::{alerts, speech, windows};
 
 /// The app's own data folder; `TTYL_APP_DATA_DIR` moves it, so a dev copy
@@ -187,12 +188,11 @@ fn open_copy(bytes: &[u8], name: &str, fallback: &str, reveal: bool) -> Result<(
     if !path.exists() {
         std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     }
-    let mut cmd = std::process::Command::new("open");
-    if reveal {
-        cmd.arg("-R");
-    }
-    cmd.arg(&path).spawn().map_err(|e| e.to_string())?;
-    Ok(())
+    platform::open(if reveal {
+        Open::Reveal(&path)
+    } else {
+        Open::Item(path.as_os_str())
+    })
 }
 
 pub async fn artifact_raw(daemon: &Daemon, id: &str, version: u32) -> Result<Vec<u8>, String> {
@@ -237,7 +237,7 @@ pub async fn artifact_file(
 ) -> Result<bool, String> {
     let bytes = artifact_raw(&daemon, &id, version).await?;
     match action.as_str() {
-        "copy" => crate::folders::pbcopy(&bytes)?,
+        "copy" => platform::copy(&bytes)?,
         "open" | "reveal" => open_copy(&bytes, &name, &id, action == "reveal")?,
         "save" => {
             use tauri_plugin_dialog::DialogExt;
@@ -265,11 +265,7 @@ pub fn open_url(url: String) -> Result<(), String> {
     if !url.starts_with("https://") || url.chars().any(|c| c.is_control() || c == ' ') {
         return Err("only https links open from ttyl".into());
     }
-    std::process::Command::new("open")
-        .arg(&url)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    platform::open(Open::Item(url.as_ref()))
 }
 
 /// Opens the mate's session in Terminal, so the owner can accept the
@@ -289,19 +285,7 @@ pub async fn open_terminal(
         .await
         .map_err(|e| e.to_string())?;
     let command = a.command.ok_or("this mate has no terminal")?;
-    // The command comes from ttyld (`tmux attach -t ttyl-<id>`); quote it
-    // for AppleScript anyway.
-    let escaped = command.replace('\\', "\\\\").replace('"', "\\\"");
-    std::process::Command::new("osascript")
-        .args([
-            "-e",
-            &format!("tell application \"Terminal\" to do script \"{escaped}\""),
-            "-e",
-            "tell application \"Terminal\" to activate",
-        ])
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    platform::run_in_terminal(&command)
 }
 
 /// Opens a mate's folder (its worktrees) in Finder, or with `editor` its
@@ -325,20 +309,11 @@ pub async fn open_mate_folder(
         .map_err(|e| e.to_string())?;
     let file = set.editor_file.filter(|_| editor);
     if let Some(f) = &file {
-        let ok = std::process::Command::new("open")
-            .arg(f)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        if ok {
+        if platform::open_and_wait(Open::Item(f.as_ref())).is_ok() {
             return Ok(());
         }
     }
-    std::process::Command::new("open")
-        .arg(&set.root)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    platform::open(Open::Item(set.root.as_ref()))
 }
 
 /// Opens a memory folder in Finder: the mate's own with `mate`, else
@@ -360,11 +335,7 @@ pub async fn open_memory(
         (None, None) => return Err("which memory: a mate or a workspace?".into()),
     };
     let folder: Folder = daemon.client.get(&route).await.map_err(|e| e.to_string())?;
-    std::process::Command::new("open")
-        .arg(&folder.path)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    platform::open(Open::Item(folder.path.as_ref()))
 }
 
 /// Starts ttyld if nothing answers on the socket, and replaces one that is
