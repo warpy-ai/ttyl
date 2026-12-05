@@ -76,8 +76,10 @@ export function closeDangling(src: string): string {
 // A line of raw HTML: an open or close tag, a comment, a declaration. An
 // autolink like <https://x.dev> or <a@b.dev> is not one.
 const HTML_LINE = /^ {0,3}<(?:\/?[A-Za-z][A-Za-z0-9-]*(?:[\s/>]|$)|!--|![A-Za-z]|\?)/
-// A line that may start a link definition; marked's lexer decides whether it does.
-const MAYBE_DEF = /^(?:[ \t]*>)*[ \t]*\[[^\]\n]+\]:/m
+// Where a link definition may start: a line's first "[", after any quote and
+// list markers, then a label (escapes and line breaks too, up to CommonMark's
+// 999 characters) and "]:". marked's lexer decides which are.
+const MAYBE_DEF = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+[ \t>]*)*\[(?:[^\]\\]|\\.){1,999}\]:/m
 // A backtick fence's info string has no backtick, so "```a``` b" is a code span.
 const FENCE = /^ {0,3}(`{3,}(?![^`\n]*`)|~{3,})/
 // After a blank line these still belong to the block before: indented lines and list items.
@@ -91,11 +93,11 @@ export interface StreamPieces {
 }
 
 // The definitions marked reads in a piece. A finished piece never changes,
-// so it's lexed once; only the last one is again as it grows.
+// so it's lexed once and kept; the last one is still growing, so it isn't.
 const pieceDefs = new Map<string, string[]>()
-function defsIn(piece: string): string[] {
+function defsIn(piece: string, done: boolean): string[] {
   if (!MAYBE_DEF.test(piece)) return []
-  let found = pieceDefs.get(piece)
+  let found = done ? pieceDefs.get(piece) : undefined
   if (!found) {
     const out: string[] = []
     const walk = (tokens: readonly Token[]) => {
@@ -107,8 +109,10 @@ function defsIn(piece: string): string[] {
     }
     walk(marked.lexer(piece))
     found = out
-    if (pieceDefs.size > 500) pieceDefs.clear()
-    pieceDefs.set(piece, found)
+    if (done) {
+      if (pieceDefs.size > 500) pieceDefs.clear()
+      pieceDefs.set(piece, found)
+    }
   }
   return found
 }
@@ -148,7 +152,7 @@ export function streamBlocks(src: string): StreamPieces {
     at += line.length + 1
   }
   pieces.push(text.slice(start))
-  const defs = pieces.flatMap(defsIn)
+  const defs = pieces.flatMap((p, i) => defsIn(p, i < pieces.length - 1))
   return { pieces, defs: defs.length ? `${defs.join('\n\n')}\n\n` : '' }
 }
 

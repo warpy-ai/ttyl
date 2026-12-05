@@ -207,6 +207,9 @@ test('the pieces render as the whole does', () => {
     'Use [a].\n\npara\n[a]: https://x.dev\n\n> quote\n> [a]: https://y.dev\n\nend',
     'Use [a].\n\nmore\n\n<div>\n[a]: https://x.dev\n</div>',
     'Use [a] and [b].\n\n- item\n\n  [b]: https://b.dev\n\ntext\n\n[a]:\n  https://x.dev "T"',
+    // definitions in a list item, after an escaped bracket, or with a label over two lines
+    'Use [a], [b] and [c].\n\nmore\n\n- [a]: https://a.dev\n\n1. [b]: https://b.dev\n\n> - [c]: https://c.dev',
+    'Use [a\\]b] and [c d].\n\nmore\n\n[a\\]b]: https://x.dev\n\n[c\nd]: https://y.dev',
   ]
   for (const md of samples) {
     const { pieces, defs } = streamBlocks(md)

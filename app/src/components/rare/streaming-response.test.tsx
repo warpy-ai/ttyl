@@ -6,14 +6,16 @@ import { StreamingResponse } from './streaming-response.tsx'
 
 // A reply as it streams in: what develops in word by word, and what stays put.
 
-/** The words that developed in (a Word's blur-in), in order. */
-let developed: string[] = []
+// The words that developed in (a Word's blur-in), in order. A code line can
+// mount half shown and fill in, so each is read once the reply is done.
+let developing: Element[] = []
+const developed = () => developing.map((el) => el.textContent ?? '')
 
 beforeAll(() => {
   GlobalRegistrator.register()
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   Element.prototype.animate = function (this: Element, keyframes: Keyframe[]) {
-    if (keyframes?.[0] && 'filter' in keyframes[0]) developed.push(this.textContent ?? '')
+    if (keyframes?.[0] && 'filter' in keyframes[0]) developing.push(this)
     return { cancel() {}, effect: null } as unknown as Animation
   } as Element['animate']
 })
@@ -22,7 +24,7 @@ afterAll(() => GlobalRegistrator.unregister())
 let host: HTMLElement
 let root: Root
 beforeEach(() => {
-  developed = []
+  developing = []
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
@@ -49,7 +51,7 @@ const HISTORY = '## Step 1\n\nThe resolver waits for workspaces.\n\n- first poin
 test('history shows at once', async () => {
   await show(reply(HISTORY + 'Closing words.'))
   await drain()
-  expect(developed).toEqual([])
+  expect(developed()).toEqual([])
   expect(host.querySelector('h2')?.textContent).toBe('Step 1')
 })
 
@@ -58,7 +60,7 @@ test('only the words that arrive develop in', async () => {
   await drain()
   await show(reply(HISTORY + 'Closing words. Three more here.'))
   await drain()
-  expect(developed).toEqual(['Three', 'more', 'here.'])
+  expect(developed()).toEqual(['Three', 'more', 'here.'])
 })
 
 test('finished pieces keep their nodes as the reply grows', async () => {
@@ -76,7 +78,7 @@ test('finished pieces keep their nodes as the reply grows', async () => {
   expect(item.isConnected && host.querySelector('li') === item).toBe(true)
   expect(host.querySelectorAll('h2').length).toBe(2)
   // nothing that was there developed in again
-  expect(developed).toEqual(['A', 'new', 'paragraph.', 'Step', '2', 'another', 'list', 'bun test', 'End.'])
+  expect(developed()).toEqual(['A', 'new', 'paragraph.', 'Step', '2', 'another', 'list', 'bun test', 'End.'])
 })
 
 test('a link definition that arrives late links the pieces above without replaying them', async () => {
@@ -86,7 +88,7 @@ test('a link definition that arrives late links the pieces above without replayi
   await show(reply('Text [a] here\n\nmore words\n\n[a]: https://x.dev'))
   await drain()
   expect(host.querySelector('.md-link')?.textContent).toBe('a')
-  for (const w of ['Text', 'here', 'more', 'words']) expect(developed).not.toContain(w)
+  for (const w of ['Text', 'here', 'more', 'words']) expect(developed()).not.toContain(w)
 })
 
 test('raw HTML that arrives keeps the pieces above', async () => {
@@ -97,7 +99,7 @@ test('raw HTML that arrives keeps the pieces above', async () => {
   await drain()
   expect(host.querySelector('p')).toBe(first)
   expect(host.querySelector('details summary')?.textContent).toBe('More')
-  for (const w of ['First', 'part.', 'Second']) expect(developed).not.toContain(w)
+  for (const w of ['First', 'part.', 'Second']) expect(developed()).not.toContain(w)
 })
 
 test('a footnote streamed in shows once, like any paragraph', async () => {
