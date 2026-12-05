@@ -146,7 +146,7 @@ export function ApprovalCard({
   )
 }
 
-const Message = memo(function Message({
+export const Message = memo(function Message({
   m,
   prev,
   onFile,
@@ -158,7 +158,8 @@ const Message = memo(function Message({
   asked,
   queued,
   bridge,
-  refs,
+  refs: stableRefs,
+  refsKey,
   turn,
   latest,
   grants,
@@ -207,6 +208,10 @@ const Message = memo(function Message({
   const worked = asked ? workedFor(m, asked) : null
   const steps = turn?.entries.length ?? 0
   const [unfolded, setUnfolded] = useState(false)
+  // `refs` keeps one identity; this one changes with what it resolves to,
+  // so the reply's finished pieces render their links again.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const refs = useMemo<Refs>(() => ({ ...stableRefs }), [stableRefs, refsKey])
   return (
     <>
       {gap && <div className="msg system">{time}</div>}

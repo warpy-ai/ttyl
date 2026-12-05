@@ -151,18 +151,28 @@ test('#N in bold, lists and ranges link; in code it stays code', () => {
 })
 
 test('a streaming reply splits at blank lines that close every block', () => {
-  expect(streamBlocks('one\n\ntwo\nmore\n\n# three')).toEqual(['one\n\n', 'two\nmore\n\n', '# three'])
+  const cut = (md: string) => streamBlocks(md).pieces
+  expect(cut('one\n\ntwo\nmore\n\n# three')).toEqual(['one\n\n', 'two\nmore\n\n', '# three'])
   // a list and an item's indented lines stay together across blank lines
-  expect(streamBlocks('- a\n\n- b\n\n  b2\n\nafter')).toEqual(['- a\n\n- b\n\n  b2\n\n', 'after'])
+  expect(cut('- a\n\n- b\n\n  b2\n\nafter')).toEqual(['- a\n\n- b\n\n  b2\n\n', 'after'])
   // a fence is one piece, blank lines and all
-  expect(streamBlocks('x\n\n```ts\na\n\nb\n```\n\ny')).toEqual(['x\n\n', '```ts\na\n\nb\n```\n\n', 'y'])
+  expect(cut('x\n\n```ts\na\n\nb\n```\n\ny')).toEqual(['x\n\n', '```ts\na\n\nb\n```\n\n', 'y'])
   // an open fence keeps everything after it
-  expect(streamBlocks('x\n\n~~~\na\n\n# not a heading')).toEqual(['x\n\n', '~~~\na\n\n# not a heading'])
+  expect(streamBlocks('x\n\n~~~\na\n\n# not a heading')).toEqual({ pieces: ['x\n\n', '~~~\na\n\n# not a heading'], defs: '', inFence: true })
   // "```a``` b" is a code span, not a fence
-  expect(streamBlocks('```a``` b\n\nc')).toEqual(['```a``` b\n\n', 'c'])
-  // link definitions and raw HTML can tie blocks together
-  expect(streamBlocks('see [a]\n\n[a]: https://x.dev')).toBeNull()
-  expect(streamBlocks('<details>\n\nbody\n\n</details>')).toBeNull()
+  expect(cut('```a``` b\n\nc')).toEqual(['```a``` b\n\n', 'c'])
+  // raw HTML can close blocks later, so from it on the rest is one piece
+  expect(cut('a\n\n<details>\n\nbody\n\n</details>\n\nafter')).toEqual(['a\n\n', '<details>\n\nbody\n\n</details>\n\nafter'])
+  // an autolink at the start of a line is not HTML
+  expect(cut('a\n\n<https://x.dev>\n\nb')).toEqual(['a\n\n', '<https://x.dev>\n\n', 'b'])
+})
+
+test('link definitions go with every piece, from a blockquote too', () => {
+  expect(streamBlocks('see [a]\n\n[a]: https://x.dev').defs).toBe('\n\n[a]: https://x.dev')
+  expect(streamBlocks('see [a]\n\n> [a]: http://x.dev').defs).toBe('\n\n[a]: http://x.dev')
+  expect(streamBlocks('```\n[a]: not-a-def\n```').defs).toBe('')
+  const { pieces, defs } = streamBlocks('Text [a] here\n\nmore words\n\n[a]: https://x.dev')
+  expect(toHtml(pieces[0]!, false, defs)).toContain('<a href="https://x.dev">a</a>')
 })
 
 test('the pieces render as the whole does', () => {
@@ -172,12 +182,14 @@ test('the pieces render as the whole does', () => {
     '1. a\n\n2. b\n\n   more of b\n\n3. c\n\ntext',
     '> quote\n\n> another\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n---\n\nTitle\n===\n\n    indented code\n\n    more',
     '- [x] done\n- [ ] open\n\n> [!NOTE]\n> a note\n\n~~old~~ *new*',
+    'Use [the docs][d] here.\n\nAnd [again][d].\n\n[d]: https://x.dev/docs "Docs"',
+    'Intro.\n\n<details>\n<summary>More</summary>\n\nHidden **text**.\n\n</details>\n\nAfter.',
   ]
   for (const md of samples) {
-    const pieces = streamBlocks(md)!
+    const { pieces, defs } = streamBlocks(md)
     expect(pieces.length).toBeGreaterThan(1)
     expect(pieces.join('')).toBe(md)
-    expect(flat(pieces.map((p) => toHtml(p)).join(''))).toBe(flat(toHtml(md)))
+    expect(flat(pieces.map((p) => toHtml(p, false, defs)).join(''))).toBe(flat(toHtml(md)))
   }
 })
 

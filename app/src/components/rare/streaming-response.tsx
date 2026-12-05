@@ -200,8 +200,8 @@ const ALERT_ICON: Record<AlertKind, React.ComponentType<{ className?: string }>>
 }
 
 /** The tree to render, with a caret marker after its last word while streaming. */
-function buildTree(text: string, html: string | undefined, streaming: boolean, caret: boolean): HTMLElement {
-    const root = parseHtml(html ?? toHtml(text, streaming))
+function buildTree(text: string, html: string | undefined, streaming: boolean, caret: boolean, defs = ''): HTMLElement {
+    const root = parseHtml(html ?? toHtml(text, streaming, defs))
     if (caret) {
         const doc = root.ownerDocument
         const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT)
@@ -472,6 +472,8 @@ function renderTree(root: HTMLElement, ctx: Ctx, final: boolean, run: number): R
 
 type BlockProps = {
     text: string
+    /** The reply's link definitions, which any piece may use. */
+    defs: string
     /** The last piece, still growing: what's open in it closes at its end. */
     open: boolean
     final: boolean
@@ -490,11 +492,11 @@ type BlockProps = {
 // does again as the reply grows, and a long reply costs a frame what a
 // short one does.
 const Block = React.memo(
-    function Block({ text, open, final, caret, history, reduced, ink, renderCode, refs, autoCode }: BlockProps) {
+    function Block({ text, defs, open, final, caret, history, reduced, ink, renderCode, refs, autoCode }: BlockProps) {
         // how many words it had when it mounted, if they were history
         const base = useRef<number | null>(null)
         const withCaret = !!caret
-        const tree = useMemo(() => buildTree(text, undefined, open, withCaret), [text, open, withCaret])
+        const tree = useMemo(() => buildTree(text, undefined, open, withCaret, defs), [text, defs, open, withCaret])
         const from = reduced ? Infinity : (base.current ?? (history ? Infinity : 0))
         const ctx: Ctx = { i: 0, from, ink, caret, renderCode, refs, scan: true, autoCode }
         const content = renderTree(tree, ctx, final, 0)
@@ -504,6 +506,7 @@ const Block = React.memo(
     // `history` only counts on mount; the caret, only whether there is one
     (a, b) =>
         a.text === b.text &&
+        a.defs === b.defs &&
         a.open === b.open &&
         a.final === b.final &&
         !!a.caret === !!b.caret &&
@@ -672,6 +675,8 @@ function StreamingResponse({
     const [shown, setShown] = useState(initial)
     // Words on screen at the first render are history and show at once.
     const mounted = useRef(false)
+    // How many pieces were finished then (streamBlocks).
+    const settledAtMount = useRef<number | null>(null)
     const count = useRef(wordEnds(text.slice(0, initial), true).length)
     const wait = useRef(0)
     const [run, setRun] = useState(0)
@@ -728,19 +733,26 @@ function StreamingResponse({
     // when what it reads changes, not on every render of the box around it.
     const tree = useMemo(() => (html ? buildTree(text, html, false, false) : null), [text, html])
     // Markdown goes piece by piece, so only the last piece parses again as it grows.
-    const pieces = useMemo(() => (html ? [] : (streamBlocks(visible) ?? [visible])), [html, visible])
+    const split = useMemo(() => (html ? null : streamBlocks(visible)), [html, visible])
     let content: React.ReactNode[]
     if (tree) {
         const ctx: Ctx = { i: 0, from: reduced || !run ? Infinity : 0, ink, caret, renderCode, refs, scan: false, autoCode }
         content = renderTree(tree, ctx, !streaming, run)
     } else {
         const history = !mounted.current
-        content = pieces.map((piece, n) => {
-            const last = n === pieces.length - 1
+        const { pieces, defs, inFence } = split!
+        // The pieces finished at the first render never change, so they
+        // render as one: history parses about as dear as it did whole.
+        settledAtMount.current ??= history ? pieces.length - 1 : 0
+        const joined = run ? 0 : Math.min(settledAtMount.current, pieces.length - 1)
+        const parts = joined > 0 ? [pieces.slice(0, joined).join(''), ...pieces.slice(joined)] : pieces
+        content = parts.map((piece, n) => {
+            const last = n === parts.length - 1
             return (
                 <Block
-                    key={`p${run}-${n}`}
+                    key={joined > 0 && n === 0 ? `h${run}` : `p${run}-${n + (joined > 0 ? joined - 1 : 0)}`}
                     text={piece}
+                    defs={last && inFence ? '' : defs}
                     open={last && !settled}
                     final={!streaming}
                     caret={last ? caret : null}

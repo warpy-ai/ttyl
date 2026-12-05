@@ -73,50 +73,70 @@ export function closeDangling(src: string): string {
   return tail && !/\s$/.test(src) ? src + tail : src
 }
 
-// Link definitions and raw HTML can tie blocks across blank lines.
-const SPANS_BLOCKS = /^ {0,3}(?:\[[^\]\n]+\]:|<[A-Za-z!?/])/m
+// A line of raw HTML: an open or close tag, a comment, a declaration. An
+// autolink like <https://x.dev> or <a@b.dev> is not one.
+const HTML_LINE = /^ {0,3}<(?:\/?[A-Za-z][A-Za-z0-9-]*(?:[\s/>]|$)|!--|![A-Za-z]|\?)/
+// A link definition, also inside a blockquote; group 1 is the definition itself.
+const DEF_LINE = /^(?: {0,3}>[ \t]?)* {0,3}(\[[^\]\n]+\]:[ \t]*\S.*)$/
 // A backtick fence's info string has no backtick, so "```a``` b" is a code span.
 const FENCE = /^ {0,3}(`{3,}(?![^`\n]*`)|~{3,})/
 // After a blank line these still belong to the block before: indented lines and list items.
 const CONTINUES = /^(?:[ \t]|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$))/
 
+/** A reply cut for streaming (streamBlocks). */
+export interface StreamPieces {
+  pieces: string[]
+  /** Every link definition in the text, for each piece to render with, since any of them may use one. */
+  defs: string
+  /** The last piece ends inside a fence, so nothing may go after it. */
+  inFence: boolean
+}
+
 /**
  * Markdown cut at the blank lines that close every open block, so each
  * piece renders alone as it does in the whole: a streaming reply then
  * re-parses only its last piece as it grows. A fenced code block is one
- * piece, and one still open runs to the end. Null when the text uses
- * something that ties blocks together (link definitions, raw HTML).
+ * piece, and one still open runs to the end. Raw HTML may open a tag that
+ * closes blocks later, so from its first line on the rest is one piece.
+ * Text that grows only ever adds pieces or grows the last one: what's cut
+ * stays cut, so a finished piece never changes.
  */
-export function streamBlocks(src: string): string[] | null {
-  if (src.includes('\r') || SPANS_BLOCKS.test(src)) return null
-  const blocks: string[] = []
+export function streamBlocks(src: string): StreamPieces {
+  const text = src.includes('\r') ? src.replace(/\r\n?/g, '\n') : src
+  const pieces: string[] = []
+  const defs: string[] = []
   let start = 0
   let at = 0
   let fence: string | null = null
   let blank = false
-  for (const line of src.split('\n')) {
+  let whole = false
+  for (const line of text.split('\n')) {
     const opener = FENCE.exec(line)?.[1]
     if (fence !== null) {
       if (opener && opener[0] === fence[0] && opener.length >= fence.length && line.trim() === opener) fence = null
     } else if (!line.trim()) {
       blank = true
     } else {
-      if (blank && at > start && !CONTINUES.test(line)) {
-        blocks.push(src.slice(start, at))
+      if (blank && !whole && at > start && !CONTINUES.test(line)) {
+        pieces.push(text.slice(start, at))
         start = at
       }
       blank = false
       fence = opener ?? null
+      if (HTML_LINE.test(line)) whole = true
+      const def = DEF_LINE.exec(line)?.[1]
+      if (def) defs.push(def)
     }
     at += line.length + 1
   }
-  blocks.push(src.slice(start))
-  return blocks
+  pieces.push(text.slice(start))
+  return { pieces, defs: defs.length ? `\n\n${defs.join('\n')}` : '', inFence: fence !== null }
 }
 
-/** Markdown to HTML, GitHub flavoured. `streaming` closes what's still open. */
-export function toHtml(src: string, streaming = false): string {
-  const text = streaming ? closeDangling(src) : src
+/** Markdown to HTML, GitHub flavoured. `streaming` closes what's still open;
+ * `defs` are link definitions from elsewhere in the text (streamBlocks). */
+export function toHtml(src: string, streaming = false, defs = ''): string {
+  const text = (streaming ? closeDangling(src) : src) + defs
   return marked.parse(text, { async: false }) as string
 }
 
