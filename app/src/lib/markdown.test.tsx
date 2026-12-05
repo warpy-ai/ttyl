@@ -158,7 +158,7 @@ test('a streaming reply splits at blank lines that close every block', () => {
   // a fence is one piece, blank lines and all
   expect(cut('x\n\n```ts\na\n\nb\n```\n\ny')).toEqual(['x\n\n', '```ts\na\n\nb\n```\n\n', 'y'])
   // an open fence keeps everything after it
-  expect(streamBlocks('x\n\n~~~\na\n\n# not a heading')).toEqual({ pieces: ['x\n\n', '~~~\na\n\n# not a heading'], defs: '', inFence: true })
+  expect(cut('x\n\n~~~\na\n\n# not a heading')).toEqual(['x\n\n', '~~~\na\n\n# not a heading'])
   // "```a``` b" is a code span, not a fence
   expect(cut('```a``` b\n\nc')).toEqual(['```a``` b\n\n', 'c'])
   // raw HTML can close blocks later, so from it on the rest is one piece
@@ -167,12 +167,31 @@ test('a streaming reply splits at blank lines that close every block', () => {
   expect(cut('a\n\n<https://x.dev>\n\nb')).toEqual(['a\n\n', '<https://x.dev>\n\n', 'b'])
 })
 
-test('link definitions go with every piece, from a blockquote too', () => {
-  expect(streamBlocks('see [a]\n\n[a]: https://x.dev').defs).toBe('\n\n[a]: https://x.dev')
-  expect(streamBlocks('see [a]\n\n> [a]: http://x.dev').defs).toBe('\n\n[a]: http://x.dev')
-  expect(streamBlocks('```\n[a]: not-a-def\n```').defs).toBe('')
-  const { pieces, defs } = streamBlocks('Text [a] here\n\nmore words\n\n[a]: https://x.dev')
-  expect(toHtml(pieces[0]!, false, defs)).toContain('<a href="https://x.dev">a</a>')
+test('link definitions go with every piece, as marked reads them', () => {
+  const defs = (md: string) => streamBlocks(md).defs
+  expect(defs('see [a]\n\n[a]: https://x.dev')).toBe('[a]: https://x.dev\n\n')
+  expect(defs('see [a]\n\n> [a]: http://x.dev')).toBe('[a]: http://x.dev\n\n')
+  // the URL on the next line
+  expect(defs('see [a]\n\n[a]:\n  https://x.dev')).toBe('[a]:\n  https://x.dev\n\n')
+  expect(defs('```\n[a]: not-a-def\n```')).toBe('')
+  // what only looks like one: a footnote, prose, a trailing note, a title still streaming
+  for (const not of ['[^1]: Source: the docs.', '[Note]: this matters', '[1]: https://x.dev — desc', '[a]: https://x.dev "Some'])
+    expect(defs(`text\n\n${not}`)).toBe('')
+  // nor where a definition can't be: inside a paragraph, a quote's paragraph, raw HTML
+  for (const not of ['para\n[a]: https://x.dev', '> quote\n> [a]: https://x.dev', '<div>\n[a]: https://x.dev\n</div>'])
+    expect(defs(`Use [a].\n\n${not}`)).toBe('')
+  const { pieces, defs: found } = streamBlocks('Text [a] here\n\nmore words\n\n[a]: https://x.dev')
+  expect(toHtml(pieces[0]!, false, found)).toContain('<a href="https://x.dev">a</a>')
+  // definitions go first, so an open block can't take them in
+  expect(toHtml('<pre>\nstill open', false, found)).not.toContain('x.dev')
+  expect(toHtml('```\nstill open', true, found)).not.toContain('x.dev')
+})
+
+test('what only looks like a definition renders once, as in the whole', () => {
+  const md = 'Intro [1].\n\nMiddle part.\n\nMore here.\n\n[^1]: Source: the docs.'
+  const { pieces, defs } = streamBlocks(md)
+  const split = pieces.map((p) => toHtml(p, false, defs)).join('')
+  expect(split.match(/Source: the docs/g)?.length).toBe(1)
 })
 
 test('the pieces render as the whole does', () => {
@@ -184,6 +203,10 @@ test('the pieces render as the whole does', () => {
     '- [x] done\n- [ ] open\n\n> [!NOTE]\n> a note\n\n~~old~~ *new*',
     'Use [the docs][d] here.\n\nAnd [again][d].\n\n[d]: https://x.dev/docs "Docs"',
     'Intro.\n\n<details>\n<summary>More</summary>\n\nHidden **text**.\n\n</details>\n\nAfter.',
+    'See [a] and [1] and [Note].\n\n[^1]: Source: the docs.\n\n[Note]: this matters\n\n[1]: https://x.dev — desc',
+    'Use [a].\n\npara\n[a]: https://x.dev\n\n> quote\n> [a]: https://y.dev\n\nend',
+    'Use [a].\n\nmore\n\n<div>\n[a]: https://x.dev\n</div>',
+    'Use [a] and [b].\n\n- item\n\n  [b]: https://b.dev\n\ntext\n\n[a]:\n  https://x.dev "T"',
   ]
   for (const md of samples) {
     const { pieces, defs } = streamBlocks(md)

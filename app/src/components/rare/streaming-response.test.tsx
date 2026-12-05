@@ -99,3 +99,15 @@ test('raw HTML that arrives keeps the pieces above', async () => {
   expect(host.querySelector('details summary')?.textContent).toBe('More')
   for (const w of ['First', 'part.', 'Second']) expect(developed).not.toContain(w)
 })
+
+test('a footnote streamed in shows once, like any paragraph', async () => {
+  let text = 'Intro [1].\n\n'
+  await show(reply(text))
+  await drain()
+  for (const more of ['Middle part.\n\n', 'More here.\n\n', '[^1]: Source: the docs.']) {
+    text += more
+    await show(reply(text))
+    await drain()
+  }
+  expect(host.textContent?.match(/Source:/g)?.length).toBe(1)
+})

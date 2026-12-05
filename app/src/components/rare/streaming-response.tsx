@@ -740,7 +740,7 @@ function StreamingResponse({
         content = renderTree(tree, ctx, !streaming, run)
     } else {
         const history = !mounted.current
-        const { pieces, defs, inFence } = split!
+        const { pieces, defs } = split!
         // The pieces finished at the first render never change, so they
         // render as one: history parses about as dear as it did whole.
         settledAtMount.current ??= history ? pieces.length - 1 : 0
@@ -752,7 +752,7 @@ function StreamingResponse({
                 <Block
                     key={joined > 0 && n === 0 ? `h${run}` : `p${run}-${n + (joined > 0 ? joined - 1 : 0)}`}
                     text={piece}
-                    defs={last && inFence ? '' : defs}
+                    defs={defs}
                     open={last && !settled}
                     final={!streaming}
                     caret={last ? caret : null}

@@ -6,7 +6,7 @@
 // an allowlist, so nothing reaches the page as raw HTML. GitHub's own HTML
 // (`body_html` from ttyld) takes the same walk.
 
-import { Marked, type Tokens } from 'marked'
+import { Marked, type Token, type Tokens } from 'marked'
 
 /** Tags kept as they are. Anything else is unwrapped to its children, except
  * DROP, which goes with its children. Mirrors GitHub's sanitizer. */
@@ -76,8 +76,8 @@ export function closeDangling(src: string): string {
 // A line of raw HTML: an open or close tag, a comment, a declaration. An
 // autolink like <https://x.dev> or <a@b.dev> is not one.
 const HTML_LINE = /^ {0,3}<(?:\/?[A-Za-z][A-Za-z0-9-]*(?:[\s/>]|$)|!--|![A-Za-z]|\?)/
-// A link definition, also inside a blockquote; group 1 is the definition itself.
-const DEF_LINE = /^(?: {0,3}>[ \t]?)* {0,3}(\[[^\]\n]+\]:[ \t]*\S.*)$/
+// A line that may start a link definition; marked's lexer decides whether it does.
+const MAYBE_DEF = /^(?:[ \t]*>)*[ \t]*\[[^\]\n]+\]:/m
 // A backtick fence's info string has no backtick, so "```a``` b" is a code span.
 const FENCE = /^ {0,3}(`{3,}(?![^`\n]*`)|~{3,})/
 // After a blank line these still belong to the block before: indented lines and list items.
@@ -88,8 +88,29 @@ export interface StreamPieces {
   pieces: string[]
   /** Every link definition in the text, for each piece to render with, since any of them may use one. */
   defs: string
-  /** The last piece ends inside a fence, so nothing may go after it. */
-  inFence: boolean
+}
+
+// The definitions marked reads in a piece. A finished piece never changes,
+// so it's lexed once; only the last one is again as it grows.
+const pieceDefs = new Map<string, string[]>()
+function defsIn(piece: string): string[] {
+  if (!MAYBE_DEF.test(piece)) return []
+  let found = pieceDefs.get(piece)
+  if (!found) {
+    const out: string[] = []
+    const walk = (tokens: readonly Token[]) => {
+      for (const t of tokens) {
+        if (t.type === 'def') out.push(t.raw.trim())
+        else if ('tokens' in t && t.tokens) walk(t.tokens)
+        if (t.type === 'list') walk((t as Tokens.List).items)
+      }
+    }
+    walk(marked.lexer(piece))
+    found = out
+    if (pieceDefs.size > 500) pieceDefs.clear()
+    pieceDefs.set(piece, found)
+  }
+  return found
 }
 
 /**
@@ -104,7 +125,6 @@ export interface StreamPieces {
 export function streamBlocks(src: string): StreamPieces {
   const text = src.includes('\r') ? src.replace(/\r\n?/g, '\n') : src
   const pieces: string[] = []
-  const defs: string[] = []
   let start = 0
   let at = 0
   let fence: string | null = null
@@ -124,19 +144,19 @@ export function streamBlocks(src: string): StreamPieces {
       blank = false
       fence = opener ?? null
       if (HTML_LINE.test(line)) whole = true
-      const def = DEF_LINE.exec(line)?.[1]
-      if (def) defs.push(def)
     }
     at += line.length + 1
   }
   pieces.push(text.slice(start))
-  return { pieces, defs: defs.length ? `\n\n${defs.join('\n')}` : '', inFence: fence !== null }
+  const defs = pieces.flatMap(defsIn)
+  return { pieces, defs: defs.length ? `${defs.join('\n\n')}\n\n` : '' }
 }
 
 /** Markdown to HTML, GitHub flavoured. `streaming` closes what's still open;
- * `defs` are link definitions from elsewhere in the text (streamBlocks). */
+ * `defs` are link definitions from elsewhere in the text (streamBlocks). They
+ * go first, where they render nothing and can't fall inside an open block. */
 export function toHtml(src: string, streaming = false, defs = ''): string {
-  const text = (streaming ? closeDangling(src) : src) + defs
+  const text = defs + (streaming ? closeDangling(src) : src)
   return marked.parse(text, { async: false }) as string
 }
 
