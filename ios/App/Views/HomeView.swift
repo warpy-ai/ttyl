@@ -149,7 +149,7 @@ struct HomeView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, 96)
+            .padding(.bottom, HomeBar.clearance)
             .animation(reduceMotion ? nil : Motion.settle, value: mates.map(\.id))
             .animation(reduceMotion ? nil : Motion.settle, value: board.proposals.map(\.id))
         }
