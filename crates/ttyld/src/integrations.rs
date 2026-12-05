@@ -1865,8 +1865,8 @@ impl Integrations {
         Ok(map)
     }
 
-    /// Merges a pull request with a merge commit (the owner's choice: no
-    /// squash, no rebase), with the profile's GitHub sign-in, or
+    /// Merges a pull request by `method` (the merge card's pick, a merge
+    /// commit by default) with the profile's GitHub sign-in, or
     /// `gh`'s when the profile has none, and returns the merge commit. Only
     /// ever called for a merge card the owner said yes to.
     pub async fn github_merge(
@@ -1874,6 +1874,7 @@ impl Integrations {
         profile: &str,
         repo: &str,
         number: u64,
+        method: ttyl_api::api::MergeMethod,
     ) -> anyhow::Result<String> {
         let api = self
             .provider("github")
@@ -1921,7 +1922,7 @@ impl Integrations {
             .put(format!("{url}/merge"))
             .header(reqwest::header::AUTHORIZATION, &auth)
             .header(reqwest::header::ACCEPT, "application/vnd.github+json")
-            .json(&json!({ "merge_method": "merge" }))
+            .json(&json!({ "merge_method": method.as_str() }))
             .send()
             .await?;
         let status = res.status();

@@ -118,11 +118,16 @@ async fn fake_provider(refuse_refresh: bool) -> Fake {
                  headers: axum::http::HeaderMap,
                  Json(body): Json<Value>| async move {
                     assert_eq!(headers["authorization"], "Bearer gh-token");
-                    assert_eq!(body["merge_method"], "merge");
                     if n == 7 {
+                        // The sha says which method GitHub was asked for.
+                        let sha = match body["merge_method"].as_str() {
+                            Some("merge") => "deadbeef",
+                            Some(other) => other,
+                            None => "no method",
+                        };
                         (
                             axum::http::StatusCode::OK,
-                            Json(json!({ "merged": true, "sha": "deadbeef" })),
+                            Json(json!({ "merged": true, "sha": sha })),
                         )
                     } else {
                         (
@@ -618,7 +623,11 @@ fn shell_quoting() {
 async fn github_merge_uses_the_profile_sign_in() {
     let fake = fake_provider(false).await;
     let s = setup(vec![github_app(&fake)]);
-    let err = s.integ.github_merge("default", "o/r", 7).await.unwrap_err();
+    let err = s
+        .integ
+        .github_merge("default", "o/r", 7, ttyl_api::api::MergeMethod::Merge)
+        .await
+        .unwrap_err();
     assert!(
         err.to_string()
             .contains("connect GitHub for the default profile"),
@@ -641,14 +650,32 @@ async fn github_merge_uses_the_profile_sign_in() {
         )
         .unwrap();
     assert_eq!(
-        s.integ.github_merge("default", "o/r", 7).await.unwrap(),
+        s.integ
+            .github_merge("default", "o/r", 7, ttyl_api::api::MergeMethod::Merge)
+            .await
+            .unwrap(),
         "deadbeef"
     );
     assert_eq!(
-        s.integ.github_merge("default", "o/r", 8).await.unwrap(),
+        s.integ
+            .github_merge("default", "o/r", 8, ttyl_api::api::MergeMethod::Merge)
+            .await
+            .unwrap(),
         "abc8"
     );
-    let err = s.integ.github_merge("default", "o/r", 9).await.unwrap_err();
+    // The merge card's pick reaches GitHub.
+    assert_eq!(
+        s.integ
+            .github_merge("default", "o/r", 7, ttyl_api::api::MergeMethod::Squash)
+            .await
+            .unwrap(),
+        "squash"
+    );
+    let err = s
+        .integ
+        .github_merge("default", "o/r", 9, ttyl_api::api::MergeMethod::Merge)
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("status check"), "{err}");
 }
 
@@ -669,13 +696,20 @@ async fn github_merge_falls_back_to_the_gh_sign_in() {
     let signed_in = r#"[ "$*" = "auth token" ] && echo gh-token"#;
     let s = setup_with(vec![github_app(&fake)], HashMap::new(), Some(signed_in));
     assert_eq!(
-        s.integ.github_merge("default", "o/r", 7).await.unwrap(),
+        s.integ
+            .github_merge("default", "o/r", 7, ttyl_api::api::MergeMethod::Merge)
+            .await
+            .unwrap(),
         "deadbeef"
     );
 
     let signed_out = "echo 'not logged in to any GitHub hosts' >&2; exit 1";
     let s = setup_with(vec![github_app(&fake)], HashMap::new(), Some(signed_out));
-    let err = s.integ.github_merge("default", "o/r", 7).await.unwrap_err();
+    let err = s
+        .integ
+        .github_merge("default", "o/r", 7, ttyl_api::api::MergeMethod::Merge)
+        .await
+        .unwrap_err();
     assert!(
         err.to_string()
             .contains("connect GitHub for the default profile"),
@@ -709,7 +743,10 @@ async fn github_merge_prefers_the_apps_sign_in_over_gh() {
         )
         .unwrap();
     assert_eq!(
-        s.integ.github_merge("default", "o/r", 7).await.unwrap(),
+        s.integ
+            .github_merge("default", "o/r", 7, ttyl_api::api::MergeMethod::Merge)
+            .await
+            .unwrap(),
         "deadbeef"
     );
 }

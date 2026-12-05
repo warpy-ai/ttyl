@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { cardKey } from '../lib/asks.ts'
 import { live as isLive, setChoice, setMark } from '../lib/merge-set.ts'
-import type { MergeScope, MergeView } from '../lib/types.ts'
+import type { MergeMethod, MergeScope, MergeView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
 
 /** `keys`: this card owns ⌘⏎ (merge) and ⌘⌫ (not yet) in its window.
@@ -27,6 +27,8 @@ export function MergeCard({
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // A merge commit unless the owner picks another.
+  const [method, setMethod] = useState<MergeMethod>('merge')
   const pr = `${merge.repo}#${merge.number}`
 
   const choice = setChoice(merge)
@@ -43,7 +45,7 @@ export function MergeCard({
       await bridge.api(
         'POST',
         `/v1/merges/${merge.id}`,
-        action === 'merge' ? { action, ...(scope ? { scope } : {}) } : { action, note: (withNote && note.trim()) || null },
+        action === 'merge' ? { action, method, ...(scope ? { scope } : {}) } : { action, note: (withNote && note.trim()) || null },
       )
       setDeclining(false)
     } catch (e) {
@@ -160,6 +162,17 @@ export function MergeCard({
               {t('Send back with a note…')}
             </button>
           </div>
+          <select
+            className="merge-method"
+            value={method}
+            disabled={busy || merging}
+            onChange={(e) => setMethod(e.target.value as MergeMethod)}
+            aria-label={t('Merge method')}
+          >
+            <option value="merge">{t('Merge commit')}</option>
+            <option value="squash">{t('Squash and merge')}</option>
+            <option value="rebase">{t('Rebase and merge')}</option>
+          </select>
           {choice === 'lone' || choice === 'ready' ? (
             <button className="btn primary" disabled={busy || merging} onClick={() => answer('merge', primary)}>
               {merging ? t('Merging…') : choice === 'ready' ? t('Merge all {n}', { n: open }) : t('Merge')}
