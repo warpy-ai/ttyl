@@ -32,6 +32,20 @@ describe('activity', () => {
     expect(out.at(-1)).toEqual({ type: 'activity', turn: 'm_1', done: true })
   })
 
+  test('a long draft goes out whole, so the app only ever appends to it', async () => {
+    const out: Frame[] = []
+    const a = activityTracker((f) => out.push(f as Frame), () => 1, 1)
+    a.begin('m_9')
+    a.feed(start('text'))
+    const first = 'a'.repeat(5000)
+    a.feed(delta(first))
+    await Bun.sleep(5)
+    a.feed(delta('b'.repeat(10)))
+    await Bun.sleep(5)
+    const drafts = out.flatMap((f) => (f.draft ? [f.draft.text] : []))
+    expect(drafts).toEqual([first, first + 'b'.repeat(10)])
+  })
+
   test('thinking streams too; subagent messages and quiet tools stay out', async () => {
     const out: Frame[] = []
     const a = activityTracker((f) => out.push(f as Frame), () => 1, 1)

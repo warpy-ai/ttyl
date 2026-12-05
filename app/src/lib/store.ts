@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
 import type { Target } from './routing.ts'
-import type { SubagentDetail, ApprovalView, ArtifactComment, ArtifactView, MateView, MergeView, MessageView, StreamEvent, TurnView, WorkspaceView } from './types.ts'
+import type { SubagentDetail, ApprovalView, ArtifactComment, ArtifactView, MateView, MergeView, MessageView, StreamEvent, TurnDraft, TurnView, WorkspaceView } from './types.ts'
 import { loadAgents } from './agents.ts'
 import { mergeArtifact } from './artifacts.ts'
 import { mergeComment } from './docEdit.ts'
@@ -295,7 +295,12 @@ export function useTurns(bridge: Shell, mateId: string): TurnView[] {
   return turns
 }
 
-/** Folds one `turn` event in: new steps added, the draft replaced when sent. */
+/** The draft with `ap` added, when `ap` follows it; else unchanged until the next whole draft. */
+function extend(d: TurnDraft | null | undefined, ap: { rev: number; text: string }): TurnDraft | null | undefined {
+  return d && d.rev === ap.rev - 1 ? { ...d, text: d.text + ap.text, rev: ap.rev } : d
+}
+
+/** Folds one `turn` event in: new steps added, the draft replaced or extended when sent. */
 export function mergeTurn(list: TurnView[], ev: Extract<StreamEvent, { type: 'turn' }>): TurnView[] {
   const i = list.findIndex((t) => t.turn === ev.turn)
   const prev: TurnView = i >= 0 ? list[i] : { turn: ev.turn, started_at: ev.started_at, entries: [] }
@@ -304,7 +309,7 @@ export function mergeTurn(list: TurnView[], ev: Extract<StreamEvent, { type: 'tu
   const next: TurnView = {
     ...prev,
     entries: [...prev.entries, ...added].slice(-300),
-    draft: ev.draft !== undefined ? ev.draft : prev.draft,
+    draft: ev.draft !== undefined ? ev.draft : ev.draft_append ? extend(prev.draft, ev.draft_append) : prev.draft,
     ended_at: ev.ended_at ?? prev.ended_at ?? null,
   }
   if (next.ended_at) next.draft = null

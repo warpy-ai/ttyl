@@ -6,13 +6,13 @@
 //! written to disk: it is a view of the session, not the conversation.
 
 use super::*;
-use ttyl_api::api::{SubagentEntry, TurnDraft, TurnView};
+use ttyl_api::api::{DraftAppend, SubagentEntry, TurnDraft, TurnView};
 
 /// Finished turns kept per mate.
 const KEPT: usize = 8;
 /// Steps kept per turn.
 const MAX_ENTRIES: usize = 300;
-/// Characters kept per step and of the draft.
+/// Characters kept per step.
 const MAX_TEXT: usize = 4000;
 
 impl Core {
@@ -66,27 +66,58 @@ impl Core {
         a.entries.extend(entries.iter().cloned());
         let over = a.entries.len().saturating_sub(MAX_ENTRIES);
         a.entries.drain(..over);
-        let draft = draft.map(|d| {
-            d.filter(|d| !d.text.trim().is_empty()).map(|d| TurnDraft {
-                kind: d.kind,
-                // The tail: the words being written are at the end.
-                text: tail(&d.text, MAX_TEXT),
-            })
-        });
-        if let Some(d) = &draft {
-            a.draft = d.clone();
+        // While the draft only grows, clients get the words added, so the
+        // journal and the wire carry each word once. The whole draft goes
+        // again each time it doubles: a client that missed an append (or
+        // predates them) catches up, and the journal holds at most about
+        // three times the draft.
+        let (mut whole, mut draft_append) = (None, None);
+        if let Some(d) = draft {
+            match d.filter(|d| !d.text.trim().is_empty()) {
+                None => {
+                    a.draft = None;
+                    whole = Some(None);
+                }
+                Some(d) => {
+                    let rev = a.draft.as_ref().map_or(1, |p| p.rev.wrapping_add(1));
+                    let added = a
+                        .draft
+                        .as_ref()
+                        .filter(|p| p.kind == d.kind && d.text.len() < 2 * l.draft_whole)
+                        .and_then(|p| d.text.strip_prefix(p.text.as_str()));
+                    match added {
+                        Some(text) => {
+                            draft_append = Some(DraftAppend {
+                                rev,
+                                text: text.to_owned(),
+                            })
+                        }
+                        None => l.draft_whole = d.text.len(),
+                    }
+                    let next = TurnDraft { rev, ..d };
+                    if draft_append.is_none() {
+                        whole = Some(Some(next.clone()));
+                    }
+                    a.draft = Some(next);
+                }
+            }
         }
         if done {
             a.draft = None;
             a.ended_at = Some(now);
         }
-        let draft = if done { Some(None) } else { draft };
+        let (draft, draft_append) = if done {
+            (Some(None), None)
+        } else {
+            (whole, draft_append)
+        };
         self.emit(StreamEvent::Turn {
             mate_id: mate_id.into(),
             turn: a.turn.clone(),
             started_at: a.started_at,
             entries,
             draft,
+            draft_append,
             ended_at: a.ended_at,
         });
         l.turn_ended |= done;
@@ -109,6 +140,7 @@ impl Core {
             started_at: a.started_at,
             entries: Vec::new(),
             draft: Some(None),
+            draft_append: None,
             ended_at: Some(now),
         });
         l.turn_ended = true;
@@ -118,26 +150,5 @@ impl Core {
     pub fn turns(&self, mate_id: &str) -> Result<Vec<TurnView>> {
         let inner = self.lock();
         Ok(open_live(&inner, mate_id)?.turns.clone())
-    }
-}
-
-/// The last `max` characters of `s`, with an ellipsis in front when cut.
-fn tail(s: &str, max: usize) -> String {
-    let n = s.chars().count();
-    if n <= max {
-        return s.to_owned();
-    }
-    let skip = n - (max - 1);
-    format!("…{}", s.chars().skip(skip).collect::<String>())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::tail;
-
-    #[test]
-    fn tail_keeps_the_end() {
-        assert_eq!(tail("hello", 10), "hello");
-        assert_eq!(tail("hello world", 6), "…world");
     }
 }

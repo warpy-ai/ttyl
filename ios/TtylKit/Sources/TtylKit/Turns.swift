@@ -30,9 +30,21 @@ public struct TurnEntry: Codable, Equatable, Sendable {
 public struct TurnDraft: Codable, Equatable, Sendable {
     public var kind: TurnEntryKind
     public var text: String
+    /// Counts the draft's changes, so an append lands only on the draft it extends.
+    public var rev: UInt32?
 
-    public init(kind: TurnEntryKind, text: String) {
-        self.kind = kind; self.text = text
+    public init(kind: TurnEntryKind, text: String, rev: UInt32? = nil) {
+        self.kind = kind; self.text = text; self.rev = rev
+    }
+}
+
+/// Words added to the end of the draft at `rev - 1`.
+public struct DraftAppend: Codable, Equatable, Sendable {
+    public var rev: UInt32
+    public var text: String
+
+    public init(rev: UInt32, text: String) {
+        self.rev = rev; self.text = text
     }
 }
 
@@ -70,14 +82,15 @@ public struct TurnUpdate: Decodable, Equatable, Sendable {
     public var startedAt: Int64
     public var entries: [TurnEntry]
     public var draft: DraftChange
+    public var draftAppend: DraftAppend?
     public var endedAt: Int64?
 
-    enum CodingKeys: String, CodingKey { case mateId, turn, startedAt, entries, draft, endedAt }
+    enum CodingKeys: String, CodingKey { case mateId, turn, startedAt, entries, draft, draftAppend, endedAt }
 
     public init(mateId: String, turn: String, startedAt: Int64, entries: [TurnEntry] = [],
-                draft: DraftChange = .keep, endedAt: Int64? = nil) {
+                draft: DraftChange = .keep, draftAppend: DraftAppend? = nil, endedAt: Int64? = nil) {
         self.mateId = mateId; self.turn = turn; self.startedAt = startedAt
-        self.entries = entries; self.draft = draft; self.endedAt = endedAt
+        self.entries = entries; self.draft = draft; self.draftAppend = draftAppend; self.endedAt = endedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -87,6 +100,7 @@ public struct TurnUpdate: Decodable, Equatable, Sendable {
         startedAt = try c.decodeIfPresent(Int64.self, forKey: .startedAt) ?? 0
         entries = (try? c.decodeIfPresent([TurnEntry].self, forKey: .entries)) ?? []
         endedAt = try c.decodeIfPresent(Int64.self, forKey: .endedAt)
+        draftAppend = try? c.decodeIfPresent(DraftAppend.self, forKey: .draftAppend)
         if !c.contains(.draft) {
             draft = .keep
         } else if try c.decodeNil(forKey: .draft) {
@@ -111,6 +125,12 @@ extension Turn {
         case .keep: break
         case .clear: draft = nil
         case .set(let d): draft = d
+        }
+        // An append that doesn't follow this draft waits for the next whole one.
+        if let a = u.draftAppend, var d = draft, let rev = d.rev, rev &+ 1 == a.rev {
+            d.text += a.text
+            d.rev = a.rev
+            draft = d
         }
         if let e = u.endedAt {
             endedAt = e
