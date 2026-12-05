@@ -529,6 +529,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_worker_is_told_its_artifacts_and_memory_folders_and_its_teammates() {
         let tmp = tempfile::tempdir().unwrap();
         let out = tmp.path().join("out");

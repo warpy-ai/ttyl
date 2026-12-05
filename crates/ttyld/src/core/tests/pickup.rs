@@ -551,11 +551,13 @@ async fn with_worktrees_on_a_linked_worktree_is_used_and_the_main_checkout_is_no
 
 /// An engine whose quick calls run `before`, then print `list`, as the
 /// scan's helper prints an ACP agent's sessions.
+#[cfg(unix)]
 struct Lists {
     list: String,
     before: String,
 }
 
+#[cfg(unix)]
 impl crate::engine::Engine for Lists {
     fn start(&self, _spec: &crate::engine::LaunchSpec) -> anyhow::Result<()> {
         Ok(())
@@ -577,11 +579,13 @@ impl crate::engine::Engine for Lists {
     }
 }
 
+#[cfg(unix)]
 fn fixture_listing(list: &str) -> Fixture {
     fixture_listing_after(":", list)
 }
 
 /// [`fixture_listing`], with the helper running `before` first.
+#[cfg(unix)]
 fn fixture_listing_after(before: &str, list: &str) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let core = Core::new(
@@ -603,6 +607,7 @@ fn fixture_listing_after(before: &str, list: &str) -> Fixture {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn an_acp_session_resumes_only_while_its_agent_lists_it_still_for_ten_minutes() {
     let lately = (now_ms() - 5 * 60_000).to_string();
     let last = LAST.to_string();

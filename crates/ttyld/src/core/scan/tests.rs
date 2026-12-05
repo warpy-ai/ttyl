@@ -530,6 +530,7 @@ fn every_exclusion_leaves_its_folder_out_as_given_and_through_a_link() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_folder_that_never_answers_is_skipped_within_its_timeout() {
     let fx = Fx::new();
     let stuck = fx.dir(&fx.home.join("stuck"));

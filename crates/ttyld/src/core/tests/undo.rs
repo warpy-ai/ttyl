@@ -1,6 +1,10 @@
 //! Undo and reassign (docs/PROJECTS-PHASE-4.md, 4.5), with a stub quick
 //! call: every cell of the undo and reassign table.
 
+// Most tests here run a /bin/sh script as the quick-call worker, so on
+// Windows, where they are left out, their helpers go unused.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
+
 use std::time::{Duration, Instant};
 
 use super::router::{
@@ -80,6 +84,7 @@ fn stopped(rx: &mut mpsc::UnboundedReceiver<DaemonFrame>) -> bool {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn an_undo_while_the_router_decides_drops_its_answer() {
     let f = routed_fixture();
     let (_pm, eng, _review) = team(&f);
@@ -102,6 +107,7 @@ async fn an_undo_while_the_router_decides_drops_its_answer() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn a_reassign_while_the_router_decides_sends_it_now() {
     let f = routed_fixture();
     let (_pm, eng, review) = team(&f);
@@ -180,6 +186,7 @@ async fn an_undo_before_the_worker_takes_it_removes_it_and_the_session_a_clear_m
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn once_the_worker_took_it_an_undo_or_a_reassign_stops_the_turn_and_withdraws_it() {
     let f = routed_fixture();
     let (_pm, eng, review) = team(&f);
@@ -217,6 +224,7 @@ async fn once_the_worker_took_it_an_undo_or_a_reassign_stops_the_turn_and_withdr
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn after_an_answer_an_undo_is_refused_and_a_reassign_leaves_the_answer() {
     let f = routed_fixture();
     let (_pm, eng, review) = team(&f);
@@ -259,6 +267,7 @@ async fn after_an_answer_an_undo_is_refused_and_a_reassign_leaves_the_answer() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn an_undone_or_reassigned_route_moves_no_more() {
     let f = routed_fixture();
     let (pm, eng, review) = team(&f);
@@ -314,6 +323,7 @@ fn next_prompt(
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn the_agent_hears_of_a_withdrawn_message_on_its_next_turn_once() {
     let f = routed_fixture();
     let (_pm, eng, review) = team(&f);
@@ -446,6 +456,7 @@ async fn wrapping(f: &Fixture, mate: &str) {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn a_pickup_undone_or_reassigned_while_the_router_decides_leaves_the_backlog_alone() {
     let f = routed_fixture();
     let (_pm, eng, review) = team(&f);
@@ -475,6 +486,7 @@ async fn a_pickup_undone_or_reassigned_while_the_router_decides_leaves_the_backl
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn before_the_mate_moves_in_an_undo_puts_the_session_back_in_the_backlog() {
     let f = routed_fixture();
     let (_pm, eng, _review) = team(&f);
@@ -536,6 +548,7 @@ async fn before_the_mate_moves_in_an_undo_puts_the_session_back_in_the_backlog()
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn before_the_mate_moves_in_a_reassign_gives_the_session_and_the_message_on() {
     let f = routed_fixture();
     let (_pm, eng, review) = team(&f);
@@ -587,6 +600,7 @@ async fn before_the_mate_moves_in_a_reassign_gives_the_session_and_the_message_o
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn a_pickup_undone_or_reassigned_while_its_mate_leaves_for_it_stays_where_the_owner_put_it() {
     for reassign in [false, true] {
         let f = routed_fixture();
@@ -668,6 +682,7 @@ async fn a_pickup_undone_or_reassigned_while_its_mate_leaves_for_it_stays_where_
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn with_a_second_message_waiting_there_a_pickups_undo_or_reassign_takes_only_its_own() {
     const AGAIN: &str = "the login redirect drops the cart too";
     for reassign in [false, true] {
@@ -720,6 +735,7 @@ async fn with_a_second_message_waiting_there_a_pickups_undo_or_reassign_takes_on
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn once_the_mate_took_a_pickup_an_undo_or_a_reassign_withdraws_it_and_the_session_stays() {
     let f = routed_fixture();
     let (pm, eng, review) = team(&f);
@@ -759,6 +775,7 @@ async fn once_the_mate_took_a_pickup_an_undo_or_a_reassign_withdraws_it_and_the_
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn after_an_answer_a_pickups_undo_is_refused_and_a_reassign_leaves_the_session() {
     let f = routed_fixture();
     let (_pm, eng, review) = team(&f);

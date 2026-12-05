@@ -2,6 +2,10 @@
 //! handoff to a name nobody has, proposes a new mate, and nothing starts
 //! until the owner accepts it.
 
+// Most tests here run a /bin/sh script as the quick-call worker, so on
+// Windows, where they are left out, their helpers go unused.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
+
 use std::time::{Duration, Instant};
 
 use super::router::{answering, routed, routed_fixture, team};
@@ -116,6 +120,7 @@ fn the_table_moves_a_proposal_and_refuses_the_rest() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn a_proposal_creates_no_mate_and_delivers_nothing() {
     let f = routed_fixture();
     let (pm, eng, review) = team(&f);
@@ -148,6 +153,7 @@ async fn a_proposal_creates_no_mate_and_delivers_nothing() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn accept_starts_the_proposed_mate_and_delivers() {
     let f = routed_fixture();
     let (_pm, _eng, _review) = team(&f);
@@ -186,6 +192,7 @@ async fn accept_starts_the_proposed_mate_and_delivers() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn accept_with_a_mate_delivers_there_and_starts_none() {
     let f = routed_fixture();
     let (_pm, eng, _review) = team(&f);
@@ -216,6 +223,7 @@ async fn accept_with_a_mate_delivers_there_and_starts_none() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn a_name_taken_by_then_is_refused_with_the_clash() {
     let f = routed_fixture();
     let (_pm, _eng, _review) = team(&f);
@@ -245,6 +253,7 @@ async fn a_name_taken_by_then_is_refused_with_the_clash() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn undo_of_a_proposal_drops_the_card_and_gives_the_text_back() {
     let f = routed_fixture();
     let (_pm, _eng, _review) = team(&f);

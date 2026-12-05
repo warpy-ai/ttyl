@@ -321,6 +321,9 @@ fn signal(sig: &str, pgid: u32) -> bool {
 }
 
 #[cfg(test)]
+// Most tests here run a /bin/sh script as the quick-call worker, so on
+// Windows, where they are left out, their helpers go unused.
+#[cfg_attr(not(unix), allow(dead_code, unused_imports))]
 mod tests {
     use std::path::Path;
     use std::sync::Arc;
@@ -401,6 +404,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn the_answer_comes_back_from_the_quick_folder_with_none_of_the_mates_session() {
         let tmp = tempfile::tempdir().unwrap();
         let (core, id) = fixture(
@@ -468,6 +472,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn the_model_asked_for_wins_over_the_mates() {
         let tmp = tempfile::tempdir().unwrap();
         let (core, id) = fixture(
@@ -485,6 +490,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn the_deadline_kills_the_call_and_everything_it_started() {
         let tmp = tempfile::tempdir().unwrap();
         let (core, id) = fixture(tmp.path(), "sleep 30 & echo $! > straggler; wait");
@@ -515,6 +521,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn what_the_worker_leaves_running_is_stopped_after_a_grace() {
         let tmp = tempfile::tempdir().unwrap();
         let (core, id) = fixture(
@@ -546,6 +553,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn a_nonzero_exit_is_an_error_that_says_why() {
         let tmp = tempfile::tempdir().unwrap();
         let (core, id) = fixture(
@@ -569,6 +577,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn a_third_call_waits_for_a_free_slot() {
         let tmp = tempfile::tempdir().unwrap();
         let (core, id) = fixture(
