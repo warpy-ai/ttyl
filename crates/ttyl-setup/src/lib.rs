@@ -28,6 +28,20 @@ pub const AGENT_LABEL: &str = "ai.warpy.ttyl.ttyld";
 /// The variable that names the home folder: `USERPROFILE` on Windows.
 pub const HOME_VAR: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
 
+/// The home folder named by [`HOME_VAR`]. Without it, `/tmp`, or the temp
+/// folder on Windows.
+pub fn home() -> PathBuf {
+    std::env::var_os(HOME_VAR)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            if cfg!(windows) {
+                std::env::temp_dir()
+            } else {
+                PathBuf::from("/tmp")
+            }
+        })
+}
+
 /// What the ttyld check and install say on Windows, which has no login
 /// service for ttyld yet.
 const NO_SERVICE: &str = "Starting ttyld at login isn't available on Windows yet.";
@@ -59,9 +73,7 @@ pub struct Env {
 impl Env {
     pub fn current() -> Self {
         Self {
-            home: std::env::var_os(HOME_VAR)
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("/tmp")),
+            home: home(),
             path: std::env::var_os("PATH"),
             manager: Manager::for_os(std::env::consts::OS),
         }

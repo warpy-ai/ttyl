@@ -6,9 +6,7 @@ use std::path::PathBuf;
 
 /// `HOME`, or `USERPROFILE` on Windows.
 pub fn home() -> PathBuf {
-    std::env::var_os(ttyl_setup::HOME_VAR)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp"))
+    ttyl_setup::home()
 }
 
 /// `~/Library/Application Support/ttyl` on macOS, `%LOCALAPPDATA%\ttyl`
