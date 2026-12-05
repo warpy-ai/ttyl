@@ -2105,6 +2105,10 @@ pub enum StreamEvent {
         updates: Vec<StepUpdate>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         draft: Option<Option<TurnDraft>>,
+        /// Words added to the end of the draft, sent instead of `draft`
+        /// while it only grows.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        draft_append: Option<DraftAppend>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ended_at: Option<i64>,
     },
@@ -2491,6 +2495,19 @@ pub struct TurnView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TurnDraft {
     pub kind: TurnDraftKind,
+    pub text: String,
+    /// Counts the draft's changes, so an append lands only on the draft it
+    /// extends. A worker leaves it out; ttyld numbers the drafts it keeps.
+    #[serde(default)]
+    pub rev: u32,
+}
+
+/// `text` goes on the end of the draft at `rev - 1`, which makes it `rev`.
+/// A client whose draft is at another `rev` skips it: it missed a frame, and
+/// the next whole draft puts it right.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DraftAppend {
+    pub rev: u32,
     pub text: String,
 }
 

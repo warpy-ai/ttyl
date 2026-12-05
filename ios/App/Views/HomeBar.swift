@@ -360,7 +360,7 @@ struct AskStrip: View {
 
 /// ttyld's own labels and hints in the phone's language; an agent's own
 /// words stay as it said them.
-private func say(_ s: String) -> String {
+func say(_ s: String) -> String {
     switch s {
     case "Default": return t("Default")
     case "the profile's model": return t("the profile's model")

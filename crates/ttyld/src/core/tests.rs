@@ -565,6 +565,7 @@ async fn a_turn_streams_live_and_is_kept_after_it_ends() {
     let draft = TurnDraft {
         kind: TurnDraftKind::Text,
         text: "Reading the".into(),
+        rev: 1,
     };
     f.core.channel_frame(
         &a.id,
@@ -727,6 +728,114 @@ async fn a_step_and_its_update_in_one_frame_go_out_updated() {
     let last = turns[0].entries.last().unwrap();
     assert_eq!(last.id.as_deref(), Some("s299"));
     assert_eq!(last.status, Some(StepStatus::Running));
+}
+
+#[tokio::test]
+async fn a_growing_draft_goes_out_as_appends_and_whole_when_it_doubles() {
+    use ttyl_api::api::{TurnDraft, TurnDraftKind};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    while rx.try_recv().is_ok() {}
+    let (_, mut stream) = f.core.subscribe();
+    let send = |req, kind, text: &str| {
+        let draft = TurnDraft {
+            kind,
+            text: text.into(),
+            rev: 0,
+        };
+        f.core.channel_frame(
+            &a.id,
+            conn,
+            ChannelFrame::Activity {
+                req,
+                turn: "m_1".into(),
+                entries: vec![],
+                updates: vec![],
+                draft: Some(Some(draft)),
+                done: false,
+            },
+        );
+    };
+    let text = TurnDraftKind::Text;
+    send(1, text, "ab");
+    send(2, text, "abc");
+    send(3, text, "abcd");
+    send(4, text, "abcdefg");
+    send(5, text, "xyz");
+    send(6, TurnDraftKind::Thinking, "xyz!");
+    let mut seen = Vec::new();
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::Turn {
+            draft,
+            draft_append,
+            ..
+        } = ev
+        {
+            match (draft, draft_append) {
+                (Some(Some(d)), None) => seen.push(format!("whole {} {}", d.rev, d.text)),
+                (None, Some(ap)) => seen.push(format!("append {} {}", ap.rev, ap.text)),
+                other => panic!("unexpected draft change {other:?}"),
+            }
+        }
+    }
+    assert_eq!(
+        seen,
+        [
+            "whole 1 ab",
+            "append 2 c",
+            // Twice the last whole draft: whole again, for anyone behind.
+            "whole 3 abcd",
+            "append 4 efg",
+            // Not an extension: replaced.
+            "whole 5 xyz",
+            // Another kind: replaced too.
+            "whole 6 xyz!",
+        ]
+    );
+    let turns = f.core.turns(&a.id).unwrap();
+    let d = turns[0].draft.as_ref().unwrap();
+    assert_eq!((d.rev, d.text.as_str()), (6, "xyz!"));
+}
+
+#[tokio::test]
+async fn a_long_draft_costs_the_stream_a_few_times_its_size_not_its_square() {
+    use ttyl_api::api::{TurnDraft, TurnDraftKind};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    while rx.try_recv().is_ok() {}
+    let (_, mut stream) = f.core.subscribe();
+    // 50 KB of thinking, 200 characters a frame: 250 frames.
+    let full = "word ".repeat(10_000);
+    for (req, end) in (200..=full.len()).step_by(200).enumerate() {
+        f.core.channel_frame(
+            &a.id,
+            conn,
+            ChannelFrame::Activity {
+                req: req as u64 + 1,
+                turn: "m_1".into(),
+                entries: vec![],
+                updates: vec![],
+                draft: Some(Some(TurnDraft {
+                    kind: TurnDraftKind::Thinking,
+                    text: full[..end].into(),
+                    rev: 0,
+                })),
+                done: false,
+            },
+        );
+    }
+    let mut sent = 0;
+    while let Ok(ev) = stream.try_recv() {
+        sent += serde_json::to_string(&ev).unwrap().len();
+    }
+    // Whole drafts every frame would be ~6 MB here.
+    assert!(
+        sent < 3 * full.len(),
+        "{sent} bytes on the stream for a {} byte draft",
+        full.len()
+    );
 }
 
 #[tokio::test]

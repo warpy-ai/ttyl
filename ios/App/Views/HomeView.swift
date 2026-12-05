@@ -53,6 +53,7 @@ struct HomeView: View {
             .animation(Motion.fade, value: tab)
             .animation(Motion.fade, value: composing)
             .background(Theme.bg.ignoresSafeArea())
+            .background(SwipeBack())
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Route.self) { route in
                 switch route {

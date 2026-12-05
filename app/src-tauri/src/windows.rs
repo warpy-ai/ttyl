@@ -15,7 +15,7 @@ use tauri::{
 
 use crate::artifact_scheme;
 
-const MAIN: &str = "main";
+pub(crate) const MAIN: &str = "main";
 
 /// What the window is asked to show (`Show` in app/src/lib/bridge.ts).
 #[derive(Debug, Clone, Serialize)]

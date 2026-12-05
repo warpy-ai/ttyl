@@ -630,6 +630,8 @@ export type StreamEvent =
       /** What changed about earlier steps. */
       updates?: StepUpdate[]
       draft?: TurnDraft | null
+      /** Words added to the end of the draft at `rev - 1`; skipped by a draft at any other rev. */
+      draft_append?: { rev: number; text: string }
       ended_at?: number | null
     }
   /** First frame on the stream: protocol, and where event numbering stands. */
@@ -1084,6 +1086,8 @@ export interface StepUpdate {
 export interface TurnDraft {
   kind: 'text' | 'thinking'
   text: string
+  /** Counts the draft's changes, so an append lands only on the draft it extends. */
+  rev?: number
 }
 
 /** One of a mate's turns, live (`GET /v1/mates/{id}/turns`): its steps and draft. */

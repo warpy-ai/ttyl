@@ -10,8 +10,6 @@ struct MateScreen: View {
     let mateId: String
     /// The mate or helper whose conversation is showing.
     @State private var tab: String?
-    @State private var draft = ""
-    @State private var atReset = false
     @State private var denying: Approval?
     @State private var showSessions = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -28,7 +26,7 @@ struct MateScreen: View {
                 if !helpers.isEmpty { tabs(mate, helpers) }
                 Rectangle().fill(Theme.line).frame(height: 1)
                 conversation(shown)
-                footer(shown)
+                MateComposer(mate: shown)
             }
             .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
@@ -142,7 +140,6 @@ struct MateScreen: View {
 
     private func statusLine(_ m: Mate) -> String {
         var parts: [String] = []
-        if let model = m.model { parts.append(model) }
         switch m.status {
         case .running: parts.append(t("running · {ago}", ["ago": Theme.ago(m.statusSince)]))
         case .ask: parts.append(t("needs you"))
@@ -216,78 +213,6 @@ struct MateScreen: View {
             }
             .onAppear { proxy.scrollTo("end", anchor: .bottom) }
         }
-    }
-
-    // ---- footer ------------------------------------------------------------
-
-    private func footer(_ m: Mate) -> some View {
-        let limited = model.board.usage.limitedUntil
-        let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return VStack(spacing: 8) {
-            ForEach(m.queued) { q in
-                HStack(spacing: 10) {
-                    Text(q.holdUntil.map { t("at {time}", ["time": Theme.clock($0)]) } ?? t("queued"))
-                        .font(Theme.mono(12)).foregroundStyle(Theme.ask)
-                    Text(verbatim: q.text).font(.system(size: 14)).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Button("Send now") { model.sendNow(m.id, queued: q.id) }
-                        .buttonStyle(ChipStyle())
-                    Button { model.unqueue(m.id, queued: q.id) } label: {
-                        Image(systemName: "xmark").foregroundStyle(Theme.dim).frame(width: 32, height: 32)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Remove queued message")
-                }
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .card(14)
-            }
-            if !m.isHelper {
-                HStack(spacing: 8) {
-                    Button("Later") { model.later(m.id) }.buttonStyle(ChipStyle())
-                    Button("Settle") { model.settle(m.id) }.buttonStyle(ChipStyle())
-                    Spacer()
-                }
-            }
-            HStack(alignment: .bottom, spacing: 8) {
-                if let until = limited {
-                    Button { atReset.toggle() } label: {
-                        HStack(spacing: 6) {
-                            Circle().fill(Theme.error).frame(width: 7, height: 7)
-                            Text(atReset ? t("Sends at {time}", ["time": Theme.clock(until)]) : t("Limit until {time}", ["time": Theme.clock(until)]))
-                        }
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Theme.errorText)
-                        .padding(.horizontal, 12).frame(height: 44)
-                        .background(Theme.error.opacity(0.12), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-                TextField(m.isHelper ? t("Note for {name}", ["name": m.statusNote ?? m.label]) : t("Message {name}…", ["name": m.label]),
-                          text: $draft, axis: .vertical)
-                    .lineLimit(1...6)
-                    .font(.system(size: Theme.Size.body))
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.edge))
-                Button {
-                    model.send(draft, to: m.id, atReset: atReset && limited != nil)
-                    draft = ""
-                } label: {
-                    Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(empty ? Theme.faint : Theme.bg)
-                        .frame(width: 44, height: 44)
-                        .background(empty ? Theme.raised : Theme.text, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(empty)
-                .accessibilityLabel("Send")
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .padding(.bottom, 8)
-        .background(Theme.bg)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 }
 
