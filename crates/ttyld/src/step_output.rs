@@ -39,16 +39,25 @@ impl StepOutput {
     }
 
     fn append(&self, chunk: &[u8]) {
+        // A chunk bigger than the tail is cut to its end first, so neither
+        // the tail nor a lagging viewer's queue ever holds more than that.
+        let chunk = &chunk[utf8_cut(chunk, chunk.len().saturating_sub(TAIL))..];
         let mut tail = self.tail.lock().unwrap();
         tail.extend(chunk);
-        let mut over = tail.len().saturating_sub(TAIL);
-        // Cut on a character's first byte, so the tail stays valid UTF-8.
-        while tail.get(over).is_some_and(|b| b & 0xC0 == 0x80) {
-            over += 1;
-        }
+        let over = tail.len().saturating_sub(TAIL);
+        let over = utf8_cut(tail.make_contiguous(), over);
         tail.drain(..over);
         let _ = self.out.send(chunk.into());
     }
+}
+
+/// `at`, moved forward to a character's first byte, so what follows stays
+/// valid UTF-8.
+fn utf8_cut(bytes: &[u8], mut at: usize) -> usize {
+    while bytes.get(at).is_some_and(|b| b & 0xC0 == 0x80) {
+        at += 1;
+    }
+    at
 }
 
 /// One mate's steps, oldest first, by step id.
@@ -63,39 +72,39 @@ pub struct StepOutputs {
 impl StepOutputs {
     /// Adds to a step's output, starting it on its first chunk.
     pub fn append(&self, mate_id: &str, id: &str, chunk: &str) -> Result<(), String> {
-        if id.is_empty() || id.len() > MAX_ID {
-            return Err("step id is missing or too long".into());
-        }
         if chunk.is_empty() {
             return Ok(());
         }
-        let step = {
-            let mut mates = self.mates.lock().unwrap();
-            let steps = mates.entry(mate_id.to_owned()).or_default();
-            match steps.iter().find(|(s, _)| s == id) {
-                Some((_, step)) => step.clone(),
-                None => {
-                    let step = Arc::new(StepOutput::new());
-                    steps.push_back((id.to_owned(), step.clone()));
-                    if steps.len() > STEPS_PER_MATE {
-                        steps.pop_front();
-                    }
-                    step
-                }
-            }
-        };
-        step.append(chunk.as_bytes());
+        self.open(mate_id, id)?.append(chunk.as_bytes());
         Ok(())
     }
 
-    /// A step's output, if ttyld still has it.
-    pub fn get(&self, mate_id: &str, id: &str) -> Option<Arc<StepOutput>> {
+    /// A step's output, started empty when none came yet, so a row opened
+    /// before its command prints anything still gets the first line.
+    pub fn open(&self, mate_id: &str, id: &str) -> Result<Arc<StepOutput>, String> {
+        if id.is_empty() || id.len() > MAX_ID {
+            return Err("step id is missing or too long".into());
+        }
+        let mut mates = self.mates.lock().unwrap();
+        let steps = mates.entry(mate_id.to_owned()).or_default();
+        if let Some((_, step)) = steps.iter().find(|(s, _)| s == id) {
+            return Ok(step.clone());
+        }
+        let step = Arc::new(StepOutput::new());
+        steps.push_back((id.to_owned(), step.clone()));
+        if steps.len() > STEPS_PER_MATE {
+            steps.pop_front();
+        }
+        Ok(step)
+    }
+
+    /// Whether ttyld has output for the step (tests).
+    #[cfg(test)]
+    pub fn has(&self, mate_id: &str, id: &str) -> bool {
         let mates = self.mates.lock().unwrap();
         mates
-            .get(mate_id)?
-            .iter()
-            .find(|(s, _)| s == id)
-            .map(|(_, step)| step.clone())
+            .get(mate_id)
+            .is_some_and(|s| s.iter().any(|(s, _)| s == id))
     }
 
     /// Drops a mate's output: it was closed.
@@ -112,20 +121,47 @@ mod tests {
     async fn output_is_kept_as_a_tail_and_sent_to_whoever_attached() {
         let all = StepOutputs::default();
         all.append("c_1", "toolu_1", "compiling\n").unwrap();
-        let step = all.get("c_1", "toolu_1").unwrap();
-        let (back, mut rx) = step.attach();
+        let (back, mut rx) = all.open("c_1", "toolu_1").unwrap().attach();
         assert_eq!(back, b"compiling\n");
         all.append("c_1", "toolu_1", "ok\n").unwrap();
         assert_eq!(&*rx.recv().await.unwrap(), b"ok\n");
-        assert!(all.get("c_1", "toolu_2").is_none());
-        assert!(all.get("c_2", "toolu_1").is_none());
+        assert!(!all.has("c_2", "toolu_1"));
+    }
+
+    #[tokio::test]
+    async fn a_step_opened_before_it_prints_gets_its_first_output() {
+        let all = StepOutputs::default();
+        let (back, mut rx) = all.open("c_1", "toolu_1").unwrap().attach();
+        assert!(back.is_empty());
+        all.append("c_1", "toolu_1", "first\n").unwrap();
+        assert_eq!(&*rx.recv().await.unwrap(), b"first\n");
+    }
+
+    #[tokio::test]
+    async fn a_huge_chunk_is_cut_to_the_tail_before_it_is_kept_or_sent() {
+        let all = StepOutputs::default();
+        let step = all.open("c_1", "t").unwrap();
+        let (_, mut rx) = step.attach();
+        let chunk = format!("a{}", "é".repeat(TAIL));
+        all.append("c_1", "t", &chunk).unwrap();
+        let sent = rx.recv().await.unwrap();
+        assert!(sent.len() <= TAIL);
+        assert!(std::str::from_utf8(&sent).is_ok());
+        let (back, _) = step.attach();
+        assert!(back.len() <= TAIL);
+        assert!(String::from_utf8(back).is_ok());
+        assert!(step.tail.lock().unwrap().capacity() < 4 * TAIL);
     }
 
     #[test]
-    fn the_tail_is_bounded_and_stays_valid_utf8() {
+    fn the_tail_stays_valid_utf8_across_many_chunks() {
         let all = StepOutputs::default();
-        all.append("c_1", "t", &"é".repeat(TAIL)).unwrap();
-        let (back, _) = all.get("c_1", "t").unwrap().attach();
+        all.append("c_1", "t", "a").unwrap();
+        for _ in 0..TAIL / 2 {
+            all.append("c_1", "t", "é").unwrap();
+        }
+        all.append("c_1", "t", "é").unwrap();
+        let (back, _) = all.open("c_1", "t").unwrap().attach();
         assert!(back.len() <= TAIL);
         assert!(String::from_utf8(back).is_ok());
     }
@@ -136,8 +172,8 @@ mod tests {
         for i in 0..=STEPS_PER_MATE {
             all.append("c_1", &format!("t{i}"), "x").unwrap();
         }
-        assert!(all.get("c_1", "t0").is_none());
-        assert!(all.get("c_1", &format!("t{STEPS_PER_MATE}")).is_some());
+        assert!(!all.has("c_1", "t0"));
+        assert!(all.has("c_1", &format!("t{STEPS_PER_MATE}")));
         assert!(all.append("c_1", "", "x").is_err());
     }
 }

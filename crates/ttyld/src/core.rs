@@ -1250,12 +1250,23 @@ impl Core {
         Self::audit(inner, "rename", Some(id), name.as_deref().unwrap_or(""));
     }
 
+    /// A running step's output for its row to show, while the mate is open.
+    pub fn step_output(
+        &self,
+        mate_id: &str,
+        step: &str,
+    ) -> Result<Arc<crate::step_output::StepOutput>> {
+        open_live(&self.lock(), mate_id)?;
+        self.step_outputs
+            .open(mate_id, step)
+            .map_err(CoreError::BadRequest)
+    }
+
     /// Archives a mate: it leaves the roster at once, wraps up its session
     /// (core/wrap_up.rs), then its worker stops. Its sessions are kept,
     /// archived, and it can be reopened for 30 days.
     pub fn archive(&self, id: &str) -> Result<()> {
         self.terms.close_mate(id, &self.events);
-        self.step_outputs.forget(id);
         {
             let mut inner = self.lock();
             open_live(&inner, id)?;
@@ -1299,6 +1310,9 @@ impl Core {
             }
         };
         if let Some((profile, ws)) = removed {
+            // Only now: the wrap-up turn may still have printed after the
+            // mate left the roster.
+            self.step_outputs.forget(id);
             let ws_repos = ws.all_repos();
             self.engine.stop(id);
             let profile_dir = self.cfg.profiles_dir.join(profile);
