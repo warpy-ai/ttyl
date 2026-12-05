@@ -309,6 +309,10 @@ pub fn search_dirs(home: &Path) -> Vec<PathBuf> {
     }
     dirs.push("/opt/homebrew/bin".into());
     dirs.push("/usr/local/bin".into());
+    // Omarchy installs Node, and npm's agents, through mise.
+    if cfg!(target_os = "linux") {
+        dirs.push(home.join(".local/share/mise/shims"));
+    }
     dirs
 }
 

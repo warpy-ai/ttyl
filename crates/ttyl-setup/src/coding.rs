@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::{claude_auth, install_command, Env, State, HOMEBREW};
+use crate::{claude_auth, install_command, Env, Manager, Packages, State, HOMEBREW};
 
 pub struct CodingAgent {
     pub id: &'static str,
@@ -162,29 +162,43 @@ pub struct AgentCheck {
     /// One sentence for the owner.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
-    /// What the Install button runs in Terminal.
-    pub install: String,
+    /// What the Install button runs in Terminal; none where ttyl knows no
+    /// way on this system.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub install: Option<String>,
     /// What the Sign in button runs in Terminal.
     pub login: String,
 }
 
-/// The visible command that installs an agent: Homebrew when it's there,
-/// then the maker's script, then npm, else Homebrew first.
-pub fn agent_install_command(a: &CodingAgent, has_brew: bool, has_npm: bool) -> String {
+/// The visible command that installs an agent: Homebrew when the Mac has
+/// it, then the maker's script, then npm, else Homebrew first. Linux never
+/// gets Homebrew: npm comes from the distro's packages instead.
+pub fn agent_install_command(
+    a: &CodingAgent,
+    packages: Packages,
+    has_brew: bool,
+    has_npm: bool,
+) -> Option<String> {
     if a.id == "claude" {
         // Anthropic's native installer, as everywhere else in setup.
-        return install_command("claude", has_brew).unwrap_or_default();
+        return install_command("claude", packages, has_brew);
     }
-    if has_brew && !a.brew.is_empty() {
-        return format!("brew install {}", a.brew);
+    let mac = packages == Packages::Homebrew;
+    if mac && has_brew && !a.brew.is_empty() {
+        return Some(format!("brew install {}", a.brew));
     }
     if let Some(s) = a.script {
-        return s.to_owned();
+        return Some(s.to_owned());
     }
-    if let (Some(pkg), true) = (a.npm, has_npm) {
-        return format!("npm install -g {pkg}");
+    match (a.npm, has_npm) {
+        (Some(pkg), true) => Some(format!("npm install -g {pkg}")),
+        _ if mac => Some(format!("{HOMEBREW} && brew install {}", a.brew)),
+        // The distro's npm installs globally as root.
+        (Some(pkg), false) => packages
+            .install("npm", false)
+            .map(|npm| format!("{npm} && sudo npm install -g {pkg}")),
+        (None, _) => None,
     }
-    format!("{HOMEBREW} && brew install {}", a.brew)
 }
 
 /// Whether the agent is signed in, from its own status command or whether
@@ -254,7 +268,7 @@ pub fn check_coding_agent(env: &Env, a: &CodingAgent, has_brew: bool, has_npm: b
         signed_in,
         method,
         detail,
-        install: agent_install_command(a, has_brew, has_npm),
+        install: agent_install_command(a, env.packages, has_brew, has_npm),
         login: a.login.into(),
     }
 }
@@ -281,7 +295,7 @@ pub fn check_coding_agents(env: &Env) -> Vec<AgentCheck> {
                     signed_in: State::Unknown,
                     method: None,
                     detail: None,
-                    install: agent_install_command(a, has_brew, has_npm),
+                    install: agent_install_command(a, env.packages, has_brew, has_npm),
                     login: a.login.into(),
                 })
             })
@@ -376,6 +390,10 @@ fn sh_quote(p: &Path) -> String {
 pub fn tailscale_cli_start(env: &Env, bin: &Path) -> String {
     let daemon = bin.with_file_name("tailscaled");
     let start = match env.find("brew") {
+        // Linux: tailscaled is a systemd service, whichever way it came.
+        _ if env.manager == Manager::Systemd => {
+            Some("sudo systemctl enable --now tailscaled".into())
+        }
         Some(brew) if bin.starts_with("/opt/homebrew") || bin.starts_with("/usr/local") => {
             Some(format!("sudo {} services start tailscale", sh_quote(&brew)))
         }
@@ -434,6 +452,20 @@ pub fn parse_tailscale(v: &serde_json::Value) -> TailscaleCheck {
     }
 }
 
+/// What Install runs in Terminal: Homebrew's cask on a Mac that has
+/// Homebrew (without it the App Store page opens), the distro's package on
+/// Arch, Tailscale's own script on Debian and Ubuntu.
+pub fn tailscale_install(packages: Packages, has_brew: bool) -> Option<String> {
+    match packages {
+        Packages::Homebrew => has_brew.then(|| "brew install --cask tailscale-app".into()),
+        Packages::Pacman => Some(
+            "sudo pacman -S --needed tailscale && sudo systemctl enable --now tailscaled".into(),
+        ),
+        Packages::Apt => Some("curl -fsSL https://tailscale.com/install.sh | sh".into()),
+        Packages::Unknown => None,
+    }
+}
+
 pub fn check_tailscale(env: &Env) -> TailscaleCheck {
     let Some(found) = find_tailscale(env) else {
         return TailscaleCheck {
@@ -443,10 +475,7 @@ pub fn check_tailscale(env: &Env) -> TailscaleCheck {
             dns_name: None,
             login: None,
             detail: Some("Not installed yet.".into()),
-            install: env
-                .find("brew")
-                .is_some()
-                .then(|| "brew install --cask tailscale-app".into()),
+            install: tailscale_install(env.packages, env.find("brew").is_some()),
             kind: None,
             start: None,
         };
@@ -531,22 +560,81 @@ mod tests {
 
     #[test]
     fn install_prefers_brew_then_script_then_npm() {
+        let mac = |a, brew, npm| agent_install_command(a, Packages::Homebrew, brew, npm).unwrap();
         let codex = coding_agent("codex").unwrap();
-        assert_eq!(
-            agent_install_command(codex, true, true),
-            "brew install --cask codex"
-        );
-        assert_eq!(
-            agent_install_command(codex, false, true),
-            "npm install -g @openai/codex"
-        );
-        assert!(agent_install_command(codex, false, false).ends_with("brew install --cask codex"));
+        assert_eq!(mac(codex, true, true), "brew install --cask codex");
+        assert_eq!(mac(codex, false, true), "npm install -g @openai/codex");
+        assert!(mac(codex, false, false).ends_with("brew install --cask codex"));
         let oc = coding_agent("opencode").unwrap();
-        assert!(
-            agent_install_command(oc, false, false).starts_with("curl -fsSL https://opencode.ai")
-        );
+        assert!(mac(oc, false, false).starts_with("curl -fsSL https://opencode.ai"));
         let claude = coding_agent("claude").unwrap();
-        assert!(agent_install_command(claude, true, true).contains("claude.ai/install.sh"));
+        assert!(mac(claude, true, true).contains("claude.ai/install.sh"));
+    }
+
+    #[test]
+    fn linux_installs_agents_without_homebrew() {
+        let codex = coding_agent("codex").unwrap();
+        let cursor = coding_agent("cursor").unwrap();
+        let kimi = coding_agent("kimi").unwrap();
+        // Linuxbrew on the PATH changes nothing: the maker's script, then npm.
+        assert_eq!(
+            agent_install_command(cursor, Packages::Pacman, true, true).as_deref(),
+            cursor.script
+        );
+        assert_eq!(
+            agent_install_command(codex, Packages::Pacman, true, true).as_deref(),
+            Some("npm install -g @openai/codex")
+        );
+        assert_eq!(
+            agent_install_command(codex, Packages::Pacman, false, false).as_deref(),
+            Some("sudo pacman -S --needed npm && sudo npm install -g @openai/codex")
+        );
+        assert_eq!(
+            agent_install_command(codex, Packages::Apt, false, false).as_deref(),
+            Some("sudo apt install -y npm && sudo npm install -g @openai/codex")
+        );
+        // No script, no npm package, or no known package manager: no guess.
+        assert_eq!(
+            agent_install_command(kimi, Packages::Pacman, true, true),
+            None
+        );
+        assert_eq!(
+            agent_install_command(codex, Packages::Unknown, false, false),
+            None
+        );
+    }
+
+    #[test]
+    fn tailscale_installs_per_system() {
+        assert_eq!(
+            tailscale_install(Packages::Homebrew, true).as_deref(),
+            Some("brew install --cask tailscale-app")
+        );
+        // A Mac without Homebrew opens the App Store page instead.
+        assert_eq!(tailscale_install(Packages::Homebrew, false), None);
+        assert_eq!(
+            tailscale_install(Packages::Pacman, true).as_deref(),
+            Some("sudo pacman -S --needed tailscale && sudo systemctl enable --now tailscaled")
+        );
+        assert_eq!(
+            tailscale_install(Packages::Apt, false).as_deref(),
+            Some("curl -fsSL https://tailscale.com/install.sh | sh")
+        );
+        assert_eq!(tailscale_install(Packages::Unknown, false), None);
+    }
+
+    #[test]
+    fn linux_starts_tailscaled_with_systemd() {
+        let env = Env {
+            home: "/nonexistent".into(),
+            path: Some("/nonexistent/bin".into()),
+            manager: Manager::Systemd,
+            packages: Packages::Pacman,
+        };
+        assert_eq!(
+            tailscale_cli_start(&env, Path::new("/usr/bin/tailscale")),
+            "sudo systemctl enable --now tailscaled; sudo '/usr/bin/tailscale' up --operator=\"$USER\""
+        );
     }
 
     #[test]
@@ -555,6 +643,7 @@ mod tests {
             home: "/nonexistent".into(),
             path: Some("/nonexistent/bin".into()),
             manager: crate::Manager::Launchd,
+            packages: Packages::Homebrew,
         };
         // The search always includes system dirs like /opt/homebrew/bin, so
         // an agent installed there on this machine can't read as missing.
@@ -581,6 +670,7 @@ mod tests {
             home: "/nonexistent".into(),
             path: Some("/nonexistent/bin".into()),
             manager: crate::Manager::Launchd,
+            packages: Packages::Homebrew,
         };
         let cmd = tailscale_cli_start(&env, Path::new("/somewhere/bin/tailscale"));
         assert_eq!(

@@ -32,7 +32,7 @@ import {
 } from '../lib/setup.ts'
 import type { ProfileMode, ProfileView, RemoteView, SendResult } from '../lib/types.ts'
 import { keyIndex, matches } from '../lib/keys.ts'
-import { MARK, PERMISSIONS, STEPS, permissionSummary, type Hero as HeroSpec, type PageProps, type PermissionSpec, type StepId } from '../onboarding/steps.ts'
+import { MARK, PERMISSIONS, STEPS, applicable, permissionSummary, type Hero as HeroSpec, type PageProps, type PermissionSpec, type StepId } from '../onboarding/steps.ts'
 import { t, tx } from '../lib/i18n/index.ts'
 import { ImportStep } from './Import.tsx'
 import { IntegrationExtras, useIntegrations } from './Integrations.tsx'
@@ -425,7 +425,7 @@ function Agents({ bridge, state: { status }, refresh, agent, setAgent }: PagePro
         )
       case 'install':
         return (
-          <button className="ob-btn sm grey" title={t('Runs {command} in Terminal', { command: a.install })} disabled={busy(`install:${a.id}`)} onClick={() => run(`install:${a.id}`, `install-agent:${a.id}`)}>
+          <button className="ob-btn sm grey" title={a.install && t('Runs {command} in Terminal', { command: a.install })} disabled={busy(`install:${a.id}`)} onClick={() => run(`install:${a.id}`, `install-agent:${a.id}`)}>
             {again('install') ?? t('Install')}
           </button>
         )
@@ -647,6 +647,7 @@ function Permissions({ bridge, state, recheck, note, close }: PageProps & { clos
   const ref = useRef<HTMLDivElement>(null)
   const cur = PERMISSIONS.find((p) => p.id === granting)
   const curOn = cur && state.permissions[cur.id] === 'granted'
+  const shown = applicable(state)
   // macOS can't report Notifications, so there's nothing to wait for there.
   usePoll(cur !== undefined && cur.how !== 'test' && !curOn, recheck)
   useEffect(() => ref.current?.focus(), [])
@@ -701,13 +702,13 @@ function Permissions({ bridge, state, recheck, note, close }: PageProps & { clos
           </div>
         )}
         <div className="ob-phead">
-          <span>{t('Only the first two matter to get going.')}</span>
+          <span>{shown.some((p) => p.optional) && t('Only the first two matter to get going.')}</span>
           <button className={`btn link${busy('check') ? ' spinning' : ''}`} onClick={() => act('check', recheck)}>
             <RefreshCw size={12} aria-hidden="true" /> {t('Check again')}
           </button>
         </div>
         <ul className="ob-card ob-plist">
-          {PERMISSIONS.map((p) => {
+          {shown.map((p) => {
             const s = state.permissions[p.id] ?? 'unknown'
             const tested = p.how === 'test' && state.tested.has(p.id)
             const refused = p.how === 'prompt' && (s === 'denied' || s === 'restricted')

@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { symlinkSync } from 'node:fs'
 import { createAcp, permissionOutcome, pickMode, pickModel } from '../src/acp.ts'
-import { agentEnv, agentInstructions, folderEnv } from '../src/agent-env.ts'
-import { agentById, parseModel } from '../src/agents.ts'
+import { agentEnv, agentInstructions, findCommand, folderEnv } from '../src/agent-env.ts'
+import { agentById, parseModel, searchDirs } from '../src/agents.ts'
 import { codexPolicy, createCodex } from '../src/codex.ts'
 import type { McpServer } from '../src/mcp-config.ts'
 import type { ChannelFrame, EventMeta, Request } from '../src/protocol.ts'
@@ -94,6 +94,16 @@ describe('agents', () => {
     expect(parseModel('codex')).toEqual({ agent: agentById('codex')! })
     expect(parseModel('codex/gpt-5.5')).toEqual({ agent: agentById('codex')!, model: 'gpt-5.5' })
     expect(parseModel('gemini/').agent.id).toBe('gemini')
+  })
+
+  test('on Linux an agent npm put under mise is found through its shim', () => {
+    const home = mkdtempSync(join(tmpdir(), 'ttyl-mise-'))
+    const shims = join(home, '.local/share/mise/shims')
+    expect(searchDirs(home, 'linux')).toContain(shims)
+    expect(searchDirs(home, 'darwin')).not.toContain(shims)
+    mkdirSync(shims, { recursive: true })
+    writeFileSync(join(shims, 'ttyl-fake-agent'), '#!/bin/sh\n', { mode: 0o755 })
+    expect(findCommand('ttyl-fake-agent', { PATH: '/nonexistent', HOME: home })).toBe(process.platform === 'linux' ? join(shims, 'ttyl-fake-agent') : null)
   })
 
   test('another agent never sees ttyl secrets or a Claude credential', () => {
