@@ -53,6 +53,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces/detect", post(detect_source))
         .route("/v1/workspaces/order", put(order_workspaces))
         .route("/v1/workspaces/{n}/sessions", get(workspace_sessions))
+        .route("/v1/workspaces/{n}/routes", get(route_log))
         .route("/v1/workspaces/{n}/roster", post(invite))
         .route("/v1/workspaces/{n}/roster/{mate}", delete(uninvite))
         .route("/v1/workspaces/{n}/memory", get(project_memory))
@@ -739,6 +740,25 @@ async fn workspace_sessions(
     Ok(Json(core.workspace_sessions_in(
         n,
         page.state,
+        page.before,
+        page.limit.unwrap_or(100),
+    )?))
+}
+
+#[derive(Deserialize)]
+struct RoutesPage {
+    before: Option<i64>,
+    limit: Option<u32>,
+}
+
+/// A project's routing history: each owner message and who got it.
+async fn route_log(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+    Query(page): Query<RoutesPage>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.route_log(
+        n,
         page.before,
         page.limit.unwrap_or(100),
     )?))

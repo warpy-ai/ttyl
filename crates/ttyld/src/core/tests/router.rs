@@ -1125,14 +1125,13 @@ async fn a_backlog_hit_is_listed_and_a_pick_up_lands_its_message_after_the_histo
     let view = f.core.mate_sessions(&eng.id).unwrap();
     let picked = view.iter().find(|v| v.id == s).unwrap();
     assert_eq!(picked.state, SessionState::Waiting);
+    // Until eng moves in, its box is its own session's, with the message
+    // waiting at the end.
     assert_eq!(
         box_of(&f, &eng.id),
         [
             (Role::User, "run the tests".into()),
             (Role::Mate, "All green.".into()),
-            (Role::System, PICKED.into()),
-            (Role::User, ASKED.into()),
-            (Role::Mate, "The callback sets the cookie twice.".into()),
             (Role::User, SENT.into()),
         ]
     );
@@ -1140,6 +1139,20 @@ async fn a_backlog_hit_is_listed_and_a_pick_up_lands_its_message_after_the_histo
     // note, then the message.
     wrap_up_with(&f, &eng.id, &mut chan, "Ran the tests.").await;
     until_in(&f, &eng.id, &s).await;
+    // The box now reads in the order eng worked: its own session, its
+    // wrap-up, then the picked-up history and the message after it.
+    let shown = box_of(&f, &eng.id);
+    let n = shown.len();
+    assert_eq!(
+        &shown[n - 4..],
+        [
+            (Role::System, PICKED.into()),
+            (Role::User, ASKED.into()),
+            (Role::Mate, "The callback sets the cookie twice.".into()),
+            (Role::User, SENT.into()),
+        ],
+        "{shown:?}"
+    );
     let (_c, mut rx) = connect(&f.core, &eng.id);
     let heard: Vec<String> = events(&mut rx).into_iter().map(|(c, _)| c).collect();
     assert!(
@@ -1314,4 +1327,56 @@ async fn send_now_on_a_message_waiting_in_another_session_takes_the_mate_there()
         got.iter().any(|t| t.contains("make the steps collapsible")),
         "{got:?}"
     );
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn a_switch_back_while_busy_lands_in_the_route_log_with_who_got_it() {
+    const BACK: &str = "the login redirect is back after the deploy";
+    let f = routed_fixture();
+    let (_pm, eng, _review) = team(&f);
+    // eng fixed a login redirect loop in a session it has since cleared.
+    let (conn, mut rx) = connect(&f.core, &eng.id);
+    f.core.send(to(&[&eng.id], "login redirect loop")).unwrap();
+    reply(&f.core, &eng.id, conn, "Fixed in #57.");
+    let old = current_session(&f, &eng.id);
+    f.core.switch_session(&eng.id, None).unwrap();
+    answer_wrap_up(&f.core, &eng.id, conn, &mut rx, "fixed the redirect, #57");
+    // Now it works on CSV export, mid-turn when the router sends it back.
+    let mut chan = connect(&f.core, &eng.id);
+    f.core.send(to(&[&eng.id], "add a CSV export")).unwrap();
+    answering(&f, &format!(r#"{{"mate": "eng", "session": "{old}"}}"#));
+    let route = decided(&f, &routed(&f, 1, BACK)).await;
+    assert!(matches!(
+        route.decision,
+        Some(RouteDecision::SwitchBack { .. })
+    ));
+    // It finishes the turn it was in, wraps up, then moves back.
+    reply(&f.core, &eng.id, chan.0, "CSV export is in.");
+    // Idle now: the daemon's tick moves it on.
+    f.core.switch_due(Some(&eng.id));
+    wrap_up_with(&f, &eng.id, &mut chan, "added the CSV export").await;
+    until_in(&f, &eng.id, &old).await;
+
+    // The box reads in the order eng worked: the CSV session to its end,
+    // its wrap-up, then the message that sent it back.
+    let all = f.core.messages(&eng.id, None, 100).unwrap();
+    let at = |text: &str| all.iter().position(|m| m.text == text).unwrap();
+    let last_wrap = all.iter().rposition(|m| m.wrap_up).unwrap();
+    assert!(
+        at("CSV export is in.") < last_wrap && last_wrap < at(BACK),
+        "{all:#?}"
+    );
+
+    // The route log has it, newest first, with who got it.
+    let log = f.core.route_log(1, None, 10).unwrap();
+    assert_eq!(log[0].sent, BACK);
+    assert_eq!(log[0].route.decision, route.decision);
+    assert_eq!(
+        log[0].route.session_title.as_deref(),
+        Some("login redirect loop")
+    );
+    assert!(log[0].msg_id.is_some());
+    let older = f.core.route_log(1, Some(log[0].created_at), 10).unwrap();
+    assert!(older.iter().all(|e| e.created_at < log[0].created_at));
 }
