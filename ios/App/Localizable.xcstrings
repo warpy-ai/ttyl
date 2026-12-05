@@ -231,16 +231,6 @@
         }
       }
     },
-    "Agent": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agente"
-          }
-        }
-      }
-    },
     "Allow": {
       "localizations": {
         "pt-BR": {
@@ -337,6 +327,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Perguntar a {project} e acompanhar"
+          }
+        }
+      }
+    },
+    "Attach photos or files": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anexar fotos ou arquivos"
           }
         }
       }
@@ -1171,6 +1171,16 @@
         }
       }
     },
+    "Models on {mac} · for the new mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelos em {mac} · para o novo parça"
+          }
+        }
+      }
+    },
     "More": {
       "localizations": {
         "pt-BR": {
@@ -1217,6 +1227,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Novo workspace"
+          }
+        }
+      }
+    },
+    "No command starts with /{name}.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum comando começa com /{name}."
           }
         }
       }
@@ -1527,6 +1547,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pegar com um parça"
+          }
+        }
+      }
+    },
+    "Pick the new mate's agent and model": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha o agente e o modelo do novo parça"
           }
         }
       }
@@ -3557,6 +3587,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "workspace {n}"
+          }
+        }
+      }
+    },
+    "{agent} takes a slash command as plain text.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{agent} recebe um comando de barra como texto comum."
+          }
+        }
+      }
+    },
+    "{agent} · as its first message": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{agent} · como primeira mensagem"
           }
         }
       }

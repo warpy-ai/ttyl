@@ -653,12 +653,13 @@ final class AppModel: ObservableObject {
     }
 
     /// Starts a mate. With `watch`, opens it once it exists.
-    func startMate(_ text: String, workspace: Int?, model: String?, watch: Bool) {
+    func startMate(_ text: String, workspace: Int?, model: String?, watch: Bool, attachments: [Attachment] = []) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, let client else { return }
+        guard !t.isEmpty || !attachments.isEmpty, let client else { return }
+        let files = attachments.map { AttachIn(path: $0.path) }
         Task {
             do {
-                let r = try await client.send(SendMessage(newMate: t, workspace: workspace, model: model))
+                let r = try await client.send(SendMessage(newMate: t, workspace: workspace, model: model, attachments: files))
                 if watch, let id = r.created.first { path.append(.mate(id)) }
             } catch {
                 show(error)
@@ -670,15 +671,16 @@ final class AppModel: ObservableObject {
 
     /// Asks project `n`: ttyld picks the mate. With `watch`, opens it once
     /// the router has.
-    func ask(_ text: String, project n: Int, watch: Bool) {
+    func ask(_ text: String, project n: Int, watch: Bool, attachments: [Attachment] = []) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
+        guard !t.isEmpty || !attachments.isEmpty else { return }
+        let files = attachments.map { AttachIn(path: $0.path) }
         Task {
-            do { sent(try await posted(t, project: n), watch: watch) } catch { show(error) }
+            do { sent(try await posted(t, project: n, attachments: files), watch: watch) } catch { show(error) }
         }
     }
 
-    private func posted(_ text: String, project n: Int) async throws -> SendResult {
+    private func posted(_ text: String, project n: Int, attachments: [AttachIn]) async throws -> SendResult {
         #if DEBUG
         if Demo.isOn {
             let (b, r) = Demo.ask(board, text, project: n)
@@ -694,7 +696,7 @@ final class AppModel: ObservableObject {
             return r
         }
         #endif
-        return try await live().send(SendMessage(ask: text, project: n))
+        return try await live().send(SendMessage(ask: text, project: n, attachments: attachments))
     }
 
     /// What an ask came back with: the route the router is deciding, or the
