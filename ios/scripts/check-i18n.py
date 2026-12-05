@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Checks the iPhone app's pt-BR translation (docs/I18N.md).
 
-Every string the app shows, whether a SwiftUI literal such as Text("Allow")
-or a t("…") call, needs a pt-BR entry in App/Localizable.xcstrings with the
-same {placeholders}, and the catalog may not keep unused entries. A SwiftUI
-literal with \\(…) inside is refused: it becomes a %@ key nobody can find,
-so build it with t("… {name}", ["name": …]) instead.
+Every string the app and its share extension show, whether a SwiftUI
+literal such as Text("Allow") or a t("…") call, needs a pt-BR entry in
+App/Localizable.xcstrings with the same {placeholders}, and the catalog may
+not keep unused entries. A SwiftUI literal with \\(…) inside is refused:
+it becomes a %@ key nobody can find, so build it with
+t("… {name}", ["name": …]) instead.
 
 Run from ios/: python3 scripts/check-i18n.py
 """
@@ -13,6 +14,8 @@ import json, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 APP = ROOT / 'App'
+# The share extension uses the app's catalog.
+SOURCES = [APP, ROOT / 'Share']
 CATALOG = APP / 'Localizable.xcstrings'
 STR = r'"((?:\\.|[^"\\])*)"'
 # t("…"), and the SwiftUI views and modifiers that look a literal up by themselves.
@@ -29,7 +32,7 @@ def holes(s: str) -> list[str]:
 
 problems: list[str] = []
 used: dict[str, str] = {}
-for f in sorted(APP.rglob('*.swift')):
+for f in sorted(f for d in SOURCES for f in d.rglob('*.swift')):
     src = f.read_text()
     for m in PATTERN.finditer(src):
         key = unescape(m.group(1))

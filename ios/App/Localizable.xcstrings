@@ -51,6 +51,16 @@
         }
       }
     },
+    "1 image": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 imagem"
+          }
+        }
+      }
+    },
     "1 mate working": {
       "localizations": {
         "pt-BR": {
@@ -221,6 +231,16 @@
         }
       }
     },
+    "Add a note…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar uma nota…"
+          }
+        }
+      }
+    },
     "Add v{n}’s changes to mine": {
       "localizations": {
         "pt-BR": {
@@ -231,22 +251,32 @@
         }
       }
     },
-    "Agent": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agente"
-          }
-        }
-      }
-    },
     "Allow": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Permitir"
+          }
+        }
+      }
+    },
+    "Allow Speech Recognition in Settings to send voice messages.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permita o Reconhecimento de Fala nos Ajustes para enviar mensagens de voz."
+          }
+        }
+      }
+    },
+    "Allow the microphone in Settings to send voice messages.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permita o microfone nos Ajustes para enviar mensagens de voz."
           }
         }
       }
@@ -337,6 +367,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Perguntar a {project} e acompanhar"
+          }
+        }
+      }
+    },
+    "Attach photos or files": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anexar fotos ou arquivos"
           }
         }
       }
@@ -457,6 +497,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fechar"
+          }
+        }
+      }
+    },
+    "Closes in a moment": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fecha em instantes"
           }
         }
       }
@@ -601,6 +651,16 @@
         }
       }
     },
+    "Couldn't read {name}.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não consegui ler {name}."
+          }
+        }
+      }
+    },
     "Dark": {
       "localizations": {
         "pt-BR": {
@@ -697,6 +757,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Detalhes"
+          }
+        }
+      }
+    },
+    "Didn’t catch that. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não entendi. Tente de novo."
+          }
+        }
+      }
+    },
+    "Discard recording": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar gravação"
           }
         }
       }
@@ -971,6 +1051,16 @@
         }
       }
     },
+    "Images": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagens"
+          }
+        }
+      }
+    },
     "Keep editing": {
       "localizations": {
         "pt-BR": {
@@ -1171,6 +1261,16 @@
         }
       }
     },
+    "Models on {mac} · for the new mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelos em {mac} · para o novo parça"
+          }
+        }
+      }
+    },
     "More": {
       "localizations": {
         "pt-BR": {
@@ -1221,6 +1321,26 @@
         }
       }
     },
+    "No command starts with /{name}.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum comando começa com /{name}."
+          }
+        }
+      }
+    },
+    "No mates here yet.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum parça aqui ainda."
+          }
+        }
+      }
+    },
     "No mates in {workspace} yet: starts the first one.": {
       "localizations": {
         "pt-BR": {
@@ -1267,6 +1387,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nenhuma sessão ainda."
+          }
+        }
+      }
+    },
+    "No text found in the images.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum texto encontrado nas imagens."
           }
         }
       }
@@ -1421,6 +1551,16 @@
         }
       }
     },
+    "Open ttyl first": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra o ttyl primeiro"
+          }
+        }
+      }
+    },
     "Open {name}": {
       "localizations": {
         "pt-BR": {
@@ -1527,6 +1667,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pegar com um parça"
+          }
+        }
+      }
+    },
+    "Pick the new mate's agent and model": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha o agente e o modelo do novo parça"
           }
         }
       }
@@ -1661,6 +1811,16 @@
         }
       }
     },
+    "Reading the text in the images…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lendo o texto das imagens…"
+          }
+        }
+      }
+    },
     "Reassign the current step of “{run}”…": {
       "localizations": {
         "pt-BR": {
@@ -1697,6 +1857,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reatribuir…"
+          }
+        }
+      }
+    },
+    "Record a voice message": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gravar uma mensagem de voz"
+          }
+        }
+      }
+    },
+    "Recording a voice message": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gravando uma mensagem de voz"
+          }
+        }
+      }
+    },
+    "Recording stopped. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A gravação parou. Tente de novo."
           }
         }
       }
@@ -1741,6 +1931,26 @@
         }
       }
     },
+    "Reply to {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Responder pro {name}"
+          }
+        }
+      }
+    },
+    "Reply to {name}…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Responder pro {name}…"
+          }
+        }
+      }
+    },
     "Restart": {
       "localizations": {
         "pt-BR": {
@@ -1781,6 +1991,16 @@
         }
       }
     },
+    "Review the ask": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver a pergunta"
+          }
+        }
+      }
+    },
     "Review the pending changes for security issues": {
       "localizations": {
         "pt-BR": {
@@ -1817,6 +2037,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Equipe"
+          }
+        }
+      }
+    },
+    "Roster & backlog": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Equipe e backlog"
           }
         }
       }
@@ -1931,12 +2161,52 @@
         }
       }
     },
+    "Sending {done} of {n}…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviando {done} de {n}…"
+          }
+        }
+      }
+    },
+    "Sending…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviando…"
+          }
+        }
+      }
+    },
     "Sends at {time}": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Envia às {time}"
+          }
+        }
+      }
+    },
+    "Sends the images themselves, for a model that reads images.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manda as próprias imagens, pra um modelo que lê imagens."
+          }
+        }
+      }
+    },
+    "Sends the text found in the images, for agents that can't read images.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manda o texto encontrado nas imagens, pra agentes que não leem imagens."
           }
         }
       }
@@ -1997,6 +2267,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Compartilhar"
+          }
+        }
+      }
+    },
+    "Sharing works once ttyl on this iPhone is paired with your Mac. Open ttyl, pair it if it asks, then share again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compartilhar funciona depois que o ttyl deste iPhone está pareado com o seu Mac. Abra o ttyl, pareie se ele pedir e compartilhe de novo."
           }
         }
       }
@@ -2151,12 +2431,32 @@
         }
       }
     },
+    "Speech recognition isn’t available right now.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O reconhecimento de fala não está disponível agora."
+          }
+        }
+      }
+    },
     "Start a mate": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Iniciar um parça"
+          }
+        }
+      }
+    },
+    "Start a mate in {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciar um parça em {name}"
           }
         }
       }
@@ -2217,6 +2517,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Criar {name}"
+          }
+        }
+      }
+    },
+    "Started a mate in {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parça iniciado em {name}"
+          }
+        }
+      }
+    },
+    "Starts a fresh mate in {name} with this as its first message.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicia um parça novo em {name} com isto como primeira mensagem."
           }
         }
       }
@@ -2297,6 +2617,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Resumir a conversa até aqui pra liberar contexto"
+          }
+        }
+      }
+    },
+    "Text in images": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texto nas imagens"
           }
         }
       }
@@ -2487,6 +2817,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ferramenta"
+          }
+        }
+      }
+    },
+    "Transcribing…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcrevendo…"
           }
         }
       }
@@ -2921,6 +3261,16 @@
         }
       }
     },
+    "asks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pergunta"
+          }
+        }
+      }
+    },
     "asks before edits and commands": {
       "localizations": {
         "pt-BR": {
@@ -3071,6 +3421,16 @@
         }
       }
     },
+    "held": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "na espera"
+          }
+        }
+      }
+    },
     "helper": {
       "localizations": {
         "pt-BR": {
@@ -3127,6 +3487,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "linha {line}"
+          }
+        }
+      }
+    },
+    "link": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "link"
           }
         }
       }
@@ -3241,6 +3611,16 @@
         }
       }
     },
+    "page text and link": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "texto da página e link"
+          }
+        }
+      }
+    },
     "queued": {
       "localizations": {
         "pt-BR": {
@@ -3351,6 +3731,16 @@
         }
       }
     },
+    "text": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "texto"
+          }
+        }
+      }
+    },
     "the profile's model": {
       "localizations": {
         "pt-BR": {
@@ -3377,6 +3767,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "ttyl"
+          }
+        }
+      }
+    },
+    "ttyl routes it to the mate in {name} that fits, or starts one.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ttyl manda pro parça de {name} que fizer mais sentido, ou inicia um."
+          }
+        }
+      }
+    },
+    "ttyl takes {max} files at most, not {n}.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ttyl aceita no máximo {max} arquivos, não {n}."
           }
         }
       }
@@ -3561,12 +3971,42 @@
         }
       }
     },
-    "{mates} mates · {backlog} in backlog · {sessions} sessions": {
+    "{agent} takes a slash command as plain text.": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "{mates} parças · {backlog} no backlog · {sessions} sessões"
+            "value": "{agent} recebe um comando de barra como texto comum."
+          }
+        }
+      }
+    },
+    "{agent} · as its first message": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{agent} · como primeira mensagem"
+          }
+        }
+      }
+    },
+    "{i} of {n}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{i} de {n}"
+          }
+        }
+      }
+    },
+    "{i} of {n} new": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{i} de {n} novos"
           }
         }
       }
@@ -3671,6 +4111,26 @@
         }
       }
     },
+    "{name}: nothing new, play": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{name}: nada novo, tocar"
+          }
+        }
+      }
+    },
+    "{name}: {n} new, play": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{name}: {n} novos, tocar"
+          }
+        }
+      }
+    },
     "{n} asks": {
       "localizations": {
         "pt-BR": {
@@ -3707,6 +4167,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "{n} ociosos"
+          }
+        }
+      }
+    },
+    "{n} images": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} imagens"
+          }
+        }
+      }
+    },
+    "{n} items": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} itens"
           }
         }
       }

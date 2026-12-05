@@ -20,6 +20,26 @@
           }
         }
       }
+    },
+    "NSMicrophoneUsageDescription": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ttyl grava suas mensagens de voz e as transforma em texto."
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ttyl transforma suas mensagens de voz em texto. O iPhone faz isso sozinho quando pode; senão, o serviço de fala da Apple faz. Só o texto vai para o seu Mac."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
