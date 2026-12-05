@@ -360,6 +360,23 @@ export interface RouteView {
   text?: string
 }
 
+/** One message you sent to a project and where it went (`GET /v1/workspaces/{n}/routes`), newest first. */
+export interface RouteLogEntry {
+  route: RouteView
+  /** What you sent; empty for an import's offer. */
+  sent: string
+  created_at: number
+  /** When it was delivered, undone, reassigned or accepted. */
+  resolved_at?: number
+  /** How long the router's call took, when one ran. */
+  call_ms?: number
+  /** The agent and model whose call decided it. */
+  agent?: string
+  model?: string
+  /** The message it delivered. */
+  msg_id?: string
+}
+
 /** `POST /v1/routes/{id}/undo`: the route, now `undone`, and what you sent, for the input bar. */
 export interface UndoneRoute {
   route: RouteView

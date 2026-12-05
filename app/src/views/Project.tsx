@@ -8,6 +8,7 @@
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AgentIcon } from '../components/AgentIcon.tsx'
+import { RouteLog } from '../components/RouteLog.tsx'
 import type { Bridge } from '../lib/bridge.ts'
 import { agentOf, agentView } from '../lib/agents.ts'
 import { pickUp, pickupActions, useBacklog } from '../lib/backlog.ts'
@@ -30,7 +31,7 @@ const COLS: readonly Col[] = ['roster', 'backlog', 'sessions']
 type Picker = { kind: 'pickup' | 'reassign'; session: SessionView } | { kind: 'invite' }
 
 /** The sheet's keys, in the order a press is matched. */
-const SHEET_KEYS = ['project-column', 'project-move', 'project-enter', 'project-pick', 'project-lead', 'project-invite', 'project-remove', 'project-new', 'project-reassign'] as const satisfies readonly KeyId[]
+const SHEET_KEYS = ['project-routes', 'project-column', 'project-move', 'project-enter', 'project-pick', 'project-lead', 'project-invite', 'project-remove', 'project-new', 'project-reassign'] as const satisfies readonly KeyId[]
 type SheetKey = (typeof SHEET_KEYS)[number]
 /** A key's action; `false` lets the press through (a digit typed into a filter). */
 type Act = (i: number) => void | false
@@ -84,6 +85,8 @@ export function ProjectSheet({ bridge, state, n }: { bridge: Bridge; state: Daem
   const [query, setQuery] = useState<Record<Col, string>>({ roster: '', backlog: '', sessions: '' })
   const [at, setAt] = useState<Record<Col, Cursor>>({ roster: { id: null, i: 0 }, backlog: { id: null, i: 0 }, sessions: { id: null, i: 0 } })
   const [picker, setPicker] = useState<Picker | null>(null)
+  // The routing history in place of the columns (⌘Y).
+  const [routes, setRoutes] = useState(false)
   const [shown, setShown] = useState<Record<Col, number>>({ roster: WINDOW, backlog: WINDOW, sessions: WINDOW })
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null)
   const inputs = useRef<Partial<Record<Col, HTMLInputElement | null>>>({})
@@ -225,6 +228,13 @@ export function ProjectSheet({ bridge, state, n }: { bridge: Bridge; state: Daem
   const onKeyDown = (e: React.KeyboardEvent) => {
     // The picker's field has the keyboard while it is open.
     if (picker) return
+    if (keyIndex(e, 'project-routes') >= 0) {
+      e.preventDefault()
+      setRoutes((r) => !r)
+      return
+    }
+    // The history keeps its own keys.
+    if (routes) return
     for (const id of SHEET_KEYS) {
       const i = keyIndex(e, id)
       if (i < 0) continue
@@ -315,10 +325,23 @@ export function ProjectSheet({ bridge, state, n }: { bridge: Bridge; state: Daem
         <span className="mono dim counts">
           {t('{mates} mates · {backlog} in backlog · {sessions} sessions', { mates: model.roster.length, backlog: model.backlog.length, sessions: sessionsCount })}
         </span>
+        <button
+          className={`chip routes-toggle${routes ? ' on' : ''}`}
+          aria-pressed={routes}
+          title={t('Routing history: each message sent to the project and who got it ({key})', { key: hint('project-routes') ?? '⌘Y' })}
+          onClick={() => setRoutes((r) => !r)}
+        >
+          {t('Routing')}
+        </button>
         <button className="icon" aria-label={t('Close')} title={t('Close (Esc)')} onClick={() => void bridge.hideProject()}>
           ×
         </button>
       </header>
+      {routes ? (
+        <div className="project-cols routes">
+          <RouteLog bridge={bridge} n={n} now={now} nameOf={(id) => (mateById.get(id) ? label(mateById.get(id)!) : id)} />
+        </div>
+      ) : (
       <div className="project-cols">
         {COLS.map((c) => {
           const list = items[c]()
@@ -380,15 +403,18 @@ export function ProjectSheet({ bridge, state, n }: { bridge: Bridge; state: Daem
           )
         })}
       </div>
+      )}
       <footer className="project-foot">
         {note ? (
           <span className={note.error ? 'error' : 'note'} role="status">
             {note.text}
           </span>
         ) : (
-          <span className="dim keys">{foot[col]}</span>
+          <span className="dim keys">{routes ? '' : foot[col]}</span>
         )}
-        <span className="dim keys">{t('⇥ columns · ↑↓ move · type to filter · Esc closes')}</span>
+        <span className="dim keys">
+          {routes ? t('↑↓ move · ⏎ opens the mate · type to filter · ⌘Y columns · Esc closes') : t('⇥ columns · ↑↓ move · type to filter · ⌘Y routing · Esc closes')}
+        </span>
       </footer>
     </div>
   )
