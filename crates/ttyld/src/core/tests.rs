@@ -5003,20 +5003,40 @@ async fn a_set_merge_card_asks_when_only_some_are_green() {
     );
 
     // Mixed: a plain yes is refused, so the owner chooses.
-    let err = f.core.merge_card(&m.id, None).await.unwrap_err();
+    let err = f
+        .core
+        .merge_card(&m.id, None, Default::default())
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("only some"), "{err}");
     let v = f
         .core
-        .merge_card(&m.id, Some(MergeScope::Wait))
+        .merge_card(
+            &m.id,
+            Some(MergeScope::Wait),
+            ttyl_api::api::MergeMethod::Squash,
+        )
         .await
         .unwrap();
     assert!(v.waiting);
     assert_eq!(v.state, MergeState::Open);
+    // The pick is kept for when the set goes green.
+    let kept: Option<String> = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT merge_method FROM merges WHERE id = ?1",
+            [&m.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept.as_deref(), Some("squash"));
 
     // Green only: o/api#1 is tried, and the refusal is on the card.
     let v = f
         .core
-        .merge_card(&m.id, Some(MergeScope::Green))
+        .merge_card(&m.id, Some(MergeScope::Green), Default::default())
         .await
         .unwrap();
     assert_eq!(v.state, MergeState::Open);
