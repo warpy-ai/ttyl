@@ -1653,12 +1653,14 @@ async fn shell_tool(tool: &str, args: serde_json::Value) {
         std::process::exit(2);
     };
     let result: anyhow::Result<serde_json::Value> = async {
-        let mut sock = tokio::net::UnixStream::connect(&path).await.map_err(|e| {
-            anyhow::anyhow!(
-                "can't reach this mate's worker at {}: {e}",
-                path.to_string_lossy()
-            )
-        })?;
+        let mut sock = ttyl_client::local::connect(path.as_ref())
+            .await
+            .map_err(|e| {
+                anyhow::anyhow!(
+                    "can't reach this mate's worker at {}: {e}",
+                    path.to_string_lossy()
+                )
+            })?;
         let line = serde_json::json!({ "tool": tool, "args": args }).to_string() + "\n";
         sock.write_all(line.as_bytes()).await?;
         let mut answer = String::new();
