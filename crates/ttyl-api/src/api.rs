@@ -754,6 +754,30 @@ pub struct RouteView {
     pub text: Option<String>,
 }
 
+/// One owner message and where it went, for a project's routing history
+/// (`GET /v1/workspaces/{n}/routes`), newest first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RouteLogEntry {
+    pub route: RouteView,
+    /// What the owner sent; empty for an import's offer.
+    pub sent: String,
+    pub created_at: i64,
+    /// When it was delivered, undone, reassigned or accepted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_at: Option<i64>,
+    /// How long the router's call took, when one ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_ms: Option<i64>,
+    /// The agent and model whose call decided it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The message it delivered, to jump to in the mate's box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub msg_id: Option<String>,
+}
+
 /// `POST /v1/routes/{id}/undo`: the route, now `undone`, and what the owner
 /// sent, to put back in the input bar.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
