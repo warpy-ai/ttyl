@@ -122,7 +122,8 @@ struct HomeView: View {
                 }
                 CountHeader(mates: mates)
                     .launchArrival(header)
-                VStack(alignment: .leading, spacing: 0) {
+                // Lazy, so a row scrolled away stops its orb's 30 fps canvas.
+                LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(rows) { row in
                         Group {
                             if row.index > 0 && rows[row.index - 1].group != row.group {
@@ -259,7 +260,7 @@ struct WorkspaceChips: View {
         let news = news(g)
         return Button { model.path.append(.project(w.n)) } label: {
             HStack(spacing: 0) {
-                StoryRing(arcs: news, color: color(w.n))
+                ChipRing(arcs: news, color: color(w.n))
                     .padding(.leading, 13)
                     .padding(.trailing, 11)
                 Text(verbatim: name).font(.system(size: Theme.Size.body))
@@ -293,7 +294,7 @@ struct WorkspaceChips: View {
 
 /// A chip's story ring: an arc for each mate with news and a dot in the
 /// middle, or a thin grey ring when nothing is new.
-private struct StoryRing: View {
+private struct ChipRing: View {
     let arcs: Int
     let color: Color
 
@@ -351,8 +352,8 @@ struct CountHeader: View {
     let mates: [Mate]
 
     var body: some View {
-        let board = model.board
-        let needs = mates.filter { board.priority(of: $0) <= 2 }.count
+        let count = HomeCount(mates.map { (model.board.bubble(of: $0), $0.status) })
+        let needs = count.needs
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if needs == 0 {
@@ -369,7 +370,7 @@ struct CountHeader: View {
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .tracking(-0.3)
-            summary
+            summary(count)
                 .font(.system(size: Theme.Size.callout))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -380,16 +381,16 @@ struct CountHeader: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    /// "2 asks · 1 crash · 2 working, 1 stalled, 2 idle".
-    private var summary: Text {
-        let cells = mates.map { CellState(model.board.bubble(of: $0), status: $0.status) }
-        let count = { (s: CellState) in cells.filter { $0 == s }.count }
-        let (asks, replies, errors) = (count(.asks), count(.reply), count(.error))
-        let (working, stalled, idle) = (count(.working), count(.stalled), count(.idle))
+    /// "2 asks · 1 crash · 2 working, 1 stalled, 2 idle". A mate stalled
+    /// long enough to need you is in the first part, in ink.
+    private func summary(_ c: HomeCount) -> Text {
+        let (asks, replies, errors) = (c.asks, c.replies, c.errors)
+        let (working, stalled, idle) = (c.working, c.stalled, c.idle)
         var parts: [(String, Color)] = []
         if asks > 0 { parts.append((asks == 1 ? t("1 ask") : t("{n} asks", ["n": asks]), Theme.ask)) }
         if replies > 0 { parts.append((replies == 1 ? t("1 reply") : t("{n} replies", ["n": replies]), Theme.text)) }
         if errors > 0 { parts.append((errors == 1 ? t("1 crash") : t("{n} crashes", ["n": errors]), Theme.errorText)) }
+        if c.stalledNeeds > 0 { parts.append((c.stalledNeeds == 1 ? t("1 stalled") : t("{n} stalled", ["n": c.stalledNeeds]), Theme.text)) }
         var rest: [String] = []
         if working > 0 { rest.append(working == 1 ? t("1 working") : t("{n} working", ["n": working])) }
         if stalled > 0 { rest.append(stalled == 1 ? t("1 stalled") : t("{n} stalled", ["n": stalled])) }
@@ -598,18 +599,10 @@ struct BriefingCard: View {
 
     private var words: [Word] {
         var out: [Word] = []
-        func add(_ text: String, mate: Mate? = nil) { out.append(Word(id: out.count, text: text, mate: mate)) }
         func part(_ template: String, _ mates: [Mate]) {
-            guard !mates.isEmpty else { return }
-            // The translation puts the names where it likes.
-            let halves = template.components(separatedBy: "{names}")
-            for w in halves[0].split(separator: " ") { add(String(w)) }
-            for (i, m) in mates.enumerated() {
-                add(m.label, mate: m)
-                if i < mates.count - 1 { out[out.count - 1].trail = "," }
+            for w in BriefingWord.sentence(template, names: mates.map(\.label)) {
+                out.append(Word(id: out.count, text: w.text, trail: w.trail, mate: w.name.map { mates[$0] }))
             }
-            for w in halves.dropFirst().joined().split(separator: " ") { add(String(w)) }
-            out[out.count - 1].trail += "."
         }
         part(t("{names} asked"), briefing.asked)
         part(t("{names} replied"), briefing.replied)
@@ -617,7 +610,7 @@ struct BriefingCard: View {
         part(t("{names} finished"), briefing.finished)
         if briefing.working > 0 {
             let line = briefing.working == 1 ? t("1 still working") : t("{n} still working", ["n": briefing.working])
-            for w in line.split(separator: " ") { add(String(w)) }
+            for w in line.split(separator: " ") { out.append(Word(id: out.count, text: String(w))) }
             out[out.count - 1].trail = "."
         }
         return out

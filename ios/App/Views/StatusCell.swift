@@ -1,22 +1,7 @@
 import SwiftUI
 import TtylKit
 
-/// How a mate's cell looks. Asks are amber, errors red, working blue,
-/// stalled a dashed grey ring, idle half opacity; a reply waits for you in
-/// ink. A mate's own tint is its glyph, never its status.
-enum CellState: Equatable {
-    case asks, error, reply, stalled, working, idle
-
-    init(_ bubble: BubbleState, status: MateStatus) {
-        switch bubble {
-        case .ask: self = .asks
-        case .error: self = .error
-        case .reply: self = status == .stalled ? .stalled : .reply
-        case .working: self = status == .stalled ? .stalled : .working
-        case .settled, .later, .held: self = .idle
-        }
-    }
-
+extension CellState {
     /// The orb inside the cell and its colour: only a mate that needs you or
     /// is working gets one.
     var orb: (kind: MatrixOrb.Kind, color: Color)? {
