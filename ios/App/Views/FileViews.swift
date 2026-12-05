@@ -76,7 +76,7 @@ struct FileCard: View {
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(Theme.text)
                 .frame(width: 40, height: 40)
-                .background(Theme.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(Theme.raised, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: source.name)
                     .font(.system(size: 15, weight: .medium))

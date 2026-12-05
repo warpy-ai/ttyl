@@ -2,7 +2,8 @@ name: Release
 
 # Push a tag like v0.1.0 and this builds ttyl for Apple Silicon and Intel
 # Macs, then attaches the .dmg, a zipped .app and the CLI to the GitHub
-# release for that tag (made if it doesn't exist yet).
+# release for that tag (made if it doesn't exist yet). Linux (x64 and
+# arm64) gets the CLI tarball: ttyl, ttyld and ttyl-worker.
 #
 # Signing is optional. With none of the secrets below the builds are
 # ad-hoc signed and Gatekeeper asks before the first launch.
@@ -48,7 +49,7 @@ env:
 
 jobs:
   build:
-    name: build (${{ matrix.arch }})
+    name: build (${{ matrix.label }})
     # Pull requests from forks get no secrets and would only burn macOS
     # minutes, so the dry-run build is for branches in this repository.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -56,12 +57,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: aarch64
+          - label: aarch64
+            arch: aarch64
             target: aarch64-apple-darwin
             runner: macos-15
-          - arch: x64
+          - label: x64
+            arch: x64
             target: x86_64-apple-darwin
             runner: macos-15-intel
+          # Ubuntu 22.04, so the binaries run on glibc 2.35 and later.
+          - label: linux-x64
+            arch: x64
+            target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - label: linux-aarch64
+            arch: aarch64
+            target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,6 +105,7 @@ jobs:
             app/src-tauri -> target
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       - name: Signing
+        if: runner.os == 'macOS'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -133,12 +146,13 @@ jobs:
         run: sh scripts/release-build.sh "${{ matrix.target }}" "${{ steps.version.outputs.version }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ttyl-${{ matrix.arch }}
+          name: ttyl-${{ matrix.label }}
           path: dist/release/*
           if-no-files-found: error
       # A screenshot of the mounted .dmg's Finder window, to check the
       # installer art without downloading the build.
       - name: DMG preview
+        if: runner.os == 'macOS'
         continue-on-error: true
         run: |
           mkdir -p dist/preview
@@ -155,6 +169,7 @@ jobs:
           screencapture -x "dist/preview/dmg-screen-${{ matrix.arch }}.png"
           hdiutil detach "$mnt" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'macOS'
         continue-on-error: true
         with:
           name: dmg-preview-${{ matrix.arch }}
@@ -193,7 +208,7 @@ jobs:
                 echo "This build isn't notarized yet. After dragging ttyl to Applications, run \`xattr -dr com.apple.quarantine /Applications/ttyl.app\` once, or open it, then choose Open Anyway in System Settings › Privacy & Security."
               fi
               echo
-              echo "The ttyl-cli tarballs hold the \`ttyl\` command and \`ttyld\` for scripts and other agents."
+              echo "The ttyl-cli tarballs hold the \`ttyl\` command and \`ttyld\` for scripts and other agents. The \`linux-gnu\` ones (x86_64 and aarch64, glibc 2.35 or later) run mates on a Linux machine without the desktop app."
             } > "$notes"
             prerelease=
             case "$TAG" in *-*) prerelease=--prerelease ;; esac

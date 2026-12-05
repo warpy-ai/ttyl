@@ -1,10 +1,11 @@
 import SwiftUI
 import TtylKit
 
-/// Home: the honeycomb as an overview, then the queue. What needs you comes
-/// first, with its decision a tap away; then what's working, put off, and
-/// done. The field in the bar asks a project or starts a mate; talking to
-/// one happens inside it.
+/// Home: the workspaces as chips, what happened while you were away, then
+/// every mate as a row whose round cell zigzags down the left edge. What
+/// needs you comes first, then what's working, then the quiet ones. Nothing
+/// is answered here: a mate that waits shows it, and a tap opens the mate.
+/// The field in the bar asks a project or starts a mate.
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @State private var tab: HomeTab = .home
@@ -90,25 +91,24 @@ struct HomeView: View {
         let board = model.board
         let needs = mates.filter { board.priority(of: $0) <= 2 }
         let working = mates.filter { board.priority(of: $0) == 3 }
-        let later = mates.filter { board.priority(of: $0) == 5 }
-        let done = mates.filter { board.priority(of: $0) == 4 }
+        // Settled, then put off, in byPriority's order.
+        let quiet = mates.filter { board.priority(of: $0) >= 4 }
         let manyWorkspaces = Set(mates.map(\.workspace)).count > 1
-        let shownDone = showAllDone ? done : Array(done.prefix(4))
+        let shownQuiet = showAllDone ? quiet : Array(quiet.prefix(4))
+        var rows: [ListRow] = []
+        for (g, list) in [needs, working, shownQuiet].filter({ !$0.isEmpty }).enumerated() {
+            for m in list { rows.append(ListRow(index: rows.count, group: g, mate: m)) }
+        }
         // The order the rows blur in when the launch splash opens, top down.
         let header = 2 + (model.briefing == nil ? 0 : 1) + board.proposals.count
-        let workingAt = header + 1 + needs.count
-        let laterAt = workingAt + 1 + working.count
-        let doneAt = laterAt + 1 + later.count
         return ScrollView {
             VStack(alignment: .leading, spacing: Theme.groupGap) {
                 TopBar(onHost: { showSettings = true })
                     .launchArrival(0)
-                ProjectTitles()
+                WorkspaceChips()
                     .launchArrival(1)
-                HoneycombView(mates: mates, onOpen: open, onPinchOut: { tab = .workspaces })
-                    .padding(.horizontal, -16)
                 if let b = model.briefing {
-                    BriefingCard(briefing: b, onReview: review, onDismiss: {
+                    BriefingCard(briefing: b, onOpen: open, onDismiss: {
                         withAnimation(Motion.settle) { model.dismissBriefing() }
                     })
                     .launchArrival(2)
@@ -120,36 +120,33 @@ struct HomeView: View {
                         .launchArrival(header - 1)
                         .transition(Motion.slide(.top, reduce: reduceMotion))
                 }
-                CountHeader(needs: needs, working: working.count)
+                CountHeader(mates: mates)
                     .launchArrival(header)
-                if !needs.isEmpty {
-                    group(needs, manyWorkspaces: manyWorkspaces, arriving: header + 1)
-                }
-                if !working.isEmpty {
-                    SectionLabel(title: t("Working"), count: working.count)
-                        .launchArrival(workingAt)
-                    group(working, manyWorkspaces: manyWorkspaces, arriving: workingAt + 1)
-                }
-                if !later.isEmpty {
-                    SectionLabel(title: t("Later"), count: later.count)
-                        .launchArrival(laterAt)
-                    group(later, manyWorkspaces: manyWorkspaces, arriving: laterAt + 1)
-                }
-                if !done.isEmpty {
-                    SectionLabel(title: t("Done"), count: done.count)
-                        .launchArrival(doneAt)
-                    group(shownDone, manyWorkspaces: manyWorkspaces, arriving: doneAt + 1)
-                    if done.count > 4 && !showAllDone {
-                        Button(t("Show all {n}", ["n": done.count])) {
-                            withAnimation { showAllDone = true }
+                // Lazy, so a row scrolled away stops its orb's 30 fps canvas.
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(rows) { row in
+                        Group {
+                            if row.index > 0 && rows[row.index - 1].group != row.group {
+                                Rectangle().fill(Theme.line).frame(height: 1)
+                                    .padding(.leading, 80).padding(.trailing, 8).padding(.vertical, 6)
+                            }
+                            QueueRow(mate: row.mate, zag: row.index % 2 == 1, onOpen: { open(row.mate) })
+                                .transition(Motion.leave(.trailing, reduce: reduceMotion))
                         }
-                        .buttonStyle(ChipStyle())
-                        .launchArrival(doneAt + 1 + shownDone.count)
+                        .launchArrival(header + 1 + row.index)
                     }
+                }
+                if quiet.count > 4 && !showAllDone {
+                    Button(t("Show all {n}", ["n": quiet.count])) {
+                        withAnimation { showAllDone = true }
+                    }
+                    .buttonStyle(ChipStyle())
+                    .padding(.leading, 84)
+                    .launchArrival(header + 1 + rows.count)
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, 96)
+            .padding(.bottom, HomeBar.clearance)
             .animation(reduceMotion ? nil : Motion.settle, value: mates.map(\.id))
             .animation(reduceMotion ? nil : Motion.settle, value: board.proposals.map(\.id))
         }
@@ -158,37 +155,25 @@ struct HomeView: View {
             // Keeps the scrolled list out from under the status bar.
             Color.clear.frame(height: 0).background(Theme.bg.opacity(0.96), ignoresSafeAreaEdges: .top)
         }
+        // Pinch out for the workspaces.
+        .simultaneousGesture(MagnifyGesture().onEnded { v in
+            if v.magnification < 0.8 { tab = .workspaces }
+        })
     }
 
-    /// A card of rows. Under the launch splash the card arrives with its
-    /// first row, at `order`, and each row after it one step later.
-    private func group(_ list: [Mate], manyWorkspaces: Bool, arriving order: Int) -> some View {
-        VStack(spacing: 0) {
-            ForEach(Array(list.enumerated()), id: \.element.id) { i, m in
-                Group {
-                    if i > 0 { Rectangle().fill(Theme.line).frame(height: 1).padding(.leading, 60) }
-                    QueueRow(mate: m, showWorkspace: manyWorkspaces, onOpen: { open(m) })
-                        .transition(Motion.leave(.trailing, reduce: reduceMotion))
-                }
-                .launchArrival(order + i)
-            }
-        }
-        .background { Color.clear.card(18).launchArrival(order) }
+    /// A row of the list: its place, for the zigzag and the launch, and its
+    /// group (needs you, working, quiet), for the hairline between groups.
+    private struct ListRow: Identifiable {
+        let index: Int
+        let group: Int
+        let mate: Mate
+        var id: String { mate.id }
     }
 
-    /// An ask opens on its review screen; everything else on the conversation.
+    /// Every mate opens on its conversation. An ask waits there, at the end
+    /// or in its helper's tab.
     private func open(_ m: Mate) {
-        if model.board.approvalIncludingHelpers(for: m.id) != nil {
-            model.path.append(.review(m.id))
-        } else {
-            model.path.append(.mate(m.id))
-        }
-    }
-
-    private func review() {
-        guard let first = model.board.approvals.values.min(by: { $0.createdAt < $1.createdAt }) else { return }
-        let top = model.board.mates[first.mateId]?.parent ?? first.mateId
-        model.path.append(.review(top))
+        model.path.append(.mate(m.id))
     }
 }
 
@@ -251,29 +236,87 @@ struct TopBar: View {
     }
 }
 
-/// The honeycomb's projects by name, each opening its project screen.
-struct ProjectTitles: View {
+/// The workspaces as chips, by name only. Each has a story ring with one
+/// arc for each of its mates with news (it needs you, works, or has unread
+/// messages), in the workspace's colour, or a thin grey ring when nothing
+/// is new. A chip opens the project's roster, backlog and sessions.
+struct WorkspaceChips: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
         let groups = model.board.workspaceGroups.filter { !$0.mates.isEmpty }
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(groups) { g in
-                    let w = g.workspace
-                    Button { model.path.append(.project(w.n)) } label: {
-                        HStack(spacing: 5) {
-                            Text(verbatim: "\(w.n)").font(Theme.mono(11, .semibold)).foregroundStyle(Theme.dim)
-                            Text(verbatim: w.name ?? t("workspace {n}", ["n": w.n]))
-                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.faint)
-                        }
-                    }
-                    .buttonStyle(ChipStyle())
-                    .accessibilityLabel(t("Open project {name}", ["name": w.name ?? "\(w.n)"]))
-                }
+            HStack(spacing: 8) {
+                ForEach(groups) { g in chip(g) }
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 18)
         }
+        .padding(.horizontal, -16)
+    }
+
+    private func chip(_ g: WorkspaceGroup) -> some View {
+        let w = g.workspace
+        let name = w.name ?? t("workspace {n}", ["n": w.n])
+        let news = news(g)
+        return Button { model.path.append(.project(w.n)) } label: {
+            HStack(spacing: 0) {
+                ChipRing(arcs: news, color: color(w.n))
+                    .padding(.leading, 13)
+                    .padding(.trailing, 11)
+                Text(verbatim: name).font(.system(size: Theme.Size.body))
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.faint)
+                    .padding(.leading, 6)
+            }
+            .foregroundStyle(Theme.text)
+            .padding(.trailing, 12)
+            .frame(height: 44)
+            .background(Theme.surface, in: Capsule())
+            .overlay(Capsule().stroke(Theme.edge))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(t("Open project {name}", ["name": name]))
+        .accessibilityValue(news > 0 ? t("{n} new", ["n": news]) : "")
+    }
+
+    /// The workspace's own mates with something to see, as its story has them.
+    private func news(_ g: WorkspaceGroup) -> Int {
+        g.mates.filter { model.board.priority(of: $0) <= 3 || $0.unread > 0 }.count
+    }
+
+    /// A workspace's colour: its lead's tint.
+    private func color(_ n: Int) -> Color {
+        model.board.roster(of: n).first.map { Theme.tint(slot: $0.slot) } ?? Theme.faint
+    }
+}
+
+/// A chip's story ring: an arc for each mate with news and a dot in the
+/// middle, or a thin grey ring when nothing is new.
+private struct ChipRing: View {
+    let arcs: Int
+    let color: Color
+
+    var body: some View {
+        let n = min(arcs, 10)
+        // A gap as long as the line is thick, between arcs only.
+        let gap = n > 1 ? 0.05 : 0
+        ZStack {
+            if n == 0 {
+                Circle().inset(by: 2).stroke(Theme.faint.opacity(0.5), lineWidth: 1.5)
+            } else {
+                ForEach(0..<n, id: \.self) { i in
+                    Circle().inset(by: 2)
+                        .trim(from: Double(i) / Double(n), to: Double(i + 1) / Double(n) - gap)
+                        .stroke(color, lineWidth: 2.2)
+                }
+                .rotationEffect(.degrees(-90))
+                Circle().fill(color).frame(width: 6, height: 6)
+            }
+        }
+        .frame(width: 18, height: 18)
+        .accessibilityHidden(true)
     }
 }
 
@@ -302,57 +345,61 @@ struct UsageRing: View {
 
 // ---- the count and the queue ------------------------------------------------
 
-/// "3 need you", in big numerals, with what kind under it.
+/// "3 need you", in big numerals, and every mate by state under it: asks in
+/// amber and crashes in red, then the quiet ones.
 struct CountHeader: View {
     @EnvironmentObject var model: AppModel
-    let needs: [Mate]
-    let working: Int
+    let mates: [Mate]
 
     var body: some View {
-        let board = model.board
-        let asks = needs.filter { board.bubble(of: $0) == .ask }.count
-        let crashes = needs.filter { board.bubble(of: $0) == .error }.count
-        let replies = needs.count - asks - crashes
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if needs.isEmpty {
+        let count = HomeCount(mates.map { (model.board.bubble(of: $0), $0.status) })
+        let needs = count.needs
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                if needs == 0 {
                     Text("Nothing needs you")
                         .font(.system(size: 22, weight: .semibold))
                 } else {
-                    Text(verbatim: "\(needs.count)")
-                        .font(Theme.mono(34, .medium))
+                    Text(verbatim: "\(needs)")
+                        .font(.system(size: 32, weight: .bold))
                         .contentTransition(.numericText())
-                    Text(needs.count == 1 ? t("needs you") : t("need you"))
+                    Text(needs == 1 ? t("needs you") : t("need you"))
                         .font(.system(size: 22, weight: .semibold))
                 }
             }
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .tracking(-0.3)
-            let summary = summary(asks: asks, replies: replies, crashes: crashes)
-            if !summary.isEmpty {
-                Text(verbatim: summary)
-                    .font(.system(size: Theme.Size.callout))
-                    .foregroundStyle(Theme.dim)
-            }
+            summary(count)
+                .font(.system(size: Theme.Size.callout))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 8)
         .padding(.top, 2)
-        .animation(Motion.settle, value: needs.count)
+        .animation(Motion.settle, value: needs)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 
-    private func summary(asks: Int, replies: Int, crashes: Int) -> String {
-        if needs.isEmpty {
-            return working == 0 ? "" : (working == 1 ? t("1 working") : t("{n} working", ["n": working]))
+    /// "2 asks · 1 crash · 2 working, 1 stalled, 2 idle". A mate stalled
+    /// long enough to need you is in the first part, in ink.
+    private func summary(_ c: HomeCount) -> Text {
+        let (asks, replies, errors) = (c.asks, c.replies, c.errors)
+        let (working, stalled, idle) = (c.working, c.stalled, c.idle)
+        var parts: [(String, Color)] = []
+        if asks > 0 { parts.append((asks == 1 ? t("1 ask") : t("{n} asks", ["n": asks]), Theme.ask)) }
+        if replies > 0 { parts.append((replies == 1 ? t("1 reply") : t("{n} replies", ["n": replies]), Theme.text)) }
+        if errors > 0 { parts.append((errors == 1 ? t("1 crash") : t("{n} crashes", ["n": errors]), Theme.errorText)) }
+        if c.stalledNeeds > 0 { parts.append((c.stalledNeeds == 1 ? t("1 stalled") : t("{n} stalled", ["n": c.stalledNeeds]), Theme.text)) }
+        var rest: [String] = []
+        if working > 0 { rest.append(working == 1 ? t("1 working") : t("{n} working", ["n": working])) }
+        if stalled > 0 { rest.append(stalled == 1 ? t("1 stalled") : t("{n} stalled", ["n": stalled])) }
+        if idle > 0 { rest.append(idle == 1 ? t("1 idle") : t("{n} idle", ["n": idle])) }
+        if !rest.isEmpty { parts.append((rest.joined(separator: ", "), Theme.dim)) }
+        return parts.enumerated().reduce(Text(verbatim: "")) { text, p in
+            text + Text(verbatim: p.offset > 0 ? " · " : "").foregroundStyle(Theme.dim)
+                + Text(verbatim: p.element.0).foregroundStyle(p.element.1)
         }
-        var parts: [String] = []
-        if asks > 0 { parts.append(asks == 1 ? t("1 ask") : t("{n} asks", ["n": asks])) }
-        if replies > 0 { parts.append(replies == 1 ? t("1 reply") : t("{n} replies", ["n": replies])) }
-        if crashes > 0 { parts.append(crashes == 1 ? t("1 crash") : t("{n} crashes", ["n": crashes])) }
-        return parts.joined(separator: " · ")
     }
 }
 
@@ -374,63 +421,60 @@ struct SectionLabel: View {
     }
 }
 
-/// One mate in the queue: its tile, name, what it wants or is doing, and a
-/// pill. A crash gets Open and Restart right in the row; hold for the rest.
+/// One mate in the list: its cell, its name and what it does, what it wants
+/// or is doing in the state's colour, and how long it has been at it. Tap
+/// opens the mate; hold for the rest.
 struct QueueRow: View {
     @EnvironmentObject var model: AppModel
     let mate: Mate
-    let showWorkspace: Bool
+    /// Every other cell sits further in, so the cells zigzag down the edge.
+    let zag: Bool
     var onOpen: () -> Void
 
     var body: some View {
-        let state = model.board.bubble(of: mate)
-        VStack(alignment: .leading, spacing: 10) {
-            Button(action: onOpen) {
-                HStack(spacing: 12) {
-                    GlyphTile(slot: mate.slot, size: 34)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 5) {
-                            Text(verbatim: "#\(mate.number)").font(Theme.mono(13, .medium)).foregroundStyle(Theme.dim)
-                            if let name = mate.name {
-                                Text(verbatim: name).font(.system(size: Theme.Size.body, weight: .semibold)).lineLimit(1)
-                            }
-                            if showWorkspace {
-                                Text(verbatim: "ws\(mate.workspace)").font(Theme.mono(11)).foregroundStyle(Theme.faint)
-                            }
-                        }
-                        note(state)
-                            .font(.system(size: Theme.Size.callout))
-                            .foregroundStyle(Theme.dim)
-                            .lineLimit(1)
-                        if state == .error, let step = crashStep {
-                            Text(t("Stopped at {step}", ["step": step]))
-                                .font(Theme.mono(12))
-                                .foregroundStyle(Theme.dim)
-                                .lineLimit(1)
+        let bubble = model.board.bubble(of: mate)
+        let cell = CellState(bubble, status: mate.status)
+        Button(action: onOpen) {
+            HStack(spacing: 0) {
+                StatusCell(mate: mate, state: cell)
+                    .padding(.leading, zag ? 28 : 2)
+                    .frame(width: 84, alignment: .leading)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(verbatim: mate.label).fontWeight(.semibold).layoutPriority(1)
+                        if let role = mate.role, !role.isEmpty {
+                            Text(verbatim: role).foregroundStyle(Theme.dim)
                         }
                     }
-                    Spacer(minLength: 6)
-                    pill(state)
+                    .font(.system(size: Theme.Size.body))
+                    .lineLimit(1)
+                    Text(verbatim: note(bubble, cell))
+                        .font(.system(size: Theme.Size.callout))
+                        .foregroundStyle(color(cell))
+                        .lineLimit(1)
+                    if cell == .error, let step = crashStep {
+                        Text(t("Stopped at {step}", ["step": step]))
+                            .font(Theme.mono(12))
+                            .foregroundStyle(Theme.dim)
+                            .lineLimit(1)
+                    }
                 }
-                .contentShape(Rectangle())
+                .opacity(cell == .idle ? 0.55 : 1)
+                Spacer(minLength: 10)
+                Text(verbatim: since(bubble))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.dim)
             }
-            .buttonStyle(.plain)
-            if state == .error {
-                HStack(spacing: 8) {
-                    Button("Open", action: onOpen).buttonStyle(ChipStyle())
-                    Button("Restart") { model.restart(mate.id) }.buttonStyle(ChipStyle(primary: true))
-                }
-                .padding(.leading, 46)
-            }
+            .padding(.trailing, 4)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, Theme.rowPadding)
-        .opacity(state.dim ? 0.8 : 1)
+        .buttonStyle(.plain)
         .contextMenu {
             if mate.status == .running {
                 Button("Stop", systemImage: "stop.fill") { model.stop(mate.id) }
             }
-            if state == .later {
+            if bubble == .later {
                 Button("Bring back", systemImage: "sun.max") { model.bringBack(mate.id) }
             } else {
                 Button("Later", systemImage: "moon") { model.later(mate.id) }
@@ -439,28 +483,46 @@ struct QueueRow: View {
             Button("Restart", systemImage: "arrow.clockwise") { model.restart(mate.id) }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityValue(MateBubble.describe(bubble))
     }
 
-    @ViewBuilder
-    private func note(_ state: BubbleState) -> some View {
-        if state == .ask, let a = model.board.approvalIncludingHelpers(for: mate.id), !a.inputPreview.isEmpty {
-            Text(verbatim: firstLine(a.inputPreview)).font(Theme.mono(12.5))
-        } else {
-            Text(verbatim: noteText(state))
-        }
-    }
-
-    private func noteText(_ state: BubbleState) -> String {
-        switch state {
-        case .ask:
+    private func note(_ bubble: BubbleState, _ cell: CellState) -> String {
+        switch cell {
+        case .asks:
             if let a = model.board.approvalIncludingHelpers(for: mate.id) { return ReviewView.askLine(a) }
             return mate.helperAsk ?? mate.statusNote ?? t("Waiting for you")
         case .error: return mate.statusNote ?? t("Stopped unexpectedly")
         case .reply: return mate.lastReply ?? mate.statusNote ?? t("Waiting for you")
+        case .stalled: return mate.statusNote ?? t("No output for {time}", ["time": Theme.ago(mate.statusSince)])
         case .working: return mate.statusNote ?? t("Working…")
-        case .held: return t("Waiting for the usage limit")
-        case .later: return mate.lastReply ?? mate.statusNote ?? t("Later")
-        case .settled: return mate.lastReply ?? mate.statusNote ?? t("Nothing needs you")
+        case .idle:
+            switch bubble {
+            case .held: return t("Waiting for the usage limit")
+            case .later: return mate.lastReply ?? mate.statusNote ?? t("Later")
+            default: return mate.lastReply ?? mate.statusNote ?? t("Nothing needs you")
+            }
+        }
+    }
+
+    private func color(_ cell: CellState) -> Color {
+        switch cell {
+        case .asks: return Theme.ask
+        case .error: return Theme.errorText
+        case .reply: return Theme.text
+        case .stalled: return Theme.text.opacity(0.8)
+        case .working, .idle: return Theme.dim
+        }
+    }
+
+    /// How long it has been at it, or when it comes back.
+    private func since(_ bubble: BubbleState) -> String {
+        switch bubble {
+        case .held:
+            let at = mate.queued.first { $0.holdUntil != nil }?.holdUntil
+            return at.map { Theme.clock($0) } ?? Theme.ago(mate.statusSince)
+        case .later: return mate.laterUntil.map { Theme.clock($0) } ?? Theme.ago(mate.statusSince)
+        case .settled: return Theme.ago(mate.settledSince ?? mate.statusSince)
+        case .ask, .error, .reply, .working: return Theme.ago(mate.statusSince)
         }
     }
 
@@ -471,45 +533,28 @@ struct QueueRow: View {
         if let end = turn.endedAt, abs(end - mate.statusSince) > Self.crashWindow { return nil }
         return turn.entries.last { $0.kind == .tool }?.text
     }
-
-    private func pill(_ state: BubbleState) -> some View {
-        switch state {
-        case .ask: return StatusPill(text: t("Ask"), kind: .ask)
-        case .error: return StatusPill(text: t("Crashed"), kind: .error)
-        case .reply: return StatusPill(text: t("Reply"), kind: .reply)
-        case .working: return StatusPill(text: Theme.ago(mate.statusSince), kind: .running)
-        case .held:
-            let at = mate.queued.first { $0.holdUntil != nil }?.holdUntil
-            return StatusPill(text: at.map { Theme.clock($0) } ?? t("Held"), kind: .quiet)
-        case .later: return StatusPill(text: mate.laterUntil.map { Theme.clock($0) } ?? t("Later"), kind: .quiet)
-        case .settled: return StatusPill(text: Theme.ago(mate.settledSince ?? mate.statusSince), kind: .quiet)
-        }
-    }
-
-    private func firstLine(_ s: String) -> String {
-        s.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? s
-    }
 }
 
 // ---- briefing ----------------------------------------------------------------
 
-/// What happened while the phone was away, in one paragraph. Mate numbers
-/// carry their tint.
+/// What happened while the phone was away, in a sentence: "pin, sprout
+/// finished. 1 still working." Each mate's name is in its tint and opens its
+/// conversation. × puts the card away until the next absence.
 struct BriefingCard: View {
-    @EnvironmentObject var model: AppModel
     let briefing: Briefing
-    var onReview: () -> Void
+    var onOpen: (Mate) -> Void
     var onDismiss: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let words = self.words
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(t("While you were away · since {time}", ["time": Theme.clock(briefing.since)]).uppercased())
-                    .font(.system(size: 10.5, weight: .semibold)).tracking(0.8)
-                    .foregroundStyle(Theme.faint)
+                    .font(.system(size: 12, weight: .semibold)).tracking(1)
+                    .foregroundStyle(Theme.dim)
                 Spacer()
                 Button(action: onDismiss) {
-                    Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.dim)
                         .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
@@ -517,42 +562,58 @@ struct BriefingCard: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss")
             }
-            .padding(.trailing, -8)
-            .padding(.top, -6)
-            Text(text)
-                .font(.system(size: Theme.Size.body))
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-            if !model.board.approvals.isEmpty {
-                Button(t("Go through {n}", ["n": model.board.approvals.count]), action: onReview)
-                    .buttonStyle(PillButtonStyle(primary: true, height: 42))
+            FlowLayout(spacing: 4.5) {
+                ForEach(words) { w in
+                    if let m = w.mate {
+                        Button { onOpen(m) } label: {
+                            Text(verbatim: w.text).foregroundStyle(Theme.tint(slot: m.slot)) + Text(verbatim: w.trail)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Text(verbatim: w.text + w.trail)
+                    }
+                }
+            }
+            .font(.system(size: Theme.Size.headline))
+            .padding(.trailing, 10)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(words.map { $0.text + $0.trail }.joined(separator: " "))
+            .accessibilityActions {
+                ForEach(words.filter { $0.mate != nil }) { w in
+                    Button(t("Open {name}", ["name": w.text])) { if let m = w.mate { onOpen(m) } }
+                }
             }
         }
-        .padding(16)
-        .card(20)
+        .padding(EdgeInsets(top: 12, leading: 18, bottom: 16, trailing: 8))
+        .card(22)
     }
 
-    private var text: AttributedString {
-        func names(_ ms: [Mate]) -> String { ms.map { "#\($0.number)" }.joined(separator: ", ") }
-        var parts: [String] = []
-        if !briefing.asked.isEmpty { parts.append(t("{names} asked", ["names": names(briefing.asked)])) }
-        if !briefing.replied.isEmpty { parts.append(t("{names} replied", ["names": names(briefing.replied)])) }
-        if !briefing.crashed.isEmpty { parts.append(t("{names} crashed", ["names": names(briefing.crashed)])) }
-        if !briefing.finished.isEmpty { parts.append(t("{names} finished", ["names": names(briefing.finished)])) }
-        if briefing.working > 0 {
-            parts.append(briefing.working == 1 ? t("1 still working") : t("{n} still working", ["n": briefing.working]))
-        }
-        var s = AttributedString(parts.joined(separator: ". ") + ".")
-        let all = briefing.asked + briefing.replied + briefing.crashed + briefing.finished
-        for m in all {
-            var search = s.startIndex..<s.endIndex
-            while let r = s[search].range(of: "#\(m.number)") {
-                s[r].foregroundColor = Theme.tint(slot: m.slot)
-                s[r].font = Theme.mono(14, .medium)
-                search = r.upperBound..<s.endIndex
+    /// A word of the sentence, so each name can be its own button. `trail`
+    /// is the punctuation after it, in ink.
+    private struct Word: Identifiable {
+        let id: Int
+        let text: String
+        var trail = ""
+        var mate: Mate?
+    }
+
+    private var words: [Word] {
+        var out: [Word] = []
+        func part(_ template: String, _ mates: [Mate]) {
+            for w in BriefingWord.sentence(template, names: mates.map(\.label)) {
+                out.append(Word(id: out.count, text: w.text, trail: w.trail, mate: w.name.map { mates[$0] }))
             }
         }
-        return s
+        part(t("{names} asked"), briefing.asked)
+        part(t("{names} replied"), briefing.replied)
+        part(t("{names} crashed"), briefing.crashed)
+        part(t("{names} finished"), briefing.finished)
+        if briefing.working > 0 {
+            let line = briefing.working == 1 ? t("1 still working") : t("{n} still working", ["n": briefing.working])
+            for w in line.split(separator: " ") { out.append(Word(id: out.count, text: String(w))) }
+            out[out.count - 1].trail = "."
+        }
+        return out
     }
 }
 

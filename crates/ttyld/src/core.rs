@@ -2366,14 +2366,22 @@ impl Core {
             working,
         } = frame
         {
-            // Not a sign of life: a beat comes while the agent itself may
-            // be stuck. Only its tool's work holds the stall off.
+            // A beat is no sign of life: it comes while the agent itself may
+            // be stuck, so only its tool's work holds the stall off. The
+            // tool ending is one: the worker saw its result reach the
+            // agent. Without it, a build longer than STALL_AFTER_MS would
+            // read as stalled the moment it ends, before the model streams
+            // again.
             let mut inner = self.lock();
             let l = inner.live.get_mut(mate_id)?;
             if l.channel.as_ref().map(|c| c.0) != Some(conn) {
                 return None;
             }
             let now = now_ms();
+            if tool.is_none() {
+                l.last_activity_at = now;
+                l.nudged_at = None;
+            }
             l.busy = tool.map(|tool| {
                 let since = since.unwrap_or(now);
                 let before = l.busy.take().filter(|b| b.since == since && b.tool == tool);

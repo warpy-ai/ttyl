@@ -554,6 +554,7 @@ mod tests {
         let env = Env {
             home: "/nonexistent".into(),
             path: Some("/nonexistent/bin".into()),
+            manager: crate::Manager::Launchd,
         };
         // The search always includes system dirs like /opt/homebrew/bin, so
         // an agent installed there on this machine can't read as missing.
@@ -579,6 +580,7 @@ mod tests {
         let env = Env {
             home: "/nonexistent".into(),
             path: Some("/nonexistent/bin".into()),
+            manager: crate::Manager::Launchd,
         };
         let cmd = tailscale_cli_start(&env, Path::new("/somewhere/bin/tailscale"));
         assert_eq!(

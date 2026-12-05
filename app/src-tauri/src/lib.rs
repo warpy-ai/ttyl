@@ -9,6 +9,7 @@ mod daemon;
 mod folders;
 mod language;
 mod menus;
+mod platform;
 mod setup;
 mod snapshot;
 mod speech;

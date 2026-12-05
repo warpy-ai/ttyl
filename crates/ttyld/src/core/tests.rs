@@ -1515,9 +1515,35 @@ async fn a_long_tool_that_keeps_working_is_never_restarted() {
     busy(&f.core, &a.id, conn, Some("Bash cargo build"), false);
     f.core.tick();
     assert_eq!(f.core.get(&a.id).unwrap().status, Status::Stalled);
-    // The tool ends: back to the plain rule.
+    // The tool ends: its result reached the agent, a sign of life, and
+    // the plain 10-minute rule counts from there.
     busy(&f.core, &a.id, conn, None, false);
     assert!(f.core.lock().live.get(&a.id).unwrap().busy.is_none());
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Running);
+}
+
+#[tokio::test]
+async fn a_long_build_ending_is_not_read_as_a_stall() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "build it")).unwrap();
+    events(&mut rx);
+    // Fifteen minutes of a working build, then it ends before the model
+    // has streamed anything since.
+    for _ in 0..15 {
+        f.core.age(&a.id, 60_000);
+        busy(&f.core, &a.id, conn, Some("Bash cargo build"), true);
+    }
+    busy(&f.core, &a.id, conn, None, false);
+    f.core.tick();
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Running);
+    assert!(events(&mut rx).is_empty(), "no nudge");
+    // Ten quiet minutes after it, the plain rule still applies.
+    f.core.age(&a.id, crate::status::STALL_AFTER_MS + 1);
+    f.core.tick();
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Stalled);
+    assert_eq!(events(&mut rx).len(), 1);
 }
 
 #[tokio::test]
@@ -5003,20 +5029,40 @@ async fn a_set_merge_card_asks_when_only_some_are_green() {
     );
 
     // Mixed: a plain yes is refused, so the owner chooses.
-    let err = f.core.merge_card(&m.id, None).await.unwrap_err();
+    let err = f
+        .core
+        .merge_card(&m.id, None, Default::default())
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("only some"), "{err}");
     let v = f
         .core
-        .merge_card(&m.id, Some(MergeScope::Wait))
+        .merge_card(
+            &m.id,
+            Some(MergeScope::Wait),
+            ttyl_api::api::MergeMethod::Squash,
+        )
         .await
         .unwrap();
     assert!(v.waiting);
     assert_eq!(v.state, MergeState::Open);
+    // The pick is kept for when the set goes green.
+    let kept: Option<String> = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT merge_method FROM merges WHERE id = ?1",
+            [&m.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept.as_deref(), Some("squash"));
 
     // Green only: o/api#1 is tried, and the refusal is on the card.
     let v = f
         .core
-        .merge_card(&m.id, Some(MergeScope::Green))
+        .merge_card(&m.id, Some(MergeScope::Green), Default::default())
         .await
         .unwrap();
     assert_eq!(v.state, MergeState::Open);

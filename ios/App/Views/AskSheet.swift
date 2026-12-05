@@ -48,8 +48,8 @@ struct AskSheet: View {
                     .focused($typing)
             }
             .padding(12)
-            .background(Theme.bg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.edge))
+            .background(Theme.bg, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).stroke(Theme.edge))
             Spacer(minLength: 0)
             HStack(spacing: 10) {
                 Button("Cancel") { dismiss() }
