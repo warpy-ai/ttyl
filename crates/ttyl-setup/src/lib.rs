@@ -25,13 +25,17 @@ mod systemd;
 /// The launchd label for ttyld.
 pub const AGENT_LABEL: &str = "ai.warpy.ttyl.ttyld";
 
-/// Where to look besides `PATH`: the native Claude Code installer, Bun's
-/// (development runs the worker on it, and `bun add -g` puts agents and
-/// MCP servers there), Homebrew on Apple silicon and Intel, then the system.
-const EXTRA_DIRS: &[&str] = &[
-    "~/.local/bin",
-    "~/.bun/bin",
-    "~/.claude/local",
+/// Where to look besides `PATH`, the owner's folders first: the native
+/// Claude Code installer, then Bun's (development runs the worker on it, and
+/// `bun add -g` puts agents and MCP servers there).
+const USER_DIRS: &[&str] = &["~/.local/bin", "~/.bun/bin", "~/.claude/local"];
+
+/// Linux also looks in mise's shims: Omarchy installs Node, and the agents
+/// npm puts beside it, through mise.
+const LINUX_DIRS: &[&str] = &["~/.local/share/mise/shims"];
+
+/// Then Homebrew on Apple silicon and Intel, then the system.
+const SYSTEM_DIRS: &[&str] = &[
     "/opt/homebrew/bin",
     "/usr/local/bin",
     "/usr/bin",
@@ -39,10 +43,6 @@ const EXTRA_DIRS: &[&str] = &[
     "/usr/sbin",
     "/sbin",
 ];
-
-/// Linux also looks in mise's shims: Omarchy installs Node, and the agents
-/// npm puts beside it, through mise.
-const LINUX_DIRS: &[&str] = &["~/.local/share/mise/shims"];
 
 /// What the checks need from the outside world, so tests can fake it.
 #[derive(Debug, Clone)]
@@ -80,9 +80,9 @@ impl Env {
         } else {
             &[]
         };
-        let extra = EXTRA_DIRS
-            .iter()
-            .chain(linux)
+        let extra = [USER_DIRS, linux, SYSTEM_DIRS]
+            .concat()
+            .into_iter()
             .map(|d| match d.strip_prefix("~/") {
                 Some(rest) => self.home.join(rest),
                 None => PathBuf::from(d),
@@ -922,12 +922,19 @@ mod tests {
     }
 
     #[test]
-    fn only_linux_looks_in_mises_shims() {
+    fn the_owners_folders_come_before_the_systems_and_only_linux_has_mise() {
         let env = env_at(Path::new("/home/me"));
+        let mise = if cfg!(target_os = "linux") {
+            ":/home/me/.local/share/mise/shims"
+        } else {
+            ""
+        };
         assert_eq!(
-            env.search_path()
-                .contains(":/home/me/.local/share/mise/shims"),
-            cfg!(target_os = "linux")
+            env.search_path(),
+            format!(
+                "/nonexistent:/home/me/.local/bin:/home/me/.bun/bin:/home/me/.claude/local{mise}\
+                 :/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+            )
         );
     }
 
