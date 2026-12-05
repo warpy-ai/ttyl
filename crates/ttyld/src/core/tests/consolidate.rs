@@ -460,6 +460,7 @@ async fn a_pass_with_no_change_ends_empty_and_one_stuck_ends_after_a_day() {
         req: 1,
         turn: "t1".into(),
         entries: vec![],
+        updates: vec![],
         draft: None,
         done,
     };
@@ -485,6 +486,7 @@ async fn a_pass_with_no_change_ends_empty_and_one_stuck_ends_after_a_day() {
             req: 2,
             turn: "t2".into(),
             entries: vec![],
+            updates: vec![],
             draft: None,
             done: false,
         },

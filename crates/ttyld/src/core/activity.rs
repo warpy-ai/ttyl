@@ -6,7 +6,7 @@
 //! written to disk: it is a view of the session, not the conversation.
 
 use super::*;
-use ttyl_api::api::{DraftAppend, SubagentEntry, TurnDraft, TurnView};
+use ttyl_api::api::{DraftAppend, StepUpdate, SubagentEntry, TurnDraft, TurnView};
 
 /// Finished turns kept per mate.
 const KEPT: usize = 8;
@@ -14,15 +14,19 @@ const KEPT: usize = 8;
 const MAX_ENTRIES: usize = 300;
 /// Characters kept per step.
 const MAX_TEXT: usize = 4000;
+/// Longest step id kept: tool call ids are short.
+pub(super) const MAX_ID: usize = 128;
 
 impl Core {
     /// Applies a worker's `activity` frame and publishes the change.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn on_activity(
         &self,
         inner: &mut Inner,
         mate_id: &str,
         turn: String,
         entries: Vec<SubagentEntry>,
+        updates: Vec<StepUpdate>,
         draft: Option<Option<TurnDraft>>,
         done: bool,
     ) -> std::result::Result<(), String> {
@@ -57,15 +61,39 @@ impl Core {
             .into_iter()
             .take(MAX_ENTRIES)
             .map(|e| SubagentEntry {
-                kind: e.kind,
                 text: truncate(e.text.trim(), MAX_TEXT),
-                at: e.at,
+                id: e.id.filter(|id| !id.is_empty() && id.len() <= MAX_ID),
+                ..e
             })
             .filter(|e| !e.text.is_empty())
             .collect();
-        a.entries.extend(entries.iter().cloned());
+        let added = entries.len();
+        a.entries.extend(entries);
         let over = a.entries.len().saturating_sub(MAX_ENTRIES);
         a.entries.drain(..over);
+        // An update names a step by id; one for a step we no longer keep,
+        // or never had, is dropped rather than passed on.
+        let updates: Vec<StepUpdate> = updates
+            .into_iter()
+            .take(MAX_ENTRIES)
+            .filter(|u| {
+                let Some(step) = a
+                    .entries
+                    .iter_mut()
+                    .rev()
+                    .find(|e| e.id.as_deref() == Some(u.id.as_str()))
+                else {
+                    return false;
+                };
+                step.status = u.status.or(step.status);
+                step.exit_code = u.exit_code.or(step.exit_code);
+                step.ended_at = u.ended_at.or(step.ended_at);
+                true
+            })
+            .collect();
+        // The new steps go out as they stand now, so a step that started and
+        // finished within this frame doesn't reach clients still running.
+        let entries = a.entries[a.entries.len().saturating_sub(added)..].to_vec();
         // While the draft only grows, clients get the words added, so the
         // journal and the wire carry each word once. The whole draft goes
         // again each time it doubles: a client that missed an append (or
@@ -80,12 +108,12 @@ impl Core {
                 }
                 Some(d) => {
                     let rev = a.draft.as_ref().map_or(1, |p| p.rev.wrapping_add(1));
-                    let added = a
+                    let grown = a
                         .draft
                         .as_ref()
                         .filter(|p| p.kind == d.kind && d.text.len() < 2 * l.draft_whole)
                         .and_then(|p| d.text.strip_prefix(p.text.as_str()));
-                    match added {
+                    match grown {
                         Some(text) => {
                             draft_append = Some(DraftAppend {
                                 rev,
@@ -116,6 +144,7 @@ impl Core {
             turn: a.turn.clone(),
             started_at: a.started_at,
             entries,
+            updates,
             draft,
             draft_append,
             ended_at: a.ended_at,
@@ -139,6 +168,7 @@ impl Core {
             turn: a.turn.clone(),
             started_at: a.started_at,
             entries: Vec::new(),
+            updates: Vec::new(),
             draft: Some(None),
             draft_append: None,
             ended_at: Some(now),

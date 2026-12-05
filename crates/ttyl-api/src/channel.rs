@@ -212,13 +212,16 @@ pub enum ChannelFrame {
         update: Box<crate::api::SubagentUpdate>,
     },
     /// The running turn, live: its first frame has no entries or draft,
-    /// `entries` add steps, `draft` replaces the text being written (null
-    /// clears it), `done` ends the turn. Never resolves an approval.
+    /// `entries` add steps, `updates` change earlier ones by id, `draft`
+    /// replaces the text being written (null clears it), `done` ends the
+    /// turn. Never resolves an approval.
     Activity {
         req: u64,
         turn: String,
         #[serde(default)]
         entries: Vec<crate::api::SubagentEntry>,
+        #[serde(default)]
+        updates: Vec<crate::api::StepUpdate>,
         /// Absent: unchanged. Null: cleared.
         #[serde(
             default,
@@ -817,6 +820,29 @@ mod tests {
         };
         assert_eq!(entries[0].kind, crate::api::SubagentEntryKind::Thinking);
         assert_eq!(draft.unwrap().unwrap().text, "Hel");
+    }
+
+    #[test]
+    fn a_step_status_this_build_doesnt_know_keeps_the_frame() {
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "activity", "req": 1, "turn": "m1",
+            "entries": [{"kind": "tool", "text": "Bash ls", "at": 1, "id": "t1", "status": "cancelled"}],
+            "updates": [{"id": "t0", "status": "paused"}],
+            "done": true
+        }))
+        .unwrap();
+        let ChannelFrame::Activity {
+            entries,
+            updates,
+            done,
+            ..
+        } = f
+        else {
+            panic!("not an activity frame")
+        };
+        assert_eq!(entries[0].status, Some(crate::api::StepStatus::Unknown));
+        assert_eq!(updates[0].status, Some(crate::api::StepStatus::Unknown));
+        assert!(done);
     }
 
     #[test]
