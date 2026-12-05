@@ -150,7 +150,7 @@ async fn print_headers(socket: PathBuf, id: &str, profile: &str) -> anyhow::Resu
 /// `bun ttyl-<role>`.
 fn default_worker(exe_dir: Option<&Path>, role: &str, source: &str) -> Vec<String> {
     if let Some(worker) = exe_dir
-        .map(|d| d.join("ttyl-worker"))
+        .map(|d| d.join(format!("ttyl-worker{}", std::env::consts::EXE_SUFFIX)))
         .filter(|w| w.is_file())
     {
         return vec![worker.display().to_string(), role.into()];
@@ -353,11 +353,13 @@ mod tests {
         let source = default_worker(Some(dir.path()), "sdk", "sdk-main.ts");
         assert_eq!(source[0], "bun");
         assert!(
-            source[1].ends_with("/channel/src/sdk-main.ts"),
+            Path::new(&source[1]).ends_with("channel/src/sdk-main.ts"),
             "{source:?}"
         );
 
-        let worker = dir.path().join("ttyl-worker");
+        let worker = dir
+            .path()
+            .join(format!("ttyl-worker{}", std::env::consts::EXE_SUFFIX));
         std::fs::write(&worker, "").unwrap();
         assert_eq!(
             default_worker(Some(dir.path()), "sdk", "sdk-main.ts"),
