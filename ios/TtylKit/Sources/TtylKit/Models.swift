@@ -616,16 +616,18 @@ public struct SendMessage: Codable, Equatable, Sendable {
     }
 
     /// Starts a new mate with this as its first message.
-    public init(newMate text: String, workspace: Int?, model: String?) {
+    public init(newMate text: String, workspace: Int?, model: String?, attachments: [AttachIn] = []) {
         self.targets = Targets(); self.text = text
         self.newWorkspace = workspace; self.newModel = model
         self.via = .new
+        self.attachments = attachments.isEmpty ? nil : attachments
     }
 
     /// Asks project `n`: ttyld picks the mate.
-    public init(ask text: String, project n: Int) {
+    public init(ask text: String, project n: Int, attachments: [AttachIn] = []) {
         self.targets = Targets(); self.text = text
         self.route = n
+        self.attachments = attachments.isEmpty ? nil : attachments
     }
 }
 
