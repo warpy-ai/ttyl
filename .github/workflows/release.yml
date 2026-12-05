@@ -167,6 +167,7 @@ jobs:
       - name: Install the .deb
         if: runner.os == 'Linux'
         run: |
+          dpkg-deb --field ./dist/release/*.deb Depends
           sudo apt-get install -y ./dist/release/*.deb
           ttyld --version
           ttyl --version
