@@ -567,6 +567,8 @@ const MIGRATIONS: &[&str] = &[
     // The owner's tab order (core/workspaces.rs, `order_workspaces`): a
     // workspace's place from 1, NULL until placed.
     "ALTER TABLE workspaces ADD COLUMN pos INTEGER",
+    // How a merge card that waits for green merges when it does (core/pr_sets.rs).
+    "ALTER TABLE merges ADD COLUMN merge_method TEXT",
     // Where a mate's box left a session (core/sessions.rs, `arrive`): what
     // lands in it after this `seq` waits to show until the mate moves back
     // in. 0 for one it hasn't been in; NULL for its current one, and ones

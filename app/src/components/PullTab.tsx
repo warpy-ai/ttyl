@@ -295,15 +295,15 @@ function SignInHint({ bridge }: { bridge: Bridge }) {
 }
 
 function MergeBox({ pr, busy, onMerge }: { pr: PullDetail; busy: string | null; onMerge(method: string): Promise<boolean> }) {
-  const [method, setMethod] = useState('squash')
+  const [method, setMethod] = useState('merge')
   const [sure, setSure] = useState(false)
   if (!pr.can_act) return null
   const blocked = pr.mergeable === false || pr.mergeable_state === 'dirty' || pr.mergeable_state === 'blocked'
   return (
     <div className="pr-merge">
       <select value={method} onChange={(e) => setMethod(e.target.value)} aria-label={t('Merge method')}>
-        <option value="squash">{t('Squash and merge')}</option>
         <option value="merge">{t('Merge commit')}</option>
+        <option value="squash">{t('Squash and merge')}</option>
         <option value="rebase">{t('Rebase and merge')}</option>
       </select>
       {sure ? (
