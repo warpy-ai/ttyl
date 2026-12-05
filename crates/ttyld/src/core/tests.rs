@@ -599,6 +599,35 @@ async fn a_turn_streams_live_and_is_kept_after_it_ends() {
 }
 
 #[tokio::test]
+async fn step_output_is_kept_off_the_stream_and_only_from_the_live_worker() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    while rx.try_recv().is_ok() {}
+    let (_, mut stream) = f.core.subscribe();
+    let out = |id: &str, chunk: &str| ChannelFrame::StepOutput {
+        req: 1,
+        id: id.into(),
+        chunk: chunk.into(),
+    };
+    let ack = f
+        .core
+        .channel_frame(&a.id, conn, out("toolu_1", "running 3 tests\n"));
+    assert!(matches!(ack, Some(DaemonFrame::Ack { ok: true, .. })));
+    // A worker that is no longer the mate's is ignored.
+    assert!(f
+        .core
+        .channel_frame(&a.id, conn + 1, out("toolu_1", "stale\n"))
+        .is_none());
+    let (back, _) = f.core.step_outputs.get(&a.id, "toolu_1").unwrap().attach();
+    assert_eq!(back, b"running 3 tests\n");
+    assert!(
+        stream.try_recv().is_err(),
+        "output must not become a stream event"
+    );
+}
+
+#[tokio::test]
 async fn subagents_are_tracked_stopped_and_sent_notes() {
     use ttyl_api::api::{SubagentEntry, SubagentEntryKind, SubagentStatus, SubagentUpdate};
     let f = fixture();

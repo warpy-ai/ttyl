@@ -255,6 +255,8 @@ pub struct Core {
     usage: Mutex<HashMap<String, ttyl_api::api::UsageWindow>>,
     /// Session terminals (shells, runs, nvim) by id.
     pub terms: crate::terms::Terms,
+    /// What mates' running commands print (step_output.rs).
+    pub step_outputs: crate::step_output::StepOutputs,
     /// Each artifacts-folder file's size and mtime when last looked at
     /// (core/artifacts.rs).
     artifact_files: Mutex<HashMap<PathBuf, (u64, std::time::SystemTime)>>,
@@ -330,6 +332,7 @@ impl Core {
             me: std::sync::OnceLock::new(),
             usage: Mutex::new(HashMap::new()),
             terms: crate::terms::Terms::default(),
+            step_outputs: crate::step_output::StepOutputs::default(),
             artifact_files: Mutex::new(HashMap::new()),
             agents,
             quick_slots: tokio::sync::Semaphore::new(quick::SLOTS),
@@ -1252,6 +1255,7 @@ impl Core {
     /// archived, and it can be reopened for 30 days.
     pub fn archive(&self, id: &str) -> Result<()> {
         self.terms.close_mate(id, &self.events);
+        self.step_outputs.forget(id);
         {
             let mut inner = self.lock();
             open_live(&inner, id)?;
@@ -2192,6 +2196,26 @@ impl Core {
         if let ChannelFrame::StartBranch { req, name } = frame {
             return Some(self.on_start_branch(mate_id, conn, req, &name));
         }
+        // Command output comes often: it takes the lock only to check the
+        // worker, and skips the refresh a state change needs.
+        if let ChannelFrame::StepOutput { req, id, chunk } = frame {
+            {
+                let mut inner = self.lock();
+                let l = inner.live.get_mut(mate_id)?;
+                if l.channel.as_ref().map(|c| c.0) != Some(conn) {
+                    return None;
+                }
+                l.last_activity_at = now_ms();
+                l.nudged_at = None;
+            }
+            let result = self.step_outputs.append(mate_id, &id, &chunk);
+            return Some(DaemonFrame::Ack {
+                req,
+                ok: result.is_ok(),
+                error: result.err(),
+                artifact: None,
+            });
+        }
         // Helpers (core/helpers.rs) start and close mates, so they run
         // without the lock held.
         if matches!(
@@ -2450,6 +2474,7 @@ impl Core {
                 | ChannelFrame::Consult { .. }
                 | ChannelFrame::StartHelper { .. }
                 | ChannelFrame::StartBranch { .. }
+                | ChannelFrame::StepOutput { .. }
                 | ChannelFrame::MessageHelper { .. }
                 | ChannelFrame::CloseHelper { .. } => return None,
                 ChannelFrame::ShowBox { req, mate } => {

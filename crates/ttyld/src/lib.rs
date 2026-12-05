@@ -20,6 +20,7 @@ pub mod quote;
 pub mod remote;
 pub mod secrets;
 pub mod status;
+pub mod step_output;
 pub mod stream;
 pub mod terms;
 pub mod util;

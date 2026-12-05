@@ -224,6 +224,12 @@ export type Request =
    */
   | { type: 'activity'; turn: string; entries?: SubagentEntry[]; draft?: ActivityDraft | null; done?: boolean }
   /**
+   * What a running step (a tool call, by its id) printed since the last
+   * frame. ttyld keeps a tail per step for whoever opens it; it never goes on
+   * the event stream.
+   */
+  | { type: 'step_output'; id: string; chunk: string }
+  /**
    * A tool call is running (src/busy.ts): sent every minute while one is
    * open, `tool` the oldest open one, `since` when it started (Unix ms),
    * `working` whether its processes used CPU since the last beat. `tool:

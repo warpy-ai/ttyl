@@ -229,6 +229,14 @@ pub enum ChannelFrame {
         #[serde(default)]
         done: bool,
     },
+    /// What a running step (a tool call, by its id) printed since the last
+    /// frame. ttyld keeps a tail per step for whoever opens it
+    /// (`/v1/mates/{id}/steps/{step}/output`); it is never a stream event.
+    StepOutput {
+        req: u64,
+        id: String,
+        chunk: String,
+    },
     /// A tool call is running: sent every minute while one is open. `tool`
     /// is the oldest open one, `since` when it started (Unix ms), `working`
     /// whether its processes used CPU since the last beat; `tool: None`
@@ -817,6 +825,22 @@ mod tests {
         };
         assert_eq!(entries[0].kind, crate::api::SubagentEntryKind::Thinking);
         assert_eq!(draft.unwrap().unwrap().text, "Hel");
+    }
+
+    #[test]
+    fn step_output_frames_match_wire_format() {
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "step_output", "req": 7, "id": "toolu_1", "chunk": "ok\n"
+        }))
+        .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::StepOutput {
+                req: 7,
+                id: "toolu_1".into(),
+                chunk: "ok\n".into()
+            }
+        );
     }
 
     #[test]
