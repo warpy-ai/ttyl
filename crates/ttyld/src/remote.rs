@@ -260,6 +260,8 @@ pub fn allowed(method: &Method, path: &str) -> bool {
             | ("POST", ["v1", "artifacts", _, "message"])
             | ("GET", ["v1", "messages", _, "attachments", _])
             | ("POST", ["v1", "messages"])
+            // A photo or file for the next message, saved under ttyld's uploads.
+            | ("POST", ["v1", "uploads"])
             | ("POST", ["v1", "approvals", _])
             | ("POST", ["v1", "merges", _])
             | ("POST", ["v1", "mates", _, "stop"])
