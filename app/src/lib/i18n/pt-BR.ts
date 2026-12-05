@@ -1661,6 +1661,9 @@ const ptBR: Record<string, string> = {
   'Couldn’t switch it: {error}': 'Não deu para trocar: {error}',
   'No apps connected and no plugins added yet.': 'Nenhum app conectado e nenhum plugin adicionado ainda.',
   'Nothing matches “{query}”.': 'Nada encontrado para “{query}”.',
+  'helper of {mate}': 'ajudante de {mate}',
+  'subagent of {mate}': 'subagente de {mate}',
+  'Linked:': 'Links:',
 }
 
 export default ptBR

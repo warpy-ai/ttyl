@@ -30,7 +30,7 @@ import { label, useMessages, useWorkspaceList, type DaemonState } from '../lib/s
 import { inRoster, projectName, rosterCalls } from '../lib/roster.ts'
 import { keyOf, mateOnKey, projectRoster } from '../lib/project.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
-import type { Attention, ArchivedMate, MateView, PermissionMode, QueuedMessage, RouteView, SendResult, SessionView, UndoneRoute, UsageView } from '../lib/types.ts'
+import type { Attention, ArchivedMate, MateView, PermissionMode, QueuedMessage, RouteView, SendResult, SessionView, SubagentView, UndoneRoute, UsageView } from '../lib/types.ts'
 import { statusLabel } from '../lib/status.ts'
 import { meterOf, resetLabel, windowLabel } from '../lib/usage.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
@@ -80,6 +80,7 @@ import {
   type VoiceMode,
 } from '../lib/voice.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
+import { hashQuery, insertLink, linkedFooter, matchLinkables, mateLinkables, subagentLinkables, type Linkable } from '../lib/linkables.ts'
 
 interface Props {
   bridge: Bridge
@@ -98,8 +99,9 @@ interface Option {
   insert: string
   render: React.ReactNode
   hint?: string
-  /** A mention (`@name`), a slash command's name, or one of its arguments. */
-  kind?: 'mention' | 'command' | 'arg'
+  /** A mention (`@name`), a slash command's name, one of its arguments, or a `#` link. */
+  kind?: 'mention' | 'command' | 'arg' | 'link'
+  link?: Linkable
 }
 
 /** The field's tallest (styles.css, `.bar textarea`), and one line of it (22px plus 5px above and below). */
@@ -346,6 +348,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const inject = useRef<Draft | null>(null)
   const [notes, setNotes] = useState<Note[]>([])
   const [contextIds, setContextIds] = useState<string[]>([])
+  /** Links picked from the `#` menu; the ones still in the text go with the message. */
+  const [linked, setLinked] = useState<Linkable[]>([])
   const [stashList, setStashList] = useState<Stashed[]>(() => loadStash())
   const [stashOpen, setStashOpen] = useState(false)
   // ---- plan usage: the meter, and "send when limits reset" ----
@@ -1017,6 +1021,20 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const leadingRun = /^(?:\s*@[\w:-]+\s+)*\s*@[\w-]*$/.test(text)
   const slashName = /^\/(\S*)$/.exec(text)
   const slashArgs = /^\/(\S+)\s+([\s\S]*)$/.exec(text)
+  // `#` links: mates, helpers, and the addressed mate's named subagents.
+  const hash = slashName || slashArgs ? null : hashQuery(text)
+  const hashOwner = hash === null ? null : (open.find((c) => target.some((x) => x.kind === 'mate' && x.id === c.id)) ?? null)
+  const [subs, setSubs] = useState<{ mate: string; list: SubagentView[] } | null>(null)
+  useEffect(() => {
+    if (!hashOwner || subs?.mate === hashOwner.id) return
+    let live = true
+    bridge
+      .api<SubagentView[]>('GET', `/v1/mates/${hashOwner.id}/subagents`)
+      .catch(() => [] as SubagentView[])
+      .then((list) => live && setSubs({ mate: hashOwner.id, list }))
+    return () => void (live = false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hashOwner?.id])
   const options: Option[] = useMemo(() => {
     if (slashName) {
       return matchCommands(slashName[1]!.toLowerCase()).map((c) => ({
@@ -1046,6 +1064,21 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           render: <span className="mono">{a.label}</span>,
           hint: a.hint,
         }))
+    }
+    if (hash !== null) {
+      const all = [...mateLinkables(open), ...(hashOwner && subs?.mate === hashOwner.id ? subagentLinkables(subs.list, hashOwner) : [])]
+      return matchLinkables(all, hash).map((l) => ({
+        key: l.key,
+        insert: l.token,
+        kind: 'link' as const,
+        link: l,
+        render: (
+          <>
+            <span className="mono">{l.token}</span> {l.title}
+          </>
+        ),
+        hint: l.hint,
+      }))
     }
     if (!mention) return []
     const q = mention[1]!.toLowerCase()
@@ -1095,7 +1128,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       })
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mention?.[1], leadingRun, open, text, wsList, workspace])
+  }, [mention?.[1], leadingRun, open, text, wsList, workspace, hash, hashOwner, subs])
 
   useEffect(() => setActive(0), [options.length])
   // The menu is a prompt too: it opens over what is typed, and once Esc or
@@ -1122,6 +1155,11 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   function pick(o: Option) {
     if (o.kind === 'command') setText(`/${o.insert} `)
     else if (o.kind === 'arg') setText(o.insert.endsWith(' ') ? o.insert : `${o.insert}`)
+    else if (o.kind === 'link' && o.link) {
+      const l = o.link
+      setText(insertLink(text, o.insert))
+      setLinked((ls) => [...ls.filter((x) => x.key !== l.key), l])
+    }
     else setText(text.replace(/@[\w-]*(?::[\w-]*)?$/, `@${o.insert} `))
     input.current?.focus()
   }
@@ -1372,6 +1410,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       const base = toRequest(via, workspace)
       const contextMates = contextIds.flatMap((id) => open.filter((c) => c.id === id))
       if (extras) base.text = compose(via.text, withNotes, contextMates, toIds)
+      const footer = linkedFooter(via.text, linked)
+      if (footer) base.text = `${base.text}\n\n${footer}`
       const hold = limitedUntil != null && atReset && !steer
       const req = {
         ...base,
@@ -1406,6 +1446,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       setRecall(null)
       if (withNotes.length) setNotes((l) => l.filter((n) => !withNotes.includes(n)))
       setContextIds([])
+      setLinked([])
       setBarHistory((h) => remember(h, via.text))
       if (background) {
         // Sent off: tuck away any box that was showing, and free the bar.
