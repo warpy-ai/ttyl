@@ -45,7 +45,8 @@ pub enum TermError {
 /// One live terminal.
 pub struct Term {
     view: Mutex<TermView>,
-    master: Mutex<Box<dyn MasterPty + Send>>,
+    /// Gone once the program exits on Windows (see `open`).
+    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     writer: Mutex<Box<dyn Write + Send>>,
     child: Mutex<Box<dyn Child + Send + Sync>>,
     scrollback: Mutex<VecDeque<u8>>,
@@ -78,6 +79,8 @@ impl Term {
         self.master
             .lock()
             .unwrap()
+            .as_ref()
+            .ok_or_else(|| TermError::BadRequest("its program has exited".into()))?
             .resize(PtySize {
                 rows,
                 cols,
@@ -98,6 +101,49 @@ pub struct Terms {
     all: Mutex<HashMap<String, Arc<Term>>>,
 }
 
+/// The owner's shell: `$SHELL`, else zsh. On Windows, PowerShell 7
+/// (`pwsh`), else Windows PowerShell, else `%COMSPEC%`.
+fn default_shell() -> String {
+    if cfg!(windows) {
+        let env = ttyl_setup::Env::current();
+        ["pwsh.exe", "powershell.exe"]
+            .into_iter()
+            .find_map(|name| env.find(name))
+            .map(|p| p.display().to_string())
+            .or_else(|| std::env::var("COMSPEC").ok())
+            .unwrap_or_else(|| "cmd.exe".into())
+    } else {
+        std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into())
+    }
+}
+
+/// The flags `shell` takes to start interactively, and to run one command
+/// (the command follows them).
+fn shell_flags(shell: &str) -> (&'static [&'static str], &'static [&'static str]) {
+    let name = Path::new(shell)
+        .file_stem()
+        .map(|n| n.to_string_lossy().to_ascii_lowercase());
+    match name.as_deref() {
+        Some("pwsh" | "powershell") => (&["-NoLogo"], &["-NoLogo", "-Command"]),
+        Some("cmd") => (&[], &["/C"]),
+        _ => (&["-l"], &["-lc"]),
+    }
+}
+
+/// ConPTY starts by asking where the cursor is (`ESC[6n`) and runs nothing
+/// until it hears back, so a terminal nobody watched would never start.
+/// ttyld answers, the top left of a fresh screen, and takes the question
+/// out of `out` so a client doesn't answer it again. `out`'s new length,
+/// or `None` when it doesn't ask.
+#[cfg(windows)]
+fn answer_cursor_query(term: &Term, out: &mut [u8]) -> Option<usize> {
+    const ASK: &[u8] = b"\x1b[6n";
+    let at = out.windows(ASK.len()).position(|w| w == ASK)?;
+    let _ = term.write(b"\x1b[1;1R");
+    out.copy_within(at + ASK.len().., at);
+    Some(out.len() - ASK.len())
+}
+
 /// The program a kind of terminal runs.
 pub fn command_for(
     kind: &str,
@@ -105,11 +151,20 @@ pub fn command_for(
     shell: &str,
 ) -> Result<Vec<String>, TermError> {
     let command = command.map(str::trim).filter(|c| !c.is_empty());
+    let (interactive, run) = shell_flags(shell);
+    let with = |flags: &[&str]| -> Vec<String> {
+        std::iter::once(shell)
+            .chain(flags.iter().copied())
+            .map(str::to_owned)
+            .collect()
+    };
     Ok(match kind {
-        "shell" => vec![shell.to_owned(), "-l".to_owned()],
+        "shell" => with(interactive),
         "run" => {
             let c = command.ok_or_else(|| TermError::BadRequest("`run` needs a command".into()))?;
-            vec![shell.to_owned(), "-lc".to_owned(), c.to_owned()]
+            let mut v = with(run);
+            v.push(c.to_owned());
+            v
         }
         "nvim" => {
             let mut v = vec!["nvim".to_owned()];
@@ -189,8 +244,7 @@ impl Terms {
             )));
         }
         let kind = req.kind.as_deref().unwrap_or("shell");
-        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-        let argv = command_for(kind, req.command.as_deref(), &shell)?;
+        let argv = command_for(kind, req.command.as_deref(), &default_shell())?;
         let size = PtySize {
             rows: req.rows.unwrap_or(30).clamp(2, 500),
             cols: req.cols.unwrap_or(100).clamp(10, 1000),
@@ -205,7 +259,7 @@ impl Terms {
         let cwd: PathBuf = if cwd.is_dir() {
             cwd.to_path_buf()
         } else {
-            std::env::var_os("HOME")
+            std::env::var_os(ttyl_setup::HOME_VAR)
                 .map(PathBuf::from)
                 .unwrap_or_else(|| "/".into())
         };
@@ -247,7 +301,7 @@ impl Terms {
         let (out, _) = broadcast::channel(256);
         let term = Arc::new(Term {
             view: Mutex::new(view.clone()),
-            master: Mutex::new(pair.master),
+            master: Mutex::new(Some(pair.master)),
             writer: Mutex::new(writer),
             child: Mutex::new(child),
             scrollback: Mutex::new(VecDeque::new()),
@@ -256,15 +310,47 @@ impl Terms {
         self.all.lock().unwrap().insert(id.clone(), term.clone());
         let _ = events.send(StreamEvent::Term { term: view.clone() });
 
+        // ConPTY keeps its output open after the program exits, until the
+        // pseudo console closes. Close it then, so the reader sees the end.
+        #[cfg(windows)]
+        {
+            let term = term.clone();
+            std::thread::Builder::new()
+                .name(format!("term-{id}-exit"))
+                .spawn(move || {
+                    while matches!(term.child.lock().unwrap().try_wait(), Ok(None)) {
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                    let master = term.master.lock().unwrap().take();
+                    drop(master);
+                })
+                .map_err(|e| TermError::Spawn(e.to_string()))?;
+        }
+
         // The pty is blocking: read it on its own thread.
         std::thread::Builder::new()
             .name(format!("term-{id}"))
             .spawn(move || {
                 let mut buf = [0u8; 16 * 1024];
+                #[cfg(windows)]
+                let mut asked = false;
                 loop {
                     match reader.read(&mut buf) {
                         Ok(0) | Err(_) => break,
                         Ok(n) => {
+                            #[cfg(windows)]
+                            let n = if asked {
+                                n
+                            } else {
+                                let left = answer_cursor_query(&term, &mut buf[..n]);
+                                asked = left.is_some();
+                                left.unwrap_or(n)
+                            };
+                            // The read was ConPTY's question and nothing else.
+                            #[cfg(windows)]
+                            if n == 0 {
+                                continue;
+                            }
                             let chunk: Arc<[u8]> = Arc::from(&buf[..n]);
                             push_back(&mut term.scrollback.lock().unwrap(), &chunk);
                             let _ = term.out.send(chunk);
@@ -350,6 +436,18 @@ mod tests {
         );
         assert!(command_for("run", Some("  "), "/bin/zsh").is_err());
         assert_eq!(
+            command_for("shell", None, "pwsh.exe").unwrap(),
+            ["pwsh.exe", "-NoLogo"]
+        );
+        assert_eq!(
+            command_for("run", Some("bun dev"), "powershell.exe").unwrap(),
+            ["powershell.exe", "-NoLogo", "-Command", "bun dev"]
+        );
+        assert_eq!(
+            command_for("run", Some("bun dev"), "cmd.exe").unwrap(),
+            ["cmd.exe", "/C", "bun dev"]
+        );
+        assert_eq!(
             command_for("nvim", Some("a.ts b.ts"), "sh").unwrap(),
             ["nvim", "a.ts", "b.ts"]
         );
@@ -385,7 +483,12 @@ mod tests {
                 "c_1",
                 &OpenTerm {
                     kind: Some("run".into()),
-                    command: Some("echo hello-$TTYL_MATE; pwd".into()),
+                    // On Windows the shell is PowerShell.
+                    command: Some(if cfg!(windows) {
+                        "echo hello-$env:TTYL_MATE; pwd".into()
+                    } else {
+                        "echo hello-$TTYL_MATE; pwd".into()
+                    }),
                     ..Default::default()
                 },
                 dir.path(),
@@ -413,9 +516,11 @@ mod tests {
         let text = String::from_utf8_lossy(&back);
         assert!(text.contains("hello-c_1"), "{text}");
         let real = std::fs::canonicalize(dir.path()).unwrap();
+        let real = real.display().to_string();
+        // A shell prints Windows' canonical path without its `\\?\`.
+        let real = real.trim_start_matches(r"\\?\");
         assert!(
-            text.contains(&*real.display().to_string())
-                || text.contains(&*dir.path().display().to_string()),
+            text.contains(real) || text.contains(&*dir.path().display().to_string()),
             "{text}"
         );
         assert_eq!(terms.list("c_1").len(), 1);
@@ -443,7 +548,10 @@ mod tests {
         let t = terms.get(&v.id).unwrap();
         let (_, mut rx) = t.attach();
         t.resize(120, 40).unwrap();
-        t.write(b"echo typed-$((40+2))\n").unwrap();
+        // PowerShell reads `$(...)` the same way; ConPTY's Enter is `\r`.
+        let enter = if cfg!(windows) { "\r" } else { "\n" };
+        t.write(format!("echo typed-$((40+2)){enter}").as_bytes())
+            .unwrap();
         let mut seen = String::new();
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while !seen.contains("typed-42") {

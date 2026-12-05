@@ -313,10 +313,9 @@ pub fn search_dirs(home: &Path) -> Vec<PathBuf> {
 }
 
 fn find(command: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    dirs.iter().map(|d| d.join(command)).find(|p| {
-        std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    })
+    dirs.iter()
+        .map(|d| d.join(command))
+        .find(|p| ttyl_setup::is_executable(p))
 }
 
 // ---- the catalog ----------------------------------------------------------
