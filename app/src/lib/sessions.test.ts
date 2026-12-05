@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { mergeSettled } from './inbox.ts'
-import { firstPick, mergeMessage, mergeSession, nextGroup, sessionDividers, switcherRows, type SwitcherRow } from './sessions.ts'
+import { firstPick, mergeMessage, mergeSession, nextGroup, sessionDividers, splitWaiting, switcherRows, type SwitcherRow } from './sessions.ts'
 import type { MessageView, SessionView } from './types.ts'
 
 const msg = (id: string, session?: string): MessageView => ({
@@ -140,4 +140,25 @@ test('⇥ and ⇧⇥ jump to the next and the previous group, round the end', ()
   expect(nextGroup(rows, 5, -1)).toBe(1)
   // No backlog: two groups.
   expect(nextGroup(switcherRows(own, 'now', []), 3, 1)).toBe(0)
+})
+
+test('a message the mate moved into comes again with a later place, and goes where it moved', () => {
+  const back = { ...msg('2', 'b'), seq: 2 }
+  const box = [{ ...msg('1', 'a'), seq: 1 }, back, { ...msg('3', 'a'), seq: 3 }]
+  expect(mergeMessage(box, { ...back, seq: 9 }).map((m) => m.id)).toEqual(['1', '3', '2'])
+  // The same place (a search's results) keeps it where it is.
+  expect(mergeMessage(box, { ...back, text: 'edited' }).map((m) => m.text)).toEqual(['1', 'edited', '3'])
+})
+
+test('what you sent for another session waits apart, under the conversation', () => {
+  const back = msg('2', 'b')
+  const box = [msg('1', 'a'), back, { ...msg('3', 'a'), role: 'mate' as const }]
+  const { flow, waiting } = splitWaiting(box, 'a', new Set(['2']))
+  expect(flow.map((m) => m.id)).toEqual(['1', '3'])
+  expect(waiting.map((m) => m.id)).toEqual(['2'])
+  // No divider around it: the box reads as session a only.
+  expect(sessionDividers(flow, 'a', sessions)).toEqual([])
+  // Once answered (not queued), or once the mate is there, it is part of the conversation.
+  expect(splitWaiting(box, 'a', new Set()).waiting).toEqual([])
+  expect(splitWaiting(box, 'b', new Set(['2'])).waiting).toEqual([])
 })

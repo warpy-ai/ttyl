@@ -119,7 +119,7 @@ Voice is transcribed on your Mac with whisper.cpp; the model (about 140 MB) down
 
 ## Releases
 
-Push a tag like `v0.1.0` and the Release workflow (`.github/workflows/release.yml`) builds ttyl on Apple Silicon and Intel runners and attaches `ttyl_<version>_aarch64.dmg`, `ttyl_<version>_x64.dmg`, zipped `.app`s, the `ttyl`/`ttyld` CLI tarballs and `SHA256SUMS.txt` to that tag's GitHub release. Linux runners (x86_64 and aarch64) add a CLI tarball each (`ttyl`, `ttyld` and `ttyl-worker`); there is no Linux desktop app yet. The version comes from the tag. `sh scripts/release-build.sh` makes the same files locally in `dist/release/`.
+Push a tag like `v0.1.0` and the Release workflow (`.github/workflows/release.yml`) builds ttyl on Apple Silicon and Intel runners and attaches `ttyl_<version>_aarch64.dmg`, `ttyl_<version>_x64.dmg`, zipped `.app`s, the `ttyl`/`ttyld` CLI tarballs and `SHA256SUMS.txt` to that tag's GitHub release. Linux runners (x86_64 and aarch64) add `ttyl_<version>_amd64.deb` / `_arm64.deb`, `ttyl_<version>_x86_64.AppImage` / `_aarch64.AppImage` and a CLI tarball each. An Arch container repacks the x86_64 `.deb` as `ttyl-bin-<version>-1-x86_64.pkg.tar.zst` for Arch and Omarchy (`packaging/arch/PKGBUILD`). The version comes from the tag. `sh scripts/release-build.sh` makes the same files locally in `dist/release/`.
 
 The app bundle carries `ttyld`, `ttyl-worker` (the channel and Agent SDK worker compiled with Bun), and `ttyl-preview` in `Contents/MacOS`, so owners don't install Bun; the coding agents come from their Mac. Building from source still needs Bun. Without Apple signing secrets the builds are ad-hoc signed and not notarized; the workflow's header lists the secrets that turn signing and notarization on.
 

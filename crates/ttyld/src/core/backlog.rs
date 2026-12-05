@@ -604,6 +604,7 @@ impl Core {
         )?;
         tx.execute(
             "UPDATE sessions SET mate_id = NULL, state = ?2, reassign_to = NULL, wrapped_at = NULL,
+                    left_seq = NULL,
                     updated_at = (SELECT last_active FROM imports WHERE session_id = ?1)
              WHERE id = ?1",
             params![id, SessionState::Backlog.as_str()],

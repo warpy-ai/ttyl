@@ -1,5 +1,8 @@
-//! A small client for ttyld's Unix-socket API, used by the `mate` CLI
-//! and the desktop app's Tauri shell.
+//! A small client for ttyld's local API (a Unix socket, or a named pipe on
+//! Windows; see [`local`]), used by the `ttyl` CLI and the desktop app's
+//! Tauri shell.
+
+pub mod local;
 
 pub use hyper::Method;
 pub use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -14,8 +17,9 @@ use hyper::Request;
 use hyper_util::rt::TokioIo;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use tokio::net::UnixStream;
 use ttyl_api::api::{ErrorBody, StreamEvent};
+
+use crate::local::LocalStream;
 
 #[derive(Debug, Clone)]
 pub struct Client {
@@ -27,6 +31,15 @@ impl Client {
         Self {
             socket: socket.as_ref().to_path_buf(),
         }
+    }
+
+    async fn connect(&self) -> anyhow::Result<LocalStream> {
+        local::connect(&self.socket).await.with_context(|| {
+            format!(
+                "can't reach ttyld at {}; is it running?",
+                self.socket.display()
+            )
+        })
     }
 
     pub async fn request<T: DeserializeOwned>(
@@ -50,12 +63,7 @@ impl Client {
         path: &str,
         body: Option<&impl Serialize>,
     ) -> anyhow::Result<Bytes> {
-        let stream = UnixStream::connect(&self.socket).await.with_context(|| {
-            format!(
-                "can't reach ttyld at {}; is it running?",
-                self.socket.display()
-            )
-        })?;
+        let stream = self.connect().await?;
         let (mut sender, conn) =
             hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
         tokio::spawn(conn);
@@ -98,13 +106,8 @@ impl Client {
     pub async fn ws(
         &self,
         path: &str,
-    ) -> anyhow::Result<tokio_tungstenite::WebSocketStream<UnixStream>> {
-        let stream = UnixStream::connect(&self.socket).await.with_context(|| {
-            format!(
-                "can't reach ttyld at {}; is it running?",
-                self.socket.display()
-            )
-        })?;
+    ) -> anyhow::Result<tokio_tungstenite::WebSocketStream<LocalStream>> {
+        let stream = self.connect().await?;
         let (ws, _) = tokio_tungstenite::client_async(format!("ws://ttyld{path}"), stream).await?;
         Ok(ws)
     }
@@ -113,7 +116,7 @@ impl Client {
     pub async fn stream(
         &self,
     ) -> anyhow::Result<futures_util::stream::BoxStream<'static, anyhow::Result<StreamEvent>>> {
-        let stream = UnixStream::connect(&self.socket).await?;
+        let stream = local::connect(&self.socket).await?;
         let (ws, _) = tokio_tungstenite::client_async("ws://ttyld/v1/stream", stream).await?;
         Ok(Box::pin(ws.filter_map(|msg| async move {
             match msg {

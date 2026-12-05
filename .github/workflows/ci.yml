@@ -136,6 +136,24 @@ jobs:
         working-directory: channel
         run: bun test
 
+  core-windows:
+    name: ttyld (Windows)
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      # Every test binary runs, so one run lists all of Windows' failures.
+      - name: Test
+        run: cargo test --workspace --no-fail-fast
+
   nvim:
     name: ttyl.nvim
     needs: changes

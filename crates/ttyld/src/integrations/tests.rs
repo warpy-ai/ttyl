@@ -182,10 +182,13 @@ fn setup_with(
 ) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let gh_cli = gh_script.map(|script| {
-        use std::os::unix::fs::PermissionsExt;
         let p = dir.path().join("gh");
         std::fs::write(&p, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         p
     });
     let data = dir.path().join("data");
@@ -691,6 +694,7 @@ fn github_app(fake: &Fake) -> Provider {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn github_merge_falls_back_to_the_gh_sign_in() {
     let fake = fake_provider(false).await;
     let signed_in = r#"[ "$*" = "auth token" ] && echo gh-token"#;
@@ -719,6 +723,7 @@ async fn github_merge_falls_back_to_the_gh_sign_in() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn github_merge_prefers_the_apps_sign_in_over_gh() {
     let fake = fake_provider(false).await;
     let s = setup_with(

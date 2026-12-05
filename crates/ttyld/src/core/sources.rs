@@ -20,7 +20,7 @@ const SKIP: &[&str] = &["node_modules", "target", "vendor", "dist", "build"];
 pub(crate) fn expand(raw: &str) -> Result<PathBuf, String> {
     let raw = raw.trim();
     let p = match raw.strip_prefix("~/") {
-        Some(rest) => std::env::var_os("HOME")
+        Some(rest) => std::env::var_os(ttyl_setup::HOME_VAR)
             .map(|h| PathBuf::from(h).join(rest))
             .ok_or_else(|| "no home folder to expand ~ in".to_owned())?,
         None => PathBuf::from(raw),
@@ -202,7 +202,9 @@ pub(crate) fn code_workspace_folders(
                 .filter_map(|f| {
                     let raw = f.get("path")?.as_str()?;
                     let p = match raw.strip_prefix("~/") {
-                        Some(rest) => PathBuf::from(std::env::var_os("HOME")?).join(rest),
+                        Some(rest) => {
+                            PathBuf::from(std::env::var_os(ttyl_setup::HOME_VAR)?).join(rest)
+                        }
                         None => base.join(raw),
                     };
                     let p = p.canonicalize().unwrap_or(p);

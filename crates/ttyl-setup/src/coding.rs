@@ -645,6 +645,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn npm_installs_with_sudo_only_where_root_owns_npm() {
         let t = tempfile::tempdir().unwrap();
         let codex = coding_agent("codex").unwrap();

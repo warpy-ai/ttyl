@@ -27,6 +27,19 @@ final class RouteWireTests: XCTestCase {
         XCTAssertFalse(plain.withdrawn)
     }
 
+    func testOrdersAListMixingMessagesWithAndWithoutASeq() throws {
+        // Comparing seqs where both have one and times otherwise isn't
+        // transitive here (a < b < c < a); unsequenced messages go first.
+        let a = try decode(Message.self, #"{"id":"a","mate_id":"m","role":"user","text":"a","created_at":100,"seq":10}"#)
+        let b = try decode(Message.self, #"{"id":"b","mate_id":"m","role":"user","text":"b","created_at":150}"#)
+        let c = try decode(Message.self, #"{"id":"c","mate_id":"m","role":"user","text":"c","created_at":200,"seq":5}"#)
+        let d = try decode(Message.self, #"{"id":"d","mate_id":"m","role":"user","text":"d","created_at":50}"#)
+        for list in [[a, b, c, d], [d, c, b, a], [c, a, d, b]] {
+            XCTAssertEqual(list.sorted { $0.comesBefore($1) }.map(\.id), ["d", "b", "c", "a"])
+        }
+        for x in [a, b, c, d] { XCTAssertFalse(x.comesBefore(x)) }
+    }
+
     func testEncodesAnAskWithItsProjectAndNoVia() throws {
         let ask = String(decoding: try Wire.encoder().encode(SendMessage(ask: "write the CSV spec", project: 2)), as: UTF8.self)
         XCTAssertTrue(ask.contains(#""route":2"#), ask)
@@ -354,6 +367,22 @@ final class RouteBoardTests: XCTestCase {
         // A message staying with its mate stays.
         b.apply(frame(.message(Message(id: "p1", mateId: "pm", role: .user, text: "plan!", createdAt: 0))))
         XCTAssertEqual(b.messages["pm"]?.first?.text, "plan!")
+    }
+
+    func testAPickedUpHistoryReadsWhereTheMateMovedInNotWhenItWasSaid() {
+        var b = Board()
+        b.load(messages: [
+            Message(id: "a1", mateId: "eng", role: .user, text: "run the tests", createdAt: 100, seq: 1),
+            Message(id: "a2", mateId: "eng", role: .mate, text: "All green.", createdAt: 101, seq: 2),
+        ], for: "eng")
+        // eng moves into a session picked up from the backlog: its history,
+        // said days ago, comes after what eng just did.
+        b.apply(frame(.message(Message(id: "h1", mateId: "eng", role: .user, text: "why the loop?", createdAt: 1, seq: 7))))
+        b.apply(frame(.message(Message(id: "h2", mateId: "eng", role: .mate, text: "the cookie", createdAt: 2, seq: 8))))
+        XCTAssertEqual(b.messages["eng"]?.map(\.id), ["a1", "a2", "h1", "h2"])
+        // A message sent again with a later place moves there.
+        b.apply(frame(.message(Message(id: "a1", mateId: "eng", role: .user, text: "run the tests", createdAt: 100, seq: 9))))
+        XCTAssertEqual(b.messages["eng"]?.map(\.id), ["a2", "h1", "h2", "a1"])
     }
 
     func testTheRosterHoldsOwnAndInvitedMatesButNoHelpers() {

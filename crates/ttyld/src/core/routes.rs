@@ -527,6 +527,66 @@ impl Core {
             .map_err(anyhow::Error::from)?)
     }
 
+    /// `GET /v1/workspaces/{n}/routes`: project `n`'s routing history,
+    /// newest first: up to `limit` routes made before `before` (Unix ms).
+    /// A reassign shows as both routes, the one it replaced and the new one.
+    pub fn route_log(
+        &self,
+        n: u32,
+        before: Option<i64>,
+        limit: u32,
+    ) -> Result<Vec<ttyl_api::api::RouteLogEntry>> {
+        let inner = self.lock();
+        let mut stmt = inner.db.prepare(concat!(
+            "SELECT ",
+            route_json!(),
+            ", r.text, r.created_at, r.resolved_at, r.call_ms, r.agent, r.model, r.msg_id
+             FROM routes r WHERE r.workspace = ?1 AND r.created_at < ?2
+             ORDER BY r.created_at DESC, r.rowid DESC LIMIT ?3"
+        ))?;
+        type Row = (
+            String,
+            String,
+            i64,
+            Option<i64>,
+            Option<i64>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        );
+        let rows: Vec<Row> = stmt
+            .query_map(
+                params![n, before.unwrap_or(i64::MAX), limit.clamp(1, 500)],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                        r.get(7)?,
+                    ))
+                },
+            )?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut out = Vec::new();
+        for (raw, sent, created_at, resolved_at, call_ms, agent, model, msg_id) in rows {
+            out.push(ttyl_api::api::RouteLogEntry {
+                route: parse_view(&raw).map_err(anyhow::Error::from)?,
+                sent,
+                created_at,
+                resolved_at,
+                call_ms,
+                agent,
+                model,
+                msg_id,
+            });
+        }
+        Ok(out)
+    }
+
     /// `POST /v1/routes/{id}/undo`: takes the message back from its mate,
     /// as [`transition`] allows, and returns what the owner sent.
     pub fn undo_route(&self, id: &str) -> Result<UndoneRoute> {

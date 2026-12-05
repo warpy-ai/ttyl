@@ -447,6 +447,7 @@ fn a_submodule_and_a_plain_folder_are_projects_of_their_own() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_symlinked_path_to_a_checkout_is_the_same_project() {
     let fx = Fx::new();
     let shop = fx.repo(&fx.home.join("shop"));
@@ -493,6 +494,7 @@ fn a_gone_folder_joins_the_project_above_it_when_there_is_one() {
 }
 
 #[test]
+#[cfg(unix)]
 fn every_exclusion_leaves_its_folder_out_as_given_and_through_a_link() {
     let fx = Fx::new();
     let downloads = fx.dir(&fx.home.join("Downloads/zip"));
@@ -528,6 +530,7 @@ fn every_exclusion_leaves_its_folder_out_as_given_and_through_a_link() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_folder_that_never_answers_is_skipped_within_its_timeout() {
     let fx = Fx::new();
     let stuck = fx.dir(&fx.home.join("stuck"));
@@ -671,7 +674,9 @@ fn snapshot(dir: &Path) -> BTreeMap<PathBuf, (u64, SystemTime)> {
     let mut dirs = vec![dir.to_path_buf()];
     while let Some(d) = dirs.pop() {
         for e in std::fs::read_dir(&d).unwrap().flatten() {
-            let m = e.metadata().unwrap();
+            // Not `e.metadata()`: on Windows that is the copy in the parent
+            // folder's listing, which NTFS brings up to date late.
+            let m = std::fs::symlink_metadata(e.path()).unwrap();
             if m.is_dir() {
                 dirs.push(e.path());
             }
@@ -919,6 +924,7 @@ fn folding_one_list_at_a_time_ends_where_one_run_does() {
 }
 
 #[test]
+#[cfg(unix)]
 fn the_scan_never_reads_agent_credential_files() {
     use std::os::unix::fs::PermissionsExt;
 
