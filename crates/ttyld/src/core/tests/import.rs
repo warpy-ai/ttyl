@@ -923,9 +923,13 @@ async fn a_crash_after_any_session_resumes_without_duplicates() {
                 }
             }
         };
+        // The import pauses after the progress it sends every 20 sessions,
+        // and `reached` is polled first, so the first such pause at or past
+        // `cut` stops it, before its end.
         tokio::select! {
-            _ = fx.core.run_import(&req, fx.cfg()) => panic!("it should stop after {cut}"),
+            biased;
             _ = reached => {}
+            _ = fx.core.run_import(&req, fx.cfg()) => panic!("it should stop after {cut}"),
         }
         let kept = fx.backlog().len();
         assert!((cut as usize..45).contains(&kept), "{kept} after {cut}");
