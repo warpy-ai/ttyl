@@ -462,6 +462,7 @@ async fn a_pass_with_no_change_ends_empty_and_one_stuck_ends_after_a_day() {
         entries: vec![],
         updates: vec![],
         draft: None,
+        plan: None,
         done,
     };
     f.core.channel_frame(&lead.id, conn, turn(false));
@@ -488,6 +489,7 @@ async fn a_pass_with_no_change_ends_empty_and_one_stuck_ends_after_a_day() {
             entries: vec![],
             updates: vec![],
             draft: None,
+            plan: None,
             done: false,
         },
     );

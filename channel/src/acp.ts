@@ -6,7 +6,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentSpec } from './agents.ts'
 import type { QuickAsk } from './ask.ts'
-import { chunkedDraft, type LiveSink } from './activity.ts'
+import { chunkedDraft, planItems, type LiveSink } from './activity.ts'
 import { acpToolLine, record } from './journal.ts'
 import type { McpServer } from './mcp-config.ts'
 import { memoryAccess, NO_MEMORY, type FileCall, type MemoryRoots } from './memory-access.ts'
@@ -287,6 +287,8 @@ export function createAcp(o: AcpOptions): Backend {
       chunks.add('text', u.content.text)
     } else if (u.sessionUpdate === 'agent_thought_chunk' && u.content?.type === 'text') {
       chunks.add('thinking', u.content.text)
+    } else if (u.sessionUpdate === 'plan') {
+      live.plan?.(planItems(u.entries, 'content'))
     }
     if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') {
       if (!turn.texts.length) turn.texts.push('')

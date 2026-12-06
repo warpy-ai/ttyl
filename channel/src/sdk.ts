@@ -621,7 +621,11 @@ export function createWorker(o: WorkerOptions): Worker {
       ...(plugins.length
         ? { plugins: plugins.map((p): SdkPluginConfig => ({ type: 'local', path: p.path })) }
         : {}),
-      allowedTools: TOOLS.map((t) => `mcp__ttyl__${t.name}`),
+      // TodoWrite's list is the turn's plan in the app (src/activity.ts).
+      // Claude Code leaves todo tools out for newer models unless one is
+      // named here, and offers its Task tools instead of TodoWrite unless
+      // CLAUDE_CODE_ENABLE_TASKS is false (see env below).
+      allowedTools: [...TOOLS.map((t) => `mcp__ttyl__${t.name}`), 'TodoWrite'],
       // Questions go through reply with options, so the person sees them.
       disallowedTools: ['AskUserQuestion'],
       permissionMode: sdkMode(mode),
@@ -673,7 +677,7 @@ export function createWorker(o: WorkerOptions): Worker {
         ],
       },
       agentProgressSummaries: true,
-      env,
+      env: { ...env, CLAUDE_CODE_ENABLE_TASKS: 'false' },
       ...(o.claudePath && (auth.kind === 'plan' || !hasBundledCli())
         ? { pathToClaudeCodeExecutable: o.claudePath }
         : {}),

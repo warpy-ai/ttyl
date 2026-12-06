@@ -1,5 +1,6 @@
 // What the mate is doing during a turn, live, for its box in the app: the
-// text it writes as it streams, its thinking, and each tool it runs.
+// text it writes as it streams, its thinking, each tool it runs, and the
+// plan its agent keeps.
 //
 // `liveTurn` is the part every agent shares: finished steps go out as
 // `activity` entries at once; the text still being written goes out as a
@@ -15,7 +16,7 @@
 // src/acp.ts). Only the mate's own thread: subagents have their
 // transcripts already (src/subagents.ts).
 
-import type { ActivityDraft, Request, SubagentEntry } from './protocol.ts'
+import type { ActivityDraft, PlanItem, PlanState, Request, SubagentEntry } from './protocol.ts'
 import { AGENT_TOOLS, toolLine } from './subagents.ts'
 import { BUSY_EVERY_MS, workSampler } from './busy.ts'
 
@@ -47,6 +48,23 @@ function quietTool(name: string, input: unknown): boolean {
   if (name !== 'ToolSearch' || !isRecord(input) || typeof input.query !== 'string') return false
   const picked = input.query.replace(/^select:/, '').split(',').map((s) => s.trim()).filter(Boolean)
   return picked.length > 0 && picked.every((t) => t.startsWith('mcp__ttyl__'))
+}
+
+/** Each agent's word for where a plan item stands: Claude's and ACP's, then Codex's. */
+const PLAN_STATES: Record<string, PlanState> = { pending: 'todo', in_progress: 'running', inProgress: 'running', completed: 'done' }
+
+/**
+ * An agent's plan as ttyl's items: `list` is Claude's todos, Codex's plan
+ * steps or ACP's plan entries, each naming its text under `textKey` and its
+ * state under `status`. A state ttyl doesn't know reads as not started.
+ */
+export function planItems(list: unknown, textKey: string): PlanItem[] {
+  if (!Array.isArray(list)) return []
+  return list.filter(isRecord).flatMap((i) => {
+    const t = i[textKey]
+    const text = typeof t === 'string' ? t.trim() : ''
+    return text ? [{ text, state: PLAN_STATES[String(i.status)] ?? 'todo' }] : []
+  })
 }
 
 const ESCAPES: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' }
@@ -138,6 +156,8 @@ export interface LiveSink {
   step(...entries: { kind: SubagentEntry['kind']; text: string }[]): void
   /** The text being written now, or null when it landed or went away. */
   draft(d: ActivityDraft | null): void
+  /** The agent's whole plan, each time it changes. */
+  plan?(items: PlanItem[]): void
   /** A tool call started (`line` says what it runs), for ttyld's watchdog. */
   toolStart?(id: string, line: string): void
   /** That tool call ended. */
@@ -181,6 +201,8 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
   let draft: ActivityDraft | null = null
   /** The draft the app last saw ('' for none). */
   let sentDraft = ''
+  /** The plan the app last saw, as JSON ('' for none yet). */
+  let sentPlan = ''
   let timer: ReturnType<typeof setTimeout> | null = null
 
   const draftKey = (d: ActivityDraft | null) => (d && d.text.trim() ? `${d.kind}:${d.text}` : '')
@@ -208,6 +230,7 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
       turn = id
       draft = null
       sentDraft = ''
+      sentPlan = ''
       send({ type: 'activity', turn: id })
     },
     end() {
@@ -228,6 +251,13 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
         .map((e) => ({ kind: e.kind, text: clip(e.text.trim(), MAX_TEXT), at }))
         .filter((e) => e.text)
       if (kept.length) flush(kept)
+    },
+    /** The plan goes out whole, at once, when it changed. */
+    plan(items: PlanItem[]) {
+      const key = JSON.stringify(items)
+      if (!turn || key === sentPlan) return
+      sentPlan = key
+      send({ type: 'activity', turn, plan: items })
     },
     /** The draft goes out within `throttleMs`; clearing it goes out at once. */
     draft(d: ActivityDraft | null) {
@@ -362,6 +392,10 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
             entries.push({ kind: 'thinking', text: b.thinking })
           } else if (b.type === 'tool_use' && typeof b.name === 'string' && quietTool(b.name, b.input)) {
             if (typeof b.id === 'string') quietIds.add(b.id)
+          } else if (b.type === 'tool_use' && b.name === 'TodoWrite') {
+            // Each call holds the whole list: the turn's plan, not a step.
+            if (typeof b.id === 'string') quietIds.add(b.id)
+            live.plan(planItems(isRecord(b.input) ? b.input.todos : undefined, 'content'))
           } else if (b.type === 'tool_use' && typeof b.name === 'string') {
             // A subagent shows as its own chip; here it is one line.
             const line = toolLine(b.name, b.input)

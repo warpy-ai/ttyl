@@ -6,7 +6,8 @@
 //! written to disk: it is a view of the session, not the conversation.
 
 use super::*;
-use ttyl_api::api::{DraftAppend, StepUpdate, SubagentEntry, TurnDraft, TurnView};
+use std::collections::HashSet;
+use ttyl_api::api::{DraftAppend, PlanItem, StepUpdate, SubagentEntry, TurnDraft, TurnView};
 
 /// Finished turns kept per mate.
 const KEPT: usize = 8;
@@ -16,6 +17,24 @@ const MAX_ENTRIES: usize = 300;
 const MAX_TEXT: usize = 4000;
 /// Longest step id kept: tool call ids are short.
 pub(super) const MAX_ID: usize = 128;
+/// Plan items kept per turn.
+const MAX_PLAN: usize = 100;
+/// Characters kept per plan item.
+const MAX_PLAN_TEXT: usize = 500;
+
+/// A worker's plan as clients get it: trimmed, capped, and each text once,
+/// so a client can key its rows by text.
+fn clean_plan(plan: Vec<PlanItem>) -> Vec<PlanItem> {
+    let mut seen = HashSet::new();
+    plan.into_iter()
+        .map(|p| PlanItem {
+            text: truncate(p.text.trim(), MAX_PLAN_TEXT),
+            ..p
+        })
+        .filter(|p| !p.text.is_empty() && seen.insert(p.text.clone()))
+        .take(MAX_PLAN)
+        .collect()
+}
 
 impl Core {
     /// Applies a worker's `activity` frame and publishes the change.
@@ -28,6 +47,7 @@ impl Core {
         entries: Vec<SubagentEntry>,
         updates: Vec<StepUpdate>,
         draft: Option<Option<TurnDraft>>,
+        plan: Option<Vec<PlanItem>>,
         done: bool,
     ) -> std::result::Result<(), String> {
         let turn = turn.trim().to_owned();
@@ -48,6 +68,7 @@ impl Core {
                 started_at: now,
                 entries: Vec::new(),
                 draft: None,
+                plan: Vec::new(),
                 ended_at: None,
             });
             let over = l.turns.len().saturating_sub(KEPT + 1);
@@ -130,6 +151,10 @@ impl Core {
                 }
             }
         }
+        let plan = plan.map(clean_plan).filter(|p| *p != a.plan);
+        if let Some(p) = &plan {
+            a.plan = p.clone();
+        }
         if done {
             a.draft = None;
             a.ended_at = Some(now);
@@ -147,6 +172,7 @@ impl Core {
             updates,
             draft,
             draft_append,
+            plan,
             ended_at: a.ended_at,
         });
         l.turn_ended |= done;
@@ -171,6 +197,7 @@ impl Core {
             updates: Vec::new(),
             draft: Some(None),
             draft_append: None,
+            plan: None,
             ended_at: Some(now),
         });
         l.turn_ended = true;

@@ -28,3 +28,16 @@ describe('the live draft', () => {
     expect(draftOf(list)).toBeUndefined()
   })
 })
+
+describe("the turn's plan", () => {
+  test('a sent plan replaces the last one, and an event without one keeps it', () => {
+    let list = mergeTurn([], ev({ plan: [{ text: 'Fix the parser', state: 'running' }] }))
+    const plan = [
+      { text: 'Fix the parser', state: 'done' as const },
+      { text: 'Run the suite', state: 'running' as const },
+    ]
+    list = mergeTurn(list, ev({ plan }))
+    list = mergeTurn(list, ev({ draft: { kind: 'text', text: 'Done', rev: 1 }, ended_at: 9 }))
+    expect(list[0]?.plan).toEqual(plan)
+  })
+})
