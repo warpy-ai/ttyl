@@ -23,7 +23,6 @@ import { hint, modDown } from '../lib/keys.ts'
 import { useModHold } from '../lib/shortcuts.ts'
 import type { MateView, WorkspaceOrder, WorkspaceUpdate, WorkspaceView } from '../lib/types.ts'
 import { mostUrgent, needsYou } from '../lib/urgency.ts'
-import { StatusOutline } from '../components/StatusOutline.tsx'
 import { Tile } from '../components/Tile.tsx'
 import { TabCard } from './TabCard.tsx'
 import { t, tx } from '../lib/i18n/index.ts'
@@ -31,12 +30,8 @@ import { t, tx } from '../lib/i18n/index.ts'
 /** Tiles a tab's stack shows; the rest count as "+N". */
 export const STACK = 3
 
-/**
- * The gap between tabs, in px. The row takes it from here, so the fold math
- * and the layout can't drift. It clears two tabs' status outlines, which each
- * draw 2.5 px outside their tab (StatusOutline).
- */
-export const GAP = 8
+/** The gap between tabs, in px. The row takes it from here, so the fold math and the layout can't drift. */
+export const GAP = 4
 /** The "…" button's width with its gap, in px (styles.css, .ws-overflow). */
 export const OVERFLOW = 26 + GAP
 /** Room kept free so a hovered tab can spread its stack apart. */
@@ -45,9 +40,11 @@ export const SPREAD = 20
 /**
  * A tab's width at rest, in px (styles.css, .tab): its number, its stack
  * (18 px tiles overlapping by 7) with "+N" or, with no mates, its backlog
- * count, and its name, which truncates past 150 px.
+ * count, and its name, which truncates past 150 px. Only the current tab
+ * shows its stack; the others are their name.
  */
-export function tabWidth(n: number, mates: number, name: string, backlog = 0): number {
+export function tabWidth(n: number, mates: number, name: string, backlog = 0, current = true): number {
+  if (!current) return 24 + Math.min(150, Math.ceil(name.length * 7.5))
   const shown = Math.min(mates, STACK)
   const hidden = mates - shown
   const parts = [
@@ -380,7 +377,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   // A tab reads its workspace's name, else its folder, else its number.
   const nameOf = (n: number) => names.get(n) ?? list.get(n)?.dir?.split('/').filter(Boolean).pop() ?? t('Workspace {n}', { n })
   const { shown, folded } = foldTabs(
-    groups.map((w) => ({ n: w.n, width: tabWidth(w.n, w.mates.length, nameOf(w.n), backlog.get(w.n)), mates: w.mates.length, needs: needsYou(w.mates) })),
+    groups.map((w) => ({ n: w.n, width: tabWidth(w.n, w.mates.length, nameOf(w.n), backlog.get(w.n), w.n === active), mates: w.mates.length, needs: needsYou(w.mates) })),
     active,
     room - SPREAD,
   )
@@ -473,7 +470,6 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                 }}
                 onMouseEnter={(e) => setHover({ n: w.n, x: e.currentTarget.offsetLeft, y: e.currentTarget.offsetTop + e.currentTarget.offsetHeight + 8 })}
               >
-                <StatusOutline status={urgent} />
                 {w.mates.length > 0 && (
                   <span className="stack">
                     {w.mates.slice(0, STACK).map((c) => tile(c, w.n))}

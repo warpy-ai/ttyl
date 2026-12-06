@@ -2575,6 +2575,10 @@ export function createDemoBridge(): Shell {
       if (body == null) throw new Error('no such artifact version')
       return new TextEncoder().encode(body)
     },
+    // A booted iPhone, whose screen the side panel draws itself (components/Simulator.tsx).
+    simulatorState: async () => ({ udid: 'DEMO-0000', name: 'iPhone 17 Pro' }),
+    simulatorFrame: async () => new Uint8Array(),
+    simulatorAct: async () => {},
     // The demo has no Finder or save sheet; copy is the one that does something.
     artifactFile: async (aid, version, _name, action) => {
       if (action === 'copy') await navigator.clipboard?.writeText(artifacts.get(aid)?.bodies.get(version) ?? '').catch(() => {})
