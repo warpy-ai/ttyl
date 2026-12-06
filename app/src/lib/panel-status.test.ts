@@ -49,3 +49,9 @@ test('asks, errors, stalls, done and idle keep their phrases', () => {
   expect(panelStatus(mate({ status: 'waiting' }), undefined, ended, NOW)).toEqual({ tone: 'done', text: 'Done · 12:46' })
   expect(panelStatus(mate({ status: 'waiting', asleep: true }), undefined, ended, NOW)).toMatchObject({ tone: 'idle' })
 })
+
+test('an ask to edit names the file alone, from a Mac or a Windows path', () => {
+  const edit = (input_preview: string) => panelStatus(mate({ status: 'ask' }), { tool_name: 'Edit', input_preview } as ApprovalView, undefined, NOW).text
+  expect(edit('/w/src/auth.ts')).toBe('Asks to edit auth.ts')
+  expect(edit('C:\\w\\src\\auth.ts')).toBe('Asks to edit auth.ts')
+})

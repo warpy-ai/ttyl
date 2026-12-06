@@ -39,7 +39,7 @@ export function askSummary(a: Pick<ApprovalView, 'tool_name' | 'input_preview'>)
     return words ? t('Asks to run {command}', { command: words }) : t('Asks to run a command')
   }
   if (['write', 'edit', 'multiedit', 'notebookedit'].includes(tool)) {
-    const file = a.input_preview.trim().split(/[\s]/)[0]?.split('/').pop()
+    const file = a.input_preview.trim().split(/\s/)[0]?.split(/[\\/]/).pop()
     return file ? t('Asks to edit {file}', { file }) : t('Asks to edit a file')
   }
   if (tool === 'webfetch' || tool === 'websearch') return t('Asks to go online')
