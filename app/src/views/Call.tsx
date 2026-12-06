@@ -2,8 +2,8 @@
 // a call, shown in place of the boxes. One seat per mate of the workspace
 // plus you, and the dithered voice wave on the seat that is talking. You
 // talk on open mic, routed as open mic routes (lib/voice.ts); mates answer
-// one at a time through the shell's speech queue. Leave puts the boxes back
-// and the mic as it was.
+// one at a time through the shell's speech queue. Leave (or Esc) puts the
+// boxes back, and the mic back off if the call turned it on.
 
 import { useEffect, useRef, useState } from 'react'
 import { Mic, MicOff, PhoneOff, User } from 'lucide-react'
@@ -19,17 +19,9 @@ import { VoiceWave } from '../components/VoiceWave.tsx'
 /** Your level (lib/voice.ts `meter`) that counts as talking rather than the room. */
 const TALK_LEVEL = 0.3
 /** Your seat keeps the wave this long after your voice drops, so it holds between words. */
-const TALK_HOLD_MS = 600
+export const TALK_HOLD_MS = 600
 /** Mate speech carries no level, so a mate's wave runs at this one. */
-const MATE_LEVEL = 0.6
-
-export type Seat = { kind: 'you' } | { kind: 'mate'; id: string }
-
-/** The seat with the wave: the mate reading aloud, else you while your voice is up. */
-export function talker(speaking: string | null, live: boolean, loudAt: number | null, now: number): Seat | null {
-  if (speaking) return { kind: 'mate', id: speaking }
-  return live && loudAt != null && now - loudAt < TALK_HOLD_MS ? { kind: 'you' } : null
-}
+const MATE_LEVEL = { current: 0.6 }
 
 /** A transcript line: what you said, or a mate's reply (`mate`). */
 interface Line {
@@ -52,53 +44,62 @@ export function Call({ bridge, mates, workspace, name, style }: Props) {
   const [since] = useState(Date.now)
   const [speaking, setSpeaking] = useState<string | null>(null)
   const [live, setLive] = useState(false)
-  const [level, setLevel] = useState(0)
-  const [loudAt, setLoudAt] = useState<number | null>(null)
+  const [talking, setTalking] = useState(false)
+  const level = useRef(0)
   const [partial, setPartial] = useState('')
   const [lines, setLines] = useState<Line[]>([])
   const [error, setError] = useState<string | null>(null)
-  const mode = useRef<VoiceMode | null>(null)
   const roster = useRef(mates)
   roster.current = mates
 
-  // Joining turns the mic on; leaving puts it back as it was.
+  // Joining turns the mic on. Leaving puts back the mode from before, only
+  // if joining turned the mic on and once that has landed: a mic you muted
+  // in the call stays off.
   useEffect(() => {
-    let before: VoiceMode | null = null
     let left = false
-    bridge.voiceState().then((s) => {
-      if (left) return
-      before = s.mode
-      mode.current = s.mode
-      setLive(s.live)
-      if (s.mode !== 'open_mic') bridge.voiceSetMode('open_mic').catch((e) => setError(String(e)))
-    }, () => {})
+    const restore = bridge.voiceState().then(
+      async (s): Promise<VoiceMode | null> => {
+        if (left) return null
+        setLive(s.live)
+        if (s.mode === 'open_mic') return null
+        try {
+          await bridge.voiceSetMode('open_mic')
+          return s.mode
+        } catch (e) {
+          setError(String(e))
+          return null
+        }
+      },
+      () => null,
+    )
     return () => {
       left = true
-      if (before && mode.current !== before) void bridge.voiceSetMode(before).catch(() => {})
+      void restore.then((mode) => mode && bridge.voiceSetMode(mode)).catch(() => {})
     }
   }, [bridge])
 
-  useEffect(
-    () =>
-      bridge.onVoice((ev) => {
-        if (ev.kind === 'state') {
-          mode.current = ev.mode
-          setLive(ev.live)
-          if (ev.live) setError(null)
-        } else if (ev.kind === 'level') {
-          const l = meter([ev.level], 1)[0]!
-          setLevel(l)
-          if (l >= TALK_LEVEL) setLoudAt(Date.now())
-        } else if (ev.kind === 'partial') {
-          setPartial(ev.text)
-        } else if (ev.kind === 'final') {
-          setPartial('')
-          const text = ev.text.trim()
-          if (text) setLines((ls) => [...ls, { id: `you:${ls.length}`, mate: null, text }])
-        }
-      }),
-    [bridge],
-  )
+  useEffect(() => {
+    let hold: ReturnType<typeof setTimeout> | undefined
+    const off = bridge.onVoice((ev) => {
+      if (ev.kind === 'state') {
+        setLive(ev.live)
+        if (ev.live) setError(null)
+      } else if (ev.kind === 'level') {
+        level.current = meter([ev.level], 1)[0]!
+        if (level.current < TALK_LEVEL) return
+        setTalking(true)
+        clearTimeout(hold)
+        hold = setTimeout(() => setTalking(false), TALK_HOLD_MS)
+      } else if (ev.kind === 'partial') {
+        setPartial(ev.text)
+      } else if (ev.kind === 'final') {
+        setPartial('')
+        const text = ev.text.trim()
+        if (text) setLines((ls) => [...ls, { id: `you:${ls.length}`, mate: null, text }])
+      }
+    })
+    return () => (off(), clearTimeout(hold))
+  }, [bridge])
 
   useEffect(
     () =>
@@ -130,11 +131,16 @@ export function Call({ bridge, mates, workspace, name, style }: Props) {
     if (el) el.scrollTop = el.scrollHeight
   }, [lines, partial])
 
-  const on = talker(speaking, live, loudAt, Date.now())
   const toggleMic = () => void bridge.voiceSetMode(live ? 'push_to_talk' : 'open_mic').catch((e) => setError(String(e)))
+  const leave = () => void bridge.hideCall().then(() => bridge.focusBar())
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Escape') return
+    e.preventDefault()
+    leave()
+  }
 
   return (
-    <div className="call" style={style}>
+    <div className="call" style={style} onKeyDown={onKey}>
       <section className="call-stage" aria-label={t('Call')}>
         <header className="call-head">
           <span className="mono">@call</span>
@@ -143,7 +149,7 @@ export function Call({ bridge, mates, workspace, name, style }: Props) {
         </header>
         <div className="call-seats">
           <div className="call-seat" data-seat="you">
-            {on?.kind === 'you' && (
+            {!speaking && live && talking && (
               <span className="call-wave">
                 <VoiceWave level={level} />
               </span>
@@ -158,7 +164,7 @@ export function Call({ bridge, mates, workspace, name, style }: Props) {
           </div>
           {mates.map((c) => (
             <div key={c.id} className="call-seat" data-seat={c.id}>
-              {on?.kind === 'mate' && on.id === c.id && (
+              {speaking === c.id && (
                 <span className="call-wave">
                   <VoiceWave slot={c.slot} level={MATE_LEVEL} />
                 </span>
@@ -170,19 +176,23 @@ export function Call({ bridge, mates, workspace, name, style }: Props) {
           ))}
         </div>
         <div className="call-dock">
-          <button className={`call-ctl${live ? '' : ' off'}`} aria-label={t('Mute')} title={t('Mute')} aria-pressed={!live} onClick={toggleMic}>
+          <button type="button" className={`call-ctl${live ? '' : ' off'}`} aria-label={t('Mute')} title={t('Mute')} aria-pressed={!live} onClick={toggleMic}>
             {live ? <Mic size={18} /> : <MicOff size={18} />}
           </button>
-          <button className="call-leave" onClick={() => void bridge.hideCall().then(() => bridge.focusBar())}>
+          <button type="button" className="call-leave" onClick={leave}>
             <PhoneOff size={16} />
             {t('Leave')}
           </button>
         </div>
-        {error && <div className="call-error">{error}</div>}
+        {error && (
+          <div className="call-error" role="alert">
+            {error}
+          </div>
+        )}
       </section>
       <aside className="call-transcript" aria-label={t('Transcript')}>
         <h2>{t('Transcript')}</h2>
-        <div className="call-lines" ref={scroller}>
+        <div className="call-lines" ref={scroller} aria-live="polite">
           {lines.map((l) => (
             <Said key={l.id} line={l} />
           ))}

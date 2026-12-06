@@ -1,12 +1,12 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, jest, test } from 'bun:test'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
 import type { SpeechEvent } from '../lib/speech.ts'
 import type { MateView, MessageView, StreamEvent } from '../lib/types.ts'
 import type { VoiceEvent, VoiceMode } from '../lib/voice.ts'
-import { Call, talker } from './Call.tsx'
+import { Call, TALK_HOLD_MS } from './Call.tsx'
 
 // The call in a browser-like page, against a stand-in for the shell's mic
 // and speech queue and for ttyld's message stream.
@@ -21,19 +21,25 @@ const mate = (number: number, name: string) =>
   ({ id: `c_${number}`, number, name, status: 'waiting', slot: number, workspace: 2, created_at: 0 }) as unknown as MateView
 const MATES = [mate(7, 'eng'), mate(4, 'pm'), mate(12, 'review')]
 
-function fakeShell(mode: VoiceMode) {
+/**
+ * The shell's mic, ttyld's stream and the stage, faked. `modes` is each mode
+ * the mic took, in order; with `slow`, a mode lands only when `land()` says.
+ */
+function fakeShell(mode: VoiceMode, slow = false) {
   const voice = new Set<(ev: VoiceEvent) => void>()
   const speech = new Set<(ev: SpeechEvent) => void>()
   const stream = new Set<(ev: StreamEvent) => void>()
   const modes: VoiceMode[] = []
   const calls: string[] = []
+  const waiting: (() => void)[] = []
   const hear = (ev: VoiceEvent) => voice.forEach((cb) => cb(ev))
+  const take = (m: VoiceMode) => {
+    modes.push(m)
+    hear({ kind: 'state', mode: m, live: m === 'open_mic' })
+  }
   const bridge = {
     voiceState: async () => ({ mode, live: mode === 'open_mic' }),
-    voiceSetMode: async (m: VoiceMode) => {
-      modes.push(m)
-      hear({ kind: 'state', mode: m, live: m === 'open_mic' })
-    },
+    voiceSetMode: (m: VoiceMode) => (slow ? new Promise<void>((done) => waiting.push(() => (take(m), done()))) : (take(m), Promise.resolve())),
     onVoice: (cb: (ev: VoiceEvent) => void) => (voice.add(cb), () => void voice.delete(cb)),
     onSpeech: (cb: (ev: SpeechEvent) => void) => (speech.add(cb), () => void speech.delete(cb)),
     onEvent: (cb: (ev: StreamEvent) => void) => (stream.add(cb), () => void stream.delete(cb)),
@@ -44,6 +50,7 @@ function fakeShell(mode: VoiceMode) {
     bridge,
     modes,
     calls,
+    land: () => act(async () => void waiting.splice(0).forEach((f) => f())),
     voice: (ev: VoiceEvent) => act(() => hear(ev)),
     speech: (ev: SpeechEvent) => act(() => speech.forEach((cb) => cb(ev))),
     message: (m: Partial<MessageView>) =>
@@ -59,13 +66,19 @@ afterEach(() => {
   host?.remove()
 })
 
-async function call(mode: VoiceMode = 'push_to_talk') {
-  const shell = fakeShell(mode)
+async function call(mode: VoiceMode = 'push_to_talk', slow = false) {
+  const shell = fakeShell(mode, slow)
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
   await act(async () => root!.render(<Call bridge={shell.bridge} mates={MATES} workspace={2} name="shop" style={{}} />))
   return shell
+}
+
+/** The call goes away (Leave, Esc, another workspace), and whatever it does on its way out lands. */
+async function hangUp() {
+  await act(async () => root!.unmount())
+  root = null
 }
 
 /** The seats showing the wave, by `data-seat`. */
@@ -131,24 +144,53 @@ describe('the call', () => {
     const shell = await call('push_to_talk')
     await act(async () => button('Leave').click())
     expect(shell.calls).toEqual(['hideCall', 'focusBar'])
-    act(() => root!.unmount())
-    root = null
+    await hangUp()
     expect(shell.modes).toEqual(['open_mic', 'push_to_talk'])
   })
 
   test('a call joined on open mic leaves it on', async () => {
     const shell = await call('open_mic')
-    act(() => root!.unmount())
-    root = null
+    await hangUp()
     expect(shell.modes).toEqual([])
+  })
+
+  test('leaving before the mic has come on still puts it back once it does', async () => {
+    const shell = await call('push_to_talk', true)
+    await hangUp()
+    await shell.land()
+    await shell.land()
+    expect(shell.modes).toEqual(['open_mic', 'push_to_talk'])
+  })
+
+  test('a mic you muted in a call joined on open mic stays muted after Leave', async () => {
+    const shell = await call('open_mic')
+    await act(async () => button('Mute').click())
+    await hangUp()
+    expect(shell.modes).toEqual(['push_to_talk'])
+  })
+
+  test('Esc leaves the call', async () => {
+    const shell = await call()
+    await act(async () => button('Mute').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    expect(shell.calls).toEqual(['hideCall', 'focusBar'])
   })
 })
 
 describe('who has the wave', () => {
-  test('your seat holds it between words, then lets go', () => {
-    expect(talker(null, true, 1000, 1500)).toEqual({ kind: 'you' })
-    expect(talker(null, true, 1000, 1700)).toBeNull()
-    expect(talker(null, false, 1000, 1100)).toBeNull()
-    expect(talker('c_7', true, 1000, 1100)).toEqual({ kind: 'mate', id: 'c_7' })
+  afterEach(() => jest.useRealTimers())
+
+  test('your seat holds it between words, then lets go when your voice stops', async () => {
+    jest.useFakeTimers()
+    const shell = await call()
+    shell.voice({ kind: 'level', level: 0.05 })
+    act(() => void jest.advanceTimersByTime(TALK_HOLD_MS - 100))
+    expect(waving()).toEqual(['you'])
+    // A quiet level between words is not the end of talking.
+    shell.voice({ kind: 'level', level: 0.002 })
+    act(() => void jest.advanceTimersByTime(50))
+    expect(waving()).toEqual(['you'])
+    // No level comes at all: the wave still lets go.
+    act(() => void jest.advanceTimersByTime(100))
+    expect(waving()).toEqual([])
   })
 })

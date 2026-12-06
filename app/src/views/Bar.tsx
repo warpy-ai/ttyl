@@ -1643,7 +1643,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       e.preventDefault()
       if (text) setText('')
       else if (target.length) setTarget([])
-      else void bridge.hideHuddle()
+      else void bridge.hideHuddle().then(() => bridge.hideCall())
       return
     }
     if (matches(e, 'untarget') && !text && target.length) {

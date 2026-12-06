@@ -318,7 +318,7 @@ export function Window({ shell, sheet }: Props) {
         </div>
       )}
       <div className="window-bar" ref={barRef} style={{ ['--bar-room' as string]: `${Math.max(120, view.h - TITLE_H - BAR_BOTTOM - barH - MARGIN)}px` }}>
-        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} />
+        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} />
       </div>
       {s.sheet && (
         <div className="window-sheet" style={{ top: TITLE_H }} ref={sheetRef} tabIndex={-1}>

@@ -16,6 +16,7 @@ function colorsOf(el: Element, slot: number | undefined): string[] {
 
 function draw(canvas: HTMLCanvasElement, colors: string[], time: number, level: number) {
   const w = canvas.clientWidth, h = canvas.clientHeight
+  if (!w || !h) return
   const dpr = devicePixelRatio || 1
   const bw = Math.round(w * dpr), bh = Math.round(h * dpr)
   if (canvas.width !== bw || canvas.height !== bh) (canvas.width = bw), (canvas.height = bh)
@@ -45,16 +46,13 @@ function draw(canvas: HTMLCanvasElement, colors: string[], time: number, level: 
 
 /**
  * The phone's voice wave on a canvas that fills its parent: dots on a 3 px
- * grid where three strands swell with `level` (0 to 1), coloured from
- * `slot`'s tint on, or in ink with no slot. The level is followed as the
+ * grid where three strands swell with `level.current` (0 to 1), coloured
+ * from `slot`'s tint on, or in ink with no slot. The level is read each
+ * frame, so a meter's ticks don't re-render its owner, and followed as the
  * phone's meter does (`follow`). A still frame under Reduce Motion.
  */
-export function VoiceWave({ slot, level }: { slot?: number; level: number }) {
+export function VoiceWave({ slot, level }: { slot?: number; level: { readonly current: number } }) {
   const ref = useRef<HTMLCanvasElement>(null)
-  const loud = useRef(level)
-  useEffect(() => {
-    loud.current = level
-  }, [level])
   useEffect(() => {
     const canvas = ref.current
     if (!canvas) return
@@ -65,7 +63,7 @@ export function VoiceWave({ slot, level }: { slot?: number; level: number }) {
     const paint = () => {
       if (still) return draw(canvas, colors, 0.6, 0.6)
       const now = performance.now() / 1000
-      shown = follow(shown, loud.current, now - at)
+      shown = follow(shown, level.current, now - at)
       at = now
       draw(canvas, colors, now, shown)
     }
@@ -83,6 +81,6 @@ export function VoiceWave({ slot, level }: { slot?: number; level: number }) {
       frame = requestAnimationFrame(tick)
     })
     return () => (cancelAnimationFrame(frame), offRepaint())
-  }, [slot])
+  }, [slot, level])
   return <canvas ref={ref} aria-hidden="true" style={{ display: 'block', width: '100%', height: '100%' }} />
 }
