@@ -316,6 +316,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn falls_through_to_the_next_tool() {
         let missing = Command::new("ttyl-no-such-tool");
         let failing = Command::new("false");
