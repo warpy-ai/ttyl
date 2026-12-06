@@ -11,7 +11,8 @@ struct MateComposer: View {
     @State private var draft = ""
     @State private var atReset = false
     @State private var files = Attachments()
-    @FocusState private var focused: Bool
+    /// Owned by the screen, so its conversation can put the keyboard down.
+    var focused: FocusState<Bool>.Binding
 
     var body: some View {
         let limited = model.board.usage.limitedUntil
@@ -27,7 +28,7 @@ struct MateComposer: View {
                               text: $draft, axis: .vertical)
                         .lineLimit(1...6)
                         .font(.system(size: Theme.Size.body))
-                        .focused($focused)
+                        .focused(focused)
                         .padding(.vertical, 11)
                     Button {
                         model.send(draft, to: mate.id, atReset: atReset && limited != nil, attachments: files.sent)
@@ -93,7 +94,7 @@ struct MateComposer: View {
                     ForEach(commands, id: \.self) { c in
                         Button {
                             draft = SlashCommands.insert(c, into: draft)
-                            focused = true
+                            focused.wrappedValue = true
                         } label: {
                             Text(verbatim: "/\(c)")
                             Text(verbatim: commandHint(c))
