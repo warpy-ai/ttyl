@@ -654,6 +654,8 @@ export type StreamEvent =
       draft?: TurnDraft | null
       /** Words added to the end of the draft at `rev - 1`; skipped by a draft at any other rev. */
       draft_append?: { rev: number; text: string }
+      /** The whole plan, when it changed. */
+      plan?: PlanItem[]
       ended_at?: number | null
     }
   /** First frame on the stream: protocol, and where event numbering stands. */
@@ -1091,7 +1093,12 @@ export interface SubagentEntry {
   exit_code?: number
   /** Unix milliseconds, once the step finished. */
   ended_at?: number
+  /** What a tool step does, when its agent says so (an ACP tool call's kind). `unknown` is one this build doesn't know. */
+  tool_kind?: ToolKind | 'unknown'
 }
+
+/** What a tool step does, in ttyl's words. */
+export type ToolKind = 'run' | 'read' | 'edit' | 'search' | 'fetch'
 
 /** Where a tool step stands. */
 export type StepStatus = 'running' | 'done' | 'failed'
@@ -1119,8 +1126,21 @@ export interface TurnView {
   started_at: number
   entries: SubagentEntry[]
   draft?: TurnDraft | null
+  /** The plan the agent keeps for the turn, as it last sent it. */
+  plan?: PlanItem[]
   /** Set once the turn ended. */
   ended_at?: number | null
+}
+
+/**
+ * One item of an agent's plan: a Claude todo, a Codex plan step, an ACP plan
+ * entry. No two items of a plan share a text, so rows key by text.
+ */
+export interface PlanItem {
+  text: string
+  state: 'todo' | 'running' | 'done'
+  /** Unix milliseconds: when ttyld saw the item enter its state. */
+  since?: number
 }
 
 /** `GET /v1/mates/:id/subagents`: a subagent and its transcript. */

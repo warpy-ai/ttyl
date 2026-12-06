@@ -132,8 +132,11 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
   const sink: LiveSink = {
     step: (...e) => live.step(...e),
     draft: (d) => live.draft(d),
+    plan: (items) => live.plan(items),
     toolStart: (id, line) => live.toolStart(id, line),
     toolEnd: (id) => live.toolEnd(id),
+    // Not gated: ttyld never takes a search note as an answer to an approval.
+    search: (f) => void o.hub.request(f).catch((e) => log(`search note failed: ${e}`)),
   }
   const tools = o.tools && serveTools(o.tools.socket, mateTool(o.tools.workspace), log)
 

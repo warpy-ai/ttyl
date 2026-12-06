@@ -2181,8 +2181,8 @@ pub enum StreamEvent {
     },
     /// A mate's turn moved on: `entries` are its new steps, `updates` what
     /// changed about earlier ones, `draft` the text being written now
-    /// (absent when it didn't change, null when it cleared), `ended_at` set
-    /// when the turn ended.
+    /// (absent when it didn't change, null when it cleared), `plan` the
+    /// whole plan when it changed, `ended_at` set when the turn ended.
     Turn {
         mate_id: String,
         turn: String,
@@ -2197,6 +2197,8 @@ pub enum StreamEvent {
         /// while it only grows.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         draft_append: Option<DraftAppend>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plan: Option<Vec<PlanItem>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ended_at: Option<i64>,
     },
@@ -2524,6 +2526,24 @@ pub struct SubagentEntry {
     /// Unix milliseconds, once the step finished.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<i64>,
+    /// What a tool step does, when its agent says so (an ACP tool call's
+    /// `kind`). Without it the app reads the kind off the step's line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_kind: Option<ToolKind>,
+}
+
+/// What a tool step does, in ttyl's words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolKind {
+    Run,
+    Read,
+    Edit,
+    Search,
+    Fetch,
+    /// One a newer worker sends that this build doesn't know.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Where a tool step stands.
@@ -2575,8 +2595,32 @@ pub struct TurnView {
     pub entries: Vec<SubagentEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft: Option<TurnDraft>,
+    /// The plan the agent keeps for the turn, as it last sent it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plan: Vec<PlanItem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<i64>,
+}
+
+/// One item of an agent's plan: a Claude todo, a Codex plan step, an ACP
+/// plan entry. No two items of a plan share a text, so a client keys its
+/// rows by text and a replaced plan keeps them stable.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanItem {
+    pub text: String,
+    pub state: PlanState,
+    /// Unix milliseconds: when ttyld saw the item enter its state. Workers
+    /// leave it out; ttyld stamps it, so a running item's timer is ttyl's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanState {
+    Todo,
+    Running,
+    Done,
 }
 
 /// The text or thinking being written right now.
@@ -2920,6 +2964,12 @@ pub struct ModelView {
     pub label: String,
     #[serde(default)]
     pub hint: String,
+    /// The picker's meters, 1 to 5, for a model ttyl knows. `None` for one
+    /// it doesn't, such as most that an agent reports itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intelligence: Option<u8>,
 }
 
 /// A Claude Code plugin added to ttyl once and loaded by every mate in
@@ -3593,9 +3643,75 @@ mod agent_tests {
     fn claude_on_the_profile_model_has_no_id() {
         let m: ModelView = serde_json::from_str(r#"{"id":null,"label":"Default"}"#).unwrap();
         assert_eq!((m.id.as_deref(), m.hint.as_str()), (None, ""));
+        assert_eq!((m.speed, m.intelligence), (None, None));
+        let json = serde_json::to_value(&m).unwrap();
+        assert_eq!(json["id"], serde_json::Value::Null);
+        assert!(json.get("speed").is_none() && json.get("intelligence").is_none());
+    }
+}
+
+#[cfg(test)]
+mod turn_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_turn_with_a_plan_round_trips() {
+        let turn = TurnView {
+            turn: "m_1".into(),
+            started_at: 1,
+            entries: Vec::new(),
+            draft: None,
+            plan: vec![
+                PlanItem {
+                    text: "Fix the parser".into(),
+                    state: PlanState::Running,
+                    since: Some(5),
+                },
+                PlanItem {
+                    text: "Run the suite".into(),
+                    state: PlanState::Todo,
+                    since: None,
+                },
+            ],
+            ended_at: None,
+        };
+        let wire = serde_json::to_value(&turn).unwrap();
         assert_eq!(
-            serde_json::to_value(&m).unwrap()["id"],
-            serde_json::Value::Null
+            wire["plan"],
+            json!([
+                {"text": "Fix the parser", "state": "running", "since": 5},
+                {"text": "Run the suite", "state": "todo"}
+            ])
         );
+        assert_eq!(serde_json::from_value::<TurnView>(wire).unwrap(), turn);
+    }
+
+    #[test]
+    fn a_turn_without_a_plan_leaves_it_out() {
+        let turn: TurnView =
+            serde_json::from_value(json!({"turn": "m_1", "started_at": 1})).unwrap();
+        assert!(turn.plan.is_empty());
+        assert!(serde_json::to_value(&turn).unwrap().get("plan").is_none());
+    }
+
+    #[test]
+    fn a_step_keeps_the_kind_its_agent_gave_it() {
+        let step = |kind: &str| {
+            serde_json::from_value::<SubagentEntry>(
+                json!({"kind": "tool", "text": "Reading auth.ts", "at": 1, "tool_kind": kind}),
+            )
+            .unwrap()
+            .tool_kind
+        };
+        assert_eq!(step("read"), Some(ToolKind::Read));
+        assert_eq!(step("teleport"), Some(ToolKind::Unknown));
+        let plain: SubagentEntry =
+            serde_json::from_value(json!({"kind": "tool", "text": "Bash ls", "at": 1})).unwrap();
+        assert_eq!(plain.tool_kind, None);
+        assert!(serde_json::to_value(&plain)
+            .unwrap()
+            .get("tool_kind")
+            .is_none());
     }
 }

@@ -18,6 +18,7 @@ import { artifactTabId, onLatest, parseArtifactTab, reopen, type ArtifactTab } f
 import { isOpen } from '../lib/docEdit.ts'
 import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
 import { TurnSteps } from '../components/TurnSteps.tsx'
+import { TaskList, tasksOf, type TurnPhase } from '../components/TaskList.tsx'
 import { SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
 import type { ApprovalView, ArtifactGrant, ArtifactRef, MateView, MessageView, RouteView, SessionView, TurnView } from '../lib/types.ts'
 import { chipped, movable, routeLine } from '../lib/routing.ts'
@@ -26,7 +27,7 @@ import { Search } from '../components/Search.tsx'
 import { MergeCard } from '../components/MergeCard.tsx'
 import { MemoryPassCard, MemoryPassNote } from '../components/MemoryPass.tsx'
 import { openPass } from '../lib/memory-pass.ts'
-import { cardKey, latestOptions, MAX_KEYED, optionIndex, typingIn } from '../lib/asks.ts'
+import { cardKey, latestOptions, MAX_KEYED, optionIndex, pendingAsk, typingIn } from '../lib/asks.ts'
 import { hint, keyIndex, keyLabel, matches, modDown } from '../lib/keys.ts'
 import { MateStatus } from '../components/MateStatus.tsx'
 import { AiStatus } from '../components/rare/ai-status.tsx'
@@ -166,6 +167,7 @@ export const Message = memo(function Message({
   refs: stableRefs,
   refsKey,
   turn,
+  asking,
   latest,
   grants,
   comments,
@@ -191,6 +193,8 @@ export const Message = memo(function Message({
   refs: Refs
   /** For a reply: the finished turn behind it, which its "Worked for" line unfolds. */
   turn?: TurnView
+  /** For a reply: the mate waits on you about it, so its plan's running step does too. */
+  asking?: boolean
   /** Waiting behind the running turn: drawn with a dashed edge. */
   queued?: boolean
   m: MessageView
@@ -220,7 +224,15 @@ export const Message = memo(function Message({
   return (
     <>
       {gap && <div className="msg system">{time}</div>}
-      {worked !== null &&
+      {turn?.plan?.length ? (
+        // The turn's plan, folded to how long the mate took; it opens onto the steps too.
+        <div className="msg inline-status">
+          <TaskList tasks={tasksOf(turn.plan, asking ? 'asking' : 'ended')} ended worked={worked}>
+            {steps > 0 && <TurnSteps turn={turn} refs={refs} />}
+          </TaskList>
+        </div>
+      ) : (
+        worked !== null &&
         (steps > 0 ? (
           // How long the mate took, and the steps it took, one click away.
           <div className="msg inline-status">
@@ -244,7 +256,8 @@ export const Message = memo(function Message({
           <div className="msg inline-status">
             <AiStatus state="done" elapsed={worked} className="mate-status" />
           </div>
-        ))}
+        ))
+      )}
       {m.search ? (
         <div className="msg search-note" title={time}>
           <Search search={m.search} onOpen={onOpen} />
@@ -302,7 +315,7 @@ export const Message = memo(function Message({
           </button>
         ) : m.role === 'mate' ? (
           <>
-            <Reply text={m.text} accent={accent} fresh={fresh} refs={refs} />
+            <Reply text={m.text} accent={accent} fresh={fresh} copy refs={refs} />
             <button
               className={`speak-btn ${speaking ? 'on' : ''}`}
               aria-label={speaking ? t('Stop reading') : t('Read aloud')}
@@ -341,6 +354,17 @@ export const Message = memo(function Message({
     </>
   )
 })
+
+/** The turn at the foot of the conversation: its plan, and its steps unless
+ * it failed. The status line for these steps is in the header. */
+export function LiveTurn({ turn, phase, refs }: { turn: TurnView; phase: TurnPhase; refs: Refs }) {
+  return (
+    <div className="msg inline-status">
+      {!!turn.plan?.length && <TaskList tasks={tasksOf(turn.plan, phase)} />}
+      {phase !== 'failed' && <TurnSteps turn={turn} live refs={refs} />}
+    </div>
+  )
+}
 
 /** Where the mate moved to another session: the one it saved, and the one it went back to. */
 /**
@@ -710,7 +734,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   useEffect(() => {
     follow.current = true
     toBottom()
-  }, [messages, approval?.id, merges.length, pass?.id, mate?.status, mate?.status_note, archiving])
+  }, [messages, approval?.id, merges.length, pass?.id, mate?.status, archiving])
 
   useEffect(() => {
     const el = list.current
@@ -849,12 +873,23 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const name = mate.name ?? `#${mate.number}`
   // The code block builds its theme from a hex colour, so read the tint's value.
   const accent = getComputedStyle(document.documentElement).getPropertyValue(`--tint-${(mate.slot % 9) + 1}`).trim() || undefined
-  // Running and stalled notes live in the activity line under the header.
   const live = mate.status === 'running' || mate.status === 'stalled'
   const byId = new Map(messages.map((m) => [m.id, m]))
   const turnsById = new Map(turns.filter((x) => x.ended_at).map((x) => [x.turn, x]))
   const lastTurn = turns.at(-1)
   const running = lastTurn && !lastTurn.ended_at ? lastTurn : undefined
+  const asking = mate.status === 'ask' || pendingAsk(mateId, state.approvals, state.merges, messages) !== null
+  const failed = mate.status === 'error'
+  // The last turn at the foot of the conversation: its plan and steps while
+  // it runs or waits on you, and its plan once it failed before replying.
+  const foot = failed
+    ? lastTurn?.plan?.length && !messages.some((m) => m.role === 'mate' && m.reply_to === lastTurn.turn)
+      ? lastTurn
+      : undefined
+    : running && (live || asking)
+      ? running
+      : undefined
+  const footPhase: TurnPhase = failed ? 'failed' : asking ? 'asking' : 'working'
   const shown = messages.slice(start)
   const rail = railSections(shown)
   const dividers = new Map(sessionDividers(messages, mate.session, sessions).map((d) => [d.at, d]))
@@ -866,8 +901,9 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const projectOf = (s: SessionView) => (s.workspace != null && s.workspace !== home ? projectName(s.workspace, names) : null)
   const here = sessions.find((s) => s.id === mate.session)
   const away = mate.global && here ? projectOf(here) : null
-  // The state word, in ink for running, amber for ask and red for error, then what it is doing.
-  const stateMore = mate.asleep ? ` · ${t('asleep')}` : mate.status_note && !live ? ` · ${mate.status_note}` : ''
+  // When the mate is neither working nor just done: the state word, amber
+  // for ask and red for error, then its note.
+  const stateMore = mate.asleep ? ` · ${t('asleep')}` : mate.status_note ? ` · ${mate.status_note}` : ''
   // Links and #N in the mate's words: helpers open in the side panel,
   // other mates in their box, the rest on GitHub.
   const parent = mate.parent ? state.mates.find((m) => m.id === mate.parent) : undefined
@@ -1024,11 +1060,19 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               {nameError}
             </span>
           ) : (
-            <span className="state">
-              {mate.status !== 'running' && <span className={`state-word ${mate.status}`}>{statusLabel(mate.status)}</span>}
-              {stateMore}
-            </span>
+            <MateStatus
+              mate={mate}
+              turn={lastTurn}
+              className="mate-status"
+              fallback={
+                <span className="state">
+                  <span className={`state-word ${mate.status}`}>{statusLabel(mate.status)}</span>
+                  {stateMore}
+                </span>
+              }
+            />
           )}
+          {mate.status === 'stalled' && <StalledRestart bridge={bridge} mate={mate} />}
           {mate.suggested_name && !mate.name && (
             <span style={{ display: 'flex', gap: 2 }}>
               <button
@@ -1181,6 +1225,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
             refs={stable.refs}
             refsKey={refsKey}
             turn={m.role === 'mate' && m.reply_to ? turnsById.get(m.reply_to) : undefined}
+            asking={asking && !!m.reply_to && m.reply_to === lastTurn?.turn}
             latest={m.artifact && artifacts.get(m.artifact.id)?.latest}
             grants={m.artifact && artifacts.get(m.artifact.id)?.grants}
             comments={m.artifact && comments.get(m.artifact.id)?.filter(isOpen).length}
@@ -1190,17 +1235,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           />,
         ])}
         {dividers.has(messages.length) && <Divider d={dividers.get(messages.length)!} />}
-        {live && (
-          // Rare UI's AI status, inline at the foot of the conversation,
-          // with what the mate is doing right now under it.
-          <div className="msg inline-status live">
-            <div className="status-row">
-              <MateStatus mate={mate} className="mate-status" />
-              {mate.status === 'stalled' && <StalledRestart bridge={bridge} mate={mate} />}
-            </div>
-            {running && <TurnSteps key={running.turn} turn={running} live refs={liveRefs} />}
-          </div>
-        )}
+        {foot && <LiveTurn key={foot.turn} turn={foot} phase={footPhase} refs={liveRefs} />}
         {waiting.map((m) => (
           // Sent for another of its sessions: it waits here, under what
           // the mate does now, and joins the conversation where it moves.

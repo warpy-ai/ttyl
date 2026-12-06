@@ -6,12 +6,13 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentSpec } from './agents.ts'
 import type { QuickAsk } from './ask.ts'
-import { chunkedDraft, type LiveSink } from './activity.ts'
+import { chunkedDraft, planItems, type LiveSink } from './activity.ts'
 import { acpToolLine, record } from './journal.ts'
 import type { McpServer } from './mcp-config.ts'
 import { memoryAccess, NO_MEMORY, type FileCall, type MemoryRoots } from './memory-access.ts'
-import type { Behavior, PermissionMode } from './protocol.ts'
+import type { Behavior, PermissionMode, ToolKind } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
+import { acpSearchTracker } from './search.ts'
 import { TOOLS } from './tools.ts'
 import type { Ask, Backend, TurnInput, TurnResult } from './turns.ts'
 
@@ -128,6 +129,21 @@ export function acpFileCall(call: any): FileCall | null {
   const named = PATH_FIELDS.flatMap((k) => (typeof raw[k] === 'string' && raw[k] ? [raw[k] as string] : []))
   return { op, paths: [...(locations as string[]), ...named] }
 }
+
+/**
+ * ACP's tool kinds in ttyl's words: a delete or a move changes files, so it
+ * counts as an edit. Thinking, a mode switch and `other` have none, and the
+ * app reads those steps by their title.
+ */
+const TOOL_KINDS = new Map<string, ToolKind>([
+  ['execute', 'run'],
+  ['read', 'read'],
+  ['edit', 'edit'],
+  ['delete', 'edit'],
+  ['move', 'edit'],
+  ['search', 'search'],
+  ['fetch', 'fetch'],
+])
 
 /**
  * The model id to pass `session/set_model` for the one a mate asked for,
@@ -259,6 +275,7 @@ export function createAcp(o: AcpOptions): Backend {
   const chunks = chunkedDraft(live)
   /** Tool calls already shown, by id. */
   const shown = new Set<string>()
+  const searches = acpSearchTracker()
   /** The MCP server of each tool call Cursor named one for, by id. */
   const servers = new Map<string, string>()
   const otherServers = Object.keys(o.mcpServers ?? {}).filter((n) => n !== 'ttyl')
@@ -267,6 +284,7 @@ export function createAcp(o: AcpOptions): Backend {
     const u = p?.update
     if (!turn || !u) return
     if (typeof u.rawInput?.providerIdentifier === 'string') servers.set(u.toolCallId, u.rawInput.providerIdentifier)
+    for (const frame of searches.update(u)) live.search?.(frame)
     if (u.sessionUpdate === 'tool_call') {
       turn.acted = true
       const line = acpToolLine(u)
@@ -274,7 +292,7 @@ export function createAcp(o: AcpOptions): Backend {
       chunks.settle()
       if (line && !shown.has(u.toolCallId)) {
         shown.add(u.toolCallId)
-        live.step({ kind: 'tool', text: line })
+        live.step({ kind: 'tool', text: line, tool_kind: TOOL_KINDS.get(u.kind) })
       }
       if (typeof u.toolCallId === 'string' && u.status !== 'completed' && u.status !== 'failed') live.toolStart?.(u.toolCallId, line ?? 'a tool')
     } else if (u.sessionUpdate === 'tool_call_update' && u.status === 'failed') {
@@ -287,6 +305,8 @@ export function createAcp(o: AcpOptions): Backend {
       chunks.add('text', u.content.text)
     } else if (u.sessionUpdate === 'agent_thought_chunk' && u.content?.type === 'text') {
       chunks.add('thinking', u.content.text)
+    } else if (u.sessionUpdate === 'plan') {
+      live.plan?.(planItems(u.entries, 'content'))
     }
     if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') {
       if (!turn.texts.length) turn.texts.push('')
@@ -415,6 +435,7 @@ export function createAcp(o: AcpOptions): Backend {
       } finally {
         // The last text is the reply, which lands as a message of its own.
         chunks.drop()
+        for (const frame of searches.end()) live.search?.(frame)
         if (turn === t) turn = null
       }
     },

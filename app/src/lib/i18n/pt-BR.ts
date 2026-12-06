@@ -1213,6 +1213,8 @@ const ptBR: Record<string, string> = {
   'Searching the web': 'Buscando na web',
   'Searched {n} site': 'Buscou em {n} site',
   'Searched {n} sites': 'Buscou em {n} sites',
+  // components/Search.tsx
+  'Searched “{query}”': 'Buscou “{query}”',
   'Show less': 'Mostrar menos',
   'Show {n} more sources': 'Mostrar mais {n} fontes',
   'more source': 'fonte a mais',
@@ -1253,6 +1255,11 @@ const ptBR: Record<string, string> = {
   "Couldn't load this workspace's coding team: {error}": 'Não deu pra carregar o time de código deste workspace: {error}',
   // Live turns (components/TurnSteps.tsx)
   'Show all of it': 'Mostrar tudo',
+  // A turn's plan (components/TaskList.tsx)
+  'Tasks': 'Tarefas',
+  'To do': 'A fazer',
+  'Running': 'Rodando',
+  'Skipped': 'Pulada',
   // A turn's folded groups (lib/steps.ts)
   'Running 1 command': 'Rodando 1 comando',
   'Running {n} commands': 'Rodando {n} comandos',

@@ -96,7 +96,7 @@ export function TurnSteps({ turn, live, refs }: { turn: TurnView; live?: boolean
           <ThinkingStep text={draft.text} live />
         ) : (
           <div className="turn-step text draft">
-            <Reply text={draft.text} fresh={false} refs={refs} />
+            <Reply text={draft.text} fresh={false} live refs={refs} />
           </div>
         ))}
     </div>

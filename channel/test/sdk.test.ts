@@ -600,6 +600,7 @@ describe('compliance', () => {
       ANTHROPIC_API_KEY: 'sk-ant-test',
       CLAUDE_CONFIG_DIR: join(home, 'config'),
       CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1',
+      CLAUDE_CODE_ENABLE_TASKS: 'false',
     })
     expect(o.permissionMode).toBe('default')
     expect(JSON.stringify(o)).not.toContain('bypass')
@@ -634,6 +635,7 @@ describe('compliance', () => {
       'mcp__ttyl__browser_evaluate',
       'mcp__ttyl__browser_wait_for',
       'mcp__ttyl__browser_close',
+      'TodoWrite',
     ])
     expect(o.disallowedTools).toContain('AskUserQuestion')
   })
@@ -713,7 +715,7 @@ describe('compliance', () => {
     await worker.idle()
     expect(runs.length).toBe(1)
     expect(runs[0]!.pathToClaudeCodeExecutable).toBe('/usr/local/bin/claude')
-    expect(runs[0]!.env).toEqual({ PATH: '/bin', HOME: '/home/me', CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' })
+    expect(runs[0]!.env).toEqual({ PATH: '/bin', HOME: '/home/me', CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1', CLAUDE_CODE_ENABLE_TASKS: 'false' })
     expect(hub.requests).toEqual([{ type: 'reply', text: 'hi', msg_id: 'm_1' }])
   })
 })

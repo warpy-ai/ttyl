@@ -114,6 +114,19 @@ const fn model(id: &'static str, label: &'static str, hint: &'static str) -> Mod
 const DEFAULT: &str = "its default model";
 const CONFIGURED: &str = "its configured model";
 
+/// The picker's meters for the models ttyl knows, by a mate's whole model:
+/// speed, then intelligence, each 1 to 5. They reach a model whether the
+/// table or the agent offered it. An agent's default and the models only
+/// an agent knows show none.
+const METERS: &[(&str, u8, u8)] = &[
+    ("fable", 2, 5),
+    ("opus", 3, 4),
+    ("sonnet", 4, 3),
+    ("haiku", 5, 2),
+    ("codex/gpt-5.5", 3, 4),
+    ("codex/gpt-5.5-codex-mini", 5, 2),
+];
+
 pub const AGENTS: &[Agent] = &[
     Agent {
         id: "claude",
@@ -603,11 +616,7 @@ fn stamp(path: &Path) -> String {
 /// What a picker offers for an agent: its own default from the table, then
 /// what it said, as mate models; the whole table if it said nothing.
 fn offered(a: &Agent, said: &[Offer]) -> Vec<ModelView> {
-    let view = |m: &Model| ModelView {
-        id: m.id.map(str::to_owned),
-        label: m.label.into(),
-        hint: m.hint.into(),
-    };
+    let view = |m: &Model| model_view(m.id.map(str::to_owned), m.label, m.hint);
     let own: Vec<ModelView> = said
         .iter()
         .filter(|o| !(a.id == "claude" && o.id == "default"))
@@ -617,17 +626,28 @@ fn offered(a: &Agent, said: &[Offer]) -> Vec<ModelView> {
             } else {
                 format!("{}/{}", a.id, o.id)
             };
-            check_model(&id).ok().map(|id| ModelView {
-                id: Some(id),
-                label: o.label.clone(),
-                hint: o.hint.clone(),
-            })
+            check_model(&id)
+                .ok()
+                .map(|id| model_view(Some(id), &o.label, &o.hint))
         })
         .collect();
     if own.is_empty() {
         return a.models.iter().map(view).collect();
     }
     std::iter::once(view(&a.models[0])).chain(own).collect()
+}
+
+fn model_view(id: Option<String>, label: &str, hint: &str) -> ModelView {
+    let meters = id
+        .as_deref()
+        .and_then(|id| METERS.iter().find(|(m, ..)| *m == id));
+    ModelView {
+        id,
+        label: label.into(),
+        hint: hint.into(),
+        speed: meters.map(|&(_, speed, _)| speed),
+        intelligence: meters.map(|&(.., intelligence)| intelligence),
+    }
 }
 
 // ---- asking ----------------------------------------------------------------
