@@ -208,6 +208,7 @@ fn set_menu_bar(app: AppHandle, on: bool) -> Result<(), String> {
             })
             .map_err(|e| e.to_string())?;
     } else {
+        let _ = std::fs::create_dir_all(daemon::data_dir());
         std::fs::write(menu_bar_hidden(), b"").map_err(|e| e.to_string())?;
     }
     if let Some(tray) = app.tray_by_id(TRAY_ID) {

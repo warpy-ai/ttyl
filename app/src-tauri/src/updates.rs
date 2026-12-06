@@ -126,6 +126,7 @@ pub fn update_set_auto(on: bool) -> Result<(), String> {
             }
         })
     } else {
+        let _ = std::fs::create_dir_all(crate::daemon::data_dir());
         std::fs::write(&path, b"")
     };
     done.map_err(|e| e.to_string())
