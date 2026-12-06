@@ -15,6 +15,7 @@ mod setup;
 mod snapshot;
 mod speech;
 mod terms;
+mod updates;
 mod voice;
 mod windows;
 
@@ -61,6 +62,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_autostart::Builder::new()
                 .app_name("ai.warpy.ttyl")
@@ -117,6 +119,10 @@ pub fn run() {
             language::set_language,
             open_at_login,
             set_open_at_login,
+            updates::update_check,
+            updates::update_install,
+            updates::update_auto,
+            updates::update_set_auto,
             setup::setup_status,
             setup::setup_tailscale,
             setup::setup_run,
@@ -157,6 +163,7 @@ pub fn run() {
             windows::watch_activation(app.handle());
             if installed {
                 snapshot::spawn_watch(app.handle().clone());
+                updates::spawn_auto(app.handle().clone());
             }
             Ok(())
         })

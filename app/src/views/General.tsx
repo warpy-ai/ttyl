@@ -49,6 +49,10 @@ export function General({ bridge }: { bridge: Bridge }) {
   const [choice, setChoice] = useState<LanguageChoice>(languageChoice())
   const [keys, setKeys] = useState(false)
   const [sending, setSending] = useState<SendKey>(sendKey)
+  const [auto, setAuto] = useState<{ on: boolean; signed: boolean } | null>(null)
+  useEffect(() => {
+    bridge.updateAuto().then(setAuto, () => {})
+  }, [bridge])
   const agents = useAgents()
   const d = useDefaults()
   useEffect(() => {
@@ -170,7 +174,7 @@ export function General({ bridge }: { bridge: Bridge }) {
             ))}
         </Card>
       </Section>
-      <Section title={t('Language')}>
+      <Section title={t('Language and updates')}>
         <Card>
           <Row title={t('Language')} hint={t('Menus, notifications and new mates follow it. Mates always answer in the language you write to them in.')}>
             <Menu
@@ -183,6 +187,21 @@ export function General({ bridge }: { bridge: Bridge }) {
               onChange={(c) => {
                 setChoice(c)
                 void setLanguageChoice(c, (x) => bridge.setLanguage(x)).catch(() => {})
+              }}
+            />
+          </Row>
+          <Row title={t('Install updates automatically')} hint={auto && !auto.signed ? t('Updates need a signed release; see docs/RELEASING.md.') : undefined}>
+            <Switch
+              on={!!auto?.on && auto.signed}
+              disabled={!auto?.signed}
+              label={t('Install updates automatically')}
+              onChange={(on) => {
+                setAuto((a) => a && { ...a, on })
+                setError(null)
+                bridge.updateSetAuto(on).catch((e) => {
+                  setAuto((a) => a && { ...a, on: !on })
+                  setError(t('Couldn’t switch it: {error}', { error: errorText(e) }))
+                })
               }}
             />
           </Row>

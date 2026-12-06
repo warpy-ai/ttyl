@@ -5,7 +5,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import type { AgentView } from '../lib/agents.ts'
 import type { Bridge } from '../lib/bridge.ts'
 import type { Defaults } from '../lib/types.ts'
-import { KEYS, platform, setPlatformForTests, type Platform } from '../lib/keys.ts'
+import { KEYS, platform, sendKey, setPlatformForTests, type Platform } from '../lib/keys.ts'
+import type { UpdateCheck } from '../lib/updates.ts'
 import { About } from './About.tsx'
 import { General } from './General.tsx'
 
@@ -24,6 +25,8 @@ describe('the General settings page', () => {
   let atLogin = false
   let menuBar = true
   let loginRefusal: string | null = null
+  let updates: { on: boolean; signed: boolean } = { on: true, signed: false }
+  let check: UpdateCheck = { state: 'unsigned' }
   const agent = (id: string, installed = true): AgentView => ({ id, label: id, maker: '', installed, effort: false, models: [] })
   let agents: AgentView[] = []
   let saved: Defaults
@@ -36,6 +39,10 @@ describe('the General settings page', () => {
     menuBar: async () => menuBar,
     setMenuBar: async (on: boolean) => void (menuBar = on),
     pickFolder: async () => '/Users/me/code',
+    updateAuto: async () => ({ ...updates }),
+    updateSetAuto: async (on: boolean) => void (updates.on = on),
+    updateCheck: async () => check,
+    updateInstall: async () => {},
     api: async (method: string, path: string, body?: Defaults) => {
       if (path === '/v1/agents') return agents
       if (method === 'PUT') saved = body!
@@ -50,6 +57,9 @@ describe('the General settings page', () => {
     languages.length = 0
     atLogin = false
     loginRefusal = null
+    updates = { on: true, signed: false }
+    check = { state: 'unsigned' }
+    localStorage.clear()
     agents = [agent('claude'), agent('codex'), agent('cursor'), agent('gemini', false)]
     saved = { agent: 'claude', permission_mode: 'ask', clone_folder: null }
   })
@@ -169,6 +179,51 @@ describe('the General settings page', () => {
     expect(saved.clone_folder).toBeNull()
     expect(folder().textContent).toContain('~/ttyl/repos')
     expect(button('Reset')).toBeUndefined()
+  })
+
+  test('⌘Enter to send moves the background send to ⌥⌘Enter in the key list', async () => {
+    await show('mac')
+    expect(caps('Send')[0]).toBe('⏎')
+    await act(async () => button('⌘ Enter')!.click())
+    expect(sendKey()).toBe('mod-enter')
+    expect(host.textContent).toContain('Enter makes a new line. ⌥⌘⏎ sends to the background.')
+    await act(async () => button('Hide')!.click())
+    await act(async () => button('View all')!.click())
+    expect(caps('send it to the background')).toEqual(['⌥⌘⏎'])
+    expect(caps('A new line')).toEqual(['⏎', '⇧⏎'])
+  })
+
+  test('without the updater key the switch stays off and says why', async () => {
+    await show('mac', false)
+    const box = host.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Install updates automatically"]')!
+    expect([box.getAttribute('aria-checked'), box.disabled]).toEqual(['false', true])
+    expect(host.textContent).toContain('Updates need a signed release; see docs/RELEASING.md.')
+    await act(async () => root.render(<About bridge={bridge} />))
+    expect(host.textContent).toContain('Updates need a signed release')
+    expect(button('Check again')).toBeUndefined()
+  })
+
+  test('with the key, the switch saves and About checks the feed', async () => {
+    updates = { on: true, signed: true }
+    check = { state: 'current', version: '0.1.0' }
+    await show('mac', false)
+    const box = host.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Install updates automatically"]')!
+    expect(box.getAttribute('aria-checked')).toBe('true')
+    await act(async () => box.click())
+    expect(updates.on).toBe(false)
+    await act(async () => root.render(<About bridge={bridge} />))
+    expect(host.textContent).toContain('ttyl is up to date')
+    expect(host.textContent).toContain('Checked just now')
+    check = { state: 'available', version: '0.2.0' }
+    await act(async () => button('Check again')!.click())
+    expect(host.textContent).toContain('ttyl 0.2.0 is ready')
+    expect(button('Install and restart')).toBeDefined()
+  })
+
+  test('Privacy says ttyl sends no usage data, with nothing to switch', async () => {
+    await show('mac', false)
+    expect(host.textContent).toContain('ttyl sends no usage data')
+    expect(host.querySelector('[role="switch"][aria-label*="usage"]')).toBeNull()
   })
 
   test('About no longer has the language picker', async () => {

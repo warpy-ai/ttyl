@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { t } from '../lib/i18n/index.ts'
 import { Card, Page, Row, Section } from '../components/SettingsKit.tsx'
+import { ago } from '../lib/store.ts'
+import { useUpdates, type UpdateRow } from '../lib/updates.ts'
 
 const CREDITS: { name: string; url: string; what: string }[] = [
   {
@@ -15,6 +17,36 @@ const CREDITS: { name: string; url: string; what: string }[] = [
     ),
   },
 ]
+
+function UpdatesRow({ bridge }: { bridge: Bridge }) {
+  const { row, checked, check, install } = useUpdates(bridge)
+  const when = checked === null ? undefined : Date.now() - checked < 60_000 ? t('Checked just now') : t('Checked {time} ago', { time: ago(checked) })
+  const again = (r: UpdateRow) => (
+    <button type="button" className="btn" disabled={r.state === 'checking'} onClick={check}>
+      {r.state === 'failed' ? t('Try again') : t('Check again')}
+    </button>
+  )
+  switch (row.state) {
+    case 'checking':
+      return <Row title={t('Checking for updates…')} hint={when}>{again(row)}</Row>
+    case 'unsigned':
+      return <Row title={t('Updates need a signed release')} hint={t('See docs/RELEASING.md.')} />
+    case 'current':
+      return <Row title={t('ttyl is up to date')} hint={when}>{again(row)}</Row>
+    case 'available':
+      return (
+        <Row title={t('ttyl {version} is ready', { version: row.version })} hint={t('It installs, then ttyl restarts.')}>
+          <button type="button" className="btn primary" onClick={() => install(row.version)}>
+            {t('Install and restart')}
+          </button>
+        </Row>
+      )
+    case 'installing':
+      return <Row title={t('Installing ttyl {version}…', { version: row.version })} hint={t('ttyl restarts when it’s done.')} />
+    case 'failed':
+      return <Row title={t('Couldn’t reach the updates')} hint={row.error}>{again(row)}</Row>
+  }
+}
 
 export function About({ bridge }: { bridge: Bridge }) {
   const [app, setApp] = useState<string | null>(null)
@@ -38,6 +70,11 @@ export function About({ bridge }: { bridge: Bridge }) {
         <p className="about-line">{t('Talk to you later. A team of mates on your Mac.')}</p>
         {versions && <p className="dim">{versions}</p>}
       </Card>
+      <Section title={t('Updates')}>
+        <Card>
+          <UpdatesRow bridge={bridge} />
+        </Card>
+      </Section>
       <Section title={t('More')}>
         <Card>
           <Row title={t('Credits')}>

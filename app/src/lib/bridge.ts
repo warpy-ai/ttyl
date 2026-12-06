@@ -2,6 +2,7 @@
 // Tauri shell (which talks to ttyld); in a plain browser it is the demo
 // daemon, so the design can be previewed and screenshotted without a Mac.
 
+import type { UpdateCheck } from './updates.ts'
 import type { ArtifactRef, RouteView, SessionView, StreamEvent } from './types.ts'
 import type { MemoryOf } from './roster.ts'
 import type { Target } from './routing.ts'
@@ -132,6 +133,13 @@ export interface Shell {
   openUrl(url: string): Promise<void>
   /** The app's own version (About); ttyld says its own at `GET /v1/version`. */
   appVersion(): Promise<string>
+  /** What the GitHub releases feed offers (lib/updates.ts). */
+  updateCheck(): Promise<UpdateCheck>
+  /** Installs the newer version, then restarts into it. */
+  updateInstall(): Promise<void>
+  /** General's "Install updates automatically": a newer version installs at launch. */
+  updateAuto(): Promise<{ on: boolean; signed: boolean }>
+  updateSetAuto(on: boolean): Promise<void>
   /** The clipboard's text (Mod+Shift+V: paste a long text inline). */
   pasteText(): Promise<string>
   /** Copies text to the clipboard (a sign-in code). */

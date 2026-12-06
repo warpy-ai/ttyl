@@ -1828,6 +1828,21 @@ const ptBR: Record<string, string> = {
   'Privacy': 'Privacidade',
   'ttyl sends no usage data': 'O ttyl não envia dados de uso',
   'No analytics and no crash reports, so there is nothing to turn off.': 'Sem análises e sem relatórios de falha, então não há nada para desligar.',
+  'Checked just now': 'Checado agora mesmo',
+  'Checked {time} ago': 'Checado há {time}',
+  'Checking for updates…': 'Procurando atualizações…',
+  'Updates need a signed release': 'Atualizações precisam de uma versão assinada',
+  'See docs/RELEASING.md.': 'Veja docs/RELEASING.md.',
+  'ttyl is up to date': 'O ttyl está atualizado',
+  'ttyl {version} is ready': 'O ttyl {version} está pronto',
+  'It installs, then ttyl restarts.': 'Ele instala e o ttyl reinicia.',
+  'Install and restart': 'Instalar e reiniciar',
+  'Installing ttyl {version}…': 'Instalando o ttyl {version}…',
+  'ttyl restarts when it’s done.': 'O ttyl reinicia quando terminar.',
+  'Couldn’t reach the updates': 'Não deu para checar as atualizações',
+  'Language and updates': 'Idioma e atualizações',
+  'Install updates automatically': 'Instalar atualizações automaticamente',
+  'Updates need a signed release; see docs/RELEASING.md.': 'Atualizações precisam de uma versão assinada; veja docs/RELEASING.md.',
 }
 
 export default ptBR

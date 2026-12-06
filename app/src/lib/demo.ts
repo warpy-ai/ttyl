@@ -2561,6 +2561,7 @@ export function createDemoBridge(): Shell {
     u.onend = () => speechBus.emit({ kind: 'idle' })
     speechBus.emit({ kind: 'speaking', mate_id: mateId })
     synth.speak(u)
+  let autoUpdate = true
   }
 
   return {
@@ -2615,6 +2616,12 @@ export function createDemoBridge(): Shell {
     pickFile: async () => '~/code/acme/acme.code-workspace',
     inspectFolder: async (dir) => {
       const known = /\/(ttyl|app|clippy)$/.test(dir.replace(/\/+$/, ''))
+    updateCheck: async () => ({ state: 'current', version }),
+    updateInstall: async () => {},
+    updateAuto: async () => ({ on: autoUpdate, signed: true }),
+    updateSetAuto: async (on) => {
+      autoUpdate = on
+    },
       return { exists: dir.startsWith('~/') || dir.startsWith('/'), git: known, env_files: known ? ['.env', '.env.local', '.env.example'] : [] }
     },
     readEnvFile: async (_dir, name) =>

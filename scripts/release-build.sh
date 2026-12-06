@@ -24,6 +24,10 @@
 # unsigned, so SmartScreen warns before the first run; signing would go in
 # the overlay below as bundle.windows.signCommand.
 #
+# Updates: with TAURI_SIGNING_PRIVATE_KEY set, the Mac .app.tar.gz, the
+# AppImage and the setup .exe each get a .sig, and the release's publish
+# job writes latest.json from them (scripts/updater-manifest.ts).
+#
 # Results go to dist/release/: the .dmg, a zipped .app and a CLI tarball
 # (on Linux: the .deb, the AppImage and a CLI tarball; on Windows: the
 # setup .exe and a CLI zip).
@@ -49,7 +53,8 @@ export COPYFILE_DISABLE=1
 # CI passes every signing secret, set or not. Tauri acts on a variable
 # that exists even when it's empty, so drop the empty ones.
 for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
-  APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+  APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID \
+  TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
   eval "[ -n \"\${$v:-}\" ]" || unset "$v"
 done
 : "${APPLE_SIGNING_IDENTITY:=-}"
@@ -73,6 +78,14 @@ worker_loads() {
     *"TTYL_ENV_FILE is not set"*) ;;
     *) echo "release-build: ttyl-worker sdk didn't load: $smoke" >&2; exit 1 ;;
   esac
+}
+
+# With the updater's private key (docs/RELEASING.md) a bundle gets a .sig
+# beside it, which the app checks before it installs an update.
+updater_sign() {
+  [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || return 0
+  sh "$here/tauri.sh" signer sign "$1"
+  test -f "$1.sig" || { echo "release-build: signing $1 made no .sig" >&2; exit 1; }
 }
 
 # What the app carries beside itself. ttyl-preview renders with the Mac's
@@ -167,6 +180,7 @@ if [ "$os" = windows ]; then
   bundle="${CARGO_TARGET_DIR:-$root/app/src-tauri/target}/$target/release/bundle"
   setup=$(ls "$bundle"/nsis/*-setup.exe | head -n 1)
   cp "$setup" "$out/ttyl_${version}_${arch}-setup.exe"
+  updater_sign "$out/ttyl_${version}_${arch}-setup.exe"
 
   # Windows' own tar writes and reads zips; Git Bash's tar can't.
   wtar="$(cygpath -S)/tar.exe"
@@ -236,6 +250,7 @@ if [ "$os" = linux ]; then
 
   cp "$deb" "$out/ttyl_${version}_${deb_arch}.deb"
   cp "$appimage" "$out/ttyl_${version}_${arch}.AppImage"
+  updater_sign "$out/ttyl_${version}_${arch}.AppImage"
   cli_tarball
   echo "release-build: done"
   ls -l "$out"
@@ -282,6 +297,10 @@ hdiutil detach "$mnt" >/dev/null || hdiutil detach -force "$mnt" >/dev/null
 
 cp "$dmg" "$out/ttyl_${version}_${arch}.dmg"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$out/ttyl_${version}_${arch}.app.zip"
+if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+  tar -C "$(dirname "$app")" -czf "$out/ttyl_${version}_${arch}.app.tar.gz" ttyl.app
+  updater_sign "$out/ttyl_${version}_${arch}.app.tar.gz"
+fi
 cli_tarball
 echo "release-build: done"
 ls -l "$out"

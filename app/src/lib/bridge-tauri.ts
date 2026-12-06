@@ -79,6 +79,10 @@ export function createTauriBridge(): Shell {
     },
     openUrl: (url) => invoke('open_url', { url }),
     appVersion: () => getVersion(),
+    updateCheck: () => invoke('update_check'),
+    updateInstall: () => invoke('update_install'),
+    updateAuto: () => invoke('update_auto'),
+    updateSetAuto: (on) => invoke('update_set_auto', { on }),
     // pbcopy in the shell: the webview's clipboard API needs focus and a gesture it may not have.
     copyText: (text) => invoke('copy_text', { text }),
     pasteText: () => invoke<string>('paste_text'),
