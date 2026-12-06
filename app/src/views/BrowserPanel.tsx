@@ -156,18 +156,48 @@ export function BrowserPanel({ bridge, n, ringed, mates }: Props) {
     pendingMove.current = null
     if (p) send({ kind: 'mouse', action: 'move', x: p.x, y: p.y, button: held.current, clicks: 0, modifiers: p.m })
   }
+  const wheel = (e: WheelEvent) => {
+    e.preventDefault()
+    const p = at(e)
+    send({ kind: 'wheel', x: p.x, y: p.y, dx: e.deltaX, dy: e.deltaY })
+  }
+  const wheelRef = useRef(wheel)
+  wheelRef.current = wheel
   // The wheel listener is not passive, so the window doesn't scroll instead of the page.
   useEffect(() => {
     const el = img.current
     if (!el) return
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault()
-      const p = at(e)
-      send({ kind: 'wheel', x: p.x, y: p.y, dx: e.deltaX, dy: e.deltaY })
-    }
+    const onWheel = (e: WheelEvent) => wheelRef.current(e)
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  })
+  }, [])
+
+  /** A button let go, on the page or past its edge: ends a drag or drawing, or releases it in Chrome. */
+  const release = (e: MouseEvent) => {
+    drag.current = null
+    if (!img.current) return
+    if (sketch) {
+      const [a, b] = [sketch.points[0]!, sketch.points.at(-1)!]
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 4) {
+        const points = sketch.kind === 'stroke' ? sketch.points : [a, b]
+        send({ kind: 'mark', mark: { kind: sketch.kind, points } })
+      }
+      return setSketch(null)
+    }
+    if (tool !== 'select' || held.current === 'none') return
+    flushMove()
+    const p = at(e)
+    send({ kind: 'mouse', action: 'up', ...p, button: mouseButton(e.button), clicks: e.detail || 1, modifiers: modifiers(e) })
+    held.current = 'none'
+  }
+  const releaseRef = useRef(release)
+  releaseRef.current = release
+  // Watched on the window, so letting go outside the frame still ends what the press began.
+  useEffect(() => {
+    const up = (e: MouseEvent) => releaseRef.current(e)
+    window.addEventListener('mouseup', up)
+    return () => window.removeEventListener('mouseup', up)
+  }, [])
 
   const has = page.tab != null
   const ownerIds = [...new Set(page.tabs.flatMap((x) => (x.owner_id ? [x.owner_id] : [])))]
@@ -213,6 +243,7 @@ export function BrowserPanel({ bridge, n, ringed, mates }: Props) {
           <span className={`browser-dot${has && live ? ' on' : ''}`} aria-hidden />
           {editing || !host ? (
             <input
+              autoFocus={editing}
               value={address}
               placeholder={t('localhost:3000 or a URL')}
               aria-label={t('Address')}
@@ -275,22 +306,6 @@ export function BrowserPanel({ bridge, n, ringed, mates }: Props) {
               if (tool !== 'select') return
               held.current = mouseButton(e.button)
               send({ kind: 'mouse', action: 'down', ...p, button: held.current, clicks: e.detail || 1, modifiers: modifiers(e) })
-            }}
-            onMouseUp={(e) => {
-              drag.current = null
-              if (sketch) {
-                const [a, b] = [sketch.points[0]!, sketch.points.at(-1)!]
-                if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 4) {
-                  const points = sketch.kind === 'stroke' ? sketch.points : [a, b]
-                  send({ kind: 'mark', mark: { kind: sketch.kind, points } })
-                }
-                return setSketch(null)
-              }
-              if (tool !== 'select') return
-              flushMove()
-              const p = at(e)
-              send({ kind: 'mouse', action: 'up', ...p, button: mouseButton(e.button), clicks: e.detail || 1, modifiers: modifiers(e) })
-              held.current = 'none'
             }}
             onMouseMove={(e) => {
               const d = drag.current

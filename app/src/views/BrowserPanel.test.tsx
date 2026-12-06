@@ -42,3 +42,41 @@ test('the panel sends its size with no page open, once ttyld answers', async () 
   expect(sent).toEqual([{ kind: 'size', w: 900, h: 600 }])
   act(() => root.unmount())
 })
+
+/** The panel on a page at localhost:3000, and what it sent ttyld. */
+async function onAPage() {
+  let deliver: (m: BrowserOut | null) => void = () => {}
+  const sent: BrowserIn[] = []
+  const bridge = {
+    browserAttach: (_ws: number, on: (m: BrowserOut | null) => void) => ((deliver = on), () => {}),
+    browserSend: (_ws: number, m: BrowserIn) => void sent.push(m),
+  } as unknown as Bridge
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  await act(async () => root.render(<BrowserPanel bridge={bridge} n={1} ringed={false} mates={[]} />))
+  await act(async () => deliver({ kind: 'page', tab: 't1', tabs: [{ id: 't1', title: 'App', url: 'http://localhost:3000/a' }], url: 'http://localhost:3000/a', title: 'App' } as BrowserOut))
+  return { host, sent, done: () => act(() => root.unmount()) }
+}
+
+test('one click on the address puts the caret in it', async () => {
+  const { host, done } = await onAPage()
+  await act(async () => (host.querySelector('.browser-url') as HTMLButtonElement).click())
+  const input = host.querySelector('.browser-address input')
+  expect(input).not.toBeNull()
+  expect(document.activeElement).toBe(input)
+  done()
+})
+
+test('a button let go outside the page still lets go in the browser', async () => {
+  const { host, sent, done } = await onAPage()
+  const img = host.querySelector('img.browser-frame')!
+  await act(async () => void img.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 10, clientY: 10 })))
+  await act(async () => void document.body.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0, clientX: 2000, clientY: 10 })))
+  const mouse = sent.filter((m) => m.kind === 'mouse').map((m) => (m as { action: string }).action)
+  expect(mouse).toEqual(['down', 'up'])
+
+  // A click elsewhere in the app sends nothing.
+  await act(async () => void document.body.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 })))
+  expect(sent.filter((m) => m.kind === 'mouse').length).toBe(2)
+  done()
+})
