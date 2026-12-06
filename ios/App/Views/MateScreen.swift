@@ -12,6 +12,7 @@ struct MateScreen: View {
     @State private var tab: String?
     @State private var denying: Approval?
     @State private var showSessions = false
+    @FocusState private var typing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var shownId: String { tab ?? mateId }
@@ -26,7 +27,7 @@ struct MateScreen: View {
                 if !helpers.isEmpty { tabs(mate, helpers) }
                 Rectangle().fill(Theme.line).frame(height: 1)
                 conversation(shown)
-                MateComposer(mate: shown)
+                MateComposer(mate: shown, focused: $typing)
             }
             .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
@@ -214,7 +215,10 @@ struct MateScreen: View {
                 .padding(.vertical, 16)
                 .animation(reduceMotion ? nil : Motion.settle, value: model.board.proposals.map(\.id))
             }
-            .scrollDismissesKeyboard(.interactively)
+            // Scrolling keeps the keyboard up, to read back while typing. A tap
+            // on the conversation puts it down; the draft stays.
+            .scrollDismissesKeyboard(.never)
+            .simultaneousGesture(TapGesture().onEnded { typing = false })
             .onChange(of: messages.count) { _, _ in
                 withAnimation { proxy.scrollTo("end", anchor: .bottom) }
             }
