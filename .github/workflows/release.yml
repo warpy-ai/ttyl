@@ -5,9 +5,12 @@ name: Release
 # release for that tag (made if it doesn't exist yet). Linux (x64 and
 # arm64) gets a .deb, an AppImage and the CLI tarball.
 # Arch and Omarchy get a pacman package repacked from the x64 .deb.
+# Windows (x64 and arm64) gets a per-user NSIS installer and a CLI zip.
 #
 # Signing is optional. With none of the secrets below the builds are
-# ad-hoc signed and Gatekeeper asks before the first launch.
+# ad-hoc signed and Gatekeeper asks before the first launch. Windows builds
+# are unsigned for now, so SmartScreen warns; a certificate would go to the
+# Build step and into the overlay in scripts/release-build.sh.
 #   APPLE_CERTIFICATE            base64 of a "Developer ID Application" .p12
 #   APPLE_CERTIFICATE_PASSWORD   the .p12's password
 #   APPLE_SIGNING_IDENTITY       e.g. "Developer ID Application: Name (TEAMID)"
@@ -76,7 +79,19 @@ jobs:
             arch: aarch64
             target: aarch64-unknown-linux-gnu
             runner: ubuntu-22.04-arm
+          - label: windows-x64
+            arch: x64
+            target: x86_64-pc-windows-msvc
+            runner: windows-latest
+          - label: windows-aarch64
+            arch: arm64
+            target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
     runs-on: ${{ matrix.runner }}
+    # Git Bash on Windows, so every runner runs the same script.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -173,6 +188,27 @@ jobs:
           ttyl --version
           libs=$(ldd /usr/bin/ttyl-app)
           if echo "$libs" | grep 'not found'; then exit 1; fi
+      # A silent install proves the installer needs no administrator and
+      # puts the app beside every helper. ttyld keeps its data in the same
+      # folder, so the uninstall must leave that behind.
+      - name: Install the setup .exe
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-Item dist/release/*-setup.exe
+          Start-Process -Wait -FilePath $setup.FullName -ArgumentList '/S'
+          $dir = Join-Path $env:LOCALAPPDATA 'ttyl'
+          Get-ChildItem $dir | Format-Table Name, Length
+          foreach ($f in 'ttyl-app', 'ttyld', 'ttyl', 'ttyl-worker', 'uninstall') {
+            if (-not (Test-Path "$dir\$f.exe")) { throw "the installer put no $f.exe in $dir" }
+          }
+          & "$dir\ttyld.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          "$($setup.Name): $([math]::Round($setup.Length / 1MB, 1)) MB, installs to $dir" >> $env:GITHUB_STEP_SUMMARY
+          Set-Content "$dir\ttyld.log" 'kept'
+          Start-Process -Wait -FilePath "$dir\uninstall.exe" -ArgumentList '/S'
+          if (Test-Path "$dir\ttyl-app.exe") { throw 'the uninstaller left ttyl-app.exe' }
+          if (-not (Test-Path "$dir\ttyld.log")) { throw "the uninstaller deleted ttyld's data" }
       # A screenshot of the mounted .dmg's Finder window, to check the
       # installer art without downloading the build.
       - name: DMG preview
@@ -279,7 +315,9 @@ jobs:
               echo
               echo "On Arch and Omarchy, install the package: \`sudo pacman -U ttyl-bin-*.pkg.tar.zst\`."
               echo
-              echo "The ttyl-cli tarballs hold the \`ttyl\` command and \`ttyld\` for scripts and other agents. The \`linux-gnu\` ones (x86_64 and aarch64, glibc 2.35 or later) run mates on a Linux machine without the desktop app."
+              echo "On Windows 10 and 11, run the setup \`.exe\` for your PC: **x64** for Intel and AMD, **arm64** for ARM. It installs for your user only, with no administrator. The installer isn't signed yet, so SmartScreen warns the first time: choose More info, then Run anyway."
+              echo
+              echo "The ttyl-cli tarballs (zips for \`windows-msvc\`) hold the \`ttyl\` command and \`ttyld\` for scripts and other agents. The \`linux-gnu\` ones (x86_64 and aarch64, glibc 2.35 or later) run mates on a Linux machine without the desktop app."
             } > "$notes"
             prerelease=
             case "$TAG" in *-*) prerelease=--prerelease ;; esac

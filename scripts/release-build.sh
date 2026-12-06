@@ -7,7 +7,9 @@
 # x86_64-unknown-linux-gnu and aarch64-unknown-linux-gnu build the Linux
 # app as a .deb and an AppImage, on a machine of that architecture with
 # Tauri's Linux libraries installed (.github/workflows/release.yml lists
-# them). Every target also gets a CLI tarball.
+# them). x86_64-pc-windows-msvc and aarch64-pc-windows-msvc build the
+# Windows app as a per-user NSIS installer, in Git Bash on Windows. Every
+# target also gets a CLI archive (a .zip on Windows, a tarball elsewhere).
 #
 # The app bundle carries ttyld, ttyl-preview (the helper it renders a
 # mate's preview with) and ttyl-worker (the channel and the Agent SDK
@@ -18,10 +20,13 @@
 # Signing: with APPLE_SIGNING_IDENTITY (and APPLE_CERTIFICATE on CI) Tauri
 # signs with the hardened runtime, and with APPLE_API_* or APPLE_ID it also
 # notarizes. Without them the build is ad-hoc signed ("-"), which runs on
-# Apple Silicon but makes Gatekeeper ask the first time.
+# Apple Silicon but makes Gatekeeper ask the first time. Windows builds are
+# unsigned, so SmartScreen warns before the first run; signing would go in
+# the overlay below as bundle.windows.signCommand.
 #
 # Results go to dist/release/: the .dmg, a zipped .app and a CLI tarball
-# (on Linux: the .deb, the AppImage and a CLI tarball).
+# (on Linux: the .deb, the AppImage and a CLI tarball; on Windows: the
+# setup .exe and a CLI zip).
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -34,8 +39,12 @@ case "$target" in
   x86_64-apple-darwin) os=macos arch=x64 bun_target=bun-darwin-x64 ;;
   x86_64-unknown-linux-gnu) os=linux arch=x86_64 deb_arch=amd64 bun_target=bun-linux-x64 ;;
   aarch64-unknown-linux-gnu) os=linux arch=aarch64 deb_arch=arm64 bun_target=bun-linux-arm64 ;;
+  x86_64-pc-windows-msvc) os=windows arch=x64 bun_target=bun-windows-x64 ;;
+  aarch64-pc-windows-msvc) os=windows arch=arm64 bun_target=bun-windows-arm64 ;;
   *) echo "release-build: unsupported target $target" >&2; exit 1 ;;
 esac
+exe=
+[ "$os" = windows ] && exe=.exe
 export COPYFILE_DISABLE=1
 # CI passes every signing secret, set or not. Tauri acts on a variable
 # that exists even when it's empty, so drop the empty ones.
@@ -70,14 +79,14 @@ worker_loads() {
 # WebKit, so only the Mac has it.
 helpers="ttyld ttyl ttyl-worker"
 [ "$os" = macos ] && helpers="$helpers ttyl-preview"
-cp "$root/channel/dist/ttyl-worker" "$bin_dir/ttyl-worker"
+cp "$root/channel/dist/ttyl-worker$exe" "$bin_dir/ttyl-worker$exe"
 if [ "$os" = macos ]; then
   echo "release-build: ttyl-preview for $target"
   sh "$here/build-preview.sh" "$target" "$bin_dir/ttyl-preview"
 fi
 mkdir -p "$root/app/src-tauri/binaries"
 for h in $helpers; do
-  cp "$bin_dir/$h" "$root/app/src-tauri/binaries/$h-$target"
+  cp "$bin_dir/$h$exe" "$root/app/src-tauri/binaries/$h-$target$exe"
 done
 
 echo "release-build: the app, version $version"
@@ -108,6 +117,10 @@ case "$os" in
   # newer toolchains, and stripping would break the Bun-compiled
   # ttyl-worker anyway. --verbose shows what the bundler ran if it fails.
   linux) bundles=deb,appimage verbose=--verbose; export NO_STRIP=true ;;
+  # Tauri's defaults: a per-user install in %LOCALAPPDATA%\ttyl (no
+  # administrator), and a WebView2 bootstrapper that downloads the runtime
+  # only on a Windows that lacks it.
+  windows) bundles=nsis verbose= ;;
 esac
 if [ "$os" = linux ]; then
   # The AppImage bundler runs ldd on every program in the bundle to copy
@@ -139,6 +152,34 @@ cli_tarball() {
   tar -C "$cli" -czf "$out/ttyl-cli_${version}_${target}.tar.gz" $helpers
   rm -rf "$cli"
 }
+
+if [ "$os" = windows ]; then
+  bundle="${CARGO_TARGET_DIR:-$root/app/src-tauri/target}/$target/release/bundle"
+  setup=$(ls "$bundle"/nsis/*-setup.exe | head -n 1)
+  cp "$setup" "$out/ttyl_${version}_${arch}-setup.exe"
+
+  # Windows' own tar writes and reads zips; Git Bash's tar can't.
+  wtar="$(cygpath -S)/tar.exe"
+  zip="$out/ttyl-cli_${version}_${target}.zip"
+  cli=$(mktemp -d)
+  files=
+  for h in $helpers; do cp "$bin_dir/$h.exe" "$cli/"; files="$files $h.exe"; done
+  rm -f "$zip"
+  # shellcheck disable=SC2086
+  "$wtar" -a -cf "$zip" -C "$cli" $files
+  rm -rf "$cli"
+
+  # Fail if the zip's tools don't start.
+  unzipped=$(mktemp -d)
+  "$wtar" -xf "$zip" -C "$unzipped"
+  "$unzipped/ttyld.exe" --version
+  "$unzipped/ttyl.exe" --version
+  worker_loads "$unzipped/ttyl-worker.exe"
+  rm -rf "$unzipped"
+  echo "release-build: done"
+  ls -l "$out"
+  exit 0
+fi
 
 if [ "$os" = linux ]; then
   bundle="${CARGO_TARGET_DIR:-$root/app/src-tauri/target}/$target/release/bundle"
