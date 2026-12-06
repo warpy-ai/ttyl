@@ -853,6 +853,7 @@ mod tests {
             Some(vec![crate::api::PlanItem {
                 text: "Fix the parser".into(),
                 state: crate::api::PlanState::Done,
+                since: None,
             }])
         );
     }

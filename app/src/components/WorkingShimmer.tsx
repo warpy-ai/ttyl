@@ -76,8 +76,11 @@ export function cells(size: number, cell: number, pos: number, peak: number = PE
 /** A mate number's phase, so two working tiles sweep out of step. */
 export const phaseOf = (n: number) => (n * 0.618034) % 1
 
-/** `lit` is the last frame's cells, so a frame that lights the same ones isn't painted again. */
-type Layer = { canvas: HTMLCanvasElement; cell: number; phase: number; lit?: string }
+/**
+ * `lit` is the last frame's cells, so a frame that lights the same ones isn't
+ * painted again. `tint` is set on a tinted shimmer: its canvas's own colour.
+ */
+type Layer = { canvas: HTMLCanvasElement; cell: number; phase: number; lit?: string; tint?: string }
 
 // One requestAnimationFrame drives every shimmer. It runs only while one is
 // mounted, which is only while some mate is running.
@@ -120,28 +123,35 @@ function draw(L: Layer, pos: number, { color, peak }: Ink) {
   for (const [i, j] of lit) ctx.fillRect(i * L.cell, j * L.cell, L.cell, L.cell)
 }
 
+const inkFor = (L: Layer, base: Ink): Ink => (L.tint ? { ...base, color: L.tint } : base)
+
 function tick(ms: number) {
   frame = layers.size ? requestAnimationFrame(tick) : 0
   if (ms - last < FRAME_MS) return
   last = ms
-  if (ms - paintAt > 1000) (paint = ink()), (paintAt = ms)
-  for (const L of layers) draw(L, bandAt(ms / 1000, L.phase), paint)
+  if (ms - paintAt > 1000) {
+    paint = ink()
+    paintAt = ms
+    for (const L of layers) if (L.tint !== undefined) L.tint = getComputedStyle(L.canvas).color
+  }
+  for (const L of layers) draw(L, bandAt(ms / 1000, L.phase), inkFor(L, paint))
 }
 
 /**
  * The shimmer on its parent tile, under its glyph (styles.css), which must be positioned: a canvas the
  * tile's size, clipped to its rounded square. `cell` is the dither cell in
- * px (1.5 on an 18 px stack tile, 2 in a box header). Under Reduce Motion it
- * holds one still frame with the band mid-tile.
+ * px (1.5 on an 18 px stack tile, 2 in a box header). A `tinted` shimmer
+ * paints in the tile's CSS colour instead of the ring's. Under Reduce Motion
+ * it holds one still frame with the band mid-tile.
  */
-export function WorkingShimmer({ cell, phase = 0 }: { cell: number; phase?: number }) {
+export function WorkingShimmer({ cell, phase = 0, tinted = false }: { cell: number; phase?: number; tinted?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current
     if (!canvas) return
-    const L: Layer = { canvas, cell, phase }
+    const L: Layer = { canvas, cell, phase, tint: tinted ? getComputedStyle(canvas).color : undefined }
     if (reducedMotion()) {
-      draw(L, 0, ink())
+      draw(L, 0, inkFor(L, ink()))
       return
     }
     layers.add(L)
@@ -150,6 +160,6 @@ export function WorkingShimmer({ cell, phase = 0 }: { cell: number; phase?: numb
       layers.delete(L)
       if (!layers.size && frame) cancelAnimationFrame(frame), (frame = 0)
     }
-  }, [cell, phase])
+  }, [cell, phase, tinted])
   return <canvas ref={ref} className="working-shimmer" aria-hidden="true" />
 }

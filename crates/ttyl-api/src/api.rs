@@ -2591,6 +2591,10 @@ pub struct TurnView {
 pub struct PlanItem {
     pub text: String,
     pub state: PlanState,
+    /// Unix milliseconds: when ttyld saw the item enter its state. Workers
+    /// leave it out; ttyld stamps it, so a running item's timer is ttyl's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -3644,10 +3648,12 @@ mod turn_tests {
                 PlanItem {
                     text: "Fix the parser".into(),
                     state: PlanState::Running,
+                    since: Some(5),
                 },
                 PlanItem {
                     text: "Run the suite".into(),
                     state: PlanState::Todo,
+                    since: None,
                 },
             ],
             ended_at: None,
@@ -3656,7 +3662,7 @@ mod turn_tests {
         assert_eq!(
             wire["plan"],
             json!([
-                {"text": "Fix the parser", "state": "running"},
+                {"text": "Fix the parser", "state": "running", "since": 5},
                 {"text": "Run the suite", "state": "todo"}
             ])
         );

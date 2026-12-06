@@ -18,6 +18,7 @@ import { artifactTabId, onLatest, parseArtifactTab, reopen, type ArtifactTab } f
 import { isOpen } from '../lib/docEdit.ts'
 import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
 import { TurnSteps } from '../components/TurnSteps.tsx'
+import { TaskList, tasksOf, type TurnPhase } from '../components/TaskList.tsx'
 import { SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
 import type { ApprovalView, ArtifactGrant, ArtifactRef, MateView, MessageView, RouteView, SessionView, TurnView } from '../lib/types.ts'
 import { chipped, movable, routeLine } from '../lib/routing.ts'
@@ -26,7 +27,7 @@ import { Search } from '../components/Search.tsx'
 import { MergeCard } from '../components/MergeCard.tsx'
 import { MemoryPassCard, MemoryPassNote } from '../components/MemoryPass.tsx'
 import { openPass } from '../lib/memory-pass.ts'
-import { cardKey, latestOptions, MAX_KEYED, optionIndex, typingIn } from '../lib/asks.ts'
+import { cardKey, latestOptions, MAX_KEYED, optionIndex, pendingAsk, typingIn } from '../lib/asks.ts'
 import { hint, keyIndex, keyLabel, matches, modDown } from '../lib/keys.ts'
 import { MateStatus } from '../components/MateStatus.tsx'
 import { AiStatus } from '../components/rare/ai-status.tsx'
@@ -166,6 +167,7 @@ export const Message = memo(function Message({
   refs: stableRefs,
   refsKey,
   turn,
+  asking,
   latest,
   grants,
   comments,
@@ -191,6 +193,8 @@ export const Message = memo(function Message({
   refs: Refs
   /** For a reply: the finished turn behind it, which its "Worked for" line unfolds. */
   turn?: TurnView
+  /** For a reply: the mate waits on you about it, so its plan's running step does too. */
+  asking?: boolean
   /** Waiting behind the running turn: drawn with a dashed edge. */
   queued?: boolean
   m: MessageView
@@ -221,7 +225,14 @@ export const Message = memo(function Message({
     <>
       {gap && <div className="msg system">{time}</div>}
       {worked !== null &&
-        (steps > 0 ? (
+        (turn?.plan?.length ? (
+          // The turn's plan, folded to how long the mate took; it opens onto the steps too.
+          <div className="msg inline-status">
+            <TaskList tasks={tasksOf(turn.plan, asking ? 'asking' : 'ended')} worked={worked}>
+              {steps > 0 && <TurnSteps turn={turn} refs={refs} />}
+            </TaskList>
+          </div>
+        ) : steps > 0 ? (
           // How long the mate took, and the steps it took, one click away.
           <div className="msg inline-status">
             <button
@@ -854,6 +865,18 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const turnsById = new Map(turns.filter((x) => x.ended_at).map((x) => [x.turn, x]))
   const lastTurn = turns.at(-1)
   const running = lastTurn && !lastTurn.ended_at ? lastTurn : undefined
+  const asking = mate.status === 'ask' || pendingAsk(mateId, state.approvals, state.merges, messages) !== null
+  const failed = mate.status === 'error'
+  // The last turn at the foot of the conversation: its plan and steps while
+  // it runs or waits on you, and its plan once it failed before replying.
+  const foot = failed
+    ? lastTurn?.plan?.length && !messages.some((m) => m.role === 'mate' && m.reply_to === lastTurn.turn)
+      ? lastTurn
+      : undefined
+    : running && (live || asking)
+      ? running
+      : undefined
+  const footPhase: TurnPhase = failed ? 'failed' : asking ? 'asking' : 'working'
   const shown = messages.slice(start)
   const rail = railSections(shown)
   const dividers = new Map(sessionDividers(messages, mate.session, sessions).map((d) => [d.at, d]))
@@ -1189,6 +1212,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
             refs={stable.refs}
             refsKey={refsKey}
             turn={m.role === 'mate' && m.reply_to ? turnsById.get(m.reply_to) : undefined}
+            asking={asking && !!m.reply_to && m.reply_to === lastTurn?.turn}
             latest={m.artifact && artifacts.get(m.artifact.id)?.latest}
             grants={m.artifact && artifacts.get(m.artifact.id)?.grants}
             comments={m.artifact && comments.get(m.artifact.id)?.filter(isOpen).length}
@@ -1198,10 +1222,11 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           />,
         ])}
         {dividers.has(messages.length) && <Divider d={dividers.get(messages.length)!} />}
-        {live && running && (
+        {foot && (
           // The status line for these steps is in the header.
           <div className="msg inline-status">
-            <TurnSteps key={running.turn} turn={running} live refs={liveRefs} />
+            {!!foot.plan?.length && <TaskList key={foot.turn} tasks={tasksOf(foot.plan, footPhase)} />}
+            {!failed && <TurnSteps key={foot.turn} turn={foot} live refs={liveRefs} />}
           </div>
         )}
         {waiting.map((m) => (

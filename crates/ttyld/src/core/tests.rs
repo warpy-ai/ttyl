@@ -616,6 +616,12 @@ async fn a_turn_keeps_the_plan_its_worker_last_sent() {
     let item = |text: &str, state| PlanItem {
         text: text.into(),
         state,
+        since: None,
+    };
+    let unstamped = |plan: Vec<PlanItem>| {
+        plan.into_iter()
+            .map(|p| PlanItem { since: None, ..p })
+            .collect::<Vec<_>>()
     };
     let frame = |req, plan| ChannelFrame::Activity {
         req,
@@ -641,14 +647,73 @@ async fn a_turn_keeps_the_plan_its_worker_last_sent() {
         item("Fix the parser", PlanState::Running),
         item("Run the suite", PlanState::Todo),
     ];
-    assert_eq!(f.core.turns(&a.id).unwrap()[0].plan, kept);
+    assert_eq!(
+        unstamped(f.core.turns(&a.id).unwrap()[0].plan.clone()),
+        kept
+    );
     let mut plans = Vec::new();
     while let Ok(ev) = stream.try_recv() {
         if let StreamEvent::Turn { plan, .. } = ev {
-            plans.push(plan);
+            plans.push(plan.map(unstamped));
         }
     }
     assert_eq!(plans, vec![Some(kept), None, None]);
+}
+
+#[tokio::test]
+async fn a_plan_item_keeps_the_time_it_entered_its_state() {
+    use ttyl_api::api::{PlanItem, PlanState};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    while rx.try_recv().is_ok() {}
+    let send = |req, plan: &[(&str, PlanState)]| {
+        let plan = plan
+            .iter()
+            .map(|&(text, state)| PlanItem {
+                text: text.into(),
+                state,
+                since: None,
+            })
+            .collect();
+        f.core.channel_frame(
+            &a.id,
+            conn,
+            ChannelFrame::Activity {
+                req,
+                turn: "m_1".into(),
+                entries: vec![],
+                updates: vec![],
+                draft: None,
+                plan: Some(plan),
+                done: false,
+            },
+        );
+        let turn = &f.core.turns(&a.id).unwrap()[0];
+        turn.plan
+            .iter()
+            .map(|p| p.since.unwrap())
+            .collect::<Vec<_>>()
+    };
+    let first = send(
+        1,
+        &[
+            ("Fix the parser", PlanState::Running),
+            ("Run the suite", PlanState::Todo),
+        ],
+    );
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let next = send(
+        2,
+        &[
+            ("Fix the parser", PlanState::Done),
+            ("Run the suite", PlanState::Todo),
+            ("Open the PR", PlanState::Todo),
+        ],
+    );
+    assert!(next[0] > first[0], "a new state is stamped anew");
+    assert_eq!(next[1], first[1], "a held state keeps its time");
+    assert!(next[2] > first[1], "a new item is stamped when it arrives");
 }
 
 #[tokio::test]
