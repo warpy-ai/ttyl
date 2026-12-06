@@ -179,6 +179,7 @@ button { font: inherit; color: inherit; }
 .tab-card .state.ask { color: var(--ask); }
 .tab-card .state.error { color: var(--error); }
 .tab-card .tag { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; margin-left: 6px; padding: 0 4px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--edge-strong); color: var(--text-dim); font-size: 11px; }
+.tab-card .routine-next { flex: none; display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; color: var(--text-dim); font-size: 11px; }
 .tab-card .note { color: var(--text-dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab-card .mate-status { height: 18px; margin-top: 2px; }
 .tab-card kbd { margin-top: 1px; padding: 2px 4px; border-radius: 4px; background: var(--fill-soft); font: 500 10.5px/1 var(--mono); color: var(--faint); }
@@ -451,6 +452,9 @@ button { font: inherit; color: inherit; }
 /* The status and chips get what the name and the controls leave, and end at
    their own edge: nothing in the header draws over its neighbour. */
 .box-header .box-info { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; }
+/* A mate with enabled routines (components/RoutineMark.tsx). */
+.routine-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--text-dim); cursor: pointer; }
+.routine-mark:hover { background: var(--fill-soft); color: var(--text); }
 .box-header .state { font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
 .box-header .state-word.running { color: var(--text); }
 .box-header .state-word.ask { color: var(--ask); }
@@ -895,6 +899,15 @@ button { font: inherit; color: inherit; }
 .routine-form .gh-events label.check > span { font-weight: 400; color: var(--text); font-size: 13px; }
 .when-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .when-row input.mono { flex: 1; }
+/* Settings → Routines, grouped by workspace (views/Routines.tsx). */
+.routine-group { display: flex; flex-direction: column; gap: 6px; }
+.routine-group + .routine-group { margin-top: 8px; }
+.routine-group h3 { display: flex; align-items: baseline; gap: 6px; margin: 2px 2px 0; font-size: 12px; font-weight: 600; color: var(--text-dim); }
+.routine-group h3 .link { margin-left: auto; border: 0; background: none; padding: 0; color: var(--text-dim); font: inherit; font-weight: 400; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.routine-group h3 .link:hover { color: var(--text); }
+/* Workspace settings → Routines: the form sits inside the section. */
+.ws-routines .routine-form { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; background: var(--fill-soft); }
+.ws-routines .routine-form footer { display: flex; gap: 8px; justify-content: flex-end; }
 .new-profile { display: flex; gap: 6px; margin-top: 6px; }
 .new-profile input { flex: 1; }
 

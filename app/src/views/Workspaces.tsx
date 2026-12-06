@@ -16,6 +16,7 @@ import { Glyph } from '../lib/glyphs.tsx'
 import type { Target } from '../lib/routing.ts'
 import { label, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import { useBacklogCounts } from '../lib/backlog.ts'
+import { useRoutines } from '../lib/routines.ts'
 import { canInvite, guestIn, leadOf, projectName, rosterCalls } from '../lib/roster.ts'
 import { projectRoster } from '../lib/project.ts'
 import { hint, modDown } from '../lib/keys.ts'
@@ -142,6 +143,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   // A workspace number's menu: its project view and its settings.
   const [numMenu, setNumMenu] = useState<{ n: number; x: number; y: number } | null>(null)
   const list = useWorkspaceList(bridge)
+  const routines = useRoutines(bridge)
   // A new order while a tab is dragged, and after the drop until ttyld's
   // own order catches up.
   const [order, setOrder] = useState<number[] | null>(null)
@@ -270,6 +272,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
     if (what === 'rename') setRenaming(c.id)
     if (what === 'role') void bridge.askRole(c.id)
     if (what === 'minimize') bridge.hideBox(c.id)
+    if (what === 'schedule' && c.name) void bridge.showManage('workspaces', c.workspace ?? 1, c.name)
     if (what.startsWith('move:')) {
       // "New workspace": ttyld picks its number.
       const n = what === 'move:new' ? await bridge.api<WorkspaceUpdate>('POST', '/v1/workspaces', {}).then((u) => u.workspace.n, () => null) : Number(what.slice(5))
@@ -560,6 +563,8 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
           keys={carded.n === active ? keys : new Map()}
           backlog={backlog.get(carded.n) ?? 0}
           names={names}
+          routines={routines ?? []}
+          all={state.mates}
           style={{ left: Math.max(0, Math.min(card.x, room - 340)), top: card.y }}
         />
       )}
@@ -593,6 +598,13 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
               <button onClick={() => act('rename', menu.c)}>{t('Rename…')}</button>
               <button onClick={() => act('role', menu.c)} title={t('A line on what it covers, under its name')}>
                 {t('Set role…')}
+              </button>
+              <button
+                onClick={() => act('schedule', menu.c)}
+                disabled={!menu.c.name}
+                title={menu.c.name ? t('A prompt it gets on a schedule or on GitHub events') : t('Name it first: routines find their mate by name')}
+              >
+                {t('Schedule…')}
               </button>
               <button onClick={() => act('minimize', menu.c)}>{t('Minimize')}</button>
               <hr />

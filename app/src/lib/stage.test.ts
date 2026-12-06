@@ -152,3 +152,18 @@ describe("a fresh merge card (another workspace's doesn't take this one over)", 
     expect(stage.get().huddle).toBe(true)
   })
 })
+
+describe('"Schedule…" opens the workspace\'s routine form', () => {
+  test('the sheet carries the mate, fresh each time, and only with a workspace', async () => {
+    const stage = createStage(shell, () => [], null)
+    await stage.bridge.showManage('workspaces', 2, 'reviewer')
+    const first = stage.get().sheet
+    expect(first).toMatchObject({ kind: 'settings', tab: 'workspaces', workspace: 2, schedule: { mate: 'reviewer' } })
+    await new Promise((r) => setTimeout(r, 2))
+    await stage.bridge.showManage('workspaces', 2, 'reviewer')
+    const again = stage.get().sheet
+    expect(again?.kind === 'settings' && first?.kind === 'settings' && again.schedule!.at > first.schedule!.at).toBe(true)
+    await stage.bridge.showManage('routines')
+    expect(stage.get().sheet).toEqual({ kind: 'settings', tab: 'routines', workspace: 2 })
+  })
+})

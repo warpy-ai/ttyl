@@ -6,6 +6,7 @@ import { Thumb } from '../components/Thumb.tsx'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { tintVar } from '../lib/glyphs.tsx'
+import { RoutineMark } from '../components/RoutineMark.tsx'
 import { Tile } from '../components/Tile.tsx'
 import { HeaderMenu } from './HeaderMenu.tsx'
 import { ago, label, useArtifactComments, useArtifacts, useMessages, useSubagents, useTurns, useWorkspaceList, type DaemonState } from '../lib/store.ts'
@@ -1017,6 +1018,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           )}
         </span>
         <span className="box-info">
+          <RoutineMark bridge={bridge} mate={mate} mates={state.mates} />
           {nameError ? (
             <span className="state name-error" role="alert" title={nameError}>
               {nameError}
@@ -1072,6 +1074,14 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               {t('Stop')} <kbd className="key">{keyLabel('Mod+.')}</kbd>
             </button>
           )}
+          <button
+            role="menuitem"
+            disabled={!mate.name}
+            title={mate.name ? t('A prompt it gets on a schedule or on GitHub events') : t('Name it first: routines find their mate by name')}
+            onClick={more(() => void bridge.showManage('workspaces', mate.workspace ?? 1, mate.name!))}
+          >
+            {t('Schedule…')}
+          </button>
           <button role="menuitem" title={t('{alt}-click: show its folder in Finder.', { alt: keyLabel('Alt') })} onClick={(e) => (setMoreOpen(false), void bridge.openMateFolder(mateId, !e.altKey).catch(() => {}))}>
             {t('Open in editor')}
           </button>

@@ -262,8 +262,11 @@ export interface Bridge extends Shell {
   showWorkspace(n: number, roster: string[]): Promise<void>
   /** Mod+`: focus the next open box. */
   cycleBoxes(): Promise<void>
-  /** Settings, as a sheet over the sessions. */
-  showManage(tab?: ManageTab, workspace?: number): Promise<void>
+  /**
+   * Settings, as a sheet over the sessions. `schedule` opens workspace
+   * `workspace`'s routine form for that mate (its menu's "Schedule…").
+   */
+  showManage(tab?: ManageTab, workspace?: number, schedule?: string): Promise<void>
   hideManage(): Promise<void>
   /** Setup, as a sheet over the sessions (first run, "Setup…"). */
   showOnboarding(): Promise<void>

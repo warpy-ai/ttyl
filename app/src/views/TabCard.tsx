@@ -10,7 +10,9 @@ import { hint } from '../lib/keys.ts'
 import { guestIn, projectName } from '../lib/roster.ts'
 import { statusLabel } from '../lib/status.ts'
 import { ago } from '../lib/store.ts'
-import type { MateView } from '../lib/types.ts'
+import type { MateView, RoutineView } from '../lib/types.ts'
+import { routinesOf } from '../lib/routines.ts'
+import { isGithub, until } from '../lib/schedule.ts'
 
 interface Props {
   n: number
@@ -22,10 +24,22 @@ interface Props {
   keys: ReadonlyMap<string, number | null>
   backlog: number
   names: ReadonlyMap<number, string>
+  /** Every routine, for the clock on mates that have one. */
+  routines?: readonly RoutineView[]
+  /** Every open mate, to place routines from older ttyld builds. */
+  all?: readonly MateView[]
   style: React.CSSProperties
 }
 
-export function TabCard({ n, name, mates, lead, keys, backlog, names, style }: Props) {
+export function TabCard({ n, name, mates, lead, keys, backlog, names, routines = [], all = mates, style }: Props) {
+  const now = Date.now()
+  /** "today 09:00" for a mate's soonest routine, or "on GitHub events". */
+  const nextRun = (c: MateView) => {
+    const mine = routinesOf(routines, c, all)
+    if (!mine.length) return null
+    const timed = mine.filter((r) => !isGithub(r.schedule) && r.next_run_at != null).sort((a, b) => a.next_run_at! - b.next_run_at!)[0]
+    return timed ? until(timed.next_run_at, now) : t('on GitHub events')
+  }
   const tag = (c: MateView) =>
     c.id === lead ? t('lead') : guestIn(c, n) ? t('guest from {project}', { project: projectName(c.workspace ?? 1, names) }) : c.global ? t('global') : null
   return (
@@ -49,6 +63,15 @@ export function TabCard({ n, name, mates, lead, keys, backlog, names, style }: P
                   <span className="num mono">#{c.number}</span> {c.name ?? t('unnamed')} · <span className={`state ${c.status}`}>{statusLabel(c.status)}</span>
                   {c.asleep && ` · ${t('asleep')}`} · {ago(c.status_since)}
                 </span>
+                {nextRun(c) && (
+                  <span className="routine-next" aria-label={t('Routines')}>
+                    <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden>
+                      <circle cx="6" cy="6" r="4.8" />
+                      <path d="M6 3.4V6l1.8 1.2" />
+                    </svg>
+                    {nextRun(c)}
+                  </span>
+                )}
                 {tag(c) && <span className="tag">{tag(c)}</span>}
               </div>
               {c.status === 'running' || c.status === 'stalled' ? <MateStatus mate={c} className="mate-status" /> : c.status_note && <div className="note">{c.status_note}</div>}
