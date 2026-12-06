@@ -59,4 +59,10 @@ test('the footer lists picked links still in the text, once each', () => {
   // Deleted from the text, or only a longer number left: not linked.
   expect(linkedFooter('ask #112', [all[1]!])).toBe('')
   expect(linkedFooter('nothing', [])).toBe('')
+  // A longer name or a dotted word isn't the token; a full stop after it is.
+  const scout = subagentLinkables([{ id: 's1', name: 'scout', description: '', status: 'running' } as SubagentView], lead)
+  expect(linkedFooter('ask scout-2', scout)).toBe('')
+  expect(linkedFooter('see scout.ts', scout)).toBe('')
+  expect(linkedFooter('ask scout.', scout)).toContain('- scout:')
+  expect(linkedFooter('ask #11.', [all[1]!])).toContain('- #11 tests')
 })

@@ -104,7 +104,7 @@ export function matchLinkables(all: Linkable[], query: string, limit = 12): Link
 export function linkedFooter(text: string, picked: Linkable[]): string {
   const seen = new Set<string>()
   const lines = picked.filter((l) => {
-    if (seen.has(l.key) || !new RegExp(`(?:^|[^\\w#])${escape(l.token)}(?![\\w])`).test(text)) return false
+    if (seen.has(l.key) || !new RegExp(`(?:^|[^\\w#.-])${escape(l.token)}(?![\\w-]|\\.\\w)`).test(text)) return false
     seen.add(l.key)
     return true
   })
