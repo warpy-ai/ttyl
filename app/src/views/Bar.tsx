@@ -1066,7 +1066,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         }))
     }
     if (hash !== null) {
-      const all = [...mateLinkables(open), ...(hashOwner && subs?.mate === hashOwner.id ? subagentLinkables(subs.list, hashOwner) : [])]
+      const all = [...mateLinkables([...open, ...state.helpers]), ...(hashOwner && subs?.mate === hashOwner.id ? subagentLinkables(subs.list, hashOwner) : [])]
       return matchLinkables(all, hash).map((l) => ({
         key: l.key,
         insert: l.token,
@@ -1128,7 +1128,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       })
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mention?.[1], leadingRun, open, text, wsList, workspace, hash, hashOwner, subs])
+  }, [mention?.[1], leadingRun, open, text, wsList, workspace, hash, hashOwner, subs, state.helpers])
 
   useEffect(() => setActive(0), [options.length])
   // The menu is a prompt too: it opens over what is typed, and once Esc or
