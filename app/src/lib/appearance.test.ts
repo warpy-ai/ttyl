@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { setAppearance, startAppearance } from './appearance.ts'
+import { platform, setPlatformForTests } from './keys.ts'
 import { DEFAULT_APPEARANCE, type Appearance, type Hex } from './theme.ts'
 
 beforeAll(() => {
@@ -71,5 +72,31 @@ describe('setAppearance', () => {
     ttyld.pending[1]!.fail()
     await expect(second).rejects.toThrow('ttyld refused')
     expect(painted()).toBe('#111111')
+  })
+})
+
+describe('the translucent window', () => {
+  const desktop = platform
+  afterAll(() => setPlatformForTests(desktop))
+  const save = async (a: Appearance) => {
+    const ttyld = slowTtyld()
+    const saving = setAppearance(ttyld, a)
+    ttyld.pending[0]!.ok()
+    await saving
+  }
+  const seeThrough = () => document.documentElement.classList.contains('translucent')
+
+  test('a Mac window lets the desktop through until it is switched off', async () => {
+    setPlatformForTests('mac')
+    await save(DEFAULT_APPEARANCE)
+    expect(seeThrough()).toBe(true)
+    await save({ ...DEFAULT_APPEARANCE, translucent: false })
+    expect(seeThrough()).toBe(false)
+  })
+
+  test('elsewhere the window stays solid', async () => {
+    setPlatformForTests('windows')
+    await save(DEFAULT_APPEARANCE)
+    expect(seeThrough()).toBe(false)
   })
 })

@@ -3,8 +3,9 @@ import Foundation
 /// How the phone looks (docs/DESIGN.md, "On the iPhone"): a theme from
 /// themes.json, the scheme, the density and an accent that replaces the
 /// theme's. Its JSON is the Mac's `Appearance` (crates/ttyl-api) without the
-/// panel style, which the phone doesn't have. Whatever isn't valid keeps
-/// its default, field by field, as parseAppearance() in theme.ts does.
+/// panel style and the translucent window, which the phone doesn't have.
+/// Whatever isn't valid keeps its default, field by field, as
+/// parseAppearance() in theme.ts does.
 public struct Appearance: Equatable, Sendable, Codable {
     public enum SchemeChoice: String, Codable, CaseIterable, Sendable {
         /// Follows the system.

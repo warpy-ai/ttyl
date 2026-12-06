@@ -1,10 +1,10 @@
 // "Look & feel" in settings (docs/DESIGN.md, "Theming"): the theme, the
-// color scheme, the panel style, the density and the accent. Each choice
-// paints at once and is kept in ttyld.
+// color scheme, the panel style, the density, the translucent window and
+// the accent. Each choice paints at once and is kept in ttyld.
 
 import { useState, type CSSProperties } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { setAppearance, useAppearance, usePaintedScheme } from '../lib/appearance.ts'
+import { canBeTranslucent, setAppearance, useAppearance, usePaintedScheme } from '../lib/appearance.ts'
 import { ACCENTS, DENSITIES, SCHEMES, STYLES, THEMES, themeOf, tokens, type Appearance, type Theme } from '../lib/theme.ts'
 import { t } from '../lib/i18n/index.ts'
 
@@ -139,6 +139,18 @@ export function LookAndFeel({ bridge }: { bridge: Bridge }) {
       {choice('scheme', t('Color scheme'), SCHEMES)}
       {choice('style', t('Panel style'), STYLES)}
       {choice('density', t('Density'), DENSITIES)}
+      {canBeTranslucent() && (
+        <section>
+          <div className="alerts-head">
+            <h3>{t('Translucent window')}</h3>
+            <label className="switch">
+              <input type="checkbox" checked={a.translucent} onChange={(e) => set({ translucent: e.target.checked })} aria-label={t('Translucent window')} />
+              <span />
+            </label>
+          </div>
+          <small className="dim">{t('The desktop shows through faintly around your panels. Panels and settings stay solid.')}</small>
+        </section>
+      )}
       <section>
         <h3>{t('Accent')}</h3>
         <AccentSwatches look={look} />

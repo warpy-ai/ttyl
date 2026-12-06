@@ -2361,8 +2361,8 @@ pub struct PutLocale {
 
 /// How the owner's ttyl looks (`GET`/`PUT /v1/appearance`): a theme from
 /// app/src/lib/themes.json, the colour scheme, the panel style, the
-/// density, and an accent that replaces the theme's. The Mac sets it, so
-/// the phone can follow it.
+/// density, an accent that replaces the theme's, and whether the Mac
+/// window is translucent. The Mac sets it, so the phone can follow it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Appearance {
@@ -2372,6 +2372,9 @@ pub struct Appearance {
     pub density: Density,
     /// `#rrggbb`; `None` keeps the theme's own.
     pub accent: Option<String>,
+    /// The Mac window's ground lets the desktop through, faintly. On
+    /// unless switched off, so a look saved before it was there has it on.
+    pub translucent: bool,
 }
 
 impl Default for Appearance {
@@ -2382,6 +2385,7 @@ impl Default for Appearance {
             style: PanelStyle::default(),
             density: Density::default(),
             accent: None,
+            translucent: true,
         }
     }
 }
@@ -2432,7 +2436,7 @@ mod appearance_tests {
         };
         assert_eq!(
             serde_json::to_string(&ev).unwrap(),
-            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2"}}"##
+            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2","translucent":true}}"##
         );
     }
 

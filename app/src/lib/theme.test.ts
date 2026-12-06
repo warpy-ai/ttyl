@@ -165,8 +165,13 @@ describe('parseAppearance', () => {
   })
 
   test('a valid appearance passes through', () => {
-    const a = { theme: 'moss', scheme: 'light', style: 'seamless', density: 'compact', accent: '#3d6ef5' }
+    const a = { theme: 'moss', scheme: 'light', style: 'seamless', density: 'compact', accent: '#3d6ef5', translucent: false }
     expect(parseAppearance(a)).toEqual(a as never)
+  })
+
+  test('the window is translucent unless switched off, so a look saved before the switch has it on', () => {
+    const translucent = (v: unknown) => parseAppearance({ translucent: v }).translucent
+    expect([true, false, undefined, 'false', 0].map(translucent)).toEqual([true, false, true, true, true])
   })
 
   test('what it does not know falls back field by field', () => {
