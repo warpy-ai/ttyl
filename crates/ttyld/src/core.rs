@@ -279,6 +279,8 @@ pub struct Core {
     browsers: crate::browser::Browsers,
     /// Recent idempotent send/upload responses, keyed by caller scope + kind + key.
     idempotency: Mutex<Idempotency>,
+    /// Each workspace's call (core/call.rs).
+    calls: call::Calls,
 }
 
 const MAX_IDEMPOTENCY_KEY_BYTES: usize = 128;
@@ -407,6 +409,7 @@ impl Core {
             scan_round: Mutex::new(None),
             browsers,
             idempotency: Mutex::new(Idempotency::default()),
+            calls: call::Calls::default(),
         });
         let _ = core.me.set(Arc::downgrade(&core));
         core.load_later();
@@ -2618,6 +2621,7 @@ impl Core {
                 | ChannelFrame::Artifact { .. }
                 | ChannelFrame::Preview { .. }
                 | ChannelFrame::Browser { .. }
+                | ChannelFrame::Call { .. }
                 | ChannelFrame::Handoff { .. }
                 | ChannelFrame::ReadBox { .. }
                 | ChannelFrame::Recall { .. }
@@ -4443,6 +4447,7 @@ mod artifacts;
 mod attention;
 pub mod backlog;
 mod browse;
+mod call;
 mod cleanup;
 mod consolidate;
 mod consult;

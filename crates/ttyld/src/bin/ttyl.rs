@@ -1486,6 +1486,21 @@ async fn main() -> anyhow::Result<()> {
                             .map(|u| format!("; {} couldn't list ({:?})", u.agent, u.why))
                             .collect::<String>()
                     ),
+                    StreamEvent::Call { call: c } => println!(
+                        "call in workspace {}: {} marks, {} pointing, sharing [{}]{}",
+                        c.workspace,
+                        c.marks.len(),
+                        c.pointers.len(),
+                        c.feeds
+                            .iter()
+                            .map(|f| format!("{f:?}").to_lowercase())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        c.saved
+                            .as_deref()
+                            .map(|p| format!("; saved to {p}"))
+                            .unwrap_or_default()
+                    ),
                     StreamEvent::MateClosed { id } => println!("closed {id}"),
                     StreamEvent::Session { session: s } => println!(
                         "[{}] session {} {}: {}",
