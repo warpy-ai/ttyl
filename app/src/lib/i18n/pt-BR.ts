@@ -1703,6 +1703,17 @@ const ptBR: Record<string, string> = {
   'Routing': 'Roteamento',
   '↑↓ move · ⏎ opens the mate · type to filter · {key} columns · Esc closes': '↑↓ move · ⏎ abre o parça · digite pra filtrar · {key} colunas · Esc fecha',
   '⇥ columns · ↑↓ move · type to filter · {key} routing · Esc closes': '⇥ colunas · ↑↓ move · digite pra filtrar · {key} roteamento · Esc fecha',
+  // `@call` (views/Call.tsx, views/Bar.tsx)
+  'call': 'chamada',
+  'a call with this workspace': 'uma chamada com este workspace',
+  'Call': 'Chamada',
+  '{name} · you and {n} mate': '{name} · você e {n} parça',
+  '{name} · you and {n} mates': '{name} · você e {n} parças',
+  'Muted': 'Microfone desligado',
+  'Mute': 'Desligar microfone',
+  'Leave': 'Sair',
+  'Transcript': 'Transcrição',
+  "Say a mate's name, then what you need.": 'Diga o nome de um parça e o que você precisa.',
 }
 
 export default ptBR

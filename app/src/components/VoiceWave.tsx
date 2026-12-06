@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { onRepaint } from '../lib/appearance.ts'
-import { CELL, dots, stopsFrom } from '../lib/wave.ts'
+import { CELL, dots, follow, stopsFrom } from '../lib/wave.ts'
 
 /** Dots are filled in this many steps of opacity, one path per step and colour, rather than one fill per dot. */
 const STEPS = 8
@@ -46,7 +46,8 @@ function draw(canvas: HTMLCanvasElement, colors: string[], time: number, level: 
 /**
  * The phone's voice wave on a canvas that fills its parent: dots on a 3 px
  * grid where three strands swell with `level` (0 to 1), coloured from
- * `slot`'s tint on, or in ink with no slot. A still frame under Reduce Motion.
+ * `slot`'s tint on, or in ink with no slot. The level is followed as the
+ * phone's meter does (`follow`). A still frame under Reduce Motion.
  */
 export function VoiceWave({ slot, level }: { slot?: number; level: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
@@ -59,7 +60,15 @@ export function VoiceWave({ slot, level }: { slot?: number; level: number }) {
     if (!canvas) return
     const still = reducedMotion()
     let colors = colorsOf(canvas, slot)
-    const paint = () => (still ? draw(canvas, colors, 0.6, 0.6) : draw(canvas, colors, performance.now() / 1000, loud.current))
+    let shown = 0
+    let at = performance.now() / 1000
+    const paint = () => {
+      if (still) return draw(canvas, colors, 0.6, 0.6)
+      const now = performance.now() / 1000
+      shown = follow(shown, loud.current, now - at)
+      at = now
+      draw(canvas, colors, now, shown)
+    }
     const offRepaint = onRepaint(() => {
       colors = colorsOf(canvas, slot)
       if (still) paint()

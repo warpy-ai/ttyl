@@ -46,6 +46,8 @@ export interface StageState {
   /** Focus mode (Mod+Shift+F): this box attached above the bar. */
   focus: string | null
   huddle: boolean
+  /** `@call`: the workspace's call in place of the boxes. */
+  call: boolean
   /** The workspace the window shows. */
   workspace: number
   /** Boxes put away by Alt+Mod+M, to bring back with the next Alt+Mod+M. */
@@ -126,6 +128,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     focused: null,
     focus: null,
     huddle: false,
+    call: false,
     workspace: saved?.workspace ?? 1,
     minimized: [],
     arranged: 0,
@@ -230,6 +233,14 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     },
     hideHuddle: async () => {
       s.huddle = false
+      publish()
+    },
+    showCall: async () => {
+      s.call = true
+      publish()
+    },
+    hideCall: async () => {
+      s.call = false
       publish()
     },
     focusBar,
