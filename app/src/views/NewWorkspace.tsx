@@ -12,7 +12,8 @@ import { keyLabel, modDown } from '../lib/keys.ts'
 
 /**
  * Local paths for the chosen repositories, cloning the GitHub ones first
- * (into `~/ttyl/repos/<owner>/<name>`, or reusing a clone already there).
+ * (into `<folder>/<owner>/<name>`, the folder set in General, or reusing a
+ * clone already there).
  */
 export async function resolveRepos(bridge: Bridge, repos: RepoChoice[], progress: (msg: string) => void): Promise<string[]> {
   const out: string[] = []

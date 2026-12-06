@@ -364,7 +364,8 @@ pub struct CreateMate {
     /// The workspace it starts in (1-based); 1 when left out.
     #[serde(default)]
     pub workspace: Option<u32>,
-    /// The model it runs on; the profile's default when left out.
+    /// The model it runs on. Left out, the default agent's
+    /// (`GET /v1/defaults`); `""` is Claude Code on the profile's model.
     #[serde(default)]
     pub model: Option<String>,
 }
@@ -2359,6 +2360,33 @@ pub struct PutLocale {
     pub locale: String,
 }
 
+/// What new mates and workspaces start with (`GET`/`PUT /v1/defaults`),
+/// set in Settings → General. A mate started on a model of its own keeps
+/// it, and a helper starts as its parent runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Defaults {
+    /// The agent a new mate runs on, by its id in `GET /v1/agents`
+    /// (`claude`, `codex`, `gemini`), on that agent's own default model.
+    pub agent: String,
+    /// What a new mate may do without asking. Each mate changes its own in
+    /// the input bar.
+    pub permission_mode: PermissionMode,
+    /// Where GitHub repositories are cloned, as `<folder>/<owner>/<name>`.
+    /// `None` is `~/ttyl/repos`.
+    pub clone_folder: Option<String>,
+}
+
+impl Default for Defaults {
+    fn default() -> Self {
+        Self {
+            agent: "claude".into(),
+            permission_mode: PermissionMode::default(),
+            clone_folder: None,
+        }
+    }
+}
+
 /// How the owner's ttyl looks (`GET`/`PUT /v1/appearance`): a theme from
 /// app/src/lib/themes.json, the colour scheme, the window style, the
 /// density, and an accent that replaces the theme's. The Mac sets it, so
@@ -2696,7 +2724,7 @@ pub struct CloneRepo {
     /// `owner/name`.
     pub full_name: String,
     /// The folder to clone into (as `<into>/<name>`). Default
-    /// `~/ttyl/repos/<owner>/<name>`.
+    /// `<clone_folder>/<owner>/<name>` from `GET /v1/defaults`.
     #[serde(default)]
     pub into: Option<String>,
 }

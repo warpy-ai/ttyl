@@ -684,7 +684,8 @@ impl Core {
 
     /// Starts a mate, or with `helper` a helper of another mate
     /// (core/helpers.rs). A mate past nine running sessions settles the
-    /// oldest idle one; a helper doesn't count.
+    /// oldest idle one; a helper doesn't count. A mate starts on the
+    /// owner's defaults (core/defaults.rs); a helper as its parent runs.
     fn create_with(
         &self,
         req: CreateMate,
@@ -708,9 +709,12 @@ impl Core {
                 Some(n) => Some(self.check_name_in(&inner, n, None, [workspace])?),
                 None => None,
             };
+            let defaults = defaults::read(&inner.db);
             let model = match req.model.as_deref().map(str::trim) {
-                Some(m) if !m.is_empty() => Some(check_model(m)?),
-                _ => None,
+                Some("") => None,
+                Some(m) => Some(check_model(m)?),
+                None if helper.is_some() => None,
+                None => (defaults.agent != "claude").then(|| defaults.agent.clone()),
             };
             let now = now_ms();
             let number = match &helper {
@@ -744,8 +748,7 @@ impl Core {
                 effort: helper.as_ref().and_then(|h| h.effort.clone()),
                 permission_mode: helper
                     .as_ref()
-                    .map(|h| h.permission_mode)
-                    .unwrap_or(PermissionMode::Ask),
+                    .map_or(defaults.permission_mode, |h| h.permission_mode),
                 parent: helper.as_ref().map(|h| h.parent.clone()),
                 agent_type: helper.as_ref().and_then(|h| h.agent_type.clone()),
                 global: false,
@@ -4320,6 +4323,7 @@ mod browse;
 mod cleanup;
 mod consolidate;
 mod consult;
+mod defaults;
 mod factory;
 mod gh_routines;
 mod grants;

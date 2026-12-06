@@ -22,6 +22,12 @@ const ptBR: Record<string, string> = {
   'Same as macOS ({language})': 'Igual ao macOS ({language})',
   'Menus, notifications and new mates follow it. Mates always answer in the language you write to them in.': 'Menus, notificações e parças novos seguem essa escolha. Os parças sempre respondem no idioma em que você escreve.',
   'Keyboard shortcuts': 'Atalhos de teclado',
+  // views/NewDefaults.tsx
+  'New mates and workspaces': 'Parças e workspaces novos',
+  'Agent for new mates': 'Agente dos parças novos',
+  'Permissions for new mates': 'Permissões dos parças novos',
+  'Clone into': 'Clonar em',
+  'Each mate changes its own agent and permissions in the input bar. GitHub repositories for a new workspace are cloned into the folder, as <folder>/<owner>/<name>.': 'Cada parça muda o próprio agente e as permissões na barra. Os repositórios do GitHub de um workspace novo são clonados na pasta, como <pasta>/<dono>/<nome>.',
   // views/Artifacts.tsx
   'Search artifacts': 'Buscar artefatos',
   'Search artifacts by title': 'Buscar artefatos pelo título',
@@ -909,7 +915,7 @@ const ptBR: Record<string, string> = {
   'Each mate in its own git worktree': 'Cada parça na própria worktree git',
   'Off: mates edit your directories directly': 'Desligado: os parças editam seus diretórios direto',
   'Mates work right here: their sessions start in this directory and edit it directly.': 'Os parças trabalham aqui mesmo: as sessões começam neste diretório e o editam direto.',
-  'Other repositories or folders the mates work in beside the first, for work that spans them. GitHub ones are cloned to ~/ttyl/repos first. A folder of repositories or a .code-workspace file brings in several at once.': 'Outros repositórios ou pastas em que os parças trabalham além do primeiro, para trabalhos que passam por todos. Os do GitHub são clonados em ~/ttyl/repos antes. Uma pasta de repositórios ou um arquivo .code-workspace traz vários de uma vez.',
+  'Other repositories or folders the mates work in beside the first, for work that spans them. GitHub ones are cloned first, into the folder set in Settings › General. A folder of repositories or a .code-workspace file brings in several at once.': 'Outros repositórios ou pastas em que os parças trabalham além do primeiro, para trabalhos que passam por todos. Os do GitHub são clonados antes, na pasta definida em Ajustes › Geral. Uma pasta de repositórios ou um arquivo .code-workspace traz vários de uma vez.',
   'Off: mates edit your directories directly. On: each mate gets its own worktree of every repository, so mates never step on each other or on your checkout. The coding team turns this on.': 'Desligado: os parças editam seus diretórios direto. Ligado: cada parça ganha a própria worktree de cada repositório, então ninguém pisa no pé de ninguém nem no seu checkout. O time de código liga isso.',
   'Sign in with GitHub to search your repositories': 'Entre com o GitHub pra buscar seus repositórios',
   'Add a .code-workspace file…': 'Adicionar um arquivo .code-workspace…',
