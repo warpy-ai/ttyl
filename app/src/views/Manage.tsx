@@ -238,7 +238,7 @@ export function Manage({
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (matches(e, 'manage-close') && !(e.target as HTMLElement).closest('input, textarea, select')) bridge.hideManage()
+      if ((matches(e, 'manage-close') || matches(e, 'settings-close')) && !(e.target as HTMLElement).closest('input, textarea, select')) bridge.hideManage()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

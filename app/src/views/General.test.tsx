@@ -30,6 +30,7 @@ describe('the General settings page', () => {
   const bridge = {
     setLanguage: async (c: string) => void languages.push(c),
     openUrl: async () => {},
+    appVersion: async () => '0.1.0',
     openAtLogin: async () => atLogin,
     setOpenAtLogin: (on: boolean) => (loginRefusal ? Promise.reject(loginRefusal) : Promise.resolve(void (atLogin = on))),
     menuBar: async () => menuBar,

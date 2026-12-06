@@ -5,6 +5,7 @@ import { createDemoTerms } from './demo-terms.ts'
 import { createDemoImport } from './demo-import.ts'
 import type { Shell } from './bridge.ts'
 import hostedApps from '../../../crates/ttyld/src/apps.json'
+import { version } from '../../package.json'
 import { DEFAULT_ALERTS, DEFAULT_SPEECH, type AlertPrefs, type SpeechEvent, type SpeechPrefs } from './speech.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
@@ -853,6 +854,9 @@ export function createDemoBridge(): Shell {
     { mate: 'morning-brief', schedule: '0 8 * * 1-5', prompt: "Summarise my inbox and today's calendar. Lead with anything that needs me.", next: [1, 8, 0], last: 'sent' },
     { mate: 'code', schedule: '0 17 * * 5', prompt: 'List my open PRs with failing CI or unanswered reviews.', next: [2, 17, 0], last: null, profile: 'code' },
     { mate: 'deps', schedule: '30 9 1 * *', prompt: 'Check the ttyl repo for outdated dependencies and draft a PR.', next: [6, 9, 30], last: 'skipped: 9 mates are open; close one first', profile: 'code', enabled: false, workspace: 2 },
+    { mate: 'nightly', schedule: '30 7 * * *', prompt: 'Check the nightly build and tell me what broke.', next: [1, 7, 30], last: 'failed: could not start the mate', workspace: 2 },
+    // Its workspace is gone (no settings, no open mate): Settings → Routines asks where it belongs.
+    { mate: 'payroll', schedule: '0 8 * * *', prompt: "Summarise yesterday's errors.", next: [1, 8, 0], last: null, enabled: false, workspace: 7 },
   ]) {
     const rid = id('r')
     routines.set(rid, {
@@ -2070,6 +2074,7 @@ export function createDemoBridge(): Shell {
       if (method === 'PUT') defaults = body as Defaults
       return { ...defaults } as T
     }
+    if (res === 'version' && method === 'GET') return { version } as T
     if (res === 'router') {
       if (method === 'PATCH') routerPick = (body as { pick: RouterPick | null }).pick
       return { pick: routerPick, auto: { agent: 'claude', model: 'haiku' }, answer_ms: { claude: 2510, gemini: 2400, antigravity: 7560 } } satisfies RouterView as T
@@ -2598,6 +2603,7 @@ export function createDemoBridge(): Shell {
       // The demo has no browser sign-in; the connect call simulates one.
       if (!url.startsWith('https://example.com/')) window.open(url, '_blank', 'noopener')
     },
+    appVersion: async () => version,
     copyText: async (text) => {
       await navigator.clipboard?.writeText(text).catch(() => {})
     },

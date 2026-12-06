@@ -1,3 +1,4 @@
+import { getVersion } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -77,6 +78,7 @@ export function createTauriBridge(): Shell {
       await (action === 'minimize' ? w.minimize() : action === 'maximize' ? w.toggleMaximize() : w.close())
     },
     openUrl: (url) => invoke('open_url', { url }),
+    appVersion: () => getVersion(),
     // pbcopy in the shell: the webview's clipboard API needs focus and a gesture it may not have.
     copyText: (text) => invoke('copy_text', { text }),
     pasteText: () => invoke<string>('paste_text'),

@@ -130,6 +130,8 @@ export interface Shell {
 
   /** Opens an https URL in the default browser (sign-ins, consoles). */
   openUrl(url: string): Promise<void>
+  /** The app's own version (About); ttyld says its own at `GET /v1/version`. */
+  appVersion(): Promise<string>
   /** The clipboard's text (Mod+Shift+V: paste a long text inline). */
   pasteText(): Promise<string>
   /** Copies text to the clipboard (a sign-in code). */
