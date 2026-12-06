@@ -91,6 +91,10 @@ pub fn run() {
             folders::inspect_folder,
             folders::read_env_file,
             windows::window_shows,
+            windows::open_settings,
+            menu_bar,
+            set_menu_bar,
+            windows::to_main,
             voice::voice_set_mode,
             voice::voice_ptt,
             voice::voice_state,
@@ -172,6 +176,34 @@ fn open_at_login(app: AppHandle) -> Result<bool, String> {
 fn set_open_at_login(app: AppHandle, on: bool) -> Result<(), String> {
     let login = app.autolaunch();
     if on { login.enable() } else { login.disable() }.map_err(|e| e.to_string())
+}
+
+/// Present while General's "Show ttyl in the menu bar" is off.
+fn menu_bar_hidden() -> std::path::PathBuf {
+    daemon::data_dir().join("menu-bar-hidden")
+}
+
+#[tauri::command]
+fn menu_bar() -> bool {
+    !menu_bar_hidden().exists()
+}
+
+#[tauri::command]
+fn set_menu_bar(app: AppHandle, on: bool) -> Result<(), String> {
+    if on {
+        std::fs::remove_file(menu_bar_hidden())
+            .or_else(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => Ok(()),
+                _ => Err(e),
+            })
+            .map_err(|e| e.to_string())?;
+    } else {
+        std::fs::write(menu_bar_hidden(), b"").map_err(|e| e.to_string())?;
+    }
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        tray.set_visible(on).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// The menu bar menu. Lists approvals waiting on you and recently archived
@@ -319,7 +351,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 windows::toggle(tray.app_handle());
             }
         })
-        .build(app)?;
+        .build(app)?
+        .set_visible(menu_bar())?;
     Ok(())
 }
 

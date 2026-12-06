@@ -2,17 +2,19 @@ import { invoke } from '@tauri-apps/api/core'
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import type { Shell, Show } from './bridge.ts'
+import type { Forward, SettingsAsk, Shell, Show } from './bridge.ts'
 import type { SpeechEvent } from './speech.ts'
 import type { StreamEvent } from './types.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent } from './voice.ts'
 import { replayAccelerator } from './menuKey.ts'
 
-function sub<T>(event: string, cb: (payload: T) => void): () => void {
+/** Hears `event` emitted to every window, or with `mine` only what is sent to this one. */
+function sub<T>(event: string, cb: (payload: T) => void, mine = false): () => void {
   let off: (() => void) | null = null
   let dead = false
-  listen<T>(event, (e) => cb(e.payload)).then((u) => {
+  const heard = (e: { payload: T }) => cb(e.payload)
+  ;(mine ? getCurrentWindow().listen<T>(event, heard) : listen<T>(event, heard)).then((u) => {
     if (dead) u()
     else off = u
   })
@@ -24,7 +26,7 @@ function sub<T>(event: string, cb: (payload: T) => void): () => void {
 
 export function createTauriBridge(): Shell {
   // Menu bar items replay their shortcut here (lib/menuKey.ts).
-  sub<string>('ttyl://menu-key', (accel) => void replayAccelerator(accel))
+  sub<string>('ttyl://menu-key', (accel) => void replayAccelerator(accel), true)
   return {
     demo: false,
     api: (method, path, body) => invoke('api', { method, path, body: body ?? null }),
@@ -32,7 +34,11 @@ export function createTauriBridge(): Shell {
     onConnection: (cb) => sub<boolean>('ttyl://connection', cb),
     setTarget: (targets) => void emit('ttyl://target', targets),
     onTarget: (cb) => sub<Target[]>('ttyl://target', cb),
-    onShow: (cb) => sub<Show>('ttyl://show', cb),
+    onShow: (cb) => sub<Show>('ttyl://show', cb, true),
+    openSettings: (ask) => invoke('open_settings', { ask }).then(() => true),
+    onSettings: (cb) => sub<SettingsAsk>('ttyl://settings', cb, true),
+    toMain: (call, show) => void invoke('to_main', { call, show }).catch(() => {}),
+    onForward: (cb) => sub<Forward>('ttyl://forward', cb, true),
     windowShows: (mates, huddle) => void invoke('window_shows', { mates, huddle }).catch(() => {}),
     openFile: (id, name, reveal) => invoke('open_file', { id, name, reveal: !!reveal }),
     artifactBytes: async (id, version) => new Uint8Array(await invoke<ArrayBuffer>('artifact_bytes', { id, version })),
@@ -103,6 +109,8 @@ export function createTauriBridge(): Shell {
     setLanguage: (choice) => invoke('set_language', { choice }),
     openAtLogin: () => invoke('open_at_login'),
     setOpenAtLogin: (on) => invoke('set_open_at_login', { on }),
+    menuBar: () => invoke('menu_bar'),
+    setMenuBar: (on) => invoke('set_menu_bar', { on }),
     setupStatus: () => invoke('setup_status'),
     tailscaleStatus: () => invoke('setup_tailscale'),
     setupRun: (action) => invoke('setup_run', { action }),

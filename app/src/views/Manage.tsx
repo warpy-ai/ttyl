@@ -1,10 +1,9 @@
-// Routines and profiles: one glass panel opened from the menu bar
-// ("Routines…", "Profiles…"). Routines are prompts on a schedule for a
-// named mate (views/Routines.tsx); profiles are the folders mates run in
-// (docs/SPEC.md).
+// Settings (docs/DESIGN.md): a sidebar with search, ttyld's status and the
+// pages, and the page beside it. The app shows it in its own window
+// (views/SettingsWindow.tsx); the browser demo, as a sheet in the window.
 
-import { useEffect, useState, type ReactNode } from 'react'
-import type { Bridge, ManageTab } from '../lib/bridge.ts'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { isTauri, type Bridge, type ManageTab } from '../lib/bridge.ts'
 import type { MateView, ProfileMode, ProfileView } from '../lib/types.ts'
 import { RoutinesOverview } from './Routines.tsx'
 import { AppsTab } from './Apps.tsx'
@@ -18,7 +17,6 @@ import { SkillsTab } from './Skills.tsx'
 import { PhoneTab } from './Phone.tsx'
 import { matches } from '../lib/keys.ts'
 import { ArtifactsTab } from './Artifacts.tsx'
-import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
 import { Mark } from '../components/Mark.tsx'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 
@@ -30,19 +28,26 @@ const line = (shape: ReactNode) => (
   </svg>
 )
 
-const TABS: { tab: ManageTab; label: string; icon: ReactNode }[] = [
+/** The pages, in the sidebar's order; `words` are what search finds a page by besides its name. */
+const TABS: { tab: ManageTab; label: string; icon: ReactNode; words: string[] }[] = [
   {
     tab: 'general',
     label: t('General'),
     icon: line(
       <>
-        <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
-        <circle cx="15" cy="7" r="2" />
-        <circle cx="9" cy="17" r="2" />
+        <path d="M4 7h9M19 7h1M4 17h1M11 17h9" />
+        <circle cx="16" cy="7" r="2.5" />
+        <circle cx="8" cy="17" r="2.5" />
       </>,
     ),
+    words: [t('Language'), t('Open ttyl when you log in'), t('Default agent'), t('Keyboard shortcuts')],
   },
-  { tab: 'workspaces', label: t('Workspaces'), icon: line(<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />) },
+  {
+    tab: 'workspaces',
+    label: t('Workspaces'),
+    icon: line(<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />),
+    words: [t('Directory'), t('Worktrees'), t('Context'), t('Environment')],
+  },
   {
     tab: 'apps',
     label: t('Apps'),
@@ -54,8 +59,9 @@ const TABS: { tab: ManageTab; label: string; icon: ReactNode }[] = [
         <circle cx="16.5" cy="16.5" r="3.5" />
       </>,
     ),
+    words: ['GitHub', 'MCP', t('Add a custom app')],
   },
-  { tab: 'skills', label: t('Skills'), icon: line(<path d="M13 3 5 13h6l-1 8 8-10h-6z" />) },
+  { tab: 'skills', label: t('Skills'), icon: line(<path d="M13 3 5 13h6l-1 8 8-10h-6z" />), words: [t('Plugins')] },
   {
     tab: 'routines',
     label: t('Routines'),
@@ -65,8 +71,9 @@ const TABS: { tab: ManageTab; label: string; icon: ReactNode }[] = [
         <path d="M12 7v5l3 2" />
       </>,
     ),
+    words: [t('Schedule'), t('New routine')],
   },
-  { tab: 'artifacts', label: t('Artifacts'), icon: line(<path d="M6 3h8l4 4v14H6zM14 3v4h4" />) },
+  { tab: 'artifacts', label: t('Artifacts'), icon: line(<path d="M6 3h8l4 4v14H6zM14 3v4h4" />), words: [] },
   {
     tab: 'profiles',
     label: t('Profiles'),
@@ -76,6 +83,7 @@ const TABS: { tab: ManageTab; label: string; icon: ReactNode }[] = [
         <path d="M4 21a8 8 0 0 1 16 0" />
       </>,
     ),
+    words: [t('API key'), t('Plan')],
   },
   {
     tab: 'look',
@@ -86,6 +94,7 @@ const TABS: { tab: ManageTab; label: string; icon: ReactNode }[] = [
         <path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" />
       </>,
     ),
+    words: [t('Theme'), t('Dark'), t('Light'), t('Panels')],
   },
   {
     tab: 'voice',
@@ -96,6 +105,7 @@ const TABS: { tab: ManageTab; label: string; icon: ReactNode }[] = [
         <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
       </>,
     ),
+    words: [t('Notifications'), t('Sound'), t('Speak replies')],
   },
   {
     tab: 'router',
@@ -108,6 +118,7 @@ const TABS: { tab: ManageTab; label: string; icon: ReactNode }[] = [
         <path d="M8 6c5 0 4 6 8 6M8 18c5 0 4-6 8-6" />
       </>,
     ),
+    words: [t('Model')],
   },
   {
     tab: 'phone',
@@ -118,6 +129,7 @@ const TABS: { tab: ManageTab; label: string; icon: ReactNode }[] = [
         <path d="M11 18h2" />
       </>,
     ),
+    words: ['Tailscale', t('Pair a phone')],
   },
   {
     tab: 'about',
@@ -128,28 +140,72 @@ const TABS: { tab: ManageTab; label: string; icon: ReactNode }[] = [
         <path d="M12 11v6M12 7.5v.5" />
       </>,
     ),
+    words: [t('Version'), t('Updates')],
   },
 ]
 
-const SECTIONS = TABS.map(({ tab, label, icon }) => ({ id: tab, label, icon, kind: 'section' as const }))
+/** The pages a search finds, by name first. */
+export function searchTabs(q: string): ManageTab[] {
+  const s = q.trim().toLowerCase()
+  if (!s) return TABS.map((x) => x.tab)
+  const named = TABS.filter((x) => x.label.toLowerCase().includes(s))
+  const worded = TABS.filter((x) => !named.includes(x) && x.words.some((w) => w.toLowerCase().includes(s)))
+  return [...named, ...worded].map((x) => x.tab)
+}
 
 export function SettingsNav({ tab, setTab, connected }: { tab: ManageTab; setTab(t: ManageTab): void; connected: boolean }) {
+  const [q, setQ] = useState('')
+  const found = useMemo(() => searchTabs(q), [q])
   return (
-    <div className="manage-side">
-      <div className="manage-daemon">
-        <span className="manage-logo">
-          <Mark />
-          {connected && <span className="manage-up" />}
+    <nav className="set-side" aria-label={t('Settings')}>
+      {/* The app's traffic lights sit here (src-tauri windows.rs); the browser draws them. */}
+      <div className="set-lights" data-tauri-drag-region aria-hidden>
+        {!isTauri() && (
+          <>
+            <span />
+            <span />
+            <span />
+          </>
+        )}
+      </div>
+      <input
+        type="search"
+        className="set-search"
+        value={q}
+        placeholder={t('Search settings')}
+        aria-label={t('Search settings')}
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && found[0]) setTab(found[0])
+          if (e.key === 'Escape' && q) (e.stopPropagation(), setQ(''))
+        }}
+      />
+      <button type="button" className="set-daemon" onClick={() => setTab('about')}>
+        <span className="set-logo">
+          <Mark size={28} />
+          {connected && <span className="set-up" />}
         </span>
-        <span className="manage-daemon-text">
+        <span className="set-daemon-text">
           <span className="mono">ttyld</span>
           <span className="dim" role="status">
             {connected ? t('Running') : t('Not running')}
           </span>
         </span>
-      </div>
-      <ProximitySidebar className="manage-nav" labels sections={SECTIONS} activeId={tab} onSelect={(id) => setTab(id as ManageTab)} />
-    </div>
+      </button>
+      {TABS.filter((x) => found.includes(x.tab)).map((x) => (
+        <button
+          key={x.tab}
+          type="button"
+          className={`set-nav${x.tab === tab ? ' on' : ''}`}
+          aria-current={x.tab === tab ? 'page' : undefined}
+          onClick={() => setTab(x.tab)}
+        >
+          {x.icon}
+          {x.label}
+        </button>
+      ))}
+      {!found.length && <p className="dim set-none">{t('Nothing matches')}</p>}
+    </nav>
   )
 }
 
@@ -207,15 +263,9 @@ export function Manage({
   const profiles = useList<ProfileView>(bridge, '/v1/profiles', [profilesVersion])
 
   return (
-    <div className="manage glass" role="dialog" aria-label={t('Settings')}>
-      <header>
-        <span className="manage-title">{TABS.find((t) => t.tab === tab)?.label}</span>
-        <button className="icon" aria-label={t('Close')} title={t('Close (Esc)')} onClick={() => bridge.hideManage()}>
-          ×
-        </button>
-      </header>
-      <div className="manage-main">
-        <SettingsNav tab={tab} setTab={setTab} connected={connected} />
+    <div className="settings" role="dialog" aria-label={t('Settings')}>
+      <SettingsNav tab={tab} setTab={setTab} connected={connected} />
+      <main className="set-main" key={tab}>
         {tab === 'general' ? (
           <General bridge={bridge} />
         ) : tab === 'workspaces' ? (
@@ -241,7 +291,7 @@ export function Manage({
         ) : (
           <About bridge={bridge} />
         )}
-      </div>
+      </main>
     </div>
   )
 }

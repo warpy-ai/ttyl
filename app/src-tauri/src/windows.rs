@@ -1,13 +1,14 @@
 //! The one ttyl window (label `main`, docs/DESIGN.md "The one window"):
 //! workspaces as tabs, every mate a session, the input bar along the
-//! bottom, Settings and Setup as sheets inside it. The menu bar menu,
-//! ⌥Space, notifications and ttyld ask it to show things with a `Show`;
-//! closing it only hides it, and ttyl stays in the menu bar.
+//! bottom, Setup as a sheet inside it. The menu bar menu, ⌥Space,
+//! notifications and ttyld ask it to show things with a `Show`; closing it
+//! only hides it, and ttyl stays in the menu bar. Settings is its own
+//! window (label `settings`), like a Mac app's settings window.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{
     AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
     WindowEvent,
@@ -16,6 +17,7 @@ use tauri::{
 use crate::artifact_scheme;
 
 pub(crate) const MAIN: &str = "main";
+pub(crate) const SETTINGS: &str = "settings";
 
 /// What the window is asked to show (`Show` in app/src/lib/bridge.ts).
 #[derive(Debug, Clone, Serialize)]
@@ -25,8 +27,6 @@ pub enum Show {
     Mate { id: String, focus: bool },
     /// The input bar takes the keyboard.
     Bar,
-    /// Settings on a tab (`workspace:N` for one workspace).
-    Settings { tab: String },
     /// Setup, as on the first run.
     Setup,
     /// The team stand-up.
@@ -36,6 +36,34 @@ pub enum Show {
     Merge { mate_id: String },
     /// Tile every open session again.
     Arrange,
+}
+
+/// The settings page to open (`SettingsAsk` in app/src/lib/bridge.ts).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettingsAsk {
+    /// A page (`general`, `voice`…), or `workspace:N` for one workspace.
+    pub tab: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<u32>,
+    /// "New routine…": the workspace's routine form, for this mate if set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<Schedule>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Schedule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mate: Option<String>,
+}
+
+impl SettingsAsk {
+    pub fn page(tab: &str) -> Self {
+        Self {
+            tab: tab.to_owned(),
+            workspace: None,
+            schedule: None,
+        }
+    }
 }
 
 /// What the window shows right now, as it last said (`window_shows`).
@@ -168,6 +196,83 @@ pub fn shows_mate(app: &AppHandle, id: &str) -> bool {
 /// Whether the stand-up is on screen (it shows group replies itself).
 pub fn shows_huddle(app: &AppHandle) -> bool {
     visible(app) && *app.state::<Shown>().huddle.lock().unwrap()
+}
+
+/// The settings window, created on its page the first time; after that it
+/// comes forward and turns to the page (`ttyl://settings`).
+pub fn settings(app: &AppHandle, ask: SettingsAsk) {
+    if let Some(w) = app.get_webview_window(SETTINGS) {
+        let _ = app.emit_to(SETTINGS, "ttyl://settings", &ask);
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    match settings_window(app, &ask) {
+        Ok(w) => {
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+        Err(e) => eprintln!("ttyl: could not open settings: {e}"),
+    }
+}
+
+fn settings_window(app: &AppHandle, ask: &SettingsAsk) -> tauri::Result<WebviewWindow> {
+    let (x, y, w, h) = work_area(app);
+    let (ww, wh) = ((w - 80.0).min(1100.0), (h - 60.0).min(780.0));
+    // The page reads its first ask before it can hear `ttyl://settings`.
+    let first = serde_json::to_string(ask).unwrap_or_else(|_| "null".into());
+    let nonces = Arc::clone(&app.state::<Arc<artifact_scheme::Nonces>>());
+    let builder = WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("index.html".into()))
+        .initialization_script(crate::language::boot_script())
+        .initialization_script(crate::hotkeys::boot_script())
+        .initialization_script(format!("window.__TTYL_SETTINGS__ = {first};"))
+        .on_navigation(move |url| artifact_scheme::may_navigate(&nonces, url))
+        .title(ttyl_api::i18n::tr("Settings"))
+        .resizable(true)
+        .min_inner_size(720.0, 480.0)
+        .inner_size(ww, wh)
+        .position(x + (w - ww) / 2.0, y + (h - wh) / 2.0)
+        .visible(false);
+    // The traffic lights sit at the top of the page's sidebar
+    // (styles.css, .settings-lights).
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(22.0, 28.0));
+    let window = builder.build()?;
+    #[cfg(not(target_os = "macos"))]
+    let _ = window.remove_menu();
+    Ok(window)
+}
+
+/// The settings window opens a page.
+#[tauri::command]
+pub fn open_settings(app: AppHandle, ask: SettingsAsk) {
+    settings(&app, ask);
+}
+
+/// The settings window asks the main window to do something (a mate's box,
+/// a workspace): `lib/settings.ts`, `toMain`.
+#[tauri::command]
+pub fn to_main(app: AppHandle, call: serde_json::Value, show: bool) {
+    if show {
+        open(&app);
+    }
+    let _ = app.emit_to(MAIN, "ttyl://forward", call);
+}
+
+/// The window that has the keyboard: settings when it does, else the main one.
+pub fn focused_label(app: &AppHandle) -> &'static str {
+    let focused = app
+        .get_webview_window(SETTINGS)
+        .is_some_and(|w| w.is_focused().unwrap_or(false));
+    if focused {
+        SETTINGS
+    } else {
+        MAIN
+    }
 }
 
 /// The window says which sessions and whether the huddle show.

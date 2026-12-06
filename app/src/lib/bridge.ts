@@ -47,12 +47,27 @@ export interface FolderInfo {
 export type Show =
   | { kind: 'mate'; id: string; focus: boolean }
   | { kind: 'bar' }
-  | { kind: 'settings'; tab: string }
   | { kind: 'setup' }
   | { kind: 'huddle' }
   /** A mate's fresh merge card: the stand-up, when that mate is in the workspace you're in. */
   | { kind: 'merge'; mate_id: string }
   | { kind: 'arrange' }
+
+/** A settings page to open (windows.rs, `SettingsAsk`). */
+export interface SettingsAsk {
+  /** A page (`general`, `voice`…; old names land on the page that took them over), or `workspace:N`. */
+  tab: string
+  /** The workspace the Workspaces page shows, and where a new routine goes. */
+  workspace?: number
+  /** "New routine…": the workspace's routine form, for `mate` if set. */
+  schedule?: { mate?: string }
+}
+
+/** A call the settings window hands to the main window's stage (`Bridge` methods). */
+export interface Forward {
+  method: string
+  args: unknown[]
+}
 
 /** The outside world: the Tauri shell in the app, the demo daemon in a browser. */
 export interface Shell {
@@ -67,6 +82,18 @@ export interface Shell {
 
   /** The shell asked the window to show something. */
   onShow(cb: (what: Show) => void): () => void
+  /**
+   * Opens the settings window on a page, or brings it forward and turns to
+   * the page. False where there is no settings window (the browser demo):
+   * settings opens as a sheet instead.
+   */
+  openSettings(ask: SettingsAsk): Promise<boolean>
+  /** The settings window was asked for another page. */
+  onSettings(cb: (ask: SettingsAsk) => void): () => void
+  /** From the settings window: the main window runs this, coming forward when `show`. */
+  toMain(call: Forward, show: boolean): void
+  /** In the main window: a call from the settings window. */
+  onForward(cb: (call: Forward) => void): () => void
   /** Which mates' sessions and whether the huddle show, so a notification
    * for something already on screen stays quiet. */
   windowShows(mates: string[], huddle: boolean): void
@@ -186,6 +213,9 @@ export interface Shell {
   /** Whether the OS opens the app when the owner logs in. */
   openAtLogin(): Promise<boolean>
   setOpenAtLogin(on: boolean): Promise<void>
+  /** Whether ttyl's crescent shows in the menu bar (General). */
+  menuBar(): Promise<boolean>
+  setMenuBar(on: boolean): Promise<void>
 
   /**
    * Attaches to a session terminal: `onData` gets its scrollback, then live
@@ -283,7 +313,7 @@ export interface Bridge extends Shell {
   /** Mod+`: focus the next open box. */
   cycleBoxes(): Promise<void>
   /**
-   * Settings, as a sheet over the sessions. `schedule` opens workspace
+   * Settings, in its own window (a sheet in the browser demo). `schedule` opens workspace
    * `workspace`'s routine form: for `mate`, fixed (a mate's "New routine…"),
    * or for any of its mates (the workspace's "New routine…").
    */

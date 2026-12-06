@@ -5,7 +5,8 @@
 // focus, Mod+M / Mod+W put away, Alt+Mod+A arrange, Alt+Mod+M minimize all, Mod+` cycle),
 // and the input bar runs along the bottom. Each box is a session with
 // terminal tabs. Mod+B shows the Inbox as a column on the left (closed at
-// first). Settings and Setup open as a sheet over the sessions.
+// first). Setup opens as a sheet over the sessions; Settings has its own
+// window (views/SettingsWindow.tsx), a sheet here only in the browser demo.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge, Shell } from '../lib/bridge.ts'
@@ -71,6 +72,15 @@ export function Window({ shell, sheet }: Props) {
   }, [target])
   // The shell (menu bar, a notification, ⌥Space) asked to show something.
   useEffect(() => shell.onShow(stage.show), [shell, stage])
+  // The settings window asked for something here (views/SettingsWindow.tsx).
+  useEffect(
+    () =>
+      shell.onForward(({ method, args }) => {
+        const fn = (bridge as unknown as Record<string, unknown>)[method]
+        if (typeof fn === 'function') void fn(...args)
+      }),
+    [shell, bridge],
+  )
   // A sheet takes the keyboard from the input bar under it, unless a field in it already took it.
   const sheetRef = useRef<HTMLDivElement>(null)
   const sheetKind = s.sheet?.kind ?? null

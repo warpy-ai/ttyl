@@ -1,6 +1,7 @@
 // The one window's manager (views/Window.tsx): which sessions show as
 // tiles (open, hide, expand, focus mode, side panel, arrange, minimize all,
-// cycle), the huddle, and the Settings or Setup sheet over them. It wraps
+// cycle), the huddle, and the Setup sheet over them (Settings too, in the
+// browser demo; the app opens it in its own window). It wraps
 // the shell into the Bridge everything inside the window uses, and runs
 // what the shell asks to show (lib/bridge.ts, `Show`).
 
@@ -80,13 +81,13 @@ export type Sheet =
   | { kind: 'setup' } | { kind: 'import' } | { kind: 'project'; n: number }
 
 /**
- * A settings tab by name, from the menu bar menu or a command
+ * A settings page by name, from the menu bar menu or a command
  * (`workspace:N` opens one workspace's settings). Old names still land on
- * the tab that took them over.
+ * the page that took them over.
  */
-export function settingsSheet(name: string, workspace = 1): Sheet {
+export function settingsPage(name: string): { tab: ManageTab; workspace?: number } {
   const n = name.startsWith('workspace:') ? Number(name.slice(10)) : NaN
-  if (Number.isInteger(n) && n >= 1) return { kind: 'settings', tab: 'workspaces', workspace: n }
+  if (Number.isInteger(n) && n >= 1) return { tab: 'workspaces', workspace: n }
   const tab: ManageTab =
     name === 'workspaces' || name === 'team'
       ? 'workspaces'
@@ -94,10 +95,16 @@ export function settingsSheet(name: string, workspace = 1): Sheet {
         ? 'apps'
         : name === 'skills' || name === 'plugins'
           ? 'skills'
-          : name === 'general' || name === 'profiles' || name === 'artifacts' || name === 'look' || name === 'voice' || name === 'phone' || name === 'about'
+          : name === 'general' || name === 'profiles' || name === 'artifacts' || name === 'look' || name === 'voice' || name === 'router' || name === 'phone' || name === 'about'
             ? name
             : 'routines'
-  return { kind: 'settings', tab, workspace }
+  return { tab }
+}
+
+/** The settings sheet the browser demo opens with (`?sheet=<page>`). */
+export function settingsSheet(name: string, workspace = 1): Sheet {
+  const page = settingsPage(name)
+  return { kind: 'settings', tab: page.tab, workspace: page.workspace ?? workspace }
 }
 
 export interface Stage {
@@ -122,7 +129,28 @@ interface Saved {
   kept?: [number, [string, boolean][]][]
 }
 
+/** General's "When ttyl opens": the workspaces and boxes you left, or the first workspace with none open. */
+export type OnOpen = 'restore' | 'fresh'
+const ON_OPEN_KEY = 'ttyl.window.on-open'
+
+export function onOpen(): OnOpen {
+  try {
+    return localStorage.getItem(ON_OPEN_KEY) === 'fresh' ? 'fresh' : 'restore'
+  } catch {
+    return 'restore'
+  }
+}
+
+export function setOnOpen(v: OnOpen) {
+  try {
+    localStorage.setItem(ON_OPEN_KEY, v)
+  } catch {
+    // No storage: it restores, as before.
+  }
+}
+
 function load(): Saved | null {
+  if (onOpen() === 'fresh') return null
   try {
     const raw = localStorage.getItem(SAVE_KEY)
     return raw ? (JSON.parse(raw) as Saved) : null
@@ -362,6 +390,12 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       return () => void boxes.delete(cb)
     },
     showManage: async (tab, workspace, schedule) => {
+      const ask = {
+        tab: workspace ? 'workspaces' : (tab ?? ''),
+        workspace: workspace ?? s.workspace,
+        ...(schedule && workspace ? { schedule } : {}),
+      }
+      if (await outer.openSettings(ask)) return
       const prev = s.sheet?.kind === 'settings' ? s.sheet : null
       s.sheet = {
         kind: 'settings',
@@ -427,11 +461,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       if (workspaceOf(what.mate_id) === s.workspace) void bridge.showHuddle()
     }
     else if (what.kind === 'arrange') void bridge.arrangeBoxes()
-    else if (what.kind === 'setup') void bridge.showOnboarding()
-    else {
-      s.sheet = settingsSheet(what.tab, s.workspace)
-      publish()
-    }
+    else void bridge.showOnboarding()
   }
 
   report()

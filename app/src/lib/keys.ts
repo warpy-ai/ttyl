@@ -191,6 +191,7 @@ export const KEYS = [
   { id: 'import-send', scope: 'sheet:import', keys: ['Enter'], label: 'Import the ticked projects' },
   { id: 'import-close', scope: 'sheet:import', keys: ['Esc'], label: 'Close the sheet' },
   { id: 'manage-close', scope: 'sheet:manage', keys: ['Esc'], label: 'Close settings' },
+  { id: 'settings-close', scope: 'sheet:manage', keys: ['Mod+W'], label: 'Close the settings window' },
   { id: 'setup-close', scope: 'sheet:setup', keys: ['Esc'], label: 'Close the permissions panel, else setup' },
   { id: 'setup-page', scope: 'sheet:setup', keys: ['←', '→'], label: 'The previous or the next page' },
 

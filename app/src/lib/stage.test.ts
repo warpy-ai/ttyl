@@ -4,7 +4,7 @@ import { createStage } from './stage.ts'
 import type { ArtifactRef, MateView } from './types.ts'
 
 const mate = (id: string, workspace: number, parent?: string) => ({ id, workspace, parent }) as MateView
-const shell = { windowShows() {} } as unknown as Shell
+const shell = { windowShows() {}, openSettings: async () => false } as unknown as Shell
 const plan: ArtifactRef = { id: 'a1', title: 'Plan', kind: 'doc', version: 3 }
 
 describe("Manage's Artifacts opens one beside its mate's chat", () => {
@@ -217,9 +217,19 @@ describe('settings open on General', () => {
     await stage.bridge.showOnboarding()
     await stage.bridge.showManage()
     expect(stage.get().sheet).toMatchObject({ kind: 'settings', tab: 'general' })
-    await stage.bridge.showOnboarding()
-    stage.show({ kind: 'settings', tab: 'general' })
-    expect(stage.get().sheet).toMatchObject({ kind: 'settings', tab: 'general' })
+  })
+
+  test('in the app, in the settings window, with no sheet over the sessions', async () => {
+    const asked: unknown[] = []
+    const app = { windowShows() {}, openSettings: async (a: unknown) => (asked.push(a), true) } as unknown as Shell
+    const stage = createStage(app, () => [], null)
+    await stage.bridge.showManage('voice')
+    await stage.bridge.showManage('workspaces', 3, { mate: 'reviewer' })
+    expect(asked).toEqual([
+      { tab: 'voice', workspace: 1 },
+      { tab: 'workspaces', workspace: 3, schedule: { mate: 'reviewer' } },
+    ])
+    expect(stage.get().sheet).toBeNull()
   })
 })
 

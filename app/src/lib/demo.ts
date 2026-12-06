@@ -2544,6 +2544,7 @@ export function createDemoBridge(): Shell {
   let speechPrefs: SpeechPrefs = { ...DEFAULT_SPEECH }
   let alertPrefs: AlertPrefs = { ...DEFAULT_ALERTS }
   let openAtLogin = false
+  let menuBar = true
   const synth = typeof speechSynthesis === 'undefined' ? null : speechSynthesis
   const say = (mateId: string | null, text: string, voice: string | null) => {
     if (!synth) return
@@ -2568,6 +2569,10 @@ export function createDemoBridge(): Shell {
     setTarget: (t) => targets.emit(t),
     onTarget: (cb) => targets.on(cb),
     onShow: () => () => {},
+    openSettings: async () => false,
+    onSettings: () => () => {},
+    toMain: () => {},
+    onForward: () => () => {},
     windowShows: (ids) => void (shown = new Set(ids)),
     openFile: async () => {},
     artifactBytes: async (aid, version) => {
@@ -2673,6 +2678,10 @@ export function createDemoBridge(): Shell {
     alertTest: async () => {},
     setLanguage: async () => {},
     openAtLogin: async () => openAtLogin,
+    menuBar: async () => menuBar,
+    setMenuBar: async (on) => {
+      menuBar = on
+    },
     setOpenAtLogin: async (on) => {
       openAtLogin = on
     },

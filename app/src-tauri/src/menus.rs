@@ -315,15 +315,10 @@ pub fn handle(app: &AppHandle, id: &str) {
 }
 
 fn settings(app: &AppHandle, tab: &str) {
-    windows::show(
-        app,
-        Show::Settings {
-            tab: tab.to_owned(),
-        },
-    );
+    windows::settings(app, windows::SettingsAsk::page(tab));
 }
 
 /// Replays a shortcut in the window (lib/menuKey.ts turns it into a key press).
 fn menu_key(app: &AppHandle, accel: &str) {
-    let _: R = app.emit_to(windows::MAIN, "ttyl://menu-key", accel);
+    let _: R = app.emit_to(windows::focused_label(app), "ttyl://menu-key", accel);
 }
