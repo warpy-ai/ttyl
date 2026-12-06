@@ -1,28 +1,24 @@
 // The call's whiteboard (views/Call.tsx): a dotted board you draw on, put
-// notes on and point arrows across. Marks are kept in board fractions so a
-// resized call keeps them in place, and per workspace for as long as the app
-// runs, so leaving the board or the call and coming back finds them.
+// notes on and point arrows across, shared with the call's mates through
+// ttyld (core/call.rs). They read it with call_look, add notes and arrows
+// with call_draw and leave their cursor with call_point, each in its own
+// colour. Marks are kept in board fractions so a resized call keeps them in
+// place; ttyld keeps the board for the next call until it restarts.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Bridge } from '../lib/bridge.ts'
+import { tintVar } from '../lib/glyphs.tsx'
 import { t } from '../lib/i18n/index.ts'
-
-/** A point on the board, as fractions of its width and height. */
-interface Pt {
-  x: number
-  y: number
-}
-
-export type Mark =
-  | { id: string; kind: 'stroke'; points: Pt[] }
-  | { id: string; kind: 'arrow'; from: Pt; to: Pt }
-  | { id: string; kind: 'note'; at: Pt; text: string }
+import { label } from '../lib/store.ts'
+import type { CallMark, CallPointer, CallPt, CallShape, CallView, MateView } from '../lib/types.ts'
 
 type Tool = 'select' | 'draw' | 'note' | 'arrow'
 
 /** A pointer drag in progress: drawing a stroke or arrow, or moving a note. */
 type Drag = { kind: 'mark'; id: string } | { kind: 'move'; id: string; dx: number; dy: number } | null
 
-const boards = new Map<number, Mark[]>()
+/** Your marks as you change them, ahead of ttyld's answer; null is one you removed. */
+type Edits = Record<string, CallMark | null>
 
 /** An arrow shorter than this (in board fractions) was a click, not a drag. */
 const MIN_ARROW = 0.01
@@ -30,8 +26,20 @@ const MIN_ARROW = 0.01
 let nextId = 0
 const newId = () => `m${Date.now().toString(36)}${(nextId++).toString(36)}`
 
-export function CallBoard({ workspace }: { workspace: number }) {
-  const [marks, setMarksState] = useState<Mark[]>(() => boards.get(workspace) ?? [])
+interface Props {
+  bridge: Bridge
+  workspace: number
+  /** The board as ttyld has it. */
+  marks: CallMark[]
+  /** Where mates point on the board. */
+  pointers: CallPointer[]
+  /** The call's mates, for each one's colour and name. */
+  mates: MateView[]
+  onRoom(v: CallView): void
+}
+
+export function CallBoard({ bridge, workspace, marks, pointers, mates, onRoom }: Props) {
+  const [edits, setEdits] = useState<Edits>({})
   const [tool, setTool] = useState<Tool>('select')
   const [picked, setPicked] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
@@ -39,12 +47,27 @@ export function CallBoard({ workspace }: { workspace: number }) {
   const board = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag>(null)
 
-  const setMarks = (f: (ms: Mark[]) => Mark[]) =>
-    setMarksState((ms) => {
-      const next = f(ms)
-      boards.set(workspace, next)
-      return next
-    })
+  const shown = useMemo(() => {
+    const out = marks.flatMap((m) => (m.id in edits ? (edits[m.id] ? [edits[m.id]!] : []) : [m]))
+    for (const [id, m] of Object.entries(edits)) if (m && !marks.some((x) => x.id === id)) out.push(m)
+    return out
+  }, [marks, edits])
+  const find = (id: string) => shown.find((m) => m.id === id)
+  const edit = (id: string, f: (m: CallMark) => CallMark) => setEdits((e) => ({ ...e, [id]: f((e[id] ?? find(id))!) }))
+
+  /** Sends a mark (or its removal) to ttyld; the edit goes once ttyld answers with it. */
+  const commit = (id: string, m: CallMark | null) => {
+    setEdits((e) => ({ ...e, [id]: m }))
+    const path = `/v1/workspaces/${workspace}/call/marks/${encodeURIComponent(id)}`
+    const req = m ? bridge.api<CallView>('PUT', path, shapeOf(m)) : bridge.api<CallView>('DELETE', path)
+    const settle = () =>
+      setEdits((e) => {
+        if (e[id] !== m) return e
+        const { [id]: _, ...rest } = e
+        return rest
+      })
+    req.then((v) => (onRoom(v), settle()), settle)
+  }
 
   useEffect(() => {
     const el = board.current
@@ -54,7 +77,7 @@ export function CallBoard({ workspace }: { workspace: number }) {
     return () => ro.disconnect()
   }, [])
 
-  const at = (e: React.PointerEvent): Pt => {
+  const at = (e: React.PointerEvent): CallPt => {
     const r = board.current!.getBoundingClientRect()
     return { x: clamp((e.clientX - r.left) / r.width), y: clamp((e.clientY - r.top) / r.height) }
   }
@@ -67,38 +90,41 @@ export function CallBoard({ workspace }: { workspace: number }) {
     e.currentTarget.setPointerCapture(e.pointerId)
     const id = newId()
     if (tool === 'note') {
-      setMarks((ms) => [...ms, { id, kind: 'note', at: p, text: '' }])
+      setEdits((x) => ({ ...x, [id]: { id, kind: 'note', at: p, text: '' } }))
       setEditing(id)
       setTool('select')
       return
     }
     drag.current = { kind: 'mark', id }
-    setMarks((ms) => [...ms, tool === 'draw' ? { id, kind: 'stroke', points: [p] } : { id, kind: 'arrow', from: p, to: p }])
+    setEdits((x) => ({ ...x, [id]: tool === 'draw' ? { id, kind: 'stroke', points: [p] } : { id, kind: 'arrow', from: p, to: p } }))
   }
 
   const move = (e: React.PointerEvent) => {
     const d = drag.current
     if (!d) return
     const p = at(e)
-    setMarks((ms) =>
-      ms.map((m) => {
-        if (m.id !== d.id) return m
-        if (d.kind === 'move' && m.kind === 'note') return { ...m, at: { x: clamp(p.x - d.dx), y: clamp(p.y - d.dy) } }
-        if (m.kind === 'stroke') return { ...m, points: [...m.points, p] }
-        if (m.kind === 'arrow') return { ...m, to: p }
-        return m
-      }),
-    )
+    edit(d.id, (m) => {
+      if (d.kind === 'move' && m.kind === 'note') return { ...m, at: { x: clamp(p.x - d.dx), y: clamp(p.y - d.dy) } }
+      if (m.kind === 'stroke') return { ...m, points: [...m.points, p] }
+      if (m.kind === 'arrow') return { ...m, to: p }
+      return m
+    })
   }
 
   const up = () => {
     const d = drag.current
     drag.current = null
-    if (d?.kind !== 'mark') return
-    setMarks((ms) => ms.filter((m) => m.id !== d.id || m.kind !== 'arrow' || Math.hypot(m.to.x - m.from.x, m.to.y - m.from.y) >= MIN_ARROW))
+    if (!d) return
+    const m = edits[d.id]
+    if (!m) return
+    if (m.kind === 'arrow' && Math.hypot(m.to.x - m.from.x, m.to.y - m.from.y) < MIN_ARROW) {
+      setEdits(({ [d.id]: _, ...rest }) => rest)
+      return
+    }
+    commit(d.id, m)
   }
 
-  const grabNote = (e: React.PointerEvent, m: Extract<Mark, { kind: 'note' }>) => {
+  const grabNote = (e: React.PointerEvent, m: Extract<CallMark, { kind: 'note' }>) => {
     if (e.button !== 0 || editing === m.id) return
     e.stopPropagation()
     setPicked(m.id)
@@ -109,7 +135,7 @@ export function CallBoard({ workspace }: { workspace: number }) {
   }
 
   const remove = (id: string) => {
-    setMarks((ms) => ms.filter((m) => m.id !== id))
+    commit(id, null)
     setPicked(null)
   }
 
@@ -120,7 +146,8 @@ export function CallBoard({ workspace }: { workspace: number }) {
     remove(picked)
   }
 
-  const px = (p: Pt) => [p.x * size.w, p.y * size.h] as const
+  const mateOf = (id?: string) => (id ? mates.find((c) => c.id === id) : undefined)
+  const px = (p: CallPt) => [p.x * size.w, p.y * size.h] as const
 
   return (
     <div
@@ -143,9 +170,10 @@ export function CallBoard({ workspace }: { workspace: number }) {
             <path d="M1 1l8 4-8 4" fill="none" stroke="context-stroke" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
           </marker>
         </defs>
-        {marks.map((m) => {
+        {shown.map((m) => {
           if (m.kind === 'note') return null
           const d = m.kind === 'stroke' ? m.points.map((p, i) => `${i ? 'L' : 'M'}${px(p).join(' ')}`).join('') : `M${px(m.from).join(' ')}L${px(m.to).join(' ')}`
+          const mate = mateOf(m.by)
           const pick = (e: React.PointerEvent) => {
             if (tool !== 'select') return
             e.stopPropagation()
@@ -153,23 +181,27 @@ export function CallBoard({ workspace }: { workspace: number }) {
             board.current?.focus()
           }
           return (
-            <g key={m.id} className={picked === m.id ? 'picked' : undefined}>
+            <g key={m.id} className={`${picked === m.id ? 'picked' : ''}${mate ? ' by-mate' : ''}`} style={mate ? { stroke: tintVar(mate.slot) } : undefined}>
               <path className="hit" d={d} onPointerDown={pick} />
               <path d={d} markerEnd={m.kind === 'arrow' ? 'url(#call-board-head)' : undefined} />
             </g>
           )
         })}
       </svg>
-      {marks.map((m) =>
-        m.kind !== 'note' ? null : (
+      {shown.map((m) => {
+        if (m.kind !== 'note') return null
+        const mate = mateOf(m.by)
+        const own = !m.by
+        const look = mate ? (m.title ? ' mate titled' : ' mate') : ''
+        return (
           <div
             key={m.id}
-            className={`call-note${picked === m.id ? ' picked' : ''}`}
-            style={{ left: `${m.at.x * 100}%`, top: `${m.at.y * 100}%` }}
+            className={`call-note${look}${picked === m.id ? ' picked' : ''}`}
+            style={{ left: `${m.at.x * 100}%`, top: `${m.at.y * 100}%`, ...(mate ? { '--t': tintVar(mate.slot) } : {}) } as React.CSSProperties}
             onPointerDown={(e) => grabNote(e, m)}
-            onDoubleClick={() => setEditing(m.id)}
+            onDoubleClick={() => own && setEditing(m.id)}
           >
-            <b>{t('You')}</b>
+            <b>{m.title ?? (mate ? (mate.name ?? label(mate)) : m.by ? t('A mate') : t('You'))}</b>
             {editing === m.id ? (
               <textarea
                 autoFocus
@@ -177,10 +209,12 @@ export function CallBoard({ workspace }: { workspace: number }) {
                 value={m.text}
                 placeholder={t('Write a note…')}
                 aria-label={t('Note')}
-                onChange={(e) => setMarks((ms) => ms.map((x) => (x.id === m.id && x.kind === 'note' ? { ...x, text: e.target.value } : x)))}
+                onChange={(e) => edit(m.id, (x) => (x.kind === 'note' ? { ...x, text: e.target.value } : x))}
                 onBlur={() => {
                   setEditing(null)
-                  if (!m.text.trim()) remove(m.id)
+                  const now = find(m.id)
+                  if (now?.kind !== 'note' || !now.text.trim()) remove(m.id)
+                  else commit(m.id, now)
                 }}
                 onKeyDown={(e) => {
                   e.stopPropagation()
@@ -191,8 +225,18 @@ export function CallBoard({ workspace }: { workspace: number }) {
               <span>{m.text}</span>
             )}
           </div>
-        ),
-      )}
+        )
+      })}
+      {pointers.map((p) => {
+        const mate = mateOf(p.mate_id)
+        if (!mate) return null
+        return (
+          <span key={p.mate_id} className="call-cursor" style={{ left: `${p.at.x * 100}%`, top: `${p.at.y * 100}%`, '--t': tintVar(mate.slot) } as React.CSSProperties}>
+            {mate.name ?? label(mate)}
+            {p.label && <span className="call-cursor-at">{p.label}</span>}
+          </span>
+        )
+      })}
       <div className="call-board-tools" role="toolbar" aria-label={t('Whiteboard tools')} onPointerDown={(e) => e.stopPropagation()}>
         {tools().map(([id, name, icon]) => (
           <button key={id} type="button" className={`call-ctl${tool === id ? ' on' : ''}`} aria-label={name} title={name} aria-pressed={tool === id} onClick={() => setTool(id)}>
@@ -202,9 +246,15 @@ export function CallBoard({ workspace }: { workspace: number }) {
           </button>
         ))}
       </div>
-      {!marks.length && <p className="call-board-hint">{t('Draw, add notes or point arrows.')}</p>}
+      {!shown.length && <p className="call-board-hint">{t('Draw, add notes or point arrows. Mates in the call can too.')}</p>}
     </div>
   )
+}
+
+/** A mark as ttyld takes it: its shape, without its id or writer. */
+function shapeOf(m: CallMark): CallShape {
+  const { id: _, by: __, ...shape } = m
+  return shape as CallShape
 }
 
 const tools = (): [Tool, string, string][] => [

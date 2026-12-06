@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
 import type { CallMode } from '../lib/call.ts'
 import type { SpeechEvent } from '../lib/speech.ts'
-import type { MateView, MessageView, StreamEvent } from '../lib/types.ts'
+import type { CallView, MateView, MessageView, StreamEvent } from '../lib/types.ts'
 import type { VoiceEvent, VoiceMode } from '../lib/voice.ts'
 import { Call, TALK_HOLD_MS } from './Call.tsx'
 
@@ -33,6 +33,9 @@ function fakeShell(mode: VoiceMode, slow = false) {
   const modes: VoiceMode[] = []
   const calls: string[] = []
   const waiting: (() => void)[] = []
+  /** ttyld's call room: what the app asked of it, and the view it answers with. */
+  const requests: string[] = []
+  let room: CallView = { workspace: 2, started_at: 0, marks: [], pointers: [], feeds: [] }
   const hear = (ev: VoiceEvent) => voice.forEach((cb) => cb(ev))
   const take = (m: VoiceMode) => {
     modes.push(m)
@@ -47,7 +50,12 @@ function fakeShell(mode: VoiceMode, slow = false) {
     hideCall: async () => void calls.push('hideCall'),
     focusBar: async () => void calls.push('focusBar'),
     openBox: async (id: string) => void calls.push(`openBox:${id}`),
-    api: async () => ({ login: 'lucas' }),
+    api: async (method: string, path: string, body?: unknown) => {
+      if (!path.startsWith('/v1/workspaces/2/call')) return { login: 'lucas' }
+      requests.push(`${method} ${path} ${body ? JSON.stringify(body) : ''}`.trim())
+      if (path.includes('/lines/')) room = { ...room, saved: '/m/projects/2/calls/2026-12-06-181200.md' }
+      return room
+    },
   } as unknown as Bridge
   return {
     bridge,
@@ -56,6 +64,8 @@ function fakeShell(mode: VoiceMode, slow = false) {
     land: () => act(async () => void waiting.splice(0).forEach((f) => f())),
     voice: (ev: VoiceEvent) => act(() => hear(ev)),
     speech: (ev: SpeechEvent) => act(() => speech.forEach((cb) => cb(ev))),
+    requests,
+    room: (v: Partial<CallView>) => act(() => stream.forEach((cb) => cb({ type: 'call', call: (room = { ...room, ...v }) }))),
     message: (m: Partial<MessageView>) =>
       act(() => stream.forEach((cb) => cb({ type: 'message', message: { role: 'mate', created_at: Date.now(), ...m } as MessageView }))),
   }
@@ -177,6 +187,39 @@ describe('the call', () => {
     await act(async () => button('Whiteboard').click())
     expect(label()).toBe('Everyone')
     expect(host.querySelector('.call-board')).toBeNull()
+  })
+
+  test('the call joins its room in ttyld, which saves the transcript, and says so once it has', async () => {
+    const shell = await call()
+    expect(shell.requests[0]).toBe('POST /v1/workspaces/2/call')
+    expect(host.querySelector('.call-saved')).toBeNull()
+    shell.message({ id: 'm_1', mate_id: 'c_7', text: 'Looking at the bar now.' })
+    await act(async () => {})
+    expect(shell.requests).toContain('PUT /v1/workspaces/2/call/lines/m_1 {"mate_id":"c_7","text":"Looking at the bar now."}')
+    expect(host.querySelector('.call-saved')!.textContent).toBe('Saved to the workspace')
+  })
+
+  test("mates' notes, arrows and cursors show on the whiteboard in each one's colour", async () => {
+    const shell = await call()
+    await act(async () => button('Whiteboard').click())
+    await shell.room({
+      marks: [
+        { id: 'a', by: 'c_7', kind: 'note', at: { x: 0.4, y: 0.22 }, title: 'lib/linkables.ts', text: 'mates, PRs, issues' },
+        { id: 'b', by: 'c_12', kind: 'note', at: { x: 0.38, y: 0.56 }, text: 'Escaped labels break here.' },
+        { id: 'c', by: 'c_12', kind: 'arrow', from: { x: 0.5, y: 0.38 }, to: { x: 0.5, y: 0.56 } },
+      ],
+      pointers: [{ mate_id: 'c_4', on: 'board', at: { x: 0.3, y: 0.4 }, since: 0 }],
+    })
+    const notes = [...host.querySelectorAll<HTMLElement>('.call-note')]
+    expect(notes.map((n) => [n.className, n.querySelector('b')!.textContent])).toEqual([
+      ['call-note mate titled', 'lib/linkables.ts'],
+      ['call-note mate', 'review'],
+    ])
+    expect(notes[1]!.style.getPropertyValue('--t')).toBe('var(--tint-4)')
+    expect(host.querySelector('.call-board-ink .by-mate')).not.toBeNull()
+    const cursor = host.querySelector<HTMLElement>('.call-cursor')!
+    expect(cursor.textContent).toBe('pm')
+    expect(cursor.style.left).toBe('30%')
   })
 
   test('no screen to share, no share button', async () => {

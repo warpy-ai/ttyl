@@ -5,13 +5,15 @@
 // one at a time through the shell's speech queue. Leave (or Esc) puts the
 // boxes back, and the mic back off if the call turned it on.
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MicOff, User, UserPlus } from 'lucide-react'
 import type { Bridge } from '../lib/bridge.ts'
 import type { CallMode } from '../lib/call.ts'
+import { tintVar } from '../lib/glyphs.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
 import { label } from '../lib/store.ts'
-import type { GithubView, MateView } from '../lib/types.ts'
+import type { CallPointer, CallView, GithubView, MateView } from '../lib/types.ts'
+import { useCallRoom, useFeedFrames, useSaveLines } from '../lib/useCall.ts'
 import { meter, type VoiceMode } from '../lib/voice.ts'
 import { CallBoard } from '../components/CallBoard.tsx'
 import { Tile } from '../components/Tile.tsx'
@@ -63,6 +65,9 @@ export function Call({ bridge, mates, workspace, name, mode = 'call', style }: P
   const initial = useInitial(bridge)
   const [stage, setStage] = useState<Stage>('grid')
   const [share, setShare] = useState<MediaStream | null>(null)
+  const [cam, setCam] = useState<MediaStream | null>(null)
+  const [room, setRoomState] = useCallRoom(bridge, workspace)
+  const setRoom = useCallback((v: CallView) => setRoomState(v), [setRoomState])
   const roster = useRef(mates)
   roster.current = mates
 
@@ -147,6 +152,10 @@ export function Call({ bridge, mates, workspace, name, mode = 'call', style }: P
     setLines((ls) => [...ls, { id: `mode:${ls.length}`, mate: null, text: `@${mode}`, mode: true }])
   }, [mode])
 
+  // ttyld saves the transcript in the project's folder as it grows.
+  const saving = useMemo(() => lines.map((l) => ({ id: l.id, mateId: l.mate?.id, text: l.text })), [lines])
+  useSaveLines(bridge, workspace, saving, setRoom)
+
   const asks = mates.filter((c) => c.status === 'ask')
   const scroller = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -165,7 +174,27 @@ export function Call({ bridge, mates, workspace, name, mode = 'call', style }: P
       share.getTracks().forEach((t) => t.stop())
     }
   }, [share])
+  const surface = share?.getVideoTracks()[0]?.getSettings().displaySurface
+  const sharing = surface === 'window' ? t('a window') : surface === 'browser' ? t('a browser tab') : t('your screen')
+  useFeedFrames(bridge, workspace, 'screen', share, SCREEN_WIDTH, setRoom, sharing)
   const stopShare = () => (setShare(null), setStage('grid'))
+
+  // Your camera, on your seat and sent to the mates like the screen, until you turn it off or the call ends.
+  useEffect(() => {
+    if (!cam) return
+    const track = cam.getVideoTracks()[0]
+    const ended = () => setCam(null)
+    track?.addEventListener('ended', ended)
+    return () => {
+      track?.removeEventListener('ended', ended)
+      cam.getTracks().forEach((t) => t.stop())
+    }
+  }, [cam])
+  useFeedFrames(bridge, workspace, 'camera', cam, CAMERA_WIDTH, setRoom)
+  const toggleCam = () => {
+    if (cam) return setCam(null)
+    navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 } }, audio: false }).then(setCam, (e: Error) => setError(e.name === 'NotAllowedError' ? t('ttyl may not use the camera. Allow it in System Settings, Privacy & Security, Camera.') : e.message))
+  }
   const pickScreen = () => {
     if (stage === 'screen') return stopShare()
     if (share) return setStage('screen')
@@ -196,12 +225,12 @@ export function Call({ bridge, mates, workspace, name, mode = 'call', style }: P
           <Elapsed since={since} />
         </header>
         <div className="call-body">
-          {stage === 'whiteboard' && <CallBoard workspace={workspace} />}
-          {stage === 'screen' && share && <Screen share={share} onStop={stopShare} />}
+          {stage === 'whiteboard' && <CallBoard bridge={bridge} workspace={workspace} marks={room?.marks ?? []} pointers={room?.pointers.filter((p) => p.on === 'board') ?? []} mates={mates} onRoom={setRoom} />}
+          {stage === 'screen' && share && <Screen share={share} what={sharing} seen={room?.feeds.includes('screen') ? mates.length : null} pointers={room?.pointers.filter((p) => p.on === 'screen') ?? []} mates={mates} onStop={stopShare} />}
           {stage !== 'grid' && (
             <div className="call-strips">
               <div className={`call-strip${youTalk ? ' talking' : ''}`} data-seat="you">
-                <You initial={initial} size={28} />
+                {cam ? <Camera stream={cam} /> : <You initial={initial} size={28} />}
                 {t('You')}
               </div>
               {mates.map((c) => (
@@ -213,13 +242,14 @@ export function Call({ bridge, mates, workspace, name, mode = 'call', style }: P
             </div>
           )}
           <div className="call-seats" hidden={stage !== 'grid'}>
-            <div className={`call-seat${youTalk ? ' talking' : ''}`} data-seat="you">
+            <div className={`call-seat${youTalk ? ' talking' : ''}${cam ? ' camera' : ''}`} data-seat="you">
+              {cam && <Camera stream={cam} />}
               {youTalk && (
                 <span className="call-wave">
                   <VoiceWave level={level} />
                 </span>
               )}
-              <You initial={initial} size={64} />
+              {!cam && <You initial={initial} size={64} />}
               <span className="call-who">
                 {t('You')}
                 {youTalk && <Bars />}
@@ -259,6 +289,15 @@ export function Call({ bridge, mates, workspace, name, mode = 'call', style }: P
               <button type="button" className={`call-ctl${live ? ' on' : ''}`} aria-label={live ? t('Microphone, on') : t('Microphone, off')} title={live ? t('Microphone, on') : t('Microphone, off')} aria-pressed={live} onClick={toggleMic}>
                 <MicIcon />
               </button>
+              {canCamera() && (
+                <button type="button" className={`call-ctl${cam ? ' on' : ''}`} aria-label={cam ? t('Camera, on') : t('Camera, off')} title={cam ? t('Camera, on') : t('Camera, off')} aria-pressed={!!cam} onClick={toggleCam}>
+                  <svg viewBox="0 0 24 24" aria-hidden>
+                    <rect x="3" y="6" width="13" height="12" rx="2" />
+                    <path d="M16 10l5-3v10l-5-3" />
+                    {!cam && <path d="M3 3l18 18" />}
+                  </svg>
+                </button>
+              )}
               {canShare() && (
                 <button type="button" className={`call-ctl${stage === 'screen' ? ' pressed' : ''}`} aria-label={stage === 'screen' ? t('Stop sharing') : t('Share screen')} title={stage === 'screen' ? t('Stop sharing') : t('Share screen')} aria-pressed={stage === 'screen'} onClick={pickScreen}>
                   <svg viewBox="0 0 24 24" aria-hidden>
@@ -285,7 +324,14 @@ export function Call({ bridge, mates, workspace, name, mode = 'call', style }: P
         </div>
       </section>
       <aside className="call-transcript" aria-label={t('Transcript')}>
-        <h2>{t('Transcript')}</h2>
+        <header className="call-transcript-head">
+          <h2>{t('Transcript')}</h2>
+          {room?.saved && (
+            <span className="dim call-saved" title={room.saved}>
+              {t('Saved to the workspace')}
+            </span>
+          )}
+        </header>
         <div className="call-lines" ref={scroller} aria-live="polite">
           {lines.map((l) => (
             <Said key={l.id} line={l} initial={initial} talking={l.mate != null && talker?.kind === 'mate' && talker.id === l.mate.id && l === lastOf(lines, l.mate.id)} />
@@ -314,21 +360,75 @@ export function Call({ bridge, mates, workspace, name, mode = 'call', style }: P
 }
 
 const canShare = () => typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function'
+const canCamera = () => typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function'
 
-/** The screen you share, live, with what it is and Stop sharing. */
-function Screen({ share, onStop }: { share: MediaStream; onStop(): void }) {
-  const surface = share.getVideoTracks()[0]?.getSettings().displaySurface
-  const what = surface === 'window' ? t('a window') : surface === 'browser' ? t('a browser tab') : t('your screen')
+/** How wide the frames the mates see are: the screen's, and the camera's. */
+const SCREEN_WIDTH = 1280
+const CAMERA_WIDTH = 640
+
+function Camera({ stream }: { stream: MediaStream }) {
+  return <video className="call-cam" autoPlay muted playsInline aria-label={t('Your camera')} ref={(v) => void (v && v.srcObject !== stream && (v.srcObject = stream))} />
+}
+
+/**
+ * The screen you share, live, with what it is and Stop sharing. `seen` is
+ * how many mates get its frames, once ttyld has one; a mate's call_point
+ * shows where it points, in its colour.
+ */
+function Screen({ share, what, seen, pointers, mates, onStop }: { share: MediaStream; what: string; seen: number | null; pointers: CallPointer[]; mates: MateView[]; onStop(): void }) {
+  const video = useRef<HTMLVideoElement | null>(null)
+  const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
+  // Where the picture sits inside the video element (object-fit: contain), so a pointer lands on its spot.
+  useEffect(() => {
+    const v = video.current
+    if (!v) return
+    const fit = () => {
+      if (!v.videoWidth) return
+      const cs = getComputedStyle(v)
+      const pl = parseFloat(cs.paddingLeft), pt = parseFloat(cs.paddingTop)
+      const cw = v.clientWidth - pl - parseFloat(cs.paddingRight), ch = v.clientHeight - pt - parseFloat(cs.paddingBottom)
+      const k = Math.min(cw / v.videoWidth, ch / v.videoHeight)
+      const w = v.videoWidth * k, h = v.videoHeight * k
+      setBox({ x: v.offsetLeft + pl + (cw - w) / 2, y: v.offsetTop + pt + (ch - h) / 2, w, h })
+    }
+    const ro = new ResizeObserver(fit)
+    ro.observe(v)
+    v.addEventListener('loadedmetadata', fit)
+    v.addEventListener('resize', fit)
+    return () => (ro.disconnect(), v.removeEventListener('loadedmetadata', fit), v.removeEventListener('resize', fit))
+  }, [])
   return (
     <div className="call-screen">
       <p className="call-screen-bar">
         <span className="call-screen-dot" aria-hidden />
-        <span>{t('You are sharing {what}.', { what })}</span>
+        <span>
+          {t('You are sharing {what}.', { what })}
+          {seen != null && ` ${tn(seen, 'The mate can see it.', 'All {n} mates can see it.')}`}
+        </span>
         <button type="button" onClick={onStop}>
           {t('Stop sharing')}
         </button>
       </p>
-      <video autoPlay muted playsInline ref={(v) => void (v && v.srcObject !== share && (v.srcObject = share))} />
+      <video
+        autoPlay
+        muted
+        playsInline
+        ref={(v) => {
+          video.current = v
+          if (v && v.srcObject !== share) v.srcObject = share
+        }}
+      />
+      {box &&
+        pointers.map((p) => {
+          const mate = mates.find((c) => c.id === p.mate_id)
+          if (!mate) return null
+          const name = mate.name ?? label(mate)
+          return (
+            <span key={p.mate_id} className="call-pointing" style={{ left: box.x + p.at.x * box.w, top: box.y + p.at.y * box.h, '--t': tintVar(mate.slot) } as React.CSSProperties}>
+              {p.label ? t('{name} is pointing at {what}', { name, what: p.label }) : t('{name} is pointing here', { name })}
+            </span>
+          )
+        })}
     </div>
   )
 }
