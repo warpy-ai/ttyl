@@ -4,6 +4,11 @@
     "externalBin": ["binaries/ttyld", "binaries/ttyl", "binaries/ttyl-preview", "binaries/ttyl-worker"],
     "macOS": {
       "entitlements": "Entitlements.plist"
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "nsis/hooks.nsh"
+      }
     }
   }
 }
