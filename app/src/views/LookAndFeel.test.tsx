@@ -63,7 +63,20 @@ describe('imported themes in Look & feel', () => {
     act(() => root.render(<LookAndFeel bridge={ttyld} />))
   }
 
-  const removeButton = (name: string) => document.querySelector<HTMLButtonElement>(`.look-imported button[aria-label="Remove ${name}"]`)!
+  const removeButton = (name: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="Remove ${name}"]`)!
+  const tile = (group: string, name: string) => document.querySelector(`[role=radiogroup][aria-label="${group}"] [role=radio][aria-label="${name}"]`)
+
+  test('a theme file joins its group as a tile and is picked', async () => {
+    await open({})
+    const file = new File(['background = 282a36\nforeground = f8f8f2\npalette = 4=#bd93f9\n'], 'Dracula', { type: '' })
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    Object.defineProperty(input, 'files', { value: [file], configurable: true })
+    await act(async () => void input.dispatchEvent(new Event('change', { bubbles: true })))
+    const dracula = { id: 'dracula', name: 'Dracula', dark: { bg: '#282a36', fg: '#f8f8f2', accent: '#bd93f9' } } as Theme
+    expect(saves).toEqual([{ ...DEFAULT_APPEARANCE, theme: 'dracula', themes: [dracula] }])
+    expect(tile('Dark', 'Dracula')?.getAttribute('aria-checked')).toBe('true')
+    expect(tile('Light', 'Dracula')).toBeNull()
+  })
 
   test('removing the picked theme drops it and picks the default', async () => {
     await open({ theme: 'mine', themes: [mine, yours] })
@@ -83,10 +96,10 @@ describe('imported themes in Look & feel', () => {
     let read = false
     const file = new File(['x'.repeat(64 * 1024 + 1)], 'huge.json', { type: 'application/json' })
     file.text = () => ((read = true), Promise.resolve('{}'))
-    const input = document.querySelector<HTMLInputElement>('.look-import input[type="file"]')!
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
     Object.defineProperty(input, 'files', { value: [file], configurable: true })
     await act(async () => void input.dispatchEvent(new Event('change', { bubbles: true })))
-    expect(document.querySelector('.look-import ~ .manage-error')?.textContent).toBe('The file is over 64 KB. A theme file is a few lines of JSON.')
+    expect(document.body.textContent).toContain('The file is over 64 KB. A theme file is a few lines of JSON.')
     expect(read).toBe(false)
     expect(saves).toEqual([])
   })

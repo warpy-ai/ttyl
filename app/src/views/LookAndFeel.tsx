@@ -1,11 +1,13 @@
-// "Look & feel" in settings (docs/DESIGN.md, "Theming"): the theme, built
-// in or imported from a file, the color scheme, the panel style, the
-// density, the translucent window and the accent. Each choice paints at
-// once and is kept in ttyld.
+// "Look & feel" in settings (docs/DESIGN.md, "Theming"): how the panels
+// sit, a live preview of the painted theme, the dark and the light themes,
+// built in or imported from a file, then the scheme and the accent. Each
+// choice paints at once and is kept in ttyld.
 
 import { useRef, useState, type CSSProperties } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { canBeTranslucent, setAppearance, useAppearance, useAskedScheme, usePaintedScheme } from '../lib/appearance.ts'
+import { TINTS } from '../lib/glyphs.tsx'
+import { readThemeFile } from '../lib/theme-files.ts'
 import {
   ACCENTS,
   DEFAULT_APPEARANCE,
@@ -13,9 +15,7 @@ import {
   MAX_THEME_FILE,
   MAX_THEME_NAME,
   SCHEMES,
-  STYLES,
   ThemeRefused,
-  parseThemeFile,
   shown,
   themeOf,
   themesOf,
@@ -26,6 +26,7 @@ import {
   type Theme,
 } from '../lib/theme.ts'
 import { t } from '../lib/i18n/index.ts'
+import { Card, Page, Row, Section, Seg, Switch } from '../components/SettingsKit.tsx'
 
 /** An accent swatch's name, for VoiceOver and the tooltip. */
 export function accentName(accent: string): string {
@@ -56,7 +57,11 @@ export function optionLabel(o: Option): string {
   return labels[o]
 }
 
-/** The appearance, and a pick that paints at once and is kept in ttyld. */
+/**
+ * The appearance, and a pick that paints at once and is kept in ttyld.
+ * Picking a theme resets the accent, and a theme with both schemes
+ * switches to the one its tile shows.
+ */
 export function useLook(bridge: Bridge) {
   const a = useAppearance()
   const scheme = usePaintedScheme()
@@ -66,19 +71,14 @@ export function useLook(bridge: Bridge) {
     setError(null)
     setAppearance(bridge, { ...a, ...change }).catch((e) => setError(String((e as Error).message ?? e)))
   }
-  return { a, scheme, asked, set, error }
+  const pick = (theme: Theme, s: Scheme) => set({ theme: theme.id, accent: null, ...(shown(theme, asked).scheme === s ? {} : { scheme: s }) })
+  return { a, scheme, asked, set, pick, error }
 }
 
 type Look = ReturnType<typeof useLook>
 
-/**
- * A group of tiles per scheme, each theme in every group it has a palette
- * for: "Aa", a `@mate` chip and the accent. Picking one resets the accent,
- * and a theme with both schemes switches to the one its tile shows.
- */
-export function ThemeTiles({ look: { a, scheme, asked, set } }: { look: Look }) {
-  const pick = (theme: Theme, s: Scheme) =>
-    set({ theme: theme.id, accent: null, ...(shown(theme, asked).scheme === s ? {} : { scheme: s }) })
+/** Onboarding's tiles: a row per scheme, each theme in every row it has a palette for. */
+export function ThemeTiles({ look: { a, scheme, pick } }: { look: Look }) {
   return (
     <>
       {(['dark', 'light'] as const).map((s) => (
@@ -165,9 +165,106 @@ export function refusalText(r: Refusal): string {
   }
 }
 
+/** The painted theme on a small window: tabs, two panes and the input bar, spaced as the panel style spaces them. */
+function Preview({ seamless }: { seamless: boolean }) {
+  return (
+    <div className={`look-preview${seamless ? ' seamless' : ''}`} aria-hidden>
+      <div className="look-preview-tabs">
+        <span className="on">ttyl</span>
+        <span>lerio_front</span>
+        <span>vcai</span>
+        <span className="ask">{t('{n} needs you', { n: 1 })}</span>
+      </div>
+      <div className="look-preview-panes">
+        <div>
+          <p>
+            <b>eng</b>
+            <span className="when">{t('Done')} · 12:46</span>
+          </p>
+          <p>{t('The merge card has a method picker next to the button.')}</p>
+          <p className="mono">
+            bun test src <span className="accent">558/558</span>
+          </p>
+        </div>
+        <div>
+          <p>
+            <b>sen-eng</b>
+            <span className="ask">{t('Asks to run {command}', { command: 'git push' })}</span>
+          </p>
+          <p>{t('Both PRs are fixed and handed off for re-review.')}</p>
+          <p className="mono">$ git push origin ios-swipe-back</p>
+        </div>
+      </div>
+      <div className="look-preview-bar">
+        <span>{t('Message {name}…', { name: 'eng' })}</span>
+        <span className="caret" />
+      </div>
+    </div>
+  )
+}
+
 /**
- * Import: a theme file joins the tiles and is picked at once; a bad one is
- * refused with what is wrong. Removing the picked theme picks the default.
+ * One scheme's themes as tiles: the ground with "Aa" in the text colour, a
+ * `~/` prompt on a card with the accent as its caret, and the accent with
+ * the mates' colours. The group the window paints is the active one.
+ */
+function ThemeGroup({ look: { a, scheme, pick }, s }: { look: Look; s: Scheme }) {
+  const active = s === scheme
+  const mates = TINTS.slice(1, 6).map((x) => x[s])
+  return (
+    <Section
+      title={
+        <>
+          {optionLabel(s)}
+          {active && <span className="look-on"> · {t('Active')}</span>}
+        </>
+      }
+    >
+      <Card className="look-grid">
+        <div role="radiogroup" aria-label={optionLabel(s)}>
+          {themesOf(a.themes).map((theme) => {
+            const palette = theme[s]
+            if (!palette) return null
+            const v = tokens(palette, s)
+            const on = active && theme.id === a.theme
+            return (
+              <button
+                key={theme.id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                aria-label={theme.name}
+                className={`look-tile${on ? ' on' : ''}`}
+                onClick={() => pick(theme, s)}
+              >
+                <span className="look-tile-sample" style={{ background: v['--window-bg'] }} aria-hidden>
+                  <span className="look-tile-top">
+                    <span style={{ color: v['--text'] }}>Aa</span>
+                    <span className="look-tile-chip" style={{ background: v['--card'], color: v['--text-dim'] }}>
+                      ~/
+                      <span style={{ background: v['--accent'] }} />
+                    </span>
+                  </span>
+                  <span className="look-tile-dots">
+                    {[v['--accent'], ...mates].map((c, i) => (
+                      <span key={i} style={{ background: c }} />
+                    ))}
+                  </span>
+                </span>
+                {theme.name}
+              </button>
+            )
+          })}
+        </div>
+      </Card>
+    </Section>
+  )
+}
+
+/**
+ * Import: a Ghostty, iTerm or ttyl theme file joins its group and is picked
+ * at once; a bad one is refused with what is wrong. Removing the picked
+ * theme picks the default.
  */
 function ImportTheme({ look: { a, set } }: { look: Look }) {
   const input = useRef<HTMLInputElement>(null)
@@ -176,7 +273,7 @@ function ImportTheme({ look: { a, set } }: { look: Look }) {
     setError(null)
     try {
       if (file.size > MAX_THEME_FILE) throw new ThemeRefused({ why: 'too-big' })
-      const theme = parseThemeFile(await file.text())
+      const theme = readThemeFile(file.name, await file.text())
       set({ theme: theme.id, accent: null, themes: [...a.themes.filter((x) => x.id !== theme.id), theme] })
     } catch (e) {
       setError(e instanceof ThemeRefused ? refusalText(e.refusal) : String((e as Error).message ?? e))
@@ -185,85 +282,93 @@ function ImportTheme({ look: { a, set } }: { look: Look }) {
   const remove = (id: string) =>
     set({ themes: a.themes.filter((x) => x.id !== id), ...(a.theme === id ? { theme: DEFAULT_APPEARANCE.theme } : {}) })
   return (
-    <>
-      <div className="look-import">
-        <button className="btn" onClick={() => input.current?.click()}>
-          {t('Import theme…')}
-        </button>
-        <small className="dim">{t('A JSON file with an id, a name, and bg, fg and accent colours for light, dark or both.')}</small>
-        <input
-          ref={input}
-          type="file"
-          accept=".json,application/json"
-          hidden
-          onChange={(e) => {
-            const file = e.target.files?.[0]
-            e.target.value = ''
-            if (file) void load(file)
-          }}
-        />
-      </div>
-      {a.themes.length > 0 && (
-        <div className="look-imported">
-          <small className="dim">{t('Imported')}</small>
-          {a.themes.map((theme) => (
-            <span key={theme.id} className="look-imported-theme">
-              {theme.name}
-              <button className="icon-btn" aria-label={t('Remove {name}', { name: theme.name })} title={t('Remove')} onClick={() => remove(theme.id)}>
-                ×
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
-      {error && <div className="manage-error">{error}</div>}
-    </>
+    <Section title={t('Import')}>
+      <Card>
+        <Row
+          className="look-import"
+          title={t('Import a theme file')}
+          hint={t('Ghostty and iTerm colour files, or a ttyl theme in JSON. ttyl files it under Dark or Light by its background, next to the built-in themes.')}
+        >
+          <button type="button" className="btn" onClick={() => input.current?.click()}>
+            {t('Import…')}
+          </button>
+          <input
+            ref={input}
+            type="file"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (file) void load(file)
+            }}
+          />
+        </Row>
+        {a.themes.map((theme) => (
+          <Row key={theme.id} title={theme.name} hint={(['dark', 'light'] as const).filter((s) => theme[s]).map(optionLabel).join(' · ')}>
+            <button type="button" className="btn" aria-label={t('Remove {name}', { name: theme.name })} onClick={() => remove(theme.id)}>
+              {t('Remove')}
+            </button>
+          </Row>
+        ))}
+      </Card>
+      {error && <p className="set-error">{error}</p>}
+    </Section>
   )
 }
 
 export function LookAndFeel({ bridge }: { bridge: Bridge }) {
   const look = useLook(bridge)
   const { a, set, error } = look
-  const choice = <K extends 'scheme' | 'style' | 'density'>(key: K, title: string, options: readonly Appearance[K][]) => (
-    <section>
-      <h3>{title}</h3>
-      <div className="seg" role="radiogroup" aria-label={title}>
-        {options.map((o) => (
-          <button key={o} role="radio" aria-checked={a[key] === o} className={a[key] === o ? 'on' : ''} onClick={() => set({ [key]: o })}>
-            {optionLabel(o)}
-          </button>
-        ))}
-      </div>
-    </section>
-  )
 
   return (
-    <div className="manage-body voice-settings look">
-      <section>
-        <h3>{t('Theme')}</h3>
-        <ThemeTiles look={look} />
-        <ImportTheme look={look} />
-      </section>
-      {choice('scheme', t('Color scheme'), SCHEMES)}
-      {choice('style', t('Panel style'), STYLES)}
-      {choice('density', t('Density'), DENSITIES)}
-      {canBeTranslucent() && (
-        <section>
-          <div className="alerts-head">
-            <h3>{t('Translucent window')}</h3>
-            <label className="switch">
-              <input type="checkbox" checked={a.translucent} onChange={(e) => set({ translucent: e.target.checked })} aria-label={t('Translucent window')} />
-              <span />
-            </label>
-          </div>
-          <small className="dim">{t('The desktop shows through faintly around your panels. Panels and settings stay solid.')}</small>
-        </section>
-      )}
-      <section>
-        <h3>{t('Accent')}</h3>
-        <AccentSwatches look={look} />
-      </section>
-      {error && <div className="manage-error">{error}</div>}
-    </div>
+    <Page title={t('Look & feel')}>
+      {error && <p className="set-error">{error}</p>}
+      <Section title={t('Panels')}>
+        <Card className="look-panels">
+          <Row hint={t('How mates sit in the window.')}>
+            <Seg
+              value={a.style}
+              label={t('Panel style')}
+              options={[
+                { value: 'seamless', label: t('Seamless splits') },
+                { value: 'cards', label: t('Soft cards') },
+              ]}
+              onChange={(style) => set({ style })}
+            />
+          </Row>
+        </Card>
+      </Section>
+      <Section
+        title={
+          <>
+            {t('Preview')} · <span className="look-on look-name">{themeOf(a.theme, a.themes).name}</span>
+          </>
+        }
+      >
+        <Preview seamless={a.style === 'seamless'} />
+        <p className="set-note">{t('A theme sets the ground, surfaces, text and accent. Status colours stay the same in every theme: asks amber, errors red, working blue.')}</p>
+      </Section>
+      <ThemeGroup look={look} s="dark" />
+      <ThemeGroup look={look} s="light" />
+      <ImportTheme look={look} />
+      <Section title={t('Window')}>
+        <Card className="look-window">
+          <Row title={t('Color scheme')} hint={t('Auto follows the system.')}>
+            <Seg value={a.scheme} label={t('Color scheme')} options={SCHEMES.map((s) => ({ value: s, label: optionLabel(s) }))} onChange={(s) => set({ scheme: s })} />
+          </Row>
+          <Row title={t('Accent')} hint={t('Picking a theme brings back its own.')}>
+            <AccentSwatches look={look} />
+          </Row>
+          <Row title={t('Density')}>
+            <Seg value={a.density} label={t('Density')} options={DENSITIES.map((d) => ({ value: d, label: optionLabel(d) }))} onChange={(density) => set({ density })} />
+          </Row>
+          {canBeTranslucent() && (
+            <Row title={t('Translucent window')} hint={t('The desktop shows through faintly around your panels. Panels and settings stay solid.')}>
+              <Switch on={a.translucent} onChange={(translucent) => set({ translucent })} label={t('Translucent window')} />
+            </Row>
+          )}
+        </Card>
+      </Section>
+    </Page>
   )
 }
