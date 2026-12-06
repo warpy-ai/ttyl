@@ -287,7 +287,7 @@ const IDEMPOTENCY_CAP: usize = 1024;
 
 #[derive(Clone)]
 enum IdemValue {
-    Send(SendResult),
+    Send(Box<SendResult>),
     Upload(Attachment),
 }
 
@@ -1687,7 +1687,7 @@ impl Core {
         {
             let mut cache = self.idempotency.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(IdemValue::Send(cached)) = cache.get(scope, "send", &key, now) {
-                return Ok(cached);
+                return Ok(*cached);
             }
         }
         let out = self.send(req)?;
@@ -1696,7 +1696,7 @@ impl Core {
             scope,
             "send",
             &key,
-            IdemValue::Send(out.clone()),
+            IdemValue::Send(Box::new(out.clone())),
             Instant::now(),
         );
         Ok(out)
