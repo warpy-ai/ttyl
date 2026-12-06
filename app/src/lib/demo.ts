@@ -19,6 +19,7 @@ import { createDemoSkills } from './skills.ts'
 import type { AddCustomApp } from './custom-apps.ts'
 import { DEMO_AGENTS } from './demo-agents.ts'
 import { parseAppearance } from './theme.ts'
+import { defaultModel } from './defaults.ts'
 import { fromPath } from './attach.ts'
 import { demoIssue, demoPull } from './demo-pulls.ts'
 import { mapLine } from './docEdit.ts'
@@ -50,6 +51,7 @@ import type {
   RouteView,
   RouterPick,
   RouterView,
+  Defaults,
   UndoneRoute,
   SendMessage,
   SendResult,
@@ -1158,11 +1160,16 @@ export function createDemoBridge(): Shell {
     return n
   }
 
+  // Settings → General's defaults, for this visit.
+  let defaults: Defaults = { agent: 'claude', permission_mode: 'ask', clone_folder: null }
+
   function create(name: string | null, workspace?: number, model?: string): MateView {
     if ([...mates.values()].filter((c) => !c.parent).length >= 9) throw new Error('9 mates are open; close one first')
     const c = newMate(nextNumber(), name, 'running', 'starting')
     if (workspace) c.workspace = workspace
-    if (model) c.model = model
+    const m = model ?? defaultModel(defaults)
+    if (m) c.model = m
+    c.permission_mode = defaults.permission_mode
     c.slot = nextSlot()
     c.id = id('c')
     c.created_at = now()
@@ -2020,6 +2027,10 @@ export function createDemoBridge(): Shell {
       if (method === 'PUT') localStorage.setItem('ttyl.demo.appearance', JSON.stringify(parseAppearance(body)))
       return parseAppearance(JSON.parse(localStorage.getItem('ttyl.demo.appearance') ?? 'null')) as T
     }
+    if (res === 'defaults') {
+      if (method === 'PUT') defaults = body as Defaults
+      return { ...defaults } as T
+    }
     if (res === 'router') {
       if (method === 'PATCH') routerPick = (body as { pick: RouterPick | null }).pick
       return { pick: routerPick, auto: { agent: 'claude', model: 'haiku' }, answer_ms: { claude: 2510, gemini: 2400, antigravity: 7560 } } satisfies RouterView as T
@@ -2045,7 +2056,7 @@ export function createDemoBridge(): Shell {
     if (res === 'mates' && rid && sub === 'reopen' && method === 'POST') {
       const gone = archivedMates.find((x) => x.id === rid) ?? fail('no recently archived mate with that id')!
       archivedMates.splice(archivedMates.indexOf(gone), 1)
-      return create(gone.name, undefined, undefined) as T
+      return create(gone.name, undefined, '') as T
     }
     if (res === 'mates' && rid) {
       const c = mates.get(rid) ?? fail('no open mate')!

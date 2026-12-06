@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { KEYS, SCOPES, shownCaps, shownLabel, type KeyDef, type Scope } from '../lib/keys.ts'
 import { t, LOCALES, languageChoice, type LanguageChoice, setLanguageChoice, systemLocale } from '../lib/i18n/index.ts'
+import { NewDefaults } from './NewDefaults.tsx'
 
 const GROUPS = (Object.keys(SCOPES) as Scope[])
   .map((scope) => ({ where: SCOPES[scope].where, keys: KEYS.filter((k: KeyDef) => k.scope === scope) }))
@@ -62,6 +63,7 @@ export function General({ bridge }: { bridge: Bridge }) {
         </div>
         <small className="dim">{t('ttyld starts at login either way, so mates and routines keep running.')}</small>
       </section>
+      <NewDefaults bridge={bridge} />
       <section className="shortcuts">
         <h3>{t('Keyboard shortcuts')}</h3>
         {GROUPS.map((g) => (

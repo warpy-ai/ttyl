@@ -1054,6 +1054,15 @@ export interface WorkspaceUpdate {
 /** What a mate may do without asking you (ttyld's `PermissionMode`). */
 export type PermissionMode = 'ask' | 'accept_edits' | 'plan' | 'auto'
 
+/** What new mates and workspaces start with (GET/PUT /v1/defaults). */
+export interface Defaults {
+  /** An agent id from GET /v1/agents: `claude`, `codex`, `gemini`. */
+  agent: string
+  permission_mode: PermissionMode
+  /** Where GitHub repositories are cloned, as `<folder>/<owner>/<name>`; `null` is `~/ttyl/repos`. */
+  clone_folder: string | null
+}
+
 /** One of a mate's subagents (Claude Code's Agent tool), as ttyld keeps it.
  * Every text field comes from the model: plain text only. */
 export interface SubagentView {

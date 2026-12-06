@@ -7,7 +7,7 @@ Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu ba
 
 | Tab | What's there |
 | --- | --- |
-| **General** | Language, and every [keyboard shortcut](/docs/keyboard-shortcuts/). |
+| **General** | Language, what new mates and workspaces start with, and every [keyboard shortcut](/docs/keyboard-shortcuts/). |
 | **Workspaces** | Each [workspace](/docs/workspaces/#workspace-settings)'s name, folder, repositories, context and environment. |
 | **Skills** | [Skills and plugins](/docs/plugins/) your mates load. |
 | **Team** | The [coding team](/docs/coding-team/): repository, roles, triage routine, recent runs and an activity graph. |
@@ -29,7 +29,8 @@ Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu ba
 | Voices | Mac voices, a different one per mate |
 | Notifications | On, except when the box is visible |
 | Max open mates | 9 (helpers don't count) |
-| Permissions | Ask first |
+| Agent for new mates | Claude Code |
+| Permissions for new mates | Ask first |
 | Touch ID for Allow | Per profile, off |
 | Appearance | Follows the system |
 | Language | Same as macOS |
@@ -46,5 +47,5 @@ Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu ba
 | --- | --- |
 | `~/Library/Application Support/ttyl/` | ttyld's data: `ttyl.db`, plugins, workspace `.env` files, `ttyld.log` |
 | `~/ttyl/profiles/` | [Profiles](/docs/profiles/), committed nightly to a local git repo |
-| `~/ttyl/repos/<owner>/<name>` | Repositories cloned from GitHub |
+| `~/ttyl/repos/<owner>/<name>` | Repositories cloned from GitHub, unless **General** names another folder |
 | macOS Keychain, `ai.warpy.ttyl` | Integration tokens, your GitHub sign-in, voice provider keys |
