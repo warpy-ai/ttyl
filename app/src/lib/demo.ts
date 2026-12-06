@@ -738,7 +738,34 @@ export function createDemoBridge(): Shell {
     input_preview: 'git push origin feat/receipts',
     created_at: now() - 140_000,
   })
-  messages.get('c_demo4')!.push(msg('c_demo4', 'user', 'summarise the 40 PDFs in ~/Downloads/papers', 1_400_000))
+  const papers = msg('c_demo4', 'user', 'summarise the 40 PDFs in ~/Downloads/papers', 1_400_000)
+  messages.get('c_demo4')!.push(papers)
+  // Its plan has sub-steps, and hands the check to the research mate.
+  turns.set('c_demo4', [
+    {
+      turn: papers.id,
+      started_at: now() - 1_395_000,
+      entries: [
+        { kind: 'tool', text: 'Bash ls ~/Downloads/papers', at: now() - 1_390_000 },
+        { kind: 'tool', text: 'Read ~/Downloads/papers/01-attention.pdf', at: now() - 1_200_000 },
+      ],
+      plan: [
+        { text: 'List the papers', state: 'done', since: now() - 1_380_000 },
+        {
+          text: 'Summarise each paper',
+          state: 'running',
+          since: now() - 1_380_000,
+          steps: [
+            { text: 'Papers 1 to 20', state: 'done' },
+            { text: 'Papers 21 to 40', state: 'running' },
+            { text: 'Merge the notes into one file', state: 'todo' },
+          ],
+        },
+        { text: 'Check the summaries against the abstracts', state: 'todo', mate: 'c_demo1' },
+        { text: 'Write the digest', state: 'todo' },
+      ],
+    },
+  ])
   const deploy = msg('c_demo5', 'user', 'deploy the staging build', 3_000_000)
   messages.get('c_demo5')!.push(deploy, msg('c_demo5', 'system', 'The session ended unexpectedly.', 2_900_000))
   // The session died mid-upload: its plan shows the step that failed.
@@ -747,7 +774,10 @@ export function createDemoBridge(): Shell {
       turn: deploy.id,
       started_at: now() - 2_995_000,
       ended_at: now() - 2_900_000,
-      entries: [{ kind: 'tool', text: 'Bash bun run build:staging', at: now() - 2_990_000 }],
+      entries: [
+        { kind: 'tool', text: 'Bash bun run build:staging', at: now() - 2_990_000 },
+        { kind: 'error', text: 'upload: 403 Forbidden from the staging bucket', at: now() - 2_905_000 },
+      ],
       plan: [
         { text: 'Build the staging bundle', state: 'done', since: now() - 2_950_000 },
         { text: 'Upload it to the staging bucket', state: 'running', since: now() - 2_950_000 },

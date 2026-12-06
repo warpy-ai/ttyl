@@ -1278,6 +1278,8 @@ const ptBR: Record<string, string> = {
   'Show all of it': 'Mostrar tudo',
   // A turn's plan (components/TaskList.tsx)
   'Tasks': 'Tarefas',
+  'Answer': 'Responder',
+  'Retry': 'Tentar de novo',
   'To do': 'A fazer',
   'Skipped': 'Pulada',
   // A turn's folded groups (lib/steps.ts)

@@ -1,18 +1,18 @@
-// A turn's plan, above the mate's reply (docs/DESKTOP-REDESIGN.md, R6): the
-// steps its agent said it would take, each behind a 16 px dithered tile for
-// where it stands. Claude's todos, Codex's plan and ACP's plan entries all
-// arrive as the same items (lib/types.ts PlanItem); the three states no
-// agent sends come from the turn: waiting on you, failed and skipped. Only a
-// running row's tile animates (WorkingShimmer); the others are still CSS
-// dither. The list folds to one line, and folds by itself once every step
-// is done.
+// A turn's plan, above the mate's reply: the steps its agent said it would
+// take, each behind a 16 px dithered tile for where it stands. Claude's
+// todos, Codex's plan and ACP's plan entries all arrive as the same items
+// (lib/types.ts PlanItem); the three states no agent sends come from the
+// turn: waiting on you, failed and skipped. Only a running row's tile
+// animates (WorkingShimmer); the others are still CSS dither. The list folds
+// to one line, and folds by itself once every step is done.
 //
-// Item texts come from the agent and are plain text.
+// Item texts and notes come from the agent and are plain text.
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { WorkingShimmer } from './WorkingShimmer.tsx'
+import { Tile as MateTile } from './Tile.tsx'
 import { t } from '../lib/i18n/index.ts'
-import type { PlanItem } from '../lib/types.ts'
+import type { MateView, PlanItem } from '../lib/types.ts'
 
 export type TaskState = 'todo' | 'running' | 'ask' | 'done' | 'failed' | 'skipped'
 
@@ -24,6 +24,14 @@ export interface Task {
   state: TaskState
   /** Unix milliseconds: when the item entered its state, for a running row's timer. */
   since?: number
+  /** Seconds a done step took. */
+  seconds?: number
+  /** The question a waiting step asks, or the error a failed one hit. */
+  note?: string
+  /** The mate the step was handed to. */
+  mate?: MateView
+  /** One level of sub-steps. */
+  steps?: Task[]
 }
 
 /**
@@ -38,8 +46,40 @@ const ROW: Record<TurnPhase, Record<PlanItem['state'], TaskState>> = {
   ended: { todo: 'skipped', running: 'skipped', done: 'done' },
 }
 
-export function tasksOf(plan: PlanItem[], phase: TurnPhase): Task[] {
-  return plan.map((p) => ({ text: p.text, state: ROW[phase][p.state], since: p.since }))
+export interface TurnContext {
+  /** When the turn started: the first done step's time counts from it. */
+  started?: number
+  /** The question or error for the step that waits or failed. */
+  note?: string
+  /** Every mate, for a step that names the mate it went to. */
+  mates?: MateView[]
+  /** The helpers this mate started: one started while a step runs took that step. */
+  helpers?: MateView[]
+}
+
+/**
+ * The plan as rows. A done step took from the step done before it (or the
+ * turn's start) until it was marked done; agents mark steps one at a time,
+ * so that gap is the step's own time.
+ */
+export function tasksOf(plan: PlanItem[], phase: TurnPhase, ctx: TurnContext = {}): Task[] {
+  let mark = ctx.started
+  return plan.map((p) => {
+    const state = ROW[phase][p.state]
+    let seconds: number | undefined
+    if (p.state === 'done' && p.since != null) {
+      if (mark != null && p.since > mark) seconds = (p.since - mark) / 1000
+      mark = p.since
+    }
+    const note = state === 'ask' || state === 'failed' ? ctx.note : undefined
+    const steps = p.steps?.length ? p.steps.map((s) => ({ text: s.text, state: ROW[phase][s.state] })) : undefined
+    const mate = p.mate
+      ? ctx.mates?.find((m) => m.id === p.mate)
+      : p.state === 'running' && p.since != null
+        ? ctx.helpers?.filter((h) => h.created_at >= p.since!).at(-1)
+        : undefined
+    return { text: p.text, state, since: p.since, seconds, note, mate, steps }
+  })
 }
 
 const WORD: Record<TaskState, string> = {
@@ -88,21 +128,52 @@ function Tile({ state }: { state: TaskState }) {
   )
 }
 
-function Row({ task, now }: { task: Task; now: number }) {
-  const side =
-    task.state === 'running'
-      ? task.since
-        ? clock((now - task.since) / 1000)
-        : null
-      : task.state === 'ask' || task.state === 'failed'
-        ? WORD[task.state]
-        : null
+interface Actions {
+  onAnswer?(): void
+  onRetry?(): void
+}
+
+function Side({ task, now, actions }: { task: Task; now: number; actions: Actions }) {
+  if (task.state === 'running') return task.since ? <span className="task-side">{clock((now - task.since) / 1000)}</span> : null
+  if (task.state === 'done') return task.seconds != null && task.seconds >= 1 ? <span className="task-side">{clock(task.seconds)}</span> : null
+  if (task.state !== 'ask' && task.state !== 'failed') return null
+  const word = task.state === 'ask' ? t('Answer') : t('Retry')
+  const act = task.state === 'ask' ? actions.onAnswer : actions.onRetry
+  return act ? (
+    <button type="button" className="task-side task-act" onClick={act}>
+      {word}
+    </button>
+  ) : (
+    <span className="task-side">{word}</span>
+  )
+}
+
+function Row({ task, now, actions, sub }: { task: Task; now: number; actions: Actions; sub?: boolean }) {
   return (
-    <li className="task-row" data-state={task.state} aria-label={`${WORD[task.state]}: ${task.text}`}>
-      <Tile state={task.state} />
-      <span className="task-text">{task.text}</span>
-      {side && <span className="task-side">{side}</span>}
+    <li className={`task-row${sub ? ' sub' : ''}`} data-state={task.state} aria-label={`${WORD[task.state]}: ${task.text}`}>
+      <span className="task-mark">
+        <Tile state={task.state} />
+      </span>
+      <span className="task-text">
+        {task.text}
+        {task.note && <span className="task-note">{task.note}</span>}
+      </span>
+      {task.mate && (
+        <span className="task-mate">
+          <MateTile mate={task.mate} emoji={false} />
+          <span>{task.mate.name ?? `#${task.mate.number}`}</span>
+        </span>
+      )}
+      <Side task={task} now={now} actions={actions} />
     </li>
+  )
+}
+
+function Chevron() {
+  return (
+    <svg className="chev" width="14" height="14" viewBox="0 0 24 24" aria-hidden>
+      <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   )
 }
 
@@ -110,6 +181,8 @@ export function TaskList({
   tasks,
   ended,
   worked,
+  onAnswer,
+  onRetry,
   children,
 }: {
   tasks: Task[]
@@ -117,6 +190,10 @@ export function TaskList({
   ended?: boolean
   /** Seconds the turn took, when worth a line: the folded line then says how long it worked. */
   worked?: number | null
+  /** Takes you to what the waiting step asks. */
+  onAnswer?(): void
+  /** Runs the failed turn again. */
+  onRetry?(): void
   /** Shown under the list while it is open: a finished turn's steps. */
   children?: ReactNode
 }) {
@@ -128,16 +205,26 @@ export function TaskList({
     setWasDone(allDone)
     if (allDone) setOpen(false)
   }
-  const now = useNow(tasks.some((x) => x.state === 'running' && x.since))
+  const every = tasks.flatMap((x) => [x, ...(x.steps ?? [])])
+  const now = useNow(every.some((x) => x.state === 'running' && x.since))
   // The step that matters now: one waiting on you or failed, else the one running, else the next.
   const lead =
     tasks.find((x) => x.state === 'ask' || x.state === 'failed') ??
     tasks.find((x) => x.state === 'running') ??
     tasks.find((x) => x.state === 'todo')
-  const summary = lead ? (open ? null : lead.text) : worked != null ? t('Worked for {time}', { time: clock(worked) }) : null
+  const summary = lead
+    ? open
+      ? null
+      : lead.state === 'ask' && lead.note
+        ? lead.note
+        : lead.text
+    : worked != null
+      ? t('Worked for {time}', { time: clock(worked) })
+      : null
+  const actions = { onAnswer, onRetry }
   return (
     <>
-      <div className={`task-list${open ? ' open' : ''}`}>
+      <div className={`task-list reply-well${open ? ' open' : ''}`}>
         <button type="button" className="task-head" aria-expanded={open} onClick={() => setOpen(!open)}>
           {!open && <Tile state={lead?.state ?? (allDone ? 'done' : 'skipped')} />}
           <b>{t('Tasks')}</b>
@@ -148,15 +235,14 @@ export function TaskList({
           </span>
           {summary && <span className={`task-now${lead ? '' : ' quiet'}`}>{summary}</span>}
           <span className="task-count">{t('{n} of {total}', { n: done, total: tasks.length })}</span>
-          <svg className="chev" width="8" height="8" viewBox="0 0 8 8" aria-hidden>
-            <path d="M2.5 1.5 5.5 4l-3 2.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+          <Chevron />
         </button>
         {open && (
           <ul className="task-rows">
-            {tasks.map((x) => (
-              <Row key={x.text} task={x} now={now} />
-            ))}
+            {tasks.flatMap((x) => [
+              <Row key={x.text} task={x} now={now} actions={actions} />,
+              ...(x.steps ?? []).map((s) => <Row key={`${x.text}\n${s.text}`} task={s} now={now} actions={actions} sub />),
+            ])}
           </ul>
         )}
       </div>

@@ -612,16 +612,20 @@ button { font: inherit; color: inherit; }
 .worked-toggle.open .chev { transform: rotate(90deg); }
 .worked-toggle:hover, .worked-toggle:focus-visible { color: var(--text); }
 .worked-toggle:hover .mate-status { color: var(--text); }
+/* The well a reply's parts sit in (task list, web search): a step below
+   the panel, the same in every theme. */
+.reply-well { --under: var(--window-bg); background: var(--window-bg); border-radius: 14px; }
+:root.dark .reply-well { --under: color-mix(in srgb, var(--window-bg) 72%, #000); background: var(--under); }
 /* A turn's plan (components/TaskList.tsx), in a well above the reply. Each
    state is a 16 px tile with the mate tile's corners in its colour (`--c`):
    still dither for to do, waiting on you, failed and skipped, solid once
-   done, and the running row's sweep is a WorkingShimmer canvas. The bar in
-   the header holds one segment per step and never animates. */
+   done, and the running row's sweep is a WorkingShimmer canvas. Open, it
+   lists the steps; folded, it is one 40 px line with the step that matters. */
 .task-list {
-  display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; border-radius: 12px;
-  background: var(--code-glass); box-shadow: inset 0 0 0 0.7px var(--edge);
-  font-size: 12.5px; line-height: 20px; color: var(--text-dim);
+  display: flex; flex-direction: column; gap: 10px; padding: 12px 14px;
+  font-size: 13px; line-height: 20px; color: var(--text-dim);
 }
+.task-list:not(.open) { min-height: 40px; justify-content: center; padding: 10px 14px; }
 .task-list + .turn-steps { margin-top: 8px; }
 .task-list [data-state] { --c: var(--faint); }
 .task-list [data-state='running'] { --c: var(--tint-1); }
@@ -633,24 +637,34 @@ button { font: inherit; color: inherit; }
 }
 .task-head:focus-visible { outline: 1px solid var(--edge); outline-offset: 2px; }
 .task-head > b { flex: none; font-weight: 600; color: var(--text); }
-.task-head .chev { flex: none; opacity: .7; transition: transform .15s ease; }
-.task-list.open .task-head .chev { transform: rotate(90deg); }
+.task-head .chev { flex: none; color: var(--text-dim); transform: rotate(-90deg); transition: transform .15s ease; }
+.task-list.open .task-head .chev { transform: none; }
 .task-segs { display: flex; gap: 3px; min-width: 0; overflow: hidden; }
 .task-seg {
   position: relative; overflow: hidden; flex: 0 1 auto; width: 14px; min-width: 3px; height: 4px; border-radius: 2px;
-  background: color-mix(in srgb, var(--c) 22%, transparent);
+  background: color-mix(in srgb, var(--c) 22%, var(--under));
 }
 .task-now { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); }
 .task-now.quiet { color: var(--text-dim); }
 .task-count { margin-left: auto; flex: none; white-space: nowrap; }
-.task-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.task-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .task-row { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
-.task-row > .task-tile { margin-top: 2px; }
+.task-row.sub { padding-left: 26px; }
+.task-mark { display: flex; align-items: center; height: 20px; flex: none; }
 .task-text { min-width: 0; overflow-wrap: anywhere; }
+.task-note { display: block; font-size: 12px; font-weight: 400; color: var(--text-dim); }
+.task-note code, .task-text code { font: 12px var(--mono); }
 .task-row:is([data-state='running'], [data-state='ask']) .task-text { color: var(--text); font-weight: 500; }
 .task-row[data-state='failed'] .task-text { color: var(--text); }
 .task-row[data-state='skipped'] .task-text { color: var(--faint); text-decoration: line-through; }
+.task-mate { display: flex; align-items: center; gap: 5px; flex: none; height: 20px; font-size: 12px; color: var(--text-dim); }
+.task-mate .mate-tile { --size: 18px; margin-left: 8px; }
+.task-mate .mate-tile > span { display: none; }
 .task-side { margin-left: auto; flex: none; padding-left: 10px; font-size: 12px; white-space: nowrap; color: var(--c); }
+.task-row[data-state='done'] .task-side { color: var(--text-dim); }
+.task-act { all: unset; cursor: pointer; margin-left: auto; padding-left: 10px; font-size: 12px; color: var(--c); border-radius: 4px; }
+.task-act:hover { text-decoration: underline; }
+.task-act:focus-visible { outline: 1px solid var(--c); outline-offset: 2px; }
 .task-tile {
   position: relative; overflow: hidden; display: grid; place-items: center; flex: none; width: 16px; height: 16px;
   border-radius: 30%; color: var(--c);
@@ -670,8 +684,17 @@ button { font: inherit; color: inherit; }
 .task-tile[data-state='done'] { color: var(--solid); }
 .task-tile[data-state='skipped']::before { opacity: .45; mask-image: linear-gradient(135deg, #000, transparent 70%); }
 .task-seg::before { opacity: .45; }
-.task-seg:is([data-state='running'], [data-state='ask'], [data-state='failed'])::before { opacity: .8; }
-@media (prefers-reduced-motion: reduce) { .task-head .chev { transition: none; } }
+.task-seg:is([data-state='ask'], [data-state='failed'])::before { opacity: .8; }
+/* The running segment's dither band sweeps, like its row's tile. */
+.task-seg[data-state='running']::before {
+  opacity: 1; mask-image: linear-gradient(135deg, transparent 30%, #000 50%, transparent 70%); mask-size: 300% 300%;
+  animation: task-sweep 1.4s linear infinite;
+}
+@keyframes task-sweep { from { mask-position: 100% 100%; } to { mask-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .task-head .chev { transition: none; }
+  .task-seg[data-state='running']::before { animation: none; mask-image: none; opacity: .6; }
+}
 
 .messages {
   flex: 1;
