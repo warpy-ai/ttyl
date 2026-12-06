@@ -5,6 +5,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge, RouteMove } from '../lib/bridge.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { Glyph } from '../lib/glyphs.tsx'
+import { Tile } from '../components/Tile.tsx'
+import { useShownView } from '../lib/pane-view.ts'
 import MatrixOrb from '../components/rare/matrix-orb.tsx'
 import {
   chipped,
@@ -128,9 +130,8 @@ function Chip({ t: to, open, followUp }: { t: Target; open: MateView[]; followUp
   if (!c) return <span className="chip closed">{t('archived')}</span>
   return (
     <span className="chip">
-      <Glyph slot={c.slot} size={16} />
-      <span className="mono">#{c.number}</span>
-      {c.name}
+      <Tile mate={c} emoji={false} />
+      {c.name ?? <span className="mono">#{c.number}</span>}
       {followUp?.mateId === c.id && followUp.until > Date.now() && (
         <svg key={followUp.until} className="follow" width="12" height="12" viewBox="0 0 12 12" aria-label={t('Still listening for follow-ups')}>
           <circle cx="6" cy="6" r="4.5" style={{ animationDuration: `${followUp.until - Date.now()}ms` }} />
@@ -500,6 +501,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const settled = useMemo(() => settledRows(settledList, open), [settledList, open])
   const rows = useMemo(() => inboxRows(groups, settled, archivedList, expanded), [groups, settled, archivedList, expanded])
   const needsYou = needsYouCount(open, now)
+  const oneMate = target.length === 1 && target[0]!.kind === 'mate' ? target[0]!.id : null
+  const shownView = useShownView(oneMate)
+  const viewHint = shownView === 'terminal' ? t('The terminal takes your keys when you click into it') : shownView === 'nvim' ? t('nvim takes your keys when you click into it') : null
   const selIndex = useRef(0)
 
   function selectRow(row: InboxRow | undefined) {
@@ -2095,6 +2099,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
               {tn(needsYou, '{n} needs you', '{n} need you')} <kbd>{keyLabel('Mod+0')}</kbd>
             </button>
           )}
+          {viewHint && <span className="view-hint">{viewHint}</span>}
           {stashList.length > 0 && !inbox && (
             <button
               className="stash-count mono"

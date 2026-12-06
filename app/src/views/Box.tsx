@@ -12,6 +12,10 @@ import { HeaderMenu } from './HeaderMenu.tsx'
 import { ago, label, useArtifactComments, useArtifacts, useMessages, useSubagents, useTurns, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import { projectName } from '../lib/roster.ts'
 import { JOURNAL_TAB, JournalTab } from '../components/Journal.tsx'
+import { PanelStatus } from '../components/PanelStatus.tsx'
+import { SIM_TAB, Simulator } from '../components/Simulator.tsx'
+import { useSimulator } from '../lib/simulator.ts'
+import { isIdle } from '../lib/panel-status.ts'
 import { sessionDividers, splitWaiting, useSessions, type SessionDivider } from '../lib/sessions.ts'
 import { Switcher } from './Switcher.tsx'
 import { artifactTabId, onLatest, parseArtifactTab, reopen, type ArtifactTab } from '../lib/artifacts.ts'
@@ -19,7 +23,7 @@ import { isOpen } from '../lib/docEdit.ts'
 import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
 import { TurnSteps } from '../components/TurnSteps.tsx'
 import { TaskList, tasksOf, type TurnPhase } from '../components/TaskList.tsx'
-import { SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
+import { ARTIFACTS_TAB, SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
 import type { ApprovalView, ArtifactGrant, ArtifactRef, MateView, MessageView, RouteView, SessionView, TurnView } from '../lib/types.ts'
 import { chipped, movable, routeLine } from '../lib/routing.ts'
 import { Reply } from '../components/Reply.tsx'
@@ -29,12 +33,8 @@ import { MemoryPassCard, MemoryPassNote } from '../components/MemoryPass.tsx'
 import { openPass } from '../lib/memory-pass.ts'
 import { cardKey, latestOptions, MAX_KEYED, optionIndex, pendingAsk, typingIn } from '../lib/asks.ts'
 import { hint, keyIndex, keyLabel, matches, modDown } from '../lib/keys.ts'
-import { MateStatus } from '../components/MateStatus.tsx'
 import { AiStatus } from '../components/rare/ai-status.tsx'
 import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
-import { AgentIcon } from '../components/AgentIcon.tsx'
-import { agentOf } from '../lib/agents.ts'
-import { statusLabel } from '../lib/status.ts'
 import { githubUrl, pickRepo, repoOf, type Refs } from '../lib/refs.ts'
 import { githubRef, parsePullTab, pullTabId } from '../lib/pulls.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
@@ -90,10 +90,13 @@ export function ApprovalCard({
   name,
   keys = true,
   onDeny,
+  brief = false,
 }: {
   bridge: Bridge
   approval: ApprovalView
   name: string
+  /** Starts as one line, the command and "Review the ask", that opens to the full card. */
+  brief?: boolean
   /** Whether Mod+Enter and Mod+Backspace answer it. */
   keys?: boolean
   /** Where to say what to do instead; the input bar by default. */
@@ -101,6 +104,7 @@ export function ApprovalCard({
 }) {
   const [details, setDetails] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [review, setReview] = useState(!brief)
   const answer = async (behavior: 'allow' | 'deny') => {
     if (busy) return
     setBusy(true)
@@ -125,6 +129,16 @@ export function ApprovalCard({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
+  if (!review)
+    return (
+      <div className="card ask-block" role="alertdialog" aria-label={`${name} ${askLine(approval.tool_name)}`}>
+        {/* Plain text only: these fields come from the session and are untrusted. */}
+        <span className="ask-cmd mono">{approval.tool_name.toLowerCase() === 'bash' ? `$ ${approval.input_preview}` : `${approval.tool_name} ${approval.input_preview}`}</span>
+        <button className="ask-review" onClick={() => setReview(true)}>
+          {t('Review the ask')}
+        </button>
+      </div>
+    )
   return (
     <div className="card" role="alertdialog" aria-label={`${name} ${askLine(approval.tool_name)}`}>
       <div className="head">
@@ -617,7 +631,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const helperIds = helpers.map((h) => h.id).join(' ')
   useEffect(() => {
     const known = new Set([...subagents.map((a) => a.id), ...helpers.map((h) => h.id)])
-    const keep = (t: string) => known.has(t) || t === JOURNAL_TAB || parsePullTab(t) != null || parseArtifactTab(t) != null
+    const keep = (t: string) => known.has(t) || t === JOURNAL_TAB || t === ARTIFACTS_TAB || parsePullTab(t) != null || parseArtifactTab(t) != null
     if (subTabs.some((t) => !keep(t))) {
       const rest = subTabs.filter(keep)
       setSubTabs(rest)
@@ -631,7 +645,19 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     setSubTabs((t) => (t.includes(helperAsk.mate_id) ? t : [...t, helperAsk.mate_id]))
     setSubActive(helperAsk.mate_id)
   }, [helperAsk?.id])
+  const sim = useSimulator(bridge)
   const panelOpen = subActive != null
+  // The header's side panel button: shut, it opens on the tab you left, else the mate's artifacts.
+  const toggleSide = () => {
+    if (panelOpen) return setSubActive(null)
+    const back = subTabs.at(-1) ?? (sim ? SIM_TAB : ARTIFACTS_TAB)
+    setSubTabs((t) => (t.includes(ARTIFACTS_TAB) ? t : [ARTIFACTS_TAB, ...t]))
+    setSubActive(back)
+  }
+  // The simulator went away under its tab: the artifacts show instead.
+  useEffect(() => {
+    if (!sim && subActive === SIM_TAB) setSubActive(ARTIFACTS_TAB)
+  }, [sim, subActive])
   // Expanded over the other boxes (the app's shell says; the demo passes it).
   const zoomed = expanded
   // Attached above the input bar (Mod+Shift+F).
@@ -894,6 +920,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const rail = railSections(shown)
   const dividers = new Map(sessionDividers(messages, mate.session, sessions).map((d) => [d.at, d]))
   const currentTitle = sessions.find((s) => s.id === mate.session)?.title
+  // The header's dim line: what the current session is about, else the mate's role.
+  const taskLine = (currentTitle && currentTitle !== 'New session' ? currentTitle : null) ?? mate.role ?? null
   // A global mate works in the project of its current session: say which
   // when it isn't its own.
   const home = mate.workspace ?? 1
@@ -901,9 +929,6 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const projectOf = (s: SessionView) => (s.workspace != null && s.workspace !== home ? projectName(s.workspace, names) : null)
   const here = sessions.find((s) => s.id === mate.session)
   const away = mate.global && here ? projectOf(here) : null
-  // When the mate is neither working nor just done: the state word, amber
-  // for ask and red for error, then its note.
-  const stateMore = mate.asleep ? ` · ${t('asleep')}` : mate.status_note ? ` · ${mate.status_note}` : ''
   // Links and #N in the mate's words: helpers open in the side panel,
   // other mates in their box, the rest on GitHub.
   const parent = mate.parent ? state.mates.find((m) => m.id === mate.parent) : undefined
@@ -966,7 +991,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
 
   return (
     <div
-      className={`box glass pane${ringed ? ' focused' : ''}`}
+      className={`box glass pane${ringed ? ' focused' : ''}${isIdle(mate, lastTurn) ? ' idle' : ''}`}
       style={{ '--mate': tintVar(mate.slot) } as React.CSSProperties}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -977,8 +1002,6 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       {sessionsOpen && (
         <Switcher bridge={bridge} mate={mate} sessions={sessions} project={here?.workspace ?? home} projectOf={projectOf} onSwitched={pane.showStream} onClose={() => setSessionsOpen(false)} />
       )}
-      <div className={`box-row${dragging ? ' splitting' : ''}`} ref={row}>
-      <div className="box-main">
       <div
         className="box-header"
         onMouseDown={(e) => {
@@ -993,86 +1016,72 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       >
         {/* A running mate's tile shimmers, focused or not: the dither says "running", so the header doesn't. */}
         <Tile mate={mate} n={mate.workspace ?? 1} emoji={false} shimmer={2} />
-        <span className={`who${editingRole ? ' editing-role' : ''}`}>
-          {editing ? (
-            <input
-              autoFocus
-              className={`mono name-edit${nameError ? ' bad' : ''}`}
-              defaultValue={mate.name ?? ''}
-              maxLength={16}
-              placeholder={t('name for #{n}', { n: mate.number })}
-              aria-label={t('Rename #{n}', { n: mate.number })}
-              aria-invalid={!!nameError}
-              onFocus={(e) => e.target.select()}
-              onChange={() => setNameError(null)}
-              onKeyDown={async (e) => {
-                if (e.key === 'Escape') return stopEditing()
-                if (e.key !== 'Enter') return
-                const err = await renameMate(bridge, mate, (e.target as HTMLInputElement).value, state.mates)
-                if (err) setNameError(err)
-                else stopEditing()
-              }}
-              onBlur={() => stopEditing()}
-            />
-          ) : (
-            <span
-              className="title"
-              onDoubleClick={(e) => (e.stopPropagation(), setEditing(true))}
-              onContextMenu={(e) => (e.preventDefault(), setEditing(true))}
-              title={t('Double-click or right-click to rename (or /rename <name>)')}
+        {editing ? (
+          <input
+            autoFocus
+            className={`mono name-edit${nameError ? ' bad' : ''}`}
+            defaultValue={mate.name ?? ''}
+            maxLength={16}
+            placeholder={t('name for #{n}', { n: mate.number })}
+            aria-label={t('Rename #{n}', { n: mate.number })}
+            aria-invalid={!!nameError}
+            onFocus={(e) => e.target.select()}
+            onChange={() => setNameError(null)}
+            onKeyDown={async (e) => {
+              if (e.key === 'Escape') return stopEditing()
+              if (e.key !== 'Enter') return
+              const err = await renameMate(bridge, mate, (e.target as HTMLInputElement).value, state.mates)
+              if (err) setNameError(err)
+              else stopEditing()
+            }}
+            onBlur={() => stopEditing()}
+          />
+        ) : (
+          <span
+            className="title"
+            onDoubleClick={(e) => (e.stopPropagation(), setEditing(true))}
+            onContextMenu={(e) => (e.preventDefault(), setEditing(true))}
+            title={`${mate.role ? `${mate.role}\n` : ''}${t('Double-click or right-click to rename (or /rename <name>)')}`}
+          >
+            {mate.name ?? <span className="mono">#{mate.number}</span>}
+          </span>
+        )}
+        {editingRole ? (
+          <input
+            autoFocus
+            className={`role-edit${nameError ? ' bad' : ''}`}
+            defaultValue={mate.role ?? ''}
+            maxLength={200}
+            placeholder={t('what {name} covers', { name: label(mate) })}
+            aria-label={t("{name}'s role", { name: label(mate) })}
+            aria-invalid={!!nameError}
+            onFocus={(e) => (e.target.setSelectionRange(0, 0), (e.target.scrollLeft = 0))}
+            onChange={() => setNameError(null)}
+            onKeyDown={async (e) => {
+              if (e.key === 'Escape') return stopEditing()
+              if (e.key !== 'Enter') return
+              const role = (e.target as HTMLInputElement).value
+              await bridge.api('PATCH', `/v1/mates/${mateId}`, { role }).then(stopEditing, (err) => setNameError(String((err as Error).message ?? err)))
+            }}
+            onBlur={() => stopEditing()}
+          />
+        ) : (
+          <span className="sessions-anchor task-anchor">
+            <button
+              className={`task${sessionsOpen ? ' on' : ''}`}
+              title={`${taskLine ? `${taskLine}\n` : ''}${t('Sessions ({key}): switch to a saved one, start a new one or pick one up from the backlog', { key: keyLabel('Mod+Shift+S') })}`}
+              aria-haspopup="listbox"
+              aria-expanded={sessionsOpen}
+              // The switcher keeps the keyboard, so a click here closes it instead of reopening it.
+              onMouseDown={(e) => sessionsOpen && e.preventDefault()}
+              onClick={() => setSessionsOpen((o) => !o)}
             >
-              <AgentIcon agent={agentOf(mate.model).id} size={12} />
-              {mate.name ?? <span className="mono">#{mate.number}</span>}
-            </span>
-          )}
-          {editingRole ? (
-            <input
-              autoFocus
-              className={`role-edit${nameError ? ' bad' : ''}`}
-              defaultValue={mate.role ?? ''}
-              maxLength={200}
-              placeholder={t('what {name} covers', { name: label(mate) })}
-              aria-label={t("{name}'s role", { name: label(mate) })}
-              aria-invalid={!!nameError}
-              // The caret goes to the start, so the role reads from its beginning.
-              onFocus={(e) => (e.target.setSelectionRange(0, 0), (e.target.scrollLeft = 0))}
-              onChange={() => setNameError(null)}
-              onKeyDown={async (e) => {
-                if (e.key === 'Escape') return stopEditing()
-                if (e.key !== 'Enter') return
-                const role = (e.target as HTMLInputElement).value
-                await bridge.api('PATCH', `/v1/mates/${mateId}`, { role }).then(stopEditing, (err) => setNameError(String((err as Error).message ?? err)))
-              }}
-              onBlur={() => stopEditing()}
-            />
-          ) : (
-            mate.role && (
-              <span className="role" title={`${mate.role}\n${t('Double-click to change it')}`} onDoubleClick={(e) => (e.stopPropagation(), setEditingRole(true))}>
-                {mate.role}
-              </span>
-            )
-          )}
-        </span>
+              {taskLine ?? t('New session')}
+            </button>
+          </span>
+        )}
         <span className="box-info">
           <RoutineMark bridge={bridge} mate={mate} />
-          {nameError ? (
-            <span className="state name-error" role="alert" title={nameError}>
-              {nameError}
-            </span>
-          ) : (
-            <MateStatus
-              mate={mate}
-              turn={lastTurn}
-              className="mate-status"
-              fallback={
-                <span className="state">
-                  <span className={`state-word ${mate.status}`}>{statusLabel(mate.status)}</span>
-                  {stateMore}
-                </span>
-              }
-            />
-          )}
-          {mate.status === 'stalled' && <StalledRestart bridge={bridge} mate={mate} />}
           {mate.suggested_name && !mate.name && (
             <span style={{ display: 'flex', gap: 2 }}>
               <button
@@ -1091,14 +1100,16 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               </button>
             </span>
           )}
-          {mateKey != null && (
-            <kbd className="key box-key" title={t('{key} addresses {name} from anywhere in this project', { key: hint('mate', mateKey - 1)!, name: label(mate) })}>
-              {hint('mate', mateKey - 1)}
-            </kbd>
+          {mate.status === 'stalled' && <StalledRestart bridge={bridge} mate={mate} />}
+          {nameError ? (
+            <span className="panel-status error name-error" role="alert" title={nameError}>
+              {nameError}
+            </span>
+          ) : (
+            <PanelStatus mate={mate} approval={approval} turn={lastTurn} />
           )}
         </span>
-        {pane.tabs}
-        {/* Everything else a box can do, behind one button, so the header keeps to who and where. */}
+        {/* Everything else a box can do, behind one button that shows under the pointer, so the header keeps to who, what and where. */}
         <HeaderMenu
           open={moreOpen}
           setOpen={setMoreOpen}
@@ -1106,7 +1117,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           label={t('More')}
           title={t('More')}
           button={
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden>
+            <svg width="15" height="15" viewBox="0 0 12 12" fill="currentColor" aria-hidden>
               <circle cx="2.5" cy="6" r="1.1" />
               <circle cx="6" cy="6" r="1.1" />
               <circle cx="9.5" cy="6" r="1.1" />
@@ -1118,6 +1129,12 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               {t('Stop')} <kbd className="key">{keyLabel('Mod+.')}</kbd>
             </button>
           )}
+          <button role="menuitem" onClick={more(() => setEditing(true))}>
+            {t('Rename…')}
+          </button>
+          <button role="menuitem" onClick={more(() => setEditingRole(true))}>
+            {t('Edit role…')}
+          </button>
           <button
             role="menuitem"
             disabled={!mate.name}
@@ -1141,19 +1158,37 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           <button role="menuitem" onClick={more(() => bridge.hideBox(mateId))}>
             {t('Minimize')} <kbd className="key">{keyLabel('Mod+M')}</kbd>
           </button>
+          <button role="menuitem" onClick={more(() => bridge.hideBox(mateId))}>
+            {t('Hide box')} <kbd className="key">{keyLabel('Mod+W')}</kbd>
+          </button>
           <hr />
           <button role="menuitem" className="danger" onClick={more(archive)}>
             {t('Archive mate')} <kbd className="key">{keyLabel('Mod+Shift+W')}</kbd>
           </button>
         </HeaderMenu>
-        <button
-          className="icon-btn"
-          title={t('Hide box ({key}). {alt}-click to archive the mate ({key2}).', { key: keyLabel('Mod+W'), alt: keyLabel('Alt'), key2: keyLabel('Mod+Shift+W') })}
-          onClick={(e) => (e.altKey ? archive() : bridge.hideBox(mateId))}
-        >
-          <svg width="12" height="12" viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
-        </button>
+        <span className="box-views">
+          {pane.tabs}
+          <button
+            className={`icon-btn side-btn${panelOpen ? ' on' : ''}`}
+            aria-label={t('Side panel')}
+            aria-pressed={panelOpen}
+            title={t('Side panel ({key})', { key: keyLabel('Mod+]') })}
+            onClick={toggleSide}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <rect x="3" y="4" width="18" height="16" rx="3" />
+              <path d="M15 4v16" />
+            </svg>
+          </button>
+        </span>
+        {mateKey != null && (
+          <kbd className="box-key" title={t('{key} addresses {name} from anywhere in this project', { key: hint('mate', mateKey - 1)!, name: label(mate) })}>
+            {hint('mate', mateKey - 1)}
+          </kbd>
+        )}
       </div>
+      <div className={`box-row${dragging ? ' splitting' : ''}`} ref={row}>
+      <div className="box-main">
       {pane.body}
 
       <div className="box-stream" style={{ display: pane.stream ? 'contents' : 'none' }}>
@@ -1334,28 +1369,12 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           <MemoryPassCard bridge={bridge} pass={pass} name={name} keys={focused && !approval && merges.length === 0} />
         </div>
       )}
-      {approval && <ApprovalCard bridge={bridge} approval={approval} name={name} keys={focused} />}
+      {approval && <ApprovalCard key={approval.id} bridge={bridge} approval={approval} name={name} keys={focused} brief />}
       <SubagentStrip agents={subagents} helpers={helpers} open={subActive} onOpen={openSub} />
       </div>
       {/* The session, branch and pull requests: a quiet line at the foot, so the header keeps to who and where. */}
+      {(away || mate.branch || (mate.prs ?? []).length > 0) && (
       <div className="box-meta">
-        <span className="sessions-anchor">
-          <button
-            className={`sessions-chip${sessionsOpen ? ' on' : ''}`}
-            title={t('Sessions ({key}): switch to a saved one, start a new one or pick one up from the backlog', { key: keyLabel('Mod+Shift+S') })}
-            aria-haspopup="listbox"
-            aria-expanded={sessionsOpen}
-            // The switcher keeps the keyboard, so a click on the chip closes it instead of reopening it.
-            onMouseDown={(e) => sessionsOpen && e.preventDefault()}
-            onClick={() => setSessionsOpen((o) => !o)}
-          >
-            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden>
-              <rect x="2" y="4" width="8" height="6" rx="1.3" />
-              <path d="M3.5 2h5" />
-            </svg>
-            <span>{currentTitle ?? t('New session')}</span>
-          </button>
-        </span>
         {away && (
           <span className="away-chip" title={t("Working in {project}'s session, with its folders and memory. Its own workspace is {home}.", { project: away, home: projectName(home, names) })}>
             {t('in {project}', { project: away })}
@@ -1383,6 +1402,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           </button>
         ))}
       </div>
+      )}
       </div>
       {subActive && (
         <div
@@ -1425,8 +1445,10 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           }
           comments={comments}
           journal={<JournalTab sessions={sessions} projectOf={projectOf} />}
-          tabs={subTabs}
+          onOpenArtifact={(a) => openArtifact({ id: a.id, title: a.title, kind: a.kind, version: a.latest })}
+          tabs={sim ? [SIM_TAB, ...subTabs] : subTabs}
           active={subActive}
+          simulator={sim && <Simulator bridge={bridge} device={sim} branch={mate.branch} mates={state.mates.filter((m) => (m.workspace ?? 1) === (mate.workspace ?? 1))} />}
           onPick={setSubActive}
           onCloseTab={closeSubTab}
           onClose={() => setSubActive(null)}

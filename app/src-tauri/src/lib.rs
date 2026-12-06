@@ -12,6 +12,7 @@ mod language;
 mod menus;
 mod platform;
 mod setup;
+mod simulator;
 mod snapshot;
 mod speech;
 mod terms;
@@ -111,6 +112,9 @@ pub fn run() {
             alerts::alert_set_prefs,
             alerts::alert_test,
             language::set_language,
+            simulator::simulator_state,
+            simulator::simulator_frame,
+            simulator::simulator_act,
             open_at_login,
             set_open_at_login,
             setup::setup_status,
