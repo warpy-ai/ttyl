@@ -672,6 +672,7 @@ async fn ask_mate(client: &Client, a: Ask) -> anyhow::Result<()> {
                 steer: a.steer,
                 at_reset: false,
                 idempotency_key: None,
+                tone: None,
             },
         )
         .await?;
@@ -914,6 +915,7 @@ async fn main() -> anyhow::Result<()> {
                         steer: false,
                         at_reset: false,
                         idempotency_key: None,
+                        tone: None,
                     },
                 )
                 .await?;

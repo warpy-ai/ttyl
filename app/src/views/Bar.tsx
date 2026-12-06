@@ -27,7 +27,7 @@ import {
 import { givable, proposalKey, proposalLine, shownProposal, withProposal } from '../lib/routing.ts'
 import { Proposal } from '../components/Proposal.tsx'
 import { label, useMessages, useWorkspaceList, type DaemonState } from '../lib/store.ts'
-import { callText, type CallMode } from '../lib/call.ts'
+import { callTone, type CallMode } from '../lib/call.ts'
 import { callFrames } from '../lib/useCall.ts'
 import { inRoster, projectName, rosterCalls } from '../lib/roster.ts'
 import { keyOf, mateOnKey, projectRoster } from '../lib/project.ts'
@@ -1454,7 +1454,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       if (extras) base.text = compose(via.text, withNotes, contextMates, toIds)
       const footer = linkedFooter(via.text, linked)
       if (footer) base.text = `${base.text}\n\n${footer}`
-      base.text = callText(base.text, call)
       const hold = limitedUntil != null && atReset && !steer
       const req = {
         ...base,
@@ -1462,6 +1461,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         attachments: files.map((a) => ({ path: a.path })),
         ...(steer ? { steer: true } : {}),
         ...(hold ? { at_reset: true } : {}),
+        tone: callTone(call),
       }
       const res = await bridge.api<SendResult>('POST', '/v1/messages', req)
       if (res.created.length) setNewModel(null)

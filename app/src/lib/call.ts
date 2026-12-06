@@ -1,16 +1,15 @@
 // A call's mode (views/Call.tsx): `@call`, or `@unhinged`, where the mates
-// roast you while they answer. The tone rides on each message you send in
-// the call, so it works the same for Claude, Codex and ACP mates and ends
-// the moment the call goes back to `@call` or ends.
+// roast you while they answer. What you send in an `@unhinged` call goes
+// with that tone (`SendMessage.tone`); ttyld hands its note to each mate's
+// agent ahead of your words, the same for Claude, Codex and ACP mates, and
+// keeps your message as you wrote it. The roast ends the moment the call
+// goes back to `@call` or ends.
+
+import type { Tone } from './types.ts'
 
 export type CallMode = 'call' | 'unhinged'
 
-export const UNHINGED_NOTE =
-  '(Call tone: @unhinged. The owner switched this call to roast mode. Answer what they asked and do the work as well as ever, ' +
-  'but roast them while you do it: playful, dry and short, about how they run this project (vague asks, scope creep, PRs left open). ' +
-  'Never cruel, nothing outside the work. This holds only for messages that carry this note.)'
-
-/** The text a mate gets for what you send while call `mode` is on (null: no call). */
-export function callText(text: string, mode: CallMode | null): string {
-  return mode === 'unhinged' && text.trim() ? `${UNHINGED_NOTE}\n\n${text}` : text
+/** The tone what you send goes with while call `mode` is on (null: no call). */
+export function callTone(mode: CallMode | null): Tone | undefined {
+  return mode === 'unhinged' ? 'unhinged' : undefined
 }

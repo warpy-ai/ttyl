@@ -546,6 +546,18 @@ pub struct SendMessage {
     /// returns the first response instead of delivering a duplicate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idempotency_key: Option<String>,
+    /// The tone of the call it was sent in. Each mate's agent reads it
+    /// ahead of the text; the owner's message keeps only what they wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
+}
+
+/// A call's tone for the messages sent in it (`@unhinged`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tone {
+    /// The mates roast the owner while they answer.
+    Unhinged,
 }
 
 /// The fixed rule a client ran to address a message

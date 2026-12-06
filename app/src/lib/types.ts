@@ -318,7 +318,12 @@ export interface SendMessage {
   via?: Via
   /** With no targets: route it in this project, where ttyld finds its mate. */
   route?: number
+  /** The tone of the call it is sent in; each mate's agent reads it, your message keeps only your words. */
+  tone?: Tone
 }
+
+/** A call's tone for what you send in it (lib/call.ts). */
+export type Tone = 'unhinged'
 
 /** The fixed rule that addressed a message (docs/PROJECTS-PHASE-4.md). */
 export type Via = 'mention' | 'leading' | 'sticky' | 'box' | 'new'

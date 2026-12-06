@@ -216,3 +216,25 @@ async fn a_saved_frame_is_readable_only_by_the_owner() {
     let mode = std::fs::metadata(&paths[0]).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
 }
+
+#[tokio::test]
+async fn an_unhinged_message_carries_its_tone_to_the_agent_and_not_into_the_log() {
+    let f = fixture();
+    let eng = new(&f.core);
+    let (_conn, mut rx) = connect(&f.core, &eng.id);
+    f.core
+        .send(SendMessage {
+            tone: Some(ttyl_api::api::Tone::Unhinged),
+            ..to(&[&eng.id], "where is PR 2?")
+        })
+        .unwrap();
+    f.core.send(to(&[&eng.id], "and PR 3?")).unwrap();
+
+    let got: Vec<String> = events(&mut rx).into_iter().map(|(c, _)| c).collect();
+    assert!(got[0].starts_with("(Call tone: @unhinged."), "{}", got[0]);
+    assert!(got[0].ends_with("\n\nwhere is PR 2?"), "{}", got[0]);
+    assert_eq!(got[1], "and PR 3?");
+    let log = f.core.messages(&eng.id, None, 50).unwrap();
+    let said: Vec<&str> = log.iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(said, ["where is PR 2?", "and PR 3?"]);
+}

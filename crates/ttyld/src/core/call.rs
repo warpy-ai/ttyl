@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use base64::Engine as _;
 use ttyl_api::api::{
     CallFeed, CallFrameIn, CallFrames, CallLineIn, CallMark, CallPointer, CallPt, CallShape,
-    CallSurface, CallView, StreamEvent,
+    CallSurface, CallView, StreamEvent, Tone,
 };
 use ttyl_api::channel::{CallAction, DaemonFrame};
 
@@ -31,6 +31,26 @@ pub(crate) const FRAME_KEEP_MS: i64 = 24 * 3_600_000;
 
 #[derive(Default)]
 pub(super) struct Calls(Mutex<HashMap<u32, Room>>);
+
+/// What a mate's agent reads ahead of a message sent in an `@unhinged`
+/// call. It rides on that message only, so the roast ends with the call,
+/// and the owner's message keeps only what they wrote.
+const UNHINGED_NOTE: &str = "(Call tone: @unhinged. The owner switched this call to roast mode. \
+Answer what they asked and do the work as well as ever, but roast them while you do it: playful, \
+dry and short, about how they run this project (vague asks, scope creep, PRs left open). Never \
+cruel, nothing outside the work. This holds only for messages that carry this note.)";
+
+/// How a message's tone is stored (`messages.tone`).
+pub(super) fn tone_word(tone: Tone) -> &'static str {
+    match tone {
+        Tone::Unhinged => "unhinged",
+    }
+}
+
+/// The note a mate's agent reads ahead of a message stored with tone `word`.
+pub(super) fn tone_note(word: &str) -> Option<&'static str> {
+    (word == tone_word(Tone::Unhinged)).then_some(UNHINGED_NOTE)
+}
 
 /// Numbers mates' marks, so two drawn in the same millisecond keep apart.
 static MARK_SEQ: AtomicU64 = AtomicU64::new(0);
