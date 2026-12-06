@@ -53,10 +53,14 @@ pub async fn simulator_state() -> Option<SimDevice> {
     if !cfg!(target_os = "macos") {
         return None;
     }
-    tauri::async_runtime::spawn_blocking(|| simctl(&["list", "devices", "booted", "-j"]).ok().and_then(|out| first_booted(&out)))
-        .await
-        .ok()
-        .flatten()
+    tauri::async_runtime::spawn_blocking(|| {
+        simctl(&["list", "devices", "booted", "-j"])
+            .ok()
+            .and_then(|out| first_booted(&out))
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 fn screenshot(udid: &str, to: &std::path::Path) -> Result<(), String> {
@@ -118,7 +122,10 @@ mod tests {
             {"udid":"AAAA-1","name":"iPhone 17","state":"Shutdown"},
             {"udid":"BBBB-2","name":"iPhone 17 Pro","state":"Booted"}]}}"#;
         let d = first_booted(json).unwrap();
-        assert_eq!((d.udid.as_str(), d.name.as_str()), ("BBBB-2", "iPhone 17 Pro"));
+        assert_eq!(
+            (d.udid.as_str(), d.name.as_str()),
+            ("BBBB-2", "iPhone 17 Pro")
+        );
         assert!(first_booted(br#"{"devices":{}}"#).is_none());
     }
 
