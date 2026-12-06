@@ -91,13 +91,16 @@ export function Window({ shell, sheet }: Props) {
 
   // Mod+B: the Inbox column, every workspace's mates by what they need.
   const inbox = s.inboxColumn
+  // The clock the inbox's lines and the needs-you count read: a stalled mate
+  // comes to need you after a while, inbox open or not.
   const [now, setNow] = useState(Date.now())
+  const ticking = inbox || state.mates.some((m) => m.status === 'stalled')
   useEffect(() => {
-    if (!inbox) return
+    if (!ticking) return
     setNow(Date.now())
     const tick = setInterval(() => setNow(Date.now()), 30_000)
     return () => clearInterval(tick)
-  }, [inbox])
+  }, [ticking])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (terminalKeeps(e) || !matches(e, 'inbox-column')) return
