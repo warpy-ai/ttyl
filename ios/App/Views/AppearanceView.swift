@@ -16,7 +16,8 @@ struct AppearanceView: View {
     var body: some View {
         let a = Appearance.shown(phone: stored, mac: mac, matching: matchMac)
         let scheme: Scheme = colorScheme == .dark ? .dark : .light
-        let theme = Theme.table.theme(a.theme)
+        let table = a.table
+        let theme = table.theme(a.theme)
         List {
             Section {
                 Toggle(isOn: matching) {
@@ -43,7 +44,7 @@ struct AppearanceView: View {
             .listRowBackground(Theme.surface)
             Section("Theme") {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 14) {
-                    ForEach(Theme.table.themes) { th in
+                    ForEach(table.themes) { th in
                         ThemeTile(theme: th, scheme: scheme, on: th.id == theme.id) {
                             change { $0.theme = th.id; $0.accent = nil }
                         }
@@ -56,7 +57,7 @@ struct AppearanceView: View {
             .listRowBackground(Theme.surface)
             Section("Accent") {
                 HStack(spacing: 12) {
-                    Swatch(color: theme[scheme].accent, own: true, on: a.accent == nil, label: t("The theme's own")) {
+                    Swatch(color: theme.shown(scheme).palette.accent, own: true, on: a.accent == nil, label: t("The theme's own")) {
                         change { $0.accent = nil }
                     }
                     ForEach(Theme.table.accents, id: \.self) { c in
@@ -123,15 +124,6 @@ struct AppearanceView: View {
     ]
 }
 
-/// A theme's name from themes.json, in the phone's language.
-func themeName(_ theme: ColorTheme) -> String {
-    let names = [
-        "Warm ink": t("Warm ink"), "Cool": t("Cool"), "Ember": t("Ember"), "Moss": t("Moss"),
-        "Plum": t("Plum"), "Graphite": t("Graphite"), "Rose": t("Rose"),
-    ]
-    return names[theme.name] ?? theme.name
-}
-
 /// A theme in its own colours: its background, lines of its text, a dot of
 /// its accent. The one in use has an ink ring.
 private struct ThemeTile: View {
@@ -141,7 +133,8 @@ private struct ThemeTile: View {
     let pick: () -> Void
 
     var body: some View {
-        let v = phoneTokens(theme[scheme], scheme)
+        let (s, p) = theme.shown(scheme)
+        let v = phoneTokens(p, s)
         Button(action: pick) {
             VStack(spacing: 6) {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -162,14 +155,14 @@ private struct ThemeTile: View {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .strokeBorder(on ? Theme.text : Color(UIColor(v[.edge])), lineWidth: on ? 2 : 1)
                     }
-                Text(verbatim: themeName(theme))
+                Text(verbatim: theme.name)
                     .font(.system(size: 12, weight: on ? .semibold : .regular))
                     .foregroundStyle(on ? Theme.text : Theme.dim)
                     .lineLimit(1)
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(themeName(theme))
+        .accessibilityLabel(theme.name)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 

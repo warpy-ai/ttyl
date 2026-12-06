@@ -66,6 +66,7 @@ fn to(ids: &[&str], text: &str) -> SendMessage {
         at_reset: false,
         via: None,
         route: None,
+        idempotency_key: None,
     }
 }
 
@@ -1153,6 +1154,7 @@ async fn group_messages_carry_group_and_recipients() {
             at_reset: false,
             via: None,
             route: None,
+            idempotency_key: None,
         })
         .unwrap();
     assert_eq!(r.deliveries.len(), 2);
@@ -1237,6 +1239,7 @@ async fn names_by_target_and_unknown_names() {
             at_reset: false,
             via: None,
             route: None,
+            idempotency_key: None,
         })
         .unwrap();
     assert_eq!(r.deliveries[0].mate_id, a.id);
@@ -1254,6 +1257,7 @@ async fn names_by_target_and_unknown_names() {
         at_reset: false,
         via: None,
         route: None,
+        idempotency_key: None,
     });
     assert!(matches!(err, Err(CoreError::NotFound(_))));
 }
@@ -1274,6 +1278,7 @@ async fn no_target_starts_a_new_mate() {
             at_reset: false,
             via: None,
             route: None,
+            idempotency_key: None,
         })
         .unwrap();
     assert_eq!(r.created.len(), 1);
@@ -5641,16 +5646,18 @@ fn the_locale_is_validated_and_stored() {
 
 #[test]
 fn the_appearance_is_validated_and_kept() {
-    use ttyl_api::api::{Appearance, ColorScheme, Density, WindowStyle};
+    use ttyl_api::api::{Appearance, ColorScheme, Density, PanelStyle};
     let f = fixture();
     assert_eq!(f.core.appearance(), Appearance::default());
 
     let moss = Appearance {
         theme: "moss".into(),
         scheme: ColorScheme::Light,
-        style: WindowStyle::Glass,
+        style: PanelStyle::Seamless,
         density: Density::Compact,
         accent: Some("#3D6EF5".into()),
+        translucent: false,
+        themes: Vec::new(),
     };
     let saved = f.core.set_appearance(moss.clone()).unwrap();
     assert_eq!(saved.accent.as_deref(), Some("#3d6ef5"));
@@ -5704,6 +5711,7 @@ fn the_appearance_is_validated_and_kept() {
 
     // A body with fields left out keeps their defaults.
     let partial: Appearance = serde_json::from_str(r#"{"theme":"plum"}"#).unwrap();
+    assert!(partial.themes.is_empty());
     assert_eq!(
         partial,
         Appearance {
@@ -5711,6 +5719,73 @@ fn the_appearance_is_validated_and_kept() {
             ..Appearance::default()
         }
     );
+}
+
+#[test]
+fn imported_themes_are_validated_kept_and_sent_with_the_appearance() {
+    use ttyl_api::api::{Appearance, ImportedTheme, ThemePalette};
+    let f = fixture();
+    let palette = |bg: &str| ThemePalette {
+        bg: bg.into(),
+        fg: "#F0F0F0".into(),
+        accent: "#3d6ef5".into(),
+    };
+    let mine = ImportedTheme {
+        id: "mine".into(),
+        name: "  Mine ".into(),
+        light: None,
+        dark: Some(palette("#101010")),
+    };
+    let (_, mut rx) = f.core.subscribe();
+    let saved = f
+        .core
+        .set_appearance(Appearance {
+            theme: "mine".into(),
+            themes: vec![mine.clone()],
+            ..Appearance::default()
+        })
+        .unwrap();
+    let kept = &saved.themes[0];
+    assert_eq!(kept.name, "Mine");
+    assert_eq!(kept.dark.as_ref().unwrap().fg, "#f0f0f0");
+    assert_eq!(f.core.appearance(), saved);
+    assert!(
+        matches!(rx.try_recv(), Ok(StreamEvent::Appearance { appearance }) if appearance.themes == saved.themes),
+        "the phone hears the imported theme with the look"
+    );
+
+    let with = |t: ImportedTheme| Appearance {
+        themes: vec![t],
+        ..saved.clone()
+    };
+    for bad in [
+        with(ImportedTheme {
+            id: "Mine!".into(),
+            ..mine.clone()
+        }),
+        with(ImportedTheme {
+            name: " ".into(),
+            ..mine.clone()
+        }),
+        with(ImportedTheme {
+            dark: None,
+            ..mine.clone()
+        }),
+        with(ImportedTheme {
+            light: Some(palette("black")),
+            ..mine.clone()
+        }),
+        Appearance {
+            themes: vec![mine.clone(), mine.clone()],
+            ..saved.clone()
+        },
+    ] {
+        assert!(matches!(
+            f.core.set_appearance(bad),
+            Err(CoreError::BadRequest(_))
+        ));
+    }
+    assert_eq!(f.core.appearance(), saved, "a refused one changes nothing");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -8056,4 +8131,60 @@ async fn ttyl_app_reaches_the_desktop_app_on_the_stream() {
         }
     }
     assert_eq!(relayed, [AppAction::TalkToggle]);
+}
+
+#[tokio::test]
+async fn send_idempotency_deduplicates_within_device_scope() {
+    let f = fixture();
+    let m = new(&f.core);
+    let mut req = to(&[&m.id], "ship it");
+    req.idempotency_key = Some("k-send-1".into());
+
+    let first = f.core.send_idempotent("dev_a", req.clone()).unwrap();
+    let repeat = f.core.send_idempotent("dev_a", req.clone()).unwrap();
+    assert_eq!(first, repeat);
+    assert_eq!(f.core.messages(&m.id, None, 10).unwrap().len(), 1);
+
+    // Another paired device with the same key is a separate scope.
+    let other = f.core.send_idempotent("dev_b", req).unwrap();
+    assert_ne!(first.deliveries[0].msg_id, other.deliveries[0].msg_id);
+    assert_eq!(f.core.messages(&m.id, None, 10).unwrap().len(), 2);
+
+    // Empty or overlong keys are refused.
+    for bad in ["", &"x".repeat(129)] {
+        let mut r = to(&[&m.id], "nope");
+        r.idempotency_key = Some(bad.into());
+        assert!(matches!(
+            f.core.send_idempotent("dev_a", r),
+            Err(CoreError::BadRequest(_))
+        ));
+    }
+}
+
+#[tokio::test]
+async fn upload_idempotency_deduplicates_within_device_scope() {
+    let f = fixture();
+    let payload = base64::engine::general_purpose::STANDARD.encode(b"hello");
+    let req = ttyl_api::api::Upload {
+        name: "note.txt".into(),
+        data_b64: payload.clone(),
+        idempotency_key: Some("k-up-1".into()),
+    };
+
+    let first = f.core.upload_idempotent("dev_a", &req).unwrap();
+    let repeat = f.core.upload_idempotent("dev_a", &req).unwrap();
+    assert_eq!(first, repeat);
+
+    let other = f.core.upload_idempotent("dev_b", &req).unwrap();
+    assert_ne!(first.path, other.path);
+
+    let bad = ttyl_api::api::Upload {
+        name: "note.txt".into(),
+        data_b64: payload,
+        idempotency_key: Some(String::new()),
+    };
+    assert!(matches!(
+        f.core.upload_idempotent("dev_a", &bad),
+        Err(CoreError::BadRequest(_))
+    ));
 }

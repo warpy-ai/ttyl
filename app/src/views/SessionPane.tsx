@@ -4,7 +4,7 @@
 // never take the keyboard from you, they just show up with a dot.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Bridge } from '../lib/bridge.ts'
+import type { Bridge, PaneView } from '../lib/bridge.ts'
 import type { DaemonState } from '../lib/store.ts'
 import type { MateView, TermView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
@@ -73,6 +73,8 @@ interface Props {
   state: DaemonState
   mate: MateView
   focused: boolean
+  /** The stage's count of asks to put the keyboard on a box (stage.ts `focusAsks`). */
+  focusAsks: number
   /** Wears the focus ring: the box the input bar addresses, else the focused one. */
   ringed: boolean
   /** Its mate's Mod key in the current project, if it has one. */
@@ -83,7 +85,7 @@ interface Props {
   focusMode: boolean
 }
 
-export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, expanded, focusMode }: Props) {
+export function SessionPane({ bridge, state, mate, focused, focusAsks, ringed, mateKey, expanded, focusMode }: Props) {
   const listed = useTerms(bridge, mate.id)
   const terms = listed ?? NO_TERMS
   const [tab, setTab] = useState<SessionTab>('stream')
@@ -109,14 +111,41 @@ export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, exp
     if (tab !== 'stream' && !terms.some((x) => x.id === tab)) setTab('stream')
   }, [terms, tab])
 
+  // False after `/view` from the input bar, which keeps the keyboard: the
+  // terminal it shows doesn't take it until you pick a tab or focus the box,
+  // even the box already focused.
+  const [takesKeys, setTakesKeys] = useState(true)
+  useEffect(() => setTakesKeys(true), [focused, focusAsks])
+
   const pick = (id: SessionTab) => {
     setTab(id)
+    setTakesKeys(true)
     if (fresh.has(id)) setFresh((f) => new Set([...f].filter((x) => x !== id)))
   }
   const open = async (kind: 'shell' | 'run' | 'nvim', command?: string) => {
+    setTakesKeys(true)
     await bridge.api('POST', `/v1/mates/${mate.id}/terms`, { kind, ...(command ? { command } : {}) }).catch(() => {})
   }
   const closeTab = (id: string) => void bridge.api('DELETE', `/v1/terms/${id}`).catch(() => {})
+
+  // Mod+K's panel views. An ask waits until the terminals are listed, so
+  // "Show terminal" finds a shell that is already open instead of opening one.
+  useEffect(() => {
+    if (!listed) return
+    const show = (view: PaneView) => {
+      if (view === 'stream') return pick('stream')
+      if (view === 'new-terminal') return void open('shell')
+      if (view === 'nvim') return void open('nvim')
+      const current = terms.find((x) => x.id === tab)
+      const shell = current?.kind === 'shell' ? current : [...terms].reverse().find((x) => x.kind === 'shell')
+      if (shell) pick(shell.id)
+      else void open('shell')
+    }
+    return bridge.onAskView(mate.id, (view, keep) => {
+      show(view)
+      if (keep) setTakesKeys(false)
+    })
+  })
 
   // Mod+T a terminal, ⌃Tab / ⌃⇧Tab walk the tabs, Mod+Shift+W on a terminal closes it.
   const order = useMemo(() => ['stream', ...terms.map((x) => x.id)], [terms])
@@ -238,7 +267,7 @@ export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, exp
     terms.length === 0 ? null : (
       <div className="session-body" style={{ display: tab === 'stream' ? 'none' : undefined }}>
         {terms.map((x) => (
-          <TerminalView key={x.id} bridge={bridge} term={x} visible={tab === x.id} focus={focused} />
+          <TerminalView key={x.id} bridge={bridge} term={x} visible={tab === x.id} focus={focused && takesKeys} />
         ))}
       </div>
     )

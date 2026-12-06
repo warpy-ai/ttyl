@@ -2,6 +2,7 @@
 // from any ttyl window (docs/DESIGN.md, "Command palette"). Slash commands
 // come from the same registry as the input bar's / menu.
 
+import type { PaneView } from './bridge.ts'
 import type { SlashCommand } from './commands.ts'
 import { hint } from './keys.ts'
 import { keyOf, projectRoster } from './project.ts'
@@ -41,9 +42,13 @@ export interface PaletteHooks {
   switchWorkspace(n: number): void
   newWorkspace(): void
   workspaceSettings(n: number): void
+  /** The Inbox column on the window's left, open or closed. */
+  inboxColumn(): void
   arrange(): void
   minimizeAll(): void
   cycle(): void
+  /** The mate's box with this view in its panel. */
+  view(mate: MateView, view: PaneView): void
   /** A settings tab; `router` is the router's model (docs/PROJECTS-PHASE-4.md, 4.4). */
   settings(tab: SettingsTab | 'router'): void
   /** Setup, as on the first run. */
@@ -167,6 +172,8 @@ export function paletteActions(
     lastRoute?: string | null
     /** Proposed mates waiting for you that the bar's card isn't showing. */
     proposals?: number
+    /** The box with the focus ring: the panel views act on it. */
+    panel?: MateView
   },
   h: PaletteHooks,
 ): PaletteAction[] {
@@ -186,6 +193,8 @@ export function paletteActions(
     const key = keyOf(keyed, m.id)
     out.push({ id: `talk:${m.id}`, group: 'Mates', label: t('Talk to {name}', { name }), hint: statusLabel(m.status), keys: key ? hint('mate', key - 1) : undefined, run: () => h.talkTo(m) })
   }
+  // Before the stack, so that "inbox" then ⏎ opens the column.
+  out.push({ id: 'inbox-column', group: 'Mates', label: t('Inbox column'), hint: t('every workspace’s mates, by what they need'), keys: hint('inbox-column'), run: h.inboxColumn })
   out.push({ id: 'inbox', group: 'Mates', label: t('Inbox'), hint: t('what needs you, working, later, settled'), keys: hint('inbox'), run: h.inbox })
   out.push({ id: 'new-mate', group: 'Mates', label: t('New mate'), hint: t('ask a new mate anything'), run: h.newMate })
   if (mates.length > 1) out.push({ id: 'all', group: 'Mates', label: t('Message every mate'), run: h.everyMate })
@@ -223,6 +232,14 @@ export function paletteActions(
   out.push({ id: 'arrange', group: 'Windows', label: t('Arrange boxes'), keys: hint('arrange'), run: h.arrange })
   out.push({ id: 'minimize-all', group: 'Windows', label: t('Minimize all boxes'), hint: t('press again to bring them back'), keys: hint('minimize-all'), run: h.minimizeAll })
   out.push({ id: 'cycle', group: 'Windows', label: t('Next box'), keys: hint('cycle'), run: h.cycle })
+  const p = o.panel
+  if (p) {
+    const name = label(p)
+    out.push({ id: 'show-stream', group: 'Windows', label: t('Show stream'), hint: name, run: () => h.view(p, 'stream') })
+    out.push({ id: 'show-terminal', group: 'Windows', label: t('Show terminal'), hint: name, run: () => h.view(p, 'terminal') })
+    out.push({ id: 'new-terminal', group: 'Windows', label: t('New terminal'), hint: name, keys: hint('box-terminal'), run: () => h.view(p, 'new-terminal') })
+    out.push({ id: 'open-nvim', group: 'Windows', label: t('Open Neovim'), hint: name, run: () => h.view(p, 'nvim') })
+  }
   out.push({ id: 'setup', group: 'Settings', label: t('Set up ttyl'), hint: t('the first-run steps again'), run: h.setup })
   out.push({ id: 'router', group: 'Settings', label: t('Router model…'), hint: t('which agent picks the mate for a message with no target'), run: () => h.settings('router') })
   for (const tab of SETTINGS_TABS) out.push({ id: `settings:${tab}`, group: 'Settings', label: t('Settings: {tab}', { tab: tabLabel(tab) }), run: () => h.settings(tab) })

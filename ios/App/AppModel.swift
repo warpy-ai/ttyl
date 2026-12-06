@@ -357,10 +357,26 @@ final class AppModel: ObservableObject {
     }
 
     /// What the stream doesn't carry on connect: workspace names, usage,
-    /// and the conversation on screen.
+    /// and the conversation and running turn on screen.
     private func refreshExtras() {
         guard let client else { return }
+        let viewed = viewing
+        if let id = viewed {
+            board.beginLoad(of: id)
+            board.beginLoadTurns(of: id)
+        }
         Task {
+            if let id = viewed {
+                async let fetchedTurns: [Turn]? = try? await client.turns(of: id)
+                async let fetchedMessages: [Message]? = try? await client.messages(of: id)
+                if let ts = await fetchedTurns {
+                    board.load(turns: ts, for: id)
+                } else {
+                    board.cancelLoadTurns(of: id)
+                }
+                if let ms = await fetchedMessages { board.load(messages: ms, for: id) }
+                await loadArtifacts(of: id)
+            }
             if let ws = try? await client.workspaces() {
                 board.workspaces = Dictionary(ws.map { ($0.n, $0) }, uniquingKeysWith: { _, b in b })
             }
@@ -369,11 +385,6 @@ final class AppModel: ObservableObject {
             if let p = try? await client.proposals() { board.proposals = p }
             if let a = try? await client.appearance() { heard(a, from: client) }
             await loadAgents()
-            if let id = viewing {
-                board.beginLoad(of: id)
-                if let ms = try? await client.messages(of: id) { board.load(messages: ms, for: id) }
-            }
-            if let id = viewing { await loadArtifacts(of: id) }
         }
     }
 
@@ -400,16 +411,25 @@ final class AppModel: ObservableObject {
     func open(_ mateId: String) {
         viewing = mateId
         guard let client else { return }
+        board.beginLoad(of: mateId)
+        board.beginLoadTurns(of: mateId)
         Task {
             do {
-                board.beginLoad(of: mateId)
-                let ms = try await client.messages(of: mateId)
+                async let fetchedMessages = client.messages(of: mateId)
+                async let fetchedTurns: [Turn]? = try? await client.turns(of: mateId)
+                let ms = try await fetchedMessages
                 board.load(messages: ms, for: mateId)
+                if let ts = await fetchedTurns {
+                    board.load(turns: ts, for: mateId)
+                } else {
+                    board.cancelLoadTurns(of: mateId)
+                }
                 await loadArtifacts(of: mateId)
                 if (board.mates[mateId]?.unread ?? 0) > 0 || board.mates[mateId]?.back == true {
                     try await client.patch(mateId, PatchMate(read: true))
                 }
             } catch {
+                board.cancelLoadTurns(of: mateId)
                 show(error)
             }
         }

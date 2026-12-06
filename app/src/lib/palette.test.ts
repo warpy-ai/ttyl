@@ -30,7 +30,7 @@ function build(calls: string[] = [], lastRoute?: string) {
 describe('command palette', () => {
   test('lists mates in order, then workspaces, windows, settings and commands', () => {
     const labels = build().map((a) => a.label)
-    expect(labels.slice(0, 5)).toEqual(['Talk to #1 research', 'Talk to #2 code', 'Inbox', 'New mate', 'Message every mate'])
+    expect(labels.slice(0, 6)).toEqual(['Talk to #1 research', 'Talk to #2 code', 'Inbox column', 'Inbox', 'New mate', 'Message every mate'])
     // Only a running mate can be stopped.
     expect(labels).toContain('Stop #2 code')
     expect(labels).not.toContain('Stop #1 research')
@@ -83,6 +83,35 @@ describe('command palette', () => {
     expect(all.find((a) => a.id === 'arrange')?.keys).toBe('⌥⌘A')
     minimize?.run()
     expect(calls).toEqual(['minimizeAll'])
+  })
+
+  test('"inbox" then ⏎ opens the Inbox column, ⌘B', () => {
+    const calls: string[] = []
+    const first = matchPalette(build(calls), 'inbox')[0]!
+    expect([first.label, first.keys]).toEqual(['Inbox column', '⌘B'])
+    first.run()
+    expect(calls).toEqual(['inboxColumn'])
+  })
+
+  test("the panel views act on the box with the focus ring, and only with one", () => {
+    const calls: string[] = []
+    const hooks = new Proxy({} as PaletteHooks, {
+      get: (_t, key) => (m: MateView, view: string) => calls.push(`${String(key)} ${m.id} ${view}`),
+    })
+    const code = mate(2, 'code', 'running')
+    const rows = (panel?: MateView) => paletteActions({ mates: [code], workspaces: [1], active: 1, commands: [], panel }, hooks)
+    const views = (all: ReturnType<typeof rows>) => all.filter((a) => ['show-stream', 'show-terminal', 'new-terminal', 'open-nvim'].includes(a.id))
+    expect(views(rows())).toEqual([])
+    const all = rows(code)
+    expect(views(all).map((a) => [a.label, a.hint, a.keys])).toEqual([
+      ['Show stream', '#2 code', undefined],
+      ['Show terminal', '#2 code', undefined],
+      ['New terminal', '#2 code', '⌘T'],
+      ['Open Neovim', '#2 code', undefined],
+    ])
+    matchPalette(all, 'terminal')[0]!.run()
+    for (const a of views(all)) a.run()
+    expect(calls).toEqual(['view c_2 terminal', 'view c_2 stream', 'view c_2 terminal', 'view c_2 new-terminal', 'view c_2 nvim'])
   })
 
   test('every word must match; label starts rank first', () => {

@@ -157,6 +157,7 @@ button { font: inherit; color: inherit; }
 /* A status outline (components/StatusOutline.tsx): its host's rounded
    border, 2.5 px outside it. */
 .status-outline { position: absolute; left: -2.5px; top: -2.5px; pointer-events: none; overflow: visible; fill: none; stroke-width: 1.5; }
+.status-outline.inside { left: 0; top: 0; z-index: 5; }
 .ring-ask { animation: breathe 1.2s ease-in-out infinite alternate; }
 
 /* A tab's hover card (views/TabCard.tsx), dropped under its tab. */
@@ -445,7 +446,7 @@ button { font: inherit; color: inherit; }
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 8px 0 12px;
+  padding: 0 var(--pane-x);
 }
 .box-header > svg { flex: none; }
 .box-header .title { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -677,7 +678,7 @@ button { font: inherit; color: inherit; }
   overflow-y: auto;
   /* The rail down the right edge replaces the scrollbar. */
   scrollbar-width: none;
-  padding: 8px 14px 12px;
+  padding: 8px var(--pane-x) 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -999,6 +1000,15 @@ button { font: inherit; color: inherit; }
 /* Look & feel tab (docs/DESIGN.md "Theming"): theme tiles, then swatches. */
 .look .seg { align-self: flex-start; }
 .look-themes { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 6px; }
+.look .look-themes { flex-wrap: wrap; }
+.look-import { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.look-import .btn { flex: none; }
+.look-imported { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.look-imported-theme {
+  display: inline-flex; align-items: center; gap: 2px; height: 26px; padding: 0 1px 0 8px;
+  border-radius: 7px; background: var(--fill-soft); font-size: 12px;
+}
+.look-group h4 { margin: 6px 2px 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
 .look-theme {
   flex: none; display: flex; flex-direction: column; gap: 6px; align-items: center;
   border: 0; background: none; padding: 0; font-size: 12px; color: var(--text-dim);
@@ -1357,13 +1367,9 @@ button { font: inherit; color: inherit; }
 .mwin[data-v='auto'] { background: linear-gradient(110deg, #fbfbfc 0 48%, #141518 48%); }
 .mwin .tl { grid-column: 1 / -1; width: 4px; height: 4px; border-radius: 50%; background: #ff5f57; box-shadow: 6px 0 #febc2e, 12px 0 #28c840; }
 .mwin i:not(.tl) { border-radius: 3px; background: rgb(128 128 128 / 0.28); }
-.circ {
-  position: absolute; left: 50%; top: 50%; z-index: 1; width: 38px; height: 38px; margin: -19px; border-radius: 50%;
-  background: #111216; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
-}
-.circ[data-v='glass'] {
-  background: rgb(20 22 30 / 0.3); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35), inset 0 6px 10px rgb(255 255 255 / 0.12);
+.panes-thumb {
+  position: absolute; left: 50%; top: 50%; z-index: 1; width: 40px; height: 40px; margin: -20px;
+  fill: #111216; stroke: rgb(255 255 255 / 0.85); stroke-width: 1.4; filter: drop-shadow(0 3px 6px rgb(0 0 0 / 0.35));
 }
 .lay {
   position: absolute; inset: 10px 16px; z-index: 1; padding: 6px; border-radius: 6px; background: #141518;
@@ -1594,12 +1600,12 @@ button { font: inherit; color: inherit; }
 
 /* The Team tab's activity graph (Rare UI's GitHub activity). */
 .team-activity { flex: none; background: var(--fill-soft); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--edge); }
-.box-body:has(.box-rail) > .messages { padding-right: 16px; }
 
 /* ---- tiling -------------------------------------------------------- */
 
-/* A box another is being dragged over: dropping swaps the two. */
-.tile-drop > .box {
+/* A box another is being dragged over: dropping swaps the two. The ring
+   outranks the pane's own, focused or seamless. */
+.tile.tile-drop > .box.pane {
   box-shadow: inset 0 0 0 2px var(--text-dim), var(--shadow);
 }
 .tile-drop > .box::after {
@@ -2416,7 +2422,9 @@ button.route-chip:hover span { text-decoration: underline; }
 /* ---- the one window (views/Window.tsx) ----------------------------- */
 
 body { background: var(--window-bg); }
-.window { position: relative; height: 100%; overflow: hidden; }
+/* The desktop shows through the ground, under the Mac's vibrancy. Panels, the inbox column and sheets paint over it solid. */
+:root.translucent body { background: color-mix(in srgb, var(--window-bg) 98%, transparent); }
+.window { position: relative; height: 100%; overflow: hidden; --pane-x: 20px; }
 .window-title { position: absolute; left: 0; right: 0; top: 0; height: 44px; display: flex; align-items: center; gap: 8px; padding-right: 16px; user-select: none; -webkit-user-select: none; z-index: 8; }
 .window-lights { width: 76px; height: 100%; flex: none; }
 .window-sidebar-btn { flex: none; margin-right: 4px; }
@@ -2526,12 +2534,22 @@ body { background: var(--window-bg); }
 .box.pane .hairline { display: none; }
 .box.pane .box-header { height: 40px; }
 .box.pane:not(.focused):not(:hover) .box-header > .icon-btn { display: none; }
+/* Seamless splits (`data-style`, theme.ts STYLES): the boxes meet edge to
+   edge with no radius and no ring, and the 1 px gap between them is the
+   line. The focused box keeps its mate's tint. A splitter is grabbable a
+   few px past its line. */
+[data-style='seamless'] .window .tile, [data-style='seamless'] .box.pane { border-radius: 0; }
+[data-style='seamless'] .box.pane { box-shadow: none; }
+[data-style='seamless'] .tile-split { background: var(--edge); }
+[data-style='seamless'] .tile-split::after { content: ''; position: absolute; inset: 0 -3px; }
+[data-style='seamless'] .tile-split.row::after { inset: -3px 0; }
+[data-style='seamless'] .window-inbox { border-radius: 0; box-shadow: 1px 0 0 var(--edge); }
 /* A narrow box (three columns at 1440 pt, down to the 320 pt minimum): the
    header tightens, so the mode symbols and the buttons still leave the
    name room. */
 .box-main { container: box / inline-size; }
 @container box (max-width: 480px) {
-  .box-header { gap: 4px; padding: 0 6px 0 10px; }
+  .box-header { gap: 4px; padding-right: 6px; }
   .box-header > .icon-btn { width: 22px; }
 }
 /* Near the minimum, the agent icon steps aside. */
@@ -2542,7 +2560,7 @@ body { background: var(--window-bg); }
 .tab-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--link); display: inline-block; }
 .tab-dot.ask { background: var(--ask); }
 .session-body { flex: 1; min-height: 0; display: flex; position: relative; }
-.term-view { flex: 1; min-width: 0; min-height: 0; position: relative; padding: 6px 4px 4px 10px; display: flex; }
+.term-view { flex: 1; min-width: 0; min-height: 0; position: relative; padding: 6px 4px 4px var(--pane-x); display: flex; }
 .term-host { flex: 1; min-width: 0; min-height: 0; }
 .term-host .xterm { height: 100%; }
 .term-host .xterm-viewport { background: transparent !important; scrollbar-width: thin; }
@@ -2819,7 +2837,7 @@ body { background: var(--window-bg); }
   transition: opacity 220ms var(--ease), filter 220ms var(--ease);
 }
 .window.has-focus .box.pane:not(.focused) :is(.box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main ~ *) {
-  opacity: 0.6; filter: saturate(0.35);
+  opacity: 0.7; filter: saturate(0.35);
 }
 .window.has-focus .box.pane:not(.focused):hover :is(.box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main ~ *) {
   opacity: 0.88; filter: none;
@@ -2849,7 +2867,7 @@ body { background: var(--window-bg); }
 
 /* The session, branch and pull requests, at the foot like a status line. */
 .box-meta {
-  flex: none; display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 12px;
+  flex: none; display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 var(--pane-x);
   border-top: 1px solid var(--edge); overflow: hidden; font-size: 11px; color: var(--faint);
 }
 .box-meta .sessions-chip, .box-meta .branch-chip, .box-meta .pr-chip, .box-meta .away-chip { background: none; padding: 0; height: 18px; font-size: 11px; color: var(--faint); }

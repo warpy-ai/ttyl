@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { allCommands, matchCommands, parseCommand, passthrough, registerSource, type CommandContext } from './commands.ts'
-import { parseHelper } from './commands-builtin.ts'
+import { parseHelper, parseView } from './commands-builtin.ts'
 
 function ctx(over: Partial<CommandContext> = {}): CommandContext & { sent: string[]; forms: unknown[]; active: number } {
   const sent: string[] = []
@@ -83,6 +83,31 @@ describe('slash commands', () => {
     expect(calls).toEqual([['POST', '/v1/mates/c1/helpers', { task: 'fix the tests', model: 'sonnet' }]])
     expect(out).toEqual({ note: expect.stringContaining('#10 fix') })
     expect(await helper.run('x', ctx({ bridge, state, targets: [] }))).toEqual({ error: expect.stringContaining('Address one mate') })
+  })
+})
+
+describe('/view', () => {
+  test('parses stream, term and nvim, and refuses an unknown view', () => {
+    expect(parseView('stream')).toBe('stream')
+    expect(parseView(' term ')).toBe('terminal')
+    expect(parseView('NVIM')).toBe('nvim')
+    expect(parseView('browser')).toBeNull()
+    expect(parseView('constructor')).toBeNull()
+    expect(parseView('')).toBeNull()
+  })
+
+  test('asks the addressed box for the view and leaves the keyboard in the bar', async () => {
+    const calls: unknown[] = []
+    const bridge = { askView: async (...a: unknown[]) => void calls.push(a) } as unknown as CommandContext['bridge']
+    const state = { mates: [{ id: 'c1' }, { id: 'c2' }] } as unknown as CommandContext['state']
+    const view = allCommands().find((c) => c.name === 'view')!
+    expect(await view.run('nvim', ctx({ bridge, state }))).toBeUndefined()
+    expect(calls).toEqual([['c1', 'nvim', { keep: true }]])
+    expect(await view.run('browser', ctx({ bridge, state }))).toEqual({ error: expect.stringContaining('/view browser?') })
+    expect(await view.run('term', ctx({ bridge, state, targets: [] }))).toEqual({ error: expect.stringContaining('Address one mate') })
+    expect(await view.run('term', ctx({ bridge, state, targets: ['c1', 'c2'] }))).toEqual({ error: expect.stringContaining('Address one mate') })
+    expect(calls).toHaveLength(1)
+    expect(view.complete!('n', ctx()).map((s) => s.value)).toEqual(['nvim'])
   })
 })
 

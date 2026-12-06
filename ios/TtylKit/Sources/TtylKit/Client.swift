@@ -35,10 +35,12 @@ public struct ClientError: Error, LocalizedError, Equatable {
 public final class Client: @unchecked Sendable {
     public let pairing: Pairing
     let session: URLSession
+    let retryDelays: [TimeInterval]
 
-    public init(pairing: Pairing, session: URLSession = .shared) {
+    public init(pairing: Pairing, session: URLSession = .shared, retryDelays: [TimeInterval] = [0.5, 1.5]) {
         self.pairing = pairing
         self.session = session
+        self.retryDelays = retryDelays
     }
 
     // ---- pairing -----------------------------------------------------------
@@ -101,6 +103,11 @@ public final class Client: @unchecked Sendable {
         try await get("/v1/mates/\(mateId)/messages", query: [URLQueryItem(name: "limit", value: String(limit))])
     }
 
+    /// A mate's recent turns, oldest first; the last may still be running.
+    public func turns(of mateId: String) async throws -> [Turn] {
+        try await get("/v1/mates/\(mateId)/turns")
+    }
+
     public func approvals() async throws -> [Approval] { try await get("/v1/approvals") }
     public func workspaces() async throws -> [Workspace] { try await get("/v1/workspaces") }
     public func usage() async throws -> Usage { try await get("/v1/usage") }
@@ -141,7 +148,9 @@ public final class Client: @unchecked Sendable {
 
     @discardableResult
     public func send(_ m: SendMessage) async throws -> SendResult {
-        let data = try await raw("POST", "/v1/messages", body: try Wire.encoder().encode(m))
+        var msg = m
+        if msg.idempotencyKey == nil { msg.idempotencyKey = UUID().uuidString }
+        let data = try await raw("POST", "/v1/messages", body: try Wire.encoder().encode(msg), retry: true)
         return try Wire.decoder().decode(SendResult.self, from: data)
     }
 
@@ -268,7 +277,7 @@ public final class Client: @unchecked Sendable {
     }
 
     func raw(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil,
-             timeout: TimeInterval = 20) async throws -> Data {
+             timeout: TimeInterval = 20, retry: Bool = false) async throws -> Data {
         guard let url = pairing.url(path, query: query) else {
             throw ClientError(status: 0, message: "Bad address for \(path)")
         }
@@ -280,7 +289,20 @@ public final class Client: @unchecked Sendable {
             req.httpBody = body
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        return try await Client.run(req, session: session)
+        var attempt = 0
+        while true {
+            do {
+                return try await Client.run(req, session: session)
+            } catch let e as URLError where retry && Self.isRetryable(e) && attempt < retryDelays.count {
+                let delay = retryDelays[attempt]
+                attempt += 1
+                if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
+            }
+        }
+    }
+
+    private static func isRetryable(_ e: URLError) -> Bool {
+        e.code == .timedOut || e.code == .networkConnectionLost
     }
 
     static func run(_ req: URLRequest, session: URLSession) async throws -> Data {

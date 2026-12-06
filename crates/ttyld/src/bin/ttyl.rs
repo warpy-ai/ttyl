@@ -671,6 +671,7 @@ async fn ask_mate(client: &Client, a: Ask) -> anyhow::Result<()> {
                 attachments: Vec::new(),
                 steer: a.steer,
                 at_reset: false,
+                idempotency_key: None,
             },
         )
         .await?;
@@ -912,6 +913,7 @@ async fn main() -> anyhow::Result<()> {
                         attachments: Vec::new(),
                         steer: false,
                         at_reset: false,
+                        idempotency_key: None,
                     },
                 )
                 .await?;

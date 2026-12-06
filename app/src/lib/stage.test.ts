@@ -153,6 +153,61 @@ describe("a fresh merge card (another workspace's doesn't take this one over)", 
   })
 })
 
+describe('the Inbox column (Mod+B, ⌘K “Inbox column”)', () => {
+  test('starts closed; each toggle opens or closes it, and the window hears it', async () => {
+    const stage = createStage(shell, () => [])
+    const seen: boolean[] = []
+    stage.on((s) => seen.push(s.inboxColumn))
+    expect(stage.get().inboxColumn).toBe(false)
+    await stage.bridge.toggleInboxColumn()
+    expect(stage.get().inboxColumn).toBe(true)
+    await stage.bridge.toggleInboxColumn()
+    expect(seen).toEqual([true, false])
+    expect(createStage(shell, () => []).get().inboxColumn).toBe(false)
+  })
+})
+
+describe("⌘K's panel views (“Show terminal”, “Open Neovim”…)", () => {
+  test('the box hears the view it was asked for, once it listens, out from under a sheet', async () => {
+    const stage = createStage(shell, () => [mate('m1', 2), mate('h1', 2, 'm1')], { kind: 'settings', tab: 'workspaces', workspace: 1 })
+    await stage.bridge.askView('m1', 'terminal')
+    expect(stage.get()).toMatchObject({ sheet: null, workspace: 2, focused: 'm1' })
+    const got: string[] = []
+    const off = stage.bridge.onAskView('m1', (v) => got.push(v))
+    expect(got).toEqual(['terminal'])
+    // A helper's ask goes to its parent's box.
+    await stage.bridge.askView('h1', 'nvim')
+    expect(got).toEqual(['terminal', 'nvim'])
+    off()
+    await stage.bridge.askView('m2', 'stream')
+    expect(got).toEqual(['terminal', 'nvim'])
+  })
+
+  test('/view keeps the keyboard where it is: the box shows the view without taking focus', async () => {
+    const stage = createStage(shell, () => [mate('m1', 1), mate('m2', 1)])
+    await stage.bridge.openBox('m2')
+    const got: [string, boolean][] = []
+    stage.bridge.onAskView('m1', (v, keep) => got.push([v, keep]))
+    await stage.bridge.askView('m1', 'terminal', { keep: true })
+    expect(got).toEqual([['terminal', true]])
+    expect(stage.get().focused).toBe('m2')
+    expect(stage.get().open.has('m1')).toBe(true)
+    await stage.bridge.askView('m1', 'stream')
+    expect(got).toEqual([['terminal', true], ['stream', false]])
+    expect(stage.get().focused).toBe('m1')
+  })
+
+  test('after /view on the focused box, Mod+J still asks that box for the keyboard', async () => {
+    const stage = createStage(shell, () => [mate('m1', 1)])
+    await stage.bridge.openBox('m1')
+    const asks = stage.get().focusAsks
+    await stage.bridge.askView('m1', 'terminal', { keep: true })
+    expect(stage.get().focusAsks).toBe(asks)
+    await stage.bridge.openBox('m1', { focus: true })
+    expect(stage.get()).toMatchObject({ focused: 'm1', focusAsks: asks + 1 })
+  })
+})
+
 describe('settings open on General', () => {
   test('from the gear and from the menu bar, each time they open', async () => {
     const stage = createStage(shell, () => [], null)

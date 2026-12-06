@@ -844,6 +844,7 @@ mod tests {
                 at_reset: false,
                 via: None,
                 route: None,
+                idempotency_key: None,
             })
             .unwrap();
         f.told();

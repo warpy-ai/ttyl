@@ -72,7 +72,16 @@ fn main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         // (styles.css, .window-title). tao grows the buttons' container to
         // `y` plus a button's height and keeps them at its bottom, so a
         // button's centre lands at about `y` from the top.
-        .traffic_light_position(tauri::LogicalPosition::new(24.0, 22.0));
+        .traffic_light_position(tauri::LogicalPosition::new(24.0, 22.0))
+        // The page's ground is 98 % opaque while Look & feel's Translucent
+        // window is on (styles.css, `:root.translucent body`), so the
+        // desktop shows through it faintly, blurred.
+        .transparent(true)
+        .effects(
+            tauri::window::EffectsBuilder::new()
+                .effect(tauri::window::Effect::UnderWindowBackground)
+                .build(),
+        );
     // Elsewhere the window draws its own title bar, with minimize, maximize
     // and close (app/src/views/Window.tsx), and has no menu bar: its keys
     // are the window's own.

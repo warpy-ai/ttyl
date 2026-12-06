@@ -397,7 +397,10 @@ struct AskStrip: View {
         Button {
             if let to = route.mateId { model.path.append(.mate(to)) }
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            // A spinner has no text baseline, so on `.firstTextBaseline` its
+            // bottom sits on the text's baseline and it hangs low. "routing…"
+            // is one line: centre it. The branch glyph has a baseline: keep it.
+            HStack(alignment: route.state == .deciding ? .center : .firstTextBaseline, spacing: 8) {
                 if route.state == .deciding {
                     ProgressView().controlSize(.small)
                 } else {

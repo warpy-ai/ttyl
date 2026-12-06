@@ -15,11 +15,11 @@ export function outlinePath(w: number, h: number, r: number): string {
   return `M${w / 2} ${y0}H${x1 - c}A${c} ${c} 0 0 1 ${x1} ${y0 + c}V${y1 - c}A${c} ${c} 0 0 1 ${x1 - c} ${y1}H${x0 + c}A${c} ${c} 0 0 1 ${x0} ${y1 - c}V${y0 + c}A${c} ${c} 0 0 1 ${x0 + c} ${y0}Z`
 }
 
-/** An element's size grown by the gap on each side, and its corner radius grown with it. */
-function shapeOf(host: HTMLElement): { w: number; h: number; r: number } {
+/** An element's size grown by `gap` on each side, and its corner radius grown with it. */
+function shapeOf(host: HTMLElement, gap: number): { w: number; h: number; r: number } {
   const radius = getComputedStyle(host).borderTopLeftRadius
   const r = radius.endsWith('%') ? (parseFloat(radius) / 100) * host.offsetWidth : parseFloat(radius) || 0
-  return { w: host.offsetWidth + 2 * GAP, h: host.offsetHeight + 2 * GAP, r: r + GAP }
+  return { w: host.offsetWidth + 2 * gap, h: host.offsetHeight + 2 * gap, r: r + gap }
 }
 
 /**
@@ -27,17 +27,18 @@ function shapeOf(host: HTMLElement): { w: number; h: number; r: number } {
  * border 2.5 px outside it. The shape carries the meaning as well as the
  * colour, so it reads in greyscale: ask breathes amber, error is red and
  * stalled is dashed (docs/DESIGN.md, "Status"). Running has no outline: its
- * tile shimmers (WorkingShimmer).
+ * tile shimmers (WorkingShimmer). `inside` draws it over the parent's own
+ * edge instead, for a seamless pane with no room around it.
  * The parent must be positioned.
  */
-export function StatusOutline({ status }: { status: Urgent | null }) {
+export function StatusOutline({ status, inside = false }: { status: Urgent | null; inside?: boolean }) {
   const ref = useRef<SVGSVGElement>(null)
   const [shape, setShape] = useState<{ w: number; h: number; r: number } | null>(null)
   useLayoutEffect(() => {
     const host = ref.current?.parentElement
     if (!host) return
     const measure = () => {
-      const next = shapeOf(host)
+      const next = shapeOf(host, inside ? 0 : GAP)
       setShape((s) => (s && s.w === next.w && s.h === next.h && s.r === next.r ? s : next))
     }
     measure()
@@ -45,7 +46,7 @@ export function StatusOutline({ status }: { status: Urgent | null }) {
     const ro = new ResizeObserver(measure)
     ro.observe(host)
     return () => ro.disconnect()
-  }, [status])
+  }, [status, inside])
   if (!status) return null
   const d = shape ? outlinePath(shape.w, shape.h, shape.r) : ''
   const path =
@@ -57,7 +58,7 @@ export function StatusOutline({ status }: { status: Urgent | null }) {
       <path d={d} stroke="var(--text-dim)" strokeDasharray="3 3" />
     )
   return (
-    <svg ref={ref} className="status-outline" data-status={status} width={shape?.w ?? 0} height={shape?.h ?? 0} aria-hidden="true">
+    <svg ref={ref} className={`status-outline${inside ? ' inside' : ''}`} data-status={status} width={shape?.w ?? 0} height={shape?.h ?? 0} aria-hidden="true">
       {shape && path}
     </svg>
   )

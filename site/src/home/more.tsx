@@ -45,31 +45,21 @@ const ICON: Record<string, ReactNode> = {
   code: <path d="M6.5 5 2.5 9l4 4M11.5 5l4 4-4 4" />,
 }
 
-/** Theme names as the app shows them. */
-const THEME_NAME: Record<string, string> = {
-  default: t('Warm ink'),
-  cool: t('Cool'),
-  ember: t('Ember'),
-  moss: t('Moss'),
-  plum: t('Plum'),
-  graphite: t('Graphite'),
-  rose: t('Rose'),
-}
-
-/** The app's themes in this scheme; picking one re-themes the page. */
+/** The app's themes that have this scheme; picking one re-themes the page. */
 function Swatches() {
   const look = useLook()
   return (
     <div className="swatches">
       {THEMES.map((th) => {
         const p = th[look.scheme]
+        if (!p) return null
         return (
           <button
             key={th.id}
             type="button"
             className={look.theme === th.id ? 'on' : ''}
-            title={THEME_NAME[th.id] ?? th.name}
-            aria-label={THEME_NAME[th.id] ?? th.name}
+            title={th.name}
+            aria-label={th.name}
             aria-pressed={look.theme === th.id}
             style={{ background: p.bg }}
             onClick={() => pickTheme(th.id)}
@@ -85,7 +75,7 @@ function Swatches() {
 
 const FEATURES: [icon: string, title: string, text: ReactNode, extra?: ReactNode][] = [
   ['voice', t('Voice'), tx("Hold {key} and talk, or leave the mic open and say a mate's name. Speech is transcribed on your Mac.", { key: <code>⌃⌥Space</code> })],
-  ['theme', t('Themes'), t('Seven themes, each made of three colours, in light and dark. Pick one here to see this page wear it.'), <Swatches />],
+  ['theme', t('Themes'), t('Dark and light themes, each made of three colours. Pick one here to see this page wear it.'), <Swatches />],
   ['clock', t('Routines'), t('A prompt on a schedule, sent to a mate by name, while the window is closed.')],
   ['person', t('Profiles'), t('Persona, memory, skills and connectors per profile, on your plan or on an API key.')],
   ['plug', t('Integrations'), t('Linear, Slack, Gmail, Google Drive and Jira. The tokens stay in your Keychain.')],
