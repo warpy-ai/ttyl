@@ -1165,9 +1165,6 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           <button role="menuitem" onClick={more(() => bridge.hideBox(mateId))}>
             {t('Minimize')} <kbd className="key">{keyLabel('Mod+M')}</kbd>
           </button>
-          <button role="menuitem" onClick={more(() => bridge.hideBox(mateId))}>
-            {t('Hide box')} <kbd className="key">{keyLabel('Mod+W')}</kbd>
-          </button>
           <hr />
           <button role="menuitem" className="danger" onClick={more(archive)}>
             {t('Archive mate')} <kbd className="key">{keyLabel('Mod+Shift+W')}</kbd>

@@ -1789,7 +1789,6 @@ const ptBR: Record<string, string> = {
   'Nothing needs you': 'Nada precisa de você',
   'Review the ask': 'Ver a pergunta',
   'Edit role…': 'Editar papel…',
-  'Hide box': 'Esconder a janela',
   'Side panel': 'Painel lateral',
   'Side panel ({key})': 'Painel lateral ({key})',
   'The terminal takes your keys when you click into it': 'O terminal pega suas teclas quando você clica nele',
