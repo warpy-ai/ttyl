@@ -1684,6 +1684,13 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // in an empty one a new mate starts.
   const routes = open.some((c) => !c.parent && inRoster(c, workspace))
   const callers = open.filter((c) => !c.parent && inRoster(c, workspace))
+  // A mate you pick in a call reads it alone; the rest of the call doesn't.
+  const only = call ? open.filter((c) => targetIds(r.targets).includes(c.id)) : []
+  // A call starts addressed to everyone in it, not the mate you last wrote to.
+  const inCall = call !== null
+  useEffect(() => {
+    if (inCall) setTarget([])
+  }, [inCall])
   // In a call its mode chip leads, then whoever a name picks out.
   const chips = call
     ? [{ kind: 'call' } as const, ...(r.mode ? [] : shown)]
@@ -2142,7 +2149,11 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           )}
         </div>
         {call ? (
-          <div className="rail-right call-reach dim">{tn(callers.length, 'Your mate hears and reads this', 'All {n} mates hear and read this')}</div>
+          <div className="rail-right call-reach dim">
+            {only.length
+              ? t('Only {names} reads this', { names: only.map(label).join(', ') })
+              : tn(callers.length, 'Your mate hears and reads this', 'All {n} mates hear and read this')}
+          </div>
         ) : (
         <div className="rail-right">
           <UsageMeter usage={usage} atReset={atReset} onToggle={() => setAtReset((v) => !v)} />

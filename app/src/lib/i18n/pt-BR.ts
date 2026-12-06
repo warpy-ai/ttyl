@@ -1797,6 +1797,7 @@ const ptBR: Record<string, string> = {
   'Type to everyone in the call…': 'Escreva pra todo mundo na chamada…',
   'Your mate hears and reads this': 'Seu parça ouve e lê isto',
   'All {n} mates hear and read this': 'Os {n} parças ouvem e leem isto',
+  'Only {names} reads this': 'Só {names} lê isto',
   'Leave': 'Sair',
   'Transcript': 'Transcrição',
   "Say a mate's name, then what you need.": 'Diga o nome de um parça e o que você precisa.',
