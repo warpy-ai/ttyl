@@ -180,12 +180,12 @@ enum Theme {
     @ObservationIgnored private var shown: Appearance
 
     private init(_ a: Appearance) {
-        (shown, look, density) = (a, Look(Theme.table.theme(a.theme), accent: a.accent), a.density)
+        (shown, look, density) = (a, Look(a.colorTheme, accent: a.accent), a.density)
     }
 
     func show(_ a: Appearance) {
         guard a != shown else { return }
-        (shown, look, density) = (a, Look(Theme.table.theme(a.theme), accent: a.accent), a.density)
+        (shown, look, density) = (a, Look(a.colorTheme, accent: a.accent), a.density)
     }
 }
 
@@ -208,14 +208,32 @@ extension Appearance.SchemeChoice {
     }
 }
 
+extension Appearance {
+    /// The built-in themes and the Mac's imported ones.
+    var table: ThemeTable { Theme.table.with(themes) }
+
+    var colorTheme: ColorTheme { table.theme(theme) }
+
+    /// What the app asks of the system: the theme's own scheme when it has
+    /// only one, else the choice's.
+    var colorScheme: ColorScheme? {
+        switch colorTheme.only {
+        case .light: return .light
+        case .dark: return .dark
+        case nil: return scheme.colorScheme
+        }
+    }
+}
+
 /// A theme's phone tokens in both schemes, each colour following the
 /// system's light or dark appearance.
 struct Look {
     private let colors: [PhoneToken: Color]
 
     init(_ theme: ColorTheme, accent: RGBA? = nil) {
-        let light = phoneTokens(theme.light, .light, accent: accent)
-        let dark = phoneTokens(theme.dark, .dark, accent: accent)
+        let (l, d) = (theme.shown(.light), theme.shown(.dark))
+        let light = phoneTokens(l.palette, l.scheme, accent: accent)
+        let dark = phoneTokens(d.palette, d.scheme, accent: accent)
         colors = Dictionary(uniqueKeysWithValues: PhoneToken.allCases.map { t in
             let (l, d) = (UIColor(light[t]), UIColor(dark[t]))
             return (t, Color(UIColor { $0.userInterfaceStyle == .dark ? d : l }))

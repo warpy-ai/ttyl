@@ -5641,16 +5641,18 @@ fn the_locale_is_validated_and_stored() {
 
 #[test]
 fn the_appearance_is_validated_and_kept() {
-    use ttyl_api::api::{Appearance, ColorScheme, Density, WindowStyle};
+    use ttyl_api::api::{Appearance, ColorScheme, Density, PanelStyle};
     let f = fixture();
     assert_eq!(f.core.appearance(), Appearance::default());
 
     let moss = Appearance {
         theme: "moss".into(),
         scheme: ColorScheme::Light,
-        style: WindowStyle::Glass,
+        style: PanelStyle::Seamless,
         density: Density::Compact,
         accent: Some("#3D6EF5".into()),
+        translucent: false,
+        themes: Vec::new(),
     };
     let saved = f.core.set_appearance(moss.clone()).unwrap();
     assert_eq!(saved.accent.as_deref(), Some("#3d6ef5"));
@@ -5704,6 +5706,7 @@ fn the_appearance_is_validated_and_kept() {
 
     // A body with fields left out keeps their defaults.
     let partial: Appearance = serde_json::from_str(r#"{"theme":"plum"}"#).unwrap();
+    assert!(partial.themes.is_empty());
     assert_eq!(
         partial,
         Appearance {
@@ -5711,6 +5714,73 @@ fn the_appearance_is_validated_and_kept() {
             ..Appearance::default()
         }
     );
+}
+
+#[test]
+fn imported_themes_are_validated_kept_and_sent_with_the_appearance() {
+    use ttyl_api::api::{Appearance, ImportedTheme, ThemePalette};
+    let f = fixture();
+    let palette = |bg: &str| ThemePalette {
+        bg: bg.into(),
+        fg: "#F0F0F0".into(),
+        accent: "#3d6ef5".into(),
+    };
+    let mine = ImportedTheme {
+        id: "mine".into(),
+        name: "  Mine ".into(),
+        light: None,
+        dark: Some(palette("#101010")),
+    };
+    let (_, mut rx) = f.core.subscribe();
+    let saved = f
+        .core
+        .set_appearance(Appearance {
+            theme: "mine".into(),
+            themes: vec![mine.clone()],
+            ..Appearance::default()
+        })
+        .unwrap();
+    let kept = &saved.themes[0];
+    assert_eq!(kept.name, "Mine");
+    assert_eq!(kept.dark.as_ref().unwrap().fg, "#f0f0f0");
+    assert_eq!(f.core.appearance(), saved);
+    assert!(
+        matches!(rx.try_recv(), Ok(StreamEvent::Appearance { appearance }) if appearance.themes == saved.themes),
+        "the phone hears the imported theme with the look"
+    );
+
+    let with = |t: ImportedTheme| Appearance {
+        themes: vec![t],
+        ..saved.clone()
+    };
+    for bad in [
+        with(ImportedTheme {
+            id: "Mine!".into(),
+            ..mine.clone()
+        }),
+        with(ImportedTheme {
+            name: " ".into(),
+            ..mine.clone()
+        }),
+        with(ImportedTheme {
+            dark: None,
+            ..mine.clone()
+        }),
+        with(ImportedTheme {
+            light: Some(palette("black")),
+            ..mine.clone()
+        }),
+        Appearance {
+            themes: vec![mine.clone(), mine.clone()],
+            ..saved.clone()
+        },
+    ] {
+        assert!(matches!(
+            f.core.set_appearance(bad),
+            Err(CoreError::BadRequest(_))
+        ));
+    }
+    assert_eq!(f.core.appearance(), saved, "a refused one changes nothing");
 }
 
 #[tokio::test(flavor = "multi_thread")]

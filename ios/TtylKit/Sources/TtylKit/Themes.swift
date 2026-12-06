@@ -2,9 +2,9 @@ import Foundation
 
 // The theme engine (docs/DESIGN.md, "Theming"), the same one as
 // app/src/lib/theme.ts. A theme is a background, a text colour and an
-// accent for each scheme, and every surface is mixed from them by one ratio
-// table. The themes are app/src/lib/themes.json: the app bundles that file
-// and the tests read it.
+// accent for each scheme it has, dark, light or both, and every surface is
+// mixed from them by one ratio table. The themes are
+// app/src/lib/themes.json: the app bundles that file and the tests read it.
 
 /// An sRGB colour: channels 0 to 255, alpha 0 to 1.
 public struct RGBA: Hashable, Sendable {
@@ -74,13 +74,65 @@ public struct Palette: Sendable {
     }
 }
 
+/// A theme with one scheme paints it whatever scheme is asked for (`shown`).
 public struct ColorTheme: Sendable, Identifiable {
-    public var id: String
-    public var name: String
-    public var light: Palette
-    public var dark: Palette
+    public let id: String
+    public let name: String
+    public let light: Palette?
+    public let dark: Palette?
 
-    public subscript(scheme: Scheme) -> Palette { scheme == .dark ? dark : light }
+    init?(id: String, name: String, light: Palette?, dark: Palette?) {
+        guard light != nil || dark != nil else { return nil }
+        (self.id, self.name, self.light, self.dark) = (id, name, light, dark)
+    }
+
+    /// The one scheme it has, when it has only one.
+    public var only: Scheme? { dark == nil ? .light : light == nil ? .dark : nil }
+
+    /// What it paints when `asked` is asked for: that scheme, or its own when it has only the other.
+    public func shown(_ asked: Scheme) -> (scheme: Scheme, palette: Palette) {
+        let s = only ?? asked
+        return (s, (s == .dark ? dark : light)!)
+    }
+}
+
+/// An entry of themes.json as written, colours as CSS. A theme the owner
+/// imported on the Mac reaches the phone in this shape (`Appearance.themes`).
+public struct ThemeEntry: Codable, Equatable, Sendable {
+    public struct Colors: Codable, Equatable, Sendable {
+        public var bg: String, fg: String, accent: String
+        public var tuned: [String: String]?
+        public var phone: [String: String]?
+
+        public init(bg: String, fg: String, accent: String) {
+            (self.bg, self.fg, self.accent) = (bg, fg, accent)
+        }
+
+        func palette() throws -> Palette {
+            Palette(bg: try color(bg), fg: try color(fg), accent: try color(accent),
+                    tuned: try keyed(tuned, Token.init), phone: try keyed(phone, PhoneToken.init))
+        }
+
+        private func keyed<K>(_ m: [String: String]?, _ key: (String) -> K?) throws -> [K: RGBA] {
+            try Dictionary(uniqueKeysWithValues: (m ?? [:]).map { k, v in
+                guard let t = key(k) else { throw ThemeTable.BadTable("`\(k)` isn't a token") }
+                return (t, try color(v))
+            })
+        }
+    }
+
+    public var id: String, name: String
+    public var light: Colors?, dark: Colors?
+
+    public init(id: String, name: String, light: Colors? = nil, dark: Colors? = nil) {
+        (self.id, self.name, self.light, self.dark) = (id, name, light, dark)
+    }
+
+    func theme() throws -> ColorTheme {
+        guard let theme = ColorTheme(id: id, name: name, light: try light?.palette(), dark: try dark?.palette())
+        else { throw ThemeTable.BadTable("`\(id)` has neither scheme") }
+        return theme
+    }
 }
 
 /// themes.json: the themes, default first, and the accent swatches.
@@ -90,9 +142,7 @@ public struct ThemeTable: Sendable {
 
     public init(json: Data) throws {
         let raw = try JSONDecoder().decode(Raw.self, from: json)
-        themes = try raw.themes.map { t in
-            ColorTheme(id: t.id, name: t.name, light: try t.light.palette(), dark: try t.dark.palette())
-        }
+        themes = try raw.themes.map { try $0.theme() }
         accents = try raw.accents.map(color)
         guard !themes.isEmpty else { throw BadTable("no themes") }
     }
@@ -100,28 +150,19 @@ public struct ThemeTable: Sendable {
     /// The theme with this id, or the default.
     public func theme(_ id: String) -> ColorTheme { themes.first { $0.id == id } ?? themes[0] }
 
-    private struct Raw: Decodable {
-        struct Theme: Decodable { var id: String, name: String, light: RawPalette, dark: RawPalette }
-        var themes: [Theme]
-        var accents: [String]
+    /// These themes after the table's own. One that can't be painted, or
+    /// whose id is taken, is left out.
+    public func with(_ imported: [ThemeEntry]) -> ThemeTable {
+        var table = self
+        for entry in imported where !table.themes.contains(where: { $0.id == entry.id }) {
+            if let theme = try? entry.theme() { table.themes.append(theme) }
+        }
+        return table
     }
 
-    private struct RawPalette: Decodable {
-        var bg: String, fg: String, accent: String
-        var tuned: [String: String]?
-        var phone: [String: String]?
-
-        func palette() throws -> Palette {
-            Palette(bg: try color(bg), fg: try color(fg), accent: try color(accent),
-                    tuned: try keyed(tuned, Token.init), phone: try keyed(phone, PhoneToken.init))
-        }
-
-        private func keyed<K>(_ m: [String: String]?, _ key: (String) -> K?) throws -> [K: RGBA] {
-            try Dictionary(uniqueKeysWithValues: (m ?? [:]).map { k, v in
-                guard let t = key(k) else { throw BadTable("`\(k)` isn't a token") }
-                return (t, try color(v))
-            })
-        }
+    private struct Raw: Decodable {
+        var themes: [ThemeEntry]
+        var accents: [String]
     }
 
     struct BadTable: Error, CustomStringConvertible {

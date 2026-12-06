@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
-import { setAppearance, startAppearance } from './appearance.ts'
+import { paintedScheme, setAppearance, startAppearance } from './appearance.ts'
+import { platform, setPlatformForTests } from './keys.ts'
 import { DEFAULT_APPEARANCE, type Appearance, type Hex } from './theme.ts'
 
 beforeAll(() => {
@@ -71,5 +72,53 @@ describe('setAppearance', () => {
     ttyld.pending[1]!.fail()
     await expect(second).rejects.toThrow('ttyld refused')
     expect(painted()).toBe('#111111')
+  })
+})
+
+describe('the translucent window', () => {
+  const desktop = platform
+  afterAll(() => setPlatformForTests(desktop))
+  const save = async (a: Appearance) => {
+    const ttyld = slowTtyld()
+    const saving = setAppearance(ttyld, a)
+    ttyld.pending[0]!.ok()
+    await saving
+  }
+  const seeThrough = () => document.documentElement.classList.contains('translucent')
+
+  test('a Mac window lets the desktop through until it is switched off', async () => {
+    setPlatformForTests('mac')
+    await save(DEFAULT_APPEARANCE)
+    expect(seeThrough()).toBe(true)
+    await save({ ...DEFAULT_APPEARANCE, translucent: false })
+    expect(seeThrough()).toBe(false)
+  })
+
+  test('elsewhere the window stays solid', async () => {
+    setPlatformForTests('windows')
+    await save(DEFAULT_APPEARANCE)
+    expect(seeThrough()).toBe(false)
+  })
+})
+
+describe('a theme with one scheme', () => {
+  const paint = async (a: Partial<Appearance>) => {
+    const ttyld = slowTtyld()
+    const save = setAppearance(ttyld, { ...DEFAULT_APPEARANCE, ...a })
+    ttyld.pending[0]!.ok()
+    await save
+    const root = document.documentElement
+    const classes = ['dark', 'light'].filter((c) => root.classList.contains(c)).join(' ')
+    return [classes, root.style.colorScheme, paintedScheme(), root.style.getPropertyValue('--window-bg')]
+  }
+
+  test('paints its own scheme whatever scheme is asked for', async () => {
+    expect(await paint({ theme: 'sky', scheme: 'dark' })).toEqual(['light', 'light', 'light', '#dcebfa'])
+    expect(await paint({ theme: 'ink', scheme: 'light' })).toEqual(['dark', 'dark', 'dark', '#000000'])
+  })
+
+  test('hands the asked scheme back to a theme that has it', async () => {
+    await paint({ theme: 'sky', scheme: 'dark' })
+    expect(await paint({ theme: 'default', scheme: 'dark' })).toEqual(['dark', 'dark', 'dark', '#16110f'])
   })
 })

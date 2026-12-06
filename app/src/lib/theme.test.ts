@@ -5,12 +5,17 @@ import {
   DEFAULT_APPEARANCE,
   parseAppearance,
   parseHex,
+  parseThemeFile,
   schemeOf,
+  shown,
   THEMES,
+  ThemeRefused,
   themeOf,
   tokens,
   type Hex,
   type Palette,
+  type Scheme,
+  type Theme,
 } from './theme.ts'
 
 const h = (s: string) => s as Hex
@@ -111,24 +116,41 @@ const WARM_INK = {
 }
 
 describe('Warm ink, the default theme', () => {
+  const warm = themeOf('default')
+
+  test('has both schemes, so it follows the system', () => {
+    expect([!!warm.dark, !!warm.light]).toEqual([true, true])
+  })
+
   for (const scheme of ['dark', 'light'] as const) {
     test(`paints ttyl's look before themes in ${scheme}`, () => {
-      const v = tokens(themeOf('default')[scheme], scheme)
+      const v = tokens(warm[scheme]!, scheme)
       for (const [name, value] of Object.entries(WARM_INK[scheme])) expect([name, v[name as keyof typeof v]]).toEqual([name, value])
     })
 
     test(`keeps primary buttons ink, labelled in the glass colour, in ${scheme}`, () => {
-      const v = tokens(themeOf('default')[scheme], scheme)
+      const v = tokens(warm[scheme]!, scheme)
       expect(v['--accent']).toBe(WARM_INK[scheme]['--text'])
       expect(v['--on-accent']).toBe(WARM_INK[scheme]['--glass'])
     })
   }
 
   test('labels a picked accent by its own lightness, not the tuned label', () => {
-    expect(tokens(themeOf('default').dark, 'dark', h('#3d6ef5'))['--on-accent']).toBe('#ffffff')
-    expect(tokens(themeOf('default').light, 'light', h('#e8963a'))['--on-accent']).toBe('#111111')
+    expect(tokens(warm.dark!, 'dark', h('#3d6ef5'))['--on-accent']).toBe('#ffffff')
+    expect(tokens(warm.light!, 'light', h('#e8963a'))['--on-accent']).toBe('#111111')
   })
 })
+
+/** Each scheme a theme declares, with its palette. */
+const declared = (t: Theme) => (['dark', 'light'] as const).flatMap((s) => (t[s] ? [[s, t[s]] as [Scheme, Palette]] : []))
+
+/** The CSS variables styles.css reads from the engine. */
+const TOKENS = [
+  'window-bg', 'solid', 'glass', 'glass-idle', 'sidebar', 'card', 'raised', 'text', 'text-dim', 'faint',
+  'edge', 'edge-strong', 'fill', 'fill-soft', 'ring', 'accent', 'on-accent', 'accent-soft', 'accent-ring',
+].map((k) => `--${k}`)
+
+const COLOUR = /^#[0-9a-f]{6}$|^rgba\(\d+(\.\d+)?, \d+(\.\d+)?, \d+(\.\d+)?, (0|1|0?\.\d+)\)$/
 
 describe('themes.json', () => {
   test('Warm ink comes first as default, and ids are unique', () => {
@@ -136,19 +158,35 @@ describe('themes.json', () => {
     expect(new Set(THEMES.map((t) => t.id)).size).toBe(THEMES.length)
   })
 
-  test('every theme has three valid colours per scheme', () => {
-    for (const t of THEMES)
-      for (const p of [t.light, t.dark]) {
+  test('every theme declares a scheme, with three valid colours in each', () => {
+    for (const t of THEMES) {
+      expect([t.id, declared(t).length > 0]).toEqual([t.id, true])
+      for (const [, p] of declared(t)) {
         expect([t.id, parseHex(p.bg), parseHex(p.fg), parseHex(p.accent)]).toEqual([t.id, p.bg, p.fg, p.accent])
         if (p.tuned?.solid) expect(parseHex(p.tuned.solid)).toBe(p.tuned.solid as Hex)
       }
+    }
+  })
+
+  test('every scheme a theme declares paints the full token set, each a colour', () => {
+    for (const t of THEMES)
+      for (const [s, p] of declared(t)) {
+        const v = tokens(p, s)
+        expect([t.id, s, Object.keys(v).sort()]).toEqual([t.id, s, [...TOKENS].sort()])
+        expect([t.id, s, Object.values(v).filter((c) => !COLOUR.test(c))]).toEqual([t.id, s, []])
+      }
+  })
+
+  test('text reads above 7:1 on the background in every theme and scheme', () => {
+    for (const t of THEMES)
+      for (const [s, p] of declared(t)) expect([t.id, s, contrast(p.fg, p.bg) > 7]).toEqual([t.id, s, true])
   })
 
   test('dim text reads 4.5:1 on the pane in every theme and scheme', () => {
     for (const t of THEMES)
-      for (const scheme of ['dark', 'light'] as const) {
-        const v = tokens(t[scheme], scheme)
-        expect([t.id, scheme, contrast(v['--text-dim'] as Hex, v['--solid'] as Hex) >= 4.5]).toEqual([t.id, scheme, true])
+      for (const [s, p] of declared(t)) {
+        const v = tokens(p, s)
+        expect([t.id, s, contrast(v['--text-dim'] as Hex, v['--solid'] as Hex) >= 4.5]).toEqual([t.id, s, true])
       }
   })
 
@@ -165,20 +203,95 @@ describe('parseAppearance', () => {
   })
 
   test('a valid appearance passes through', () => {
-    const a = { theme: 'moss', scheme: 'light', style: 'glass', density: 'compact', accent: '#3d6ef5' }
+    const a = { theme: 'pine', scheme: 'light', style: 'seamless', density: 'compact', accent: '#3d6ef5', translucent: false, themes: [] }
     expect(parseAppearance(a)).toEqual(a as never)
   })
 
+  test('the window is translucent unless switched off, so a look saved before the switch has it on', () => {
+    const translucent = (v: unknown) => parseAppearance({ translucent: v }).translucent
+    expect([true, false, undefined, 'false', 0].map(translucent)).toEqual([true, false, true, true, true])
+  })
+
   test('what it does not know falls back field by field', () => {
-    expect(parseAppearance({ theme: 'sepia', scheme: 'dim', style: 'glass', accent: 'blue' })).toEqual({
+    expect(parseAppearance({ theme: 'sepia', scheme: 'dim', style: 'seamless', accent: 'blue' })).toEqual({
       ...DEFAULT_APPEARANCE,
-      style: 'glass',
+      style: 'seamless',
     })
+  })
+
+  test('the panel style is cards unless it is seamless, the styles before it included', () => {
+    const style = (s: unknown) => parseAppearance({ style: s }).style
+    expect(['classic', 'glass', 'cards', 'seamless', 'tiles', undefined].map(style)).toEqual(['cards', 'cards', 'cards', 'seamless', 'cards', 'cards'])
   })
 
   test('accents are normalised to lowercase #rrggbb', () => {
     expect(parseAppearance({ accent: ' #3D6EF5 ' }).accent).toBe(h('#3d6ef5'))
     expect(parseAppearance({ accent: '#fff' }).accent).toBeNull()
+  })
+
+  test('an imported theme can be the theme, and a bad imported one is dropped', () => {
+    const mine = { id: 'mine', name: 'Mine', dark: { bg: '#101010', fg: '#f0f0f0', accent: '#3d6ef5' } }
+    const a = parseAppearance({ theme: 'mine', themes: [mine, { id: 'broken', name: 'Broken', dark: { bg: '#101010' } }] })
+    expect(a.themes).toEqual([mine as Theme])
+    expect(themeOf(a.theme, a.themes)).toEqual(mine as Theme)
+    expect(parseAppearance({ theme: 'broken', themes: a.themes }).theme).toBe('default')
+  })
+
+  test('an imported id that comes twice keeps its first theme', () => {
+    const first = { id: 'mine', name: 'First', dark: { bg: '#101010', fg: '#f0f0f0', accent: '#3d6ef5' } }
+    const second = { id: 'mine', name: 'Second', light: { bg: '#fafafa', fg: '#101010', accent: '#35b27a' } }
+    const other = { id: 'other', name: 'Other', dark: { bg: '#202020', fg: '#e0e0e0', accent: '#ec5f8f' } }
+    expect(parseAppearance({ themes: [first, second, other] }).themes).toEqual([first, other] as Theme[])
+  })
+})
+
+describe('parseThemeFile', () => {
+  const file = (o: unknown) => JSON.stringify(o)
+  const dark = { bg: '#101010', fg: '#F0F0F0', accent: '#3d6ef5' }
+  const refusal = (text: string) => {
+    try {
+      parseThemeFile(text)
+    } catch (e) {
+      if (e instanceof ThemeRefused) return e.refusal
+      throw e
+    }
+    throw new Error('accepted')
+  }
+
+  test('reads an entry of themes.json with one scheme or both', () => {
+    expect(parseThemeFile(file({ id: 'night-owl', name: ' Night owl ', dark }))).toEqual({
+      id: 'night-owl',
+      name: 'Night owl',
+      dark: { bg: h('#101010'), fg: h('#f0f0f0'), accent: h('#3d6ef5') },
+    })
+    const both = parseThemeFile(file({ id: 'both', name: 'Both', dark, light: { bg: '#fafafa', fg: '#111111', accent: '#3d6ef5' } }))
+    expect([!!both.dark, !!both.light]).toEqual([true, true])
+  })
+
+  test('refuses a file that misses a token, naming it', () => {
+    expect(refusal(file({ id: 'x', name: 'X', dark: { bg: '#101010', fg: '#f0f0f0' } }))).toEqual({ why: 'missing', key: 'dark.accent' })
+    expect(refusal(file({ name: 'X', dark }))).toEqual({ why: 'missing', key: 'id' })
+    expect(refusal(file({ id: 'x', dark }))).toEqual({ why: 'missing', key: 'name' })
+    expect(refusal(file({ id: 'x', name: 'X' }))).toEqual({ why: 'no-palette' })
+  })
+
+  test('refuses a bad colour, naming where it is', () => {
+    expect(refusal(file({ id: 'x', name: 'X', light: { ...dark, bg: 'white' } }))).toEqual({ why: 'bad-colour', key: 'light.bg', value: '"white"' })
+    expect(refusal(file({ id: 'x', name: 'X', dark: { ...dark, fg: '#fff' } }))).toEqual({ why: 'bad-colour', key: 'dark.fg', value: '"#fff"' })
+  })
+
+  test('refuses an unknown scheme, and tokens a palette does not take', () => {
+    expect(refusal(file({ id: 'x', name: 'X', dim: dark }))).toEqual({ why: 'unknown-scheme', key: 'dim' })
+    expect(refusal(file({ id: 'x', name: 'X', dark: 'black' }))).toEqual({ why: 'not-a-palette', key: 'dark' })
+    expect(refusal(file({ id: 'x', name: 'X', dark: { ...dark, tuned: { solid: '#000000' } } }))).toEqual({ why: 'unknown-token', key: 'dark.tuned' })
+  })
+
+  test('refuses what is not a theme, and the id of a built-in one', () => {
+    expect(refusal('{ id: "x" }')).toEqual({ why: 'not-json' })
+    expect(refusal(file([{ id: 'x', name: 'X', dark }]))).toEqual({ why: 'not-a-theme' })
+    expect(refusal(file({ id: 'Night Owl', name: 'X', dark }))).toEqual({ why: 'bad-id', id: 'Night Owl' })
+    expect(refusal(file({ id: 'graphite', name: 'X', dark }))).toEqual({ why: 'built-in', id: 'graphite' })
+    expect(refusal(file({ id: 'x', name: 'X'.repeat(41), dark }))).toEqual({ why: 'long-name' })
   })
 })
 
@@ -187,4 +300,17 @@ test('auto follows the system, light and dark do not', () => {
   expect(schemeOf({ ...DEFAULT_APPEARANCE, scheme: 'auto' }, false)).toBe('light')
   expect(schemeOf({ ...DEFAULT_APPEARANCE, scheme: 'light' }, true)).toBe('light')
   expect(schemeOf({ ...DEFAULT_APPEARANCE, scheme: 'dark' }, false)).toBe('dark')
+})
+
+test('a theme paints the asked scheme when it has it, and its own when it does not', () => {
+  const both: Theme = { id: 'both', name: 'Both', dark: ink, light: paper }
+  const dark: Theme = { id: 'dark', name: 'Dark', dark: ink }
+  const light: Theme = { id: 'light', name: 'Light', light: paper }
+  const pick = (t: Theme, asked: Scheme) => {
+    const { scheme, palette } = shown(t, asked)
+    return [scheme, palette === ink ? 'ink' : 'paper']
+  }
+  expect([pick(both, 'dark'), pick(both, 'light')]).toEqual([['dark', 'ink'], ['light', 'paper']])
+  expect([pick(dark, 'dark'), pick(dark, 'light')]).toEqual([['dark', 'ink'], ['dark', 'ink']])
+  expect([pick(light, 'dark'), pick(light, 'light')]).toEqual([['light', 'paper'], ['light', 'paper']])
 })

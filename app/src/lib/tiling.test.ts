@@ -1,15 +1,21 @@
 import { describe, expect, test } from 'bun:test'
-import { GAP, MIN_W, Tiling, type Rect } from './tiling.ts'
+import { MIN_W, SPACING, Tiling, type Rect } from './tiling.ts'
 
 const AREA: Rect = { x: 172, y: 37, w: 1256, h: 700 }
 
-function tiling(ids: string[]): Tiling {
-  const t = new Tiling()
-  for (const id of ids) t.insert(id, AREA)
-  return t
-}
+for (const [style, { gap: GAP }] of Object.entries(SPACING)) describe(`tiling, ${style}`, () => {
+  function make(): Tiling {
+    const t = new Tiling()
+    t.gap = GAP
+    return t
+  }
 
-describe('tiling', () => {
+  function tiling(ids: string[]): Tiling {
+    const t = make()
+    for (const id of ids) t.insert(id, AREA)
+    return t
+  }
+
   test('one box fills the area', () => {
     expect(tiling(['a']).rects(AREA)).toEqual([['a', AREA]])
   })
@@ -59,7 +65,7 @@ describe('tiling', () => {
 
   test('no more columns than fit at the minimum width', () => {
     const area = { x: 0, y: 0, w: 2 * MIN_W + GAP, h: 900 }
-    const t = new Tiling()
+    const t = make()
     for (const id of 'abcdefghij'.split('')) t.insert(id, area)
     for (const [, r] of t.rects(area)) expect(r.w).toBeGreaterThanOrEqual(MIN_W)
     expect(new Set(t.rects(area).map(([, r]) => r.x)).size).toBe(2)
@@ -123,15 +129,35 @@ describe('tiling', () => {
 
   test('a side panel widens its column and gives the room back', () => {
     const area = { x: 0, y: 0, w: 1216, h: 800 }
-    const t = new Tiling()
+    const t = make()
     for (const id of ['a', 'b', 'c', 'd', 'e']) t.insert(id, area)
     expect(t.widen('a', area, 360)).toBe(true)
-    expect(t.rect('a', area)!.w).toBe(560)
-    expect(t.rect('b', area)!.w).toBe(320)
+    expect(t.rect('a', area)!.w).toBe(area.w - 2 * (MIN_W + GAP))
+    expect(t.rect('b', area)!.w).toBe(MIN_W)
     expect(t.widen('a', area, -360)).toBe(true)
     expect(t.rect('a', area)!.w).toBe(320)
-    const one = new Tiling()
+    const one = make()
     one.insert('a', area)
     expect(one.widen('a', area, 360)).toBe(false)
   })
+})
+
+test('switching the panel style keeps every box in its place and share', () => {
+  const t = new Tiling()
+  for (const id of ['a', 'b', 'c', 'd']) t.insert(id, AREA)
+  t.resize(AREA, 'a', 'right', AREA.x + 800, 0)
+  t.resize(AREA, 'b', 'bottom', 0, AREA.y + 250)
+  const look = () => {
+    const rs = new Map(t.rects(AREA))
+    const share = (x: string, y: string, side: 'w' | 'h') => rs.get(x)![side] / (rs.get(x)![side] + rs.get(y)![side])
+    return { ids: t.ids(), across: share('a', 'b', 'w'), down: share('b', 'd', 'h') }
+  }
+  const cards = look()
+  t.gap = SPACING.seamless.gap
+  const seamless = look()
+  expect(seamless.ids).toEqual(cards.ids)
+  expect(Math.abs(seamless.across - cards.across)).toBeLessThan(0.002)
+  expect(Math.abs(seamless.down - cards.down)).toBeLessThan(0.002)
+  t.gap = SPACING.cards.gap
+  expect(look()).toEqual(cards)
 })

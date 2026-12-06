@@ -14,7 +14,8 @@ import { label, useDaemon, useTarget, useWorkspaceList, type DaemonState } from 
 import { keyOf, projectRoster } from '../lib/project.ts'
 import { GROUPS, groupMates, rowLine } from '../lib/inbox.ts'
 import { Glyph } from '../lib/glyphs.tsx'
-import { GAP, MIN_W, PANEL_W, Tiling, type Edge, type Rect } from '../lib/tiling.ts'
+import { MIN_W, PANEL_W, SPACING, Tiling, type Edge, type Rect } from '../lib/tiling.ts'
+import { usePanelStyle } from '../lib/appearance.ts'
 import { useWindowShortcuts } from '../lib/shortcuts.ts'
 import { t } from '../lib/i18n/index.ts'
 import { Bar } from './Bar.tsx'
@@ -87,7 +88,7 @@ export function Window({ shell, sheet }: Props) {
   }, [state.mates, state.connected])
 
   // Mod+B: the Inbox column, every workspace's mates by what they need.
-  const [inbox, setInbox] = useState(false)
+  const inbox = s.inboxColumn
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     if (!inbox) return
@@ -99,11 +100,11 @@ export function Window({ shell, sheet }: Props) {
     const onKey = (e: KeyboardEvent) => {
       if (terminalKeeps(e) || !matches(e, 'inbox-column')) return
       e.preventDefault()
-      setInbox((v) => !v)
+      void bridge.toggleInboxColumn()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [])
+  }, [bridge])
 
   const [view, setView] = useState({ w: innerWidth, h: innerHeight })
   useEffect(() => {
@@ -122,11 +123,13 @@ export function Window({ shell, sheet }: Props) {
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
-  const left = MARGIN + (inbox ? INBOX_W + MARGIN : 0)
+  const panelStyle = usePanelStyle()
+  const { gap, margin } = SPACING[panelStyle]
+  const left = margin + (inbox ? INBOX_W + gap : 0)
   const area: Rect = {
     x: left,
     y: TITLE_H,
-    w: Math.max(MIN_W, view.w - left - MARGIN),
+    w: Math.max(MIN_W, view.w - left - margin),
     h: Math.max(200, view.h - TITLE_H - BAR_BOTTOM - BAR_REST - BAR_GAP),
   }
   // Focus mode: the box attached above the bar, bar-wide.
@@ -145,6 +148,7 @@ export function Window({ shell, sheet }: Props) {
     widened.clear()
   }
   const tiling = tilings.get(0) ?? tilings.set(0, new Tiling()).get(0)!
+  tiling.gap = gap
   const here = [...s.open.keys()]
   for (const id of tiling.ids()) if (!here.includes(id)) tiling.remove(id), widened.delete(id)
   for (const id of here) tiling.insert(id, area)
@@ -207,7 +211,7 @@ export function Window({ shell, sheet }: Props) {
       <div className={`window-title${platform === 'mac' ? '' : ' own-controls'}`} data-tauri-drag-region>
         {platform === 'mac' && <div className="window-lights" data-tauri-drag-region />}
         {/* The sidebar opens on the left, so its switch sits there, after the traffic lights (as in Rex). */}
-        <button className={`icon-btn window-sidebar-btn${inbox ? ' on' : ''}`} title={t('Inbox ({key})', { key: keyLabel('Mod+B') })} aria-label={t('Inbox')} aria-pressed={inbox} onClick={() => setInbox((v) => !v)}>
+        <button className={`icon-btn window-sidebar-btn${inbox ? ' on' : ''}`} title={t('Inbox ({key})', { key: keyLabel('Mod+B') })} aria-label={t('Inbox')} aria-pressed={inbox} onClick={() => void bridge.toggleInboxColumn()}>
           <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
             <rect x="1" y="1.5" width="10" height="9" rx="2" />
             <path d="M4.2 1.5v9" />
@@ -232,7 +236,7 @@ export function Window({ shell, sheet }: Props) {
           state={state}
           now={now}
           focused={s.focused}
-          style={{ left: MARGIN, top: TITLE_H, width: INBOX_W, height: area.h }}
+          style={{ left: margin, top: TITLE_H, width: INBOX_W, height: area.h }}
           onPick={(id) => void bridge.openBox(id, { focus: true })}
         />
       )}
@@ -276,12 +280,13 @@ export function Window({ shell, sheet }: Props) {
             }}
           >
             {/* A box that isn't ringed wears its mate's status outline; the ringed one says it in its header. */}
-            <StatusOutline status={ringed === id ? null : mostUrgent([mate])} />
+            <StatusOutline status={ringed === id ? null : mostUrgent([mate])} inside={panelStyle === 'seamless'} />
             <SessionPane
               bridge={bridge}
               state={state}
               mate={mate}
               focused={focused}
+              focusAsks={s.focusAsks}
               ringed={ringed === id}
               mateKey={keyOf(roster, id)}
               expanded={id === zoomed}
@@ -296,8 +301,9 @@ export function Window({ shell, sheet }: Props) {
         rects.flatMap(([id, r]) => {
           const edges = tiling.edges(id)
           const splits: [Edge, React.CSSProperties][] = []
-          if (edges.right) splits.push(['right', { left: r.x + r.w, top: r.y, width: GAP, height: r.h }])
-          if (edges.bottom) splits.push(['bottom', { left: r.x, top: r.y + r.h, width: r.w, height: GAP }])
+          // The right one runs on through the corner under it, so a seamless line has no hole there.
+          if (edges.right) splits.push(['right', { left: r.x + r.w, top: r.y, width: gap, height: r.h + (edges.bottom ? gap : 0) }])
+          if (edges.bottom) splits.push(['bottom', { left: r.x, top: r.y + r.h, width: r.w, height: gap }])
           return splits.map(([edge, style]) => (
             <div
               key={`${id}-${edge}`}
@@ -318,7 +324,7 @@ export function Window({ shell, sheet }: Props) {
         </div>
       )}
       <div className="window-bar" ref={barRef} style={{ ['--bar-room' as string]: `${Math.max(120, view.h - TITLE_H - BAR_BOTTOM - barH - MARGIN)}px` }}>
-        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} />
+        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} ringed={ringed} />
       </div>
       {s.sheet && (
         <div className="window-sheet" style={{ top: TITLE_H }} ref={sheetRef} tabIndex={-1}>

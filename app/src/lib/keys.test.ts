@@ -222,7 +222,8 @@ for (const p of PLATFORMS)
   describe(`palette hints come from the table on ${p}`, () => {
     const mate = (number: number) => ({ id: `c_${number}`, number, name: `m${number}`, status: 'waiting' }) as unknown as MateView
     const hooks = new Proxy({} as PaletteHooks, { get: () => () => {} })
-    const rows = () => paletteActions({ mates: Array.from({ length: 10 }, (_, i) => mate(i + 1)), workspaces: [1, 2], active: 1, commands: [], lastRoute: '→ #1 m1' }, hooks)
+    // With a box ringed, so its panel views are listed too.
+    const rows = () => paletteActions({ mates: Array.from({ length: 10 }, (_, i) => mate(i + 1)), workspaces: [1, 2], active: 1, commands: [], lastRoute: '→ #1 m1', panel: mate(1) }, hooks)
     beforeEach(() => setPlatformForTests(p))
 
     test('every palette action with a key shows it', () => {
@@ -586,6 +587,38 @@ for (const platform of ['mac', 'linux'] as const)
       const head = [...document.querySelectorAll('.card .head')].find((h) => h.textContent?.includes('research'))
       expect(head?.textContent).toBe('Archive #1 research?')
       expect((head!.closest('.box-stream') as HTMLElement).style.display).not.toBe('none')
+      await fresh()
+    }, 20_000)
+
+    test('Mod+K “inbox” opens the Inbox column and Mod+B shuts it; “terminal” and “stream” switch the ringed box', async () => {
+      await fresh()
+      if (stage.get().inboxColumn) await act(async () => void (await bridge.toggleInboxColumn()))
+      async function palette(q: string) {
+        await act(async () => bridge.palette())
+        await until(() => $('.palette-field'))
+        const p = $<HTMLInputElement>('.palette-field')!
+        const props = Object.entries(p).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+        await act(async () => props.onChange({ target: { value: q }, currentTarget: p }))
+        await settle(60)
+        await press(p, 'Enter')
+      }
+      await palette('inbox')
+      expect(!!$('.window-inbox')).toBe(true)
+      await press(document.body, 'Mod+B')
+      expect(!!$('.window-inbox')).toBe(false)
+
+      // research's session has one shell: "terminal" shows it rather than opening another.
+      await target([])
+      await box('c_demo1')
+      const terms = () => [...document.querySelectorAll<HTMLElement>('.box .term-view')]
+      const shown = () => terms().find((x) => x.style.display !== 'none')
+      expect(shown()).toBeUndefined()
+      const before = terms().length
+      await palette('terminal')
+      await until(shown)
+      expect([!!shown(), terms().length]).toEqual([true, before])
+      await palette('stream')
+      expect(shown()).toBeUndefined()
       await fresh()
     }, 20_000)
 
