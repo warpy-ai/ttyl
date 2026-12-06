@@ -442,8 +442,8 @@ export interface RoutineView {
   /** The mate it runs in, started in `profile` when it isn't open. */
   mate: string
   profile: string
-  /** The workspace that mate is in (a coding team's triage). */
-  workspace?: number
+  /** The workspace that mate is in. */
+  workspace: number
   /** Five-field cron in local time, or `@daily` and friends. */
   schedule: string
   prompt: string

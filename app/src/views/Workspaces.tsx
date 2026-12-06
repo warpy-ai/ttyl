@@ -564,7 +564,6 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
           backlog={backlog.get(carded.n) ?? 0}
           names={names}
           routines={routines ?? []}
-          all={state.mates}
           style={{ left: Math.max(0, Math.min(card.x, room - 340)), top: card.y }}
         />
       )}
