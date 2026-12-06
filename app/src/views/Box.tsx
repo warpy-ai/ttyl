@@ -455,6 +455,17 @@ function savedPanelWidth(): number {
     return PANEL_DEFAULT
   }
 }
+/** The side panel's tabs once subagents and helpers come and go (`known`
+ * holds the ones still here): a tab for one that left closes, and if it was in
+ * front, the last tab left takes its place. Every other tab stays. */
+export function keptTabs(tabs: string[], active: string | null, known: Set<string>): { tabs: string[]; active: string | null } {
+  const keep = (t: string) => known.has(t) || t === SIM_TAB || t === JOURNAL_TAB || t === ARTIFACTS_TAB || parsePullTab(t) != null || parseArtifactTab(t) != null
+  const rest = tabs.filter(keep)
+  return { tabs: rest, active: active && !keep(active) ? (rest.at(-1) ?? null) : active }
+}
+/** The artifacts tab is always in an open side panel's strip, first. */
+const withArtifacts = (tabs: string[]) => (tabs.includes(ARTIFACTS_TAB) ? tabs : [ARTIFACTS_TAB, ...tabs])
+
 export function clampPanel(w: number, row: number): number {
   return Math.round(Math.max(PANEL_MIN, Math.min(w, row - MAIN_MIN)))
 }
@@ -630,13 +641,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   // A subagent ttyld no longer keeps, or a helper that closed, closes its tab.
   const helperIds = helpers.map((h) => h.id).join(' ')
   useEffect(() => {
-    const known = new Set([...subagents.map((a) => a.id), ...helpers.map((h) => h.id)])
-    const keep = (t: string) => known.has(t) || t === JOURNAL_TAB || t === ARTIFACTS_TAB || parsePullTab(t) != null || parseArtifactTab(t) != null
-    if (subTabs.some((t) => !keep(t))) {
-      const rest = subTabs.filter(keep)
-      setSubTabs(rest)
-      if (subActive && !keep(subActive)) setSubActive(rest[rest.length - 1] ?? null)
-    }
+    const next = keptTabs(subTabs, subActive, new Set([...subagents.map((a) => a.id), ...helpers.map((h) => h.id)]))
+    if (next.tabs.length < subTabs.length) (setSubTabs(next.tabs), setSubActive(next.active))
   }, [subagents, helperIds])
   // A helper that needs a yes opens its tab, so the card is in view.
   const helperAsk = state.approvals.find((a) => helpers.some((h) => h.id === a.mate_id))
@@ -651,12 +657,12 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const toggleSide = () => {
     if (panelOpen) return setSubActive(null)
     const back = subTabs.at(-1) ?? (sim ? SIM_TAB : ARTIFACTS_TAB)
-    setSubTabs((t) => (t.includes(ARTIFACTS_TAB) ? t : [ARTIFACTS_TAB, ...t]))
+    setSubTabs(withArtifacts)
     setSubActive(back)
   }
   // The simulator went away under its tab: the artifacts show instead.
   useEffect(() => {
-    if (!sim && subActive === SIM_TAB) setSubActive(ARTIFACTS_TAB)
+    if (!sim && subActive === SIM_TAB) (setSubTabs(withArtifacts), setSubActive(ARTIFACTS_TAB))
   }, [sim, subActive])
   // Expanded over the other boxes (the app's shell says; the demo passes it).
   const zoomed = expanded
