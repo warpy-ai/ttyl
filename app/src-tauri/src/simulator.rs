@@ -68,17 +68,17 @@ fn screenshot(udid: &str, to: &std::path::Path) -> Result<(), String> {
     simctl(&["io", checked(udid)?, "screenshot", "--type=png", &path]).map(|_| ())
 }
 
+/// A PNG of the device's screen, straight from `simctl`'s stdout, so two
+/// panels asking at once never share a file.
+fn frame(udid: &str) -> Result<Vec<u8>, String> {
+    simctl(&["io", checked(udid)?, "screenshot", "--type=png", "-"])
+}
+
 #[tauri::command]
 pub async fn simulator_frame(udid: String) -> Result<tauri::ipc::Response, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let file = std::env::temp_dir().join(format!("ttyl-sim-{}.png", std::process::id()));
-        screenshot(&udid, &file)?;
-        let bytes = std::fs::read(&file).map_err(|e| e.to_string());
-        let _ = std::fs::remove_file(&file);
-        bytes.map(tauri::ipc::Response::new)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || frame(&udid).map(tauri::ipc::Response::new))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// `home`, `rotate` or `screenshot` (saved to the Desktop, as the Simulator app does).
@@ -127,6 +127,24 @@ mod tests {
             ("BBBB-2", "iPhone 17 Pro")
         );
         assert!(first_booted(br#"{"devices":{}}"#).is_none());
+    }
+
+    /// Needs a booted simulator: `cargo test -- --ignored frames_in_parallel`.
+    #[test]
+    #[ignore]
+    fn frames_in_parallel() {
+        let out = simctl(&["list", "devices", "booted", "-j"]).unwrap();
+        let udid = first_booted(&out).expect("boot a simulator first").udid;
+        let grabs: Vec<_> = (0..4)
+            .map(|_| {
+                let udid = udid.clone();
+                std::thread::spawn(move || frame(&udid))
+            })
+            .collect();
+        for g in grabs {
+            let png = g.join().unwrap().unwrap();
+            assert_eq!(&png[..4], b"\x89PNG");
+        }
     }
 
     #[test]

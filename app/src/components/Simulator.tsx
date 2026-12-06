@@ -16,33 +16,42 @@ const FRAME_EVERY = 1000
 
 export function Simulator({ bridge, device, branch, mates }: { bridge: Bridge; device: SimDevice; branch?: string; mates: MateView[] }) {
   const [src, setSrc] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  // A frame that failed shows until one comes through; a button's error until the next press.
+  const [frameError, setFrameError] = useState<string | null>(null)
+  const [actError, setActError] = useState<string | null>(null)
   useEffect(() => {
     if (bridge.demo) return
     let live = true
     let url: string | null = null
+    let tick: ReturnType<typeof setTimeout> | undefined
+    // The next frame waits for this one, so a slow `simctl` never piles up calls.
     const grab = () =>
-      bridge.simulatorFrame(device.udid).then(
-        (bytes) => {
-          if (!live) return
-          const next = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'image/png' }))
-          if (url) URL.revokeObjectURL(url)
-          setSrc((url = next))
-        },
-        (e) => live && setError(String((e as Error).message ?? e)),
-      )
+      bridge
+        .simulatorFrame(device.udid)
+        .then(
+          (bytes) => {
+            if (!live) return
+            const next = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'image/png' }))
+            if (url) URL.revokeObjectURL(url)
+            setSrc((url = next))
+            setFrameError(null)
+          },
+          (e) => live && setFrameError(String((e as Error).message ?? e)),
+        )
+        .finally(() => {
+          if (live) tick = setTimeout(grab, FRAME_EVERY)
+        })
     void grab()
-    const tick = setInterval(grab, FRAME_EVERY)
     return () => {
       live = false
-      clearInterval(tick)
+      clearTimeout(tick)
       if (url) URL.revokeObjectURL(url)
     }
   }, [bridge, device.udid])
   const act = (action: 'home' | 'rotate' | 'screenshot') =>
     void bridge.simulatorAct(device.udid, action).then(
-      () => setError(null),
-      (e) => setError(action === 'screenshot' ? String((e as Error).message ?? e) : t('macOS needs ttyl allowed under Accessibility to press the Simulator’s buttons.')),
+      () => setActError(null),
+      (e) => setActError(action === 'screenshot' ? String((e as Error).message ?? e) : t('macOS needs ttyl allowed under Accessibility to press the Simulator’s buttons.')),
     )
   return (
     <div className="sim">
@@ -78,7 +87,7 @@ export function Simulator({ bridge, device, branch, mates }: { bridge: Bridge; d
           </svg>
         </button>
       </div>
-      {error && <p className="sim-error">{error}</p>}
+      {(actError ?? frameError) && <p className="sim-error">{actError ?? frameError}</p>}
     </div>
   )
 }
