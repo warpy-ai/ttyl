@@ -1180,6 +1180,10 @@ const ptBR: Record<string, string> = {
   '(quoted for context)': '(citado pra dar contexto)',
   'Context: {names}. Read that box with read_box ({ids}) before you answer.': 'Contexto: {names}. Leia essa janela com read_box ({ids}) antes de responder.',
   'Context: {names}. Read their boxes with read_box ({ids}) before you answer.': 'Contexto: {names}. Leia essas janelas com read_box ({ids}) antes de responder.',
+  // lib/linkables.ts: the `#` menu and the Linked: list
+  'helper of {mate}': 'ajudante de {mate}',
+  'subagent of {mate}': 'subagente de {mate}',
+  'Linked:': 'Links:',
   'Stalled for {time}': 'Travado há {time}',
   'Stalled': 'Travado',
   'Merged into:': 'Merges em:',

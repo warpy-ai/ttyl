@@ -30,7 +30,7 @@ import { label, useMessages, useWorkspaceList, type DaemonState } from '../lib/s
 import { inRoster, projectName, rosterCalls } from '../lib/roster.ts'
 import { keyOf, mateOnKey, projectRoster } from '../lib/project.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
-import type { Attention, ArchivedMate, MateView, PermissionMode, QueuedMessage, RouteView, SendResult, SessionView, UndoneRoute, UsageView } from '../lib/types.ts'
+import type { Attention, ArchivedMate, MateView, PermissionMode, QueuedMessage, RouteView, SendResult, SessionView, SubagentView, UndoneRoute, UsageView } from '../lib/types.ts'
 import { statusLabel } from '../lib/status.ts'
 import { meterOf, resetLabel, windowLabel } from '../lib/usage.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
@@ -80,6 +80,7 @@ import {
   type VoiceMode,
 } from '../lib/voice.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
+import { hashQuery, insertLink, linkedFooter, matchLinkables, mateLinkables, subagentLinkables, type Linkable } from '../lib/linkables.ts'
 
 interface Props {
   bridge: Bridge
@@ -98,8 +99,9 @@ interface Option {
   insert: string
   render: React.ReactNode
   hint?: string
-  /** A mention (`@name`), a slash command's name, or one of its arguments. */
-  kind?: 'mention' | 'command' | 'arg'
+  /** A mention (`@name`), a slash command's name, one of its arguments, or a `#` link. */
+  kind?: 'mention' | 'command' | 'arg' | 'link'
+  link?: Linkable
 }
 
 /** The field's tallest (styles.css, `.bar textarea`), and one line of it (22px plus 5px above and below). */
@@ -346,6 +348,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const inject = useRef<Draft | null>(null)
   const [notes, setNotes] = useState<Note[]>([])
   const [contextIds, setContextIds] = useState<string[]>([])
+  /** Links picked from the `#` menu; the ones still in the text go with the message. */
+  const [linked, setLinked] = useState<Linkable[]>([])
+  /** Set by typing, pasting or a `#` pick: edits to the same draft keep its links. */
+  const keepLinks = useRef(false)
   const [stashList, setStashList] = useState<Stashed[]>(() => loadStash())
   const [stashOpen, setStashOpen] = useState(false)
   // ---- plan usage: the meter, and "send when limits reset" ----
@@ -1017,6 +1023,22 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const leadingRun = /^(?:\s*@[\w:-]+\s+)*\s*@[\w-]*$/.test(text)
   const slashName = /^\/(\S*)$/.exec(text)
   const slashArgs = /^\/(\S+)\s+([\s\S]*)$/.exec(text)
+  // `#` links: mates, helpers, and the addressed mate's named subagents.
+  const hash = slashName || slashArgs ? null : hashQuery(text)
+  const hashOwner = hash === null ? null : (open.find((c) => target.some((x) => x.kind === 'mate' && x.id === c.id)) ?? null)
+  const [subs, setSubs] = useState<{ mate: string; list: SubagentView[] } | null>(null)
+  const hashOpen = hash !== null
+  // Asked again each time the menu opens, so subagents started since show up.
+  useEffect(() => {
+    if (!hashOwner) return
+    let live = true
+    bridge
+      .api<SubagentView[]>('GET', `/v1/mates/${hashOwner.id}/subagents`)
+      .catch(() => [] as SubagentView[])
+      .then((list) => live && setSubs({ mate: hashOwner.id, list }))
+    return () => void (live = false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hashOwner?.id, hashOpen])
   const options: Option[] = useMemo(() => {
     if (slashName) {
       return matchCommands(slashName[1]!.toLowerCase()).map((c) => ({
@@ -1046,6 +1068,22 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           render: <span className="mono">{a.label}</span>,
           hint: a.hint,
         }))
+    }
+    if (hash !== null) {
+      const all = [...mateLinkables([...open, ...state.helpers]), ...(hashOwner && subs?.mate === hashOwner.id ? subagentLinkables(subs.list, hashOwner) : [])]
+      return matchLinkables(all, hash).map((l) => ({
+        key: l.key,
+        insert: l.token,
+        kind: 'link' as const,
+        link: l,
+        render: (
+          <>
+            <span className="mono">{l.token}</span>
+            {l.title !== l.token && <> {l.title}</>}
+          </>
+        ),
+        hint: l.hint,
+      }))
     }
     if (!mention) return []
     const q = mention[1]!.toLowerCase()
@@ -1095,9 +1133,19 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       })
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mention?.[1], leadingRun, open, text, wsList, workspace])
+  }, [mention?.[1], leadingRun, open, text, wsList, workspace, hash, hashOwner, subs, state.helpers])
 
-  useEffect(() => setActive(0), [options.length])
+  /** Whether ↑↓ moved in the menu since it last changed. */
+  const [moved, setMoved] = useState(false)
+  useEffect(() => {
+    setActive(0)
+    setMoved(false)
+  }, [options.length])
+  // Text swapped in whole (another draft, history, a stash, a send) drops the picked links.
+  useEffect(() => {
+    if (!keepLinks.current) setLinked([])
+    keepLinks.current = false
+  }, [text])
   // The menu is a prompt too: it opens over what is typed, and once Esc or
   // Mod+K shuts it, it stays shut until the text changes.
   const hasOptions = options.length > 0
@@ -1122,6 +1170,12 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   function pick(o: Option) {
     if (o.kind === 'command') setText(`/${o.insert} `)
     else if (o.kind === 'arg') setText(o.insert.endsWith(' ') ? o.insert : `${o.insert}`)
+    else if (o.kind === 'link' && o.link) {
+      const l = o.link
+      keepLinks.current = true
+      setText(insertLink(text, o.insert))
+      setLinked((ls) => [...ls.filter((x) => x.key !== l.key), l])
+    }
     else setText(text.replace(/@[\w-]*(?::[\w-]*)?$/, `@${o.insert} `))
     input.current?.focus()
   }
@@ -1372,6 +1426,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       const base = toRequest(via, workspace)
       const contextMates = contextIds.flatMap((id) => open.filter((c) => c.id === id))
       if (extras) base.text = compose(via.text, withNotes, contextMates, toIds)
+      const footer = linkedFooter(via.text, linked)
+      if (footer) base.text = `${base.text}\n\n${footer}`
       const hold = limitedUntil != null && atReset && !steer
       const req = {
         ...base,
@@ -1406,6 +1462,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       setRecall(null)
       if (withNotes.length) setNotes((l) => l.filter((n) => !withNotes.includes(n)))
       setContextIds([])
+      setLinked([])
       setBarHistory((h) => remember(h, via.text))
       if (background) {
         // Sent off: tuck away any box that was showing, and free the bar.
@@ -1448,6 +1505,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         if (!t) return
         const start = el.selectionStart
         const end = el.selectionEnd
+        keepLinks.current = true
         setText((cur) => cur.slice(0, start) + t + cur.slice(end))
       })
       return
@@ -1493,9 +1551,12 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       // Esc shuts the menu and keeps what you typed; a second Esc clears it.
       if (matches(e, 'menu-close')) return (e.preventDefault(), setSlot(closePrompt))
       const move = keyIndex(e, 'menu-move')
-      if (move === 1) return (e.preventDefault(), setActive((a) => (a + 1) % options.length))
-      if (move === 0) return (e.preventDefault(), setActive((a) => (a - 1 + options.length) % options.length))
-      if (matches(e, 'menu-pick')) {
+      if (move === 1) return (e.preventDefault(), setMoved(true), setActive((a) => (a + 1) % options.length))
+      if (move === 0) return (e.preventDefault(), setMoved(true), setActive((a) => (a - 1 + options.length) % options.length))
+      // `#12` then ⏎ sends: the number may mean a pull request or an issue.
+      // ⇥, or ↑↓ first, picks the mate.
+      const numberOnly = hash !== null && /^\d+$/.test(hash) && e.key === 'Enter' && !moved
+      if (matches(e, 'menu-pick') && !numberOnly) {
         e.preventDefault()
         return pick(options[active]!)
       }
@@ -1927,7 +1988,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
               placeholder={placeholder}
               // The hint never wraps: an empty bar stays one line tall.
               wrap={text ? 'soft' : 'off'}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => {
+                keepLinks.current = true
+                setText(e.target.value)
+              }}
               onKeyDown={onKey}
               onPaste={(e) => {
                 // A screenshot or copied file attaches; text pastes as usual,
