@@ -2,7 +2,7 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { act, type ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { TaskList, tasksOf, type Task, type TaskState, type TurnPhase } from './TaskList.tsx'
+import { ctxFor, TaskList, tasksOf, type Task, type TaskState, type TurnPhase } from './TaskList.tsx'
 import type { MateView, PlanItem } from '../lib/types.ts'
 
 // A turn's plan: the rows agents send, the states ttyl derives from the
@@ -167,4 +167,12 @@ test('sub-steps sit under their step, and a handed step shows its mate', async (
   expect(host.querySelector('.task-mate')?.textContent).toBe('reviewer')
   expect(host.querySelectorAll('.task-seg').length).toBe(2)
   await hide()
+})
+
+test("a finished plan gets the roster only when a step names a helper, so mates' status changes leave its message alone", () => {
+  const ctx = { mates: [] as MateView[] }
+  const own: PlanItem[] = [{ text: 'Fix it', state: 'done' }]
+  expect(ctxFor(undefined, ctx)).toBeUndefined()
+  expect(ctxFor(own, ctx)).toBeUndefined()
+  expect(ctxFor([...own, { text: 'Review', state: 'done', mate: 'c_2' }], ctx)).toBe(ctx)
 })

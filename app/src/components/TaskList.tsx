@@ -56,6 +56,15 @@ export interface TurnContext {
 }
 
 /**
+ * `ctx` for a finished turn's plan only when a step names a mate: the
+ * roster changes with every mate's status, and a memoized message given it
+ * otherwise would render again each time.
+ */
+export function ctxFor(plan: PlanItem[] | undefined, ctx: TurnContext): TurnContext | undefined {
+  return plan?.some((p) => p.mate) ? ctx : undefined
+}
+
+/**
  * The plan as rows. A done step took from the step done before it (or the
  * turn's start) until it was marked done; agents mark steps one at a time,
  * so that gap is the step's own time.

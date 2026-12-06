@@ -18,7 +18,7 @@ import { artifactTabId, onLatest, parseArtifactTab, reopen, type ArtifactTab } f
 import { isOpen } from '../lib/docEdit.ts'
 import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
 import { TurnSteps } from '../components/TurnSteps.tsx'
-import { TaskList, tasksOf, type TurnContext, type TurnPhase } from '../components/TaskList.tsx'
+import { ctxFor, TaskList, tasksOf, type TurnContext, type TurnPhase } from '../components/TaskList.tsx'
 import { SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
 import type { ApprovalView, ArtifactGrant, ArtifactRef, MateView, MessageView, Rating, RouteView, SessionView, TurnView } from '../lib/types.ts'
 import { rateMessage } from '../lib/ratings.ts'
@@ -925,6 +925,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const live = mate.status === 'running' || mate.status === 'stalled'
   const byId = new Map(messages.map((m) => [m.id, m]))
   const turnsById = new Map(turns.filter((x) => x.ended_at).map((x) => [x.turn, x]))
+  const turnOf = (m: MessageView) => (m.role === 'mate' && m.reply_to ? turnsById.get(m.reply_to) : undefined)
   const lastTurn = turns.at(-1)
   const running = lastTurn && !lastTurn.ended_at ? lastTurn : undefined
   const asking = mate.status === 'ask' || pendingAsk(mateId, state.approvals, state.merges, messages) !== null
@@ -1292,7 +1293,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
             bridge={bridge}
             refs={stable.refs}
             refsKey={refsKey}
-            turn={m.role === 'mate' && m.reply_to ? turnsById.get(m.reply_to) : undefined}
+            turn={turnOf(m)}
             asking={asking && !!m.reply_to && m.reply_to === lastTurn?.turn}
             latest={m.artifact && artifacts.get(m.artifact.id)?.latest}
             grants={m.artifact && artifacts.get(m.artifact.id)?.grants}
@@ -1302,7 +1303,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
             nameOf={stable.nameOf}
             onRetry={stable.onRetry}
             onRate={stable.onRate}
-            taskCtx={taskCtx}
+            taskCtx={ctxFor(turnOf(m)?.plan, taskCtx)}
           />,
         ])}
         {dividers.has(messages.length) && <Divider d={dividers.get(messages.length)!} />}
