@@ -70,13 +70,16 @@ export function useSaveLines(bridge: Bridge, n: number, lines: SavedLine[], onRo
 /**
  * While `stream` is on, sends ttyld a frame of it every FRAME_MS (when it
  * changed), sized down to `width`, so the mates can see it; stops the feed
- * when the stream goes.
+ * when the stream goes, after any frame still on its way, so a late frame
+ * can't bring the feed back.
  */
 export function useFeedFrames(bridge: Bridge, n: number, feed: CallFeed, stream: MediaStream | null, width: number, onRoom: (v: CallView) => void, label?: string) {
   const labelRef = useRef(label)
   labelRef.current = label
   useEffect(() => {
     if (!stream) return
+    let on = true
+    let sending: Promise<unknown> = Promise.resolve()
     const video = document.createElement('video')
     video.muted = true
     video.playsInline = true
@@ -85,7 +88,7 @@ export function useFeedFrames(bridge: Bridge, n: number, feed: CallFeed, stream:
     const canvas = document.createElement('canvas')
     let last = ''
     const grab = () => {
-      if (!video.videoWidth) return
+      if (!on || !video.videoWidth) return
       const scale = Math.min(1, width / video.videoWidth)
       canvas.width = Math.round(video.videoWidth * scale)
       canvas.height = Math.round(video.videoHeight * scale)
@@ -95,16 +98,22 @@ export function useFeedFrames(bridge: Bridge, n: number, feed: CallFeed, stream:
       if (b64 === last || !b64) return
       last = b64
       const l = labelRef.current
-      void bridge
+      sending = bridge
         .api<CallView>('PUT', `${base(n)}/feeds/${feed}`, { jpeg_b64: b64, width: canvas.width, height: canvas.height, ...(l ? { label: l } : {}) })
-        .then(onRoom, () => (last = ''))
+        .then(
+          (v) => on && onRoom(v),
+          () => (last = ''),
+        )
     }
     video.addEventListener('loadeddata', grab, { once: true })
     const tick = setInterval(grab, FRAME_MS)
     return () => {
+      on = false
       clearInterval(tick)
+      video.removeEventListener('loadeddata', grab)
+      video.pause()
       video.srcObject = null
-      void bridge.api<CallView>('DELETE', `${base(n)}/feeds/${feed}`).then(onRoom, () => {})
+      void sending.then(() => bridge.api<CallView>('DELETE', `${base(n)}/feeds/${feed}`)).then(onRoom, () => {})
     }
   }, [bridge, n, feed, stream, width, onRoom])
 }
