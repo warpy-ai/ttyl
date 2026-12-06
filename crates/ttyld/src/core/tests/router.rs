@@ -695,8 +695,8 @@ fn agent(
             .iter()
             .map(|(id, hint)| ModelView {
                 id: id.map(Into::into),
-                label: String::new(),
                 hint: (*hint).into(),
+                ..Default::default()
             })
             .collect(),
         keeps_history,
