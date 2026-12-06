@@ -1308,6 +1308,13 @@ const ptBR: Record<string, string> = {
   'Name it: /rename scout': 'Dê um nome: /rename scout',
   '#{n} is {name} now.': '#{n} agora é {name}.',
   '#{n} has no name now.': '#{n} ficou sem nome.',
+  "Show the addressed mate's stream, terminal or Neovim in its box": 'Mostrar o fluxo, o terminal ou o Neovim do parça chamado na janela dele',
+  'its replies': 'as respostas dele',
+  'its terminal, or a new one': 'o terminal dele, ou um novo',
+  'Neovim on its folder': 'o Neovim na pasta dele',
+  'Address one mate first (@name or {mod}number), then /view stream, term or nvim.': 'Chame um parça antes (@nome ou {mod}número), depois /view stream, term ou nvim.',
+  '/view {view}? Try stream, term or nvim.': '/view {view}? Tente stream, term ou nvim.',
+  'Which view? /view stream, term or nvim': 'Qual visão? /view stream, term ou nvim',
   // Settings › Phone, when Tailscale isn't ready
   'Tailscale isn’t installed on this Mac.': 'O Tailscale não está instalado neste Mac.',
   'Sign in to Tailscale to put this Mac on your tailnet.': 'Entre no Tailscale pra colocar este Mac na sua tailnet.',

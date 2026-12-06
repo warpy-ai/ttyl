@@ -157,7 +157,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   const sessionAsks = new BoxAsk()
   const archiveAsks = new BoxAsk()
   const roleAsks = new BoxAsk()
-  const viewAsks = new BoxAsk<PaneView>()
+  const viewAsks = new BoxAsk<{ view: PaneView; keep: boolean }>()
   /** Tells the shell what is on screen (for its notification rules). */
   const report = () => outer.windowShows(s.sheet ? [] : s.focus ? [s.focus] : [...s.open.keys()], s.huddle && !s.sheet)
   const publish = () => {
@@ -183,12 +183,12 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     return m?.parent && all.some((x) => x.id === m.parent) ? m.parent : id
   }
 
-  /** Asks the mate's box, out from under a sheet, with the keyboard on it. */
-  const askBox = <T,>(asks: BoxAsk<T>) => async (raw: string, v: T) => {
+  /** Asks the mate's box, out from under a sheet, with the keyboard on it unless `focus` is false. */
+  const askBox = <T,>(asks: BoxAsk<T>) => async (raw: string, v: T, focus = true) => {
     const id = topOf(raw)
     asks.ask(id, v)
     s.sheet = null
-    await bridge.openBox(id, { focus: true })
+    await bridge.openBox(id, { focus })
   }
 
   const focusBar = async () => {
@@ -302,8 +302,11 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     onAskSessions: (id, cb) => sessionAsks.on(id, cb),
     askRole: askBox(roleAsks),
     onAskRole: (id, cb) => roleAsks.on(id, cb),
-    askView: askBox(viewAsks),
-    onAskView: (id, cb) => viewAsks.on(id, cb),
+    askView: (id, view, opts) => {
+      const keep = !!opts?.keep
+      return askBox(viewAsks)(id, { view, keep }, !keep)
+    },
+    onAskView: (id, cb) => viewAsks.on(id, (a) => cb(a.view, a.keep)),
     toggleInboxColumn: async () => {
       s.inboxColumn = !s.inboxColumn
       publish()

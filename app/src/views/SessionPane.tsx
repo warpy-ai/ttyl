@@ -4,7 +4,7 @@
 // never take the keyboard from you, they just show up with a dot.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Bridge } from '../lib/bridge.ts'
+import type { Bridge, PaneView } from '../lib/bridge.ts'
 import type { DaemonState } from '../lib/store.ts'
 import type { MateView, TermView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
@@ -109,11 +109,18 @@ export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, exp
     if (tab !== 'stream' && !terms.some((x) => x.id === tab)) setTab('stream')
   }, [terms, tab])
 
+  // False after `/view` from the input bar, which keeps the keyboard: the
+  // terminal it shows doesn't take it until you pick a tab or focus the box.
+  const [takesKeys, setTakesKeys] = useState(true)
+  useEffect(() => setTakesKeys(true), [focused])
+
   const pick = (id: SessionTab) => {
     setTab(id)
+    setTakesKeys(true)
     if (fresh.has(id)) setFresh((f) => new Set([...f].filter((x) => x !== id)))
   }
   const open = async (kind: 'shell' | 'run' | 'nvim', command?: string) => {
+    setTakesKeys(true)
     await bridge.api('POST', `/v1/mates/${mate.id}/terms`, { kind, ...(command ? { command } : {}) }).catch(() => {})
   }
   const closeTab = (id: string) => void bridge.api('DELETE', `/v1/terms/${id}`).catch(() => {})
@@ -122,7 +129,7 @@ export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, exp
   // "Show terminal" finds a shell that is already open instead of opening one.
   useEffect(() => {
     if (!listed) return
-    return bridge.onAskView(mate.id, (view) => {
+    const show = (view: PaneView) => {
       if (view === 'stream') return pick('stream')
       if (view === 'new-terminal') return void open('shell')
       if (view === 'nvim') return void open('nvim')
@@ -130,6 +137,10 @@ export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, exp
       const shell = current?.kind === 'shell' ? current : [...terms].reverse().find((x) => x.kind === 'shell')
       if (shell) pick(shell.id)
       else void open('shell')
+    }
+    return bridge.onAskView(mate.id, (view, keep) => {
+      show(view)
+      if (keep) setTakesKeys(false)
     })
   })
 
@@ -253,7 +264,7 @@ export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, exp
     terms.length === 0 ? null : (
       <div className="session-body" style={{ display: tab === 'stream' ? 'none' : undefined }}>
         {terms.map((x) => (
-          <TerminalView key={x.id} bridge={bridge} term={x} visible={tab === x.id} focus={focused} />
+          <TerminalView key={x.id} bridge={bridge} term={x} visible={tab === x.id} focus={focused && takesKeys} />
         ))}
       </div>
     )
