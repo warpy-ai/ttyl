@@ -1,8 +1,10 @@
 //! How the owner's ttyl looks (`GET`/`PUT /v1/appearance`). The Mac app
 //! picks it in Settings → Appearance and keeps it here, so the phone can
-//! follow it. ttyld only checks its shape; the themes themselves are
-//! app/src/lib/themes.json, and an app that doesn't know a theme falls
-//! back to Default.
+//! follow it. ttyld only checks its shape; the built-in themes are
+//! app/src/lib/themes.json, the imported ones ride in `themes`, and an app
+//! that doesn't know a theme falls back to Default.
+
+use std::collections::HashSet;
 
 use rusqlite::params;
 use ttyl_api::api::{Appearance, StreamEvent};
@@ -10,6 +12,9 @@ use ttyl_api::api::{Appearance, StreamEvent};
 use super::{Core, CoreError, Result};
 
 const META_KEY: &str = "appearance";
+/// Imported themes kept at once.
+const MAX_THEMES: usize = 64;
+const MAX_NAME: usize = 40;
 
 impl Core {
     /// The saved appearance, or the default when none is saved.
@@ -26,21 +31,42 @@ impl Core {
     }
 
     pub fn set_appearance(&self, mut a: Appearance) -> Result<Appearance> {
-        let slug = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
-        if a.theme.is_empty() || a.theme.len() > 32 || !a.theme.chars().all(slug) {
+        theme_id(&a.theme)?;
+        if let Some(accent) = &a.accent {
+            a.accent = Some(colour(accent)?);
+        }
+        if a.themes.len() > MAX_THEMES {
             return Err(CoreError::BadRequest(format!(
-                "`{}` isn't a theme name",
-                a.theme
+                "ttyl keeps at most {MAX_THEMES} imported themes"
             )));
         }
-        if let Some(accent) = &a.accent {
-            let hex = accent.strip_prefix('#').unwrap_or("");
-            if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        let mut ids = HashSet::new();
+        for t in &mut a.themes {
+            theme_id(&t.id)?;
+            if !ids.insert(t.id.clone()) {
                 return Err(CoreError::BadRequest(format!(
-                    "`{accent}` isn't a #rrggbb colour"
+                    "`{}` is imported twice",
+                    t.id
                 )));
             }
-            a.accent = Some(accent.to_ascii_lowercase());
+            t.name = t.name.trim().to_owned();
+            if t.name.is_empty() || t.name.chars().count() > MAX_NAME {
+                return Err(CoreError::BadRequest(format!(
+                    "`{}` needs a name of 1 to {MAX_NAME} characters",
+                    t.id
+                )));
+            }
+            if t.light.is_none() && t.dark.is_none() {
+                return Err(CoreError::BadRequest(format!(
+                    "`{}` has neither a light nor a dark palette",
+                    t.id
+                )));
+            }
+            for p in [&mut t.light, &mut t.dark].into_iter().flatten() {
+                for c in [&mut p.bg, &mut p.fg, &mut p.accent] {
+                    *c = colour(c)?;
+                }
+            }
         }
         let json = serde_json::to_string(&a).map_err(anyhow::Error::from)?;
         self.lock().db.execute(
@@ -53,4 +79,23 @@ impl Core {
         });
         Ok(a)
     }
+}
+
+fn theme_id(id: &str) -> Result<()> {
+    let slug = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+    if id.is_empty() || id.len() > 32 || !id.chars().all(slug) {
+        return Err(CoreError::BadRequest(format!("`{id}` isn't a theme name")));
+    }
+    Ok(())
+}
+
+/// `#rrggbb`, lowercased.
+fn colour(c: &str) -> Result<String> {
+    let hex = c.strip_prefix('#').unwrap_or("");
+    if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(CoreError::BadRequest(format!(
+            "`{c}` isn't a #rrggbb colour"
+        )));
+    }
+    Ok(c.to_ascii_lowercase())
 }

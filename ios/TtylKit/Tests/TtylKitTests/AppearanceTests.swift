@@ -42,6 +42,18 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(frame?.event, .appearance(Appearance(theme: "plum", accent: RGBA(155, 108, 242))))
     }
 
+    func testTheMacsImportedThemesArriveAndComeAlongWhetherOrNotThePhoneMatches() {
+        let frame = StreamFrame.parse(##"{"seq":13,"type":"appearance","appearance":{"theme":"mine","scheme":"auto","style":"cards","density":"comfortable","accent":null,"translucent":true,"themes":[{"id":"mine","name":"Mine","dark":{"bg":"#101010","fg":"#f0f0f0","accent":"#3d6ef5"}}]}}"##)
+        let mine = ThemeEntry(id: "mine", name: "Mine", dark: .init(bg: "#101010", fg: "#f0f0f0", accent: "#3d6ef5"))
+        let mac = Appearance(theme: "mine", themes: [mine])
+        XCTAssertEqual(frame?.event, .appearance(mac))
+        XCTAssertEqual(Appearance(json: mac.json), mac, "kept as the phone stores it")
+
+        let phone = Appearance(theme: "rose", scheme: .dark)
+        XCTAssertEqual(phone.shown(mac: mac, matching: true), Appearance(theme: "mine", scheme: .dark, themes: [mine]))
+        XCTAssertEqual(phone.shown(mac: mac, matching: false), Appearance(theme: "rose", scheme: .dark, themes: [mine]))
+    }
+
     func testAccentsAreReadAsHexAndWrittenInLowercase() {
         XCTAssertEqual(Appearance(json: #"{"accent":" #3D6EF5 "}"#).accent, RGBA(61, 110, 245))
         XCTAssertNil(Appearance(json: ##"{"accent":"#fff"}"##).accent)

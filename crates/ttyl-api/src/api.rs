@@ -2360,9 +2360,10 @@ pub struct PutLocale {
 }
 
 /// How the owner's ttyl looks (`GET`/`PUT /v1/appearance`): a theme from
-/// app/src/lib/themes.json, the colour scheme, the panel style, the
-/// density, an accent that replaces the theme's, and whether the Mac
-/// window is translucent. The Mac sets it, so the phone can follow it.
+/// app/src/lib/themes.json or from `themes`, the colour scheme, the panel
+/// style, the density, an accent that replaces the theme's, and whether
+/// the Mac window is translucent. The Mac sets it, so the phone can follow
+/// it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Appearance {
@@ -2375,6 +2376,9 @@ pub struct Appearance {
     /// The Mac window's ground lets the desktop through, faintly. On
     /// unless switched off, so a look saved before it was there has it on.
     pub translucent: bool,
+    /// The themes the owner imported (Look & feel › Import), so the phone
+    /// can paint them too.
+    pub themes: Vec<ImportedTheme>,
 }
 
 impl Default for Appearance {
@@ -2386,8 +2390,32 @@ impl Default for Appearance {
             density: Density::default(),
             accent: None,
             translucent: true,
+            themes: Vec::new(),
         }
     }
+}
+
+/// An entry of app/src/lib/themes.json brought in from a file: a palette
+/// for dark, light or both.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImportedTheme {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light: Option<ThemePalette>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dark: Option<ThemePalette>,
+}
+
+/// A scheme's background, text colour and accent, each `#rrggbb`. The
+/// engine mixes every other token from them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThemePalette {
+    pub bg: String,
+    pub fg: String,
+    pub accent: String,
 }
 
 /// `Auto` follows the system's light or dark appearance.
@@ -2436,8 +2464,39 @@ mod appearance_tests {
         };
         assert_eq!(
             serde_json::to_string(&ev).unwrap(),
-            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2","translucent":true}}"##
+            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2","translucent":true,"themes":[]}}"##
         );
+    }
+
+    #[test]
+    fn an_imported_theme_goes_out_with_only_the_schemes_it_has() {
+        let a = Appearance {
+            theme: "mine".into(),
+            themes: vec![ImportedTheme {
+                id: "mine".into(),
+                name: "Mine".into(),
+                light: None,
+                dark: Some(ThemePalette {
+                    bg: "#101010".into(),
+                    fg: "#f0f0f0".into(),
+                    accent: "#3d6ef5".into(),
+                }),
+            }],
+            ..Appearance::default()
+        };
+        let json = serde_json::to_value(&a).unwrap();
+        assert_eq!(
+            json["themes"],
+            serde_json::json!([{"id":"mine","name":"Mine","dark":{"bg":"#101010","fg":"#f0f0f0","accent":"#3d6ef5"}}])
+        );
+        assert_eq!(serde_json::from_value::<Appearance>(json).unwrap(), a);
+        for bad in [
+            r##"{"id":"x","name":"X","dim":{"bg":"#000000","fg":"#ffffff","accent":"#ffffff"}}"##,
+            r##"{"id":"x","name":"X","dark":{"bg":"#000000","fg":"#ffffff"}}"##,
+            r##"{"id":"x","name":"X","dark":{"bg":"#000000","fg":"#ffffff","accent":"#ffffff","tuned":{}}}"##,
+        ] {
+            assert!(serde_json::from_str::<ImportedTheme>(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -76,6 +76,8 @@ export interface Appearance {
   accent: Hex | null
   /** The Mac window's ground lets the desktop through, faintly. */
   translucent: boolean
+  /** Themes the owner imported (`parseThemeFile`), after the built-in ones. */
+  themes: Theme[]
 }
 
 export const DEFAULT_APPEARANCE: Appearance = {
@@ -85,6 +87,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   density: 'comfortable',
   accent: null,
   translucent: true,
+  themes: [],
 }
 
 export function parseHex(v: unknown): Hex | null {
@@ -96,21 +99,106 @@ export function parseHex(v: unknown): Hex | null {
 const oneOf = <T extends string>(v: unknown, options: readonly T[], fallback: T): T =>
   options.includes(v as T) ? (v as T) : fallback
 
-/** A stored or received appearance; whatever isn't valid keeps its default. */
+/** A stored or received appearance; whatever isn't valid keeps its default, and a bad imported theme is dropped. */
 export function parseAppearance(raw: unknown): Appearance {
-  const o: Record<string, unknown> = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const o = record(raw) ?? {}
   const d = DEFAULT_APPEARANCE
+  const themes = (Array.isArray(o.themes) ? o.themes : []).flatMap((x) => {
+    try {
+      return [parseTheme(x)]
+    } catch {
+      return []
+    }
+  })
   return {
-    theme: THEMES.some((t) => t.id === o.theme) ? (o.theme as string) : d.theme,
+    theme: themesOf(themes).some((x) => x.id === o.theme) ? (o.theme as string) : d.theme,
     scheme: oneOf(o.scheme, SCHEMES, d.scheme),
     style: oneOf(o.style, STYLES, d.style),
     density: oneOf(o.density, DENSITIES, d.density),
     accent: parseHex(o.accent),
     translucent: typeof o.translucent === 'boolean' ? o.translucent : d.translucent,
+    themes,
   }
 }
 
-export const themeOf = (id: string): Theme => THEMES.find((t) => t.id === id) ?? THEMES[0]!
+const record = (v: unknown): Record<string, unknown> | null =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
+
+/** Why a theme file is refused. Look & feel words it; `key` is a field's path, like `dark.accent`. */
+export type Refusal =
+  | { why: 'not-json' }
+  | { why: 'not-a-theme' }
+  | { why: 'unknown-scheme'; key: string }
+  | { why: 'missing'; key: string }
+  | { why: 'bad-id'; id: string }
+  | { why: 'built-in'; id: string }
+  | { why: 'long-name' }
+  | { why: 'not-a-palette'; key: string }
+  | { why: 'unknown-token'; key: string }
+  | { why: 'bad-colour'; key: string; value: string }
+  | { why: 'no-palette' }
+
+export class ThemeRefused extends Error {
+  constructor(readonly refusal: Refusal) {
+    super(refusal.why)
+  }
+}
+
+/** A theme file (Look & feel › Import). Throws ThemeRefused. */
+export function parseThemeFile(text: string): Theme {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    throw new ThemeRefused({ why: 'not-json' })
+  }
+  return parseTheme(raw)
+}
+
+export const MAX_THEME_NAME = 40
+
+/**
+ * One entry of themes.json, from outside: an `id`, a `name`, and a `bg`,
+ * `fg` and `accent` for dark, light or both. Hand-tuned tokens are for the
+ * built-in themes, so a palette takes nothing else. Throws ThemeRefused,
+ * which names the missing token, the bad colour or the unknown scheme.
+ */
+export function parseTheme(raw: unknown): Theme {
+  const refuse = (r: Refusal): never => {
+    throw new ThemeRefused(r)
+  }
+  const o = record(raw) ?? refuse({ why: 'not-a-theme' })
+  for (const key of Object.keys(o)) if (!['id', 'name', 'light', 'dark'].includes(key)) refuse({ why: 'unknown-scheme', key })
+  const { id, name } = o
+  if (typeof id !== 'string' || !id) return refuse({ why: 'missing', key: 'id' })
+  if (!/^[a-z0-9-]{1,32}$/.test(id)) refuse({ why: 'bad-id', id })
+  if (THEMES.some((b) => b.id === id)) refuse({ why: 'built-in', id })
+  if (typeof name !== 'string' || !name.trim()) return refuse({ why: 'missing', key: 'name' })
+  if ([...name.trim()].length > MAX_THEME_NAME) refuse({ why: 'long-name' })
+  const palette = (scheme: Scheme): Palette | undefined => {
+    if (o[scheme] === undefined) return undefined
+    const p = record(o[scheme]) ?? refuse({ why: 'not-a-palette', key: scheme })
+    for (const key of Object.keys(p)) if (!['bg', 'fg', 'accent'].includes(key)) refuse({ why: 'unknown-token', key: `${scheme}.${key}` })
+    const colour = (token: 'bg' | 'fg' | 'accent'): Hex => {
+      const key = `${scheme}.${token}`
+      if (p[token] === undefined) refuse({ why: 'missing', key })
+      return parseHex(p[token]) ?? refuse({ why: 'bad-colour', key, value: JSON.stringify(p[token]) })
+    }
+    return { bg: colour('bg'), fg: colour('fg'), accent: colour('accent') }
+  }
+  const dark = palette('dark')
+  const light = palette('light')
+  const base = { id, name: name.trim() }
+  if (dark) return { ...base, dark, ...(light && { light }) }
+  if (light) return { ...base, light }
+  return refuse({ why: 'no-palette' })
+}
+
+/** The built-in themes, then the imported ones. */
+export const themesOf = (imported: readonly Theme[]): readonly Theme[] => [...THEMES, ...imported]
+
+/** The theme with this id, built in or imported, or the default. */
+export const themeOf = (id: string, imported: readonly Theme[] = []): Theme => themesOf(imported).find((x) => x.id === id) ?? THEMES[0]!
 
 /** The scheme the appearance asks for: its own, or the system's for Auto. */
 export const schemeOf = (a: Appearance, systemDark: boolean): Scheme =>
