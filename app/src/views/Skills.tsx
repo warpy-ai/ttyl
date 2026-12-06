@@ -1,5 +1,5 @@
-// Skills: single SKILL.md skills and Claude Code plugins, in one tab
-// (docs/SPEC.md, "Skills" and "Plugins"). The search box also takes a
+// Settings → Skills: single SKILL.md skills and Claude Code plugins, in one
+// page (docs/SPEC.md, "Skills" and "Plugins"). The search field also takes a
 // GitHub link, a folder, a .zip or owner/repo: ttyld shows what it found
 // there before anything is saved.
 
@@ -7,9 +7,10 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { monogram, tileHue, whoText } from '../lib/apps.ts'
 import { pluginSummary } from '../lib/plugins.ts'
-import { groupListings, looksLikeSource, pluginLine, searchAdded, sourceText } from '../lib/skills.ts'
+import { looksLikeSource, pluginLine, searchAdded, searchListings, sourceText } from '../lib/skills.ts'
 import type { PluginView, ProfileView, SkillListing, SkillPreview, SkillView } from '../lib/types.ts'
 import { WhoPicker } from '../components/WhoPicker.tsx'
+import { Card, Page, Row, Section } from '../components/SettingsKit.tsx'
 import { t, tx } from '../lib/i18n/index.ts'
 
 const errText = (e: unknown) => String((e as Error).message ?? e)
@@ -64,7 +65,7 @@ export function SkillsTab({ bridge }: { bridge: Bridge }) {
     () => searchAdded(skills ?? [], plugins ?? [], source ? '' : query),
     [skills, plugins, query, source],
   )
-  const groups = useMemo(() => groupListings(catalog, source ? '' : query), [catalog, query, source])
+  const starters = useMemo(() => searchListings(catalog, source ? '' : query), [catalog, query, source])
   const count = (skills?.length ?? 0) + (plugins?.length ?? 0)
 
   const addStarter = async (l: SkillListing) => {
@@ -78,15 +79,9 @@ export function SkillsTab({ bridge }: { bridge: Bridge }) {
   }
 
   return (
-    <div className="manage-body apps skills">
-      <p className="dim intro">
-        {tx(
-          'Skills teach a mate a task, and it can call each one as {name}. Plugins bring several skills and commands at once. Mates pick up changes on their next message.',
-          { name: <span className="mono">/name</span> },
-        )}
-      </p>
+    <Page title={t('Skills')}>
       <input
-        className="apps-search"
+        className="set-search set-find"
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
@@ -106,64 +101,47 @@ export function SkillsTab({ bridge }: { bridge: Bridge }) {
           }}
         />
       )}
-      {error && <div className="manage-error">{error}</div>}
+      {error && <p className="set-error">{error}</p>}
 
-      <section className="apps-group" aria-label={t('Added')}>
-        <div className="apps-group-head">
-          <b>{t('Added')}</b>
-          <span className="dim">{count}</span>
-        </div>
-        <ul className="skills-list">
+      <Section title={t('Added')}>
+        <Card>
           {added.plugins.map((p) => (
             <PluginRow key={`p-${p.name}`} bridge={bridge} plugin={p} onError={setError} />
           ))}
           {added.skills.map((s) => (
             <SkillRow key={`s-${s.name}`} bridge={bridge} skill={s} profiles={profiles} onError={setError} />
           ))}
-          {skills && plugins && count === 0 && <li className="dim empty">{t('Nothing yet. Add one below, or paste a link above.')}</li>}
+          {skills && plugins && count === 0 && <Row hint={t('Nothing yet. Add one below, or paste a link above.')} />}
           {count > 0 && !added.plugins.length && !added.skills.length && (
-            <li className="dim empty">{t('Nothing added matches “{query}”.', { query: query.trim() })}</li>
+            <Row hint={t('Nothing added matches “{query}”.', { query: query.trim() })} />
           )}
-        </ul>
-      </section>
+        </Card>
+      </Section>
 
-      {groups.map((g) => (
-        <section key={g.id} className="apps-group" aria-label={g.label}>
-          <div className="apps-group-head">
-            <b>{g.label}</b>
-            <span className="dim">{t('from ttyl')}</span>
-          </div>
-          <ul className="apps-grid">
-            {g.items.map((l) => (
-              <li key={l.id} className="app-row">
-                <span className="app-open static">
-                  <SkillTile name={l.name} />
-                  <span className="tx">
-                    <span className="nm mono">/{l.name}</span>
-                    <span className="ds dim" title={l.description}>
-                      {l.description}
-                    </span>
-                  </span>
-                </span>
+      {starters.length > 0 && (
+        <Section title={t('From ttyl')}>
+          <Card>
+            {starters.map((l) => (
+              <Row key={l.id} title={<span className="mono set-skill-name">{l.name}</span>} hint={l.description}>
                 {l.added ? (
-                  <span className="dim added-mark">{t('Added ✓')}</span>
+                  <span className="dim set-skill-added">{t('Added ✓')}</span>
                 ) : (
-                  <button className="btn" onClick={() => void addStarter(l)}>
+                  <button type="button" className="btn" onClick={() => void addStarter(l)}>
                     {t('+ Add')}
                   </button>
                 )}
-              </li>
+              </Row>
             ))}
-          </ul>
-        </section>
-      ))}
-      <p className="dim fine">
+          </Card>
+        </Section>
+      )}
+      <p className="dim">
         {tx(
           'Skills and plugins come with instructions mates follow, and plugins can run commands on your Mac. Only add ones you trust. You can also type {command} in the input bar.',
           { command: <span className="mono">/plugin add …</span> },
         )}
       </p>
-    </div>
+    </Page>
   )
 }
 
@@ -226,7 +204,7 @@ function Finder({
   const marketplace = !!error && error.includes('marketplace')
 
   return (
-    <div className="skill-finder">
+    <Card className="set-form skill-finder">
       {!found && (
         <div className="finder-head">
           <span className="dim">
@@ -234,7 +212,7 @@ function Finder({
           </span>
           <span style={{ flex: 1 }} />
           {!marketplace && (
-            <button className="btn primary" disabled={looking} onClick={() => void look()}>
+            <button type="button" className="btn primary" disabled={looking} onClick={() => void look()}>
               {looking ? t('Looking…') : t('Look')}
             </button>
           )}
@@ -271,13 +249,12 @@ function Finder({
           </div>
           {found.plugin.description && <p className="dim">{found.plugin.description}</p>}
           {found.plugin.hooks && <div className="key-hint">{t('This plugin has hooks: they run commands on your Mac.')}</div>}
-          <footer>
-            <small className="dim">{t('A plugin goes to every mate in every profile.')}</small>
-            <span style={{ flex: 1 }} />
-            <button className="btn primary" disabled={busy} onClick={() => void add()}>
+          <div className="set-actions">
+            <small className="set-note set-skill-why">{t('A plugin goes to every mate in every profile.')}</small>
+            <button type="button" className="btn primary" disabled={busy} onClick={() => void add()}>
               {busy ? t('Adding…') : t('Add plugin')}
             </button>
-          </footer>
+          </div>
         </>
       )}
       {found?.kind === 'skills' && (
@@ -310,17 +287,16 @@ function Finder({
             ))}
           </ul>
           <WhoPicker id="finder" profiles={profiles} who={who} setWho={setWho} busy={busy} />
-          <footer>
-            <span style={{ flex: 1 }} />
-            <button className="btn primary" disabled={busy || pick.size === 0} onClick={() => void add()}>
+          <div className="set-actions">
+            <button type="button" className="btn primary" disabled={busy || pick.size === 0} onClick={() => void add()}>
               {busy ? t('Adding…') : pick.size === 1 ? t('Add skill') : t('Add {n} skills', { n: pick.size })}
             </button>
-          </footer>
+          </div>
         </>
       )}
-      {error && !marketplace && <div className="manage-error">{error}</div>}
-      {marketplace && <div className="dim">{error}</div>}
-    </div>
+      {error && !marketplace && <p className="set-error">{error}</p>}
+      {marketplace && <p className="dim">{error}</p>}
+    </Card>
   )
 }
 
@@ -351,45 +327,39 @@ function SkillRow({
     }
   }
   return (
-    <li className={`skill-row${editing ? ' open' : ''}`}>
-      <div className="skill-main">
-        <SkillTile name={s.name} />
-        <span className="tx">
-          <span className="nm">
-            <span className="mono">/{s.name}</span>
-          </span>
-          <span className="ds dim">
-            {whoText(s.profiles ?? undefined)} · {sourceText(s.source)}
-            {s.description ? ` · ${s.description}` : ''}
-          </span>
-        </span>
-        <span className="row-actions">
-          <button
-            className="btn"
-            onClick={() => {
-              setWho(s.profiles ?? undefined)
-              setEditing(!editing)
-            }}
-          >
-            {editing ? t('Close') : t('Who…')}
+    <>
+      <Row
+        title={<span className="mono set-skill-name">{s.name}</span>}
+        hint={`${whoText(s.profiles ?? undefined)} · ${sourceText(s.source)}`}
+      >
+        <button
+          type="button"
+          className="btn"
+          aria-expanded={editing}
+          onClick={() => {
+            setWho(s.profiles ?? undefined)
+            setEditing(!editing)
+          }}
+        >
+          {editing ? t('Close') : t('Who…')}
+        </button>
+        {confirm ? (
+          <button type="button" className="btn danger" disabled={busy} onClick={() => void act(() => bridge.api('DELETE', `/v1/skills/${encodeURIComponent(s.name)}`))}>
+            {t('Remove from every profile')}
           </button>
-          {confirm ? (
-            <button className="btn danger" disabled={busy} onClick={() => void act(() => bridge.api('DELETE', `/v1/skills/${encodeURIComponent(s.name)}`))}>
-              {t('Remove from every profile')}
-            </button>
-          ) : (
-            <button className="btn" onClick={() => setConfirm(true)}>
-              {t('Remove…')}
-            </button>
-          )}
-        </span>
-      </div>
+        ) : (
+          <button type="button" className="btn" onClick={() => setConfirm(true)}>
+            {t('Remove…')}
+          </button>
+        )}
+      </Row>
       {editing && (
-        <div className="skill-edit">
+        <div className="set-row set-skill-more">
+          {s.description && <p className="dim">{s.description}</p>}
           <WhoPicker id={`skill-${s.name}`} profiles={profiles} who={who} setWho={setWho} busy={busy} />
-          <footer>
-            <span style={{ flex: 1 }} />
+          <div className="set-actions">
             <button
+              type="button"
               className="btn primary"
               disabled={busy}
               onClick={() =>
@@ -401,10 +371,10 @@ function SkillRow({
             >
               {t('Save')}
             </button>
-          </footer>
+          </div>
         </div>
       )}
-    </li>
+    </>
   )
 }
 
@@ -420,33 +390,30 @@ function PluginRow({ bridge, plugin: p, onError }: { bridge: Bridge; plugin: Plu
     }
   }
   return (
-    <li className={`skill-row${open ? ' open' : ''}`}>
-      <div className="skill-main">
-        <SkillTile name={p.name} plugin />
-        <button className="tx link-ish" onClick={() => setOpen(!open)} aria-expanded={open}>
-          <span className="nm">
-            {p.name} {p.version && <span className="dim mono">{p.version}</span>}
-          </span>
-          <span className="ds dim">
+    <>
+      <div className="set-row">
+        <button type="button" className="set-l set-skill-open" onClick={() => setOpen(!open)} aria-expanded={open}>
+          <b>
+            <span className="mono set-skill-name">{p.name}</span> {p.version && <span className="dim mono">{p.version}</span>}
+          </b>
+          <span className="dim">
             {pluginLine(p)} · {t('Every profile')} · {sourceText(p.source)}
           </span>
         </button>
-        <span className="row-actions">
-          {confirm ? (
-            <button className="btn danger" onClick={() => void remove()}>
-              {t('Remove for all mates')}
-            </button>
-          ) : (
-            <button className="btn" onClick={() => setConfirm(true)}>
-              {t('Remove…')}
-            </button>
-          )}
-        </span>
+        {confirm ? (
+          <button type="button" className="btn danger" onClick={() => void remove()}>
+            {t('Remove for all mates')}
+          </button>
+        ) : (
+          <button type="button" className="btn" onClick={() => setConfirm(true)}>
+            {t('Remove…')}
+          </button>
+        )}
       </div>
       {open && (
-        <div className="skill-edit">
+        <div className="set-row set-skill-more">
           {p.description && <p className="dim">{p.description}</p>}
-          {p.hooks && <div className="key-hint">{t('This plugin has hooks: they run commands on your Mac.')}</div>}
+          {p.hooks && <p className="key-hint">{t('This plugin has hooks: they run commands on your Mac.')}</p>}
           {p.commands.length > 0 && (
             <ul className="plugin-commands">
               {p.commands.map((c) => (
@@ -464,6 +431,6 @@ function PluginRow({ bridge, plugin: p, onError }: { bridge: Bridge; plugin: Plu
           )}
         </div>
       )}
-    </li>
+    </>
   )
 }

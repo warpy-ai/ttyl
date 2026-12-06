@@ -5,12 +5,6 @@
 import type { PluginView, SkillListing, SkillPreview, SkillView } from './types.ts'
 import { t, tn } from './i18n/index.ts'
 
-export const SKILL_CATEGORIES: { id: string; label: string }[] = [
-  { id: 'coding', label: t('Coding') },
-  { id: 'work', label: t('Work') },
-  { id: 'writing', label: t('Writing') },
-]
-
 /** Whether what was typed is somewhere to fetch from rather than a search. */
 export function looksLikeSource(text: string): boolean {
   const s = text.trim()
@@ -29,13 +23,10 @@ export function looksLikeSource(text: string): boolean {
 const hit = (q: string, ...texts: (string | null | undefined)[]) =>
   !q || texts.some((t) => (t ?? '').toLowerCase().includes(q))
 
-/** Starter skills matching a search, grouped by category in the tab's order. */
-export function groupListings(list: SkillListing[], query: string): { id: string; label: string; items: SkillListing[] }[] {
+/** Starter skills matching a search, in the catalog's order. */
+export function searchListings(list: SkillListing[], query: string): SkillListing[] {
   const q = query.trim().toLowerCase()
-  return SKILL_CATEGORIES.map((c) => ({
-    ...c,
-    items: list.filter((l) => l.category === c.id && hit(q, l.name, l.description)),
-  })).filter((g) => g.items.length)
+  return list.filter((l) => hit(q, l.name, l.description))
 }
 
 /** Added skills and plugins matching a search. */
