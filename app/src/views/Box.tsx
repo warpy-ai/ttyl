@@ -710,7 +710,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   useEffect(() => {
     follow.current = true
     toBottom()
-  }, [messages, approval?.id, merges.length, pass?.id, mate?.status, mate?.status_note, archiving])
+  }, [messages, approval?.id, merges.length, pass?.id, mate?.status, archiving])
 
   useEffect(() => {
     const el = list.current
@@ -849,7 +849,6 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const name = mate.name ?? `#${mate.number}`
   // The code block builds its theme from a hex colour, so read the tint's value.
   const accent = getComputedStyle(document.documentElement).getPropertyValue(`--tint-${(mate.slot % 9) + 1}`).trim() || undefined
-  // Running and stalled notes live in the activity line under the header.
   const live = mate.status === 'running' || mate.status === 'stalled'
   const byId = new Map(messages.map((m) => [m.id, m]))
   const turnsById = new Map(turns.filter((x) => x.ended_at).map((x) => [x.turn, x]))
@@ -866,8 +865,9 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const projectOf = (s: SessionView) => (s.workspace != null && s.workspace !== home ? projectName(s.workspace, names) : null)
   const here = sessions.find((s) => s.id === mate.session)
   const away = mate.global && here ? projectOf(here) : null
-  // The state word, in ink for running, amber for ask and red for error, then what it is doing.
-  const stateMore = mate.asleep ? ` · ${t('asleep')}` : mate.status_note && !live ? ` · ${mate.status_note}` : ''
+  // When the mate is neither working nor just done: the state word, amber
+  // for ask and red for error, then its note.
+  const stateMore = mate.asleep ? ` · ${t('asleep')}` : mate.status_note ? ` · ${mate.status_note}` : ''
   // Links and #N in the mate's words: helpers open in the side panel,
   // other mates in their box, the rest on GitHub.
   const parent = mate.parent ? state.mates.find((m) => m.id === mate.parent) : undefined
@@ -1024,11 +1024,19 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               {nameError}
             </span>
           ) : (
-            <span className="state">
-              {mate.status !== 'running' && <span className={`state-word ${mate.status}`}>{statusLabel(mate.status)}</span>}
-              {stateMore}
-            </span>
+            <MateStatus
+              mate={mate}
+              turn={lastTurn}
+              className="mate-status"
+              fallback={
+                <span className="state">
+                  <span className={`state-word ${mate.status}`}>{statusLabel(mate.status)}</span>
+                  {stateMore}
+                </span>
+              }
+            />
           )}
+          {mate.status === 'stalled' && <StalledRestart bridge={bridge} mate={mate} />}
           {mate.suggested_name && !mate.name && (
             <span style={{ display: 'flex', gap: 2 }}>
               <button
@@ -1190,15 +1198,10 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           />,
         ])}
         {dividers.has(messages.length) && <Divider d={dividers.get(messages.length)!} />}
-        {live && (
-          // Rare UI's AI status, inline at the foot of the conversation,
-          // with what the mate is doing right now under it.
-          <div className="msg inline-status live">
-            <div className="status-row">
-              <MateStatus mate={mate} className="mate-status" />
-              {mate.status === 'stalled' && <StalledRestart bridge={bridge} mate={mate} />}
-            </div>
-            {running && <TurnSteps key={running.turn} turn={running} live refs={liveRefs} />}
+        {live && running && (
+          // The status line for these steps is in the header.
+          <div className="msg inline-status">
+            <TurnSteps key={running.turn} turn={running} live refs={liveRefs} />
           </div>
         )}
         {waiting.map((m) => (

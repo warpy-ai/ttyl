@@ -456,9 +456,9 @@ button { font: inherit; color: inherit; }
 .routine-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--text-dim); cursor: pointer; }
 .routine-mark:hover { background: var(--fill-soft); color: var(--text); }
 .box-header .state { font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-.box-header .state-word.running { color: var(--text); }
 .box-header .state-word.ask { color: var(--ask); }
 .box-header .state-word.error { color: var(--error); }
+.box-header .mate-status { flex: 0 1 auto; min-width: 0; }
 .box-header { --under: var(--solid); }
 .box-header .name-edit { width: 128px; border: 0; outline: none; background: var(--fill); color: var(--text); border-radius: 6px; padding: 2px 6px; font-size: 12px; box-shadow: inset 0 0 0 1px transparent; }
 .box-header .name-edit.bad { box-shadow: inset 0 0 0 1px var(--error); }
@@ -472,7 +472,7 @@ button { font: inherit; color: inherit; }
 /* Editing happens on the role line itself. The column takes the header's free
    width, the status and chips step aside, and the header keeps its height. */
 .box-header .who.editing-role { flex: 1; max-width: none; }
-.box-header .who.editing-role ~ .box-info > .state:not(.name-error) { display: none; }
+.box-header .who.editing-role ~ .box-info > :is(.state:not(.name-error), .mate-status, .stalled-restart) { display: none; }
 .box-header .role-edit {
   width: calc(100% + 8px); height: 15px; margin: 0 -4px; padding: 0 4px; border: 0; outline: none; border-radius: 4px;
   background: var(--fill); color: var(--text); font: inherit; font-size: 11px; line-height: 15px;
@@ -538,22 +538,20 @@ button { font: inherit; color: inherit; }
 .box-rail > div { pointer-events: auto; padding: 6px 2px; max-height: 100%; overflow: hidden; }
 /* Hairlines: 10 px at most, one 3 px row per message. */
 .box-rail button { height: 3px; }
-/* Rare UI's AI status inline in the conversation: live at the foot while
-   the mate works, and "Worked for 14s" above a reply that took a while. */
+/* Rare UI's AI status inline in the conversation: "Worked for 14s" above a
+   reply that took a while. */
 .msg.inline-status { align-self: stretch; white-space: normal; color: var(--text-dim); }
 .msg.inline-status .mate-status { color: var(--text-dim); height: 20px; }
-.msg.inline-status.live .mate-status { color: var(--text); }
-.msg.inline-status .status-row { display: flex; align-items: center; gap: 8px; }
 .btn.stalled-restart { padding: 2px 8px; font-size: 12px; line-height: 16px; }
 /* Rare UI's AI status line (components/MateStatus.tsx), sized for a box
    header and a tab's card. */
 .mate-status { height: 22px; font: 500 12px/16px var(--font); color: var(--text); }
 .mate-status [data-slot='ai-status-detail'] span:last-child { max-width: 200px; }
-/* A turn's steps (components/TurnSteps.tsx): live under the status while
-   the mate works, and unfolded from a reply's "Worked for" line. The mate's
-   words stay in the open, each run of tools folds to a summary row that
-   opens to quiet one-line rows, thinking is italic and clamped, and the
-   words being written now are full colour with a caret. */
+/* A turn's steps (components/TurnSteps.tsx): live at the foot of the
+   conversation while the mate works, and unfolded from a reply's "Worked
+   for" line. The mate's words stay in the open, each run of tools folds to
+   a summary row that opens to quiet one-line rows, thinking is italic and
+   clamped, and the words being written now are full colour with a caret. */
 .turn-steps {
   display: flex; flex-direction: column; gap: 4px;
   margin: 4px 0 2px 7px; padding-left: 12px;
