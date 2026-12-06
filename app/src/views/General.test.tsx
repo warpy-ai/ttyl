@@ -22,6 +22,7 @@ describe('the General settings page', () => {
   let root: Root
   const languages: string[] = []
   let atLogin = false
+  let menuBar = true
   let loginRefusal: string | null = null
   const agent = (id: string, installed = true): AgentView => ({ id, label: id, maker: '', installed, effort: false, models: [] })
   let agents: AgentView[] = []
@@ -31,6 +32,8 @@ describe('the General settings page', () => {
     openUrl: async () => {},
     openAtLogin: async () => atLogin,
     setOpenAtLogin: (on: boolean) => (loginRefusal ? Promise.reject(loginRefusal) : Promise.resolve(void (atLogin = on))),
+    menuBar: async () => menuBar,
+    setMenuBar: async (on: boolean) => void (menuBar = on),
     pickFolder: async () => '/Users/me/code',
     api: async (method: string, path: string, body?: Defaults) => {
       if (path === '/v1/agents') return agents
@@ -55,13 +58,20 @@ describe('the General settings page', () => {
     setPlatformForTests(home)
   })
 
-  const show = (on: Platform) => (setPlatformForTests(on), act(async () => root.render(<General bridge={bridge} />)))
-  const row = (words: string) => [...host.querySelectorAll('.shortcuts li')].find((li) => li.textContent!.includes(words))!
+  const button = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === text)
+  const show = async (on: Platform, keys = true) => {
+    setPlatformForTests(on)
+    await act(async () => root.render(<General bridge={bridge} />))
+    if (keys) await act(async () => button('View all')!.click())
+  }
+  const row = (words: string) => [...host.querySelectorAll('.set-keys li')].find((li) => li.textContent!.includes(words))!
   const caps = (words: string) => [...row(words).querySelectorAll('kbd')].map((k) => k.textContent)
 
-  test('lists one row per entry in the key table', async () => {
-    await show('mac')
-    expect(host.querySelectorAll('.shortcuts li').length).toBe(KEYS.length)
+  test('lists one row per entry in the key table, after View all', async () => {
+    await show('mac', false)
+    expect(host.querySelectorAll('.set-keys li').length).toBe(0)
+    await act(async () => button('View all')!.click())
+    expect(host.querySelectorAll('.set-keys li').length).toBe(KEYS.length)
   })
 
   test('spells keys as the Mac does, a run of digits as one cap, and links as their text', async () => {
@@ -90,32 +100,37 @@ describe('the General settings page', () => {
   test('the login switch shows the saved state and saves through the shell', async () => {
     atLogin = true
     await show('mac')
-    const box = host.querySelector<HTMLInputElement>('input[aria-label="Open ttyl at login"]')!
-    expect(box.checked).toBe(true)
+    const box = host.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Open ttyl when you log in"]')!
+    expect(box.getAttribute('aria-checked')).toBe('true')
     await act(async () => box.click())
-    expect(box.checked).toBe(false)
+    expect(box.getAttribute('aria-checked')).toBe('false')
     expect(atLogin).toBe(false)
+  })
+
+  test('the menu bar switch hides the crescent through the shell', async () => {
+    await show('mac')
+    const box = host.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Show ttyl in the menu bar"]')!
+    expect(box.getAttribute('aria-checked')).toBe('true')
+    await act(async () => box.click())
+    expect(menuBar).toBe(false)
   })
 
   test('when the OS refuses the login switch, it flips back and says why', async () => {
     loginRefusal = 'Operation not permitted'
     await show('mac')
-    const box = host.querySelector<HTMLInputElement>('input[aria-label="Open ttyl at login"]')!
+    const box = host.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Open ttyl when you log in"]')!
     await act(async () => box.click())
-    expect(box.checked).toBe(false)
-    expect(host.querySelector('.manage-error')!.textContent).toBe('Couldn’t switch it: Operation not permitted')
+    expect(box.getAttribute('aria-checked')).toBe('false')
+    expect(host.querySelector('.set-error')!.textContent).toBe('Couldn’t switch it: Operation not permitted')
   })
 
-  const agentOptions = () => [...host.querySelector<HTMLSelectElement>('select[aria-label="Agent for new mates"]')!.options].map((o) => o.value)
+  const agentButtons = () => [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Agent for new mates"] button')]
+  const agentOptions = () => agentButtons().map((o) => o.textContent)
 
   test('new mates start on an agent this Mac has: Claude, Codex or an ACP agent', async () => {
     await show('mac')
-    const select = host.querySelector<HTMLSelectElement>('select[aria-label="Agent for new mates"]')!
     expect(agentOptions()).toEqual(['claude', 'codex', 'cursor'])
-    await act(async () => {
-      select.value = 'cursor'
-      select.dispatchEvent(new Event('change', { bubbles: true }))
-    })
+    await act(async () => agentButtons()[2]!.click())
     expect(saved).toEqual({ agent: 'cursor', permission_mode: 'ask', clone_folder: null })
   })
 
@@ -129,18 +144,21 @@ describe('the General settings page', () => {
     expect(agentOptions()).toEqual(shown)
   })
 
-  const button = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('.new-defaults button')].find((b) => b.textContent === text)
+  const folder = () => host.querySelector<HTMLButtonElement>('[aria-label="Default folder for new workspaces"]')!
 
   test('the permissions and the clone folder for new work save to ttyld', async () => {
     await show('mac')
-    const plan = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Permissions for new mates"] button')].find((b) => b.textContent === 'Plan only')!
-    await act(async () => plan.click())
+    const modes = host.querySelector<HTMLSelectElement>('select[aria-label="Permissions for new mates"]')!
+    await act(async () => {
+      modes.value = 'plan'
+      modes.dispatchEvent(new Event('change', { bubbles: true }))
+    })
     expect(saved.permission_mode).toBe('plan')
-    expect(host.querySelector('.new-defaults')!.textContent).toContain('~/ttyl/repos')
+    expect(folder().textContent).toContain('~/ttyl/repos')
     expect(button('Reset')).toBeUndefined()
-    await act(async () => button('Choose…')!.click())
+    await act(async () => folder().click())
     expect(saved.clone_folder).toBe('/Users/me/code')
-    expect(host.querySelector('.new-defaults')!.textContent).toContain('~/code')
+    expect(folder().textContent).toContain('~/code')
   })
 
   test('Reset clones into ~/ttyl/repos again', async () => {
@@ -148,7 +166,7 @@ describe('the General settings page', () => {
     await show('mac')
     await act(async () => button('Reset')!.click())
     expect(saved.clone_folder).toBeNull()
-    expect(host.querySelector('.new-defaults')!.textContent).toContain('~/ttyl/repos')
+    expect(folder().textContent).toContain('~/ttyl/repos')
     expect(button('Reset')).toBeUndefined()
   })
 
