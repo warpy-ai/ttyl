@@ -28,6 +28,7 @@ import { givable, proposalKey, proposalLine, shownProposal, withProposal } from 
 import { Proposal } from '../components/Proposal.tsx'
 import { label, useMessages, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import { callText, type CallMode } from '../lib/call.ts'
+import { callFrames } from '../lib/useCall.ts'
 import { inRoster, projectName, rosterCalls } from '../lib/roster.ts'
 import { keyOf, mateOnKey, projectRoster } from '../lib/project.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
@@ -681,8 +682,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // Push to talk released, transcript not back yet: the orb shows it thinking.
   const [transcribing, setTranscribing] = useState(false)
   const wasLive = useRef(false)
-  const ctx = useRef({ open, target, followUp, vmode })
-  ctx.current = { open, target, followUp, vmode }
+  const ctx = useRef({ open, target, followUp, vmode, call })
+  ctx.current = { open, target, followUp, vmode, call }
   const sendRef = useRef<(r: Route, spoken?: boolean) => Promise<void>>(async () => {})
 
   useEffect(() => {
@@ -714,8 +715,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         case 'final': {
           setPartial('')
           setTranscribing(false)
-          const { open, target, followUp, vmode } = ctx.current
-          const d = decide(ev.text, ev.mode, open, target, followUp, Date.now())
+          const { open, target, followUp, call } = ctx.current
+          const d = decide(ev.text, ev.mode, open, target, followUp, Date.now(), !!call)
           if (d.kind === 'countdown') {
             setText(ev.text)
             setPending({ route: d.route, id: Date.now() })
@@ -1442,8 +1443,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     try {
       // A paste still saving goes with the message once it is saved.
       if (uploads.current.size) await Promise.all([...uploads.current])
-      const files = attachedRef.current
-      if (!via.text.trim() && !extras && !files.length) return
+      // In a call, what you share goes with what you say, so every mate it reaches sees it.
+      const files = [...attachedRef.current, ...(call ? (await callFrames(bridge, workspace)).map((path) => ({ path })) : [])]
+      if (!via.text.trim() && !extras && !attachedRef.current.length) return
       // New mates join the workspace you are in (or the one `@name:N`
       // named), on the model picked for them.
       const base = toRequest(via, workspace)
@@ -1499,6 +1501,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       // Naming a mate switches the input to them (and keeps it there).
       const next = switchTo(via)
       if (next) setTarget(next)
+      // In a call the replies come back in its transcript, so nothing opens over the stage.
+      if (call) return
       if (res.group) {
         bridge.showHuddle()
       } else if (res.deliveries[0]) {

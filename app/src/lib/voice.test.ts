@@ -74,6 +74,16 @@ describe('open mic', () => {
     expect(decide('later', 'open_mic', open, [], { mateId: 'c2', until: 10 }, 20).kind).toBe('review')
   })
 
+  test('in a call, speech that names no mate goes to everyone in it, and a name picks one out', () => {
+    const all = decide('can you pass the salt', 'open_mic', open, [{ kind: 'mate', id: 'c1' }], { mateId: 'c2', until: 10 }, 0, true)
+    expect(all).toEqual({ kind: 'send', route: { targets: [], text: 'can you pass the salt', source: 'none', prefixLength: 0 }, followUp: null })
+    const one = decide('code run the tests', 'open_mic', open, [], null, 0, true)
+    expect(one.kind).toBe('send')
+    if (one.kind !== 'send') return
+    expect(one.route.targets.length).toBe(1)
+    expect(one.followUp).toBeNull()
+  })
+
   test('a follow-up to a closed mate is dropped', () => {
     expect(decide('more', 'open_mic', open, [], { mateId: 'c9', until: 99 }, 0).kind).toBe('review')
   })
