@@ -1116,6 +1116,18 @@ async fn a_sleeping_lead_stays_asleep_and_the_saved_pick_decides() {
         ..Default::default()
     });
     assert!(matches!(wrong, Err(CoreError::BadRequest(_))));
+    // A bad pick sent with "Ask me which mate" changes neither.
+    let both = f.core.set_router(PatchRouter {
+        pick: Some(Some(RouterPick {
+            agent: "nope".into(),
+            model: None,
+        })),
+        ask: Some(true),
+    });
+    assert!(matches!(both, Err(CoreError::BadRequest(_))));
+    let view = f.core.router();
+    assert!(!view.ask, "a refused PATCH turned ask on");
+    assert!(view.pick.is_none());
 }
 
 #[tokio::test]

@@ -1034,19 +1034,8 @@ impl Core {
     /// `PATCH /v1/router`: a pick of an agent ttyl knows and one of its
     /// models, or Auto; and whether to ask when the router can't decide.
     pub fn set_router(&self, req: PatchRouter) -> Result<RouterView> {
-        if let Some(ask) = req.ask {
-            let db = &self.lock().db;
-            if ask {
-                db.execute(
-                    "INSERT INTO meta (key, value) VALUES (?1, '1') ON CONFLICT (key) DO NOTHING",
-                    [ASK_KEY],
-                )?;
-            } else {
-                db.execute("DELETE FROM meta WHERE key = ?1", [ASK_KEY])?;
-            }
-        }
-        match &req.pick {
-            None => {}
+        // Check the pick before writing anything, so a bad pick changes nothing.
+        let pick = match &req.pick {
             Some(Some(pick)) => {
                 let agent = crate::agents::by_id(&pick.agent).ok_or_else(|| {
                     CoreError::BadRequest(format!("`{}` isn't an agent ttyl knows", pick.agent))
@@ -1060,17 +1049,37 @@ impl Core {
                         )));
                     }
                 }
-                let json = serde_json::to_string(pick).map_err(anyhow::Error::from)?;
-                self.lock().db.execute(
-                    "INSERT INTO meta (key, value) VALUES (?1, ?2)
-                     ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-                    params![META_KEY, json],
-                )?;
+                Some(Some(
+                    serde_json::to_string(pick).map_err(anyhow::Error::from)?,
+                ))
             }
-            Some(None) => {
-                self.lock()
-                    .db
-                    .execute("DELETE FROM meta WHERE key = ?1", [META_KEY])?;
+            Some(None) => Some(None),
+            None => None,
+        };
+        {
+            let db = &self.lock().db;
+            if let Some(ask) = req.ask {
+                if ask {
+                    db.execute(
+                    "INSERT INTO meta (key, value) VALUES (?1, '1') ON CONFLICT (key) DO NOTHING",
+                    [ASK_KEY],
+                )?;
+                } else {
+                    db.execute("DELETE FROM meta WHERE key = ?1", [ASK_KEY])?;
+                }
+            }
+            match pick {
+                None => {}
+                Some(Some(json)) => {
+                    db.execute(
+                        "INSERT INTO meta (key, value) VALUES (?1, ?2)
+                     ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                        params![META_KEY, json],
+                    )?;
+                }
+                Some(None) => {
+                    db.execute("DELETE FROM meta WHERE key = ?1", [META_KEY])?;
+                }
             }
         }
         Ok(self.router())

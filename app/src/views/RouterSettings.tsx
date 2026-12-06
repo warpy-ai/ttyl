@@ -50,9 +50,13 @@ export function RouterSettings({ bridge }: { bridge: Bridge }) {
     bridge.api<RouterView>('GET', '/v1/router').then(setView, (e) => setError(String((e as Error).message ?? e)))
   }, [bridge])
 
-  const patch = (body: { pick?: RouterPick | null; ask?: boolean }) => {
+  /** Saves `body`; on failure what shows goes back to `before` and says why. */
+  const patch = (body: { pick?: RouterPick | null; ask?: boolean }, before = view) => {
     setError(null)
-    bridge.api<RouterView>('PATCH', '/v1/router', body).then(setView, (e) => setError(String((e as Error).message ?? e)))
+    bridge.api<RouterView>('PATCH', '/v1/router', body).then(setView, (e) => {
+      setView(before)
+      setError(String((e as Error).message ?? e))
+    })
   }
   const choose = (pick: RouterPick | null) => patch({ pick })
   const picks = offeredAgents(agents)
@@ -104,7 +108,7 @@ export function RouterSettings({ bridge }: { bridge: Bridge }) {
           <Section title={t('When it is not sure')}>
             <Card>
               <Row title={t('Ask me which mate')} hint={view.ask ? t('The message waits above the input bar until you pick.') : t('Otherwise the project’s lead gets the message.')}>
-                <Switch on={!!view.ask} onChange={(ask) => (setView({ ...view, ask }), patch({ ask }))} label={t('Ask me which mate')} />
+                <Switch on={!!view.ask} onChange={(ask) => (setView({ ...view, ask }), patch({ ask }, view))} label={t('Ask me which mate')} />
               </Row>
             </Card>
           </Section>
