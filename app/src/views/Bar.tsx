@@ -1695,16 +1695,16 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       ? t('Reply on comment {n}…', { n: aimed.thread.n })
       : t('Comment on {what}…', { what: aimed.pick.selector })
     : one
-    ? one.status === 'running'
-      ? t('Message {name}…  {key} steers', { key: keyLabel('Alt+Enter'), name: label(one) })
-      : t('Message {name}…', { name: label(one) })
-      : r.targets.some((x) => x.kind === 'all')
-        ? t('Message every mate…')
-        : wsOnly
-          ? t('Message every mate in workspace {n}…', { n: wsOnly.n })
-          : routes && !r.targets.length
-            ? t('Ask this project…  @ picks a mate, / for commands')
-            : t('Ask a new mate…  @ picks one, / for commands')
+      ? one.status === 'running'
+        ? t('Message {name}…  {key} steers', { key: keyLabel('Alt+Enter'), name: label(one) })
+        : t('Message {name}…', { name: label(one) })
+        : r.targets.some((x) => x.kind === 'all')
+          ? t('Message every mate…')
+          : wsOnly
+            ? t('Message every mate in workspace {n}…', { n: wsOnly.n })
+            : routes && !r.targets.length
+              ? t('Ask this project…  @ picks a mate, / for commands')
+              : t('Ask a new mate…  @ picks one, / for commands')
   const listening = live && !text
   /** The pill's top tray: attachments, notes and context going with the message. */
   const tray = notes.length > 0 || contextIds.length > 0 || attached.length > 0 || saving > 0
@@ -2114,22 +2114,22 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
               )}
             </div>
           ) : (
-          <div className="chips">
-            {chips.map((c, i) =>
-              c.kind === 'call' ? (
-                <span key="call" className="chip new">{t('call')}</span>
-              ) : c.kind === 'auto' ? (
-                <span key="auto" className="chip new" title={t('No mate named: ttyld picks one in this project. {key} New mate starts one.', { key: keyLabel('Mod+K') })}>
-                  {t('auto')}
-                </span>
-              ) : c.kind === 'new' && !c.name ? (
-                <span key="new" className="chip new">{t('new')}</span>
-              ) : (
-                <Chip key={i} t={c} open={open} followUp={followUp} />
-              ),
-            )}
-            {archivedSticky && <span className="chip closed">{t('archived')}</span>}
-          </div>
+            <div className="chips">
+              {chips.map((c, i) =>
+                c.kind === 'call' ? (
+                  <span key="call" className="chip new">{t('call')}</span>
+                ) : c.kind === 'auto' ? (
+                  <span key="auto" className="chip new" title={t('No mate named: ttyld picks one in this project. {key} New mate starts one.', { key: keyLabel('Mod+K') })}>
+                    {t('auto')}
+                  </span>
+                ) : c.kind === 'new' && !c.name ? (
+                  <span key="new" className="chip new">{t('new')}</span>
+                ) : (
+                  <Chip key={i} t={c} open={open} followUp={followUp} />
+                ),
+              )}
+              {archivedSticky && <span className="chip closed">{t('archived')}</span>}
+            </div>
           )}
           {needsYou > 0 && !inbox && (
             <button className="ib-count mono" title={t('What needs you ({key})', { key: keyLabel('Mod+0') })} onMouseDown={(e) => (e.preventDefault(), openInbox())}>
@@ -2151,30 +2151,30 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           {aimed ? (
             <span className="browser-chip-note">{t('Everyone on this panel sees it')}</span>
           ) : (
-          <>
-          <UsageMeter usage={usage} atReset={atReset} onToggle={() => setAtReset((v) => !v)} />
-          <ModelPick
-            agents={agents}
-            current={(() => {
-              const ids = addressed()
-              if (!ids.length) return newModel === null ? defaultModel(defaults) : newModel || null
-              return open.find((c) => c.id === ids[0])?.model ?? null
-            })()}
-            forNew={!addressed().length}
-            mate={(() => {
-              const ids = addressed()
-              return ids.length === 1 ? (open.find((c) => c.id === ids[0]) ?? null) : null
-            })()}
-            onSettings={(patch) => {
-              const ids = addressed()
-              for (const id of ids)
-                void bridge.api('PATCH', `/v1/mates/${id}`, patch).catch((e) => setError(String((e as Error).message ?? e)))
-            }}
-            onOpenChange={setModelMenu}
-            returnFocus={() => input.current?.focus()}
-            onPick={(m) => void chooseModel(m).catch((e) => setError(String((e as Error).message ?? e)))}
-          />
-          </>
+            <>
+              <UsageMeter usage={usage} atReset={atReset} onToggle={() => setAtReset((v) => !v)} />
+              <ModelPick
+                agents={agents}
+                current={(() => {
+                  const ids = addressed()
+                  if (!ids.length) return newModel === null ? defaultModel(defaults) : newModel || null
+                  return open.find((c) => c.id === ids[0])?.model ?? null
+                })()}
+                forNew={!addressed().length}
+                mate={(() => {
+                  const ids = addressed()
+                  return ids.length === 1 ? (open.find((c) => c.id === ids[0]) ?? null) : null
+                })()}
+                onSettings={(patch) => {
+                  const ids = addressed()
+                  for (const id of ids)
+                    void bridge.api('PATCH', `/v1/mates/${id}`, patch).catch((e) => setError(String((e as Error).message ?? e)))
+                }}
+                onOpenChange={setModelMenu}
+                returnFocus={() => input.current?.focus()}
+                onPick={(m) => void chooseModel(m).catch((e) => setError(String((e as Error).message ?? e)))}
+              />
+            </>
           )}
         </div>
       </div>
