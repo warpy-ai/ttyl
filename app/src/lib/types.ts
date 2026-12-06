@@ -625,6 +625,8 @@ export type StreamEvent =
   /** A comment on a doc was added, sent to the mate or resolved. */
   | { type: 'artifact_comment'; comment: ArtifactComment }
   | { type: 'message_deleted'; id: string; mate_id: string }
+  /** The owner rated a reply, or cleared its rating, from any device. Not a new reply: nothing notifies. */
+  | { type: 'message_rated'; id: string; mate_id: string; rating: Rating | null }
   | { type: 'approval'; approval: ApprovalView }
   | { type: 'approval_resolved'; id: string; mate_id: string; behavior: Behavior | null }
   | { type: 'passed'; mate_id: string; msg_id: string }

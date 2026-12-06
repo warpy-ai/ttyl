@@ -136,6 +136,21 @@ final class BoardTests: XCTestCase {
         XCTAssertEqual(b.messages["a"]?.map(\.text), ["working… done!", "the answer"])
     }
 
+    func testARatingPatchesTheReplyFromAnyDevice() {
+        var b = Board()
+        b.beginLoad(of: "a")
+        b.load(messages: [msg("r", "Deployed.", at: 10, seq: 1)], for: "a")
+        let rated = StreamFrame.parse(#"{"seq":4,"type":"message_rated","id":"r","mate_id":"a","rating":"down"}"#)
+        XCTAssertEqual(rated?.event, .messageRated(id: "r", mateId: "a", rating: .down))
+        b.apply(rated!)
+        XCTAssertEqual(b.messages["a"]?.first?.rating, .down)
+        b.apply(StreamFrame.parse(#"{"seq":5,"type":"message_rated","id":"r","mate_id":"a","rating":null}"#)!)
+        XCTAssertNil(b.messages["a"]?.first?.rating)
+        // A rating is no new reply: it never alerts.
+        XCTAssertEqual(b.apply(StreamFrame(seq: 6, event: .messageRated(id: "r", mateId: "a", rating: .up))), [])
+        XCTAssertEqual(b.messages["a"]?.map(\.text), ["Deployed."])
+    }
+
     func testALoadKeepsTtydsOrderNotTheTimeSent() {
         var b = Board()
         b.beginLoad(of: "a")

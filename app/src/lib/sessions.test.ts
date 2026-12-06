@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { mergeSettled } from './inbox.ts'
-import { firstPick, mergeMessage, mergeSession, nextGroup, sessionDividers, splitWaiting, switcherRows, type SwitcherRow } from './sessions.ts'
+import { firstPick, mergeMessage, mergeSession, nextGroup, rateIn, sessionDividers, splitWaiting, switcherRows, type SwitcherRow } from './sessions.ts'
 import type { MessageView, SessionView } from './types.ts'
 
 const msg = (id: string, session?: string): MessageView => ({
@@ -161,4 +161,14 @@ test('what you sent for another session waits apart, under the conversation', ()
   // Once answered (not queued), or once the mate is there, it is part of the conversation.
   expect(splitWaiting(box, 'a', new Set()).waiting).toEqual([])
   expect(splitWaiting(box, 'b', new Set(['2'])).waiting).toEqual([])
+})
+
+test('a rating patches the reply in place, and a reply the box lacks changes nothing', () => {
+  const box = [msg('1'), { ...msg('2'), role: 'mate' as const }]
+  const up = rateIn(box, '2', 'up')
+  expect(up.map((m) => m.rating)).toEqual([undefined, 'up'])
+  expect(up[0]).toBe(box[0])
+  expect(rateIn(up, '2', 'up')).toBe(up)
+  expect('rating' in rateIn(up, '2', null)[1]!).toBe(false)
+  expect(rateIn(box, 'gone', 'down')).toBe(box)
 })

@@ -2127,6 +2127,14 @@ pub enum StreamEvent {
         id: String,
         mate_id: String,
     },
+    /// The owner rated a mate's reply, or cleared its rating (`None`), from
+    /// any device. Clients patch the message they hold; it is no new reply,
+    /// so nothing notifies or speaks.
+    MessageRated {
+        id: String,
+        mate_id: String,
+        rating: Option<Rating>,
+    },
     /// A mate passed on a group message.
     Passed {
         mate_id: String,

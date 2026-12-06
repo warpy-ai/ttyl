@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react'
 import type { Shell } from './bridge.ts'
-import type { MessageView, SessionView } from './types.ts'
+import type { MessageView, Rating, SessionView } from './types.ts'
 
 /** A mate's sessions, newest first, kept current. */
 export function useSessions(bridge: Shell, mateId: string): SessionView[] {
@@ -55,6 +55,15 @@ export function mergeMessage(ms: MessageView[], m: MessageView, mate?: string): 
   const later = m.seq != null && ms[i]!.seq != null && m.seq > ms[i]!.seq!
   if (ms[i]!.session !== m.session || later) return [...ms.slice(0, i), ...ms.slice(i + 1), m]
   return ms.map((x) => (x.id === m.id ? m : x))
+}
+
+/** `ms` with reply `id` rated `rating` (`null` clears it); the same list when it doesn't hold that reply. */
+export function rateIn(ms: MessageView[], id: string, rating: Rating | null): MessageView[] {
+  const i = ms.findIndex((x) => x.id === id)
+  if (i < 0 || (ms[i]!.rating ?? null) === rating) return ms
+  const { rating: _, ...rest } = ms[i]!
+  const next = rating ? { ...rest, rating } : rest
+  return ms.map((m, j) => (j === i ? next : m))
 }
 
 /**

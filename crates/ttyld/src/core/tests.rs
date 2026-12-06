@@ -660,6 +660,59 @@ async fn a_turn_keeps_the_plan_its_worker_last_sent() {
 }
 
 #[tokio::test]
+async fn rating_a_reply_notifies_no_one() {
+    use ttyl_api::api::Rating;
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let reply_frame = |req: u64, text: &str| ChannelFrame::Reply {
+        req,
+        text: text.into(),
+        msg_id: None,
+        options: vec![],
+        speak: None,
+    };
+    f.core.send(to(&[&a.id], "deploy it")).unwrap();
+    f.core.channel_frame(&a.id, conn, reply_frame(1, "Deployed."));
+    let reply = f
+        .core
+        .messages(&a.id, None, 50)
+        .unwrap()
+        .into_iter()
+        .find(|m| m.role == Role::Mate)
+        .unwrap()
+        .id;
+    // The alerts watcher starts with the journal, as in ttyld.
+    f.core.journal();
+    let (_, mut stream) = f.core.subscribe();
+    let alerts = |stream: &mut tokio::sync::broadcast::Receiver<StreamEvent>| {
+        std::iter::from_fn(|| stream.try_recv().ok())
+            .filter_map(|ev| match ev {
+                StreamEvent::Alert { alert } => Some(alert),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+
+    // Rating, re-rating and clearing, as the app does when it moves the
+    // ratings an older build kept: no notification, nothing read aloud.
+    f.core.rate_message(&reply, Some(Rating::Up)).unwrap();
+    f.core.rate_message(&reply, Some(Rating::Down)).unwrap();
+    f.core.rate_message(&reply, None).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(alerts(&mut stream), vec![]);
+
+    // A new reply still notifies, so the watcher was listening.
+    f.core.send(to(&[&a.id], "and the docs")).unwrap();
+    f.core.channel_frame(&a.id, conn, reply_frame(2, "Docs too."));
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    let got = alerts(&mut stream);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].kind, ttyl_api::api::AlertKind::Reply);
+    assert_eq!(got[0].body, "Docs too.");
+}
+
+#[tokio::test]
 async fn a_reply_keeps_its_rating_and_every_client_hears_it() {
     use ttyl_api::api::Rating;
     let f = fixture();
@@ -695,7 +748,11 @@ async fn a_reply_keeps_its_rating_and_every_client_hears_it() {
     let rated = f.core.rate_message(&reply, Some(Rating::Down)).unwrap();
     assert_eq!(rated.rating, Some(Rating::Down));
     let heard = std::iter::from_fn(|| stream.try_recv().ok()).find_map(|ev| match ev {
-        StreamEvent::Message { message } if message.id == reply => Some(message.rating),
+        StreamEvent::MessageRated {
+            id,
+            mate_id,
+            rating,
+        } if id == reply && mate_id == a.id => Some(rating),
         _ => None,
     });
     assert_eq!(heard, Some(Some(Rating::Down)));

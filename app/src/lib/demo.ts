@@ -2355,7 +2355,7 @@ export function createDemoBridge(): Shell {
       const rating = (body as { rating: MessageView['rating'] | null }).rating
       if (rating) m!.rating = rating
       else delete m!.rating
-      events.emit({ type: 'message', message: { ...m! } })
+      events.emit({ type: 'message_rated', id: m!.id, mate_id: m!.mate_id, rating: rating ?? null })
       return { ...m! } as T
     }
     if (res === 'uploads' && method === 'POST') {

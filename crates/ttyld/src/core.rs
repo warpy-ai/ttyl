@@ -2134,10 +2134,9 @@ impl Core {
             .ok_or_else(|| CoreError::NotFound("no such file".into()))
     }
 
-    /// The file behind one of a message's attachments, by its place in the
-    /// list, for the phone to show. Only paths the owner attached to that
-    /// message, and never a folder.
-    /// Rates a mate's reply, or clears its rating, and sends it again.
+    /// Rates a mate's reply, or clears its rating, and tells every client.
+    /// The stream gets `MessageRated`, not the message again: a repeated
+    /// `Message` would read as a new reply and notify or speak.
     pub fn rate_message(&self, msg_id: &str, rating: Option<Rating>) -> Result<MessageView> {
         let inner = self.lock();
         let role: String = inner
@@ -2165,12 +2164,17 @@ impl Core {
             [msg_id],
             row_to_message,
         )?;
-        self.emit(StreamEvent::Message {
-            message: message.clone(),
+        self.emit(StreamEvent::MessageRated {
+            id: message.id.clone(),
+            mate_id: message.mate_id.clone(),
+            rating: message.rating,
         });
         Ok(message)
     }
 
+    /// The file behind one of a message's attachments, by its place in the
+    /// list, for the phone to show. Only paths the owner attached to that
+    /// message, and never a folder.
     pub fn message_attachment(&self, msg_id: &str, index: usize) -> Result<(String, PathBuf)> {
         let raw: Option<String> = {
             let inner = self.lock();
