@@ -207,6 +207,8 @@ async fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
+    #[cfg(windows)]
+    ttyld::job::take_children_along();
     let data_dir = args.data_dir.unwrap_or_else(paths::data_dir);
     let socket = args.socket.unwrap_or_else(|| data_dir.join("ttyld.sock"));
     ttyld::terms::set_socket(&socket);
