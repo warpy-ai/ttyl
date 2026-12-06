@@ -1,30 +1,25 @@
-// The Marketplace's Apps tab: every hosted app mates can use, grouped,
-// searchable, with the connected ones in a strip on top. Connecting opens a
-// sheet in place that asks who can use it: every profile, or a few
-// (docs/SPEC.md, "Integrations").
+// Settings → Apps: every hosted app mates can use, searchable, the connected
+// ones in a card on top, then the rest and "add your own". Connecting opens
+// the app's page in place, which asks who can use it: every profile, or a
+// few (docs/SPEC.md, "Integrations").
 
 import { useEffect, useMemo, useState } from 'react'
 import { APP_ICONS } from '../lib/app-icons.ts'
 import type { Bridge } from '../lib/bridge.ts'
-import {
-  connectedApps,
-  GROUP_PREVIEW,
-  groupApps,
-  monogram,
-  searchApps,
-  SHARED,
-  signInText,
-  tileHue,
-} from '../lib/apps.ts'
+import { connectedApps, monogram, searchApps, SHARED, signInText, tileHue } from '../lib/apps.ts'
 import { afterConnect, applyIntegration, look } from '../lib/integrations.ts'
 import type { ConnectStarted, IntegrationView, ProfileView } from '../lib/types.ts'
 import { AppForm } from './Integrations.tsx'
 import { GithubAppExtras } from './GithubApp.tsx'
 import { WhoPicker } from '../components/WhoPicker.tsx'
 import { AddCustomSheet } from './AddCustomApp.tsx'
+import { Card, Page, Row, Section } from '../components/SettingsKit.tsx'
 import { t } from '../lib/i18n/index.ts'
 
 const errText = (e: unknown) => String((e as Error).message ?? e)
+
+/** Rows of "All apps" shown before "See all". */
+const PREVIEW = 4
 
 export function Tile({ app, big }: { app: IntegrationView; big?: boolean }) {
   // An app the owner added may share an id with no catalog icon.
@@ -52,11 +47,32 @@ export function Tile({ app, big }: { app: IntegrationView; big?: boolean }) {
   )
 }
 
-function StatePill({ app, row }: { app: IntegrationView; row?: boolean }) {
-  // In the list, Manage already says it is connected.
-  if (app.state === 'disconnected' || (row && app.state === 'connected')) return null
+/** What an app's row says about it besides its button: nothing once connected. */
+function StateText({ app }: { app: IntegrationView }) {
+  if (app.state === 'disconnected' || app.state === 'connected') return null
   const l = look(app)
-  return <span className={`pill ${l.tone}`}>{app.state === 'connecting' ? t('Signing in…') : l.label}</span>
+  return <span className={`set-app-state ${l.tone}`}>{app.state === 'connecting' ? t('Signing in…') : l.label}</span>
+}
+
+function AppRow({ app: a, onOpen, onAction }: { app: IntegrationView; onOpen(): void; onAction(): void }) {
+  const l = look(a)
+  const label =
+    l.action === 'connect' || l.action === 'setup' ? t('+ Connect') : l.action === 'disconnect' ? t('Manage') : l.actionLabel
+  return (
+    <div className="set-row set-app-row">
+      <button type="button" className="set-app-open" onClick={onOpen}>
+        <Tile app={a} />
+        <span className="set-l">
+          <b>{a.name}</b>
+          <span className="dim">{a.blurb}</span>
+        </span>
+      </button>
+      <StateText app={a} />
+      <button type="button" className="btn" onClick={onAction}>
+        {label}
+      </button>
+    </div>
+  )
 }
 
 export function AppsTab({ bridge }: { bridge: Bridge }) {
@@ -64,7 +80,7 @@ export function AppsTab({ bridge }: { bridge: Bridge }) {
   const [profiles, setProfiles] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const [open, setOpen] = useState<Set<string>>(new Set())
+  const [all, setAll] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
 
@@ -86,9 +102,13 @@ export function AppsTab({ bridge }: { bridge: Bridge }) {
     })
   }, [bridge])
 
-  const found = useMemo(() => searchApps(apps ?? [], query), [apps, query])
-  const groups = useMemo(() => groupApps(found), [found])
+  const searching = query.trim() !== ''
   const connected = useMemo(() => connectedApps(apps ?? []), [apps])
+  const rest = useMemo(
+    () => (searching ? searchApps(apps ?? [], query) : (apps ?? []).filter((a) => !connected.includes(a))),
+    [apps, connected, query, searching],
+  )
+  const shown = all || searching ? rest : rest.slice(0, PREVIEW)
   const app = apps?.find((a) => a.id === selected)
 
   const quick = async (a: IntegrationView) => {
@@ -103,7 +123,7 @@ export function AppsTab({ bridge }: { bridge: Bridge }) {
           ...(a.profiles ? { profiles: a.profiles } : {}),
         })
         afterConnect(r, (u) => bridge.openUrl(u))
-        // A device code shows in the app's sheet.
+        // A device code shows on the app's page.
         if (r.user_code) setSelected(a.id)
       } else {
         setSelected(a.id)
@@ -115,136 +135,79 @@ export function AppsTab({ bridge }: { bridge: Bridge }) {
 
   if (adding) {
     return (
-      <div className="manage-body apps">
-        <AddCustomSheet
-          bridge={bridge}
-          profiles={profiles}
-          onBack={() => setAdding(false)}
-          onAdded={(a) => {
-            setApps((xs) => (xs ? applyIntegration(xs, a, SHARED) : xs))
-            setAdding(false)
-            setSelected(a.id)
-          }}
-        />
-      </div>
+      <AddCustomSheet
+        bridge={bridge}
+        profiles={profiles}
+        onBack={() => setAdding(false)}
+        onAdded={(a) => {
+          setApps((xs) => (xs ? applyIntegration(xs, a, SHARED) : xs))
+          setAdding(false)
+          setSelected(a.id)
+        }}
+      />
     )
   }
 
   if (app) {
     return (
-      <div className="manage-body apps">
-        <AppSheet
-          bridge={bridge}
-          app={app}
-          profiles={profiles}
-          onBack={() => setSelected(null)}
-          onRemoved={() => {
-            setApps((xs) => (xs ? xs.filter((x) => x.id !== app.id) : xs))
-            setSelected(null)
-          }}
-        />
-      </div>
+      <AppSheet
+        bridge={bridge}
+        app={app}
+        profiles={profiles}
+        onBack={() => setSelected(null)}
+        onRemoved={() => {
+          setApps((xs) => (xs ? xs.filter((x) => x.id !== app.id) : xs))
+          setSelected(null)
+        }}
+      />
     )
   }
 
+  const row = (a: IntegrationView) => <AppRow key={a.id} app={a} onOpen={() => setSelected(a.id)} onAction={() => void quick(a)} />
+
   return (
-    <div className="manage-body apps">
-      <p className="dim intro">
-        {t('Connect the tools your mates work with. Connect an app once and every mate can use it, or only the profiles you pick. Mates ask you before each use.')}
-      </p>
-      <div className="apps-top">
-        <input
-          className="apps-search"
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={apps ? t('Search {n} apps', { n: apps.length }) : t('Search apps')}
-          aria-label={t('Search apps')}
-          spellCheck={false}
-        />
-        <button className="btn" onClick={() => setAdding(true)}>
-          {t('+ Add custom app')}
-        </button>
-      </div>
-      {error && <div className="manage-error">{error}</div>}
-      {!query && connected.length > 0 && (
-        <div className="apps-connected" aria-label={t('Connected apps')}>
-          {connected.map((a) => (
-            <button key={a.id} className="app-chip" onClick={() => setSelected(a.id)} title={a.note ?? look(a).label}>
-              <Tile app={a} />
-              {a.name}
-              <span className={`app-dot ${look(a).tone}`} />
-            </button>
-          ))}
-        </div>
+    <Page title={t('Apps')}>
+      <input
+        className="set-search set-find"
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder={apps ? t('Search {n} apps', { n: apps.length }) : t('Search apps')}
+        aria-label={t('Search apps')}
+        spellCheck={false}
+      />
+      {error && <p className="set-error">{error}</p>}
+      {!searching && connected.length > 0 && (
+        <Section title={t('Connected apps')}>
+          <Card>{connected.map(row)}</Card>
+        </Section>
       )}
-      {apps && found.length === 0 && (
-        <div className="empty dim">
-          <p>{t('No app matches “{query}”.', { query: query.trim() })}</p>
-          <p>
-            {t('Not in the list?')}{' '}
-            <button className="btn link" onClick={() => setAdding(true)}>
-              {t('Add it by its address or command')}
-            </button>
-          </p>
-        </div>
-      )}
-      {groups.map((g) => {
-        const all = open.has(g.id) || !!query
-        const shown = all ? g.apps : g.apps.slice(0, GROUP_PREVIEW)
-        return (
-          <section key={g.id} className="apps-group" aria-label={g.label}>
-            <div className="apps-group-head">
-              <b>{g.label}</b>
-              <span className="dim">{g.apps.length}</span>
-              <span style={{ flex: 1 }} />
-              {!query && g.apps.length > GROUP_PREVIEW && (
-                <button
-                  className="btn link"
-                  onClick={() =>
-                    setOpen((s) => {
-                      const n = new Set(s)
-                      if (n.has(g.id)) n.delete(g.id)
-                      else n.add(g.id)
-                      return n
-                    })
-                  }
-                >
+      {apps && (
+        <Section title={t('All apps')}>
+          <Card>
+            {shown.map(row)}
+            {searching && rest.length === 0 && <Row hint={t('No app matches “{query}”.', { query: query.trim() })} />}
+            {!searching && rest.length > PREVIEW && (
+              <div className="set-row">
+                <span className="set-l dim">{all ? '' : t('{n} more', { n: rest.length - PREVIEW })}</span>
+                <button type="button" className="set-app-more" aria-expanded={all} onClick={() => setAll(!all)}>
                   {all ? t('Show fewer') : t('See all ›')}
                 </button>
-              )}
-            </div>
-            <ul className="apps-grid">
-              {shown.map((a) => {
-                const l = look(a)
-                const label =
-                  l.action === 'connect' || l.action === 'setup'
-                    ? t('+ Connect')
-                    : l.action === 'disconnect'
-                      ? t('Manage')
-                      : l.actionLabel
-                return (
-                  <li key={a.id} className="app-row">
-                    <button className="app-open" onClick={() => setSelected(a.id)}>
-                      <Tile app={a} />
-                      <span className="tx">
-                        <span className="nm">
-                          {a.name} <StatePill app={a} row />
-                        </span>
-                        <span className="ds dim">{a.blurb}</span>
-                      </span>
-                    </button>
-                    <button className={`btn ${l.action === 'reconnect' ? 'primary' : ''}`} onClick={() => void quick(a)}>
-                      {label}
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        )
-      })}
-    </div>
+              </div>
+            )}
+          </Card>
+        </Section>
+      )}
+      <Section title={t('Not in the list?')}>
+        <Card>
+          <Row title={t('Add a custom app')} hint={t('Add it by its address or command.')}>
+            <button type="button" className="btn" onClick={() => setAdding(true)}>
+              {t('+ Add custom app')}
+            </button>
+          </Row>
+        </Card>
+      </Section>
+    </Page>
   )
 }
 
@@ -305,68 +268,82 @@ function AppSheet({
   }
 
   const l = look(a)
+  const state = a.state === 'connecting' ? t('Signing in…') : l.label
   return (
-    <div className="app-sheet">
-      <button className="btn link back" onClick={onBack}>
-        {t('‹ All apps')}
-      </button>
-      <div className="app-sheet-head">
-        <Tile app={a} big />
-        <div className="tx">
-          <h3>
-            {a.name} <StatePill app={a} />
-          </h3>
-          <div className="dim">{a.blurb}</div>
-        </div>
-      </div>
-      {a.address && (
-        <code className="custom-address" title={a.address}>
-          {a.address}
-        </code>
-      )}
-      <p className="dim">{signInText(a)}</p>
-      {a.note && a.state !== 'connected' && <div className="key-hint">{a.note}</div>}
-      {a.sign_in === 'github_app' && <GithubAppExtras bridge={bridge} integration={a} onCancel={() => void disconnect()} />}
-      <WhoPicker id={a.id} profiles={profiles} who={who} setWho={setWho} busy={busy} />
-      {a.needs_app && <AppForm bridge={bridge} integration={a} onSaved={() => void connect()} />}
-      {error && <div className="manage-error">{error}</div>}
-      <footer>
-        <small className="dim">
-          {t('Every tool call shows an approval card until you allow it. Open mates get changes on their next restart.')}
-        </small>
-        <span style={{ flex: 1 }} />
-        {a.state === 'connecting' ? (
-          <button className="btn" disabled={busy} onClick={() => void disconnect()}>
-            {t('Cancel sign-in')}
-          </button>
-        ) : a.custom ? (
-          <>
-            <button className="btn" disabled={busy} onClick={() => void remove()}>
-              {t('Remove')}
+    <Page
+      title={
+        <span className="set-app-title">
+          <Tile app={a} big />
+          {a.name}
+        </span>
+      }
+      actions={
+        <button type="button" className="btn" onClick={onBack}>
+          {t('‹ All apps')}
+        </button>
+      }
+    >
+      <p className="set-intro">{a.blurb}</p>
+      {error && <p className="set-error">{error}</p>}
+      <Card>
+        <Row title={<span className={`set-app-state ${l.tone}`}>{state}</span>} hint={signInText(a)}>
+          {a.state === 'connecting' ? (
+            <button type="button" className="btn" disabled={busy} onClick={() => void disconnect()}>
+              {t('Cancel sign-in')}
             </button>
-            {(a.state === 'expired' || (!live && a.sign_in === 'browser')) && (
-              <button className="btn primary" disabled={busy} onClick={() => void connect()}>
-                {a.state === 'expired' ? t('Sign in again') : t('Sign in')}
+          ) : a.custom ? (
+            <>
+              <button type="button" className="btn" disabled={busy} onClick={() => void remove()}>
+                {t('Remove')}
               </button>
-            )}
-          </>
-        ) : live ? (
-          <>
-            <button className="btn" disabled={busy} onClick={() => void disconnect()}>
-              {t('Disconnect')}
+              {(a.state === 'expired' || (!live && a.sign_in === 'browser')) && (
+                <button type="button" className="btn primary" disabled={busy} onClick={() => void connect()}>
+                  {a.state === 'expired' ? t('Sign in again') : t('Sign in')}
+                </button>
+              )}
+            </>
+          ) : live ? (
+            <>
+              <button type="button" className="btn" disabled={busy} onClick={() => void disconnect()}>
+                {t('Disconnect')}
+              </button>
+              {a.state === 'expired' && (
+                <button type="button" className="btn primary" disabled={busy} onClick={() => void connect()}>
+                  {t('Sign in again')}
+                </button>
+              )}
+            </>
+          ) : a.needs_app ? null : (
+            <button type="button" className="btn primary" disabled={busy} onClick={() => void connect()}>
+              {a.sign_in === 'none' ? t('Add') : l.action === 'connect' && a.state === 'error' ? t('Try again') : t('Connect')}
             </button>
-            {a.state === 'expired' && (
-              <button className="btn primary" disabled={busy} onClick={() => void connect()}>
-                {t('Sign in again')}
-              </button>
-            )}
-          </>
-        ) : a.needs_app ? null : (
-          <button className="btn primary" disabled={busy} onClick={() => void connect()}>
-            {a.sign_in === 'none' ? t('Add') : l.action === 'connect' && a.state === 'error' ? t('Try again') : t('Connect')}
-          </button>
+          )}
+        </Row>
+        {a.address && (
+          <div className="set-row">
+            <code className="set-fld mono set-app-address" title={a.address}>
+              {a.address}
+            </code>
+          </div>
         )}
-      </footer>
-    </div>
+        {a.note && a.state !== 'connected' && <Row hint={<span className="key-hint">{a.note}</span>} />}
+        {a.sign_in === 'github_app' && (
+          <div className="set-app-extra">
+            <GithubAppExtras bridge={bridge} integration={a} onCancel={() => void disconnect()} />
+          </div>
+        )}
+        {a.needs_app && (
+          <div className="set-app-extra">
+            <AppForm bridge={bridge} integration={a} onSaved={() => void connect()} />
+          </div>
+        )}
+      </Card>
+      <Card className="set-form">
+        <WhoPicker id={a.id} profiles={profiles} who={who} setWho={setWho} busy={busy} />
+      </Card>
+      <p className="set-note">
+        {t('Every tool call shows an approval card until you allow it. Open mates get changes on their next restart.')}
+      </p>
+    </Page>
   )
 }
