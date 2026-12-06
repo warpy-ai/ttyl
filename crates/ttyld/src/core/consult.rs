@@ -523,6 +523,7 @@ mod tests {
             via: None,
             route: None,
             idempotency_key: None,
+            tone: None,
         })
         .unwrap();
     }

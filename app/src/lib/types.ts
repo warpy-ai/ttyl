@@ -318,7 +318,12 @@ export interface SendMessage {
   via?: Via
   /** With no targets: route it in this project, where ttyld finds its mate. */
   route?: number
+  /** The tone of the call it is sent in; each mate's agent reads it, your message keeps only your words. */
+  tone?: Tone
 }
+
+/** A call's tone for what you send in it (lib/call.ts). */
+export type Tone = 'unhinged'
 
 /** The fixed rule that addressed a message (docs/PROJECTS-PHASE-4.md). */
 export type Via = 'mention' | 'leading' | 'sticky' | 'box' | 'new'
@@ -671,6 +676,46 @@ export type StreamEvent =
   | { type: 'import'; progress: ImportProgress }
   /** One more ACP agent answered a streamed scan: the whole view again (5.5). */
   | { type: 'scan'; scan: ScanView }
+  /** A workspace's call changed: a mark, a pointer, a feed, or where its transcript is saved. */
+  | { type: 'call'; call: CallView }
+
+/** A place on a call's whiteboard or shared screen, as fractions (0 to 1) of its width and height. */
+export interface CallPt {
+  x: number
+  y: number
+}
+
+export type CallShape =
+  | { kind: 'stroke'; points: CallPt[] }
+  | { kind: 'arrow'; from: CallPt; to: CallPt }
+  /** Without a title the note carries its writer's name. */
+  | { kind: 'note'; at: CallPt; text: string; title?: string }
+
+/** One thing on the call's whiteboard; `by` the mate that put it there, absent for you. */
+export type CallMark = CallShape & { id: string; by?: string }
+
+/** Where a mate points until it points again: `on` the whiteboard or your shared screen. */
+export interface CallPointer {
+  mate_id: string
+  on: 'board' | 'screen'
+  at: CallPt
+  label?: string
+  since: number
+}
+
+export type CallFeed = 'screen' | 'camera'
+
+/** `/v1/workspaces/{n}/call` (ttyld's core/call.rs). */
+export interface CallView {
+  workspace: number
+  started_at: number
+  marks: CallMark[]
+  pointers: CallPointer[]
+  /** What you share right now, which the mates can see. */
+  feeds: CallFeed[]
+  /** The transcript's file in the project's folder, once it has a line. */
+  saved?: string
+}
 
 /**
  * `GET /v1/import/candidates`: the projects ttyl found in other agents'

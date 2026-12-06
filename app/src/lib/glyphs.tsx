@@ -1,6 +1,8 @@
 // The nine clip glyphs: original silhouettes drawn as 2 px strokes on a
 // 24 px grid. No faces, no eyes, no animation of the glyph itself
-// (compliance rule 7). Assigned by slot, in this order.
+// (compliance rule 7), with one exception the owner approved on
+// 2026-12-06: the desktop call's seats (views/Call.tsx, `Face`) draw a face
+// over the glyph. Nowhere else, and not on iPhone. Assigned by slot, in this order.
 
 import type { ReactNode } from 'react'
 

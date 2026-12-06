@@ -67,6 +67,7 @@ fn to(ids: &[&str], text: &str) -> SendMessage {
         via: None,
         route: None,
         idempotency_key: None,
+        tone: None,
     }
 }
 
@@ -1162,6 +1163,7 @@ async fn group_messages_carry_group_and_recipients() {
             via: None,
             route: None,
             idempotency_key: None,
+            tone: None,
         })
         .unwrap();
     assert_eq!(r.deliveries.len(), 2);
@@ -1247,6 +1249,7 @@ async fn names_by_target_and_unknown_names() {
             via: None,
             route: None,
             idempotency_key: None,
+            tone: None,
         })
         .unwrap();
     assert_eq!(r.deliveries[0].mate_id, a.id);
@@ -1265,6 +1268,7 @@ async fn names_by_target_and_unknown_names() {
         via: None,
         route: None,
         idempotency_key: None,
+        tone: None,
     });
     assert!(matches!(err, Err(CoreError::NotFound(_))));
 }
@@ -1286,6 +1290,7 @@ async fn no_target_starts_a_new_mate() {
             via: None,
             route: None,
             idempotency_key: None,
+            tone: None,
         })
         .unwrap();
     assert_eq!(r.created.len(), 1);
@@ -8079,6 +8084,7 @@ fn artifact_folder_lives_under_data_dir_not_workspace() {
 }
 
 mod backlog;
+mod call;
 mod consolidate;
 mod defaults;
 mod grants;
