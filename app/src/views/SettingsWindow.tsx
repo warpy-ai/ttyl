@@ -31,7 +31,7 @@ export function turn(prev: Shown | null, ask: SettingsAsk): Shown {
  * that shows something brings the main window forward, `on…` listeners hear
  * nothing here.
  */
-function settingsBridge(shell: Shell, go: (ask: SettingsAsk) => void): Bridge {
+export function settingsBridge(shell: Shell, go: (ask: SettingsAsk) => void): Bridge {
   const own: Partial<Bridge> = {
     ...shell,
     showManage: async (tab, workspace, schedule) => go({ tab: workspace ? 'workspaces' : (tab ?? ''), workspace, schedule }),
@@ -43,7 +43,7 @@ function settingsBridge(shell: Shell, go: (ask: SettingsAsk) => void): Bridge {
         ? o[k as keyof Bridge]
         : k.startsWith('on')
           ? () => () => {}
-          : (...args: unknown[]) => shell.toMain({ method: k, args }, !k.startsWith('hide')),
+          : (...args: unknown[]) => Promise.resolve(shell.toMain({ method: k, args }, !k.startsWith('hide'))),
   }) as Bridge
 }
 
