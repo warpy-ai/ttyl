@@ -70,8 +70,15 @@ export function startAppearance() {
   system().addEventListener('change', () => current.scheme === 'auto' && paint())
 }
 
-/** Paints ttyld's appearance once it answers, and again after each reconnect. */
-export function followAppearance(ttyld: Pick<Shell, 'api' | 'onConnection'>) {
+/** Saves this window has sent and ttyld hasn't answered yet. */
+let inFlight = 0
+
+/**
+ * Paints ttyld's appearance once it answers, again after each reconnect, and
+ * whenever any window (Settings is its own), the phone or `ttyl` saves one.
+ * While this window's own save is out, its answer decides instead.
+ */
+export function followAppearance(ttyld: Pick<Shell, 'api' | 'onConnection' | 'onEvent'>) {
   const load = () =>
     ttyld.api<unknown>('GET', '/v1/appearance').then(
       (a) => adopt((saved = parseAppearance(a))),
@@ -79,6 +86,9 @@ export function followAppearance(ttyld: Pick<Shell, 'api' | 'onConnection'>) {
     )
   void load()
   ttyld.onConnection((up) => void (up && load()))
+  ttyld.onEvent((ev) => {
+    if (ev.type === 'appearance' && !inFlight) adopt((saved = parseAppearance(ev.appearance)))
+  })
 }
 
 /**
@@ -90,6 +100,7 @@ export async function setAppearance(ttyld: Ttyld, a: Appearance): Promise<void> 
   const seq = ++saving
   // `theme` says what the window paints, for a phone that reads only it.
   adopt({ ...a, theme: pickOf(a, schemeOf(a, system().matches)) })
+  inFlight++
   try {
     const got = parseAppearance(await ttyld.api<unknown>('PUT', '/v1/appearance', current))
     if (seq === saving) adopt((saved = got))
@@ -97,6 +108,8 @@ export async function setAppearance(ttyld: Ttyld, a: Appearance): Promise<void> 
     if (seq !== saving) return
     adopt(saved)
     throw e
+  } finally {
+    inFlight--
   }
 }
 

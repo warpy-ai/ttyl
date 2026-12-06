@@ -680,6 +680,8 @@ export type StreamEvent =
   | { type: 'import'; progress: ImportProgress }
   /** One more ACP agent answered a streamed scan: the whole view again (5.5). */
   | { type: 'scan'; scan: ScanView }
+  /** A new look saved from any window, the phone or `ttyl`; `appearance` is ttyld's shape (lib/theme.ts parses it). */
+  | { type: 'appearance'; appearance: unknown }
 
 /**
  * `GET /v1/import/candidates`: the projects ttyl found in other agents'
