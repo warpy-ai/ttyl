@@ -80,3 +80,35 @@ test('a button let go outside the page still lets go in the browser', async () =
   expect(sent.filter((m) => m.kind === 'mouse').length).toBe(2)
   done()
 })
+
+test('the wheel scrolls the page once one arrives after the panel opens, and after its tab closes and another opens', async () => {
+  let deliver: (m: BrowserOut | null) => void = () => {}
+  const sent: BrowserIn[] = []
+  const bridge = {
+    browserAttach: (_ws: number, on: (m: BrowserOut | null) => void) => ((deliver = on), () => {}),
+    browserSend: (_ws: number, m: BrowserIn) => void sent.push(m),
+  } as unknown as Bridge
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  await act(async () => root.render(<BrowserPanel bridge={bridge} n={1} ringed={false} mates={[]} />))
+  const page = (tab: string | null) =>
+    act(async () =>
+      deliver(
+        (tab
+          ? { kind: 'page', tab, tabs: [{ id: tab, title: 'App', url: 'http://localhost:3000/a' }], url: 'http://localhost:3000/a', title: 'App' }
+          : { kind: 'page', tab: null, tabs: [] }) as BrowserOut,
+      ),
+    )
+  const scroll = () => act(() => void host.querySelector('img.browser-frame')!.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true })))
+  const wheels = () => sent.filter((m) => m.kind === 'wheel').length
+
+  await page('t1')
+  await scroll()
+  expect(wheels()).toBe(1)
+
+  await page(null)
+  await page('t2')
+  await scroll()
+  expect(wheels()).toBe(2)
+  act(() => root.unmount())
+})
