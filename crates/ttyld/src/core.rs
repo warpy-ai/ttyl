@@ -6,6 +6,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -276,6 +277,68 @@ pub struct Core {
     scan_round: Mutex<Option<scan::Round>>,
     /// Each workspace's shared browser (browser.rs).
     browsers: crate::browser::Browsers,
+    /// Recent idempotent send/upload responses, keyed by caller scope + kind + key.
+    idempotency: Mutex<Idempotency>,
+}
+
+const MAX_IDEMPOTENCY_KEY_BYTES: usize = 128;
+const IDEMPOTENCY_TTL: Duration = Duration::from_secs(10 * 60);
+const IDEMPOTENCY_CAP: usize = 1024;
+
+#[derive(Clone)]
+enum IdemValue {
+    Send(Box<SendResult>),
+    Upload(Attachment),
+}
+
+#[derive(Default)]
+struct Idempotency {
+    entries: HashMap<(String, &'static str, String), (Instant, IdemValue)>,
+}
+
+impl Idempotency {
+    fn validate(key: &str) -> Result<&str> {
+        if key.is_empty() || key.len() > MAX_IDEMPOTENCY_KEY_BYTES {
+            return Err(CoreError::BadRequest(format!(
+                "idempotency_key must be 1..={MAX_IDEMPOTENCY_KEY_BYTES} bytes"
+            )));
+        }
+        Ok(key)
+    }
+
+    fn prune(&mut self, now: Instant) {
+        self.entries
+            .retain(|_, (at, _)| now.saturating_duration_since(*at) < IDEMPOTENCY_TTL);
+    }
+
+    fn get(
+        &mut self,
+        scope: &str,
+        kind: &'static str,
+        key: &str,
+        now: Instant,
+    ) -> Option<IdemValue> {
+        self.prune(now);
+        self.entries
+            .get(&(scope.to_owned(), kind, key.to_owned()))
+            .map(|(_, v)| v.clone())
+    }
+
+    fn put(&mut self, scope: &str, kind: &'static str, key: &str, value: IdemValue, now: Instant) {
+        self.prune(now);
+        if self.entries.len() >= IDEMPOTENCY_CAP {
+            if let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, (at, _))| *at)
+                .map(|(k, _)| k.clone())
+            {
+                self.entries.remove(&oldest);
+            }
+        }
+        self.entries
+            .insert((scope.to_owned(), kind, key.to_owned()), (now, value));
+    }
 }
 
 impl Core {
@@ -343,6 +406,7 @@ impl Core {
             importing: tokio::sync::Mutex::new(()),
             scan_round: Mutex::new(None),
             browsers,
+            idempotency: Mutex::new(Idempotency::default()),
         });
         let _ = core.me.set(Arc::downgrade(&core));
         core.load_later();
@@ -1612,6 +1676,32 @@ impl Core {
 
     // ---- messages -------------------------------------------------------
 
+    /// Sends a message, deduplicating retries by `req.idempotency_key` within
+    /// `scope` (paired device id, or `""` for local Mac calls).
+    pub fn send_idempotent(&self, scope: &str, req: SendMessage) -> Result<SendResult> {
+        let Some(key) = req.idempotency_key.clone() else {
+            return self.send(req);
+        };
+        Idempotency::validate(&key)?;
+        let now = Instant::now();
+        {
+            let mut cache = self.idempotency.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(IdemValue::Send(cached)) = cache.get(scope, "send", &key, now) {
+                return Ok(*cached);
+            }
+        }
+        let out = self.send(req)?;
+        let mut cache = self.idempotency.lock().unwrap_or_else(|e| e.into_inner());
+        cache.put(
+            scope,
+            "send",
+            &key,
+            IdemValue::Send(Box::new(out.clone())),
+            Instant::now(),
+        );
+        Ok(out)
+    }
+
     pub fn send(&self, req: SendMessage) -> Result<SendResult> {
         let text = req.text.trim().to_owned();
         let attachments = check_attachments(&req.attachments)?;
@@ -2104,6 +2194,36 @@ impl Core {
             mime: mime.into(),
             data_b64: base64::engine::general_purpose::STANDARD.encode(data),
         })
+    }
+
+    /// Saves a pasted image or file, deduplicating retries by `req.idempotency_key`
+    /// within `scope` (paired device id, or `""` for local Mac calls).
+    pub fn upload_idempotent(
+        &self,
+        scope: &str,
+        req: &ttyl_api::api::Upload,
+    ) -> Result<Attachment> {
+        let Some(key) = req.idempotency_key.as_deref() else {
+            return self.upload(&req.name, &req.data_b64);
+        };
+        Idempotency::validate(key)?;
+        let now = Instant::now();
+        {
+            let mut cache = self.idempotency.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(IdemValue::Upload(cached)) = cache.get(scope, "upload", key, now) {
+                return Ok(cached);
+            }
+        }
+        let out = self.upload(&req.name, &req.data_b64)?;
+        let mut cache = self.idempotency.lock().unwrap_or_else(|e| e.into_inner());
+        cache.put(
+            scope,
+            "upload",
+            key,
+            IdemValue::Upload(out.clone()),
+            Instant::now(),
+        );
+        Ok(out)
     }
 
     /// Saves a pasted image or file so it can be attached by path. Kept

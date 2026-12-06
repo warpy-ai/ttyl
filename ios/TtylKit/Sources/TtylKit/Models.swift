@@ -624,28 +624,37 @@ public struct SendMessage: Codable, Equatable, Sendable {
     public var route: Int?
     /// Files going with it, uploaded first (`POST /v1/uploads`).
     public var attachments: [AttachIn]?
+    /// Client-generated key so retrying a timed-out send returns the first
+    /// response instead of delivering a duplicate.
+    public var idempotencyKey: String?
 
     /// From a mate's screen: `box`.
-    public init(to ids: [String], text: String, steer: Bool = false, atReset: Bool = false, attachments: [AttachIn] = []) {
+    public init(to ids: [String], text: String, steer: Bool = false, atReset: Bool = false,
+                attachments: [AttachIn] = [], idempotencyKey: String? = UUID().uuidString) {
         self.targets = Targets(ids: ids); self.text = text
         self.steer = steer; self.atReset = atReset
         self.via = .box
         self.attachments = attachments.isEmpty ? nil : attachments
+        self.idempotencyKey = idempotencyKey
     }
 
     /// Starts a new mate with this as its first message.
-    public init(newMate text: String, workspace: Int?, model: String?, attachments: [AttachIn] = []) {
+    public init(newMate text: String, workspace: Int?, model: String?,
+                attachments: [AttachIn] = [], idempotencyKey: String? = UUID().uuidString) {
         self.targets = Targets(); self.text = text
         self.newWorkspace = workspace; self.newModel = model
         self.via = .new
         self.attachments = attachments.isEmpty ? nil : attachments
+        self.idempotencyKey = idempotencyKey
     }
 
     /// Asks project `n`: ttyld picks the mate.
-    public init(ask text: String, project n: Int, attachments: [AttachIn] = []) {
+    public init(ask text: String, project n: Int,
+                attachments: [AttachIn] = [], idempotencyKey: String? = UUID().uuidString) {
         self.targets = Targets(); self.text = text
         self.route = n
         self.attachments = attachments.isEmpty ? nil : attachments
+        self.idempotencyKey = idempotencyKey
     }
 }
 

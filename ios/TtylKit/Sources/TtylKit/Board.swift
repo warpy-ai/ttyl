@@ -33,6 +33,9 @@ public struct Board: Equatable, Sendable {
     /// What the stream did to a conversation while `GET /v1/mates/:id/messages`
     /// was on its way, so `load` keeps it (`beginLoad`).
     private var loading: [String: Loading] = [:]
+    /// Turn frames that arrived while `GET /v1/mates/:id/turns` was on its way,
+    /// replayed onto its answer (`beginLoadTurns`).
+    private var loadingTurns: [String: [TurnUpdate]] = [:]
 
     private struct Loading: Equatable, Sendable {
         var touched: Set<String> = []
@@ -59,6 +62,7 @@ public struct Board: Equatable, Sendable {
             approvals = Dictionary(aps.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
             messages = messages.filter { mates[$0.key] != nil }
             loading = loading.filter { mates[$0.key] != nil }
+            loadingTurns = loadingTurns.filter { mates[$0.key] != nil }
             turns = [:]
             artifacts = artifacts.filter { mates[$0.value.mateId] != nil }
             comments = comments.filter { artifacts[$0.key] != nil }
@@ -69,6 +73,7 @@ public struct Board: Equatable, Sendable {
             mates[id] = nil
             messages[id] = nil
             loading[id] = nil
+            loadingTurns[id] = nil
             sessions[id] = nil
             turns[id] = nil
             artifacts = artifacts.filter { $0.value.mateId != id }
@@ -111,6 +116,7 @@ public struct Board: Equatable, Sendable {
         case .alert(let a):
             return [a]
         case .turn(let u):
+            loadingTurns[u.mateId]?.append(u)
             var t = turns[u.mateId] ?? Turn(id: u.turn, startedAt: u.startedAt)
             t.apply(u)
             turns[u.mateId] = t
@@ -149,6 +155,41 @@ public struct Board: Equatable, Sendable {
             byId[m.id] = m
         }
         messages[mateId] = byId.values.sorted { $0.comesBefore($1) }
+    }
+
+    /// Call before `GET /v1/mates/:id/turns`: turn frames that arrive while
+    /// the GET is on its way are replayed onto its answer (`load(turns:for:)`).
+    public mutating func beginLoadTurns(of mateId: String) {
+        loadingTurns[mateId] = []
+    }
+
+    /// Sets a mate's latest turn from `GET /v1/mates/:id/turns`, replaying any
+    /// turn frames that arrived since `beginLoadTurns`.
+    public mutating func load(turns loaded: [Turn], for mateId: String) {
+        let buffered = loadingTurns.removeValue(forKey: mateId) ?? []
+        var latest = loaded.last
+        for var u in buffered {
+            if var cur = latest {
+                if u.turn == cur.id, !u.entries.isEmpty {
+                    let seen = Set(cur.entries)
+                    u.entries.removeAll { seen.contains($0) }
+                }
+                cur.apply(u)
+                latest = cur
+            } else {
+                var cur = Turn(id: u.turn, startedAt: u.startedAt)
+                cur.apply(u)
+                latest = cur
+            }
+        }
+        if let latest {
+            turns[mateId] = latest
+        }
+    }
+
+    /// Drops the in-flight turn buffer when `GET /v1/mates/:id/turns` fails.
+    public mutating func cancelLoadTurns(of mateId: String) {
+        loadingTurns.removeValue(forKey: mateId)
     }
 
     // ---- routes, sessions and runs (docs/PROJECTS-PHASE-4.md) ----------------

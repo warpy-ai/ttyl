@@ -349,9 +349,11 @@ async fn start_helper(
 
 async fn upload(
     State(core): State<Arc<Core>>,
+    device: Option<axum::Extension<crate::remote::DeviceAuth>>,
     Json(req): Json<ttyl_api::api::Upload>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.upload(&req.name, &req.data_b64)?))
+    let scope = device.map(|d| d.0.id).unwrap_or_default();
+    Ok(Json(core.upload_idempotent(&scope, &req)?))
 }
 
 async fn preview(
@@ -800,9 +802,11 @@ async fn import(
 
 async fn send(
     State(core): State<Arc<Core>>,
+    device: Option<axum::Extension<crate::remote::DeviceAuth>>,
     Json(req): Json<SendMessage>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.send(req)?))
+    let scope = device.map(|d| d.0.id).unwrap_or_default();
+    Ok(Json(core.send_idempotent(&scope, req)?))
 }
 
 async fn approvals(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {

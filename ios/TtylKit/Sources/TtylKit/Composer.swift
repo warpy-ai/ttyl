@@ -9,9 +9,13 @@ public let maxUploadBytes = 25 * 1024 * 1024
 
 public extension Client {
     /// Saves a file on the Mac for the next message; answers with its path there.
-    func upload(name: String, data: Data) async throws -> Attachment {
-        let body = try JSONSerialization.data(withJSONObject: ["name": name, "data_b64": data.base64EncodedString()])
-        let out = try await raw("POST", "/v1/uploads", body: body, timeout: 120)
+    func upload(name: String, data: Data, idempotencyKey: String = UUID().uuidString) async throws -> Attachment {
+        let body = try JSONSerialization.data(withJSONObject: [
+            "name": name,
+            "data_b64": data.base64EncodedString(),
+            "idempotency_key": idempotencyKey,
+        ])
+        let out = try await raw("POST", "/v1/uploads", body: body, timeout: 120, retry: true)
         return try Wire.decoder().decode(Attachment.self, from: out)
     }
 }

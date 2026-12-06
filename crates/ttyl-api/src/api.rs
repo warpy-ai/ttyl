@@ -542,6 +542,10 @@ pub struct SendMessage {
     /// targets start a new mate, as old clients expect.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route: Option<u32>,
+    /// Client-generated key (1..=128 bytes) so retrying a timed-out send
+    /// returns the first response instead of delivering a duplicate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
 }
 
 /// The fixed rule a client ran to address a message
@@ -939,6 +943,10 @@ pub struct Upload {
     pub name: String,
     /// Standard base64, padded.
     pub data_b64: String,
+    /// Client-generated key (1..=128 bytes) so retrying a timed-out upload
+    /// returns the first attachment instead of storing the file twice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
