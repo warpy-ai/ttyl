@@ -2126,7 +2126,7 @@ const DEFAULT_ROW = '__ttyl_default__'
 /** The model the addressed mate runs on, and Rare UI's model picker to switch
  * it. With one mate addressed, its effort and permissions sit in the picker's
  * footer: setting them leaves the picker open; picking a model closes it. */
-function ModelPick({
+export function ModelPick({
   agents,
   current,
   mate,
@@ -2160,6 +2160,8 @@ function ModelPick({
       provider: a.label,
       icon: <AgentIcon agent={a.id} size={15} />,
       description: say(m.hint) || say(m.label),
+      speed: m.speed,
+      intelligence: m.intelligence,
       keywords: `${a.maker} ${m.id ?? ''}`,
     }))
     // A model set with /model that the agent doesn't list still shows, checked.
@@ -2183,7 +2185,7 @@ function ModelPick({
                 title={e.hint || e.label}
                 onClick={() => onSettings({ effort: e.id ?? '' })}
               >
-                {e.id === null ? t('Default') : e.id === 'xhigh' ? 'XHigh' : e.id === 'medium' ? t('Med') : e.label}
+                {e.id === 'xhigh' ? 'XHigh' : e.id === 'medium' ? t('Med') : e.label}
               </button>
             ))}
           </div>

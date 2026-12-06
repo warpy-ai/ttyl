@@ -11,7 +11,7 @@ export { modelLabel }
 
 /** Effort levels; `null` is the model's default. */
 export const EFFORTS: { id: string | null; label: string; hint: string }[] = [
-  { id: null, label: t('Default'), hint: t("the model's own") },
+  { id: null, label: t('Auto'), hint: t("the model's own") },
   { id: 'low', label: t('Low'), hint: t('quick answers') },
   { id: 'medium', label: t('Medium'), hint: '' },
   { id: 'high', label: t('High'), hint: t('thinks harder') },

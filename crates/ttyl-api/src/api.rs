@@ -2920,6 +2920,12 @@ pub struct ModelView {
     pub label: String,
     #[serde(default)]
     pub hint: String,
+    /// The picker's meters, 1 to 5, for a model ttyl knows. `None` for one
+    /// it doesn't, such as most that an agent reports itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intelligence: Option<u8>,
 }
 
 /// A Claude Code plugin added to ttyl once and loaded by every mate in
@@ -3593,9 +3599,9 @@ mod agent_tests {
     fn claude_on_the_profile_model_has_no_id() {
         let m: ModelView = serde_json::from_str(r#"{"id":null,"label":"Default"}"#).unwrap();
         assert_eq!((m.id.as_deref(), m.hint.as_str()), (None, ""));
-        assert_eq!(
-            serde_json::to_value(&m).unwrap()["id"],
-            serde_json::Value::Null
-        );
+        assert_eq!((m.speed, m.intelligence), (None, None));
+        let json = serde_json::to_value(&m).unwrap();
+        assert_eq!(json["id"], serde_json::Value::Null);
+        assert!(json.get("speed").is_none() && json.get("intelligence").is_none());
     }
 }
