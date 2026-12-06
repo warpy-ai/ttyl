@@ -95,6 +95,7 @@ pub fn run() {
             folders::read_env_file,
             windows::window_shows,
             windows::open_settings,
+            windows::settings_asked,
             menu_bar,
             set_menu_bar,
             windows::to_main,
@@ -146,6 +147,7 @@ pub fn run() {
             app.manage(terms::Attached::default());
             app.manage(Arc::clone(&daemon));
             app.manage(windows::Shown::default());
+            app.manage(windows::Asked::default());
             app.manage(voice::Voice::default());
             app.manage(speech::Speech::load());
             app.manage(alerts::Alerts::load());

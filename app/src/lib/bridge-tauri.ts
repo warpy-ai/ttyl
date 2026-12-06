@@ -10,14 +10,20 @@ import type { Target } from './routing.ts'
 import type { VoiceEvent } from './voice.ts'
 import { replayAccelerator } from './menuKey.ts'
 
-/** Hears `event` emitted to every window, or with `mine` only what is sent to this one. */
-function sub<T>(event: string, cb: (payload: T) => void, mine = false): () => void {
+/**
+ * Hears `event` emitted to every window, or with `mine` only what is sent
+ * to this one. `ready` runs once it listens.
+ */
+function sub<T>(event: string, cb: (payload: T) => void, mine = false, ready?: () => void): () => void {
   let off: (() => void) | null = null
   let dead = false
   const heard = (e: { payload: T }) => cb(e.payload)
   ;(mine ? getCurrentWindow().listen<T>(event, heard) : listen<T>(event, heard)).then((u) => {
     if (dead) u()
-    else off = u
+    else {
+      off = u
+      ready?.()
+    }
   })
   return () => {
     dead = true
@@ -37,7 +43,11 @@ export function createTauriBridge(): Shell {
     onTarget: (cb) => sub<Target[]>('ttyl://target', cb),
     onShow: (cb) => sub<Show>('ttyl://show', cb, true),
     openSettings: (ask) => invoke('open_settings', { ask }).then(() => true),
-    onSettings: (cb) => sub<SettingsAsk>('ttyl://settings', cb, true),
+    // A page asked while this one loaded was sent before it listened.
+    onSettings: (cb) =>
+      sub<SettingsAsk>('ttyl://settings', cb, true, () =>
+        invoke<SettingsAsk | null>('settings_asked').then((ask) => ask && cb(ask), () => {}),
+      ),
     toMain: (call, show) => void invoke('to_main', { call, show }).catch(() => {}),
     onForward: (cb) => sub<Forward>('ttyl://forward', cb, true),
     windowShows: (mates, huddle) => void invoke('window_shows', { mates, huddle }).catch(() => {}),

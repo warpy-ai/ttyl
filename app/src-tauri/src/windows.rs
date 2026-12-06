@@ -202,16 +202,25 @@ pub fn shows_huddle(app: &AppHandle) -> bool {
     visible(app) && *app.state::<Shown>().huddle.lock().unwrap()
 }
 
+/// The latest page asked of a settings window that was already there: a
+/// page still loading misses `ttyl://settings`, so it takes this once it
+/// listens (`settings_asked`).
+#[derive(Default)]
+pub struct Asked(Mutex<Option<SettingsAsk>>);
+
 /// The settings window, created on its page the first time; after that it
 /// comes forward and turns to the page (`ttyl://settings`).
 pub fn settings(app: &AppHandle, ask: SettingsAsk) {
     if let Some(w) = app.get_webview_window(SETTINGS) {
+        *app.state::<Asked>().0.lock().unwrap() = Some(ask.clone());
         let _ = app.emit_to(SETTINGS, "ttyl://settings", &ask);
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
         return;
     }
+    // A new page starts on this ask, not on one a closed window left.
+    *app.state::<Asked>().0.lock().unwrap() = None;
     match settings_window(app, &ask) {
         Ok(w) => {
             let _ = w.show();
@@ -255,6 +264,12 @@ fn settings_window(app: &AppHandle, ask: &SettingsAsk) -> tauri::Result<WebviewW
 #[tauri::command]
 pub fn open_settings(app: AppHandle, ask: SettingsAsk) {
     settings(&app, ask);
+}
+
+/// The settings page, once it listens: a page asked while it loaded.
+#[tauri::command]
+pub fn settings_asked(asked: tauri::State<'_, Asked>) -> Option<SettingsAsk> {
+    asked.0.lock().unwrap().take()
 }
 
 /// The settings window asks the main window to do something (a mate's box,
