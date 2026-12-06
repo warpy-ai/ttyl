@@ -8,6 +8,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import { tailscaleStep, type TailscaleCheck } from '../lib/setup.ts'
 import type { RemoteView } from '../lib/types.ts'
 import { t, tx } from '../lib/i18n/index.ts'
+import { Card, Page, Row, Section, Switch } from '../components/SettingsKit.tsx'
 
 function ago(ms: number, now: number): string {
   const s = Math.max(0, Math.round((now - ms) / 1000))
@@ -91,7 +92,7 @@ function TailscaleFix({ bridge, error, recheck }: { bridge: Bridge; error: strin
           })
         : t('Opens Tailscale in the Mac App Store.')
       button = (
-        <button className="btn primary" disabled={busy} onClick={() => void run('tailscale:install')}>
+        <button className="btn pri" disabled={busy} onClick={() => void run('tailscale:install')}>
           {waiting ? t('Open again') : t('Install Tailscale')}
         </button>
       )
@@ -114,7 +115,7 @@ function TailscaleFix({ bridge, error, recheck }: { bridge: Bridge; error: strin
             ? t('Use the same account on your iPhone. Google, Apple, GitHub and Microsoft sign-ins all work.')
             : t('Opens Tailscale. Turn it on from its menu bar icon.')
       button = (
-        <button className="btn primary" disabled={busy} onClick={() => void run('tailscale:open')}>
+        <button className="btn pri" disabled={busy} onClick={() => void run('tailscale:open')}>
           {step === 'sign-in' && !cli ? t('Sign in') : cli ? t('Start Tailscale') : t('Open Tailscale')}
         </button>
       )
@@ -126,25 +127,39 @@ function TailscaleFix({ bridge, error, recheck }: { bridge: Bridge; error: strin
   }
 
   return (
-    <div className="phone-fix">
-      <div className="manage-error">{headline}</div>
-      {how && <div className="dim">{how}</div>}
-      {waiting && step !== 'ready' && <div className="dim">{t('Waiting for Tailscale… this page checks again on its own.')}</div>}
-      <div className="phone-fix-actions">
-        {button}
-        <button
-          className="btn"
-          disabled={busy}
-          onClick={() => {
-            void refresh()
-            recheck()
-          }}
-        >
-          {t('Check again')}
-        </button>
-      </div>
-      {failed && <div className="manage-error">{failed}</div>}
-    </div>
+    <>
+      <Row
+        className="phone-fix"
+        title={headline}
+        hint={
+          (how || waiting) && (
+            <>
+              {how}
+              {waiting && step !== 'ready' && <> {t('Waiting for Tailscale… this page checks again on its own.')}</>}
+            </>
+          )
+        }
+      >
+        <span className="set-actions">
+          {button}
+          <button
+            className="btn"
+            disabled={busy}
+            onClick={() => {
+              void refresh()
+              recheck()
+            }}
+          >
+            {t('Check again')}
+          </button>
+        </span>
+      </Row>
+      {failed && (
+        <Row>
+          <span className="set-error">{failed}</span>
+        </Row>
+      )}
+    </>
   )
 }
 
@@ -186,92 +201,84 @@ export function PhoneTab({ bridge }: { bridge: Bridge }) {
 
   const pairing = r?.pairing && r.pairing.expires_at > now ? r.pairing : null
   const left = pairing ? Math.max(0, Math.round((pairing.expires_at - now) / 1000)) : 0
+  const ready = r?.enabled && !r.error && r.tailnet && r.listening.length > 0 ? r.tailnet : null
 
   return (
-    <div className="manage-body phone-tab">
-      <p className="dim intro">
-        {t(
-          "See your mates and answer their asks from your phone. Your mates keep running here on this Mac; the phone connects over Tailscale, and only devices signed in to your Tailscale account that you've paired below can get in.",
-        )}
-      </p>
-
-      <label className="phone-toggle">
-        <input
-          id="phone-access"
-          type="checkbox"
-          checked={!!r?.enabled}
-          disabled={!r || busy}
-          onChange={(e) => void call('PUT', '/v1/remote', { enabled: e.target.checked })}
-        />
-        <span>{t('Reach this Mac from your phone')}</span>
-      </label>
-
-      {r?.enabled && (
-        <div className="phone-status">
-          {r.error ? (
-            <TailscaleFix
-              bridge={bridge}
-              error={r.error}
-              recheck={() => void call('PUT', '/v1/remote', { enabled: true })}
+    <Page title={t('Phone')}>
+      {error && <p className="set-error">{error}</p>}
+      <Section title={t('Reach this Mac from your phone')}>
+        <Card>
+          <Row title={t('Phone access')} hint={t('Your mates keep running on this Mac. Your phone connects over Tailscale.')}>
+            <Switch
+              on={!!r?.enabled}
+              disabled={!r || busy}
+              onChange={(enabled) => void call('PUT', '/v1/remote', { enabled })}
+              label={t('Reach this Mac from your phone')}
             />
-          ) : r.listening.length > 0 && r.tailnet ? (
-            <div className="dim">
-              {tx('Listening on {host} port {port}, for {login} only.', {
-                host: <span className="mono">{r.tailnet.dns_name}</span>,
-                port: <span className="mono">{r.port}</span>,
-                login: <span className="mono">{r.tailnet.login}</span>,
-              })}
-            </div>
-          ) : (
-            <div className="dim">{t('Looking for Tailscale…')}</div>
-          )}
-        </div>
-      )}
+          </Row>
+          {r?.enabled &&
+            (r.error ? (
+              <TailscaleFix bridge={bridge} error={r.error} recheck={() => void call('PUT', '/v1/remote', { enabled: true })} />
+            ) : ready ? (
+              <Row
+                title={t('Tailscale is on')}
+                hint={tx('This Mac is on your tailnet as {host}. Only devices signed in as {login} get in.', {
+                  host: <span className="mono">{ready.dns_name.split('.')[0]}</span>,
+                  login: <span className="mono">{ready.login}</span>,
+                })}
+              >
+                <span className="phone-on">{t('Connected')}</span>
+              </Row>
+            ) : (
+              <Row title={t('Looking for Tailscale…')} />
+            ))}
+        </Card>
+      </Section>
 
-      {r?.enabled && !r.error && r.tailnet && (
-        <section className="phone-pair">
-          {pairing ? (
-            <div className="phone-qr-wrap">
-              <div className="phone-qr" aria-label={t('Pairing QR code')} dangerouslySetInnerHTML={{ __html: pairing.qr_svg }} />
-              <div className="phone-qr-side">
-                <div>{t('Scan this with ttyl on your phone.')}</div>
-                <div className="dim">
-                  {tx('Or type the code {code}', { code: <span className="mono phone-code">{pairing.code}</span> })}
-                </div>
-                <div className="dim">
-                  {t('Works once, for {time} more.', {
-                    time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`,
-                  })}
-                </div>
-                <button className="btn" disabled={busy} onClick={() => void call('DELETE', '/v1/remote/pair')}>
-                  {t('Cancel')}
-                </button>
+      {ready && (
+        <Section title={t('Pair a phone')}>
+          <Card>
+            {pairing ? (
+              <div className="set-row phone-pair">
+                <span className="phone-qr" role="img" aria-label={t('Pairing QR code')} dangerouslySetInnerHTML={{ __html: pairing.qr_svg }} />
+                <span className="set-l">
+                  <b>{t('Scan this with ttyl on your phone.')}</b>
+                  <span className="dim">
+                    {t('Works once, for {time} more.', {
+                      time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`,
+                    })}{' '}
+                    {tx('Or type the code {code}', { code: <span className="mono phone-code">{pairing.code}</span> })}
+                  </span>
+                  <span className="set-actions">
+                    <button className="btn" disabled={busy} onClick={() => void call('POST', '/v1/remote/pair')}>
+                      {t('New code')}
+                    </button>
+                    <button className="btn" disabled={busy} onClick={() => void call('DELETE', '/v1/remote/pair')}>
+                      {t('Cancel')}
+                    </button>
+                  </span>
+                </span>
               </div>
-            </div>
-          ) : (
-            <button className="btn primary" disabled={busy} onClick={() => void call('POST', '/v1/remote/pair')}>
-              {t('Pair a phone…')}
-            </button>
-          )}
-        </section>
+            ) : (
+              <Row title={t('Show a pairing code')} hint={t('Scan it with ttyl on your phone. It works once, for five minutes.')}>
+                <button className="btn pri" disabled={busy} onClick={() => void call('POST', '/v1/remote/pair')}>
+                  {t('Pair a phone…')}
+                </button>
+              </Row>
+            )}
+          </Card>
+        </Section>
       )}
 
       {r && r.devices.length > 0 && (
-        <ul className="profiles phone-devices">
-          {r.devices.map((d) => (
-            <li key={d.id}>
-              <div className="main">
-                <div className="line1">
-                  <span className="who">{d.name}</span>
-                  <span className="dim">
-                    {d.last_seen_at
-                      ? t('seen {when}', { when: ago(d.last_seen_at, now) })
-                      : t('paired {when}', { when: ago(d.created_at, now) })}
-                  </span>
-                </div>
-                <div className="dim mono">{d.login}</div>
-              </div>
-              <div className="row-actions">
+        <Section title={t('Paired')}>
+          <Card>
+            {r.devices.map((d) => (
+              <Row
+                key={d.id}
+                title={d.name}
+                hint={d.last_seen_at ? t('Last seen {when}', { when: ago(d.last_seen_at, now) }) : t('Paired {when}', { when: ago(d.created_at, now) })}
+              >
                 {confirm === d.id ? (
                   <button
                     className="btn danger"
@@ -284,21 +291,20 @@ export function PhoneTab({ bridge }: { bridge: Bridge }) {
                   </button>
                 ) : (
                   <button className="btn" onClick={() => setConfirm(d.id)}>
-                    {t('Remove…')}
+                    {t('Remove')}
                   </button>
                 )}
-              </div>
-            </li>
-          ))}
-        </ul>
+              </Row>
+            ))}
+          </Card>
+        </Section>
       )}
 
-      {error && <div className="manage-error">{error}</div>}
-      <p className="dim fine">
+      <p className="set-note">
         {t(
           'A paired phone can read mates and messages, answer questions and approvals, send messages and stop a mate. Workspaces, profiles, plugins and integrations stay on this Mac. This Mac has to be awake: ttyl keeps it from idle-sleeping while a mate works, but closing the lid still sleeps it.',
         )}
       </p>
-    </div>
+    </Page>
   )
 }
