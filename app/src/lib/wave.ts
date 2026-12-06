@@ -56,6 +56,16 @@ export function dots(columns: number, rows: number, time: number, level: number,
   return out
 }
 
+/**
+ * The level the wave shows next, `dt` seconds after it showed `shown`,
+ * heading for `target`: it rises at once and falls in a fraction of a
+ * second, so the wave bounces on each word (TtylKit's `VoiceMeter`).
+ */
+export function follow(shown: number, target: number, dt: number): number {
+  const rate = target > shown ? 0.025 : 0.12
+  return shown + (target - shown) * (1 - Math.exp(-Math.min(Math.max(dt, 0), 0.25) / rate))
+}
+
 /** The tint slot each slot's wave goes on to. */
 const NEXT = [
   4, // sky → violet

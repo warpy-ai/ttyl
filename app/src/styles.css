@@ -2397,6 +2397,43 @@ body { background: var(--window-bg); }
 .window-huddle > .huddle { max-height: calc(100vh - var(--bar-rest, 90px) - 24px - 52px); overflow-y: auto; overscroll-behavior: contain; }
 .window-huddle > .huddle > * { flex: none; }
 
+/* The call (views/Call.tsx), in place of the boxes: the seats and their
+   controls, and the transcript beside them. The wave runs behind a seat's
+   tile, which a ring of the seat's ground keeps clear of it. */
+.call { position: absolute; z-index: 2; display: flex; gap: 6px; animation: rise 160ms var(--ease); }
+.call-stage, .call-transcript { min-width: 0; display: flex; flex-direction: column; border-radius: 14px; background: var(--solid); box-shadow: inset 0 0 0 1px var(--edge); }
+.call-stage { flex: 1 1 auto; }
+.call-head { height: 44px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 20px; font-size: 13px; }
+.call-head .mono { font-size: 14px; font-weight: 500; }
+.call-time { margin-left: auto; font-size: 12px; }
+.call-seats {
+  flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 6px; padding: 0 6px;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); grid-auto-rows: minmax(150px, 1fr);
+}
+.call-seat { --under: var(--window-bg); min-width: 0; position: relative; display: grid; place-items: center; border-radius: 10px; background: var(--window-bg); }
+.call-wave { position: absolute; left: 0; right: 0; top: 50%; height: 72px; transform: translateY(-50%); }
+.call-seat .mate-tile { --size: 64px; box-shadow: 0 0 0 6px var(--window-bg), inset 0 0 0 0.7px color-mix(in srgb, var(--t) 35%, transparent); }
+.call-you { position: relative; z-index: 1; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--text); color: var(--window-bg); }
+.call-seat .call-you { width: 64px; height: 64px; box-shadow: 0 0 0 6px var(--window-bg); }
+.call-who { position: absolute; left: 12px; bottom: 10px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.call-who svg { color: var(--error); }
+.call-say { position: absolute; right: 12px; bottom: 10px; font-size: 12px; color: var(--text-dim); }
+.call-dock { flex: none; display: flex; justify-content: center; gap: 4px; padding: 8px 0 10px; }
+.call-ctl, .call-leave { height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 999px; font: 600 13px var(--font); }
+.call-ctl { width: 44px; background: var(--fill); color: var(--text); }
+.call-ctl:hover { background: var(--fill-soft); }
+.call-ctl.off { background: color-mix(in srgb, var(--error) 18%, transparent); color: var(--error); }
+.call-leave { padding: 0 16px; background: var(--error); color: #1a0a0a; }
+.call-error { padding: 0 20px 10px; text-align: center; font-size: 12px; color: var(--error); }
+.call-transcript { flex: 0 1 300px; font-size: 13px; line-height: 1.5; }
+.call-transcript h2 { height: 44px; flex: none; display: flex; align-items: center; margin: 0; padding: 0 20px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+.call-lines { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 4px 20px 20px; }
+.call-lines > p { margin: 0; }
+.call-line { --under: var(--solid); display: flex; gap: 10px; }
+.call-line .mate-tile, .call-line .call-you { --size: 20px; width: 20px; height: 20px; }
+.call-line b { display: block; font-weight: 600; }
+.call-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* Cards: one header row (name, state, Stream and terminal tabs, actions).
    The focused card wears its mate's tint on its edge; the others show
    their actions only under the pointer. */

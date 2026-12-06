@@ -153,6 +153,19 @@ describe("a fresh merge card (another workspace's doesn't take this one over)", 
   })
 })
 
+describe('@call', () => {
+  test('the call shows in place of the boxes, which stay open behind it for Leave', async () => {
+    const stage = createStage(shell, () => [mate('m1', 1)])
+    await stage.bridge.openBox('m1')
+    expect(stage.get().call).toBe(false)
+    await stage.bridge.showCall()
+    expect(stage.get().call).toBe(true)
+    await stage.bridge.hideCall()
+    expect(stage.get()).toMatchObject({ call: false, focused: 'm1' })
+    expect(stage.get().open.has('m1')).toBe(true)
+  })
+})
+
 describe('"Schedule…" opens the workspace\'s routine form', () => {
   test('the sheet carries the mate, fresh each time, and only with a workspace', async () => {
     const stage = createStage(shell, () => [], null)

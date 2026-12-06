@@ -18,6 +18,8 @@ describe('nameProblem', () => {
     expect(nameProblem('9lives', me, mates)).toContain('letter')
     expect(nameProblem('my mate', me, mates)).toContain('dashes')
     expect(nameProblem('All', me, mates)).toContain('reserved')
+    expect(nameProblem('Call', me, mates)).toContain('reserved')
+    expect(nameProblem('unhinged', me, mates)).toContain('reserved')
     expect(nameProblem('API', me, mates)).toContain('taken')
   })
 })
