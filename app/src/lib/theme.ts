@@ -61,7 +61,12 @@ export const THEMES = table.themes as unknown as readonly Theme[]
 export const ACCENTS = table.accents as unknown as readonly Hex[]
 
 export const SCHEMES = ['auto', 'light', 'dark'] as const
-export const STYLES = ['classic', 'glass'] as const
+/**
+ * How the boxes tile (tiling.ts SPACING): rounded cards apart, or seamless
+ * panes edge to edge. A value from before these, `classic` or `glass`,
+ * reads as the default.
+ */
+export const STYLES = ['cards', 'seamless'] as const
 export const DENSITIES = ['comfortable', 'compact'] as const
 
 /** Mirrors `Appearance` in crates/ttyl-api/src/api.rs (`GET`/`PUT /v1/appearance`). */
@@ -77,7 +82,7 @@ export interface Appearance {
 export const DEFAULT_APPEARANCE: Appearance = {
   theme: 'default',
   scheme: 'auto',
-  style: 'classic',
+  style: 'cards',
   density: 'comfortable',
   accent: null,
 }

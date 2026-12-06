@@ -329,7 +329,23 @@ function Thumb({ kind, value }: { kind: Choice; value: string }) {
         <i />
       </span>
     )
-  if (kind === 'style') return <span className="circ" data-v={value} />
+  if (kind === 'style')
+    return (
+      <svg className="panes-thumb" viewBox="0 0 24 24" aria-hidden>
+        {value === 'seamless' ? (
+          <>
+            <rect x="3" y="4" width="18" height="16" />
+            <path d="M12 4v16M12 12h9" />
+          </>
+        ) : (
+          <>
+            <rect x="3" y="4" width="7.5" height="16" rx="2.5" />
+            <rect x="13.5" y="4" width="7.5" height="7" rx="2.5" />
+            <rect x="13.5" y="13" width="7.5" height="7" rx="2.5" />
+          </>
+        )}
+      </svg>
+    )
   return (
     <span className="lay" data-v={value}>
       {Array.from({ length: value === 'compact' ? 6 : 4 }, (_, i) => (
@@ -362,7 +378,7 @@ function Look({ bridge }: PageProps) {
       <div className="ob-cols">
         {group('scheme', t('Color scheme'), SCHEMES)}
         <span className="rule" />
-        {group('style', t('Window style'), STYLES)}
+        {group('style', t('Panel style'), STYLES)}
       </div>
       {group('density', t('Density'), DENSITIES)}
       <section>

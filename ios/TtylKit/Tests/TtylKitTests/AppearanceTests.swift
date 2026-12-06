@@ -20,9 +20,11 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(a, Appearance(theme: "moss", density: .compact))
     }
 
-    func testTheMacsAppearanceReadsWithoutItsWindowStyle() {
-        let mac = #"{"theme":"plum","scheme":"dark","style":"glass","density":"comfortable","accent":null}"#
-        XCTAssertEqual(Appearance(json: mac), Appearance(theme: "plum", scheme: .dark))
+    func testTheMacsAppearanceReadsWithoutItsPanelStyleOldOrNew() {
+        for style in ["classic", "glass", "cards", "seamless"] {
+            let mac = #"{"theme":"plum","scheme":"dark","style":"\#(style)","density":"comfortable","accent":null}"#
+            XCTAssertEqual(Appearance(json: mac), Appearance(theme: "plum", scheme: .dark), style)
+        }
     }
 
     func testMatchingTheMacTakesItsThemeAndAccentAndKeepsThePhonesSchemeAndDensity() {
@@ -35,7 +37,7 @@ final class AppearanceTests: XCTestCase {
     }
 
     func testTheMacsNewLookArrivesOnTheStream() {
-        let frame = StreamFrame.parse(##"{"seq":12,"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"classic","density":"comfortable","accent":"#9b6cf2"}}"##)
+        let frame = StreamFrame.parse(##"{"seq":12,"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2"}}"##)
         XCTAssertEqual(frame?.seq, 12)
         XCTAssertEqual(frame?.event, .appearance(Appearance(theme: "plum", accent: RGBA(155, 108, 242))))
     }

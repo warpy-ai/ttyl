@@ -13,6 +13,8 @@
 // - Dropping a box onto another swaps their places.
 // - Dragging the edge between two neighbours moves the split.
 
+import type { Appearance } from './theme.ts'
+
 export interface Rect {
   x: number
   y: number
@@ -23,7 +25,14 @@ export interface Rect {
 export type Edge = 'left' | 'right' | 'top' | 'bottom'
 export type Edges = Record<Edge, boolean>
 
-export const GAP = 8
+/**
+ * Per panel style, the room between boxes and between the boxes and the
+ * window's sides. Seamless draws its 1 px gap as the line between panes.
+ */
+export const SPACING: Record<Appearance['style'], { gap: number; margin: number }> = {
+  cards: { gap: 6, margin: 6 },
+  seamless: { gap: 1, margin: 0 },
+}
 export const MIN_W = 320
 /** How much wider a box gets with its side panel open. */
 export const PANEL_W = 360
@@ -40,17 +49,17 @@ interface Column {
 
 const noEdges: Edges = { left: false, right: false, top: false, bottom: false }
 
-function split(start: number, total: number, weights: number[]): [number, number][] {
+function split(start: number, total: number, weights: number[], gap: number): [number, number][] {
   const n = weights.length
   if (n === 0) return []
-  const free = Math.max(0, total - GAP * (n - 1))
+  const free = Math.max(0, total - gap * (n - 1))
   const sum = Math.max(Number.EPSILON, weights.reduce((a, b) => a + b, 0))
   const out: [number, number][] = []
   let at = start
   weights.forEach((w, i) => {
     const len = i + 1 === n ? start + total - at : Math.round((free * w) / sum)
     out.push([at, len])
-    at += len + GAP
+    at += len + gap
   })
   return out
 }
@@ -59,6 +68,8 @@ const mean = (ws: number[]) => (ws.length ? ws.reduce((a, b) => a + b, 0) / ws.l
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi)
 
 export class Tiling {
+  /** The room between boxes. Changing it keeps every box's place and share. */
+  gap = SPACING.cards.gap
   private cols: Column[] = []
   /** The boxes in reading order: left to right, then top to bottom. */
   private order: string[] = []
@@ -86,13 +97,13 @@ export class Tiling {
     return null
   }
 
-  private static maxCols(area: Rect): number {
-    return Math.max(1, Math.floor((area.w + GAP) / (MIN_W + GAP)))
+  private maxCols(area: Rect): number {
+    return Math.max(1, Math.floor((area.w + this.gap) / (MIN_W + this.gap)))
   }
 
   /** Gives a new box a place. Does nothing if it already has one. */
   insert(id: string, area: Rect): void {
-    this.limit = Tiling.maxCols(area)
+    this.limit = this.maxCols(area)
     if (this.contains(id)) return
     this.order.push(id)
     this.reflow()
@@ -157,7 +168,7 @@ export class Tiling {
     const at = this.find(id)
     if (!at) return false
     const ci = at[0]
-    const widths = split(area.x, area.w, this.cols.map((c) => c.weight)).map((s) => s[1])
+    const widths = split(area.x, area.w, this.cols.map((c) => c.weight), this.gap).map((s) => s[1])
     if (widths.length < 2) return false
     const others = widths.reduce((a, w, i) => (i === ci ? a : a + w), 0)
     const spare = widths.reduce((a, w, i) => (i === ci ? a : a + Math.max(0, w - MIN_W)), 0)
@@ -174,10 +185,10 @@ export class Tiling {
 
   rects(area: Rect): [string, Rect][] {
     const out: [string, Rect][] = []
-    const xs = split(area.x, area.w, this.cols.map((c) => c.weight))
+    const xs = split(area.x, area.w, this.cols.map((c) => c.weight), this.gap)
     this.cols.forEach((col, ci) => {
       const [x, w] = xs[ci]
-      const ys = split(area.y, area.h, col.cells.map((c) => c.weight))
+      const ys = split(area.y, area.h, col.cells.map((c) => c.weight), this.gap)
       col.cells.forEach((cell, ri) => out.push([cell.id, { x, y: ys[ri][0], w, h: ys[ri][1] }]))
     })
     return out
@@ -208,12 +219,13 @@ export class Tiling {
     const items: { weight: number }[] = across ? this.cols : this.cols[ci].cells
     const a = edge === 'left' ? ci - 1 : edge === 'top' ? ri - 1 : across ? ci : ri
     if (a < 0 || a + 1 >= items.length) return false
-    const spans = across ? split(area.x, area.w, items.map((c) => c.weight)) : split(area.y, area.h, items.map((c) => c.weight))
+    const weights = items.map((c) => c.weight)
+    const spans = across ? split(area.x, area.w, weights, this.gap) : split(area.y, area.h, weights, this.gap)
     const [start] = spans[a]
     const [bStart, bLen] = spans[a + 1]
-    const pair = bStart + bLen - start - GAP
+    const pair = bStart + bLen - start - this.gap
     const min = across ? MIN_W : MIN_H
-    const first = clamp((across ? x : y) - GAP / 2 - start, Math.min(min, pair / 2), Math.max(pair - min, pair / 2))
+    const first = clamp((across ? x : y) - this.gap / 2 - start, Math.min(min, pair / 2), Math.max(pair - min, pair / 2))
     const total = items[a].weight + items[a + 1].weight
     const next = (total * first) / pair
     if (Math.abs(next - items[a].weight) < 1e-9) return false
