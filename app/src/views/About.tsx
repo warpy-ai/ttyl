@@ -48,6 +48,60 @@ function UpdatesRow({ bridge }: { bridge: Bridge }) {
   }
 }
 
+/** Reset this Mac: a typed "reset" confirms; the app goes away and comes back as a first run. */
+function ResetRow({ bridge }: { bridge: Bridge }) {
+  const [ready, setReady] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const [typed, setTyped] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    bridge.resetReady().then((r) => setReady(r.ready), () => setReady(false))
+  }, [bridge])
+  const go = () => {
+    setError(null)
+    bridge.resetMac(typed).catch((e) => setError(String((e as Error).message ?? e)))
+  }
+  const ok = typed.trim().toLowerCase() === 'reset'
+  return (
+    <>
+      <Row
+        title={t('Reset this Mac')}
+        hint={ready ? t('Wipes ttyl’s state for a fresh first run.') : t('From a checkout, run scripts/reset-local.sh.')}
+      >
+        {!asking && (
+          <button type="button" className="btn about-reset" disabled={!ready} onClick={() => setAsking(true)}>
+            {t('Reset…')}
+          </button>
+        )}
+      </Row>
+      {asking && (
+        <Row
+          title={t('Type {word} to confirm', { word: 'reset' })}
+          hint={error ?? t('Stops ttyld, deletes every mate, profile, routine, sign-in and setting, then opens ttyl again. The app and its macOS permissions stay.')}
+        >
+          <input
+            className="about-reset-input"
+            aria-label={t('Type {word} to confirm', { word: 'reset' })}
+            value={typed}
+            autoFocus
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && ok) go()
+              if (e.key === 'Escape') setAsking(false)
+            }}
+          />
+          <button type="button" className="btn" onClick={() => (setAsking(false), setTyped(''), setError(null))}>
+            {t('Cancel')}
+          </button>
+          <button type="button" className="btn danger" disabled={!ok} onClick={go}>
+            {t('Reset this Mac')}
+          </button>
+        </Row>
+      )}
+    </>
+  )
+}
+
 export function About({ bridge }: { bridge: Bridge }) {
   const [app, setApp] = useState<string | null>(null)
   const [ttyld, setTtyld] = useState<string | null>(null)
@@ -94,6 +148,7 @@ export function About({ bridge }: { bridge: Bridge }) {
                 hint={c.what}
               />
             ))}
+          <ResetRow bridge={bridge} />
         </Card>
       </Section>
     </Page>

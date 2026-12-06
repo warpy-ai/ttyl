@@ -2625,6 +2625,16 @@ export function createDemoBridge(): Shell {
     updateSetAuto: async (on) => {
       autoUpdate = on
     },
+    resetReady: async () => ({ ready: true }),
+    resetMac: async (typed) => {
+      if (typed.trim().toLowerCase() !== 'reset') throw new Error('type reset to confirm')
+      try {
+        localStorage.clear()
+      } catch {
+        // No storage: the reload alone starts over.
+      }
+      location.reload()
+    },
     copyText: async (text) => {
       await navigator.clipboard?.writeText(text).catch(() => {})
     },

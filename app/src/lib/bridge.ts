@@ -140,6 +140,10 @@ export interface Shell {
   /** General's "Install updates automatically": a newer version installs at launch. */
   updateAuto(): Promise<{ on: boolean; signed: boolean }>
   updateSetAuto(on: boolean): Promise<void>
+  /** About's "Reset this Mac": only the installed app can (app/src-tauri/src/reset.rs). */
+  resetReady(): Promise<{ ready: boolean }>
+  /** Stops ttyld and the app, wipes ttyl's state and opens the app again. `typed` must be "reset". */
+  resetMac(typed: string): Promise<void>
   /** The clipboard's text (Mod+Shift+V: paste a long text inline). */
   pasteText(): Promise<string>
   /** Copies text to the clipboard (a sign-in code). */

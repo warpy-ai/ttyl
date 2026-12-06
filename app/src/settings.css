@@ -460,3 +460,5 @@
   padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 500; cursor: pointer;
   text-decoration: underline; text-underline-offset: 2px;
 }
+.about-reset { color: var(--error); }
+.settings input.about-reset-input { width: 120px; flex: none; }

@@ -11,6 +11,7 @@ mod hotkeys;
 mod language;
 mod menus;
 mod platform;
+mod reset;
 mod setup;
 mod snapshot;
 mod speech;
@@ -123,6 +124,8 @@ pub fn run() {
             updates::update_install,
             updates::update_auto,
             updates::update_set_auto,
+            reset::reset_ready,
+            reset::reset_mac,
             setup::setup_status,
             setup::setup_tailscale,
             setup::setup_run,

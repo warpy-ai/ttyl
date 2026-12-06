@@ -1849,6 +1849,12 @@ const ptBR: Record<string, string> = {
   'Title': 'Título',
   'Optional. The list shows the prompt’s first line without one.': 'Opcional. Sem ele, a lista mostra a primeira linha do prompt.',
   'Morning brief': 'Resumo da manhã',
+  'Reset this Mac': 'Redefinir este Mac',
+  'Wipes ttyl’s state for a fresh first run.': 'Apaga o estado do ttyl para começar do zero.',
+  'From a checkout, run scripts/reset-local.sh.': 'Num checkout, rode scripts/reset-local.sh.',
+  'Reset…': 'Redefinir…',
+  'Type {word} to confirm': 'Digite {word} para confirmar',
+  'Stops ttyld, deletes every mate, profile, routine, sign-in and setting, then opens ttyl again. The app and its macOS permissions stay.': 'Para o ttyld, apaga todos os mates, perfis, rotinas, logins e ajustes e abre o ttyl de novo. O app e as permissões do macOS ficam.',
 }
 
 export default ptBR

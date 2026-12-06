@@ -27,6 +27,8 @@ describe('the General settings page', () => {
   let loginRefusal: string | null = null
   let updates: { on: boolean; signed: boolean } = { on: true, signed: false }
   let check: UpdateCheck = { state: 'unsigned' }
+  let resetReady = true
+  const resets: string[] = []
   const agent = (id: string, installed = true): AgentView => ({ id, label: id, maker: '', installed, effort: false, models: [] })
   let agents: AgentView[] = []
   let saved: Defaults
@@ -43,6 +45,8 @@ describe('the General settings page', () => {
     updateSetAuto: async (on: boolean) => void (updates.on = on),
     updateCheck: async () => check,
     updateInstall: async () => {},
+    resetReady: async () => ({ ready: resetReady }),
+    resetMac: async (typed: string) => void resets.push(typed),
     api: async (method: string, path: string, body?: Defaults) => {
       if (path === '/v1/agents') return agents
       if (method === 'PUT') saved = body!
@@ -59,6 +63,8 @@ describe('the General settings page', () => {
     loginRefusal = null
     updates = { on: true, signed: false }
     check = { state: 'unsigned' }
+    resetReady = true
+    resets.length = 0
     localStorage.clear()
     agents = [agent('claude'), agent('codex'), agent('cursor'), agent('gemini', false)]
     saved = { agent: 'claude', permission_mode: 'ask', clone_folder: null }
@@ -224,6 +230,26 @@ describe('the General settings page', () => {
     await show('mac', false)
     expect(host.textContent).toContain('ttyl sends no usage data')
     expect(host.querySelector('[role="switch"][aria-label*="usage"]')).toBeNull()
+  })
+
+  test('Reset this Mac waits for a typed "reset"', async () => {
+    await act(async () => root.render(<About bridge={bridge} />))
+    await act(async () => button('Reset…')!.click())
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Type reset to confirm"]')!
+    const go = () => [...host.querySelectorAll<HTMLButtonElement>('button.danger')].find((b) => b.textContent === 'Reset this Mac')!
+    expect(go().disabled).toBe(true)
+    const props = Object.entries(field).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+    await act(async () => props.onChange({ target: { value: 'Reset' } }))
+    expect(go().disabled).toBe(false)
+    await act(async () => go().click())
+    expect(resets).toEqual(['Reset'])
+  })
+
+  test('a dev build points at the script instead', async () => {
+    resetReady = false
+    await act(async () => root.render(<About bridge={bridge} />))
+    expect(button('Reset…')!.disabled).toBe(true)
+    expect(host.textContent).toContain('From a checkout, run scripts/reset-local.sh.')
   })
 
   test('About no longer has the language picker', async () => {
