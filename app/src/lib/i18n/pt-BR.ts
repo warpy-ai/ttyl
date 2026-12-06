@@ -1855,6 +1855,7 @@ const ptBR: Record<string, string> = {
   'Reset…': 'Redefinir…',
   'Type {word} to confirm': 'Digite {word} para confirmar',
   'Stops ttyld, deletes every mate, profile, routine, sign-in and setting, then opens ttyl again. The app and its macOS permissions stay.': 'Para o ttyld, apaga todos os mates, perfis, rotinas, logins e ajustes e abre o ttyl de novo. O app e as permissões do macOS ficam.',
+  'New mates start in': 'Novos mates começam em',
 }
 
 export default ptBR

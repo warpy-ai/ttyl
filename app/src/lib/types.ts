@@ -1068,6 +1068,8 @@ export interface Defaults {
   permission_mode: PermissionMode
   /** Where GitHub repositories are cloned, as `<folder>/<owner>/<name>`; `null` is `~/ttyl/repos`. */
   clone_folder: string | null
+  /** The profile a new mate starts in when none is named (Settings → Profiles). Older ttyld: absent, `default`. */
+  profile?: string
 }
 
 /** One of a mate's subagents (Claude Code's Agent tool), as ttyld keeps it.

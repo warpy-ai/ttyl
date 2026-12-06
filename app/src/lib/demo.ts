@@ -1205,7 +1205,7 @@ export function createDemoBridge(): Shell {
   }
 
   // Settings → General's defaults, for this visit.
-  let defaults: Defaults = { agent: 'claude', permission_mode: 'ask', clone_folder: null }
+  let defaults: Defaults = { agent: 'claude', permission_mode: 'ask', clone_folder: null, profile: 'default' }
 
   function create(name: string | null, workspace?: number, model?: string): MateView {
     if ([...mates.values()].filter((c) => !c.parent).length >= 9) throw new Error('9 mates are open; close one first')
@@ -1217,6 +1217,7 @@ export function createDemoBridge(): Shell {
     c.slot = nextSlot()
     c.id = id('c')
     c.created_at = now()
+    if (defaults.profile && profiles.includes(defaults.profile)) c.profile = defaults.profile
     if (name && ['pm', 'eng', 'review'].includes(name) && profiles.includes(name)) c.profile = name
     mates.set(c.id, c)
     messages.set(c.id, [])
@@ -2079,7 +2080,11 @@ export function createDemoBridge(): Shell {
       return parseAppearance(JSON.parse(localStorage.getItem('ttyl.demo.appearance') ?? 'null')) as T
     }
     if (res === 'defaults') {
-      if (method === 'PUT') defaults = body as Defaults
+      if (method === 'PUT') {
+        const next = body as Defaults
+        if (next.profile && !profiles.includes(next.profile)) fail(`no profile named \`${next.profile}\``)
+        defaults = next
+      }
       return { ...defaults } as T
     }
     if (res === 'version' && method === 'GET') return { version } as T

@@ -8,6 +8,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import type { ProfileMode, ProfileView } from '../lib/types.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { Card, Menu, Page, Row, Section, Seg } from '../components/SettingsKit.tsx'
+import { loadDefaults, saveDefaults, useDefaults } from '../lib/defaults.ts'
 
 const errorText = (e: unknown) => String((e as Error).message ?? e)
 
@@ -32,6 +33,9 @@ export function Profiles({ bridge, version }: { bridge: Bridge; version: number 
   useEffect(() => {
     void reload()
   }, [bridge, version])
+  const defaults = useDefaults()
+  useEffect(() => void loadDefaults(bridge), [bridge])
+  const startIn = (profile: string) => defaults && saveDefaults(bridge, { ...defaults, profile }).catch((e) => setError(errorText(e)))
 
   const act = async (fn: () => Promise<unknown>) => {
     setError(null)
@@ -137,6 +141,20 @@ export function Profiles({ bridge, version }: { bridge: Bridge; version: number 
           )}
         </Card>
       </Section>
+      {list.length > 0 && (
+        <Section title={t('Default')}>
+          <Card>
+            <Row title={t('New mates start in')}>
+              <Menu
+                value={list.some((p) => p.name === defaults?.profile) ? defaults!.profile! : 'default'}
+                label={t('New mates start in')}
+                options={list.map((p) => ({ value: p.name, label: p.name }))}
+                onChange={startIn}
+              />
+            </Row>
+          </Card>
+        </Section>
+      )}
       {keyed.length > 0 && (
         <Section title={t('API key')}>
           <Card>

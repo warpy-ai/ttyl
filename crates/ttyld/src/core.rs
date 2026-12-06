@@ -755,7 +755,11 @@ impl Core {
         req: CreateMate,
         helper: Option<helpers::HelperSpec>,
     ) -> Result<MateView> {
-        let profile = req.profile.unwrap_or_else(|| "default".into());
+        let profile = match req.profile {
+            Some(p) => p,
+            None if helper.is_some() => "default".into(),
+            None => self.defaults().profile,
+        };
         self.profile_dir(&profile)?;
         let (rec, spec, settled) = {
             let mut inner = self.lock();

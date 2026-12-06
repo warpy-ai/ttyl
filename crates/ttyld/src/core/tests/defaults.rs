@@ -9,7 +9,7 @@ fn set(f: &Fixture, agent: &str, mode: PermissionMode) {
         .set_defaults(Defaults {
             agent: agent.into(),
             permission_mode: mode,
-            clone_folder: None,
+            ..Default::default()
         })
         .unwrap();
 }
@@ -87,4 +87,36 @@ async fn the_defaults_take_only_a_known_agent_and_a_full_folder() {
     // Blank goes back to ~/ttyl/repos.
     assert_eq!(put("codex", Some("")).unwrap().clone_folder, None);
     assert_eq!(f.core.defaults().clone_folder, None);
+}
+
+#[tokio::test]
+async fn new_mates_start_in_the_picked_profile_until_it_goes() {
+    let f = fixture();
+    f.core
+        .create_profile(ttyl_api::api::CreateProfile {
+            name: "work".into(),
+            from: None,
+        })
+        .unwrap();
+    let pick = |profile: &str| {
+        f.core.set_defaults(Defaults {
+            profile: profile.into(),
+            ..Default::default()
+        })
+    };
+    assert!(pick("nope").is_err());
+    assert_eq!(pick(" work ").unwrap().profile, "work");
+    assert_eq!(new(&f.core).profile, "work");
+    // A profile named on the mate wins.
+    let named = f
+        .core
+        .create(CreateMate {
+            profile: Some("default".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(named.profile, "default");
+    // Gone from disk, new mates start in `default` again.
+    std::fs::remove_dir_all(f.core.config().profiles_dir.join("work")).unwrap();
+    assert_eq!(f.core.defaults().profile, "default");
 }

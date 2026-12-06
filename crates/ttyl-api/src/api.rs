@@ -2416,6 +2416,9 @@ pub struct Defaults {
     /// Where GitHub repositories are cloned, as `<folder>/<owner>/<name>`.
     /// `None` is `~/ttyl/repos`.
     pub clone_folder: Option<String>,
+    /// The profile a new mate starts in when none is named (Settings →
+    /// Profiles, "New mates start in").
+    pub profile: String,
 }
 
 impl Default for Defaults {
@@ -2424,6 +2427,7 @@ impl Default for Defaults {
             agent: "claude".into(),
             permission_mode: PermissionMode::default(),
             clone_folder: None,
+            profile: "default".into(),
         }
     }
 }
