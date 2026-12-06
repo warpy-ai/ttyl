@@ -102,6 +102,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/terms/{id}/input", post(term_input))
         .route("/v1/terms/{id}/resize", post(resize_term))
         .route("/v1/terms/{id}/io", get(term_io))
+        .route("/v1/workspaces/{n}/browser", get(browser_view))
         .route("/v1/mates/{id}/steps/{step}/output", get(step_output))
         .route("/v1/mates/{id}/messages", get(messages))
         .route("/v1/messages", post(send))
@@ -1748,6 +1749,69 @@ async fn term_pump(mut socket: WebSocket, term: Arc<crate::terms::Term>) {
             },
         }
     }
+}
+
+/// The browser panel: the workspace's shown tab as JSON page messages and
+/// JPEG frames (browser/view.rs), and the person's input on it back. Input
+/// runs in order; a load runs beside it, so a slow page doesn't hold up
+/// the clicks after it.
+async fn browser_view(
+    ws: WebSocketUpgrade,
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> Response {
+    ws.on_upgrade(move |socket| browser_pump(socket, core, n))
+}
+
+async fn browser_pump(mut socket: WebSocket, core: Arc<Core>, n: u32) {
+    let (first, mut rx) = core.browsers().watch(n).await;
+    let (itx, mut irx) = tokio::sync::mpsc::unbounded_channel::<crate::browser::ViewIn>();
+    let c = core.clone();
+    let inputs = tokio::spawn(async move {
+        while let Some(input) = irx.recv().await {
+            if let Err(e) = c.browsers().input(n, input).await {
+                tracing::debug!(n, "browser input: {e}");
+            }
+        }
+    });
+    let mut live = true;
+    for m in first {
+        if socket.send(Message::Text(m.as_ref().into())).await.is_err() {
+            live = false;
+            break;
+        }
+    }
+    while live {
+        tokio::select! {
+            out = rx.recv() => match out {
+                Ok(m) => live = socket.send(Message::Text(m.as_ref().into())).await.is_ok(),
+                // A slow panel skips the frames it missed.
+                Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => live = false,
+            },
+            msg = socket.recv() => match msg {
+                Some(Ok(Message::Text(t))) => {
+                    let Ok(input) = serde_json::from_str::<crate::browser::ViewIn>(&t) else { continue };
+                    if input.loads() {
+                        let c = core.clone();
+                        tokio::spawn(async move {
+                            if let Err(e) = c.browsers().input(n, input).await {
+                                tracing::debug!(n, "browser load: {e}");
+                            }
+                        });
+                    } else {
+                        let _ = itx.send(input);
+                    }
+                }
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => live = false,
+                _ => {}
+            },
+        }
+    }
+    drop(itx);
+    let _ = inputs.await;
+    drop(rx);
+    core.browsers().unwatch(n).await;
 }
 
 /// A running step's output, read-only: on connect, the tail ttyld kept as

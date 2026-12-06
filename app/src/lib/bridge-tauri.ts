@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import type { BrowserOut } from './browser.ts'
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
@@ -131,5 +132,28 @@ export function createTauriBridge(): Shell {
       }
     },
     termWrite: (id, data) => void invoke('term_write', { id, data }).catch(() => {}),
+    browserAttach: (ws, onMsg) => {
+      let dead = false
+      let off: (() => void) | null = null
+      listen<{ ws: number; data: string; closed: boolean }>('ttyl://browser', (e) => {
+        if (e.payload.ws !== ws || dead) return
+        if (e.payload.closed) return onMsg(null)
+        try {
+          onMsg(JSON.parse(e.payload.data) as BrowserOut)
+        } catch {
+          // a message this build doesn't know
+        }
+      }).then((u) => {
+        if (dead) return u()
+        off = u
+        invoke('browser_attach', { ws }).catch(() => onMsg(null))
+      })
+      return () => {
+        dead = true
+        off?.()
+        void invoke('browser_detach', { ws }).catch(() => {})
+      }
+    },
+    browserSend: (ws, msg) => void invoke('browser_send', { ws, msg: JSON.stringify(msg) }).catch(() => {}),
   }
 }

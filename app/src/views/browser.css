@@ -1,0 +1,37 @@
+/* ---- the shared browser panel (views/BrowserPanel.tsx) ---------------- */
+
+.browser-pane { --browser-well: color-mix(in srgb, var(--solid) 55%, black); }
+.browser-head { min-height: 48px; height: auto; gap: 10px; padding: 0 16px; font-size: 13px; }
+.browser-head .title { font-size: 15px; font-weight: 600; }
+.browser-globe {
+  width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 999px;
+  background: color-mix(in srgb, var(--solid) 80%, black); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.12); color: var(--text);
+}
+.browser-sub { color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+.browser-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 12px 10px; font-size: 13px; }
+.browser-nav {
+  all: unset; width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 999px; color: var(--text-dim); cursor: default;
+}
+.browser-nav:hover:not(:disabled) { background: var(--fill-soft); color: var(--text); }
+.browser-nav:disabled { opacity: 0.5; }
+.browser-address {
+  flex: 1 1 220px; min-width: 0; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 999px;
+  background: var(--browser-well); font: 12px var(--mono); color: var(--text-dim); white-space: nowrap; overflow: hidden;
+}
+.browser-dot { width: 6px; height: 6px; flex: none; border-radius: 999px; background: var(--faint); }
+.browser-dot.on { background: var(--tint-2); }
+.browser-address input { all: unset; flex: 1; min-width: 0; color: var(--text); font: inherit; }
+.browser-address input::placeholder { color: var(--faint); }
+.browser-url { all: unset; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; cursor: text; }
+.browser-url .host { color: var(--text); }
+
+.browser-body { flex: 1; min-height: 0; display: flex; gap: 6px; padding: 0 6px 6px; }
+.browser-page { position: relative; flex: 999 1 420px; min-width: 0; border-radius: 10px; background: #08090a; overflow: hidden; }
+.browser-frame { position: absolute; display: block; outline: none; user-select: none; -webkit-user-drag: none; cursor: default; }
+.browser-empty {
+  position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 24px; text-align: center;
+  color: var(--text-dim); font-size: 13px;
+}
+.browser-empty .head { color: var(--text); font-weight: 600; }
+.browser-empty .dim { max-width: 320px; }

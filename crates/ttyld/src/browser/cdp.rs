@@ -69,6 +69,16 @@ impl Cdp {
         })
     }
 
+    /// Sends `method` without waiting for its answer, which is dropped.
+    pub fn notify(&self, session: Option<&str>, method: &str, params: Value) {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let mut msg = json!({ "id": id, "method": method, "params": params });
+        if let Some(s) = session {
+            msg["sessionId"] = s.into();
+        }
+        let _ = self.out.send(msg.to_string());
+    }
+
     /// Calls `method` on the browser, or on a tab's `session`.
     pub async fn call(
         &self,

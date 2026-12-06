@@ -83,6 +83,7 @@ import {
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { RESERVED_NAMES } from '../lib/names.ts'
 import { hashQuery, insertLink, linkedFooter, matchLinkables, mateLinkables, subagentLinkables, type Linkable } from '../lib/linkables.ts'
+import { browserTile } from '../lib/browser.ts'
 
 interface Props {
   bridge: Bridge
@@ -1286,6 +1287,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         workspaceSettings: (n) => void bridge.showManage('workspaces', n),
         inboxColumn: () => void bridge.toggleInboxColumn(),
         arrange: () => void bridge.arrangeBoxes(),
+        browser: () => void bridge.openBox(browserTile(workspace), { focus: true }),
         minimizeAll: () => void bridge.minimizeAll(),
         cycle: () => void bridge.cycleBoxes(),
         view: (m, view) => void bridge.askView(m.id, view),

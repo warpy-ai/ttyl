@@ -7,6 +7,11 @@ use super::{sessions, Core};
 use crate::browser::Caller;
 
 impl Core {
+    /// Every workspace's shared browser, for the app's browser panel.
+    pub fn browsers(&self) -> &crate::browser::Browsers {
+        &self.browsers
+    }
+
     /// Answers a mate's browser call; `None` when `conn` is no longer its channel.
     pub async fn on_browser(
         &self,

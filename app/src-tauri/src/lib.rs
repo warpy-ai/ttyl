@@ -5,6 +5,7 @@
 
 mod alerts;
 mod artifact_scheme;
+mod browser;
 mod daemon;
 mod folders;
 mod hotkeys;
@@ -83,6 +84,9 @@ pub fn run() {
             terms::term_attach,
             terms::term_write,
             terms::term_detach,
+            browser::browser_attach,
+            browser::browser_send,
+            browser::browser_detach,
             folders::pick_folder,
             folders::pick_files,
             folders::pick_file,
@@ -131,6 +135,7 @@ pub fn run() {
             language::load();
             let daemon = Arc::new(Daemon::new(daemon::socket_path()));
             app.manage(terms::Attached::default());
+            app.manage(browser::Attached::default());
             app.manage(Arc::clone(&daemon));
             app.manage(windows::Shown::default());
             app.manage(voice::Voice::default());

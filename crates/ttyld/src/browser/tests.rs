@@ -272,10 +272,14 @@ async fn a_browser_left_on_the_profile_is_stopped_first() {
         return;
     }
     let dir = data.path().join("p");
-    let first = Browser::launch(&bin, &dir).await.unwrap();
+    let first = Browser::launch(&bin, &dir, broadcast::channel(1).0)
+        .await
+        .unwrap();
     // As if ttyld died: forget the child without stopping it.
     std::mem::forget(first.child.lock().unwrap().take());
-    let second = Browser::launch(&bin, &dir).await.unwrap();
+    let second = Browser::launch(&bin, &dir, broadcast::channel(1).0)
+        .await
+        .unwrap();
     assert!(second.alive());
     second.kill();
 }
@@ -359,4 +363,241 @@ async fn closing_last_tab_does_not_kill_an_in_flight_open() {
         .await
         .is_err());
     assert!(browsers.running.lock().await.is_empty());
+}
+
+#[test]
+fn typed_urls_get_a_scheme() {
+    assert_eq!(view::typed_url("localhost:4321"), "http://localhost:4321");
+    assert_eq!(
+        view::typed_url(" 127.0.0.1:3000/a "),
+        "http://127.0.0.1:3000/a"
+    );
+    assert_eq!(view::typed_url("example.com"), "https://example.com");
+    assert_eq!(view::typed_url("https://x.dev/"), "https://x.dev/");
+}
+
+#[test]
+fn panel_keys_type_unless_a_command_key_is_held() {
+    let a = view::key_event(true, "a", "KeyA", 0);
+    assert_eq!(
+        (a["type"].as_str(), a["text"].as_str()),
+        (Some("keyDown"), Some("a"))
+    );
+    let all = view::key_event(true, "a", "KeyA", 4);
+    assert_eq!(all["type"], "rawKeyDown");
+    assert_eq!(all["commands"], json!(["selectAll"]));
+    let enter = view::key_event(true, "Enter", "Enter", 0);
+    assert_eq!(
+        (
+            enter["text"].as_str(),
+            enter["windowsVirtualKeyCode"].as_i64()
+        ),
+        (Some("\r"), Some(13))
+    );
+    assert_eq!(view::key_event(false, "a", "KeyA", 0)["type"], "keyUp");
+}
+
+/// The next message of `kind` a viewer gets that `ok` takes, within 10 s.
+async fn next_of(
+    rx: &mut broadcast::Receiver<Arc<str>>,
+    kind: &str,
+    ok: impl Fn(&Value) -> bool,
+) -> Value {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let m: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
+            if m["kind"] == kind && ok(&m) {
+                return m;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no {kind} message"))
+}
+
+/// The person watches a mate's tab, clicks and types on it, and the mate
+/// sees what the person did; a page the person opens, the mate can drive.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_person_and_a_mate_use_the_same_page() {
+    let data = tempfile::tempdir().unwrap();
+    if std::env::var_os("CI").is_some() || find::chromium(data.path()).is_err() {
+        eprintln!("skipped: no Chromium browser here");
+        return;
+    }
+    let browsers = Browsers::new(data.path());
+    let mate = Caller {
+        id: "m1".into(),
+        label: "#1 ui".into(),
+    };
+    let page = "data:text/html,<title>Pad</title><body style=margin:0>\
+                <button style='position:absolute;left:0;top:0;width:200px;height:100px' \
+                onclick=\"document.title='clicked'\">Go</button>\
+                <input id=f style='position:absolute;top:200px'>";
+    browsers
+        .call(1, &mate, BrowserCall::Open { url: page.into() })
+        .await
+        .unwrap();
+
+    let (first, mut rx) = browsers.watch(1).await;
+    let shown: Value = serde_json::from_str(&first[0]).unwrap();
+    assert_eq!(shown["tab"], "t1");
+    assert_eq!(shown["tabs"][0]["owner"], "#1 ui");
+    let frame = next_of(&mut rx, "frame", |_| true).await;
+    assert_eq!(
+        (frame["w"].as_f64(), frame["h"].as_f64()),
+        (Some(1280.0), Some(800.0))
+    );
+    assert!(frame["data"].as_str().is_some_and(|d| d.len() > 100));
+
+    for action in [view::MouseAction::Down, view::MouseAction::Up] {
+        let input = view::ViewIn::Mouse {
+            action,
+            x: 100.0,
+            y: 50.0,
+            button: view::Button::Left,
+            clicks: 1,
+            modifiers: 0,
+        };
+        browsers.input(1, input).await.unwrap();
+    }
+    let title = BrowserCall::Evaluate {
+        tab: None,
+        expression: "document.title".into(),
+    };
+    let seen = browsers.call(1, &mate, title.clone()).await.unwrap().text;
+    assert_eq!(seen, "\"clicked\"");
+
+    let focus = BrowserCall::Evaluate {
+        tab: None,
+        expression: "f.focus()".into(),
+    };
+    browsers.call(1, &mate, focus).await.unwrap();
+    for key in ["h", "i"] {
+        for down in [true, false] {
+            let input = view::ViewIn::Key {
+                down,
+                key: key.into(),
+                code: format!("Key{}", key.to_uppercase()),
+                modifiers: 0,
+            };
+            browsers.input(1, input).await.unwrap();
+        }
+    }
+    let value = BrowserCall::Evaluate {
+        tab: None,
+        expression: "f.value".into(),
+    };
+    assert_eq!(browsers.call(1, &mate, value).await.unwrap().text, "\"hi\"");
+
+    browsers
+        .input(1, view::ViewIn::Width { phone: true })
+        .await
+        .unwrap();
+    let page = next_of(&mut rx, "page", |p| p["phone"] == true).await;
+    assert_eq!(page["tab"], "t1");
+
+    // The person's own page on a workspace with no browser yet: the mate
+    // drives it without opening a tab of its own.
+    let (first, mut rx2) = browsers.watch(2).await;
+    assert_eq!(&*first[0], view::EMPTY);
+    browsers
+        .input(
+            2,
+            view::ViewIn::Open {
+                url: "data:text/html,<title>Mine</title>".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let page = next_of(&mut rx2, "page", |p| p["title"] == "Mine").await;
+    assert_eq!(page["tabs"][0]["owner"], Value::Null);
+    let seen = browsers.call(2, &mate, title).await.unwrap().text;
+    assert_eq!(seen, "\"Mine\"");
+    drop(rx);
+    drop(rx2);
+}
+
+/// Frames keep coming after the page settles and takes a key, and for a viewer that comes
+/// back after every viewer left.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_settled_page_and_a_returning_viewer_still_get_frames() {
+    let data = tempfile::tempdir().unwrap();
+    if std::env::var_os("CI").is_some() || find::chromium(data.path()).is_err() {
+        eprintln!("skipped: no Chromium browser here");
+        return;
+    }
+    let browsers = Browsers::new(data.path());
+    let (_, mut rx) = browsers.watch(1).await;
+    let page = "data:text/html,<body style=margin:0><div id=b style='width:500px;height:500px;background:red' \
+                onclick=\"b.style.background=b.style.background=='blue'?'green':'blue'\"></div>";
+    browsers
+        .input(1, view::ViewIn::Open { url: page.into() })
+        .await
+        .unwrap();
+    next_of(&mut rx, "frame", |_| true).await;
+    // A key the page gets doesn't stop the screencast.
+    for down in [true, false] {
+        let esc = view::ViewIn::Key {
+            down,
+            key: "Escape".into(),
+            code: "Escape".into(),
+            modifiers: 0,
+        };
+        browsers.input(1, esc).await.unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    while rx.try_recv().is_ok() {}
+    let click = |action| view::ViewIn::Mouse {
+        action,
+        x: 100.0,
+        y: 100.0,
+        button: view::Button::Left,
+        clicks: 1,
+        modifiers: 0,
+    };
+    browsers
+        .input(1, click(view::MouseAction::Down))
+        .await
+        .unwrap();
+    browsers
+        .input(1, click(view::MouseAction::Up))
+        .await
+        .unwrap();
+    next_of(&mut rx, "frame", |_| true).await;
+
+    drop(rx);
+    browsers.unwatch(1).await;
+    let (first, mut rx) = browsers.watch(1).await;
+    assert!(first[0].contains("\"tab\":\"t1\""), "{}", first[0]);
+    browsers
+        .input(1, click(view::MouseAction::Down))
+        .await
+        .unwrap();
+    browsers
+        .input(1, click(view::MouseAction::Up))
+        .await
+        .unwrap();
+    next_of(&mut rx, "frame", |_| true).await;
+
+    // A new page in the same tab keeps casting.
+    let next = "data:text/html,<body style=background:yellow>";
+    browsers
+        .input(1, view::ViewIn::Open { url: next.into() })
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    while rx.try_recv().is_ok() {}
+    browsers
+        .input(1, click(view::MouseAction::Down))
+        .await
+        .unwrap();
+    browsers
+        .input(1, click(view::MouseAction::Up))
+        .await
+        .unwrap();
+    browsers
+        .input(1, view::ViewIn::Width { phone: true })
+        .await
+        .unwrap();
+    next_of(&mut rx, "frame", |f| f["w"] == 390).await;
 }

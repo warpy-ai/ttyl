@@ -1760,6 +1760,18 @@ const ptBR: Record<string, string> = {
   'Leave': 'Sair',
   'Transcript': 'Transcrição',
   "Say a mate's name, then what you need.": 'Diga o nome de um parça e o que você precisa.',
+  // The shared browser panel (views/BrowserPanel.tsx)
+  'browser': 'navegador',
+  'Browser': 'Navegador',
+  'the page the mates test, shared with you': 'a página que os parças testam, compartilhada com você',
+  'No page open': 'Nenhuma página aberta',
+  'Forward': 'Avançar',
+  'Reload': 'Recarregar',
+  'Address': 'Endereço',
+  'localhost:3000 or a URL': 'localhost:3000 ou uma URL',
+  'Nothing open yet': 'Nada aberto ainda',
+  'ttyld is not answering': 'o ttyld não está respondendo',
+  'Type an address above, or ask a mate to open a page. You and the mates see the same page.': 'Digite um endereço acima ou peça pra um parça abrir uma página. Você e os parças veem a mesma página.',
 }
 
 export default ptBR
