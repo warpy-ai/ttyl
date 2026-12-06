@@ -16,6 +16,7 @@
 // transcripts already (src/subagents.ts).
 
 import type { ActivityDraft, Request, SubagentEntry } from './protocol.ts'
+import type { SearchRequest } from './search.ts'
 import { AGENT_TOOLS, toolLine } from './subagents.ts'
 import { BUSY_EVERY_MS, workSampler } from './busy.ts'
 
@@ -142,6 +143,8 @@ export interface LiveSink {
   toolStart?(id: string, line: string): void
   /** That tool call ended. */
   toolEnd?(id: string): void
+  /** A web search started or ended (src/search.ts). */
+  search?(frame: SearchRequest): void
 }
 
 export interface BusyOptions {

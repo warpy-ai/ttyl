@@ -11,6 +11,7 @@ import type { McpServer } from './mcp-config.ts'
 import { memoryAccess, NO_MEMORY, type MemoryRoots } from './memory-access.ts'
 import type { Behavior, PermissionMode } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
+import { codexSearch } from './search.ts'
 import type { Ask, Backend, TurnInput, TurnResult } from './turns.ts'
 
 export interface CodexOptions {
@@ -270,6 +271,8 @@ export function createCodex(o: CodexOptions): Backend {
       turn.texts.push(item.text)
     }
     if (!ours(p)) return
+    const search = codexSearch(item)
+    if (search) live.search?.(search)
     // Text waits: if nothing follows it, it is the reply, which lands as a message.
     if (item?.type === 'reasoning') chunks.settle()
     else if (item?.status === 'failed' || item?.status === 'declined') {
