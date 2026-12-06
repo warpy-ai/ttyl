@@ -83,6 +83,37 @@ async fn mates_draw_and_point_on_the_call_and_see_its_frames() {
 }
 
 #[tokio::test]
+async fn frames_older_than_a_day_go_when_a_new_one_is_written() {
+    let f = fixture();
+    let root = f.core.cfg.data_dir.join("calls");
+    let now = crate::util::now_ms();
+    let old = super::super::call::FRAME_KEEP_MS + 60_000;
+    let stale = [
+        root.join("1").join(format!("{}-screen.jpg", now - old)),
+        root.join("2").join(format!("{}-camera.jpg", now - old)),
+    ];
+    let fresh = root.join("2").join(format!("{}-screen.jpg", now - 60_000));
+    for p in stale.iter().chain([&fresh]) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, [0xFF, 0xD8]).unwrap();
+    }
+
+    f.core.start_call(1).unwrap();
+    let frame = CallFrameIn {
+        jpeg_b64: base64::engine::general_purpose::STANDARD.encode([0xFF, 0xD8, 0xFF, 0xD9]),
+        width: 640,
+        height: 480,
+        label: None,
+    };
+    f.core.put_call_feed(1, CallFeed::Camera, frame).unwrap();
+    let paths = f.core.call_frames(1).unwrap().paths;
+
+    assert!(stale.iter().all(|p| !p.exists()), "old frames stay");
+    assert!(fresh.exists(), "a frame a message may still need went");
+    assert!(std::path::Path::new(&paths[0]).exists());
+}
+
+#[tokio::test]
 async fn the_transcript_is_saved_with_the_board_and_the_board_outlives_the_call() {
     let f = fixture();
     let eng = new(&f.core);

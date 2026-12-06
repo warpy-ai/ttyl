@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use base64::Engine as _;
@@ -24,6 +24,9 @@ const MAX_MARKS: usize = 500;
 const MAX_POINTS: usize = 4000;
 const MAX_TEXT_CHARS: usize = 2000;
 const MAX_LINES: usize = 5000;
+/// How long a frame written for a message stays on disk: long enough for a
+/// mate to read it after a long turn or a rate-limit hold, then it goes.
+pub(crate) const FRAME_KEEP_MS: i64 = 24 * 3_600_000;
 
 #[derive(Default)]
 pub(super) struct Calls(Mutex<HashMap<u32, Room>>);
@@ -243,14 +246,17 @@ impl Core {
 
     /// Each feed's latest frame as a file, for the app to attach to what
     /// the owner sends in the call, so every mate it reaches sees it.
+    /// Writing one drops every workspace's frames older than [`FRAME_KEEP_MS`].
     pub fn call_frames(&self, n: u32) -> Result<CallFrames> {
-        let dir = self.cfg.data_dir.join("calls").join(n.to_string());
+        let root = self.cfg.data_dir.join("calls");
+        let dir = root.join(n.to_string());
         let (paths, _) = self.in_call(n, false, false, |room| {
             if room.feeds.is_empty() {
                 return Ok(Vec::new());
             }
-            std::fs::create_dir_all(&dir)?;
             let now = now_ms();
+            prune_frames(&root, now);
+            std::fs::create_dir_all(&dir)?;
             let mut paths = Vec::new();
             for (feed, frame) in &room.feeds {
                 let path = dir.join(format!("{now}-{}.jpg", feed_word(*feed)));
@@ -388,6 +394,26 @@ impl Core {
         std::fs::write(&path, transcript(n, room, names))?;
         room.saved = Some(path);
         Ok(())
+    }
+}
+
+/// Removes the frames under `root` (`<n>/<ms>-<feed>.jpg`) written more
+/// than [`FRAME_KEEP_MS`] before `now`. A file it can't read or remove stays.
+fn prune_frames(root: &Path, now: i64) {
+    let files = std::fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .flat_map(|d| std::fs::read_dir(d.path()).into_iter().flatten().flatten());
+    for f in files {
+        let name = f.file_name();
+        let written = name
+            .to_str()
+            .and_then(|s| s.split_once('-'))
+            .and_then(|(ms, _)| ms.parse::<i64>().ok());
+        if written.is_some_and(|ms| now - ms > FRAME_KEEP_MS) {
+            let _ = std::fs::remove_file(f.path());
+        }
     }
 }
 
