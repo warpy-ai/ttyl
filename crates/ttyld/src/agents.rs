@@ -317,9 +317,7 @@ pub fn search_dirs(home: &Path) -> Vec<PathBuf> {
 }
 
 fn find(command: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
-    dirs.iter()
-        .map(|d| d.join(command))
-        .find(|p| ttyl_setup::is_executable(p))
+    dirs.iter().find_map(|d| ttyl_setup::program_in(d, command))
 }
 
 // ---- the catalog ----------------------------------------------------------
