@@ -53,6 +53,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces/detect", post(detect_source))
         .route("/v1/workspaces/order", put(order_workspaces))
         .route("/v1/workspaces/{n}/sessions", get(workspace_sessions))
+        .route("/v1/workspaces/{n}/routes", get(route_log))
         .route("/v1/workspaces/{n}/roster", post(invite))
         .route("/v1/workspaces/{n}/roster/{mate}", delete(uninvite))
         .route("/v1/workspaces/{n}/memory", get(project_memory))
@@ -744,6 +745,25 @@ async fn workspace_sessions(
     )?))
 }
 
+#[derive(Deserialize)]
+struct RoutesPage {
+    before: Option<i64>,
+    limit: Option<u32>,
+}
+
+/// A project's routing history: each owner message and who got it.
+async fn route_log(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+    Query(page): Query<RoutesPage>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.route_log(
+        n,
+        page.before,
+        page.limit.unwrap_or(100),
+    )?))
+}
+
 async fn settled_sessions(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.settled_sessions()?))
 }
@@ -1026,7 +1046,10 @@ async fn answer_merge(
 ) -> ApiResult<impl IntoResponse> {
     let view = match req.action {
         MergeAction::Decline => core.decline_merge(&id, req.note)?,
-        MergeAction::Merge => core.merge_card(&id, req.scope).await?,
+        MergeAction::Merge => {
+            core.merge_card(&id, req.scope, req.method.unwrap_or_default())
+                .await?
+        }
     };
     Ok(Json(view))
 }

@@ -257,11 +257,7 @@ CREATE TABLE IF NOT EXISTS roster_invites (
 pub fn open(path: &std::path::Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(path)?;
     init(&conn)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-    }
+    let _ = crate::util::restrict_to_owner(path, 0o600);
     Ok(conn)
 }
 
@@ -567,6 +563,13 @@ const MIGRATIONS: &[&str] = &[
     // The owner's tab order (core/workspaces.rs, `order_workspaces`): a
     // workspace's place from 1, NULL until placed.
     "ALTER TABLE workspaces ADD COLUMN pos INTEGER",
+    // How a merge card that waits for green merges when it does (core/pr_sets.rs).
+    "ALTER TABLE merges ADD COLUMN merge_method TEXT",
+    // Where a mate's box left a session (core/sessions.rs, `arrive`): what
+    // lands in it after this `seq` waits to show until the mate moves back
+    // in. 0 for one it hasn't been in; NULL for its current one, and ones
+    // from before this mark.
+    "ALTER TABLE sessions ADD COLUMN left_seq INTEGER",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

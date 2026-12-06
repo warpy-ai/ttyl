@@ -192,6 +192,9 @@ export interface MessageView {
   artifact?: ArtifactRef
   /** The session it was said in: the box draws a divider where this changes. */
   session?: string
+  /** Its place in the mate's box. It grows when the mate moves into the
+   *  session it waited in, and the box moves it there. */
+  seq?: number
   /** Part of a session's wrap-up: ttyld's prompt (a `user` message, shown as "Wrapping up …") or the mate's answer. */
   wrap_up?: boolean
   /** On ttyld's prompt for a consolidation pass: the pass as it stands. The message comes again when it changes. */
@@ -358,6 +361,23 @@ export interface RouteView {
   from?: string
   /** On a proposed route: what the new mate gets, your message or the handoff's task. */
   text?: string
+}
+
+/** One message you sent to a project and where it went (`GET /v1/workspaces/{n}/routes`), newest first. */
+export interface RouteLogEntry {
+  route: RouteView
+  /** What you sent; empty for an import's offer. */
+  sent: string
+  created_at: number
+  /** When it was delivered, undone, reassigned or accepted. */
+  resolved_at?: number
+  /** How long the router's call took, when one ran. */
+  call_ms?: number
+  /** The agent and model whose call decided it. */
+  agent?: string
+  model?: string
+  /** The message it delivered. */
+  msg_id?: string
 }
 
 /** `POST /v1/routes/{id}/undo`: the route, now `undone`, and what you sent, for the input bar. */
@@ -541,6 +561,8 @@ export interface SetPr {
 
 /** Which of a set to merge when only some are green. */
 export type MergeScope = 'all' | 'green' | 'wait'
+/** How GitHub merges (`MergeMethod` in crates/ttyl-api/src/api.rs); a merge commit by default. */
+export type MergeMethod = 'merge' | 'squash' | 'rebase'
 
 
 /** One chain of handoffs, oldest step first. */

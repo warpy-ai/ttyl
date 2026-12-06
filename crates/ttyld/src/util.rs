@@ -45,20 +45,47 @@ pub fn expand_home(raw: &str) -> std::path::PathBuf {
 /// Writes a file readable only by the owner.
 pub fn write_private(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let mut f = std::fs::OpenOptions::new()
+    let mut f = private_file()
         .write(true)
         .create(true)
         .truncate(true)
-        .mode(0o600)
         .open(path)?;
     f.write_all(contents.as_bytes())?;
-    // `mode` only applies on create; tighten an existing file too.
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+    // The mode only applies on create; tighten an existing file too.
+    restrict_to_owner(path, 0o600)
+}
+
+/// `OpenOptions` that create a file only its owner can read and write
+/// (mode 0600). On Windows ttyld's files are in the user's profile, whose
+/// ACL already keeps other users out, so there they are plain options.
+pub fn private_file() -> std::fs::OpenOptions {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut options = std::fs::OpenOptions::new();
+        options.mode(0o600);
+        options
+    }
+    #[cfg(not(unix))]
+    std::fs::OpenOptions::new()
+}
+
+/// Sets `path`'s mode (0600 for a file, 0700 for a folder) so only its
+/// owner can use it. Does nothing on Windows; see [`private_file`].
+pub fn restrict_to_owner(path: &std::path::Path, mode: u32) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, mode);
+        Ok(())
+    }
 }
 
 /// This machine's name, as clients show it ("Lucas's MacBook Pro").

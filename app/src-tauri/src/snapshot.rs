@@ -87,13 +87,17 @@ fn prune(dir: &std::path::Path) {
 }
 
 /// Device-dependent bits of `CGEventFlags` (IOLLEvent.h).
+#[cfg(any(target_os = "macos", test))]
 const LEFT_SHIFT: u64 = 0x02;
+#[cfg(any(target_os = "macos", test))]
 const RIGHT_SHIFT: u64 = 0x04;
 /// ⌃, ⌥ and ⌘: with any of these held it is some other shortcut.
+#[cfg(any(target_os = "macos", test))]
 const OTHERS: u64 = 0x0004_0000 | 0x0008_0000 | 0x0010_0000;
 
 /// True on the moment both shifts are down with nothing else; holding them
 /// fires once, and both must be let go before the next.
+#[cfg(any(target_os = "macos", test))]
 pub fn edge(flags: u64, armed: &mut bool) -> bool {
     let both = flags & LEFT_SHIFT != 0 && flags & RIGHT_SHIFT != 0 && flags & OTHERS == 0;
     let none = flags & (LEFT_SHIFT | RIGHT_SHIFT) == 0;

@@ -1,6 +1,6 @@
 //! Where ttyld keeps third-party OAuth tokens and app credentials: the
-//! macOS Keychain on a Mac, owner-only files elsewhere (Linux CI and
-//! development). Never in a profile folder, so tokens can't reach git, a
+//! macOS Keychain on a Mac, owner-only files elsewhere (Linux, and Windows
+//! until ttyld uses its Credential Manager). Never in a profile folder, so tokens can't reach git, a
 //! profile copy or a backup of `~/ttyl`.
 
 use std::collections::HashMap;
@@ -96,9 +96,8 @@ impl SecretStore for FileStore {
     }
 
     fn set(&self, account: &str, value: &str) -> anyhow::Result<()> {
-        use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(&self.dir)?;
-        std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o700))?;
+        crate::util::restrict_to_owner(&self.dir, 0o700)?;
         Ok(crate::util::write_private(&self.path(account), value)?)
     }
 
@@ -140,7 +139,6 @@ mod tests {
 
     #[test]
     fn file_store_round_trip_is_private() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let store = FileStore::new(dir.path().join("secrets"));
         assert_eq!(store.get("token:default:linear").unwrap(), None);
@@ -150,9 +148,13 @@ mod tests {
             Some("abc")
         );
         let path = store.path("token:default:linear");
-        assert!(!path.to_string_lossy().contains(':'));
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600);
+        assert!(!path.file_name().unwrap().to_string_lossy().contains(':'));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
         store.delete("token:default:linear").unwrap();
         store.delete("token:default:linear").unwrap();
         assert_eq!(store.get("token:default:linear").unwrap(), None);

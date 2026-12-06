@@ -59,6 +59,42 @@ enum Theme {
     /// The gap between groups: 14 pt, 10 in Compact.
     static var groupGap: CGFloat { Paint.shared.density == .compact ? 10 : 14 }
 
+    /// Spacing steps of 4 pt; the side gutter is `s4`.
+    enum Space {
+        static let s1: CGFloat = 4
+        static let s2: CGFloat = 8
+        static let s3: CGFloat = 12
+        static let s4: CGFloat = 16
+        static let s5: CGFloat = 20
+        static let s6: CGFloat = 24
+    }
+
+    // ---- shape -------------------------------------------------------------
+
+    /// Corner radii. Pills, cells and avatars are round: `Capsule`, `Circle`.
+    enum Radius {
+        /// Small boxes: a mate chip in Send to, a preview.
+        static let sm: CGFloat = 10
+        /// Command blocks, keys, the big buttons.
+        static let md: CGFloat = 14
+        /// Cards and list groups.
+        static let card: CGFloat = 18
+        static let composer: CGFloat = 24
+        static let dock: CGFloat = 28
+        /// Sheets: ask, roster, share.
+        static let sheet: CGFloat = 32
+    }
+
+    /// An idle mate's cell and row.
+    static let idleOpacity: Double = 0.5
+
+    // ---- dither ------------------------------------------------------------
+
+    /// The square cell of the ordered dither (Dither.metal), in points.
+    static let ditherCell: Float = 3
+    /// The frame-rate cap of every dithered canvas.
+    static let ditherFPS: Double = 30
+
     // ---- type --------------------------------------------------------------
 
     /// Five sizes; hierarchy comes from weight and space.
@@ -80,6 +116,24 @@ enum Theme {
 
     /// A mate's tint: its glyph, its tile, its number in a briefing. Never status.
     static func tint(slot: Int) -> Color { tints[((slot % 9) + 9) % 9] }
+
+    /// Each agent ttyld lists (`GET /v1/agents`), by id.
+    private static let agents: [String: Color] = [
+        "claude": dynamic(dark: 0xE8A27C, light: 0xB0603A),
+        "codex": dynamic(dark: 0x9AD1B4, light: 0x3E8A64),
+        "gemini": dynamic(dark: 0x8AB4F8, light: 0x3A6CC0),
+        "opencode": dynamic(dark: 0xC9CBD1, light: 0x6E7078),
+        "antigravity": dynamic(dark: 0xA9A6FF, light: 0x5F57C8),
+        "cursor": dynamic(dark: 0xE6C86E, light: 0x8F7012),
+        "copilot": dynamic(dark: 0x7FD6E0, light: 0x1F7F8C),
+        "goose": dynamic(dark: 0xF28FB0, light: 0xB4436B),
+        "qwen": dynamic(dark: 0xC4D97A, light: 0x5F7418),
+        "kimi": dynamic(dark: 0xD79CEB, light: 0x9046AE),
+    ]
+
+    /// The dot beside a model name: the agent it runs on. Never a status.
+    /// An agent added to ttyld after this table gets `dim`.
+    static func agent(_ id: String) -> Color { agents[id] ?? dim }
 
     // ---- time --------------------------------------------------------------
 
@@ -233,7 +287,7 @@ extension Color {
 
 extension View {
     /// A surface card with a hairline edge.
-    func card(_ radius: CGFloat = 18, border: Color = Theme.edge) -> some View {
+    func card(_ radius: CGFloat = Theme.Radius.card, border: Color = Theme.edge) -> some View {
         background(Theme.surface, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(border))
     }
@@ -252,10 +306,10 @@ struct PillButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: height)
             .foregroundStyle(primary ? Theme.onAccent : (destructive ? Theme.errorText : Theme.text))
             .background(primary ? Theme.accent : Theme.surface,
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
             .overlay {
                 if !primary {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.edge)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).stroke(Theme.edge)
                 }
             }
             .opacity(configuration.isPressed ? 0.7 : 1)
@@ -274,7 +328,7 @@ struct ChipStyle: ButtonStyle {
         configuration.label
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(primary ? Theme.onAccent : selected ? Theme.bg : Theme.text)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, Theme.Space.s3)
             .frame(minHeight: 32)
             .background(primary ? Theme.accent : selected ? Theme.text : Theme.surface, in: Capsule())
             .overlay { if !selected && !primary { Capsule().stroke(Theme.edge) } }

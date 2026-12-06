@@ -40,9 +40,15 @@ conversation, `-demoSettings appearance` to start in Settings ›
 Appearance). You can edit and comment on the release notes, and the mate
 answers with a version of its own. It never touches the network.
 
+The mic in home's field records a voice message. The phone turns it into
+text with Apple's Speech framework, on the phone where it can, and sends
+the text the way typed text goes. In the demo, a made-up voice speaks.
+
 CI builds the app for the Simulator on every pull request and uploads it
 as the `ttyl-simulator` artifact. Unzip it and drag `ttyl.app` onto a
 running Simulator to install it.
+
+The Apple Watch app is designed but not built: [docs/IOS-WATCH.md](../docs/IOS-WATCH.md).
 
 ## Pairing
 
@@ -56,10 +62,20 @@ The phone talks to `ttyld` at `http://<mac>.<tailnet>.ts.net:37130`
 (`crates/ttyld/src/remote.rs`). Only `*.ts.net` is allowed over plain HTTP,
 and that traffic stays inside Tailscale's WireGuard tunnel.
 
+## Share to ttyl
+
+`Share/` is a share extension (`sh.ttyl.phone.share`): text, links, Safari
+pages, files and pictures shared from any app go to a workspace on the
+paired Mac, where ttyld picks the mate, or to a new mate, with an optional
+note. Pictures go as images or as the text Vision reads from them on the
+phone. It reads the pairing from the Keychain group `sh.ttyl.shared`, which
+the app moves an older pairing into on launch, so it needs a signed build:
+the unsigned CI Simulator build can't share the pairing.
+
 ## TestFlight
 
 The app is `sh.ttyl.phone` in team `4Q82Y5P7LU`, App Store Connect app
-6840314019.
+6840314019, with its share extension `sh.ttyl.phone.share` inside.
 
 - **From GitHub:** Actions › TestFlight › Run workflow (or push a tag
   `ios-v0.1.0`). It archives with the iOS 26 SDK, signed ad hoc, then signs

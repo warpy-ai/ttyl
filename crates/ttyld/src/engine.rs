@@ -276,15 +276,18 @@ impl Engine for CommandEngine {
             return;
         };
         // Ask first so the SDK worker can stop its own Claude Code process,
-        // then make sure.
-        let _ = Command::new("kill")
-            .args(["-TERM", &child.id().to_string()])
-            .output();
-        for _ in 0..20 {
-            if matches!(child.try_wait(), Ok(Some(_))) {
-                return;
+        // then make sure. Windows has no SIGTERM, so there it is only killed.
+        #[cfg(unix)]
+        {
+            let _ = Command::new("kill")
+                .args(["-TERM", &child.id().to_string()])
+                .output();
+            for _ in 0..20 {
+                if matches!(child.try_wait(), Ok(Some(_))) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
             }
-            std::thread::sleep(std::time::Duration::from_millis(100));
         }
         let _ = child.kill();
         let _ = child.wait();
@@ -526,6 +529,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_worker_is_told_its_artifacts_and_memory_folders_and_its_teammates() {
         let tmp = tempfile::tempdir().unwrap();
         let out = tmp.path().join("out");

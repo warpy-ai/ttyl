@@ -35,6 +35,17 @@ targets:
         buildPhase: resources
     dependencies:
       - package: TtylKit
+      # The share extension, embedded in the app.
+      - target: TtylShare
+    entitlements:
+      path: Support/ttyl.entitlements
+      properties:
+        keychain-access-groups: &keychain
+          # The pairing (App/Keychain.swift), read by the app and the share
+          # extension. The first group is where new Keychain items go. The
+          # team ID is the App ID prefix; $(AppIdentifierPrefix) would stay
+          # empty in TestFlight's archive, which is signed with no profile.
+          - $(DEVELOPMENT_TEAM).sh.ttyl.shared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: sh.ttyl.phone
@@ -65,6 +76,9 @@ targets:
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSCameraUsageDescription: ttyl scans the pairing code shown on your Mac.
+        # Voice messages from home's field: transcribed on the phone, sent as text.
+        NSMicrophoneUsageDescription: ttyl records your voice messages and turns them into text.
+        NSSpeechRecognitionUsageDescription: ttyl turns your voice messages into text. Your iPhone does this itself where it can, otherwise Apple’s speech service does. Only the text goes to your Mac.
         CFBundleURLTypes:
           - CFBundleURLName: sh.ttyl.pair
             CFBundleURLSchemes:
@@ -77,6 +91,68 @@ targets:
         # until TLS via `tailscale cert` lands (before the App Store build).
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+  # Share to ttyl from any app: text, links, pages, files and pictures go
+  # to a workspace or a new mate on the paired Mac (Share/).
+  TtylShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Share
+        excludes:
+          - Preprocess.js
+      # Safari runs it on the page being shared.
+      - path: Share/Preprocess.js
+        buildPhase: resources
+      # The pairing, the strings and the colours, as the app has them.
+      - App/Keychain.swift
+      - App/ErrorText.swift
+      - App/I18n.swift
+      - App/Prefs.swift
+      - App/Theme.swift
+      - App/Localizable.xcstrings
+      - path: App/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: ../app/src/lib/themes.json
+        buildPhase: resources
+    dependencies:
+      - package: TtylKit
+    entitlements:
+      path: Support/TtylShare.entitlements
+      properties:
+        keychain-access-groups: *keychain
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: sh.ttyl.phone.share
+        PRODUCT_NAME: TtylShare
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        # Archived inside the app, not beside it.
+        SKIP_INSTALL: YES
+    info:
+      path: Support/TtylShare-Info.plist
+      properties:
+        CFBundleDisplayName: ttyl
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations:
+          - en
+          - pt-BR
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Plain HTTP over Tailscale, as the app (see its NSAppTransportSecurity).
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionJavaScriptPreprocessingFile: Preprocess
+            # Only what the sheet sends; ttyld takes 20 files per message.
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsWebPageWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 20
+              NSExtensionActivationSupportsFileWithMaxCount: 20
 schemes:
   ttyl:
     build:

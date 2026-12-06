@@ -2,7 +2,9 @@ name: Release
 
 # Push a tag like v0.1.0 and this builds ttyl for Apple Silicon and Intel
 # Macs, then attaches the .dmg, a zipped .app and the CLI to the GitHub
-# release for that tag (made if it doesn't exist yet).
+# release for that tag (made if it doesn't exist yet). Linux (x64 and
+# arm64) gets a .deb, an AppImage and the CLI tarball.
+# Arch and Omarchy get a pacman package repacked from the x64 .deb.
 #
 # Signing is optional. With none of the secrets below the builds are
 # ad-hoc signed and Gatekeeper asks before the first launch.
@@ -28,6 +30,7 @@ on:
       - 'app/src-tauri/tauri.release.conf.json'
       - 'app/src-tauri/Entitlements.plist'
       - 'app/src-tauri/dmg/**'
+      - 'packaging/arch/**'
   workflow_dispatch:
     inputs:
       tag:
@@ -48,7 +51,7 @@ env:
 
 jobs:
   build:
-    name: build (${{ matrix.arch }})
+    name: build (${{ matrix.label }})
     # Pull requests from forks get no secrets and would only burn macOS
     # minutes, so the dry-run build is for branches in this repository.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -56,12 +59,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: aarch64
+          - label: aarch64
+            arch: aarch64
             target: aarch64-apple-darwin
             runner: macos-15
-          - arch: x64
+          - label: x64
+            arch: x64
             target: x86_64-apple-darwin
             runner: macos-15-intel
+          # Ubuntu 22.04, so the binaries run on glibc 2.35 and later.
+          - label: linux-x64
+            arch: x64
+            target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - label: linux-aarch64
+            arch: aarch64
+            target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,8 +105,18 @@ jobs:
           workspaces: |
             . -> target
             app/src-tauri -> target
+      # What Tauri, whisper.cpp and cpal build against, plus what the
+      # AppImage bundler runs (it is an AppImage itself, hence libfuse2).
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential curl pkg-config libssl-dev \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev \
+            libasound2-dev cmake clang libfuse2 file xdg-utils
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       - name: Signing
+        if: runner.os == 'macOS'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -130,15 +154,29 @@ jobs:
           # Tauri skips the Finder styling of the .dmg (background, window
           # size, icon positions) when CI=true unless this is set.
           TAURI_BUNDLER_DMG_IGNORE_CI: 'true'
+          # The AppImage tools unpack themselves instead of mounting.
+          APPIMAGE_EXTRACT_AND_RUN: '1'
         run: sh scripts/release-build.sh "${{ matrix.target }}" "${{ steps.version.outputs.version }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ttyl-${{ matrix.arch }}
+          name: ttyl-${{ matrix.label }}
           path: dist/release/*
           if-no-files-found: error
+      # Installing the .deb proves its dependencies resolve on this Ubuntu
+      # and that the app can load its libraries.
+      - name: Install the .deb
+        if: runner.os == 'Linux'
+        run: |
+          dpkg-deb --field ./dist/release/*.deb Depends
+          sudo apt-get install -y ./dist/release/*.deb
+          ttyld --version
+          ttyl --version
+          libs=$(ldd /usr/bin/ttyl-app)
+          if echo "$libs" | grep 'not found'; then exit 1; fi
       # A screenshot of the mounted .dmg's Finder window, to check the
       # installer art without downloading the build.
       - name: DMG preview
+        if: runner.os == 'macOS'
         continue-on-error: true
         run: |
           mkdir -p dist/preview
@@ -155,14 +193,58 @@ jobs:
           screencapture -x "dist/preview/dmg-screen-${{ matrix.arch }}.png"
           hdiutil detach "$mnt" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'macOS'
         continue-on-error: true
         with:
           name: dmg-preview-${{ matrix.arch }}
           path: dist/preview/*
 
+  # Omarchy and Arch: the x86_64 .deb repacked as a pacman package, built
+  # and then installed in an Arch container, which proves its dependencies
+  # exist there and the app can load its libraries.
+  arch:
+    name: build (arch-x64)
+    needs: build
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Tools
+        run: pacman -Syu --noconfirm --needed base-devel git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ttyl-linux-x64
+          path: dist/linux
+      - name: Package
+        run: |
+          # makepkg refuses to run as root.
+          useradd -m builder
+          cp -r packaging/arch /home/builder/pkg
+          cp dist/linux/ttyl_*_amd64.deb /home/builder/pkg/
+          chown -R builder /home/builder/pkg
+          su builder -c 'cd ~/pkg && TTYL_DEB=$(ls ttyl_*_amd64.deb) makepkg --nodeps'
+          mkdir -p dist/release
+          cp /home/builder/pkg/ttyl-bin-*.pkg.tar.zst dist/release/
+          ls -l dist/release
+      - name: Install the package
+        run: |
+          pacman -U --noconfirm dist/release/ttyl-bin-*.pkg.tar.zst
+          ttyld --version
+          ttyl --version
+          libs=$(ldd /usr/bin/ttyl-app)
+          if echo "$libs" | grep 'not found'; then exit 1; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ttyl-arch-x64
+          path: dist/release/*
+          if-no-files-found: error
+
   publish:
     name: attach to the release
-    needs: build
+    needs: [build, arch]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -193,7 +275,11 @@ jobs:
                 echo "This build isn't notarized yet. After dragging ttyl to Applications, run \`xattr -dr com.apple.quarantine /Applications/ttyl.app\` once, or open it, then choose Open Anyway in System Settings › Privacy & Security."
               fi
               echo
-              echo "The ttyl-cli tarballs hold the \`ttyl\` command and \`ttyld\` for scripts and other agents."
+              echo "On Linux, install the \`.deb\` on Debian and Ubuntu (22.04 or later), or make the \`.AppImage\` executable and run it: **amd64** / **x86_64** for Intel and AMD, **arm64** / **aarch64** for ARM."
+              echo
+              echo "On Arch and Omarchy, install the package: \`sudo pacman -U ttyl-bin-*.pkg.tar.zst\`."
+              echo
+              echo "The ttyl-cli tarballs hold the \`ttyl\` command and \`ttyld\` for scripts and other agents. The \`linux-gnu\` ones (x86_64 and aarch64, glibc 2.35 or later) run mates on a Linux machine without the desktop app."
             } > "$notes"
             prerelease=
             case "$TAG" in *-*) prerelease=--prerelease ;; esac
