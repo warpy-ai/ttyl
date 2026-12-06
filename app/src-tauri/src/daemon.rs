@@ -344,6 +344,10 @@ pub async fn open_memory(
     platform::open(Open::Item(folder.path.as_ref()))
 }
 
+/// How long the app waits for the service's ttyld to answer, in 100 ms
+/// steps, before it asks the service manager again.
+const SERVICE_START_TRIES: u32 = 300;
+
 /// Starts ttyld if nothing answers on the socket, and replaces one that is
 /// older than this app (still running from before an update or a rebuild),
 /// whose missing endpoints would make parts of the app fail.
@@ -359,22 +363,27 @@ async fn ensure_running(client: &Client) {
     {
         return;
     }
-    // With the launch agent installed, launchd owns ttyld.
+    // With the launch agent installed, launchd owns ttyld, and the app
+    // never starts a second one beside it: a ttyld that is slow to answer
+    // (a large database, a migration after an update) is still starting.
+    // Two at once each start a worker for every mate. The caller asks
+    // again if this one doesn't come up.
     let env = ttyl_setup::Env::current();
     if tauri::async_runtime::spawn_blocking(move || ttyl_setup::kickstart_agent(&env))
         .await
         .unwrap_or(false)
     {
-        for _ in 0..30 {
+        for _ in 0..SERVICE_START_TRIES {
             tokio::time::sleep(Duration::from_millis(100)).await;
             if client
                 .raw(Method::GET, "/v1/health", None::<&()>)
                 .await
                 .is_ok()
             {
-                return;
+                break;
             }
         }
+        return;
     }
     let env = ttyl_setup::Env::current();
     let beside = std::env::current_exe()
