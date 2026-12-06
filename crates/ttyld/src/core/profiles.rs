@@ -185,7 +185,7 @@ impl Core {
             .ok_or_else(|| CoreError::Internal(anyhow::anyhow!("profile vanished")))
     }
 
-    /// Switches a profile between subscription and API-key mode. Mates
+    /// Switches a profile between subscription, API-key and Codex mode. Mates
     /// already open keep their engine until they are restarted.
     pub fn patch_profile(&self, name: &str, req: PatchProfile) -> Result<ProfileView> {
         let dir = self.profile_dir(name)?;
@@ -202,6 +202,7 @@ impl Core {
             let what = match mode {
                 ProfileMode::Subscription => "subscription",
                 ProfileMode::ApiKey => "api_key",
+                ProfileMode::Codex => "codex",
             };
             Self::audit(
                 &self.lock(),

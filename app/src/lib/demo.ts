@@ -841,7 +841,7 @@ export function createDemoBridge(): Shell {
       events.emit({ type: 'message', message: (() => { const m = msg(review.id, 'mate', `PR #${pr} looks good. Asked you to merge.`); messages.get(review.id)!.push(m); return m })() })
     }, 8200)
   }
-  const profiles = team ? ['default', 'pm', 'eng', 'review'] : ['default', 'code']
+  const profiles = team ? ['default', 'pm', 'eng', 'review'] : ['default', 'code', 'codex']
   const routines = new Map<string, RoutineView>()
   /** Days from today at a local clock time. */
   const at = ([days, h, m]: number[]) => {
@@ -874,7 +874,7 @@ export function createDemoBridge(): Shell {
       ...('title' in r ? { title: r.title } : {}),
     })
   }
-  const modes = new Map<string, ProfileMode>([['code', 'api_key']])
+  const modes = new Map<string, ProfileMode>([['code', 'api_key'], ['codex', 'codex']])
   /** Profiles whose Console key was saved in Settings → Profiles (ttyld keeps it in the Keychain). */
   const savedKeys = new Set<string>(['code'])
   // Six months of made-up team activity, quieter at weekends.
@@ -1221,6 +1221,7 @@ export function createDemoBridge(): Shell {
     c.id = id('c')
     c.created_at = now()
     if (defaults.profile && profiles.includes(defaults.profile)) c.profile = defaults.profile
+    if (!model && modes.get(c.profile) === 'codex') c.model = 'codex'
     if (name && ['pm', 'eng', 'review'].includes(name) && profiles.includes(name)) c.profile = name
     mates.set(c.id, c)
     messages.set(c.id, [])

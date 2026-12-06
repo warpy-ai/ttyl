@@ -1601,6 +1601,9 @@ pub enum ProfileMode {
     Subscription,
     /// The Agent SDK with a Console API key.
     ApiKey,
+    /// Codex on the owner's ChatGPT plan: a new mate starts on the `codex`
+    /// agent unless it names a model of its own.
+    Codex,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

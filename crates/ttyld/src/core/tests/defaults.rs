@@ -120,3 +120,35 @@ async fn new_mates_start_in_the_picked_profile_until_it_goes() {
     std::fs::remove_dir_all(f.core.config().profiles_dir.join("work")).unwrap();
     assert_eq!(f.core.defaults().profile, "default");
 }
+
+#[tokio::test]
+async fn a_codex_profile_starts_its_new_mates_on_codex() {
+    use ttyl_api::api::{PatchProfile, ProfileMode};
+    let f = fixture();
+    let p = f
+        .core
+        .patch_profile(
+            "code",
+            PatchProfile {
+                mode: Some(ProfileMode::Codex),
+            },
+        )
+        .unwrap();
+    assert_eq!(p.mode, ProfileMode::Codex);
+    assert!(p.key_file.is_none());
+    let in_code = |model: Option<&str>| {
+        f.core
+            .create(CreateMate {
+                profile: Some("code".into()),
+                model: model.map(str::to_owned),
+                ..Default::default()
+            })
+            .unwrap()
+            .model
+    };
+    assert_eq!(in_code(None).as_deref(), Some("codex"));
+    // A model of its own wins.
+    assert_eq!(in_code(Some("opus")).as_deref(), Some("opus"));
+    // Other profiles follow the defaults.
+    assert_eq!(new(&f.core).model, None);
+}

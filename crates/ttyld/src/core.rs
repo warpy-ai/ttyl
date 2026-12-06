@@ -771,7 +771,8 @@ impl Core {
             None if helper.is_some() => "default".into(),
             None => self.defaults().profile,
         };
-        self.profile_dir(&profile)?;
+        let codex = profiles::profile_mode(&self.profile_dir(&profile)?)
+            == ttyl_api::api::ProfileMode::Codex;
         let (rec, spec, settled) = {
             let mut inner = self.lock();
             if helper.is_none() {
@@ -793,6 +794,7 @@ impl Core {
                 Some("") => None,
                 Some(m) => Some(check_model(m)?),
                 None if helper.is_some() => None,
+                None if codex => Some("codex".into()),
                 None => (defaults.agent != "claude").then(|| defaults.agent.clone()),
             };
             let now = now_ms();

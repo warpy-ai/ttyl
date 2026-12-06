@@ -13,10 +13,22 @@ import { platform } from '../lib/keys.ts'
 
 const errorText = (e: unknown) => String((e as Error).message ?? e)
 
-const MODES: { value: ProfileMode; label: string; title: string }[] = [
-  { value: 'subscription', label: t('Plan'), title: t('Runs Claude Code on your Pro or Max plan') },
-  { value: 'api_key', label: t('API key'), title: t('Runs the Agent SDK on a Console API key: instant, billed per token') },
+/** Plan or API key: a Codex profile runs on a plan too. */
+const MODES: { value: 'subscription' | 'api_key'; label: string }[] = [
+  { value: 'subscription', label: t('Plan') },
+  { value: 'api_key', label: t('API key') },
 ]
+
+const LINES: Record<ProfileMode, string> = {
+  subscription: t('Runs Claude Code on your Pro or Max plan'),
+  api_key: t('Runs the Agent SDK on a Console API key: instant, billed per token'),
+  codex: t('Runs Codex on your ChatGPT plan'),
+}
+
+const AGENTS = [
+  { value: 'claude', label: 'Claude Code' },
+  { value: 'codex', label: 'Codex' },
+] as const
 
 /** An API-key profile's key: where it is, and Replace… (or Add key…) to paste one into the Keychain. */
 function KeyRow({ p, title, act, bridge }: { p: ProfileView; title: string; act(fn: () => Promise<unknown>): Promise<boolean>; bridge: Bridge }) {
@@ -113,6 +125,7 @@ export function Profiles({ bridge, version }: { bridge: Bridge; version: number 
       return false
     }
   }
+  const setMode = (name: string, mode: ProfileMode) => act(() => bridge.api('PATCH', `/v1/profiles/${name}`, { mode }))
   const list = items ?? []
   const keyed = list.filter((p) => p.mode === 'api_key')
 
@@ -139,14 +152,14 @@ export function Profiles({ bridge, version }: { bridge: Bridge; version: number 
                     <button type="button" className="set-pf-name" aria-expanded={open} onClick={() => setOpened(open ? null : p.name)}>
                       {p.name}
                     </button>
-                    <span className="dim">{MODES.find((m) => m.value === p.mode)?.title}</span>
+                    <span className="dim">{LINES[p.mode] ?? LINES.subscription}</span>
                   </span>
                   <span className="dim">{p.open ? tn(p.open, '{n} mate', '{n} mates') : t('No mates')}</span>
                   <Seg
-                    value={p.mode}
+                    value={p.mode === 'api_key' ? 'api_key' : 'subscription'}
                     label={t('How {name} runs', { name: p.name })}
                     options={MODES}
-                    onChange={(mode) => void act(() => bridge.api('PATCH', `/v1/profiles/${p.name}`, { mode }))}
+                    onChange={(mode) => mode !== (p.mode === 'api_key' ? 'api_key' : 'subscription') && void setMode(p.name, mode)}
                   />
                 </div>
                 {open && (
@@ -154,6 +167,14 @@ export function Profiles({ bridge, version }: { bridge: Bridge; version: number 
                     <span className="set-l">
                       <span className="mono dim">{p.path}</span>
                     </span>
+                    {p.mode !== 'api_key' && (
+                      <Menu
+                        value={p.mode === 'codex' ? 'codex' : 'claude'}
+                        label={t('{name} runs on', { name: p.name })}
+                        options={AGENTS}
+                        onChange={(agent) => void setMode(p.name, agent === 'codex' ? 'codex' : 'subscription')}
+                      />
+                    )}
                     {p.name !== 'default' &&
                       (confirm === p.name ? (
                         <button type="button" className="btn danger" onClick={() => void act(() => bridge.api('DELETE', `/v1/profiles/${p.name}`))}>

@@ -460,7 +460,8 @@ export interface RoutineView {
 }
 
 /** How a profile's mates run: on the owner's plan, or the Agent SDK with a Console key. */
-export type ProfileMode = 'subscription' | 'api_key'
+/** How a profile's mates run: Claude Code on the plan, the Agent SDK on a Console key, or Codex on a ChatGPT plan. */
+export type ProfileMode = 'subscription' | 'api_key' | 'codex'
 
 export interface ProfileView {
   name: string

@@ -1864,6 +1864,8 @@ const ptBR: Record<string, string> = {
   'Console API key for {name}': 'Chave de API do Console de {name}',
   'Forget key': 'Esquecer a chave',
   'API key for {name}': 'Chave de API de {name}',
+  'Runs Codex on your ChatGPT plan': 'Roda o Codex no seu plano do ChatGPT',
+  '{name} runs on': '{name} roda em',
 }
 
 export default ptBR

@@ -99,3 +99,19 @@ describe('the API key', () => {
     expect(button('Add key…')).toBeDefined()
   })
 })
+
+describe('a Codex profile', () => {
+  test('reads as Codex on a plan, and its folder row switches it back to Claude Code', async () => {
+    const { bridge, sent } = fakeTtyld([profile('default'), profile('codex', { mode: 'codex' })])
+    await act(async () => root.render(<Profiles bridge={bridge} version={0} />))
+    await settle()
+    expect(host.textContent).toContain('Runs Codex on your ChatGPT plan')
+    const seg = host.querySelector('[aria-label="How codex runs"]')!
+    expect(seg.querySelector('[aria-checked="true"], [aria-pressed="true"], .on')?.textContent).toBe('Plan')
+    await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button.set-pf-name')].find((b) => b.textContent === 'codex')!.click())
+    expect(host.querySelector<HTMLSelectElement>('select[aria-label="codex runs on"]')!.value).toBe('codex')
+    await pick('codex runs on', 'claude')
+    await settle()
+    expect(sent).toEqual([['PATCH', '/v1/profiles/codex', { mode: 'subscription' }]])
+  })
+})
