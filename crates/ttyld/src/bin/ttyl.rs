@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 use futures_util::StreamExt;
 use hyper::Method;
+use ttyl_api::api::AppAction;
 use ttyl_api::api::{
     AddPlugin, AnswerApproval, AnswerMerge, ApprovalView, ArchivedMate, ConnectIntegration,
     ConnectStarted, CreateMate, CreateProfile, CreateRoutine, FactoryView, IntegrationApp,
@@ -172,6 +173,12 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<PluginCmd>,
     },
+    /// Do what one of the app's global keys does, for a desktop that binds
+    /// its own keys (Hyprland, GNOME on Wayland).
+    App {
+        #[command(subcommand)]
+        cmd: AppCmd,
+    },
     /// Inside a mate: hand the next step to another mate on the team.
     Handoff {
         /// The mate's name or number.
@@ -195,6 +202,46 @@ enum Cmd {
     /// Inside a mate: open a mate's box on the person's screen (your own
     /// when no mate is given).
     ShowBox { mate: Option<String> },
+}
+
+#[derive(Debug, Subcommand)]
+enum AppCmd {
+    /// The window with the input bar ready, or away when it has the
+    /// keyboard (⌥Space).
+    Toggle,
+    /// Push to talk (⌃⌥Space): `start` on press and `stop` on release, or
+    /// `toggle` where the desktop has no release.
+    Talk { step: TalkStep },
+    /// Open mic on, or back to push to talk (⌥⌘V).
+    OpenMic,
+    /// A snapshot for the input bar, as both ⇧ take one (macOS).
+    Snapshot,
+}
+
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+enum TalkStep {
+    Start,
+    Stop,
+    Toggle,
+}
+
+impl AppCmd {
+    fn action(&self) -> AppAction {
+        match self {
+            AppCmd::Toggle => AppAction::Toggle,
+            AppCmd::Talk {
+                step: TalkStep::Start,
+            } => AppAction::TalkStart,
+            AppCmd::Talk {
+                step: TalkStep::Stop,
+            } => AppAction::TalkStop,
+            AppCmd::Talk {
+                step: TalkStep::Toggle,
+            } => AppAction::TalkToggle,
+            AppCmd::OpenMic => AppAction::OpenMic,
+            AppCmd::Snapshot => AppAction::Snapshot,
+        }
+    }
 }
 
 #[derive(Debug, Subcommand)]
@@ -792,6 +839,11 @@ async fn main() -> anyhow::Result<()> {
             shell_tool("show_box", args).await
         }
         Cmd::Doctor => doctor(&client).await,
+        Cmd::App { cmd } => {
+            client
+                .raw(Method::POST, "/v1/app/action", Some(&cmd.action()))
+                .await?;
+        }
         Cmd::Service { cmd } => service(&client, cmd, own_socket).await?,
         Cmd::Mcp { allow_approvals } => {
             ttyld::mcp::serve_stdio(ttyld::mcp::Server::new(client, allow_approvals)).await?
@@ -1487,6 +1539,7 @@ async fn main() -> anyhow::Result<()> {
                     StreamEvent::ShowBox { mate_id, by } => {
                         println!("[{by}] shows {mate_id}'s box")
                     }
+                    StreamEvent::AppAction { action } => println!("app: {action:?}"),
                     StreamEvent::Term { term } => println!(
                         "[{}] terminal {} {}{}",
                         term.mate_id,
@@ -1769,6 +1822,29 @@ async fn shell_tool(tool: &str, args: serde_json::Value) {
 mod tests {
     use super::{is_mate_shell_cmd, parse_mentions, url_opener, Cli, Cmd, ServiceCmd};
     use clap::Parser;
+    use ttyl_api::api::AppAction;
+
+    #[test]
+    fn app_commands_name_the_keys_actions() {
+        let action = |args: &[&str]| match Cli::try_parse_from([&["ttyl", "app"], args].concat()) {
+            Ok(Cli {
+                cmd: Cmd::App { cmd },
+                ..
+            }) => Some(cmd.action()),
+            _ => None,
+        };
+        assert_eq!(action(&["toggle"]), Some(AppAction::Toggle));
+        assert_eq!(action(&["talk", "start"]), Some(AppAction::TalkStart));
+        assert_eq!(action(&["talk", "stop"]), Some(AppAction::TalkStop));
+        assert_eq!(action(&["talk", "toggle"]), Some(AppAction::TalkToggle));
+        assert_eq!(action(&["open-mic"]), Some(AppAction::OpenMic));
+        assert_eq!(action(&["snapshot"]), Some(AppAction::Snapshot));
+        assert_eq!(action(&["talk"]), None);
+        assert_eq!(action(&["talk", "louder"]), None);
+        assert!(!is_mate_shell_cmd(
+            &Cli::parse_from(["ttyl", "app", "talk", "start"]).cmd
+        ));
+    }
 
     #[test]
     fn mentions() {

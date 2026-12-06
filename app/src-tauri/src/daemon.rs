@@ -46,8 +46,8 @@ pub fn socket_path() -> PathBuf {
 
 /// Whether the app was pointed at a ttyld of its own with `TTYL_SOCKET`, as
 /// a dev copy is. It then uses only that ttyld (never launchd's, never one
-/// it starts or replaces) and leaves the installed app's launch agent and
-/// global hotkeys alone.
+/// it starts or replaces) and leaves the installed app's launch agent,
+/// global hotkeys and single instance alone.
 pub fn own_socket() -> bool {
     std::env::var_os("TTYL_SOCKET").is_some()
 }
@@ -643,6 +643,7 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         | StreamEvent::IntegrationRemoved { .. }
         | StreamEvent::Passed { .. } => {}
         StreamEvent::Term { .. } | StreamEvent::TermClosed { .. } => {}
+        StreamEvent::AppAction { action } => crate::hotkeys::dispatch(app, *action),
         StreamEvent::ShowBox { mate_id, .. } => {
             // A mate's `show_box`: beside the others, keyboard stays put.
             windows::tell(

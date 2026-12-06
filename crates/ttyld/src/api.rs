@@ -21,6 +21,7 @@ use ttyl_api::api::{
     PatchProfile, PatchRoutine, PullComment, PullMerge, PullReview, PutLocale, PutRemote,
     RemoteView, RenderIn, RestoreArtifact, SendMessage, SetArtifactState,
 };
+use ttyl_api::api::{AppAction, StreamEvent};
 
 use crate::core::{Core, CoreError};
 
@@ -209,6 +210,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/stream", get(stream))
         .route("/v1/locale", get(locale).put(put_locale))
         .route("/v1/appearance", get(appearance).put(put_appearance))
+        .route("/v1/app/action", post(app_action))
         .route("/v1/remote", get(remote).put(put_remote))
         .route("/v1/remote/pair", post(remote_pair).delete(remote_unpair))
         .route("/v1/remote/devices/{id}", delete(remote_device))
@@ -1493,6 +1495,12 @@ async fn put_appearance(
     Json(body): Json<Appearance>,
 ) -> Result<Json<Appearance>, CoreError> {
     core.set_appearance(body).map(Json)
+}
+
+/// `ttyl app …`: relayed on the stream for the desktop app to run.
+async fn app_action(State(core): State<Arc<Core>>, Json(action): Json<AppAction>) -> StatusCode {
+    let _ = core.event_sender().send(StreamEvent::AppAction { action });
+    StatusCode::NO_CONTENT
 }
 
 async fn put_remote(

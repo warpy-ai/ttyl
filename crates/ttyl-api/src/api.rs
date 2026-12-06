@@ -2026,6 +2026,27 @@ pub struct TermInput {
     pub data: String,
 }
 
+/// What one of the desktop app's global keys does. `ttyl app …` posts one
+/// (`POST /v1/app/action`) and the app runs it from the stream, so a
+/// desktop where the app can't register keys (Wayland) binds the command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppAction {
+    /// ⌥Space: the window with the input bar ready, or away when it has
+    /// the keyboard.
+    Toggle,
+    /// ⌃⌥Space pressed: push to talk starts recording.
+    TalkStart,
+    /// ⌃⌥Space let go: recording stops and the words go to the bar.
+    TalkStop,
+    /// Start, or stop and send: push to talk on a key with no release.
+    TalkToggle,
+    /// ⌥⌘V: open mic on, or back to push to talk.
+    OpenMic,
+    /// Both ⇧: a snapshot for the bar (macOS).
+    Snapshot,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum StreamEvent {
@@ -2112,6 +2133,10 @@ pub enum StreamEvent {
     ShowBox {
         mate_id: String,
         by: String,
+    },
+    /// `ttyl app …`: the desktop app does what that global key does.
+    AppAction {
+        action: AppAction,
     },
     /// An integration changed state in a profile.
     Integration {

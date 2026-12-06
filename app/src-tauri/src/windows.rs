@@ -55,6 +55,7 @@ fn main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let nonces = Arc::clone(&app.state::<Arc<artifact_scheme::Nonces>>());
     let builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .initialization_script(crate::language::boot_script())
+        .initialization_script(crate::hotkeys::boot_script())
         // It sees the artifact frames' navigations too.
         .on_navigation(move |url| artifact_scheme::may_navigate(&nonces, url))
         .title("ttyl")
