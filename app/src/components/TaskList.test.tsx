@@ -176,3 +176,17 @@ test("a finished plan gets the roster only when a step names a helper, so mates'
   expect(ctxFor(own, ctx)).toBeUndefined()
   expect(ctxFor([...own, { text: 'Review', state: 'done', mate: 'c_2' }], ctx)).toBe(ctx)
 })
+
+test('a waiting or failed step with sub-steps offers Answer or Retry once, on the step', async () => {
+  const nested: PlanItem[] = [{ text: 'Turn vibrancy on', state: 'running', steps: [{ text: 'Add the crate', state: 'done' }, { text: 'Apply it', state: 'running' }] }]
+  for (const [phase, word] of [['asking', 'Answer'], ['failed', 'Retry']] as const) {
+    await show(<TaskList tasks={tasksOf(nested, phase)} onAnswer={() => {}} onRetry={() => {}} />)
+    expect([...host.querySelectorAll('.task-act')].map((b) => b.textContent)).toEqual([word])
+    expect(rows()).toEqual([
+      [phase === 'asking' ? 'ask' : 'failed', 'Turn vibrancy on', word],
+      ['done', 'Add the crate', null],
+      [phase === 'asking' ? 'ask' : 'failed', 'Apply it', null],
+    ])
+    await hide()
+  }
+})

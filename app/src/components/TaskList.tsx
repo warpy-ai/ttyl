@@ -136,10 +136,11 @@ interface Actions {
   onRetry?(): void
 }
 
-function Side({ task, now, actions }: { task: Task; now: number; actions: Actions }) {
+function Side({ task, now, actions, sub }: { task: Task; now: number; actions: Actions; sub?: boolean }) {
   if (task.state === 'running') return task.since ? <span className="task-side">{clock((now - task.since) / 1000)}</span> : null
   if (task.state === 'done') return task.seconds != null && task.seconds >= 1 ? <span className="task-side">{clock(task.seconds)}</span> : null
-  if (task.state !== 'ask' && task.state !== 'failed') return null
+  // A sub-step waits or fails with its step, which carries the one Answer or Retry.
+  if ((task.state !== 'ask' && task.state !== 'failed') || sub) return null
   const word = task.state === 'ask' ? t('Answer') : t('Retry')
   const act = task.state === 'ask' ? actions.onAnswer : actions.onRetry
   return act ? (
@@ -167,7 +168,7 @@ function Row({ task, now, actions, sub }: { task: Task; now: number; actions: Ac
           <span>{task.mate.name ?? `#${task.mate.number}`}</span>
         </span>
       )}
-      <Side task={task} now={now} actions={actions} />
+      <Side task={task} now={now} actions={actions} sub={sub} />
     </li>
   )
 }
