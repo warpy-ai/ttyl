@@ -600,4 +600,13 @@ async fn a_settled_page_and_a_returning_viewer_still_get_frames() {
         .await
         .unwrap();
     next_of(&mut rx, "frame", |f| f["w"] == 390).await;
+    browsers
+        .input(1, view::ViewIn::Size { w: 900, h: 600 })
+        .await
+        .unwrap();
+    browsers
+        .input(1, view::ViewIn::Width { phone: false })
+        .await
+        .unwrap();
+    next_of(&mut rx, "frame", |f| f["w"] == 900 && f["h"] == 600).await;
 }

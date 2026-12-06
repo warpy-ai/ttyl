@@ -8,11 +8,15 @@
 //   width). A short last row leaves its gaps on the right, where the box
 //   above stretches down to fill them: with 3 boxes, a and b share the
 //   top row, c sits under a and b runs the full height.
+// - The shared browser panel takes the first column alone, three times as
+//   wide as the rest together; the boxes stack beside it, two rows to a
+//   column before a new column opens.
 // - Opening or closing a box reflows the grid. Sizes the person dragged
 //   survive while every box stays in its column; otherwise they reset.
 // - Dropping a box onto another swaps their places.
 // - Dragging the edge between two neighbours moves the split.
 
+import { browserTileOf } from './browser.ts'
 import type { Appearance } from './theme.ts'
 
 export interface Rect {
@@ -119,15 +123,18 @@ export class Tiling {
 
   /** Lays the boxes out in the balanced grid for their count. */
   private reflow(): void {
-    const n = this.order.length
-    const count = n ? Math.min(Math.ceil(Math.sqrt(n)), this.limit) : 0
+    const wide = this.limit > 1 && this.order.length > 1 ? this.order.find((id) => browserTileOf(id) != null) : undefined
+    const rest = this.order.filter((id) => id !== wide)
+    const n = rest.length
+    const count = n ? Math.min(Math.ceil(Math.sqrt(wide ? n / 2 : n)), this.limit - (wide ? 1 : 0)) : 0
     const next: string[][] = Array.from({ length: count }, () => [])
-    this.order.forEach((id, i) => next[i % count].push(id))
+    rest.forEach((id, i) => next[i % count].push(id))
+    if (wide) next.unshift([wide])
     const was = new Map<string, number>()
     this.cols.forEach((c, ci) => c.cells.forEach((x) => was.set(x.id, ci)))
-    const stays = this.cols.length === count && next.every((ids, ci) => ids.every((id) => (was.get(id) ?? ci) === ci))
+    const stays = this.cols.length === next.length && next.every((ids, ci) => ids.every((id) => (was.get(id) ?? ci) === ci))
     if (!stays) {
-      this.cols = next.map((ids) => ({ weight: 1, cells: ids.map((id) => ({ id, weight: 1 })) }))
+      this.cols = next.map((ids, ci) => ({ weight: wide && ci === 0 ? 3 * count : 1, cells: ids.map((id) => ({ id, weight: 1 })) }))
       this.generation++
       return
     }

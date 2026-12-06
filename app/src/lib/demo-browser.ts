@@ -3,6 +3,7 @@
 // ttyld sends its screencast (lib/browser.ts).
 
 import type { BrowserIn, BrowserOut, BrowserPage } from './browser.ts'
+import type { MateView } from './types.ts'
 
 type Sink = (m: BrowserOut | null) => void
 
@@ -54,9 +55,11 @@ function landing(w: number, h: number): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${parts.join('')}</svg>`
 }
 
-export function createDemoBrowser() {
+/** `mates`: the mates testing the page, each with a tab of its own on it. */
+export function createDemoBrowser(mates: () => MateView[]) {
   const sinks = new Map<number, Set<Sink>>()
   const pages = new Map<number, BrowserPage>()
+  const sizes = new Map<number, [number, number]>()
   const pageOf = (ws: number): BrowserPage =>
     pages.get(ws) ??
     pages.set(ws, {
@@ -66,12 +69,12 @@ export function createDemoBrowser() {
       back: true,
       forward: false,
       phone: false,
-      tabs: [{ id: 't1', title: 'ttyl, every agent in one window', url: 'http://localhost:4321/', owner: '#2 eng' }],
+      tabs: mates().map((m, i) => ({ id: `t${i + 1}`, title: 'ttyl, every agent in one window', url: 'http://localhost:4321/', owner: `#${m.number} ${m.name}`, owner_id: m.id })),
     }).get(ws)!
   const emit = (ws: number, m: BrowserOut) => sinks.get(ws)?.forEach((s) => s(m))
   const frame = (ws: number): BrowserOut => {
     const p = pageOf(ws)
-    const [w, h] = p.phone ? [390, 844] : [1280, 800]
+    const [w, h] = p.phone ? [390, 844] : (sizes.get(ws) ?? [1280, 800])
     return { kind: 'frame', tab: p.tab, data: btoa(landing(w, h)), w, h, sx: 0, sy: 0, mime: 'image/svg+xml' }
   }
   const both = (ws: number) => (emit(ws, { kind: 'page', ...pageOf(ws) }), emit(ws, frame(ws)))
@@ -84,6 +87,7 @@ export function createDemoBrowser() {
     },
     send(ws: number, msg: BrowserIn) {
       const p = pageOf(ws)
+      if (msg.kind === 'size') return void (sizes.set(ws, [msg.w, msg.h]), p.phone || emit(ws, frame(ws)))
       if (msg.kind === 'width') pages.set(ws, { ...p, phone: msg.phone })
       else if (msg.kind === 'open') pages.set(ws, { ...p, url: /^[a-z]+:/.test(msg.url) ? msg.url : `http://${msg.url}`, back: true })
       else if (msg.kind !== 'go') return

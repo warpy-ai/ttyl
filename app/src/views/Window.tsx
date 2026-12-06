@@ -72,9 +72,15 @@ export function Window({ shell, sheet }: Props) {
     if (ids.length === 1 && !s.open.has(ids[0]!)) void bridge.openBox(ids[0]!, { focus: false })
   }, [target])
   // The demo's `?browser`: the shared browser panel beside the mates.
+  const demoBrowser = useRef(shell.demo && new URLSearchParams(location.search).has('browser'))
   useEffect(() => {
-    if (shell.demo && new URLSearchParams(location.search).has('browser')) void bridge.openBox(browserTile(s.workspace), { focus: false })
-  }, [])
+    const beside = ['eng', 'review'].flatMap((name) => mates.current.filter((x) => x.name === name))
+    if (!demoBrowser.current || beside.length < 2) return
+    demoBrowser.current = false
+    void bridge.openBox(browserTile(s.workspace), { focus: true }).then(async () => {
+      for (const m of beside) await bridge.openBox(m.id, { focus: false })
+    })
+  }, [state.mates])
   // The shell (menu bar, a notification, ⌥Space) asked to show something.
   useEffect(() => shell.onShow(stage.show), [shell, stage])
   // A sheet takes the keyboard from the input bar under it, unless a field in it already took it.
@@ -303,7 +309,7 @@ export function Window({ shell, sheet }: Props) {
                 />
               </>
             ) : (
-              <BrowserPanel bridge={bridge} n={browserWs!} ringed={ringed === id} />
+              <BrowserPanel bridge={bridge} n={browserWs!} ringed={ringed === id} mates={state.mates} />
             )}
           </div>
         )

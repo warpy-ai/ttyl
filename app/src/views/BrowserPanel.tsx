@@ -6,8 +6,11 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { addressParts, fit, mouseButton, NO_PAGE, toPage, type BrowserFrame, type BrowserIn, type BrowserPage } from '../lib/browser.ts'
+import { addressParts, fit, mouseButton, NO_PAGE, TOOLS, toPage, type Tool, type BrowserFrame, type BrowserIn, type BrowserPage } from '../lib/browser.ts'
 import { t } from '../lib/i18n/index.ts'
+import { Tile } from '../components/Tile.tsx'
+import { label } from '../lib/store.ts'
+import type { MateView } from '../lib/types.ts'
 import { modDown, pageModifiers as modifiers, pageTakes } from '../lib/keys.ts'
 import './browser.css'
 
@@ -15,6 +18,30 @@ interface Props {
   bridge: Bridge
   n: number
   ringed: boolean
+  /** Every mate, for the ones on this page: their tiles and colours. */
+  mates: MateView[]
+}
+
+/** What a tool does: its label and the line under the comments that says how to use it. */
+function toolText(id: Tool): { label: string; hint: string } {
+  switch (id) {
+    case 'select':
+      return { label: t('Select'), hint: t('Select: click anything on the page to pick it. Mates use the same tools.') }
+    case 'hand':
+      return { label: t('Hand'), hint: t('Hand: drag to move around the page without picking anything.') }
+    case 'comment':
+      return { label: t('Comment'), hint: t('Comment: click anything on the page to start a thread here.') }
+    case 'pencil':
+      return { label: t('Pencil'), hint: t('Pencil: draw over the page. Your marks show in white, each mate in its own colour.') }
+    case 'shapes':
+      return { label: t('Shapes'), hint: t('Shapes: drop a box, a circle or an arrow over the page.') }
+    case 'text':
+      return { label: t('Text'), hint: t('Text: click to type a label on the page.') }
+    case 'notes':
+      return { label: t('Notes'), hint: t('Notes: stick a note on the page for the mates.') }
+    case 'artboard':
+      return { label: t('Artboard'), hint: t('Artboard: frame part of the page so a mate can work on just that.') }
+  }
 }
 
 /** The page's frames and state, live while the panel is open. */
@@ -34,8 +61,10 @@ function useBrowserView(bridge: Bridge, n: number, onFrame: (f: BrowserFrame) =>
   return { page, live, send: (msg: BrowserIn) => bridge.browserSend(n, msg) }
 }
 
-export function BrowserPanel({ bridge, n, ringed }: Props) {
+export function BrowserPanel({ bridge, n, ringed, mates }: Props) {
   const img = useRef<HTMLImageElement>(null)
+  const [tool, setTool] = useState<Tool>('select')
+  const drag = useRef<{ x: number; y: number } | null>(null)
   const area = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 1280, h: 800 })
   const [box, setBox] = useState({ w: 0, h: 0 })
@@ -57,6 +86,11 @@ export function BrowserPanel({ bridge, n, ringed }: Props) {
     return () => ro.disconnect()
   }, [])
   const view = fit(size.w, size.h, box.w, box.h)
+  useEffect(() => {
+    if (!box.w || !box.h || page.tab == null) return
+    const id = setTimeout(() => send({ kind: 'size', w: Math.round(box.w), h: Math.round(box.h) }), 150)
+    return () => clearTimeout(id)
+  }, [box.w, box.h, page.tab])
 
   /** A pointer event's spot on the page, in its CSS pixels. */
   const at = (e: { clientX: number; clientY: number }) => {
@@ -84,6 +118,8 @@ export function BrowserPanel({ bridge, n, ringed }: Props) {
   })
 
   const has = page.tab != null
+  const ownerIds = [...new Set(page.tabs.flatMap((x) => (x.owner_id ? [x.owner_id] : [])))]
+  const here = ownerIds.flatMap((id) => mates.filter((m) => m.id === id))
   const { host, rest } = addressParts(page.url)
   return (
     <div className={`box glass pane browser-pane${ringed ? ' focused' : ''}`}>
@@ -93,6 +129,17 @@ export function BrowserPanel({ bridge, n, ringed }: Props) {
         </span>
         <span className="title">{t('browser')}</span>
         <span className="browser-sub">{page.title || (has ? addressParts(page.url).host : t('No page open'))}</span>
+        <span className="browser-who">
+          <span className="browser-faces" aria-hidden>
+            <span className="browser-you">{t('You').slice(0, 1)}</span>
+            {here.map((m) => (
+              <span key={m.id} className="browser-face" style={{ ['--size' as string]: '20px' }}>
+                <Tile mate={m} emoji={false} />
+              </span>
+            ))}
+          </span>
+          {[t('You'), ...here.map(label)].join(', ')}
+        </span>
       </div>
       <div className="browser-bar">
         <button className="browser-nav" aria-label={t('Back')} disabled={!page.back} onClick={() => send({ kind: 'go', to: 'back' })}>
@@ -135,12 +182,25 @@ export function BrowserPanel({ bridge, n, ringed }: Props) {
             </button>
           )}
         </label>
+        <div className="browser-width" role="group" aria-label={t('Page width')}>
+          <button aria-label={t('Desktop width')} aria-pressed={!page.phone} className={page.phone ? '' : 'on'} disabled={!has} onClick={() => send({ kind: 'width', phone: false })}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <rect x="3" y="4" width="18" height="12" rx="2" />
+              <path d="M8 20h8" />
+            </svg>
+          </button>
+          <button aria-label={t('Phone width')} aria-pressed={!!page.phone} className={page.phone ? 'on' : ''} disabled={!has} onClick={() => send({ kind: 'width', phone: true })}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <rect x="7" y="3" width="10" height="18" rx="2.5" />
+            </svg>
+          </button>
+        </div>
       </div>
       <div className="browser-body">
         <div className="browser-page" ref={area}>
           <img
             ref={img}
-            className="browser-frame"
+            className={`browser-frame tool-${tool}`}
             alt={page.title ?? ''}
             draggable={false}
             tabIndex={0}
@@ -148,17 +208,29 @@ export function BrowserPanel({ bridge, n, ringed }: Props) {
             onMouseDown={(e) => {
               e.preventDefault()
               e.currentTarget.focus()
+              if (tool === 'hand') return void (drag.current = { x: e.clientX, y: e.clientY })
+              if (tool !== 'select') return
               const p = at(e)
               held.current = mouseButton(e.button)
               send({ kind: 'mouse', action: 'down', ...p, button: held.current, clicks: e.detail || 1, modifiers: modifiers(e) })
             }}
             onMouseUp={(e) => {
+              drag.current = null
+              if (tool !== 'select') return
               flushMove()
               const p = at(e)
               send({ kind: 'mouse', action: 'up', ...p, button: mouseButton(e.button), clicks: e.detail || 1, modifiers: modifiers(e) })
               held.current = 'none'
             }}
             onMouseMove={(e) => {
+              const d = drag.current
+              if (d) {
+                const p = at(e)
+                send({ kind: 'wheel', x: p.x, y: p.y, dx: (d.x - e.clientX) / view.scale, dy: (d.y - e.clientY) / view.scale })
+                drag.current = { x: e.clientX, y: e.clientY }
+                return
+              }
+              if (tool !== 'select') return
               const p = at(e)
               if (!pendingMove.current) requestAnimationFrame(flushMove)
               pendingMove.current = { ...p, m: modifiers(e) }
@@ -188,6 +260,21 @@ export function BrowserPanel({ bridge, n, ringed }: Props) {
               <div className="dim">{t('Type an address above, or ask a mate to open a page. You and the mates see the same page.')}</div>
             </div>
           )}
+          <div role="toolbar" aria-label={t('Tools')} className="browser-tools">
+            {TOOLS.map((x) => {
+              const { label: name } = toolText(x.id)
+              return (
+                <button key={x.id} aria-label={name} title={name} aria-pressed={tool === x.id} className={tool === x.id ? 'on' : ''} onClick={() => setTool(x.id)}>
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <path d={x.d} />
+                  </svg>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+        <div className="browser-side">
+          <p className="browser-hint">{toolText(tool).hint}</p>
         </div>
       </div>
     </div>

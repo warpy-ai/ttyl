@@ -23,6 +23,10 @@ pub(super) struct Shown {
     casting: Option<String>,
     /// The latest frame, for a viewer that joins between frames.
     frame: Option<Arc<str>>,
+    /// The panel's page area, in CSS pixels: a desktop-width tab fills it.
+    size: Option<(u32, u32)>,
+    /// The session last fitted to `size`.
+    fitted: Option<String>,
 }
 
 /// What the panel sends: page moves, and the person's input on the page,
@@ -45,6 +49,11 @@ pub enum ViewIn {
     /// Phone or desktop width for the shown tab.
     Width {
         phone: bool,
+    },
+    /// The panel's page area changed size.
+    Size {
+        w: u32,
+        h: u32,
     },
     Mouse {
         action: MouseAction,
@@ -180,6 +189,7 @@ impl Browser {
                 v.tab = tabs.list.last().map(|t| t.id.clone());
             }
         }
+        self.fit().await;
         self.recast().await;
         if self.out.receiver_count() > 0 {
             let msg = self.page_msg().await;
@@ -190,6 +200,33 @@ impl Browser {
     pub(super) fn spawn_changed(self: &Arc<Self>) {
         let b = self.clone();
         tokio::spawn(async move { b.changed().await });
+    }
+
+    /// Sizes a desktop-width shown tab to the panel, once per tab and size.
+    async fn fit(&self) {
+        let Some(s) = self.shown().filter(|s| !s.phone) else {
+            return;
+        };
+        let size = {
+            let mut v = self.view.lock().unwrap();
+            let Some(size) = v.size.filter(|_| v.fitted.as_ref() != Some(&s.session)) else {
+                return;
+            };
+            v.fitted = Some(s.session.clone());
+            size
+        };
+        let _ = self.metrics(&s.session, size, false).await;
+    }
+
+    async fn metrics(&self, session: &str, (w, h): (u32, u32), phone: bool) -> Result<(), String> {
+        self.cdp
+            .call(
+                Some(session),
+                "Emulation.setDeviceMetricsOverride",
+                json!({ "width": w, "height": h, "deviceScaleFactor": 1, "mobile": phone }),
+            )
+            .await
+            .map(drop)
     }
 
     /// Screencasts the shown tab while anyone watches, and nothing otherwise.
@@ -231,15 +268,16 @@ impl Browser {
     }
 
     /// The panel's page message: the shown tab's page and history, and
-    /// every tab with its owner (`null` for the person's own).
+    /// every tab with its owner's label and id (`null` for the person's own).
     pub(super) async fn page_msg(&self) -> String {
         let shown_id = self.view.lock().unwrap().tab.clone();
-        let list: Vec<(String, String, Option<String>, bool)> = {
+        let list: Vec<(String, String, Option<(String, String)>, bool)> = {
             let tabs = self.tabs.lock().unwrap();
             tabs.list
                 .iter()
                 .map(|t| {
-                    let owner = (t.owner != PERSON).then(|| t.owner_label.clone());
+                    let owner =
+                        (t.owner != PERSON).then(|| (t.owner.clone(), t.owner_label.clone()));
                     (t.id.clone(), t.target.clone(), owner, t.phone)
                 })
                 .collect()
@@ -256,7 +294,8 @@ impl Browser {
                 page["url"] = url.clone().into();
                 page["phone"] = phone.into();
             }
-            tabs.push(json!({ "id": id, "title": title, "url": url, "owner": owner }));
+            let (owner_id, owner) = owner.unzip();
+            tabs.push(json!({ "id": id, "title": title, "url": url, "owner": owner, "owner_id": owner_id }));
         }
         page["tabs"] = tabs.into();
         if let Some(s) = self.shown() {
@@ -298,14 +337,16 @@ impl Browser {
                 if phone == shown.phone {
                     return Ok(());
                 }
-                let (w, h) = if phone { PHONE } else { VIEWPORT };
-                self.cdp
-                    .call(
-                        s,
-                        "Emulation.setDeviceMetricsOverride",
-                        json!({ "width": w, "height": h, "deviceScaleFactor": 1, "mobile": phone }),
-                    )
-                    .await?;
+                let size = {
+                    let mut v = self.view.lock().unwrap();
+                    v.fitted = (!phone).then(|| shown.session.clone());
+                    if phone {
+                        PHONE
+                    } else {
+                        v.size.unwrap_or(VIEWPORT)
+                    }
+                };
+                self.metrics(&shown.session, size, phone).await?;
                 if let Some(t) = self
                     .tabs
                     .lock()
@@ -317,6 +358,15 @@ impl Browser {
                     t.phone = phone;
                 }
                 self.changed().await;
+            }
+            ViewIn::Size { w, h } => {
+                let size = (w.clamp(320, MAX_FRAME), h.clamp(240, MAX_FRAME));
+                {
+                    let mut v = self.view.lock().unwrap();
+                    v.size = Some(size);
+                    v.fitted = None;
+                }
+                self.fit().await;
             }
             ViewIn::Mouse {
                 action,

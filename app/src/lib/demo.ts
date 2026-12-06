@@ -199,7 +199,7 @@ export function createDemoBridge(): Shell {
   let shown = new Set<string>()
   const mates = new Map<string, MateView>()
   const demoTerms = createDemoTerms((ev) => events.emit(ev))
-  const demoBrowser = createDemoBrowser()
+  const demoBrowser = createDemoBrowser(() => [...mates.values()].filter((m) => m.name === 'eng' || m.name === 'review'))
   const messages = new Map<string, MessageView[]>()
   /**
    * Each mate's sessions, newest first (docs/PROJECTS.md, "Session"): /clear

@@ -1,6 +1,6 @@
 /* ---- the shared browser panel (views/BrowserPanel.tsx) ---------------- */
 
-.browser-pane { --browser-well: color-mix(in srgb, var(--solid) 55%, black); }
+.browser-pane { --mate: #ececee; --browser-well: color-mix(in srgb, var(--solid) 55%, black); }
 .browser-head { min-height: 48px; height: auto; gap: 10px; padding: 0 16px; font-size: 13px; }
 .browser-head .title { font-size: 15px; font-weight: 600; }
 .browser-globe {
@@ -35,3 +35,39 @@
 }
 .browser-empty .head { color: var(--text); font-weight: 600; }
 .browser-empty .dim { max-width: 320px; }
+
+.browser-who { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--text-dim); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.browser-faces { display: flex; flex: none; }
+.browser-faces > * + * { margin-left: -7px; }
+.browser-face { display: flex; --under: var(--solid); }
+.browser-face .mate-tile { --size: 20px; }
+.browser-you {
+  width: 20px; height: 20px; display: grid; place-items: center; border-radius: 999px; background: #ececee; color: #121316;
+  font-size: 10px; font-weight: 700;
+}
+
+.browser-width { flex: none; display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--browser-well); }
+.browser-width button {
+  all: unset; width: 30px; height: 28px; display: grid; place-items: center; border-radius: 999px; color: var(--text-dim);
+}
+.browser-width button.on { background: var(--fill, #2c2d33); color: var(--text); }
+.browser-width button:disabled { opacity: 0.5; }
+
+.browser-body { flex-wrap: wrap; }
+.browser-tools {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 2px; padding: 4px; border-radius: 999px;
+  background: var(--solid); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), 0 8px 24px rgba(0, 0, 0, 0.4); z-index: 3;
+}
+.browser-tools button {
+  all: unset; width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 999px; color: var(--text-dim);
+}
+.browser-tools button:hover:not(.on) { color: var(--text); }
+.browser-tools button.on { background: #ececee; color: #121316; }
+
+.browser-side { flex: 1 1 300px; min-width: 0; max-width: 380px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.5; }
+.browser-hint { margin: auto 0 0; padding: 10px 12px; color: var(--text-dim); }
+
+.browser-frame.tool-hand { cursor: grab; }
+.browser-frame.tool-hand:active { cursor: grabbing; }
+.browser-frame.tool-comment, .browser-frame.tool-notes, .browser-frame.tool-text { cursor: crosshair; }
+.browser-frame.tool-pencil, .browser-frame.tool-shapes, .browser-frame.tool-artboard { cursor: crosshair; }
