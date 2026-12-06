@@ -1680,7 +1680,14 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // in an empty one a new mate starts.
   const routes = open.some((c) => !c.parent && inRoster(c, workspace))
   const callers = open.filter((c) => !c.parent && inRoster(c, workspace))
-  const chips = r.mode || (call && !r.targets.length) ? [{ kind: 'call' } as const] : shown.length ? shown : [routes ? ({ kind: 'auto' } as const) : ({ kind: 'new', name: '' } as const)]
+  // In a call its mode chip leads, then whoever a name picks out.
+  const chips = call
+    ? [{ kind: 'call' } as const, ...(r.mode ? [] : shown)]
+    : r.mode
+      ? [{ kind: 'call' } as const]
+      : shown.length
+        ? shown
+        : [routes ? ({ kind: 'auto' } as const) : ({ kind: 'new', name: '' } as const)]
   const one = r.targets.length === 1 && r.targets[0]!.kind === 'mate' ? open.find((c) => c.id === (r.targets[0] as { id: string }).id) : undefined
   const first = r.targets[0]
   const wsOnly = r.targets.length === 1 && first?.kind === 'workspace' ? first : null
