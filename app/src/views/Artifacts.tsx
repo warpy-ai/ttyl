@@ -1,15 +1,26 @@
-// Manage's Artifacts tab (docs/ARTIFACTS-PHASE-2.md, B8): every artifact
-// across mates, newest first, to find one again, open it or delete it.
-// Archiving a mate keeps its artifacts, so this is how you get back to one.
+// Settings → Artifacts (docs/ARTIFACTS-PHASE-2.md, B8): every artifact
+// across mates, newest first, as cards to find one again, open it or delete
+// it. Archiving a mate keeps its artifacts, so this is how you get back to one.
 
 import { useEffect, useMemo, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { mergeArtifact, openAt } from '../lib/artifacts.ts'
 import { ago, label, useArtifactComments } from '../lib/store.ts'
 import { isOpen } from '../lib/docEdit.ts'
-import type { ArtifactComment, ArtifactView, ArchivedMate, MateView, WorkspaceView } from '../lib/types.ts'
-import { ArtifactGlyph, ArtifactTab } from '../components/ArtifactTab.tsx'
+import type { ArtifactComment, ArtifactKind, ArtifactView, ArchivedMate, MateView, WorkspaceView } from '../lib/types.ts'
+import { ArtifactTab } from '../components/ArtifactTab.tsx'
+import { Glyph, tintVar } from '../lib/glyphs.tsx'
+import { Card, Menu, Page, Row } from '../components/SettingsKit.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
+
+const KINDS: Record<ArtifactKind, string> = {
+  doc: t('Doc'),
+  code: t('Code'),
+  table: t('Table'),
+  image: t('Image'),
+  page: t('Page'),
+  diagram: t('Diagram'),
+}
 
 /** What the list shows: one workspace or all of them, and the words a title or file name must hold. */
 export interface ArtifactFilter {
@@ -94,77 +105,86 @@ export function ArtifactsTab({ bridge }: { bridge: Bridge }) {
   if (viewing) return <Viewer bridge={bridge} artifact={viewing} who={mateName(viewing.mate_id)} comments={comments.get(viewing.id)} onBack={() => setViewing(null)} />
 
   return (
-    <div className="manage-body artifacts">
-      <div className="artifacts-filter">
+    <Page title={t('Artifacts')}>
+      <div className="set-art-bar">
         <input
-          className="apps-search"
+          className="set-search set-find"
           type="search"
           value={filter.query}
           onChange={(e) => setFilter((f) => ({ ...f, query: e.target.value }))}
-          placeholder={t('Search artifacts')}
+          placeholder={t('Search artifacts by title')}
           aria-label={t('Search artifacts by title')}
           spellCheck={false}
         />
-        <select
-          value={filter.workspace ?? ''}
-          onChange={(e) => setFilter((f) => ({ ...f, workspace: e.target.value ? Number(e.target.value) : null }))}
-          aria-label={t('Workspace')}
-        >
-          <option value="">{t('All workspaces')}</option>
-          {workspaces.map((w) => (
-            <option key={w.n} value={w.n}>
-              {wsName(w.n)}
-            </option>
-          ))}
-        </select>
+        <span className="set-art-ws">
+          <Menu
+            value={String(filter.workspace ?? '')}
+            label={t('Workspace')}
+            options={[{ value: '', label: t('All workspaces') }, ...workspaces.map((w) => ({ value: String(w.n), label: wsName(w.n) }))]}
+            onChange={(v) => setFilter((f) => ({ ...f, workspace: v ? Number(v) : null }))}
+          />
+        </span>
       </div>
-      {error && <div className="manage-error">{error}</div>}
+      {error && <p className="set-error">{error}</p>}
       {all && all.size === 0 && (
-        <div className="empty">
-          <p>{t('No artifacts yet.')}</p>
-          <p className="dim">
-            {t('When a mate publishes a page, a document or a diagram, it lands here too. Archiving the mate keeps it.')}
-          </p>
-        </div>
+        <Card>
+          <Row
+            title={t('No artifacts yet.')}
+            hint={t('When a mate publishes a page, a document or a diagram, it lands here too. Archiving the mate keeps it.')}
+          />
+        </Card>
       )}
-      {all && all.size > 0 && rows.length === 0 && <p className="dim empty">{t('No artifacts match.')}</p>}
-      <ul className="routines">
-        {rows.map((a) => {
-          const notes = comments.get(a.id)?.filter(isOpen).length ?? 0
-          return (
-            <li key={a.id}>
-              <button className="main" onClick={() => show(a)} title={open.has(a.mate_id) ? t('Open it beside the chat') : t('Show it here')}>
-                <div className="line1">
-                  <ArtifactGlyph kind={a.kind} />
-                  <span className="who">{a.title}</span>
-                  <span className="chip">v{a.latest}</span>
-                  {notes > 0 && <span className="chip">{tn(notes, '{n} open comment', '{n} open comments')}</span>}
-                </div>
-                <div className="line3 dim">
-                  {mateName(a.mate_id)} · {wsName(a.workspace_id)} · <span className="mono">{a.name}</span> · {ago(a.updated_at)}
-                </div>
-              </button>
-              <div className="row-actions">
-                {confirm === a.id ? (
-                  <>
-                    <button className="btn" onClick={() => setConfirm(null)}>
-                      {t('Cancel')}
+      {all && all.size > 0 && rows.length === 0 && (
+        <Card>
+          <Row hint={t('No artifacts match.')} />
+        </Card>
+      )}
+      {rows.length > 0 && (
+        <ul className="set-art-grid">
+          {rows.map((a) => {
+            const notes = comments.get(a.id)?.filter(isOpen).length ?? 0
+            const m = open.get(a.mate_id)
+            return (
+              <li key={a.id} className={`set-art-card${confirm === a.id ? ' confirming' : ''}`}>
+                <button type="button" className="set-art-open" onClick={() => show(a)} title={`${a.name} · v${a.latest} · ${ago(a.updated_at)}`}>
+                  <span className="set-art-well" aria-hidden>
+                    <span />
+                    <span />
+                  </span>
+                  <span className="set-art-title">{a.title}</span>
+                  <span className="dim set-art-meta">
+                    <span className="mate-tile" style={{ '--t': m ? tintVar(m.slot) : 'var(--text-dim)' } as React.CSSProperties} aria-hidden>
+                      {m && <Glyph slot={m.slot} />}
+                    </span>
+                    <span>
+                      {mateName(a.mate_id)} · {wsName(a.workspace_id)} · {KINDS[a.kind]}
+                    </span>
+                  </span>
+                </button>
+                {notes > 0 && <span className="set-art-notes">{tn(notes, '{n} open comment', '{n} open comments')}</span>}
+                <span className="set-art-acts">
+                  {confirm === a.id ? (
+                    <>
+                      <button type="button" className="btn small" onClick={() => setConfirm(null)}>
+                        {t('Cancel')}
+                      </button>
+                      <button type="button" className="btn small danger" autoFocus onClick={() => void remove(a)}>
+                        {t('Delete')}
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" className="btn small" title={t('Deletes every version')} onClick={() => setConfirm(a.id)}>
+                      {t('Delete…')}
                     </button>
-                    <button className="btn danger" autoFocus onClick={() => void remove(a)}>
-                      {t('Delete')}
-                    </button>
-                  </>
-                ) : (
-                  <button className="btn" title={t('Deletes every version')} onClick={() => setConfirm(a.id)}>
-                    {t('Delete…')}
-                  </button>
-                )}
-              </div>
-            </li>
-          )
-        })}
-      </ul>
-    </div>
+                  )}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <p className="dim">{t('Open one beside the chat, or show it here. Deleting an artifact deletes every version.')}</p>
+    </Page>
   )
 }
 
@@ -184,17 +204,20 @@ function Viewer({
 }) {
   const [tab, setTab] = useState(() => openAt(artifact.latest))
   return (
-    <div className="manage-body artifact-viewer">
-      <div className="artifacts-filter">
-        <button className="btn" onClick={onBack}>
-          {t('Back')}
-        </button>
-        <span className="who">{artifact.title}</span>
-        <span className="dim">{who}</span>
-      </div>
-      <div className="artifact-viewer-body">
-        <ArtifactTab bridge={bridge} id={artifact.id} view={artifact} tab={tab} onTab={setTab} comments={comments} />
-      </div>
+    <div className="set-art-viewer">
+      <Page
+        title={artifact.title}
+        actions={
+          <button type="button" className="btn" onClick={onBack}>
+            {t('Back')}
+          </button>
+        }
+      >
+        <p className="set-intro">{who}</p>
+        <div className="set-card set-art-body">
+          <ArtifactTab bridge={bridge} id={artifact.id} view={artifact} tab={tab} onTab={setTab} comments={comments} />
+        </div>
+      </Page>
     </div>
   )
 }
