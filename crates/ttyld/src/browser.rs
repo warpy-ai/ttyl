@@ -140,10 +140,9 @@ impl Browsers {
         let out = b.run(caller, call).await;
         let open_failed = opening.is_some() && out.is_err();
         drop(opening);
-        if (closing || open_failed) && b.is_empty() {
-            self.stop(ws, &b).await;
+        if !((closing || open_failed) && b.is_empty() && self.stop(ws, &b).await) {
+            b.changed().await;
         }
-        b.changed().await;
         out
     }
 
@@ -174,17 +173,17 @@ impl Browsers {
         Ok(guard)
     }
 
-    async fn stop(&self, ws: u32, b: &Arc<Browser>) {
+    /// Stops `b` if it has no tabs left; true when it did.
+    async fn stop(&self, ws: u32, b: &Arc<Browser>) -> bool {
         let mut running = self.running.lock().await;
-        if !b.is_empty() {
-            return;
+        if !b.is_empty() || !running.get(&ws).is_some_and(|r| Arc::ptr_eq(r, b)) {
+            return false;
         }
-        if running.get(&ws).is_some_and(|r| Arc::ptr_eq(r, b)) {
-            running.remove(&ws);
-            b.kill();
-            let _ = b.out.send(view::EMPTY.into());
-            tracing::info!(ws, "browser stopped: no tabs left");
-        }
+        running.remove(&ws);
+        b.kill();
+        let _ = b.out.send(view::EMPTY.into());
+        tracing::info!(ws, "browser stopped: no tabs left");
+        true
     }
 }
 

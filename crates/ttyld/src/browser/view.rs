@@ -568,9 +568,12 @@ pub(super) fn typed_url(s: &str) -> String {
     if check_url(s).is_ok() {
         return s.to_owned();
     }
-    let local = ["localhost", "127.", "0.0.0.0", "[::1]"]
-        .iter()
-        .any(|p| s.starts_with(p));
+    let host = s.split(['/', '?', '#']).next().unwrap_or_default();
+    let local = host == "localhost"
+        || host.starts_with("localhost:")
+        || ["127.", "0.0.0.0", "[::1]"]
+            .iter()
+            .any(|p| host.starts_with(p));
     format!("{}://{s}", if local { "http" } else { "https" })
 }
 

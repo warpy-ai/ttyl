@@ -373,6 +373,11 @@ fn typed_urls_get_a_scheme() {
         "http://127.0.0.1:3000/a"
     );
     assert_eq!(view::typed_url("example.com"), "https://example.com");
+    assert_eq!(view::typed_url("localhost/a"), "http://localhost/a");
+    assert_eq!(
+        view::typed_url("localhost.example.com"),
+        "https://localhost.example.com"
+    );
     assert_eq!(view::typed_url("https://x.dev/"), "https://x.dev/");
 }
 
@@ -1058,4 +1063,35 @@ async fn a_crashed_browser_empties_the_panel() {
     let b = browsers.running(1).await.unwrap();
     let _ = b.child.lock().unwrap().as_mut().unwrap().start_kill();
     next_of(&mut rx, "page", |p| p["tab"].is_null()).await;
+}
+
+/// Closing the last tab tells a watching panel once that no page is open.
+#[tokio::test(flavor = "multi_thread")]
+async fn closing_the_last_tab_empties_the_panel_once() {
+    let data = tempfile::tempdir().unwrap();
+    if std::env::var_os("CI").is_some() || find::chromium(data.path()).is_err() {
+        eprintln!("skipped: no Chromium browser here");
+        return;
+    }
+    let browsers = Browsers::new(data.path());
+    let mate = Caller {
+        id: "m1".into(),
+        label: "#1 ui".into(),
+    };
+    browsers
+        .call(1, &mate, BrowserCall::Open { url: "about:blank".into() })
+        .await
+        .unwrap();
+    let (_, mut rx) = browsers.watch(1).await;
+    browsers
+        .call(1, &mate, BrowserCall::Close { tab: None })
+        .await
+        .unwrap();
+    next_of(&mut rx, "page", |p| p["tab"].is_null()).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let mut more = Vec::new();
+    while let Ok(m) = rx.try_recv() {
+        more.push(m);
+    }
+    assert!(more.is_empty(), "{more:?}");
 }
