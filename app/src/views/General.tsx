@@ -14,8 +14,13 @@ const GROUPS = (Object.keys(SCOPES) as Scope[])
 export function General({ bridge }: { bridge: Bridge }) {
   const [choice, setChoice] = useState<LanguageChoice>(languageChoice())
   const [atLogin, setAtLogin] = useState(false)
+  const [loginError, setLoginError] = useState<string | null>(null)
   useEffect(() => {
-    bridge.openAtLogin().then(setAtLogin, () => {})
+    let live = true
+    bridge.openAtLogin().then((on) => live && setAtLogin(on), () => {})
+    return () => {
+      live = false
+    }
   }, [bridge])
   const system = LOCALES.find((l) => l.tag === systemLocale())?.name ?? 'English'
   return (
@@ -54,7 +59,11 @@ export function General({ bridge }: { bridge: Bridge }) {
               onChange={(e) => {
                 const on = e.target.checked
                 setAtLogin(on)
-                bridge.setOpenAtLogin(on).catch(() => setAtLogin(!on))
+                setLoginError(null)
+                bridge.setOpenAtLogin(on).catch((err) => {
+                  setAtLogin(!on)
+                  setLoginError(t('Couldn’t switch it: {error}', { error: String((err as Error).message ?? err) }))
+                })
               }}
               aria-label={t('Open ttyl at login')}
             />
@@ -62,6 +71,7 @@ export function General({ bridge }: { bridge: Bridge }) {
           </label>
         </div>
         <small className="dim">{t('ttyld starts at login either way, so mates and routines keep running.')}</small>
+        {loginError && <div className="manage-error">{loginError}</div>}
       </section>
       <NewDefaults bridge={bridge} />
       <section className="shortcuts">

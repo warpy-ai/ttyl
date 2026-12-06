@@ -68,6 +68,7 @@ describe('New routine…', () => {
     expect(workspacePicker()).toBeNull()
     expect(mateField().value).toBe('pm')
     expect(mateField().readOnly).toBe(true)
+    expect(mateField().hasAttribute('list')).toBe(false)
 
     await type(host.querySelector('textarea')!, 'Draft the roadmap.')
     await act(async () => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
@@ -82,6 +83,7 @@ describe('New routine…', () => {
     expect(workspacePicker()).toBeNull()
     expect(mateField().value).toBe('')
     expect(mateField().readOnly).toBe(false)
+    expect(mateField().hasAttribute('list')).toBe(true)
     expect(suggested()).toEqual(['pm', 'eng'])
   })
 

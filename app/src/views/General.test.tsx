@@ -22,14 +22,15 @@ describe('the General settings page', () => {
   let root: Root
   const languages: string[] = []
   let atLogin = false
+  let loginRefusal: string | null = null
   const agent = (id: string, installed = true): AgentView => ({ id, label: id, maker: '', installed, effort: false, models: [] })
-  const agents = [agent('claude'), agent('codex'), agent('cursor'), agent('gemini', false)]
-  let saved: Defaults = { agent: 'claude', permission_mode: 'ask', clone_folder: null }
+  let agents: AgentView[] = []
+  let saved: Defaults
   const bridge = {
     setLanguage: async (c: string) => void languages.push(c),
     openUrl: async () => {},
     openAtLogin: async () => atLogin,
-    setOpenAtLogin: async (on: boolean) => void (atLogin = on),
+    setOpenAtLogin: (on: boolean) => (loginRefusal ? Promise.reject(loginRefusal) : Promise.resolve(void (atLogin = on))),
     pickFolder: async () => '/Users/me/code',
     api: async (method: string, path: string, body?: Defaults) => {
       if (path === '/v1/agents') return agents
@@ -44,6 +45,9 @@ describe('the General settings page', () => {
     root = createRoot(host)
     languages.length = 0
     atLogin = false
+    loginRefusal = null
+    agents = [agent('claude'), agent('codex'), agent('cursor'), agent('gemini', false)]
+    saved = { agent: 'claude', permission_mode: 'ask', clone_folder: null }
   })
   afterEach(async () => {
     await act(async () => root.unmount())
@@ -93,10 +97,21 @@ describe('the General settings page', () => {
     expect(atLogin).toBe(false)
   })
 
+  test('when the OS refuses the login switch, it flips back and says why', async () => {
+    loginRefusal = 'Operation not permitted'
+    await show('mac')
+    const box = host.querySelector<HTMLInputElement>('input[aria-label="Open ttyl at login"]')!
+    await act(async () => box.click())
+    expect(box.checked).toBe(false)
+    expect(host.querySelector('.manage-error')!.textContent).toBe('Couldn’t switch it: Operation not permitted')
+  })
+
+  const agentOptions = () => [...host.querySelector<HTMLSelectElement>('select[aria-label="Agent for new mates"]')!.options].map((o) => o.value)
+
   test('new mates start on an agent this Mac has: Claude, Codex or an ACP agent', async () => {
     await show('mac')
     const select = host.querySelector<HTMLSelectElement>('select[aria-label="Agent for new mates"]')!
-    expect([...select.options].map((o) => o.value)).toEqual(['claude', 'codex', 'cursor'])
+    expect(agentOptions()).toEqual(['claude', 'codex', 'cursor'])
     await act(async () => {
       select.value = 'cursor'
       select.dispatchEvent(new Event('change', { bubbles: true }))
@@ -104,16 +119,37 @@ describe('the General settings page', () => {
     expect(saved).toEqual({ agent: 'cursor', permission_mode: 'ask', clone_folder: null })
   })
 
+  test.each([
+    ['claude', ['claude', 'codex', 'cursor']],
+    ['gemini', ['claude', 'codex', 'cursor', 'gemini']],
+  ])('the default agent shows once, installed or not (%s)', async (on, shown) => {
+    agents = [agent('claude', false), agent('codex'), agent('cursor'), agent('gemini', false)]
+    saved = { ...saved, agent: on }
+    await show('mac')
+    expect(agentOptions()).toEqual(shown)
+  })
+
+  const button = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('.new-defaults button')].find((b) => b.textContent === text)
+
   test('the permissions and the clone folder for new work save to ttyld', async () => {
     await show('mac')
     const plan = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Permissions for new mates"] button')].find((b) => b.textContent === 'Plan only')!
     await act(async () => plan.click())
     expect(saved.permission_mode).toBe('plan')
     expect(host.querySelector('.new-defaults')!.textContent).toContain('~/ttyl/repos')
-    const choose = [...host.querySelectorAll<HTMLButtonElement>('.new-defaults button')].find((b) => b.textContent === 'Choose…')!
-    await act(async () => choose.click())
+    expect(button('Reset')).toBeUndefined()
+    await act(async () => button('Choose…')!.click())
     expect(saved.clone_folder).toBe('/Users/me/code')
     expect(host.querySelector('.new-defaults')!.textContent).toContain('~/code')
+  })
+
+  test('Reset clones into ~/ttyl/repos again', async () => {
+    saved = { ...saved, clone_folder: '/Users/me/code' }
+    await show('mac')
+    await act(async () => button('Reset')!.click())
+    expect(saved.clone_folder).toBeNull()
+    expect(host.querySelector('.new-defaults')!.textContent).toContain('~/ttyl/repos')
+    expect(button('Reset')).toBeUndefined()
   })
 
   test('About no longer has the language picker', async () => {

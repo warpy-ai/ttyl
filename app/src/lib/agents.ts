@@ -51,8 +51,8 @@ export const useAgents = (): AgentView[] => useSyncExternalStore(subscribe, () =
 
 export const agentView = (id: string): AgentView | undefined => agents.find((a) => a.id === id)
 
-/** The agents to offer: what this Mac has, and Claude always. */
-export const offeredAgents = (list: AgentView[] = agents): AgentView[] => list.filter((a) => a.installed || a.id === 'claude')
+/** The agents to offer, each once: what this Mac has, Claude always, and `current` even when it is gone. */
+export const offeredAgents = (list: AgentView[] = agents, current?: string): AgentView[] => list.filter((a) => a.installed || a.id === 'claude' || a.id === current)
 
 /** ttyld's own labels and hints in the page's language; an agent's own words stay as it said them. */
 const BUILT_IN: Record<string, string> = {

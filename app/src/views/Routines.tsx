@@ -246,6 +246,7 @@ export function RoutineForm({
   const open = openMate(mates, mate, workspace)
   const suggestions = mateNames(mates, workspace)
   const listId = `routine-mates-${workspace}`
+  const mateFixed = !routine && !!initialMate
 
   const [hh, mm] = time.split(':').map(Number) as [number, number]
   const preset: Preset =
@@ -308,17 +309,19 @@ export function RoutineForm({
             value={mate}
             onChange={(e) => setMate(e.target.value.toLowerCase())}
             placeholder={suggestions[0] ?? 'morning-brief'}
-            list={listId}
+            list={mateFixed ? undefined : listId}
             maxLength={16}
-            readOnly={!routine && !!initialMate}
+            readOnly={mateFixed}
             autoFocus={!routine && !initialMate}
             required
           />
-          <datalist id={listId}>
-            {suggestions.map((n) => (
-              <option key={n} value={n} />
-            ))}
-          </datalist>
+          {!mateFixed && (
+            <datalist id={listId}>
+              {suggestions.map((n) => (
+                <option key={n} value={n} />
+              ))}
+            </datalist>
+          )}
         </div>
         <small className="dim">
           {open ? t('Runs in @{mate}, open in this workspace.', { mate: open.name! }) : t("Runs in the mate with this name in this workspace, and starts it if it isn't open.")}
@@ -401,7 +404,7 @@ export function RoutineForm({
           value={prompt}
           maxLength={PROMPT_MAX}
           // "New routine…" from a mate fills it in, so the prompt is what's left.
-          autoFocus={!routine && !!initialMate}
+          autoFocus={mateFixed}
           onChange={(e) => setPrompt(e.target.value)}
           placeholder={t("Summarise my inbox and today's calendar. Lead with anything that needs me.")}
           required

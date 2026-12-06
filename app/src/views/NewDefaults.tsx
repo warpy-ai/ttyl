@@ -25,14 +25,13 @@ export function NewDefaults({ bridge }: { bridge: Bridge }) {
     setError(null)
     saveDefaults(bridge, { ...d, ...patch }).catch((e) => setError(String((e as Error).message ?? e)))
   }
-  const offered = [...offeredAgents(agents), ...agents.filter((a) => a.id === d.agent && !a.installed)]
   return (
     <section className="new-defaults">
       <h3>{t('New mates and workspaces')}</h3>
       <div className="voice-row">
         <span className="dim">{t('Agent')}</span>
         <select value={d.agent} aria-label={t('Agent for new mates')} onChange={(e) => save({ agent: e.target.value })}>
-          {offered.map((a) => (
+          {offeredAgents(agents, d.agent).map((a) => (
             <option key={a.id} value={a.id}>
               {a.label}
             </option>
@@ -70,6 +69,11 @@ export function NewDefaults({ bridge }: { bridge: Bridge }) {
         >
           {t('Choose…')}
         </button>
+        {d.clone_folder != null && (
+          <button type="button" className="btn small" onClick={() => save({ clone_folder: null })}>
+            {t('Reset')}
+          </button>
+        )}
       </div>
       <small className="dim">
         {t('Each mate changes its own agent and permissions in the input bar. GitHub repositories for a new workspace are cloned into the folder, as <folder>/<owner>/<name>.')}

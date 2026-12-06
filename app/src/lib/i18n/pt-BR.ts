@@ -29,6 +29,7 @@ const ptBR: Record<string, string> = {
   'Agent for new mates': 'Agente dos parças novos',
   'Permissions for new mates': 'Permissões dos parças novos',
   'Clone into': 'Clonar em',
+  'Reset': 'Redefinir',
   'Each mate changes its own agent and permissions in the input bar. GitHub repositories for a new workspace are cloned into the folder, as <folder>/<owner>/<name>.': 'Cada parça muda o próprio agente e as permissões na barra. Os repositórios do GitHub de um workspace novo são clonados na pasta, como <pasta>/<dono>/<nome>.',
   // views/Artifacts.tsx
   'Search artifacts': 'Buscar artefatos',
