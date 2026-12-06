@@ -295,6 +295,7 @@ impl<A: Api> Server<A> {
                         .and_then(Value::as_bool)
                         .unwrap_or(false),
                     idempotency_key: None,
+                    tone: None,
                 };
                 let r: SendResult = serde_json::from_value(
                     self.api

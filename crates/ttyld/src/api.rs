@@ -58,6 +58,20 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces/{n}/roster", post(invite))
         .route("/v1/workspaces/{n}/roster/{mate}", delete(uninvite))
         .route("/v1/workspaces/{n}/memory", get(project_memory))
+        .route(
+            "/v1/workspaces/{n}/call",
+            get(get_call).post(start_call).delete(end_call),
+        )
+        .route(
+            "/v1/workspaces/{n}/call/marks/{id}",
+            put(put_call_mark).delete(delete_call_mark),
+        )
+        .route("/v1/workspaces/{n}/call/lines/{id}", put(put_call_line))
+        .route(
+            "/v1/workspaces/{n}/call/feeds/{feed}",
+            put(put_call_feed).delete(delete_call_feed),
+        )
+        .route("/v1/workspaces/{n}/call/frames", post(call_frames))
         .route("/v1/workspaces/{n}/memory-pass", post(consolidate_now))
         .route("/v1/memory-passes/{id}", post(answer_memory_pass))
         .route("/v1/sessions/settled", get(settled_sessions))
@@ -689,6 +703,73 @@ async fn project_memory(
     Path(n): Path<u32>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.project_memory(n)?))
+}
+
+/// Workspace `n`'s call (core/call.rs).
+async fn get_call(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.get_call(n)?))
+}
+
+async fn start_call(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.start_call(n)?))
+}
+
+async fn end_call(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.end_call(n)?))
+}
+
+async fn put_call_mark(
+    State(core): State<Arc<Core>>,
+    Path((n, id)): Path<(u32, String)>,
+    Json(shape): Json<ttyl_api::api::CallShape>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.put_call_mark(n, &id, shape)?))
+}
+
+async fn delete_call_mark(
+    State(core): State<Arc<Core>>,
+    Path((n, id)): Path<(u32, String)>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.delete_call_mark(n, &id)?))
+}
+
+async fn put_call_line(
+    State(core): State<Arc<Core>>,
+    Path((n, id)): Path<(u32, String)>,
+    Json(line): Json<ttyl_api::api::CallLineIn>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.put_call_line(n, &id, line)?))
+}
+
+async fn put_call_feed(
+    State(core): State<Arc<Core>>,
+    Path((n, feed)): Path<(u32, ttyl_api::api::CallFeed)>,
+    Json(frame): Json<ttyl_api::api::CallFrameIn>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.put_call_feed(n, feed, frame)?))
+}
+
+async fn delete_call_feed(
+    State(core): State<Arc<Core>>,
+    Path((n, feed)): Path<(u32, ttyl_api::api::CallFeed)>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.delete_call_feed(n, feed)?))
+}
+
+async fn call_frames(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.call_frames(n)?))
 }
 
 /// Runs a consolidation pass of a workspace's memory now

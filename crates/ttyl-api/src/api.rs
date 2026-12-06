@@ -546,6 +546,18 @@ pub struct SendMessage {
     /// returns the first response instead of delivering a duplicate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idempotency_key: Option<String>,
+    /// The tone of the call it was sent in. Each mate's agent reads it
+    /// ahead of the text; the owner's message keeps only what they wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
+}
+
+/// A call's tone for the messages sent in it (`@unhinged`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tone {
+    /// The mates roast the owner while they answer.
+    Unhinged,
 }
 
 /// The fixed rule a client ran to address a message
@@ -2259,6 +2271,126 @@ pub enum StreamEvent {
     Scan {
         scan: ScanView,
     },
+    /// A workspace's call changed: a mark, a pointer, a feed, or where its
+    /// transcript is saved. Frames never ride on the stream.
+    Call {
+        call: CallView,
+    },
+}
+
+/// A workspace's call (`@call`, views/Call.tsx in the app): its
+/// whiteboard, where mates point, what the owner shares, and where its
+/// transcript is saved. ttyld keeps it while the call is on; the board
+/// stays for the next call until ttyld restarts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CallView {
+    pub workspace: u32,
+    /// When this call started (Unix ms).
+    pub started_at: i64,
+    pub marks: Vec<CallMark>,
+    pub pointers: Vec<CallPointer>,
+    /// What the owner is sharing right now, which the mates can see.
+    pub feeds: Vec<CallFeed>,
+    /// The transcript's file in the project's folder, once it has a line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved: Option<String>,
+}
+
+/// A place on the whiteboard or the shared screen, as fractions (0 to 1)
+/// of its width and height.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct CallPt {
+    pub x: f32,
+    pub y: f32,
+}
+
+/// One thing on the whiteboard.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CallMark {
+    pub id: String,
+    /// The mate that put it there; `None` for the owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    #[serde(flatten)]
+    pub shape: CallShape,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CallShape {
+    Stroke {
+        points: Vec<CallPt>,
+    },
+    Arrow {
+        from: CallPt,
+        to: CallPt,
+    },
+    Note {
+        at: CallPt,
+        text: String,
+        /// What the note is about, like a file; without one the note
+        /// carries its writer's name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+    },
+}
+
+/// Where a mate is pointing, until it points somewhere else or the call
+/// ends.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CallPointer {
+    pub mate_id: String,
+    pub on: CallSurface,
+    pub at: CallPt,
+    /// What it points at, like `line 214`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// When it pointed (Unix ms).
+    pub since: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallSurface {
+    Board,
+    Screen,
+}
+
+/// A live picture the owner shares with the call's mates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallFeed {
+    Screen,
+    Camera,
+}
+
+/// `PUT /v1/workspaces/{n}/call/lines/{id}`: a transcript line, new or
+/// grown.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CallLineIn {
+    /// The mate that said it; `None` for the owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mate_id: Option<String>,
+    pub text: String,
+}
+
+/// `PUT /v1/workspaces/{n}/call/feeds/{feed}`: the feed's latest frame,
+/// sized down by the app.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CallFrameIn {
+    pub jpeg_b64: String,
+    pub width: u32,
+    pub height: u32,
+    /// What it shows, like `a window`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// `POST /v1/workspaces/{n}/call/frames`: each feed's latest frame saved
+/// as a file, to attach to a message.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CallFrames {
+    pub paths: Vec<String>,
 }
 
 /// Reaching this Mac's ttyld from a phone over Tailscale
