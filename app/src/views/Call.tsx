@@ -231,12 +231,12 @@ export function Call({ bridge, mates, workspace, name, mode = 'call', style }: P
             <div className="call-strips">
               <div className={`call-strip${youTalk ? ' talking' : ''}`} data-seat="you">
                 {cam ? <Camera stream={cam} /> : <You initial={initial} size={28} />}
-                {t('You')}
+                <span className="call-strip-name">{t('You')}</span>
               </div>
               {mates.map((c) => (
                 <div key={c.id} className={`call-strip${talker?.kind === 'mate' && talker.id === c.id ? ' talking' : ''}`} data-seat={c.id}>
                   <Tile mate={c} emoji={false} />
-                  {c.name ?? label(c)}
+                  <span className="call-strip-name">{c.name ?? label(c)}</span>
                 </div>
               ))}
             </div>

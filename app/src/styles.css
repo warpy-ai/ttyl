@@ -2545,7 +2545,8 @@ body { background: var(--window-bg); }
 .call-ask > div { min-width: 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .call-review { height: 30px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--ask); color: #1a1200; font-weight: 600; }
 .call-seats[hidden] { display: none; }
-.call-strips { flex: none; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.call-strips { flex: none; display: flex; gap: 6px; justify-content: center; }
+.call-strip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .call-strip {
   --under: var(--window-bg); flex: 1 1 90px; min-width: 0; max-width: 150px; height: 64px; display: flex; align-items: center; justify-content: center; gap: 8px;
   border-radius: 10px; background: var(--window-bg); font-size: 12px; font-weight: 600;
@@ -2559,7 +2560,7 @@ body { background: var(--window-bg); }
 .call-seat.camera .call-who, .call-seat.camera .call-say { z-index: 1; text-shadow: 0 0 4px rgba(0, 0, 0, 0.8); }
 /* The whiteboard (components/CallBoard.tsx). */
 .call-board {
-  flex: 1 1 0; min-height: 380px; position: relative; border-radius: 10px; overflow: hidden; outline: none; touch-action: none;
+  flex: 1 1 0; min-height: 160px; position: relative; border-radius: 10px; overflow: hidden; outline: none; touch-action: none;
   background-color: var(--window-bg); background-image: radial-gradient(var(--fill) 1px, transparent 1px); background-size: 24px 24px;
 }
 .call-board.tool-draw, .call-board.tool-arrow, .call-board.tool-note { cursor: crosshair; }
@@ -2588,7 +2589,7 @@ body { background: var(--window-bg); }
 .call-board-tools .call-ctl { width: 32px; height: 32px; }
 .call-board-hint { position: absolute; left: 0; right: 0; bottom: 16px; margin: 0; text-align: center; font-size: 12px; color: var(--text-dim); pointer-events: none; }
 /* The screen you share. */
-.call-screen { flex: 1 1 0; min-height: 380px; position: relative; display: flex; flex-direction: column; border-radius: 10px; background: var(--window-bg); box-shadow: inset 0 0 0 1.5px var(--text); overflow: hidden; }
+.call-screen { flex: 1 1 0; min-height: 160px; position: relative; display: flex; flex-direction: column; border-radius: 10px; background: var(--window-bg); box-shadow: inset 0 0 0 1.5px var(--text); overflow: hidden; }
 .call-screen-bar { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 14px; font-size: 13px; }
 .call-screen-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--text); }
 .call-screen-bar button { margin-left: auto; height: 26px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--fill); color: var(--text); font-weight: 500; }

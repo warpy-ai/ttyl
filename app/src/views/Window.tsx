@@ -46,6 +46,16 @@ const MARGIN = 8
 /** The Inbox column's width (Mod+B). */
 const INBOX_W = 248
 
+/**
+ * The call's place: the boxes' columns, from the title bar down to just
+ * above the input bar at its live height. Unlike the boxes, the call ends
+ * at the bar: its dock and strips sit at the bottom, where a taller bar
+ * (the call's rail, a sent line, more lines) would cover them.
+ */
+export function callPlace(area: Rect, barH: number): React.CSSProperties {
+  return { left: area.x, top: area.y, width: area.w, bottom: BAR_BOTTOM + Math.max(barH, BAR_REST) + BAR_GAP }
+}
+
 interface Props {
   shell: Shell
   /** The sheet to open with (the browser demo's `?sheet=`). */
@@ -112,8 +122,8 @@ export function Window({ shell, sheet }: Props) {
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
-  // The bar's live height only bounds the menus over it (`--bar-room`), so
-  // they never run under the title bar; the boxes keep BAR_REST.
+  // The bar's live height bounds the menus over it (`--bar-room`), so they
+  // never run under the title bar, and the call above it; the boxes keep BAR_REST.
   const barRef = useRef<HTMLDivElement>(null)
   const [barH, setBarH] = useState(BAR_REST)
   useEffect(() => {
@@ -247,7 +257,7 @@ export function Window({ shell, sheet }: Props) {
           workspace={s.workspace}
           mode={s.call}
           name={wsList.get(s.workspace)?.name || t('workspace {n}', { n: s.workspace })}
-          style={{ left: area.x, top: area.y, width: area.w, height: area.h }}
+          style={callPlace(area, barH)}
         />
       )}
       {here.length === 0 && !s.call && (
