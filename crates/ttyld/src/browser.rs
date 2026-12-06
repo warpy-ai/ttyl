@@ -264,7 +264,13 @@ struct Browser {
     last_used: AtomicU64,
     out: Out,
     view: Mutex<view::Shown>,
+    /// Held while the screencast starts or stops, so two changes can't
+    /// interleave their CDP calls.
+    casting: tokio::sync::Mutex<()>,
     store: std::sync::OnceLock<marks::Store>,
+    /// Screencast frames Chromium sent, watched or not.
+    #[cfg(test)]
+    frames: AtomicU64,
 }
 
 impl Browser {
@@ -331,7 +337,10 @@ impl Browser {
             last_used: AtomicU64::new(now_ms() as u64),
             out,
             view: Mutex::default(),
+            casting: tokio::sync::Mutex::default(),
             store: std::sync::OnceLock::new(),
+            #[cfg(test)]
+            frames: AtomicU64::new(0),
         });
         listen(Arc::downgrade(&b), erx);
         b.cdp

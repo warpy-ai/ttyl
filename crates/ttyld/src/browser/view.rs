@@ -278,22 +278,31 @@ impl Browser {
             )
             .await?;
         // A resized page that doesn't repaint sends no frame; casting anew sends one.
-        let casting = {
-            let mut v = self.view.lock().unwrap();
-            (v.casting.as_deref() == Some(session)).then(|| v.casting.take())
-        };
-        if casting.is_some() {
-            let _ = self
-                .cdp
-                .call(Some(session), "Page.stopScreencast", json!({}))
-                .await;
-            self.recast().await;
-        }
+        self.cast(Some(session)).await;
         Ok(())
     }
 
     /// Screencasts the shown tab while anyone watches, and nothing otherwise.
     async fn recast(&self) {
+        self.cast(None).await;
+    }
+
+    /// [`Self::recast`], first stopping `restart` if it is casting, so it
+    /// starts over. One runs at a time.
+    async fn cast(&self, restart: Option<&str>) {
+        let _one = self.casting.lock().await;
+        if let Some(session) = restart {
+            let was = {
+                let mut v = self.view.lock().unwrap();
+                (v.casting.as_deref() == Some(session)).then(|| v.casting.take())
+            };
+            if was.is_some() {
+                let _ = self
+                    .cdp
+                    .call(Some(session), "Page.stopScreencast", json!({}))
+                    .await;
+            }
+        }
         let want = (self.out.receiver_count() > 0)
             .then(|| self.shown().map(|s| s.session))
             .flatten();
@@ -569,12 +578,9 @@ pub(super) fn typed_url(s: &str) -> String {
 pub(super) fn on_event(b: &Arc<Browser>, e: &Event) -> bool {
     match e.method.as_str() {
         "Page.screencastFrame" => {
+            #[cfg(test)]
+            b.frames.fetch_add(1, Ordering::Relaxed);
             let p = &e.params;
-            b.cdp.notify(
-                e.session.as_deref(),
-                "Page.screencastFrameAck",
-                json!({ "sessionId": p.get("sessionId") }),
-            );
             let tab = {
                 let tabs = b.tabs.lock().unwrap();
                 tabs.list
@@ -583,9 +589,17 @@ pub(super) fn on_event(b: &Arc<Browser>, e: &Event) -> bool {
                     .map(|t| t.id.clone())
             };
             let mut v = b.view.lock().unwrap();
+            // A cast nobody wants (a stop that lost a race with a start) ends here.
             if v.casting.is_none() || v.casting != e.session {
+                b.cdp
+                    .notify(e.session.as_deref(), "Page.stopScreencast", json!({}));
                 return true;
             }
+            b.cdp.notify(
+                e.session.as_deref(),
+                "Page.screencastFrameAck",
+                json!({ "sessionId": p.get("sessionId") }),
+            );
             let m = &p["metadata"];
             let frame: Arc<str> = json!({
                 "kind": "frame",

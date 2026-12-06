@@ -966,3 +966,71 @@ async fn a_browser_opens_at_the_panels_size() {
     let seen = browsers.call(1, &eng, size).await.unwrap().text;
     assert_eq!(seen.split_whitespace().collect::<String>(), "[900,600]");
 }
+
+/// A page that repaints every frame, so a running screencast never pauses.
+const SPINNING: &str = "data:text/html,<body><div id=d>0</div><script>\
+                        (function f(){d.textContent=Math.random();requestAnimationFrame(f)})()</script>";
+
+/// Chromium's screencast frames over `ms`.
+async fn frames_over(b: &Browser, ms: u64) -> u64 {
+    let start = b.frames.load(Ordering::Relaxed);
+    tokio::time::sleep(Duration::from_millis(ms)).await;
+    b.frames.load(Ordering::Relaxed) - start
+}
+
+/// Viewers that come and go at once leave nothing casting once the last
+/// one left, and a cast nobody asked for stops at its next frame.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_casts_once_every_viewer_left() {
+    let data = tempfile::tempdir().unwrap();
+    if std::env::var_os("CI").is_some() || find::chromium(data.path()).is_err() {
+        eprintln!("skipped: no Chromium browser here");
+        return;
+    }
+    let browsers = Arc::new(Browsers::new(data.path()));
+    let mate = Caller {
+        id: "m1".into(),
+        label: "#1 ui".into(),
+    };
+    for _ in 0..2 {
+        browsers
+            .call(1, &mate, BrowserCall::Open { url: SPINNING.into() })
+            .await
+            .unwrap();
+    }
+    let b = browsers.running(1).await.unwrap();
+    let viewers: Vec<_> = (0..40)
+        .map(|i| {
+            let browsers = browsers.clone();
+            tokio::spawn(async move {
+                let (_, rx) = browsers.watch(1).await;
+                if i % 2 == 0 {
+                    let tab = if i % 4 == 0 { "t1" } else { "t2" };
+                    let show = view::ViewIn::Show { tab: tab.into() };
+                    let _ = browsers.input(1, show).await;
+                }
+                drop(rx);
+                browsers.unwatch(1).await;
+            })
+        })
+        .collect();
+    for v in viewers {
+        v.await.unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(frames_over(&b, 1000).await, 0, "casting with no viewer");
+
+    // The state a lost race leaves: Chromium casting what ttyld thinks
+    // nobody casts.
+    let shown = b.shown().unwrap().session;
+    b.cdp
+        .call(
+            Some(&shown),
+            "Page.startScreencast",
+            json!({ "format": "jpeg", "everyNthFrame": 1 }),
+        )
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(frames_over(&b, 1000).await, 0, "an unasked cast kept going");
+}
