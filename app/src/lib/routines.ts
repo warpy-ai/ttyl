@@ -1,8 +1,7 @@
 // Routines by workspace (docs/ROUTINES.md): every routine belongs to one
-// workspace and runs in the mate with its name there. Older ttyld builds
-// leave `workspace` out of a routine; those count where ttyld's migration
-// will put them. The pure parts are tested; `useRoutines` shares one live
-// list across every box and panel that shows routines.
+// workspace and runs in the mate with its name there. The pure parts are
+// tested; `useRoutines` shares one live list across every box and panel
+// that shows routines.
 
 import { useEffect, useState } from 'react'
 import type { Shell } from './bridge.ts'
@@ -12,31 +11,17 @@ import type { MateView, RoutineView } from './types.ts'
 
 type Named = Pick<MateView, 'number' | 'name' | 'workspace' | 'parent'>
 
-/**
- * The workspace a routine belongs to: its own, or for an unscoped one, the
- * workspace of the lowest-numbered open mate with its name, else 1 (the
- * migration in docs/ROUTINES.md).
- */
-export function routineWorkspace(r: Pick<RoutineView, 'mate' | 'workspace'>, mates: readonly Named[]): number {
-  if (r.workspace != null) return r.workspace
-  const named = mates.filter((m) => !m.parent && m.name === r.mate).sort((a, b) => a.number - b.number)[0]
-  return named?.workspace ?? 1
-}
-
 /** Mate `m`'s enabled routines: its name, in its workspace. */
-export function routinesOf(list: readonly RoutineView[], m: Named, mates: readonly Named[]): RoutineView[] {
+export function routinesOf(list: readonly RoutineView[], m: Named): RoutineView[] {
   if (!m.name || m.parent) return []
   const ws = m.workspace ?? 1
-  return list.filter((r) => r.enabled && r.mate === m.name && routineWorkspace(r, mates) === ws)
+  return list.filter((r) => r.enabled && r.mate === m.name && r.workspace === ws)
 }
 
 /** Routines grouped by workspace, lowest first; each group by mate, then by when it was made. */
-export function byWorkspace(list: readonly RoutineView[], mates: readonly Named[]): [number, RoutineView[]][] {
+export function byWorkspace(list: readonly RoutineView[]): [number, RoutineView[]][] {
   const groups = new Map<number, RoutineView[]>()
-  for (const r of list) {
-    const n = routineWorkspace(r, mates)
-    groups.set(n, [...(groups.get(n) ?? []), r])
-  }
+  for (const r of list) groups.set(r.workspace, [...(groups.get(r.workspace) ?? []), r])
   return [...groups.entries()]
     .sort(([a], [b]) => a - b)
     .map(([n, rs]) => [n, [...rs].sort((a, b) => a.mate.localeCompare(b.mate) || a.created_at - b.created_at)])

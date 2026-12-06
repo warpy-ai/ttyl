@@ -68,6 +68,8 @@ export interface PaletteHooks {
   makeLead(mate: MateView, n: number): void
   /** The mate's box with its role line open to edit. */
   setRole(mate: MateView): void
+  /** Its workspace's routine form, for it. */
+  newRoutine(mate: MateView): void
   /** Takes the bar's last routed message back into the field (docs/PROJECTS-PHASE-4.md, 4.5). */
   undoRoute(): void
   /** Sends it to a mate you pick instead. */
@@ -99,6 +101,8 @@ export const MATE_ENTRIES: Entry<[MateView]>[] = [
   { id: 'memory', when: () => true, label: (name) => t("Open {name}'s memory", { name }), hint: () => t('its own memory folder, in Finder'), run: (h, m) => h.openMemory({ mate: m.id }) },
   { id: 'journal', when: () => true, label: (name) => t("Open {name}'s journal", { name }), hint: () => t('one line per session it wrapped up'), run: (h, m) => h.journal(m) },
   { id: 'role', when: () => true, label: (name) => t("Set {name}'s role…", { name }), hint: () => t('a line on what it covers, under its name'), run: (h, m) => h.setRole(m) },
+  // Routines find their mate by name.
+  { id: 'routine', when: (m) => !!m.name, label: (name) => t('New routine for {name}…', { name }), hint: () => t('a prompt it gets on a schedule or on GitHub events'), run: (h, m) => h.newRoutine(m) },
 ]
 export const PROJECT_ENTRIES: Entry<[MateView, number, string | undefined]>[] = [
   { id: 'invite', when: canInvite, label: (name, project) => t('Invite {name} to {project}', { name, project }), hint: () => t("it works there with that project's folders and memory"), run: (h, m, n) => h.invite(m, n) },
@@ -107,12 +111,14 @@ export const PROJECT_ENTRIES: Entry<[MateView, number, string | undefined]>[] = 
   { id: 'lead', when: (m, n, lead) => inRoster(m, n) && m.id !== lead, label: (name, project) => t("Make {name} {project}'s lead", { name, project }), hint: () => t('it runs the weekly memory pass'), run: (h, m, n) => h.makeLead(m, n) },
 ]
 
-export const SETTINGS_TABS = ['workspaces', 'skills', 'routines', 'profiles', 'apps', 'look', 'voice', 'phone'] as const
+export const SETTINGS_TABS = ['general', 'workspaces', 'skills', 'routines', 'profiles', 'apps', 'look', 'voice', 'phone'] as const
 export type SettingsTab = (typeof SETTINGS_TABS)[number]
 
 /** A settings tab's name, as Manage shows it. */
 function tabLabel(tab: SettingsTab): string {
   switch (tab) {
+    case 'general':
+      return t('General')
     case 'workspaces':
       return t('Workspaces')
     case 'skills':

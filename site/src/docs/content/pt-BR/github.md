@@ -32,7 +32,7 @@ Um repositório escolhido do GitHub é clonado quando você salva o workspace, e
 ~/ttyl/repos/<owner>/<name>
 ```
 
-Se já estiver lá, é reaproveitado. O token chega ao git por variáveis de ambiente como um `http.extraheader`, então nunca é gravado na config do clone.
+Pra clonar em outro lugar, escolha uma pasta em **Ajustes › Geral**; os clones vão pra `<pasta>/<owner>/<name>`. Se já estiver lá, é reaproveitado. O token chega ao git por variáveis de ambiente como um `http.extraheader`, então nunca é gravado na config do clone.
 
 ## Pull requests nas janelas {#pull-requests-in-boxes}
 

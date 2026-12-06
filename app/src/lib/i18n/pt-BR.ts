@@ -4,6 +4,7 @@
 
 const ptBR: Record<string, string> = {
   // views/Manage.tsx
+  'General': 'Geral',
   'Workspaces': 'Workspaces',
   'Apps': 'Apps',
   'Skills': 'Skills',
@@ -14,6 +15,22 @@ const ptBR: Record<string, string> = {
   'About': 'Sobre',
   'Artifacts': 'Artefatos',
   'Settings': 'Ajustes',
+  'Running': 'Rodando',
+  'Not running': 'Parado',
+  // views/General.tsx
+  'Language': 'Idioma',
+  'Same as macOS ({language})': 'Igual ao macOS ({language})',
+  'Menus, notifications and new mates follow it. Mates always answer in the language you write to them in.': 'Menus, notificações e parças novos seguem essa escolha. Os parças sempre respondem no idioma em que você escreve.',
+  'Open ttyl at login': 'Abrir o ttyl junto com o login',
+  'ttyld starts at login either way, so mates and routines keep running.': 'O ttyld abre junto com o login de qualquer jeito, então parças e rotinas seguem rodando.',
+  'Keyboard shortcuts': 'Atalhos de teclado',
+  // views/NewDefaults.tsx
+  'New mates and workspaces': 'Parças e workspaces novos',
+  'Agent for new mates': 'Agente dos parças novos',
+  'Permissions for new mates': 'Permissões dos parças novos',
+  'Clone into': 'Clonar em',
+  'Reset': 'Redefinir',
+  'Each mate changes its own agent and permissions in the input bar. GitHub repositories for a new workspace are cloned into the folder, as <folder>/<owner>/<name>.': 'Cada parça muda o próprio agente e as permissões na barra. Os repositórios do GitHub de um workspace novo são clonados na pasta, como <pasta>/<dono>/<nome>.',
   // views/Artifacts.tsx
   'Search artifacts': 'Buscar artefatos',
   'Search artifacts by title': 'Buscar artefatos pelo título',
@@ -58,9 +75,11 @@ const ptBR: Record<string, string> = {
   "A routine sends a prompt to a mate in this workspace on a schedule, and starts the mate if it isn't open.": 'Uma rotina manda um prompt para um parça deste workspace num horário, e abre o parça se ele não estiver aberto.',
   // components/RoutineMark.tsx
   'Routines: {list}': 'Rotinas: {list}',
-  // views/Box.tsx, views/Workspaces.tsx: the mate menu
-  'Schedule…': 'Agendar…',
+  // views/Box.tsx, views/Workspaces.tsx, lib/palette.ts: a mate's or a workspace's menu
+  'New routine…': 'Nova rotina…',
+  'New routine for {name}…': 'Nova rotina para {name}…',
   'A prompt it gets on a schedule or on GitHub events': 'Um prompt que ele recebe num horário ou em eventos do GitHub',
+  'a prompt it gets on a schedule or on GitHub events': 'um prompt que ele recebe num horário ou em eventos do GitHub',
   'Name it first: routines find their mate by name': 'Dê um nome antes: rotinas acham o parça pelo nome',
   'When': 'Quando',
   'Day': 'Dia',
@@ -101,9 +120,6 @@ const ptBR: Record<string, string> = {
   // views/About.tsx, views/Phone.tsx
   'The activity line, streaming replies, web searches, the voice orb, code blocks, the team activity graph and the sidebars. © 2026 Swami Malode.': 'A linha de atividade, as respostas em streaming, as buscas na web, o orbe de voz, os blocos de código, o gráfico de atividade do time e as barras laterais. © 2026 Swami Malode.',
   'Talk to you later. A team of mates on your Mac.': 'Talk to you later. Um time de parças no seu Mac.',
-  'Language': 'Idioma',
-  'Same as macOS ({language})': 'Igual ao macOS ({language})',
-  'Menus, notifications and new mates follow it. Mates always answer in the language you write to them in.': 'Menus, notificações e parças novos seguem essa escolha. Os parças sempre respondem no idioma em que você escreve.',
   'Credits': 'Créditos',
   'just now': 'agora há pouco',
   '{n} min ago': 'há {n} min',
@@ -902,7 +918,7 @@ const ptBR: Record<string, string> = {
   'Each mate in its own git worktree': 'Cada parça na própria worktree git',
   'Off: mates edit your directories directly': 'Desligado: os parças editam seus diretórios direto',
   'Mates work right here: their sessions start in this directory and edit it directly.': 'Os parças trabalham aqui mesmo: as sessões começam neste diretório e o editam direto.',
-  'Other repositories or folders the mates work in beside the first, for work that spans them. GitHub ones are cloned to ~/ttyl/repos first. A folder of repositories or a .code-workspace file brings in several at once.': 'Outros repositórios ou pastas em que os parças trabalham além do primeiro, para trabalhos que passam por todos. Os do GitHub são clonados em ~/ttyl/repos antes. Uma pasta de repositórios ou um arquivo .code-workspace traz vários de uma vez.',
+  'Other repositories or folders the mates work in beside the first, for work that spans them. GitHub ones are cloned first, into the folder set in Settings › General. A folder of repositories or a .code-workspace file brings in several at once.': 'Outros repositórios ou pastas em que os parças trabalham além do primeiro, para trabalhos que passam por todos. Os do GitHub são clonados antes, na pasta definida em Ajustes › Geral. Uma pasta de repositórios ou um arquivo .code-workspace traz vários de uma vez.',
   'Off: mates edit your directories directly. On: each mate gets its own worktree of every repository, so mates never step on each other or on your checkout. The coding team turns this on.': 'Desligado: os parças editam seus diretórios direto. Ligado: cada parça ganha a própria worktree de cada repositório, então ninguém pisa no pé de ninguém nem no seu checkout. O time de código liga isso.',
   'Sign in with GitHub to search your repositories': 'Entre com o GitHub pra buscar seus repositórios',
   'Add a .code-workspace file…': 'Adicionar um arquivo .code-workspace…',
@@ -1263,7 +1279,6 @@ const ptBR: Record<string, string> = {
   // A turn's plan (components/TaskList.tsx)
   'Tasks': 'Tarefas',
   'To do': 'A fazer',
-  'Running': 'Rodando',
   'Skipped': 'Pulada',
   // A turn's folded groups (lib/steps.ts)
   'Running 1 command': 'Rodando 1 comando',

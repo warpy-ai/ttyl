@@ -23,6 +23,7 @@ use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
+use tauri_plugin_autostart::ManagerExt;
 use ttyl_api::i18n::tr;
 
 pub use daemon::Daemon;
@@ -60,6 +61,11 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name("ai.warpy.ttyl")
+                .build(),
+        )
         .register_asynchronous_uri_scheme_protocol(artifact_scheme::SCHEME, artifact_scheme::handle)
         .manage(Arc::new(artifact_scheme::Nonces::default()))
         .menu(|app| menus::app_menu(app, &[]))
@@ -105,6 +111,8 @@ pub fn run() {
             alerts::alert_set_prefs,
             alerts::alert_test,
             language::set_language,
+            open_at_login,
+            set_open_at_login,
             setup::setup_status,
             setup::setup_tailscale,
             setup::setup_run,
@@ -151,6 +159,19 @@ pub fn run() {
         .on_window_event(windows::on_window_event)
         .run(tauri::generate_context!())
         .expect("error while running ttyl");
+}
+
+/// Whether the OS opens the app at login (Settings → General). ttyld has
+/// its own launch agent and starts at login either way.
+#[tauri::command]
+fn open_at_login(app: AppHandle) -> Result<bool, String> {
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_open_at_login(app: AppHandle, on: bool) -> Result<(), String> {
+    let login = app.autolaunch();
+    if on { login.enable() } else { login.disable() }.map_err(|e| e.to_string())
 }
 
 /// The menu bar menu. Lists approvals waiting on you and recently archived

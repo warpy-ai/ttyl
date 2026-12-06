@@ -208,6 +208,21 @@ describe("⌘K's panel views (“Show terminal”, “Open Neovim”…)", () =>
   })
 })
 
+describe('settings open on General', () => {
+  test('from the gear and from the menu bar, each time they open', async () => {
+    const stage = createStage(shell, () => [], null)
+    await stage.bridge.showManage()
+    expect(stage.get().sheet).toEqual({ kind: 'settings', tab: 'general', workspace: 1 })
+    await stage.bridge.showManage('look')
+    await stage.bridge.showOnboarding()
+    await stage.bridge.showManage()
+    expect(stage.get().sheet).toMatchObject({ kind: 'settings', tab: 'general' })
+    await stage.bridge.showOnboarding()
+    stage.show({ kind: 'settings', tab: 'general' })
+    expect(stage.get().sheet).toMatchObject({ kind: 'settings', tab: 'general' })
+  })
+})
+
 describe('@call', () => {
   test('the call shows in place of the boxes, which stay open behind it for Leave', async () => {
     const stage = createStage(shell, () => [mate('m1', 1)])
@@ -254,17 +269,25 @@ describe('@call', () => {
   })
 })
 
-describe('"Schedule…" opens the workspace\'s routine form', () => {
+describe('"New routine…" opens the workspace\'s routine form', () => {
   test('the sheet carries the mate, fresh each time, and only with a workspace', async () => {
     const stage = createStage(shell, () => [], null)
-    await stage.bridge.showManage('workspaces', 2, 'reviewer')
+    await stage.bridge.showManage('workspaces', 2, { mate: 'reviewer' })
     const first = stage.get().sheet
     expect(first).toMatchObject({ kind: 'settings', tab: 'workspaces', workspace: 2, schedule: { mate: 'reviewer' } })
     await new Promise((r) => setTimeout(r, 2))
-    await stage.bridge.showManage('workspaces', 2, 'reviewer')
+    await stage.bridge.showManage('workspaces', 2, { mate: 'reviewer' })
     const again = stage.get().sheet
     expect(again?.kind === 'settings' && first?.kind === 'settings' && again.schedule!.at > first.schedule!.at).toBe(true)
     await stage.bridge.showManage('routines')
     expect(stage.get().sheet).toEqual({ kind: 'settings', tab: 'routines', workspace: 2 })
+  })
+
+  test("a workspace's menu opens the form with no mate", async () => {
+    const stage = createStage(shell, () => [], null)
+    await stage.bridge.showManage('workspaces', 3, {})
+    const sheet = stage.get().sheet
+    expect(sheet).toMatchObject({ kind: 'settings', tab: 'workspaces', workspace: 3 })
+    expect(sheet?.kind === 'settings' && sheet.schedule && !('mate' in sheet.schedule) && sheet.schedule.at > 0).toBe(true)
   })
 })

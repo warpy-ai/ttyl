@@ -3,12 +3,13 @@
 // named mate (views/Routines.tsx); profiles are the folders mates run in
 // (docs/SPEC.md).
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { Bridge, ManageTab } from '../lib/bridge.ts'
 import type { MateView, ProfileMode, ProfileView } from '../lib/types.ts'
 import { RoutinesOverview } from './Routines.tsx'
 import { AppsTab } from './Apps.tsx'
 import { About } from './About.tsx'
+import { General } from './General.tsx'
 import { VoiceSettings } from './VoiceSettings.tsx'
 import { RouterSettings } from './RouterSettings.tsx'
 import { LookAndFeel } from './LookAndFeel.tsx'
@@ -18,23 +19,139 @@ import { PhoneTab } from './Phone.tsx'
 import { matches } from '../lib/keys.ts'
 import { ArtifactsTab } from './Artifacts.tsx'
 import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
+import { Mark } from '../components/Mark.tsx'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 
 export type { ManageTab }
 
-const TABS: { tab: ManageTab; label: string }[] = [
-  { tab: 'workspaces', label: t('Workspaces') },
-  { tab: 'apps', label: t('Apps') },
-  { tab: 'skills', label: t('Skills') },
-  { tab: 'routines', label: t('Routines') },
-  { tab: 'artifacts', label: t('Artifacts') },
-  { tab: 'profiles', label: t('Profiles') },
-  { tab: 'look', label: t('Look & feel') },
-  { tab: 'voice', label: t('Voice & alerts') },
-  { tab: 'router', label: t('Router') },
-  { tab: 'phone', label: t('Phone') },
-  { tab: 'about', label: t('About') },
+const line = (shape: ReactNode) => (
+  <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    {shape}
+  </svg>
+)
+
+const TABS: { tab: ManageTab; label: string; icon: ReactNode }[] = [
+  {
+    tab: 'general',
+    label: t('General'),
+    icon: line(
+      <>
+        <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+        <circle cx="15" cy="7" r="2" />
+        <circle cx="9" cy="17" r="2" />
+      </>,
+    ),
+  },
+  { tab: 'workspaces', label: t('Workspaces'), icon: line(<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />) },
+  {
+    tab: 'apps',
+    label: t('Apps'),
+    icon: line(
+      <>
+        <rect x="4" y="4" width="7" height="7" rx="2" />
+        <rect x="13" y="4" width="7" height="7" rx="2" />
+        <rect x="4" y="13" width="7" height="7" rx="2" />
+        <circle cx="16.5" cy="16.5" r="3.5" />
+      </>,
+    ),
+  },
+  { tab: 'skills', label: t('Skills'), icon: line(<path d="M13 3 5 13h6l-1 8 8-10h-6z" />) },
+  {
+    tab: 'routines',
+    label: t('Routines'),
+    icon: line(
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </>,
+    ),
+  },
+  { tab: 'artifacts', label: t('Artifacts'), icon: line(<path d="M6 3h8l4 4v14H6zM14 3v4h4" />) },
+  {
+    tab: 'profiles',
+    label: t('Profiles'),
+    icon: line(
+      <>
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 21a8 8 0 0 1 16 0" />
+      </>,
+    ),
+  },
+  {
+    tab: 'look',
+    label: t('Look & feel'),
+    icon: line(
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" />
+      </>,
+    ),
+  },
+  {
+    tab: 'voice',
+    label: t('Voice & alerts'),
+    icon: line(
+      <>
+        <rect x="9" y="3" width="6" height="11" rx="3" />
+        <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+      </>,
+    ),
+  },
+  {
+    tab: 'router',
+    label: t('Router'),
+    icon: line(
+      <>
+        <circle cx="6" cy="6" r="2" />
+        <circle cx="6" cy="18" r="2" />
+        <circle cx="18" cy="12" r="2" />
+        <path d="M8 6c5 0 4 6 8 6M8 18c5 0 4-6 8-6" />
+      </>,
+    ),
+  },
+  {
+    tab: 'phone',
+    label: t('Phone'),
+    icon: line(
+      <>
+        <rect x="7" y="2" width="10" height="20" rx="2.5" />
+        <path d="M11 18h2" />
+      </>,
+    ),
+  },
+  {
+    tab: 'about',
+    label: t('About'),
+    icon: line(
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 11v6M12 7.5v.5" />
+      </>,
+    ),
+  },
 ]
+
+const SECTIONS = TABS.map(({ tab, label, icon }) => ({ id: tab, label, icon, kind: 'section' as const }))
+
+export function SettingsNav({ tab, setTab, connected }: { tab: ManageTab; setTab(t: ManageTab): void; connected: boolean }) {
+  return (
+    <div className="manage-side">
+      <div className="manage-daemon">
+        <span className="manage-logo">
+          <Mark />
+          {connected && <span className="manage-up" />}
+        </span>
+        <span className="manage-daemon-text">
+          <span className="mono">ttyld</span>
+          <span className="dim" role="status">
+            {connected ? t('Running') : t('Not running')}
+          </span>
+        </span>
+      </div>
+      <ProximitySidebar className="manage-nav" labels sections={SECTIONS} activeId={tab} onSelect={(id) => setTab(id as ManageTab)} />
+    </div>
+  )
+}
 
 function useList<T extends { id?: string; name?: string }>(bridge: Bridge, path: string, deps: unknown[] = []) {
   const [items, setItems] = useState<T[] | null>(null)
@@ -62,6 +179,7 @@ export function Manage({
   mates = [],
   schedule = null,
   setWorkspace = () => {},
+  connected,
 }: {
   bridge: Bridge
   tab: ManageTab
@@ -72,9 +190,11 @@ export function Manage({
   active?: number
   /** Open mates, live (`useDaemon`). */
   mates?: MateView[]
-  /** "Schedule…" from a mate's menu: open that workspace's routine form for it. */
-  schedule?: { mate: string; at: number } | null
+  /** "New routine…" from a mate's or a workspace's menu: open that workspace's routine form. */
+  schedule?: { mate?: string; at: number } | null
   setWorkspace?(n: number): void
+  /** Whether ttyld answers (`useDaemon`). */
+  connected: boolean
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -95,15 +215,10 @@ export function Manage({
         </button>
       </header>
       <div className="manage-main">
-        {/* Rare UI's proximity sidebar: dashes grow as the pointer nears them. */}
-        <ProximitySidebar
-          className="manage-nav"
-          labels
-          sections={TABS.map(({ tab: t, label }) => ({ id: t, label, kind: 'section' as const }))}
-          activeId={tab}
-          onSelect={(id) => setTab(id as ManageTab)}
-        />
-        {tab === 'workspaces' ? (
+        <SettingsNav tab={tab} setTab={setTab} connected={connected} />
+        {tab === 'general' ? (
+          <General bridge={bridge} />
+        ) : tab === 'workspaces' ? (
           <WorkspaceSettings bridge={bridge} workspace={workspace} setWorkspace={setWorkspace} schedule={schedule} />
         ) : tab === 'skills' ? (
           <SkillsTab bridge={bridge} />

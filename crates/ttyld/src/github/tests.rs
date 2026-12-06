@@ -245,7 +245,7 @@ async fn clones_once_and_reuses_the_checkout() {
         .unwrap();
 
     // The default place.
-    let a = gh.clone_repo("acme/app", None).await.unwrap();
+    let a = gh.clone_repo("acme/app", None, None).await.unwrap();
     assert!(a.cloned);
     assert_eq!(PathBuf::from(&a.path), tmp.path().join("repos/acme/app"));
     assert!(tmp.path().join("repos/acme/app/README.md").exists());
@@ -254,22 +254,28 @@ async fn clones_once_and_reuses_the_checkout() {
     assert!(!config.contains("extraheader") && !config.contains("user-token"));
 
     // Again: the checkout is reused.
-    let b = gh.clone_repo("acme/app", None).await.unwrap();
+    let b = gh.clone_repo("acme/app", None, None).await.unwrap();
     assert!(!b.cloned);
 
     // Into a workspace folder.
     let ws = tmp.path().join("ws");
     std::fs::create_dir_all(&ws).unwrap();
     let c = gh
-        .clone_repo("acme/app", Some(ws.to_str().unwrap()))
+        .clone_repo("acme/app", Some(ws.to_str().unwrap()), None)
         .await
         .unwrap();
     assert_eq!(PathBuf::from(&c.path), ws.join("app"));
 
+    // Into the owner's default folder (Settings → General).
+    let code = tmp.path().join("code");
+    let d = gh.clone_repo("acme/app", None, Some(&code)).await.unwrap();
+    assert!(d.cloned);
+    assert_eq!(PathBuf::from(&d.path), code.join("acme/app"));
+
     // Bad names and missing repositories.
-    assert!(gh.clone_repo("../etc", None).await.is_err());
-    assert!(gh.clone_repo("acme/..", None).await.is_err());
-    let missing = gh.clone_repo("acme/nope", None).await.unwrap_err();
+    assert!(gh.clone_repo("../etc", None, None).await.is_err());
+    assert!(gh.clone_repo("acme/..", None, None).await.is_err());
+    let missing = gh.clone_repo("acme/nope", None, None).await.unwrap_err();
     assert!(missing.to_string().contains("couldn't clone"));
     assert!(!tmp.path().join("repos/acme/nope").exists());
 }

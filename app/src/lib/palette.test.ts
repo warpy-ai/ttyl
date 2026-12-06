@@ -117,7 +117,7 @@ describe('command palette', () => {
   test('every word must match; label starts rank first', () => {
     const all = build()
     expect(matchPalette(all, 'stop code').map((a) => a.label)).toEqual(['Stop #2 code'])
-    expect(matchPalette(all, 'settings').map((a) => a.label)[0]).toBe('Settings: Workspaces')
+    expect(matchPalette(all, 'settings').map((a) => a.label)[0]).toBe('Settings: General')
     expect(matchPalette(all, '/comp').map((a) => a.label)).toEqual(['/compact'])
     // Hints match too: "conversation" is in /compact's description.
     expect(matchPalette(all, 'conversation').map((a) => a.label)).toEqual(['/compact'])
@@ -183,6 +183,15 @@ describe('command palette', () => {
     matchPalette(all, 'make review lead')[0]!.run()
     matchPalette(all, 'role pm')[0]!.run()
     expect(calls).toEqual(['makeLead c_2 1', 'setRole c_1'])
+  })
+
+  test('New routine for a named mate only, and it opens the form for that mate', () => {
+    const calls: string[] = []
+    const hooks = new Proxy({} as PaletteHooks, { get: (_t, key) => (m: MateView) => calls.push(`${String(key)} ${m.id}`) })
+    const all = paletteActions({ mates: [mate(1, 'research', 'waiting'), mate(2, null, 'waiting')], workspaces: [1], active: 1, commands: [] }, hooks)
+    expect(matchPalette(all, 'new routine').map((a) => a.label)).toEqual(['New routine for #1 research…'])
+    matchPalette(all, 'routine research')[0]!.run()
+    expect(calls).toEqual(['newRoutine c_1'])
   })
 
   test('running an action calls its hook', () => {

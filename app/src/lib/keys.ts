@@ -97,8 +97,8 @@ const digits = (mod = '') => DIGITS.map((d) => mod + d)
 
 export const KEYS = [
   // ---- anywhere: the shell registers these (app/src-tauri/src/lib.rs) ----
-  { id: 'summon', scope: 'global', keys: ['Alt+Space'], label: 'The global hotkey (Settings changes it): bring the window forward with the caret in the input bar, from anywhere; again (while it has the keyboard) to hide it' },
-  { id: 'talk', scope: 'global', keys: ['Ctrl+Alt+Space'], label: 'Push to talk (Settings changes it): record while held' },
+  { id: 'summon', scope: 'global', keys: ['Alt+Space'], label: 'The global hotkey: bring the window forward with the caret in the input bar, from anywhere; again (while it has the keyboard) to hide it' },
+  { id: 'talk', scope: 'global', keys: ['Ctrl+Alt+Space'], label: 'Push to talk: record while held' },
   { id: 'voice-mode', scope: 'global', keys: ['Alt+Mod+V'], label: 'Switch between open mic and push to talk' },
 
   // ---- the window ----
@@ -323,18 +323,40 @@ export function terminalKeeps(e: KeyboardEvent): boolean {
 /** A key in Markdown code: Mod+` needs a double fence. */
 const code = (k: string) => (k.includes('`') ? `\`\` ${k} \`\`` : `\`${k}\``)
 
-/** The keys as SPEC shows them: a run of digits reads `Mod+1` to `Mod+9`. */
-export function shownKeys(def: KeyDef): string {
-  const parts: string[] = []
-  const ks = def.keys
+/** A key, or a run of three or more digits as its first and last key: `Mod+1` to `Mod+9`. */
+type KeyRun = readonly [first: string, last?: string]
+
+function keyRuns(ks: readonly string[]): KeyRun[] {
+  const runs: KeyRun[] = []
   for (let i = 0; i < ks.length; ) {
     let j = i
     const head = ks[i]!.slice(0, -1)
     while (j + 1 < ks.length && /[0-9]$/.test(ks[j]!) && ks[j + 1] === `${head}${Number(ks[j]!.slice(-1)) + 1}`) j++
-    parts.push(j - i >= 2 ? `${code(ks[i]!)} to ${code(ks[j]!)}` : ks.slice(i, j + 1).map(code).join(' / '))
+    if (j - i >= 2) runs.push([ks[i]!, ks[j]!])
+    else runs.push(...ks.slice(i, j + 1).map((k) => [k] as const))
     i = j + 1
   }
-  return parts.join(' / ')
+  return runs
+}
+
+/** The keys as SPEC shows them: a run of digits reads `Mod+1` to `Mod+9`. */
+export function shownKeys(def: KeyDef): string {
+  return keyRuns(def.keys)
+    .map((run) => run.map((k) => code(k!)).join(' to '))
+    .join(' / ')
+}
+
+/** The keys as the app shows them, each once: a run of digits reads ⌘1–⌘9. */
+export function shownCaps(def: KeyDef): string[] {
+  return [...new Set(keyRuns(def.keys).map((run) => run.map((k) => keyLabel(k!)).join('–')))]
+}
+
+/** The label as the app shows it: a link as its text, a key as this platform spells it. */
+export function shownLabel(def: KeyDef): string {
+  return def.label
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\b(?:(?:Mod|Ctrl|Alt|Shift)\+)+[A-Z0-9]\b|\bMod\b/g, (k) => keyLabel(k))
 }
 
 /** docs/SPEC.md's "Keyboard shortcuts" table. */

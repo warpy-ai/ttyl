@@ -1,13 +1,13 @@
 // Routines (docs/ROUTINES.md): prompts a named mate gets on a schedule or
 // on GitHub events, each in one workspace. Their home is the workspace's
-// settings (`WorkspaceRoutines`); a mate's menu has "Schedule…", which
-// opens the same form for it; Settings → Routines is the overview of every
-// workspace's (`RoutinesOverview`).
+// settings (`WorkspaceRoutines`); "New routine…" in a mate's menu opens the
+// same form for that mate, and in a workspace's menu for any of its mates;
+// Settings → Routines is the overview of every workspace's (`RoutinesOverview`).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { clock, DAYS, describe, fromCron, GH_EVENTS, isGithub, outcome, toCron, until, type Preset } from '../lib/schedule.ts'
-import { byWorkspace, mateNames, openMate, routineWorkspace, useRoutines } from '../lib/routines.ts'
+import { byWorkspace, mateNames, openMate, useRoutines } from '../lib/routines.ts'
 import type { MateView, ProfileView, RoutineView, WorkspaceView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
 
@@ -91,10 +91,10 @@ export function RoutinesOverview({ bridge, mates, workspace, onChange }: { bridg
   useEffect(() => {
     bridge.api<WorkspaceView[]>('GET', '/v1/workspaces').then(setWorkspaces, () => {})
   }, [bridge])
-  const groups = byWorkspace(items, mates)
+  const groups = byWorkspace(items)
 
   if (editing) {
-    const ws = editing === 'new' ? workspace : routineWorkspace(editing, mates)
+    const ws = editing === 'new' ? workspace : editing.workspace
     return (
       <RoutineForm
         className="manage-body"
@@ -145,18 +145,18 @@ export function RoutinesOverview({ bridge, mates, workspace, onChange }: { bridg
 
 /**
  * Workspace settings → Routines: this workspace's routines, and the form
- * that adds one here. `schedule` opens the form for that mate (the mate
- * menu's "Schedule…"); a new `at` opens it again.
+ * that adds one here. `schedule` opens the form, for its mate if it names
+ * one ("New routine…"); a new `at` opens it again.
  */
-export function WorkspaceRoutines({ bridge, workspace, mates, schedule }: { bridge: Bridge; workspace: number; mates: MateView[]; schedule?: { mate: string; at: number } | null }) {
+export function WorkspaceRoutines({ bridge, workspace, mates, schedule }: { bridge: Bridge; workspace: number; mates: MateView[]; schedule?: { mate?: string; at: number } | null }) {
   const all = useRoutines(bridge)
-  const items = byWorkspace(all ?? [], mates).find(([n]) => n === workspace)?.[1] ?? []
+  const items = byWorkspace(all ?? []).find(([n]) => n === workspace)?.[1] ?? []
   const [editing, setEditing] = useState<RoutineView | { mate: string } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => setEditing(null), [workspace])
   useEffect(() => {
     if (!schedule) return
-    setEditing({ mate: schedule.mate })
+    setEditing({ mate: schedule.mate ?? '' })
     // After the form renders: the section sits low in a long panel.
     requestAnimationFrame(() => ref.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
   }, [schedule?.at])
@@ -219,7 +219,7 @@ export function RoutineForm({
   workspace: number
   workspaces?: WorkspaceView[]
   routine: RoutineView | null
-  /** A new routine's mate, filled in. */
+  /** A new routine's mate, fixed. */
   mate?: string
   className?: string
   onDone(): void
@@ -246,6 +246,7 @@ export function RoutineForm({
   const open = openMate(mates, mate, workspace)
   const suggestions = mateNames(mates, workspace)
   const listId = `routine-mates-${workspace}`
+  const mateFixed = !routine && !!initialMate
 
   const [hh, mm] = time.split(':').map(Number) as [number, number]
   const preset: Preset =
@@ -270,7 +271,7 @@ export function RoutineForm({
     try {
       if (routine) {
         // Moving a routine to another workspace (docs/ROUTINES.md, PatchRoutine.workspace).
-        if (workspace !== routineWorkspace(routine, mates)) body.workspace = workspace
+        if (workspace !== routine.workspace) body.workspace = workspace
         await bridge.api('PATCH', `/v1/routines/${routine.id}`, body)
       } else await bridge.api('POST', '/v1/routines', { ...body, workspace })
       onDone()
@@ -308,16 +309,19 @@ export function RoutineForm({
             value={mate}
             onChange={(e) => setMate(e.target.value.toLowerCase())}
             placeholder={suggestions[0] ?? 'morning-brief'}
-            list={listId}
+            list={mateFixed ? undefined : listId}
             maxLength={16}
+            readOnly={mateFixed}
             autoFocus={!routine && !initialMate}
             required
           />
-          <datalist id={listId}>
-            {suggestions.map((n) => (
-              <option key={n} value={n} />
-            ))}
-          </datalist>
+          {!mateFixed && (
+            <datalist id={listId}>
+              {suggestions.map((n) => (
+                <option key={n} value={n} />
+              ))}
+            </datalist>
+          )}
         </div>
         <small className="dim">
           {open ? t('Runs in @{mate}, open in this workspace.', { mate: open.name! }) : t("Runs in the mate with this name in this workspace, and starts it if it isn't open.")}
@@ -399,8 +403,8 @@ export function RoutineForm({
           rows={4}
           value={prompt}
           maxLength={PROMPT_MAX}
-          // "Schedule…" fills in the mate, so the prompt is what's left.
-          autoFocus={!routine && !!initialMate}
+          // "New routine…" from a mate fills it in, so the prompt is what's left.
+          autoFocus={mateFixed}
           onChange={(e) => setPrompt(e.target.value)}
           placeholder={t("Summarise my inbox and today's calendar. Lead with anything that needs me.")}
           required
