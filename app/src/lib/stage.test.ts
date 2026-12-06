@@ -153,6 +153,21 @@ describe("a fresh merge card (another workspace's doesn't take this one over)", 
   })
 })
 
+describe('settings open on General', () => {
+  test('from the gear and from the menu bar, each time they open', async () => {
+    const stage = createStage(shell, () => [], null)
+    await stage.bridge.showManage()
+    expect(stage.get().sheet).toEqual({ kind: 'settings', tab: 'general', workspace: 1 })
+    await stage.bridge.showManage('look')
+    await stage.bridge.showOnboarding()
+    await stage.bridge.showManage()
+    expect(stage.get().sheet).toMatchObject({ kind: 'settings', tab: 'general' })
+    await stage.bridge.showOnboarding()
+    stage.show({ kind: 'settings', tab: 'general' })
+    expect(stage.get().sheet).toMatchObject({ kind: 'settings', tab: 'general' })
+  })
+})
+
 describe('"Schedule…" opens the workspace\'s routine form', () => {
   test('the sheet carries the mate, fresh each time, and only with a workspace', async () => {
     const stage = createStage(shell, () => [], null)

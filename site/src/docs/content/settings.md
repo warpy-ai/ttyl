@@ -3,10 +3,11 @@ title: Settings
 description: The settings panel, its tabs, and the defaults ttyl starts with.
 ---
 
-Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu bar menu. It opens as a sheet inside the window, with a sidebar of tabs; [[Esc]] or `×` closes it.
+Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu bar menu. It opens on **General** as a sheet inside the window, with a sidebar of tabs; [[Esc]] or `×` closes it.
 
 | Tab | What's there |
 | --- | --- |
+| **General** | Language, and every [keyboard shortcut](/docs/keyboard-shortcuts/). |
 | **Workspaces** | Each [workspace](/docs/workspaces/#workspace-settings)'s name, folder, repositories, context and environment. |
 | **Skills** | [Skills and plugins](/docs/plugins/) your mates load. |
 | **Team** | The [coding team](/docs/coding-team/): repository, roles, triage routine, recent runs and an activity graph. |
@@ -15,7 +16,7 @@ Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu ba
 | **Apps** | [Apps](/docs/integrations/) mates can use, for every profile or the ones you pick. |
 | **Phone** | [Phone access](/docs/phone/) and paired devices. |
 | **Voice & alerts** | [Voice](/docs/voice/), words to listen for, spoken replies and voices, [notifications](/docs/notifications/). |
-| **About** | Version, credits, licenses and language. |
+| **About** | Version, credits and licenses. |
 
 ## Defaults
 

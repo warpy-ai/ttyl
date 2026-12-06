@@ -995,6 +995,13 @@ button { font: inherit; color: inherit; }
 .about p { margin: 0 2px; font-size: 13px; }
 .about ul { list-style: none; margin: 0; padding: 0 2px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
 .about .link { border: 0; background: none; padding: 0; color: var(--text); font: 500 13px var(--font); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.general select { align-self: flex-start; }
+.shortcuts h4 { margin: 10px 2px 4px; font-size: 12px; font-weight: 600; color: var(--text-dim); }
+.shortcuts ul { list-style: none; margin: 0; padding: 0; }
+.shortcuts li { display: grid; grid-template-columns: 120px 1fr; gap: 12px; align-items: baseline; padding: 5px 2px; font-size: 12.5px; line-height: 1.4; }
+.shortcuts li + li { border-top: 1px solid var(--edge); }
+.shortcuts .caps { display: flex; flex-wrap: wrap; gap: 4px; }
+.shortcuts kbd { padding: 2px 5px; border-radius: 4px; background: var(--fill-soft); font: 500 11px/1.2 var(--mono); color: var(--text-dim); white-space: nowrap; }
 
 /* Read aloud on a mate message. */
 .msg.mate { position: relative; }

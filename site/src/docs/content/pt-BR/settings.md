@@ -3,10 +3,11 @@ title: Ajustes
 description: O painel de ajustes, as abas dele e os padrões com que o ttyl começa.
 ---
 
-Abra os ajustes com `/settings [aba]`, [[⌘K]] e o nome de uma aba, ou pelo menu da barra de menus. Eles abrem como uma folha dentro da janela, com uma barra lateral de abas; [[Esc]] ou `×` fecha.
+Abra os ajustes com `/settings [aba]`, [[⌘K]] e o nome de uma aba, ou pelo menu da barra de menus. Eles abrem em **Geral** como uma folha dentro da janela, com uma barra lateral de abas; [[Esc]] ou `×` fecha.
 
 | Aba | O que tem |
 | --- | --- |
+| **Geral** | Idioma e todos os [atalhos de teclado](/docs/keyboard-shortcuts/). |
 | **Workspaces** | Nome, pasta, repositórios, contexto e ambiente de cada [workspace](/docs/workspaces/#workspace-settings). |
 | **Skills** | [Skills e plugins](/docs/plugins/) que seus parças carregam. |
 | **Time** | O [time de código](/docs/coding-team/): repositório, papéis, rotina de triagem, execuções recentes e um gráfico de atividade. |
@@ -15,7 +16,7 @@ Abra os ajustes com `/settings [aba]`, [[⌘K]] e o nome de uma aba, ou pelo men
 | **Apps** | [Apps](/docs/integrations/) que os parças podem usar, em todo perfil ou nos que você escolher. |
 | **Celular** | [Acesso pelo celular](/docs/phone/) e aparelhos pareados. |
 | **Voz e avisos** | [Voz](/docs/voice/), palavras pra reconhecer, respostas em voz alta e vozes, [notificações](/docs/notifications/). |
-| **Sobre** | Versão, créditos, licenças e idioma. |
+| **Sobre** | Versão, créditos e licenças. |
 
 ## Padrões {#defaults}
 

@@ -262,7 +262,7 @@ pub fn handle(app: &AppHandle, id: &str) {
         "quit" | "app-quit" => app.exit(0),
         "setup" => windows::show(app, Show::Setup),
         "huddle" => windows::show(app, Show::Huddle),
-        "settings" => settings(app, "workspaces"),
+        "settings" => settings(app, "general"),
         "workspaces" | "skills" | "routines" | "profiles" | "apps" | "phone" | "about"
         | "artifacts" | "look" => settings(app, id),
         "shortcuts" => {
