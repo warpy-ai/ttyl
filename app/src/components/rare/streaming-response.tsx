@@ -6,6 +6,7 @@
 // (lib/refs.ts). Without `refs`, links stay plain text. The text is GitHub-flavoured markdown parsed by
 // lib/markdown.ts (or GitHub's own HTML) and walked into React through an allowlist, in place of the
 // original line parser, so tables, task lists, alerts, nested lists and the HTML GitHub allows all render.
+// The rating buttons show only with `onFeedback`, as retry does with `onRetry`.
 
 
 import {
@@ -840,7 +841,7 @@ function StreamingResponse({
                                 </IconButton>
                             </motion.span>
                         )}
-                        {(['up', 'down'] as const).map((value) => {
+                        {onFeedback && (['up', 'down'] as const).map((value) => {
                             const active = feedback === value
                             const Icon = value === 'up' ? ThumbsUp : ThumbsDown
                             return (

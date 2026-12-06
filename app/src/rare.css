@@ -25,7 +25,8 @@
     padding: 0;
     border: 0 solid;
   }
-  :is([data-slot='web-search'], [data-slot='github-activity'], [data-slot='proximity-sidebar'], [data-slot='model-picker']) button,
+  :is([data-slot='streaming-response'], [data-slot='web-search'], [data-slot='github-activity'], [data-slot='proximity-sidebar'],
+    [data-slot='model-picker']) button,
   [data-slot='code-block-copy'] {
     background: transparent;
     cursor: pointer;
