@@ -36,7 +36,7 @@ export function splitTool(text: string): [string, string] {
   return i < 0 ? [text, ''] : [text.slice(0, i), text.slice(i + 1)]
 }
 
-type Kind = 'run' | 'read' | 'edit' | 'search' | 'fetch' | 'agent' | 'step'
+export type Kind = 'run' | 'read' | 'edit' | 'search' | 'fetch' | 'agent' | 'step'
 
 /**
  * A line's first word, lowercased, to its kind. Claude's names, Codex's
@@ -47,12 +47,12 @@ const KIND_OF: Record<string, Kind> = {
   bash: 'run', ran: 'run', shell: 'run',
   read: 'read', read_file: 'read',
   edit: 'edit', write: 'edit', multiedit: 'edit', notebookedit: 'edit', write_file: 'edit', replace: 'edit',
-  grep: 'search', glob: 'search', search: 'search', websearch: 'search',
-  webfetch: 'fetch', fetch: 'fetch',
+  grep: 'search', glob: 'search', search: 'search', websearch: 'search', web_search: 'search', google_web_search: 'search',
+  webfetch: 'fetch', fetch: 'fetch', web_fetch: 'fetch',
   subagent: 'agent', agent: 'agent', task: 'agent',
 }
 
-function kindOf(e: SubagentEntry): Kind {
+export function kindOf(e: SubagentEntry): Kind {
   return KIND_OF[splitTool(e.text)[0].toLowerCase()] ?? 'step'
 }
 
