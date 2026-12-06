@@ -999,7 +999,13 @@ async fn nothing_casts_once_every_viewer_left() {
     };
     for _ in 0..2 {
         browsers
-            .call(1, &mate, BrowserCall::Open { url: SPINNING.into() })
+            .call(
+                1,
+                &mate,
+                BrowserCall::Open {
+                    url: SPINNING.into(),
+                },
+            )
             .await
             .unwrap();
     }
@@ -1055,7 +1061,13 @@ async fn a_crashed_browser_empties_the_panel() {
         label: "#1 ui".into(),
     };
     browsers
-        .call(1, &mate, BrowserCall::Open { url: SPINNING.into() })
+        .call(
+            1,
+            &mate,
+            BrowserCall::Open {
+                url: SPINNING.into(),
+            },
+        )
         .await
         .unwrap();
     let (_, mut rx) = browsers.watch(1).await;
@@ -1079,7 +1091,13 @@ async fn closing_the_last_tab_empties_the_panel_once() {
         label: "#1 ui".into(),
     };
     browsers
-        .call(1, &mate, BrowserCall::Open { url: "about:blank".into() })
+        .call(
+            1,
+            &mate,
+            BrowserCall::Open {
+                url: "about:blank".into(),
+            },
+        )
         .await
         .unwrap();
     let (_, mut rx) = browsers.watch(1).await;

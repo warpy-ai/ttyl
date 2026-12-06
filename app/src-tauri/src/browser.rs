@@ -36,7 +36,10 @@ pub struct Attached {
 impl Attached {
     /// Attachment `id` takes `key` while its socket opens.
     fn claim(&self, key: Key, id: u64) {
-        self.all.lock().unwrap().insert(key, Hold { id, input: None });
+        self.all
+            .lock()
+            .unwrap()
+            .insert(key, Hold { id, input: None });
     }
 
     /// Hands `id` its input once its socket is open; false when it was
@@ -192,7 +195,9 @@ mod tests {
 
         let (tx1, mut rx1) = mpsc::unbounded_channel();
         assert!(!a.open(&k(), 1, tx1));
-        assert!(rx1.try_recv().is_err_and(|e| e == mpsc::error::TryRecvError::Disconnected));
+        assert!(rx1
+            .try_recv()
+            .is_err_and(|e| e == mpsc::error::TryRecvError::Disconnected));
 
         let (tx2, mut rx2) = mpsc::unbounded_channel();
         assert!(a.open(&k(), 2, tx2));
@@ -209,7 +214,9 @@ mod tests {
         let (tx1, mut rx1) = mpsc::unbounded_channel::<String>();
         assert!(a.open(&k(), 1, tx1));
         a.claim(k(), 2);
-        assert!(rx1.try_recv().is_err_and(|e| e == mpsc::error::TryRecvError::Disconnected));
+        assert!(rx1
+            .try_recv()
+            .is_err_and(|e| e == mpsc::error::TryRecvError::Disconnected));
         assert!(a.input(&k()).is_none());
     }
 
