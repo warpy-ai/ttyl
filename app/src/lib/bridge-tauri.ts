@@ -101,6 +101,8 @@ export function createTauriBridge(): Shell {
     alertSetPrefs: (prefs) => invoke('alert_set_prefs', { prefs }),
     alertTest: () => invoke('alert_test'),
     setLanguage: (choice) => invoke('set_language', { choice }),
+    openAtLogin: () => invoke('open_at_login'),
+    setOpenAtLogin: (on) => invoke('set_open_at_login', { on }),
     setupStatus: () => invoke('setup_status'),
     tailscaleStatus: () => invoke('setup_tailscale'),
     setupRun: (action) => invoke('setup_run', { action }),

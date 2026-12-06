@@ -21,6 +21,8 @@ const ptBR: Record<string, string> = {
   'Language': 'Idioma',
   'Same as macOS ({language})': 'Igual ao macOS ({language})',
   'Menus, notifications and new mates follow it. Mates always answer in the language you write to them in.': 'Menus, notificações e parças novos seguem essa escolha. Os parças sempre respondem no idioma em que você escreve.',
+  'Open ttyl at login': 'Abrir o ttyl junto com o login',
+  'ttyld starts at login either way, so mates and routines keep running.': 'O ttyld abre junto com o login de qualquer jeito, então parças e rotinas seguem rodando.',
   'Keyboard shortcuts': 'Atalhos de teclado',
   // views/Artifacts.tsx
   'Search artifacts': 'Buscar artefatos',

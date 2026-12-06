@@ -2493,6 +2493,7 @@ export function createDemoBridge(): Shell {
   const speechBus = new Bus<SpeechEvent>()
   let speechPrefs: SpeechPrefs = { ...DEFAULT_SPEECH }
   let alertPrefs: AlertPrefs = { ...DEFAULT_ALERTS }
+  let openAtLogin = false
   const synth = typeof speechSynthesis === 'undefined' ? null : speechSynthesis
   const say = (mateId: string | null, text: string, voice: string | null) => {
     if (!synth) return
@@ -2621,6 +2622,10 @@ export function createDemoBridge(): Shell {
     },
     alertTest: async () => {},
     setLanguage: async () => {},
+    openAtLogin: async () => openAtLogin,
+    setOpenAtLogin: async (on) => {
+      openAtLogin = on
+    },
     termAttach: (tid, onData) => demoTerms.attach(tid, onData),
     termWrite: (tid, data) => demoTerms.write(tid, data),
     ...demoSetup(voice),

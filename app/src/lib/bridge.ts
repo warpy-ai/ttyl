@@ -180,6 +180,9 @@ export interface Shell {
    * the menu bar menu and tells ttyld.
    */
   setLanguage(choice: string): Promise<void>
+  /** Whether the OS opens the app when the owner logs in. */
+  openAtLogin(): Promise<boolean>
+  setOpenAtLogin(on: boolean): Promise<void>
 
   /**
    * Attaches to a session terminal: `onData` gets its scrollback, then live
