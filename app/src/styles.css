@@ -539,6 +539,8 @@ button { font: inherit; color: inherit; }
 /* Rare UI's AI status inline in the conversation: "Worked for 14s" above a
    reply that took a while. */
 .msg.inline-status { align-self: stretch; white-space: normal; color: var(--text-dim); }
+/* A turn that has started but shows nothing yet takes no room, gap included. */
+.msg.inline-status:empty { display: none; }
 .msg.inline-status .mate-status { color: var(--text-dim); height: 20px; }
 .btn.stalled-restart { padding: 2px 8px; font-size: 12px; line-height: 16px; }
 /* Rare UI's AI status line (components/MateStatus.tsx), sized for a box
