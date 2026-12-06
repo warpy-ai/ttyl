@@ -1828,7 +1828,6 @@ const ptBR: Record<string, string> = {
   'Soft cards': 'Cartões suaves',
   'Seamless splits': 'Divisões contínuas',
   'Nothing needs you': 'Nada precisa de você',
-  'Review the ask': 'Ver a pergunta',
   'Edit role…': 'Editar papel…',
   'Side panel': 'Painel lateral',
   'Side panel ({key})': 'Painel lateral ({key})',
