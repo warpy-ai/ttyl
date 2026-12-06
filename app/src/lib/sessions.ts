@@ -1,6 +1,6 @@
 // A mate's sessions (docs/PROJECTS.md, "Session"): /clear saves the one it
 // works in and starts a new one, and the box header's session switcher
-// (⌘⇧S, views/Switcher.tsx) resumes a saved one or picks one up from the
+// (Mod+Shift+S, views/Switcher.tsx) resumes a saved one or picks one up from the
 // backlog.
 
 import { useEffect, useState } from 'react'

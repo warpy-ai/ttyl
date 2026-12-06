@@ -1,4 +1,4 @@
-// Picking up a backlog session (docs/PROJECTS-PHASE-5.md, 5.4): ⌘K "Pick
+// Picking up a backlog session (docs/PROJECTS-PHASE-5.md, 5.4): Mod+K "Pick
 // up from the backlog…" lists the project's backlog, newest first, with
 // each session's agent and age, typed to filter; ⏎ opens the project's
 // roster, and the mate you pick carries the session on.
@@ -113,7 +113,7 @@ export function mergeBacklog(list: SessionView[], s: SessionView, n: number): Se
   return [s, ...rest].sort((a, b) => b.updated_at - a.updated_at)
 }
 
-/** ⌘K's list: the backlog only, newest first, each with its agent and how long ago it last ran. */
+/** Mod+K's list: the backlog only, newest first, each with its agent and how long ago it last ran. */
 export function backlogActions(list: SessionView[], now: number, pick: (s: SessionView) => void): PaletteAction[] {
   return list
     .filter((s) => s.state === 'backlog')
@@ -130,7 +130,7 @@ export function backlogActions(list: SessionView[], now: number, pick: (s: Sessi
     })
 }
 
-/** The mates that can pick `s` up: its project's roster (lib/project.ts), by ⌘ key or name. */
+/** The mates that can pick `s` up: its project's roster (lib/project.ts), by Mod key or name. */
 export function pickupActions(roster: readonly RosterRow[], give: (s: SessionView, c: MateView) => void, s: SessionView): PaletteAction[] {
   return roster.map(({ mate: c, key }) => ({
     id: `pickup:${c.id}`,

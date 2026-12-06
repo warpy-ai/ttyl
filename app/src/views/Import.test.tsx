@@ -6,6 +6,12 @@ import type { Bridge } from '../lib/bridge.ts'
 import { resetImportsForTests } from '../lib/import.ts'
 import type { Candidate, ScanView, StreamEvent } from '../lib/types.ts'
 import { ImportList } from './Import.tsx'
+import { platform, setPlatformForTests } from '../lib/keys.ts'
+
+// A Mac's keys and labels: lib/keys.test.ts covers every platform.
+const desktop = platform
+setPlatformForTests('mac')
+afterAll(() => setPlatformForTests(desktop))
 
 // The sheet's list in a browser-like page, against a stand-in for ttyld
 // that answers each scan when the test says so.

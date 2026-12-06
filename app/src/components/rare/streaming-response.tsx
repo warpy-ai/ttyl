@@ -27,6 +27,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { cn } from './utils.ts'
 import { refSegments, urlLabel, type Refs, type RefTarget } from '../../lib/refs.ts'
 import { alertOf, BLOCKISH, DROP, imageAllowed, KEEP, parseHtml, preLanguage, safeHref, streamBlocks, takeAlert, toHtml, type AlertKind } from '../../lib/markdown.ts'
+import { modDown } from '../../lib/keys.ts'
 
 export type StreamingResponseStatus = 'streaming' | 'done' | 'stopped'
 export type StreamingResponseFeedback = 'up' | 'down' | null
@@ -133,7 +134,7 @@ function RefLink({ target, children }: { target: RefTarget; children: React.Reac
             title={target.title}
             onClick={(e) => {
                 e.preventDefault()
-                target.open({ meta: e.metaKey })
+                target.open({ meta: modDown(e) })
             }}
         >
             {children}

@@ -1,19 +1,19 @@
 // One prompt at a time over the input bar (docs/PROJECTS-PHASE-6.md, "The
-// data shape"). Opening one replaces the one open; ⌘K and Esc close it the
+// data shape"). Opening one replaces the one open; Mod+K and Esc close it the
 // same way, for good, so nothing comes back when the palette closes.
 
 import type { RouteView, SessionView } from './types.ts'
 
 export type Prompt =
-  /** ⌘R: the roster a route's message goes to instead. */
+  /** Mod+R: the roster a route's message goes to instead. */
   | { kind: 'reassign'; route: RouteView }
-  /** ⌘K "Answer the proposal…": which proposal goes on the card. */
+  /** Mod+K "Answer the proposal…": which proposal goes on the card. */
   | { kind: 'answer' }
   /** A session's new mate. */
   | { kind: 'move'; session: SessionView }
-  /** ⌘K "Pick up from the backlog…": the list, then the picked session's roster. */
+  /** Mod+K "Pick up from the backlog…": the list, then the picked session's roster. */
   | { kind: 'pickup'; session: SessionView | null }
-  /** ⌘0: the stack. */
+  /** Mod+0: the stack. */
   | { kind: 'inbox' }
   /** The @ or / menu over what is typed in the field. */
   | { kind: 'options'; text: string }
@@ -28,7 +28,7 @@ export type Slot = { prompt: Prompt | null; shut: string | null }
 
 export const EMPTY: Slot = { prompt: null, shut: null }
 
-/** Closes the open prompt, as Esc does and as ⌘K does before the palette opens. */
+/** Closes the open prompt, as Esc does and as Mod+K does before the palette opens. */
 export function close(slot: Slot): Slot {
   return { prompt: null, shut: slot.prompt?.kind === 'options' ? slot.prompt.text : slot.shut }
 }

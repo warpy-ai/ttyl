@@ -2,7 +2,7 @@
 // its own mates plus the global mates the owner invited in. ttyld decides
 // membership with `Record::in_roster` and the lead with `roster::lead`
 // (docs/PROJECTS-PHASE-4.md, 4.1); these are the same rules, so the
-// workspace row, ⌘K and the mate menu agree on who is where and who leads.
+// workspace row, Mod+K and the mate menu agree on who is where and who leads.
 
 import type { Shell } from './bridge.ts'
 import type { MateView } from './types.ts'
@@ -63,7 +63,7 @@ export function projectName(n: number, names?: ReadonlyMap<number, string | null
 export type MemoryOf = { mate: string } | { workspace: number }
 
 /**
- * The roster's calls, for ⌘K and the mate menu. Each resolves to a line
+ * The roster's calls, for Mod+K and the mate menu. Each resolves to a line
  * for the owner, or throws ttyld's refusal (a name the project already
  * has, a mate still working there).
  */

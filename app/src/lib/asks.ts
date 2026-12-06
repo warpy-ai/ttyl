@@ -59,8 +59,8 @@ export function typingIn(target: EventTarget | null): boolean {
 }
 
 /**
- * What a card's window-wide keys mean: ⌘⏎ yes, ⌘⌫ no. A key going into a
- * text field is the field's: there ⌘⌫ deletes the line, and the input bar
+ * What a card's window-wide keys mean: Mod+Enter yes, Mod+Backspace no. A key going into a
+ * text field is the field's: there Mod+Backspace deletes the line, and the input bar
  * answers the card itself on an empty field.
  */
 export function cardKey(e: KeyPress & Pick<KeyboardEvent, 'defaultPrevented' | 'target'>): 'yes' | 'no' | null {

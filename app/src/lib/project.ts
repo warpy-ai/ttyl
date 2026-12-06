@@ -1,6 +1,6 @@
 // A project as the keyboard sees it (docs/PROJECTS-PHASE-6.md, "The data
-// shape"). The roster's order gives each mate its ⌘ key, so the workspace
-// row's hints, ⌘1–⌘9, ⌘K and the roster pickers agree on which key reaches
+// shape"). The roster's order gives each mate its Mod key, so the workspace
+// row's hints, Mod+1–Mod+9, Mod+K and the roster pickers agree on which key reaches
 // which mate.
 
 import { useEffect, useRef, useState } from 'react'
@@ -10,7 +10,7 @@ import type { MateView, SessionView, WorkspaceView } from './types.ts'
 
 export interface RosterRow {
   mate: MateView
-  /** 1–9: its ⌘ key in this project; null past the ninth. */
+  /** 1–9: its Mod key in this project; null past the ninth. */
   key: number | null
   lead: boolean
   /** A global mate invited in. */
@@ -37,7 +37,7 @@ export function projectRoster(n: number, pick: string | null | undefined, mates:
   return order.map((mate, i) => ({ mate, key: i < 9 ? i + 1 : null, lead: mate === lead, guest: guestIn(mate, n), session: null }))
 }
 
-/** The mate on ⌘`key` in a roster. */
+/** The mate on Mod+`key` in a roster. */
 export function mateOnKey(rows: readonly RosterRow[], key: number): MateView | undefined {
   return rows.find((r) => r.key === key)?.mate
 }

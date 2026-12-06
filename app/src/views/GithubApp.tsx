@@ -8,6 +8,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import type { GithubRepo, IntegrationView } from '../lib/types.ts'
 import { GithubDeviceCode, GithubMark, useGithub } from './WorkspaceFields.tsx'
 import { t } from '../lib/i18n/index.ts'
+import { keyLabel } from '../lib/keys.ts'
 
 export function GithubAppExtras({
   bridge,
@@ -40,7 +41,7 @@ export function GithubAppExtras({
       <GithubDeviceCode
         bridge={bridge}
         device={gh.pending}
-        help={t('Paste it (⌘V) on GitHub\'s "Authorize your device" page. GitHub connects here once you say yes.')}
+        help={t('Paste it ({key}) on GitHub\'s "Authorize your device" page. GitHub connects here once you say yes.', { key: keyLabel('Mod+V') })}
         onCancel={onCancel}
       />
     )
