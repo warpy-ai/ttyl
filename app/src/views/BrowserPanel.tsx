@@ -70,18 +70,22 @@ function useBrowserView(bridge: Bridge, n: number, onFrame: (f: BrowserFrame) =>
   const [page, setPage] = useState<BrowserPage>(NO_PAGE)
   const [marks, setMarks] = useState<BrowserMarks>(NO_MARKS)
   const [live, setLive] = useState(true)
+  /** ttyld answered: the view is attached and takes input. */
+  const [attached, setAttached] = useState(false)
   const frameRef = useRef(onFrame)
   frameRef.current = onFrame
   useEffect(() => {
     setLive(true)
+    setAttached(false)
     return bridge.browserAttach(n, (m) => {
       if (!m) return setLive(false)
+      setAttached(true)
       if (m.kind === 'page') setPage(m)
       else if (m.kind === 'marks') setMarks(m)
       else frameRef.current(m)
     })
   }, [bridge, n])
-  return { page, marks, live, send: (msg: BrowserIn) => bridge.browserSend(n, msg) }
+  return { page, marks, live, attached, send: (msg: BrowserIn) => bridge.browserSend(n, msg) }
 }
 
 export function BrowserPanel({ bridge, n, ringed, mates }: Props) {
@@ -92,7 +96,7 @@ export function BrowserPanel({ bridge, n, ringed, mates }: Props) {
   const [size, setSize] = useState({ w: 1280, h: 800 })
   const [box, setBox] = useState({ w: 0, h: 0 })
   const [scroll, setScroll] = useState({ x: 0, y: 0 })
-  const { page, marks, live, send } = useBrowserView(bridge, n, (f) => {
+  const { page, marks, live, attached, send } = useBrowserView(bridge, n, (f) => {
     if (img.current) img.current.src = `data:${f.mime ?? 'image/jpeg'};base64,${f.data}`
     setSize((s) => (s.w === f.w && s.h === f.h ? s : { w: f.w, h: f.h }))
     setScroll((s) => (s.x === (f.sx ?? 0) && s.y === (f.sy ?? 0) ? s : { x: f.sx ?? 0, y: f.sy ?? 0 }))
@@ -133,11 +137,12 @@ export function BrowserPanel({ bridge, n, ringed, mates }: Props) {
     return () => ro.disconnect()
   }, [])
   const view = fit(size.w, size.h, box.w, box.h)
+  // Sent with no page open too, so a browser a mate starts later opens at this size.
   useEffect(() => {
-    if (!box.w || !box.h || page.tab == null) return
+    if (!box.w || !box.h || !attached) return
     const id = setTimeout(() => send({ kind: 'size', w: Math.round(box.w), h: Math.round(box.h) }), 150)
     return () => clearTimeout(id)
-  }, [box.w, box.h, page.tab])
+  }, [box.w, box.h, attached])
 
   /** A pointer event's spot on the page, in its CSS pixels. */
   const at = (e: { clientX: number; clientY: number }) => {

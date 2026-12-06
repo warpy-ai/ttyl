@@ -82,6 +82,8 @@ pub struct Browsers {
     outs: Mutex<HashMap<u32, Out>>,
     marks: Mutex<HashMap<u32, Arc<Mutex<marks::Marks>>>>,
     tell: std::sync::OnceLock<Tell>,
+    /// Each workspace's panel page area, so a browser opens at its size.
+    sizes: Mutex<HashMap<u32, (u32, u32)>>,
 }
 
 impl Browsers {
@@ -92,6 +94,7 @@ impl Browsers {
             outs: Mutex::default(),
             marks: Mutex::default(),
             tell: std::sync::OnceLock::new(),
+            sizes: Mutex::default(),
         }
     }
 
@@ -163,6 +166,7 @@ impl Browsers {
             marks: self.marks_of(ws),
             tell: self.tell.get().cloned(),
         });
+        b.view.lock().unwrap().size = self.sizes.lock().unwrap().get(&ws).copied();
         tracing::info!(ws, bin = %bin.display(), "browser started");
         let guard = OpeningGuard::new(b.clone());
         running.insert(ws, b.clone());

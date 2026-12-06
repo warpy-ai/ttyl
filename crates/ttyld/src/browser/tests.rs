@@ -930,3 +930,39 @@ async fn a_mates_pick_shows_on_the_tab_the_panel_shows() {
     browsers.call(1, &ui, gone).await.unwrap();
     next_of(&mut rx, "marks", |m| m["picks"] == json!([])).await;
 }
+
+/// The panel's size, sent before any browser runs, is the size a page a
+/// mate opens later lays out at.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_opens_at_the_panels_size() {
+    let data = tempfile::tempdir().unwrap();
+    if std::env::var_os("CI").is_some() || find::chromium(data.path()).is_err() {
+        eprintln!("skipped: no Chromium browser here");
+        return;
+    }
+    let browsers = Browsers::new(data.path());
+    browsers
+        .input(1, view::ViewIn::Size { w: 900, h: 600 })
+        .await
+        .unwrap();
+    let eng = Caller {
+        id: "m2".into(),
+        label: "#2 eng".into(),
+    };
+    browsers
+        .call(
+            1,
+            &eng,
+            BrowserCall::Open {
+                url: "data:text/html,hi".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let size = BrowserCall::Evaluate {
+        tab: None,
+        expression: "[innerWidth, innerHeight]".into(),
+    };
+    let seen = browsers.call(1, &eng, size).await.unwrap().text;
+    assert_eq!(seen.split_whitespace().collect::<String>(), "[900,600]");
+}

@@ -27,7 +27,7 @@ pub(super) struct Shown {
     /// The latest frame, for a viewer that joins between frames.
     frame: Option<Arc<str>>,
     /// The panel's page area, in CSS pixels: a desktop-width tab fills it.
-    size: Option<(u32, u32)>,
+    pub size: Option<(u32, u32)>,
     /// The session last fitted to `size`.
     fitted: Option<String>,
     /// What the person and each mate picked last, one each.
@@ -167,9 +167,18 @@ impl Browsers {
         }
     }
 
-    /// The person's move on `ws`'s browser.
+    /// The person's move on `ws`'s browser. The panel's size is kept for a
+    /// browser that starts later.
     pub async fn input(&self, ws: u32, input: ViewIn) -> Result<(), String> {
         let b = self.running(ws).await;
+        if let ViewIn::Size { w, h } = input {
+            let size = (w.clamp(320, MAX_FRAME), h.clamp(240, MAX_FRAME));
+            self.sizes.lock().unwrap().insert(ws, size);
+            if let Some(b) = b {
+                b.resize(size).await;
+            }
+            return Ok(());
+        }
         match (b.as_ref().and_then(|b| b.shown()), b, input) {
             (Some(shown), Some(b), input) => {
                 b.last_used.store(now_ms() as u64, Ordering::Relaxed);
@@ -232,6 +241,16 @@ impl Browser {
     pub(super) fn spawn_changed(self: &Arc<Self>) {
         let b = self.clone();
         tokio::spawn(async move { b.changed().await });
+    }
+
+    /// The panel's page area is `size` now.
+    async fn resize(&self, size: (u32, u32)) {
+        {
+            let mut v = self.view.lock().unwrap();
+            v.size = Some(size);
+            v.fitted = None;
+        }
+        self.fit().await;
     }
 
     /// Sizes a desktop-width shown tab to the panel, once per tab and size.
@@ -404,15 +423,7 @@ impl Browser {
                 }
                 self.changed().await;
             }
-            ViewIn::Size { w, h } => {
-                let size = (w.clamp(320, MAX_FRAME), h.clamp(240, MAX_FRAME));
-                {
-                    let mut v = self.view.lock().unwrap();
-                    v.size = Some(size);
-                    v.fitted = None;
-                }
-                self.fit().await;
-            }
+            ViewIn::Size { .. } => {}
             ViewIn::Mouse {
                 action,
                 x,
