@@ -50,7 +50,9 @@ export function useUpdates(bridge: Bridge) {
   }
   const install = (version: string) => {
     setRow({ state: 'installing', version })
-    bridge.updateInstall().catch((e) => setRow({ state: 'failed', error: String((e as Error).message ?? e) }))
+    // It restarts into the new version; when it returns, there was nothing
+    // newer after all, so the row asks the feed again.
+    bridge.updateInstall().then(check, (e) => setRow({ state: 'failed', error: String((e as Error).message ?? e) }))
   }
   useEffect(check, [bridge])
   return { row, checked, check, install }

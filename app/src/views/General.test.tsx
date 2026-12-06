@@ -226,6 +226,15 @@ describe('the General settings page', () => {
     expect(button('Install and restart')).toBeDefined()
   })
 
+  test('when Install finds nothing newer, About checks the feed again', async () => {
+    updates = { on: true, signed: true }
+    check = { state: 'available', version: '0.2.0' }
+    await act(async () => root.render(<About bridge={bridge} />))
+    check = { state: 'current', version: '0.1.0' }
+    await act(async () => button('Install and restart')!.click())
+    expect(host.textContent).toContain('ttyl is up to date')
+  })
+
   test('Privacy says ttyl sends no usage data, with nothing to switch', async () => {
     await show('mac', false)
     expect(host.textContent).toContain('ttyl sends no usage data')

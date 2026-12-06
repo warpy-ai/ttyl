@@ -65,8 +65,11 @@ pub async fn update_check(app: AppHandle) -> Result<UpdateCheck, String> {
 /// Downloads and installs the newer version, then restarts into it.
 #[tauri::command]
 pub async fn update_install(app: AppHandle) -> Result<(), String> {
-    install(&app).await?;
-    app.restart()
+    if install(&app).await? {
+        app.restart()
+    }
+    // Nothing newer after all: keep running.
+    Ok(())
 }
 
 /// Installs a newer version if there is one; it runs from the next launch.
