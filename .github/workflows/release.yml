@@ -33,6 +33,7 @@ on:
       - 'app/src-tauri/tauri.release.conf.json'
       - 'app/src-tauri/Entitlements.plist'
       - 'app/src-tauri/dmg/**'
+      - 'app/src-tauri/nsis/**'
       - 'packaging/arch/**'
   workflow_dispatch:
     inputs:
@@ -189,11 +190,16 @@ jobs:
           libs=$(ldd /usr/bin/ttyl-app)
           if echo "$libs" | grep 'not found'; then exit 1; fi
       # A silent install proves the installer needs no administrator and
-      # puts the app beside every helper. ttyld keeps its data in the same
-      # folder, so the uninstall must leave that behind.
+      # puts the app beside every helper. An update or an uninstall finds
+      # ttyld running from that folder, so both run over a live ttyld. ttyld
+      # keeps its data in the same folder, which the uninstall must leave.
       - name: Install the setup .exe
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          TTYL_SECRETS: file
+          TTYL_AGENT_MODELS: 'off'
+          TTYL_SCAN_SKIP: opencode
         run: |
           $setup = Get-Item dist/release/*-setup.exe
           Start-Process -Wait -FilePath $setup.FullName -ArgumentList '/S'
@@ -205,9 +211,37 @@ jobs:
           & "$dir\ttyld.exe" --version
           if ($LASTEXITCODE -ne 0) { exit 1 }
           "$($setup.Name): $([math]::Round($setup.Length / 1MB, 1)) MB, installs to $dir" >> $env:GITHUB_STEP_SUMMARY
+
+          function Start-Ttyld {
+            $p = Start-Process -FilePath "$dir\ttyld.exe" -PassThru `
+              -RedirectStandardOutput "$env:RUNNER_TEMP\ttyld.out" -RedirectStandardError "$env:RUNNER_TEMP\ttyld.err"
+            Start-Sleep -Seconds 3
+            if ($p.HasExited) { Get-Content "$env:RUNNER_TEMP\ttyld.err"; throw "ttyld exited with $($p.ExitCode)" }
+            $locked = $false
+            try { [IO.File]::OpenWrite("$dir\ttyld.exe").Close() } catch { $locked = $true }
+            if (-not $locked) { throw 'ttyld.exe is not locked while ttyld runs' }
+            $p
+          }
+
+          # Reinstall over a running ttyld. An old timestamp marks the copy
+          # the installer has to replace.
+          (Get-Item "$dir\ttyld.exe").LastWriteTime = [datetime]'2000-01-01'
+          $ttyld = Start-Ttyld
+          $p = Start-Process -Wait -PassThru -FilePath $setup.FullName -ArgumentList '/S'
+          if ($p.ExitCode -ne 0) { throw "the reinstall exited with $($p.ExitCode)" }
+          if (-not $ttyld.HasExited) { throw 'the reinstall left the old ttyld running' }
+          if ((Get-Item "$dir\ttyld.exe").LastWriteTime.Year -eq 2000) { throw 'the reinstall kept the old ttyld.exe' }
+          & "$dir\ttyld.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+          # Uninstall with ttyld running.
           Set-Content "$dir\ttyld.log" 'kept'
+          $ttyld = Start-Ttyld
           Start-Process -Wait -FilePath "$dir\uninstall.exe" -ArgumentList '/S'
-          if (Test-Path "$dir\ttyl-app.exe") { throw 'the uninstaller left ttyl-app.exe' }
+          if (-not $ttyld.HasExited) { throw 'the uninstaller left ttyld running' }
+          foreach ($f in 'ttyl-app', 'ttyld', 'ttyl', 'ttyl-worker') {
+            if (Test-Path "$dir\$f.exe") { throw "the uninstaller left $f.exe" }
+          }
           if (-not (Test-Path "$dir\ttyld.log")) { throw "the uninstaller deleted ttyld's data" }
       # A screenshot of the mounted .dmg's Finder window, to check the
       # installer art without downloading the build.

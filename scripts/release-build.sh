@@ -122,6 +122,12 @@ case "$os" in
   # only on a Windows that lacks it.
   windows) bundles=nsis verbose= ;;
 esac
+# whisper.cpp refuses MSVC on ARM64, so build it with clang-cl under Ninja.
+# whisper-rs-sys hands every CMAKE_* variable to CMake, and the cmake crate
+# takes its generator from CMAKE_GENERATOR.
+if [ "$target" = aarch64-pc-windows-msvc ]; then
+  export CMAKE_GENERATOR=Ninja CMAKE_C_COMPILER=clang-cl CMAKE_CXX_COMPILER=clang-cl
+fi
 if [ "$os" = linux ]; then
   # The AppImage bundler runs ldd on every program in the bundle to copy
   # its libraries, and aborts when ldd fails. On aarch64 ldd fails on the
