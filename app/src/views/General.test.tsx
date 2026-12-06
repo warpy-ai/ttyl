@@ -19,13 +19,20 @@ describe('the General settings page', () => {
   let host: HTMLElement
   let root: Root
   const languages: string[] = []
-  const bridge = { setLanguage: async (c: string) => void languages.push(c), openUrl: async () => {} } as unknown as Bridge
+  let atLogin = false
+  const bridge = {
+    setLanguage: async (c: string) => void languages.push(c),
+    openUrl: async () => {},
+    openAtLogin: async () => atLogin,
+    setOpenAtLogin: async (on: boolean) => void (atLogin = on),
+  } as unknown as Bridge
 
   beforeEach(() => {
     host = document.createElement('div')
     document.body.append(host)
     root = createRoot(host)
     languages.length = 0
+    atLogin = false
   })
   afterEach(async () => {
     await act(async () => root.unmount())
@@ -63,6 +70,16 @@ describe('the General settings page', () => {
       select.dispatchEvent(new Event('change', { bubbles: true }))
     })
     expect(languages).toEqual(['en'])
+  })
+
+  test('the login switch shows the saved state and saves through the shell', async () => {
+    atLogin = true
+    await show('mac')
+    const box = host.querySelector<HTMLInputElement>('input[aria-label="Open ttyl at login"]')!
+    expect(box.checked).toBe(true)
+    await act(async () => box.click())
+    expect(box.checked).toBe(false)
+    expect(atLogin).toBe(false)
   })
 
   test('About no longer has the language picker', async () => {

@@ -1,7 +1,7 @@
 // "General" in settings: the language, and every key in the key table
 // (lib/keys.ts), grouped by where it works.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { KEYS, SCOPES, shownCaps, shownLabel, type KeyDef, type Scope } from '../lib/keys.ts'
 import { t, LOCALES, languageChoice, type LanguageChoice, setLanguageChoice, systemLocale } from '../lib/i18n/index.ts'
@@ -12,6 +12,10 @@ const GROUPS = (Object.keys(SCOPES) as Scope[])
 
 export function General({ bridge }: { bridge: Bridge }) {
   const [choice, setChoice] = useState<LanguageChoice>(languageChoice())
+  const [atLogin, setAtLogin] = useState(false)
+  useEffect(() => {
+    bridge.openAtLogin().then(setAtLogin, () => {})
+  }, [bridge])
   const system = LOCALES.find((l) => l.tag === systemLocale())?.name ?? 'English'
   return (
     <div className="manage-body voice-settings general">
@@ -38,6 +42,25 @@ export function General({ bridge }: { bridge: Bridge }) {
             'Menus, notifications and new mates follow it. Mates always answer in the language you write to them in.',
           )}
         </small>
+      </section>
+      <section>
+        <div className="alerts-head">
+          <h3>{t('Open ttyl at login')}</h3>
+          <label className="switch" title={atLogin ? t('On') : t('Off')}>
+            <input
+              type="checkbox"
+              checked={atLogin}
+              onChange={(e) => {
+                const on = e.target.checked
+                setAtLogin(on)
+                bridge.setOpenAtLogin(on).catch(() => setAtLogin(!on))
+              }}
+              aria-label={t('Open ttyl at login')}
+            />
+            <span />
+          </label>
+        </div>
+        <small className="dim">{t('ttyld starts at login either way, so mates and routines keep running.')}</small>
       </section>
       <section className="shortcuts">
         <h3>{t('Keyboard shortcuts')}</h3>
