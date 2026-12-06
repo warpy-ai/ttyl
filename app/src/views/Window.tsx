@@ -18,6 +18,7 @@ import { GAP, MIN_W, PANEL_W, Tiling, type Edge, type Rect } from '../lib/tiling
 import { useWindowShortcuts } from '../lib/shortcuts.ts'
 import { t } from '../lib/i18n/index.ts'
 import { Bar } from './Bar.tsx'
+import { Call } from './Call.tsx'
 import { Huddle, useHuddle } from './Huddle.tsx'
 import { Manage } from './Manage.tsx'
 import { Onboarding } from './Onboarding.tsx'
@@ -235,7 +236,16 @@ export function Window({ shell, sheet }: Props) {
           onPick={(id) => void bridge.openBox(id, { focus: true })}
         />
       )}
-      {here.length === 0 && (
+      {s.call && (
+        <Call
+          bridge={bridge}
+          mates={roster.map((row) => row.mate)}
+          workspace={s.workspace}
+          name={wsList.get(s.workspace)?.name || t('workspace {n}', { n: s.workspace })}
+          style={{ left: area.x, top: area.y, width: area.w, height: area.h }}
+        />
+      )}
+      {here.length === 0 && !s.call && (
         <div className="window-empty" style={{ top: area.y, height: area.h }}>
           <div className="head">{t('No boxes open')}</div>
           <div className="dim">{t('Click a mate above, press {key}–9, or type below to start one.', { key: keyLabel('Mod+1') })}</div>
@@ -254,7 +264,7 @@ export function Window({ shell, sheet }: Props) {
           <div
             key={id}
             className={`tile${g || active?.kind === 'resize' ? ' still' : ''}${active?.kind === 'drag' && active.target === id ? ' tile-drop' : ''}`}
-            style={{ position: 'absolute', ...at, width: place.w, height: place.h, zIndex: g || id === zoomed ? 6 : s.focused === id ? 3 : 2 }}
+            style={{ position: 'absolute', ...at, width: place.w, height: place.h, zIndex: g || id === zoomed ? 6 : s.focused === id ? 3 : 2, visibility: s.call ? 'hidden' : undefined }}
             onMouseDownCapture={(e) => {
               if (s.focused !== id) void bridge.openBox(id, { focus: true })
               // Clicking a box addresses the input to its mate, as Mod+1–9 does.
@@ -282,6 +292,7 @@ export function Window({ shell, sheet }: Props) {
       })}
       {!zoomed &&
         !focus &&
+        !s.call &&
         rects.flatMap(([id, r]) => {
           const edges = tiling.edges(id)
           const splits: [Edge, React.CSSProperties][] = []
@@ -307,7 +318,7 @@ export function Window({ shell, sheet }: Props) {
         </div>
       )}
       <div className="window-bar" ref={barRef} style={{ ['--bar-room' as string]: `${Math.max(120, view.h - TITLE_H - BAR_BOTTOM - barH - MARGIN)}px` }}>
-        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} />
+        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} />
       </div>
       {s.sheet && (
         <div className="window-sheet" style={{ top: TITLE_H }} ref={sheetRef} tabIndex={-1}>

@@ -153,6 +153,52 @@ describe("a fresh merge card (another workspace's doesn't take this one over)", 
   })
 })
 
+describe('@call', () => {
+  test('the call shows in place of the boxes, which stay open behind it for Leave', async () => {
+    const stage = createStage(shell, () => [mate('m1', 1)])
+    await stage.bridge.openBox('m1')
+    expect(stage.get().call).toBe(false)
+    await stage.bridge.showCall()
+    expect(stage.get().call).toBe(true)
+    await stage.bridge.hideCall()
+    expect(stage.get()).toMatchObject({ call: false, focused: 'm1' })
+    expect(stage.get().open.has('m1')).toBe(true)
+  })
+
+  test('the call covers the boxes, so the shell hears none show while it is on', async () => {
+    const shown: string[][] = []
+    const stage = createStage({ windowShows: (ids: string[]) => shown.push(ids) } as unknown as Shell, () => [mate('m1', 1), mate('m2', 1)])
+    await stage.bridge.openBox('m1')
+    await stage.bridge.showCall()
+    expect(shown.at(-1)).toEqual([])
+    // A reply routed to a mate opens its box behind the call.
+    await stage.bridge.openBox('m2', { focus: false })
+    expect(stage.get().call).toBe(true)
+    expect(shown.at(-1)).toEqual([])
+    await stage.bridge.hideCall()
+    expect(shown.at(-1)).toEqual(['m1', 'm2'])
+  })
+
+  test('another workspace, or a box you ask to see, ends the call', async () => {
+    const stage = createStage(shell, () => [mate('m1', 1), mate('m2', 1), mate('m3', 2)])
+    await stage.bridge.openBox('m1')
+    await stage.bridge.openBox('m2')
+    const ends = async (what: () => unknown) => {
+      await stage.bridge.showCall()
+      await what()
+      return stage.get().call === false
+    }
+    expect(await ends(() => stage.bridge.openBox('m1', { focus: true }))).toBe(true)
+    expect(await ends(() => stage.bridge.cycleBoxes())).toBe(true)
+    expect(await ends(() => stage.bridge.toggleFocus('m1'))).toBe(true)
+    expect(await ends(() => stage.bridge.toggleExpand('m1'))).toBe(true)
+    expect(await ends(() => stage.bridge.openBox('m3', { focus: false }))).toBe(true)
+    expect(stage.get().workspace).toBe(2)
+    expect(await ends(() => stage.setWorkspace(1))).toBe(true)
+    expect(await ends(() => stage.bridge.showWorkspace(2, ['m3']))).toBe(true)
+  })
+})
+
 describe('"Schedule…" opens the workspace\'s routine form', () => {
   test('the sheet carries the mate, fresh each time, and only with a workspace', async () => {
     const stage = createStage(shell, () => [], null)

@@ -125,7 +125,7 @@ export const KEYS = [
   { id: 'route-reassign', scope: 'bar', keys: ['Mod+R'], label: 'With the field empty, for 30 seconds after a routed send: reassign it to a mate you pick (1–9 or a name, then ⏎)', palette: 'route-reassign' },
   { id: 'history', scope: 'bar', keys: ['↑', '↓'], label: 'In an empty input bar: your earlier prompts to the addressed mate, newest first (with no mate addressed, what this bar sent)' },
   { id: 'edit-queued', scope: 'bar', keys: ['Alt+↑'], label: 'Take the newest queued message back into the input bar to edit' },
-  { id: 'clear', scope: 'bar', keys: ['Esc'], label: 'Clear the field, then the target, then hide the huddle' },
+  { id: 'clear', scope: 'bar', keys: ['Esc'], label: 'Clear the field, then the target, then hide the huddle and leave the call' },
   { id: 'untarget', scope: 'bar', keys: ['Backspace'], label: 'On an empty field: drop the last target' },
   { id: 'addressed-keyboard', scope: 'bar', keys: ['Mod+J'], label: 'Move the keyboard to the addressed mate’s box, so arrows, Page Up/Down and Space scroll its messages' },
   { id: 'addressed-minimize', scope: 'bar', keys: ['Mod+M'], label: 'Minimize the addressed mate’s box to the dock' },

@@ -7,8 +7,8 @@ import type { MateView } from './types.ts'
 import { t } from './i18n/index.ts'
 
 export const MAX_NAME_LEN = 16
-/** Words the input bar gives a meaning (`@all`, `@new`, …). */
-export const RESERVED_NAMES = ['all', 'new', 'everyone', 'mate', 'ttyl', 'mates']
+/** Words the input bar gives a meaning (`@all`, `@new`, `@call`, …). */
+export const RESERVED_NAMES = ['all', 'new', 'everyone', 'mate', 'ttyl', 'mates', 'call', 'unhinged']
 
 type Named = Pick<MateView, 'id' | 'name' | 'workspace'>
 
