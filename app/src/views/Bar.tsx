@@ -96,6 +96,8 @@ interface Props {
   shows?(id: string): boolean
   /** The box with the focus ring: Mod+K's panel views act on it. */
   ringed?: string | null
+  /** The workspace's call is on: what you send with no name goes to everyone in it. */
+  call?: boolean
 }
 
 interface Option {
@@ -141,7 +143,7 @@ function Chip({ t: to, open, followUp }: { t: Target; open: MateView[]; followUp
   )
 }
 
-export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorkspace = () => {}, shows = () => false, ringed = null }: Props) {
+export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorkspace = () => {}, shows = () => false, ringed = null, call = false }: Props) {
   // ---- drafts: one per mate, kept across restarts (docs/DESIGN.md, "Drafts") ----
   const key = draftKey(target)
   const lastKey = useRef(key)
@@ -1426,6 +1428,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       void bridge.showCall()
       return
     }
+    if (call && !via.targets.length) via = { ...via, targets: [{ kind: 'workspace', n: workspace, ids: callers.map((c) => c.id) }] }
     const toIds = targetIds(via.targets)
     const toAll = via.targets.some((t) => t.kind === 'all')
     const withNotes = forTargets(notes, toIds, toAll)
@@ -1673,11 +1676,14 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // No target: in a project with mates the router picks one ("auto"),
   // in an empty one a new mate starts.
   const routes = open.some((c) => !c.parent && inRoster(c, workspace))
-  const chips = r.mode ? [{ kind: 'call' } as const] : shown.length ? shown : [routes ? ({ kind: 'auto' } as const) : ({ kind: 'new', name: '' } as const)]
+  const callers = open.filter((c) => !c.parent && inRoster(c, workspace))
+  const chips = r.mode || (call && !r.targets.length) ? [{ kind: 'call' } as const] : shown.length ? shown : [routes ? ({ kind: 'auto' } as const) : ({ kind: 'new', name: '' } as const)]
   const one = r.targets.length === 1 && r.targets[0]!.kind === 'mate' ? open.find((c) => c.id === (r.targets[0] as { id: string }).id) : undefined
   const first = r.targets[0]
   const wsOnly = r.targets.length === 1 && first?.kind === 'workspace' ? first : null
-  const placeholder = one
+  const placeholder = call && !r.targets.length
+    ? t('Type to everyone in the call…')
+    : one
     ? one.status === 'running'
       ? t('Message {name}…  {key} steers', { key: keyLabel('Alt+Enter'), name: label(one) })
       : t('Message {name}…', { name: label(one) })
@@ -1688,7 +1694,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           : routes && !r.targets.length
             ? t('Ask this project…  @ picks a mate, / for commands')
             : t('Ask a new mate…  @ picks one, / for commands')
-  const listening = live && !text
+  // In a call the seats and the transcript show your voice, so the field stays free to type.
+  const listening = live && !text && !call
   /** The pill's top tray: attachments, notes and context going with the message. */
   const tray = notes.length > 0 || contextIds.length > 0 || attached.length > 0 || saving > 0
 
@@ -2038,7 +2045,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             </button>
           )}
           <button
-            className={`mic${live ? ' live' : ''}${vmode === 'open_mic' ? ' open' : ''}`}
+            className={`mic${call ? ' in-call' : ''}${live && !call ? ' live' : ''}${vmode === 'open_mic' ? ' open' : ''}`}
             title={
               vmode === 'open_mic'
                 ? t('Open mic is on. Click to turn it off.')
@@ -2077,7 +2084,11 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           <div className="chips">
             {chips.map((c, i) =>
               c.kind === 'call' ? (
-                <span key="call" className="chip new">{t('call')}</span>
+                call ? (
+                  <span key="call" className="chip call-mode mono">@call</span>
+                ) : (
+                  <span key="call" className="chip new">{t('call')}</span>
+                )
               ) : c.kind === 'auto' ? (
                 <span key="auto" className="chip new" title={t('No mate named: ttyld picks one in this project. {key} New mate starts one.', { key: keyLabel('Mod+K') })}>
                   {t('auto')}
@@ -2106,6 +2117,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             </button>
           )}
         </div>
+        {call ? (
+          <div className="rail-right call-reach dim">{tn(callers.length, 'Your mate hears and reads this', 'All {n} mates hear and read this')}</div>
+        ) : (
         <div className="rail-right">
           <UsageMeter usage={usage} atReset={atReset} onToggle={() => setAtReset((v) => !v)} />
           <ModelPick
@@ -2130,6 +2144,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             onPick={(m) => void chooseModel(m).catch((e) => setError(String((e as Error).message ?? e)))}
           />
         </div>
+        )}
       </div>
       </div>
       {modelNote && <div className="voice-note dim">{modelNote}</div>}

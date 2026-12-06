@@ -6,12 +6,11 @@
 // boxes back, and the mic back off if the call turned it on.
 
 import { useEffect, useRef, useState } from 'react'
-import { Mic, MicOff, PhoneOff, User } from 'lucide-react'
+import { MicOff, User, UserPlus } from 'lucide-react'
 import type { Bridge } from '../lib/bridge.ts'
 import { t, tn } from '../lib/i18n/index.ts'
-import { statusLabel } from '../lib/status.ts'
 import { label } from '../lib/store.ts'
-import type { MateView } from '../lib/types.ts'
+import type { GithubView, MateView } from '../lib/types.ts'
 import { meter, type VoiceMode } from '../lib/voice.ts'
 import { Tile } from '../components/Tile.tsx'
 import { VoiceWave } from '../components/VoiceWave.tsx'
@@ -29,6 +28,9 @@ interface Line {
   mate: MateView | null
   text: string
 }
+
+/** Who is talking: you (your level is up), a mate (the speech queue reads it), or nobody. */
+type Talker = { kind: 'you' } | { kind: 'mate'; id: string } | null
 
 interface Props {
   bridge: Bridge
@@ -49,6 +51,7 @@ export function Call({ bridge, mates, workspace, name, style }: Props) {
   const [partial, setPartial] = useState('')
   const [lines, setLines] = useState<Line[]>([])
   const [error, setError] = useState<string | null>(null)
+  const initial = useInitial(bridge)
   const roster = useRef(mates)
   roster.current = mates
 
@@ -125,12 +128,14 @@ export function Call({ bridge, mates, workspace, name, style }: Props) {
     [bridge, since],
   )
 
+  const asks = mates.filter((c) => c.status === 'ask')
   const scroller = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = scroller.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [lines, partial])
+  }, [lines, partial, asks.length])
 
+  const talker: Talker = speaking ? { kind: 'mate', id: speaking } : live && talking ? { kind: 'you' } : null
   const toggleMic = () => void bridge.voiceSetMode(live ? 'push_to_talk' : 'open_mic').catch((e) => setError(String(e)))
   const leave = () => void bridge.hideCall().then(() => bridge.focusBar())
   const onKey = (e: React.KeyboardEvent) => {
@@ -138,91 +143,181 @@ export function Call({ bridge, mates, workspace, name, style }: Props) {
     e.preventDefault()
     leave()
   }
+  const youTalk = talker?.kind === 'you'
 
   return (
     <div className="call" style={style} onKeyDown={onKey}>
       <section className="call-stage" aria-label={t('Call')}>
         <header className="call-head">
           <span className="mono">@call</span>
-          <span className="dim">{tn(mates.length, '{name} · you and {n} mate', '{name} · you and {n} mates', { name })}</span>
+          <span className="dim call-sub">{tn(mates.length, '{name} · you and {n} mate', '{name} · you and {n} mates', { name })}</span>
+          <span className="dim call-stage-label">{t('Everyone')}</span>
           <Elapsed since={since} />
         </header>
-        <div className="call-seats">
-          <div className="call-seat" data-seat="you">
-            {!speaking && live && talking && (
-              <span className="call-wave">
-                <VoiceWave level={level} />
-              </span>
-            )}
-            <span className="call-you" aria-hidden>
-              <User size={28} />
-            </span>
-            <span className="call-who">
-              {t('You')}
-              {!live && <MicOff size={14} aria-label={t('Muted')} />}
-            </span>
-          </div>
-          {mates.map((c) => (
-            <div key={c.id} className="call-seat" data-seat={c.id}>
-              {speaking === c.id && (
+        <div className="call-body">
+          <div className="call-seats">
+            <div className={`call-seat${youTalk ? ' talking' : ''}`} data-seat="you">
+              {youTalk && (
                 <span className="call-wave">
-                  <VoiceWave slot={c.slot} level={MATE_LEVEL} />
+                  <VoiceWave level={level} />
                 </span>
               )}
-              <Tile mate={c} n={workspace} emoji={false} shimmer={4} />
-              <span className="call-who">{c.name ?? label(c)}</span>
-              <span className="call-say">{statusLabel(c.status)}</span>
+              <You initial={initial} size={64} />
+              <span className="call-who">
+                {t('You')}
+                {youTalk && <Bars />}
+                {!live && <MicOff size={13} aria-label={t('Muted')} />}
+              </span>
+              <span className={`call-say${youTalk ? ' talking' : live ? '' : ' muted'}`}>{youTalk ? t('Speaking') : live ? t('Mic on') : t('Muted')}</span>
             </div>
-          ))}
-        </div>
-        <div className="call-dock">
-          <button type="button" className={`call-ctl${live ? '' : ' off'}`} aria-label={t('Mute')} title={t('Mute')} aria-pressed={!live} onClick={toggleMic}>
-            {live ? <Mic size={18} /> : <MicOff size={18} />}
-          </button>
-          <button type="button" className="call-leave" onClick={leave}>
-            <PhoneOff size={16} />
-            {t('Leave')}
-          </button>
-        </div>
-        {error && (
-          <div className="call-error" role="alert">
-            {error}
+            {mates.map((c) => {
+              const on = talker?.kind === 'mate' && talker.id === c.id
+              const say = seatSay(c, on)
+              return (
+                <div key={c.id} className={`call-seat${on ? ' talking' : ''}`} data-seat={c.id}>
+                  {on && (
+                    <span className="call-wave">
+                      <VoiceWave slot={c.slot} level={MATE_LEVEL} />
+                    </span>
+                  )}
+                  <Tile mate={c} n={workspace} emoji={false} shimmer={4} />
+                  <span className="call-who">
+                    {c.name ?? label(c)}
+                    {on && <Bars />}
+                  </span>
+                  <span className={`call-say ${say.tone}`}>{say.text}</span>
+                </div>
+              )
+            })}
+            <div className="call-seat call-invite" data-seat="invite">
+              <UserPlus size={22} strokeWidth={1.8} aria-hidden />
+              <span className="call-invite-head">{t('Invite people')}</span>
+              <span>{t('Coming later: bring teammates into the call.')}</span>
+            </div>
           </div>
-        )}
+          <div className="call-dock-row">
+            <div className="call-dock">
+              <button type="button" className={`call-ctl${live ? ' on' : ''}`} aria-label={live ? t('Microphone, on') : t('Microphone, off')} title={live ? t('Microphone, on') : t('Microphone, off')} aria-pressed={live} onClick={toggleMic}>
+                <MicIcon />
+              </button>
+              <button type="button" className="call-leave" onClick={leave}>
+                {t('Leave')}
+              </button>
+            </div>
+          </div>
+          {error && (
+            <div className="call-error" role="alert">
+              {error}
+            </div>
+          )}
+        </div>
       </section>
       <aside className="call-transcript" aria-label={t('Transcript')}>
         <h2>{t('Transcript')}</h2>
         <div className="call-lines" ref={scroller} aria-live="polite">
           {lines.map((l) => (
-            <Said key={l.id} line={l} />
+            <Said key={l.id} line={l} initial={initial} talking={l.mate != null && talker?.kind === 'mate' && talker.id === l.mate.id && l === lastOf(lines, l.mate.id)} />
           ))}
-          {partial && <Said line={{ id: 'partial', mate: null, text: partial }} dim />}
-          {!lines.length && !partial && <p className="dim">{t("Say a mate's name, then what you need.")}</p>}
+          {partial && <Said line={{ id: 'partial', mate: null, text: partial }} initial={initial} dim />}
+          {asks.map((c) => (
+            <div key={`ask:${c.id}`} className="call-line call-ask">
+              <Tile mate={c} emoji={false} />
+              <div>
+                <p>
+                  <b>{c.name ?? label(c)}</b>
+                  <span className="call-text">{c.status_note ?? t('Needs your answer')}</span>
+                </p>
+                <button type="button" className="call-review" onClick={() => void bridge.openBox(c.id, { focus: true })}>
+                  {t('Review the ask')}
+                </button>
+              </div>
+            </div>
+          ))}
+          {!lines.length && !partial && !asks.length && <p className="dim">{t("Say a mate's name, then what you need.")}</p>}
         </div>
       </aside>
     </div>
   )
 }
 
-function Said({ line, dim }: { line: Line; dim?: boolean }) {
+/** What a mate's seat says at its foot, and in which colour. */
+function seatSay(c: MateView, talking: boolean): { text: string; tone: string } {
+  if (talking) return { text: t('Speaking'), tone: 'talking' }
+  switch (c.status) {
+    case 'ask':
+      return { text: c.status_note ?? t('Needs your answer'), tone: 'ask' }
+    case 'running':
+      return { text: t('Working · listening'), tone: 'working' }
+    case 'error':
+      return { text: t('Hit an error'), tone: 'error' }
+    default:
+      return { text: t('Listening'), tone: '' }
+  }
+}
+
+function lastOf(lines: Line[], mateId: string): Line | undefined {
+  for (let i = lines.length - 1; i >= 0; i--) if (lines[i]!.mate?.id === mateId) return lines[i]
+  return undefined
+}
+
+/** Your initial from your GitHub sign-in, or null for the person mark. */
+function useInitial(bridge: Bridge): string | null {
+  const [initial, setInitial] = useState<string | null>(null)
+  useEffect(() => {
+    let on = true
+    bridge.api<GithubView>('GET', '/v1/github').then(
+      (g) => on && setInitial(g.login ? g.login[0]!.toUpperCase() : null),
+      () => {},
+    )
+    return () => void (on = false)
+  }, [bridge])
+  return initial
+}
+
+function You({ initial, size }: { initial: string | null; size: number }) {
+  return (
+    <span className="call-you" style={{ width: size, height: size, fontSize: Math.round(size * 0.4) }} aria-hidden>
+      {initial ?? <User size={Math.round(size * 0.45)} />}
+    </span>
+  )
+}
+
+/** The three bars beside the name of whoever is talking. */
+function Bars() {
+  return (
+    <span className="call-bars" aria-hidden>
+      <i style={{ height: 5 }} />
+      <i style={{ height: 12 }} />
+      <i style={{ height: 8 }} />
+    </span>
+  )
+}
+
+function MicIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+    </svg>
+  )
+}
+
+function Said({ line, initial, dim, talking }: { line: Line; initial: string | null; dim?: boolean; talking?: boolean }) {
   return (
     <p className={`call-line${dim ? ' dim' : ''}`}>
-      {line.mate ? (
-        <Tile mate={line.mate} emoji={false} />
-      ) : (
-        <span className="call-you" aria-hidden>
-          <User size={12} />
-        </span>
-      )}
+      {line.mate ? <Tile mate={line.mate} emoji={false} /> : <You initial={initial} size={20} />}
       <span>
-        <b>{line.mate ? (line.mate.name ?? label(line.mate)) : t('You')}</b>
+        <b>
+          {line.mate ? (line.mate.name ?? label(line.mate)) : t('You')}
+          {talking && <Bars />}
+        </b>
         <span className="call-text">{line.text}</span>
       </span>
     </p>
   )
 }
 
-/** How long the call has been on, `4:12`. */
+/** How long the call has been on, `04:12`. */
 function Elapsed({ since }: { since: number }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -230,5 +325,5 @@ function Elapsed({ since }: { since: number }) {
     return () => clearInterval(tick)
   }, [])
   const s = Math.max(0, Math.floor((now - since) / 1000))
-  return <span className="mono dim call-time">{`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`}</span>
+  return <span className="mono dim call-time">{`${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`}</span>
 }

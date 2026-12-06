@@ -45,6 +45,8 @@ function fakeShell(mode: VoiceMode, slow = false) {
     onEvent: (cb: (ev: StreamEvent) => void) => (stream.add(cb), () => void stream.delete(cb)),
     hideCall: async () => void calls.push('hideCall'),
     focusBar: async () => void calls.push('focusBar'),
+    openBox: async (id: string) => void calls.push(`openBox:${id}`),
+    api: async () => ({ login: 'lucas' }),
   } as unknown as Bridge
   return {
     bridge,
@@ -89,7 +91,7 @@ const transcript = () => [...host.querySelectorAll('.call-line')].map((l) => `${
 describe('the call', () => {
   test('one seat for you and one per mate, in roster order, and the mic goes on', async () => {
     const shell = await call()
-    expect([...host.querySelectorAll('.call-seat')].map((s) => s.getAttribute('data-seat'))).toEqual(['you', 'c_7', 'c_4', 'c_12'])
+    expect([...host.querySelectorAll('.call-seat')].map((s) => s.getAttribute('data-seat'))).toEqual(['you', 'c_7', 'c_4', 'c_12', 'invite'])
     expect(host.querySelector('.call-head')!.textContent).toContain('shop · you and 3 mates')
     expect(shell.modes).toEqual(['open_mic'])
     expect(host.querySelector('[aria-label="Muted"]')).toBeNull()
@@ -114,12 +116,12 @@ describe('the call', () => {
 
   test('mute stops your mic: a crossed microphone and never a wave', async () => {
     const shell = await call()
-    await act(async () => button('Mute').click())
+    await act(async () => button('Microphone, on').click())
     expect(shell.modes).toEqual(['open_mic', 'push_to_talk'])
     expect(host.querySelector('.call-seat[data-seat="you"] [aria-label="Muted"]')).not.toBeNull()
     shell.voice({ kind: 'level', level: 0.2 })
     expect(waving()).toEqual([])
-    await act(async () => button('Mute').click())
+    await act(async () => button('Microphone, off').click())
     expect(shell.modes.at(-1)).toBe('open_mic')
     expect(host.querySelector('[aria-label="Muted"]')).toBeNull()
   })
@@ -138,6 +140,24 @@ describe('the call', () => {
     shell.message({ id: 'm1', mate_id: 'c_7', text: 'One left.' })
     expect(transcript()).toEqual(['You: eng, how many tests are left?', 'eng: One left.'])
     expect(host.querySelector('.call-line.dim')).toBeNull()
+  })
+
+  test('each seat says what its mate is doing, and an ask can be opened from the transcript', async () => {
+    MATES[1]!.status = 'running'
+    Object.assign(MATES[2]!, { status: 'ask', status_note: 'Asks to run git push' })
+    try {
+      const shell = await call()
+      const say = (id: string) => host.querySelector(`.call-seat[data-seat="${id}"] .call-say`)!.textContent
+      expect([say('you'), say('c_7'), say('c_4'), say('c_12')]).toEqual(['Mic on', 'Listening', 'Working · listening', 'Asks to run git push'])
+      expect(host.querySelector('.call-seat[data-seat="you"] .call-you')!.textContent).toBe('L')
+      shell.speech({ kind: 'speaking', mate_id: 'c_7' })
+      expect(say('c_7')).toBe('Speaking')
+      await act(async () => button('Review the ask').click())
+      expect(shell.calls).toEqual(['openBox:c_12'])
+    } finally {
+      MATES[1]!.status = 'waiting'
+      Object.assign(MATES[2]!, { status: 'waiting', status_note: null })
+    }
   })
 
   test('Leave ends the call, and the mic goes back as it was', async () => {
@@ -164,14 +184,14 @@ describe('the call', () => {
 
   test('a mic you muted in a call joined on open mic stays muted after Leave', async () => {
     const shell = await call('open_mic')
-    await act(async () => button('Mute').click())
+    await act(async () => button('Microphone, on').click())
     await hangUp()
     expect(shell.modes).toEqual(['push_to_talk'])
   })
 
   test('Esc leaves the call', async () => {
     const shell = await call()
-    await act(async () => button('Mute').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    await act(async () => button('Leave').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
     expect(shell.calls).toEqual(['hideCall', 'focusBar'])
   })
 })
