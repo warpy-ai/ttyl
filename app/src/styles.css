@@ -2490,9 +2490,9 @@ body { background: var(--window-bg); }
 /* The call (views/Call.tsx), in place of the boxes: the seats and their
    controls, and the transcript beside them. The wave runs behind a seat's
    tile, which a ring of the seat's ground keeps clear of it. */
-.call { position: absolute; z-index: 2; display: flex; flex-wrap: wrap; gap: 6px; animation: rise 160ms var(--ease); }
+.call { position: absolute; z-index: 2; display: flex; gap: 6px; container-type: inline-size; animation: rise 160ms var(--ease); }
 .call-stage, .call-transcript { min-width: 0; max-height: 100%; display: flex; flex-direction: column; border-radius: 14px; background: var(--solid); overflow: hidden; }
-.call-stage { flex: 999 1 760px; box-shadow: inset 0 0 0 1px var(--edge-strong), 0 8px 24px rgba(0, 0, 0, 0.4); }
+.call-stage { flex: 1 1 0; box-shadow: inset 0 0 0 1px var(--edge-strong), 0 8px 24px rgba(0, 0, 0, 0.4); }
 .call-head { min-height: 48px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 20px; font-size: 13px; }
 .call-head .mono { font-size: 14px; font-weight: 500; }
 .call-sub { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2531,7 +2531,8 @@ body { background: var(--window-bg); }
 .call-ctl.pressed { background: var(--text); color: var(--window-bg); }
 .call-leave { height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--error); color: #1a0a0a; font: 600 13px var(--font); }
 .call-error { text-align: center; font-size: 12px; color: var(--error); }
-.call-transcript { flex: 1 1 300px; font-size: 13px; line-height: 1.5; }
+.call-transcript { flex: 0 1 320px; min-width: 240px; font-size: 13px; line-height: 1.5; }
+@container (max-width: 760px) { .call-transcript { display: none; } }
 .call-transcript-head { height: 48px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 20px; }
 .call-transcript h2 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
 .call-saved { margin-left: auto; font-size: 12px; white-space: nowrap; }
