@@ -2574,7 +2574,7 @@ body { background: var(--window-bg); }
 .box.pane .box-row:has(> .sub-panel) .messages { padding-left: calc(var(--pane-x) - 6px); }
 .box.pane .sub-split { width: 6px; background: none; }
 .box.pane .sub-split::after { left: 1.5px; }
-.box.pane .sub-panel { max-width: 400px; gap: 12px; padding: 8px; border-radius: 10px; background: var(--p-deep); font-size: 13px; overflow: hidden; }
+.box.pane .sub-panel { gap: 12px; padding: 8px; border-radius: 10px; background: var(--p-deep); font-size: 13px; overflow: hidden; }
 .box.pane .sub-tabs { height: auto; padding: 0; gap: 2px; border: 0; }
 .box.pane .sub-tab { border-radius: 999px; }
 .box.pane .sub-tab.on { background: var(--p-ring); }
