@@ -1113,3 +1113,44 @@ async fn closing_the_last_tab_empties_the_panel_once() {
     }
     assert!(more.is_empty(), "{more:?}");
 }
+
+/// ttyld stopping stops its browsers: nothing else would, and a headless
+/// browser left behind keeps running with no one to see it.
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_every_browser_leaves_no_process_behind() {
+    let data = tempfile::tempdir().unwrap();
+    if std::env::var_os("CI").is_some() || find::chromium(data.path()).is_err() {
+        eprintln!("skipped: no Chromium browser here");
+        return;
+    }
+    let browsers = Browsers::new(data.path());
+    let mate = Caller {
+        id: "m1".into(),
+        label: "#1 ui".into(),
+    };
+    browsers
+        .call(
+            1,
+            &mate,
+            BrowserCall::Open {
+                url: "about:blank".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let profile = data.path().to_str().unwrap().to_owned();
+    let left = || {
+        std::process::Command::new("/usr/bin/pgrep")
+            .args(["-f", &profile])
+            .output()
+            .is_ok_and(|o| !o.stdout.is_empty())
+    };
+    assert!(left(), "the browser should be running");
+    browsers.stop_all().await;
+    let started = std::time::Instant::now();
+    while left() && started.elapsed() < Duration::from_secs(5) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(!left(), "a browser process outlived stop_all");
+    assert!(browsers.running(1).await.is_none());
+}

@@ -174,6 +174,20 @@ impl Browsers {
     }
 
     /// Stops `b` if it has no tabs left; true when it did.
+    /// Stops every browser, for ttyld's shutdown: one left running outlives
+    /// ttyld, since nothing else ever stops it.
+    pub async fn stop_all(&self) {
+        let all: Vec<_> = self.running.lock().await.drain().collect();
+        for (ws, b) in all {
+            let child = b.child.lock().unwrap().take();
+            if let Some(mut c) = child {
+                let _ = c.kill().await;
+            }
+            let _ = b.out.send(view::EMPTY.into());
+            tracing::info!(ws, "browser stopped: ttyld is stopping");
+        }
+    }
+
     async fn stop(&self, ws: u32, b: &Arc<Browser>) -> bool {
         let mut running = self.running.lock().await;
         if !b.is_empty() || !running.get(&ws).is_some_and(|r| Arc::ptr_eq(r, b)) {
