@@ -42,7 +42,6 @@ const ptBR: Record<string, string> = {
   'Default folder for new workspaces': 'Pasta padrão dos workspaces novos',
   'GitHub repositories are cloned into it, as <folder>/<owner>/<name>.': 'Os repositórios do GitHub são clonados nela, como <pasta>/<dono>/<nome>.',
   'Ask before a mate runs a command': 'Perguntar antes de um parça rodar um comando',
-  'Keyboard': 'Teclado',
   'Every action has a key.': 'Toda ação tem uma tecla.',
   'Hide': 'Esconder',
   'View all': 'Ver todos',
@@ -1821,6 +1820,11 @@ const ptBR: Record<string, string> = {
   'Leave': 'Sair',
   'Transcript': 'Transcrição',
   "Say a mate's name, then what you need.": 'Diga o nome de um parça e o que você precisa.',
+  'Composer': 'Escrita',
+  'Send a message with': 'Enviar mensagem com',
+  'Enter': 'Enter',
+  '{mod} Enter': '{mod} Enter',
+  'Enter makes a new line. {key} sends to the background.': 'Enter quebra a linha. {key} envia em segundo plano.',
 }
 
 export default ptBR

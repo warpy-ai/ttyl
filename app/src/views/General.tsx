@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { KEYS, SCOPES, shownCaps, shownLabel, type KeyDef, type Scope } from '../lib/keys.ts'
+import { keyLabel, KEYS, SCOPES, sendKey, setSendKey, shownCaps, shownLabel, type KeyDef, type Scope, type SendKey } from '../lib/keys.ts'
 import { t, LOCALES, languageChoice, type LanguageChoice, setLanguageChoice, systemLocale } from '../lib/i18n/index.ts'
 import { loadAgents, offeredAgents, useAgents } from '../lib/agents.ts'
 import { MODES } from '../lib/commands-builtin.ts'
@@ -48,6 +48,7 @@ export function General({ bridge }: { bridge: Bridge }) {
   const [opening, setOpening] = useState<OnOpen>(onOpen)
   const [choice, setChoice] = useState<LanguageChoice>(languageChoice())
   const [keys, setKeys] = useState(false)
+  const [sending, setSending] = useState<SendKey>(sendKey)
   const agents = useAgents()
   const d = useDefaults()
   useEffect(() => {
@@ -131,8 +132,19 @@ export function General({ bridge }: { bridge: Bridge }) {
           </Card>
         </Section>
       )}
-      <Section title={t('Keyboard')}>
+      <Section title={t('Composer')}>
         <Card>
+          <Row title={t('Send a message with')} hint={sending === 'mod-enter' ? t('Enter makes a new line. {key} sends to the background.', { key: keyLabel('Alt+Mod+Enter') }) : undefined}>
+            <Seg
+              value={sending}
+              label={t('Send a message with')}
+              options={[
+                { value: 'enter' as SendKey, label: t('Enter') },
+                { value: 'mod-enter' as SendKey, label: t('{mod} Enter', { mod: keyLabel('Mod') }) },
+              ]}
+              onChange={(v) => (setSendKey(v), setSending(v))}
+            />
+          </Row>
           <Row title={t('Keyboard shortcuts')} hint={t('Every action has a key.')}>
             <button type="button" className="btn" aria-expanded={keys} onClick={() => setKeys(!keys)}>
               {keys ? t('Hide') : t('View all')}

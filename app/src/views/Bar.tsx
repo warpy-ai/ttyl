@@ -1536,7 +1536,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         setText('')
         return
       }
-      if (e.key === 'Enter' && !e.shiftKey) {
+      if (matches(e, 'send')) {
         e.preventDefault()
         return void send(pending.route)
       }
@@ -1551,8 +1551,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         if (i !== null) return (e.preventDefault(), void answerAsk(i))
       }
       if (ask.kind !== 'options') {
-        // With text in the field Mod+Enter sends it to the background instead
-        // (below), so finishing a sentence never approves anything.
+        // With text in the field Mod+Enter sends it (below), to the
+        // background or not, so finishing a sentence never approves anything.
         if (matches(e, 'ask-yes') && !hasDraft()) return (e.preventDefault(), void answerAsk('yes'))
         if (matches(e, 'ask-no') && !text) return (e.preventDefault(), void answerAsk('no'))
       }
@@ -1635,7 +1635,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       e.preventDefault()
       return setTarget([])
     }
-    // Mod+Enter sends to the background: nothing opens.
+    // The background send (Mod+Enter, or Alt+Mod+Enter when Mod+Enter sends): nothing opens.
     if (matches(e, 'background')) {
       e.preventDefault()
       if (hasDraft()) return void send(r, false, false, true)
@@ -1645,6 +1645,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       e.preventDefault()
       return void send(r, false, true)
     }
+    if (matches(e, 'newline')) return
     if (matches(e, 'send')) {
       e.preventDefault()
       return void send()
