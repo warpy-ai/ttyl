@@ -124,9 +124,12 @@ case "$os" in
 esac
 # whisper.cpp refuses MSVC on ARM64, so build it with clang-cl under Ninja.
 # whisper-rs-sys hands every CMAKE_* variable to CMake, and the cmake crate
-# takes its generator from CMAKE_GENERATOR.
+# takes its generator from CMAKE_GENERATOR. clang-cl, unlike cl, refuses
+# C++ `try` without /EHsc; the cmake crate builds CMAKE_CXX_FLAGS from the
+# cc crate, which reads CXXFLAGS_<target>.
 if [ "$target" = aarch64-pc-windows-msvc ]; then
   export CMAKE_GENERATOR=Ninja CMAKE_C_COMPILER=clang-cl CMAKE_CXX_COMPILER=clang-cl
+  export CXXFLAGS_aarch64_pc_windows_msvc=/EHsc
 fi
 if [ "$os" = linux ]; then
   # The AppImage bundler runs ldd on every program in the bundle to copy
