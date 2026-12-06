@@ -1,0 +1,70 @@
+// The status at the right of a panel's header (design canvas, Cards, Seamless
+// and Parts): one coloured phrase. A working mate says what it does now
+// ("Researching · 14s", lib/activity.ts), an ask says what it asks in amber,
+// a finished turn says when it ended, and a mate whose session went to sleep
+// is idle, which dims its whole panel.
+
+import { activity, type Activity } from './activity.ts'
+import { t } from './i18n/index.ts'
+import type { ApprovalView, MateView, TurnView } from './types.ts'
+
+export type PanelStatus = { tone: 'working'; text: string; time: string } | { tone: 'stalled' | 'ask' | 'error' | 'done' | 'idle'; text: string }
+
+const DOING: Record<Activity, () => string> = {
+  thinking: () => t('Thinking'),
+  researching: () => t('Researching'),
+  analyzing: () => t('Analyzing'),
+  writing: () => t('Writing'),
+}
+
+const two = (n: number) => String(n).padStart(2, '0')
+const clock = (ms: number) => {
+  const d = new Date(ms)
+  return `${two(d.getHours())}:${two(d.getMinutes())}`
+}
+
+/** "12s", "4m", "2h 5m". */
+export function since(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`
+}
+
+/** What a pending ask asks, in a few words: "Asks to run git push". Written by ttyl from the tool, never from model text, except the command's first words. */
+export function askSummary(a: Pick<ApprovalView, 'tool_name' | 'input_preview'>): string {
+  const tool = a.tool_name.toLowerCase()
+  if (tool === 'bash') {
+    const words = a.input_preview.trim().split(/\s+/).filter(Boolean).slice(0, 2).join(' ')
+    return words ? t('Asks to run {command}', { command: words }) : t('Asks to run a command')
+  }
+  if (['write', 'edit', 'multiedit', 'notebookedit'].includes(tool)) {
+    const file = a.input_preview.trim().split(/\s/)[0]?.split(/[\\/]/).pop()
+    return file ? t('Asks to edit {file}', { file }) : t('Asks to edit a file')
+  }
+  if (tool === 'webfetch' || tool === 'websearch') return t('Asks to go online')
+  if (tool.startsWith('mcp__')) {
+    const server = tool.split('__')[1] ?? ''
+    return t('Asks to use {tool}', { tool: server.charAt(0).toUpperCase() + server.slice(1) })
+  }
+  return t('Asks to use {tool}', { tool: a.tool_name })
+}
+
+/** Waiting with nothing finished to show, or its session asleep: the panel steps back. */
+export const isIdle = (m: MateView, turn: TurnView | undefined): boolean => m.status === 'waiting' && (!!m.asleep || !turn?.ended_at)
+
+export function panelStatus(m: MateView, approval: ApprovalView | undefined, turn: TurnView | undefined, now: number): PanelStatus {
+  switch (m.status) {
+    case 'running':
+      return { tone: 'working', text: DOING[activity(m.status_note, turn?.ended_at ? undefined : turn)](), time: since(now - m.status_since) }
+    case 'stalled':
+      return { tone: 'stalled', text: t('Stalled · {time}', { time: since(now - m.status_since) }) }
+    case 'ask':
+      return { tone: 'ask', text: approval ? askSummary(approval) : t('Needs you') }
+    case 'error':
+      return { tone: 'error', text: m.status_note || t('Hit a problem') }
+    case 'waiting':
+      if (isIdle(m, turn) || !turn?.ended_at) return { tone: 'idle', text: t('Idle · {time}', { time: clock(m.status_since) }) }
+      return { tone: 'done', text: t('Done · {time}', { time: clock(turn.ended_at) }) }
+  }
+}

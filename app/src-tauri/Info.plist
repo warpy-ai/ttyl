@@ -13,6 +13,8 @@
   <true/>
   <key>NSMicrophoneUsageDescription</key>
   <string>ttyl transcribes your voice on this Mac. Audio never leaves it.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>In a call, ttyl shows your camera on your seat and sends the mates in the call a still from it every few seconds, only while it is on.</string>
   <key>NSAppleEventsUsageDescription</key>
   <string>ttyl opens Terminal windows for installs, Claude Code sign-in and each new mate's one-time channel prompt.</string>
 </dict>

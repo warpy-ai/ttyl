@@ -25,6 +25,7 @@ export type ChannelFrame =
   | { type: 'request_merge'; req: number; pr: string; summary: string }
   | { type: 'start_branch'; req: number; name: string }
   | { type: 'browser'; req: number; call: BrowserCall }
+  | { type: 'call'; req: number; call: CallAction }
   | {
       type: 'search'
       req: number
@@ -93,6 +94,25 @@ export type BrowserCall =
 
 /** What a mate or the person leaves on a page in the shared browser. */
 export type BrowserMark = 'comment' | 'note' | 'stroke' | 'box' | 'circle' | 'arrow' | 'text' | 'artboard'
+
+/** A place on the call's whiteboard or shared screen, as fractions (0 to 1) of its width and height. */
+export interface CallPt {
+  x: number
+  y: number
+}
+
+/** What a mate does to the call it is in (ttyld's core/call.rs). */
+export type CallAction =
+  | { action: 'look' }
+  | { action: 'note'; at: CallPt; text: string; title?: string }
+  | { action: 'arrow'; from: CallPt; to: CallPt }
+  | { action: 'point'; on: 'board' | 'screen'; at: CallPt; label?: string }
+
+/** What a call action did, with each shared feed's latest frame (JPEG) when it looked. */
+export interface CallAnswer {
+  text: string
+  jpegs?: string[]
+}
 
 /** What a browser call did, with a PNG when it took one. */
 export interface BrowserAnswer {
@@ -167,6 +187,8 @@ export type DaemonFrame =
   | { type: 'preview'; req: number; answer: PreviewAnswer }
   /** What a browser call did; a refusal is an ack. */
   | { type: 'browser'; req: number; text: string; png_b64?: string }
+  /** What a call action did; a refusal is an ack. */
+  | { type: 'call'; req: number; text: string; jpegs?: string[] }
 
 /** What a recall searches: each takes in the one before it. */
 export type RecallScope = 'mine' | 'project' | 'team'
@@ -204,6 +226,8 @@ export type Request =
   | { type: 'start_branch'; name: string }
   /** Drives the workspace's shared browser. */
   | { type: 'browser'; call: BrowserCall }
+  /** Looks at or marks the call in the mate's workspace. */
+  | { type: 'call'; call: CallAction }
   /** Helpers: mates of their own that take part of this mate's work. */
   | { type: 'start_helper'; task: string; name?: string; model?: string; agent_type?: string }
   | { type: 'message_helper'; helper: string; text: string }

@@ -16,8 +16,9 @@ import type { Refs } from '../lib/refs.ts'
 import { isIssue, onIssueMarked, parsePullTab } from '../lib/pulls.ts'
 import { PullTab } from './PullTab.tsx'
 import { ArtifactGlyph, ArtifactTab } from './ArtifactTab.tsx'
-import { parseArtifactTab, type ArtifactTab as ArtTab } from '../lib/artifacts.ts'
+import { imageType, parseArtifactTab, type ArtifactTab as ArtTab } from '../lib/artifacts.ts'
 import { JOURNAL_TAB, JournalGlyph } from './Journal.tsx'
+import { SIM_TAB } from './Simulator.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
 import { keyLabel } from '../lib/keys.ts'
 
@@ -161,12 +162,88 @@ function IssueGlyph() {
   )
 }
 
+/** The side panel's first tab: everything the mate has made. */
+export const ARTIFACTS_TAB = 'artifacts'
+
+const KIND_WORD: Record<ArtifactKind, string> = {
+  doc: t('Doc'),
+  code: t('Code'),
+  table: t('Table'),
+  image: t('Image'),
+  page: t('Page'),
+  diagram: t('Diagram'),
+}
+
+const two = (n: number) => String(n).padStart(2, '0')
+function updated(ms: number, now: number): string {
+  const d = new Date(ms)
+  const day = new Date(now)
+  if (d.toDateString() === day.toDateString()) return t('updated {time}', { time: `${two(d.getHours())}:${two(d.getMinutes())}` })
+  day.setDate(day.getDate() - 1)
+  if (d.toDateString() === day.toDateString()) return t('updated yesterday')
+  return t('updated {date}', { date: d.toLocaleDateString() })
+}
+
+/** The Artifacts tab: the newest first, as a card you can open, the rest as rows. */
+function ArtifactsList({ bridge, artifacts, mateName, onOpen }: { bridge: Bridge; artifacts: ArtifactView[]; mateName: string; onOpen(a: ArtifactView): void }) {
+  const now = Date.now()
+  const [first, ...rest] = [...artifacts].sort((a, b) => b.updated_at - a.updated_at)
+  const image = first?.kind === 'image' ? first : null
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => {
+    setSrc(null)
+    if (!image) return
+    let url: string | null = null
+    let live = true
+    bridge.artifactBytes(image.id, image.latest).then(
+      (bytes) => live && setSrc((url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: imageType(image.name) })))),
+      () => {},
+    )
+    return () => {
+      live = false
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [bridge, image?.id, image?.latest])
+  const line = (a: ArtifactView) => `${KIND_WORD[a.kind]} · ${updated(a.updated_at, now)}`
+  return (
+    <div className="side-artifacts">
+      {first ? (
+        <div className="side-art-card">
+          <button className="side-art-preview" aria-label={t('Open {name}', { name: first.title })} onClick={() => onOpen(first)}>
+            {src ? <img src={src} alt="" /> : <ArtifactGlyph kind={first.kind} size={28} />}
+          </button>
+          <div className="side-art-row">
+            <span className="side-art-text">
+              <b>{first.title}</b>
+              <span className="dim">{line(first)}</span>
+            </span>
+            <button className="btn" onClick={() => onOpen(first)}>
+              {t('Open')}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <p className="dim side-art-empty">{t('Nothing yet. What {name} publishes shows here.', { name: mateName })}</p>
+      )}
+      {rest.map((a) => (
+        <button key={a.id} className="side-art-item" onClick={() => onOpen(a)}>
+          <b>{a.title}</b>
+          <span className="dim">{line(a)}</span>
+        </button>
+      ))}
+      {first && <p className="dim side-art-foot">{t('Everything {name} has made in this project.', { name: mateName })}</p>}
+    </div>
+  )
+}
+
 function tabOf(
   id: string,
   agents: SubagentDetail[],
   helpers: MateView[],
   artifacts: Map<string, ArtifactView>,
-): { name: string; title: string; icon: string; kind?: ArtifactKind; dot: SubagentStatus | 'ask' | null } | null {
+): { name: string; title: string; icon: string; kind?: ArtifactKind; count?: number; dot: SubagentStatus | 'ask' | null } | null {
+  if (id === SIM_TAB) return { name: t('Simulator'), title: t('The booted iOS Simulator'), icon: 'list', dot: null }
+  if (id === ARTIFACTS_TAB) return { name: t('Artifacts'), title: t('Everything this mate has made'), icon: 'list', count: artifacts.size, dot: null }
   if (id === JOURNAL_TAB) return { name: t('Journal'), title: t('One line per session it wrapped up'), icon: 'journal', dot: null }
   const art = parseArtifactTab(id)
   if (art) {
@@ -202,7 +279,13 @@ export function SubagentPanel({
   onArtTab,
   comments,
   journal,
+  onOpenArtifact,
+  simulator,
 }: {
+  /** The Simulator tab's content, while a simulator is booted (components/Simulator.tsx). */
+  simulator: ReactNode
+  /** Opens one of the mate's artifacts in its own tab. */
+  onOpenArtifact(a: ArtifactView): void
   /** The journal tab's content (components/Journal.tsx). */
   journal: ReactNode
   /** The mate's artifacts at their newest, and what each artifact tab shows. */
@@ -239,8 +322,10 @@ export function SubagentPanel({
   const helper = helpers.find((x) => x.id === active)
   const a = agents.find((x) => x.id === active)
   const journalOn = active === JOURNAL_TAB
-  if (!a && !helper && !pull && !artTab && !journalOn) return null
-  const running = pull || artTab || journalOn ? false : helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
+  const listOn = active === ARTIFACTS_TAB
+  const simOn = active === SIM_TAB && simulator != null
+  if (!a && !helper && !pull && !artTab && !journalOn && !listOn && !simOn) return null
+  const running = pull || artTab || journalOn || listOn || simOn ? false : helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
   const stop = () =>
     void bridge.api('POST', helper ? `/v1/mates/${helper.id}/stop` : `/v1/mates/${mateId}/subagents/${a!.id}/stop`).catch(() => {})
 
@@ -248,7 +333,7 @@ export function SubagentPanel({
     <aside
       className="sub-panel"
       style={{ width }}
-      aria-label={journalOn ? t('Journal') : artTab ? t('Artifact {name}', { name: artifacts.get(art!)?.title ?? '' }) : pull ? t('Pull request {ref}', { ref: `${pull.repo}#${pull.n}` }) : helper ? t('Helper {name}', { name: label(helper) }) : t('Subagent {name}', { name: subagentName(a!) })}
+      aria-label={simOn ? t('Simulator') : listOn ? t('Artifacts') : journalOn ? t('Journal') : artTab ? t('Artifact {name}', { name: artifacts.get(art!)?.title ?? '' }) : pull ? t('Pull request {ref}', { ref: `${pull.repo}#${pull.n}` }) : helper ? t('Helper {name}', { name: label(helper) }) : t('Subagent {name}', { name: subagentName(a!) })}
     >
       <div className="sub-tabs">
         {tabs.map((id) => {
@@ -257,11 +342,12 @@ export function SubagentPanel({
           return (
             <span key={id} className={`sub-tab${id === active ? ' on' : ''}`}>
               <button className="sub-tab-pick" onClick={() => onPick(id)} title={tab.title}>
-                {tab.kind ? <ArtifactGlyph kind={tab.kind} size={12} /> : tab.icon === 'journal' ? <JournalGlyph /> : tab.icon === 'pr' ? <PrGlyph /> : tab.icon === 'issue' ? <IssueGlyph /> : <AgentIcon agent={tab.icon} size={12} />}
+                {tab.icon === 'list' ? null : tab.kind ? <ArtifactGlyph kind={tab.kind} size={12} /> : tab.icon === 'journal' ? <JournalGlyph /> : tab.icon === 'pr' ? <PrGlyph /> : tab.icon === 'issue' ? <IssueGlyph /> : <AgentIcon agent={tab.icon} size={12} />}
                 <span className="sub-name">{tab.name}</span>
+                {tab.count != null && <span className="sub-count">{tab.count}</span>}
                 {tab.dot && <Dot status={tab.dot} />}
               </button>
-              {tabs.length > 1 && (
+              {tabs.length > 1 && id !== SIM_TAB && id !== ARTIFACTS_TAB && (
                 <button className="sub-tab-x" aria-label={t('Close {name}', { name: tab.name })} onClick={() => onCloseTab(id)}>
                   ×
                 </button>
@@ -283,7 +369,11 @@ export function SubagentPanel({
           </svg>
         </button>
       </div>
-      {journalOn ? (
+      {simOn ? (
+        simulator
+      ) : listOn ? (
+        <ArtifactsList bridge={bridge} artifacts={[...artifacts.values()]} mateName={mateName} onOpen={onOpenArtifact} />
+      ) : journalOn ? (
         journal
       ) : art && artTab ? (
         <ArtifactTab key={active} bridge={bridge} id={art} view={artifacts.get(art)} tab={artTab} onTab={(next) => onArtTab(art, next)} comments={comments.get(art)} />

@@ -52,6 +52,8 @@ export function decide(
   sticky: Target[],
   followUp: FollowUp | null,
   now: number,
+  /** In a call, open-mic speech that names no mate goes to every mate in it, like typed text. */
+  inCall = false,
 ): Decision {
   if (!text.trim()) return { kind: 'ignore' }
   if (mode !== 'open_mic') {
@@ -62,8 +64,9 @@ export function decide(
   if (addressed) {
     if (!r.text.trim()) return { kind: 'ignore' }
     const only = r.targets.length === 1 && r.targets[0]!.kind === 'mate' ? r.targets[0]!.id : null
-    return { kind: 'send', route: r, followUp: only ? { mateId: only, until: now + FOLLOW_UP_MS } : null }
+    return { kind: 'send', route: r, followUp: only && !inCall ? { mateId: only, until: now + FOLLOW_UP_MS } : null }
   }
+  if (inCall) return { kind: 'send', route: { targets: [], text: r.text, source: 'none', prefixLength: 0 }, followUp: null }
   if (followUp && now < followUp.until && open.some((c) => c.id === followUp.mateId)) {
     return {
       kind: 'send',

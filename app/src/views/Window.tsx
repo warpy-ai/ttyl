@@ -9,15 +9,16 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge, Shell } from '../lib/bridge.ts'
+import type { MateView } from '../lib/types.ts'
 import { createStage, type Sheet, type StageState } from '../lib/stage.ts'
 import { label, useDaemon, useTarget, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import { keyOf, projectRoster } from '../lib/project.ts'
 import { GROUPS, groupMates, rowLine } from '../lib/inbox.ts'
-import { Glyph } from '../lib/glyphs.tsx'
+import { askSummary } from '../lib/panel-status.ts'
 import { MIN_W, PANEL_W, SPACING, Tiling, type Edge, type Rect } from '../lib/tiling.ts'
-import { usePanelStyle } from '../lib/appearance.ts'
+import { setAppearance, useAppearance } from '../lib/appearance.ts'
 import { useWindowShortcuts } from '../lib/shortcuts.ts'
-import { t } from '../lib/i18n/index.ts'
+import { t, tn } from '../lib/i18n/index.ts'
 import { Bar } from './Bar.tsx'
 import { Call } from './Call.tsx'
 import { Huddle, useHuddle } from './Huddle.tsx'
@@ -30,23 +31,34 @@ import { SessionPane } from './SessionPane.tsx'
 import { BrowserPanel } from './BrowserPanel.tsx'
 import { browserTile, browserTileOf } from '../lib/browser.ts'
 import { Workspaces } from './Workspaces.tsx'
-import { StatusOutline } from '../components/StatusOutline.tsx'
-import { mostUrgent } from '../lib/urgency.ts'
+import { Tile } from '../components/Tile.tsx'
 
 /** The title bar's height (styles.css, .window-title; src-tauri windows.rs centres the traffic lights in it). */
-const TITLE_H = 44
+const TITLE_H = 48
 /** The input bar's distance from the bottom, and the gap above it (styles.css, .window-bar). */
-const BAR_BOTTOM = 14
-const BAR_GAP = 10
+const BAR_BOTTOM = 16
+const BAR_GAP = 6
 /**
- * The input bar at rest (styles.css, .bar-wrap): the 52px pill, the 6px gap
- * and 24px rail under it, and 8px below. The boxes end above this and never
- * move for the bar: more lines, attachments or a strip float over them.
+ * The input bar at rest (styles.css, .window-bar): the 56px pill and the
+ * 34px rail under it. The boxes end above this and never move for the bar:
+ * more lines, attachments or a strip float over them.
  */
 const BAR_REST = 90
+/** Seamless splits put the bar in a strip along the bottom: 12px, the 52px pill, the 32px rail, 12px, and the 1px line above it. */
+const SEAMLESS_BAR = 109
 const MARGIN = 8
 /** The Inbox column's width (Mod+B). */
-const INBOX_W = 248
+const INBOX_W = 260
+
+/**
+ * The call's place: the boxes' columns, from the title bar down to just
+ * above the input bar at its live height. Unlike the boxes, the call ends
+ * at the bar: its dock and strips sit at the bottom, where a taller bar
+ * (the call's rail, a sent line, more lines) would cover them.
+ */
+export function callPlace(area: Rect, barH: number): React.CSSProperties {
+  return { left: area.x, top: area.y, width: area.w, bottom: BAR_BOTTOM + Math.max(barH, BAR_REST) + BAR_GAP }
+}
 
 interface Props {
   shell: Shell
@@ -101,13 +113,16 @@ export function Window({ shell, sheet }: Props) {
 
   // Mod+B: the Inbox column, every workspace's mates by what they need.
   const inbox = s.inboxColumn
+  // The clock the inbox's lines and the needs-you count read: a stalled mate
+  // comes to need you after a while, inbox open or not.
   const [now, setNow] = useState(Date.now())
+  const ticking = inbox || state.mates.some((m) => m.status === 'stalled')
   useEffect(() => {
-    if (!inbox) return
+    if (!ticking) return
     setNow(Date.now())
     const tick = setInterval(() => setNow(Date.now()), 30_000)
     return () => clearInterval(tick)
-  }, [inbox])
+  }, [ticking])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (terminalKeeps(e) || !matches(e, 'inbox-column')) return
@@ -124,8 +139,8 @@ export function Window({ shell, sheet }: Props) {
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
-  // The bar's live height only bounds the menus over it (`--bar-room`), so
-  // they never run under the title bar; the boxes keep BAR_REST.
+  // The bar's live height bounds the menus over it (`--bar-room`), so they
+  // never run under the title bar, and the call above it; the boxes keep BAR_REST.
   const barRef = useRef<HTMLDivElement>(null)
   const [barH, setBarH] = useState(BAR_REST)
   useEffect(() => {
@@ -135,14 +150,18 @@ export function Window({ shell, sheet }: Props) {
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
-  const panelStyle = usePanelStyle()
+  const appearance = useAppearance()
+  const panelStyle = appearance.style
+  const needing = groupMates(state.mates, now).needs_you.length
   const { gap, margin } = SPACING[panelStyle]
   const left = margin + (inbox ? INBOX_W + gap : 0)
+  const seamless = panelStyle === 'seamless'
+  const top = TITLE_H + (seamless ? gap : 0)
   const area: Rect = {
     x: left,
-    y: TITLE_H,
+    y: top,
     w: Math.max(MIN_W, view.w - left - margin),
-    h: Math.max(200, view.h - TITLE_H - BAR_BOTTOM - BAR_REST - BAR_GAP),
+    h: Math.max(200, view.h - top - (seamless ? SEAMLESS_BAR : BAR_BOTTOM + BAR_REST + BAR_GAP)),
   }
   // Focus mode: the box attached above the bar, bar-wide.
   const panelW = Math.min(760, area.w)
@@ -224,15 +243,48 @@ export function Window({ shell, sheet }: Props) {
         {platform === 'mac' && <div className="window-lights" data-tauri-drag-region />}
         {/* The sidebar opens on the left, so its switch sits there, after the traffic lights (as in Rex). */}
         <button className={`icon-btn window-sidebar-btn${inbox ? ' on' : ''}`} title={t('Inbox ({key})', { key: keyLabel('Mod+B') })} aria-label={t('Inbox')} aria-pressed={inbox} onClick={() => void bridge.toggleInboxColumn()}>
-          <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
-            <rect x="1" y="1.5" width="10" height="9" rx="2" />
-            <path d="M4.2 1.5v9" />
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <rect x="3" y="4" width="18" height="16" rx="4" />
+            <path d="M9 4v16" />
           </svg>
         </button>
         <div className="window-ws">
           <Workspaces bridge={bridge} state={state} target={target} setTarget={setTarget} active={s.workspace} setActive={stage.setWorkspace} reserve={titleEnd} />
         </div>
         <div className="window-title-end" data-tauri-drag-region>
+          <div className="style-switch" role="radiogroup" aria-label={t('Panel style')}>
+            {(['seamless', 'cards'] as const).map((style) => (
+              <button
+                key={style}
+                role="radio"
+                aria-checked={panelStyle === style}
+                aria-label={style === 'cards' ? t('Soft cards') : t('Seamless splits')}
+                title={style === 'cards' ? t('Soft cards') : t('Seamless splits')}
+                onClick={() => style !== panelStyle && void setAppearance(bridge, { ...appearance, style }).catch(() => {})}
+              >
+                {style === 'cards' ? (
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+                    <rect x="3" y="4" width="7.5" height="16" rx="2.5" />
+                    <rect x="13.5" y="4" width="7.5" height="7" rx="2.5" />
+                    <rect x="13.5" y="13" width="7.5" height="7" rx="2.5" />
+                  </svg>
+                ) : (
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+                    <rect x="3" y="4" width="18" height="16" />
+                    <path d="M12 4v16M12 12h9" />
+                  </svg>
+                )}
+              </button>
+            ))}
+          </div>
+          {needing > 0 ? (
+            <button className="needs-pill" title={t('Inbox ({key})', { key: keyLabel('Mod+B') })} onClick={() => void (inbox || bridge.toggleInboxColumn())}>
+              <span className="dot" aria-hidden />
+              {tn(needing, '{n} needs you', '{n} need you')}
+            </button>
+          ) : (
+            <span className="needs-none">{t('Nothing needs you')}</span>
+          )}
           <button className="icon-btn" title={t('Settings')} aria-label={t('Settings')} onClick={() => void bridge.showManage()}>
             <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
               <circle cx="6" cy="6" r="1.8" />
@@ -248,7 +300,7 @@ export function Window({ shell, sheet }: Props) {
           state={state}
           now={now}
           focused={s.focused}
-          style={{ left: margin, top: TITLE_H, width: INBOX_W, height: area.h }}
+          style={{ left: margin, top: area.y, width: INBOX_W, height: area.h }}
           onPick={(id) => void bridge.openBox(id, { focus: true })}
         />
       )}
@@ -257,8 +309,9 @@ export function Window({ shell, sheet }: Props) {
           bridge={bridge}
           mates={roster.map((row) => row.mate)}
           workspace={s.workspace}
+          mode={s.call}
           name={wsList.get(s.workspace)?.name || t('workspace {n}', { n: s.workspace })}
-          style={{ left: area.x, top: area.y, width: area.w, height: area.h }}
+          style={callPlace(area, barH)}
         />
       )}
       {here.length === 0 && !s.call && (
@@ -294,8 +347,6 @@ export function Window({ shell, sheet }: Props) {
           >
             {mate ? (
               <>
-                {/* A box that isn't ringed wears its mate's status outline; the ringed one says it in its header. */}
-                <StatusOutline status={ringed === id ? null : mostUrgent([mate])} inside={panelStyle === 'seamless'} />
                 <SessionPane
                   bridge={bridge}
                   state={state}
@@ -343,7 +394,7 @@ export function Window({ shell, sheet }: Props) {
         </div>
       )}
       <div className="window-bar" ref={barRef} style={{ ['--bar-room' as string]: `${Math.max(120, view.h - TITLE_H - BAR_BOTTOM - barH - MARGIN)}px` }}>
-        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} ringed={ringed} />
+        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} ringed={ringed} call={s.call} />
       </div>
       {s.sheet && (
         <div className="window-sheet" style={{ top: TITLE_H }} ref={sheetRef} tabIndex={-1}>
@@ -412,25 +463,28 @@ function InboxColumn({
   onPick(id: string): void
 }) {
   const groups = groupMates(state.mates, now)
+  const lineOf = (m: MateView) => {
+    const ask = m.status === 'ask' ? state.approvals.find((a) => a.mate_id === m.id) : undefined
+    return ask ? askSummary(ask) : rowLine(m, now)
+  }
   return (
     <aside className="window-inbox" style={style} aria-label={t('Inbox')}>
       {GROUPS.map((g) =>
         groups[g.id].length === 0 ? null : (
-          <section key={g.id}>
-            <div className="window-inbox-head">
-              {g.label} <span className="dim">{groups[g.id].length}</span>
-            </div>
+          <section key={g.id} className={g.id}>
+            <h2 className="window-inbox-head">
+              {groups[g.id].length} {g.label}
+            </h2>
             {groups[g.id].map((m) => (
               <button key={m.id} className={`window-inbox-row${focused === m.id ? ' on' : ''}`} onClick={() => onPick(m.id)}>
-                <Glyph slot={m.slot} size={16} />
+                <Tile mate={m} n={m.workspace ?? 1} emoji={false} shimmer={2} />
                 <span className="who">
                   <span className="name">
-                    <span className="mono dim">#{m.number}</span> {m.name ?? label(m)}
+                    {m.name ?? label(m)}
                     {(m.workspace ?? 1) !== 1 && <span className="ws-tag mono">ws{m.workspace}</span>}
                   </span>
-                  <span className="line">{rowLine(m, now)}</span>
+                  <span className="line">{lineOf(m)}</span>
                 </span>
-                <span className={`status-dot ${m.status}`} />
               </button>
             ))}
           </section>

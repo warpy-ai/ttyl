@@ -15,7 +15,7 @@ use ttyl_api::api::{
     ApprovalView, ArchivedMate, ArtifactKind, ArtifactRef, AttachIn, Attachment, AttachmentKind,
     CreateMate, Delivery, FileRef, MateView, MessageView, PatchMate, PermissionMode, QueuedMessage,
     Role, RouteDecision, RouteRule, RouteView, SearchSource, SearchStatus, SearchView, SendMessage,
-    SendResult, SessionState, StreamEvent, WindowState, EFFORT_LEVELS,
+    SendResult, SessionState, StreamEvent, Tone, WindowState, EFFORT_LEVELS,
 };
 use ttyl_api::channel::{Behavior, ChannelFrame, DaemonFrame, EventKind, EventMeta};
 use ttyl_api::{sanitize_emoji, validate_name, ChannelState, Status};
@@ -279,6 +279,8 @@ pub struct Core {
     browsers: crate::browser::Browsers,
     /// Recent idempotent send/upload responses, keyed by caller scope + kind + key.
     idempotency: Mutex<Idempotency>,
+    /// Each workspace's call (core/call.rs).
+    calls: call::Calls,
 }
 
 const MAX_IDEMPOTENCY_KEY_BYTES: usize = 128;
@@ -407,6 +409,7 @@ impl Core {
             scan_round: Mutex::new(None),
             browsers,
             idempotency: Mutex::new(Idempotency::default()),
+            calls: call::Calls::default(),
         });
         let _ = core.me.set(Arc::downgrade(&core));
         let me = Arc::downgrade(&core);
@@ -1853,7 +1856,7 @@ impl Core {
                 &attachments,
                 group.as_deref(),
                 recipients.as_deref(),
-                Some(About::Fixed(rule, routed)),
+                Some(About::Fixed(rule, routed, req.tone)),
                 IntoSession::Current,
                 hold_until,
                 now,
@@ -1981,7 +1984,13 @@ impl Core {
                 )?;
                 msg.memory_pass = Some(consolidate::view(&inner.db, &p)?);
             }
-            Some(About::Fixed(rule, routed)) => {
+            Some(About::Fixed(rule, routed, tone)) => {
+                if let Some(tone) = tone {
+                    inner.db.execute(
+                        "UPDATE messages SET tone = ?2 WHERE id = ?1",
+                        params![msg.id, call::tone_word(tone)],
+                    )?;
+                }
                 msg.route = Some(Box::new(routes::record(inner, rule, routed, &msg)?))
             }
             Some(About::Route(route)) => {
@@ -2625,6 +2634,7 @@ impl Core {
                 | ChannelFrame::Artifact { .. }
                 | ChannelFrame::Preview { .. }
                 | ChannelFrame::Browser { .. }
+                | ChannelFrame::Call { .. }
                 | ChannelFrame::Handoff { .. }
                 | ChannelFrame::ReadBox { .. }
                 | ChannelFrame::Recall { .. }
@@ -3669,9 +3679,10 @@ enum About {
     Artifact(ArtifactRef),
     /// The consolidation pass whose prompt it is (core/consolidate.rs).
     MemoryPass(String),
-    /// An owner chat message a fixed rule addressed, and the project it was
-    /// routed in, if it was (core/routes.rs).
-    Fixed(RouteRule, Option<u32>),
+    /// An owner chat message a fixed rule addressed, the project it was
+    /// routed in, if it was (core/routes.rs), and the tone of the call it
+    /// was sent in (core/call.rs).
+    Fixed(RouteRule, Option<u32>, Option<Tone>),
     /// A routed message, and its deciding route (core/router.rs).
     Route(String),
     /// An owner's reassign: the route it replaces, that route's project,
@@ -3796,10 +3807,11 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
         Option<String>,
         Option<String>,
         Option<String>,
+        Option<String>,
     );
     let pending: Vec<Pending> = {
         let mut stmt = inner.db.prepare(
-            "SELECT id, kind, text, grp, recipients, from_label, run, attachments FROM messages
+            "SELECT id, kind, text, grp, recipients, from_label, run, attachments, tone FROM messages
              WHERE mate_id = ?1 AND role = 'user' AND delivered_at IS NULL
                AND (hold_until IS NULL OR hold_until <= ?2)
                AND (session_id IS NULL OR session_id = (SELECT session_id FROM mates WHERE id = ?1))
@@ -3815,13 +3827,14 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
                 r.get(5)?,
                 r.get(6)?,
                 r.get(7)?,
+                r.get(8)?,
             ))
         })?;
         rows.collect::<rusqlite::Result<_>>()?
     };
     let now = now_ms();
     let mut withdrawn = untold_withdrawals(&inner.db, mate_id)?;
-    for (id, kind, text, group, recipients, from, run, attached) in pending {
+    for (id, kind, text, group, recipients, from, run, attached, tone) in pending {
         let attachments: Vec<Attachment> = attached
             .and_then(|a| serde_json::from_str(&a).ok())
             .unwrap_or_default();
@@ -3840,7 +3853,11 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
         // withdrawal note waits for the message after it.
         let command = kind == EventKind::Chat && text.trim_start().starts_with('/');
         let told = if command { &[][..] } else { &withdrawn[..] };
-        let content = with_withdrawals(told, with_attachment_list(&text, &attachments));
+        let mut content = with_attachment_list(&text, &attachments);
+        if let Some(note) = tone.as_deref().and_then(call::tone_note) {
+            content = format!("{note}\n\n{content}");
+        }
+        let content = with_withdrawals(told, content);
         let sent = l.send(DaemonFrame::Event {
             attachments,
             content,
@@ -4450,6 +4467,7 @@ mod artifacts;
 mod attention;
 pub mod backlog;
 mod browse;
+mod call;
 mod cleanup;
 mod consolidate;
 mod consult;

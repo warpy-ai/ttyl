@@ -12,6 +12,7 @@ import {
   type Behavior,
   type Control,
   type BrowserAnswer,
+  type CallAnswer,
   type PreviewAnswer,
   type Request,
 } from './protocol.ts'
@@ -30,6 +31,7 @@ interface Reply {
   artifact?: ArtifactAck
   preview?: PreviewAnswer
   browser?: BrowserAnswer
+  call?: CallAnswer
 }
 
 interface Pending {
@@ -102,6 +104,13 @@ export class HubClient {
     const { browser } = await this.ask(req, BROWSER_TIMEOUT_MS)
     if (!browser) throw new Error('ttyld did not answer the browser call')
     return browser
+  }
+
+  /** Looks at or marks the call in the mate's workspace. */
+  async call(req: Extract<Request, { type: 'call' }>): Promise<CallAnswer> {
+    const { call } = await this.ask(req)
+    if (!call) throw new Error('ttyld did not answer the call action')
+    return call
   }
 
   private ask(req: Request, timeoutMs = this.ackTimeoutMs): Promise<Reply> {
@@ -225,6 +234,14 @@ export class HubClient {
         this.pending.delete(frame.req)
         clearTimeout(p.timer)
         p.resolve({ browser: { text: frame.text, ...(frame.png_b64 ? { png_b64: frame.png_b64 } : {}) } })
+        return
+      }
+      case 'call': {
+        const p = this.pending.get(frame.req)
+        if (!p) return
+        this.pending.delete(frame.req)
+        clearTimeout(p.timer)
+        p.resolve({ call: { text: frame.text, ...(frame.jpegs?.length ? { jpegs: frame.jpegs } : {}) } })
         return
       }
       case 'event':

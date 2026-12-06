@@ -5,6 +5,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import type { Bridge, RouteMove } from '../lib/bridge.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { Glyph } from '../lib/glyphs.tsx'
+import { Tile } from '../components/Tile.tsx'
+import { useShownView } from '../lib/pane-view.ts'
 import MatrixOrb from '../components/rare/matrix-orb.tsx'
 import {
   chipped,
@@ -27,6 +29,8 @@ import {
 import { givable, proposalKey, proposalLine, shownProposal, withProposal } from '../lib/routing.ts'
 import { Proposal } from '../components/Proposal.tsx'
 import { label, useMessages, useWorkspaceList, type DaemonState } from '../lib/store.ts'
+import { callTone, type CallMode } from '../lib/call.ts'
+import { callFrames } from '../lib/useCall.ts'
 import { inRoster, projectName, rosterCalls } from '../lib/roster.ts'
 import { keyOf, mateOnKey, projectRoster } from '../lib/project.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
@@ -98,6 +102,8 @@ interface Props {
   shows?(id: string): boolean
   /** The box with the focus ring: Mod+K's panel views act on it. */
   ringed?: string | null
+  /** The workspace's call, when on: what you send with no name goes to everyone in it, in its tone. */
+  call?: CallMode | null
 }
 
 interface Option {
@@ -130,9 +136,8 @@ function Chip({ t: to, open, followUp }: { t: Target; open: MateView[]; followUp
   if (!c) return <span className="chip closed">{t('archived')}</span>
   return (
     <span className="chip">
-      <Glyph slot={c.slot} size={16} />
-      <span className="mono">#{c.number}</span>
-      {c.name}
+      <Tile mate={c} emoji={false} />
+      {c.name ?? <span className="mono">#{c.number}</span>}
       {followUp?.mateId === c.id && followUp.until > Date.now() && (
         <svg key={followUp.until} className="follow" width="12" height="12" viewBox="0 0 12 12" aria-label={t('Still listening for follow-ups')}>
           <circle cx="6" cy="6" r="4.5" style={{ animationDuration: `${followUp.until - Date.now()}ms` }} />
@@ -143,7 +148,7 @@ function Chip({ t: to, open, followUp }: { t: Target; open: MateView[]; followUp
   )
 }
 
-export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorkspace = () => {}, shows = () => false, ringed = null }: Props) {
+export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorkspace = () => {}, shows = () => false, ringed = null, call = null }: Props) {
   // ---- drafts: one per mate, kept across restarts (docs/DESIGN.md, "Drafts") ----
   const key = draftKey(target)
   const lastKey = useRef(key)
@@ -502,6 +507,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const settled = useMemo(() => settledRows(settledList, open), [settledList, open])
   const rows = useMemo(() => inboxRows(groups, settled, archivedList, expanded), [groups, settled, archivedList, expanded])
   const needsYou = needsYouCount(open, now)
+  const oneMate = target.length === 1 && target[0]!.kind === 'mate' ? target[0]!.id : null
+  const shownView = useShownView(oneMate)
+  const viewHint = shownView === 'terminal' ? t('The terminal takes your keys when you click into it') : shownView === 'nvim' ? t('nvim takes your keys when you click into it') : null
   const selIndex = useRef(0)
 
   function selectRow(row: InboxRow | undefined) {
@@ -680,8 +688,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // Push to talk released, transcript not back yet: the orb shows it thinking.
   const [transcribing, setTranscribing] = useState(false)
   const wasLive = useRef(false)
-  const ctx = useRef({ open, target, followUp, vmode })
-  ctx.current = { open, target, followUp, vmode }
+  const ctx = useRef({ open, target, followUp, vmode, call })
+  ctx.current = { open, target, followUp, vmode, call }
   const sendRef = useRef<(r: Route, spoken?: boolean) => Promise<void>>(async () => {})
 
   useEffect(() => {
@@ -713,8 +721,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         case 'final': {
           setPartial('')
           setTranscribing(false)
-          const { open, target, followUp, vmode } = ctx.current
-          const d = decide(ev.text, ev.mode, open, target, followUp, Date.now())
+          const { open, target, followUp, call } = ctx.current
+          const d = decide(ev.text, ev.mode, open, target, followUp, Date.now(), !!call)
           if (d.kind === 'countdown') {
             setText(ev.text)
             setPending({ route: d.route, id: Date.now() })
@@ -1115,6 +1123,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     if ('all'.startsWith(q) && open.length) out.push({ key: 'all', insert: 'all', render: <>all</>, hint: tn(open.length, '{n} mate', '{n} mates') })
     // `@call` on its own turns the workspace into a call.
     if ('call'.startsWith(q) && /^\s*@[\w-]*$/.test(text)) out.push({ key: 'call', insert: 'call', render: <>call</>, hint: t('a call with this workspace') })
+    if (call && 'unhinged'.startsWith(q) && /^\s*@[\w-]*$/.test(text)) out.push({ key: 'unhinged', insert: 'unhinged', render: <>unhinged</>, hint: t('the mates roast you, in this call only') })
     // `@workspace:2` reaches every mate in workspace 2. Typing `@w`, a
     // workspace's number after `workspace:`, or its name offers them.
     if (q) {
@@ -1436,9 +1445,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     }
     if (via.mode) {
       setText('')
-      void bridge.showCall()
+      void bridge.showCall(via.mode)
       return
     }
+    if (call && !via.targets.length) via = { ...via, targets: [{ kind: 'workspace', n: workspace, ids: callers.map((c) => c.id) }] }
     const toIds = targetIds(via.targets)
     const toAll = via.targets.some((t) => t.kind === 'all')
     const withNotes = forTargets(notes, toIds, toAll)
@@ -1450,8 +1460,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     try {
       // A paste still saving goes with the message once it is saved.
       if (uploads.current.size) await Promise.all([...uploads.current])
-      const files = attachedRef.current
-      if (!via.text.trim() && !extras && !files.length) return
+      if (!via.text.trim() && !extras && !attachedRef.current.length) return
+      // In a call, what you share goes with what you say, so every mate it reaches sees it.
+      const frames = call ? await callFrames(bridge, workspace, attachedRef.current.length) : []
+      const files = [...attachedRef.current, ...frames.map((path) => ({ path }))]
       // New mates join the workspace you are in (or the one `@name:N`
       // named), on the model picked for them.
       const base = toRequest(via, workspace)
@@ -1466,6 +1478,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         attachments: files.map((a) => ({ path: a.path })),
         ...(steer ? { steer: true } : {}),
         ...(hold ? { at_reset: true } : {}),
+        tone: callTone(call),
       }
       const res = await bridge.api<SendResult>('POST', '/v1/messages', req)
       if (res.created.length) setNewModel(null)
@@ -1506,6 +1519,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       // Naming a mate switches the input to them (and keeps it there).
       const next = switchTo(via)
       if (next) setTarget(next)
+      // In a call the replies come back in its transcript, so nothing opens over the stage.
+      if (call) return
       if (res.group) {
         bridge.showHuddle()
       } else if (res.deliveries[0]) {
@@ -1686,7 +1701,22 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // No target: in a project with mates the router picks one ("auto"),
   // in an empty one a new mate starts.
   const routes = open.some((c) => !c.parent && inRoster(c, workspace))
-  const chips = r.mode ? [{ kind: 'call' } as const] : shown.length ? shown : [routes ? ({ kind: 'auto' } as const) : ({ kind: 'new', name: '' } as const)]
+  const callers = open.filter((c) => !c.parent && inRoster(c, workspace))
+  // A mate you pick in a call reads it alone; the rest of the call doesn't.
+  const only = call ? open.filter((c) => targetIds(r.targets).includes(c.id)) : []
+  // A call starts addressed to everyone in it, not the mate you last wrote to.
+  const inCall = call !== null
+  useEffect(() => {
+    if (inCall) setTarget([])
+  }, [inCall])
+  // In a call its mode chip leads, then whoever a name picks out.
+  const chips = call
+    ? [{ kind: 'call' } as const, ...(r.mode ? [] : shown)]
+    : r.mode
+      ? [{ kind: 'call' } as const]
+      : shown.length
+        ? shown
+        : [routes ? ({ kind: 'auto' } as const) : ({ kind: 'new', name: '' } as const)]
   const one = r.targets.length === 1 && r.targets[0]!.kind === 'mate' ? open.find((c) => c.id === (r.targets[0] as { id: string }).id) : undefined
   const first = r.targets[0]
   const wsOnly = r.targets.length === 1 && first?.kind === 'workspace' ? first : null
@@ -1694,10 +1724,12 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     ? 'thread' in aimed
       ? t('Reply on comment {n}…', { n: aimed.thread.n })
       : t('Comment on {what}…', { what: aimed.pick.selector })
-    : one
-      ? one.status === 'running'
-        ? t('Message {name}…  {key} steers', { key: keyLabel('Alt+Enter'), name: label(one) })
-        : t('Message {name}…', { name: label(one) })
+    : call && !r.targets.length
+      ? t('Type to everyone in the call…')
+      : one
+        ? one.status === 'running'
+          ? t('Message {name}…  {key} steers', { key: keyLabel('Alt+Enter'), name: label(one) })
+          : t('Message {name}…', { name: label(one) })
         : r.targets.some((x) => x.kind === 'all')
           ? t('Message every mate…')
           : wsOnly
@@ -1705,7 +1737,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             : routes && !r.targets.length
               ? t('Ask this project…  @ picks a mate, / for commands')
               : t('Ask a new mate…  @ picks one, / for commands')
-  const listening = live && !text
+  // In a call the seats and the transcript show your voice, so the field stays free to type.
+  const listening = live && !text && !call
   /** The pill's top tray: attachments, notes and context going with the message. */
   const tray = notes.length > 0 || contextIds.length > 0 || attached.length > 0 || saving > 0
 
@@ -2055,7 +2088,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             </button>
           )}
           <button
-            className={`mic${live ? ' live' : ''}${vmode === 'open_mic' ? ' open' : ''}`}
+            className={`mic${call ? ' in-call' : ''}${live && !call ? ' live' : ''}${vmode === 'open_mic' ? ' open' : ''}`}
             title={
               vmode === 'open_mic'
                 ? t('Open mic is on. Click to turn it off.')
@@ -2117,7 +2150,21 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             <div className="chips">
               {chips.map((c, i) =>
                 c.kind === 'call' ? (
-                  <span key="call" className="chip new">{t('call')}</span>
+                  call ? (
+                    <button
+                      key="call"
+                      type="button"
+                      className="chip call-mode mono"
+                      aria-label={t('Switch between call and unhinged')}
+                      title={t('Switch between call and unhinged')}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => void bridge.showCall(call === 'unhinged' ? 'call' : 'unhinged')}
+                    >
+                      @{call}
+                    </button>
+                  ) : (
+                    <span key="call" className="chip new">{t('call')}</span>
+                  )
                 ) : c.kind === 'auto' ? (
                   <span key="auto" className="chip new" title={t('No mate named: ttyld picks one in this project. {key} New mate starts one.', { key: keyLabel('Mod+K') })}>
                     {t('auto')}
@@ -2136,6 +2183,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
               {tn(needsYou, '{n} needs you', '{n} need you')} <kbd>{keyLabel('Mod+0')}</kbd>
             </button>
           )}
+          {viewHint && <span className="view-hint">{viewHint}</span>}
           {stashList.length > 0 && !inbox && (
             <button
               className="stash-count mono"
@@ -2147,6 +2195,13 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             </button>
           )}
         </div>
+        {call ? (
+          <div className="rail-right call-reach dim">
+            {only.length
+              ? t('Only {names} reads this', { names: only.map(label).join(', ') })
+              : tn(callers.length, 'Your mate hears and reads this', 'All {n} mates hear and read this')}
+          </div>
+        ) : (
         <div className="rail-right">
           {aimed ? (
             <span className="browser-chip-note">{t('Everyone on this panel sees it')}</span>
@@ -2177,6 +2232,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             </>
           )}
         </div>
+        )}
       </div>
       </div>
       {modelNote && <div className="voice-note dim">{modelNote}</div>}

@@ -227,11 +227,11 @@ describe('@call', () => {
   test('the call shows in place of the boxes, which stay open behind it for Leave', async () => {
     const stage = createStage(shell, () => [mate('m1', 1)])
     await stage.bridge.openBox('m1')
-    expect(stage.get().call).toBe(false)
+    expect(stage.get().call).toBe(null)
     await stage.bridge.showCall()
-    expect(stage.get().call).toBe(true)
+    expect(stage.get().call).toBe('call')
     await stage.bridge.hideCall()
-    expect(stage.get()).toMatchObject({ call: false, focused: 'm1' })
+    expect(stage.get()).toMatchObject({ call: null, focused: 'm1' })
     expect(stage.get().open.has('m1')).toBe(true)
   })
 
@@ -243,7 +243,7 @@ describe('@call', () => {
     expect(shown.at(-1)).toEqual([])
     // A reply routed to a mate opens its box behind the call.
     await stage.bridge.openBox('m2', { focus: false })
-    expect(stage.get().call).toBe(true)
+    expect(stage.get().call).toBe('call')
     expect(shown.at(-1)).toEqual([])
     await stage.bridge.hideCall()
     expect(shown.at(-1)).toEqual(['m1', 'm2'])
@@ -256,7 +256,7 @@ describe('@call', () => {
     const ends = async (what: () => unknown) => {
       await stage.bridge.showCall()
       await what()
-      return stage.get().call === false
+      return stage.get().call === null
     }
     expect(await ends(() => stage.bridge.openBox('m1', { focus: true }))).toBe(true)
     expect(await ends(() => stage.bridge.cycleBoxes())).toBe(true)
