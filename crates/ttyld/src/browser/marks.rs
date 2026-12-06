@@ -459,16 +459,17 @@ impl Browser {
         }
     }
 
-    /// A mate used an element of the shown tab: it shows as the mate's pick.
+    /// A mate used an element: it shows as the mate's pick on any tab the
+    /// panel shows with that element on its page.
     pub(super) async fn picked_by(&self, caller: &Caller, session: &str, node: i64) {
-        let shown = self.shown().map(|s| s.session);
-        if shown.as_deref() != Some(session) || self.out.receiver_count() == 0 {
-            return;
-        }
         let Ok(target) = self.describe_node(session, node).await else {
             return;
         };
-        let id = self.view.lock().unwrap().tab.clone().unwrap_or_default();
+        let id = {
+            let tabs = self.tabs.lock().unwrap();
+            let tab = tabs.list.iter().find(|t| t.session == session);
+            tab.map(|t| t.id.clone()).unwrap_or_default()
+        };
         let page = self.url_of(&id).await;
         self.set_pick(who(caller), Some((page, target)));
         self.send_marks().await;
@@ -521,15 +522,26 @@ impl Browser {
                 Err(_) => vec![],
             };
             let mut boxes = boxes.into_iter();
-            let targets = marks
+            for (t, b) in marks
                 .iter_mut()
                 .filter_map(|m| m.target.as_mut())
-                .chain(picks.iter_mut().map(|p| &mut p.target));
-            for (t, b) in targets.zip(&mut boxes) {
+                .zip(&mut boxes)
+            {
                 if let Some([x, y, w, h]) = b {
                     (t.x, t.y, t.w, t.h) = (x, y, w, h);
                 }
             }
+            // A pick shows only while its element is on the shown page.
+            let found: Vec<Option<[f64; 4]>> = (&mut boxes).take(picks.len()).collect();
+            picks = picks
+                .into_iter()
+                .zip(found)
+                .filter_map(|(mut p, b)| {
+                    let [x, y, w, h] = b?;
+                    (p.target.x, p.target.y, p.target.w, p.target.h) = (x, y, w, h);
+                    Some(p)
+                })
+                .collect();
             let anchored = marks
                 .iter_mut()
                 .filter(|m| m.anchor.is_some())

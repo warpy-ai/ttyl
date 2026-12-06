@@ -862,3 +862,71 @@ async fn drawings_follow_the_element_under_them() {
     assert_eq!(m["marks"][0]["points"][1], json!([60.0, 335.0]));
     assert_eq!(m["marks"][1]["points"][0], json!([700.0, 700.0]));
 }
+
+/// A mate's pick shows on whichever tab the panel shows, while its element
+/// is on that page, even when the mate used it before anyone watched.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mates_pick_shows_on_the_tab_the_panel_shows() {
+    let data = tempfile::tempdir().unwrap();
+    if std::env::var_os("CI").is_some() || find::chromium(data.path()).is_err() {
+        eprintln!("skipped: no Chromium browser here");
+        return;
+    }
+    let browsers = Browsers::new(data.path());
+    let eng = Caller {
+        id: "m2".into(),
+        label: "#2 eng".into(),
+    };
+    let ui = Caller {
+        id: "m3".into(),
+        label: "#3 ui".into(),
+    };
+    let page =
+        "data:text/html,<body style=margin:0><button class=go style='margin:20px'>Go</button>";
+    browsers
+        .call(1, &eng, BrowserCall::Open { url: page.into() })
+        .await
+        .unwrap();
+    let snap = browsers
+        .call(1, &eng, BrowserCall::Snapshot { tab: None })
+        .await
+        .unwrap()
+        .text;
+    let go = snap
+        .lines()
+        .find(|l| l.contains("button \"Go\""))
+        .and_then(|l| l.split("[ref=").nth(1))
+        .and_then(|r| r.split(']').next())
+        .unwrap_or_else(|| panic!("no button in {snap}"))
+        .to_owned();
+    let click = BrowserCall::Act {
+        tab: None,
+        kind: BrowserAct::Click,
+        target: Some(go),
+        text: None,
+    };
+    browsers.call(1, &eng, click).await.unwrap();
+    browsers
+        .call(1, &ui, BrowserCall::Open { url: page.into() })
+        .await
+        .unwrap();
+
+    let (first, mut rx) = browsers.watch(1).await;
+    let shown: Value = serde_json::from_str(&first[0]).unwrap();
+    assert_eq!(shown["tab"], "t2", "the panel shows ui's tab, not eng's");
+    let m: Value = first
+        .iter()
+        .map(|m| serde_json::from_str::<Value>(m).unwrap())
+        .find(|m| m["kind"] == "marks")
+        .expect("a marks message");
+    assert_eq!(m["picks"][0]["by"]["id"], "m2");
+    assert_eq!(m["picks"][0]["target"]["selector"], "button.go");
+    assert_eq!(m["picks"][0]["target"]["x"], 20.0);
+
+    let gone = BrowserCall::Evaluate {
+        tab: None,
+        expression: "document.querySelector('.go').remove()".into(),
+    };
+    browsers.call(1, &ui, gone).await.unwrap();
+    next_of(&mut rx, "marks", |m| m["picks"] == json!([])).await;
+}
