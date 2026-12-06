@@ -3,7 +3,9 @@
 //! (pencil strokes, boxes, circles, arrows, text labels and artboards).
 //! Each workspace keeps its marks in one JSON file, so they outlive the
 //! browser and ttyld. Every mark belongs to a page (its URL without the
-//! fragment) and sits in that page's document coordinates, CSS pixels.
+//! fragment) and sits in that page's document coordinates, CSS pixels. A
+//! mark on an element moves with it: a comment's element is its target,
+//! a drawing's the element under it (its anchor).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -46,6 +48,15 @@ pub struct Target {
     pub h: f64,
 }
 
+/// The element under a drawing, note or label, and where its box began
+/// when the mark was left: the mark moves as the element does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Anchor {
+    pub selector: String,
+    pub x: f64,
+    pub y: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Reply {
     pub by: Who,
@@ -66,6 +77,9 @@ pub struct Mark {
     pub at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<Target>,
+    /// With no target: the element under the mark, when there was one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<Anchor>,
     /// A stroke's points; a box, circle, arrow or artboard's two corners
     /// (an arrow from the first to the second); a text or note's spot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -79,12 +93,14 @@ pub struct Mark {
 }
 
 /// A mark as its author sends it; the store gives it an id, a number,
-/// its author and time.
+/// its author and time, and the browser its anchor.
 #[derive(Debug, Clone, Deserialize)]
 pub struct NewMark {
     pub kind: MarkKind,
     #[serde(default)]
     pub target: Option<Target>,
+    #[serde(skip)]
+    pub anchor: Option<Anchor>,
     #[serde(default)]
     pub points: Vec<[f64; 2]>,
     #[serde(default)]
@@ -185,6 +201,7 @@ impl Marks {
             by,
             at,
             target: new.target,
+            anchor: new.anchor,
             points,
             text,
             replies: Vec::new(),
@@ -323,6 +340,23 @@ pub(super) struct Pick {
     pub target: Target,
 }
 
+/// The spot whose element anchors a mark with no target: a shape's middle,
+/// an arrow's tip, a stroke's start, a label or note's spot.
+fn anchor_spot(m: &NewMark) -> Option<[f64; 2]> {
+    if m.target.is_some() {
+        return None;
+    }
+    match (m.kind, m.points.as_slice()) {
+        (MarkKind::Comment, _) => None,
+        (MarkKind::Box | MarkKind::Circle | MarkKind::Artboard, [a, b, ..]) => {
+            Some([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0])
+        }
+        (MarkKind::Arrow, [_, b, ..]) => Some(*b),
+        (_, [a, ..]) => Some(*a),
+        _ => None,
+    }
+}
+
 /// A function on an element: a selector that finds it again and its box
 /// in document pixels.
 const DESCRIBE: &str = r#"function () {
@@ -357,6 +391,24 @@ impl Browser {
         let js = format!("(() => {{ const e = document.elementFromPoint({x}, {y}); return e ? ({DESCRIBE}).call(e) : null }})()");
         let v = self.eval(session, &js).await.ok()?;
         serde_json::from_value(v.get("value")?.clone()).ok()
+    }
+
+    /// The element under `new`'s spot on the page in `session`, as its anchor.
+    async fn anchor(&self, session: &str, new: &mut NewMark) {
+        let Some([x, y]) = anchor_spot(new) else {
+            return;
+        };
+        let js = format!("(() => {{ const e = document.elementFromPoint({x} - scrollX, {y} - scrollY); return e && e !== document.body && e !== document.documentElement ? ({DESCRIBE}).call(e) : null }})()");
+        let Ok(v) = self.eval(session, &js).await else {
+            return;
+        };
+        new.anchor = serde_json::from_value::<Target>(v.get("value").cloned().unwrap_or_default())
+            .ok()
+            .map(|t| Anchor {
+                selector: t.selector,
+                x: t.x,
+                y: t.y,
+            });
     }
 
     /// The element a snapshot ref names.
@@ -451,6 +503,12 @@ impl Browser {
             .filter_map(|m| m.target.as_ref())
             .chain(picks.iter().map(|p| &p.target))
             .map(|t| t.selector.as_str())
+            .chain(
+                marks
+                    .iter()
+                    .filter_map(|m| m.anchor.as_ref())
+                    .map(|a| a.selector.as_str()),
+            )
             .collect();
         if !sels.is_empty() {
             let js = format!(
@@ -472,6 +530,19 @@ impl Browser {
                     (t.x, t.y, t.w, t.h) = (x, y, w, h);
                 }
             }
+            let anchored = marks
+                .iter_mut()
+                .filter(|m| m.anchor.is_some())
+                .map(|m| (m.anchor.as_mut().unwrap(), &mut m.points));
+            for ((a, points), b) in anchored.zip(&mut boxes) {
+                if let Some([x, y, _, _]) = b {
+                    let (dx, dy) = (x - a.x, y - a.y);
+                    for p in points.iter_mut() {
+                        (p[0], p[1]) = (p[0] + dx, p[1] + dy);
+                    }
+                    (a.x, a.y) = (x, y);
+                }
+            }
         }
         let picks: Vec<Value> = picks
             .iter()
@@ -484,7 +555,12 @@ impl Browser {
         if self.out.receiver_count() == 0 {
             return;
         }
-        if let Some(m) = self.marks_msg().await {
+        let Some(m) = self.marks_msg().await else {
+            return;
+        };
+        let mut v = self.view.lock().unwrap();
+        if v.marks_sent.as_ref() != Some(&m) {
+            v.marks_sent = Some(m.clone());
             let _ = self.out.send(m.into());
         }
     }
@@ -522,17 +598,20 @@ impl Browser {
             None => None,
         };
         let url = self.url_of(&id).await;
-        let mark = self.store()?.marks.lock().unwrap().add(
-            NewMark {
-                kind,
-                target,
-                points,
-                text,
-            },
-            &url,
-            who(caller),
-            now_ms(),
-        )?;
+        let mut new = NewMark {
+            kind,
+            target,
+            anchor: None,
+            points,
+            text,
+        };
+        self.anchor(&session, &mut new).await;
+        let mark = self
+            .store()?
+            .marks
+            .lock()
+            .unwrap()
+            .add(new, &url, who(caller), now_ms())?;
         self.send_marks().await;
         Ok(format!("left {}", line(&mark)))
     }
@@ -588,7 +667,7 @@ impl Browser {
 
     /// The person left a mark from the panel: a comment or note goes to the
     /// mates on that page.
-    pub(super) async fn person_mark(&self, new: NewMark) -> Result<(), String> {
+    pub(super) async fn person_mark(&self, mut new: NewMark) -> Result<(), String> {
         let id = self
             .view
             .lock()
@@ -596,6 +675,9 @@ impl Browser {
             .tab
             .clone()
             .ok_or("no page is open")?;
+        if let Some(s) = self.shown() {
+            self.anchor(&s.session, &mut new).await;
+        }
         let url = self.url_of(&id).await;
         let mark = self
             .store()?
@@ -740,6 +822,7 @@ mod tests {
     fn comment(text: &str) -> NewMark {
         NewMark {
             kind: MarkKind::Comment,
+            anchor: None,
             target: Some(Target {
                 selector: "a.cta".into(),
                 x: 1.0,
@@ -771,6 +854,7 @@ mod tests {
         assert_eq!(other.n, Some(1));
         let drawn = NewMark {
             kind: MarkKind::Box,
+            anchor: None,
             target: None,
             points: vec![[0.0, 0.0], [10.0, 10.0]],
             text: String::new(),
@@ -799,6 +883,7 @@ mod tests {
         assert!(marks.add(comment("  "), "p", mate(), 1).is_err());
         let stroke = NewMark {
             kind: MarkKind::Stroke,
+            anchor: None,
             target: None,
             points: vec![[1.0, 1.0]],
             text: String::new(),

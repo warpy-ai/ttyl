@@ -665,6 +665,7 @@ async fn the_person_and_a_mate_comment_on_the_page() {
     );
     let comment = marks::NewMark {
         kind: marks::MarkKind::Comment,
+        anchor: None,
         target: Some(target),
         points: vec![],
         text: "Keep this to two lines".into(),
@@ -787,6 +788,7 @@ async fn the_person_and_a_mate_comment_on_the_page() {
     assert!(drew.contains("box by #2 eng on a.cta"), "{drew}");
     let artboard = marks::NewMark {
         kind: marks::MarkKind::Artboard,
+        anchor: None,
         target: None,
         points: vec![[0.0, 0.0], [400.0, 120.0]],
         text: "Hero".into(),
@@ -802,4 +804,61 @@ async fn the_person_and_a_mate_comment_on_the_page() {
     assert_eq!(m["marks"][3]["kind"], "artboard");
     let told = told.lock().unwrap();
     assert!(told[2].1.contains("framed an artboard"), "{}", told[2].1);
+}
+
+/// A drawing on an element moves with it when the page reflows; one over
+/// nothing stays where it was drawn.
+#[tokio::test(flavor = "multi_thread")]
+async fn drawings_follow_the_element_under_them() {
+    let data = tempfile::tempdir().unwrap();
+    if std::env::var_os("CI").is_some() || find::chromium(data.path()).is_err() {
+        eprintln!("skipped: no Chromium browser here");
+        return;
+    }
+    let browsers = Browsers::new(data.path());
+    let (_, mut rx) = browsers.watch(1).await;
+    let eng = Caller {
+        id: "m2".into(),
+        label: "#2 eng".into(),
+    };
+    let page = "data:text/html,<body style=margin:0><div id=pad style=height:100px></div>\
+                <p id=t style='margin:0;height:40px;width:200px'>x</p>";
+    browsers
+        .call(1, &eng, BrowserCall::Open { url: page.into() })
+        .await
+        .unwrap();
+    for (kind, points) in [
+        (marks::MarkKind::Box, vec![[10.0, 105.0], [60.0, 135.0]]),
+        (
+            marks::MarkKind::Stroke,
+            vec![[700.0, 700.0], [720.0, 720.0]],
+        ),
+    ] {
+        let mark = marks::NewMark {
+            kind,
+            target: None,
+            anchor: None,
+            points,
+            text: String::new(),
+        };
+        browsers
+            .input(1, view::ViewIn::Mark { mark })
+            .await
+            .unwrap();
+    }
+    let m = next_of(&mut rx, "marks", |m| {
+        m["marks"].as_array().is_some_and(|a| a.len() == 2)
+    })
+    .await;
+    assert_eq!(m["marks"][0]["anchor"]["selector"], "p#t");
+    assert_eq!(m["marks"][1]["anchor"], Value::Null, "nothing under it");
+
+    let grow = BrowserCall::Evaluate {
+        tab: None,
+        expression: "pad.style.height = '300px'".into(),
+    };
+    browsers.call(1, &eng, grow).await.unwrap();
+    let m = next_of(&mut rx, "marks", |m| m["marks"][0]["points"][0][1] == 305.0).await;
+    assert_eq!(m["marks"][0]["points"][1], json!([60.0, 335.0]));
+    assert_eq!(m["marks"][1]["points"][0], json!([700.0, 700.0]));
 }

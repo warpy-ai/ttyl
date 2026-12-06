@@ -15,6 +15,8 @@ pub(super) const EMPTY: &str = r#"{"kind":"page","tab":null,"tabs":[]}"#;
 const PHONE: (u32, u32) = (390, 844);
 /// The largest frame the screencast sends; the viewport fits in it.
 const MAX_FRAME: u32 = 1600;
+/// How often, at most, a repainting page's marks are measured again.
+const REMEASURE_MS: i64 = 250;
 
 #[derive(Default)]
 pub(super) struct Shown {
@@ -30,6 +32,11 @@ pub(super) struct Shown {
     fitted: Option<String>,
     /// What the person and each mate picked last, one each.
     pub picks: Vec<super::marks::Pick>,
+    /// The marks message the viewers have.
+    pub marks_sent: Option<String>,
+    /// When marks were last measured for a frame, and whether that is under way.
+    measured: i64,
+    measuring: bool,
 }
 
 /// What the panel sends: page moves, and the person's input on the page,
@@ -582,6 +589,18 @@ pub(super) fn on_event(b: &Arc<Browser>, e: &Event) -> bool {
             .into();
             v.frame = Some(frame.clone());
             let _ = b.out.send(frame);
+            // A repaint may have moved the elements marks sit on.
+            let now = now_ms();
+            if !v.measuring && now - v.measured >= REMEASURE_MS {
+                v.measuring = true;
+                let b = b.clone();
+                tokio::spawn(async move {
+                    b.send_marks().await;
+                    let mut v = b.view.lock().unwrap();
+                    v.measuring = false;
+                    v.measured = now_ms();
+                });
+            }
             true
         }
         "Target.targetInfoChanged" | "Page.loadEventFired" | "Page.navigatedWithinDocument" => {
