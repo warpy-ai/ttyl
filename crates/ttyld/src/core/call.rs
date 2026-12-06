@@ -248,9 +248,16 @@ impl Core {
             .1)
     }
 
-    /// Each feed's latest frame as a file, for the app to attach to what
-    /// the owner sends in the call, so every mate it reaches sees it.
-    /// Writing one drops every workspace's frames older than [`FRAME_KEEP_MS`].
+    /// Drops every workspace's frames older than [`FRAME_KEEP_MS`]; ttyld
+    /// runs it every hour, so frames go after a call that wrote its last.
+    pub fn prune_call_frames(&self) {
+        prune_frames(&self.cfg.data_dir.join("calls"), now_ms());
+    }
+
+    /// Each feed's latest frame as a file, only the owner can read, for the
+    /// app to attach to what the owner sends in the call, so every mate it
+    /// reaches sees it. Writing one drops every workspace's frames older
+    /// than [`FRAME_KEEP_MS`].
     pub fn call_frames(&self, n: u32) -> Result<CallFrames> {
         let root = self.cfg.data_dir.join("calls");
         let dir = root.join(n.to_string());
@@ -264,7 +271,7 @@ impl Core {
             let mut paths = Vec::new();
             for (feed, frame) in &room.feeds {
                 let path = dir.join(format!("{now}-{}.jpg", feed_word(*feed)));
-                std::fs::write(&path, &frame.jpeg)?;
+                write_frame(&path, &frame.jpeg)?;
                 paths.push(path.display().to_string());
             }
             Ok(paths)
@@ -423,6 +430,17 @@ fn prune_frames(root: &Path, now: i64) {
             let _ = std::fs::remove_file(f.path());
         }
     }
+}
+
+/// A frame's JPEG, in a file only the owner can read.
+fn write_frame(path: &Path, jpeg: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    crate::util::private_file()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(path)?
+        .write_all(jpeg)
 }
 
 fn feed_word(feed: CallFeed) -> &'static str {

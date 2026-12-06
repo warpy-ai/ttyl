@@ -181,3 +181,38 @@ async fn marks_a_mate_draws_at_once_keep_their_own_ids() {
         .collect();
     assert_eq!(ids.len(), 20);
 }
+
+#[tokio::test]
+async fn frames_past_their_day_go_with_no_new_frame_written() {
+    let f = fixture();
+    let dir = f.core.cfg.data_dir.join("calls").join("1");
+    let now = crate::util::now_ms();
+    let stale = dir.join(format!(
+        "{}-screen.jpg",
+        now - super::super::call::FRAME_KEEP_MS - 60_000
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(&stale, [0xFF, 0xD8]).unwrap();
+
+    f.core.prune_call_frames();
+
+    assert!(!stale.exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_saved_frame_is_readable_only_by_the_owner() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fixture();
+    f.core.start_call(1).unwrap();
+    let frame = CallFrameIn {
+        jpeg_b64: base64::engine::general_purpose::STANDARD.encode([0xFF, 0xD8, 0xFF, 0xD9]),
+        width: 640,
+        height: 480,
+        label: None,
+    };
+    f.core.put_call_feed(1, CallFeed::Camera, frame).unwrap();
+    let paths = f.core.call_frames(1).unwrap().paths;
+    let mode = std::fs::metadata(&paths[0]).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+}
