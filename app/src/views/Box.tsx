@@ -180,7 +180,7 @@ export const Message = memo(function Message({
   bridge: Bridge
   /** Asks the mate again what this reply answers. */
   onRetry?(asked: MessageView): void
-  /** What the turn's plan rows need from the box: other mates and helpers. */
+  /** What the turn's plan rows need from the box: the mates and helpers a step can name. */
   taskCtx?: TurnContext
   /** Changes when what `refs` and `nameOf` resolve to does, so the memoized message renders again. */
   refsKey?: string
@@ -717,9 +717,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     }),
     [bridge],
   )
-  // What a plan's rows resolve: a handed step's mate, and the helpers this mate started.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const taskCtx = useMemo<TurnContext>(() => ({ mates: state.mates, helpers }), [state.mates, helperIds])
+  // What a plan's rows resolve: the helper a step went to.
+  const taskCtx = useMemo<TurnContext>(() => ({ mates: [...state.mates, ...state.helpers] }), [state.mates, state.helpers])
   const list = useRef<HTMLDivElement>(null)
   // Replies newer than the box play in; older ones are history.
   const [openedAt] = useState(Date.now)

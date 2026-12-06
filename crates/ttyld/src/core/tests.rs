@@ -616,11 +616,7 @@ async fn a_turn_keeps_the_plan_its_worker_last_sent() {
     let (conn, mut rx) = connect(&f.core, &a.id);
     while rx.try_recv().is_ok() {}
     let (_, mut stream) = f.core.subscribe();
-    let item = |text: &str, state| PlanItem {
-        text: text.into(),
-        state,
-        since: None,
-    };
+    let item = |text: &str, state| PlanItem::new(text, state);
     let unstamped = |plan: Vec<PlanItem>| {
         plan.into_iter()
             .map(|p| PlanItem { since: None, ..p })
@@ -664,6 +660,118 @@ async fn a_turn_keeps_the_plan_its_worker_last_sent() {
 }
 
 #[tokio::test]
+async fn a_step_a_mate_hands_a_helper_carries_the_helper_and_its_plan() {
+    use ttyl_api::api::{PlanItem, PlanState};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    while rx.try_recv().is_ok() {}
+    let frame = |req, plan| ChannelFrame::Activity {
+        req,
+        turn: "m_1".into(),
+        entries: vec![],
+        updates: vec![],
+        draft: None,
+        plan: Some(plan),
+        done: false,
+    };
+    // A worker's own `mate` and `steps` are not taken.
+    let claimed = PlanItem {
+        mate: Some("c_other".into()),
+        steps: vec![PlanItem::new("made up", PlanState::Todo)],
+        ..PlanItem::new("Fix the parser", PlanState::Running)
+    };
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        frame(
+            1,
+            vec![
+                PlanItem::new("Read the failing test", PlanState::Done),
+                claimed,
+                PlanItem::new("Run the suite", PlanState::Todo),
+            ],
+        ),
+    );
+    let plan = |id: &str| f.core.turns(id).unwrap().last().unwrap().plan.clone();
+    assert!(plan(&a.id)
+        .iter()
+        .all(|p| p.mate.is_none() && p.steps.is_empty()));
+
+    let h = f
+        .core
+        .start_helper(
+            &a.id,
+            ttyl_api::api::StartHelper {
+                task: "fix the parser".into(),
+                name: None,
+                model: None,
+                agent_type: None,
+            },
+        )
+        .unwrap();
+    let mates: Vec<_> = plan(&a.id).into_iter().map(|p| p.mate).collect();
+    assert_eq!(mates, vec![None, Some(h.id.clone()), None]);
+
+    let (_, mut stream) = f.core.subscribe();
+    let (hconn, mut hrx) = connect(&f.core, &h.id);
+    while hrx.try_recv().is_ok() {}
+    f.core.channel_frame(
+        &h.id,
+        hconn,
+        frame(
+            1,
+            vec![
+                PlanItem::new("Find the bad token", PlanState::Done),
+                PlanItem::new("Patch the lexer", PlanState::Running),
+            ],
+        ),
+    );
+    let sub = |plan: Vec<PlanItem>| -> Vec<(String, PlanState)> {
+        plan[1]
+            .steps
+            .iter()
+            .map(|s| (s.text.clone(), s.state))
+            .collect()
+    };
+    let want = vec![
+        ("Find the bad token".to_owned(), PlanState::Done),
+        ("Patch the lexer".to_owned(), PlanState::Running),
+    ];
+    assert_eq!(sub(plan(&a.id)), want);
+    let mut sent = None;
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::Turn {
+            mate_id,
+            plan: Some(p),
+            ..
+        } = ev
+        {
+            if mate_id == a.id {
+                sent = Some(p);
+            }
+        }
+    }
+    assert_eq!(sub(sent.expect("the parent's plan goes out")), want);
+
+    // The parent's next plan keeps both, by the step's text.
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        frame(
+            2,
+            vec![
+                PlanItem::new("Read the failing test", PlanState::Done),
+                PlanItem::new("Fix the parser", PlanState::Done),
+                PlanItem::new("Run the suite", PlanState::Running),
+            ],
+        ),
+    );
+    assert_eq!(plan(&a.id)[1].mate.as_deref(), Some(h.id.as_str()));
+    assert_eq!(sub(plan(&a.id)), want);
+}
+
+#[tokio::test]
 async fn a_plan_item_keeps_the_time_it_entered_its_state() {
     use ttyl_api::api::{PlanItem, PlanState};
     let f = fixture();
@@ -673,11 +781,7 @@ async fn a_plan_item_keeps_the_time_it_entered_its_state() {
     let send = |req, plan: &[(&str, PlanState)]| {
         let plan = plan
             .iter()
-            .map(|&(text, state)| PlanItem {
-                text: text.into(),
-                state,
-                since: None,
-            })
+            .map(|&(text, state)| PlanItem::new(text, state))
             .collect();
         f.core.channel_frame(
             &a.id,

@@ -7,7 +7,9 @@
 
 use super::*;
 use std::collections::HashSet;
-use ttyl_api::api::{DraftAppend, PlanItem, StepUpdate, SubagentEntry, TurnDraft, TurnView};
+use ttyl_api::api::{
+    DraftAppend, PlanItem, PlanState, StepUpdate, SubagentEntry, TurnDraft, TurnView,
+};
 
 /// Finished turns kept per mate.
 const KEPT: usize = 8;
@@ -25,6 +27,7 @@ const MAX_PLAN_TEXT: usize = 500;
 /// A worker's plan as clients get it: trimmed, capped, each text once (so a
 /// client can key its rows by text), and each item stamped with when it
 /// entered its state: kept from `last` while the state holds, else `now`.
+/// The helper on an item and its sub-steps are ttyld's, kept from `last`.
 fn clean_plan(plan: Vec<PlanItem>, last: &[PlanItem], now: i64) -> Vec<PlanItem> {
     let mut seen = HashSet::new();
     plan.into_iter()
@@ -35,9 +38,12 @@ fn clean_plan(plan: Vec<PlanItem>, last: &[PlanItem], now: i64) -> Vec<PlanItem>
         .filter(|p| !p.text.is_empty() && seen.insert(p.text.clone()))
         .take(MAX_PLAN)
         .map(|p| {
-            let held = last.iter().find(|l| l.text == p.text && l.state == p.state);
+            let was = last.iter().find(|l| l.text == p.text);
+            let held = was.filter(|l| l.state == p.state);
             PlanItem {
                 since: Some(held.and_then(|l| l.since).unwrap_or(now)),
+                mate: was.and_then(|l| l.mate.clone()),
+                steps: was.map(|l| l.steps.clone()).unwrap_or_default(),
                 ..p
             }
         })
@@ -169,6 +175,7 @@ impl Core {
             a.draft = None;
             a.ended_at = Some(now);
         }
+        let replanned = plan.is_some();
         let (draft, draft_append) = if done {
             (Some(None), None)
         } else {
@@ -186,7 +193,81 @@ impl Core {
             ended_at: a.ended_at,
         });
         l.turn_ended |= done;
+        if replanned {
+            self.helper_plan_to_parent(inner, mate_id);
+        }
         Ok(())
+    }
+
+    /// Hands the step a mate just started a helper for to that helper: the
+    /// running item of its open turn, unless a helper has it already.
+    pub(super) fn step_to_helper(&self, inner: &mut Inner, parent_id: &str, helper_id: &str) {
+        let Some(a) = inner
+            .live
+            .get_mut(parent_id)
+            .and_then(|l| l.turns.last_mut())
+            .filter(|a| a.ended_at.is_none())
+        else {
+            return;
+        };
+        let Some(item) = a
+            .plan
+            .iter_mut()
+            .find(|p| p.state == PlanState::Running && p.mate.is_none())
+        else {
+            return;
+        };
+        item.mate = Some(helper_id.into());
+        self.emit_plan(parent_id, a);
+    }
+
+    /// A helper's plan, as the sub-steps of the step its parent handed it.
+    fn helper_plan_to_parent(&self, inner: &mut Inner, helper_id: &str) {
+        let Some(h) = inner.live.get(helper_id) else {
+            return;
+        };
+        let Some(parent) = h.rec.parent.clone() else {
+            return;
+        };
+        let steps: Vec<PlanItem> = h
+            .turns
+            .iter()
+            .rev()
+            .find(|t| !t.plan.is_empty())
+            .map(|t| {
+                t.plan
+                    .iter()
+                    .map(|p| PlanItem::new(p.text.clone(), p.state))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let Some(p) = inner.live.get_mut(&parent) else {
+            return;
+        };
+        let mine = |p: &PlanItem| p.mate.as_deref() == Some(helper_id);
+        let Some(a) = p.turns.iter_mut().rev().find(|a| a.plan.iter().any(mine)) else {
+            return;
+        };
+        let item = a.plan.iter_mut().find(|p| mine(p)).unwrap();
+        if item.steps == steps {
+            return;
+        }
+        item.steps = steps;
+        self.emit_plan(&parent, a);
+    }
+
+    fn emit_plan(&self, mate_id: &str, a: &TurnView) {
+        self.emit(StreamEvent::Turn {
+            mate_id: mate_id.into(),
+            turn: a.turn.clone(),
+            started_at: a.started_at,
+            entries: Vec::new(),
+            updates: Vec::new(),
+            draft: None,
+            draft_append: None,
+            plan: Some(a.plan.clone()),
+            ended_at: a.ended_at,
+        });
     }
 
     /// Ends the mate's open turn, if any: its worker went away or moved on.

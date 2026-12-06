@@ -2742,6 +2742,26 @@ pub struct PlanItem {
     /// leave it out; ttyld stamps it, so a running item's timer is ttyl's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<i64>,
+    /// The helper this mate started while the step ran: the step is its.
+    /// ttyld sets it; a worker's value is ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mate: Option<String>,
+    /// One level of sub-steps: the plan of the helper in `mate`, as it last
+    /// sent it. ttyld sets it; a worker's value is ignored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<PlanItem>,
+}
+
+impl PlanItem {
+    pub fn new(text: impl Into<String>, state: PlanState) -> Self {
+        Self {
+            text: text.into(),
+            state,
+            since: None,
+            mate: None,
+            steps: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -3793,15 +3813,12 @@ mod turn_tests {
             draft: None,
             plan: vec![
                 PlanItem {
-                    text: "Fix the parser".into(),
-                    state: PlanState::Running,
                     since: Some(5),
+                    mate: Some("c_h".into()),
+                    steps: vec![PlanItem::new("Read the docs", PlanState::Done)],
+                    ..PlanItem::new("Fix the parser", PlanState::Running)
                 },
-                PlanItem {
-                    text: "Run the suite".into(),
-                    state: PlanState::Todo,
-                    since: None,
-                },
+                PlanItem::new("Run the suite", PlanState::Todo),
             ],
             ended_at: None,
         };
@@ -3809,7 +3826,8 @@ mod turn_tests {
         assert_eq!(
             wire["plan"],
             json!([
-                {"text": "Fix the parser", "state": "running", "since": 5},
+                {"text": "Fix the parser", "state": "running", "since": 5, "mate": "c_h",
+                 "steps": [{"text": "Read the docs", "state": "done"}]},
                 {"text": "Run the suite", "state": "todo"}
             ])
         );

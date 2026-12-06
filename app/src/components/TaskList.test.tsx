@@ -168,10 +168,3 @@ test('sub-steps sit under their step, and a handed step shows its mate', async (
   expect(host.querySelectorAll('.task-seg').length).toBe(2)
   await hide()
 })
-
-test('a helper started while a step runs shows on that step', () => {
-  const helper = { id: 'c10', name: 'tray-repro', number: 10, slot: 1, created_at: 2_000 } as MateView
-  const running: PlanItem[] = [{ text: 'Reproduce the bug', state: 'running', since: 1_000 }]
-  expect(tasksOf(running, 'working', { helpers: [helper] })[0]?.mate?.id).toBe('c10')
-  expect(tasksOf([{ ...running[0]!, since: 3_000 }], 'working', { helpers: [helper] })[0]?.mate).toBeUndefined()
-})

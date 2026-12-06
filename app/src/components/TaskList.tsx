@@ -51,10 +51,8 @@ export interface TurnContext {
   started?: number
   /** The question or error for the step that waits or failed. */
   note?: string
-  /** Every mate, for a step that names the mate it went to. */
+  /** Every mate and helper, for a step that names the helper it went to. */
   mates?: MateView[]
-  /** The helpers this mate started: one started while a step runs took that step. */
-  helpers?: MateView[]
 }
 
 /**
@@ -73,11 +71,7 @@ export function tasksOf(plan: PlanItem[], phase: TurnPhase, ctx: TurnContext = {
     }
     const note = state === 'ask' || state === 'failed' ? ctx.note : undefined
     const steps = p.steps?.length ? p.steps.map((s) => ({ text: s.text, state: ROW[phase][s.state] })) : undefined
-    const mate = p.mate
-      ? ctx.mates?.find((m) => m.id === p.mate)
-      : p.state === 'running' && p.since != null
-        ? ctx.helpers?.filter((h) => h.created_at >= p.since!).at(-1)
-        : undefined
+    const mate = p.mate ? ctx.mates?.find((m) => m.id === p.mate) : undefined
     return { text: p.text, state, since: p.since, seconds, note, mate, steps }
   })
 }
