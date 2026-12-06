@@ -38,3 +38,19 @@ test('with ttyld unreachable the ratings wait for the next start', async () => {
   expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual([['m1', 'up']])
   localStorage.clear()
 })
+
+test('storage that refuses the write leaves the move quiet', async () => {
+  const real = globalThis.localStorage
+  const refusing = { getItem: () => JSON.stringify([['m1', 'up'], ['m2', 'boom']]), setItem: refuse, removeItem: refuse }
+  function refuse(): never {
+    throw new Error('SecurityError')
+  }
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: refusing })
+  try {
+    const t = ttyld()
+    await expect(moveLocalRatings(t)).resolves.toBeUndefined()
+    expect(t.rated).toEqual([['m1', 'up']])
+  } finally {
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: real })
+  }
+})

@@ -29,6 +29,9 @@ export async function moveLocalRatings(api: Api) {
       if (!/no message|only a mate's reply/.test(String((e as Error)?.message ?? e))) left.push([id, rating])
     })
   }
-  if (left.length) localStorage.setItem(KEY, JSON.stringify(left))
-  else localStorage.removeItem(KEY)
+  // Storage that refuses the write keeps the old list: the next start sends it again, which ttyld takes as the same rating.
+  try {
+    if (left.length) localStorage.setItem(KEY, JSON.stringify(left))
+    else localStorage.removeItem(KEY)
+  } catch {}
 }
