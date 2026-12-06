@@ -163,7 +163,11 @@ pub fn tell(app: &AppHandle, what: Show) {
 
 /// The window is on screen (not hidden, not minimized).
 fn visible(app: &AppHandle) -> bool {
-    app.get_webview_window(MAIN)
+    on_screen(app, MAIN)
+}
+
+fn on_screen(app: &AppHandle, label: &str) -> bool {
+    app.get_webview_window(label)
         .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
 }
 
@@ -302,7 +306,8 @@ pub fn watch_activation(app: &AppHandle) {
         // Off the main thread, like the other window work here.
         let app = app.clone();
         std::thread::spawn(move || {
-            if !visible(&app) {
+            // With only Settings on screen, ttyl comes back as Settings.
+            if !visible(&app) && !on_screen(&app, SETTINGS) {
                 open(&app);
             }
         });
