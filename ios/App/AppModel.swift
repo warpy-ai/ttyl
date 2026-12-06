@@ -741,7 +741,7 @@ final class AppModel: ObservableObject {
     private func askMoved() {
         guard let a = asked, let r = board.routes[a.id] else { return }
         switch r.state {
-        case .deciding:
+        case .deciding, .asking:
             break
         case .delivered:
             // Once: the timer runs from the first time it reads delivered.
