@@ -1571,12 +1571,25 @@ pub struct ProfileView {
     pub path: String,
     #[serde(default)]
     pub mode: ProfileMode,
-    /// API-key mode: where the owner puts `ANTHROPIC_API_KEY`. ttyld only
-    /// checks that the file exists; it never reads the key.
+    /// API-key mode: where the owner can put `ANTHROPIC_API_KEY` by hand.
+    /// ttyld only checks that the file exists; it never reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_file: Option<String>,
+    /// API-key mode: a key is in the Keychain or the file.
     #[serde(default)]
     pub key_set: bool,
+    /// API-key mode: the key was saved through ttyl
+    /// (`PUT /v1/profiles/{name}/key`) and sits in the Keychain; it wins
+    /// over the file.
+    #[serde(default)]
+    pub key_stored: bool,
+}
+
+/// `PUT /v1/profiles/{name}/key`: a Console API key for the profile's
+/// mates, kept in the Keychain and never written to the profile folder.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PutProfileKey {
+    pub key: String,
 }
 
 /// How a profile's mates run (docs/SPEC.md, "Engine modes").

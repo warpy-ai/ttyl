@@ -468,9 +468,12 @@ export interface ProfileView {
   routines: number
   path: string
   mode: ProfileMode
-  /** API-key mode: where the owner puts ANTHROPIC_API_KEY. */
+  /** API-key mode: where the owner can put ANTHROPIC_API_KEY by hand. */
   key_file?: string
+  /** API-key mode: a key is in the Keychain or the file. */
   key_set: boolean
+  /** API-key mode: the key was saved through ttyl (PUT /v1/profiles/{name}/key) and sits in the Keychain. Older ttyld: absent. */
+  key_stored?: boolean
 }
 
 export type IntegrationState = 'disconnected' | 'connecting' | 'connected' | 'expired' | 'error'

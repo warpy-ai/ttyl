@@ -145,7 +145,6 @@ const ptBR: Record<string, string> = {
   'Runs the Agent SDK on a Console API key: instant, billed per token': 'Roda o Agent SDK com uma chave de API do Console: na hora, cobrado por token',
   '{n} routine': '{n} rotina',
   '{n} routines': '{n} rotinas',
-  'Add {key} to {file} and make it private ({chmod}). ttyl never reads or stores it.': 'Coloque {key} em {file} e deixe o arquivo privado ({chmod}). O ttyl nunca lê nem guarda essa chave.',
   'How {name} runs': 'Como {name} roda',
   'Move to trash': 'Mover pro lixo',
   'Close its mates and move its routines first': 'Feche os parças dele e mova as rotinas antes',
@@ -1856,6 +1855,15 @@ const ptBR: Record<string, string> = {
   'Type {word} to confirm': 'Digite {word} para confirmar',
   'Stops ttyld, deletes every mate, profile, routine, sign-in and setting, then opens ttyl again. The app and its macOS permissions stay.': 'Para o ttyld, apaga todos os mates, perfis, rotinas, logins e ajustes e abre o ttyl de novo. O app e as permissões do macOS ficam.',
   'New mates start in': 'Novos mates começam em',
+  'your Keychain': 'suas Chaves (Keychain)',
+  'ttyl’s private store': 'o armazenamento privado do ttyl',
+  'Key saved in {store}.': 'Chave salva em {store}.',
+  'Paste a Console key to keep it in {store}, or add {key} to {file} ({chmod}).': 'Cole uma chave do Console para guardá-la em {store}, ou adicione {key} a {file} ({chmod}).',
+  'Replace…': 'Substituir…',
+  'Add key…': 'Adicionar chave…',
+  'Console API key for {name}': 'Chave de API do Console de {name}',
+  'Forget key': 'Esquecer a chave',
+  'API key for {name}': 'Chave de API de {name}',
 }
 
 export default ptBR

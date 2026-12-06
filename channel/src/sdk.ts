@@ -140,11 +140,17 @@ export type KeyLookup = { ok: true; key: string } | { ok: false; why: string }
 /** How a query authenticates: the owner's Claude Code login, or a Console key. */
 export type Auth = { kind: 'plan' } | { kind: 'key'; key: string }
 
+/** A key saved in Settings → Profiles: ttyld reads it from the Keychain and passes it here. */
+export const KEY_VAR = 'TTYL_ANTHROPIC_API_KEY'
+
 /**
- * Reads ANTHROPIC_API_KEY from the profile's `.env`. The file must be
- * readable only by its owner, like every secret ttyl keeps.
+ * The profile's Console key: the one ttyld passes in {@link KEY_VAR}, else
+ * ANTHROPIC_API_KEY from the profile's `.env`. The file must be readable
+ * only by its owner, like every secret ttyl keeps.
  */
-export function readApiKey(profileDir: string): KeyLookup {
+export function readApiKey(profileDir: string, env: Record<string, string | undefined> = process.env): KeyLookup {
+  const saved = env[KEY_VAR]?.trim()
+  if (saved) return { ok: true, key: saved }
   const path = join(profileDir, KEY_FILE)
   if (!existsSync(path)) return { ok: false, why: `add ANTHROPIC_API_KEY to ${path}` }
   const mode = statSync(path).mode & 0o777

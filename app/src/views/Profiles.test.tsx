@@ -66,3 +66,36 @@ describe('New mates start in', () => {
     expect(sent).toEqual([['PUT', '/v1/defaults', { agent: 'claude', permission_mode: 'ask', clone_folder: null, profile: 'work' }]])
   })
 })
+
+describe('the API key', () => {
+  const button = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === text)
+  const type = async (el: HTMLInputElement, value: string) => {
+    const key = Object.keys(el).find((k) => k.startsWith('__reactProps$'))!
+    const props = (el as unknown as Record<string, { onChange(e: unknown): void }>)[key]!
+    await act(async () => props.onChange({ target: { value } }))
+  }
+
+  test('a saved key says it is in the Keychain, and Replace… saves a new one', async () => {
+    const { bridge, sent } = fakeTtyld([profile('default'), profile('work', { mode: 'api_key', key_set: true, key_stored: true, key_file: '~/ttyl/profiles/work/.env' })])
+    await act(async () => root.render(<Profiles bridge={bridge} version={0} />))
+    await settle()
+    expect(host.textContent).toContain('Key saved in')
+    await act(async () => button('Replace…')!.click())
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Console API key for work"]')!
+    expect(field.type).toBe('password')
+    expect(button('Save')!.disabled).toBe(true)
+    await type(field, 'sk-ant-new')
+    await act(async () => host.querySelector('form.set-pf-key')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+    expect(sent).toEqual([['PUT', '/v1/profiles/work/key', { key: 'sk-ant-new' }]])
+    expect(host.querySelector('form.set-pf-key')).toBeNull()
+  })
+
+  test('without a key it says Missing and offers Add key…', async () => {
+    const { bridge } = fakeTtyld([profile('default'), profile('work', { mode: 'api_key', key_file: '~/ttyl/profiles/work/.env' })])
+    await act(async () => root.render(<Profiles bridge={bridge} version={0} />))
+    await settle()
+    expect(host.textContent).toContain('Missing')
+    expect(button('Add key…')).toBeDefined()
+  })
+})

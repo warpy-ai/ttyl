@@ -25,6 +25,7 @@ fn fixture() -> Fixture {
     )
     .unwrap();
     core.set_hub_url("ws://127.0.0.1:1/channel".into()).unwrap();
+    core.set_secrets(Arc::new(crate::secrets::MemoryStore::default()));
     Fixture { core, _dir: dir }
 }
 
@@ -2709,6 +2710,55 @@ fn snapshot_runs_once_a_day_after_three() {
     assert!(f
         .core
         .snapshot_profiles_if_due(three + 24 * 3_600_000 + 60_000));
+}
+
+#[test]
+fn a_saved_key_goes_to_the_keychain_and_only_to_api_key_mates() {
+    use ttyl_api::api::{PatchProfile, ProfileMode, PutProfileKey};
+    let f = fixture();
+    let put = |key: &str| {
+        f.core
+            .set_profile_key("code", PutProfileKey { key: key.into() })
+    };
+    assert!(put("  ").is_err());
+    assert!(put("sk-ant x").is_err());
+    let p = put(" sk-ant-saved\n").unwrap();
+    // Plan mode: the key waits, and no mate gets it.
+    assert!(!p.key_stored && !p.key_set);
+    let launch = |profile: &str| {
+        let c = f
+            .core
+            .create(CreateMate {
+                profile: Some(profile.into()),
+                ..Default::default()
+            })
+            .unwrap();
+        let rec = f.core.lock().live.get(&c.id).unwrap().rec.clone();
+        let spec = f.core.prepare_launch(&f.core.lock(), &rec).unwrap();
+        spec.env
+            .into_iter()
+            .find(|(k, _)| k == super::profiles::KEY_VAR)
+            .map(|(_, v)| v)
+    };
+    assert_eq!(launch("code"), None);
+
+    let p = f
+        .core
+        .patch_profile(
+            "code",
+            PatchProfile {
+                mode: Some(ProfileMode::ApiKey),
+            },
+        )
+        .unwrap();
+    assert!(p.key_stored && p.key_set);
+    assert!(!PathBuf::from(p.key_file.unwrap()).exists());
+    assert_eq!(launch("code").as_deref(), Some("sk-ant-saved"));
+    assert_eq!(launch("default"), None);
+
+    let p = f.core.delete_profile_key("code").unwrap();
+    assert!(!p.key_stored && !p.key_set);
+    assert_eq!(launch("code"), None);
 }
 
 #[test]

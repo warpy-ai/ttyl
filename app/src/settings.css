@@ -425,7 +425,7 @@
 .set-pf-name { align-self: flex-start; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
 .set-pf-name:hover { text-decoration: underline; }
 .set-pf-more .mono { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.set-pf-new input { flex: 1 1 200px; min-width: 0; }
+.set-pf-new input, .set-pf-key input { flex: 1 1 200px; min-width: 0; }
 .set-pf-hint { flex: 1 1 100%; }
 .set-pf-missing { color: var(--ask); font-weight: 500; }
 

@@ -6,7 +6,7 @@ use std::process::Command;
 
 use super::*;
 use crate::cron::local_today_at_ms;
-use ttyl_api::api::{CreateProfile, PatchProfile, ProfileMode, ProfileView};
+use ttyl_api::api::{CreateProfile, PatchProfile, ProfileMode, ProfileView, PutProfileKey};
 
 /// Profile files that never go into git or into a copy: connector tokens
 /// live in env files.
@@ -15,8 +15,17 @@ const GITIGNORE: &str =
 .env\n.env.*\n*.env\nenv\n.trash/\nworkspaces/\n";
 /// A profile's own ttyl settings; holds the engine mode.
 const PROFILE_CONFIG: &str = "ttyl.json";
-/// Where an API-key profile keeps its Console key. ttyld never reads it.
+/// Where the owner can put an API-key profile's Console key by hand. ttyld
+/// never reads it; the worker does (channel/src/sdk.ts).
 pub const KEY_FILE: &str = ".env";
+/// How a key saved through ttyl reaches the worker, which prefers it to
+/// [`KEY_FILE`].
+pub const KEY_VAR: &str = "TTYL_ANTHROPIC_API_KEY";
+
+/// The Keychain account holding a profile's Console key.
+fn key_account(profile: &str) -> String {
+    format!("profile:{profile}:anthropic_api_key")
+}
 
 /// Reads a profile's mode from `ttyl.json`; subscription when absent.
 pub fn profile_mode(dir: &Path) -> ProfileMode {
@@ -117,14 +126,17 @@ impl Core {
             let dir = self.cfg.profiles_dir.join(&name);
             let mode = profile_mode(&dir);
             let key = dir.join(KEY_FILE);
+            let keyed = mode == ProfileMode::ApiKey;
+            let stored = keyed && self.stored_key(&name).is_some();
             out.push(ProfileView {
                 name,
                 open,
                 routines,
                 path: dir.display().to_string(),
                 mode,
-                key_set: mode == ProfileMode::ApiKey && key.is_file(),
-                key_file: (mode == ProfileMode::ApiKey).then(|| key.display().to_string()),
+                key_set: keyed && (stored || key.is_file()),
+                key_stored: stored,
+                key_file: keyed.then(|| key.display().to_string()),
             });
         }
         Ok(out)
@@ -204,6 +216,54 @@ impl Core {
             .ok_or_else(|| CoreError::Internal(anyhow::anyhow!("profile vanished")))
     }
 
+    /// A profile's Console key, when one was saved through ttyl.
+    pub(crate) fn stored_key(&self, profile: &str) -> Option<String> {
+        match self.secrets()?.get(&key_account(profile)) {
+            Ok(key) => key,
+            Err(e) => {
+                tracing::warn!("reading {profile}'s API key: {e:#}");
+                None
+            }
+        }
+    }
+
+    /// Saves a profile's Console key in the Keychain, replacing any before
+    /// it. Mates already open keep the key they started with.
+    pub fn set_profile_key(&self, name: &str, req: PutProfileKey) -> Result<ProfileView> {
+        self.profile_dir(name)?;
+        let key = req.key.trim();
+        if key.is_empty()
+            || key.len() > 512
+            || key.chars().any(|c| c.is_whitespace() || c.is_control())
+        {
+            return Err(CoreError::BadRequest(
+                "paste the key on its own, like sk-ant-…".into(),
+            ));
+        }
+        let store = self
+            .secrets()
+            .ok_or_else(|| CoreError::Conflict("this ttyld has no Keychain".into()))?;
+        store.set(&key_account(name), key)?;
+        Self::audit(&self.lock(), "profile_key", None, name);
+        self.profile_views()?
+            .into_iter()
+            .find(|p| p.name == name)
+            .ok_or_else(|| CoreError::Internal(anyhow::anyhow!("profile vanished")))
+    }
+
+    /// Forgets a profile's saved key; a key in its `.env` stays.
+    pub fn delete_profile_key(&self, name: &str) -> Result<ProfileView> {
+        self.profile_dir(name)?;
+        if let Some(store) = self.secrets() {
+            store.delete(&key_account(name))?;
+        }
+        Self::audit(&self.lock(), "profile_key_delete", None, name);
+        self.profile_views()?
+            .into_iter()
+            .find(|p| p.name == name)
+            .ok_or_else(|| CoreError::Internal(anyhow::anyhow!("profile vanished")))
+    }
+
     /// Moves a profile to `.trash/` (never deletes memory outright). Refused
     /// for `default` and for profiles with open mates or routines.
     pub fn delete_profile(&self, name: &str) -> Result<()> {
@@ -241,6 +301,12 @@ impl Core {
         drop(inner);
         if let Ok(integrations) = self.integrations() {
             integrations.forget_profile(name);
+        }
+        // A new profile of the same name starts without it.
+        if let Some(store) = self.secrets() {
+            if let Err(e) = store.delete(&key_account(name)) {
+                tracing::warn!("forgetting {name}'s API key: {e:#}");
+            }
         }
         Ok(())
     }

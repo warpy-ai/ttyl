@@ -251,6 +251,7 @@ pub struct Core {
     hub_url: Mutex<String>,
     integrations: std::sync::OnceLock<Arc<crate::integrations::Integrations>>,
     github: std::sync::OnceLock<Arc<crate::github::Github>>,
+    secrets: std::sync::OnceLock<Arc<dyn crate::secrets::SecretStore>>,
     journal: std::sync::OnceLock<Arc<crate::stream::Journal>>,
     remote: std::sync::OnceLock<Arc<crate::remote::Remote>>,
     /// Itself, for work that needs an `Arc` (closing a mate) from `&self`.
@@ -393,6 +394,7 @@ impl Core {
             hub_url: Mutex::new(String::new()),
             integrations: std::sync::OnceLock::new(),
             github: std::sync::OnceLock::new(),
+            secrets: std::sync::OnceLock::new(),
             journal: std::sync::OnceLock::new(),
             remote: std::sync::OnceLock::new(),
             me: std::sync::OnceLock::new(),
@@ -441,6 +443,15 @@ impl Core {
     /// Hooks up the owner's GitHub sign-in (once, at startup).
     pub fn set_github(&self, github: Arc<crate::github::Github>) {
         let _ = self.github.set(github);
+    }
+
+    /// Hooks up the Keychain (once, at startup): profiles' API keys.
+    pub fn set_secrets(&self, store: Arc<dyn crate::secrets::SecretStore>) {
+        let _ = self.secrets.set(store);
+    }
+
+    pub(crate) fn secrets(&self) -> Option<&Arc<dyn crate::secrets::SecretStore>> {
+        self.secrets.get()
     }
 
     pub fn github(&self) -> Result<&Arc<crate::github::Github>> {
@@ -1002,9 +1013,14 @@ impl Core {
             .into_iter()
             .map(|id| self.cfg.memory_dir.join("mates").join(id))
             .collect();
+        let mode = profiles::profile_mode(&profile_dir);
+        let key = match mode {
+            ttyl_api::api::ProfileMode::ApiKey => self.stored_key(&rec.profile),
+            _ => None,
+        };
         Ok(LaunchSpec {
             mate_id: rec.id.clone(),
-            mode: profiles::profile_mode(&profile_dir),
+            mode,
             add_dirs: layout
                 .add_dirs
                 .into_iter()
@@ -1027,6 +1043,7 @@ impl Core {
                         .clone()
                         .map(|t| ("TTYL_AGENT_TYPE".to_owned(), t)),
                 )
+                .chain(key.map(|k| (profiles::KEY_VAR.to_owned(), k)))
                 .collect(),
             model: rec.model.clone(),
             profile_dir,

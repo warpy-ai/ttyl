@@ -113,6 +113,10 @@ pub fn router(core: Arc<Core>) -> Router {
             "/v1/profiles/{name}",
             axum::routing::patch(patch_profile).delete(delete_profile),
         )
+        .route(
+            "/v1/profiles/{name}/key",
+            axum::routing::put(put_profile_key).delete(delete_profile_key),
+        )
         .route("/v1/routines", get(routines).post(create_routine))
         .route(
             "/v1/routines/{id}",
@@ -845,6 +849,21 @@ async fn patch_profile(
     Json(req): Json<PatchProfile>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.patch_profile(&name, req)?))
+}
+
+async fn put_profile_key(
+    State(core): State<Arc<Core>>,
+    Path(name): Path<String>,
+    Json(req): Json<ttyl_api::api::PutProfileKey>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.set_profile_key(&name, req)?))
+}
+
+async fn delete_profile_key(
+    State(core): State<Arc<Core>>,
+    Path(name): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.delete_profile_key(&name)?))
 }
 
 async fn delete_profile(

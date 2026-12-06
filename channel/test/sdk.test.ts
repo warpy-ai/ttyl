@@ -800,6 +800,14 @@ describe('profile files', () => {
     expect(readProfileConfig(dir)).toEqual({ mode: 'subscription' })
   })
 
+  test('readApiKey takes the key ttyld passes from the Keychain over the file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-key-'))
+    expect(readApiKey(dir, { TTYL_ANTHROPIC_API_KEY: ' sk-ant-saved ' })).toEqual({ ok: true, key: 'sk-ant-saved' })
+    writeFileSync(join(dir, '.env'), 'ANTHROPIC_API_KEY=sk-ant-x\n', { mode: 0o600 })
+    expect(readApiKey(dir, { TTYL_ANTHROPIC_API_KEY: 'sk-ant-saved' })).toEqual({ ok: true, key: 'sk-ant-saved' })
+    expect(readApiKey(dir, { TTYL_ANTHROPIC_API_KEY: '' })).toEqual({ ok: true, key: 'sk-ant-x' })
+  })
+
   test('channelTag matches the channel notification shape', () => {
     expect(channelTag('hi "you"', meta('m_1', { group: 'g"1' }))).toBe(
       '<channel source="ttyl" mate_id="c_1" msg_id="m_1" kind="chat" group="g&quot;1">\nhi "you"\n</channel>',

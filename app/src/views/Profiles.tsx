@@ -1,7 +1,7 @@
 // Settings → Profiles: the folders mates run in, each with a persona,
 // memory, skills, connectors and how it runs (docs/SPEC.md). A profile's
-// name opens its folder and its removal; an API-key profile's key lives in
-// its folder's `.env`, which ttyl never reads.
+// name opens its folder and its removal; an API-key profile's key is saved
+// in the Keychain through ttyld, or put by hand in its folder's `.env`.
 
 import { Fragment, useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
@@ -9,6 +9,7 @@ import type { ProfileMode, ProfileView } from '../lib/types.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { Card, Menu, Page, Row, Section, Seg } from '../components/SettingsKit.tsx'
 import { loadDefaults, saveDefaults, useDefaults } from '../lib/defaults.ts'
+import { platform } from '../lib/keys.ts'
 
 const errorText = (e: unknown) => String((e as Error).message ?? e)
 
@@ -16,6 +17,70 @@ const MODES: { value: ProfileMode; label: string; title: string }[] = [
   { value: 'subscription', label: t('Plan'), title: t('Runs Claude Code on your Pro or Max plan') },
   { value: 'api_key', label: t('API key'), title: t('Runs the Agent SDK on a Console API key: instant, billed per token') },
 ]
+
+/** An API-key profile's key: where it is, and Replace… (or Add key…) to paste one into the Keychain. */
+function KeyRow({ p, title, act, bridge }: { p: ProfileView; title: string; act(fn: () => Promise<unknown>): Promise<boolean>; bridge: Bridge }) {
+  const [editing, setEditing] = useState(false)
+  const [key, setKey] = useState('')
+  const store = platform === 'mac' ? t('your Keychain') : t('ttyl’s private store')
+  const done = () => (setEditing(false), setKey(''))
+  const save = () => void act(() => bridge.api('PUT', `/v1/profiles/${p.name}/key`, { key })).then((ok) => ok && done())
+  const hint = p.key_stored
+    ? t('Key saved in {store}.', { store })
+    : p.key_set
+      ? tx('Saved in {file}.', { file: <span className="mono">{p.key_file}</span> })
+      : tx('Paste a Console key to keep it in {store}, or add {key} to {file} ({chmod}).', {
+          store,
+          key: <span className="mono">ANTHROPIC_API_KEY=…</span>,
+          file: <span className="mono">{p.key_file}</span>,
+          chmod: <span className="mono">chmod 600</span>,
+        })
+  return (
+    <>
+      <Row title={title} hint={hint}>
+        {!p.key_set && <span className="set-pf-missing">{t('Missing')}</span>}
+        {!editing && (
+          <button type="button" className="btn" onClick={() => setEditing(true)}>
+            {p.key_set ? t('Replace…') : t('Add key…')}
+          </button>
+        )}
+      </Row>
+      {editing && (
+        <form
+          className="set-row set-pf-key"
+          onSubmit={(e) => {
+            e.preventDefault()
+            save()
+          }}
+        >
+          <input
+            type="password"
+            className="mono"
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && done()}
+            placeholder="sk-ant-…"
+            aria-label={t('Console API key for {name}', { name: p.name })}
+            autoComplete="off"
+            spellCheck={false}
+            autoFocus
+          />
+          {p.key_stored && (
+            <button type="button" className="btn danger-text" onClick={() => void act(() => bridge.api('DELETE', `/v1/profiles/${p.name}/key`)).then((ok) => ok && done())}>
+              {t('Forget key')}
+            </button>
+          )}
+          <button type="button" className="btn" onClick={done}>
+            {t('Cancel')}
+          </button>
+          <button type="submit" className="btn pri" disabled={!key.trim()}>
+            {t('Save')}
+          </button>
+        </form>
+      )}
+    </>
+  )
+}
 
 export function Profiles({ bridge, version }: { bridge: Bridge; version: number }) {
   const [items, setItems] = useState<ProfileView[] | null>(null)
@@ -152,28 +217,8 @@ export function Profiles({ bridge, version }: { bridge: Bridge; version: number 
                 onChange={startIn}
               />
             </Row>
-          </Card>
-        </Section>
-      )}
-      {keyed.length > 0 && (
-        <Section title={t('API key')}>
-          <Card>
             {keyed.map((p) => (
-              <Row
-                key={p.name}
-                title={keyed.length > 1 ? p.name : t('API key')}
-                hint={
-                  p.key_set
-                    ? tx('Saved in {file}.', { file: <span className="mono">{p.key_file}</span> })
-                    : tx('Add {key} to {file} and make it private ({chmod}). ttyl never reads or stores it.', {
-                        key: <span className="mono">ANTHROPIC_API_KEY=…</span>,
-                        file: <span className="mono">{p.key_file}</span>,
-                        chmod: <span className="mono">chmod 600</span>,
-                      })
-                }
-              >
-                {!p.key_set && <span className="set-pf-missing">{t('Missing')}</span>}
-              </Row>
+              <KeyRow key={p.name} p={p} bridge={bridge} act={act} title={keyed.length > 1 ? t('API key for {name}', { name: p.name }) : t('API key')} />
             ))}
           </Card>
         </Section>

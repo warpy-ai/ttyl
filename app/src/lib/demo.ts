@@ -875,6 +875,8 @@ export function createDemoBridge(): Shell {
     })
   }
   const modes = new Map<string, ProfileMode>([['code', 'api_key']])
+  /** Profiles whose Console key was saved in Settings → Profiles (ttyld keeps it in the Keychain). */
+  const savedKeys = new Set<string>(['code'])
   // Six months of made-up team activity, quieter at weekends.
   const activityView = (): ActivityView => {
     const days: ActivityView['days'] = []
@@ -966,7 +968,8 @@ export function createDemoBridge(): Shell {
         routines: [...routines.values()].filter((r) => r.profile === name).length,
         path: `~/ttyl/profiles/${name}`,
         mode,
-        key_set: false,
+        key_set: mode === 'api_key' && savedKeys.has(name),
+        key_stored: mode === 'api_key' && savedKeys.has(name),
         ...(mode === 'api_key' ? { key_file: `~/ttyl/profiles/${name}/.env` } : {}),
       }
     })
@@ -2468,6 +2471,15 @@ export function createDemoBridge(): Shell {
       profiles.push(name)
       return profileViews().find((p) => p.name === name) as T
     }
+    if (res === 'profiles' && sub === 'key') {
+      if (!profiles.includes(rid!)) fail(`no profile named \`${rid}\``)
+      if (method === 'PUT') {
+        const key = (body as { key?: string }).key?.trim() ?? ''
+        if (!key || /\s/.test(key)) fail('paste the key on its own, like sk-ant-…')
+        savedKeys.add(rid!)
+      } else savedKeys.delete(rid!)
+      return profileViews().find((p) => p.name === rid) as T
+    }
     if (res === 'profiles' && method === 'PATCH') {
       if (!profiles.includes(rid!)) fail(`no profile named \`${rid}\``)
       const { mode } = body as { mode?: ProfileMode }
@@ -2478,6 +2490,7 @@ export function createDemoBridge(): Shell {
       const p = profileViews().find((x) => x.name === rid) ?? fail('no such profile')!
       if (p.open + p.routines) fail(`\`${rid}\` is in use`)
       profiles.splice(profiles.indexOf(rid!), 1)
+      savedKeys.delete(rid!)
       return null as T
     }
     if (res === 'routines') {
