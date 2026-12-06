@@ -116,6 +116,19 @@ struct HomeBar: View {
         .onChange(of: open) { _, isOpen in
             if isOpen { Task { await model.loadAgents() } }
         }
+        .onChange(of: model.starting, initial: true) { _, n in
+            // A roster's "Add a mate": the field opens on a new mate there.
+            guard let n else { return }
+            model.starting = nil
+            workspace = n
+            picked = .newMate
+            tab = .home
+            Task {
+                // After the roster has slid away.
+                try? await Task.sleep(for: .milliseconds(800))
+                composing.wrappedValue = true
+            }
+        }
         .onChange(of: model.putBack, initial: true) { _, back in
             // An undo put your message back: it goes to the project again.
             guard let back else { return }

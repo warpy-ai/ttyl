@@ -125,6 +125,23 @@ struct ProjectScreen: View {
                     .buttonStyle(.plain)
             }
             .listRowBackground(rowBackground)
+            Button {
+                model.starting = n
+                model.story = nil
+                model.path = []
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "plus").font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.dim)
+                        .frame(width: 34, height: 34)
+                        .overlay(Circle().stroke(Theme.faint, style: StrokeStyle(lineWidth: 1.2, dash: [3, 3])))
+                    Text("Add a mate").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .listRowBackground(rowBackground)
         }
     }
 
@@ -205,7 +222,7 @@ struct RosterRowView: View {
         let agent = model.agents.agent(of: m.model)?.label
         let modelName = m.model.map { model.agents.title(of: $0) }
         HStack(spacing: 12) {
-            MateBubble(mate: m, state: look.state, size: 34, badge: false)
+            StatusCell(mate: m, state: CellState(look.state, status: m.status), size: 34)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(verbatim: m.label).font(.system(size: 15, weight: .semibold)).lineLimit(1)

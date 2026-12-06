@@ -109,6 +109,9 @@ struct HomePanel: View {
     private var attach: some View {
         HStack(spacing: 8) {
             tile(t("Photos"), icon: "photo.on.rectangle") { files.pickingPhotos = true }
+            if Camera.available {
+                tile(t("Camera"), icon: "camera") { files.takingPhoto = true }
+            }
             tile(t("Files"), icon: "doc") { files.pickingFiles = true }
         }
         .padding(12)

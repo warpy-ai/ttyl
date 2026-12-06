@@ -61,6 +61,16 @@
         }
       }
     },
+    "1 mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 parça"
+          }
+        }
+      }
+    },
     "1 mate working": {
       "localizations": {
         "pt-BR": {
@@ -127,6 +137,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 trabalhando"
+          }
+        }
+      }
+    },
+    "1 workspace": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 workspace"
           }
         }
       }
@@ -227,6 +247,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Adicionar"
+          }
+        }
+      }
+    },
+    "Add a mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar um parça"
           }
         }
       }
@@ -427,6 +457,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Trazer de volta"
+          }
+        }
+      }
+    },
+    "Camera": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Câmera"
           }
         }
       }
@@ -1027,16 +1067,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Alto"
-          }
-        }
-      }
-    },
-    "Hold a mate and drag it to another workspace. Pinch in to go back.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Segure um parça e arraste pra outro workspace. Junte os dedos pra voltar."
           }
         }
       }
@@ -3091,6 +3121,16 @@
         }
       }
     },
+    "While you were away": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enquanto você estava fora"
+          }
+        }
+      }
+    },
     "While you were away · since {time}": {
       "localizations": {
         "pt-BR": {
@@ -4191,6 +4231,16 @@
         }
       }
     },
+    "{n} mates": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} parças"
+          }
+        }
+      }
+    },
     "{n} mates working": {
       "localizations": {
         "pt-BR": {
@@ -4207,16 +4257,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mais {n} precisam de você"
-          }
-        }
-      }
-    },
-    "{n} new": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "{n} novos"
           }
         }
       }
@@ -4267,6 +4307,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "{n} trabalhando"
+          }
+        }
+      }
+    },
+    "{n} workspaces": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} workspaces"
           }
         }
       }

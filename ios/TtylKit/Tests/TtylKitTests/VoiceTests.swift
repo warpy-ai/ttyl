@@ -154,4 +154,49 @@ final class VoiceTests: XCTestCase {
             XCTAssertEqual(Set(s).count, 3, "three different colours from slot \(slot)")
         }
     }
+
+    // ---- the meter ------------------------------------------------------------
+
+    /// What the wave shows after hearing `dbs`, a tenth of a second each,
+    /// drawn thirty times a second.
+    private func shown(_ meter: inout VoiceMeter, _ dbs: [Double], from start: Double = 0) -> [Double] {
+        var out: [Double] = []
+        for (n, db) in dbs.enumerated() {
+            meter.hear(db: db, for: 0.1)
+            for f in 0..<3 { out.append(meter.level(at: start + Double(n) * 0.1 + Double(f) / 30)) }
+        }
+        return out
+    }
+
+    func testARoomIsStill() {
+        var meter = VoiceMeter()
+        let levels = shown(&meter, [-62, -60, -61, -63, -60, -62, -61, -60])
+        XCTAssertLessThan(levels.max() ?? 1, 0.1)
+    }
+
+    func testAQuietVoiceFarAwayStillMovesTheWave() {
+        var meter = VoiceMeter()
+        _ = shown(&meter, Array(repeating: -62, count: 10))
+        let levels = shown(&meter, [-44, -42, -43, -41], from: 1)
+        XCTAssertGreaterThan(levels.max() ?? 0, 0.7)
+    }
+
+    func testItBouncesOnEachWord() {
+        var meter = VoiceMeter()
+        _ = shown(&meter, Array(repeating: -60, count: 10))
+        let word = [-30.0, -28, -31], gap = [-58.0, -60, -59]
+        let levels = shown(&meter, word + gap + word + gap, from: 1)
+        let first = levels[0..<9].max() ?? 0, between = levels[15..<18].min() ?? 1, second = levels[18..<27].max() ?? 0
+        XCTAssertGreaterThan(first, 0.8)
+        XCTAssertLessThan(between, 0.25, "falls between words")
+        XCTAssertGreaterThan(second, 0.8)
+    }
+
+    func testALoudMomentDoesNotFlattenWhatFollows() {
+        var meter = VoiceMeter()
+        _ = shown(&meter, Array(repeating: -60, count: 10))
+        _ = shown(&meter, [-8, -8], from: 1)
+        let levels = shown(&meter, Array(repeating: -32, count: 30), from: 1.2)
+        XCTAssertGreaterThan(levels.last ?? 0, 0.6)
+    }
 }
