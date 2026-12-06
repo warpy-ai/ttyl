@@ -147,3 +147,26 @@ describe('a routine title', () => {
     expect(routineTitle({ prompt: 'Summarise my inbox\nand more' })).toBe('Summarise my inbox')
   })
 })
+
+describe("a workspace's Delete…", () => {
+  test('asks first, then deletes and goes back to workspace 1', async () => {
+    const { bridge, sent } = fakeTtyld()
+    const went: number[] = []
+    await act(async () => root.render(<WorkspaceSettings bridge={bridge} workspace={2} setWorkspace={(n: number) => went.push(n)} />))
+    await settle()
+    await act(async () => button('Delete…').click())
+    expect(sent).toEqual([])
+    const ask = [...host.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Delete it'))!
+    await act(async () => ask.click())
+    await settle()
+    expect(sent).toEqual([['DELETE', '/v1/workspaces/2', undefined]])
+    expect(went).toEqual([1])
+  })
+
+  test('workspace 1 has none', async () => {
+    const { bridge } = fakeTtyld()
+    await act(async () => root.render(<WorkspaceSettings bridge={bridge} workspace={1} setWorkspace={() => {}} />))
+    await settle()
+    expect([...host.querySelectorAll('button')].some((b) => b.textContent === 'Delete…')).toBe(false)
+  })
+})
