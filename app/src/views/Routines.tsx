@@ -163,6 +163,9 @@ export function RoutinesOverview({ bridge, mates, workspace, onChange }: { bridg
   )
 }
 
+/** A routine's name: its title, else its prompt's first line. */
+export const routineTitle = (r: Pick<RoutineView, 'title' | 'prompt'>): string => r.title || r.prompt.split('\n')[0]!
+
 /** A routine: its mate, its prompt, when it runs next and how the last run went, and its switch. A click opens its form. */
 function RoutineRow({
   r,
@@ -187,7 +190,7 @@ function RoutineRow({
       <MateTile slot={openMate(mates, r.mate, r.workspace)?.slot} size={24} />
       <span className="set-l">
         <button type="button" className="set-rt-title" aria-expanded={open} onClick={onOpen}>
-          {r.prompt.split('\n')[0]}
+          {routineTitle(r)}
         </button>
         <span className="dim">
           <span className="set-rt-mate">{r.mate}</span> · {describe(r.schedule)}
@@ -253,6 +256,7 @@ export function RoutineForm({
   const [profile, setProfile] = useState(routine?.profile ?? 'default')
   const [profiles, setProfiles] = useState<string[]>([])
   const [prompt, setPrompt] = useState(routine?.prompt ?? '')
+  const [title, setTitle] = useState(routine?.title ?? '')
   const [error, setError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   useEffect(() => {
@@ -285,6 +289,7 @@ export function RoutineForm({
       return
     }
     const body: Record<string, unknown> = { mate: mate.trim(), profile: open?.profile ?? profile, schedule, prompt: prompt.trim() }
+    if (title.trim() || routine?.title) body.title = title.trim()
     try {
       if (routine) {
         // Moving a routine to another workspace (docs/ROUTINES.md, PatchRoutine.workspace).
@@ -404,6 +409,16 @@ export function RoutineForm({
       >
         <Seg value={kind} label={t('When')} options={PRESETS} onChange={(k) => setKind(k)} />
         {when[kind]}
+      </Field>
+      <Field label={t('Title')} hint={t('Optional. The list shows the prompt’s first line without one.')}>
+        <input
+          className="set-fld"
+          value={title}
+          maxLength={80}
+          aria-label={t('Title')}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder={prompt.split('\n')[0] || t('Morning brief')}
+        />
       </Field>
       <Field label={t('Prompt')}>
         <textarea

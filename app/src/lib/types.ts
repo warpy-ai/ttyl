@@ -455,6 +455,8 @@ export interface RoutineView {
   next_run_at: number | null
   last_run_at: number | null
   last_result: string | null
+  /** Its name in Settings → Routines; absent shows the prompt's first line. */
+  title?: string
 }
 
 /** How a profile's mates run: on the owner's plan, or the Agent SDK with a Console key. */

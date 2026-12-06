@@ -139,3 +139,11 @@ describe('New routine…', () => {
     expect(listed()).toEqual(['ops'])
   })
 })
+
+describe('a routine title', () => {
+  test('the list shows the title, or the prompt’s first line without one', async () => {
+    const { routineTitle } = await import('./Routines.tsx')
+    expect(routineTitle({ title: 'Morning brief', prompt: 'Summarise my inbox\nand more' })).toBe('Morning brief')
+    expect(routineTitle({ prompt: 'Summarise my inbox\nand more' })).toBe('Summarise my inbox')
+  })
+})

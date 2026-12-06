@@ -1346,6 +1346,7 @@ impl Core {
                 schedule: TRIAGE_SCHEDULE.into(),
                 prompt: triage_prompt(&self.team_issues(n)),
                 enabled: Some(false),
+                title: Some("Triage new issues".into()),
             })?;
         }
         // The three show up in the workspace right away; with no room left

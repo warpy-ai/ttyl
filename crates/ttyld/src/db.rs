@@ -143,7 +143,8 @@ CREATE TABLE IF NOT EXISTS routines (
     created_at    INTEGER NOT NULL,
     next_run_at   INTEGER,
     last_run_at   INTEGER,
-    last_result   TEXT
+    last_result   TEXT,
+    title         TEXT
 );
 
 CREATE TABLE IF NOT EXISTS routine_runs (
@@ -571,6 +572,9 @@ const MIGRATIONS: &[&str] = &[
     // in. 0 for one it hasn't been in; NULL for its current one, and ones
     // from before this mark.
     "ALTER TABLE sessions ADD COLUMN left_seq INTEGER",
+    // A routine's name in Settings → Routines; NULL shows its prompt's
+    // first line.
+    "ALTER TABLE routines ADD COLUMN title TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {
@@ -608,6 +612,14 @@ pub(crate) fn migrate_routines_workspace(conn: &Connection) -> rusqlite::Result<
     if not_null {
         return Ok(());
     }
+    let titled = conn
+        .prepare("PRAGMA table_info(routines)")?
+        .query_map([], |r| r.get::<_, String>(1))?
+        .filter_map(|r| r.ok())
+        .any(|name| name == "title");
+    if !titled {
+        conn.execute("ALTER TABLE routines ADD COLUMN title TEXT", [])?;
+    }
     let tx = conn.unchecked_transaction()?;
     tx.execute_batch(
         "UPDATE routines
@@ -630,15 +642,16 @@ pub(crate) fn migrate_routines_workspace(conn: &Connection) -> rusqlite::Result<
              created_at    INTEGER NOT NULL,
              next_run_at   INTEGER,
              last_run_at   INTEGER,
-             last_result   TEXT
+             last_result   TEXT,
+             title         TEXT
          );
          INSERT INTO routines_new (
              id, mate, profile, workspace, schedule, prompt, enabled,
-             created_at, next_run_at, last_run_at, last_result
+             created_at, next_run_at, last_run_at, last_result, title
          )
          SELECT
              id, mate, profile, workspace, schedule, prompt, enabled,
-             created_at, next_run_at, last_run_at, last_result
+             created_at, next_run_at, last_run_at, last_result, title
          FROM routines;
          DROP TABLE routines;
          ALTER TABLE routines_new RENAME TO routines;",

@@ -59,11 +59,27 @@ fn row_to_routine(r: &rusqlite::Row<'_>) -> rusqlite::Result<RoutineView> {
         last_run_at: r.get(8)?,
         last_result: r.get(9)?,
         workspace: r.get(10)?,
+        title: r.get(11)?,
     })
 }
 
 const COLUMNS: &str = "id, mate, profile, schedule, prompt, enabled, created_at, next_run_at,
-                       last_run_at, last_result, workspace";
+                       last_run_at, last_result, workspace, title";
+
+/// A routine's name: trimmed, at most this many characters; empty is none.
+const MAX_TITLE: usize = 80;
+
+fn title_of(raw: Option<&str>) -> Result<Option<String>> {
+    let Some(t) = raw.map(str::trim).filter(|t| !t.is_empty()) else {
+        return Ok(None);
+    };
+    if t.chars().count() > MAX_TITLE {
+        return Err(CoreError::BadRequest(format!(
+            "keep the title under {MAX_TITLE} characters"
+        )));
+    }
+    Ok(Some(t.to_owned()))
+}
 
 fn load(db: &Connection, id: &str) -> Result<RoutineView> {
     db.query_row(
@@ -165,14 +181,15 @@ impl Core {
         let (mate, sched) = self.check_routine(&req.mate, &profile, &req.schedule, &req.prompt)?;
         workspaces::check_n(req.workspace)?;
         let enabled = req.enabled.unwrap_or(true);
+        let title = title_of(req.title.as_deref())?;
         let now = now_ms();
         let id = new_id("r");
         let next = enabled.then(|| next_run(&sched, now)).flatten();
         let inner = self.lock();
         inner.db.execute(
             "INSERT INTO routines (id, mate, profile, schedule, prompt, enabled, created_at,
-                                   next_run_at, workspace)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                                   next_run_at, workspace, title)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 id,
                 mate,
@@ -182,7 +199,8 @@ impl Core {
                 enabled,
                 now,
                 next,
-                req.workspace
+                req.workspace,
+                title
             ],
         )?;
         Self::audit(
@@ -206,13 +224,17 @@ impl Core {
         let schedule = req.schedule.unwrap_or(cur.schedule);
         let prompt = req.prompt.unwrap_or(cur.prompt);
         let enabled = req.enabled.unwrap_or(cur.enabled);
+        let title = match &req.title {
+            Some(t) => title_of(Some(t))?,
+            None => cur.title,
+        };
         let (mate, sched) = self.check_routine(&mate, &profile, &schedule, &prompt)?;
         workspaces::check_n(workspace)?;
         let next = enabled.then(|| next_run(&sched, now_ms())).flatten();
         let inner = self.lock();
         inner.db.execute(
             "UPDATE routines SET mate = ?2, profile = ?3, workspace = ?4, schedule = ?5,
-                                 prompt = ?6, enabled = ?7, next_run_at = ?8
+                                 prompt = ?6, enabled = ?7, next_run_at = ?8, title = ?9
              WHERE id = ?1",
             params![
                 id,
@@ -222,7 +244,8 @@ impl Core {
                 sched.to_string(),
                 prompt.trim(),
                 enabled,
-                next
+                next,
+                title
             ],
         )?;
         let view = load(&inner.db, id)?;

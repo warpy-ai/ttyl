@@ -851,10 +851,10 @@ export function createDemoBridge(): Shell {
     return d.getTime()
   }
   for (const r of [
-    { mate: 'morning-brief', schedule: '0 8 * * 1-5', prompt: "Summarise my inbox and today's calendar. Lead with anything that needs me.", next: [1, 8, 0], last: 'sent' },
+    { mate: 'morning-brief', title: 'Morning brief', schedule: '0 8 * * 1-5', prompt: "Summarise my inbox and today's calendar. Lead with anything that needs me.", next: [1, 8, 0], last: 'sent' },
     { mate: 'code', schedule: '0 17 * * 5', prompt: 'List my open PRs with failing CI or unanswered reviews.', next: [2, 17, 0], last: null, profile: 'code' },
     { mate: 'deps', schedule: '30 9 1 * *', prompt: 'Check the ttyl repo for outdated dependencies and draft a PR.', next: [6, 9, 30], last: 'skipped: 9 mates are open; close one first', profile: 'code', enabled: false, workspace: 2 },
-    { mate: 'nightly', schedule: '30 7 * * *', prompt: 'Check the nightly build and tell me what broke.', next: [1, 7, 30], last: 'failed: could not start the mate', workspace: 2 },
+    { mate: 'nightly', title: 'Nightly build', schedule: '30 7 * * *', prompt: 'Check the nightly build and tell me what broke.', next: [1, 7, 30], last: 'failed: could not start the mate', workspace: 2 },
     // Its workspace is gone (no settings, no open mate): Settings → Routines asks where it belongs.
     { mate: 'payroll', schedule: '0 8 * * *', prompt: "Summarise yesterday's errors.", next: [1, 8, 0], last: null, enabled: false, workspace: 7 },
   ]) {
@@ -871,6 +871,7 @@ export function createDemoBridge(): Shell {
       next_run_at: r.enabled === false ? null : at(r.next),
       last_run_at: r.last ? now() - 3_600_000 : null,
       last_result: r.last,
+      ...('title' in r ? { title: r.title } : {}),
     })
   }
   const modes = new Map<string, ProfileMode>([['code', 'api_key']])
@@ -2492,6 +2493,7 @@ export function createDemoBridge(): Shell {
           next_run_at: now() + 9 * 3_600_000,
           last_run_at: null,
           last_result: null,
+          ...(b.title?.trim() ? { title: b.title.trim() } : {}),
         }
         routines.set(r.id, r)
         events.emit({ type: 'routine', routine: { ...r } })
@@ -2511,6 +2513,7 @@ export function createDemoBridge(): Shell {
       }
       if (method === 'PATCH') {
         Object.assign(r, body)
+        if (!r.title?.trim()) delete r.title
         r.next_run_at = r.enabled ? now() + 9 * 3_600_000 : null
         events.emit({ type: 'routine', routine: { ...r } })
         return r as T

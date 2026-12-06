@@ -1524,11 +1524,16 @@ pub struct RoutineView {
     pub last_run_at: Option<i64>,
     /// What happened last time: `sent`, or why it was skipped.
     pub last_result: Option<String>,
+    /// Its name in Settings → Routines; `None` shows the prompt's first line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CreateRoutine {
     pub mate: String,
+    #[serde(default)]
+    pub title: Option<String>,
     #[serde(default)]
     pub profile: Option<String>,
     pub workspace: u32,
@@ -1540,6 +1545,9 @@ pub struct CreateRoutine {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PatchRoutine {
+    /// `Some("")` clears it.
+    #[serde(default)]
+    pub title: Option<String>,
     #[serde(default)]
     pub mate: Option<String>,
     #[serde(default)]

@@ -1183,6 +1183,7 @@ async fn main() -> anyhow::Result<()> {
                                 prompt: prompt.join(" "),
                                 enabled: None,
                                 workspace,
+                                title: None,
                             },
                         )
                         .await?,

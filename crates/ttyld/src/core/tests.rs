@@ -2075,6 +2075,7 @@ fn routine_in(
         prompt: "Summarise my inbox".into(),
         enabled: None,
         workspace,
+        title: None,
     })
     .unwrap()
 }
@@ -2101,6 +2102,7 @@ fn routines_are_validated() {
                 prompt: prompt.into(),
                 enabled: None,
                 workspace,
+                title: None,
             })
             .unwrap_err()
     };
@@ -2279,6 +2281,53 @@ fn routine_cross_workspace_name_collision_and_rename() {
 }
 
 #[test]
+fn a_routine_keeps_a_trimmed_title_until_it_is_cleared() {
+    let f = fixture();
+    let r = f
+        .core
+        .create_routine(ttyl_api::api::CreateRoutine {
+            mate: "brief".into(),
+            workspace: 1,
+            schedule: "@daily".into(),
+            prompt: "Summarise my inbox".into(),
+            title: Some("  Morning brief ".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(r.title.as_deref(), Some("Morning brief"));
+    let kept = f
+        .core
+        .patch_routine(
+            &r.id,
+            ttyl_api::api::PatchRoutine {
+                enabled: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(kept.title.as_deref(), Some("Morning brief"));
+    let cleared = f
+        .core
+        .patch_routine(
+            &r.id,
+            ttyl_api::api::PatchRoutine {
+                title: Some(" ".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(cleared.title, None);
+    let long = f.core.patch_routine(
+        &r.id,
+        ttyl_api::api::PatchRoutine {
+            title: Some("x".repeat(81)),
+            ..Default::default()
+        },
+    );
+    assert!(matches!(long, Err(CoreError::BadRequest(_))));
+}
+
+#[test]
 fn routine_restarts_archived_mate_in_its_workspace() {
     let f = fixture();
     let r = f
@@ -2290,6 +2339,7 @@ fn routine_restarts_archived_mate_in_its_workspace() {
             schedule: "@daily".into(),
             prompt: "Morning check".into(),
             enabled: None,
+            title: None,
         })
         .unwrap();
 

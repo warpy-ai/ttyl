@@ -1846,6 +1846,9 @@ const ptBR: Record<string, string> = {
   'Otherwise the project’s lead gets the message.': 'Senão, o líder do projeto recebe a mensagem.',
   'which mate? The router couldn’t decide': 'qual parça? O roteador não conseguiu decidir',
   'Which mate should get it?': 'Qual parça deve receber?',
+  'Title': 'Título',
+  'Optional. The list shows the prompt’s first line without one.': 'Opcional. Sem ele, a lista mostra a primeira linha do prompt.',
+  'Morning brief': 'Resumo da manhã',
 }
 
 export default ptBR
