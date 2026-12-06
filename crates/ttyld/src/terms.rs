@@ -325,6 +325,8 @@ impl Terms {
                     while matches!(term.child.lock().unwrap().try_wait(), Ok(None)) {
                         std::thread::sleep(std::time::Duration::from_millis(100));
                     }
+                    #[cfg(test)]
+                    probe::closing(&term);
                     let master = term.master.lock().unwrap().take();
                     drop(master);
                 })
@@ -419,10 +421,129 @@ impl Terms {
     }
 }
 
+/// FLAKE-LOOP (temporary, reverted before merge): what the exit thread saw
+/// as it closed the pseudo console.
+#[cfg(all(test, windows))]
+mod probe {
+    use super::Term;
+    use std::sync::Mutex;
+    use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+
+    /// Per terminal: the exit code `try_wait` gave, and whether the process
+    /// handle was signaled (the process fully gone) at that moment.
+    pub static SEEN: Mutex<Vec<(String, Option<u32>, bool)>> = Mutex::new(Vec::new());
+
+    pub fn closing(term: &Term) {
+        let mut child = term.child.lock().unwrap();
+        let code = child.try_wait().ok().flatten().map(|s| s.exit_code());
+        let handle = child.as_raw_handle().unwrap();
+        // SAFETY: `child` owns the handle and is locked for the call.
+        let gone = unsafe { WaitForSingleObject(handle as _, 0) } == WAIT_OBJECT_0;
+        drop(child);
+        SEEN.lock().unwrap().push((term.view().id, code, gone));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    /// FLAKE-LOOP (temporary, reverted before merge): runs a command in a
+    /// terminal over and over, four at a time beside the rest of the suite,
+    /// and writes one FLAKE-LOOP line with the exit codes it reported. On
+    /// Windows each round also says what the exit thread saw as it closed
+    /// the pseudo console.
+    #[test]
+    fn flake_loop_run_exit() {
+        use std::io::Write as _;
+        const THREADS: usize = 4;
+        const ROUNDS: usize = 75;
+        let rounds: Vec<(String, Option<i32>)> = std::thread::scope(|s| {
+            let workers: Vec<_> = (0..THREADS)
+                .map(|t| {
+                    s.spawn(move || {
+                        let terms = Terms::default();
+                        let mate = format!("loop_{t}");
+                        let mut out = Vec::new();
+                        for _ in 0..ROUNDS {
+                            let ev = events();
+                            let mut rx = ev.subscribe();
+                            let dir = tempfile::tempdir().unwrap();
+                            let v = terms
+                                .open(
+                                    &mate,
+                                    &OpenTerm {
+                                        kind: Some("run".into()),
+                                        command: Some(if cfg!(windows) {
+                                            "echo hello-$env:TTYL_MATE; pwd".into()
+                                        } else {
+                                            "echo hello-$TTYL_MATE; pwd".into()
+                                        }),
+                                        ..Default::default()
+                                    },
+                                    dir.path(),
+                                    &[("TTYL_MATE".into(), mate.clone())],
+                                    "owner",
+                                    1,
+                                    ev.clone(),
+                                )
+                                .unwrap();
+                            let deadline = std::time::Instant::now() + SHELL_START;
+                            let code = loop {
+                                if let Ok(StreamEvent::Term { term }) = rx.try_recv() {
+                                    if term.exited.is_some() {
+                                        break term.exited;
+                                    }
+                                }
+                                if std::time::Instant::now() > deadline {
+                                    break None;
+                                }
+                                std::thread::sleep(Duration::from_millis(20));
+                            };
+                            terms.close(&v.id, &ev).unwrap();
+                            out.push((v.id, code));
+                        }
+                        out
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .flat_map(|w| w.join().unwrap())
+                .collect()
+        });
+        let mut codes = std::collections::BTreeMap::<String, usize>::new();
+        for (_, code) in &rounds {
+            *codes.entry(format!("{code:?}")).or_default() += 1;
+        }
+        let failed = rounds.iter().filter(|(_, c)| *c != Some(0)).count();
+        #[cfg(windows)]
+        let seen = {
+            let seen = probe::SEEN.lock().unwrap();
+            let mut tally = std::collections::BTreeMap::<String, usize>::new();
+            for (id, code) in &rounds {
+                let at_close = seen.iter().find(|(s, ..)| s == id);
+                let key = match at_close {
+                    Some((_, saw, gone)) => {
+                        format!("saw={saw:?} gone={gone} reported={code:?}")
+                    }
+                    None => format!("no-probe reported={code:?}"),
+                };
+                *tally.entry(key).or_default() += 1;
+            }
+            tally
+        };
+        #[cfg(not(windows))]
+        let seen = "n/a";
+        writeln!(
+            std::io::stdout().lock(),
+            "FLAKE-LOOP run-exit: {failed} of {} reported a nonzero exit; codes {codes:?}; at close {seen:?}",
+            rounds.len()
+        )
+        .unwrap();
+    }
 
     fn events() -> broadcast::Sender<StreamEvent> {
         broadcast::channel(64).0
