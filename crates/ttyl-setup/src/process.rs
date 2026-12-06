@@ -55,7 +55,9 @@ mod unix {
 
 #[cfg(windows)]
 mod win32 {
-    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, WAIT_TIMEOUT,
+    };
     use windows_sys::Win32::System::Threading::{
         OpenProcess, TerminateProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
     };
@@ -75,12 +77,15 @@ mod win32 {
     }
 
     /// Whether process `pid` still runs: its handle isn't signalled yet.
+    /// Only `ERROR_INVALID_PARAMETER` says no process has that pid. Any
+    /// other refusal, such as access denied for one started elevated, means
+    /// it is still there.
     pub(crate) fn alive(_env: &Env, pid: u32) -> bool {
         // SAFETY: the handle is checked before use and closed after.
         unsafe {
             let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
             if process.is_null() {
-                return false;
+                return GetLastError() != ERROR_INVALID_PARAMETER;
             }
             let running = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
             CloseHandle(process);

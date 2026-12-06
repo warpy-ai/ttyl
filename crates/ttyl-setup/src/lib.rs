@@ -805,16 +805,17 @@ pub fn replace_ttyld(env: &Env, program: Option<&Path>, log: &Path, pid: Option<
             return true;
         }
     }
-    match pid {
-        Some(pid) => process::kill(env, pid),
-        // Builds from before `/v1/version` don't say their pid.
-        None => {
-            let _ = env.run(
-                Path::new("/usr/bin/pkill"),
-                &["-x", "ttyld"],
-                Duration::from_secs(5),
-            );
-        }
+    if let Some(pid) = pid {
+        process::kill(env, pid);
+    } else {
+        // Builds from before `/v1/version` don't say their pid. Every
+        // Windows build says it, so only Unix gets here.
+        #[cfg(unix)]
+        let _ = env.run(
+            Path::new("/usr/bin/pkill"),
+            &["-x", "ttyld"],
+            Duration::from_secs(5),
+        );
     }
     false
 }
