@@ -29,13 +29,12 @@ pub fn socket() -> Option<&'static Path> {
 
 /// Output kept per terminal for clients that attach later.
 pub const SCROLLBACK: usize = 256 * 1024;
-
-/// How long a test waits on a shell it just opened. PowerShell on a busy
-/// Windows runner has taken more than 10 s to show its prompt.
-#[cfg(test)]
-pub const SHELL_START: std::time::Duration = std::time::Duration::from_secs(60);
 /// Terminals one mate may have open.
 pub const MAX_PER_MATE: usize = 8;
+/// PowerShell on a busy Windows runner has taken more than 10 s to show its
+/// prompt.
+#[cfg(test)]
+pub const SHELL_START: std::time::Duration = std::time::Duration::from_secs(60);
 
 #[derive(Debug, thiserror::Error)]
 pub enum TermError {

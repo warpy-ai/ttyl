@@ -923,9 +923,6 @@ async fn a_crash_after_any_session_resumes_without_duplicates() {
                 }
             }
         };
-        // The import pauses after the progress it sends every 20 sessions,
-        // and `reached` is polled first, so the first such pause at or past
-        // `cut` stops it, before its end.
         tokio::select! {
             biased;
             _ = reached => {}
