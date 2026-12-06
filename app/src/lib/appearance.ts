@@ -8,7 +8,7 @@
 import { useSyncExternalStore } from 'react'
 import type { Shell } from './bridge.ts'
 import { platform } from './keys.ts'
-import { parseAppearance, schemeOf, shown, themeOf, tokens, type Appearance, type Scheme } from './theme.ts'
+import { parseAppearance, pickOf, schemeOf, shown, themeOf, tokens, type Appearance, type Scheme } from './theme.ts'
 
 const KEY = 'ttyl.appearance'
 
@@ -25,7 +25,10 @@ const listeners = new Set<() => void>()
 
 const askedScheme = (): Scheme => schemeOf(current, system().matches)
 
-const painting = () => shown(themeOf(current.theme, current.themes), askedScheme())
+const painting = () => {
+  const asked = askedScheme()
+  return shown(themeOf(pickOf(current, asked), current.themes), asked)
+}
 
 /** The scheme the window paints now: the asked one, or the theme's own when it has only the other. */
 export const paintedScheme = (): Scheme => painting().scheme
@@ -85,9 +88,10 @@ export function followAppearance(ttyld: Pick<Shell, 'api' | 'onConnection'>) {
  */
 export async function setAppearance(ttyld: Ttyld, a: Appearance): Promise<void> {
   const seq = ++saving
-  adopt(a)
+  // `theme` says what the window paints, for a phone that reads only it.
+  adopt({ ...a, theme: pickOf(a, schemeOf(a, system().matches)) })
   try {
-    const got = parseAppearance(await ttyld.api<unknown>('PUT', '/v1/appearance', a))
+    const got = parseAppearance(await ttyld.api<unknown>('PUT', '/v1/appearance', current))
     if (seq === saving) adopt((saved = got))
   } catch (e) {
     if (seq !== saving) return

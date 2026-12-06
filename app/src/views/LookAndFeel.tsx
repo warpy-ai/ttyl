@@ -14,6 +14,7 @@ import {
   DENSITIES,
   MAX_THEME_FILE,
   MAX_THEME_NAME,
+  pickOf,
   SCHEMES,
   ThemeRefused,
   shown,
@@ -59,8 +60,8 @@ export function optionLabel(o: Option): string {
 
 /**
  * The appearance, and a pick that paints at once and is kept in ttyld.
- * Picking a theme resets the accent, and a theme with both schemes
- * switches to the one its tile shows.
+ * A tile is the pick for its scheme's grid; it resets the accent, and with
+ * a fixed scheme a tile in the other grid switches to that scheme.
  */
 export function useLook(bridge: Bridge) {
   const a = useAppearance()
@@ -71,7 +72,8 @@ export function useLook(bridge: Bridge) {
     setError(null)
     setAppearance(bridge, { ...a, ...change }).catch((e) => setError(String((e as Error).message ?? e)))
   }
-  const pick = (theme: Theme, s: Scheme) => set({ theme: theme.id, accent: null, ...(shown(theme, asked).scheme === s ? {} : { scheme: s }) })
+  const pick = (theme: Theme, s: Scheme) =>
+    set({ [s === 'dark' ? 'dark_theme' : 'light_theme']: theme.id, accent: null, ...(a.scheme === 'auto' || a.scheme === s ? {} : { scheme: s }) })
   return { a, scheme, asked, set, pick, error }
 }
 
@@ -89,7 +91,7 @@ export function ThemeTiles({ look: { a, scheme, pick } }: { look: Look }) {
               const palette = theme[s]
               if (!palette) return null
               const v = tokens(palette, s)
-              const on = theme.id === a.theme && s === scheme
+              const on = theme.id === pickOf(a, s) && s === scheme
               return (
                 <button key={theme.id} role="radio" aria-checked={on} className={`look-theme${on ? ' on' : ''}`} onClick={() => pick(theme, s)}>
                   <span className="look-sample" style={{ background: v['--window-bg'], color: v['--text-dim'] }} aria-hidden>
@@ -114,7 +116,7 @@ export function ThemeTiles({ look: { a, scheme, pick } }: { look: Look }) {
 
 /** The theme's own accent, then the six swatches. */
 export function AccentSwatches({ look: { a, scheme, set } }: { look: Look }) {
-  const own = shown(themeOf(a.theme, a.themes), scheme).palette.accent
+  const own = shown(themeOf(pickOf(a, scheme), a.themes), scheme).palette.accent
   const swatch = (accent: string | null, label: string) => (
     <button
       key={accent ?? 'own'}
@@ -226,7 +228,7 @@ function ThemeGroup({ look: { a, scheme, pick }, s }: { look: Look; s: Scheme })
             const palette = theme[s]
             if (!palette) return null
             const v = tokens(palette, s)
-            const on = active && theme.id === a.theme
+            const on = theme.id === pickOf(a, s)
             return (
               <button
                 key={theme.id}
@@ -246,7 +248,7 @@ function ThemeGroup({ look: { a, scheme, pick }, s }: { look: Look; s: Scheme })
                     </span>
                   </span>
                   <span className="look-tile-dots">
-                    {[v['--accent'], ...mates].map((c, i) => (
+                    {(theme.dots ?? [v['--accent'], ...mates]).map((c, i) => (
                       <span key={i} style={{ background: c }} />
                     ))}
                   </span>
@@ -274,13 +276,18 @@ function ImportTheme({ look: { a, set } }: { look: Look }) {
     try {
       if (file.size > MAX_THEME_FILE) throw new ThemeRefused({ why: 'too-big' })
       const theme = readThemeFile(file.name, await file.text())
-      set({ theme: theme.id, accent: null, themes: [...a.themes.filter((x) => x.id !== theme.id), theme] })
+      const s: Scheme = theme.dark ? 'dark' : 'light'
+      set({ [s === 'dark' ? 'dark_theme' : 'light_theme']: theme.id, accent: null, themes: [...a.themes.filter((x) => x.id !== theme.id), theme] })
     } catch (e) {
       setError(e instanceof ThemeRefused ? refusalText(e.refusal) : String((e as Error).message ?? e))
     }
   }
   const remove = (id: string) =>
-    set({ themes: a.themes.filter((x) => x.id !== id), ...(a.theme === id ? { theme: DEFAULT_APPEARANCE.theme } : {}) })
+    set({
+      themes: a.themes.filter((x) => x.id !== id),
+      ...(a.dark_theme === id ? { dark_theme: DEFAULT_APPEARANCE.dark_theme } : {}),
+      ...(a.light_theme === id ? { light_theme: DEFAULT_APPEARANCE.light_theme } : {}),
+    })
   return (
     <Section title={t('Import')}>
       <Card>
@@ -318,7 +325,7 @@ function ImportTheme({ look: { a, set } }: { look: Look }) {
 
 export function LookAndFeel({ bridge }: { bridge: Bridge }) {
   const look = useLook(bridge)
-  const { a, set, error } = look
+  const { a, scheme, set, error } = look
 
   return (
     <Page title={t('Look & feel')}>
@@ -341,7 +348,7 @@ export function LookAndFeel({ bridge }: { bridge: Bridge }) {
       <Section
         title={
           <>
-            {t('Preview')} · <span className="look-on look-name">{themeOf(a.theme, a.themes).name}</span>
+            {t('Preview')} · <span className="look-on look-name">{themeOf(pickOf(a, scheme), a.themes).name}</span>
           </>
         }
       >

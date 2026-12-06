@@ -73,22 +73,38 @@ describe('imported themes in Look & feel', () => {
     Object.defineProperty(input, 'files', { value: [file], configurable: true })
     await act(async () => void input.dispatchEvent(new Event('change', { bubbles: true })))
     const dracula = { id: 'dracula', name: 'Dracula', dark: { bg: '#282a36', fg: '#f8f8f2', accent: '#bd93f9' } } as Theme
-    expect(saves).toEqual([{ ...DEFAULT_APPEARANCE, theme: 'dracula', themes: [dracula] }])
+    expect(saves).toEqual([{ ...DEFAULT_APPEARANCE, dark_theme: 'dracula', themes: [dracula] }])
     expect(tile('Dark', 'Dracula')?.getAttribute('aria-checked')).toBe('true')
     expect(tile('Light', 'Dracula')).toBeNull()
   })
 
   test('removing the picked theme drops it and picks the default', async () => {
-    await open({ theme: 'mine', themes: [mine, yours] })
+    await open({ dark_theme: 'mine', themes: [mine, yours] })
     await act(async () => removeButton('Mine').click())
-    expect(saves).toEqual([{ ...DEFAULT_APPEARANCE, theme: 'default', themes: [yours] }])
+    expect(saves).toEqual([{ ...DEFAULT_APPEARANCE, themes: [yours] }])
     expect(removeButton('Mine')).toBeNull()
   })
 
   test('removing another imported theme keeps the picked one', async () => {
-    await open({ theme: 'mine', themes: [mine, yours] })
+    await open({ dark_theme: 'mine', themes: [mine, yours] })
     await act(async () => removeButton('Yours').click())
-    expect(saves).toEqual([{ ...DEFAULT_APPEARANCE, theme: 'mine', themes: [mine] }])
+    expect(saves).toEqual([{ ...DEFAULT_APPEARANCE, dark_theme: 'mine', themes: [mine] }])
+  })
+
+  test('each grid rings its own pick, and a tile picks for its grid only', async () => {
+    await open({ dark_theme: 'graphite', light_theme: 'sky' })
+    expect(tile('Dark', 'Graphite')?.getAttribute('aria-checked')).toBe('true')
+    expect(tile('Light', 'Sky')?.getAttribute('aria-checked')).toBe('true')
+    await act(async () => (tile('Light', 'Mint') as HTMLButtonElement).click())
+    expect(saves.at(-1)).toMatchObject({ dark_theme: 'graphite', light_theme: 'mint', theme: 'mint' })
+    expect(tile('Dark', 'Graphite')?.getAttribute('aria-checked')).toBe('true')
+  })
+
+  test('a tile shows the six colours themes.json gives it', async () => {
+    await open({})
+    const dots = [...tile('Dark', 'Deep Sea')!.querySelectorAll<HTMLElement>('.look-tile-dots span')].map((d) => d.style.background)
+    expect(dots.length).toBe(6)
+    expect(dots[1]).toMatch(/#5aa9ff|rgb\(90, 169, 255\)/)
   })
 
   test('a file over 64 KB is refused without being read', async () => {

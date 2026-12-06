@@ -113,12 +113,18 @@ describe('a theme with one scheme', () => {
   }
 
   test('paints its own scheme whatever scheme is asked for', async () => {
-    expect(await paint({ theme: 'sky', scheme: 'dark' })).toEqual(['light', 'light', 'light', '#dcebfa'])
-    expect(await paint({ theme: 'ink', scheme: 'light' })).toEqual(['dark', 'dark', 'dark', '#000000'])
+    expect(await paint({ dark_theme: 'sky', scheme: 'dark' })).toEqual(['light', 'light', 'light', '#dcebfa'])
+    expect(await paint({ light_theme: 'ink', scheme: 'light' })).toEqual(['dark', 'dark', 'dark', '#000000'])
   })
 
   test('hands the asked scheme back to a theme that has it', async () => {
-    await paint({ theme: 'sky', scheme: 'dark' })
-    expect(await paint({ theme: 'default', scheme: 'dark' })).toEqual(['dark', 'dark', 'dark', '#16110f'])
+    await paint({ dark_theme: 'sky', scheme: 'dark' })
+    expect(await paint({ dark_theme: 'default', scheme: 'dark' })).toEqual(['dark', 'dark', 'dark', '#16110f'])
+  })
+
+  test('each scheme paints its own pick', async () => {
+    const both = { dark_theme: 'ink', light_theme: 'sky' }
+    expect(await paint({ ...both, scheme: 'dark' })).toEqual(['dark', 'dark', 'dark', '#000000'])
+    expect(await paint({ ...both, scheme: 'light' })).toEqual(['light', 'light', 'light', '#dcebfa'])
   })
 })

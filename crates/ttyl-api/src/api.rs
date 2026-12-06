@@ -2428,7 +2428,14 @@ impl Default for Defaults {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Appearance {
+    /// The theme the Mac paints now, for a client that knows only one.
     pub theme: String,
+    /// Look & feel's two picks: the theme for dark and the one for light.
+    /// Empty in a look saved before them, where `theme` stands for both.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub dark_theme: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub light_theme: String,
     pub scheme: ColorScheme,
     pub style: PanelStyle,
     pub density: Density,
@@ -2446,6 +2453,8 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             theme: "default".into(),
+            dark_theme: String::new(),
+            light_theme: String::new(),
             scheme: ColorScheme::default(),
             style: PanelStyle::default(),
             density: Density::default(),
@@ -2527,6 +2536,27 @@ mod appearance_tests {
             serde_json::to_string(&ev).unwrap(),
             r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2","translucent":true,"themes":[]}}"##
         );
+    }
+
+    #[test]
+    fn a_look_has_a_theme_for_each_scheme_and_an_old_one_reads_as_one_for_both() {
+        let old: Appearance = serde_json::from_str(r#"{"theme":"plum"}"#).unwrap();
+        assert_eq!(
+            (old.dark_theme.as_str(), old.light_theme.as_str()),
+            ("", "")
+        );
+        let a = Appearance {
+            theme: "graphite".into(),
+            dark_theme: "graphite".into(),
+            light_theme: "sky".into(),
+            ..Appearance::default()
+        };
+        let json = serde_json::to_value(&a).unwrap();
+        assert_eq!(
+            (json["dark_theme"].as_str(), json["light_theme"].as_str()),
+            (Some("graphite"), Some("sky"))
+        );
+        assert_eq!(serde_json::from_value::<Appearance>(json).unwrap(), a);
     }
 
     #[test]

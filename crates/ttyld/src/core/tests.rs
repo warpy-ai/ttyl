@@ -5652,6 +5652,8 @@ fn the_appearance_is_validated_and_kept() {
 
     let moss = Appearance {
         theme: "moss".into(),
+        dark_theme: "ink".into(),
+        light_theme: "moss".into(),
         scheme: ColorScheme::Light,
         style: PanelStyle::Seamless,
         density: Density::Compact,
@@ -5670,6 +5672,14 @@ fn the_appearance_is_validated_and_kept() {
         },
         Appearance {
             theme: String::new(),
+            ..moss.clone()
+        },
+        Appearance {
+            dark_theme: "../etc".into(),
+            ..moss.clone()
+        },
+        Appearance {
+            light_theme: "Not A Slug".into(),
             ..moss.clone()
         },
         Appearance {

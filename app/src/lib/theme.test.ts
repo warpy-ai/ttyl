@@ -190,6 +190,13 @@ describe('themes.json', () => {
       }
   })
 
+  test("a theme's tile dots are six valid colours, the first its accent", () => {
+    for (const t of THEMES.filter((t) => t.dots)) {
+      expect([t.id, t.dots!.length, t.dots!.every((c) => parseHex(c) === c)]).toEqual([t.id, 6, true])
+      expect([t.id, t.dots![0]]).toEqual([t.id, (t.dark ?? t.light)!.accent])
+    }
+  })
+
   test('accent swatches are valid colours, and none is red', () => {
     for (const a of ACCENTS) expect(parseHex(a)).toBe(a)
     expect(ACCENTS).not.toContain(h('#f25c5c'))
@@ -203,8 +210,13 @@ describe('parseAppearance', () => {
   })
 
   test('a valid appearance passes through', () => {
-    const a = { theme: 'pine', scheme: 'light', style: 'seamless', density: 'compact', accent: '#3d6ef5', translucent: false, themes: [] }
+    const a = { theme: 'pine', dark_theme: 'ink', light_theme: 'pine', scheme: 'light', style: 'seamless', density: 'compact', accent: '#3d6ef5', translucent: false, themes: [] }
     expect(parseAppearance(a)).toEqual(a as never)
+  })
+
+  test('a look saved with one theme picks it for both schemes', () => {
+    expect(parseAppearance({ theme: 'pine' })).toMatchObject({ theme: 'pine', dark_theme: 'pine', light_theme: 'pine' })
+    expect(parseAppearance({ theme: 'pine', light_theme: 'nope' }).light_theme).toBe('pine')
   })
 
   test('the window is translucent unless switched off, so a look saved before the switch has it on', () => {

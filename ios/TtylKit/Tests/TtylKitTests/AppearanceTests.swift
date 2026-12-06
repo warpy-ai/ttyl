@@ -2,6 +2,16 @@ import XCTest
 @testable import TtylKit
 
 final class AppearanceTests: XCTestCase {
+    func testTheMacsTwoPicksReadAndAnOldSingleThemeStandsForBoth() throws {
+        let both = try JSONDecoder().decode(Appearance.self, from: Data(#"{"theme":"sky","dark_theme":"ink","light_theme":"sky"}"#.utf8))
+        XCTAssertEqual([both.theme(dark: true), both.theme(dark: false)], ["ink", "sky"])
+        let old = try JSONDecoder().decode(Appearance.self, from: Data(#"{"theme":"pine"}"#.utf8))
+        XCTAssertEqual([old.darkTheme, old.lightTheme], ["pine", "pine"])
+        let matched = Appearance().shown(mac: both, matching: true)
+        XCTAssertEqual([matched.darkTheme, matched.lightTheme], ["ink", "sky"])
+        XCTAssertEqual(Appearance(json: both.json), both)
+    }
+
     func testNothingStoredIsTheDefault() {
         for raw in ["", "dark", "{}", "[1]"] {
             XCTAssertEqual(Appearance(json: raw), Appearance(), raw)

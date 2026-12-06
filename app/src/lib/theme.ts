@@ -48,8 +48,11 @@ export interface Palette {
   phone?: Record<string, string>
 }
 
-/** A theme with one scheme paints it whatever scheme is asked for (`shown`). */
-export type Theme = { id: string; name: string } & ({ light: Palette; dark?: Palette } | { light?: Palette; dark: Palette })
+/**
+ * A theme with one scheme paints it whatever scheme is asked for (`shown`).
+ * `dots`: the six colours its Look & feel tile shows, when it names them.
+ */
+export type Theme = { id: string; name: string; dots?: Hex[] } & ({ light: Palette; dark?: Palette } | { light?: Palette; dark: Palette })
 
 // Our own file, so it is checked by theme.test.ts rather than parsed here.
 /** Default first. */
@@ -68,7 +71,11 @@ export const DENSITIES = ['comfortable', 'compact'] as const
 
 /** Mirrors `Appearance` in crates/ttyl-api/src/api.rs (`GET`/`PUT /v1/appearance`). */
 export interface Appearance {
+  /** The theme the window paints now, for a client that knows only one (an older phone). */
   theme: string
+  /** Look & feel's two picks: the theme for dark, and the one for light. */
+  dark_theme: string
+  light_theme: string
   scheme: (typeof SCHEMES)[number]
   style: (typeof STYLES)[number]
   density: (typeof DENSITIES)[number]
@@ -82,6 +89,8 @@ export interface Appearance {
 
 export const DEFAULT_APPEARANCE: Appearance = {
   theme: 'default',
+  dark_theme: 'default',
+  light_theme: 'default',
   scheme: 'auto',
   style: 'cards',
   density: 'comfortable',
@@ -116,8 +125,13 @@ export function parseAppearance(raw: unknown): Appearance {
       }
     })
     .filter((x, i, all) => all.findIndex((y) => y.id === x.id) === i)
+  const known = (v: unknown): string | null => (themesOf(themes).some((x) => x.id === v) ? (v as string) : null)
+  const theme = known(o.theme) ?? d.theme
   return {
-    theme: themesOf(themes).some((x) => x.id === o.theme) ? (o.theme as string) : d.theme,
+    theme,
+    // A look saved before the two picks had one theme for both.
+    dark_theme: known(o.dark_theme) ?? theme,
+    light_theme: known(o.light_theme) ?? theme,
     scheme: oneOf(o.scheme, SCHEMES, d.scheme),
     style: oneOf(o.style, STYLES, d.style),
     density: oneOf(o.density, DENSITIES, d.density),
@@ -208,6 +222,9 @@ export const themesOf = (imported: readonly Theme[]): readonly Theme[] => [...TH
 
 /** The theme with this id, built in or imported, or the default. */
 export const themeOf = (id: string, imported: readonly Theme[] = []): Theme => themesOf(imported).find((x) => x.id === id) ?? THEMES[0]!
+
+/** The theme picked for scheme `s`. */
+export const pickOf = (a: Pick<Appearance, 'dark_theme' | 'light_theme'>, s: Scheme): string => (s === 'dark' ? a.dark_theme : a.light_theme)
 
 /** The scheme the appearance asks for: its own, or the system's for Auto. */
 export const schemeOf = (a: Appearance, systemDark: boolean): Scheme =>
