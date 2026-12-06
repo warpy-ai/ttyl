@@ -224,7 +224,9 @@ export function Call({ bridge, mates, workspace, name, style }: Props) {
                       <VoiceWave slot={c.slot} level={MATE_LEVEL} />
                     </span>
                   )}
-                  <Tile mate={c} n={workspace} emoji={false} shimmer={4} />
+                  <Tile mate={c} n={workspace} emoji={false} shimmer={4}>
+                    <Face mood={moodOf(c, on)} />
+                  </Tile>
                   <span className="call-who">
                     {c.name ?? label(c)}
                     {on && <Bars />}
@@ -314,6 +316,40 @@ function Screen({ share, onStop }: { share: MediaStream; onStop(): void }) {
       </p>
       <video autoPlay muted playsInline ref={(v) => void (v && v.srcObject !== share && (v.srcObject = share))} />
     </div>
+  )
+}
+
+/** How a mate on a seat looks: what it is doing, in eyes, brows and mouth. */
+type Mood = 'talking' | 'asking' | 'working' | 'stuck' | 'listening'
+
+const EYES = 'M8.5 9.5v2M15.5 9.5v2'
+const FACES: Record<Mood, { eyes: string; brows?: string; mouth: string }> = {
+  talking: { eyes: EYES, mouth: 'M9.5 15.5a2.5 2.2 0 0 0 5 0a2.5 2.2 0 0 0-5 0z' },
+  asking: { eyes: EYES, brows: 'M14 6.5l3.5-1', mouth: 'M9.5 16.5c1.5-.8 3.5-.8 5 .2' },
+  working: { eyes: 'M7.5 11h2.5M14 11h2.5', mouth: 'M10.5 16h3' },
+  stuck: { eyes: EYES, mouth: 'M9.5 17c1.5-1.4 3.5-1.4 5 0' },
+  listening: { eyes: EYES, mouth: 'M9 15c1.5 2 4.5 2 6 0' },
+}
+
+function moodOf(c: MateView, talking: boolean): Mood {
+  if (talking) return 'talking'
+  if (c.status === 'ask') return 'asking'
+  if (c.status === 'running') return 'working'
+  if (c.status === 'error') return 'stuck'
+  return 'listening'
+}
+
+/** The face over a seat's glyph: the one place a glyph has one (lib/glyphs.tsx, rule 7's exception). */
+function Face({ mood }: { mood: Mood }) {
+  const f = FACES[mood]
+  return (
+    <span className="call-face" data-mood={mood} aria-hidden>
+      <svg viewBox="0 0 24 24">
+        <path d={f.eyes} />
+        {f.brows && <path d={f.brows} />}
+        <path d={f.mouth} />
+      </svg>
+    </span>
   )
 }
 

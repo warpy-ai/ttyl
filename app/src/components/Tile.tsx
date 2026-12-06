@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import { t } from '../lib/i18n/index.ts'
 import { guestIn } from '../lib/roster.ts'
@@ -14,7 +15,7 @@ import { WorkingShimmer, phaseOf } from './WorkingShimmer.tsx'
  * the hover card and the box header don't repeat it. Where `shimmer` is set
  * (the dither cell, in px), a running mate's tile shimmers (WorkingShimmer).
  */
-export function Tile({ mate: c, n, num = false, emoji = true, shimmer }: { mate: MateView; n?: number; num?: boolean; emoji?: boolean; shimmer?: number }) {
+export function Tile({ mate: c, n, num = false, emoji = true, shimmer, children }: { mate: MateView; n?: number; num?: boolean; emoji?: boolean; shimmer?: number; children?: ReactNode }) {
   return (
     <span className="mate-tile" style={{ '--t': tintVar(c.slot) } as React.CSSProperties}>
       <Glyph slot={c.slot} />
@@ -30,6 +31,7 @@ export function Tile({ mate: c, n, num = false, emoji = true, shimmer }: { mate:
         </span>
       )}
       {c.global && <GlobalMark guest={n != null && guestIn(c, n)} />}
+      {children}
     </span>
   )
 }

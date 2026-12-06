@@ -2509,6 +2509,8 @@ body { background: var(--window-bg); }
 .call-invite-head { color: var(--text); font-weight: 500; }
 .call-wave { position: absolute; left: 0; right: 0; top: 50%; height: 72px; transform: translateY(-50%); }
 .call-seat .mate-tile { --size: 64px; box-shadow: 0 0 0 6px var(--window-bg), inset 0 0 0 0.7px color-mix(in srgb, var(--t) 35%, transparent); }
+.call-seat .mate-tile > .call-face { inset: 0; display: grid; place-items: center; }
+.call-face svg { width: 62%; height: 62%; fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 1.5px var(--window-bg)) drop-shadow(0 0 1.5px var(--window-bg)); }
 .call-you { position: relative; z-index: 1; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--text); color: var(--window-bg); font-weight: 700; line-height: 1; }
 .call-seat .call-you { box-shadow: 0 0 0 6px var(--window-bg); }
 .call-who { position: absolute; left: 12px; bottom: 10px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }

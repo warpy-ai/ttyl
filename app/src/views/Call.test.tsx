@@ -150,8 +150,13 @@ describe('the call', () => {
       const say = (id: string) => host.querySelector(`.call-seat[data-seat="${id}"] .call-say`)!.textContent
       expect([say('you'), say('c_7'), say('c_4'), say('c_12')]).toEqual(['Mic on', 'Listening', 'Working · listening', 'Asks to run git push'])
       expect(host.querySelector('.call-seat[data-seat="you"] .call-you')!.textContent).toBe('L')
+      const mood = (id: string) => host.querySelector(`.call-seat[data-seat="${id}"] .call-face`)!.getAttribute('data-mood')
+      expect([mood('c_7'), mood('c_4'), mood('c_12')]).toEqual(['listening', 'working', 'asking'])
       shell.speech({ kind: 'speaking', mate_id: 'c_7' })
       expect(say('c_7')).toBe('Speaking')
+      expect(mood('c_7')).toBe('talking')
+      // Faces are the call's alone: the transcript's tiles have none.
+      expect(host.querySelector('.call-transcript .call-face')).toBeNull()
       await act(async () => button('Review the ask').click())
       expect(shell.calls).toEqual(['openBox:c_12'])
     } finally {
