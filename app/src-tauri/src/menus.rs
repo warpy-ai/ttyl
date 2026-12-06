@@ -112,7 +112,12 @@ pub fn app_menu(app: &AppHandle, archived: &[ArchivedMate]) -> tauri::Result<Men
         None,
     )?)?;
     view.append(&sep(app)?)?;
-    view.append(&item(app, "look", tr("Look & Feel…"), None)?)?;
+    view.append(&item(
+        app,
+        "look",
+        &tr("Look & Feel…").replace('&', "&&"),
+        None,
+    )?)?;
     view.append(&PredefinedMenuItem::fullscreen(app, None)?)?;
     menu.append(&view)?;
 
