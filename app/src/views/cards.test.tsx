@@ -2,6 +2,12 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import type { Bridge } from '../lib/bridge.ts'
 import type { ApprovalView, MemoryPassView, MergeView } from '../lib/types.ts'
+import { platform, setPlatformForTests } from '../lib/keys.ts'
+
+// A Mac's keys and labels: lib/keys.test.ts covers every platform.
+const desktop = platform
+setPlatformForTests('mac')
+afterAll(() => setPlatformForTests(desktop))
 
 beforeAll(() => GlobalRegistrator.register())
 afterAll(() => GlobalRegistrator.unregister())

@@ -117,7 +117,7 @@ export function refSegments(text: string): Segment[] {
 export interface RefTarget {
   /** Shown on hover: where the click goes. */
   title: string
-  /** `how.meta`: ⌘-click, which opens GitHub links on github.com. */
+  /** `how.meta`: Mod-click, which opens GitHub links on github.com. */
   open(how?: { meta: boolean }): void
 }
 

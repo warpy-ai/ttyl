@@ -58,7 +58,7 @@ export function demoPull(repo: string, n: number): PullDetail | null {
     url: `https://github.com/${repo}/pull/${n}`,
     title: merged ? 'Inbox: Needs you, Working, Later, Settled' : 'Settle a mate when its pull request merges',
     body: merged
-      ? 'Adds the inbox stack (⌘0) and the pill island.'
+      ? 'Adds the inbox stack and the pill island.'
       : [
           '## What',
           '',

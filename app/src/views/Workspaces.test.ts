@@ -99,7 +99,7 @@ describe("a tab's hover card", () => {
   const move = (to: Element, from?: Element) => (from ? fire(from, 'mouseout', { relatedTarget: to }) : fire(to, 'mouseover'))
 
   beforeAll(async () => {
-    GlobalRegistrator.register({ url: 'http://localhost:5173/?tabs', width: 700 })
+    GlobalRegistrator.register({ url: 'http://localhost:5173/?tabs', width: 780 })
     ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
     // happy-dom rejects a cancelled animation's `finished`, which nobody awaits.
     const animate = Element.prototype.animate

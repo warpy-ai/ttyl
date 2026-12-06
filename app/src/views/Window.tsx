@@ -1,14 +1,14 @@
 // The one ttyl window (docs/DESIGN.md, "The one window"): the desktop
 // app, inside a window. The workspaces row sits in the title bar like
 // tabs, the mates' boxes tile below it exactly as they tile on the
-// desktop (drag a header to swap, drag a gap to resize, ⌘⇧E expand, ⌘⇧F
-// focus, ⌘M / ⌘W put away, ⌥⌘A arrange, ⌥⌘M minimize all, ⌘` cycle),
+// desktop (drag a header to swap, drag a gap to resize, Mod+Shift+E expand, Mod+Shift+F
+// focus, Mod+M / Mod+W put away, Alt+Mod+A arrange, Alt+Mod+M minimize all, Mod+` cycle),
 // and the input bar runs along the bottom. Each box is a session with
-// terminal tabs. ⌘B shows the Inbox as a column on the left (closed at
+// terminal tabs. Mod+B shows the Inbox as a column on the left (closed at
 // first). Settings and Setup open as a sheet over the sessions.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Shell } from '../lib/bridge.ts'
+import type { Bridge, Shell } from '../lib/bridge.ts'
 import { createStage, type Sheet, type StageState } from '../lib/stage.ts'
 import { label, useDaemon, useTarget, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import { keyOf, projectRoster } from '../lib/project.ts'
@@ -21,7 +21,7 @@ import { Bar } from './Bar.tsx'
 import { Huddle, useHuddle } from './Huddle.tsx'
 import { Manage } from './Manage.tsx'
 import { Onboarding } from './Onboarding.tsx'
-import { matches } from '../lib/keys.ts'
+import { keyLabel, matches, platform, terminalKeeps } from '../lib/keys.ts'
 import { ImportSheet } from './Import.tsx'
 import { ProjectSheet } from './Project.tsx'
 import { SessionPane } from './SessionPane.tsx'
@@ -41,7 +41,7 @@ const BAR_GAP = 10
  */
 const BAR_REST = 90
 const MARGIN = 8
-/** The Inbox column's width (⌘B). */
+/** The Inbox column's width (Mod+B). */
 const INBOX_W = 248
 
 interface Props {
@@ -62,7 +62,7 @@ export function Window({ shell, sheet }: Props) {
   const huddle = useHuddle(bridge, s.workspace)
   useWindowShortcuts(bridge)
 
-  // ⌘1–9 in the bar picks mate N; show its box here too.
+  // Mod+1–9 in the bar picks mate N; show its box here too.
   useEffect(() => {
     const ids = target.flatMap((x) => (x.kind === 'mate' ? [x.id] : []))
     if (ids.length === 1 && !s.open.has(ids[0]!)) void bridge.openBox(ids[0]!, { focus: false })
@@ -85,7 +85,7 @@ export function Window({ shell, sheet }: Props) {
     for (const id of s.open.keys()) if (!mates.current.some((m) => m.id === id)) void bridge.hideBox(id)
   }, [state.mates, state.connected])
 
-  // ⌘B: the Inbox column, every workspace's mates by what they need.
+  // Mod+B: the Inbox column, every workspace's mates by what they need.
   const [inbox, setInbox] = useState(false)
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
@@ -96,7 +96,7 @@ export function Window({ shell, sheet }: Props) {
   }, [inbox])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!matches(e, 'inbox-column')) return
+      if (terminalKeeps(e) || !matches(e, 'inbox-column')) return
       e.preventDefault()
       setInbox((v) => !v)
     }
@@ -153,11 +153,11 @@ export function Window({ shell, sheet }: Props) {
   for (const id of here) if (s.open.get(id)?.panel && !widened.has(id)) widened.add(id), tiling.widen(id, area, PANEL_W)
   const zoomed = here.filter((id) => s.open.get(id)?.expanded).pop()
   const focus = s.focus && here.includes(s.focus) ? s.focus : null
-  // The ring goes to the box the input bar addresses (⌘1–9 or a click),
+  // The ring goes to the box the input bar addresses (Mod+1–9 or a click),
   // even while the caret stays in the bar; else to the focused box.
   const addressed = target.length === 1 && target[0]!.kind === 'mate' && here.includes(target[0]!.id) ? target[0]!.id : null
   const ringed = s.sheet ? null : (addressed ?? s.focused)
-  // Each box shows the ⌘ key that addresses its mate in this project.
+  // Each box shows the Mod key that addresses its mate in this project.
   const wsList = useWorkspaceList(bridge)
   const roster = projectRoster(s.workspace, wsList.get(s.workspace)?.lead, state.mates)
 
@@ -197,19 +197,23 @@ export function Window({ shell, sheet }: Props) {
   }, [tiling, area.w, area.h])
 
   const rects = tiling.rects(area)
+  // The project tabs leave 80px of title bar to drag the window by, left of
+  // its end buttons. Settings takes 40px on a Mac. Settings with minimize,
+  // maximize and close takes 120px elsewhere (both measured).
+  const titleEnd = (platform === 'mac' ? 40 : 120) + 80
   return (
     <div className={`window${s.focused && !s.sheet ? ' has-focus' : ''}`} style={{ ['--bar-rest' as string]: `${BAR_REST}px` }}>
-      <div className="window-title" data-tauri-drag-region>
-        <div className="window-lights" data-tauri-drag-region />
+      <div className={`window-title${platform === 'mac' ? '' : ' own-controls'}`} data-tauri-drag-region>
+        {platform === 'mac' && <div className="window-lights" data-tauri-drag-region />}
         {/* The sidebar opens on the left, so its switch sits there, after the traffic lights (as in Rex). */}
-        <button className={`icon-btn window-sidebar-btn${inbox ? ' on' : ''}`} title={t('Inbox (⌘B)')} aria-label={t('Inbox')} aria-pressed={inbox} onClick={() => setInbox((v) => !v)}>
+        <button className={`icon-btn window-sidebar-btn${inbox ? ' on' : ''}`} title={t('Inbox ({key})', { key: keyLabel('Mod+B') })} aria-label={t('Inbox')} aria-pressed={inbox} onClick={() => setInbox((v) => !v)}>
           <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
             <rect x="1" y="1.5" width="10" height="9" rx="2" />
             <path d="M4.2 1.5v9" />
           </svg>
         </button>
         <div className="window-ws">
-          <Workspaces bridge={bridge} state={state} target={target} setTarget={setTarget} active={s.workspace} setActive={stage.setWorkspace} reserve={120} />
+          <Workspaces bridge={bridge} state={state} target={target} setTarget={setTarget} active={s.workspace} setActive={stage.setWorkspace} reserve={titleEnd} />
         </div>
         <div className="window-title-end" data-tauri-drag-region>
           <button className="icon-btn" title={t('Settings')} aria-label={t('Settings')} onClick={() => void bridge.showManage()}>
@@ -218,6 +222,7 @@ export function Window({ shell, sheet }: Props) {
               <path d="M6 1v1.4M6 9.6V11M1 6h1.4M9.6 6H11M2.5 2.5l1 1M8.5 8.5l1 1M9.5 2.5l-1 1M3.5 8.5l-1 1" strokeLinecap="round" />
             </svg>
           </button>
+          {platform !== 'mac' && <WindowControls bridge={bridge} />}
         </div>
       </div>
 
@@ -233,7 +238,7 @@ export function Window({ shell, sheet }: Props) {
       {here.length === 0 && (
         <div className="window-empty" style={{ top: area.y, height: area.h }}>
           <div className="head">{t('No boxes open')}</div>
-          <div className="dim">{t('Click a mate above, press ⌘1–9, or type below to start one.')}</div>
+          <div className="dim">{t('Click a mate above, press {key}–9, or type below to start one.', { key: keyLabel('Mod+1') })}</div>
         </div>
       )}
       {rects.map(([id, r]) => {
@@ -252,7 +257,7 @@ export function Window({ shell, sheet }: Props) {
             style={{ position: 'absolute', ...at, width: place.w, height: place.h, zIndex: g || id === zoomed ? 6 : s.focused === id ? 3 : 2 }}
             onMouseDownCapture={(e) => {
               if (s.focused !== id) void bridge.openBox(id, { focus: true })
-              // Clicking a box addresses the input to its mate, as ⌘1–9 does.
+              // Clicking a box addresses the input to its mate, as Mod+1–9 does.
               if (target.length !== 1 || target[0]!.kind !== 'mate' || target[0]!.id !== id) setTarget([{ kind: 'mate', id }])
               const el = e.target as HTMLElement
               if (id !== zoomed && id !== focus && el.closest('.box-header') && !el.closest('button, input') && e.detail < 2) {
@@ -323,6 +328,32 @@ export function Window({ shell, sheet }: Props) {
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * Minimize, maximize and close, off a Mac: there the window has no title
+ * bar of the desktop's (src-tauri windows.rs), and this one is its own.
+ */
+function WindowControls({ bridge }: { bridge: Bridge }) {
+  return (
+    <div className="window-controls">
+      <button className="icon-btn" title={t('Minimize')} aria-label={t('Minimize')} onClick={() => void bridge.windowControl('minimize')}>
+        <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
+          <path d="M2.5 6h7" strokeLinecap="round" />
+        </svg>
+      </button>
+      <button className="icon-btn" title={t('Maximize')} aria-label={t('Maximize')} onClick={() => void bridge.windowControl('maximize')}>
+        <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
+          <rect x="2.5" y="2.5" width="7" height="7" rx="1.5" />
+        </svg>
+      </button>
+      <button className="icon-btn window-close" title={t('Close')} aria-label={t('Close')} onClick={() => void bridge.windowControl('close')}>
+        <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
+          <path d="M3 3l6 6M9 3l-6 6" strokeLinecap="round" />
+        </svg>
+      </button>
     </div>
   )
 }

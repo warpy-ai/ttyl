@@ -1,4 +1,4 @@
-// The inbox stack above the input bar (⌘0, docs/DESIGN.md "Inbox"):
+// The inbox stack above the input bar (Mod+0, docs/DESIGN.md "Inbox"):
 // t3code's Needs attention / Working / Snoozed / Settled list in ttyl
 // glass. The highlighted row is the bar's target, so you just type to
 // answer it; the keys live in Bar.tsx.
@@ -9,6 +9,7 @@ import { label } from '../lib/store.ts'
 import { ago, GROUPS, rowLine, type Grouped, type LaterChoice, type SettledRow } from '../lib/inbox.ts'
 import type { Attention, ArchivedMate, MateView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
+import { keyLabel } from '../lib/keys.ts'
 
 /**
  * One selectable line: a mate in the roster, a settled session of one (⏎
@@ -205,9 +206,9 @@ export function Inbox({ groups, settled, archived, expanded, selected, now, late
       <div className="ib-foot mono">
         <span><b>↑↓</b> {t('move')}</span>
         <span><b>{t('type')}</b> {t('reply')}</span>
-        <span><b>⌘O</b> {t('open box')}</span>
-        <span><b>⌘L</b> {t('later')}</span>
-        <span><b>⌘E</b> {t('settle')}</span>
+        <span><b>{keyLabel('Mod+O')}</b> {t('open box')}</span>
+        <span><b>{keyLabel('Mod+L')}</b> {t('later')}</span>
+        <span><b>{keyLabel('Mod+E')}</b> {t('settle')}</span>
         <span><b>⇥</b> {t('next group')}</span>
         <span><b>esc</b> {t('close')}</span>
       </div>

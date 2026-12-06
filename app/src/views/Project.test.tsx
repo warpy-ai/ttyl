@@ -3,10 +3,15 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
-import { KEYS } from '../lib/keys.ts'
+import { KEYS, platform, setPlatformForTests } from '../lib/keys.ts'
 import type { DaemonState } from '../lib/store.ts'
 import type { MateView, SessionView, StreamEvent, WorkspaceView } from '../lib/types.ts'
 import { ProjectSheet } from './Project.tsx'
+
+// A Mac's keys and labels: lib/keys.test.ts covers every platform.
+const desktop = platform
+setPlatformForTests('mac')
+afterAll(() => setPlatformForTests(desktop))
 
 // The project view in a browser-like page, against a stand-in for ttyld
 // that answers from fixed lists and records what the view sends.

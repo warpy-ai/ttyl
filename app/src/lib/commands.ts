@@ -6,6 +6,7 @@
 import type { Bridge } from './bridge.ts'
 import type { DaemonState } from './store.ts'
 import { t } from './i18n/index.ts'
+import { keyLabel } from './keys.ts'
 
 /** What a command can reach when it runs. */
 export interface CommandContext {
@@ -119,7 +120,7 @@ export function passthrough(name: string, description: string, source: string): 
     description,
     source,
     async run(args, ctx) {
-      if (!ctx.targets.length) return { error: t('Pick a mate for /{name} first: @name or ⌘number.', { name }) }
+      if (!ctx.targets.length) return { error: t('Pick a mate for /{name} first: @name or {mod}number.', { mod: keyLabel('Mod+'), name }) }
       await ctx.send(args ? `/${name} ${args}` : `/${name}`)
     },
   }

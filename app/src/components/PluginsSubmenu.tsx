@@ -11,6 +11,7 @@ import type { IntegrationView, PluginView } from '../lib/types.ts'
 import { Tile } from '../views/Apps.tsx'
 import { SkillTile } from '../views/Skills.tsx'
 import { t } from '../lib/i18n/index.ts'
+import { modDown } from '../lib/keys.ts'
 
 const errText = (e: unknown) => String((e as Error).message ?? e)
 
@@ -160,7 +161,7 @@ export function PluginsSubmenu({
     }
     if (e.key === 'Tab') return onBack()
     // Typing on a row goes to the search.
-    if (!inSearch && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) move(-1)
+    if (!inSearch && e.key.length === 1 && !modDown(e) && !e.ctrlKey && !e.altKey) move(-1)
   }
 
   const both = s.apps.length > 0 && s.plugins.length > 0

@@ -18,8 +18,8 @@ import { label, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import { useBacklogCounts } from '../lib/backlog.ts'
 import { canInvite, guestIn, leadOf, projectName, rosterCalls } from '../lib/roster.ts'
 import { projectRoster } from '../lib/project.ts'
-import { hint } from '../lib/keys.ts'
-import { useMetaHold } from '../lib/shortcuts.ts'
+import { hint, modDown } from '../lib/keys.ts'
+import { useModHold } from '../lib/shortcuts.ts'
 import type { MateView, WorkspaceOrder, WorkspaceUpdate, WorkspaceView } from '../lib/types.ts'
 import { mostUrgent, needsYou } from '../lib/urgency.ts'
 import { StatusOutline } from '../components/StatusOutline.tsx'
@@ -156,10 +156,10 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
     if (s.filter((n) => now.includes(n)).join() === now.filter((n) => s.includes(n)).join()) (sent.current = null), setOrder(null)
   })
   const ordered = order ? [...placed].sort((a, b) => (order.indexOf(a.n) + 1 || Infinity) - (order.indexOf(b.n) + 1 || Infinity)) : placed
-  // Each project's mates in ⌘-key order: the lead, its own mates, its guests (lib/project.ts).
+  // Each project's mates in Mod-key order: the lead, its own mates, its guests (lib/project.ts).
   const groups = ordered.map((w) => ({ ...w, mates: projectRoster(w.n, list.get(w.n)?.lead, state.mates).map((r) => r.mate) }))
-  // Holding ⌘ opens the current tab's card, which shows each mate's key.
-  const held = useMetaHold()
+  // Holding Mod opens the current tab's card, which shows each mate's key.
+  const held = useModHold()
   const keys = new Map(projectRoster(active, list.get(active)?.lead, state.mates).map((r) => [r.mate.id, r.key]))
   const names = new Map([...list.values()].filter((w) => w.name).map((w) => [w.n, w.name!]))
   // An empty workspace's tab shows its backlog count, and every card its own.
@@ -235,7 +235,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   function click(c: MateView, n: number, e: React.MouseEvent) {
     setMenu(null)
     setActive(n)
-    if (e.metaKey) {
+    if (modDown(e)) {
       const has = target.some((t) => t.kind === 'mate' && t.id === c.id)
       const base = target.filter((t) => t.kind === 'mate')
       setTarget(has ? base.filter((t) => t.kind === 'mate' && t.id !== c.id) : [...base, { kind: 'mate', id: c.id }])
@@ -394,7 +394,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
         {backlog.get(n)}
       </span>
     )
-  // The card shows under the hovered tab, or the current one while ⌘ is held;
+  // The card shows under the hovered tab, or the current one while Mod is held;
   // never over a menu, the "…" list or a dragged tile.
   const card = menu || numMenu || overflow || ghost || lifted != null ? null : held && glow ? { n: active, x: glow.x, y: glow.y + glow.h + 8 } : hover
   const carded = card && groups.find((w) => w.n === card.n)

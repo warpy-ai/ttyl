@@ -1,4 +1,4 @@
-// The box's session switcher (docs/PROJECTS-PHASE-6.md, 6.4): ⌘⇧S or the
+// The box's session switcher (docs/PROJECTS-PHASE-6.md, 6.4): Mod+Shift+S or the
 // header's session chip opens it under the header, as wide as the box. It
 // lists New session, this mate's sessions and the project's backlog, typed
 // to filter, so a mate moves to other work in a few keys.

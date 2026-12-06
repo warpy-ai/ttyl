@@ -1,10 +1,11 @@
 // The inbox (docs/DESIGN.md, "Inbox"): t3code's email-style groups, as a
-// stack above the input bar (⌘0) and the window's ⌘B column. ttyld works
+// stack above the input bar (Mod+0) and the window's Mod+B column. ttyld works
 // out each mate's group (`attention`); `attentionOf` mirrors its rule so a
 // row moves the moment you read a reply, before the next event arrives.
 
 import type { Attention, LaterReq, MateView, SessionView, Status } from './types.ts'
 import { t, locale } from './i18n/index.ts'
+import { hint } from './keys.ts'
 
 /** A mate stalled this long needs you (ttyl-api STALLED_NEEDS_YOU_MS). */
 export const STALLED_NEEDS_YOU_MS = 10 * 60_000
@@ -112,7 +113,7 @@ export interface LaterChoice {
   req: LaterReq
 }
 
-/** The ⌘L menu: 1 hour, this evening (before 17:00), tomorrow 9:00, or until it changes. */
+/** The Mod+L menu: 1 hour, this evening (before 17:00), tomorrow 9:00, or until it changes. */
 export function laterChoices(now: number): LaterChoice[] {
   const out: LaterChoice[] = [{ label: t('1 hour'), req: { until: now + 3_600_000 } }]
   const evening = new Date(now)
@@ -126,12 +127,12 @@ export function laterChoices(now: number): LaterChoice[] {
   return out
 }
 
-/** The note after ⌘⏎: who took it, where, and the key that opens it. */
+/** The note after Mod+Enter: who took it, where, and the key that opens it. */
 export function backgroundNote(names: string[], workspace?: number, number?: number): string {
   const who = names.join(', ') || t('A new mate')
   const on = names.length > 1 ? t('{who} are on it', { who }) : t('{who} is on it', { who })
   const where = workspace ? ` ${t('in workspace {n}', { n: workspace })}` : ''
-  const key = number && number <= 9 ? ` · ${t('⌘{n} opens', { n: number })}` : ''
+  const key = number && number <= 9 ? ` · ${t('{key} opens', { key: hint('mate', number - 1)! })}` : ''
   return `↗ ${on}${where}${key}`
 }
 

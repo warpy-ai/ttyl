@@ -26,7 +26,7 @@ import { MergeCard } from '../components/MergeCard.tsx'
 import { MemoryPassCard, MemoryPassNote } from '../components/MemoryPass.tsx'
 import { openPass } from '../lib/memory-pass.ts'
 import { cardKey, latestOptions, MAX_KEYED, optionIndex, typingIn } from '../lib/asks.ts'
-import { hint, keyIndex, matches } from '../lib/keys.ts'
+import { hint, keyIndex, keyLabel, matches, modDown } from '../lib/keys.ts'
 import { MateStatus } from '../components/MateStatus.tsx'
 import { AiStatus } from '../components/rare/ai-status.tsx'
 import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
@@ -47,11 +47,11 @@ interface Props {
   focused: boolean
   /** Wears the focus ring (views/Window.tsx): the addressed box, else the focused one. */
   ringed?: boolean
-  /** Its mate's ⌘ key in the current project, shown at the header's right. */
+  /** Its mate's Mod key in the current project, shown at the header's right. */
   mateKey?: number | null
-  /** Expanded over the other tiles (⌘⇧E). */
+  /** Expanded over the other tiles (Mod+Shift+E). */
   expanded: boolean
-  /** Focus mode (⌘⇧F): attached above the input bar. */
+  /** Focus mode (Mod+Shift+F): attached above the input bar. */
   focusMode: boolean
   pane: PaneProps
 }
@@ -92,7 +92,7 @@ export function ApprovalCard({
   bridge: Bridge
   approval: ApprovalView
   name: string
-  /** Whether ⌘⏎ and ⌘⌫ answer it. */
+  /** Whether Mod+Enter and Mod+Backspace answer it. */
   keys?: boolean
   /** Where to say what to do instead; the input bar by default. */
   onDeny?(): void
@@ -137,13 +137,13 @@ export function ApprovalCard({
       {details && <div className="details mono">{approval.input_preview}</div>}
       <div className="actions">
         <button className="btn" disabled={busy} onClick={() => answer('deny')}>
-          {t('Deny')}<kbd>⌘⌫</kbd>
+          {t('Deny')}<kbd>{keyLabel('Mod+Backspace')}</kbd>
         </button>
         <button className="link" onClick={() => setDetails(!details)}>
           {details ? t('hide details') : t('details')}
         </button>
         <button className="btn primary" disabled={busy} onClick={() => answer('allow')}>
-          {t('Allow')}<kbd>⌘⏎</kbd>
+          {t('Allow')}<kbd>{keyLabel('Mod+Enter')}</kbd>
         </button>
       </div>
     </div>
@@ -294,7 +294,7 @@ export const Message = memo(function Message({
             {grants?.includes('state') && <span className="chip">{t('Remembers state')}</span>}
           </button>
         ) : m.file ? (
-          <button className="file-chip" onClick={(e) => onFile(m.file!.id, m.file!.name, e.altKey)} title={t('Click to open, ⌥-click to show in Finder')}>
+          <button className="file-chip" onClick={(e) => onFile(m.file!.id, m.file!.name, e.altKey)} title={t('Click to open, {alt}-click to show in Finder', { alt: keyLabel('Alt') })}>
             <span>📄</span>
             {m.file.name}
             <span className="dim">{(m.file.size / 1024).toFixed(m.file.size < 10240 ? 1 : 0)} KB</span>
@@ -461,7 +461,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const sessions = useSessions(bridge, mateId)
   const [sessionsOpen, setSessionsOpen] = useState(false)
   useEffect(() => bridge.onAskSessions(mateId, () => setSessionsOpen(true)), [bridge, mateId])
-  // The role line under the name, open to edit (⌘K or the mate menu asked).
+  // The role line under the name, open to edit (Mod+K or the mate menu asked).
   const [editingRole, setEditingRole] = useState(false)
   useEffect(() => bridge.onAskRole(mateId, () => setEditingRole(true)), [bridge, mateId])
   // Subagents: chips in the footer, and the side panel with tabs.
@@ -500,7 +500,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const openArtifactRef = useRef(openArtifact)
   openArtifactRef.current = openArtifact
   useEffect(() => bridge.onOpenArtifact(mateId, (a) => openArtifactRef.current(a)), [bridge, mateId])
-  // ⌘K or the mate menu asked for its journal.
+  // Mod+K or the mate menu asked for its journal.
   useEffect(
     () =>
       bridge.onOpenJournal(mateId, () => {
@@ -609,7 +609,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const panelOpen = subActive != null
   // Expanded over the other boxes (the app's shell says; the demo passes it).
   const zoomed = expanded
-  // Attached above the input bar (⌘⇧F).
+  // Attached above the input bar (Mod+Shift+F).
   const attached = focusMode
   // The box's place grows by the panel's width while it is open. The shell
   // ignores a repeat, and a box that was hidden and shown again gets its
@@ -683,7 +683,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     return () => document.removeEventListener('selectionchange', onSel)
   }, [])
 
-  // ⌘⇧W in the input bar or ⌘K asks this box to confirm archiving its mate.
+  // Mod+Shift+W in the input bar or Mod+K asks this box to confirm archiving its mate.
   useEffect(() => bridge.onAskArchive(mateId, () => setArchiving(true)), [bridge, mateId])
   // The card is in the stream: a terminal tab in front would hide it.
   useEffect(() => void (archiving && pane.showStream()), [archiving])
@@ -787,11 +787,11 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // In the one window every pane listens: only the focused one answers,
-      // and not to a key the input bar already acted on (its ⌘J or ⌘⇧S
+      // and not to a key the input bar already acted on (its Mod+J or Mod+Shift+S
       // focuses this box in the same keypress).
       if (!focused || e.defaultPrevented) return
       if (matches(e, 'box-archive-cancel') && archiving) return setArchiving(false)
-      // ⌘⇧S: the session switcher.
+      // Mod+Shift+S: the session switcher.
       if (matches(e, 'box-sessions')) return (e.preventDefault(), setSessionsOpen((o) => !o))
       // 1–9 (or ⌥1–9, as in the input bar) answer with that option.
       if (!sessionsOpen && !e.defaultPrevented && !typingIn(e.target) && matches(e, 'box-option')) {
@@ -802,14 +802,14 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           return
         }
       }
-      // ⌘J: back to the input bar (⌘J there brings the keyboard here).
+      // Mod+J: back to the input bar (Mod+J there brings the keyboard here).
       if (matches(e, 'box-to-bar')) (e.preventDefault(), void bridge.focusBar())
       if (matches(e, 'box-minimize')) (e.preventDefault(), bridge.hideBox(mateId))
       if (matches(e, 'box-hide')) (e.preventDefault(), bridge.hideBox(mateId))
       if (matches(e, 'box-archive')) (e.preventDefault(), archive())
       if (matches(e, 'box-expand')) (e.preventDefault(), bridge.toggleExpand(mateId))
       if (matches(e, 'box-focus')) (e.preventDefault(), bridge.toggleFocus(mateId))
-      // ⌘] opens the side panel, or moves to the next subagent; ⌘[ closes it.
+      // Mod+] opens the side panel, or moves to the next subagent; Mod+[ closes it.
       const side = [...helpers.map((h) => h.id), ...subagents.map((a) => a.id)]
       if (matches(e, 'box-side-next') && side.length) {
         e.preventDefault()
@@ -883,7 +883,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     const c = allMates.find((x) => x.id === id)
     return c ? label(c) : t('a closed mate')
   }
-  // A pull request opens as a side panel tab; ⌘-click goes to GitHub.
+  // A pull request opens as a side panel tab; Mod-click goes to GitHub.
   const openPull = (r: string, n: number, url: string, how?: { meta: boolean }) => {
     if (how?.meta) return void bridge.openUrl(url).catch(() => {})
     showSub(pullTabId(r, n))
@@ -895,7 +895,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         if (h) return { title: t('Open helper {name} in the side panel', { name: label(h) }), open: () => showSub(h.id) }
       }
       const pr = [mate, ...helpers].flatMap((m) => m.prs ?? []).find((p) => p.number === n && (!inRepo || p.repo === inRepo))
-      if (pr) return { title: `${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (${pr.state}). ${t('⌘-click for GitHub.')}`, open: (how) => openPull(pr.repo, pr.number, pr.url, how) }
+      if (pr) return { title: `${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (${pr.state}). ${t('{mod}-click for GitHub.', { mod: keyLabel('Mod') })}`, open: (how) => openPull(pr.repo, pr.number, pr.url, how) }
       if (!inRepo) {
         if (n === mate.number) return null
         const other = allMates.find((x) => x.number === n)
@@ -904,12 +904,12 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       const r = inRepo ?? repo
       if (!r) return null
       const url = githubUrl(r, n)
-      return { title: t('Open {ref} in the side panel. ⌘-click for GitHub.', { ref: `${r}#${n}` }), open: (how) => openPull(r, n, url, how) }
+      return { title: t('Open {ref} in the side panel. {mod}-click for GitHub.', { mod: keyLabel('Mod'), ref: `${r}#${n}` }), open: (how) => openPull(r, n, url, how) }
     },
     url(url) {
       if (!/^https:\/\/[^\s]+$/.test(url)) return null
       const gh = githubRef(url)
-      if (gh) return { title: `${url}\n${t('Opens in the side panel. ⌘-click for GitHub.')}`, open: (how) => openPull(gh.repo, gh.n, url, how) }
+      if (gh) return { title: `${url}\n${t('Opens in the side panel. {mod}-click for GitHub.', { mod: keyLabel('Mod') })}`, open: (how) => openPull(gh.repo, gh.n, url, how) }
       return { title: url, open: () => void bridge.openUrl(url).catch(() => {}) }
     },
   }
@@ -1046,8 +1046,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
             </span>
           )}
           {mateKey != null && (
-            <kbd className="key box-key" title={t('⌘{k} addresses {name} from anywhere in this project', { k: mateKey, name: label(mate) })}>
-              ⌘{mateKey}
+            <kbd className="key box-key" title={t('{key} addresses {name} from anywhere in this project', { key: hint('mate', mateKey - 1)!, name: label(mate) })}>
+              {hint('mate', mateKey - 1)}
             </kbd>
           )}
         </span>
@@ -1069,32 +1069,32 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         >
           {working && (
             <button role="menuitem" onClick={more(() => void bridge.api('POST', `/v1/mates/${mateId}/stop`).catch(() => {}))}>
-              {t('Stop')} <kbd className="key">⌘.</kbd>
+              {t('Stop')} <kbd className="key">{keyLabel('Mod+.')}</kbd>
             </button>
           )}
-          <button role="menuitem" title={t('⌥-click: show its folder in Finder.')} onClick={(e) => (setMoreOpen(false), void bridge.openMateFolder(mateId, !e.altKey).catch(() => {}))}>
+          <button role="menuitem" title={t('{alt}-click: show its folder in Finder.', { alt: keyLabel('Alt') })} onClick={(e) => (setMoreOpen(false), void bridge.openMateFolder(mateId, !e.altKey).catch(() => {}))}>
             {t('Open in editor')}
           </button>
           <hr />
           {!attached && (
             <button role="menuitem" onClick={more(() => bridge.toggleExpand(mateId))}>
-              {zoomed ? t('Back to its place') : t('Expand over the others')} <kbd className="key">⌘⇧E</kbd>
+              {zoomed ? t('Back to its place') : t('Expand over the others')} <kbd className="key">{keyLabel('Mod+Shift+E')}</kbd>
             </button>
           )}
           <button role="menuitem" onClick={more(() => bridge.toggleFocus(mateId))}>
-            {attached ? t('Leave focus mode') : t('Focus')} <kbd className="key">⌘⇧F</kbd>
+            {attached ? t('Leave focus mode') : t('Focus')} <kbd className="key">{keyLabel('Mod+Shift+F')}</kbd>
           </button>
           <button role="menuitem" onClick={more(() => bridge.hideBox(mateId))}>
-            {t('Minimize')} <kbd className="key">⌘M</kbd>
+            {t('Minimize')} <kbd className="key">{keyLabel('Mod+M')}</kbd>
           </button>
           <hr />
           <button role="menuitem" className="danger" onClick={more(archive)}>
-            {t('Archive mate')} <kbd className="key">⌘⇧W</kbd>
+            {t('Archive mate')} <kbd className="key">{keyLabel('Mod+Shift+W')}</kbd>
           </button>
         </HeaderMenu>
         <button
           className="icon-btn"
-          title={t('Hide box (⌘W). ⌥-click to archive the mate (⌘⇧W).')}
+          title={t('Hide box ({key}). {alt}-click to archive the mate ({key2}).', { key: keyLabel('Mod+W'), alt: keyLabel('Alt'), key2: keyLabel('Mod+Shift+W') })}
           onClick={(e) => (e.altKey ? archive() : bridge.hideBox(mateId))}
         >
           <svg width="12" height="12" viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
@@ -1228,7 +1228,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
                 <button
                   key={o}
                   className="chip answer"
-                  title={i < MAX_KEYED ? t('Press {n} here, or ⌥{n} in the input bar', { n: i + 1 }) : undefined}
+                  title={i < MAX_KEYED ? t('Press {n} here, or {key} in the input bar', { n: i + 1, key: hint('ask-option', i)! }) : undefined}
                   onClick={() => void answerOption(o)}
                 >
                   {i < MAX_KEYED && <kbd className="key">{hint('box-option', i)}</kbd>}
@@ -1297,7 +1297,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         <span className="sessions-anchor">
           <button
             className={`sessions-chip${sessionsOpen ? ' on' : ''}`}
-            title={t('Sessions (⌘⇧S): switch to a saved one, start a new one or pick one up from the backlog')}
+            title={t('Sessions ({key}): switch to a saved one, start a new one or pick one up from the backlog', { key: keyLabel('Mod+Shift+S') })}
             aria-haspopup="listbox"
             aria-expanded={sessionsOpen}
             // The switcher keeps the keyboard, so a click on the chip closes it instead of reopening it.
@@ -1331,8 +1331,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           <button
             key={`${pr.repo}#${pr.number}`}
             className={`pr-chip ${pr.state}`}
-            title={`${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (${pr.state})${pr.state === 'open' || pr.state === 'draft' ? `. ${t('It settles when this merges.')}` : ''} ${t('Click to open it in the side panel, ⌘-click for GitHub.')}`}
-            onClick={(e) => openPull(pr.repo, pr.number, pr.url, { meta: e.metaKey })}
+            title={`${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (${pr.state})${pr.state === 'open' || pr.state === 'draft' ? `. ${t('It settles when this merges.')}` : ''} ${t('Click to open it in the side panel, {mod}-click for GitHub.', { mod: keyLabel('Mod') })}`}
+            onClick={(e) => openPull(pr.repo, pr.number, pr.url, { meta: modDown(e) })}
           >
             <span className="dot" />#{pr.number}
           </button>

@@ -4,7 +4,7 @@ import { groupLabel, matchPalette, type PaletteAction } from '../lib/palette.ts'
 import { t } from '../lib/i18n/index.ts'
 
 /**
- * The command palette over the input bar (⌘K). With `digits`, 1–9 on an
+ * The command palette over the input bar (Mod+K). With `digits`, 1–9 on an
  * empty field runs the action whose key is that digit (the reassign
  * roster).
  */
