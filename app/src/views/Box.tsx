@@ -20,7 +20,8 @@ import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
 import { TurnSteps } from '../components/TurnSteps.tsx'
 import { TaskList, tasksOf, type TurnContext, type TurnPhase } from '../components/TaskList.tsx'
 import { SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
-import type { ApprovalView, ArtifactGrant, ArtifactRef, MateView, MessageView, RouteView, SessionView, TurnView } from '../lib/types.ts'
+import type { ApprovalView, ArtifactGrant, ArtifactRef, MateView, MessageView, Rating, RouteView, SessionView, TurnView } from '../lib/types.ts'
+import { rateMessage } from '../lib/ratings.ts'
 import { chipped, movable, routeLine } from '../lib/routing.ts'
 import { Reply } from '../components/Reply.tsx'
 import { Search } from '../components/Search.tsx'
@@ -175,11 +176,14 @@ export const Message = memo(function Message({
   wrapTitle,
   nameOf,
   onRetry,
+  onRate,
   taskCtx,
 }: {
   bridge: Bridge
   /** Asks the mate again what this reply answers. */
   onRetry?(asked: MessageView): void
+  /** Rates a reply, or clears its rating. */
+  onRate?(id: string, rating: Rating | null): void
   /** What the turn's plan rows need from the box: the mates and helpers a step can name. */
   taskCtx?: TurnContext
   /** Changes when what `refs` and `nameOf` resolve to does, so the memoized message renders again. */
@@ -326,7 +330,8 @@ export const Message = memo(function Message({
               accent={accent}
               fresh={fresh}
               copy
-              rating={m.id}
+              rating={m.rating ?? null}
+              onRate={onRate && ((r) => onRate(m.id, r))}
               onRetry={onRetry && asked?.role === 'user' && asked.text ? () => onRetry(asked) : undefined}
               refs={refs}
             />
@@ -714,6 +719,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       onOpen: (url: string) => void bridge.openUrl(url).catch(() => {}),
       onRetry: (asked: MessageView) =>
         void bridge.api('POST', '/v1/messages', { targets: { ids: [asked.mate_id] }, text: asked.text, via: 'box' }).catch((e) => alert(String((e as Error).message ?? e))),
+      onRate: (id: string, rating: Rating | null) => void rateMessage(bridge, id, rating).catch((e) => alert(String((e as Error).message ?? e))),
     }),
     [bridge],
   )
@@ -1295,6 +1301,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
             wrapTitle={m.wrap_up ? sessions.find((s) => s.id === m.session)?.title : undefined}
             nameOf={stable.nameOf}
             onRetry={stable.onRetry}
+            onRate={stable.onRate}
             taskCtx={taskCtx}
           />,
         ])}

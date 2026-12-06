@@ -1,28 +1,34 @@
-// How the owner rated each reply, kept on this Mac by message id. The
-// newest 500 stay.
+// ttyld keeps how the owner rated each reply (`PUT /v1/messages/{id}/rating`),
+// so the phone and other Macs see it. Builds before that kept ratings in this
+// Mac's localStorage: those go to ttyld once, then the key goes.
 
-export type Rating = 'up' | 'down'
+import type { Bridge } from './bridge.ts'
+import type { Rating } from './types.ts'
 
 const KEY = 'ttyl.ratings'
-const KEEP = 500
 
-function load(): [string, Rating][] {
+type Api = Pick<Bridge, 'api'>
+
+export function rateMessage(api: Api, id: string, rating: Rating | null) {
+  return api.api('PUT', `/v1/messages/${encodeURIComponent(id)}/rating`, { rating })
+}
+
+/** Moves the ratings this Mac kept to ttyld. One ttyld refuses for good (its reply is gone, or isn't a reply) is dropped; one that failed otherwise waits for the next start. */
+export async function moveLocalRatings(api: Api) {
+  let raw: unknown
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? '[]') as unknown
-    return Array.isArray(raw) ? raw.filter((e): e is [string, Rating] => Array.isArray(e) && typeof e[0] === 'string' && (e[1] === 'up' || e[1] === 'down')) : []
+    raw = JSON.parse(localStorage.getItem(KEY) ?? 'null')
   } catch {
-    return []
+    raw = []
   }
-}
-
-export function ratingOf(id: string): Rating | null {
-  return load().find(([k]) => k === id)?.[1] ?? null
-}
-
-export function rate(id: string, rating: Rating | null) {
-  const rest = load().filter(([k]) => k !== id)
-  const next = rating ? [...rest, [id, rating] as [string, Rating]] : rest
-  try {
-    localStorage.setItem(KEY, JSON.stringify(next.slice(-KEEP)))
-  } catch {}
+  if (raw == null) return
+  const kept = Array.isArray(raw) ? raw.filter((e): e is [string, Rating] => Array.isArray(e) && typeof e[0] === 'string' && (e[1] === 'up' || e[1] === 'down')) : []
+  const left: [string, Rating][] = []
+  for (const [id, rating] of kept) {
+    await rateMessage(api, id, rating).catch((e) => {
+      if (!/no message|only a mate's reply/.test(String((e as Error)?.message ?? e))) left.push([id, rating])
+    })
+  }
+  if (left.length) localStorage.setItem(KEY, JSON.stringify(left))
+  else localStorage.removeItem(KEY)
 }

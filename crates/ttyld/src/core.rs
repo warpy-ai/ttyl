@@ -14,8 +14,8 @@ use tokio::sync::{broadcast, mpsc};
 use ttyl_api::api::{
     ApprovalView, ArchivedMate, ArtifactKind, ArtifactRef, AttachIn, Attachment, AttachmentKind,
     CreateMate, Delivery, FileRef, MateView, MessageView, PatchMate, PermissionMode, QueuedMessage,
-    Role, RouteDecision, RouteRule, RouteView, SearchSource, SearchStatus, SearchView, SendMessage,
-    SendResult, SessionState, StreamEvent, WindowState, EFFORT_LEVELS,
+    Rating, Role, RouteDecision, RouteRule, RouteView, SearchSource, SearchStatus, SearchView,
+    SendMessage, SendResult, SessionState, StreamEvent, WindowState, EFFORT_LEVELS,
 };
 use ttyl_api::channel::{Behavior, ChannelFrame, DaemonFrame, EventKind, EventMeta};
 use ttyl_api::{sanitize_emoji, validate_name, ChannelState, Status};
@@ -2137,6 +2137,40 @@ impl Core {
     /// The file behind one of a message's attachments, by its place in the
     /// list, for the phone to show. Only paths the owner attached to that
     /// message, and never a folder.
+    /// Rates a mate's reply, or clears its rating, and sends it again.
+    pub fn rate_message(&self, msg_id: &str, rating: Option<Rating>) -> Result<MessageView> {
+        let inner = self.lock();
+        let role: String = inner
+            .db
+            .query_row("SELECT role FROM messages WHERE id = ?1", [msg_id], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound(format!("no message {msg_id}")))?;
+        if role != "mate" {
+            return Err(CoreError::BadRequest(
+                "only a mate's reply takes a rating".into(),
+            ));
+        }
+        let value = rating.map(|r| match r {
+            Rating::Up => "up",
+            Rating::Down => "down",
+        });
+        inner.db.execute(
+            "UPDATE messages SET rating = ?2 WHERE id = ?1",
+            params![msg_id, value],
+        )?;
+        let message = inner.db.query_row(
+            &format!("{SELECT_MESSAGES} WHERE m.id = ?1"),
+            [msg_id],
+            row_to_message,
+        )?;
+        self.emit(StreamEvent::Message {
+            message: message.clone(),
+        });
+        Ok(message)
+    }
+
     pub fn message_attachment(&self, msg_id: &str, index: usize) -> Result<(String, PathBuf)> {
         let raw: Option<String> = {
             let inner = self.lock();
@@ -3734,6 +3768,7 @@ fn insert_message(
         route: None,
         withdrawn: false,
         seq: Some(inner.seq),
+        rating: None,
     };
     let role_s = match role {
         Role::User => "user",
@@ -4354,7 +4389,7 @@ const SELECT_MESSAGES: &str = concat!(
                 'resolved_at', p.resolved_at) END,
             CASE WHEN r.id IS NOT NULL THEN ",
     route_json!(),
-    " END, m.withdrawn_at IS NOT NULL, m.seq
+    " END, m.withdrawn_at IS NOT NULL, m.seq, m.rating
      FROM messages m
      LEFT JOIN files f ON f.id = m.file_id
      LEFT JOIN artifacts a ON a.id = m.artifact_id
@@ -4422,6 +4457,11 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
             .map(Box::new),
         withdrawn: r.get(26)?,
         seq: r.get(27)?,
+        rating: match r.get::<_, Option<String>>(28)?.as_deref() {
+            Some("up") => Some(Rating::Up),
+            Some("down") => Some(Rating::Down),
+            _ => None,
+        },
     })
 }
 

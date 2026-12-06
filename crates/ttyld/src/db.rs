@@ -571,6 +571,8 @@ const MIGRATIONS: &[&str] = &[
     // in. 0 for one it hasn't been in; NULL for its current one, and ones
     // from before this mark.
     "ALTER TABLE sessions ADD COLUMN left_seq INTEGER",
+    // How the owner rated a mate's reply: `up`, `down`, or NULL.
+    "ALTER TABLE messages ADD COLUMN rating TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

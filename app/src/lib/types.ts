@@ -165,7 +165,12 @@ export interface ArtifactChanges {
   diff: string
 }
 
+/** How the owner rated a mate's reply. */
+export type Rating = 'up' | 'down'
+
 export interface MessageView {
+  /** On a mate's reply: how you rated it, from any of your devices. */
+  rating?: Rating
   /** What you attached to it. */
   attachments?: Attachment[]
   id: string

@@ -2348,6 +2348,16 @@ export function createDemoBridge(): Shell {
       }
     }
     if (res === 'messages' && method === 'POST') return send(body as SendMessage) as T
+    if (res === 'messages' && sub === 'rating' && method === 'PUT') {
+      const m = [...messages.values()].flat().find((x) => x.id === rid)
+      if (!m) fail(`no message ${rid}`)
+      if (m!.role !== 'mate') fail("only a mate's reply takes a rating")
+      const rating = (body as { rating: MessageView['rating'] | null }).rating
+      if (rating) m!.rating = rating
+      else delete m!.rating
+      events.emit({ type: 'message', message: { ...m! } })
+      return { ...m! } as T
+    }
     if (res === 'uploads' && method === 'POST') {
       const { name, data_b64 } = body as { name: string; data_b64: string }
       const a: Attachment = {

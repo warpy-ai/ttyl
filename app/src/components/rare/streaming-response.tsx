@@ -774,6 +774,7 @@ function StreamingResponse({
     }, [])
 
     const [feedback, setFeedback] = useState<StreamingResponseFeedback>(defaultFeedback)
+    useEffect(() => setFeedback(defaultFeedback), [defaultFeedback])
     const [copied, setCopied] = useState(false)
     const [spins, setSpins] = useState(0)
     const copyTimer = useRef<number | undefined>(undefined)

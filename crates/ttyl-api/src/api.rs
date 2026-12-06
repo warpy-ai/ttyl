@@ -1044,6 +1044,24 @@ pub struct MessageView {
     /// later one when the mate moves in, and comes again: the box moves it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seq: Option<i64>,
+    /// On a mate's reply: how the owner rated it
+    /// (`PUT /v1/messages/{id}/rating`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<Rating>,
+}
+
+/// How the owner rated a mate's reply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rating {
+    Up,
+    Down,
+}
+
+/// `PUT /v1/messages/{id}/rating`: `null` clears it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RateMessage {
+    pub rating: Option<Rating>,
 }
 
 /// Where a consolidation pass of a project's memory stands
