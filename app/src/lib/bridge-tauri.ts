@@ -23,6 +23,9 @@ function sub<T>(event: string, cb: (payload: T) => void): () => void {
   }
 }
 
+/** Browser attachment ids; from the clock, so a reloaded page doesn't reuse one still closing. */
+let nextAttach = Date.now()
+
 export function createTauriBridge(): Shell {
   // Menu bar items replay their shortcut here (lib/menuKey.ts).
   sub<string>('ttyl://menu-key', (accel) => void replayAccelerator(accel))
@@ -135,8 +138,10 @@ export function createTauriBridge(): Shell {
     browserAttach: (ws, onMsg) => {
       let dead = false
       let off: (() => void) | null = null
-      listen<{ ws: number; data: string; closed: boolean }>('ttyl://browser', (e) => {
-        if (e.payload.ws !== ws || dead) return
+      // Tells this attachment's messages from an older one's still closing.
+      const id = nextAttach++
+      listen<{ ws: number; id: number; data: string; closed: boolean }>('ttyl://browser', (e) => {
+        if (e.payload.ws !== ws || e.payload.id !== id || dead) return
         if (e.payload.closed) return onMsg(null)
         try {
           onMsg(JSON.parse(e.payload.data) as BrowserOut)
@@ -146,12 +151,12 @@ export function createTauriBridge(): Shell {
       }).then((u) => {
         if (dead) return u()
         off = u
-        invoke('browser_attach', { ws }).catch(() => onMsg(null))
+        invoke('browser_attach', { ws, id }).catch(() => dead || onMsg(null))
       })
       return () => {
         dead = true
         off?.()
-        void invoke('browser_detach', { ws }).catch(() => {})
+        void invoke('browser_detach', { ws, id }).catch(() => {})
       }
     },
     browserSend: (ws, msg) => void invoke('browser_send', { ws, msg: JSON.stringify(msg) }).catch(() => {}),
