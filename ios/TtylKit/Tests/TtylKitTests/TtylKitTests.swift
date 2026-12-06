@@ -117,6 +117,41 @@ final class BoardTests: XCTestCase {
         XCTAssertNil(b.messages["a"])
     }
 
+    func msg(_ id: String, _ text: String, at t: Int64, seq: Int64? = nil, mate: String = "a") -> Message {
+        Message(id: id, mateId: mate, role: .mate, text: text, createdAt: t, seq: seq)
+    }
+
+    func testWhatTheStreamSendsWhileAConversationLoadsIsKept() {
+        var b = Board()
+        b.beginLoad(of: "a")
+        // The GET was answered before these: the page doesn't have them.
+        b.apply(StreamFrame(seq: 1, event: .message(msg("3", "the answer", at: 30, seq: 3))))
+        b.apply(StreamFrame(seq: 2, event: .message(msg("2", "working… done", at: 20, seq: 2))))
+        b.apply(StreamFrame(seq: 3, event: .messageDeleted(id: "1", mateId: "a")))
+        b.load(messages: [msg("1", "withdrawn ask", at: 10, seq: 1), msg("2", "working…", at: 20, seq: 2)], for: "a")
+        XCTAssertEqual(b.messages["a"]?.map(\.text), ["working… done", "the answer"])
+
+        // Once loaded, a later load's page is the truth again.
+        b.load(messages: [msg("2", "working… done!", at: 20, seq: 2), msg("3", "the answer", at: 30, seq: 3)], for: "a")
+        XCTAssertEqual(b.messages["a"]?.map(\.text), ["working… done!", "the answer"])
+    }
+
+    func testALoadKeepsTtydsOrderNotTheTimeSent() {
+        var b = Board()
+        b.beginLoad(of: "a")
+        // A picked-up session's history: sent earlier, shown after (seq).
+        b.load(messages: [msg("new", "mine", at: 50, seq: 4), msg("old", "picked up", at: 10, seq: 9)], for: "a")
+        XCTAssertEqual(b.messages["a"]?.map(\.id), ["new", "old"])
+    }
+
+    func testAMessageReassignedWhileLoadingDoesNotComeBack() {
+        var b = Board()
+        b.beginLoad(of: "a")
+        b.apply(StreamFrame(seq: 1, event: .message(msg("x", "moved", at: 10, seq: 5, mate: "b"))))
+        b.load(messages: [msg("x", "moved", at: 10, seq: 1)], for: "a")
+        XCTAssertEqual(b.messages["a"]?.map(\.id), [])
+    }
+
     func testANewEpochResetsTheResumePoint() {
         var b = Board()
         b.resume = Resume(epoch: "old", since: 900)

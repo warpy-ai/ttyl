@@ -30,6 +30,14 @@ public struct Board: Equatable, Sendable {
     public var runs: [RunView] = []
     /// Where to resume after a reconnect.
     public var resume: Resume?
+    /// What the stream did to a conversation while `GET /v1/mates/:id/messages`
+    /// was on its way, so `load` keeps it (`beginLoad`).
+    private var loading: [String: Loading] = [:]
+
+    private struct Loading: Equatable, Sendable {
+        var touched: Set<String> = []
+        var deleted: Set<String> = []
+    }
 
     public init() {}
 
@@ -50,6 +58,7 @@ public struct Board: Equatable, Sendable {
             mates = Dictionary(ms.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
             approvals = Dictionary(aps.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
             messages = messages.filter { mates[$0.key] != nil }
+            loading = loading.filter { mates[$0.key] != nil }
             turns = [:]
             artifacts = artifacts.filter { mates[$0.value.mateId] != nil }
             comments = comments.filter { artifacts[$0.key] != nil }
@@ -59,6 +68,7 @@ public struct Board: Equatable, Sendable {
         case .mateClosed(let id):
             mates[id] = nil
             messages[id] = nil
+            loading[id] = nil
             sessions[id] = nil
             turns[id] = nil
             artifacts = artifacts.filter { $0.value.mateId != id }
@@ -71,6 +81,8 @@ public struct Board: Equatable, Sendable {
             for (mate, list) in messages where mate != m.mateId && list.contains(where: { $0.id == m.id }) {
                 messages[mate] = list.filter { $0.id != m.id }
             }
+            for mate in loading.keys where mate != m.mateId { loading[mate]?.deleted.insert(m.id) }
+            loading[m.mateId]?.touched.insert(m.id)
             // Only conversations the phone has loaded; the rest load on open.
             guard var list = messages[m.mateId] else { break }
             if let i = list.firstIndex(where: { $0.id == m.id }), list[i].seq == m.seq {
@@ -90,6 +102,8 @@ public struct Board: Equatable, Sendable {
             usage = u
         case .messageDeleted(let id, let mateId):
             messages[mateId]?.removeAll { $0.id == id }
+            loading[mateId]?.deleted.insert(id)
+            loading[mateId]?.touched.remove(id)
         case .workspace(let w):
             workspaces[w.n] = w
         case .workspaceRemoved(let n):
@@ -115,12 +129,26 @@ public struct Board: Equatable, Sendable {
         return []
     }
 
-    /// Sets a conversation from `GET /v1/mates/:id/messages`, keeping any
-    /// message the stream delivered while it loaded.
+    /// Call before `GET /v1/mates/:id/messages`: from here on the stream
+    /// keeps this conversation, even one the phone hadn't opened, so what
+    /// arrives while the GET is on its way isn't dropped.
+    public mutating func beginLoad(of mateId: String) {
+        if messages[mateId] == nil { messages[mateId] = [] }
+        loading[mateId] = Loading()
+    }
+
+    /// Sets a conversation from `GET /v1/mates/:id/messages`. What the stream
+    /// delivered or changed since `beginLoad` is newer than the page and
+    /// wins; what it deleted stays deleted; a message the page doesn't have
+    /// stays. In ttyld's order (`seq`), as the stream keeps it.
     public mutating func load(messages loaded: [Message], for mateId: String) {
+        let since = loading.removeValue(forKey: mateId) ?? Loading()
         var byId = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
-        for m in messages[mateId] ?? [] where byId[m.id] == nil { byId[m.id] = m }
-        messages[mateId] = byId.values.sorted { $0.createdAt < $1.createdAt }
+        for id in since.deleted { byId[id] = nil }
+        for m in messages[mateId] ?? [] where byId[m.id] == nil || since.touched.contains(m.id) {
+            byId[m.id] = m
+        }
+        messages[mateId] = byId.values.sorted { $0.comesBefore($1) }
     }
 
     // ---- routes, sessions and runs (docs/PROJECTS-PHASE-4.md) ----------------
