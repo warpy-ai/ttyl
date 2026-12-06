@@ -26,6 +26,20 @@ export interface AlertPrefs {
   sound: boolean
 }
 
+/** One kind of notification, or their sound. */
+export type AlertKey = Exclude<keyof AlertPrefs, 'enabled'>
+
+/** Whether a kind reaches you. Older settings could switch every one off at once, and that switch wins. */
+export function alertOn(p: AlertPrefs, k: AlertKey): boolean {
+  return p.enabled && p[k]
+}
+
+/** Turns one kind on or off. Turning one on after everything was switched off leaves the others off. */
+export function withAlert(p: AlertPrefs, k: AlertKey, on: boolean): AlertPrefs {
+  if (p.enabled) return { ...p, [k]: on }
+  return { enabled: true, replies: false, asks: false, errors: false, routines: false, notes: false, sound: false, [k]: on }
+}
+
 export interface VoiceOption {
   id: string
   name: string
