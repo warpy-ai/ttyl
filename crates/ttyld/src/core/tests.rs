@@ -544,7 +544,7 @@ async fn a_web_search_is_one_message_that_fills_in() {
 
 #[tokio::test]
 async fn a_turn_streams_live_and_is_kept_after_it_ends() {
-    use ttyl_api::api::{SubagentEntry, SubagentEntryKind, TurnDraft, TurnDraftKind};
+    use ttyl_api::api::{SubagentEntry, SubagentEntryKind, ToolKind, TurnDraft, TurnDraftKind};
     let f = fixture();
     let a = new(&f.core);
     let (conn, mut rx) = connect(&f.core, &a.id);
@@ -556,6 +556,7 @@ async fn a_turn_streams_live_and_is_kept_after_it_ends() {
         entries,
         updates: vec![],
         draft,
+        plan: None,
         done,
     };
     let ack = f
@@ -583,11 +584,13 @@ async fn a_turn_streams_live_and_is_kept_after_it_ends() {
         status: None,
         exit_code: None,
         ended_at: None,
+        tool_kind: Some(ToolKind::Run),
     };
     f.core
         .channel_frame(&a.id, conn, frame(3, vec![step], Some(None), false));
     let turns = f.core.turns(&a.id).unwrap();
     assert_eq!(turns[0].entries[0].text, "Bash ls");
+    assert_eq!(turns[0].entries[0].tool_kind, Some(ToolKind::Run));
     assert_eq!(turns[0].draft, None);
     // Every change went out on the stream.
     let mut seen = 0;
@@ -602,6 +605,117 @@ async fn a_turn_streams_live_and_is_kept_after_it_ends() {
     let turns = f.core.turns(&a.id).unwrap();
     assert!(turns[0].ended_at.is_some());
     assert_eq!(turns[0].entries.len(), 1);
+}
+
+#[tokio::test]
+async fn a_turn_keeps_the_plan_its_worker_last_sent() {
+    use ttyl_api::api::{PlanItem, PlanState};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    while rx.try_recv().is_ok() {}
+    let (_, mut stream) = f.core.subscribe();
+    let item = |text: &str, state| PlanItem {
+        text: text.into(),
+        state,
+        since: None,
+    };
+    let unstamped = |plan: Vec<PlanItem>| {
+        plan.into_iter()
+            .map(|p| PlanItem { since: None, ..p })
+            .collect::<Vec<_>>()
+    };
+    let frame = |req, plan| ChannelFrame::Activity {
+        req,
+        turn: "m_1".into(),
+        entries: vec![],
+        updates: vec![],
+        draft: None,
+        plan,
+        done: false,
+    };
+    let sent = vec![
+        item(" Fix the parser ", PlanState::Running),
+        item("", PlanState::Todo),
+        item("Fix the parser", PlanState::Todo),
+        item("Run the suite", PlanState::Todo),
+    ];
+    f.core
+        .channel_frame(&a.id, conn, frame(1, Some(sent.clone())));
+    // A frame without a plan leaves it, and the same plan again changes nothing.
+    f.core.channel_frame(&a.id, conn, frame(2, None));
+    f.core.channel_frame(&a.id, conn, frame(3, Some(sent)));
+    let kept = vec![
+        item("Fix the parser", PlanState::Running),
+        item("Run the suite", PlanState::Todo),
+    ];
+    assert_eq!(
+        unstamped(f.core.turns(&a.id).unwrap()[0].plan.clone()),
+        kept
+    );
+    let mut plans = Vec::new();
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::Turn { plan, .. } = ev {
+            plans.push(plan.map(unstamped));
+        }
+    }
+    assert_eq!(plans, vec![Some(kept), None, None]);
+}
+
+#[tokio::test]
+async fn a_plan_item_keeps_the_time_it_entered_its_state() {
+    use ttyl_api::api::{PlanItem, PlanState};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    while rx.try_recv().is_ok() {}
+    let send = |req, plan: &[(&str, PlanState)]| {
+        let plan = plan
+            .iter()
+            .map(|&(text, state)| PlanItem {
+                text: text.into(),
+                state,
+                since: None,
+            })
+            .collect();
+        f.core.channel_frame(
+            &a.id,
+            conn,
+            ChannelFrame::Activity {
+                req,
+                turn: "m_1".into(),
+                entries: vec![],
+                updates: vec![],
+                draft: None,
+                plan: Some(plan),
+                done: false,
+            },
+        );
+        let turn = &f.core.turns(&a.id).unwrap()[0];
+        turn.plan
+            .iter()
+            .map(|p| p.since.unwrap())
+            .collect::<Vec<_>>()
+    };
+    let first = send(
+        1,
+        &[
+            ("Fix the parser", PlanState::Running),
+            ("Run the suite", PlanState::Todo),
+        ],
+    );
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let next = send(
+        2,
+        &[
+            ("Fix the parser", PlanState::Done),
+            ("Run the suite", PlanState::Todo),
+            ("Open the PR", PlanState::Todo),
+        ],
+    );
+    assert!(next[0] > first[0], "a new state is stamped anew");
+    assert_eq!(next[1], first[1], "a held state keeps its time");
+    assert!(next[2] > first[1], "a new item is stamped when it arrives");
 }
 
 #[tokio::test]
@@ -646,6 +760,7 @@ async fn a_step_is_updated_by_its_id() {
         entries,
         updates,
         draft: None,
+        plan: None,
         done: false,
     };
     let step = SubagentEntry {
@@ -656,6 +771,7 @@ async fn a_step_is_updated_by_its_id() {
         status: Some(StepStatus::Running),
         exit_code: None,
         ended_at: None,
+        tool_kind: None,
     };
     f.core
         .channel_frame(&a.id, conn, frame(1, vec![step], vec![]));
@@ -704,6 +820,7 @@ async fn a_step_and_its_update_in_one_frame_go_out_updated() {
         status: Some(StepStatus::Running),
         exit_code: None,
         ended_at: None,
+        tool_kind: None,
     };
     let done = |id: &str| StepUpdate {
         id: id.into(),
@@ -717,6 +834,7 @@ async fn a_step_and_its_update_in_one_frame_go_out_updated() {
         entries,
         updates,
         draft: None,
+        plan: None,
         done,
     };
     f.core.channel_frame(
@@ -782,6 +900,7 @@ async fn a_growing_draft_goes_out_as_appends_and_whole_when_it_doubles() {
                 entries: vec![],
                 updates: vec![],
                 draft: Some(Some(draft)),
+                plan: None,
                 done: false,
             },
         );
@@ -851,6 +970,7 @@ async fn a_long_draft_costs_the_stream_a_few_times_its_size_not_its_square() {
                     text: full[..end].into(),
                     rev: 0,
                 })),
+                plan: None,
                 done: false,
             },
         );
@@ -910,6 +1030,7 @@ async fn subagents_are_tracked_stopped_and_sent_notes() {
                     status: None,
                     exit_code: None,
                     ended_at: None,
+                    tool_kind: None,
                 }],
                 ..Default::default()
             },
@@ -6348,6 +6469,7 @@ fn run_turn(core: &Arc<Core>, id: &str, conn: u64, turn: &str) {
                 entries: vec![],
                 updates: vec![],
                 draft: None,
+                plan: None,
                 done,
             },
         );
@@ -6436,6 +6558,7 @@ async fn the_artifacts_folder_is_published_when_a_turn_ends() {
             entries: vec![],
             updates: vec![],
             draft: None,
+            plan: None,
             done: false,
         },
     );
@@ -6551,6 +6674,7 @@ async fn a_clear_announces_the_last_turns_file_in_the_session_that_wrote_it() {
             entries: vec![],
             updates: vec![],
             draft: None,
+            plan: None,
             done: false,
         },
     );
@@ -7367,6 +7491,7 @@ async fn a_handoff_waits_for_a_busy_receivers_turn_and_arrives_once() {
         entries: vec![],
         updates: vec![],
         draft: None,
+        plan: None,
         done,
     };
     f.core.channel_frame(&eng.id, ec, turn(false));

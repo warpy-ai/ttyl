@@ -4,13 +4,14 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { chunkedDraft, type LiveSink } from './activity.ts'
+import { chunkedDraft, planItems, type LiveSink } from './activity.ts'
 import type { QuickAsk } from './ask.ts'
 import { codexItemLine, record } from './journal.ts'
 import type { McpServer } from './mcp-config.ts'
 import { memoryAccess, NO_MEMORY, type MemoryRoots } from './memory-access.ts'
 import type { Behavior, PermissionMode } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
+import { codexSearch } from './search.ts'
 import type { Ask, Backend, TurnInput, TurnResult } from './turns.ts'
 
 export interface CodexOptions {
@@ -249,6 +250,10 @@ export function createCodex(o: CodexOptions): Backend {
   }
   o.rpc.on('item/reasoning/summaryTextDelta', thinking)
   o.rpc.on('item/reasoning/textDelta', thinking)
+  // Its plan, whole, each time it changes (TurnPlanUpdatedNotification).
+  o.rpc.on('turn/plan/updated', (p: any) => {
+    if (ours(p)) live.plan?.(planItems(p?.plan, 'step'))
+  })
   // Each tool as it starts.
   o.rpc.on('item/started', (p: any) => {
     if (p?.item?.type === 'fileChange' && typeof p.item.id === 'string') changes.set(p.item.id, codexChangePaths(p.item))
@@ -270,6 +275,8 @@ export function createCodex(o: CodexOptions): Backend {
       turn.texts.push(item.text)
     }
     if (!ours(p)) return
+    const search = codexSearch(item)
+    if (search) live.search?.(search)
     // Text waits: if nothing follows it, it is the reply, which lands as a message.
     if (item?.type === 'reasoning') chunks.settle()
     else if (item?.status === 'failed' || item?.status === 'declined') {

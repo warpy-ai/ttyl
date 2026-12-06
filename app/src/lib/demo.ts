@@ -657,6 +657,11 @@ export function createDemoBridge(): Shell {
           { kind: 'tool', text: 'Grep TrayIconBuilder src-tauri/src', at: at(860_000) },
           { kind: 'text', text: 'Our tray setup builds the icon from a PNG; 2.12 takes a template image directly.', at: at(850_000) },
         ],
+        plan: [
+          { text: 'Read the 2.12 release notes', state: 'done', since: at(875_000) },
+          { text: 'Check what touches our tray and vibrancy code', state: 'done', since: at(852_000) },
+          { text: 'Sum up what matters for us', state: 'done', since: at(841_000) },
+        ],
       },
     ])
     const live: TurnView = {
@@ -676,6 +681,13 @@ export function createDemoBridge(): Shell {
         { kind: 'tool', text: 'Edit app/src/lib/routing.ts', at: at(60_000) },
       ],
       draft: { kind: 'text', text: '' },
+      plan: [
+        { text: 'Run the app test suite', state: 'done', since: at(250_000) },
+        { text: 'Find why the routing tests fail', state: 'done', since: at(190_000) },
+        { text: 'Resolve targets when the message is sent', state: 'running', since: at(150_000) },
+        { text: 'Run the whole suite again', state: 'todo', since: at(288_000) },
+        { text: 'Open a PR against main', state: 'todo', since: at(288_000) },
+      ],
     }
     turns.set('c_demo2', [live])
     // A few seconds on the last tool, then the words arrive a few at a
@@ -697,10 +709,25 @@ export function createDemoBridge(): Shell {
     messages.get('c_demo2')!.push(lint, pr)
     mates.get('c_demo2')!.queued = [lint, pr].map((m) => ({ id: m.id, text: m.text, created_at: m.created_at }))
   }
-  messages.get('c_demo3')!.push(
-    msg('c_demo3', 'user', 'push the receipts branch so I can open a PR', 200_000),
-    msg('c_demo3', 'mate', 'Rebased on main, tests pass. Pushing now.', 150_000),
-  )
+  const push = msg('c_demo3', 'user', 'push the receipts branch so I can open a PR', 200_000)
+  messages.get('c_demo3')!.push(push, msg('c_demo3', 'mate', 'Rebased on main, tests pass. Pushing now.', 150_000))
+  // Its turn waits on the push approval below, and so does its plan.
+  turns.set('c_demo3', [
+    {
+      turn: push.id,
+      started_at: now() - 198_000,
+      entries: [
+        { kind: 'tool', text: 'Bash git rebase origin/main', at: now() - 190_000 },
+        { kind: 'tool', text: 'Bash bun test', at: now() - 170_000 },
+        { kind: 'tool', text: 'Bash git push origin feat/receipts', at: now() - 140_000 },
+      ],
+      plan: [
+        { text: 'Rebase on main', state: 'done', since: now() - 175_000 },
+        { text: 'Run the tests', state: 'done', since: now() - 145_000 },
+        { text: 'Push the receipts branch', state: 'running', since: now() - 145_000 },
+      ],
+    },
+  ])
   approvals.set('a_demo1', {
     id: 'a_demo1',
     mate_id: 'c_demo3',
@@ -710,10 +737,22 @@ export function createDemoBridge(): Shell {
     created_at: now() - 140_000,
   })
   messages.get('c_demo4')!.push(msg('c_demo4', 'user', 'summarise the 40 PDFs in ~/Downloads/papers', 1_400_000))
-  messages.get('c_demo5')!.push(
-    msg('c_demo5', 'user', 'deploy the staging build', 3_000_000),
-    msg('c_demo5', 'system', 'The session ended unexpectedly.', 2_900_000),
-  )
+  const deploy = msg('c_demo5', 'user', 'deploy the staging build', 3_000_000)
+  messages.get('c_demo5')!.push(deploy, msg('c_demo5', 'system', 'The session ended unexpectedly.', 2_900_000))
+  // The session died mid-upload: its plan shows the step that failed.
+  turns.set('c_demo5', [
+    {
+      turn: deploy.id,
+      started_at: now() - 2_995_000,
+      ended_at: now() - 2_900_000,
+      entries: [{ kind: 'tool', text: 'Bash bun run build:staging', at: now() - 2_990_000 }],
+      plan: [
+        { text: 'Build the staging bundle', state: 'done', since: now() - 2_950_000 },
+        { text: 'Upload it to the staging bucket', state: 'running', since: now() - 2_950_000 },
+        { text: 'Smoke-test staging', state: 'todo', since: now() - 2_995_000 },
+      ],
+    },
+  ])
 
   // ---- the coding team (`?team`): pm, eng and review mid-run ----------
   const team = typeof location !== 'undefined' && new URLSearchParams(location.search).has('team')

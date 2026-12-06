@@ -43,7 +43,7 @@ async function drain() {
   }
   throw new Error('the reply never finished')
 }
-// A live draft renders "done" and grows, as TurnSteps does.
+// A reply that renders "done" and grows after it mounts.
 const reply = (text: string) => <StreamingResponse text={text} status="done" actions={false} speed={1000} />
 
 const HISTORY = '## Step 1\n\nThe resolver waits for workspaces.\n\n- first point\n- second point\n\n```ts\nconst a = 1\n```\n\n'

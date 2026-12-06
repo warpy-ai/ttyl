@@ -260,6 +260,9 @@ export interface Bridge extends Shell {
   toggleFocus(id: string): Promise<void>
   showHuddle(): Promise<void>
   hideHuddle(): Promise<void>
+  /** `@call`: the workspace's call in place of the boxes; Leave ends it. */
+  showCall(): Promise<void>
+  hideCall(): Promise<void>
   focusBar(): Promise<void>
   /** Alt+Mod+A: tile every open box again. */
   arrangeBoxes(): Promise<void>

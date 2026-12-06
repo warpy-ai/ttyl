@@ -6,15 +6,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { symlinkSync } from 'node:fs'
 import { createAcp, permissionOutcome, pickMode, pickModel } from '../src/acp.ts'
+import { activityTracker } from '../src/activity.ts'
 import { agentEnv, agentInstructions, findCommand, folderEnv } from '../src/agent-env.ts'
 import { agentById, parseModel, searchDirs } from '../src/agents.ts'
 import { codexPolicy, createCodex } from '../src/codex.ts'
 import type { McpServer } from '../src/mcp-config.ts'
-import type { ChannelFrame, EventMeta, Request } from '../src/protocol.ts'
+import type { ChannelFrame, EventMeta, PlanItem, Request } from '../src/protocol.ts'
 import { toolsSocket } from '../src/relay.ts'
 import { Rpc, type Transport } from '../src/rpc.ts'
 import type { Hub } from '../src/tools.ts'
 import { createTurnWorker, type Ask } from '../src/turns.ts'
+import recorded from './fixtures/web-search.json'
 import { memoryLayout } from './memory-layout.ts'
 
 class FakeHub implements Hub {
@@ -202,8 +204,8 @@ describe('agents', () => {
   })
 })
 
-/** A Codex app server that answers each turn with "done: <text>", asking first when told to. */
-function fakeCodex(opts: { askFirst?: boolean; stream?: boolean } = {}) {
+/** A Codex app server that answers each turn with "done: <text>", asking first when told to, and sending `plans` first. */
+function fakeCodex(opts: { askFirst?: boolean; stream?: boolean; plans?: object[][] } = {}) {
   let turn = 0
   return fakeAgent((m, out) => {
     if (m.method === 'initialize') return out.send({ id: m.id, result: { userAgent: 'codex' } })
@@ -213,6 +215,7 @@ function fakeCodex(opts: { askFirst?: boolean; stream?: boolean } = {}) {
       out.send({ id: m.id, result: { turn: { id, items: [], status: 'inProgress', error: null } } })
       void (async () => {
         let text = `done: ${m.params.input[0].text}`
+        for (const plan of opts.plans ?? []) out.send({ method: 'turn/plan/updated', params: { threadId: 'th1', turnId: id, explanation: null, plan } })
         if (opts.askFirst) {
           const r = await out.ask('item/commandExecution/requestApproval', { threadId: 'th1', turnId: id, itemId: 'i1', command: 'rm -rf build', reason: 'Clean the build' })
           text += ` (${r.decision})`
@@ -343,6 +346,131 @@ describe('codex streaming', () => {
   })
 })
 
+describe('web search blocks', () => {
+  const searches = (hub: FakeHub) => hub.requests.flatMap((r) => (r.type === 'search' ? [`${r.status} ${r.query} (${r.sources?.length})`] : []))
+
+  test("a Codex mate's search reaches the box with its sources", async () => {
+    const hub = new FakeHub()
+    const [started, completed] = recorded.codex.notifications
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { userAgent: 'codex' } })
+      if (m.method === 'thread/start') return out.send({ id: m.id, result: { thread: { id: started!.params.threadId } } })
+      if (m.method === 'turn/start') {
+        const turn = { id: started!.params.turnId, items: [], status: 'completed', error: null }
+        out.send({ id: m.id, result: { turn: { ...turn, status: 'inProgress' } } })
+        out.send(started)
+        out.send(completed)
+        out.send({ method: 'item/completed', params: { threadId: turn.id, turnId: turn.id, item: { type: 'agentMessage', id: 'a1', text: 'Found it.' } } })
+        out.send({ method: 'turn/completed', params: { threadId: started!.params.threadId, turn } })
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: '/w', writableRoots: [], instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('search it', meta('1'))
+    await w.idle()
+    expect(searches(hub)).toEqual(['done Bun 1.3 release notes (5)'])
+  })
+
+  test("an ACP mate's search reaches the box as it starts and when it ends", async () => {
+    const hub = new FakeHub()
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: 's1' } })
+      if (m.method === 'session/prompt') {
+        for (const update of recorded.antigravity.updates) out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update } })
+        out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Found it.' } } } })
+        return out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('antigravity')!, ask, live, cwd: '/w', instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('search it', meta('1'))
+    await w.idle()
+    expect(searches(hub)).toEqual(['searching Bun 1.3 release notes (0)', 'done Bun 1.3 release notes (0)'])
+  })
+})
+
+describe("every agent's plan reaches ttyld as the same items", () => {
+  // Each agent's own plan, in the shape its protocol sends it: Claude
+  // Code's TodoWriteInput (sdk-tools.d.ts), Codex's
+  // TurnPlanUpdatedNotification (codex-rs app-server-protocol, v2/turn.rs),
+  // ACP's `plan` session update (schema/v1/schema.json).
+  const ITEMS: PlanItem[] = [
+    { text: 'Read the failing test', state: 'done' },
+    { text: 'Fix the parser', state: 'running' },
+    { text: 'Run the suite', state: 'todo' },
+  ]
+  const plans = (frames: Request[]) => frames.flatMap((r) => (r.type === 'activity' && r.plan ? [r.plan] : []))
+
+  test('Claude: each TodoWrite call, sent once per change and never as a step', () => {
+    const out: Request[] = []
+    const t = activityTracker((f) => out.push(f), () => 1, 1)
+    const todoWrite = (id: string, todos: object[]) => ({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: { content: [{ type: 'tool_use', id, name: 'TodoWrite', input: { todos } }] },
+    })
+    const todos = [
+      { content: 'Read the failing test', status: 'completed', activeForm: 'Reading the failing test' },
+      { content: 'Fix the parser', status: 'in_progress', activeForm: 'Fixing the parser' },
+      { content: 'Run the suite', status: 'pending', activeForm: 'Running the suite' },
+    ]
+    t.begin('m_1')
+    t.feed(todoWrite('toolu_1', todos.map((x) => ({ ...x, status: 'pending' }))))
+    t.feed(todoWrite('toolu_2', todos))
+    t.feed(todoWrite('toolu_3', todos))
+    t.end()
+    expect(plans(out)).toEqual([ITEMS.map((i) => ({ ...i, state: 'todo' })), ITEMS])
+    expect(out.flatMap((r) => (r.type === 'activity' ? (r.entries ?? []) : []))).toEqual([])
+  })
+
+  test('Codex: turn/plan/updated', async () => {
+    const hub = new FakeHub()
+    const plan = [
+      { step: 'Read the failing test', status: 'completed' },
+      { step: 'Fix the parser', status: 'inProgress' },
+      { step: 'Run the suite', status: 'pending' },
+    ]
+    const a = fakeCodex({ plans: [plan] })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: '/w', writableRoots: [], instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('fix it', meta('1'))
+    await w.idle()
+    expect(plans(hub.requests)).toEqual([ITEMS])
+  })
+
+  test('ACP: the plan session update', async () => {
+    const hub = new FakeHub()
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: 's1' } })
+      if (m.method === 'session/prompt') {
+        const entries = [
+          { content: 'Read the failing test', priority: 'high', status: 'completed' },
+          { content: 'Fix the parser', priority: 'high', status: 'in_progress' },
+          { content: 'Run the suite', priority: 'medium', status: 'pending' },
+        ]
+        out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'plan', entries } } })
+        out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'fixed' } } } })
+        out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('gemini')!, ask, live, cwd: '/w', instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('fix it', meta('1'))
+    await w.idle()
+    expect(plans(hub.requests)).toEqual([ITEMS])
+  })
+})
+
 describe('acp', () => {
   test('streams the answer after the last tool call, and passes the persona once', async () => {
     const hub = new FakeHub()
@@ -383,6 +511,37 @@ describe('acp', () => {
     const prompt = a.seen.find((m) => m.method === 'session/prompt')
     expect(prompt.jsonrpc).toBe('2.0')
     expect(prompt.params.prompt[0].text).toBe('be witty\n\ncheck it')
+  })
+
+  test("a tool call carries its kind in ttyl's words, so its title needs no reading", async () => {
+    const hub = new FakeHub()
+    const calls = [
+      { toolCallId: 'a', title: 'bun test', kind: 'execute' },
+      { toolCallId: 'b', title: 'Removing old.ts', kind: 'delete' },
+      { toolCallId: 'c', title: 'Pondering', kind: 'think' },
+      { toolCallId: 'd', title: 'ReadFile a.ts' },
+    ]
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: 's1' } })
+      if (m.method === 'session/prompt') {
+        for (const c of calls) out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'tool_call', status: 'completed', ...c } } })
+        out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('gemini')!, ask, live, cwd: '/w', instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('tidy up', meta('1'))
+    await w.idle()
+    const steps = hub.requests.flatMap((r) => (r.type === 'activity' ? (r.entries ?? []) : []))
+    expect(steps.map((s) => [s.text, s.tool_kind])).toEqual([
+      ['ran bun test', 'run'],
+      ['Removing old.ts', 'edit'],
+      ['Pondering', undefined],
+      ['ReadFile a.ts', undefined],
+    ])
   })
 
   test("the session switches to the mate's model, by id, name or base", async () => {

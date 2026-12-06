@@ -12,6 +12,11 @@ struct MateScreen: View {
     @State private var tab: String?
     @State private var denying: Approval?
     @State private var showSessions = false
+    /// Where the end of the conversation sits, and how tall the view is: the
+    /// gap between them is how far you've scrolled up.
+    @State private var endY: CGFloat = 0
+    @State private var viewHeight: CGFloat = 0
+    private var scrolledUp: Bool { endY - viewHeight > 240 }
     @FocusState private var typing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -210,6 +215,7 @@ struct MateScreen: View {
                                        onReview: { model.path.append(.review(m.parent ?? m.id)) })
                     }
                     Color.clear.frame(height: 1).id("end")
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("chat")).minY } action: { endY = $0 }
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 16)
@@ -229,6 +235,28 @@ struct MateScreen: View {
                 withAnimation { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onAppear { proxy.scrollTo("end", anchor: .bottom) }
+            .coordinateSpace(.named("chat"))
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewHeight = $0 }
+            .overlay(alignment: .bottom) {
+                // Scrolled up from the end: one tap back to the latest.
+                if scrolledUp {
+                    Button {
+                        withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo("end", anchor: .bottom) }
+                    } label: {
+                        Image(systemName: "arrow.down").font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                            .frame(width: 40, height: 40)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().stroke(Theme.edge))
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.bottom, 10)
+                    .transition(Motion.slide(.bottom, reduce: reduceMotion))
+                    .accessibilityLabel("Jump to latest")
+                }
+            }
+            .animation(reduceMotion ? nil : Motion.fade, value: scrolledUp)
         }
     }
 }

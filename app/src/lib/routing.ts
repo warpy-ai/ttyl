@@ -23,6 +23,9 @@ export type Target =
    */
   | { kind: 'new'; name: string; workspace?: number }
 
+/** What the input bar starts instead of sending: `@call` turns the workspace into a call. */
+export type Mode = 'call'
+
 export interface Route {
   targets: Target[]
   /** The text the mate receives, with mentions and leading names removed. */
@@ -31,6 +34,8 @@ export interface Route {
   source: 'mention' | 'leading' | 'sticky' | 'none'
   /** Characters at the start of the input that named the targets. */
   prefixLength: number
+  /** Set when the line starts a mode: nothing is sent to a mate. */
+  mode?: Mode
 }
 
 export interface RouteOptions {
@@ -238,6 +243,7 @@ export function route(
 ): Route {
   const literal = input.startsWith('\\') ? input.slice(1) : null
   if (literal === null) {
+    if (/^\s*@call\s*$/i.test(input)) return { targets: [], text: '', source: 'none', prefixLength: input.length, mode: 'call' }
     const m = mentions(input, open, opts.workspaces, opts.active)
     if (m) return m
     const l = leadingNames(input, open, !!opts.voice, opts.active)

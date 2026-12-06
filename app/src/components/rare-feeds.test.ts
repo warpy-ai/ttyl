@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { toContributions } from './TeamActivity.tsx'
-import { toSources } from './Search.tsx'
+import { searchLabel, toSources } from './Search.tsx'
 
 test('activity fills every day from a Sunday to today', () => {
   const today = new Date(2026, 10, 25) // a Wednesday
@@ -25,4 +25,11 @@ test('search sources keep http(s) links only', () => {
     ['A', 'https://a.dev/'],
     ['http://b.dev/', 'http://b.dev/'],
   ])
+})
+
+test('a finished search with no sources names its query instead of a count of none', () => {
+  expect(searchLabel({ query: 'bun 1.3', status: 'done', sources: [] }, 0)).toBe('Searched “bun 1.3”')
+  // With sources, or while it runs, the block's own label stands.
+  expect(searchLabel({ query: 'bun 1.3', status: 'done', sources: [] }, 2)).toBeUndefined()
+  expect(searchLabel({ query: 'bun 1.3', status: 'searching', sources: [] }, 0)).toBeUndefined()
 })

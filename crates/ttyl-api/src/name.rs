@@ -5,7 +5,9 @@
 
 use thiserror::Error;
 
-pub const RESERVED_NAMES: &[&str] = &["all", "new", "everyone", "mate", "ttyl", "mates"];
+pub const RESERVED_NAMES: &[&str] = &[
+    "all", "new", "everyone", "mate", "ttyl", "mates", "call", "unhinged",
+];
 pub const MAX_NAME_LEN: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -66,5 +68,10 @@ mod tests {
         assert!(validate_name("everyone").is_err());
         assert!(validate_name("mate").is_err());
         assert!(validate_name("new").is_err());
+        assert_eq!(
+            validate_name("Call"),
+            Err(NameError::Reserved("call".into()))
+        );
+        assert!(validate_name("unhinged").is_err());
     }
 }

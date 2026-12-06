@@ -25,6 +25,9 @@ export interface ModelView {
   id: string | null
   label: string
   hint: string
+  /** The picker's meters, 1 to 5, for a model ttyl knows. */
+  speed?: number
+  intelligence?: number
 }
 
 let agents: AgentView[] = []

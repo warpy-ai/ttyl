@@ -300,7 +300,7 @@ function extend(d: TurnDraft | null | undefined, ap: { rev: number; text: string
   return d && d.rev === ap.rev - 1 ? { ...d, text: d.text + ap.text, rev: ap.rev } : d
 }
 
-/** Folds one `turn` event in: new steps added, earlier ones updated by id, the draft replaced or extended when sent. */
+/** Folds one `turn` event in: new steps added, earlier ones updated by id, the draft replaced or extended and the plan replaced when sent. */
 export function mergeTurn(list: TurnView[], ev: Extract<StreamEvent, { type: 'turn' }>): TurnView[] {
   const i = list.findIndex((t) => t.turn === ev.turn)
   const prev: TurnView = i >= 0 ? list[i] : { turn: ev.turn, started_at: ev.started_at, entries: [] }
@@ -320,6 +320,7 @@ export function mergeTurn(list: TurnView[], ev: Extract<StreamEvent, { type: 'tu
     ...prev,
     entries,
     draft: ev.draft !== undefined ? ev.draft : ev.draft_append ? extend(prev.draft, ev.draft_append) : prev.draft,
+    plan: ev.plan ?? prev.plan,
     ended_at: ev.ended_at ?? prev.ended_at ?? null,
   }
   if (next.ended_at) next.draft = null

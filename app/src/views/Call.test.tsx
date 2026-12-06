@@ -1,0 +1,196 @@
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { afterAll, afterEach, beforeAll, describe, expect, jest, test } from 'bun:test'
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import type { Bridge } from '../lib/bridge.ts'
+import type { SpeechEvent } from '../lib/speech.ts'
+import type { MateView, MessageView, StreamEvent } from '../lib/types.ts'
+import type { VoiceEvent, VoiceMode } from '../lib/voice.ts'
+import { Call, TALK_HOLD_MS } from './Call.tsx'
+
+// The call in a browser-like page, against a stand-in for the shell's mic
+// and speech queue and for ttyld's message stream.
+
+beforeAll(() => {
+  GlobalRegistrator.register()
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+})
+afterAll(() => GlobalRegistrator.unregister())
+
+const mate = (number: number, name: string) =>
+  ({ id: `c_${number}`, number, name, status: 'waiting', slot: number, workspace: 2, created_at: 0 }) as unknown as MateView
+const MATES = [mate(7, 'eng'), mate(4, 'pm'), mate(12, 'review')]
+
+/**
+ * The shell's mic, ttyld's stream and the stage, faked. `modes` is each mode
+ * the mic took, in order; with `slow`, a mode lands only when `land()` says.
+ */
+function fakeShell(mode: VoiceMode, slow = false) {
+  const voice = new Set<(ev: VoiceEvent) => void>()
+  const speech = new Set<(ev: SpeechEvent) => void>()
+  const stream = new Set<(ev: StreamEvent) => void>()
+  const modes: VoiceMode[] = []
+  const calls: string[] = []
+  const waiting: (() => void)[] = []
+  const hear = (ev: VoiceEvent) => voice.forEach((cb) => cb(ev))
+  const take = (m: VoiceMode) => {
+    modes.push(m)
+    hear({ kind: 'state', mode: m, live: m === 'open_mic' })
+  }
+  const bridge = {
+    voiceState: async () => ({ mode, live: mode === 'open_mic' }),
+    voiceSetMode: (m: VoiceMode) => (slow ? new Promise<void>((done) => waiting.push(() => (take(m), done()))) : (take(m), Promise.resolve())),
+    onVoice: (cb: (ev: VoiceEvent) => void) => (voice.add(cb), () => void voice.delete(cb)),
+    onSpeech: (cb: (ev: SpeechEvent) => void) => (speech.add(cb), () => void speech.delete(cb)),
+    onEvent: (cb: (ev: StreamEvent) => void) => (stream.add(cb), () => void stream.delete(cb)),
+    hideCall: async () => void calls.push('hideCall'),
+    focusBar: async () => void calls.push('focusBar'),
+  } as unknown as Bridge
+  return {
+    bridge,
+    modes,
+    calls,
+    land: () => act(async () => void waiting.splice(0).forEach((f) => f())),
+    voice: (ev: VoiceEvent) => act(() => hear(ev)),
+    speech: (ev: SpeechEvent) => act(() => speech.forEach((cb) => cb(ev))),
+    message: (m: Partial<MessageView>) =>
+      act(() => stream.forEach((cb) => cb({ type: 'message', message: { role: 'mate', created_at: Date.now(), ...m } as MessageView }))),
+  }
+}
+
+let root: Root | null = null
+let host: HTMLElement
+afterEach(() => {
+  act(() => root?.unmount())
+  root = null
+  host?.remove()
+})
+
+async function call(mode: VoiceMode = 'push_to_talk', slow = false) {
+  const shell = fakeShell(mode, slow)
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  await act(async () => root!.render(<Call bridge={shell.bridge} mates={MATES} workspace={2} name="shop" style={{}} />))
+  return shell
+}
+
+/** The call goes away (Leave, Esc, another workspace), and whatever it does on its way out lands. */
+async function hangUp() {
+  await act(async () => root!.unmount())
+  root = null
+}
+
+/** The seats showing the wave, by `data-seat`. */
+const waving = () => [...host.querySelectorAll('.call-seat')].filter((s) => s.querySelector('.call-wave')).map((s) => s.getAttribute('data-seat'))
+const button = (text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent === text || b.getAttribute('aria-label') === text)!
+const transcript = () => [...host.querySelectorAll('.call-line')].map((l) => `${l.querySelector('b')!.textContent}: ${l.querySelector('.call-text')!.textContent}`)
+
+describe('the call', () => {
+  test('one seat for you and one per mate, in roster order, and the mic goes on', async () => {
+    const shell = await call()
+    expect([...host.querySelectorAll('.call-seat')].map((s) => s.getAttribute('data-seat'))).toEqual(['you', 'c_7', 'c_4', 'c_12'])
+    expect(host.querySelector('.call-head')!.textContent).toContain('shop · you and 3 mates')
+    expect(shell.modes).toEqual(['open_mic'])
+    expect(host.querySelector('[aria-label="Muted"]')).toBeNull()
+  })
+
+  test('the wave shows only on the seat that is talking', async () => {
+    const shell = await call()
+    expect(waving()).toEqual([])
+    shell.speech({ kind: 'speaking', mate_id: 'c_4' })
+    expect(waving()).toEqual(['c_4'])
+    shell.speech({ kind: 'idle' })
+    expect(waving()).toEqual([])
+    // The room is not you talking; your voice is.
+    shell.voice({ kind: 'level', level: 0.002 })
+    expect(waving()).toEqual([])
+    shell.voice({ kind: 'level', level: 0.05 })
+    expect(waving()).toEqual(['you'])
+    // A mate reading aloud has the wave, one seat at a time.
+    shell.speech({ kind: 'speaking', mate_id: 'c_7' })
+    expect(waving()).toEqual(['c_7'])
+  })
+
+  test('mute stops your mic: a crossed microphone and never a wave', async () => {
+    const shell = await call()
+    await act(async () => button('Mute').click())
+    expect(shell.modes).toEqual(['open_mic', 'push_to_talk'])
+    expect(host.querySelector('.call-seat[data-seat="you"] [aria-label="Muted"]')).not.toBeNull()
+    shell.voice({ kind: 'level', level: 0.2 })
+    expect(waving()).toEqual([])
+    await act(async () => button('Mute').click())
+    expect(shell.modes.at(-1)).toBe('open_mic')
+    expect(host.querySelector('[aria-label="Muted"]')).toBeNull()
+  })
+
+  test("the transcript has what you say and each mate's reply, in its spoken words", async () => {
+    const shell = await call()
+    shell.voice({ kind: 'partial', text: 'eng, how many' })
+    expect(host.querySelector('.call-line.dim')!.textContent).toContain('eng, how many')
+    shell.voice({ kind: 'final', text: 'eng, how many tests are left?', mode: 'open_mic' })
+    shell.message({ id: 'm1', mate_id: 'c_7', text: 'Two of them: `login` and `cart`.', speak: 'Two tests left.' })
+    // Not a reply in the call: yours, another workspace's mate, from before the call.
+    shell.message({ id: 'm2', mate_id: 'c_7', role: 'user', text: 'eng, how many tests are left?' })
+    shell.message({ id: 'm3', mate_id: 'c_99', text: 'Elsewhere.' })
+    shell.message({ id: 'm4', mate_id: 'c_4', text: 'Old news.', created_at: 0 })
+    // A reply that comes again changes in place.
+    shell.message({ id: 'm1', mate_id: 'c_7', text: 'One left.' })
+    expect(transcript()).toEqual(['You: eng, how many tests are left?', 'eng: One left.'])
+    expect(host.querySelector('.call-line.dim')).toBeNull()
+  })
+
+  test('Leave ends the call, and the mic goes back as it was', async () => {
+    const shell = await call('push_to_talk')
+    await act(async () => button('Leave').click())
+    expect(shell.calls).toEqual(['hideCall', 'focusBar'])
+    await hangUp()
+    expect(shell.modes).toEqual(['open_mic', 'push_to_talk'])
+  })
+
+  test('a call joined on open mic leaves it on', async () => {
+    const shell = await call('open_mic')
+    await hangUp()
+    expect(shell.modes).toEqual([])
+  })
+
+  test('leaving before the mic has come on still puts it back once it does', async () => {
+    const shell = await call('push_to_talk', true)
+    await hangUp()
+    await shell.land()
+    await shell.land()
+    expect(shell.modes).toEqual(['open_mic', 'push_to_talk'])
+  })
+
+  test('a mic you muted in a call joined on open mic stays muted after Leave', async () => {
+    const shell = await call('open_mic')
+    await act(async () => button('Mute').click())
+    await hangUp()
+    expect(shell.modes).toEqual(['push_to_talk'])
+  })
+
+  test('Esc leaves the call', async () => {
+    const shell = await call()
+    await act(async () => button('Mute').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    expect(shell.calls).toEqual(['hideCall', 'focusBar'])
+  })
+})
+
+describe('who has the wave', () => {
+  afterEach(() => jest.useRealTimers())
+
+  test('your seat holds it between words, then lets go when your voice stops', async () => {
+    jest.useFakeTimers()
+    const shell = await call()
+    shell.voice({ kind: 'level', level: 0.05 })
+    act(() => void jest.advanceTimersByTime(TALK_HOLD_MS - 100))
+    expect(waving()).toEqual(['you'])
+    // A quiet level between words is not the end of talking.
+    shell.voice({ kind: 'level', level: 0.002 })
+    act(() => void jest.advanceTimersByTime(50))
+    expect(waving()).toEqual(['you'])
+    // No level comes at all: the wave still lets go.
+    act(() => void jest.advanceTimersByTime(100))
+    expect(waving()).toEqual([])
+  })
+})
