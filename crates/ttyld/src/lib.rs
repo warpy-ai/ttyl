@@ -12,6 +12,8 @@ pub mod engine;
 pub mod github;
 pub mod hub;
 pub mod integrations;
+#[cfg(windows)]
+pub mod job;
 pub mod mcp;
 pub mod outlook;
 pub mod paths;
