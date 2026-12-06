@@ -5439,6 +5439,35 @@ async fn session_terminals_over_the_socket() {
     assert!(f.core.terms.list(&mate.id).is_empty());
 }
 
+/// FLAKE-LOOP (temporary, removed before merge): runs the socket terminal
+/// test over and over beside the rest of the suite.
+#[test]
+fn flake_loop_session_terminals() {
+    use std::io::Write as _;
+    let rounds = 10;
+    let mut fails = Vec::new();
+    for i in 0..rounds {
+        let t = std::time::Instant::now();
+        if let Err(e) = std::panic::catch_unwind(session_terminals_over_the_socket) {
+            let msg = e
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_default();
+            fails.push(format!(
+                "round {i} after {} ms: {msg:?}",
+                t.elapsed().as_millis()
+            ));
+        }
+    }
+    writeln!(
+        std::io::stdout().lock(),
+        "FLAKE-LOOP socket-term: {} of {rounds} failed {fails:?}",
+        fails.len()
+    )
+    .unwrap();
+}
+
 fn artifact_events(
     rx: &mut broadcast::Receiver<StreamEvent>,
 ) -> (Vec<MessageView>, Vec<ArtifactView>) {
