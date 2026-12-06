@@ -22,9 +22,10 @@ const MAX_PLAN: usize = 100;
 /// Characters kept per plan item.
 const MAX_PLAN_TEXT: usize = 500;
 
-/// A worker's plan as clients get it: trimmed, capped, and each text once,
-/// so a client can key its rows by text.
-fn clean_plan(plan: Vec<PlanItem>) -> Vec<PlanItem> {
+/// A worker's plan as clients get it: trimmed, capped, each text once (so a
+/// client can key its rows by text), and each item stamped with when it
+/// entered its state: kept from `last` while the state holds, else `now`.
+fn clean_plan(plan: Vec<PlanItem>, last: &[PlanItem], now: i64) -> Vec<PlanItem> {
     let mut seen = HashSet::new();
     plan.into_iter()
         .map(|p| PlanItem {
@@ -33,6 +34,13 @@ fn clean_plan(plan: Vec<PlanItem>) -> Vec<PlanItem> {
         })
         .filter(|p| !p.text.is_empty() && seen.insert(p.text.clone()))
         .take(MAX_PLAN)
+        .map(|p| {
+            let held = last.iter().find(|l| l.text == p.text && l.state == p.state);
+            PlanItem {
+                since: Some(held.and_then(|l| l.since).unwrap_or(now)),
+                ..p
+            }
+        })
         .collect()
 }
 
@@ -151,7 +159,9 @@ impl Core {
                 }
             }
         }
-        let plan = plan.map(clean_plan).filter(|p| *p != a.plan);
+        let plan = plan
+            .map(|p| clean_plan(p, &a.plan, now))
+            .filter(|p| *p != a.plan);
         if let Some(p) = &plan {
             a.plan = p.clone();
         }

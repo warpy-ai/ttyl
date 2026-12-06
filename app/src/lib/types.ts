@@ -1134,6 +1134,8 @@ export interface TurnView {
 export interface PlanItem {
   text: string
   state: 'todo' | 'running' | 'done'
+  /** Unix milliseconds: when ttyld saw the item enter its state. */
+  since?: number
 }
 
 /** `GET /v1/mates/:id/subagents`: a subagent and its transcript. */
