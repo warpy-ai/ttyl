@@ -94,6 +94,38 @@ public extension Voice.State {
     }
 }
 
+/// The wave's level meter: a microphone's loudness, in dB, as 0 (the room)
+/// to 1 (this voice at its loudest). It learns both ends as it listens, so
+/// a quiet voice far from the phone moves the wave as much as a loud one
+/// close by, and it rises at once and falls in a fraction of a second, so
+/// the wave bounces on each word.
+public struct VoiceMeter: Sendable {
+    /// The room, and the loudest the voice has been lately, in dB.
+    private var quietest = -50.0, loudest = -35.0
+    private var target = 0.0, shown = 0.0
+    private var shownAt: Double?
+
+    public init() {}
+
+    /// The microphone heard `seconds` of sound at `db`.
+    public mutating func hear(db: Double, for seconds: Double) {
+        guard db.isFinite else { return }
+        quietest = min(max(db, -80), quietest + 2 * seconds, -35)
+        loudest = max(db, loudest - 6 * seconds, quietest + 15)
+        let room = quietest + 3
+        target = min(max((db - room) / (loudest - room), 0), 1)
+    }
+
+    /// The level to draw at `time`, in seconds on any steady clock.
+    public mutating func level(at time: Double) -> Double {
+        let dt = min(max(time - (shownAt ?? time), 0), 0.25)
+        shownAt = time
+        let rate = target > shown ? 0.025 : 0.12
+        shown += (target - shown) * (1 - exp(-dt / rate))
+        return shown
+    }
+}
+
 /// The live voice wave in the recording row: a dot matrix where three sine
 /// strands cross and swell with the voice's level, tapering at both ends.
 /// Each dot takes one of two neighbouring gradient stops, picked by the

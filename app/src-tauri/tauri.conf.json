@@ -27,8 +27,12 @@
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
+      "icons/icon.ico",
       "icons/icon.png"
     ],
+    "linux": {
+      "deb": { "depends": ["libasound2 | libasound2t64"] }
+    },
     "macOS": {
       "minimumSystemVersion": "13.0",
       "infoPlist": "Info.plist",

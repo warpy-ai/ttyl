@@ -166,7 +166,7 @@ struct VoiceRow: View {
 /// The design system's VoiceWave: dots on a 3 pt grid where three strands
 /// swell with the voice, each dot one of two neighbouring gradient stops by
 /// the Bayer threshold at its place (TtylKit's `VoiceWave`). At most 30
-/// frames a second; a still frame under Reduce Motion or Low Power Mode.
+/// frames a second; a still frame under Reduce Motion.
 struct VoiceWaveView: View {
     let colors: [Color]
     /// Off once the microphone is: the strands settle on the middle line.
@@ -179,7 +179,7 @@ struct VoiceWaveView: View {
     private static let steps = 8
 
     var body: some View {
-        let still = reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled
+        let still = reduceMotion
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { ctx in
             let time = still ? 0.6 : ctx.date.timeIntervalSinceReferenceDate
             let loud = still ? 0.6 : listening ? level(ctx.date) : 0

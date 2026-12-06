@@ -26,7 +26,6 @@ pub(crate) use resolve::{git_root, real_path};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::BufRead as _;
 use std::io::Read as _;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -184,7 +183,7 @@ pub(crate) struct Survey {
 /// A transcript on disk, before it is read.
 pub(crate) struct Transcript {
     pub path: PathBuf,
-    /// `size:mtime_ns:dev:ino`.
+    /// `size:mtime_ns:dev:ino`, or `size:mtime_ns` on Windows.
     pub stamp: String,
     pub last: i64,
     pub size: u64,
@@ -194,15 +193,39 @@ pub(crate) fn transcript(path: PathBuf) -> Option<Transcript> {
     let m = std::fs::metadata(&path).ok().filter(|m| m.is_file())?;
     Some(Transcript {
         stamp: stamp_of(&m),
-        last: m.mtime() * 1000 + m.mtime_nsec() / 1_000_000,
+        last: mtime_ns(&m).div_euclid(1_000_000) as i64,
         size: m.len(),
         path,
     })
 }
 
+/// A transcript's [`Transcript::stamp`]. Windows has no inode on stable
+/// Rust, so there size and mtime alone tell a changed file.
 fn stamp_of(m: &std::fs::Metadata) -> String {
-    let ns = i128::from(m.mtime()) * 1_000_000_000 + i128::from(m.mtime_nsec());
-    format!("{}:{ns}:{}:{}", m.len(), m.dev(), m.ino())
+    let ns = mtime_ns(m);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        format!("{}:{ns}:{}:{}", m.len(), m.dev(), m.ino())
+    }
+    #[cfg(not(unix))]
+    format!("{}:{ns}", m.len())
+}
+
+/// When the file last changed, in nanoseconds since 1970.
+#[cfg(unix)]
+fn mtime_ns(m: &std::fs::Metadata) -> i128 {
+    use std::os::unix::fs::MetadataExt;
+    i128::from(m.mtime()) * 1_000_000_000 + i128::from(m.mtime_nsec())
+}
+
+/// When the file last changed, in nanoseconds since 1970.
+#[cfg(not(unix))]
+fn mtime_ns(m: &std::fs::Metadata) -> i128 {
+    m.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos() as i128)
 }
 
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]

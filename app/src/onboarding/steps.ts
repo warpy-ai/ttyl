@@ -12,6 +12,7 @@
 import type { Bridge } from '../lib/bridge.ts'
 import { agentsReady, toolsReady, type PermissionState, type SetupStatus } from '../lib/setup.ts'
 import { t } from '../lib/i18n/index.ts'
+import { keyLabel } from '../lib/keys.ts'
 
 /** What the pages decide from: the shell's checks and the permissions. */
 export interface SetupState {
@@ -177,31 +178,34 @@ export const PERMISSIONS: readonly PermissionSpec[] = [
   {
     id: 'input-monitoring',
     title: t('Input Monitoring'),
-    why: t('Only for holding Fn to talk. ⌃⌥Space works without it.'),
+    why: t('Only for holding Fn to talk. {key} works without it.', { key: keyLabel('Ctrl+Alt+Space') }),
     optional: true,
     how: 'list',
   },
   {
     id: 'screen-recording',
     title: t('Screen Recording'),
-    why: t('For snapshots: press both ⇧ keys and drag over what a mate should see.'),
+    why: t('For snapshots: press both {shift} keys and drag over what a mate should see.', { shift: keyLabel('Shift') }),
     optional: true,
     how: 'list',
     reopen: true,
   },
 ]
 
+/** The permissions this system has; the shell says which it has nothing to grant for. */
+export const applicable = (s: SetupState): PermissionSpec[] => PERMISSIONS.filter((p) => s.permissions[p.id] !== 'not_applicable')
+
 /** Allowed, or for Notifications, which can't say, its test was sent. */
 export const allowed = (s: SetupState, p: PermissionSpec): boolean =>
   s.permissions[p.id] === 'granted' || (p.how === 'test' && s.tested.has(p.id))
 
 /** The permissions mates need before they can reach you. */
-export const needed = (s: SetupState): PermissionSpec[] => PERMISSIONS.filter((p) => !p.optional && !allowed(s, p))
+export const needed = (s: SetupState): PermissionSpec[] => applicable(s).filter((p) => !p.optional && !allowed(s, p))
 
 /** The This Mac card's one line on permissions. */
 export function permissionSummary(s: SetupState): { text: string; tone: 'ok' | 'dim' } {
-  const n = PERMISSIONS.filter((p) => allowed(s, p)).length
-  const total = PERMISSIONS.length
+  const n = applicable(s).filter((p) => allowed(s, p)).length
+  const total = applicable(s).length
   const [a, b] = needed(s).map((p) => p.title)
   if (n === total) return { text: t('All allowed'), tone: 'ok' }
   if (!a) return { text: t('{n} of {total} allowed', { n, total }), tone: 'ok' }

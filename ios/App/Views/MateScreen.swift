@@ -75,7 +75,9 @@ struct MateScreen: View {
                         Text(verbatim: name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
                     }
                 }
-                Text(statusLine(mate)).font(.system(size: 12.5)).foregroundStyle(statusColor(mate)).lineLimit(1)
+                (Text(statusLine(mate)).foregroundStyle(statusColor(mate))
+                    + Text(verbatim: place(mate)).foregroundStyle(Theme.dim))
+                    .font(.system(size: 12.5)).lineLimit(1)
             }
             Spacer()
             if mate.status == .running {
@@ -138,6 +140,12 @@ struct MateScreen: View {
         .buttonStyle(.plain)
     }
 
+    /// " · ttyl · Claude Code": the mate's workspace and its agent.
+    private func place(_ m: Mate) -> String {
+        ([model.board.workspaces[m.workspace]?.name, model.agents.agent(of: m.model)?.label] as [String?])
+            .compactMap { $0 }.map { " · " + $0 }.joined()
+    }
+
     private func statusLine(_ m: Mate) -> String {
         var parts: [String] = []
         switch m.status {
@@ -169,6 +177,10 @@ struct MateScreen: View {
         let anchor = turn.flatMap { t in
             t.isRunning ? nil : messages.first { $0.role == .mate && $0.createdAt >= t.startedAt }?.id
         }
+        // The first message since you put the phone away, unless every one is.
+        let firstWhileAway = model.briefing.flatMap { b in
+            messages.first?.createdAt ?? .max < b.since ? messages.first { $0.createdAt >= b.since }?.id : nil
+        }
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
@@ -176,6 +188,7 @@ struct MateScreen: View {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                     }
                     ForEach(messages) { msg in
+                        if msg.id == firstWhileAway { AwayDivider() }
                         if msg.id == anchor, let turn { TurnSteps(turn: turn) }
                         MessageRow(message: msg)
                     }
@@ -441,5 +454,23 @@ struct FlowChips: View {
                 Button(o) { onPick(o) }.buttonStyle(ChipStyle())
             }
         }
+    }
+}
+
+/// The line in a conversation where your time away began: what's under it
+/// happened while the phone was put away.
+private struct AwayDivider: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Rectangle().fill(Theme.line).frame(height: 1)
+            Text(t("While you were away").uppercased())
+                .font(.system(size: 11, weight: .semibold)).tracking(0.8)
+                .foregroundStyle(Theme.faint)
+                .fixedSize()
+            Rectangle().fill(Theme.line).frame(height: 1)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }

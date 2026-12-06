@@ -148,13 +148,13 @@ struct HoneycombView: View {
                 switch p.state {
                 case .ask:
                     let reach = r * (1.85 + 0.2 * sin(time * 2 * .pi / 1.6))
-                    glow(&ctx, p.point, r, reach, Theme.ask, 0.82 * p.opacity)
+                    Self.glow(&ctx, p.point, r, reach, Theme.ask, 0.82 * p.opacity)
                 case .error:
-                    glow(&ctx, p.point, r, r * 1.7, Theme.error, 0.75 * p.opacity)
+                    Self.glow(&ctx, p.point, r, r * 1.7, Theme.error, 0.75 * p.opacity)
                 case .reply:
-                    glow(&ctx, p.point, r, r * 1.35, Theme.dim, 0.5 * p.opacity)
+                    Self.glow(&ctx, p.point, r, r * 1.35, Theme.dim, 0.5 * p.opacity)
                 case .working:
-                    arc(&ctx, p.point, r, angle: spin(p, time), Theme.running, 0.8 * p.opacity)
+                    Self.arc(&ctx, p.point, r, angle: spin(p, time), Theme.running, 0.8 * p.opacity)
                 case .settled, .later, .held:
                     break
                 }
@@ -170,7 +170,7 @@ struct HoneycombView: View {
         .accessibilityHidden(true)
     }
 
-    private func glow(_ ctx: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat, _ reach: CGFloat, _ color: Color, _ amp: Double) {
+    static func glow(_ ctx: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat, _ reach: CGFloat, _ color: Color, _ amp: Double) {
         let k = r / reach
         let rect = CGRect(x: c.x - reach, y: c.y - reach, width: reach * 2, height: reach * 2)
         ctx.fill(Path(ellipseIn: rect), with: .radialGradient(
@@ -185,7 +185,7 @@ struct HoneycombView: View {
 
     /// A comet that circles a working mate: a run of short arcs, brightest
     /// at the head, fading over the last third of a turn.
-    private func arc(_ ctx: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat, angle: Double, _ color: Color, _ amp: Double) {
+    static func arc(_ ctx: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat, angle: Double, _ color: Color, _ amp: Double) {
         let segments = 14
         let span = 2 * Double.pi / 3
         for k in 0..<segments {

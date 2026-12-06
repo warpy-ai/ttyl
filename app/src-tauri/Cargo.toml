@@ -22,12 +22,14 @@ ttyl-desk = { path = "../../crates/ttyl-desk" }
 ttyl-setup = { path = "../../crates/ttyl-setup" }
 anyhow = "1"
 futures-util = "0.3"
+getrandom = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = ["tray-icon", "macos-private-api", "image-png"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
 tokio = { version = "1", features = ["full"] }
 whisper-rs = "0.16"
 cpal = "0.18"

@@ -55,6 +55,7 @@ fn main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let nonces = Arc::clone(&app.state::<Arc<artifact_scheme::Nonces>>());
     let builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .initialization_script(crate::language::boot_script())
+        .initialization_script(crate::hotkeys::boot_script())
         // It sees the artifact frames' navigations too.
         .on_navigation(move |url| artifact_scheme::may_navigate(&nonces, url))
         .title("ttyl")
@@ -72,7 +73,15 @@ fn main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         // `y` plus a button's height and keeps them at its bottom, so a
         // button's centre lands at about `y` from the top.
         .traffic_light_position(tauri::LogicalPosition::new(24.0, 22.0));
-    builder.build()
+    // Elsewhere the window draws its own title bar, with minimize, maximize
+    // and close (app/src/views/Window.tsx), and has no menu bar: its keys
+    // are the window's own.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
+    let window = builder.build()?;
+    #[cfg(not(target_os = "macos"))]
+    let _ = window.remove_menu();
+    Ok(window)
 }
 
 /// The primary screen's work area (without the menu bar and Dock), in

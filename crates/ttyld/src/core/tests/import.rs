@@ -833,6 +833,7 @@ async fn an_import_into_an_existing_project_adds_to_it() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn a_load_that_fails_leaves_pending_and_the_next_import_fills_it() {
     let fx = Fx::new();
     let shop = fx.repo("shop");

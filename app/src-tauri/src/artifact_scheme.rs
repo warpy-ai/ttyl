@@ -12,7 +12,6 @@
 //! another load's grants to (docs/ARTIFACTS-PHASE-3.md, "The spike", Mac).
 
 use std::collections::HashMap;
-use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -35,9 +34,7 @@ pub struct Nonces(Mutex<HashMap<String, Instant>>);
 impl Nonces {
     fn issue(&self, now: Instant) -> String {
         let mut bytes = [0u8; 16];
-        std::fs::File::open("/dev/urandom")
-            .and_then(|mut f| f.read_exact(&mut bytes))
-            .expect("reading /dev/urandom");
+        getrandom::fill(&mut bytes).expect("the OS random source");
         let nonce: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
         let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
         all.retain(|_, made| now.duration_since(*made) < UNUSED_FOR);

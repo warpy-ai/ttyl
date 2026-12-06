@@ -27,9 +27,18 @@ fn data_dir_from(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
     if let Some(dir) = var("TTYL_APP_DATA_DIR") {
         return PathBuf::from(dir);
     }
-    let home = var("HOME").map(PathBuf::from).unwrap_or_default();
+    let home = var(ttyl_setup::HOME_VAR)
+        .map(PathBuf::from)
+        .unwrap_or_default();
     if cfg!(target_os = "macos") {
         home.join("Library/Application Support/ttyl")
+    } else if cfg!(windows) {
+        // ttyld's folder (crates/ttyld/src/paths.rs). Its pipe is named for
+        // the `ttyld.sock` path in it.
+        var("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join("AppData").join("Local"))
+            .join("ttyl")
     } else {
         var("XDG_DATA_HOME")
             .map(PathBuf::from)
@@ -46,8 +55,8 @@ pub fn socket_path() -> PathBuf {
 
 /// Whether the app was pointed at a ttyld of its own with `TTYL_SOCKET`, as
 /// a dev copy is. It then uses only that ttyld (never launchd's, never one
-/// it starts or replaces) and leaves the installed app's launch agent and
-/// global hotkeys alone.
+/// it starts or replaces) and leaves the installed app's launch agent,
+/// global hotkeys and single instance alone.
 pub fn own_socket() -> bool {
     std::env::var_os("TTYL_SOCKET").is_some()
 }
@@ -175,10 +184,7 @@ fn open_copy(bytes: &[u8], name: &str, fallback: &str, reveal: bool) -> Result<(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| fallback.to_string());
-    let dir = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default()
-        .join("Downloads");
+    let dir = ttyl_setup::home().join("Downloads");
     let mut path = dir.join(&name);
     let mut n = 1;
     while path.exists() && std::fs::read(&path).ok().as_deref() != Some(bytes) {
@@ -342,7 +348,10 @@ pub async fn open_memory(
 /// older than this app (still running from before an update or a rebuild),
 /// whose missing endpoints would make parts of the app fail.
 async fn ensure_running(client: &Client) {
-    if own_socket() {
+    // Windows has no service for ttyld yet, and ttyl-setup finds and stops
+    // ttyld the Unix way, so the app doesn't start or replace one there. It
+    // uses the ttyld that answers on the pipe.
+    if own_socket() || cfg!(windows) {
         return;
     }
     if client
@@ -643,6 +652,7 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         | StreamEvent::IntegrationRemoved { .. }
         | StreamEvent::Passed { .. } => {}
         StreamEvent::Term { .. } | StreamEvent::TermClosed { .. } => {}
+        StreamEvent::AppAction { action } => crate::hotkeys::dispatch(app, *action),
         StreamEvent::ShowBox { mate_id, .. } => {
             // A mate's `show_box`: beside the others, keyboard stays put.
             windows::tell(
@@ -690,6 +700,8 @@ pub(crate) fn refresh_menu(app: AppHandle) {
         ) {
             let _ = tray.set_menu(Some(menu));
         }
+        // Off a Mac the app menu would land on the window again (windows.rs).
+        #[cfg(target_os = "macos")]
         if let Ok(menu) = crate::menus::app_menu(&app, &archived) {
             let _ = app.set_menu(menu);
         }
@@ -778,14 +790,18 @@ mod tests {
 
     #[test]
     fn data_dir_defaults_to_the_installed_apps_folder() {
-        let dir = data_dir_from(|k| (k == "HOME").then(|| OsString::from("/Users/someone")));
-        if cfg!(target_os = "macos") {
-            assert_eq!(
-                dir,
-                PathBuf::from("/Users/someone/Library/Application Support/ttyl")
-            );
+        let dir = data_dir_from(|k| match k {
+            ttyl_setup::HOME_VAR => Some(OsString::from("/Users/someone")),
+            "LOCALAPPDATA" => Some(OsString::from(r"C:\Users\someone\AppData\Local")),
+            _ => None,
+        });
+        let want = if cfg!(target_os = "macos") {
+            "/Users/someone/Library/Application Support/ttyl"
+        } else if cfg!(windows) {
+            r"C:\Users\someone\AppData\Local\ttyl"
         } else {
-            assert_eq!(dir, PathBuf::from("/Users/someone/.local/share/ttyl"));
-        }
+            "/Users/someone/.local/share/ttyl"
+        };
+        assert_eq!(dir, PathBuf::from(want));
     }
 }

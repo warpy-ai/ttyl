@@ -91,6 +91,9 @@ final class AppModel: ObservableObject {
     @Published var path: [Route] = []
     /// The workspace whose story is open over everything (WorkspaceStory).
     @Published var story: Int?
+    /// The workspace whose roster asked for a new mate: Home's field opens
+    /// on it, then clears this.
+    @Published var starting: Int?
     /// What happened while the phone was away, until dismissed.
     @Published var briefing: Briefing?
     /// The conversation on screen, so its alerts stay quiet.

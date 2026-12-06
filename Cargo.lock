@@ -2045,6 +2045,7 @@ dependencies = [
  "ttyl-api",
  "ttyl-client",
  "ttyl-setup",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

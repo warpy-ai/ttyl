@@ -31,8 +31,8 @@ import {
   type SetupStatus,
 } from '../lib/setup.ts'
 import type { ProfileMode, ProfileView, RemoteView, SendResult } from '../lib/types.ts'
-import { keyIndex, matches } from '../lib/keys.ts'
-import { MARK, PERMISSIONS, STEPS, permissionSummary, type Hero as HeroSpec, type PageProps, type PermissionSpec, type StepId } from '../onboarding/steps.ts'
+import { keyIndex, keyLabel, matches } from '../lib/keys.ts'
+import { MARK, PERMISSIONS, STEPS, applicable, permissionSummary, type Hero as HeroSpec, type PageProps, type PermissionSpec, type StepId } from '../onboarding/steps.ts'
 import { t, tx } from '../lib/i18n/index.ts'
 import { ImportStep } from './Import.tsx'
 import { IntegrationExtras, useIntegrations } from './Integrations.tsx'
@@ -44,6 +44,13 @@ const POLL_MS = 2500
 const WAIT_LIMIT_MS = 120_000
 /** The page Setup is on, so a reopen (Screen Recording needs one) comes back to it. */
 const PAGE_KEY = 'ttyl.setup.page'
+
+declare global {
+  interface Window {
+    /** Set by the Tauri shell on Wayland, where the desktop binds `ttyl app …` instead of ttyl's global keys. */
+    __TTYL_BIND__?: boolean
+  }
+}
 
 const errText = (e: unknown) => String((e as Error).message ?? e)
 const clamp = (page: number) => Math.min(Math.max(page, 0), STEPS.length - 1)
@@ -425,7 +432,7 @@ function Agents({ bridge, state: { status }, refresh, agent, setAgent }: PagePro
         )
       case 'install':
         return (
-          <button className="ob-btn sm grey" title={t('Runs {command} in Terminal', { command: a.install })} disabled={busy(`install:${a.id}`)} onClick={() => run(`install:${a.id}`, `install-agent:${a.id}`)}>
+          <button className="ob-btn sm grey" title={a.install && t('Runs {command} in Terminal', { command: a.install })} disabled={busy(`install:${a.id}`)} onClick={() => run(`install:${a.id}`, `install-agent:${a.id}`)}>
             {again('install') ?? t('Install')}
           </button>
         )
@@ -647,6 +654,7 @@ function Permissions({ bridge, state, recheck, note, close }: PageProps & { clos
   const ref = useRef<HTMLDivElement>(null)
   const cur = PERMISSIONS.find((p) => p.id === granting)
   const curOn = cur && state.permissions[cur.id] === 'granted'
+  const shown = applicable(state)
   // macOS can't report Notifications, so there's nothing to wait for there.
   usePoll(cur !== undefined && cur.how !== 'test' && !curOn, recheck)
   useEffect(() => ref.current?.focus(), [])
@@ -701,13 +709,13 @@ function Permissions({ bridge, state, recheck, note, close }: PageProps & { clos
           </div>
         )}
         <div className="ob-phead">
-          <span>{t('Only the first two matter to get going.')}</span>
+          <span>{shown.some((p) => p.optional) && t('Only the first two matter to get going.')}</span>
           <button className={`btn link${busy('check') ? ' spinning' : ''}`} onClick={() => act('check', recheck)}>
             <RefreshCw size={12} aria-hidden="true" /> {t('Check again')}
           </button>
         </div>
         <ul className="ob-card ob-plist">
-          {PERMISSIONS.map((p) => {
+          {shown.map((p) => {
             const s = state.permissions[p.id] ?? 'unknown'
             const tested = p.how === 'test' && state.tested.has(p.id)
             const refused = p.how === 'prompt' && (s === 'denied' || s === 'restricted')
@@ -755,7 +763,7 @@ function Permissions({ bridge, state, recheck, note, close }: PageProps & { clos
           })}
         </ul>
         {cur?.reopen && curOn && (
-          <p className="ob-reopen">{t('macOS needs ttyl to reopen before it can record the screen. Quit ttyl (⌘Q) and open it again: Setup comes back to this page.')}</p>
+          <p className="ob-reopen">{t('macOS needs ttyl to reopen before it can record the screen. Quit ttyl ({key}) and open it again: Setup comes back to this page.', { key: keyLabel('Mod+Q') })}</p>
         )}
         {error && <div className="manage-error">{error}</div>}
         <div className="ob-pfoot">
@@ -975,7 +983,11 @@ function FirstMate({ bridge, state: { status }, agent, setAgent }: PageProps) {
     return (
       <div className="ob-card first-done">
         <b>{name ? t('{name} is on its way', { name }) : t('Your first mate is on its way')}</b>
-        <p className="dim">{t('Its box is open. Press ⌥Space any time to talk to your mates.')}</p>
+        <p className="dim">
+          {window.__TTYL_BIND__
+            ? tx('Its box is open. To talk to your mates from any app, bind a key to {command} in your desktop’s settings.', { command: <code>ttyl app toggle</code> })
+            : t('Its box is open. Press {key} any time to talk to your mates.', { key: keyLabel('Alt+Space') })}
+        </p>
       </div>
     )
   }

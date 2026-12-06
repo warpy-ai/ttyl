@@ -2,6 +2,10 @@
 //! project with no mate asks one quick call for its team, and each mate it
 //! proposes waits as an offer the owner accepts or declines on its own.
 
+// Most tests here run a /bin/sh script as the quick-call worker, so on
+// Windows, where they are left out, their helpers go unused.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
+
 use std::time::{Duration, Instant};
 
 use super::import::Fx;
@@ -104,6 +108,7 @@ fn refused<T: std::fmt::Debug>(r: Result<T>) -> String {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn a_calls_three_mates_become_three_offers_and_nothing_starts() {
     let fx = fx();
     let shop = shop(&fx);
@@ -164,6 +169,7 @@ async fn a_calls_three_mates_become_three_offers_and_nothing_starts() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn a_project_with_a_mate_or_few_sessions_gets_no_call() {
     let fx = fx();
     answering(&fx, THREE);
@@ -209,6 +215,7 @@ async fn a_project_with_a_mate_or_few_sessions_gets_no_call() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn untitled_sessions_neither_count_nor_reach_the_prompt() {
     let fx = fx();
     answering(&fx, THREE);
@@ -254,6 +261,7 @@ async fn untitled_sessions_neither_count_nor_reach_the_prompt() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn accepting_one_starts_it_with_its_role_and_delivers_nothing() {
     let fx = fx();
     let shop = shop(&fx);
@@ -308,6 +316,7 @@ async fn accepting_one_starts_it_with_its_role_and_delivers_nothing() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn a_started_one_is_final() {
     let fx = fx();
     let shop = shop(&fx);
@@ -343,6 +352,7 @@ async fn a_started_one_is_final() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn an_offer_whose_name_a_mate_took_can_only_be_declined() {
     let fx = fx();
     let shop = shop(&fx);
@@ -369,6 +379,7 @@ async fn an_offer_whose_name_a_mate_took_can_only_be_declined() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn a_declined_one_starts_nothing() {
     let fx = fx();
     let shop = shop(&fx);
@@ -390,6 +401,7 @@ async fn a_declined_one_starts_nothing() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn a_mate_or_offers_that_come_while_the_call_runs_stand() {
     let fx = fx();
     let shop = shop(&fx);
@@ -437,6 +449,7 @@ async fn a_mate_or_offers_that_come_while_the_call_runs_stand() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn a_bad_answer_proposes_nothing_and_the_progress_says_why() {
     let cases = [
         (

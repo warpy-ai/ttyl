@@ -1707,6 +1707,7 @@ async fn reopened_core_keeps_open_mates() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn env_file_and_mcp_config_are_private() {
     use std::os::unix::fs::PermissionsExt;
     let f = fixture();
@@ -2856,7 +2857,7 @@ fn the_old_global_team_moves_into_the_workspace_with_its_repository() {
     std::fs::create_dir_all(profiles.join("pm")).unwrap();
     std::fs::write(
         profiles.join("pm/ttyl.json"),
-        format!("{{\"role\": \"pm\", \"repos\": [\"{}\"]}}", repo.display()),
+        serde_json::json!({"role": "pm", "repos": [repo]}).to_string(),
     )
     .unwrap();
     let db = crate::db::open_memory().unwrap();
@@ -2968,10 +2969,10 @@ async fn a_workspace_gives_its_mates_a_folder_variables_and_context() {
     assert!(spec.add_dirs.contains(&spec.workspace));
     assert_eq!(spec.env, vec![("API_BASE".into(), "http://x".into())]);
     // Values stay in a private file, never in the view.
-    let file = workspaces::env_path(&f.core.cfg.data_dir, 2);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        let file = workspaces::env_path(&f.core.cfg.data_dir, 2);
         assert_eq!(
             std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
             0o600
@@ -3729,7 +3730,7 @@ async fn attachments_reach_the_session_by_path() {
         )
         .unwrap();
     assert_eq!(shot.kind, AttachmentKind::Image);
-    assert!(shot.path.ends_with("/Screen Shot.png"));
+    assert!(Path::new(&shot.path).ends_with("Screen Shot.png"));
     let folder = f._dir.path().join("project");
     std::fs::create_dir_all(&folder).unwrap();
     let mut req = to(&[&m.id], "what's wrong here?");
@@ -5155,8 +5156,16 @@ async fn the_sweep_clears_what_closed_mates_left_and_keeps_unsaved_work() {
         PathBuf::from(&set.repos[1].path),
     );
     // The sweep reports worktrees as git lists them, symlinks resolved: on
-    // macOS the temporary folder's /var is /private/var.
-    let real = |p: &Path| std::fs::canonicalize(p).unwrap().display().to_string();
+    // macOS the temporary folder's /var is /private/var. On Windows git
+    // writes `C:/…`, with no `\\?\`.
+    let real = |p: &Path| {
+        let real = std::fs::canonicalize(p).unwrap().display().to_string();
+        if cfg!(windows) {
+            real.trim_start_matches(r"\\?\").replace('\\', "/")
+        } else {
+            real
+        }
+    };
     let (api_real, web_real) = (real(&api), real(&web));
     f.core.start_branch(&a.id, "ttyl/done").unwrap();
     // api: committed and pushed. web: committed, never pushed, and a file
@@ -5382,9 +5391,13 @@ async fn session_terminals_over_the_socket() {
         .ws(&format!("/v1/terms/{}/io", term.id))
         .await
         .unwrap();
-    ws.send(WsMessage::Text("echo ws-$((6*7)) $TTYL_MATE\n".into()))
-        .await
-        .unwrap();
+    // On Windows the shell is PowerShell, and ConPTY's Enter is `\r`.
+    let line = if cfg!(windows) {
+        "echo \"ws-$((6*7)) $env:TTYL_MATE\"\r"
+    } else {
+        "echo ws-$((6*7)) $TTYL_MATE\n"
+    };
+    ws.send(WsMessage::Text(line.into())).await.unwrap();
     let mut seen = String::new();
     let want = format!("ws-42 {}", mate.id);
     let read = async {
@@ -6078,6 +6091,7 @@ async fn the_artifacts_folder_is_published_when_a_turn_ends() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn the_folder_publishes_its_own_files_in_write_order_and_skips_the_rest() {
     let f = fixture();
     let a = new(&f.core);
@@ -7186,12 +7200,14 @@ async fn a_clear_wraps_the_session_up_then_switches_after_the_answer() {
         prompt.starts_with("Wrap up this session, “fix the login redirect”"),
         "{prompt}"
     );
+    // Windows paths take `\`; the folders are the same either way.
+    let slashed = prompt.replace('\\', "/");
     for folder in [
         "profiles/default/memory/".to_owned(),
         "projects/1/memory/".to_owned(),
         format!("mates/{}/memory/", a.id),
     ] {
-        assert!(prompt.contains(&folder), "{folder} in {prompt}");
+        assert!(slashed.contains(&folder), "{folder} in {prompt}");
     }
 
     // A reply to something else doesn't end it; the one to the prompt does.
@@ -7543,7 +7559,8 @@ async fn a_wrap_up_asks_to_merge_subjects_when_an_index_is_over_its_cap() {
         .unwrap();
     }
     f.core.switch_session(&a.id, None).unwrap();
-    let prompt = events(&mut rx).remove(0).0;
+    // Windows paths take `\`; the folders are the same either way.
+    let prompt = events(&mut rx).remove(0).0.replace('\\', "/");
     assert!(
         prompt.contains("projects/1/CLAUDE.md is over its 4 KB cap: merge related subjects"),
         "{prompt}"
@@ -7612,4 +7629,22 @@ async fn a_mates_browser_call_is_answered_on_its_channel_only() {
             .await,
         None
     );
+}
+
+#[tokio::test]
+async fn ttyl_app_reaches_the_desktop_app_on_the_stream() {
+    use ttyl_api::api::AppAction;
+    let f = fixture();
+    let (_, mut stream) = f.core.subscribe();
+    let (status, _, body) = api_with(&f.core, "POST", "/v1/app/action", r#""talk_toggle""#).await;
+    assert_eq!(status, 204, "{}", String::from_utf8_lossy(&body));
+    let (status, _, _) = api_with(&f.core, "POST", "/v1/app/action", r#""reboot""#).await;
+    assert!(status.is_client_error(), "{status}");
+    let mut relayed = Vec::new();
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::AppAction { action } = ev {
+            relayed.push(action);
+        }
+    }
+    assert_eq!(relayed, [AppAction::TalkToggle]);
 }

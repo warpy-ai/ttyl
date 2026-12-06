@@ -947,7 +947,7 @@ pub(crate) fn known(db: &Connection) -> Vec<u32> {
 /// An existing folder, by absolute path (`~/` is the home folder).
 fn check_dir(raw: &str) -> Result<PathBuf> {
     let p = match raw.strip_prefix("~/") {
-        Some(rest) => std::env::var_os("HOME")
+        Some(rest) => std::env::var_os(ttyl_setup::HOME_VAR)
             .map(|h| PathBuf::from(h).join(rest))
             .ok_or_else(|| CoreError::BadRequest("no home folder to expand ~ in".into()))?,
         None => PathBuf::from(raw),

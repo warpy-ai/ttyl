@@ -1,5 +1,11 @@
-import { expect, test } from 'bun:test'
+import { afterAll, expect, test } from 'bun:test'
 import { claudeCommands, FALLBACK } from './commands-claude.ts'
+import { platform, setPlatformForTests } from './keys.ts'
+
+// A Mac's keys and labels: lib/keys.test.ts covers every platform.
+const desktop = platform
+setPlatformForTests('mac')
+afterAll(() => setPlatformForTests(desktop))
 
 test('falls back to the common commands until a session reports its own', () => {
   expect(claudeCommands([]).map((c) => c.name)).toEqual(['goal', 'compact', 'context'])

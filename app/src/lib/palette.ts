@@ -1,4 +1,4 @@
-// The command palette (⌘K): every app action in one searchable list,
+// The command palette (Mod+K): every app action in one searchable list,
 // from any ttyl window (docs/DESIGN.md, "Command palette"). Slash commands
 // come from the same registry as the input bar's / menu.
 
@@ -73,7 +73,7 @@ export interface PaletteHooks {
   openProject(n: number): void
 }
 
-/** A ⌘K entry that applies to a mate, or to a mate and a project, `when` it says. */
+/** A Mod+K entry that applies to a mate, or to a mate and a project, `when` it says. */
 interface Entry<A extends unknown[]> {
   id: string
   when(...a: A): boolean
@@ -167,7 +167,7 @@ export function paletteActions(
   const out: PaletteAction[] = []
   const mates = [...o.mates].sort((a, b) => a.number - b.number)
   const leads = new Map(o.workspaces.map((n) => [n, leadOf(n, o.picks?.get(n), mates)?.id]))
-  // ⌘1–⌘9 reach the active project's roster (lib/project.ts).
+  // Mod+1–Mod+9 reach the active project's roster (lib/project.ts).
   const keyed = projectRoster(o.active, o.picks?.get(o.active), mates)
   if (o.lastRoute) {
     out.push({ id: 'route-undo', group: 'Mates', label: t('Undo the last route'), hint: o.lastRoute, keys: hint('route-undo'), run: h.undoRoute })
@@ -203,10 +203,10 @@ export function paletteActions(
   if (o.backlog)
     out.push({ id: 'pickup', group: 'Mates', label: t('Pick up from the backlog…'), hint: t('sessions other agents ran here: {n}', { n: o.backlog }), run: h.pickUp })
   o.workspaces.forEach((n, i) => {
-    // ⌥⌘ keys go by position, not by the project's number.
+    // Alt+Mod keys go by position, not by the project's number.
     if (n !== o.active) out.push({ id: `ws:${n}`, group: 'Workspaces', label: t('Switch to workspace {n}', { n }), hint: o.names?.get(n), keys: i < 9 ? hint('project', i) : undefined, run: () => h.switchWorkspace(n) })
   })
-  // The project view, any project by name; ⌘P opens the current one's.
+  // The project view, any project by name; Mod+P opens the current one's.
   for (const n of o.workspaces)
     out.push({ id: `project:${n}`, group: 'Workspaces', label: t('Open {project}', { project: projectName(n, o.names) }), hint: t('its roster, backlog and sessions'), keys: n === o.active ? hint('project-view') : undefined, run: () => h.openProject(n) })
   out.push({ id: 'ws-new', group: 'Workspaces', label: t('New workspace'), run: h.newWorkspace })

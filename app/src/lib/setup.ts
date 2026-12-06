@@ -35,8 +35,8 @@ export interface AgentCheck {
   /** How it's signed in, when the agent says (`claude.ai`, `api_key`). */
   method?: string
   detail?: string
-  /** What Install runs, visibly, in Terminal. */
-  install: string
+  /** What Install runs, visibly, in Terminal; none where ttyl knows no way on this system. */
+  install?: string
   /** What Sign in runs, visibly, in Terminal. */
   login: string
 }
@@ -68,7 +68,8 @@ export interface SetupStatus {
   tailscale: TailscaleCheck
 }
 
-export type PermissionState = 'granted' | 'denied' | 'not_determined' | 'restricted' | 'unknown'
+/** `not_applicable`: nothing to grant on this system (Linux has no such switch), so setup hides it. */
+export type PermissionState = 'granted' | 'denied' | 'not_determined' | 'restricted' | 'unknown' | 'not_applicable'
 
 /**
  * Is everything a mate needs to start in place? The app carries its own

@@ -52,8 +52,12 @@ export function parseModel(model: string | undefined | null): { agent: AgentSpec
   return rest ? { agent, model: rest } : { agent }
 }
 
-/** Folders apps install command-line tools into, beyond PATH. */
-export function searchDirs(home: string): string[] {
+/**
+ * Folders apps install command-line tools into, beyond PATH. Linux adds
+ * mise's shims: Omarchy installs Node, and npm's agents, through mise.
+ * Keep in step with crates/ttyl-setup/src/lib.rs and crates/ttyld/src/agents.rs.
+ */
+export function searchDirs(home: string, platform: string = process.platform): string[] {
   return [
     `${home}/.local/bin`,
     '/opt/homebrew/bin',
@@ -62,5 +66,6 @@ export function searchDirs(home: string): string[] {
     `${home}/.npm-global/bin`,
     `${home}/.opencode/bin`,
     `${home}/.cargo/bin`,
+    ...(platform === 'linux' ? [`${home}/.local/share/mise/shims`] : []),
   ]
 }

@@ -14,6 +14,7 @@ final class Attachments {
     private(set) var files: [PendingFile] = []
     var pickingPhotos = false
     var pickingFiles = false
+    var takingPhoto = false
 
     var isEmpty: Bool { files.isEmpty }
     var full: Bool { files.count >= Self.most }
@@ -38,6 +39,23 @@ final class Attachments {
                 guard let bytes = keep ? data : image?.jpegData(compressionQuality: 0.85) else { throw ComposerError.unreadable }
                 let name = "photo-\(Self.stamp()).\(keep ? ext : "jpg")"
                 update(id) { $0.name = name; $0.thumb = image?.preparingThumbnail(of: CGSize(width: 160, height: 160)) }
+                let saved = try await model.upload(bytes, name: name)
+                update(id) { $0.attachment = saved }
+            } catch {
+                remove(id)
+                model.show(error)
+            }
+        }
+    }
+
+    /// A photo just taken with the camera.
+    func add(_ image: UIImage, via model: AppModel) {
+        let id = UUID()
+        let name = "photo-\(Self.stamp()).jpg"
+        files.append(PendingFile(id: id, name: name, thumb: image.preparingThumbnail(of: CGSize(width: 160, height: 160))))
+        Task {
+            do {
+                guard let bytes = image.jpegData(compressionQuality: 0.85) else { throw ComposerError.unreadable }
                 let saved = try await model.upload(bytes, name: name)
                 update(id) { $0.attachment = saved }
             } catch {
@@ -107,8 +125,8 @@ enum ComposerError: LocalizedError {
 }
 
 extension View {
-    /// The photo library and the Files picker behind `Attachments`'
-    /// `pickingPhotos` and `pickingFiles`. `done` runs when either closes.
+    /// The photo library, the camera and the Files picker behind
+    /// `Attachments`' `pickingPhotos`, `takingPhoto` and `pickingFiles`. `done` runs when either closes.
     func attachPickers(_ files: Attachments, done: @escaping () -> Void = {}) -> some View {
         modifier(AttachPickers(files: files, done: done))
     }
@@ -135,7 +153,14 @@ private struct AttachPickers: ViewModifier {
                 case .failure(let error): model.show(error)
                 }
             }
-            .onChange(of: files.pickingPhotos || files.pickingFiles) { _, picking in
+            .fullScreenCover(isPresented: $files.takingPhoto) {
+                Camera { image in
+                    files.takingPhoto = false
+                    if let image { files.add(image, via: model) }
+                }
+                .ignoresSafeArea()
+            }
+            .onChange(of: files.pickingPhotos || files.pickingFiles || files.takingPhoto) { _, picking in
                 guard !picking else { return }
                 Task {
                     // Once the sheet has gone: focus asked for while it leaves is dropped.
@@ -143,6 +168,35 @@ private struct AttachPickers: ViewModifier {
                     done()
                 }
             }
+    }
+}
+
+/// The system camera, for one photo. `done` gets it, or nil when cancelled.
+struct Camera: UIViewControllerRepresentable {
+    /// False in the Simulator and on a device whose camera is restricted.
+    static var available: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
+    let done: (UIImage?) -> Void
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ picker: UIImagePickerController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(done: done) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let done: (UIImage?) -> Void
+        init(done: @escaping (UIImage?) -> Void) { self.done = done }
+
+        func imagePickerController(_ picker: UIImagePickerController,
+                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            done(info[.originalImage] as? UIImage)
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { done(nil) }
     }
 }
 

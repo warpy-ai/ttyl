@@ -9,6 +9,7 @@ import '@xterm/xterm/css/xterm.css'
 import { onRepaint, paintedScheme } from '../lib/appearance.ts'
 import type { Bridge } from '../lib/bridge.ts'
 import type { TermView } from '../lib/types.ts'
+import { toProgram } from '../lib/keys.ts'
 
 function css(name: string, fallback = ''): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
@@ -68,8 +69,9 @@ export function TerminalView({ bridge, term, visible, focus }: Props) {
     t.loadAddon(fit)
     t.open(el)
     xterm.current = { t, fit }
-    // ⌘ shortcuts belong to the window (⌘1–9, ⌘T…), not the program.
-    t.attachCustomKeyEventHandler((e) => !e.metaKey)
+    // The window's shortcuts (Mod+1–9, Mod+T…) skip the program; off a Mac
+    // it keeps the Ctrl keys a terminal needs (lib/keys.ts, `toProgram`).
+    t.attachCustomKeyEventHandler(toProgram)
     const typed = t.onData((d) => bridge.termWrite(term.id, d))
     const off = bridge.termAttach(term.id, (bytes) => {
       if (bytes) t.write(bytes)
@@ -115,7 +117,7 @@ export function TerminalView({ bridge, term, visible, focus }: Props) {
         x.fit.fit()
       } catch {}
       // The box header's name or role field, or the session switcher, opened
-      // by ⌘K as the box took focus, keeps it.
+      // by Mod+K as the box took focus, keeps it.
       if (focus && !document.activeElement?.matches('.box-header input, .switcher input')) x.t.focus()
     })
   }, [visible, focus])

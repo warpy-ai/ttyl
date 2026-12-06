@@ -10,7 +10,7 @@ import type { AlertPrefs, SpeechEvent, SpeechPrefs, SpeechProvider, VoiceOption 
 
 import type { PermissionState, SetupStatus, TailscaleCheck } from './setup.ts'
 
-/** A digit key with ⌘: a mate in the current project, or a project. */
+/** A digit key with Mod: a mate in the current project, or a project. */
 export type NumberKey = 'mate' | 'project'
 
 export type ManageTab =
@@ -86,6 +86,8 @@ export interface Shell {
   /** A memory folder in Finder: a mate's own, or a project's (`GET /v1/mates/{id}/memory`). */
   openMemory(of: MemoryOf): Promise<void>
   onFocusChange(cb: (focused: boolean) => void): () => void
+  /** The window's own buttons, off a Mac, where it draws its title bar (src-tauri windows.rs). */
+  windowControl(action: 'minimize' | 'maximize' | 'close'): Promise<void>
   /**
    * Files dragged from Finder over the window: `over` while hovering,
    * `drop` with their full paths, `leave` when the drag goes away. The demo
@@ -97,7 +99,7 @@ export interface Shell {
 
   /** Opens an https URL in the default browser (sign-ins, consoles). */
   openUrl(url: string): Promise<void>
-  /** The clipboard's text (⌘⇧V: paste a long text inline). */
+  /** The clipboard's text (Mod+Shift+V: paste a long text inline). */
   pasteText(): Promise<string>
   /** Copies text to the clipboard (a sign-in code). */
   copyText(text: string): Promise<void>
@@ -199,15 +201,15 @@ export interface Bridge extends Shell {
   toggleExpand(id: string): Promise<void>
   /** A box opened or closed its side panel: its tile grows or shrinks to fit. */
   boxPanel(id: string, open: boolean): Promise<void>
-  /** Shows a mate's box with its "Archive this mate?" card (⌘⇧W from the input bar, ⌘K "Archive {name}…"). */
+  /** Shows a mate's box with its "Archive this mate?" card (Mod+Shift+W from the input bar, Mod+K "Archive {name}…"). */
   askArchive(id: string): Promise<void>
   /** The box asked to show its archive card: an ask made before the box listens waits for it. */
   onAskArchive(mateId: string, cb: () => void): () => void
-  /** Shows a mate's box with its session switcher open (⌘K "Switch {name}'s session…"). */
+  /** Shows a mate's box with its session switcher open (Mod+K "Switch {name}'s session…"). */
   askSessions(id: string): Promise<void>
   /** The box asked to open its switcher: an ask made before the box listens waits for it. */
   onAskSessions(mateId: string, cb: () => void): () => void
-  /** Shows a mate's box with its role line open to edit (⌘K "Set …'s role…", the mate menu). */
+  /** Shows a mate's box with its role line open to edit (Mod+K "Set …'s role…", the mate menu). */
   askRole(id: string): Promise<void>
   /** The box asked to edit its role: an ask made before the box listens waits for it. */
   onAskRole(mateId: string, cb: () => void): () => void
@@ -217,7 +219,7 @@ export interface Bridge extends Shell {
   /** A box's session menu or the huddle's run row asks the input bar to pick the mate that gets a session (docs/PROJECTS-PHASE-4.md, 4.7). */
   askReassign(session: SessionView): void
   onAskReassign(cb: (session: SessionView) => void): () => void
-  /** Shows a mate's box with its journal open beside the chat (⌘K, the mate menu). */
+  /** Shows a mate's box with its journal open beside the chat (Mod+K, the mate menu). */
   openJournal(id: string): Promise<void>
   /** The box asked to open its journal: an ask made before the box listens waits for it. */
   onOpenJournal(mateId: string, cb: () => void): () => void
@@ -227,28 +229,28 @@ export interface Bridge extends Shell {
    */
   quote(mateId: string, text: string, note?: string): void
   onQuote(cb: (q: { mateId: string; text: string; note?: string }) => void): () => void
-  /** ⌘K: the input bar with the command palette open. */
+  /** Mod+K: the input bar with the command palette open. */
   palette(): void
   onPalette(cb: () => void): () => void
-  /** ⌘0: the input bar with the inbox open (or closed). */
+  /** Mod+0: the input bar with the inbox open (or closed). */
   inbox(): void
   onInbox(cb: () => void): () => void
-  /** ⌘1–⌘9 (`mate`) or ⌥⌘1–⌥⌘9 (`project`) from anywhere in the window: the input bar acts on it. */
+  /** Mod+1–Mod+9 (`mate`) or Alt+Mod+1–Alt+Mod+9 (`project`) from anywhere in the window: the input bar acts on it. */
   numberKey(which: NumberKey, n: number): void
   onNumberKey(cb: (which: NumberKey, n: number) => void): () => void
   /** Shows a mate's box with this artifact's tab open beside the chat (Manage's Artifacts). */
   openArtifact(mateId: string, a: ArtifactRef): Promise<void>
   /** The box asked to open an artifact: one asked for before the box listens waits for it. */
   onOpenArtifact(mateId: string, cb: (a: ArtifactRef) => void): () => void
-  /** ⌘⇧F: attach this mate above the input bar and hide the other boxes,
+  /** Mod+Shift+F: attach this mate above the input bar and hide the other boxes,
    * or end focus mode. */
   toggleFocus(id: string): Promise<void>
   showHuddle(): Promise<void>
   hideHuddle(): Promise<void>
   focusBar(): Promise<void>
-  /** ⌥⌘A: tile every open box again. */
+  /** Alt+Mod+A: tile every open box again. */
   arrangeBoxes(): Promise<void>
-  /** ⌥⌘M: put every box away; again, with none showing, bring them back. */
+  /** Alt+Mod+M: put every box away; again, with none showing, bring them back. */
   minimizeAll(): Promise<void>
   /** The workspace the window shows. */
   setWorkspace(n: number): void
@@ -258,7 +260,7 @@ export interface Bridge extends Shell {
    * its boxes for when you come back.
    */
   showWorkspace(n: number, roster: string[]): Promise<void>
-  /** ⌘`: focus the next open box. */
+  /** Mod+`: focus the next open box. */
   cycleBoxes(): Promise<void>
   /**
    * Settings, as a sheet over the sessions. `schedule` opens workspace
@@ -269,10 +271,10 @@ export interface Bridge extends Shell {
   /** Setup, as a sheet over the sessions (first run, "Setup…"). */
   showOnboarding(): Promise<void>
   hideOnboarding(): Promise<void>
-  /** The import sheet (⌘K "Import projects…", docs/PROJECTS-PHASE-5.md, 5.5). */
+  /** The import sheet (Mod+K "Import projects…", docs/PROJECTS-PHASE-5.md, 5.5). */
   showImport(): Promise<void>
   hideImport(): Promise<void>
-  /** The project view of project `n`, the current one by default (⌘P, docs/PROJECTS-PHASE-6.md, 6.3). */
+  /** The project view of project `n`, the current one by default (Mod+P, docs/PROJECTS-PHASE-6.md, 6.3). */
   showProject(n?: number): Promise<void>
   hideProject(): Promise<void>
 }

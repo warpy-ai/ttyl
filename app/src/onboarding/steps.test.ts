@@ -36,6 +36,14 @@ test('the permissions line counts what is allowed and names what is still needed
   expect(permissionSummary(state(all, ['notifications']))).toEqual({ text: 'All allowed', tone: 'ok' })
 })
 
+test('on Linux the macOS-only permissions are left out, so only Notifications is asked for', () => {
+  const linux = { terminal: 'not_applicable', microphone: 'not_applicable', 'input-monitoring': 'not_applicable', 'screen-recording': 'not_applicable', notifications: 'unknown' } as const
+  expect(permissionSummary(state(linux))).toEqual({ text: 'None allowed yet', tone: 'dim' })
+  expect(step('mac').done(state(linux))).toBe(false)
+  expect(permissionSummary(state(linux, ['notifications']))).toEqual({ text: 'All allowed', tone: 'ok' })
+  expect(step('mac').done(state(linux, ['notifications']))).toBe(true)
+})
+
 test('only Phone, Your apps and Projects can be skipped, and Setup ends on the first mate', () => {
   expect(STEPS.filter((s) => s.canSkip).map((s) => s.id)).toEqual(['phone', 'apps', 'projects'])
   expect(STEPS.map((s) => s.id).slice(0, 6)).toEqual(['welcome', 'look', 'agents', 'mac', 'phone', 'apps'])

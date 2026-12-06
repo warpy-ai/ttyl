@@ -3,18 +3,13 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Shell } from '../lib/bridge.ts'
-import { chord } from '../lib/keys.ts'
+import { pressOf } from '../lib/keys.ts'
 
 // The box's session switcher (docs/PROJECTS-PHASE-6.md, 6.4), in the whole
 // window against the browser demo, keyboard only. scout (#6) starts with one
 // session; project 1's backlog has three.
 
-const NAMED: Record<string, string> = { Enter: 'Enter', Escape: 'Escape', ArrowUp: 'ArrowUp', ArrowDown: 'ArrowDown', ArrowRight: 'ArrowRight', Tab: 'Tab' }
-function eventFor(k: string): KeyboardEvent {
-  const c = chord(k)
-  const key = c.key ?? c.code!.slice(3).toLowerCase()
-  return new KeyboardEvent('keydown', { key, code: c.code ?? NAMED[c.key!] ?? c.key!, metaKey: c.meta, altKey: c.alt, shiftKey: c.shift, ctrlKey: c.ctrl, bubbles: true, cancelable: true })
-}
+const eventFor = (k: string) => new KeyboardEvent('keydown', { ...pressOf(k), bubbles: true, cancelable: true })
 
 describe('the session switcher', () => {
   let root: Root
@@ -43,7 +38,7 @@ describe('the session switcher', () => {
   const active = () => $('.switcher-row.active .sw-title')?.textContent
   const chip = () => $('.sessions-chip span')?.textContent
   const opened = async () => {
-    if (!$('.switcher')) await press(document.body, '⌘⇧S')
+    if (!$('.switcher')) await press(document.body, 'Mod+Shift+S')
     return field()
   }
   /** The posts made while `run` ran. */
@@ -86,12 +81,12 @@ describe('the session switcher', () => {
 
   test("⌘K's “Switch scout's session…” opens scout's box with the switcher, though the box wasn't open", async () => {
     expect($('.switcher')).toBeNull()
-    await press(document.body, '⌘K')
+    await press(document.body, 'Mod+K')
     const p = $<HTMLInputElement>('.palette-field')!
     const props = Object.entries(p).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
     await act(async () => props.onChange({ target: { value: "switch scout's session" }, currentTarget: p }))
     await settle()
-    await press(p, '⏎')
+    await press(p, 'Enter')
     await settle(200)
     expect($('.switcher')).not.toBeNull()
     expect(document.activeElement).toBe(field())
@@ -116,19 +111,19 @@ describe('the session switcher', () => {
     ])
     // No older session of its own: it starts on the backlog's newest. ⇥ goes round to New session, then scout's.
     expect(active()).toBe('The hub reconnect test fails one run in ten')
-    await press(field(), '⇥')
+    await press(field(), 'Tab')
     expect($$('.switcher-row')[0]!.classList.contains('active')).toBe(true)
-    await press(field(), '⇥')
+    await press(field(), 'Tab')
     expect($('.switcher-row.active')!.classList.contains('current')).toBe(true)
-    await press(field(), '⇧⇥')
-    await press(field(), '⇧⇥')
+    await press(field(), 'Shift+Tab')
+    await press(field(), 'Shift+Tab')
     expect(active()).toBe('The hub reconnect test fails one run in ten')
     await press(field(), '↑')
     expect($('.switcher-row.active')!.classList.contains('current')).toBe(true)
   })
 
   test("the current session can't be resumed again", async () => {
-    expect(await posting(() => press(field(), '⏎'))).toEqual([])
+    expect(await posting(() => press(field(), 'Enter'))).toEqual([])
     expect($('.switcher')).toBeNull()
   })
 
@@ -137,7 +132,7 @@ describe('the session switcher', () => {
     await type('tokenizer')
     expect(rows()).toEqual(['New session', 'Which SQLite tokenizer for recall?'])
     expect(groups()).toEqual(['From the backlog'])
-    const sent = await posting(() => press(field(), '⏎'))
+    const sent = await posting(() => press(field(), 'Enter'))
     expect(sent).toHaveLength(1)
     expect(sent[0]).toMatch(new RegExp(`^POST /v1/sessions/se_\\w+/pickup \\{"mate_id":"${SCOUT}"\\}$`))
     expect($('.switcher')).toBeNull()
@@ -153,13 +148,13 @@ describe('the session switcher', () => {
     // It starts on the session it left.
     expect(active()).toBe('New session')
     expect($('.switcher-row.active')!.classList.contains('current')).toBe(false)
-    const resumed = await posting(() => press(field(), '⏎'))
+    const resumed = await posting(() => press(field(), 'Enter'))
     expect(resumed).toHaveLength(1)
     expect(resumed[0]).toMatch(new RegExp(`^POST /v1/mates/${SCOUT}/sessions/se_\\w+/resume$`))
     await opened()
-    await press(field(), '⇧⇥')
+    await press(field(), 'Shift+Tab')
     expect($$('.switcher-row')[0]!.classList.contains('active')).toBe(true)
-    expect(await posting(() => press(field(), '⏎'))).toEqual([`POST /v1/mates/${SCOUT}/clear`])
+    expect(await posting(() => press(field(), 'Enter'))).toEqual([`POST /v1/mates/${SCOUT}/clear`])
   })
 
   test('→ on one of its sessions asks the input bar who gets it', async () => {
@@ -173,17 +168,17 @@ describe('the session switcher', () => {
   // research (#1) has two saved sessions besides its current one, and a
   // Terminal tab its box opens on.
   test("⌘K's “Switch research's session…” starts on the session it left, as ⌘⇧S does", async () => {
-    await press(document.body, '⌘K')
+    await press(document.body, 'Mod+K')
     const p = $<HTMLInputElement>('.palette-field')!
     const props = Object.entries(p).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
     await act(async () => props.onChange({ target: { value: 'switch research' }, currentTarget: p }))
     await settle()
-    await press(p, '⏎')
+    await press(p, 'Enter')
     await settle(200)
     expect(rows().slice(0, 4)).toEqual(['New session', 'is the 2.11 tray bug fixed upstream? *', 'Tray menu on double click', 'Pricing page headline'])
     expect(active()).toBe('Tray menu on double click')
     await press(field(), 'Esc')
-    await press(document.body, '⌘⇧S')
+    await press(document.body, 'Mod+Shift+S')
     expect(active()).toBe('Tray menu on double click')
     await press(field(), 'Esc')
   })
@@ -191,11 +186,11 @@ describe('the session switcher', () => {
   test('a pickup made on the Terminal tab shows the Stream, with the pickup in it', async () => {
     const tab = () => $('.box.focused .session-switch > .icon-btn')?.getAttribute('aria-label')?.split(':')[0]
     if ($('.switcher')) await press(field(), 'Esc')
-    if (tab() === 'Stream') await press(document.body, '⌃⇥')
+    if (tab() === 'Stream') await press(document.body, 'Ctrl+Tab')
     expect(tab()).toBe('Terminal')
     await opened()
     await type('dark mode')
-    await press(field(), '⏎')
+    await press(field(), 'Enter')
     await settle(200)
     expect(tab()).toBe('Stream')
     expect($$('.msg').some((m) => m.textContent?.includes('Picked up “Dark mode for the settings window” from the backlog'))).toBe(true)

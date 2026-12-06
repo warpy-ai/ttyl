@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
-use ttyl_setup::{Auth, Check, Env, State};
+use ttyl_setup::{Auth, Check, Env, Packages, State};
 
 use crate::daemon::{data_dir, Daemon};
 use crate::platform::{self, run_in_terminal, Open};
@@ -128,6 +128,12 @@ pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
             let quoted = format!("'{}'", claude.display().to_string().replace('\'', "'\\''"));
             run_in_terminal(&ttyl_setup::SIGN_IN_COMMAND.replacen("claude", &quoted, 1))
         }
+        // Linux: the distro's package, or Tailscale's own script.
+        "tailscale:install" if env.packages != Packages::Homebrew => {
+            let cmd = ttyl_setup::tailscale_install(env.packages, false)
+                .ok_or("Install Tailscale with your system's package manager")?;
+            run_in_terminal(&cmd)
+        }
         "tailscale:install" => {
             // Homebrew's cask runs Tailscale's own signed installer, visibly in
             // Terminal (it asks for the Mac's password). Without Homebrew the
@@ -157,9 +163,16 @@ pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
                 let a = ttyl_setup::coding_agent(id).ok_or("unknown agent")?;
                 let cmd = ttyl_setup::agent_install_command(
                     a,
+                    env.packages,
                     env.find("brew").is_some(),
-                    env.find("npm").is_some(),
-                );
+                    ttyl_setup::Npm::find(&env),
+                )
+                .ok_or_else(|| {
+                    format!(
+                        "Install {} as {} describes for this system",
+                        a.label, a.maker
+                    )
+                })?;
                 run_in_terminal(&cmd)
             } else if let Some(id) = other.strip_prefix("login:") {
                 let a = ttyl_setup::coding_agent(id).ok_or("unknown agent")?;
@@ -170,7 +183,8 @@ pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
                 run_in_terminal(&a.login.replacen(a.command, &quoted, 1))
             } else if let Some(tool) = other.strip_prefix("install:") {
                 let brew = env.find("brew").is_some();
-                let cmd = ttyl_setup::install_command(tool, brew).ok_or("unknown tool")?;
+                let cmd = ttyl_setup::install_command(tool, env.packages, brew)
+                    .ok_or_else(|| format!("Install {tool} with your system's package manager"))?;
                 run_in_terminal(&cmd)
             } else if let Some(profile) = other.strip_prefix("key-file:") {
                 open_key_file(&app, profile).await
@@ -219,7 +233,8 @@ async fn open_key_file(app: &AppHandle, profile: &str) -> Result<(), String> {
 
 // ---- permissions ----------------------------------------------------------
 
-/// `granted`, `denied`, `not_determined`, `restricted` or `unknown`.
+/// `granted`, `denied`, `not_determined`, `restricted`, `unknown`, or
+/// `not_applicable` where the system has nothing to grant (setup hides it).
 #[tauri::command]
 pub async fn permission_status(id: String) -> String {
     tauri::async_runtime::spawn_blocking(move || status_of(&id))
@@ -501,19 +516,39 @@ mod mac {
     }
 }
 
+/// These are macOS's privacy switches. Linux has none of them: the
+/// microphone, keys and screen need no grant, and a terminal opens without
+/// asking.
 #[cfg(not(target_os = "macos"))]
 mod mac {
     pub fn microphone() -> &'static str {
-        "unknown"
+        "not_applicable"
     }
     pub fn input_monitoring(_ask: bool) -> &'static str {
-        "unknown"
+        "not_applicable"
     }
     pub fn screen_recording(_ask: bool) -> &'static str {
-        "unknown"
+        "not_applicable"
     }
     pub fn start_terminal() {}
     pub fn automate_terminal(_ask: bool) -> &'static str {
-        "unknown"
+        "not_applicable"
+    }
+}
+
+#[cfg(all(test, not(target_os = "macos")))]
+mod tests {
+    #[test]
+    fn only_macos_has_privacy_switches_to_grant() {
+        for id in [
+            "microphone",
+            "input-monitoring",
+            "screen-recording",
+            "terminal",
+        ] {
+            assert_eq!(super::status_of(id), "not_applicable", "{id}");
+        }
+        // A test notification is still how setup checks Notifications.
+        assert_eq!(super::status_of("notifications"), "unknown");
     }
 }

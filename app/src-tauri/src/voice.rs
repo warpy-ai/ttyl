@@ -465,6 +465,11 @@ impl Voice {
         self.state.lock().unwrap().mode.unwrap_or(Mode::Off)
     }
 
+    /// A push-to-talk hold is recording.
+    pub fn holding(&self) -> bool {
+        self.state.lock().unwrap().held.is_some()
+    }
+
     /// Your custom words, read from disk the first time.
     pub fn custom_words(&self) -> Vec<String> {
         let mut v = self.vocab.lock().unwrap();

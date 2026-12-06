@@ -87,6 +87,38 @@ A versão curta: [[⌥Space]] pra trazer a janela e digitar, `@nome` ou [[⌘1]]
 | [[⌥⌘V]] | Liga ou desliga o microfone aberto. |
 | [[Esc]] | Cancela durante a janela de envio. |
 
+## Linux no Wayland {#linux-on-wayland}
+
+Desktops Wayland como Hyprland e GNOME não deixam um app pegar teclas dos outros apps, então o ttyl não consegue registrar as teclas globais dele lá. Ligue teclas a estes comandos no seu desktop. Eles chegam no app aberto pelo ttyld, então o app precisa estar aberto.
+
+| Comando | Faz |
+| --- | --- |
+| `ttyl app toggle` | O que o [[⌥Space]] faz: a janela com a barra de entrada pronta, ou guarda ela quando já está no teclado. |
+| `ttyl app talk start` | Segurar para falar: começa a gravar. |
+| `ttyl app talk stop` | Para de gravar e manda. |
+| `ttyl app talk toggle` | Começa, ou para e manda: pra um desktop que não roda um comando quando você solta a tecla. |
+| `ttyl app open-mic` | O que o [[⌥⌘V]] faz: liga ou desliga o microfone aberto. |
+
+### Hyprland e Omarchy {#hyprland-and-omarchy}
+
+Ponha estas linhas no `~/.config/hypr/hyprland.conf` (no Omarchy, `~/.config/hypr/bindings.conf`):
+
+```ini
+bind = ALT, SPACE, exec, ttyl app toggle
+bind = CTRL ALT, SPACE, exec, ttyl app talk start
+bindr = CTRL ALT, SPACE, exec, ttyl app talk stop
+```
+
+O `bind` roda quando você aperta e o `bindr` quando solta, então segurar Ctrl+Alt+Espaço grava e soltar manda. Se o Hyprland não achar o `ttyl`, escreva o caminho completo.
+
+### GNOME {#gnome}
+
+1. Abra Configurações → Teclado → Ver e personalizar atalhos → Atalhos personalizados.
+2. Adicione um atalho com o comando `ttyl app toggle` e aperte Alt+Espaço. O GNOME usa Alt+Espaço pro menu da janela, então substitua esse ou escolha outra tecla.
+3. Adicione outro com o comando `ttyl app talk toggle` e aperte Ctrl+Alt+Espaço.
+
+Os atalhos personalizados do GNOME só rodam quando você aperta a tecla, então lá o segurar para falar vira liga e desliga: aperte uma vez pra falar e de novo pra mandar.
+
 ## Mouse {#mouse}
 
 | Entrada | Faz |
