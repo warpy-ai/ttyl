@@ -213,8 +213,8 @@ pub enum ChannelFrame {
     },
     /// The running turn, live: its first frame has no entries or draft,
     /// `entries` add steps, `updates` change earlier ones by id, `draft`
-    /// replaces the text being written (null clears it), `done` ends the
-    /// turn. Never resolves an approval.
+    /// replaces the text being written (null clears it), `plan` replaces
+    /// the turn's plan, `done` ends the turn. Never resolves an approval.
     Activity {
         req: u64,
         turn: String,
@@ -229,6 +229,9 @@ pub enum ChannelFrame {
             skip_serializing_if = "Option::is_none"
         )]
         draft: Option<Option<crate::api::TurnDraft>>,
+        /// Absent: unchanged.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plan: Option<Vec<crate::api::PlanItem>>,
         #[serde(default)]
         done: bool,
     },
@@ -828,6 +831,30 @@ mod tests {
         };
         assert_eq!(entries[0].kind, crate::api::SubagentEntryKind::Thinking);
         assert_eq!(draft.unwrap().unwrap().text, "Hel");
+    }
+
+    #[test]
+    fn activity_frames_carry_a_plan_only_when_it_changed() {
+        let parse = |v| serde_json::from_value::<ChannelFrame>(v).unwrap();
+        let ChannelFrame::Activity { plan, .. } =
+            parse(json!({"type": "activity", "req": 1, "turn": "m1"}))
+        else {
+            panic!("not an activity frame")
+        };
+        assert_eq!(plan, None);
+        let ChannelFrame::Activity { plan, .. } = parse(json!({
+            "type": "activity", "req": 2, "turn": "m1",
+            "plan": [{"text": "Fix the parser", "state": "done"}]
+        })) else {
+            panic!("not an activity frame")
+        };
+        assert_eq!(
+            plan,
+            Some(vec![crate::api::PlanItem {
+                text: "Fix the parser".into(),
+                state: crate::api::PlanState::Done,
+            }])
+        );
     }
 
     #[test]

@@ -2181,8 +2181,8 @@ pub enum StreamEvent {
     },
     /// A mate's turn moved on: `entries` are its new steps, `updates` what
     /// changed about earlier ones, `draft` the text being written now
-    /// (absent when it didn't change, null when it cleared), `ended_at` set
-    /// when the turn ended.
+    /// (absent when it didn't change, null when it cleared), `plan` the
+    /// whole plan when it changed, `ended_at` set when the turn ended.
     Turn {
         mate_id: String,
         turn: String,
@@ -2197,6 +2197,8 @@ pub enum StreamEvent {
         /// while it only grows.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         draft_append: Option<DraftAppend>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plan: Option<Vec<PlanItem>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ended_at: Option<i64>,
     },
@@ -2575,8 +2577,28 @@ pub struct TurnView {
     pub entries: Vec<SubagentEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft: Option<TurnDraft>,
+    /// The plan the agent keeps for the turn, as it last sent it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plan: Vec<PlanItem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<i64>,
+}
+
+/// One item of an agent's plan: a Claude todo, a Codex plan step, an ACP
+/// plan entry. No two items of a plan share a text, so a client keys its
+/// rows by text and a replaced plan keeps them stable.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanItem {
+    pub text: String,
+    pub state: PlanState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanState {
+    Todo,
+    Running,
+    Done,
 }
 
 /// The text or thinking being written right now.
@@ -3603,5 +3625,49 @@ mod agent_tests {
         let json = serde_json::to_value(&m).unwrap();
         assert_eq!(json["id"], serde_json::Value::Null);
         assert!(json.get("speed").is_none() && json.get("intelligence").is_none());
+    }
+}
+
+#[cfg(test)]
+mod turn_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_turn_with_a_plan_round_trips() {
+        let turn = TurnView {
+            turn: "m_1".into(),
+            started_at: 1,
+            entries: Vec::new(),
+            draft: None,
+            plan: vec![
+                PlanItem {
+                    text: "Fix the parser".into(),
+                    state: PlanState::Running,
+                },
+                PlanItem {
+                    text: "Run the suite".into(),
+                    state: PlanState::Todo,
+                },
+            ],
+            ended_at: None,
+        };
+        let wire = serde_json::to_value(&turn).unwrap();
+        assert_eq!(
+            wire["plan"],
+            json!([
+                {"text": "Fix the parser", "state": "running"},
+                {"text": "Run the suite", "state": "todo"}
+            ])
+        );
+        assert_eq!(serde_json::from_value::<TurnView>(wire).unwrap(), turn);
+    }
+
+    #[test]
+    fn a_turn_without_a_plan_leaves_it_out() {
+        let turn: TurnView =
+            serde_json::from_value(json!({"turn": "m_1", "started_at": 1})).unwrap();
+        assert!(turn.plan.is_empty());
+        assert!(serde_json::to_value(&turn).unwrap().get("plan").is_none());
     }
 }

@@ -654,6 +654,8 @@ export type StreamEvent =
       draft?: TurnDraft | null
       /** Words added to the end of the draft at `rev - 1`; skipped by a draft at any other rev. */
       draft_append?: { rev: number; text: string }
+      /** The whole plan, when it changed. */
+      plan?: PlanItem[]
       ended_at?: number | null
     }
   /** First frame on the stream: protocol, and where event numbering stands. */
@@ -1119,8 +1121,19 @@ export interface TurnView {
   started_at: number
   entries: SubagentEntry[]
   draft?: TurnDraft | null
+  /** The plan the agent keeps for the turn, as it last sent it. */
+  plan?: PlanItem[]
   /** Set once the turn ended. */
   ended_at?: number | null
+}
+
+/**
+ * One item of an agent's plan: a Claude todo, a Codex plan step, an ACP plan
+ * entry. No two items of a plan share a text, so rows key by text.
+ */
+export interface PlanItem {
+  text: string
+  state: 'todo' | 'running' | 'done'
 }
 
 /** `GET /v1/mates/:id/subagents`: a subagent and its transcript. */

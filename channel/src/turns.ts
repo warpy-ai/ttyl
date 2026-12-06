@@ -132,6 +132,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
   const sink: LiveSink = {
     step: (...e) => live.step(...e),
     draft: (d) => live.draft(d),
+    plan: (items) => live.plan(items),
     toolStart: (id, line) => live.toolStart(id, line),
     toolEnd: (id) => live.toolEnd(id),
     // Not gated: ttyld never takes a search note as an answer to an approval.

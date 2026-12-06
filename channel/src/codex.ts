@@ -4,7 +4,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { chunkedDraft, type LiveSink } from './activity.ts'
+import { chunkedDraft, planItems, type LiveSink } from './activity.ts'
 import type { QuickAsk } from './ask.ts'
 import { codexItemLine, record } from './journal.ts'
 import type { McpServer } from './mcp-config.ts'
@@ -250,6 +250,10 @@ export function createCodex(o: CodexOptions): Backend {
   }
   o.rpc.on('item/reasoning/summaryTextDelta', thinking)
   o.rpc.on('item/reasoning/textDelta', thinking)
+  // Its plan, whole, each time it changes (TurnPlanUpdatedNotification).
+  o.rpc.on('turn/plan/updated', (p: any) => {
+    if (ours(p)) live.plan?.(planItems(p?.plan, 'step'))
+  })
   // Each tool as it starts.
   o.rpc.on('item/started', (p: any) => {
     if (p?.item?.type === 'fileChange' && typeof p.item.id === 'string') changes.set(p.item.id, codexChangePaths(p.item))
