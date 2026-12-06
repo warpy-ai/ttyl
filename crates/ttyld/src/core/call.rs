@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use base64::Engine as _;
@@ -30,6 +31,9 @@ pub(crate) const FRAME_KEEP_MS: i64 = 24 * 3_600_000;
 
 #[derive(Default)]
 pub(super) struct Calls(Mutex<HashMap<u32, Room>>);
+
+/// Numbers mates' marks, so two drawn in the same millisecond keep apart.
+static MARK_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Default)]
 struct Room {
@@ -313,7 +317,11 @@ impl Core {
         })?;
         let names = self.call_names();
         let mark = |shape: CallShape| CallMark {
-            id: format!("{mate_id}-{}", now_ms()),
+            id: format!(
+                "{mate_id}-{}-{}",
+                now_ms(),
+                MARK_SEQ.fetch_add(1, Ordering::Relaxed)
+            ),
             by: Some(mate_id.to_owned()),
             shape,
         };

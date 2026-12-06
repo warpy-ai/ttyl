@@ -156,3 +156,28 @@ async fn the_transcript_is_saved_with_the_board_and_the_board_outlives_the_call(
     assert_eq!(again.marks.len(), 1);
     assert!(again.saved.is_none());
 }
+
+#[tokio::test]
+async fn marks_a_mate_draws_at_once_keep_their_own_ids() {
+    let f = fixture();
+    let eng = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &eng.id);
+    f.core.start_call(1).unwrap();
+    for _ in 0..20 {
+        let note = CallAction::Note {
+            at: CallPt { x: 0.5, y: 0.5 },
+            text: "same ms".into(),
+            title: None,
+        };
+        act(&f, &eng.id, conn, note);
+    }
+    let ids: std::collections::HashSet<_> = f
+        .core
+        .get_call(1)
+        .unwrap()
+        .marks
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(ids.len(), 20);
+}
