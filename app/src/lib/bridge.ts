@@ -216,10 +216,14 @@ export interface Bridge extends Shell {
   askRole(id: string): Promise<void>
   /** The box asked to edit its role: an ask made before the box listens waits for it. */
   onAskRole(mateId: string, cb: () => void): () => void
-  /** Shows a mate's box with this view in its panel (Mod+K "Show terminal", "Open Neovim"…). */
-  askView(id: string, view: PaneView): Promise<void>
+  /**
+   * Shows a mate's box with this view in its panel (Mod+K "Show terminal",
+   * "Open Neovim"…). `keep` leaves the keyboard where it is, as `/view` in
+   * the input bar does: a terminal it shows doesn't take it.
+   */
+  askView(id: string, view: PaneView, opts?: { keep?: boolean }): Promise<void>
   /** The box asked to show a view: an ask made before the box listens waits for it. */
-  onAskView(mateId: string, cb: (view: PaneView) => void): () => void
+  onAskView(mateId: string, cb: (view: PaneView, keep: boolean) => void): () => void
   /** Mod+B: open the Inbox column on the window's left, or close it. */
   toggleInboxColumn(): Promise<void>
   /** A route chip in a box asks the input bar to undo or reassign that route (docs/PROJECTS-PHASE-4.md, 4.5). */

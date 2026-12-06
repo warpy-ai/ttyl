@@ -182,6 +182,20 @@ describe("⌘K's panel views (“Show terminal”, “Open Neovim”…)", () =>
     await stage.bridge.askView('m2', 'stream')
     expect(got).toEqual(['terminal', 'nvim'])
   })
+
+  test('/view keeps the keyboard where it is: the box shows the view without taking focus', async () => {
+    const stage = createStage(shell, () => [mate('m1', 1), mate('m2', 1)])
+    await stage.bridge.openBox('m2')
+    const got: [string, boolean][] = []
+    stage.bridge.onAskView('m1', (v, keep) => got.push([v, keep]))
+    await stage.bridge.askView('m1', 'terminal', { keep: true })
+    expect(got).toEqual([['terminal', true]])
+    expect(stage.get().focused).toBe('m2')
+    expect(stage.get().open.has('m1')).toBe(true)
+    await stage.bridge.askView('m1', 'stream')
+    expect(got).toEqual([['terminal', true], ['stream', false]])
+    expect(stage.get().focused).toBe('m1')
+  })
 })
 
 describe('"Schedule…" opens the workspace\'s routine form', () => {

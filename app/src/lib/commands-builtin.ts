@@ -1,6 +1,7 @@
 // The slash commands ttyl ships with (docs/DESIGN.md, "Slash commands").
 
 import { agentOf, agentView, modelLabel, offeredAgents, say } from './agents.ts'
+import type { PaneView } from './bridge.ts'
 import { registerSource, type ArgSuggestion, type SlashCommand } from './commands.ts'
 import type { PermissionMode } from './types.ts'
 import { t, tn } from './i18n/index.ts'
@@ -257,6 +258,42 @@ const clear: SlashCommand = {
   },
 }
 
+const VIEWS = new Map<string, PaneView>([
+  ['stream', 'stream'],
+  ['term', 'terminal'],
+  ['terminal', 'terminal'],
+  ['nvim', 'nvim'],
+  ['neovim', 'nvim'],
+])
+
+/** `/view stream | term | nvim`: the panel view it names, or null. */
+export function parseView(args: string): PaneView | null {
+  return VIEWS.get(args.trim().toLowerCase()) ?? null
+}
+
+/** `/view`: the same switch as the box header's menu, with the keyboard left in the input bar. */
+const view: SlashCommand = {
+  name: 'view',
+  description: t("Show the addressed mate's stream, terminal or Neovim in its box"),
+  usage: 'stream | term | nvim',
+  source: 'builtin',
+  complete(args) {
+    const out: ArgSuggestion[] = [
+      { value: 'stream', label: 'stream', hint: t('its replies') },
+      { value: 'term', label: 'term', hint: t('its terminal, or a new one') },
+      { value: 'nvim', label: 'nvim', hint: t('Neovim on its folder') },
+    ]
+    return out.filter((o) => o.value.startsWith(args.trim().toLowerCase()))
+  },
+  async run(args, ctx) {
+    const ids = ctx.targets.filter((id) => ctx.state.mates.some((m) => m.id === id))
+    if (ids.length !== 1) return { error: t('Address one mate first (@name or {mod}number), then /view stream, term or nvim.', { mod: keyLabel('Mod+') }) }
+    const pane = parseView(args)
+    if (!pane) return { error: args.trim() ? t('/view {view}? Try stream, term or nvim.', { view: args.trim() }) : t('Which view? /view stream, term or nvim') }
+    await ctx.bridge.askView(ids[0]!, pane, { keep: true })
+  },
+}
+
 /** Of these mates, the ones with a turn to stop. */
 export function runningOf(ids: string[], mates: { id: string; status: string }[]): string[] {
   return ids.filter((id) => {
@@ -265,4 +302,4 @@ export function runningOf(ids: string[], mates: { id: string; status: string }[]
   })
 }
 
-registerSource('builtin', () => [workspace, model, helper, branch, rename, clear, stop, settings])
+registerSource('builtin', () => [workspace, model, helper, branch, rename, clear, view, stop, settings])
