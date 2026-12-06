@@ -1489,10 +1489,8 @@ pub struct RoutineView {
     /// The mate it runs in, started in `profile` when it isn't open.
     pub mate: String,
     pub profile: String,
-    /// The workspace that mate is in (the coding team's triage); any
-    /// workspace when unset.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub workspace: Option<u32>,
+    /// The workspace that mate is in.
+    pub workspace: u32,
     /// Five-field cron in local time, or `@daily` and friends.
     pub schedule: String,
     pub prompt: String,
@@ -1509,8 +1507,7 @@ pub struct CreateRoutine {
     pub mate: String,
     #[serde(default)]
     pub profile: Option<String>,
-    #[serde(default)]
-    pub workspace: Option<u32>,
+    pub workspace: u32,
     pub schedule: String,
     pub prompt: String,
     #[serde(default)]
@@ -1523,6 +1520,8 @@ pub struct PatchRoutine {
     pub mate: Option<String>,
     #[serde(default)]
     pub profile: Option<String>,
+    #[serde(default)]
+    pub workspace: Option<u32>,
     #[serde(default)]
     pub schedule: Option<String>,
     #[serde(default)]

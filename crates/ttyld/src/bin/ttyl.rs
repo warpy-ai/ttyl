@@ -427,6 +427,9 @@ enum RoutineCmd {
         prompt: Vec<String>,
         #[arg(long)]
         profile: Option<String>,
+        /// The workspace (its number) whose mate runs it.
+        #[arg(long)]
+        workspace: u32,
     },
     Rm {
         id: String,
@@ -1165,6 +1168,7 @@ async fn main() -> anyhow::Result<()> {
                     schedule,
                     prompt,
                     profile,
+                    workspace,
                 } => Some(
                     client
                         .post(
@@ -1175,7 +1179,7 @@ async fn main() -> anyhow::Result<()> {
                                 schedule,
                                 prompt: prompt.join(" "),
                                 enabled: None,
-                                workspace: None,
+                                workspace,
                             },
                         )
                         .await?,

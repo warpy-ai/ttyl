@@ -405,7 +405,7 @@ impl Core {
             return;
         }
         for (r, t) in routines {
-            let own = self.prs_of_named(&r.mate, &t.repo);
+            let own = self.prs_of_named(&r.mate, r.workspace, &t.repo);
             let events: Vec<GhEvent> = found
                 .iter()
                 .filter(|(repo, e)| {
@@ -424,15 +424,11 @@ impl Core {
         }
     }
 
-    /// Open pull requests in `repo` that the open mate named `name` linked.
-    fn prs_of_named(&self, name: &str, repo: &str) -> Vec<u64> {
+    /// Open pull requests in `repo` that the open mate named `name` in
+    /// `workspace` linked.
+    fn prs_of_named(&self, name: &str, workspace: u32, repo: &str) -> Vec<u64> {
         let inner = self.lock();
-        let Some(id) = inner
-            .live
-            .values()
-            .find(|l| !l.closing && l.rec.name.as_deref() == Some(name))
-            .map(|l| l.rec.id.clone())
-        else {
+        let Some(id) = by_name(&inner, name, Some(workspace)).map(|l| l.rec.id.clone()) else {
             return Vec::new();
         };
         Self::prs_of(&inner, &id)

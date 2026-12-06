@@ -76,39 +76,45 @@ fn load(db: &Connection, id: &str) -> Result<RoutineView> {
 }
 
 impl Core {
-    /// A mate went from `old` to `new`: the routines that would have reached
-    /// it follow, so the next run lands in the same conversation instead of
-    /// starting a new mate under the old name. Those pinned to its workspace
-    /// always; unpinned ones only when no other open mate still has `old`.
+    /// A mate went from `old` to `new`: the routines in its workspace follow,
+    /// so the next run lands in the same conversation instead of starting a
+    /// new mate under the old name.
     pub(super) fn routines_follow_rename(
         &self,
         inner: &Inner,
-        id: &str,
         old: &str,
         new: &str,
         workspace: u32,
     ) {
-        let shared = inner
-            .live
-            .values()
-            .any(|l| !l.closing && l.rec.id != id && l.rec.name.as_deref() == Some(old));
+        self.routines_follow(inner, (old, workspace), (new, workspace));
+    }
+
+    /// A mate named `name` moved from workspace `from` to `to`: its routines
+    /// go with it, or their next run would start a new mate in the old one.
+    pub(super) fn routines_follow_move(&self, inner: &Inner, name: &str, from: u32, to: u32) {
+        self.routines_follow(inner, (name, from), (name, to));
+    }
+
+    fn routines_follow(&self, inner: &Inner, (old, from): (&str, u32), (new, to): (&str, u32)) {
         let ids: Vec<String> = inner
             .db
-            .prepare(
-                "SELECT id FROM routines
-                 WHERE mate = ?1 AND (workspace = ?2 OR (workspace IS NULL AND ?3 = 0))",
-            )
+            .prepare("SELECT id FROM routines WHERE mate = ?1 AND workspace = ?2")
             .and_then(|mut st| {
-                st.query_map(params![old, workspace, shared], |r| r.get(0))?
+                st.query_map(params![old, from], |r| r.get(0))?
                     .collect::<rusqlite::Result<_>>()
             })
             .unwrap_or_default();
         for rid in ids {
             let _ = inner.db.execute(
-                "UPDATE routines SET mate = ?2 WHERE id = ?1",
-                params![rid, new],
+                "UPDATE routines SET mate = ?2, workspace = ?3 WHERE id = ?1",
+                params![rid, new, to],
             );
-            Self::audit(inner, "routine_rename", None, &format!("{rid} → {new}"));
+            let what = if from == to {
+                ("routine_rename", format!("{rid} → {new}"))
+            } else {
+                ("routine_workspace", format!("{rid} → {to}"))
+            };
+            Self::audit(inner, what.0, None, &what.1);
             if let Ok(routine) = load(&inner.db, &rid) {
                 self.emit(StreamEvent::Routine { routine });
             }
@@ -116,11 +122,17 @@ impl Core {
     }
 
     pub fn routines(&self) -> Result<Vec<RoutineView>> {
+        self.routines_in(None)
+    }
+
+    pub fn routines_in(&self, workspace: Option<u32>) -> Result<Vec<RoutineView>> {
         let inner = self.lock();
         let mut stmt = inner.db.prepare(&format!(
-            "SELECT {COLUMNS} FROM routines ORDER BY mate, created_at"
+            "SELECT {COLUMNS} FROM routines
+             WHERE (?1 IS NULL OR workspace = ?1)
+             ORDER BY mate, created_at"
         ))?;
-        let rows = stmt.query_map([], row_to_routine)?;
+        let rows = stmt.query_map([workspace], row_to_routine)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -151,9 +163,7 @@ impl Core {
     pub fn create_routine(&self, req: CreateRoutine) -> Result<RoutineView> {
         let profile = req.profile.unwrap_or_else(|| "default".into());
         let (mate, sched) = self.check_routine(&req.mate, &profile, &req.schedule, &req.prompt)?;
-        if let Some(n) = req.workspace {
-            workspaces::check_n(n)?;
-        }
+        workspaces::check_n(req.workspace)?;
         let enabled = req.enabled.unwrap_or(true);
         let now = now_ms();
         let id = new_id("r");
@@ -192,20 +202,23 @@ impl Core {
         let cur = load(&self.lock().db, id)?;
         let mate = req.mate.unwrap_or(cur.mate);
         let profile = req.profile.unwrap_or(cur.profile);
+        let workspace = req.workspace.unwrap_or(cur.workspace);
         let schedule = req.schedule.unwrap_or(cur.schedule);
         let prompt = req.prompt.unwrap_or(cur.prompt);
         let enabled = req.enabled.unwrap_or(cur.enabled);
         let (mate, sched) = self.check_routine(&mate, &profile, &schedule, &prompt)?;
+        workspaces::check_n(workspace)?;
         let next = enabled.then(|| next_run(&sched, now_ms())).flatten();
         let inner = self.lock();
         inner.db.execute(
-            "UPDATE routines SET mate = ?2, profile = ?3, schedule = ?4, prompt = ?5,
-                                 enabled = ?6, next_run_at = ?7
+            "UPDATE routines SET mate = ?2, profile = ?3, workspace = ?4, schedule = ?5,
+                                 prompt = ?6, enabled = ?7, next_run_at = ?8
              WHERE id = ?1",
             params![
                 id,
                 mate,
                 profile,
+                workspace,
                 sched.to_string(),
                 prompt.trim(),
                 enabled,
@@ -316,14 +329,14 @@ impl Core {
         }
         let existing = {
             let inner = self.lock();
-            by_name(&inner, &r.mate, r.workspace).map(|l| l.rec.id.clone())
+            by_name(&inner, &r.mate, Some(r.workspace)).map(|l| l.rec.id.clone())
         };
         let id = match existing {
             Some(id) => id,
             None => match self.create(CreateMate {
                 profile: Some(r.profile.clone()),
                 name: Some(r.mate.clone()),
-                workspace: r.workspace,
+                workspace: Some(r.workspace),
                 ..Default::default()
             }) {
                 Ok(v) => v.id,

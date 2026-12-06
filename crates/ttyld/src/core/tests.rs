@@ -1239,6 +1239,35 @@ async fn renaming_keeps_number_history_and_routines() {
 }
 
 #[tokio::test]
+async fn moving_a_mate_takes_its_routines_along() {
+    let f = fixture();
+    let a = new(&f.core);
+    let patch = |p: ttyl_api::api::PatchMate| f.core.patch(&a.id, p).unwrap();
+    patch(ttyl_api::api::PatchMate {
+        name: Some("brief".into()),
+        ..Default::default()
+    });
+    let mine = routine(&f.core, "brief", "@daily");
+    // Another workspace's mate of the same name keeps its own.
+    let theirs = routine_in(&f.core, 2, "brief", "@daily");
+    patch(ttyl_api::api::PatchMate {
+        workspace: Some(3),
+        ..Default::default()
+    });
+    let ws = |id: &str| {
+        f.core
+            .routines()
+            .unwrap()
+            .into_iter()
+            .find(|x| x.id == id)
+            .unwrap()
+            .workspace
+    };
+    assert_eq!(ws(&mine.id), 3);
+    assert_eq!(ws(&theirs.id), 2);
+}
+
+#[tokio::test]
 async fn suggest_name_only_once() {
     let f = fixture();
     let a = new(&f.core);
@@ -1904,13 +1933,22 @@ async fn reopen_drops_a_name_that_was_taken() {
 // ---- routines -------------------------------------------------------------
 
 fn routine(core: &Core, mate: &str, schedule: &str) -> ttyl_api::api::RoutineView {
+    routine_in(core, 1, mate, schedule)
+}
+
+fn routine_in(
+    core: &Core,
+    workspace: u32,
+    mate: &str,
+    schedule: &str,
+) -> ttyl_api::api::RoutineView {
     core.create_routine(ttyl_api::api::CreateRoutine {
         mate: mate.into(),
         profile: None,
         schedule: schedule.into(),
         prompt: "Summarise my inbox".into(),
         enabled: None,
-        workspace: None,
+        workspace,
     })
     .unwrap()
 }
@@ -1928,7 +1966,7 @@ fn set_next(core: &Core, id: &str, at: i64) {
 #[test]
 fn routines_are_validated() {
     let f = fixture();
-    let bad = |mate: &str, profile: Option<&str>, schedule: &str, prompt: &str| {
+    let bad = |mate: &str, profile: Option<&str>, workspace: u32, schedule: &str, prompt: &str| {
         f.core
             .create_routine(ttyl_api::api::CreateRoutine {
                 mate: mate.into(),
@@ -1936,24 +1974,28 @@ fn routines_are_validated() {
                 schedule: schedule.into(),
                 prompt: prompt.into(),
                 enabled: None,
-                workspace: None,
+                workspace,
             })
             .unwrap_err()
     };
     assert!(matches!(
-        bad("brief", None, "0 8 * *", "x"),
+        bad("brief", None, 1, "0 8 * *", "x"),
         CoreError::BadRequest(_)
     ));
     assert!(matches!(
-        bad("9lives", None, "@daily", "x"),
+        bad("9lives", None, 1, "@daily", "x"),
         CoreError::BadRequest(_)
     ));
     assert!(matches!(
-        bad("brief", None, "@daily", "  "),
+        bad("brief", None, 1, "@daily", "  "),
         CoreError::BadRequest(_)
     ));
     assert!(matches!(
-        bad("brief", Some("nope"), "@daily", "x"),
+        bad("brief", Some("nope"), 1, "@daily", "x"),
+        CoreError::NotFound(_)
+    ));
+    assert!(matches!(
+        bad("brief", None, 0, "@daily", "x"),
         CoreError::NotFound(_)
     ));
     let r = routine(&f.core, "Morning-Brief", "0 8 * * 1-5");
@@ -2058,6 +2100,247 @@ fn deleting_a_routine_is_published() {
         f.core.delete_routine(&r.id),
         Err(CoreError::NotFound(_))
     ));
+}
+
+#[test]
+fn routine_cross_workspace_name_collision_and_rename() {
+    let f = fixture();
+    let m1 = f
+        .core
+        .create(CreateMate {
+            name: Some("reviewer".into()),
+            workspace: Some(1),
+            ..Default::default()
+        })
+        .unwrap();
+    let m2 = f
+        .core
+        .create(CreateMate {
+            name: Some("reviewer".into()),
+            workspace: Some(2),
+            ..Default::default()
+        })
+        .unwrap();
+    let (_c1, mut rx1) = connect(&f.core, &m1.id);
+    let (_c2, mut rx2) = connect(&f.core, &m2.id);
+
+    let r1 = routine_in(&f.core, 1, "reviewer", "@daily");
+    let r2 = routine_in(&f.core, 2, "reviewer", "@daily");
+
+    // Firing workspace 2's routine hits only workspace 2's @reviewer.
+    let ran = f.core.run_routine(&r2.id).unwrap();
+    assert_eq!(ran.last_result.as_deref(), Some("sent"));
+    assert!(events(&mut rx1).is_empty());
+    let ev2 = events(&mut rx2);
+    assert_eq!(ev2.len(), 1);
+    assert_eq!(ev2[0].1.kind, EventKind::Routine);
+
+    // Renaming workspace 2's @reviewer carries workspace 2's routine along
+    // even though workspace 1 still has an open mate named `reviewer`, and
+    // leaves workspace 1's routine untouched.
+    f.core
+        .patch(
+            &m2.id,
+            ttyl_api::api::PatchMate {
+                name: Some("auditor".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let all = f.core.routines().unwrap();
+    assert_eq!(all.iter().find(|r| r.id == r1.id).unwrap().mate, "reviewer");
+    assert_eq!(all.iter().find(|r| r.id == r2.id).unwrap().mate, "auditor");
+}
+
+#[test]
+fn routine_restarts_archived_mate_in_its_workspace() {
+    let f = fixture();
+    let r = f
+        .core
+        .create_routine(ttyl_api::api::CreateRoutine {
+            mate: "brief".into(),
+            profile: Some("code".into()),
+            workspace: 2,
+            schedule: "@daily".into(),
+            prompt: "Morning check".into(),
+            enabled: None,
+        })
+        .unwrap();
+
+    // First run starts @brief in workspace 2 with the routine's profile.
+    let ran = f.core.run_routine(&r.id).unwrap();
+    assert_eq!(ran.last_result.as_deref(), Some("sent"));
+    let first = f
+        .core
+        .list()
+        .into_iter()
+        .find(|m| m.name.as_deref() == Some("brief"))
+        .unwrap();
+    assert_eq!(first.workspace, 2);
+    assert_eq!(first.profile, "code");
+
+    // Archive it; the routine stays and starts a fresh mate on the next run.
+    f.core.archive(&first.id).unwrap();
+    assert!(f.core.list().is_empty());
+
+    let ran2 = f.core.run_routine(&r.id).unwrap();
+    assert_eq!(ran2.last_result.as_deref(), Some("sent"));
+    let second = f
+        .core
+        .list()
+        .into_iter()
+        .find(|m| m.name.as_deref() == Some("brief"))
+        .unwrap();
+    assert_ne!(second.id, first.id);
+    assert_eq!(second.workspace, 2);
+    assert_eq!(second.profile, "code");
+    let msgs = f.core.messages(&second.id, None, 10).unwrap();
+    assert_eq!(msgs.len(), 1);
+    assert_eq!(msgs[0].routine.as_deref(), Some(r.id.as_str()));
+}
+
+#[tokio::test]
+async fn routines_api_requires_workspace_filters_and_patches() {
+    use axum::body::{to_bytes, Body};
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt as _;
+
+    let f = fixture();
+    let app = crate::api::router(f.core.clone());
+
+    // POST without `workspace` returns 400.
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/routines")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"mate":"brief","schedule":"@daily","prompt":"Check"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    // Create routines in workspaces 1 and 2.
+    let r1 = routine_in(&f.core, 1, "alpha", "@daily");
+    let r2 = routine_in(&f.core, 2, "beta", "@daily");
+
+    // GET /v1/routines returns both; ?workspace=2 returns only workspace 2's.
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/routines?workspace=2")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let list: Vec<ttyl_api::api::RoutineView> = serde_json::from_slice(&body).unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].id, r2.id);
+    assert_eq!(list[0].workspace, 2);
+
+    // PATCH /v1/routines/{id} can move a routine to another workspace.
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!("/v1/routines/{}", r2.id))
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"workspace":3}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let patched: ttyl_api::api::RoutineView = serde_json::from_slice(&body).unwrap();
+    assert_eq!(patched.workspace, 3);
+    assert_eq!(f.core.routines_in(Some(2)).unwrap().len(), 0);
+    assert_eq!(f.core.routines_in(Some(3)).unwrap().len(), 1);
+    assert_eq!(f.core.routines_in(Some(1)).unwrap()[0].id, r1.id);
+}
+
+#[test]
+fn migrate_unscoped_routines_assigns_workspace_and_rebuilds_not_null() {
+    let conn = crate::db::open_memory().unwrap();
+    // Simulate a pre-migration database where routines.workspace is nullable.
+    conn.execute_batch(
+        "DROP TABLE routines;
+         CREATE TABLE routines (
+             id            TEXT PRIMARY KEY,
+             mate          TEXT NOT NULL,
+             profile       TEXT NOT NULL,
+             schedule      TEXT NOT NULL,
+             prompt        TEXT NOT NULL,
+             enabled       INTEGER NOT NULL DEFAULT 1,
+             created_at    INTEGER NOT NULL,
+             next_run_at   INTEGER,
+             last_run_at   INTEGER,
+             last_result   TEXT,
+             workspace     INTEGER
+         );",
+    )
+    .unwrap();
+    // Two open mates named `reviewer`: #2 in ws 3, #5 in ws 4 -> ws 3 wins.
+    conn.execute(
+        "INSERT INTO mates (id, number, name, profile, slot, secret, created_at, workspace)
+         VALUES ('c2', 2, 'reviewer', 'default', 0, 's', 0, 3),
+                ('c5', 5, 'reviewer', 'default', 1, 's', 0, 4)",
+        [],
+    )
+    .unwrap();
+    // Archived mate #1 named `old` in ws 2 -> ignored, falls back to ws 1.
+    conn.execute(
+        "INSERT INTO mates (id, number, name, profile, slot, secret, created_at, closed_at, workspace)
+         VALUES ('c1', 1, 'old', 'default', 2, 's', 0, 100, 2)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO routines (id, mate, profile, schedule, prompt, enabled, created_at, workspace)
+         VALUES ('r_rev', 'reviewer', 'default', '@daily', 'Review', 1, 1, NULL),
+                ('r_old', 'old', 'default', '@daily', 'Old', 1, 2, NULL),
+                ('r_none', 'nobody', 'default', '@daily', 'None', 1, 3, NULL),
+                ('r_pin', 'pm', 'pm', '@daily', 'Triage', 0, 4, 5)",
+        [],
+    )
+    .unwrap();
+
+    crate::db::migrate_routines_workspace(&conn).unwrap();
+
+    let ws_of = |id: &str| -> u32 {
+        conn.query_row("SELECT workspace FROM routines WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(ws_of("r_rev"), 3);
+    assert_eq!(ws_of("r_old"), 1);
+    assert_eq!(ws_of("r_none"), 1);
+    assert_eq!(ws_of("r_pin"), 5);
+
+    // Table now enforces NOT NULL on workspace.
+    assert!(conn
+        .execute(
+            "INSERT INTO routines (id, mate, profile, workspace, schedule, prompt, enabled, created_at)
+             VALUES ('r_bad', 'x', 'default', NULL, '@daily', 'p', 1, 5)",
+            [],
+        )
+        .is_err());
+
+    // Running the migration again is a no-op.
+    crate::db::migrate_routines_workspace(&conn).unwrap();
+    assert_eq!(ws_of("r_rev"), 3);
+    assert_eq!(ws_of("r_pin"), 5);
 }
 
 // ---- profiles -------------------------------------------------------------
@@ -2702,7 +2985,7 @@ async fn team_setup_gives_each_mate_its_own_worktree() {
     assert!(!f.core.workspace(1).unwrap().team);
     let triage = f.core.routines().unwrap();
     assert_eq!(triage.len(), 1);
-    assert_eq!(triage[0].workspace, Some(2));
+    assert_eq!(triage[0].workspace, 2);
     assert!(!triage[0].enabled, "triage starts paused");
     // Setting up again changes nothing that exists.
     f.core.setup_team(2).unwrap();
@@ -2873,8 +3156,8 @@ fn the_old_global_team_moves_into_the_workspace_with_its_repository() {
     )
     .unwrap();
     db.execute(
-        "INSERT INTO routines (id, mate, profile, schedule, prompt, enabled, created_at)
-         VALUES ('r1', 'pm', 'pm', '0 9 * * 1-5', 'Triage', 0, 0)",
+        "INSERT INTO routines (id, mate, profile, workspace, schedule, prompt, enabled, created_at)
+         VALUES ('r1', 'pm', 'pm', 1, '0 9 * * 1-5', 'Triage', 0, 0)",
         [],
     )
     .unwrap();
@@ -2903,7 +3186,7 @@ fn the_old_global_team_moves_into_the_workspace_with_its_repository() {
         core.workspace_sessions(4, None, 10).unwrap(),
         core.mate_sessions("c_pm").unwrap()
     );
-    assert_eq!(core.routines().unwrap()[0].workspace, Some(4));
+    assert_eq!(core.routines().unwrap()[0].workspace, 4);
     assert_eq!(core.team(4).unwrap().routine_id.as_deref(), Some("r1"));
     let cfg = std::fs::read_to_string(profiles.join("pm/ttyl.json")).unwrap();
     assert!(!cfg.contains("repos"), "{cfg}");

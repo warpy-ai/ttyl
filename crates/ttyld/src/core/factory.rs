@@ -208,7 +208,7 @@ pub(super) fn migrate_global_team(db: &Connection, profiles_dir: &Path) {
             let _ = db.execute("UPDATE workspaces SET team = 1 WHERE n = ?1", [n]);
             let _ = db.execute(
                 "UPDATE routines SET workspace = ?1
-                 WHERE mate = 'pm' AND profile = 'pm' AND workspace IS NULL",
+                 WHERE mate = 'pm' AND profile = 'pm'",
                 [n],
             );
             // The team's open mates move in, unless the name is taken there.
@@ -231,7 +231,7 @@ pub(super) fn migrate_global_team(db: &Connection, profiles_dir: &Path) {
         }
         None => {
             let _ = db.execute(
-                "DELETE FROM routines WHERE mate = 'pm' AND profile = 'pm' AND workspace IS NULL",
+                "DELETE FROM routines WHERE mate = 'pm' AND profile = 'pm'",
                 [],
             );
             tracing::warn!(
@@ -1337,12 +1337,12 @@ impl Core {
         let has_triage = self
             .routines()?
             .iter()
-            .any(|r| r.mate == "pm" && r.profile == "pm" && r.workspace == Some(n));
+            .any(|r| r.mate == "pm" && r.profile == "pm" && r.workspace == n);
         if !has_triage {
             self.create_routine(CreateRoutine {
                 mate: "pm".into(),
                 profile: Some("pm".into()),
-                workspace: Some(n),
+                workspace: n,
                 schedule: TRIAGE_SCHEDULE.into(),
                 prompt: triage_prompt(&self.team_issues(n)),
                 enabled: Some(false),
@@ -1387,7 +1387,7 @@ impl Core {
         let triage: Vec<String> = self
             .routines()?
             .into_iter()
-            .filter(|r| r.mate == "pm" && r.profile == "pm" && r.workspace == Some(n))
+            .filter(|r| r.mate == "pm" && r.profile == "pm" && r.workspace == n)
             .map(|r| r.id)
             .collect();
         for id in triage {
@@ -1447,7 +1447,7 @@ impl Core {
         let triage = self.routines()?.into_iter().find(|r| {
             r.mate == "pm"
                 && r.profile == "pm"
-                && r.workspace == Some(n)
+                && r.workspace == n
                 && r.prompt == triage_prompt(&old)
         });
         if let Some(r) = triage {
@@ -1515,7 +1515,7 @@ impl Core {
         let routine_id = self
             .routines()?
             .into_iter()
-            .find(|r| r.mate == "pm" && r.profile == "pm" && r.workspace == Some(n))
+            .find(|r| r.mate == "pm" && r.profile == "pm" && r.workspace == n)
             .map(|r| r.id);
         Ok(FactoryView {
             workspace: n,
