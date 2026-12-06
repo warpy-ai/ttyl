@@ -3,7 +3,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { ManageTab } from '../lib/bridge.ts'
-import { SettingsNav, searchTabs } from './Manage.tsx'
+import { pressOf } from '../lib/keys.ts'
+import { SettingsNav, closesSettings, searchTabs } from './Manage.tsx'
 
 beforeAll(() => {
   GlobalRegistrator.register()
@@ -58,5 +59,25 @@ describe('the settings sidebar', () => {
     expect(searchTabs('language')).toEqual(['general'])
     expect(searchTabs('  ')).toHaveLength(12)
     expect(searchTabs('zzz')).toEqual([])
+  })
+})
+
+describe('closing settings from the keyboard', () => {
+  const press = (k: string, on: HTMLElement) => {
+    let ev!: KeyboardEvent
+    on.addEventListener('keydown', (e) => (ev = e as KeyboardEvent), { once: true })
+    on.dispatchEvent(new KeyboardEvent('keydown', { ...pressOf(k), bubbles: true }))
+    return ev
+  }
+
+  test('Mod+W closes it even while a field has the keyboard; Esc there does not', () => {
+    const field = document.createElement('input')
+    const plain = document.createElement('div')
+    document.body.append(field, plain)
+    expect(closesSettings(press('Mod+W', field))).toBe(true)
+    expect(closesSettings(press('Esc', field))).toBe(false)
+    expect(closesSettings(press('Esc', plain))).toBe(true)
+    field.remove()
+    plain.remove()
   })
 })

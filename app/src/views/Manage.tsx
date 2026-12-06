@@ -210,6 +210,12 @@ export function SettingsNav({ tab, setTab, connected }: { tab: ManageTab; setTab
   )
 }
 
+/** Mod+W closes settings from anywhere; Esc only outside a field, where it edits. */
+export function closesSettings(e: KeyboardEvent): boolean {
+  if (matches(e, 'settings-close')) return true
+  return matches(e, 'manage-close') && !(e.target as HTMLElement | null)?.closest?.('input, textarea, select')
+}
+
 export function Manage({
   bridge,
   tab,
@@ -238,7 +244,7 @@ export function Manage({
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((matches(e, 'manage-close') || matches(e, 'settings-close')) && !(e.target as HTMLElement).closest('input, textarea, select')) bridge.hideManage()
+      if (closesSettings(e)) bridge.hideManage()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
