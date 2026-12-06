@@ -14,19 +14,6 @@ import { t } from '../lib/i18n/index.ts'
 /** The longest prompt ttyld keeps (docs/ROUTINES.md). */
 const PROMPT_MAX = 4000
 
-/** Every open mate, kept current. */
-function useMates(bridge: Bridge): MateView[] {
-  const [mates, setMates] = useState<MateView[]>([])
-  useEffect(() => {
-    const load = () => void bridge.api<MateView[]>('GET', '/v1/mates').then(setMates, () => {})
-    load()
-    return bridge.onEvent((ev) => {
-      if (ev.type === 'mate' || ev.type === 'mate_closed') load()
-    })
-  }, [bridge])
-  return mates
-}
-
 /** The time on screen, a tick every 30 s, for "next in 5 min". */
 function useNow(): number {
   const [now, setNow] = useState(Date.now())
@@ -96,10 +83,9 @@ function RoutineRows({ bridge, items, onEdit, onChange }: { bridge: Bridge; item
 }
 
 /** Settings → Routines: every workspace's routines, grouped by workspace. */
-export function RoutinesOverview({ bridge, onChange }: { bridge: Bridge; onChange(): void }) {
+export function RoutinesOverview({ bridge, mates, workspace, onChange }: { bridge: Bridge; mates: MateView[]; workspace: number; onChange(): void }) {
   const loaded = useRoutines(bridge)
   const items = loaded ?? []
-  const mates = useMates(bridge)
   const [workspaces, setWorkspaces] = useState<WorkspaceView[]>([])
   const [editing, setEditing] = useState<RoutineView | 'new' | null>(null)
   useEffect(() => {
@@ -108,7 +94,7 @@ export function RoutinesOverview({ bridge, onChange }: { bridge: Bridge; onChang
   const groups = byWorkspace(items, mates)
 
   if (editing) {
-    const ws = editing === 'new' ? (groups[0]?.[0] ?? 1) : routineWorkspace(editing, mates)
+    const ws = editing === 'new' ? workspace : routineWorkspace(editing, mates)
     return (
       <RoutineForm
         className="manage-body"

@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react'
 import type { Bridge, ManageTab } from '../lib/bridge.ts'
-import type { ProfileMode, ProfileView } from '../lib/types.ts'
+import type { MateView, ProfileMode, ProfileView } from '../lib/types.ts'
 import { RoutinesOverview } from './Routines.tsx'
 import { AppsTab } from './Apps.tsx'
 import { About } from './About.tsx'
@@ -58,6 +58,8 @@ export function Manage({
   tab,
   setTab,
   workspace = 1,
+  active = workspace,
+  mates = [],
   schedule = null,
   setWorkspace = () => {},
 }: {
@@ -66,6 +68,10 @@ export function Manage({
   setTab(t: ManageTab): void
   /** The workspace the Workspaces tab shows. */
   workspace?: number
+  /** The workspace on screen: where a new routine from the overview goes. */
+  active?: number
+  /** Open mates, live (`useDaemon`). */
+  mates?: MateView[]
   /** "Schedule…" from a mate's menu: open that workspace's routine form for it. */
   schedule?: { mate: string; at: number } | null
   setWorkspace?(n: number): void
@@ -102,7 +108,7 @@ export function Manage({
         ) : tab === 'skills' ? (
           <SkillsTab bridge={bridge} />
         ) : tab === 'routines' ? (
-          <RoutinesOverview bridge={bridge} onChange={() => setProfilesVersion((v) => v + 1)} />
+          <RoutinesOverview bridge={bridge} mates={mates} workspace={active} onChange={() => setProfilesVersion((v) => v + 1)} />
         ) : tab === 'artifacts' ? (
           <ArtifactsTab bridge={bridge} />
         ) : tab === 'profiles' ? (
