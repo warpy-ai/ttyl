@@ -177,7 +177,7 @@ export function Call({ bridge, mates, workspace, name, mode = 'call', style }: P
   const surface = share?.getVideoTracks()[0]?.getSettings().displaySurface
   const sharing = surface === 'window' ? t('a window') : surface === 'browser' ? t('a browser tab') : t('your screen')
   useFeedFrames(bridge, workspace, 'screen', share, SCREEN_WIDTH, setRoom, sharing)
-  const stopShare = () => (setShare(null), setStage('grid'))
+  const stopShare = () => (setShare(null), setStage((s) => (s === 'screen' ? 'grid' : s)))
 
   // Your camera, on your seat and sent to the mates like the screen, until you turn it off or the call ends.
   useEffect(() => {
@@ -191,16 +191,44 @@ export function Call({ bridge, mates, workspace, name, mode = 'call', style }: P
     }
   }, [cam])
   useFeedFrames(bridge, workspace, 'camera', cam, CAMERA_WIDTH, setRoom)
+
+  // The OS asks before it hands over the camera or the screen. A stream it
+  // hands over after you left is stopped there, and one ask at a time runs.
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => void (mounted.current = false)
+  }, [])
+  const asking = useRef(new Set<'camera' | 'screen'>())
+  const ask = (what: 'camera' | 'screen', get: () => Promise<MediaStream>, take: (s: MediaStream) => void, fail: (e: Error) => void) => {
+    if (asking.current.has(what)) return
+    asking.current.add(what)
+    get().then(
+      (s) => {
+        asking.current.delete(what)
+        if (mounted.current) take(s)
+        else s.getTracks().forEach((t) => t.stop())
+      },
+      (e: Error) => {
+        asking.current.delete(what)
+        if (mounted.current) fail(e)
+      },
+    )
+  }
   const toggleCam = () => {
     if (cam) return setCam(null)
-    navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 } }, audio: false }).then(setCam, (e: Error) => setError(e.name === 'NotAllowedError' ? t('ttyl may not use the camera. Allow it in System Settings, Privacy & Security, Camera.') : e.message))
+    ask('camera', () => navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 } }, audio: false }), setCam, (e) =>
+      setError(e.name === 'NotAllowedError' ? t('ttyl may not use the camera. Allow it in System Settings, Privacy & Security, Camera.') : e.message),
+    )
   }
+  // While you share, the button stops it, whatever is on the stage.
   const pickScreen = () => {
-    if (stage === 'screen') return stopShare()
-    if (share) return setStage('screen')
-    navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }).then(
+    if (share) return stopShare()
+    ask(
+      'screen',
+      () => navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }),
       (s) => (setShare(s), setStage('screen')),
-      (e: Error) => e.name !== 'NotAllowedError' && e.name !== 'AbortError' && setError(e.message),
+      (e) => e.name !== 'NotAllowedError' && e.name !== 'AbortError' && setError(e.message),
     )
   }
   const pickBoard = () => setStage((s) => (s === 'whiteboard' ? 'grid' : 'whiteboard'))
@@ -221,6 +249,12 @@ export function Call({ bridge, mates, workspace, name, mode = 'call', style }: P
         <header className="call-head">
           <span className="mono call-mode-tag">@{mode}</span>
           <span className="dim call-sub">{tn(mates.length, '{name} · you and {n} mate', '{name} · you and {n} mates', { name })}</span>
+          {share && stage !== 'screen' && (
+            <button type="button" className="call-sharing" title={t('Your screen')} onClick={() => setStage('screen')}>
+              <span className="call-screen-dot" aria-hidden />
+              {t('You are sharing {what}.', { what: sharing })}
+            </button>
+          )}
           <span className="dim call-stage-label">{stage === 'whiteboard' ? t('Whiteboard') : stage === 'screen' ? t('Your screen') : t('Everyone')}</span>
           <Elapsed since={since} />
         </header>
@@ -299,7 +333,7 @@ export function Call({ bridge, mates, workspace, name, mode = 'call', style }: P
                 </button>
               )}
               {canShare() && (
-                <button type="button" className={`call-ctl${stage === 'screen' ? ' pressed' : ''}`} aria-label={stage === 'screen' ? t('Stop sharing') : t('Share screen')} title={stage === 'screen' ? t('Stop sharing') : t('Share screen')} aria-pressed={stage === 'screen'} onClick={pickScreen}>
+                <button type="button" className={`call-ctl${share ? ' pressed' : ''}`} aria-label={share ? t('Stop sharing') : t('Share screen')} title={share ? t('Stop sharing') : t('Share screen')} aria-pressed={!!share} onClick={pickScreen}>
                   <svg viewBox="0 0 24 24" aria-hidden>
                     <rect x="3" y="4" width="18" height="12" rx="2" />
                     <path d="M8 20h8M12 13V8M9.5 10.5L12 8l2.5 2.5" />

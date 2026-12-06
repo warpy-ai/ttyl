@@ -2497,6 +2497,8 @@ body { background: var(--window-bg); }
 .call-head .mono { font-size: 14px; font-weight: 500; }
 .call-sub { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .call-stage-label { margin-left: auto; white-space: nowrap; }
+.call-sharing { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--fill); color: var(--text); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.call-sharing + .call-stage-label { margin-left: 0; }
 .call-time { font-size: 12px; white-space: nowrap; }
 .call-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 6px 6px; }
 .call-seats { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-wrap: wrap; gap: 6px; }

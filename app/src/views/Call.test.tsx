@@ -302,3 +302,68 @@ describe('who has the wave', () => {
     expect(waving()).toEqual([])
   })
 })
+
+describe('your camera and screen', () => {
+  type Track = { stopped: boolean; stop(): void; addEventListener(): void; removeEventListener(): void; getSettings(): { displaySurface: string } }
+  const stream = () => {
+    const track: Track = { stopped: false, stop: () => void (track.stopped = true), addEventListener() {}, removeEventListener() {}, getSettings: () => ({ displaySurface: 'monitor' }) }
+    // A MediaStream to the page's video elements, with this one fake track.
+    return Object.assign(Object.create(MediaStream.prototype), { track, getTracks: () => [track], getVideoTracks: () => [track] }) as MediaStream & { track: Track }
+  }
+  /** The OS's camera prompt and screen picker, each answered when the test says. */
+  function fakeDevices() {
+    const asks = { camera: [] as ((s: MediaStream) => void)[], screen: [] as ((s: MediaStream) => void)[] }
+    const wait = (into: ((s: MediaStream) => void)[]) => () => new Promise<MediaStream>((done) => into.push(done))
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: wait(asks.camera), getDisplayMedia: wait(asks.screen) } })
+    const answer = async (what: keyof typeof asks) => {
+      const s = stream()
+      await act(async () => asks[what].shift()!(s))
+      return s
+    }
+    return { asks, answer }
+  }
+  afterEach(() => void delete (navigator as { mediaDevices?: unknown }).mediaDevices)
+
+  test('a camera the OS hands over after you left is turned off', async () => {
+    const devices = fakeDevices()
+    await call()
+    await act(async () => button('Camera, off').click())
+    await hangUp()
+    const s = await devices.answer('camera')
+    expect(s.track.stopped).toBe(true)
+  })
+
+  test('a screen picked after you left is not shared', async () => {
+    const devices = fakeDevices()
+    await call()
+    await act(async () => button('Share screen').click())
+    await hangUp()
+    const s = await devices.answer('screen')
+    expect(s.track.stopped).toBe(true)
+  })
+
+  test('a second click while the OS asks does not ask again', async () => {
+    const devices = fakeDevices()
+    await call()
+    await act(async () => button('Camera, off').click())
+    await act(async () => button('Camera, off').click())
+    await act(async () => button('Share screen').click())
+    await act(async () => button('Share screen').click())
+    expect([devices.asks.camera.length, devices.asks.screen.length]).toEqual([1, 1])
+  })
+
+  test('your screen stays marked as shared off its stage, until you stop it', async () => {
+    const devices = fakeDevices()
+    await call()
+    await act(async () => button('Share screen').click())
+    const s = await devices.answer('screen')
+    expect(host.querySelector('.call-sharing')).toBeNull()
+    await act(async () => button('Whiteboard').click())
+    expect(host.querySelector('.call-sharing')!.textContent).toBe('You are sharing your screen.')
+    expect(button('Stop sharing').getAttribute('aria-pressed')).toBe('true')
+    await act(async () => button('Stop sharing').click())
+    expect(s.track.stopped).toBe(true)
+    expect(host.querySelector('.call-sharing')).toBeNull()
+    expect(host.querySelector('.call-stage-label')!.textContent).toBe('Whiteboard')
+  })
+})
