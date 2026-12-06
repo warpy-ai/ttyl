@@ -312,6 +312,11 @@ impl Core {
                 self.emit(StreamEvent::Import {
                     progress: at.clone(),
                 });
+                // A read that finished before the import awaits it doesn't
+                // pause the import, so a run of them could carry it to its
+                // end without one. It pauses here, so the stream sends this
+                // progress and a stop can cut in before the next session.
+                tokio::task::yield_now().await;
             }
         }
         at.added = tally.added;

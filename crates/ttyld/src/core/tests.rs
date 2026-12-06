@@ -5693,7 +5693,7 @@ async fn session_terminals_over_the_socket() {
             }
         }
     };
-    tokio::time::timeout(std::time::Duration::from_secs(10), read)
+    tokio::time::timeout(crate::terms::SHELL_START, read)
         .await
         .unwrap_or_else(|_| panic!("no echo in: {seen}"));
 
