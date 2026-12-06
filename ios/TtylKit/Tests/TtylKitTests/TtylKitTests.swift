@@ -490,4 +490,33 @@ final class TurnTests: XCTestCase {
         XCTAssertEqual(turn?.entries, [s1, s2, s3])
         XCTAssertEqual(turn?.draft, TurnDraft(kind: .text, text: "hi there", rev: 2))
     }
+
+    func testHelloVersionHandshake() {
+        let withLevels = StreamFrame.parse(
+            #"{"type":"hello","protocol":2,"epoch":"e1","seq":4,"caps":["resume"],"host":"Mac","api_level":5,"min_client_level":1}"#
+        )
+        guard case .hello(let h) = withLevels?.event else { return XCTFail("expected hello") }
+        XCTAssertEqual(h.apiLevel, 5)
+        XCTAssertEqual(h.minClientLevel, 1)
+        XCTAssertEqual(h.compatibility(clientProtocol: 2, clientApiLevel: 5, minServerApiLevel: 1), .ok)
+        XCTAssertEqual(h.compatibility(clientProtocol: 2, clientApiLevel: 5, minServerApiLevel: 6), .updateMac)
+
+        let requiresNewerApp = Hello(protocolVersion: 2, epoch: "e1", seq: 0, caps: [], host: "Mac", apiLevel: 9, minClientLevel: 6)
+        XCTAssertEqual(requiresNewerApp.compatibility(clientProtocol: 2, clientApiLevel: 5, minServerApiLevel: 1), .updateApp)
+
+        let olderProtocol = Hello(protocolVersion: 1, epoch: "e1", seq: 0, caps: [], host: "Mac")
+        XCTAssertEqual(olderProtocol.compatibility(clientProtocol: 2, clientApiLevel: 5, minServerApiLevel: 1), .updateMac)
+
+        let newerProtocol = Hello(protocolVersion: 3, epoch: "e1", seq: 0, caps: [], host: "Mac")
+        XCTAssertEqual(newerProtocol.compatibility(clientProtocol: 2, clientApiLevel: 5, minServerApiLevel: 1), .updateApp)
+
+        // Older Macs omit api_level and min_client_level and stay compatible.
+        let legacy = StreamFrame.parse(
+            #"{"type":"hello","protocol":2,"epoch":"e1","seq":0,"caps":[],"host":"Mac"}"#
+        )
+        guard case .hello(let old) = legacy?.event else { return XCTFail("expected legacy hello") }
+        XCTAssertNil(old.apiLevel)
+        XCTAssertNil(old.minClientLevel)
+        XCTAssertEqual(old.compatibility(), .ok)
+    }
 }

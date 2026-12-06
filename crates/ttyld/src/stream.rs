@@ -127,6 +127,8 @@ impl Journal {
             seq: ring.seq,
             caps: vec!["resume".into(), "alerts".into()],
             host: self.host.clone(),
+            api_level: Some(ttyl_api::API_LEVEL),
+            min_client_level: Some(ttyl_api::MIN_CLIENT_LEVEL),
         }
     }
 
@@ -230,5 +232,28 @@ mod tests {
         let e: StreamEvent =
             serde_json::from_str(r#"{"seq":7,"type":"mate_closed","id":"m1"}"#).unwrap();
         assert_eq!(e, closed("m1"));
+    }
+
+    #[test]
+    fn hello_carries_api_level_and_min_client_level() {
+        let j = Journal::new("mac".into());
+        let json = serde_json::to_string(&j.hello()).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["type"], "hello");
+        assert_eq!(v["api_level"], ttyl_api::API_LEVEL);
+        assert_eq!(v["min_client_level"], ttyl_api::MIN_CLIENT_LEVEL);
+        // Older hello frames without those fields still decode.
+        let old: StreamEvent = serde_json::from_str(
+            r#"{"type":"hello","protocol":2,"epoch":"e1","seq":0,"caps":[],"host":"mac"}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            old,
+            StreamEvent::Hello {
+                api_level: None,
+                min_client_level: None,
+                ..
+            }
+        ));
     }
 }

@@ -34,6 +34,10 @@ pub const MAX_RUNNING: u32 = 9;
 ///    settled sessions (`/v1/sessions/settled`).
 pub const API_LEVEL: u32 = 5;
 
+/// The lowest client API level this ttyld still supports over `/v1/stream`.
+/// Sent in `hello` so an older phone app can tell the owner to update.
+pub const MIN_CLIENT_LEVEL: u32 = 1;
+
 /// A fingerprint of the wire types (api.rs, channel.rs, status.rs), from
 /// build.rs. A ttyld whose fingerprint differs from the app's was built from
 /// other sources: an older install still running after an update, whose
