@@ -160,6 +160,25 @@ describe('the call', () => {
     }
   })
 
+  test('the whiteboard takes the stage, with everyone in a strip below, and gives it back', async () => {
+    await call()
+    const label = () => host.querySelector('.call-stage-label')!.textContent
+    expect(label()).toBe('Everyone')
+    await act(async () => button('Whiteboard').click())
+    expect(label()).toBe('Whiteboard')
+    expect(host.querySelector('.call-board')).not.toBeNull()
+    expect([...host.querySelectorAll('.call-strip')].map((s) => s.getAttribute('data-seat'))).toEqual(['you', 'c_7', 'c_4', 'c_12'])
+    await act(async () => button('Whiteboard').click())
+    expect(label()).toBe('Everyone')
+    expect(host.querySelector('.call-board')).toBeNull()
+  })
+
+  test('no screen to share, no share button', async () => {
+    await call()
+    expect(typeof navigator.mediaDevices?.getDisplayMedia).not.toBe('function')
+    expect(button('Share screen')).toBeUndefined()
+  })
+
   test('Leave ends the call, and the mic goes back as it was', async () => {
     const shell = await call('push_to_talk')
     await act(async () => button('Leave').click())

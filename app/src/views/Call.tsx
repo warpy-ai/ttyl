@@ -12,6 +12,7 @@ import { t, tn } from '../lib/i18n/index.ts'
 import { label } from '../lib/store.ts'
 import type { GithubView, MateView } from '../lib/types.ts'
 import { meter, type VoiceMode } from '../lib/voice.ts'
+import { CallBoard } from '../components/CallBoard.tsx'
 import { Tile } from '../components/Tile.tsx'
 import { VoiceWave } from '../components/VoiceWave.tsx'
 
@@ -28,6 +29,9 @@ interface Line {
   mate: MateView | null
   text: string
 }
+
+/** What fills the stage: everyone's seats, the whiteboard, or the screen you share. */
+type Stage = 'grid' | 'whiteboard' | 'screen'
 
 /** Who is talking: you (your level is up), a mate (the speech queue reads it), or nobody. */
 type Talker = { kind: 'you' } | { kind: 'mate'; id: string } | null
@@ -52,6 +56,8 @@ export function Call({ bridge, mates, workspace, name, style }: Props) {
   const [lines, setLines] = useState<Line[]>([])
   const [error, setError] = useState<string | null>(null)
   const initial = useInitial(bridge)
+  const [stage, setStage] = useState<Stage>('grid')
+  const [share, setShare] = useState<MediaStream | null>(null)
   const roster = useRef(mates)
   roster.current = mates
 
@@ -135,6 +141,28 @@ export function Call({ bridge, mates, workspace, name, style }: Props) {
     if (el) el.scrollTop = el.scrollHeight
   }, [lines, partial, asks.length])
 
+  // Your screen, shared until you stop it, the picker's own Stop, or the call ends.
+  useEffect(() => {
+    if (!share) return
+    const track = share.getVideoTracks()[0]
+    const ended = () => (setShare(null), setStage((s) => (s === 'screen' ? 'grid' : s)))
+    track?.addEventListener('ended', ended)
+    return () => {
+      track?.removeEventListener('ended', ended)
+      share.getTracks().forEach((t) => t.stop())
+    }
+  }, [share])
+  const stopShare = () => (setShare(null), setStage('grid'))
+  const pickScreen = () => {
+    if (stage === 'screen') return stopShare()
+    if (share) return setStage('screen')
+    navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }).then(
+      (s) => (setShare(s), setStage('screen')),
+      (e: Error) => e.name !== 'NotAllowedError' && e.name !== 'AbortError' && setError(e.message),
+    )
+  }
+  const pickBoard = () => setStage((s) => (s === 'whiteboard' ? 'grid' : 'whiteboard'))
+
   const talker: Talker = speaking ? { kind: 'mate', id: speaking } : live && talking ? { kind: 'you' } : null
   const toggleMic = () => void bridge.voiceSetMode(live ? 'push_to_talk' : 'open_mic').catch((e) => setError(String(e)))
   const leave = () => void bridge.hideCall().then(() => bridge.focusBar())
@@ -151,11 +179,27 @@ export function Call({ bridge, mates, workspace, name, style }: Props) {
         <header className="call-head">
           <span className="mono">@call</span>
           <span className="dim call-sub">{tn(mates.length, '{name} · you and {n} mate', '{name} · you and {n} mates', { name })}</span>
-          <span className="dim call-stage-label">{t('Everyone')}</span>
+          <span className="dim call-stage-label">{stage === 'whiteboard' ? t('Whiteboard') : stage === 'screen' ? t('Your screen') : t('Everyone')}</span>
           <Elapsed since={since} />
         </header>
         <div className="call-body">
-          <div className="call-seats">
+          {stage === 'whiteboard' && <CallBoard workspace={workspace} />}
+          {stage === 'screen' && share && <Screen share={share} onStop={stopShare} />}
+          {stage !== 'grid' && (
+            <div className="call-strips">
+              <div className={`call-strip${youTalk ? ' talking' : ''}`} data-seat="you">
+                <You initial={initial} size={28} />
+                {t('You')}
+              </div>
+              {mates.map((c) => (
+                <div key={c.id} className={`call-strip${talker?.kind === 'mate' && talker.id === c.id ? ' talking' : ''}`} data-seat={c.id}>
+                  <Tile mate={c} emoji={false} />
+                  {c.name ?? label(c)}
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="call-seats" hidden={stage !== 'grid'}>
             <div className={`call-seat${youTalk ? ' talking' : ''}`} data-seat="you">
               {youTalk && (
                 <span className="call-wave">
@@ -200,6 +244,19 @@ export function Call({ bridge, mates, workspace, name, style }: Props) {
               <button type="button" className={`call-ctl${live ? ' on' : ''}`} aria-label={live ? t('Microphone, on') : t('Microphone, off')} title={live ? t('Microphone, on') : t('Microphone, off')} aria-pressed={live} onClick={toggleMic}>
                 <MicIcon />
               </button>
+              {canShare() && (
+                <button type="button" className={`call-ctl${stage === 'screen' ? ' pressed' : ''}`} aria-label={stage === 'screen' ? t('Stop sharing') : t('Share screen')} title={stage === 'screen' ? t('Stop sharing') : t('Share screen')} aria-pressed={stage === 'screen'} onClick={pickScreen}>
+                  <svg viewBox="0 0 24 24" aria-hidden>
+                    <rect x="3" y="4" width="18" height="12" rx="2" />
+                    <path d="M8 20h8M12 13V8M9.5 10.5L12 8l2.5 2.5" />
+                  </svg>
+                </button>
+              )}
+              <button type="button" className={`call-ctl${stage === 'whiteboard' ? ' pressed' : ''}`} aria-label={t('Whiteboard')} title={t('Whiteboard')} aria-pressed={stage === 'whiteboard'} onClick={pickBoard}>
+                <svg viewBox="0 0 24 24" aria-hidden>
+                  <path d="M4 20l4-1L19 8l-3-3L5 16l-1 4z" />
+                </svg>
+              </button>
               <button type="button" className="call-leave" onClick={leave}>
                 {t('Leave')}
               </button>
@@ -236,6 +293,26 @@ export function Call({ bridge, mates, workspace, name, style }: Props) {
           {!lines.length && !partial && !asks.length && <p className="dim">{t("Say a mate's name, then what you need.")}</p>}
         </div>
       </aside>
+    </div>
+  )
+}
+
+const canShare = () => typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function'
+
+/** The screen you share, live, with what it is and Stop sharing. */
+function Screen({ share, onStop }: { share: MediaStream; onStop(): void }) {
+  const surface = share.getVideoTracks()[0]?.getSettings().displaySurface
+  const what = surface === 'window' ? t('a window') : surface === 'browser' ? t('a browser tab') : t('your screen')
+  return (
+    <div className="call-screen">
+      <p className="call-screen-bar">
+        <span className="call-screen-dot" aria-hidden />
+        <span>{t('You are sharing {what}.', { what })}</span>
+        <button type="button" onClick={onStop}>
+          {t('Stop sharing')}
+        </button>
+      </p>
+      <video autoPlay muted playsInline ref={(v) => void (v && v.srcObject !== share && (v.srcObject = share))} />
     </div>
   )
 }

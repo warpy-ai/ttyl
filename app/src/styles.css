@@ -2539,6 +2539,43 @@ body { background: var(--window-bg); }
 .call-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .call-ask > div { min-width: 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .call-review { height: 30px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--ask); color: #1a1200; font-weight: 600; }
+.call-seats[hidden] { display: none; }
+.call-strips { flex: none; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.call-strip {
+  --under: var(--window-bg); flex: 1 1 90px; min-width: 0; max-width: 150px; height: 64px; display: flex; align-items: center; justify-content: center; gap: 8px;
+  border-radius: 10px; background: var(--window-bg); font-size: 12px; font-weight: 600;
+}
+.call-strip.talking { box-shadow: inset 0 0 0 1.5px var(--text); }
+.call-strip .mate-tile { --size: 28px; }
+.call-strip .call-you { font-size: 12px; }
+/* The whiteboard (components/CallBoard.tsx). */
+.call-board {
+  flex: 1 1 0; min-height: 380px; position: relative; border-radius: 10px; overflow: hidden; outline: none; touch-action: none;
+  background-color: var(--window-bg); background-image: radial-gradient(var(--fill) 1px, transparent 1px); background-size: 24px 24px;
+}
+.call-board.tool-draw, .call-board.tool-arrow, .call-board.tool-note { cursor: crosshair; }
+.call-board-ink { position: absolute; inset: 0; pointer-events: none; }
+.call-board-ink path { fill: none; stroke: var(--text-dim); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.call-board-ink .hit { stroke: transparent; stroke-width: 12; pointer-events: stroke; }
+.call-board.tool-select .call-board-ink .hit { cursor: pointer; }
+.call-board-ink .picked path:not(.hit) { stroke: var(--text); stroke-width: 2.5; }
+.call-note {
+  position: absolute; width: 19%; min-width: 140px; padding: 8px 10px; border-radius: 8px; font-size: 12px; line-height: 1.35;
+  background: var(--text); color: var(--window-bg); cursor: grab; user-select: none;
+}
+.call-note.picked { box-shadow: 0 0 0 2px var(--tint-2); }
+.call-note b { display: block; font-weight: 600; }
+.call-note span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.call-note textarea { width: 100%; resize: none; border: 0; outline: 0; padding: 0; background: none; color: inherit; font: inherit; user-select: text; }
+.call-board-tools { position: absolute; left: 12px; top: 12px; display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: var(--solid); color: var(--text-dim); }
+.call-board-tools .call-ctl { width: 32px; height: 32px; }
+.call-board-hint { position: absolute; left: 0; right: 0; bottom: 16px; margin: 0; text-align: center; font-size: 12px; color: var(--text-dim); pointer-events: none; }
+/* The screen you share. */
+.call-screen { flex: 1 1 0; min-height: 380px; display: flex; flex-direction: column; border-radius: 10px; background: var(--window-bg); box-shadow: inset 0 0 0 1.5px var(--text); overflow: hidden; }
+.call-screen-bar { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 14px; font-size: 13px; }
+.call-screen-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--text); }
+.call-screen-bar button { margin-left: auto; height: 26px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--fill); color: var(--text); font-weight: 500; }
+.call-screen video { flex: 1 1 0; min-height: 0; display: block; width: 100%; object-fit: contain; padding: 6px 20px 20px; }
 /* The input bar while the call is on (views/Bar.tsx). */
 .bar-rail .chip.call-mode { padding: 0 10px; border-radius: 999px; color: var(--text); font: 500 12px var(--mono); }
 .bar-rail .call-reach { font-size: 13px; padding-right: 4px; }
