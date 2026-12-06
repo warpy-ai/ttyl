@@ -18,7 +18,9 @@ function update(next: Partial<Look>) {
   look = { ...look, ...next }
   const style = document.documentElement.style
   for (const k of painted) style.removeProperty(k)
-  const set = look.theme === THEMES[0]!.id ? {} : tokens(themeOf(look.theme)[look.scheme], look.scheme)
+  // A theme without the system's scheme leaves the page in Default.
+  const p = themeOf(look.theme)[look.scheme]
+  const set = look.theme === THEMES[0]!.id || !p ? {} : tokens(p, look.scheme)
   for (const [k, v] of Object.entries(set) as [string, string][]) style.setProperty(k, v)
   painted = Object.keys(set)
   for (const f of listeners) f()

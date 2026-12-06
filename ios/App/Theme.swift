@@ -208,14 +208,27 @@ extension Appearance.SchemeChoice {
     }
 }
 
+extension Appearance {
+    /// What the app asks of the system: the theme's own scheme when it has
+    /// only one, else the choice's.
+    var colorScheme: ColorScheme? {
+        switch Theme.table.theme(theme).only {
+        case .light: return .light
+        case .dark: return .dark
+        case nil: return scheme.colorScheme
+        }
+    }
+}
+
 /// A theme's phone tokens in both schemes, each colour following the
 /// system's light or dark appearance.
 struct Look {
     private let colors: [PhoneToken: Color]
 
     init(_ theme: ColorTheme, accent: RGBA? = nil) {
-        let light = phoneTokens(theme.light, .light, accent: accent)
-        let dark = phoneTokens(theme.dark, .dark, accent: accent)
+        let (l, d) = (theme.shown(.light), theme.shown(.dark))
+        let light = phoneTokens(l.palette, l.scheme, accent: accent)
+        let dark = phoneTokens(d.palette, d.scheme, accent: accent)
         colors = Dictionary(uniqueKeysWithValues: PhoneToken.allCases.map { t in
             let (l, d) = (UIColor(light[t]), UIColor(dark[t]))
             return (t, Color(UIColor { $0.userInterfaceStyle == .dark ? d : l }))

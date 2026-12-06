@@ -4,23 +4,9 @@
 
 import { useState, type CSSProperties } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { canBeTranslucent, setAppearance, useAppearance, usePaintedScheme } from '../lib/appearance.ts'
-import { ACCENTS, DENSITIES, SCHEMES, STYLES, THEMES, themeOf, tokens, type Appearance, type Theme } from '../lib/theme.ts'
+import { canBeTranslucent, setAppearance, useAppearance, useAskedScheme, usePaintedScheme } from '../lib/appearance.ts'
+import { ACCENTS, DENSITIES, SCHEMES, STYLES, THEMES, shown, themeOf, tokens, type Appearance, type Scheme, type Theme } from '../lib/theme.ts'
 import { t } from '../lib/i18n/index.ts'
-
-/** A theme's name from themes.json, in the page's language. */
-export function themeName(theme: Theme): string {
-  const names: Record<string, string> = {
-    'Warm ink': t('Warm ink'),
-    Cool: t('Cool'),
-    Ember: t('Ember'),
-    Moss: t('Moss'),
-    Plum: t('Plum'),
-    Graphite: t('Graphite'),
-    Rose: t('Rose'),
-  }
-  return names[theme.name] ?? theme.name
-}
 
 /** An accent swatch's name, for VoiceOver and the tooltip. */
 export function accentName(accent: string): string {
@@ -55,45 +41,61 @@ export function optionLabel(o: Option): string {
 export function useLook(bridge: Bridge) {
   const a = useAppearance()
   const scheme = usePaintedScheme()
+  const asked = useAskedScheme()
   const [error, setError] = useState<string | null>(null)
   const set = (change: Partial<Appearance>) => {
     setError(null)
     setAppearance(bridge, { ...a, ...change }).catch((e) => setError(String((e as Error).message ?? e)))
   }
-  return { a, scheme, set, error }
+  return { a, scheme, asked, set, error }
 }
 
 type Look = ReturnType<typeof useLook>
 
-/** A tile per theme: "Aa", a `@mate` chip and the accent. Picking one resets the accent. */
-export function ThemeTiles({ look: { a, scheme, set } }: { look: Look }) {
+/**
+ * A group of tiles per scheme, each theme in every group it has a palette
+ * for: "Aa", a `@mate` chip and the accent. Picking one resets the accent,
+ * and a theme with both schemes switches to the one its tile shows.
+ */
+export function ThemeTiles({ look: { a, scheme, asked, set } }: { look: Look }) {
+  const pick = (theme: Theme, s: Scheme) =>
+    set({ theme: theme.id, accent: null, ...(shown(theme, asked).scheme === s ? {} : { scheme: s }) })
   return (
-    <div className="look-themes" role="radiogroup" aria-label={t('Theme')}>
-      {THEMES.map((theme) => {
-        const v = tokens(theme[scheme], scheme)
-        const on = theme.id === a.theme
-        return (
-          <button key={theme.id} role="radio" aria-checked={on} className={`look-theme${on ? ' on' : ''}`} onClick={() => set({ theme: theme.id, accent: null })}>
-            <span className="look-sample" style={{ background: v['--window-bg'], color: v['--text-dim'] }} aria-hidden>
-              <span className="aa" style={{ color: v['--text'] }}>
-                Aa
-              </span>
-              <span className="chip" style={{ background: v['--accent-ring'], color: v['--accent'] }}>
-                @mate
-              </span>
-              <span className="pill" style={{ background: v['--accent'] }} />
-            </span>
-            {themeName(theme)}
-          </button>
-        )
-      })}
-    </div>
+    <>
+      {(['dark', 'light'] as const).map((s) => (
+        <div key={s} className="look-group">
+          <h4>{optionLabel(s)}</h4>
+          <div className="look-themes" role="radiogroup" aria-label={optionLabel(s)}>
+            {THEMES.map((theme) => {
+              const palette = theme[s]
+              if (!palette) return null
+              const v = tokens(palette, s)
+              const on = theme.id === a.theme && s === scheme
+              return (
+                <button key={theme.id} role="radio" aria-checked={on} className={`look-theme${on ? ' on' : ''}`} onClick={() => pick(theme, s)}>
+                  <span className="look-sample" style={{ background: v['--window-bg'], color: v['--text-dim'] }} aria-hidden>
+                    <span className="aa" style={{ color: v['--text'] }}>
+                      Aa
+                    </span>
+                    <span className="chip" style={{ background: v['--accent-ring'], color: v['--accent'] }}>
+                      @mate
+                    </span>
+                    <span className="pill" style={{ background: v['--accent'] }} />
+                  </span>
+                  {theme.name}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ))}
+    </>
   )
 }
 
 /** The theme's own accent, then the six swatches. */
 export function AccentSwatches({ look: { a, scheme, set } }: { look: Look }) {
-  const own = themeOf(a.theme)[scheme].accent
+  const own = shown(themeOf(a.theme), scheme).palette.accent
   const swatch = (accent: string | null, label: string) => (
     <button
       key={accent ?? 'own'}

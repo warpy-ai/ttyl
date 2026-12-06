@@ -69,7 +69,7 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.25), value: model.pairing == nil)
         .animation(.spring(response: 0.35), value: model.toast)
         .tint(Theme.text)
-        .preferredColorScheme(shown.scheme.colorScheme)
+        .preferredColorScheme(shown.colorScheme)
         .onChange(of: shown, initial: true) { _, a in Paint.shared.show(a) }
         // One clock for the whole splash, started here. The cover draws from
         // it and reports each stage on the frame that draws it: home arrives
