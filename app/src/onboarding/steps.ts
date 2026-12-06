@@ -192,17 +192,20 @@ export const PERMISSIONS: readonly PermissionSpec[] = [
   },
 ]
 
+/** The permissions this system has; the shell says which it has nothing to grant for. */
+export const applicable = (s: SetupState): PermissionSpec[] => PERMISSIONS.filter((p) => s.permissions[p.id] !== 'not_applicable')
+
 /** Allowed, or for Notifications, which can't say, its test was sent. */
 export const allowed = (s: SetupState, p: PermissionSpec): boolean =>
   s.permissions[p.id] === 'granted' || (p.how === 'test' && s.tested.has(p.id))
 
 /** The permissions mates need before they can reach you. */
-export const needed = (s: SetupState): PermissionSpec[] => PERMISSIONS.filter((p) => !p.optional && !allowed(s, p))
+export const needed = (s: SetupState): PermissionSpec[] => applicable(s).filter((p) => !p.optional && !allowed(s, p))
 
 /** The This Mac card's one line on permissions. */
 export function permissionSummary(s: SetupState): { text: string; tone: 'ok' | 'dim' } {
-  const n = PERMISSIONS.filter((p) => allowed(s, p)).length
-  const total = PERMISSIONS.length
+  const n = applicable(s).filter((p) => allowed(s, p)).length
+  const total = applicable(s).length
   const [a, b] = needed(s).map((p) => p.title)
   if (n === total) return { text: t('All allowed'), tone: 'ok' }
   if (!a) return { text: t('{n} of {total} allowed', { n, total }), tone: 'ok' }

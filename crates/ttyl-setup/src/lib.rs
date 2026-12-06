@@ -46,13 +46,17 @@ pub fn home() -> PathBuf {
 /// service for ttyld yet.
 const NO_SERVICE: &str = "Starting ttyld at login isn't available on Windows yet.";
 
-/// Where to look besides `PATH`: the native Claude Code installer, Bun's
-/// (development runs the worker on it, and `bun add -g` puts agents and
-/// MCP servers there), Homebrew on Apple silicon and Intel, then the system.
-const EXTRA_DIRS: &[&str] = &[
-    "~/.local/bin",
-    "~/.bun/bin",
-    "~/.claude/local",
+/// Where to look besides `PATH`, the owner's folders first: the native
+/// Claude Code installer, then Bun's (development runs the worker on it, and
+/// `bun add -g` puts agents and MCP servers there).
+const USER_DIRS: &[&str] = &["~/.local/bin", "~/.bun/bin", "~/.claude/local"];
+
+/// Linux also looks in mise's shims: Omarchy installs Node, and the agents
+/// npm puts beside it, through mise.
+const LINUX_DIRS: &[&str] = &["~/.local/share/mise/shims"];
+
+/// Then Homebrew on Apple silicon and Intel, then the system.
+const SYSTEM_DIRS: &[&str] = &[
     "/opt/homebrew/bin",
     "/usr/local/bin",
     "/usr/bin",
@@ -68,6 +72,8 @@ pub struct Env {
     pub path: Option<OsString>,
     /// What keeps ttyld running.
     pub manager: Manager,
+    /// What installs tools.
+    pub packages: Packages,
 }
 
 impl Env {
@@ -76,6 +82,7 @@ impl Env {
             home: home(),
             path: std::env::var_os("PATH"),
             manager: Manager::for_os(std::env::consts::OS),
+            packages: Packages::current(),
         }
     }
 
@@ -87,10 +94,18 @@ impl Env {
             .as_ref()
             .map(|p| std::env::split_paths(p).collect::<Vec<_>>())
             .unwrap_or_default();
-        let extra = EXTRA_DIRS.iter().map(|d| match d.strip_prefix("~/") {
-            Some(rest) => self.home.join(rest),
-            None => PathBuf::from(d),
-        });
+        let linux: &[&str] = if cfg!(target_os = "linux") {
+            LINUX_DIRS
+        } else {
+            &[]
+        };
+        let extra = [USER_DIRS, linux, SYSTEM_DIRS]
+            .concat()
+            .into_iter()
+            .map(|d| match d.strip_prefix("~/") {
+                Some(rest) => self.home.join(rest),
+                None => PathBuf::from(d),
+            });
         for dir in from_path.into_iter().chain(extra) {
             if !dir.as_os_str().is_empty() && !out.contains(&dir) {
                 out.push(dir);
@@ -255,17 +270,74 @@ pub const TOOLS: &[(&str, &str)] = &[("claude", "--version")];
 
 pub(crate) const HOMEBREW: &str = "/bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\" && eval \"$(/opt/homebrew/bin/brew shellenv 2>/dev/null || /usr/local/bin/brew shellenv)\"";
 
-/// The official way to install each tool. Homebrew is used when it's there;
-/// tmux has no other official macOS installer, so it brings Homebrew first.
-pub fn install_command(id: &str, has_brew: bool) -> Option<String> {
-    Some(match (id, has_brew) {
+/// What installs system packages: Homebrew on macOS, the distro's own
+/// manager on Linux. Where ttyl doesn't know it, setup says what to install
+/// rather than guess.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Packages {
+    Homebrew,
+    /// Arch and the distros built on it (Omarchy, Manjaro, EndeavourOS).
+    Pacman,
+    /// Debian, Ubuntu and the distros built on them.
+    Apt,
+    Unknown,
+}
+
+impl Packages {
+    pub fn current() -> Self {
+        match std::env::consts::OS {
+            "macos" => Self::Homebrew,
+            "linux" => Self::from_os_release(
+                &std::fs::read_to_string("/etc/os-release")
+                    .or_else(|_| std::fs::read_to_string("/usr/lib/os-release"))
+                    .unwrap_or_default(),
+            ),
+            _ => Self::Unknown,
+        }
+    }
+
+    /// From os-release's `ID`, then the distros it names in `ID_LIKE`.
+    pub fn from_os_release(text: &str) -> Self {
+        let field = |key: &str| {
+            text.lines()
+                .find_map(|l| l.trim().strip_prefix(key)?.strip_prefix('='))
+                .map(|v| v.trim().trim_matches(|c| c == '"' || c == '\''))
+                .unwrap_or("")
+        };
+        let like = field("ID_LIKE");
+        std::iter::once(field("ID"))
+            .chain(like.split_whitespace())
+            .find_map(|id| match id {
+                "arch" => Some(Self::Pacman),
+                "debian" | "ubuntu" => Some(Self::Apt),
+                _ => None,
+            })
+            .unwrap_or(Self::Unknown)
+    }
+
+    /// The visible command that installs `package`. Homebrew comes first
+    /// when the Mac doesn't have it yet.
+    pub fn install(self, package: &str, has_brew: bool) -> Option<String> {
+        Some(match self {
+            Self::Homebrew if has_brew => format!("brew install {package}"),
+            Self::Homebrew => format!("{HOMEBREW} && brew install {package}"),
+            Self::Pacman => format!("sudo pacman -S --needed {package}"),
+            Self::Apt => format!("sudo apt install -y {package}"),
+            Self::Unknown => return None,
+        })
+    }
+}
+
+/// The official way to install each tool: tmux from the system's packages
+/// (on macOS that's Homebrew, which tmux brings first when it's missing).
+pub fn install_command(id: &str, packages: Packages, has_brew: bool) -> Option<String> {
+    match id {
         // The native installer from Claude Code's setup docs. It installs the
         // published binary unmodified (rule 1).
-        ("claude", _) => "curl -fsSL https://claude.ai/install.sh | bash".into(),
-        ("tmux", true) => "brew install tmux".into(),
-        ("tmux", false) => format!("{HOMEBREW} && brew install tmux"),
-        _ => return None,
-    })
+        "claude" => Some("curl -fsSL https://claude.ai/install.sh | bash".into()),
+        "tmux" => packages.install("tmux", has_brew),
+        _ => None,
+    }
 }
 
 fn first_line(s: &str) -> Option<String> {
@@ -279,7 +351,7 @@ pub fn check_tool(env: &Env, id: &str, version_arg: &str) -> Check {
     let has_brew = env.find("brew").is_some();
     let Some(path) = env.find(id) else {
         let mut c = Check::new(id, State::Missing);
-        c.install = install_command(id, has_brew);
+        c.install = install_command(id, env.packages, has_brew);
         return c;
     };
     let mut c = Check::new(id, State::Ok);
@@ -293,7 +365,7 @@ pub fn check_tool(env: &Env, id: &str, version_arg: &str) -> Check {
             c.detail = Some(format!(
                 "{id} is installed but didn't start. Reinstalling usually fixes it."
             ));
-            c.install = install_command(id, has_brew);
+            c.install = install_command(id, env.packages, has_brew);
         }
     }
     c
@@ -781,7 +853,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn exe(dir: &Path, name: &str, script: &str) -> PathBuf {
+    pub(crate) fn exe(dir: &Path, name: &str, script: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(dir).unwrap();
         let p = dir.join(name);
@@ -795,6 +867,7 @@ mod tests {
             home: home.to_path_buf(),
             path: Some(OsString::from("/nonexistent")),
             manager: Manager::Launchd,
+            packages: Packages::Homebrew,
         }
     }
 
@@ -829,17 +902,71 @@ mod tests {
             check_tool(&env, "ttyl-no-such-tool", "-v").state,
             State::Missing
         );
+        for packages in [Packages::Homebrew, Packages::Pacman, Packages::Unknown] {
+            assert_eq!(
+                install_command("claude", packages, false).as_deref(),
+                Some("curl -fsSL https://claude.ai/install.sh | bash")
+            );
+        }
         assert_eq!(
-            install_command("claude", false).as_deref(),
-            Some("curl -fsSL https://claude.ai/install.sh | bash")
-        );
-        assert_eq!(
-            install_command("tmux", true).as_deref(),
+            install_command("tmux", Packages::Homebrew, true).as_deref(),
             Some("brew install tmux")
         );
-        assert!(install_command("tmux", false)
+        assert!(install_command("tmux", Packages::Homebrew, false)
             .unwrap()
             .ends_with("&& brew install tmux"));
+    }
+
+    #[test]
+    fn linux_installs_tools_with_its_own_packages_never_homebrew() {
+        let tmux = |p| install_command("tmux", p, true);
+        assert_eq!(
+            tmux(Packages::Pacman).as_deref(),
+            Some("sudo pacman -S --needed tmux")
+        );
+        assert_eq!(
+            tmux(Packages::Apt).as_deref(),
+            Some("sudo apt install -y tmux")
+        );
+        // A distro ttyl doesn't know: no command rather than a guess.
+        assert_eq!(tmux(Packages::Unknown), None);
+    }
+
+    #[test]
+    fn the_package_manager_comes_from_os_release() {
+        let arch = "NAME=\"Arch Linux\"\nID=arch\nBUILD_ID=rolling\n";
+        let omarchy = "NAME=\"Omarchy\"\nID=omarchy\nID_LIKE=arch\n";
+        let manjaro = "ID=manjaro\nID_LIKE=\"arch\"\n";
+        let ubuntu = "NAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nID=ubuntu\nID_LIKE=debian\n";
+        let mint = "ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n";
+        let debian = "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nID=debian\n";
+        let fedora = "NAME=\"Fedora Linux\"\nID=fedora\n";
+        for text in [arch, omarchy, manjaro] {
+            assert_eq!(Packages::from_os_release(text), Packages::Pacman, "{text}");
+        }
+        for text in [ubuntu, mint, debian] {
+            assert_eq!(Packages::from_os_release(text), Packages::Apt, "{text}");
+        }
+        assert_eq!(Packages::from_os_release(fedora), Packages::Unknown);
+        assert_eq!(Packages::from_os_release(""), Packages::Unknown);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_owners_folders_come_before_the_systems_and_only_linux_has_mise() {
+        let env = env_at(Path::new("/home/me"));
+        let mise = if cfg!(target_os = "linux") {
+            ":/home/me/.local/share/mise/shims"
+        } else {
+            ""
+        };
+        assert_eq!(
+            env.search_path(),
+            format!(
+                "/nonexistent:/home/me/.local/bin:/home/me/.bun/bin:/home/me/.claude/local{mise}\
+                 :/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+            )
+        );
     }
 
     #[test]
