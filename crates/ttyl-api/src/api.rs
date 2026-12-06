@@ -704,6 +704,9 @@ pub enum RouteState {
     /// The owner sent it to another mate, on a new route with rule
     /// [`RouteRule::Owner`].
     Reassigned,
+    /// The router couldn't decide and the owner asked to pick then
+    /// ([`RouterView::ask`]): the message waits for a reassign or an undo.
+    Asking,
 }
 
 impl RouteState {
@@ -714,6 +717,7 @@ impl RouteState {
             Self::Proposed => "proposed",
             Self::Undone => "undone",
             Self::Reassigned => "reassigned",
+            Self::Asking => "asking",
         }
     }
 }
@@ -753,8 +757,8 @@ pub struct RouteView {
     /// On a mate's handoff that waits as a proposal: that mate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
-    /// On a proposed route: what the new mate gets, the owner's message or
-    /// the handoff's task.
+    /// On a proposed or an asking route: what the new mate gets, the
+    /// owner's message or the handoff's task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
 }
@@ -849,13 +853,24 @@ pub struct RouterView {
     /// Each agent's median quick-call time over its last calls, in ms.
     #[serde(default)]
     pub answer_ms: BTreeMap<String, u64>,
+    /// When the router can't decide, the message waits for the owner to
+    /// pick its mate ([`RouteState::Asking`]) instead of going to the lead.
+    #[serde(default)]
+    pub ask: bool,
 }
 
-/// `PATCH /v1/router`: a pick, or `null` for Auto.
+/// `PATCH /v1/router`. Fields left out stay as they are.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PatchRouter {
-    #[serde(default)]
-    pub pick: Option<RouterPick>,
+    /// A pick, or `null` for Auto.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub pick: Option<Option<RouterPick>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<bool>,
 }
 
 /// The owner's Claude plan usage, as Claude Code reports it to the mates'
@@ -3338,6 +3353,27 @@ mod workspace_tests {
         assert_eq!(p(r#"{"lead":"c_1"}"#), Some(Some("c_1".into())));
         let back = PatchWorkspace { lead: Some(None) };
         assert_eq!(serde_json::to_string(&back).unwrap(), r#"{"lead":null}"#);
+    }
+
+    #[test]
+    fn a_router_patch_changes_only_what_it_names() {
+        let p = |s| serde_json::from_str::<PatchRouter>(s).unwrap();
+        assert_eq!(p("{}"), PatchRouter::default());
+        assert_eq!(p(r#"{"pick":null}"#).pick, Some(None));
+        assert_eq!(
+            p(r#"{"ask":true}"#),
+            PatchRouter {
+                pick: None,
+                ask: Some(true)
+            }
+        );
+        let old: RouterView = serde_json::from_str(r#"{"pick":null,"auto":null}"#).unwrap();
+        assert!(!old.ask);
+        assert_eq!(RouteState::Asking.as_str(), "asking");
+        assert_eq!(
+            serde_json::to_string(&RouteState::Asking).unwrap(),
+            r#""asking""#
+        );
     }
 }
 

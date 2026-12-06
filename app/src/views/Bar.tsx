@@ -928,7 +928,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const [pickedProposal, setPickedProposal] = useState<string | null>(null)
   useEffect(() => {
     // An older ttyld has none.
-    const load = () => void bridge.api<RouteView[]>('GET', '/v1/routes/proposed').then(setProposals, () => setProposals([]))
+    const list = (which: string) => bridge.api<RouteView[]>('GET', `/v1/routes/${which}`).catch(() => [] as RouteView[])
+    const load = () => void Promise.all([list('proposed'), list('asking')]).then(([p, a]) => setProposals([...p, ...a]))
     load()
     const offConn = bridge.onConnection((up) => up && load())
     const off = bridge.onEvent((ev) => ev.type === 'route' && setProposals((l) => withProposal(l, ev.route)))
@@ -1561,7 +1562,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     // the message to that mate, Esc puts it back.
     if (proposal && !menu && !attachedRef.current.length) {
       const k = proposalKey(e, text, givable(proposal))
-      if (k === 'accept') return (e.preventDefault(), void acceptProposal(proposal))
+      if (k === 'accept' && proposal.state === 'proposed') return (e.preventDefault(), void acceptProposal(proposal))
       if (k === 'back') return (e.preventDefault(), void putBack(proposal))
       if (typeof k === 'number' && giveTo(proposal, k)) return e.preventDefault()
     }

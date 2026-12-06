@@ -1570,8 +1570,6 @@ const ptBR: Record<string, string> = {
   'Answers in about {s} s.': 'Responde em cerca de {s} s.',
   'Answers in about {s} s, close to the 10-second wait.': 'Responde em cerca de {s} s, perto da espera de 10 segundos.',
   'When it is not sure': 'Quando ele não tem certeza',
-  "The project's lead gets the message": 'O líder do projeto recebe a mensagem',
-  "When the router can't decide within 10 seconds.": 'Quando o roteador não decide em 10 segundos.',
   // 4.5: chips, undo and reassign (lib/routing.ts, lib/palette.ts, views/Bar.tsx, views/Box.tsx)
   'undone': 'desfeita',
   'reassigned': 'reatribuída',
@@ -1843,6 +1841,11 @@ const ptBR: Record<string, string> = {
   'Language and updates': 'Idioma e atualizações',
   'Install updates automatically': 'Instalar atualizações automaticamente',
   'Updates need a signed release; see docs/RELEASING.md.': 'Atualizações precisam de uma versão assinada; veja docs/RELEASING.md.',
+  'Ask me which mate': 'Me pergunte qual parça',
+  'The message waits above the input bar until you pick.': 'A mensagem espera acima da barra até você escolher.',
+  'Otherwise the project’s lead gets the message.': 'Senão, o líder do projeto recebe a mensagem.',
+  'which mate? The router couldn’t decide': 'qual parça? O roteador não conseguiu decidir',
+  'Which mate should get it?': 'Qual parça deve receber?',
 }
 
 export default ptBR

@@ -33,6 +33,8 @@ export function Proposal({
   onGive(): void
   onBack(): void
 }) {
+  const keep = (e: MouseEvent) => e.preventDefault()
+  if (r.state === 'asking') return <WhichMate r={r} keys={keys} onGive={onGive} onBack={onBack} keep={keep} />
   const p = r.decision && 'propose' in r.decision ? r.decision.propose : null
   if (!p) return null
   const handoff = !!r.from
@@ -40,7 +42,6 @@ export function Proposal({
   const line = give ? proposalLine(r) : offerLine(r, project)
   // Your own message, or the sender's task when its role says something else.
   const said = r.text && r.text !== p.role ? r.text : null
-  const keep = (e: MouseEvent) => e.preventDefault()
   return (
     <div className="ask-strip proposal glass" role="alertdialog" aria-label={t('A new mate waits for you')}>
       {handoff && (
@@ -71,6 +72,27 @@ export function Proposal({
         {t('Start {name}', { name: p.name })}
       </button>
       {said && <span className="said">“{said}”</span>}
+    </div>
+  )
+}
+
+/** Settings → Router "Ask me which mate": the router couldn't decide, so the message waits for your pick. */
+function WhichMate({ r, keys, onGive, onBack, keep }: { r: RouteView; keys: boolean; onGive(): void; onBack(): void; keep(e: MouseEvent): void }) {
+  const why = r.why === 'timeout' ? t('the router timed out') : r.why
+  return (
+    <div className="ask-strip proposal glass" role="alertdialog" aria-label={t('Which mate should get it?')}>
+      <span className="what" title={why ?? undefined}>
+        {t('Which mate should get it?')}
+      </span>
+      <button className="chip answer" onMouseDown={keep} onClick={onBack} title={t('Your message goes back in the field')}>
+        {keys && <kbd className="key">Esc</kbd>}
+        {t('Put back')}
+      </button>
+      <button className="chip answer primary" onMouseDown={keep} onClick={onGive} title={t('Give it to a mate there is instead')}>
+        {keys && <kbd className="key">1–9</kbd>}
+        {t('Give to…')}
+      </button>
+      {r.text && <span className="said">“{r.text}”</span>}
     </div>
   )
 }

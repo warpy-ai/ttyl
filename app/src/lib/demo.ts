@@ -1306,6 +1306,7 @@ export function createDemoBridge(): Shell {
 
   // ---- the router (docs/PROJECTS-PHASE-4.md, 4.4), by keywords ---------
   let routerPick: RouterPick | null = null
+  let routerAsk = false
   const ROUTER_WORDS: [RegExp, string][] = [
     [/\b(spec|plan|issue|linear|roadmap|priorit)/i, 'pm'],
     [/\b(review|pull request|approve)/i, 'review'],
@@ -1338,6 +1339,11 @@ export function createDemoBridge(): Shell {
       const shelf = picked && !earlier ? backlogHit(n, words) : undefined
       if (shelf) return void pickUpRouted(kept, to, shelf, req.text)
       // New work ("add …", "start …") clears into a session of its own.
+      // "Ask me which mate": a message no keyword places waits for you instead.
+      if (!picked && routerAsk) {
+        kept.route = { ...deciding, state: 'asking', why: 'timeout', text: req.text }
+        return void events.emit({ type: 'route', route: { ...kept.route } })
+      }
       const fresh = picked && !earlier && /^(add|start|new)\b/i.test(req.text.trim()) ? newSession(to, req.text.trim().replace(/^(add|start|new)\s+(an?\s+|the\s+)?/i, '')) : null
       // A message no keyword places goes to the lead, as a router that timed out would.
       const decided: RouteView = !picked
@@ -2063,6 +2069,7 @@ export function createDemoBridge(): Shell {
     }
     if (res === 'agents' && method === 'GET')
       return DEMO_AGENTS as T
+    if (res === 'routes' && method === 'GET' && rid === 'asking') return [...demoRoutes.values()].filter((r) => r.route.state === 'asking').map((r) => ({ ...r.route })) as T
     if (res === 'routes' && method === 'GET' && rid === 'proposed') return [...demoRoutes.values()].filter((r) => r.route.state === 'proposed').map((r) => ({ ...r.route })) as T
     if (res === 'routes' && method === 'POST') return moveRoute(rid!, sub!, body) as T
     // The demo's ttyld keeps the appearance in this browser.
@@ -2076,8 +2083,12 @@ export function createDemoBridge(): Shell {
     }
     if (res === 'version' && method === 'GET') return { version } as T
     if (res === 'router') {
-      if (method === 'PATCH') routerPick = (body as { pick: RouterPick | null }).pick
-      return { pick: routerPick, auto: { agent: 'claude', model: 'haiku' }, answer_ms: { claude: 2510, gemini: 2400, antigravity: 7560 } } satisfies RouterView as T
+      if (method === 'PATCH') {
+        const patch = body as { pick?: RouterPick | null; ask?: boolean }
+        if (patch.pick !== undefined) routerPick = patch.pick
+        if (patch.ask !== undefined) routerAsk = patch.ask
+      }
+      return { pick: routerPick, auto: { agent: 'claude', model: 'haiku' }, answer_ms: { claude: 2510, gemini: 2400, antigravity: 7560 }, ask: routerAsk } satisfies RouterView as T
     }
     if (res === 'remote') return remoteApi(method, rid, parts[3], body) as T
     if (res === 'sessions' && rid === 'settled' && method === 'GET')
@@ -2550,6 +2561,7 @@ export function createDemoBridge(): Shell {
   let alertPrefs: AlertPrefs = { ...DEFAULT_ALERTS }
   let openAtLogin = false
   let menuBar = true
+  let autoUpdate = true
   const synth = typeof speechSynthesis === 'undefined' ? null : speechSynthesis
   const say = (mateId: string | null, text: string, voice: string | null) => {
     if (!synth) return
@@ -2561,7 +2573,6 @@ export function createDemoBridge(): Shell {
     u.onend = () => speechBus.emit({ kind: 'idle' })
     speechBus.emit({ kind: 'speaking', mate_id: mateId })
     synth.speak(u)
-  let autoUpdate = true
   }
 
   return {
@@ -2605,6 +2616,12 @@ export function createDemoBridge(): Shell {
       if (!url.startsWith('https://example.com/')) window.open(url, '_blank', 'noopener')
     },
     appVersion: async () => version,
+    updateCheck: async () => ({ state: 'current', version }),
+    updateInstall: async () => {},
+    updateAuto: async () => ({ on: autoUpdate, signed: true }),
+    updateSetAuto: async (on) => {
+      autoUpdate = on
+    },
     copyText: async (text) => {
       await navigator.clipboard?.writeText(text).catch(() => {})
     },
@@ -2616,12 +2633,6 @@ export function createDemoBridge(): Shell {
     pickFile: async () => '~/code/acme/acme.code-workspace',
     inspectFolder: async (dir) => {
       const known = /\/(ttyl|app|clippy)$/.test(dir.replace(/\/+$/, ''))
-    updateCheck: async () => ({ state: 'current', version }),
-    updateInstall: async () => {},
-    updateAuto: async () => ({ on: autoUpdate, signed: true }),
-    updateSetAuto: async (on) => {
-      autoUpdate = on
-    },
       return { exists: dir.startsWith('~/') || dir.startsWith('/'), git: known, env_files: known ? ['.env', '.env.local', '.env.example'] : [] }
     },
     readEnvFile: async (_dir, name) =>

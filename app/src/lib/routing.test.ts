@@ -492,3 +492,19 @@ describe('names repeated across workspaces', () => {
     expect(route('@eng hi', teams, [], { active: 2 }).targets).toEqual([{ kind: 'mate', id: 'c3' }])
   })
 })
+
+describe('Ask me which mate', () => {
+  const asking = { id: 'rt_a', rule: 'router', state: 'asking', workspace: 1, why: 'timeout', text: 'ship it' } as const
+
+  test('an asking route waits on the card, and leaves it once you pick', () => {
+    const list = withProposal([], asking)
+    expect(list.map((r) => r.id)).toEqual(['rt_a'])
+    expect(chipped(asking)).toBe(false)
+    expect(proposalLine(asking)).toBe('which mate? The router couldn’t decide')
+    expect(withProposal(list, { ...asking, state: 'reassigned' })).toEqual([])
+  })
+
+  test('its chip in a box reads as the question', () => {
+    expect(routeLine(asking, (id) => id)).toBe('which mate? The router couldn’t decide')
+  })
+})

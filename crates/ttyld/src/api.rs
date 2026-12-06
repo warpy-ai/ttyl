@@ -82,6 +82,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/routes/{id}/undo", post(undo_route))
         .route("/v1/routes/{id}/reassign", post(reassign_route))
         .route("/v1/routes/proposed", get(proposals))
+        .route("/v1/routes/asking", get(asking))
         .route("/v1/routes/{id}/accept", post(accept_route))
         .route("/v1/plugins", get(plugins).post(add_plugin))
         .route(
@@ -507,6 +508,11 @@ async fn reassign_route(
 /// The open proposals of a new mate (docs/PROJECTS-PHASE-4.md, 4.6).
 async fn proposals(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.proposals()?))
+}
+
+/// Routes the router couldn't decide, waiting for the owner to pick a mate.
+async fn asking(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.asking()?))
 }
 
 /// The owner's answer to a proposed mate: start it, or give the message to

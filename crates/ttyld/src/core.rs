@@ -4327,7 +4327,7 @@ macro_rules! route_json {
                                                    json_extract(n.decision, '$.pick_up.mate_id'))
                                    FROM routes n WHERE n.id = r.replaced_by) END,
             'from', r.from_id,
-            'text', CASE WHEN r.state = 'proposed' THEN NULLIF(r.text, '') END)"
+            'text', CASE WHEN r.state IN ('proposed', 'asking') THEN NULLIF(r.text, '') END)"
     };
 }
 

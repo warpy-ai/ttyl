@@ -337,7 +337,8 @@ export type RouteDecision =
   | { pick_up: { mate_id: string; session_id: string } }
 
 /** Where a route stands (docs/PROJECTS-PHASE-4.md, "Undo and reassign"). */
-export type RouteState = 'deciding' | 'delivered' | 'proposed' | 'undone' | 'reassigned'
+/** `asking`: the router couldn't decide, and the message waits for you to pick its mate. */
+export type RouteState = 'deciding' | 'delivered' | 'proposed' | 'undone' | 'reassigned' | 'asking'
 
 export interface RouteView {
   rule: RouteRule
@@ -401,6 +402,8 @@ export interface RouterView {
   auto: RouterPick | null
   /** Each agent's median quick-call time, in ms. */
   answer_ms: Record<string, number>
+  /** "Ask me which mate": an undecided message waits for you instead of going to the lead. */
+  ask?: boolean
 }
 
 /** Claude plan usage, as Claude Code reported it to the mates' sessions. */

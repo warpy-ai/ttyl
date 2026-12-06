@@ -9,7 +9,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import { loadAgents, offeredAgents, say, useAgents, type AgentView } from '../lib/agents.ts'
 import type { RouterPick, RouterView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
-import { Card, Menu, Page, Row, Section, Seg } from '../components/SettingsKit.tsx'
+import { Card, Menu, Page, Row, Section, Seg, Switch } from '../components/SettingsKit.tsx'
 
 /** The router waits this long for its answer. */
 const WAIT_MS = 10_000
@@ -50,10 +50,11 @@ export function RouterSettings({ bridge }: { bridge: Bridge }) {
     bridge.api<RouterView>('GET', '/v1/router').then(setView, (e) => setError(String((e as Error).message ?? e)))
   }, [bridge])
 
-  const choose = (pick: RouterPick | null) => {
+  const patch = (body: { pick?: RouterPick | null; ask?: boolean }) => {
     setError(null)
-    bridge.api<RouterView>('PATCH', '/v1/router', { pick }).then(setView, (e) => setError(String((e as Error).message ?? e)))
+    bridge.api<RouterView>('PATCH', '/v1/router', body).then(setView, (e) => setError(String((e as Error).message ?? e)))
   }
+  const choose = (pick: RouterPick | null) => patch({ pick })
   const picks = offeredAgents(agents)
     .filter((a) => a.installed)
     .flatMap((a) => a.models.map((m) => ({ pick: { agent: a.id, model: m.id } as RouterPick, label: `${a.label} · ${say(m.label)}` })))
@@ -102,7 +103,9 @@ export function RouterSettings({ bridge }: { bridge: Bridge }) {
           </Section>
           <Section title={t('When it is not sure')}>
             <Card>
-              <Row title={t("The project's lead gets the message")} hint={t("When the router can't decide within 10 seconds.")} />
+              <Row title={t('Ask me which mate')} hint={view.ask ? t('The message waits above the input bar until you pick.') : t('Otherwise the project’s lead gets the message.')}>
+                <Switch on={!!view.ask} onChange={(ask) => (setView({ ...view, ask }), patch({ ask }))} label={t('Ask me which mate')} />
+              </Row>
             </Card>
           </Section>
         </>
