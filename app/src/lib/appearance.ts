@@ -8,7 +8,7 @@
 import { useSyncExternalStore } from 'react'
 import type { Shell } from './bridge.ts'
 import { platform } from './keys.ts'
-import { parseAppearance, schemeOf, themeOf, tokens, type Appearance, type Scheme } from './theme.ts'
+import { parseAppearance, schemeOf, shown, themeOf, tokens, type Appearance, type Scheme } from './theme.ts'
 
 const KEY = 'ttyl.appearance'
 
@@ -23,17 +23,20 @@ let saved = current
 let saving = 0
 const listeners = new Set<() => void>()
 
-/** The scheme the window paints now: the appearance's, or the system's for Auto. */
-export const paintedScheme = (): Scheme => schemeOf(current, system().matches)
+const askedScheme = (): Scheme => schemeOf(current, system().matches)
+
+const painting = () => shown(themeOf(current.theme), askedScheme())
+
+/** The scheme the window paints now: the asked one, or the theme's own when it has only the other. */
+export const paintedScheme = (): Scheme => painting().scheme
 
 /** Only the Mac's window is see-through (app/src-tauri/src/windows.rs). */
 export const canBeTranslucent = (): boolean => platform === 'mac'
 
 function paint() {
-  const scheme = paintedScheme()
+  const { scheme, palette } = painting()
   const root = document.documentElement
-  for (const [name, value] of Object.entries(tokens(themeOf(current.theme)[scheme], scheme, current.accent)))
-    root.style.setProperty(name, value)
+  for (const [name, value] of Object.entries(tokens(palette, scheme, current.accent))) root.style.setProperty(name, value)
   root.classList.toggle('dark', scheme === 'dark')
   root.classList.toggle('light', scheme === 'light')
   root.classList.toggle('translucent', current.translucent && canBeTranslucent())
@@ -107,3 +110,6 @@ export const usePanelStyle = (): Appearance['style'] => useSyncExternalStore(onR
 
 /** The painted scheme, re-rendering when it changes, the system's flips under Auto included. */
 export const usePaintedScheme = (): Scheme => useSyncExternalStore(onRepaint, paintedScheme)
+
+/** The asked scheme, re-rendering when it changes. */
+export const useAskedScheme = (): Scheme => useSyncExternalStore(onRepaint, askedScheme)

@@ -6,11 +6,14 @@ import {
   parseAppearance,
   parseHex,
   schemeOf,
+  shown,
   THEMES,
   themeOf,
   tokens,
   type Hex,
   type Palette,
+  type Scheme,
+  type Theme,
 } from './theme.ts'
 
 const h = (s: string) => s as Hex
@@ -111,24 +114,41 @@ const WARM_INK = {
 }
 
 describe('Warm ink, the default theme', () => {
+  const warm = themeOf('default')
+
+  test('has both schemes, so it follows the system', () => {
+    expect([!!warm.dark, !!warm.light]).toEqual([true, true])
+  })
+
   for (const scheme of ['dark', 'light'] as const) {
     test(`paints ttyl's look before themes in ${scheme}`, () => {
-      const v = tokens(themeOf('default')[scheme], scheme)
+      const v = tokens(warm[scheme]!, scheme)
       for (const [name, value] of Object.entries(WARM_INK[scheme])) expect([name, v[name as keyof typeof v]]).toEqual([name, value])
     })
 
     test(`keeps primary buttons ink, labelled in the glass colour, in ${scheme}`, () => {
-      const v = tokens(themeOf('default')[scheme], scheme)
+      const v = tokens(warm[scheme]!, scheme)
       expect(v['--accent']).toBe(WARM_INK[scheme]['--text'])
       expect(v['--on-accent']).toBe(WARM_INK[scheme]['--glass'])
     })
   }
 
   test('labels a picked accent by its own lightness, not the tuned label', () => {
-    expect(tokens(themeOf('default').dark, 'dark', h('#3d6ef5'))['--on-accent']).toBe('#ffffff')
-    expect(tokens(themeOf('default').light, 'light', h('#e8963a'))['--on-accent']).toBe('#111111')
+    expect(tokens(warm.dark!, 'dark', h('#3d6ef5'))['--on-accent']).toBe('#ffffff')
+    expect(tokens(warm.light!, 'light', h('#e8963a'))['--on-accent']).toBe('#111111')
   })
 })
+
+/** Each scheme a theme declares, with its palette. */
+const declared = (t: Theme) => (['dark', 'light'] as const).flatMap((s) => (t[s] ? [[s, t[s]] as [Scheme, Palette]] : []))
+
+/** The CSS variables styles.css reads from the engine. */
+const TOKENS = [
+  'window-bg', 'solid', 'glass', 'glass-idle', 'sidebar', 'card', 'raised', 'text', 'text-dim', 'faint',
+  'edge', 'edge-strong', 'fill', 'fill-soft', 'ring', 'accent', 'on-accent', 'accent-soft', 'accent-ring',
+].map((k) => `--${k}`)
+
+const COLOUR = /^#[0-9a-f]{6}$|^rgba\(\d+(\.\d+)?, \d+(\.\d+)?, \d+(\.\d+)?, (0|1|0?\.\d+)\)$/
 
 describe('themes.json', () => {
   test('Warm ink comes first as default, and ids are unique', () => {
@@ -136,19 +156,35 @@ describe('themes.json', () => {
     expect(new Set(THEMES.map((t) => t.id)).size).toBe(THEMES.length)
   })
 
-  test('every theme has three valid colours per scheme', () => {
-    for (const t of THEMES)
-      for (const p of [t.light, t.dark]) {
+  test('every theme declares a scheme, with three valid colours in each', () => {
+    for (const t of THEMES) {
+      expect([t.id, declared(t).length > 0]).toEqual([t.id, true])
+      for (const [, p] of declared(t)) {
         expect([t.id, parseHex(p.bg), parseHex(p.fg), parseHex(p.accent)]).toEqual([t.id, p.bg, p.fg, p.accent])
         if (p.tuned?.solid) expect(parseHex(p.tuned.solid)).toBe(p.tuned.solid as Hex)
       }
+    }
+  })
+
+  test('every scheme a theme declares paints the full token set, each a colour', () => {
+    for (const t of THEMES)
+      for (const [s, p] of declared(t)) {
+        const v = tokens(p, s)
+        expect([t.id, s, Object.keys(v).sort()]).toEqual([t.id, s, [...TOKENS].sort()])
+        expect([t.id, s, Object.values(v).filter((c) => !COLOUR.test(c))]).toEqual([t.id, s, []])
+      }
+  })
+
+  test('text reads above 7:1 on the background in every theme and scheme', () => {
+    for (const t of THEMES)
+      for (const [s, p] of declared(t)) expect([t.id, s, contrast(p.fg, p.bg) > 7]).toEqual([t.id, s, true])
   })
 
   test('dim text reads 4.5:1 on the pane in every theme and scheme', () => {
     for (const t of THEMES)
-      for (const scheme of ['dark', 'light'] as const) {
-        const v = tokens(t[scheme], scheme)
-        expect([t.id, scheme, contrast(v['--text-dim'] as Hex, v['--solid'] as Hex) >= 4.5]).toEqual([t.id, scheme, true])
+      for (const [s, p] of declared(t)) {
+        const v = tokens(p, s)
+        expect([t.id, s, contrast(v['--text-dim'] as Hex, v['--solid'] as Hex) >= 4.5]).toEqual([t.id, s, true])
       }
   })
 
@@ -165,7 +201,7 @@ describe('parseAppearance', () => {
   })
 
   test('a valid appearance passes through', () => {
-    const a = { theme: 'moss', scheme: 'light', style: 'seamless', density: 'compact', accent: '#3d6ef5', translucent: false }
+    const a = { theme: 'pine', scheme: 'light', style: 'seamless', density: 'compact', accent: '#3d6ef5', translucent: false }
     expect(parseAppearance(a)).toEqual(a as never)
   })
 
@@ -197,4 +233,17 @@ test('auto follows the system, light and dark do not', () => {
   expect(schemeOf({ ...DEFAULT_APPEARANCE, scheme: 'auto' }, false)).toBe('light')
   expect(schemeOf({ ...DEFAULT_APPEARANCE, scheme: 'light' }, true)).toBe('light')
   expect(schemeOf({ ...DEFAULT_APPEARANCE, scheme: 'dark' }, false)).toBe('dark')
+})
+
+test('a theme paints the asked scheme when it has it, and its own when it does not', () => {
+  const both: Theme = { id: 'both', name: 'Both', dark: ink, light: paper }
+  const dark: Theme = { id: 'dark', name: 'Dark', dark: ink }
+  const light: Theme = { id: 'light', name: 'Light', light: paper }
+  const pick = (t: Theme, asked: Scheme) => {
+    const { scheme, palette } = shown(t, asked)
+    return [scheme, palette === ink ? 'ink' : 'paper']
+  }
+  expect([pick(both, 'dark'), pick(both, 'light')]).toEqual([['dark', 'ink'], ['light', 'paper']])
+  expect([pick(dark, 'dark'), pick(dark, 'light')]).toEqual([['dark', 'ink'], ['dark', 'ink']])
+  expect([pick(light, 'dark'), pick(light, 'light')]).toEqual([['light', 'paper'], ['light', 'paper']])
 })

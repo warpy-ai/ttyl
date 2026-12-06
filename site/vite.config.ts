@@ -5,7 +5,7 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Connect, type Plugin } from 'vite'
 import { frontMatter } from './src/blog/front-matter.ts'
-import { THEMES, tokens } from './src/lib/app-theme/theme.ts'
+import { THEMES, tokens, type Theme } from './src/lib/app-theme/theme.ts'
 
 // /docs/<page>/ (and /pt-BR/docs/<page>/) is one app (docs/index.html) that routes in the browser.
 // vercel.json rewrites the same paths in production.
@@ -31,7 +31,7 @@ function docsRoutes(): Plugin {
  * the browser's bar in the same background.
  */
 function themeTokens(): Plugin {
-  const { light, dark } = THEMES[0]!
+  const { light, dark } = THEMES[0]! as Required<Theme>
   const decl = (o: Record<string, string>) => Object.entries(o).map(([k, v]) => `${k}: ${v};`).join(' ')
   const css = `:root { ${decl(tokens(light, 'light'))} }\n@media (prefers-color-scheme: dark) { :root { ${decl(tokens(dark, 'dark'))} } }`
   return {

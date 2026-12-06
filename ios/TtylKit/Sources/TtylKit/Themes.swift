@@ -2,9 +2,9 @@ import Foundation
 
 // The theme engine (docs/DESIGN.md, "Theming"), the same one as
 // app/src/lib/theme.ts. A theme is a background, a text colour and an
-// accent for each scheme, and every surface is mixed from them by one ratio
-// table. The themes are app/src/lib/themes.json: the app bundles that file
-// and the tests read it.
+// accent for each scheme it has, dark, light or both, and every surface is
+// mixed from them by one ratio table. The themes are
+// app/src/lib/themes.json: the app bundles that file and the tests read it.
 
 /// An sRGB colour: channels 0 to 255, alpha 0 to 1.
 public struct RGBA: Hashable, Sendable {
@@ -74,13 +74,26 @@ public struct Palette: Sendable {
     }
 }
 
+/// A theme with one scheme paints it whatever scheme is asked for (`shown`).
 public struct ColorTheme: Sendable, Identifiable {
-    public var id: String
-    public var name: String
-    public var light: Palette
-    public var dark: Palette
+    public let id: String
+    public let name: String
+    public let light: Palette?
+    public let dark: Palette?
 
-    public subscript(scheme: Scheme) -> Palette { scheme == .dark ? dark : light }
+    init?(id: String, name: String, light: Palette?, dark: Palette?) {
+        guard light != nil || dark != nil else { return nil }
+        (self.id, self.name, self.light, self.dark) = (id, name, light, dark)
+    }
+
+    /// The one scheme it has, when it has only one.
+    public var only: Scheme? { dark == nil ? .light : light == nil ? .dark : nil }
+
+    /// What it paints when `asked` is asked for: that scheme, or its own when it has only the other.
+    public func shown(_ asked: Scheme) -> (scheme: Scheme, palette: Palette) {
+        let s = only ?? asked
+        return (s, (s == .dark ? dark : light)!)
+    }
 }
 
 /// themes.json: the themes, default first, and the accent swatches.
@@ -91,7 +104,9 @@ public struct ThemeTable: Sendable {
     public init(json: Data) throws {
         let raw = try JSONDecoder().decode(Raw.self, from: json)
         themes = try raw.themes.map { t in
-            ColorTheme(id: t.id, name: t.name, light: try t.light.palette(), dark: try t.dark.palette())
+            guard let theme = ColorTheme(id: t.id, name: t.name, light: try t.light?.palette(), dark: try t.dark?.palette())
+            else { throw BadTable("`\(t.id)` has neither scheme") }
+            return theme
         }
         accents = try raw.accents.map(color)
         guard !themes.isEmpty else { throw BadTable("no themes") }
@@ -101,7 +116,7 @@ public struct ThemeTable: Sendable {
     public func theme(_ id: String) -> ColorTheme { themes.first { $0.id == id } ?? themes[0] }
 
     private struct Raw: Decodable {
-        struct Theme: Decodable { var id: String, name: String, light: RawPalette, dark: RawPalette }
+        struct Theme: Decodable { var id: String, name: String, light: RawPalette?, dark: RawPalette? }
         var themes: [Theme]
         var accents: [String]
     }

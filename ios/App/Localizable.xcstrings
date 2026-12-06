@@ -661,16 +661,6 @@
         }
       }
     },
-    "Cool": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frio"
-          }
-        }
-      }
-    },
     "Copy code": {
       "localizations": {
         "pt-BR": {
@@ -921,16 +911,6 @@
         }
       }
     },
-    "Ember": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Brasa"
-          }
-        }
-      }
-    },
     "Empty": {
       "localizations": {
         "pt-BR": {
@@ -1017,16 +997,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Entregar a…"
-          }
-        }
-      }
-    },
-    "Graphite": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Grafite"
           }
         }
       }
@@ -1307,16 +1277,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mais"
-          }
-        }
-      }
-    },
-    "Moss": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Musgo"
           }
         }
       }
@@ -1771,16 +1731,6 @@
         }
       }
     },
-    "Plum": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ameixa"
-          }
-        }
-      }
-    },
     "Point at the QR code": {
       "localizations": {
         "pt-BR": {
@@ -2047,16 +1997,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Revogar"
-          }
-        }
-      }
-    },
-    "Rose": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rosé"
           }
         }
       }
@@ -3097,16 +3037,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quer usar {tool}"
-          }
-        }
-      }
-    },
-    "Warm ink": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tinta quente"
           }
         }
       }
