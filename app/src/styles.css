@@ -154,12 +154,6 @@ button { font: inherit; color: inherit; }
 .tile-globe svg { width: 7px; height: 7px; }
 .tile-globe.guest { box-shadow: none; outline: 1px dashed var(--text-dim); outline-offset: -1px; color: var(--text); }
 
-/* A status outline (components/StatusOutline.tsx): its host's rounded
-   border, 2.5 px outside it. */
-.status-outline { position: absolute; left: -2.5px; top: -2.5px; pointer-events: none; overflow: visible; fill: none; stroke-width: 1.5; }
-.status-outline.inside { left: 0; top: 0; z-index: 5; }
-.ring-ask { animation: breathe 1.2s ease-in-out infinite alternate; }
-
 /* A tab's hover card (views/TabCard.tsx), dropped under its tab. */
 .tab-card {
   --under: var(--raised);
@@ -182,7 +176,7 @@ button { font: inherit; color: inherit; }
 .tab-card .tag { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; margin-left: 6px; padding: 0 4px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--edge-strong); color: var(--text-dim); font-size: 11px; }
 .tab-card .routine-next { flex: none; display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; color: var(--text-dim); font-size: 11px; }
 .tab-card .note { color: var(--text-dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tab-card .mate-status { height: 18px; margin-top: 2px; }
+.tab-card .panel-status { display: flex; margin-top: 2px; font-size: 11px; }
 .tab-card kbd { margin-top: 1px; padding: 2px 4px; border-radius: 4px; background: var(--fill-soft); font: 500 10.5px/1 var(--mono); color: var(--faint); }
 .tab-card .empty { padding: 2px 0 4px; color: var(--text-dim); }
 .tab-card .empty b { color: var(--text); font-weight: 500; }
@@ -456,14 +450,9 @@ button { font: inherit; color: inherit; }
 /* A mate with enabled routines (components/RoutineMark.tsx). */
 .routine-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--text-dim); cursor: pointer; }
 .routine-mark:hover { background: var(--fill-soft); color: var(--text); }
-.box-header .state { font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-.box-header .state-word.ask { color: var(--ask); }
-.box-header .state-word.error { color: var(--error); }
-.box-header .mate-status { flex: 0 1 auto; min-width: 0; }
 .box-header { --under: var(--solid); }
 .box-header .name-edit { width: 128px; border: 0; outline: none; background: var(--fill); color: var(--text); border-radius: 6px; padding: 2px 6px; font-size: 12px; box-shadow: inset 0 0 0 1px transparent; }
 .box-header .name-edit.bad { box-shadow: inset 0 0 0 1px var(--error); }
-.box-header .state.name-error { color: var(--error); }
 /* The mate's Mod key, at the right of the status and chips. */
 .box-header .box-key { flex: none; margin-left: auto; font: 500 11px var(--mono); color: var(--faint); background: none; padding: 0 2px; }
 .box.pane.focused .box-header .box-key { color: var(--text-dim); }
@@ -472,8 +461,7 @@ button { font: inherit; color: inherit; }
 .box-header .role { font-size: 11px; line-height: 13px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Editing happens on the role line itself. The column takes the header's free
    width, the status and chips step aside, and the header keeps its height. */
-.box-header .who.editing-role { flex: 1; max-width: none; }
-.box-header .who.editing-role ~ .box-info > :is(.state:not(.name-error), .mate-status, .stalled-restart) { display: none; }
+.box-header .role-edit ~ .box-info > :is(.panel-status:not(.name-error), .stalled-restart) { display: none; }
 .box-header .role-edit {
   width: calc(100% + 8px); height: 15px; margin: 0 -4px; padding: 0 4px; border: 0; outline: none; border-radius: 4px;
   background: var(--fill); color: var(--text); font: inherit; font-size: 11px; line-height: 15px;
@@ -544,8 +532,7 @@ button { font: inherit; color: inherit; }
 .msg.inline-status { align-self: stretch; white-space: normal; color: var(--text-dim); }
 .msg.inline-status .mate-status { color: var(--text-dim); height: 20px; }
 .btn.stalled-restart { padding: 2px 8px; font-size: 12px; line-height: 16px; }
-/* Rare UI's AI status line (components/MateStatus.tsx), sized for a box
-   header and a tab's card. */
+/* Rare UI's AI status line, sized for a reply's "Worked for" line. */
 .mate-status { height: 22px; font: 500 12px/16px var(--font); color: var(--text); }
 .mate-status [data-slot='ai-status-detail'] span:last-child { max-width: 200px; }
 /* A turn's steps (components/TurnSteps.tsx): live at the foot of the
@@ -832,7 +819,6 @@ button { font: inherit; color: inherit; }
 /* ---- motion -------------------------------------------------------- */
 
 @keyframes spin { to { transform: rotate(360deg); } }
-@keyframes breathe { from { opacity: 0.6; } to { opacity: 1; } }
 @keyframes drop-in { from { transform: translateY(-8px) scale(0.9); opacity: 0; } 70% { transform: translateY(1px) scale(1.03); } to { transform: none; opacity: 1; } }
 @keyframes shake { 0%, 100% { transform: none; } 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
 @keyframes slide-out { from { transform: translateX(-6px); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -840,7 +826,6 @@ button { font: inherit; color: inherit; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 120ms !important; animation-iteration-count: 1 !important; transition-duration: 120ms !important; }
-  .ring-ask { animation: none !important; opacity: 1; }
 }
 
 /* ---- settings pages (the window itself: settings.css) ------------- */
@@ -2193,7 +2178,7 @@ body { background: var(--window-bg); }
 /* The desktop shows through the ground, under the Mac's vibrancy. Panels, the inbox column and sheets paint over it solid. */
 :root.translucent body { background: color-mix(in srgb, var(--window-bg) 98%, transparent); }
 .window { position: relative; height: 100%; overflow: hidden; --pane-x: 20px; }
-.window-title { position: absolute; left: 0; right: 0; top: 0; height: 44px; display: flex; align-items: center; gap: 8px; padding-right: 16px; user-select: none; -webkit-user-select: none; z-index: 8; }
+.window-title { position: absolute; left: 0; right: 0; top: 0; height: 48px; display: flex; align-items: center; gap: 8px; padding-right: 16px; user-select: none; -webkit-user-select: none; z-index: 8; }
 .window-lights { width: 76px; height: 100%; flex: none; }
 .window-sidebar-btn { flex: none; margin-right: 4px; }
 .window-ws { min-width: 0; display: flex; align-items: center; }
@@ -2258,71 +2243,342 @@ body { background: var(--window-bg); }
 /* The call (views/Call.tsx), in place of the boxes: the seats and their
    controls, and the transcript beside them. The wave runs behind a seat's
    tile, which a ring of the seat's ground keeps clear of it. */
-.call { position: absolute; z-index: 2; display: flex; gap: 6px; animation: rise 160ms var(--ease); }
-.call-stage, .call-transcript { min-width: 0; display: flex; flex-direction: column; border-radius: 14px; background: var(--solid); box-shadow: inset 0 0 0 1px var(--edge); }
-.call-stage { flex: 1 1 auto; }
-.call-head { height: 44px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 20px; font-size: 13px; }
+.call { position: absolute; z-index: 2; display: flex; gap: 6px; container-type: inline-size; animation: rise 160ms var(--ease); }
+.call-stage, .call-transcript { min-width: 0; max-height: 100%; display: flex; flex-direction: column; border-radius: 14px; background: var(--solid); overflow: hidden; }
+.call-stage { flex: 1 1 0; box-shadow: inset 0 0 0 1px var(--edge-strong), 0 8px 24px rgba(0, 0, 0, 0.4); }
+.call-head { min-height: 48px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 20px; font-size: 13px; }
 .call-head .mono { font-size: 14px; font-weight: 500; }
-.call-time { margin-left: auto; font-size: 12px; }
-.call-seats {
-  flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 6px; padding: 0 6px;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); grid-auto-rows: minmax(150px, 1fr);
+.call-sub { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.call-stage-label { margin-left: auto; white-space: nowrap; }
+.call-sharing { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--fill); color: var(--text); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.call-sharing + .call-stage-label { margin-left: 0; }
+.call-time { font-size: 12px; white-space: nowrap; }
+.call-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 6px 6px; }
+.call-seats { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-wrap: wrap; gap: 6px; }
+.call-seat {
+  --under: var(--window-bg); flex: 1 1 240px; min-width: 0; min-height: 170px; position: relative;
+  display: flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--window-bg);
 }
-.call-seat { --under: var(--window-bg); min-width: 0; position: relative; display: grid; place-items: center; border-radius: 10px; background: var(--window-bg); }
+.call-seat.talking { box-shadow: inset 0 0 0 1.5px var(--text); }
+.call-invite { flex-direction: column; gap: 6px; padding: 16px; background: none; box-shadow: inset 0 0 0 1px var(--edge); color: var(--text-dim); font-size: 13px; text-align: center; }
+.call-invite-head { color: var(--text); font-weight: 500; }
 .call-wave { position: absolute; left: 0; right: 0; top: 50%; height: 72px; transform: translateY(-50%); }
 .call-seat .mate-tile { --size: 64px; box-shadow: 0 0 0 6px var(--window-bg), inset 0 0 0 0.7px color-mix(in srgb, var(--t) 35%, transparent); }
-.call-you { position: relative; z-index: 1; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--text); color: var(--window-bg); }
-.call-seat .call-you { width: 64px; height: 64px; box-shadow: 0 0 0 6px var(--window-bg); }
+.call-seat .mate-tile > .call-face { inset: 0; display: grid; place-items: center; }
+.call-face svg { width: 62%; height: 62%; fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 1.5px var(--window-bg)) drop-shadow(0 0 1.5px var(--window-bg)); }
+.call-you { position: relative; z-index: 1; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--text); color: var(--window-bg); font-weight: 700; line-height: 1; }
+.call-seat .call-you { box-shadow: 0 0 0 6px var(--window-bg); }
 .call-who { position: absolute; left: 12px; bottom: 10px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
 .call-who svg { color: var(--error); }
 .call-say { position: absolute; right: 12px; bottom: 10px; font-size: 12px; color: var(--text-dim); }
-.call-dock { flex: none; display: flex; justify-content: center; gap: 4px; padding: 8px 0 10px; }
-.call-ctl, .call-leave { height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 999px; font: 600 13px var(--font); }
-.call-ctl { width: 44px; background: var(--fill); color: var(--text); }
-.call-ctl:hover { background: var(--fill-soft); }
-.call-ctl.off { background: color-mix(in srgb, var(--error) 18%, transparent); color: var(--error); }
-.call-leave { padding: 0 16px; background: var(--error); color: #1a0a0a; }
-.call-error { padding: 0 20px 10px; text-align: center; font-size: 12px; color: var(--error); }
-.call-transcript { flex: 0 1 300px; font-size: 13px; line-height: 1.5; }
-.call-transcript h2 { height: 44px; flex: none; display: flex; align-items: center; margin: 0; padding: 0 20px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+.call-say.talking { color: var(--text); font-weight: 500; }
+.call-say.ask { color: var(--ask); font-weight: 500; }
+.call-say.working { color: var(--tint-1); font-weight: 500; }
+.call-say.error, .call-say.muted { color: var(--error); }
+.call-bars { display: inline-flex; align-items: center; gap: 2px; height: 12px; vertical-align: -1px; }
+.call-bars i { width: 2px; border-radius: 1px; background: var(--text); }
+.call-dock-row { flex: none; display: flex; justify-content: center; padding: 6px 0 4px; }
+.call-dock { display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 999px; background: var(--window-bg); color: var(--text-dim); }
+.call-ctl { width: 44px; height: 44px; flex: none; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 999px; background: transparent; color: inherit; }
+.call-ctl svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.call-ctl:hover { color: var(--text); }
+.call-ctl.on { background: var(--fill); color: var(--text); }
+.call-ctl.pressed { background: var(--text); color: var(--window-bg); }
+.call-leave { height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--error); color: #1a0a0a; font: 600 13px var(--font); }
+.call-error { text-align: center; font-size: 12px; color: var(--error); }
+.call-transcript { flex: 0 1 300px; min-width: 240px; font-size: 13px; line-height: 1.5; }
+@container (max-width: 760px) { .call-transcript { display: none; } }
+.call-transcript-head { height: 48px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 20px; }
+.call-transcript h2 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+.call-saved { margin-left: auto; font-size: 12px; white-space: nowrap; }
 .call-lines { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 4px 20px 20px; }
-.call-lines > p { margin: 0; }
+.call-lines p { margin: 0; }
 .call-line { --under: var(--solid); display: flex; gap: 10px; }
 .call-line .mate-tile, .call-line .call-you { --size: 20px; width: 20px; height: 20px; }
-.call-line b { display: block; font-weight: 600; }
+.call-line b { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .call-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
-
-/* Cards: one header row (name, state, Stream and terminal tabs, actions).
-   The focused card wears its mate's tint on its edge; the others show
-   their actions only under the pointer. */
-.box.pane { border-radius: 12px; box-shadow: inset 0 0 0 1px var(--edge); }
-.box.pane.focused {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mate) 55%, transparent), 0 0 0 3px color-mix(in srgb, var(--mate) 14%, transparent), var(--shadow);
+.call-text.mono { font-size: 12px; }
+.call-ask > div { min-width: 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.call-review { height: 30px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--ask); color: #1a1200; font-weight: 600; }
+.call-seats[hidden] { display: none; }
+.call-strips { flex: none; display: flex; gap: 6px; justify-content: center; }
+.call-strip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-strip {
+  --under: var(--window-bg); flex: 1 1 90px; min-width: 0; max-width: 150px; height: 64px; display: flex; align-items: center; justify-content: center; gap: 8px;
+  border-radius: 10px; background: var(--window-bg); font-size: 12px; font-weight: 600;
 }
+.call-strip.talking { box-shadow: inset 0 0 0 1.5px var(--text); }
+.call-strip .mate-tile { --size: 28px; }
+.call-strip .call-you { font-size: 12px; }
+.call-cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; transform: scaleX(-1); }
+.call-strip .call-cam { position: static; width: 28px; height: 28px; border-radius: 50%; }
+.call-seat.camera { overflow: hidden; }
+.call-seat.camera .call-who, .call-seat.camera .call-say { z-index: 1; text-shadow: 0 0 4px rgba(0, 0, 0, 0.8); }
+/* The whiteboard (components/CallBoard.tsx). */
+.call-board {
+  flex: 1 1 0; min-height: 160px; position: relative; border-radius: 10px; overflow: hidden; outline: none; touch-action: none;
+  background-color: var(--window-bg); background-image: radial-gradient(var(--fill) 1px, transparent 1px); background-size: 24px 24px;
+}
+.call-board.tool-draw, .call-board.tool-arrow, .call-board.tool-note { cursor: crosshair; }
+.call-board-ink { position: absolute; inset: 0; pointer-events: none; }
+.call-board-ink path { fill: none; stroke: var(--text-dim); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.call-board-ink .hit { stroke: transparent; stroke-width: 12; pointer-events: stroke; }
+.call-board.tool-select .call-board-ink .hit { cursor: pointer; }
+.call-board-ink .picked path:not(.hit) { stroke: var(--text); stroke-width: 2.5; }
+.call-board-ink .by-mate path:not(.hit) { stroke: inherit; stroke-dasharray: 4 4; }
+.call-note {
+  position: absolute; width: 19%; min-width: 140px; padding: 8px 10px; border-radius: 8px; font-size: 12px; line-height: 1.35;
+  background: var(--text); color: var(--window-bg); cursor: grab; user-select: none;
+}
+.call-note.picked { box-shadow: 0 0 0 2px var(--tint-2); }
+.call-note.mate { background: var(--t); color: #121316; }
+.call-note.mate.titled { background: var(--solid); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--t); }
+.call-cursor, .call-pointing {
+  position: absolute; z-index: 1; display: flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
+  background: var(--t); color: #121316; font-size: 11px; font-weight: 600; white-space: nowrap; pointer-events: none;
+}
+.call-cursor-at::before { content: '·'; margin-right: 4px; }
+.call-note b { display: block; font-weight: 600; }
+.call-note span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.call-note textarea { width: 100%; resize: none; border: 0; outline: 0; padding: 0; background: none; color: inherit; font: inherit; user-select: text; }
+.call-board-tools { position: absolute; left: 12px; top: 12px; display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: var(--solid); color: var(--text-dim); }
+.call-board-tools .call-ctl { width: 32px; height: 32px; }
+.call-board-hint { position: absolute; left: 0; right: 0; bottom: 16px; margin: 0; text-align: center; font-size: 12px; color: var(--text-dim); pointer-events: none; }
+/* The screen you share. */
+.call-screen { flex: 1 1 0; min-height: 160px; position: relative; display: flex; flex-direction: column; border-radius: 10px; background: var(--window-bg); box-shadow: inset 0 0 0 1.5px var(--text); overflow: hidden; }
+.call-screen-bar { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 14px; font-size: 13px; }
+.call-screen-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--text); }
+.call-screen-bar button { margin-left: auto; height: 26px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--fill); color: var(--text); font-weight: 500; }
+.call-screen video { flex: 1 1 0; min-height: 0; height: 0; display: block; width: 100%; object-fit: contain; padding: 6px 20px 20px; }
+/* The input bar while the call is on (views/Bar.tsx). */
+.bar-rail .chip.call-mode { border: 0; padding: 0 10px; border-radius: 999px; color: var(--text); font: 500 12px var(--mono); }
+.bar-rail .call-reach { font-size: 13px; padding-right: 4px; }
+.mic.in-call:not(.live) { background: var(--fill); color: var(--text); box-shadow: none; }
+
+/* ---- Panels (design canvas: Cards, Seamless, Views) -------------------
+   Soft cards: 14 px cards 6 px apart on the window's ground; the focused
+   one has a quiet ring and a shadow. Seamless splits: the panels meet
+   edge to edge on a darker ground and the 1 px gap between them is the
+   line. The surfaces come from the theme's ground and ink. */
+.window {
+  --p-card: color-mix(in srgb, var(--text) 4%, var(--window-bg));
+  --p-raised: color-mix(in srgb, var(--text) 9%, var(--window-bg));
+  --p-active: color-mix(in srgb, var(--text) 12%, var(--window-bg));
+  --p-ring: color-mix(in srgb, var(--text) 18%, var(--window-bg));
+  --p-deep: color-mix(in srgb, var(--window-bg) 72%, black);
+}
+:root.light .window { --p-deep: color-mix(in srgb, var(--text) 5%, var(--window-bg)); }
+.window .tile { border-radius: 14px; }
+.box.pane { --under: var(--p-card); border-radius: 14px; background: var(--p-card); box-shadow: none; font-size: 14px; line-height: 1.55; }
+.box.pane.focused { box-shadow: inset 0 0 0 1px var(--p-ring), 0 8px 24px rgba(0, 0, 0, 0.4); }
 .box.pane .hairline { display: none; }
-.box.pane .box-header { height: 40px; }
-.box.pane:not(.focused):not(:hover) .box-header > .icon-btn { display: none; }
-/* Seamless splits (`data-style`, theme.ts STYLES): the boxes meet edge to
-   edge with no radius and no ring, and the 1 px gap between them is the
-   line. The focused box keeps its mate's tint. A splitter is grabbable a
-   few px past its line. */
+.box.pane .box-header { --under: var(--p-card); height: 48px; gap: 10px; padding: 0 20px; font-size: 13px; }
+.box.pane .box-header .mate-tile { --size: 24px; }
+.box.pane .box-header .title { font-size: 15px; font-weight: 600; flex: none; max-width: 40%; }
+.box-header .task-anchor { position: static; }
+.box-header .task { min-width: 0; padding: 0; border: 0; background: none; color: var(--text-dim); font: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.box-header .task:hover, .box-header .task.on { color: var(--text); }
+.box.pane .switcher { top: 48px; bottom: auto; max-height: min(460px, calc(100% - 56px)); }
+.box-header .role-edit { flex: 1; width: auto; height: 24px; margin: 0; font-size: 13px; line-height: 24px; }
+.box.pane .box-header .box-info { flex: 0 1 auto; min-width: 0; margin-left: auto; gap: 10px; overflow: hidden; }
+.panel-status { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); }
+.panel-status:is(.working, .ask, .error, .stalled) { font-weight: 500; }
+.panel-status.working { display: inline-flex; align-items: center; gap: 6px; color: var(--tint-1); }
+.panel-status.working svg { flex: none; }
+.panel-status .doing {
+  background: linear-gradient(90deg, var(--text-dim) 0%, var(--text) 50%, var(--text-dim) 100%) 0 0 / 200% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent; animation: panel-shim 1.6s linear infinite;
+}
+.panel-status .time { color: var(--text-dim); font-weight: 400; }
+@keyframes panel-shim { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .panel-status .doing { animation: none; color: var(--text); } }
+.panel-status:is(.ask, .stalled) { color: var(--ask); }
+.panel-status.error { color: var(--error); }
+.box.pane .box-header .box-more > .icon-btn, .box-views .icon-btn, .box-views .header-menu > .icon-btn { width: 26px; height: 26px; border-radius: 999px; color: var(--text-dim); }
+.box-views { flex: none; display: flex; color: var(--text-dim); }
+.box-views .icon-btn.on, .box-views .header-menu > .icon-btn.on { background: var(--p-active); color: var(--text); }
+.box-views .side-btn.on { background: var(--p-ring); }
+.box.pane:not(:hover):not(:focus-within) .box-header .box-more:not(:has(> .menu)) { display: none; }
+.box.pane .box-header .box-key { margin-left: 0; padding: 2px 6px; border-radius: 6px; background: var(--p-raised); font: 400 11px/16px var(--mono); color: var(--text-dim); }
+.box.pane .messages { padding: 4px var(--pane-x) 16px; }
+/* The view menu: Chat, Terminal and nvim, each with the command that picks it. */
+.session-switch > .menu { width: 250px; padding: 4px; border-radius: 14px; background: var(--p-raised); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); }
+.session-switch > .menu button { height: 34px; gap: 10px; padding: 0 10px; border-radius: 10px; font-size: 14px; color: var(--text-dim); }
+.session-switch > .menu button[aria-checked='true'] { background: var(--p-ring); color: var(--text); }
+.session-switch > .menu button:hover { color: var(--text); }
+.session-switch .view-name { font-weight: 500; }
+.session-switch .view-cmd { margin-left: auto; font: 11px var(--mono); color: var(--text-dim); }
+/* A terminal or nvim sits inset on the deep ground. */
+.box.pane .session-body { margin: 0 6px 6px; border-radius: 10px; overflow: hidden; background: var(--p-deep); }
+/* An ask waiting on you: the command and one button that opens the full card. */
+.card.ask-block { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 var(--pane-x) 16px; padding: 12px 14px; border-radius: 14px; background: var(--p-deep); box-shadow: none; }
+.ask-cmd { flex: 1 1 240px; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; -webkit-user-select: text; }
+.ask-review { flex: none; height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--ask); color: #1a1200; font: 600 13px var(--font); cursor: pointer; }
+/* The side panel: inside the panel, under its header, on the deep ground. */
+.box.pane .box-row:has(> .sub-panel) { gap: 0; padding: 0 6px 6px; }
+.box.pane .box-row:has(> .sub-panel) .messages { padding-left: calc(var(--pane-x) - 6px); }
+.box.pane .sub-split { width: 6px; background: none; }
+.box.pane .sub-split::after { left: 1.5px; }
+.box.pane .sub-panel { gap: 12px; padding: 8px; border-radius: 10px; background: var(--p-deep); font-size: 13px; overflow: hidden; }
+.box.pane .sub-tabs { height: auto; padding: 0; gap: 2px; border: 0; }
+.box.pane .sub-tab { border-radius: 999px; }
+.box.pane .sub-tab.on { background: var(--p-ring); }
+.box.pane .sub-tab-pick { height: 28px; padding: 0 12px; font-size: 13px; font-weight: 500; }
+.box.pane .sub-tab:has(.sub-tab-x) .sub-tab-pick { padding-right: 6px; }
+.box.pane .sub-tabs > .icon-btn { width: 28px; height: 28px; border-radius: 999px; }
+.sub-count { font-weight: 400; color: var(--text-dim); }
+.side-artifacts { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.side-art-card { display: flex; flex-direction: column; gap: 10px; padding: 10px; border-radius: 10px; background: var(--p-card); box-shadow: inset 0 0 0 1px var(--p-ring); }
+.side-art-preview { height: 150px; display: grid; place-items: center; border: 0; border-radius: 8px; background: var(--window-bg); color: var(--text-dim); cursor: pointer; }
+.side-art-preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.side-art-preview { overflow: hidden; padding: 12px; }
+.side-art-row { display: flex; align-items: center; gap: 8px; }
+.side-art-text, .side-art-item { min-width: 0; display: flex; flex-direction: column; }
+.side-art-text b, .side-art-item b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-art-row .btn { margin-left: auto; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--p-active); font-weight: 500; }
+.side-art-item { padding: 10px; border: 0; border-radius: 10px; background: none; color: var(--text); text-align: left; font: inherit; }
+.side-art-item:hover { background: var(--p-card); }
+.side-art-foot { margin: auto 0 0; padding: 10px; }
+.side-art-empty { margin: 0; padding: 10px; }
+/* The Simulator tab: the device, its screen in a phone's frame, and three buttons. */
+.sim { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.sim-line { margin: 0; display: flex; align-items: center; gap: 8px; color: var(--text-dim); }
+.sim-line b { color: var(--text); font-weight: 500; }
+.sim-line .mono { font-size: 12px; }
+.sim-dot { width: 6px; height: 6px; flex: none; border-radius: 999px; background: var(--tint-2); }
+.sim-phone { width: 236px; flex: none; overflow: hidden; border-radius: 38px; background: var(--window-bg); box-shadow: 0 0 0 5px var(--p-raised); }
+.sim-phone img { display: block; width: 100%; }
+.sim-ctl { display: flex; gap: 4px; color: var(--text-dim); }
+.sim-ctl button { width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--p-card); color: inherit; cursor: pointer; }
+.sim-ctl button:hover { color: var(--text); }
+.sim-error { margin: 0; padding: 0 10px; font-size: 12px; color: var(--text-dim); text-align: center; }
+.sim-demo { --under: var(--p-card); display: flex; flex-direction: column; gap: 10px; padding: 12px 12px 16px; font-size: 12px; line-height: 1.4; }
+.sim-demo-bar { display: flex; align-items: center; justify-content: space-between; padding: 0 10px; font-size: 11px; font-weight: 600; }
+.sim-demo-bar .island { width: 64px; height: 18px; border-radius: 999px; background: #000; }
+.sim-demo-bar .battery { width: 18px; height: 9px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--text-dim); }
+.sim-demo-comb {
+  height: 96px; border-radius: 18px; background-color: var(--p-card);
+  background-image: repeating-conic-gradient(var(--tint-8) 0 25%, transparent 0 50%); background-size: 4px 4px;
+  -webkit-mask-image: radial-gradient(ellipse at 50% 120%, #000 0, transparent 70%); mask-image: radial-gradient(ellipse at 50% 120%, #000 0, transparent 70%);
+}
+.sim-demo-title { padding: 0 4px; font-size: 20px; font-weight: 700; }
+.sim-demo-row { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 14px; background: var(--p-card); }
+.sim-demo-row.quiet { opacity: 0.5; }
+.sim-demo-row .mate-tile { --size: 22px; }
+.sim-demo-row > span:last-child { min-width: 0; display: flex; flex-direction: column; }
+.sim-demo-row .dim { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sim-demo-home { align-self: center; width: 84px; height: 4px; margin-top: 6px; border-radius: 999px; background: var(--text); }
+
+/* The title bar: the inbox switch, the projects, then the panel style
+   switch and what needs you. The current project is a pill with its
+   mates' tiles; the others are their name. */
+.window-title .tab { height: 30px; gap: 8px; padding: 0 12px; border-radius: 999px; }
+.window-title .tab.on { --under: var(--p-active); padding: 0 14px 0 8px; }
+.window-title .tab:not(.on) :is(.stack, .tray) { display: none; }
+.window-title .ws-glow { border-radius: 999px; background: var(--p-active); box-shadow: none; }
+[data-style='seamless'] .window-title .ws-row { gap: 18px !important; }
+[data-style='seamless'] .window-title .tab { height: 38px; padding: 0; border-radius: 0; font-size: 12px; }
+[data-style='seamless'] .window-title .tab:hover:not(.on) { background: none; }
+[data-style='seamless'] .window-title .tab.on { --under: var(--p-deep); box-shadow: inset 0 -2px 0 var(--text); }
+[data-style='seamless'] .window-title .tab-name { font-size: 12px; }
+[data-style='seamless'] .window-title .ws-glow { display: none; }
+.window-title { gap: 16px; }
+.window-sidebar-btn { width: 30px; height: 30px; margin-right: 0; border-radius: 8px; }
+.window-title-end { gap: 16px; }
+.style-switch { display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--p-card); }
+.style-switch button { width: 30px; height: 26px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--text-dim); cursor: pointer; }
+.style-switch button[aria-checked='true'] { background: var(--p-active); color: var(--text); }
+.needs-pill { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--p-raised); color: var(--ask); font: 500 13px var(--font); white-space: nowrap; cursor: pointer; }
+.needs-pill .dot { width: 6px; height: 6px; border-radius: 999px; background: var(--ask); }
+.needs-none { font-size: 13px; color: var(--text-dim); white-space: nowrap; }
+
+/* The inbox column (Mod+B): what needs you, what works, what settled. */
+.window-inbox { display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; border-radius: 14px; background: var(--p-card); box-shadow: none; font-size: 12px; line-height: 1.4; }
+.window-inbox section { display: flex; flex-direction: column; gap: 2px; }
+.window-inbox .window-inbox-head { margin: 0; padding: 12px 10px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+.window-inbox section:first-child .window-inbox-head { padding-top: 4px; }
+.window-inbox .needs_you .window-inbox-head, .window-inbox .needs_you .line { color: var(--ask); }
+.window-inbox .window-inbox-row { --under: var(--p-card); gap: 10px; padding: 8px 10px; border-radius: 10px; }
+.window-inbox .window-inbox-row.on { background: var(--p-raised); }
+.window-inbox-row .mate-tile { --size: 22px; }
+.window-inbox .window-inbox-row .who { gap: 0; }
+.window-inbox .window-inbox-row .name { font-size: 13px; }
+.window-inbox .window-inbox-row .name .ws-tag { font-size: 11px; font-weight: 400; margin-left: 4px; }
+.window-inbox .window-inbox-row .line { font-size: 12px; }
+
+/* The input bar: a 56 px pill, a round + and a filled mic, and under it who
+   it goes to, what needs you and the model. */
+.window-bar { bottom: 16px; }
+.window-bar .bar-wrap { padding-bottom: 0; }
+.window-bar .bar { min-height: 56px; border-radius: 24px; background: var(--p-card); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), 0 8px 24px rgba(0, 0, 0, 0.4); }
+:root.light .window-bar .bar { box-shadow: inset 0 0 0 1px var(--edge), var(--shadow); }
+.window-bar .bar-row { align-items: flex-end; gap: 6px; padding: 6px; }
+.window-bar .plus-btn { width: 44px; height: 44px; border-radius: 999px; }
+.window-bar .plus-btn svg { width: 18px; height: 18px; }
+.window-bar .mic { width: 44px; height: 44px; border-radius: 999px; background: var(--p-active); color: var(--text); }
+.window-bar .mic svg { width: 18px; height: 18px; }
+.window-bar .bar textarea { font-size: 14px; padding: 11px 0; }
+.window-bar .bar-row > .stop-btn { margin-bottom: 9px; }
+.window-bar .bar-rail { height: 34px; padding: 8px 8px 0; }
+.window-bar .bar-rail .chip { --under: var(--p-raised); height: 26px; gap: 6px; padding: 0 10px 0 6px; border-radius: 999px; background: var(--p-raised); font: 500 12px var(--font); }
+.window-bar .bar-rail .chip .mate-tile { --size: 16px; }
+.window-bar .bar-rail .ib-count { height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; border-radius: 999px; background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ask) 45%, transparent); color: var(--ask); font: 500 12px var(--font); }
+.window-bar .bar-rail .ib-count kbd { font: 11px var(--mono); opacity: 1; }
+.view-hint { font-size: 12px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Seamless splits (`data-style`, theme.ts STYLES). */
+[data-style='seamless'] .window { --pane-x: 20px; }
+[data-style='seamless'] body { background: color-mix(in srgb, var(--text) 9%, var(--window-bg)); }
+[data-style='seamless'] .window-title { gap: 14px; background: var(--p-deep); }
+[data-style='seamless'] .window-sidebar-btn { width: 28px; height: 28px; border-radius: 4px; }
+[data-style='seamless'] .window-title-end { gap: 12px; }
+[data-style='seamless'] .style-switch { gap: 1px; padding: 1px; border-radius: 5px; background: color-mix(in srgb, var(--text) 6%, var(--window-bg)); }
+[data-style='seamless'] .style-switch button { width: 28px; height: 24px; border-radius: 4px; background: var(--p-deep); }
+[data-style='seamless'] .style-switch button[aria-checked='true'] { background: var(--p-active); }
+[data-style='seamless'] .needs-pill { height: auto; padding: 0; background: none; font-size: 12px; }
+[data-style='seamless'] .needs-none { font-size: 12px; }
 [data-style='seamless'] .window .tile, [data-style='seamless'] .box.pane { border-radius: 0; }
-[data-style='seamless'] .box.pane { box-shadow: none; }
-[data-style='seamless'] .tile-split { background: var(--edge); }
+[data-style='seamless'] .box.pane { --under: var(--p-deep); background: var(--p-deep); box-shadow: none; font-size: 13px; }
+[data-style='seamless'] .box.pane.focused { --under: var(--window-bg); background: var(--window-bg); box-shadow: none; }
+[data-style='seamless'] .box.pane .box-header { --under: inherit; height: 40px; font-size: 12px; }
+[data-style='seamless'] .box.pane .box-header .mate-tile { --size: 20px; }
+[data-style='seamless'] .box.pane .box-header .title { font-size: 13px; }
+[data-style='seamless'] .box.pane :is(.box-more > .icon-btn, .box-views .icon-btn, .box-views .header-menu > .icon-btn) { border-radius: 4px; }
+[data-style='seamless'] .box.pane .box-header .box-key { padding: 0; background: none; }
+[data-style='seamless'] .box.pane .messages { padding-top: 6px; }
+[data-style='seamless'] .window .box.pane.idle:not(.focused) { opacity: 1; }
+[data-style='seamless'] .window .box.pane.idle:not(.focused) :is(.box-header .title, .box-header .task) { color: var(--text-dim); }
+[data-style='seamless'] .window .box.pane.idle:not(.focused) :is(.box-main > :not(.box-stream), .box-stream > :not(.card)) { opacity: 0.5; }
+[data-style='seamless'] .card.ask-block { margin-top: 0; padding: 0; border-radius: 0; background: none; }
+[data-style='seamless'] .ask-cmd { flex-basis: 200px; font-size: 12px; color: var(--ask); }
+[data-style='seamless'] .ask-review { height: 28px; padding: 0 12px; border-radius: 4px; font-size: 12px; }
+[data-style='seamless'] .tile-split { background: transparent; }
 [data-style='seamless'] .tile-split::after { content: ''; position: absolute; inset: 0 -3px; }
 [data-style='seamless'] .tile-split.row::after { inset: -3px 0; }
-[data-style='seamless'] .window-inbox { border-radius: 0; box-shadow: 1px 0 0 var(--edge); }
-/* A narrow box (three columns at 1440 pt, down to the 320 pt minimum): the
-   header tightens, so the mode symbols and the buttons still leave the
-   name room. */
-.box-main { container: box / inline-size; }
+[data-style='seamless'] .window-inbox { gap: 1px; padding: 10px 6px; border-radius: 0; background: var(--p-deep); box-shadow: none; }
+[data-style='seamless'] .window-inbox section { gap: 1px; }
+[data-style='seamless'] .window-inbox .window-inbox-row { --under: var(--p-deep); padding: 7px 10px; border-radius: 4px; }
+[data-style='seamless'] .window-inbox .window-inbox-row.on { background: var(--p-card); }
+[data-style='seamless'] .window-inbox-row .mate-tile { --size: 20px; }
+[data-style='seamless'] .window-bar { bottom: 0; padding: 12px 16px; background: var(--p-deep); }
+[data-style='seamless'] .window-bar .bar-wrap { padding-bottom: 0; }
+[data-style='seamless'] .window-bar .bar { min-height: 52px; border-radius: 8px; background: var(--window-bg); box-shadow: inset 0 0 0 1px var(--p-active); }
+[data-style='seamless'] .window-bar .bar-row { padding: 4px; }
+[data-style='seamless'] .window-bar :is(.plus-btn, .mic) { border-radius: 6px; }
+[data-style='seamless'] .window-bar .bar textarea { font-size: 13px; padding: 11px 0 9px; }
+[data-style='seamless'] .window-bar .bar-rail { height: 32px; padding: 8px 4px 0; }
+[data-style='seamless'] .window-bar .bar-rail .chip { --under: var(--p-card); height: 24px; padding: 0 8px 0 5px; border-radius: 4px; background: var(--p-card); }
+[data-style='seamless'] .window-bar .bar-rail .ib-count { height: 24px; padding: 0 8px; border-radius: 4px; }
+[data-style='seamless'] .box.pane .sub-panel, [data-style='seamless'] .box.pane .session-body { border-radius: 0; }
+/* A narrow panel (three columns at 1440 pt, down to the 320 pt minimum):
+   the header tightens, so the buttons still leave the name room. */
+.box.pane { container: box / inline-size; }
 @container box (max-width: 480px) {
-  .box-header { gap: 4px; padding-right: 6px; }
-  .box-header > .icon-btn { width: 22px; }
+  .box.pane .box-header { gap: 6px; padding: 0 10px 0 14px; }
+  .box.pane .box-header .task { display: none; }
 }
-/* Near the minimum, the agent icon steps aside. */
 @container box (max-width: 360px) {
-  .box-header .title .agent-icon { display: none; }
+  .box.pane .box-header .box-key { display: none; }
 }
 
 .tab-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--link); display: inline-block; }
@@ -2591,27 +2847,19 @@ body { background: var(--window-bg); }
 .mini-switch.on { background: var(--text); }
 .mini-switch.on::after { transform: translateX(10px); background: var(--glass); }
 
-/* ---- Look & feel (2026-12-04): calmer boxes, after Rex ----------------- */
+/* ---- Look & feel: the focused panel and the rest (design canvas) ------- */
 
-/* The focused box is in full colour; the others step back, like Rex's
-   panes: their ink dims and loses colour, their surface sinks toward the
-   window. The mate's tile and any card asking for you (an approval, a
-   merge) keep their colour, so a mate that needs you shows from across
-   the window. Pointing at a box brings it back. */
-.box.pane { transition: background 220ms var(--ease), box-shadow 220ms var(--ease); }
-.box.pane.focused { background: color-mix(in srgb, var(--mate) 3%, var(--solid)); }
-.window.has-focus .box.pane:not(.focused) { background: color-mix(in srgb, var(--solid) 55%, var(--window-bg)); }
-.box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main + * {
-  transition: opacity 220ms var(--ease), filter 220ms var(--ease);
-}
-.window.has-focus .box.pane:not(.focused) :is(.box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main ~ *) {
-  opacity: 0.7; filter: saturate(0.35);
-}
-.window.has-focus .box.pane:not(.focused):hover :is(.box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main ~ *) {
-  opacity: 0.88; filter: none;
-}
+/* The focused panel is at full strength. The others keep their header and
+   any card asking for you (an approval, a merge) and dim their body to 0.7;
+   pointing at one lifts it. An idle panel steps back as a whole. */
+.box-main > :not(.box-stream), .box-stream > :not(.card) { transition: opacity 220ms var(--ease); }
+.window.has-focus .box.pane:not(.focused) :is(.box-main > :not(.box-stream), .box-stream > :not(.card)) { opacity: 0.7; }
+.window.has-focus .box.pane:not(.focused):hover :is(.box-main > :not(.box-stream), .box-stream > :not(.card)) { opacity: 0.88; }
+.window .box.pane.idle:not(.focused) { opacity: 0.5; }
+.window .box.pane.idle:not(.focused) :is(.box-main > :not(.box-stream), .box-stream > :not(.card)) { opacity: 1; }
+.window .box.pane.idle:not(.focused):hover { opacity: 0.8; }
 @media (prefers-reduced-motion: reduce) {
-  .box.pane, .box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main + * { transition: none; }
+  .box-main > :not(.box-stream), .box-stream > :not(.card) { transition: none; }
 }
 
 /* The header keeps two controls and a close: one switch for Stream,

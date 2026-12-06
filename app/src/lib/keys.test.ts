@@ -562,7 +562,7 @@ for (const platform of ['mac', 'linux'] as const)
       await press(field(), 'Mod+Shift+S')
       await until(() => $('.switcher input'))
       expect($('.switcher input')).not.toBeNull()
-      expect($('.switcher')!.closest('.box')!.querySelector('.who')!.textContent).toContain('research')
+      expect($('.switcher')!.closest('.box')!.querySelector('.box-header .title')!.textContent).toContain('research')
       // Again from the bar, with the box focused now: the box doesn't answer
       // the same keypress too and shut the switcher the bar opened.
       await press($('.switcher input')!, 'Esc')

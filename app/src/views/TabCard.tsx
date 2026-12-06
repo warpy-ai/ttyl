@@ -3,7 +3,7 @@
 // order with its state, a quiet tag and its key. Holding Mod opens the
 // current tab's, to show each mate's key.
 
-import { MateStatus } from '../components/MateStatus.tsx'
+import { PanelStatus } from '../components/PanelStatus.tsx'
 import { Tile } from '../components/Tile.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
 import { hint } from '../lib/keys.ts'
@@ -72,7 +72,7 @@ export function TabCard({ n, name, mates, lead, keys, backlog, names, routines =
                 )}
                 {tag(c) && <span className="tag">{tag(c)}</span>}
               </div>
-              {c.status === 'running' || c.status === 'stalled' ? <MateStatus mate={c} className="mate-status" /> : c.status_note && <div className="note">{c.status_note}</div>}
+              {c.status === 'running' || c.status === 'stalled' ? <PanelStatus mate={c} /> : c.status_note && <div className="note">{c.status_note}</div>}
             </div>
             {key && <kbd>{hint('mate', key - 1)}</kbd>}
           </div>

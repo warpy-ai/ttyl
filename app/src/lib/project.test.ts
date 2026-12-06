@@ -223,21 +223,20 @@ describe('⌘1–⌘9 and ⌥⌘1–⌥⌘9 in the window', () => {
     expect(document.querySelector('.cmd-note')?.textContent).toContain('workspace 8')
   })
 
-  test("a box that isn't focused wears its mate's status outline; the focused one shows it on its tile", async () => {
+  test("each box's header says its status in one coloured phrase; no box wears an outline", async () => {
     // Project 1: ⌘3 is #3 inbox (ask), ⌘2 is #2 code (running). Then focus code's box.
     await press('3', { metaKey: true })
     await press('2', { metaKey: true })
     const box = (name: string) => [...document.querySelectorAll('.window .tile')].find((t) => titled(t, name))!
     await act(async () => void box('code').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
     await settle(60)
-    const outline = (name: string) => box(name).querySelector(':scope > .status-outline')?.getAttribute('data-status') ?? null
+    const tone = (name: string) => box(name).querySelector('.panel-status')?.classList[1] ?? null
     expect(box('code').querySelector('.box.focused')).not.toBeNull()
-    expect(outline('code')).toBeNull()
-    // Running shows as the tile's dither, so the header spends no word on it.
-    expect(box('code').querySelector('.state-word')).toBeNull()
-    expect(outline('inbox')).toBe('ask')
-    // A waiting mate's box has none.
-    expect(outline('research')).toBeNull()
+    expect(document.querySelector('.window .tile .status-outline')).toBeNull()
+    expect(tone('code')).toBe('working')
+    expect(box('code').querySelector('.panel-status')!.textContent).toMatch(/^(Thinking|Researching|Analyzing|Writing)· \d+[smh]/)
+    expect(tone('inbox')).toBe('ask')
+    expect(['done', 'idle']).toContain(tone('research')!)
   })
 
   test('⌘2 rings its box while the caret stays in the bar, and each box shows its ⌘ key', async () => {

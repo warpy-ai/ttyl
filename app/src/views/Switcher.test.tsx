@@ -36,7 +36,7 @@ describe('the session switcher', () => {
   const rows = () => $$('.switcher-row').map((b) => b.querySelector('.sw-title')!.textContent + (b.classList.contains('current') ? ' *' : ''))
   const groups = () => $$('.switcher-group').map((g) => g.firstElementChild!.textContent)
   const active = () => $('.switcher-row.active .sw-title')?.textContent
-  const chip = () => $('.sessions-chip span')?.textContent
+  const chip = () => $('.box .task')?.textContent
   const opened = async () => {
     if (!$('.switcher')) await press(document.body, 'Mod+Shift+S')
     return field()
@@ -94,8 +94,8 @@ describe('the session switcher', () => {
     expect($('.switcher')).toBeNull()
   })
 
-  test('the chip shows with one session, with its title', async () => {
-    expect($$('.sessions-chip')).toHaveLength(1)
+  test('the task line in the header shows the session title', async () => {
+    expect($$('.box .task')).toHaveLength(1)
     expect(chip()).toBe('New session')
   })
 
@@ -183,16 +183,16 @@ describe('the session switcher', () => {
     await press(field(), 'Esc')
   })
 
-  test('a pickup made on the Terminal tab shows the Stream, with the pickup in it', async () => {
-    const tab = () => $('.box.focused .session-switch > .icon-btn')?.getAttribute('aria-label')?.split(':')[0]
+  test('a pickup made on the Terminal tab shows the chat, with the pickup in it', async () => {
+    const tab = () => $('.box.focused .session-switch > .icon-btn')?.getAttribute('aria-label')?.match(/: (.+)\. /)?.[1]
     if ($('.switcher')) await press(field(), 'Esc')
-    if (tab() === 'Stream') await press(document.body, 'Ctrl+Tab')
+    if (tab() === 'Chat') await press(document.body, 'Ctrl+Tab')
     expect(tab()).toBe('Terminal')
     await opened()
     await type('dark mode')
     await press(field(), 'Enter')
     await settle(200)
-    expect(tab()).toBe('Stream')
+    expect(tab()).toBe('Chat')
     expect($$('.msg').some((m) => m.textContent?.includes('Picked up “Dark mode for the settings window” from the backlog'))).toBe(true)
   })
 })

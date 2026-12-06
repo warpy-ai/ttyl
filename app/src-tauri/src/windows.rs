@@ -96,11 +96,11 @@ fn main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let builder = builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
-        // Inset like Rex, and centred on the tabs in the 44 pt title bar
+        // Inset like Rex, and centred on the tabs in the 48 pt title bar
         // (styles.css, .window-title). tao grows the buttons' container to
         // `y` plus a button's height and keeps them at its bottom, so a
         // button's centre lands at about `y` from the top.
-        .traffic_light_position(tauri::LogicalPosition::new(24.0, 22.0))
+        .traffic_light_position(tauri::LogicalPosition::new(24.0, 24.0))
         // The page's ground is 98 % opaque while Look & feel's Translucent
         // window is on (styles.css, `:root.translucent body`), so the
         // desktop shows through it faintly, blurred.

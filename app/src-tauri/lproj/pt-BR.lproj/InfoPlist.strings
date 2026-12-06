@@ -1,3 +1,4 @@
 /* Brazilian Portuguese for the permission prompts in Info.plist (docs/I18N.md). */
 "NSMicrophoneUsageDescription" = "O ttyl transcreve sua voz neste Mac. O áudio nunca sai dele.";
 "NSAppleEventsUsageDescription" = "O ttyl abre janelas do Terminal para instalações, para entrar no Claude Code e para o prompt único do canal de cada parça novo.";
+"NSCameraUsageDescription" = "Numa chamada, o ttyl mostra sua câmera no seu lugar e manda aos parças da chamada uma imagem dela a cada poucos segundos, só enquanto estiver ligada.";

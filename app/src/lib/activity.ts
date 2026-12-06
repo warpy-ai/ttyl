@@ -1,12 +1,12 @@
-// What a working mate is doing, as the activity line's states
-// (components/MateStatus.tsx). The running turn's newest step decides, so a
+// What a working mate is doing, the word in its panel header's status
+// (lib/panel-status.ts). The running turn's newest step decides, so a
 // web search reads "Researching" and a file edit "Writing" for Claude, Codex
 // and ACP alike. A turn with no steps yet falls back to the mate's note.
 
 import { kindOf, type Kind } from './steps.ts'
-import type { Status, TurnView } from './types.ts'
+import type { TurnView } from './types.ts'
 
-export type Activity = 'thinking' | 'researching' | 'analyzing' | 'writing' | 'stalled'
+export type Activity = 'thinking' | 'researching' | 'analyzing' | 'writing'
 
 const OF_KIND: Record<Kind, Activity | null> = {
   run: 'analyzing',
@@ -38,9 +38,7 @@ function fromTurn(turn: TurnView): Activity | null {
   return OF_KIND[kindOf(last)] ?? fromWords(last.text)
 }
 
-/** `null` when the mate isn't working. `turn` is the running turn, when known. */
-export function activity(status: Status, note: string | null | undefined, turn?: TurnView): Activity | null {
-  if (status === 'stalled') return 'stalled'
-  if (status !== 'running') return null
+/** What a running mate does now. `turn` is the running turn, when known. */
+export function activity(note: string | null | undefined, turn?: TurnView): Activity {
   return (turn && fromTurn(turn)) ?? fromWords(note) ?? 'thinking'
 }

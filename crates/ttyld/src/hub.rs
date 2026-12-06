@@ -116,6 +116,11 @@ async fn handle(socket: WebSocket, core: Arc<Core>) {
                     }
                 });
             }
+            Ok(ChannelFrame::Call { req, call }) => {
+                if let Some(answer) = core.on_call(&mate_id, conn, req, call) {
+                    let _ = tx.send(answer);
+                }
+            }
             Ok(frame) => {
                 if let Some(ack) = core.channel_frame(&mate_id, conn, frame) {
                     let _ = tx.send(ack);

@@ -6,6 +6,9 @@
        microphone (voice) and Apple Events (Terminal) without these. -->
   <key>com.apple.security.device.audio-input</key>
   <true/>
+  <!-- The call's camera (views/Call.tsx). -->
+  <key>com.apple.security.device.camera</key>
+  <true/>
   <key>com.apple.security.automation.apple-events</key>
   <true/>
   <!-- Tauri signs the sidecars in Contents/MacOS with this file too.
