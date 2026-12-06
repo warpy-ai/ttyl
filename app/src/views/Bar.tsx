@@ -1443,9 +1443,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     try {
       // A paste still saving goes with the message once it is saved.
       if (uploads.current.size) await Promise.all([...uploads.current])
-      // In a call, what you share goes with what you say, so every mate it reaches sees it.
-      const files = [...attachedRef.current, ...(call ? (await callFrames(bridge, workspace)).map((path) => ({ path })) : [])]
       if (!via.text.trim() && !extras && !attachedRef.current.length) return
+      // In a call, what you share goes with what you say, so every mate it reaches sees it.
+      const frames = call ? await callFrames(bridge, workspace, attachedRef.current.length) : []
+      const files = [...attachedRef.current, ...frames.map((path) => ({ path }))]
       // New mates join the workspace you are in (or the one `@name:N`
       // named), on the model picked for them.
       const base = toRequest(via, workspace)

@@ -4,7 +4,8 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Bridge } from './bridge.ts'
 import type { CallView } from './types.ts'
-import { FRAME_MS, useFeedFrames } from './useCall.ts'
+import { MAX_ATTACHMENTS } from './attach.ts'
+import { callFrames, FRAME_MS, useFeedFrames } from './useCall.ts'
 
 beforeAll(() => {
   GlobalRegistrator.register()
@@ -46,4 +47,13 @@ test('a frame still on its way when sharing stops lands before the feed is stopp
   expect(sent).toHaveLength(2)
   act(() => root.unmount())
   jest.useRealTimers()
+})
+
+test("a call's frames fill only the room a message has left", async () => {
+  const asked: string[] = []
+  const bridge = { api: async (method: string, path: string) => (asked.push(`${method} ${path}`), { paths: ['/f/screen.jpg', '/f/camera.jpg'] }) } as unknown as Bridge
+  expect(await callFrames(bridge, 2, 0)).toEqual(['/f/screen.jpg', '/f/camera.jpg'])
+  expect(await callFrames(bridge, 2, MAX_ATTACHMENTS - 1)).toEqual(['/f/screen.jpg'])
+  expect(await callFrames(bridge, 2, MAX_ATTACHMENTS)).toEqual([])
+  expect(asked).toHaveLength(2)
 })

@@ -3,6 +3,7 @@
 // share, which the mates in the call see (views/Call.tsx).
 
 import { useEffect, useRef, useState } from 'react'
+import { MAX_ATTACHMENTS } from './attach.ts'
 import type { Bridge } from './bridge.ts'
 import type { CallFeed, CallView } from './types.ts'
 
@@ -120,7 +121,13 @@ export function useFeedFrames(bridge: Bridge, n: number, feed: CallFeed, stream:
 
 const jpeg = (c: HTMLCanvasElement, q: number) => c.toDataURL('image/jpeg', q).replace(/^data:image\/jpeg;base64,/, '')
 
-/** Each shared feed's latest frame saved as a file, to attach to what you send in the call. */
-export async function callFrames(bridge: Bridge, n: number): Promise<string[]> {
-  return (await bridge.api<{ paths: string[] }>('POST', `${base(n)}/frames`).catch(() => ({ paths: [] }))).paths
+/**
+ * Each shared feed's latest frame saved as a file, to attach to what you
+ * send in the call beside the `attached` files you picked, within a
+ * message's MAX_ATTACHMENTS. No room left, no frame is saved.
+ */
+export async function callFrames(bridge: Bridge, n: number, attached: number): Promise<string[]> {
+  const room = MAX_ATTACHMENTS - attached
+  if (room <= 0) return []
+  return (await bridge.api<{ paths: string[] }>('POST', `${base(n)}/frames`).catch(() => ({ paths: [] }))).paths.slice(0, room)
 }
