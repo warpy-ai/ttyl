@@ -12,6 +12,7 @@ import { ArtifactTab } from '../components/ArtifactTab.tsx'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import { Card, Menu, Page, Row } from '../components/SettingsKit.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
+import { loadThumb, type Thumb } from '../lib/thumbs.ts'
 
 const KINDS: Record<ArtifactKind, string> = {
   doc: t('Doc'),
@@ -38,6 +39,52 @@ export function shownArtifacts(all: Iterable<ArtifactView>, f: ArtifactFilter): 
       return words.every((w) => text.includes(w))
     })
     .sort((a, b) => b.updated_at - a.updated_at || a.id.localeCompare(b.id))
+}
+
+/** A card's well: the newest version drawn small, or two blocks until it loads. */
+function Well({ bridge, a }: { bridge: Bridge; a: ArtifactView }) {
+  const [thumb, setThumb] = useState<Thumb | null>(null)
+  useEffect(() => {
+    let live = true
+    void loadThumb(bridge, a).then((x) => live && setThumb(x))
+    return () => {
+      live = false
+    }
+  }, [bridge, a.id, a.latest])
+  if (!thumb)
+    return (
+      <span className="set-art-well" aria-hidden>
+        <span />
+        <span />
+      </span>
+    )
+  if (thumb.kind === 'image')
+    return (
+      <span className="set-art-well thumb image" aria-hidden>
+        <img src={thumb.url} alt="" />
+      </span>
+    )
+  if (thumb.kind === 'table')
+    return (
+      <span className="set-art-well thumb table" aria-hidden>
+        {thumb.rows.map((r, i) => (
+          <span key={i} className={i === 0 ? 'head' : ''}>
+            {r.map((c, j) => (
+              <span key={j}>{c}</span>
+            ))}
+          </span>
+        ))}
+      </span>
+    )
+  return (
+    <span className={`set-art-well thumb lines${thumb.mono ? ' mono' : ''}`} aria-hidden>
+      {thumb.lines.map((l, i) => (
+        <span key={i} className={l.head ? 'head' : ''}>
+          {l.text}
+        </span>
+      ))}
+    </span>
+  )
 }
 
 export function ArtifactsTab({ bridge }: { bridge: Bridge }) {
@@ -147,10 +194,7 @@ export function ArtifactsTab({ bridge }: { bridge: Bridge }) {
             return (
               <li key={a.id} className={`set-art-card${confirm === a.id ? ' confirming' : ''}`}>
                 <button type="button" className="set-art-open" onClick={() => show(a)} title={`${a.name} · v${a.latest} · ${ago(a.updated_at)}`}>
-                  <span className="set-art-well" aria-hidden>
-                    <span />
-                    <span />
-                  </span>
+                  <Well bridge={bridge} a={a} />
                   <span className="set-art-title">{a.title}</span>
                   <span className="dim set-art-meta">
                     <span className="mate-tile" style={{ '--t': m ? tintVar(m.slot) : 'var(--text-dim)' } as React.CSSProperties} aria-hidden>

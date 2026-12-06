@@ -19,6 +19,7 @@ import {
   available,
   canRestore,
   changesFrom,
+  dataUrl,
   extOf,
   frameHeight,
   framed,
@@ -442,7 +443,6 @@ function Changes({ bridge, id, from, to }: { bridge: Bridge; id: string; from: n
 /** One version's content, rendered or as its source. */
 function Version({ a, bytes, source }: { a: ArtifactView; bytes: Uint8Array; source: boolean }) {
   const image = a.kind === 'image' && !source
-  // A data: URL, which the app's content policy allows for images (a blob: URL it doesn't).
   const url = useMemo(() => (image ? dataUrl(bytes, imageType(a.name)) : null), [image, bytes, a.name])
   const text = useMemo(() => (image ? '' : new TextDecoder().decode(bytes)), [image, bytes])
 
@@ -483,8 +483,3 @@ function Version({ a, bytes, source }: { a: ArtifactView; bytes: Uint8Array; sou
   )
 }
 
-function dataUrl(bytes: Uint8Array, type: string): string {
-  let bin = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return `data:${type};base64,${btoa(bin)}`
-}
