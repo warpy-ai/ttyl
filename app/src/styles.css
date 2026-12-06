@@ -563,12 +563,14 @@ button { font: inherit; color: inherit; }
 .turn-step { min-width: 0; }
 .turn-step.text .reply { font-size: 12.5px; line-height: 18px; color: var(--text-dim); }
 .turn-step.text.draft .reply { color: var(--text); }
-.turn-step.text.draft .reply :is(p, li):last-child::after {
-  content: ''; display: inline-block; width: 6px; height: 12px; margin-left: 2px;
-  vertical-align: -1px; border-radius: 1px; background: currentColor; opacity: .6;
-  animation: turn-caret 1s steps(2, start) infinite;
+/* The caret Rare UI's streaming response draws after the last word of a
+   reply still being written: a blinking bar. */
+[data-slot='streaming-response-caret'] {
+  width: .45em; height: 1.05em; margin-left: 2px; vertical-align: -.15em; border-radius: 2px;
+  animation: reply-caret 1s steps(1) infinite;
 }
-@keyframes turn-caret { to { visibility: hidden; } }
+@keyframes reply-caret { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { [data-slot='streaming-response-caret'] { animation: none; } }
 .turn-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .turn-group-toggle {
   all: unset; cursor: pointer; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px;
@@ -1001,6 +1003,11 @@ button { font: inherit; color: inherit; }
 .msg.mate:hover .speak-btn, .msg .speak-btn:focus-visible, .msg .speak-btn.on { opacity: 1; }
 .msg .speak-btn.on { color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .msg .speak-btn { transition: none; } }
+/* Copy under a finished reply (Rare UI's streaming response actions). */
+.msg .reply [data-slot='streaming-response-actions'] { margin: 4px 0 0 -5px; color: var(--text-dim); }
+.msg .reply [data-slot='streaming-response-actions'] button { width: 24px; height: 24px; border-radius: 6px; }
+.msg .reply [data-slot='streaming-response-actions'] button:is(:hover, :focus-visible) { background: var(--fill-soft); color: var(--text); }
+.msg .reply [data-slot='streaming-response-actions'] svg { width: 14px; height: 14px; }
 
 /* ---- apps (Marketplace) ---------------------------------------------- */
 

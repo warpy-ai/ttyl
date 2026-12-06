@@ -302,7 +302,7 @@ export const Message = memo(function Message({
           </button>
         ) : m.role === 'mate' ? (
           <>
-            <Reply text={m.text} accent={accent} fresh={fresh} refs={refs} />
+            <Reply text={m.text} accent={accent} fresh={fresh} copy refs={refs} />
             <button
               className={`speak-btn ${speaking ? 'on' : ''}`}
               aria-label={speaking ? t('Stop reading') : t('Read aloud')}

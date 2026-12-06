@@ -16,16 +16,20 @@ export const CodeBlock = lazy(() => import('../lib/prism-langs.ts').then((m) => 
 // Smoked glass instead of the component's solid card (docs/DESIGN.md).
 export const GLASS = { '--cb-bg': 'var(--code-glass)' } as CSSProperties
 
-/** `fresh` replies animate in; `accent` is the mate's tint; `refs` makes
- * links and #N references clickable (lib/refs.ts). `github` is text written
- * on GitHub: it renders as GitHub does, from GitHub's own `html` when ttyld
- * has it, and without the mate-only touches (paths turned into code). */
+/** `fresh` replies animate in; `live` is a draft the mate is still writing,
+ * which ends in a caret; `copy` offers the markdown once the reply is shown
+ * in full; `accent` is the mate's tint; `refs` makes links and #N
+ * references clickable (lib/refs.ts). `github` is text written on GitHub: it
+ * renders as GitHub does, from GitHub's own `html` when ttyld has it, and
+ * without the mate-only touches (paths turned into code). */
 export function Reply({
   text,
   html,
   github,
   accent,
   fresh,
+  live,
+  copy,
   refs,
   className,
 }: {
@@ -34,6 +38,8 @@ export function Reply({
   github?: boolean
   accent?: string
   fresh: boolean
+  live?: boolean
+  copy?: boolean
   refs?: Refs
   className?: string
 }) {
@@ -75,10 +81,10 @@ export function Reply({
       html={html ?? undefined}
       autoCode={!github}
       refs={refs}
-      status={status}
+      status={live ? 'streaming' : status}
       ink={accent}
       speed={40}
-      actions={false}
+      actions={!!copy}
       renderCode={renderCode}
     />
   )
