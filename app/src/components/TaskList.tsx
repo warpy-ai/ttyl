@@ -51,7 +51,10 @@ const WORD: Record<TaskState, string> = {
   skipped: t('Skipped'),
 }
 
-const clock = (s: number) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`)
+function clock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`
+}
 
 /** Ticks once a second while a row's timer runs. */
 function useNow(ticking: boolean): number {
@@ -89,7 +92,7 @@ function Row({ task, now }: { task: Task; now: number }) {
   const side =
     task.state === 'running'
       ? task.since
-        ? clock(Math.max(0, Math.floor((now - task.since) / 1000)))
+        ? clock((now - task.since) / 1000)
         : null
       : task.state === 'ask' || task.state === 'failed'
         ? WORD[task.state]
@@ -105,18 +108,21 @@ function Row({ task, now }: { task: Task; now: number }) {
 
 export function TaskList({
   tasks,
+  ended,
   worked,
   children,
 }: {
   tasks: Task[]
-  /** Seconds the turn took, once it ended: the folded line then says how long it worked. */
+  /** The turn ended, so the list starts folded. */
+  ended?: boolean
+  /** Seconds the turn took, when worth a line: the folded line then says how long it worked. */
   worked?: number | null
   /** Shown under the list while it is open: a finished turn's steps. */
   children?: ReactNode
 }) {
   const done = tasks.filter((x) => x.state === 'done').length
   const allDone = done === tasks.length
-  const [open, setOpen] = useState(!allDone && worked == null)
+  const [open, setOpen] = useState(!allDone && !ended)
   const [wasDone, setWasDone] = useState(allDone)
   if (allDone !== wasDone) {
     setWasDone(allDone)

@@ -36,8 +36,9 @@ test('a mate searching the web reads Researching', async () => {
   expect(await shown(<MateStatus mate={mate({})} turn={searching} fallback={word} />)).toMatchObject({ state: 'researching', text: expect.stringContaining('Researching') })
 })
 
-test('a mate done with its turn reads how long it worked', async () => {
-  expect(await shown(<MateStatus mate={mate({ status: 'waiting' })} turn={ended} fallback={word} />)).toEqual({ state: 'done', text: 'Worked for 2m 00s' })
+test('a mate done with its turn reads how long it worked, and nothing else', async () => {
+  for (const status_note of [null, 'reading 4 files'])
+    expect(await shown(<MateStatus mate={mate({ status: 'waiting', status_note })} turn={ended} fallback={word} />)).toEqual({ state: 'done', text: 'Worked for 2m 00s' })
 })
 
 test('the state word shows when the mate asks, failed, sleeps, or has no turn', async () => {

@@ -155,7 +155,7 @@ function acpSources(u: Record<string, unknown>): Source[] {
   const body = (Array.isArray(u.content) ? u.content : [])
     .map((c) => (isRecord(c) && isRecord(c.content) && typeof c.content.text === 'string' ? c.content.text : ''))
     .join('\n')
-  const pairs = [...body.matchAll(/^Title: (.*)\nURL: (https?:\/\/\S+)/gm)].map((m) => ({ title: m[1]!, url: m[2]! }))
+  const pairs = [...body.matchAll(/^Title: (.*)\r?\nURL: (https?:\/\/\S+)/gm)].map((m) => ({ title: m[1]!, url: m[2]! }))
   return pairs.length ? clean(pairs) : parseSources(body)
 }
 

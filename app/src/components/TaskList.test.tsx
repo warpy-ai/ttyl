@@ -103,7 +103,7 @@ test('it folds by itself once every step is done', async () => {
 test("a finished turn's list reads how long it worked, and opens onto its steps", async () => {
   const finished = plan.map((p) => ({ ...p, state: 'done' as const }))
   await show(
-    <TaskList tasks={tasksOf(finished, 'ended')} worked={134}>
+    <TaskList tasks={tasksOf(finished, 'ended')} ended worked={134}>
       <p className="steps">steps</p>
     </TaskList>,
   )
@@ -112,5 +112,15 @@ test("a finished turn's list reads how long it worked, and opens onto its steps"
   await act(async () => (host.querySelector('.task-head') as HTMLButtonElement).click())
   expect(rows().map((r) => r[0])).toEqual(['done', 'done', 'done'])
   expect(host.querySelector('.steps')).not.toBeNull()
+  await hide()
+})
+
+test('times read whole seconds and never run below zero', async () => {
+  const ahead: Task[] = [{ text: 'Turn vibrancy on', state: 'running', since: Date.now() + 5_000 }]
+  await show(<TaskList tasks={ahead} />)
+  expect(rows()).toEqual([['running', 'Turn vibrancy on', '0s']])
+  await hide()
+  await show(<TaskList tasks={[{ text: 'a', state: 'done' }]} ended worked={134.6} />)
+  expect(host.querySelector('.task-now')?.textContent).toBe('Worked for 2m 14s')
   await hide()
 })

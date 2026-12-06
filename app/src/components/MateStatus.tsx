@@ -42,7 +42,7 @@ export function MateStatus({
     <AiStatus
       state={state ?? 'done'}
       states={STATES}
-      detail={mate.status_note ?? undefined}
+      detail={state ? (mate.status_note ?? undefined) : undefined}
       elapsed={worked ?? Math.max(0, (now - mate.status_since) / 1000)}
       className={className}
     />

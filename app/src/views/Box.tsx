@@ -224,15 +224,16 @@ export const Message = memo(function Message({
   return (
     <>
       {gap && <div className="msg system">{time}</div>}
-      {worked !== null &&
-        (turn?.plan?.length ? (
-          // The turn's plan, folded to how long the mate took; it opens onto the steps too.
-          <div className="msg inline-status">
-            <TaskList tasks={tasksOf(turn.plan, asking ? 'asking' : 'ended')} worked={worked}>
-              {steps > 0 && <TurnSteps turn={turn} refs={refs} />}
-            </TaskList>
-          </div>
-        ) : steps > 0 ? (
+      {turn?.plan?.length ? (
+        // The turn's plan, folded to how long the mate took; it opens onto the steps too.
+        <div className="msg inline-status">
+          <TaskList tasks={tasksOf(turn.plan, asking ? 'asking' : 'ended')} ended worked={worked}>
+            {steps > 0 && <TurnSteps turn={turn} refs={refs} />}
+          </TaskList>
+        </div>
+      ) : (
+        worked !== null &&
+        (steps > 0 ? (
           // How long the mate took, and the steps it took, one click away.
           <div className="msg inline-status">
             <button
@@ -255,7 +256,8 @@ export const Message = memo(function Message({
           <div className="msg inline-status">
             <AiStatus state="done" elapsed={worked} className="mate-status" />
           </div>
-        ))}
+        ))
+      )}
       {m.search ? (
         <div className="msg search-note" title={time}>
           <Search search={m.search} onOpen={onOpen} />
@@ -352,6 +354,17 @@ export const Message = memo(function Message({
     </>
   )
 })
+
+/** The turn at the foot of the conversation: its plan, and its steps unless
+ * it failed. The status line for these steps is in the header. */
+export function LiveTurn({ turn, phase, refs }: { turn: TurnView; phase: TurnPhase; refs: Refs }) {
+  return (
+    <div className="msg inline-status">
+      {!!turn.plan?.length && <TaskList tasks={tasksOf(turn.plan, phase)} />}
+      {phase !== 'failed' && <TurnSteps turn={turn} live refs={refs} />}
+    </div>
+  )
+}
 
 /** Where the mate moved to another session: the one it saved, and the one it went back to. */
 /**
@@ -1222,13 +1235,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           />,
         ])}
         {dividers.has(messages.length) && <Divider d={dividers.get(messages.length)!} />}
-        {foot && (
-          // The status line for these steps is in the header.
-          <div className="msg inline-status">
-            {!!foot.plan?.length && <TaskList key={foot.turn} tasks={tasksOf(foot.plan, footPhase)} />}
-            {!failed && <TurnSteps key={foot.turn} turn={foot} live refs={liveRefs} />}
-          </div>
-        )}
+        {foot && <LiveTurn key={foot.turn} turn={foot} phase={footPhase} refs={liveRefs} />}
         {waiting.map((m) => (
           // Sent for another of its sessions: it waits here, under what
           // the mate does now, and joins the conversation where it moves.

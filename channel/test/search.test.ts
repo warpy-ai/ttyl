@@ -88,6 +88,11 @@ describe('acpSearchTracker', () => {
     ])
   })
 
+  test("Exa's results read the same with Windows line ends", () => {
+    const crlf = JSON.parse(JSON.stringify(recorded.opencode.updates).replaceAll('\\n', '\\r\\n'))
+    expect(acp(crlf)).toEqual(acp(recorded.opencode.updates))
+  })
+
   test('a grep or a code search of kind search is no web search', () => {
     expect(acp([recorded.gemini.grep, recorded.cursor.semanticSearch, recorded.opencode.grep])).toEqual([])
   })
