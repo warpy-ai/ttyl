@@ -14,6 +14,8 @@ use std::sync::{Arc, Mutex};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use tokio::sync::broadcast;
 use ttyl_api::api::{OpenTerm, StreamEvent, TermView};
+#[cfg(windows)]
+use windows_sys::Win32::System::Threading::{WaitForSingleObject, INFINITE};
 
 static SOCKET: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
@@ -316,14 +318,19 @@ impl Terms {
 
         // ConPTY keeps its output open after the program exits, until the
         // pseudo console closes. Close it then, so the reader sees the end.
+        // The program's exit code shows while it is still exiting and
+        // attached, and closing the console then ends it with
+        // STATUS_CONTROL_C_EXIT, so wait until the process is gone.
         #[cfg(windows)]
         {
             let term = term.clone();
             std::thread::Builder::new()
                 .name(format!("term-{id}-exit"))
                 .spawn(move || {
-                    while matches!(term.child.lock().unwrap().try_wait(), Ok(None)) {
-                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    let process = term.child.lock().unwrap().as_raw_handle();
+                    if let Some(process) = process {
+                        // SAFETY: `term` owns the child, so its handle stays open.
+                        unsafe { WaitForSingleObject(process, INFINITE) };
                     }
                     #[cfg(test)]
                     probe::closing(&term);
