@@ -1,5 +1,5 @@
 // What waits in the input bar besides the text (docs/DESIGN.md, "Drafts,
-// notes and context"): a draft per mate, drafts you stash with ⌘S, notes
+// notes and context"): a draft per mate, drafts you stash with Mod+S, notes
 // on reply text, and other mates you dragged in as context.
 
 import type { Pending } from './attach.ts'
@@ -83,7 +83,7 @@ export function pruneDrafts(drafts: Map<string, Draft>, open: MateView[]): Map<s
   return out
 }
 
-/** ⌘S with something in the field: newest first. */
+/** Mod+S with something in the field: newest first. */
 export function stash(list: Stashed[], d: Draft, now = Date.now()): Stashed[] {
   if (isEmpty(d)) return list
   const item: Stashed = { id: `s${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`, at: now, text: d.text, attached: d.attached }

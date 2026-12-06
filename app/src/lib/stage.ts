@@ -43,14 +43,14 @@ export interface StageState {
   /** Open boxes by mate id, in the order they opened. */
   open: Map<string, { expanded: boolean; panel?: boolean }>
   focused: string | null
-  /** Focus mode (⌘⇧F): this box attached above the bar. */
+  /** Focus mode (Mod+Shift+F): this box attached above the bar. */
   focus: string | null
   huddle: boolean
   /** The workspace the window shows. */
   workspace: number
-  /** Boxes put away by ⌥⌘M, to bring back with the next ⌥⌘M. */
+  /** Boxes put away by Alt+Mod+M, to bring back with the next Alt+Mod+M. */
   minimized: string[]
-  /** ⌥⌘A asks the tiling to start over. */
+  /** Alt+Mod+A asks the tiling to start over. */
   arranged: number
   /** Settings, Setup or the import sheet, over the sessions. */
   sheet: Sheet | null
@@ -231,7 +231,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       s.focus = null
       publish()
     },
-    // ⌥⌘M: put every box away; again, bring them back.
+    // Alt+Mod+M: put every box away; again, bring them back.
     minimizeAll: async () => {
       const here = [...s.open.keys()]
       if (here.length) {

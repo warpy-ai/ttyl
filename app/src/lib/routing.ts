@@ -278,7 +278,7 @@ export type MessageRequest = Required<Pick<SendMessage, 'targets' | 'text'>> & {
 /**
  * Turns a route into the body of `POST /v1/messages`. No target routes it
  * in `workspace` (the project you are in): ttyld picks the mate. A new
- * mate (a mention of a name nobody has, ⌘K New mate) starts in the
+ * mate (a mention of a name nobody has, Mod+K New mate) starts in the
  * workspace its mention named, else `workspace`. `via` says which rule
  * picked the targets, `new` when they reach no open mate.
  */
@@ -360,7 +360,7 @@ export function movable(r: RouteView): boolean {
   return !!r.id && (r.state === 'deciding' || r.state === 'delivered')
 }
 
-/** How long after a send ⌘Z and ⌘R act on its route (docs/PROJECTS-PHASE-4.md, Question 3). */
+/** How long after a send Mod+Z and Mod+R act on its route (docs/PROJECTS-PHASE-4.md, Question 3). */
 export const ROUTE_KEYS_MS = 30_000
 
 /** The route of the bar's last routed send, and when it went. */
@@ -369,7 +369,7 @@ export interface SentRoute {
   at: number
 }
 
-/** Whether ⌘Z and ⌘R act on `last` now: with the field empty, within 30 seconds of the send. */
+/** Whether Mod+Z and Mod+R act on `last` now: with the field empty, within 30 seconds of the send. */
 export function routeKeysLive(last: SentRoute | null, text: string, now: number): boolean {
   return !!last && !text && now - last.at < ROUTE_KEYS_MS && movable(last.route)
 }
@@ -391,7 +391,7 @@ export function withProposal(list: RouteView[], r: RouteView): RouteView[] {
   return known ? list.map((x) => (x.id === r.id ? r : x)) : [...list, r]
 }
 
-/** The proposal the bar's card shows: the one ⌘K picked, else the oldest in project `n`. */
+/** The proposal the bar's card shows: the one Mod+K picked, else the oldest in project `n`. */
 export function shownProposal(list: RouteView[], n: number, picked: string | null): RouteView | null {
   return list.find((r) => r.id === picked) ?? list.find((r) => (r.workspace ?? 1) === n) ?? null
 }

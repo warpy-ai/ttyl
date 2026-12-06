@@ -86,7 +86,7 @@ export function preview(bridge: Bridge, path: string): Promise<string | null> {
   return p
 }
 
-/** A paste longer than this goes as a text file (⌘⇧V still pastes it inline). */
+/** A paste longer than this goes as a text file (Mod+Shift+V still pastes it inline). */
 export const LONG_PASTE_CHARS = 16_000
 export const LONG_PASTE_LINES = 300
 

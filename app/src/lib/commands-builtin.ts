@@ -4,6 +4,7 @@ import { agentOf, agentView, modelLabel, offeredAgents, say } from './agents.ts'
 import { registerSource, type ArgSuggestion, type SlashCommand } from './commands.ts'
 import type { PermissionMode } from './types.ts'
 import { t, tn } from './i18n/index.ts'
+import { keyLabel } from './keys.ts'
 import { renameMate } from './names.ts'
 
 export { modelLabel }
@@ -136,11 +137,11 @@ const settings: SlashCommand = {
 
 const stop: SlashCommand = {
   name: 'stop',
-  description: t('Stop what the addressed mate is doing (⌘.). Messages queued behind it still run.'),
+  description: t('Stop what the addressed mate is doing ({key}). Messages queued behind it still run.', { key: keyLabel('Mod+.') }),
   source: 'builtin',
   async run(_args, ctx) {
     const running = runningOf(ctx.targets, ctx.state.mates)
-    if (!running.length) return { error: ctx.targets.length ? t("It isn't working on anything.") : t('Pick a mate to stop first: @name or ⌘number.') }
+    if (!running.length) return { error: ctx.targets.length ? t("It isn't working on anything.") : t('Pick a mate to stop first: @name or {mod}number.', { mod: keyLabel('Mod+') }) }
     await Promise.all(running.map((id) => ctx.bridge.api('POST', `/v1/mates/${id}/stop`)))
     return { note: running.length > 1 ? t('Stopped {n} mates.', { n: running.length }) : t('Stopped.') }
   },
@@ -173,7 +174,7 @@ const helper: SlashCommand = {
   async run(args, ctx) {
     const { model, task } = parseHelper(args)
     const parents = ctx.targets.filter((id) => ctx.state.mates.some((m) => m.id === id))
-    if (parents.length !== 1) return { error: t('Address one mate first (@name or ⌘number), then /helper <task>.') }
+    if (parents.length !== 1) return { error: t('Address one mate first (@name or {mod}number), then /helper <task>.', { mod: keyLabel('Mod+') }) }
     if (!task) return { error: t('Say what the helper should do: /helper [model] <task>') }
     const v = await ctx.bridge.api<{ number: number; name: string | null }>('POST', `/v1/mates/${parents[0]}/helpers`, { task, ...(model ? { model } : {}) })
     const who = `#${v.number}${v.name ? ` ${v.name}` : ''}`
@@ -203,7 +204,7 @@ const branch: SlashCommand = {
   async run(args, ctx) {
     const name = args.trim()
     const ids = ctx.targets.filter((id) => ctx.state.mates.some((m) => m.id === id))
-    if (ids.length !== 1) return { error: t('Address one mate first (@name or ⌘number), then /branch <name>.') }
+    if (ids.length !== 1) return { error: t('Address one mate first (@name or {mod}number), then /branch <name>.', { mod: keyLabel('Mod+') }) }
     if (!name) {
       const current = ctx.state.mates.find((m) => m.id === ids[0])?.branch
       return current ? { note: t("It's on {branch}. /branch <name> to cut another.", { branch: current }) } : { error: t('Name the branch: /branch ttyl/receipts-export') }
@@ -228,7 +229,7 @@ const rename: SlashCommand = {
   },
   async run(args, ctx) {
     const ids = ctx.targets.filter((id) => ctx.state.mates.some((m) => m.id === id))
-    if (ids.length !== 1) return { error: t('Address one mate first (@name or ⌘number), then /rename <name>.') }
+    if (ids.length !== 1) return { error: t('Address one mate first (@name or {mod}number), then /rename <name>.', { mod: keyLabel('Mod+') }) }
     const mate = ctx.state.mates.find((m) => m.id === ids[0])!
     const raw = args.trim()
     if (!raw) return mate.name ? { note: t("It's {name}. /rename <name> to change it, /rename - to clear it.", { name: mate.name }) } : { error: t('Name it: /rename scout') }
@@ -242,15 +243,15 @@ const rename: SlashCommand = {
 /**
  * `/clear`: the addressed mates save the session they are in and start a
  * new one, whatever agent they run on. The box header's session menu
- * (⌘⇧S) resumes a saved one.
+ * (Mod+Shift+S) resumes a saved one.
  */
 const clear: SlashCommand = {
   name: 'clear',
-  description: t('Save the session and start a fresh one. ⌘⇧S in the box resumes it.'),
+  description: t('Save the session and start a fresh one. {key} in the box resumes it.', { key: keyLabel('Mod+Shift+S') }),
   source: 'builtin',
   async run(_args, ctx) {
     const ids = ctx.targets.filter((id) => ctx.state.mates.some((m) => m.id === id))
-    if (!ids.length) return { error: t('Pick a mate to clear first: @name or ⌘number.') }
+    if (!ids.length) return { error: t('Pick a mate to clear first: @name or {mod}number.', { mod: keyLabel('Mod+') }) }
     await Promise.all(ids.map((id) => ctx.bridge.api('POST', `/v1/mates/${id}/clear`)))
     return { note: tn(ids.length, 'Saved, and started a fresh session.', 'Saved, and started {n} fresh sessions.') }
   },

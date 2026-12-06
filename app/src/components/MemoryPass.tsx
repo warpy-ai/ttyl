@@ -9,6 +9,7 @@ import { passCounts } from '../lib/memory-pass.ts'
 import { diffRows } from '../lib/pulls.ts'
 import type { MemoryChange, MemoryPassView } from '../lib/types.ts'
 import { t, tn } from '../lib/i18n/index.ts'
+import { keyLabel } from '../lib/keys.ts'
 
 /** Where ttyld's prompt was: what became of the pass. */
 export function MemoryPassNote({ pass, time }: { pass: MemoryPassView; time: string }) {
@@ -62,7 +63,7 @@ function FileChange({ change }: { change: MemoryChange }) {
   )
 }
 
-/** `keys`: this card owns ⌘⏎ (accept) and ⌘⌫ (reject) in its window. */
+/** `keys`: this card owns Mod+Enter (accept) and Mod+Backspace (reject) in its window. */
 export function MemoryPassCard({ bridge, pass, name, keys }: { bridge: Bridge; pass: MemoryPassView; name: string; keys: boolean }) {
   const [busy, setBusy] = useState<'accept' | 'reject' | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -114,11 +115,11 @@ export function MemoryPassCard({ bridge, pass, name, keys }: { bridge: Bridge; p
       <div className="actions">
         <button className="btn" disabled={busy !== null} onClick={() => void answer('reject')}>
           {t('Reject')}
-          {keys && <kbd>⌘⌫</kbd>}
+          {keys && <kbd>{keyLabel('Mod+Backspace')}</kbd>}
         </button>
         <button className="btn primary" disabled={busy !== null} onClick={() => void answer('accept')}>
           {busy === 'accept' ? t('Accepting…') : t('Accept')}
-          {keys && <kbd>⌘⏎</kbd>}
+          {keys && <kbd>{keyLabel('Mod+Enter')}</kbd>}
         </button>
       </div>
     </div>

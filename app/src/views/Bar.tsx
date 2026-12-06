@@ -3,7 +3,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge, RouteMove } from '../lib/bridge.ts'
-import { hint, keyIndex, matches } from '../lib/keys.ts'
+import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import MatrixOrb from '../components/rare/matrix-orb.tsx'
 import {
@@ -227,7 +227,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     setSaving(uploads.current.size)
   }
 
-  // ---- the `+` menu: files and photos (⌘U), folders, / commands, plugins ----
+  // ---- the `+` menu: files and photos (Mod+U), folders, / commands, plugins ----
   /** The open menu's highlighted row, or null when it is shut. */
   const [plus, setPlus] = useState<number | null>(null)
   const plusRef = useRef<HTMLButtonElement>(null)
@@ -258,7 +258,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     input.current?.focus()
   }
 
-  /** A `/` in the field opens the command menu. A draft goes to the stash first (⌘S brings it back). */
+  /** A `/` in the field opens the command menu. A draft goes to the stash first (Mod+S brings it back). */
   function startCommand() {
     closePlus(false)
     if (!text.startsWith('/')) {
@@ -266,7 +266,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         setStashList((l) => stash(l, { text, attached }))
         setAttached([])
         setRecall(null)
-        setCmdNote(t('Your draft is stashed. ⌘S on an empty field brings it back.'))
+        setCmdNote(t('Your draft is stashed. {key} on an empty field brings it back.', { key: keyLabel('Mod+S') }))
       }
       setText('/')
     }
@@ -410,18 +410,18 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     return () => window.removeEventListener('ttyl:context', onDrop)
   }, [])
 
-  /** ⌘S: stash what's in the field, or bring the newest stash back. */
+  /** Mod+S: stash what's in the field, or bring the newest stash back. */
   function stashKey() {
     if (hasDraft()) {
       setStashList((l) => stash(l, { text, attached }))
       setText('')
       setAttached([])
       setRecall(null)
-      setCmdNote(t('Stashed. ⌘S on an empty field brings it back, anywhere.'))
+      setCmdNote(t('Stashed. {key} on an empty field brings it back, anywhere.', { key: keyLabel('Mod+S') }))
       return
     }
     const [top, ...rest] = stashList
-    if (!top) return setCmdNote(t('Nothing stashed. ⌘S with a draft in the field stashes it.'))
+    if (!top) return setCmdNote(t('Nothing stashed. {key} with a draft in the field stashes it.', { key: keyLabel('Mod+S') }))
     restoreStash(top, rest)
   }
 
@@ -456,7 +456,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const show = (p: Prompt) => (setPalette(false), setSlot((s) => openPrompt(s, p)))
   /** Closes `p` if it is still the one open: a roster that loses focus late never closes the next. */
   const dismiss = (p: Prompt) => setSlot((s) => (s.prompt === p ? closePrompt(s) : s))
-  // ⌘K from any ttyl window opens the palette here; again closes it. It
+  // Mod+K from any ttyl window opens the palette here; again closes it. It
   // closes the open prompt first, as Esc would, so the prompt never comes back.
   const [palette, setPalette] = useState(false)
   const paletteOpen = useRef(palette)
@@ -470,7 +470,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     [bridge],
   )
 
-  // ---- the inbox stack (⌘0, docs/DESIGN.md "Inbox") ----
+  // ---- the inbox stack (Mod+0, docs/DESIGN.md "Inbox") ----
   const inbox = prompt?.kind === 'inbox'
   const [expanded, setExpanded] = useState<Set<Attention>>(() => new Set(['needs_you']))
   const [sel, setSel] = useState<string | null>(null)
@@ -514,7 +514,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     setLaterMenu(null)
   }
 
-  // ⌘0 from any ttyl window toggles the stack here.
+  // Mod+0 from any ttyl window toggles the stack here.
   const inboxRef = useRef({ inbox, openInbox, closeInbox })
   inboxRef.current = { inbox, openInbox, closeInbox }
   useEffect(() => bridge.onInbox(() => (inboxRef.current.inbox ? inboxRef.current.closeInbox() : inboxRef.current.openInbox())), [bridge])
@@ -637,9 +637,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   useEffect(() => setClaudeMates(open), [open])
   const wsList = useWorkspaceList(bridge)
   const workspaceNumbers = [...new Set([1, ...wsList.keys(), ...open.map((c) => c.workspace ?? 1)])].sort((a, b) => a - b)
-  /** Project `n`'s roster in ⌘-key order (lib/project.ts). */
+  /** Project `n`'s roster in Mod-key order (lib/project.ts). */
   const rosterOf = (n: number) => projectRoster(n, wsList.get(n)?.lead, open)
-  /** A roster picker's key for mate `c`: its ⌘ key in project `n`, without the ⌘. */
+  /** A roster picker's key for mate `c`: its Mod key in project `n`, without the Mod. */
   const pickKey = (n: number) => {
     const rows = rosterOf(n)
     return (c: MateView) => {
@@ -811,12 +811,12 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     }
   }
 
-  // ---- the last route: its chip, ⌘Z and ⌘R (docs/PROJECTS-PHASE-4.md, 4.5) ----
+  // ---- the last route: its chip, Mod+Z and Mod+R (docs/PROJECTS-PHASE-4.md, 4.5) ----
   /** The bar's last routed send; `open` shows the mate's box once ttyld decides. */
   const [lastRoute, setLastRoute] = useState<(SentRoute & { open: boolean }) | null>(null)
   const lastRouteRef = useRef(lastRoute)
   lastRouteRef.current = lastRoute
-  // The chip goes after 30 seconds; ⌘K keeps both moves until the next send.
+  // The chip goes after 30 seconds; Mod+K keeps both moves until the next send.
   const [, setChipGone] = useState(0)
   useEffect(() => {
     const left = lastRoute ? lastRoute.at + ROUTE_KEYS_MS - Date.now() : 0
@@ -911,7 +911,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // ---- proposed mates: the card, ⏎, 1–9 and Esc (docs/PROJECTS-PHASE-4.md, 4.6) ----
   /** Open proposals of a new mate, oldest first. */
   const [proposals, setProposals] = useState<RouteView[]>([])
-  /** The proposal ⌘K "Answer the proposal…" put on the card. */
+  /** The proposal Mod+K "Answer the proposal…" put on the card. */
   const [pickedProposal, setPickedProposal] = useState<string | null>(null)
   useEffect(() => {
     // An older ttyld has none.
@@ -975,7 +975,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     return !!c
   }
 
-  /** ⌘K "Answer the proposal…": the ones the card isn't showing. */
+  /** Mod+K "Answer the proposal…": the ones the card isn't showing. */
   function proposalList(): PaletteAction[] {
     return otherProposals.map((r) => ({
       id: `proposal:${r.id}`,
@@ -1099,7 +1099,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
 
   useEffect(() => setActive(0), [options.length])
   // The menu is a prompt too: it opens over what is typed, and once Esc or
-  // ⌘K shuts it, it stays shut until the text changes.
+  // Mod+K shuts it, it stays shut until the text changes.
   const hasOptions = options.length > 0
   useEffect(() => setSlot((s) => syncOptions(s, text, hasOptions)), [text, hasOptions])
   const menu = prompt?.kind === 'options' && hasOptions
@@ -1248,7 +1248,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   }
 
   // ---- a session or a run's step to another mate (docs/PROJECTS-PHASE-4.md, 4.7) ----
-  /** The newest runs, for ⌘K's "Reassign the current step of …". */
+  /** The newest runs, for Mod+K's "Reassign the current step of …". */
   const runs = useRuns(bridge)
   // A box's session menu or the huddle's run row.
   useEffect(() => bridge.onAskReassign((s) => show({ kind: 'move', session: s })), [bridge])
@@ -1289,7 +1289,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   }
 
   // ---- a backlog session to a mate (docs/PROJECTS-PHASE-5.md, 5.4) ----
-  /** The active project's backlog, for ⌘K's "Pick up from the backlog…". */
+  /** The active project's backlog, for Mod+K's "Pick up from the backlog…". */
   const backlog = useBacklog(bridge, workspace)
   // The pickup closes when the project changes: its list was that project's.
   useEffect(() => setSlot((s) => (s.prompt?.kind === 'pickup' ? closePrompt(s) : s)), [workspace])
@@ -1307,15 +1307,15 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     input.current?.focus()
   }
 
-  /** ⌘1–⌘9: the current project's mate on that key; a key with no mate says so. */
+  /** Mod+1–Mod+9: the current project's mate on that key; a key with no mate says so. */
   function targetKey(k: number) {
     const c = mateOnKey(rosterOf(workspace), k)
     if (c) return targetMate(c)
-    setCmdNote(t('No mate on ⌘{k} in {project}.', { k, project: projectName(workspace, wsNames) }))
+    setCmdNote(t('No mate on {key} in {project}.', { key: hint('mate', k - 1)!, project: projectName(workspace, wsNames) }))
     input.current?.focus()
   }
 
-  /** ⌥⌘1–⌥⌘9: the project at position `k`, so the keys close up when one is deleted. */
+  /** Alt+Mod+1–Alt+Mod+9: the project at position `k`, so the keys close up when one is deleted. */
   function switchProject(k: number) {
     const n = workspaceNumbers[k - 1]
     if (n === undefined) return setCmdNote(t("There's no workspace {n}. /workspace create makes one.", { n: k }))
@@ -1334,7 +1334,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     void bridge.openBox(c.id, { focus: false }).then(() => input.current?.focus())
   }
 
-  /** Stops whichever addressed mates are working (⌘. or the ■ button). */
+  /** Stops whichever addressed mates are working (Mod+. or the ■ button). */
   async function stopAddressed() {
     const ids = runningOf(addressed(), open)
     if (!ids.length) return
@@ -1348,7 +1348,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
 
   /** `spoken` marks a voice transcript, so replies to it can talk back. */
   /** `steer` hands it to a mate mid-turn instead of queueing it (⌥⏎). */
-  /** `background` (⌘⏎) opens nothing: the mate works unseen and the bar
+  /** `background` (Mod+Enter) opens nothing: the mate works unseen and the bar
    * is free for the next thing. */
   async function send(via: Route = r, spoken = false, steer = false, background = false) {
     if (!spoken && via === typed && text.startsWith('/') && !busy) {
@@ -1441,7 +1441,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
 
   function onKey(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (matches(e, 'paste-inline')) {
-      // ⌘⇧V: paste inline, however long (a long ⌘V paste goes as a file).
+      // Mod+Shift+V: paste inline, however long (a long Mod+V paste goes as a file).
       e.preventDefault()
       const el = e.currentTarget
       void bridge.pasteText().then((t) => {
@@ -1468,14 +1468,14 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     }
     if (inbox && inboxKey(e)) return e.preventDefault()
     if (ask) {
-      // ⌥1–9 picks an option; ⌘⏎ allows or merges; ⌘⌫ (on an empty field)
+      // ⌥1–9 picks an option; Mod+Enter allows or merges; Mod+Backspace (on an empty field)
       // denies or sends a merge back. Plain keys always type.
       if (ask.kind === 'options' && matches(e, 'ask-option')) {
         const i = optionIndex(e.nativeEvent.code, ask.options.length)
         if (i !== null) return (e.preventDefault(), void answerAsk(i))
       }
       if (ask.kind !== 'options') {
-        // With text in the field ⌘⏎ sends it to the background instead
+        // With text in the field Mod+Enter sends it to the background instead
         // (below), so finishing a sentence never approves anything.
         if (matches(e, 'ask-yes') && !hasDraft()) return (e.preventDefault(), void answerAsk('yes'))
         if (matches(e, 'ask-no') && !text) return (e.preventDefault(), void answerAsk('no'))
@@ -1500,20 +1500,20 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         return pick(options[active]!)
       }
     }
-    // ⌘U: files or photos for the next message, as the `+` menu's first row.
+    // Mod+U: files or photos for the next message, as the `+` menu's first row.
     if (matches(e, 'attach-files')) return (e.preventDefault(), void pickAttachments(false))
-    // ⌘S stashes the draft; on an empty field it brings the newest back.
+    // Mod+S stashes the draft; on an empty field it brings the newest back.
     if (matches(e, 'stash')) return (e.preventDefault(), stashKey())
-    // With the field empty, for 30 seconds after a routed send, ⌘Z undoes
-    // its route and ⌘R reassigns it. Otherwise ⌘Z undoes typing as usual.
+    // With the field empty, for 30 seconds after a routed send, Mod+Z undoes
+    // its route and Mod+R reassigns it. Otherwise Mod+Z undoes typing as usual.
     const move = matches(e, 'route-undo') ? 'undo' : matches(e, 'route-reassign') ? 'reassign' : null
     if (move && lastRoute && routeKeysLive(lastRoute, text, Date.now())) {
       e.preventDefault()
       return moveRef.current(lastRoute.route, move)
     }
-    // Otherwise ⌘R gives the card's proposal to a mate you pick by name.
+    // Otherwise Mod+R gives the card's proposal to a mate you pick by name.
     if (matches(e, 'proposal-reassign') && proposal && givable(proposal) && !text) return (e.preventDefault(), moveRef.current(proposal, 'reassign'))
-    // ⌘. stops the addressed mate, as in a terminal.
+    // Mod+. stops the addressed mate, as in a terminal.
     if (matches(e, 'stop')) return (e.preventDefault(), void stopAddressed())
     // ⌥↑ takes the newest queued message back to edit.
     if (matches(e, 'edit-queued') && queued.length) {
@@ -1531,13 +1531,13 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         return
       }
     }
-    // ⌘0 is the inbox. ⌘1–⌘9 and ⌥⌘1–⌥⌘9 go on to the window's handler,
+    // Mod+0 is the inbox. Mod+1–Mod+9 and Alt+Mod+1–Alt+Mod+9 go on to the window's handler,
     // which hands them back here from anywhere (lib/shortcuts.ts).
     if (matches(e, 'inbox')) return (e.preventDefault(), inbox ? closeInbox() : openInbox())
     // The box shortcuts act on the addressed mate's box from here too
-    // (docs/SPEC.md, "Keyboard shortcuts"): ⌘J moves the keyboard to it,
-    // ⌘M / ⌘W minimize it, ⌘⇧E expands, ⌘⇧F focus mode, ⌘⇧W archive,
-    // ⌘⇧S its session switcher.
+    // (docs/SPEC.md, "Keyboard shortcuts"): Mod+J moves the keyboard to it,
+    // Mod+M / Mod+W minimize it, Mod+Shift+E expands, Mod+Shift+F focus mode, Mod+Shift+W archive,
+    // Mod+Shift+S its session switcher.
     const box = BOX_KEYS.find((k) => matches(e, k))
     if (box) {
       const [only] = target
@@ -1556,7 +1556,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       e.preventDefault()
       return setTarget([])
     }
-    // ⌘⏎ sends to the background (t3code's key): nothing opens.
+    // Mod+Enter sends to the background: nothing opens.
     if (matches(e, 'background')) {
       e.preventDefault()
       if (hasDraft()) return void send(r, false, false, true)
@@ -1600,7 +1600,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const wsOnly = r.targets.length === 1 && first?.kind === 'workspace' ? first : null
   const placeholder = one
     ? one.status === 'running'
-      ? t('Message {name}…  ⌥⏎ steers', { name: label(one) })
+      ? t('Message {name}…  {key} steers', { key: keyLabel('Alt+Enter'), name: label(one) })
       : t('Message {name}…', { name: label(one) })
       : r.targets.some((x) => x.kind === 'all')
         ? t('Message every mate…')
@@ -1650,7 +1650,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           />
         )}
         {prompt?.kind === 'reassign' && (
-          // ⌘R: the project's roster, 1–9 or a name, then ⏎.
+          // Mod+R: the project's roster, 1–9 or a name, then ⏎.
           <Palette
             key="reassign"
             actions={reassignList(prompt.route)}
@@ -1663,7 +1663,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           />
         )}
         {prompt?.kind === 'answer' && (
-          // ⌘K "Answer the proposal…": the picked one goes on the card.
+          // Mod+K "Answer the proposal…": the picked one goes on the card.
           <Palette
             key="answer"
             actions={proposalList()}
@@ -1688,7 +1688,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           />
         )}
         {prompt?.kind === 'pickup' && !prompt.session && (
-          // ⌘K "Pick up from the backlog…": newest first, typed to filter.
+          // Mod+K "Pick up from the backlog…": newest first, typed to filter.
           <Palette
             key="pickup-list"
             actions={backlogActions(backlog, Date.now(), (s) => show({ kind: 'pickup', session: s }))}
@@ -1932,7 +1932,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
               onPaste={(e) => {
                 // A screenshot or copied file attaches; text pastes as usual,
                 // except a very long paste, which goes as a text file
-                // (⌘⇧V pastes it inline anyway).
+                // (Mod+Shift+V pastes it inline anyway).
                 const files = [...e.clipboardData.files]
                 if (files.length) {
                   e.preventDefault()
@@ -1949,7 +1949,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             />
           )}
           {runningOf(addressed(), open).length > 0 && (
-            <button className="stop-btn" title={t('Stop (⌘.). Messages queued behind it still run.')} aria-label={t('Stop')} onClick={() => void stopAddressed()}>
+            <button className="stop-btn" title={t('Stop ({key}). Messages queued behind it still run.', { key: keyLabel('Mod+.') })} aria-label={t('Stop')} onClick={() => void stopAddressed()}>
               <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
                 <rect x="1" y="1" width="8" height="8" rx="1.5" fill="currentColor" />
               </svg>
@@ -1960,7 +1960,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             title={
               vmode === 'open_mic'
                 ? t('Open mic is on. Click to turn it off.')
-                : t('Hold to talk (or hold ⌃⌥Space). ⌥-click for open mic.')
+                : t('Hold to talk (or hold {key}). {alt}-click for open mic.', { key: keyLabel('Ctrl+Alt+Space'), alt: keyLabel('Alt') })
             }
             aria-label={vmode === 'open_mic' ? t('Open mic on') : t('Hold to talk')}
             aria-pressed={live}
@@ -1995,7 +1995,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           <div className="chips">
             {chips.map((c, i) =>
               c.kind === 'auto' ? (
-                <span key="auto" className="chip new" title={t('No mate named: ttyld picks one in this project. ⌘K New mate starts one.')}>
+                <span key="auto" className="chip new" title={t('No mate named: ttyld picks one in this project. {key} New mate starts one.', { key: keyLabel('Mod+K') })}>
                   {t('auto')}
                 </span>
               ) : c.kind === 'new' && !c.name ? (
@@ -2007,14 +2007,14 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             {archivedSticky && <span className="chip closed">{t('archived')}</span>}
           </div>
           {needsYou > 0 && !inbox && (
-            <button className="ib-count mono" title={t('What needs you (⌘0)')} onMouseDown={(e) => (e.preventDefault(), openInbox())}>
-              {tn(needsYou, '{n} needs you', '{n} need you')} <kbd>⌘0</kbd>
+            <button className="ib-count mono" title={t('What needs you ({key})', { key: keyLabel('Mod+0') })} onMouseDown={(e) => (e.preventDefault(), openInbox())}>
+              {tn(needsYou, '{n} needs you', '{n} need you')} <kbd>{keyLabel('Mod+0')}</kbd>
             </button>
           )}
           {stashList.length > 0 && !inbox && (
             <button
               className="stash-count mono"
-              title={t('Stashed drafts. ⌘S on an empty field brings the newest back.')}
+              title={t('Stashed drafts. {key} on an empty field brings the newest back.', { key: keyLabel('Mod+S') })}
               aria-expanded={stashOpen}
               onMouseDown={(e) => (e.preventDefault(), setStashOpen((o) => !o))}
             >
@@ -2328,11 +2328,11 @@ function RouteStrip({ r, line, keys, onMove }: { r: RouteView; line: string; key
       {movable(r) && (
         <>
           <button className="chip answer" onMouseDown={(e) => e.preventDefault()} onClick={() => onMove('undo')} title={t('Take it back into the field')}>
-            {keys && <kbd className="key">⌘Z</kbd>}
+            {keys && <kbd className="key">{keyLabel('Mod+Z')}</kbd>}
             {t('Undo')}
           </button>
           <button className="chip answer" onMouseDown={(e) => e.preventDefault()} onClick={() => onMove('reassign')} title={t('Send it to another mate instead')}>
-            {keys && <kbd className="key">⌘R</kbd>}
+            {keys && <kbd className="key">{keyLabel('Mod+R')}</kbd>}
             {t('Reassign…')}
           </button>
         </>
@@ -2376,8 +2376,8 @@ function QueueStrip({
               {t('Steer')}
             </button>
           )}
-          <button className="chip answer" onClick={() => onEdit(q)} title={q === newest ? t('Edit (⌥↑)') : t('Edit')}>
-            {q === newest && <kbd className="key">⌥↑</kbd>}
+          <button className="chip answer" onClick={() => onEdit(q)} title={q === newest ? t('Edit ({key})', { key: keyLabel('Alt+↑') }) : t('Edit')}>
+            {q === newest && <kbd className="key">{keyLabel('Alt+↑')}</kbd>}
             {t('Edit')}
           </button>
           <button className="icon-btn" aria-label={t('Remove from the queue')} title={t('Remove')} onClick={() => onRemove(q)}>
@@ -2434,11 +2434,11 @@ function AskStrip({ ask, mate, onAnswer }: { ask: Ask; mate: MateView; onAnswer(
         )}
       </span>
       <button className="chip answer" onClick={() => onAnswer('no')}>
-        <kbd className="key">⌘⌫</kbd>
+        <kbd className="key">{keyLabel('Mod+Backspace')}</kbd>
         {approval ? t('Deny') : pass ? t('Reject') : t('Not yet')}
       </button>
       <button className="chip answer primary" onClick={() => onAnswer('yes')}>
-        <kbd className="key">⌘⏎</kbd>
+        <kbd className="key">{keyLabel('Mod+Enter')}</kbd>
         {approval ? t('Allow') : pass ? t('Accept') : t('Merge')}
       </button>
     </div>

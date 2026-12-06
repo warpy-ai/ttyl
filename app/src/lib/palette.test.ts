@@ -1,6 +1,12 @@
-import { describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, test } from 'bun:test'
 import { matchPalette, paletteActions, type PaletteHooks } from './palette.ts'
 import type { MateView, RunView } from './types.ts'
+import { platform, setPlatformForTests } from './keys.ts'
+
+// A Mac's keys and labels: lib/keys.test.ts covers every platform.
+const desktop = platform
+setPlatformForTests('mac')
+afterAll(() => setPlatformForTests(desktop))
 
 const mate = (number: number, name: string | null, status: string) =>
   ({ id: `c_${number}`, number, name, status }) as unknown as MateView
