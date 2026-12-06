@@ -513,6 +513,37 @@ describe('acp', () => {
     expect(prompt.params.prompt[0].text).toBe('be witty\n\ncheck it')
   })
 
+  test("a tool call carries its kind in ttyl's words, so its title needs no reading", async () => {
+    const hub = new FakeHub()
+    const calls = [
+      { toolCallId: 'a', title: 'bun test', kind: 'execute' },
+      { toolCallId: 'b', title: 'Removing old.ts', kind: 'delete' },
+      { toolCallId: 'c', title: 'Pondering', kind: 'think' },
+      { toolCallId: 'd', title: 'ReadFile a.ts' },
+    ]
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: 's1' } })
+      if (m.method === 'session/prompt') {
+        for (const c of calls) out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'tool_call', status: 'completed', ...c } } })
+        out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('gemini')!, ask, live, cwd: '/w', instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('tidy up', meta('1'))
+    await w.idle()
+    const steps = hub.requests.flatMap((r) => (r.type === 'activity' ? (r.entries ?? []) : []))
+    expect(steps.map((s) => [s.text, s.tool_kind])).toEqual([
+      ['ran bun test', 'run'],
+      ['Removing old.ts', 'edit'],
+      ['Pondering', undefined],
+      ['ReadFile a.ts', undefined],
+    ])
+  })
+
   test("the session switches to the mate's model, by id, name or base", async () => {
     expect(pickModel('deep', [{ modelId: 'fast' }, { modelId: 'deep[effort=high]', name: 'deep' }])).toBe('deep[effort=high]')
     expect(pickModel('gemini-2.5-pro', [{ modelId: 'auto' }, { modelId: 'gemini-2.5-pro' }])).toBe('gemini-2.5-pro')

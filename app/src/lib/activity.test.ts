@@ -63,6 +63,13 @@ describe('the last step names what a running mate does', () => {
     expect(running(tool('Bash x'), { kind: 'error', text: 'exit 1', at: ++at })).toBe('thinking')
   })
 
+  test("an ACP step's kind decides over its title's words", () => {
+    const acp = (text: string, tool_kind: SubagentEntry['tool_kind']): SubagentEntry => ({ ...tool(text), tool_kind })
+    expect(running(acp('Checking the docs page', 'fetch'))).toBe('researching')
+    expect(running(acp('Removing old.ts', 'edit'))).toBe('writing')
+    expect(running(acp('Checking the docs page', 'unknown'))).toBe('analyzing')
+  })
+
   test('a tool with no known kind or words falls back to the note', () => {
     expect(activity('running', 'reading auth.ts', turn([tool('mcp_thing do_it')]))).toBe('researching')
     expect(activity('running', null, turn([tool('mcp_thing do_it')]))).toBe('thinking')

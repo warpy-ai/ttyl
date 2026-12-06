@@ -151,10 +151,13 @@ export function activitySender(hub: { request(r: LiveRequest): Promise<unknown> 
   }
 }
 
+/** A finished step as a worker hands it over; `liveTurn` stamps its time. */
+export type LiveStep = Pick<SubagentEntry, 'kind' | 'text' | 'tool_kind'>
+
 /** What an agent's worker reports while a turn runs. */
 export interface LiveSink {
   /** Finished steps. */
-  step(...entries: { kind: SubagentEntry['kind']; text: string }[]): void
+  step(...entries: LiveStep[]): void
   /** The text being written now, or null when it landed or went away. */
   draft(d: ActivityDraft | null): void
   /** The agent's whole plan, each time it changes. */
@@ -247,11 +250,11 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
       sentDraft = ''
     },
     /** Steps land at once, with the draft as it stands. */
-    step(...entries: { kind: SubagentEntry['kind']; text: string }[]) {
+    step(...entries: LiveStep[]) {
       if (!turn) return
       const at = now()
       const kept = entries
-        .map((e) => ({ kind: e.kind, text: clip(e.text.trim(), MAX_TEXT), at }))
+        .map((e) => ({ kind: e.kind, text: clip(e.text.trim(), MAX_TEXT), at, ...(e.tool_kind && { tool_kind: e.tool_kind }) }))
         .filter((e) => e.text)
       if (kept.length) flush(kept)
     },

@@ -29,7 +29,7 @@ function fromWords(text: string | null | undefined): Activity | null {
   return null
 }
 
-/** The words being written, else the last step: a tool by its kind, or by its title when the kind is unknown (an ACP agent's own title). */
+/** The words being written, else the last step: a tool by its kind, or by its title when neither its agent nor its line names one. */
 function fromTurn(turn: TurnView): Activity | null {
   if (turn.draft?.text.trim()) return turn.draft.kind === 'text' ? 'writing' : 'thinking'
   const last = turn.entries.at(-1)
