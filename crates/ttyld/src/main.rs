@@ -210,6 +210,9 @@ async fn main() -> anyhow::Result<()> {
     let data_dir = args.data_dir.unwrap_or_else(paths::data_dir);
     let socket = args.socket.unwrap_or_else(|| data_dir.join("ttyld.sock"));
     ttyld::terms::set_socket(&socket);
+    // Before anything else: a ttyld that isn't the only one must not open
+    // the database or start a worker.
+    let listener = ttyld::claim_socket(&socket).await?;
     let profiles_dir = args.profiles_dir.unwrap_or_else(paths::profiles_dir);
     let exe_dir = std::env::current_exe()
         .and_then(|e| e.canonicalize())
@@ -335,7 +338,7 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("app API at {}", socket.display());
 
     tokio::select! {
-        r = ttyld::serve_socket(core, &socket) => r?,
+        r = ttyld::serve_listener(core, listener) => r?,
         _ = tokio::signal::ctrl_c() => {
             let _ = std::fs::remove_file(&socket);
         }

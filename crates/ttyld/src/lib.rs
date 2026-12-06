@@ -31,11 +31,23 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Serves the app API on a Unix socket (mode 0600), or the named pipe for
-/// it on Windows, until the future is dropped, and runs the watchdog.
-pub async fn serve_socket(core: Arc<core::Core>, socket: &Path) -> anyhow::Result<()> {
-    let listener = listen(socket).await?;
+/// The app API's listener: a Unix socket, or the named pipe for it on
+/// Windows.
+#[cfg(unix)]
+pub type Listener = tokio::net::UnixListener;
+#[cfg(windows)]
+pub type Listener = pipe::PipeListener;
 
+/// Claims the app API's socket and serves on it. See [`claim_socket`] and
+/// [`serve_listener`].
+pub async fn serve_socket(core: Arc<core::Core>, socket: &Path) -> anyhow::Result<()> {
+    let listener = claim_socket(socket).await?;
+    serve_listener(core, listener).await
+}
+
+/// Serves the app API on a claimed socket until the future is dropped, and
+/// runs the watchdog.
+pub async fn serve_listener(core: Arc<core::Core>, listener: Listener) -> anyhow::Result<()> {
     let watchdog = Arc::clone(&core);
     tokio::spawn(async move {
         let mut every = tokio::time::interval(Duration::from_secs(5));
@@ -81,8 +93,12 @@ pub async fn serve_socket(core: Arc<core::Core>, socket: &Path) -> anyhow::Resul
     Ok(())
 }
 
+/// Takes the app API's socket (mode 0600), which only one ttyld per data
+/// directory can hold. ttyld claims it before it opens the database or
+/// starts a session: a second ttyld that got that far would start a second
+/// worker for every mate, and they'd outlive it.
 #[cfg(unix)]
-async fn listen(socket: &Path) -> anyhow::Result<tokio::net::UnixListener> {
+pub async fn claim_socket(socket: &Path) -> anyhow::Result<Listener> {
     use std::os::unix::fs::PermissionsExt;
     if let Some(dir) = socket.parent() {
         std::fs::create_dir_all(dir)?;
@@ -98,8 +114,10 @@ async fn listen(socket: &Path) -> anyhow::Result<tokio::net::UnixListener> {
     Ok(listener)
 }
 
+/// Takes the app API's named pipe, which only one ttyld per data directory
+/// can hold. See the Unix `claim_socket`.
 #[cfg(windows)]
-async fn listen(socket: &Path) -> anyhow::Result<pipe::PipeListener> {
+pub async fn claim_socket(socket: &Path) -> anyhow::Result<Listener> {
     use anyhow::Context;
     pipe::PipeListener::bind(socket).with_context(|| {
         format!(
@@ -107,4 +125,23 @@ async fn listen(socket: &Path) -> anyhow::Result<pipe::PipeListener> {
             ttyl_client::local::pipe_name(socket)
         )
     })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn only_one_ttyld_claims_a_socket() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("data/ttyld.sock");
+        let held = claim_socket(&socket).await.unwrap();
+        // Held but not served yet, as it is while the first ttyld starts.
+        let err = claim_socket(&socket).await.unwrap_err();
+        assert!(err.to_string().contains("already running"), "{err}");
+        // A socket file nobody listens on is taken over.
+        drop(held);
+        assert!(socket.exists());
+        claim_socket(&socket).await.unwrap();
+    }
 }
