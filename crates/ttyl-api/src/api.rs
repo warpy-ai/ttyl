@@ -2526,6 +2526,24 @@ pub struct SubagentEntry {
     /// Unix milliseconds, once the step finished.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<i64>,
+    /// What a tool step does, when its agent says so (an ACP tool call's
+    /// `kind`). Without it the app reads the kind off the step's line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_kind: Option<ToolKind>,
+}
+
+/// What a tool step does, in ttyl's words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolKind {
+    Run,
+    Read,
+    Edit,
+    Search,
+    Fetch,
+    /// One a newer worker sends that this build doesn't know.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Where a tool step stands.
@@ -3675,5 +3693,25 @@ mod turn_tests {
             serde_json::from_value(json!({"turn": "m_1", "started_at": 1})).unwrap();
         assert!(turn.plan.is_empty());
         assert!(serde_json::to_value(&turn).unwrap().get("plan").is_none());
+    }
+
+    #[test]
+    fn a_step_keeps_the_kind_its_agent_gave_it() {
+        let step = |kind: &str| {
+            serde_json::from_value::<SubagentEntry>(
+                json!({"kind": "tool", "text": "Reading auth.ts", "at": 1, "tool_kind": kind}),
+            )
+            .unwrap()
+            .tool_kind
+        };
+        assert_eq!(step("read"), Some(ToolKind::Read));
+        assert_eq!(step("teleport"), Some(ToolKind::Unknown));
+        let plain: SubagentEntry =
+            serde_json::from_value(json!({"kind": "tool", "text": "Bash ls", "at": 1})).unwrap();
+        assert_eq!(plain.tool_kind, None);
+        assert!(serde_json::to_value(&plain)
+            .unwrap()
+            .get("tool_kind")
+            .is_none());
     }
 }

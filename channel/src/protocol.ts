@@ -282,7 +282,12 @@ export interface SubagentEntry {
   exit_code?: number
   /** Unix milliseconds, once the step finished. */
   ended_at?: number
+  /** What a tool step does, when its agent says so. Without it the app reads the kind off `text`. */
+  tool_kind?: ToolKind
 }
+
+/** What a tool step does, in ttyl's words. */
+export type ToolKind = 'run' | 'read' | 'edit' | 'search' | 'fetch'
 
 /** Where a tool step stands. */
 export type StepStatus = 'running' | 'done' | 'failed'

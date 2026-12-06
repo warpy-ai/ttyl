@@ -1093,7 +1093,12 @@ export interface SubagentEntry {
   exit_code?: number
   /** Unix milliseconds, once the step finished. */
   ended_at?: number
+  /** What a tool step does, when its agent says so (an ACP tool call's kind). `unknown` is one this build doesn't know. */
+  tool_kind?: ToolKind | 'unknown'
 }
+
+/** What a tool step does, in ttyl's words. */
+export type ToolKind = 'run' | 'read' | 'edit' | 'search' | 'fetch'
 
 /** Where a tool step stands. */
 export type StepStatus = 'running' | 'done' | 'failed'

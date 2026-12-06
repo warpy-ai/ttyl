@@ -10,7 +10,7 @@ import { chunkedDraft, planItems, type LiveSink } from './activity.ts'
 import { acpToolLine, record } from './journal.ts'
 import type { McpServer } from './mcp-config.ts'
 import { memoryAccess, NO_MEMORY, type FileCall, type MemoryRoots } from './memory-access.ts'
-import type { Behavior, PermissionMode } from './protocol.ts'
+import type { Behavior, PermissionMode, ToolKind } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
 import { acpSearchTracker } from './search.ts'
 import { TOOLS } from './tools.ts'
@@ -129,6 +129,21 @@ export function acpFileCall(call: any): FileCall | null {
   const named = PATH_FIELDS.flatMap((k) => (typeof raw[k] === 'string' && raw[k] ? [raw[k] as string] : []))
   return { op, paths: [...(locations as string[]), ...named] }
 }
+
+/**
+ * ACP's tool kinds in ttyl's words: a delete or a move changes files, so it
+ * counts as an edit. Thinking, a mode switch and `other` have none, and the
+ * app reads those steps by their title.
+ */
+const TOOL_KINDS = new Map<string, ToolKind>([
+  ['execute', 'run'],
+  ['read', 'read'],
+  ['edit', 'edit'],
+  ['delete', 'edit'],
+  ['move', 'edit'],
+  ['search', 'search'],
+  ['fetch', 'fetch'],
+])
 
 /**
  * The model id to pass `session/set_model` for the one a mate asked for,
@@ -277,7 +292,7 @@ export function createAcp(o: AcpOptions): Backend {
       chunks.settle()
       if (line && !shown.has(u.toolCallId)) {
         shown.add(u.toolCallId)
-        live.step({ kind: 'tool', text: line })
+        live.step({ kind: 'tool', text: line, tool_kind: TOOL_KINDS.get(u.kind) })
       }
       if (typeof u.toolCallId === 'string' && u.status !== 'completed' && u.status !== 'failed') live.toolStart?.(u.toolCallId, line ?? 'a tool')
     } else if (u.sessionUpdate === 'tool_call_update' && u.status === 'failed') {

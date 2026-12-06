@@ -544,7 +544,7 @@ async fn a_web_search_is_one_message_that_fills_in() {
 
 #[tokio::test]
 async fn a_turn_streams_live_and_is_kept_after_it_ends() {
-    use ttyl_api::api::{SubagentEntry, SubagentEntryKind, TurnDraft, TurnDraftKind};
+    use ttyl_api::api::{SubagentEntry, SubagentEntryKind, ToolKind, TurnDraft, TurnDraftKind};
     let f = fixture();
     let a = new(&f.core);
     let (conn, mut rx) = connect(&f.core, &a.id);
@@ -584,11 +584,13 @@ async fn a_turn_streams_live_and_is_kept_after_it_ends() {
         status: None,
         exit_code: None,
         ended_at: None,
+        tool_kind: Some(ToolKind::Run),
     };
     f.core
         .channel_frame(&a.id, conn, frame(3, vec![step], Some(None), false));
     let turns = f.core.turns(&a.id).unwrap();
     assert_eq!(turns[0].entries[0].text, "Bash ls");
+    assert_eq!(turns[0].entries[0].tool_kind, Some(ToolKind::Run));
     assert_eq!(turns[0].draft, None);
     // Every change went out on the stream.
     let mut seen = 0;
@@ -769,6 +771,7 @@ async fn a_step_is_updated_by_its_id() {
         status: Some(StepStatus::Running),
         exit_code: None,
         ended_at: None,
+        tool_kind: None,
     };
     f.core
         .channel_frame(&a.id, conn, frame(1, vec![step], vec![]));
@@ -817,6 +820,7 @@ async fn a_step_and_its_update_in_one_frame_go_out_updated() {
         status: Some(StepStatus::Running),
         exit_code: None,
         ended_at: None,
+        tool_kind: None,
     };
     let done = |id: &str| StepUpdate {
         id: id.into(),
@@ -1026,6 +1030,7 @@ async fn subagents_are_tracked_stopped_and_sent_notes() {
                     status: None,
                     exit_code: None,
                     ended_at: None,
+                    tool_kind: None,
                 }],
                 ..Default::default()
             },
