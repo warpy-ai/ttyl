@@ -23,7 +23,6 @@ import { hint, modDown } from '../lib/keys.ts'
 import { useModHold } from '../lib/shortcuts.ts'
 import type { MateView, WorkspaceOrder, WorkspaceUpdate, WorkspaceView } from '../lib/types.ts'
 import { mostUrgent, needsYou } from '../lib/urgency.ts'
-import { StatusOutline } from '../components/StatusOutline.tsx'
 import { Tile } from '../components/Tile.tsx'
 import { TabCard } from './TabCard.tsx'
 import { t, tx } from '../lib/i18n/index.ts'
@@ -471,7 +470,6 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                 }}
                 onMouseEnter={(e) => setHover({ n: w.n, x: e.currentTarget.offsetLeft, y: e.currentTarget.offsetTop + e.currentTarget.offsetHeight + 8 })}
               >
-                <StatusOutline status={urgent} />
                 {w.mates.length > 0 && (
                   <span className="stack">
                     {w.mates.slice(0, STACK).map((c) => tile(c, w.n))}

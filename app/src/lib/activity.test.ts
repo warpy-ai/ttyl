@@ -5,7 +5,7 @@ import type { SubagentEntry, TurnDraft, TurnView } from './types.ts'
 let at = 0
 const turn = (entries: SubagentEntry[], draft?: TurnDraft): TurnView => ({ turn: 'm1', started_at: 0, entries, draft })
 const tool = (text: string): SubagentEntry => ({ kind: 'tool', text, at: ++at })
-const running = (...entries: SubagentEntry[]) => activity('running', null, turn(entries))
+const running = (...entries: SubagentEntry[]) => activity(null, turn(entries))
 
 // Each agent's step lines as the channel writes them: Claude's `toolLine`,
 // Codex's `codexStepLine`, ACP's `acpToolLine` (the agent's own title, or
@@ -49,12 +49,12 @@ describe('the last step names what a running mate does', () => {
   }
 
   test('the step beats the note', () => {
-    expect(activity('running', 'editing the parser', turn([tool('WebSearch parser combinators')]))).toBe('researching')
+    expect(activity('editing the parser', turn([tool('WebSearch parser combinators')]))).toBe('researching')
   })
 
   test('words being written are writing, thoughts are thinking', () => {
-    expect(activity('running', null, turn([tool('WebSearch x')], { kind: 'text', text: 'Here is' }))).toBe('writing')
-    expect(activity('running', null, turn([tool('Edit a.ts')], { kind: 'thinking', text: 'hm' }))).toBe('thinking')
+    expect(activity(null, turn([tool('WebSearch x')], { kind: 'text', text: 'Here is' }))).toBe('writing')
+    expect(activity(null, turn([tool('Edit a.ts')], { kind: 'thinking', text: 'hm' }))).toBe('thinking')
   })
 
   test('after its words, a thought or a failed step, the mate is thinking', () => {
@@ -71,22 +71,16 @@ describe('the last step names what a running mate does', () => {
   })
 
   test('a tool with no known kind or words falls back to the note', () => {
-    expect(activity('running', 'reading auth.ts', turn([tool('mcp_thing do_it')]))).toBe('researching')
-    expect(activity('running', null, turn([tool('mcp_thing do_it')]))).toBe('thinking')
+    expect(activity('reading auth.ts', turn([tool('mcp_thing do_it')]))).toBe('researching')
+    expect(activity(null, turn([tool('mcp_thing do_it')]))).toBe('thinking')
   })
 })
 
 test('a turn with no steps reads the note', () => {
-  expect(activity('running', 'reading auth.ts', turn([]))).toBe('researching')
-  expect(activity('running', 'editing the date parser')).toBe('writing')
-  expect(activity('running', 'running the tests')).toBe('analyzing')
-  expect(activity('running', 'pondering')).toBe('thinking')
-  expect(activity('running', null)).toBe('thinking')
+  expect(activity('reading auth.ts', turn([]))).toBe('researching')
+  expect(activity('editing the date parser')).toBe('writing')
+  expect(activity('running the tests')).toBe('analyzing')
+  expect(activity('pondering')).toBe('thinking')
+  expect(activity(null)).toBe('thinking')
 })
 
-test('other states', () => {
-  expect(activity('waiting', 'reading', turn([tool('Read a.ts')]))).toBeNull()
-  expect(activity('ask', null)).toBeNull()
-  expect(activity('error', 'crashed')).toBeNull()
-  expect(activity('stalled', 'no output for 5 min')).toBe('stalled')
-})

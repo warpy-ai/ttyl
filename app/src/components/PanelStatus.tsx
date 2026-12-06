@@ -14,8 +14,18 @@ export function PanelStatus({ mate, approval, turn }: { mate: MateView; approval
   }, [ticking, mate.status_since])
   const s = panelStatus(mate, approval, turn, now)
   return (
-    <span className={`panel-status ${s.tone}`} title={mate.status_note ?? undefined}>
-      {s.text}
+    <span className={`panel-status ${s.tone}`} title={mate.status_note ?? undefined} role="status">
+      {s.tone === 'working' ? (
+        <>
+          <svg aria-hidden width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M11 5Q12 12 19 13Q12 14 11 21Q10 14 3 13Q10 12 11 5Z" />
+          </svg>
+          <span className="doing">{s.text}</span>
+          <span className="time">· {s.time}</span>
+        </>
+      ) : (
+        s.text
+      )}
     </span>
   )
 }

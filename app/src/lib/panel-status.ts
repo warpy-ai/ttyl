@@ -1,16 +1,20 @@
-// The status at the right of a panel's header (design canvas, Cards and
-// Seamless): one coloured phrase. Working counts up in blue, an ask says
-// what it asks in amber, a finished turn says when it ended, and a mate
-// whose session went to sleep is idle, which dims its whole panel.
+// The status at the right of a panel's header (design canvas, Cards, Seamless
+// and Parts): one coloured phrase. A working mate says what it does now
+// ("Researching · 14s", lib/activity.ts), an ask says what it asks in amber,
+// a finished turn says when it ended, and a mate whose session went to sleep
+// is idle, which dims its whole panel.
 
+import { activity, type Activity } from './activity.ts'
 import { t } from './i18n/index.ts'
 import type { ApprovalView, MateView, TurnView } from './types.ts'
 
-export type PanelTone = 'working' | 'stalled' | 'ask' | 'error' | 'done' | 'idle'
+export type PanelStatus = { tone: 'working'; text: string; time: string } | { tone: 'stalled' | 'ask' | 'error' | 'done' | 'idle'; text: string }
 
-export interface PanelStatus {
-  tone: PanelTone
-  text: string
+const DOING: Record<Activity, () => string> = {
+  thinking: () => t('Thinking'),
+  researching: () => t('Researching'),
+  analyzing: () => t('Analyzing'),
+  writing: () => t('Writing'),
 }
 
 const two = (n: number) => String(n).padStart(2, '0')
@@ -52,7 +56,7 @@ export const isIdle = (m: MateView, turn: TurnView | undefined): boolean => m.st
 export function panelStatus(m: MateView, approval: ApprovalView | undefined, turn: TurnView | undefined, now: number): PanelStatus {
   switch (m.status) {
     case 'running':
-      return { tone: 'working', text: t('Working · {time}', { time: since(now - m.status_since) }) }
+      return { tone: 'working', text: DOING[activity(m.status_note, turn?.ended_at ? undefined : turn)](), time: since(now - m.status_since) }
     case 'stalled':
       return { tone: 'stalled', text: t('Stalled · {time}', { time: since(now - m.status_since) }) }
     case 'ask':

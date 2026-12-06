@@ -1167,7 +1167,7 @@ const ptBR: Record<string, string> = {
   'Merge the green ones now': 'Fazer merge dos verdes agora',
   'Merge all anyway': 'Fazer merge de todos mesmo assim',
   'Wait until all are green': 'Esperar todos ficarem verdes',
-  // components/WhoPicker.tsx, lib/drafts.ts, lib/store.ts, components/MateStatus.tsx, components/TeamActivity.tsx, lib/attach.ts, components/rare/ai-status.tsx
+  // components/WhoPicker.tsx, lib/drafts.ts, lib/store.ts, lib/panel-status.ts, components/TeamActivity.tsx, lib/attach.ts, components/rare/ai-status.tsx
   'failed': 'falhou',
   'stopped': 'parado',
   'done in {time}': 'pronto em {time}',
@@ -1216,8 +1216,6 @@ const ptBR: Record<string, string> = {
   'helper of {mate}': 'ajudante de {mate}',
   'subagent of {mate}': 'subagente de {mate}',
   'Linked:': 'Links:',
-  'Stalled for {time}': 'Travado há {time}',
-  'Stalled': 'Travado',
   'Merged into:': 'Merges em:',
   '{name} is over 25 MB. Drop it from Finder instead, so it goes by path.': '{name} tem mais de 25 MB. Arraste do Finder, assim ele vai pelo caminho.',
   'That file is over 25 MB. Drop it from Finder instead, so it goes by path.': 'Esse arquivo tem mais de 25 MB. Arraste do Finder, assim ele vai pelo caminho.',
@@ -1779,7 +1777,6 @@ const ptBR: Record<string, string> = {
   'Asks to edit a file': 'Pede pra editar um arquivo',
   'Asks to go online': 'Pede pra acessar a internet',
   'Asks to use {tool}': 'Pede pra usar {tool}',
-  'Working · {time}': 'Trabalhando · {time}',
   'Stalled · {time}': 'Travado · {time}',
   'Idle · {time}': 'Parado · {time}',
   'Done · {time}': 'Pronto · {time}',
