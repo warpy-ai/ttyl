@@ -640,7 +640,8 @@ export type StreamingResponseProps = Omit<React.ComponentProps<'div'>, 'children
     ink?: string
     actions?: boolean
     defaultFeedback?: StreamingResponseFeedback
-    onFeedback?: (feedback: StreamingResponseFeedback) => void
+    /** A promise that rejects puts the thumbs back as they were. */
+    onFeedback?: (feedback: StreamingResponseFeedback) => void | Promise<unknown>
     onRetry?: () => void
     onCopy?: (text: string) => void
     /** ttyl: renders a finished fenced code block. */
@@ -792,8 +793,9 @@ function StreamingResponse({
 
     const vote = (value: 'up' | 'down') => {
         const next = feedback === value ? null : value
+        const was = feedback
         setFeedback(next)
-        onFeedback?.(next)
+        Promise.resolve(onFeedback?.(next)).catch(() => setFeedback(was))
     }
 
     return (

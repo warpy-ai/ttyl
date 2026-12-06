@@ -46,7 +46,8 @@ export function Reply({
   live?: boolean
   copy?: boolean
   rating?: Rating | null
-  onRate?(rating: Rating | null): void
+  /** Rejects when the rating didn't take: the thumbs go back. */
+  onRate?(rating: Rating | null): void | Promise<unknown>
   onRetry?(): void
   refs?: Refs
   className?: string

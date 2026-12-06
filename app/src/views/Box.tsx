@@ -183,7 +183,7 @@ export const Message = memo(function Message({
   /** Asks the mate again what this reply answers. */
   onRetry?(asked: MessageView): void
   /** Rates a reply, or clears its rating. */
-  onRate?(id: string, rating: Rating | null): void
+  onRate?(id: string, rating: Rating | null): void | Promise<unknown>
   /** What the turn's plan rows need from the box: the mates and helpers a step can name. */
   taskCtx?: TurnContext
   /** Changes when what `refs` and `nameOf` resolve to does, so the memoized message renders again. */
@@ -719,7 +719,11 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       onOpen: (url: string) => void bridge.openUrl(url).catch(() => {}),
       onRetry: (asked: MessageView) =>
         void bridge.api('POST', '/v1/messages', { targets: { ids: [asked.mate_id] }, text: asked.text, via: 'box' }).catch((e) => alert(String((e as Error).message ?? e))),
-      onRate: (id: string, rating: Rating | null) => void rateMessage(bridge, id, rating).catch((e) => alert(String((e as Error).message ?? e))),
+      onRate: (id: string, rating: Rating | null) =>
+        rateMessage(bridge, id, rating).catch((e) => {
+          alert(String((e as Error).message ?? e))
+          throw e
+        }),
     }),
     [bridge],
   )

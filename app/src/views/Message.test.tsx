@@ -68,7 +68,7 @@ test('a finished reply copies its markdown, rates it through ttyld, and asks aga
       m={m}
       asked={asked}
       onRetry={(a) => retried.push(a.text)}
-      onRate={(id, r) => rated.push([id, r])}
+      onRate={(id, r) => void rated.push([id, r])}
       bridge={{} as Bridge}
       refs={{ hash: () => null, url: () => null }}
       nameOf={(id) => id}
@@ -97,6 +97,16 @@ test('a finished reply copies its markdown, rates it through ttyld, and asks aga
   const again = await mount(el({ ...m, rating: 'up' }))
   expect(again.host.querySelector('button[aria-label="Good response"]')?.getAttribute('aria-pressed')).toBe('true')
   await again.unmount()
+})
+
+test("a rating ttyld refused puts the thumbs back", async () => {
+  const { Message } = await import('./Box.tsx')
+  const m = { id: 'm3', mate_id: 'c1', role: 'mate', text: 'Done.', created_at: Date.now(), group: null, recipients: null, reply_to: null, file: null } as MessageView
+  const box = await mount(<Message {...base} m={m} onRate={() => Promise.reject(new Error('ttyld is not running'))} />)
+  const good = () => box.host.querySelector<HTMLButtonElement>('button[aria-label="Good response"]')!
+  await act(async () => good().click())
+  expect(good().getAttribute('aria-pressed')).toBe('false')
+  await box.unmount()
 })
 
 const noRefs: Refs = { hash: () => null, url: () => null }
