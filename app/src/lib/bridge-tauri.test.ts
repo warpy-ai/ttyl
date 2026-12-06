@@ -7,7 +7,10 @@ type Payload = { ws: number; id: number; data: string; closed: boolean }
 const calls: { cmd: string; args: Record<string, unknown> }[] = []
 const listeners = new Set<(e: { payload: Payload }) => void>()
 
+// Keep the rest of the real module: other Tauri modules the bridge imports need its exports.
+const core = await import('@tauri-apps/api/core')
 mock.module('@tauri-apps/api/core', () => ({
+  ...core,
   invoke: (cmd: string, args: Record<string, unknown>) => {
     calls.push({ cmd, args })
     return new Promise(() => {}) // the socket is still opening
@@ -21,7 +24,7 @@ mock.module('@tauri-apps/api/event', () => ({
     return () => listeners.delete(cb)
   },
 }))
-mock.module('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({}) }))
+mock.module('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ listen: async () => () => {} }) }))
 mock.module('@tauri-apps/api/webview', () => ({ getCurrentWebview: () => ({}) }))
 
 const { createTauriBridge } = await import('./bridge-tauri.ts')
