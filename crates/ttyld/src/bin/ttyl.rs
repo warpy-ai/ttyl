@@ -380,7 +380,8 @@ enum RoutineCmd {
         prompt: Vec<String>,
         #[arg(long)]
         profile: Option<String>,
-        #[arg(long, default_value_t = 1)]
+        /// The workspace (its number) whose mate runs it.
+        #[arg(long)]
         workspace: u32,
     },
     Rm {

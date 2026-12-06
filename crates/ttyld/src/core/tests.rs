@@ -1239,6 +1239,35 @@ async fn renaming_keeps_number_history_and_routines() {
 }
 
 #[tokio::test]
+async fn moving_a_mate_takes_its_routines_along() {
+    let f = fixture();
+    let a = new(&f.core);
+    let patch = |p: ttyl_api::api::PatchMate| f.core.patch(&a.id, p).unwrap();
+    patch(ttyl_api::api::PatchMate {
+        name: Some("brief".into()),
+        ..Default::default()
+    });
+    let mine = routine(&f.core, "brief", "@daily");
+    // Another workspace's mate of the same name keeps its own.
+    let theirs = routine_in(&f.core, 2, "brief", "@daily");
+    patch(ttyl_api::api::PatchMate {
+        workspace: Some(3),
+        ..Default::default()
+    });
+    let ws = |id: &str| {
+        f.core
+            .routines()
+            .unwrap()
+            .into_iter()
+            .find(|x| x.id == id)
+            .unwrap()
+            .workspace
+    };
+    assert_eq!(ws(&mine.id), 3);
+    assert_eq!(ws(&theirs.id), 2);
+}
+
+#[tokio::test]
 async fn suggest_name_only_once() {
     let f = fixture();
     let a = new(&f.core);

@@ -1112,6 +1112,9 @@ impl Core {
                     params![id, ws],
                 )?;
                 inner.live.get_mut(id).unwrap().rec.workspace = ws;
+                if let Some(n) = inner.live.get(id).unwrap().rec.name.clone() {
+                    self.routines_follow_move(&inner, &n, home, ws);
+                }
                 // Its own workspace's roster needs no invite.
                 Self::drop_invite(&mut inner, id, ws)?;
                 Self::audit(&inner, "mate_workspace", Some(id), &ws.to_string());

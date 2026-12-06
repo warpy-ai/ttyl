@@ -86,20 +86,35 @@ impl Core {
         new: &str,
         workspace: u32,
     ) {
+        self.routines_follow(inner, (old, workspace), (new, workspace));
+    }
+
+    /// A mate named `name` moved from workspace `from` to `to`: its routines
+    /// go with it, or their next run would start a new mate in the old one.
+    pub(super) fn routines_follow_move(&self, inner: &Inner, name: &str, from: u32, to: u32) {
+        self.routines_follow(inner, (name, from), (name, to));
+    }
+
+    fn routines_follow(&self, inner: &Inner, (old, from): (&str, u32), (new, to): (&str, u32)) {
         let ids: Vec<String> = inner
             .db
             .prepare("SELECT id FROM routines WHERE mate = ?1 AND workspace = ?2")
             .and_then(|mut st| {
-                st.query_map(params![old, workspace], |r| r.get(0))?
+                st.query_map(params![old, from], |r| r.get(0))?
                     .collect::<rusqlite::Result<_>>()
             })
             .unwrap_or_default();
         for rid in ids {
             let _ = inner.db.execute(
-                "UPDATE routines SET mate = ?2 WHERE id = ?1",
-                params![rid, new],
+                "UPDATE routines SET mate = ?2, workspace = ?3 WHERE id = ?1",
+                params![rid, new, to],
             );
-            Self::audit(inner, "routine_rename", None, &format!("{rid} → {new}"));
+            let what = if from == to {
+                ("routine_rename", format!("{rid} → {new}"))
+            } else {
+                ("routine_workspace", format!("{rid} → {to}"))
+            };
+            Self::audit(inner, what.0, None, &what.1);
             if let Ok(routine) = load(&inner.db, &rid) {
                 self.emit(StreamEvent::Routine { routine });
             }
