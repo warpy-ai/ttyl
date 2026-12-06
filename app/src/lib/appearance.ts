@@ -25,7 +25,7 @@ const listeners = new Set<() => void>()
 
 const askedScheme = (): Scheme => schemeOf(current, system().matches)
 
-const painting = () => shown(themeOf(current.theme), askedScheme())
+const painting = () => shown(themeOf(current.theme, current.themes), askedScheme())
 
 /** The scheme the window paints now: the asked one, or the theme's own when it has only the other. */
 export const paintedScheme = (): Scheme => painting().scheme

@@ -96,35 +96,17 @@ public struct ColorTheme: Sendable, Identifiable {
     }
 }
 
-/// themes.json: the themes, default first, and the accent swatches.
-public struct ThemeTable: Sendable {
-    public var themes: [ColorTheme]
-    public var accents: [RGBA]
+/// An entry of themes.json as written, colours as CSS. A theme the owner
+/// imported on the Mac reaches the phone in this shape (`Appearance.themes`).
+public struct ThemeEntry: Codable, Equatable, Sendable {
+    public struct Colors: Codable, Equatable, Sendable {
+        public var bg: String, fg: String, accent: String
+        public var tuned: [String: String]?
+        public var phone: [String: String]?
 
-    public init(json: Data) throws {
-        let raw = try JSONDecoder().decode(Raw.self, from: json)
-        themes = try raw.themes.map { t in
-            guard let theme = ColorTheme(id: t.id, name: t.name, light: try t.light?.palette(), dark: try t.dark?.palette())
-            else { throw BadTable("`\(t.id)` has neither scheme") }
-            return theme
+        public init(bg: String, fg: String, accent: String) {
+            (self.bg, self.fg, self.accent) = (bg, fg, accent)
         }
-        accents = try raw.accents.map(color)
-        guard !themes.isEmpty else { throw BadTable("no themes") }
-    }
-
-    /// The theme with this id, or the default.
-    public func theme(_ id: String) -> ColorTheme { themes.first { $0.id == id } ?? themes[0] }
-
-    private struct Raw: Decodable {
-        struct Theme: Decodable { var id: String, name: String, light: RawPalette?, dark: RawPalette? }
-        var themes: [Theme]
-        var accents: [String]
-    }
-
-    private struct RawPalette: Decodable {
-        var bg: String, fg: String, accent: String
-        var tuned: [String: String]?
-        var phone: [String: String]?
 
         func palette() throws -> Palette {
             Palette(bg: try color(bg), fg: try color(fg), accent: try color(accent),
@@ -133,10 +115,54 @@ public struct ThemeTable: Sendable {
 
         private func keyed<K>(_ m: [String: String]?, _ key: (String) -> K?) throws -> [K: RGBA] {
             try Dictionary(uniqueKeysWithValues: (m ?? [:]).map { k, v in
-                guard let t = key(k) else { throw BadTable("`\(k)` isn't a token") }
+                guard let t = key(k) else { throw ThemeTable.BadTable("`\(k)` isn't a token") }
                 return (t, try color(v))
             })
         }
+    }
+
+    public var id: String, name: String
+    public var light: Colors?, dark: Colors?
+
+    public init(id: String, name: String, light: Colors? = nil, dark: Colors? = nil) {
+        (self.id, self.name, self.light, self.dark) = (id, name, light, dark)
+    }
+
+    func theme() throws -> ColorTheme {
+        guard let theme = ColorTheme(id: id, name: name, light: try light?.palette(), dark: try dark?.palette())
+        else { throw ThemeTable.BadTable("`\(id)` has neither scheme") }
+        return theme
+    }
+}
+
+/// themes.json: the themes, default first, and the accent swatches.
+public struct ThemeTable: Sendable {
+    public var themes: [ColorTheme]
+    public var accents: [RGBA]
+
+    public init(json: Data) throws {
+        let raw = try JSONDecoder().decode(Raw.self, from: json)
+        themes = try raw.themes.map { try $0.theme() }
+        accents = try raw.accents.map(color)
+        guard !themes.isEmpty else { throw BadTable("no themes") }
+    }
+
+    /// The theme with this id, or the default.
+    public func theme(_ id: String) -> ColorTheme { themes.first { $0.id == id } ?? themes[0] }
+
+    /// These themes after the table's own. One that can't be painted, or
+    /// whose id is taken, is left out.
+    public func with(_ imported: [ThemeEntry]) -> ThemeTable {
+        var table = self
+        for entry in imported where !table.themes.contains(where: { $0.id == entry.id }) {
+            if let theme = try? entry.theme() { table.themes.append(theme) }
+        }
+        return table
+    }
+
+    private struct Raw: Decodable {
+        var themes: [ThemeEntry]
+        var accents: [String]
     }
 
     struct BadTable: Error, CustomStringConvertible {

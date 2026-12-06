@@ -933,6 +933,8 @@ button { font: inherit; color: inherit; }
 .look .seg { align-self: flex-start; }
 .look-themes { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 6px; }
 .look .look-themes { flex-wrap: wrap; }
+.look-import { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.look-import .btn { flex: none; }
 .look-group h4 { margin: 6px 2px 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
 .look-theme {
   flex: none; display: flex; flex-direction: column; gap: 6px; align-items: center;

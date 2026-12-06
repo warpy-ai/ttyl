@@ -64,7 +64,7 @@ struct SettingsView: View {
                         HStack {
                             Text("Appearance")
                             Spacer()
-                            Text(verbatim: Theme.table.theme(Appearance.shown(phone: appearance, mac: macAppearance, matching: matchMac).theme).name)
+                            Text(verbatim: Appearance.shown(phone: appearance, mac: macAppearance, matching: matchMac).colorTheme.name)
                                 .foregroundStyle(Theme.faint)
                         }
                     }

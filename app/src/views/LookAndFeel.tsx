@@ -1,11 +1,28 @@
-// "Look & feel" in settings (docs/DESIGN.md, "Theming"): the theme, the
-// color scheme, the panel style, the density, the translucent window and
-// the accent. Each choice paints at once and is kept in ttyld.
+// "Look & feel" in settings (docs/DESIGN.md, "Theming"): the theme, built
+// in or imported from a file, the color scheme, the panel style, the
+// density, the translucent window and the accent. Each choice paints at
+// once and is kept in ttyld.
 
-import { useState, type CSSProperties } from 'react'
+import { useRef, useState, type CSSProperties } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { canBeTranslucent, setAppearance, useAppearance, useAskedScheme, usePaintedScheme } from '../lib/appearance.ts'
-import { ACCENTS, DENSITIES, SCHEMES, STYLES, THEMES, shown, themeOf, tokens, type Appearance, type Scheme, type Theme } from '../lib/theme.ts'
+import {
+  ACCENTS,
+  DENSITIES,
+  MAX_THEME_NAME,
+  SCHEMES,
+  STYLES,
+  ThemeRefused,
+  parseThemeFile,
+  shown,
+  themeOf,
+  themesOf,
+  tokens,
+  type Appearance,
+  type Refusal,
+  type Scheme,
+  type Theme,
+} from '../lib/theme.ts'
 import { t } from '../lib/i18n/index.ts'
 
 /** An accent swatch's name, for VoiceOver and the tooltip. */
@@ -66,7 +83,7 @@ export function ThemeTiles({ look: { a, scheme, asked, set } }: { look: Look }) 
         <div key={s} className="look-group">
           <h4>{optionLabel(s)}</h4>
           <div className="look-themes" role="radiogroup" aria-label={optionLabel(s)}>
-            {THEMES.map((theme) => {
+            {themesOf(a.themes).map((theme) => {
               const palette = theme[s]
               if (!palette) return null
               const v = tokens(palette, s)
@@ -95,7 +112,7 @@ export function ThemeTiles({ look: { a, scheme, asked, set } }: { look: Look }) 
 
 /** The theme's own accent, then the six swatches. */
 export function AccentSwatches({ look: { a, scheme, set } }: { look: Look }) {
-  const own = shown(themeOf(a.theme), scheme).palette.accent
+  const own = shown(themeOf(a.theme, a.themes), scheme).palette.accent
   const swatch = (accent: string | null, label: string) => (
     <button
       key={accent ?? 'own'}
@@ -113,6 +130,71 @@ export function AccentSwatches({ look: { a, scheme, set } }: { look: Look }) {
       {swatch(null, t("The theme's own"))}
       {ACCENTS.map((c) => swatch(c, accentName(c)))}
     </div>
+  )
+}
+
+/** What is wrong with a theme file, in words. */
+export function refusalText(r: Refusal): string {
+  switch (r.why) {
+    case 'not-json':
+      return t("This file isn't JSON.")
+    case 'not-a-theme':
+      return t('A theme file holds one object: an id, a name, and light, dark or both.')
+    case 'unknown-scheme':
+      return t("“{key}” isn't a scheme. A theme has light, dark or both.", { key: r.key })
+    case 'missing':
+      return t('The theme misses {key}.', { key: r.key })
+    case 'bad-id':
+      return t("The id “{id}” isn't up to 32 lowercase letters, digits and dashes.", { id: r.id })
+    case 'built-in':
+      return t('“{id}” is a built-in theme. Give yours another id.', { id: r.id })
+    case 'long-name':
+      return t('The name is longer than {n} characters.', { n: MAX_THEME_NAME })
+    case 'not-a-palette':
+      return t('{key} must hold bg, fg and accent.', { key: r.key })
+    case 'unknown-token':
+      return t("“{key}” isn't a token. A scheme has bg, fg and accent.", { key: r.key })
+    case 'bad-colour':
+      return t('{key} is {value}, not a #rrggbb colour.', { key: r.key, value: r.value })
+    case 'no-palette':
+      return t('The theme has no palette. Give it light, dark or both.')
+  }
+}
+
+/** Import: a theme file joins the tiles and is picked at once; a bad one is refused with what is wrong. */
+function ImportTheme({ look: { a, set } }: { look: Look }) {
+  const input = useRef<HTMLInputElement>(null)
+  const [error, setError] = useState<string | null>(null)
+  const load = async (file: File) => {
+    setError(null)
+    try {
+      const theme = parseThemeFile(await file.text())
+      set({ theme: theme.id, accent: null, themes: [...a.themes.filter((x) => x.id !== theme.id), theme] })
+    } catch (e) {
+      setError(e instanceof ThemeRefused ? refusalText(e.refusal) : String((e as Error).message ?? e))
+    }
+  }
+  return (
+    <>
+      <div className="look-import">
+        <button className="btn" onClick={() => input.current?.click()}>
+          {t('Import theme…')}
+        </button>
+        <small className="dim">{t('A JSON file with an id, a name, and bg, fg and accent colours for light, dark or both.')}</small>
+        <input
+          ref={input}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            e.target.value = ''
+            if (file) void load(file)
+          }}
+        />
+      </div>
+      {error && <div className="manage-error">{error}</div>}
+    </>
   )
 }
 
@@ -137,6 +219,7 @@ export function LookAndFeel({ bridge }: { bridge: Bridge }) {
       <section>
         <h3>{t('Theme')}</h3>
         <ThemeTiles look={look} />
+        <ImportTheme look={look} />
       </section>
       {choice('scheme', t('Color scheme'), SCHEMES)}
       {choice('style', t('Panel style'), STYLES)}

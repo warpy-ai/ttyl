@@ -1,11 +1,11 @@
 import Foundation
 
 /// How the phone looks (docs/DESIGN.md, "On the iPhone"): a theme from
-/// themes.json, the scheme, the density and an accent that replaces the
-/// theme's. Its JSON is the Mac's `Appearance` (crates/ttyl-api) without the
-/// panel style and the translucent window, which the phone doesn't have.
-/// Whatever isn't valid keeps its default, field by field, as
-/// parseAppearance() in theme.ts does.
+/// themes.json or from the Mac's imported ones, the scheme, the density and
+/// an accent that replaces the theme's. Its JSON is the Mac's `Appearance`
+/// (crates/ttyl-api) without the panel style and the translucent window,
+/// which the phone doesn't have. Whatever isn't valid keeps its default,
+/// field by field, as parseAppearance() in theme.ts does.
 public struct Appearance: Equatable, Sendable, Codable {
     public enum SchemeChoice: String, Codable, CaseIterable, Sendable {
         /// Follows the system.
@@ -22,9 +22,11 @@ public struct Appearance: Equatable, Sendable, Codable {
     public var density: Density
     /// Replaces the theme's own accent.
     public var accent: RGBA?
+    /// The themes the owner imported on the Mac (`ThemeTable.with`).
+    public var themes: [ThemeEntry]
 
-    public init(theme: String = "default", scheme: SchemeChoice = .auto, density: Density = .comfortable, accent: RGBA? = nil) {
-        (self.theme, self.scheme, self.density, self.accent) = (theme, scheme, density, accent)
+    public init(theme: String = "default", scheme: SchemeChoice = .auto, density: Density = .comfortable, accent: RGBA? = nil, themes: [ThemeEntry] = []) {
+        (self.theme, self.scheme, self.density, self.accent, self.themes) = (theme, scheme, density, accent, themes)
     }
 
     /// A stored appearance. Nothing stored, or nothing readable, is the default.
@@ -34,17 +36,23 @@ public struct Appearance: Equatable, Sendable, Codable {
 
     /// What the phone shows. While it matches the Mac and knows the Mac's
     /// look, that is the Mac's theme and accent in this phone's scheme and
-    /// density, which stay the phone's own.
+    /// density, which stay the phone's own. The Mac's imported themes come
+    /// along either way, so the phone's own look can use one too.
     public func shown(mac: Appearance?, matching: Bool) -> Appearance {
-        guard matching, let mac else { return self }
-        return Appearance(theme: mac.theme, scheme: scheme, density: density, accent: mac.accent)
+        guard let mac else { return self }
+        guard matching else {
+            var own = self
+            own.themes = mac.themes
+            return own
+        }
+        return Appearance(theme: mac.theme, scheme: scheme, density: density, accent: mac.accent, themes: mac.themes)
     }
 
     public var json: String {
         String(decoding: (try? JSONEncoder().encode(self)) ?? Data(), as: UTF8.self)
     }
 
-    private enum Key: String, CodingKey { case theme, scheme, density, accent }
+    private enum Key: String, CodingKey { case theme, scheme, density, accent, themes }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -52,7 +60,8 @@ public struct Appearance: Equatable, Sendable, Codable {
         self.init(theme: theme.isEmpty ? "default" : theme,
                   scheme: (try? c.decode(SchemeChoice.self, forKey: .scheme)) ?? .auto,
                   density: (try? c.decode(Density.self, forKey: .density)) ?? .comfortable,
-                  accent: (try? c.decode(String.self, forKey: .accent)).flatMap(RGBA.init(hex:)))
+                  accent: (try? c.decode(String.self, forKey: .accent)).flatMap(RGBA.init(hex:)),
+                  themes: (try? c.decode([ThemeEntry].self, forKey: .themes)) ?? [])
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -61,5 +70,6 @@ public struct Appearance: Equatable, Sendable, Codable {
         try c.encode(scheme, forKey: .scheme)
         try c.encode(density, forKey: .density)
         try c.encode(accent?.hex, forKey: .accent)
+        if !themes.isEmpty { try c.encode(themes, forKey: .themes) }
     }
 }

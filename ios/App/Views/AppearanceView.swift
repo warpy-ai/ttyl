@@ -16,7 +16,8 @@ struct AppearanceView: View {
     var body: some View {
         let a = Appearance.shown(phone: stored, mac: mac, matching: matchMac)
         let scheme: Scheme = colorScheme == .dark ? .dark : .light
-        let theme = Theme.table.theme(a.theme)
+        let table = a.table
+        let theme = table.theme(a.theme)
         List {
             Section {
                 Toggle(isOn: matching) {
@@ -43,7 +44,7 @@ struct AppearanceView: View {
             .listRowBackground(Theme.surface)
             Section("Theme") {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 14) {
-                    ForEach(Theme.table.themes) { th in
+                    ForEach(table.themes) { th in
                         ThemeTile(theme: th, scheme: scheme, on: th.id == theme.id) {
                             change { $0.theme = th.id; $0.accent = nil }
                         }

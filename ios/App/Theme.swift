@@ -180,12 +180,12 @@ enum Theme {
     @ObservationIgnored private var shown: Appearance
 
     private init(_ a: Appearance) {
-        (shown, look, density) = (a, Look(Theme.table.theme(a.theme), accent: a.accent), a.density)
+        (shown, look, density) = (a, Look(a.colorTheme, accent: a.accent), a.density)
     }
 
     func show(_ a: Appearance) {
         guard a != shown else { return }
-        (shown, look, density) = (a, Look(Theme.table.theme(a.theme), accent: a.accent), a.density)
+        (shown, look, density) = (a, Look(a.colorTheme, accent: a.accent), a.density)
     }
 }
 
@@ -209,10 +209,15 @@ extension Appearance.SchemeChoice {
 }
 
 extension Appearance {
+    /// The built-in themes and the Mac's imported ones.
+    var table: ThemeTable { Theme.table.with(themes) }
+
+    var colorTheme: ColorTheme { table.theme(theme) }
+
     /// What the app asks of the system: the theme's own scheme when it has
     /// only one, else the choice's.
     var colorScheme: ColorScheme? {
-        switch Theme.table.theme(theme).only {
+        switch colorTheme.only {
         case .light: return .light
         case .dark: return .dark
         case nil: return scheme.colorScheme

@@ -186,6 +186,20 @@ final class ThemeTableTests: XCTestCase {
         XCTAssertThrowsError(try ThemeTable(json: theme(["surfce": "#111111"])))
         XCTAssertThrowsError(try ThemeTable(json: theme(["surface": "blue"])))
     }
+
+    func testTheMacsImportedThemesJoinAfterTheBuiltInOnes() {
+        let dark = ThemeEntry.Colors(bg: "#101010", fg: "#f0f0f0", accent: "#3d6ef5")
+        let t = table.with([
+            ThemeEntry(id: "mine", name: "Mine", dark: dark),
+            ThemeEntry(id: "graphite", name: "Not graphite", light: dark),
+            ThemeEntry(id: "broken", name: "Broken", dark: .init(bg: "black", fg: "#f0f0f0", accent: "#3d6ef5")),
+            ThemeEntry(id: "empty", name: "Empty"),
+        ])
+        XCTAssertEqual(t.themes.map(\.id), table.themes.map(\.id) + ["mine"])
+        XCTAssertEqual(t.theme("mine").shown(.light).scheme, .dark)
+        XCTAssertEqual(t.theme("mine").dark?.accent, c("#3d6ef5"))
+        XCTAssertEqual(t.theme("graphite").name, table.theme("graphite").name)
+    }
 }
 
 final class PhoneTokensTests: XCTestCase {

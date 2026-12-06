@@ -5,9 +5,11 @@ import {
   DEFAULT_APPEARANCE,
   parseAppearance,
   parseHex,
+  parseThemeFile,
   schemeOf,
   shown,
   THEMES,
+  ThemeRefused,
   themeOf,
   tokens,
   type Hex,
@@ -201,7 +203,7 @@ describe('parseAppearance', () => {
   })
 
   test('a valid appearance passes through', () => {
-    const a = { theme: 'pine', scheme: 'light', style: 'seamless', density: 'compact', accent: '#3d6ef5', translucent: false }
+    const a = { theme: 'pine', scheme: 'light', style: 'seamless', density: 'compact', accent: '#3d6ef5', translucent: false, themes: [] }
     expect(parseAppearance(a)).toEqual(a as never)
   })
 
@@ -225,6 +227,64 @@ describe('parseAppearance', () => {
   test('accents are normalised to lowercase #rrggbb', () => {
     expect(parseAppearance({ accent: ' #3D6EF5 ' }).accent).toBe(h('#3d6ef5'))
     expect(parseAppearance({ accent: '#fff' }).accent).toBeNull()
+  })
+
+  test('an imported theme can be the theme, and a bad imported one is dropped', () => {
+    const mine = { id: 'mine', name: 'Mine', dark: { bg: '#101010', fg: '#f0f0f0', accent: '#3d6ef5' } }
+    const a = parseAppearance({ theme: 'mine', themes: [mine, { id: 'broken', name: 'Broken', dark: { bg: '#101010' } }] })
+    expect(a.themes).toEqual([mine as Theme])
+    expect(themeOf(a.theme, a.themes)).toEqual(mine as Theme)
+    expect(parseAppearance({ theme: 'broken', themes: a.themes }).theme).toBe('default')
+  })
+})
+
+describe('parseThemeFile', () => {
+  const file = (o: unknown) => JSON.stringify(o)
+  const dark = { bg: '#101010', fg: '#F0F0F0', accent: '#3d6ef5' }
+  const refusal = (text: string) => {
+    try {
+      parseThemeFile(text)
+    } catch (e) {
+      if (e instanceof ThemeRefused) return e.refusal
+      throw e
+    }
+    throw new Error('accepted')
+  }
+
+  test('reads an entry of themes.json with one scheme or both', () => {
+    expect(parseThemeFile(file({ id: 'night-owl', name: ' Night owl ', dark }))).toEqual({
+      id: 'night-owl',
+      name: 'Night owl',
+      dark: { bg: h('#101010'), fg: h('#f0f0f0'), accent: h('#3d6ef5') },
+    })
+    const both = parseThemeFile(file({ id: 'both', name: 'Both', dark, light: { bg: '#fafafa', fg: '#111111', accent: '#3d6ef5' } }))
+    expect([!!both.dark, !!both.light]).toEqual([true, true])
+  })
+
+  test('refuses a file that misses a token, naming it', () => {
+    expect(refusal(file({ id: 'x', name: 'X', dark: { bg: '#101010', fg: '#f0f0f0' } }))).toEqual({ why: 'missing', key: 'dark.accent' })
+    expect(refusal(file({ name: 'X', dark }))).toEqual({ why: 'missing', key: 'id' })
+    expect(refusal(file({ id: 'x', dark }))).toEqual({ why: 'missing', key: 'name' })
+    expect(refusal(file({ id: 'x', name: 'X' }))).toEqual({ why: 'no-palette' })
+  })
+
+  test('refuses a bad colour, naming where it is', () => {
+    expect(refusal(file({ id: 'x', name: 'X', light: { ...dark, bg: 'white' } }))).toEqual({ why: 'bad-colour', key: 'light.bg', value: '"white"' })
+    expect(refusal(file({ id: 'x', name: 'X', dark: { ...dark, fg: '#fff' } }))).toEqual({ why: 'bad-colour', key: 'dark.fg', value: '"#fff"' })
+  })
+
+  test('refuses an unknown scheme, and tokens a palette does not take', () => {
+    expect(refusal(file({ id: 'x', name: 'X', dim: dark }))).toEqual({ why: 'unknown-scheme', key: 'dim' })
+    expect(refusal(file({ id: 'x', name: 'X', dark: 'black' }))).toEqual({ why: 'not-a-palette', key: 'dark' })
+    expect(refusal(file({ id: 'x', name: 'X', dark: { ...dark, tuned: { solid: '#000000' } } }))).toEqual({ why: 'unknown-token', key: 'dark.tuned' })
+  })
+
+  test('refuses what is not a theme, and the id of a built-in one', () => {
+    expect(refusal('{ id: "x" }')).toEqual({ why: 'not-json' })
+    expect(refusal(file([{ id: 'x', name: 'X', dark }]))).toEqual({ why: 'not-a-theme' })
+    expect(refusal(file({ id: 'Night Owl', name: 'X', dark }))).toEqual({ why: 'bad-id', id: 'Night Owl' })
+    expect(refusal(file({ id: 'graphite', name: 'X', dark }))).toEqual({ why: 'built-in', id: 'graphite' })
+    expect(refusal(file({ id: 'x', name: 'X'.repeat(41), dark }))).toEqual({ why: 'long-name' })
   })
 })
 
