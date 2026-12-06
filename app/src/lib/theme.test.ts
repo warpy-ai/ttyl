@@ -236,6 +236,13 @@ describe('parseAppearance', () => {
     expect(themeOf(a.theme, a.themes)).toEqual(mine as Theme)
     expect(parseAppearance({ theme: 'broken', themes: a.themes }).theme).toBe('default')
   })
+
+  test('an imported id that comes twice keeps its first theme', () => {
+    const first = { id: 'mine', name: 'First', dark: { bg: '#101010', fg: '#f0f0f0', accent: '#3d6ef5' } }
+    const second = { id: 'mine', name: 'Second', light: { bg: '#fafafa', fg: '#101010', accent: '#35b27a' } }
+    const other = { id: 'other', name: 'Other', dark: { bg: '#202020', fg: '#e0e0e0', accent: '#ec5f8f' } }
+    expect(parseAppearance({ themes: [first, second, other] }).themes).toEqual([first, other] as Theme[])
+  })
 })
 
 describe('parseThemeFile', () => {

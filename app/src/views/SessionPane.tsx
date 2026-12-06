@@ -73,6 +73,8 @@ interface Props {
   state: DaemonState
   mate: MateView
   focused: boolean
+  /** The stage's count of asks to put the keyboard on a box (stage.ts `focusAsks`). */
+  focusAsks: number
   /** Wears the focus ring: the box the input bar addresses, else the focused one. */
   ringed: boolean
   /** Its mate's Mod key in the current project, if it has one. */
@@ -83,7 +85,7 @@ interface Props {
   focusMode: boolean
 }
 
-export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, expanded, focusMode }: Props) {
+export function SessionPane({ bridge, state, mate, focused, focusAsks, ringed, mateKey, expanded, focusMode }: Props) {
   const listed = useTerms(bridge, mate.id)
   const terms = listed ?? NO_TERMS
   const [tab, setTab] = useState<SessionTab>('stream')
@@ -110,9 +112,10 @@ export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, exp
   }, [terms, tab])
 
   // False after `/view` from the input bar, which keeps the keyboard: the
-  // terminal it shows doesn't take it until you pick a tab or focus the box.
+  // terminal it shows doesn't take it until you pick a tab or focus the box,
+  // even the box already focused.
   const [takesKeys, setTakesKeys] = useState(true)
-  useEffect(() => setTakesKeys(true), [focused])
+  useEffect(() => setTakesKeys(true), [focused, focusAsks])
 
   const pick = (id: SessionTab) => {
     setTab(id)

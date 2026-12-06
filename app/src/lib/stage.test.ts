@@ -196,6 +196,16 @@ describe("⌘K's panel views (“Show terminal”, “Open Neovim”…)", () =>
     expect(got).toEqual([['terminal', true], ['stream', false]])
     expect(stage.get().focused).toBe('m1')
   })
+
+  test('after /view on the focused box, Mod+J still asks that box for the keyboard', async () => {
+    const stage = createStage(shell, () => [mate('m1', 1)])
+    await stage.bridge.openBox('m1')
+    const asks = stage.get().focusAsks
+    await stage.bridge.askView('m1', 'terminal', { keep: true })
+    expect(stage.get().focusAsks).toBe(asks)
+    await stage.bridge.openBox('m1', { focus: true })
+    expect(stage.get()).toMatchObject({ focused: 'm1', focusAsks: asks + 1 })
+  })
 })
 
 describe('"Schedule…" opens the workspace\'s routine form', () => {

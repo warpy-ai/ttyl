@@ -61,7 +61,7 @@ public struct Appearance: Equatable, Sendable, Codable {
                   scheme: (try? c.decode(SchemeChoice.self, forKey: .scheme)) ?? .auto,
                   density: (try? c.decode(Density.self, forKey: .density)) ?? .comfortable,
                   accent: (try? c.decode(String.self, forKey: .accent)).flatMap(RGBA.init(hex:)),
-                  themes: (try? c.decode([ThemeEntry].self, forKey: .themes)) ?? [])
+                  themes: ((try? c.decode([Lossy<ThemeEntry>].self, forKey: .themes)) ?? []).compactMap(\.value))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -72,4 +72,10 @@ public struct Appearance: Equatable, Sendable, Codable {
         try c.encode(accent?.hex, forKey: .accent)
         if !themes.isEmpty { try c.encode(themes, forKey: .themes) }
     }
+}
+
+/// An element of a list that is nil when it doesn't decode, so the rest still do.
+private struct Lossy<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }

@@ -54,6 +54,12 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(phone.shown(mac: mac, matching: false), Appearance(theme: "rose", scheme: .dark, themes: [mine]))
     }
 
+    func testOneBadImportedThemeLeavesTheOthers() {
+        let json = ##"{"theme":"mine","themes":[{"id":"broken","dark":{"bg":"#101010"}},{"id":"mine","name":"Mine","dark":{"bg":"#101010","fg":"#f0f0f0","accent":"#3d6ef5"}},7]}"##
+        let mine = ThemeEntry(id: "mine", name: "Mine", dark: .init(bg: "#101010", fg: "#f0f0f0", accent: "#3d6ef5"))
+        XCTAssertEqual(Appearance(json: json), Appearance(theme: "mine", themes: [mine]))
+    }
+
     func testAccentsAreReadAsHexAndWrittenInLowercase() {
         XCTAssertEqual(Appearance(json: #"{"accent":" #3D6EF5 "}"#).accent, RGBA(61, 110, 245))
         XCTAssertNil(Appearance(json: ##"{"accent":"#fff"}"##).accent)

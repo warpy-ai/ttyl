@@ -99,17 +99,23 @@ export function parseHex(v: unknown): Hex | null {
 const oneOf = <T extends string>(v: unknown, options: readonly T[], fallback: T): T =>
   options.includes(v as T) ? (v as T) : fallback
 
-/** A stored or received appearance; whatever isn't valid keeps its default, and a bad imported theme is dropped. */
+/**
+ * A stored or received appearance; whatever isn't valid keeps its default.
+ * A bad imported theme is dropped, and so is a second one with the same id:
+ * the phone keeps the first too, and ttyld refuses a list with both.
+ */
 export function parseAppearance(raw: unknown): Appearance {
   const o = record(raw) ?? {}
   const d = DEFAULT_APPEARANCE
-  const themes = (Array.isArray(o.themes) ? o.themes : []).flatMap((x) => {
-    try {
-      return [parseTheme(x)]
-    } catch {
-      return []
-    }
-  })
+  const themes = (Array.isArray(o.themes) ? o.themes : [])
+    .flatMap((x) => {
+      try {
+        return [parseTheme(x)]
+      } catch {
+        return []
+      }
+    })
+    .filter((x, i, all) => all.findIndex((y) => y.id === x.id) === i)
   return {
     theme: themesOf(themes).some((x) => x.id === o.theme) ? (o.theme as string) : d.theme,
     scheme: oneOf(o.scheme, SCHEMES, d.scheme),
@@ -126,6 +132,7 @@ const record = (v: unknown): Record<string, unknown> | null =>
 
 /** Why a theme file is refused. Look & feel words it; `key` is a field's path, like `dark.accent`. */
 export type Refusal =
+  | { why: 'too-big' }
   | { why: 'not-json' }
   | { why: 'not-a-theme' }
   | { why: 'unknown-scheme'; key: string }
@@ -156,6 +163,8 @@ export function parseThemeFile(text: string): Theme {
 }
 
 export const MAX_THEME_NAME = 40
+/** In bytes. Look & feel refuses a bigger file without reading it. */
+export const MAX_THEME_FILE = 64 * 1024
 
 /**
  * One entry of themes.json, from outside: an `id`, a `name`, and a `bg`,

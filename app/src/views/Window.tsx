@@ -276,6 +276,7 @@ export function Window({ shell, sheet }: Props) {
               state={state}
               mate={mate}
               focused={focused}
+              focusAsks={s.focusAsks}
               ringed={ringed === id}
               mateKey={keyOf(roster, id)}
               expanded={id === zoomed}

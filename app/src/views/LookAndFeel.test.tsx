@@ -1,0 +1,93 @@
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { setAppearance, startAppearance } from '../lib/appearance.ts'
+import type { Bridge } from '../lib/bridge.ts'
+import { ACCENTS, DEFAULT_APPEARANCE, DENSITIES, SCHEMES, STYLES, ThemeRefused, parseThemeFile, type Appearance, type Theme } from '../lib/theme.ts'
+import { setLocaleForTests } from '../lib/i18n/index.ts'
+import { LookAndFeel, accentName, optionLabel, refusalText } from './LookAndFeel.tsx'
+
+test('a refused theme file says what is wrong, naming the token', () => {
+  const said = (o: unknown) => {
+    try {
+      parseThemeFile(JSON.stringify(o))
+    } catch (e) {
+      return refusalText((e as ThemeRefused).refusal)
+    }
+  }
+  expect(said({ id: 'x', name: 'X', dark: { bg: '#101010', fg: '#f0f0f0' } })).toBe('The theme misses dark.accent.')
+  expect(said({ id: 'x', name: 'X', light: { bg: 'white', fg: '#111111', accent: '#3d6ef5' } })).toBe('light.bg is "white", not a #rrggbb colour.')
+  expect(said({ id: 'x', name: 'X', dim: {} })).toBe("“dim” isn't a scheme. A theme has light, dark or both.")
+  expect(said({ id: 'x', name: 'X'.repeat(41), dark: {} })).toBe('The name is longer than 40 characters.')
+})
+
+test('every option and accent swatch has a name in each language', () => {
+  const english = [...SCHEMES, ...STYLES, ...DENSITIES].map(optionLabel).concat(ACCENTS.map(accentName))
+  setLocaleForTests('pt-BR')
+  try {
+    const portuguese = [...SCHEMES, ...STYLES, ...DENSITIES].map(optionLabel).concat(ACCENTS.map(accentName))
+    expect(portuguese.filter((name, i) => name === english[i])).toEqual([])
+  } finally {
+    setLocaleForTests('en')
+  }
+})
+
+// The settings tab in a browser-like page, against a ttyld that takes every
+// save and records it.
+describe('imported themes in Look & feel', () => {
+  const mine = { id: 'mine', name: 'Mine', dark: { bg: '#101010', fg: '#f0f0f0', accent: '#3d6ef5' } } as Theme
+  const yours = { id: 'yours', name: 'Yours', light: { bg: '#fafafa', fg: '#101010', accent: '#35b27a' } } as Theme
+  const saves: Appearance[] = []
+  const ttyld = {
+    api: (_method: string, _path: string, body?: unknown) => (saves.push(body as Appearance), Promise.resolve(body)),
+  } as unknown as Bridge
+  let root: Root
+
+  beforeAll(() => {
+    GlobalRegistrator.register()
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    startAppearance()
+  })
+  afterAll(async () => {
+    await setAppearance(ttyld, DEFAULT_APPEARANCE)
+    GlobalRegistrator.unregister()
+  })
+  afterEach(() => act(() => root.unmount()))
+
+  async function open(a: Partial<Appearance>) {
+    await setAppearance(ttyld, { ...DEFAULT_APPEARANCE, ...a })
+    saves.length = 0
+    const host = document.body.appendChild(document.createElement('div'))
+    root = createRoot(host)
+    act(() => root.render(<LookAndFeel bridge={ttyld} />))
+  }
+
+  const removeButton = (name: string) => document.querySelector<HTMLButtonElement>(`.look-imported button[aria-label="Remove ${name}"]`)!
+
+  test('removing the picked theme drops it and picks the default', async () => {
+    await open({ theme: 'mine', themes: [mine, yours] })
+    await act(async () => removeButton('Mine').click())
+    expect(saves).toEqual([{ ...DEFAULT_APPEARANCE, theme: 'default', themes: [yours] }])
+    expect(removeButton('Mine')).toBeNull()
+  })
+
+  test('removing another imported theme keeps the picked one', async () => {
+    await open({ theme: 'mine', themes: [mine, yours] })
+    await act(async () => removeButton('Yours').click())
+    expect(saves).toEqual([{ ...DEFAULT_APPEARANCE, theme: 'mine', themes: [mine] }])
+  })
+
+  test('a file over 64 KB is refused without being read', async () => {
+    await open({})
+    let read = false
+    const file = new File(['x'.repeat(64 * 1024 + 1)], 'huge.json', { type: 'application/json' })
+    file.text = () => ((read = true), Promise.resolve('{}'))
+    const input = document.querySelector<HTMLInputElement>('.look-import input[type="file"]')!
+    Object.defineProperty(input, 'files', { value: [file], configurable: true })
+    await act(async () => void input.dispatchEvent(new Event('change', { bubbles: true })))
+    expect(document.querySelector('.look-import ~ .manage-error')?.textContent).toBe('The file is over 64 KB. A theme file is a few lines of JSON.')
+    expect(read).toBe(false)
+    expect(saves).toEqual([])
+  })
+})

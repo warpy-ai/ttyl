@@ -47,6 +47,8 @@ export interface StageState {
   /** Open boxes by mate id, in the order they opened. */
   open: Map<string, { expanded: boolean; panel?: boolean }>
   focused: string | null
+  /** Counts asks to put the keyboard on a box, so the one already focused hears another (Mod+J). */
+  focusAsks: number
   /** Focus mode (Mod+Shift+F): this box attached above the bar. */
   focus: string | null
   huddle: boolean
@@ -130,6 +132,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   const s: StageState = {
     open: new Map((saved?.open ?? []).map(([id, expanded]) => [id, { expanded }])),
     focused: null,
+    focusAsks: 0,
     focus: null,
     huddle: false,
     workspace: saved?.workspace ?? 1,
@@ -204,7 +207,10 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       if (s.focus && s.focus !== id) s.focus = id
       const prev = s.open.get(id)
       s.open.set(id, { ...prev, expanded: opts?.expand ? !prev?.expanded : (prev?.expanded ?? false) })
-      if (opts?.focus !== false) s.focused = id
+      if (opts?.focus !== false) {
+        s.focused = id
+        s.focusAsks++
+      }
       publish()
     },
     hideBox: async (id) => {

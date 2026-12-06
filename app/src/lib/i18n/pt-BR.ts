@@ -1668,6 +1668,8 @@ const ptBR: Record<string, string> = {
   'Import theme…': 'Importar tema…',
   'A JSON file with an id, a name, and bg, fg and accent colours for light, dark or both.':
     'Um arquivo JSON com id, name e as cores bg, fg e accent para light, dark ou os dois.',
+  'Imported': 'Importados',
+  'The file is over {n} KB. A theme file is a few lines of JSON.': 'O arquivo passa de {n} KB. Um arquivo de tema tem poucas linhas de JSON.',
   "This file isn't JSON.": 'Este arquivo não é JSON.',
   'A theme file holds one object: an id, a name, and light, dark or both.':
     'Um arquivo de tema tem um objeto: id, name e light, dark ou os dois.',

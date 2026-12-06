@@ -8,7 +8,9 @@ import type { Bridge } from '../lib/bridge.ts'
 import { canBeTranslucent, setAppearance, useAppearance, useAskedScheme, usePaintedScheme } from '../lib/appearance.ts'
 import {
   ACCENTS,
+  DEFAULT_APPEARANCE,
   DENSITIES,
+  MAX_THEME_FILE,
   MAX_THEME_NAME,
   SCHEMES,
   STYLES,
@@ -136,6 +138,8 @@ export function AccentSwatches({ look: { a, scheme, set } }: { look: Look }) {
 /** What is wrong with a theme file, in words. */
 export function refusalText(r: Refusal): string {
   switch (r.why) {
+    case 'too-big':
+      return t('The file is over {n} KB. A theme file is a few lines of JSON.', { n: MAX_THEME_FILE / 1024 })
     case 'not-json':
       return t("This file isn't JSON.")
     case 'not-a-theme':
@@ -161,19 +165,25 @@ export function refusalText(r: Refusal): string {
   }
 }
 
-/** Import: a theme file joins the tiles and is picked at once; a bad one is refused with what is wrong. */
+/**
+ * Import: a theme file joins the tiles and is picked at once; a bad one is
+ * refused with what is wrong. Removing the picked theme picks the default.
+ */
 function ImportTheme({ look: { a, set } }: { look: Look }) {
   const input = useRef<HTMLInputElement>(null)
   const [error, setError] = useState<string | null>(null)
   const load = async (file: File) => {
     setError(null)
     try {
+      if (file.size > MAX_THEME_FILE) throw new ThemeRefused({ why: 'too-big' })
       const theme = parseThemeFile(await file.text())
       set({ theme: theme.id, accent: null, themes: [...a.themes.filter((x) => x.id !== theme.id), theme] })
     } catch (e) {
       setError(e instanceof ThemeRefused ? refusalText(e.refusal) : String((e as Error).message ?? e))
     }
   }
+  const remove = (id: string) =>
+    set({ themes: a.themes.filter((x) => x.id !== id), ...(a.theme === id ? { theme: DEFAULT_APPEARANCE.theme } : {}) })
   return (
     <>
       <div className="look-import">
@@ -193,6 +203,19 @@ function ImportTheme({ look: { a, set } }: { look: Look }) {
           }}
         />
       </div>
+      {a.themes.length > 0 && (
+        <div className="look-imported">
+          <small className="dim">{t('Imported')}</small>
+          {a.themes.map((theme) => (
+            <span key={theme.id} className="look-imported-theme">
+              {theme.name}
+              <button className="icon-btn" aria-label={t('Remove {name}', { name: theme.name })} title={t('Remove')} onClick={() => remove(theme.id)}>
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
       {error && <div className="manage-error">{error}</div>}
     </>
   )
