@@ -4,7 +4,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
 import type { MateView, WorkspaceView } from '../lib/types.ts'
-import { RoutinesOverview, WorkspaceRoutines } from './Routines.tsx'
+import { RoutinesOverview } from './Routines.tsx'
+import { WorkspaceSettings } from './WorkspaceSettings.tsx'
 
 // The routine form as "New routine…" opens it, against a stand-in for ttyld
 // that has no routines yet and records what the form sends.
@@ -15,18 +16,23 @@ beforeAll(() => {
 })
 afterAll(() => GlobalRegistrator.unregister())
 
-const mate = (number: number, name: string, workspace: number) => ({ id: `c_${number}`, number, name, workspace, status: 'waiting' }) as unknown as MateView
+const mate = (number: number, name: string, workspace: number) => ({ id: `c_${number}`, number, slot: number, name, workspace, status: 'waiting' }) as unknown as MateView
 // pm and eng are workspace 2's; ops is workspace 1's.
 const MATES = [mate(1, 'ops', 1), mate(4, 'pm', 2), mate(7, 'eng', 2)]
-const WORKSPACES = [{ n: 1, name: 'home' }, { n: 2, name: 'shop' }] as WorkspaceView[]
+const workspace = (n: number, name: string) => ({ n, name, dir: null, repos: [], context: '', env_keys: [], mates: [] }) as unknown as WorkspaceView
+const WORKSPACES = [workspace(1, 'home'), workspace(2, 'shop')]
 
 function fakeTtyld() {
   const sent: [string, string, unknown][] = []
   const bridge = {
     api: (method: string, path: string, body?: unknown) => {
-      if (method === 'GET' && path === '/v1/routines') return Promise.resolve([])
-      if (method === 'GET' && path === '/v1/profiles') return Promise.resolve([{ name: 'default' }])
-      if (method === 'GET' && path === '/v1/workspaces') return Promise.resolve(WORKSPACES)
+      if (method === 'GET') {
+        if (path === '/v1/routines') return Promise.resolve([])
+        if (path === '/v1/profiles') return Promise.resolve([{ name: 'default' }, { name: 'code' }])
+        if (path === '/v1/workspaces') return Promise.resolve(WORKSPACES)
+        if (path === '/v1/mates') return Promise.resolve(MATES)
+        return Promise.reject(new Error('not here'))
+      }
       sent.push([method, path, body])
       return Promise.resolve(null)
     },
@@ -50,51 +56,86 @@ afterEach(async () => {
 })
 
 const settle = () => act(() => new Promise((r) => setTimeout(r, 20)))
-const mateField = () => host.querySelector<HTMLInputElement>('.routine-form .at input')!
-const workspacePicker = () => [...host.querySelectorAll('.routine-form label')].find((l) => l.querySelector('span')?.textContent === 'Workspace') ?? null
-const suggested = () => [...host.querySelectorAll('.routine-form datalist option')].map((o) => o.getAttribute('value'))
+const card = () => [...host.querySelectorAll('form')].find((f) => f.querySelector('b')?.textContent === 'New routine') ?? null
+const mateField = () => host.querySelector<HTMLInputElement>('input[aria-label="Mate"]')!
+const workspacePicker = () => host.querySelector('select[aria-label="Workspace"]')
+const fixedWorkspace = () => host.querySelector('span[aria-label="Workspace"]')?.textContent ?? null
+const profilePicker = () => host.querySelector('select[aria-label="Profile"]')
+const listed = () => [...host.querySelectorAll('[role="option"]')].map((o) => o.textContent)
+const button = (text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent === text)!
 
 /** Types into `el` through its onChange: happy-dom's input event doesn't always reach React (lib/keys.test.ts). */
-async function type(el: HTMLTextAreaElement, value: string) {
+async function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
   const props = Object.entries(el).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
   await act(async () => props.onChange({ target: { value } }))
 }
+const submit = () => act(async () => card()!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
 
 describe('New routine…', () => {
-  test("from a mate's menu: the workspace and the mate are fixed, and it saves for them", async () => {
+  test("from a mate's menu: a card on the workspace's page, with the workspace and the mate set", async () => {
     const { bridge, sent } = fakeTtyld()
-    await act(async () => root.render(<WorkspaceRoutines bridge={bridge} workspace={2} mates={MATES} schedule={{ mate: 'pm', at: 1 }} />))
+    await act(async () => root.render(<WorkspaceSettings bridge={bridge} workspace={2} setWorkspace={() => {}} schedule={{ mate: 'pm', at: 1 }} />))
     await settle()
+    expect(card()).not.toBeNull()
     expect(workspacePicker()).toBeNull()
+    expect(fixedWorkspace()).toBe('shop')
     expect(mateField().value).toBe('pm')
     expect(mateField().readOnly).toBe(true)
-    expect(mateField().hasAttribute('list')).toBe(false)
+    expect(mateField().getAttribute('role')).toBeNull()
+    expect(profilePicker()).toBeNull()
 
     await type(host.querySelector('textarea')!, 'Draft the roadmap.')
-    await act(async () => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await submit()
     await settle()
-    expect(sent).toEqual([['POST', '/v1/routines', { mate: 'pm', profile: 'default', schedule: '0 8 * * 1-5', prompt: 'Draft the roadmap.', workspace: 2 }]])
+    expect(sent).toEqual([['POST', '/v1/routines', { mate: 'pm', profile: 'default', schedule: '0 9 * * 1-5', prompt: 'Draft the roadmap.', workspace: 2 }]])
+    expect(card()).toBeNull()
+    expect(host.querySelector('input[aria-label="Name"]')).not.toBeNull()
   })
 
-  test("from a workspace's menu: the workspace is fixed, and the mate is any of its own", async () => {
-    const { bridge } = fakeTtyld()
-    await act(async () => root.render(<WorkspaceRoutines bridge={bridge} workspace={2} mates={MATES} schedule={{ at: 1 }} />))
+  test("from a workspace's menu: the workspace is set, and the mate is one of its own", async () => {
+    const { bridge, sent } = fakeTtyld()
+    await act(async () => root.render(<WorkspaceSettings bridge={bridge} workspace={2} setWorkspace={() => {}} schedule={{ at: 1 }} />))
     await settle()
-    expect(workspacePicker()).toBeNull()
+    expect(fixedWorkspace()).toBe('shop')
     expect(mateField().value).toBe('')
     expect(mateField().readOnly).toBe(false)
-    expect(mateField().hasAttribute('list')).toBe(true)
-    expect(suggested()).toEqual(['pm', 'eng'])
+    await act(async () => mateField().click())
+    expect(listed()).toEqual(['pm', 'eng'])
+
+    await act(async () => ([...host.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent === 'eng')!).click())
+    expect(mateField().value).toBe('eng')
+    await type(host.querySelector('textarea')!, 'Fix the build.')
+    await submit()
+    await settle()
+    expect(sent).toEqual([['POST', '/v1/routines', { mate: 'eng', profile: 'default', schedule: '0 9 * * 1-5', prompt: 'Fix the build.', workspace: 2 }]])
+  })
+
+  test('a mate that is not open starts in the profile picked for it', async () => {
+    const { bridge, sent } = fakeTtyld()
+    await act(async () => root.render(<WorkspaceSettings bridge={bridge} workspace={2} setWorkspace={() => {}} schedule={{ at: 1 }} />))
+    await settle()
+    await type(mateField(), 'nightly')
+    expect(profilePicker()).not.toBeNull()
+    await act(async () => {
+      const select = profilePicker() as HTMLSelectElement
+      select.value = 'code'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await type(host.querySelector('textarea')!, 'Check the nightly build.')
+    await submit()
+    await settle()
+    expect(sent).toEqual([['POST', '/v1/routines', { mate: 'nightly', profile: 'code', schedule: '0 9 * * 1-5', prompt: 'Check the nightly build.', workspace: 2 }]])
   })
 
   test('from Settings → Routines: both the workspace and the mate can be picked', async () => {
     const { bridge } = fakeTtyld()
     await act(async () => root.render(<RoutinesOverview bridge={bridge} mates={MATES} workspace={1} onChange={() => {}} />))
     await settle()
-    await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'New routine')!.click())
+    await act(async () => button('New routine').click())
     await settle()
     expect(workspacePicker()).not.toBeNull()
     expect(mateField().readOnly).toBe(false)
-    expect(suggested()).toEqual(['ops'])
+    await act(async () => mateField().click())
+    expect(listed()).toEqual(['ops'])
   })
 })
