@@ -2991,6 +2991,26 @@
         }
       }
     },
+    "Update the ttyl app on this iPhone to work with your Mac.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualize o app ttyl neste iPhone para funcionar com o seu Mac."
+          }
+        }
+      }
+    },
+    "Update ttyl on your Mac to work with this version of the app.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualize o ttyl no seu Mac para funcionar com esta versão do app."
+          }
+        }
+      }
+    },
     "Updated to v{n}": {
       "localizations": {
         "pt-BR": {

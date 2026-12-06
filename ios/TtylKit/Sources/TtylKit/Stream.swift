@@ -1,21 +1,53 @@
 import Foundation
 
-/// The `hello` frame: where ttyld's event numbering stands.
+/// Whether this phone app and the Mac's `ttyld` speak compatible API versions.
+public enum VersionCompatibility: Equatable, Sendable {
+    case ok
+    /// The Mac's `ttyld` is older than what this app needs.
+    case updateMac
+    /// This phone app is older than what the Mac's `ttyld` requires.
+    case updateApp
+}
+
+/// The `hello` frame: where ttyld's event numbering and API version stand.
 public struct Hello: Codable, Equatable, Sendable {
+    public static let supportedProtocol = 2
+    public static let clientApiLevel = 5
+    public static let minServerApiLevel = 1
+
     public var protocolVersion: Int
     public var epoch: String
     public var seq: UInt64
     public var caps: [String]
     public var host: String
+    /// What the Mac's `ttyld` API offers (`API_LEVEL`). `nil` on older Macs.
+    public var apiLevel: Int?
+    /// The lowest client API level the Mac still supports (`MIN_CLIENT_LEVEL`). `nil` on older Macs.
+    public var minClientLevel: Int?
 
     enum CodingKeys: String, CodingKey {
         case protocolVersion = "protocol"
-        case epoch, seq, caps, host
+        case epoch, seq, caps, host, apiLevel, minClientLevel
     }
 
-    public init(protocolVersion: Int, epoch: String, seq: UInt64, caps: [String], host: String) {
+    public init(protocolVersion: Int, epoch: String, seq: UInt64, caps: [String], host: String,
+                apiLevel: Int? = nil, minClientLevel: Int? = nil) {
         self.protocolVersion = protocolVersion; self.epoch = epoch; self.seq = seq
         self.caps = caps; self.host = host
+        self.apiLevel = apiLevel; self.minClientLevel = minClientLevel
+    }
+
+    /// Checks whether this phone and the Mac speak compatible protocol and API levels.
+    public func compatibility(
+        clientProtocol: Int = Hello.supportedProtocol,
+        clientApiLevel: Int = Hello.clientApiLevel,
+        minServerApiLevel: Int = Hello.minServerApiLevel
+    ) -> VersionCompatibility {
+        if protocolVersion < clientProtocol { return .updateMac }
+        if protocolVersion > clientProtocol { return .updateApp }
+        if let minClient = minClientLevel, clientApiLevel < minClient { return .updateApp }
+        if let serverApi = apiLevel, serverApi < minServerApiLevel { return .updateMac }
+        return .ok
     }
 }
 

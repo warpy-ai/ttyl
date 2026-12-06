@@ -2217,6 +2217,14 @@ pub enum StreamEvent {
         caps: Vec<String>,
         /// The Mac's name, for clients that show which host they're on.
         host: String,
+        /// What this ttyld's API offers (`ttyl_api::API_LEVEL`). Older Macs
+        /// omit it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        api_level: Option<u32>,
+        /// The lowest client API level this ttyld still supports
+        /// (`ttyl_api::MIN_CLIENT_LEVEL`). Older Macs omit it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min_client_level: Option<u32>,
     },
     /// Something worth a notification, decided once in ttyld so every
     /// client (the Mac, a phone) taps you on the shoulder for the same

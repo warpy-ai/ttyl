@@ -87,6 +87,8 @@ final class AppModel: ObservableObject {
     /// (your edit, the mate's answer) doesn't close it.
     @Published var artifactOpen: OpenArtifact?
     @Published private(set) var connection: Connection = .offline(nil)
+    /// Non-nil when the Mac's `ttyld` and this app disagree on API version.
+    @Published private(set) var versionMismatch: VersionCompatibility?
     /// Screens opened from home.
     @Published var path: [Route] = []
     /// The workspace whose story is open over everything (WorkspaceStory).
@@ -204,6 +206,7 @@ final class AppModel: ObservableObject {
         agents = AgentView.fallback
         path = []
         connection = .offline(nil)
+        versionMismatch = nil
     }
 
     // ---- the live stream ---------------------------------------------------
@@ -334,9 +337,11 @@ final class AppModel: ObservableObject {
                 throw error
             }
             guard case .string(let text) = msg, let frame = StreamFrame.parse(text) else { continue }
-            if case .hello = frame.event {
+            if case .hello(let h) = frame.event {
                 connection = .live
                 backoff = 1
+                let compat = h.compatibility()
+                versionMismatch = compat == .ok ? nil : compat
             }
             let alerts = board.apply(frame)
             if case .appearance(let a) = frame.event { heard(a, from: client) }

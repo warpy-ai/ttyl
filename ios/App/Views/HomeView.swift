@@ -228,6 +228,16 @@ struct TopBar: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.error.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
+            if let mismatch = model.versionMismatch {
+                Text(mismatch == .updateMac
+                     ? t("Update ttyl on your Mac to work with this version of the app.")
+                     : t("Update the ttyl app on this iPhone to work with your Mac."))
+                    .font(.system(size: Theme.Size.callout))
+                    .foregroundStyle(Theme.ask)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.ask.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
         }
         .padding(.top, 4)
     }
