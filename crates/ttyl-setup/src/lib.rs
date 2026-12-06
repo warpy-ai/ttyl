@@ -20,6 +20,8 @@ use serde::Serialize;
 
 mod coding;
 pub use coding::*;
+mod process;
+pub use process::windowless;
 mod systemd;
 
 /// The launchd label for ttyld.
@@ -65,6 +67,25 @@ const SYSTEM_DIRS: &[&str] = &[
     "/sbin",
 ];
 
+/// Where this OS's installers put tools, after `PATH`. Windows has no
+/// Homebrew or `/usr`: its installers add their folders to `PATH`.
+fn install_dirs() -> Vec<&'static str> {
+    match std::env::consts::OS {
+        "linux" => [USER_DIRS, LINUX_DIRS, SYSTEM_DIRS].concat(),
+        "windows" => USER_DIRS.to_vec(),
+        _ => [USER_DIRS, SYSTEM_DIRS].concat(),
+    }
+}
+
+/// The extensions Windows starts a program file by, best first: the kinds
+/// `Command` can run (a batch file through cmd.exe). The extensionless
+/// shims npm puts beside them are scripts for Git Bash. Unix needs none.
+const PROGRAM_EXTS: &[&str] = if cfg!(windows) {
+    &["exe", "cmd", "bat"]
+} else {
+    &[]
+};
+
 /// What the checks need from the outside world, so tests can fake it.
 #[derive(Debug, Clone)]
 pub struct Env {
@@ -94,16 +115,10 @@ impl Env {
             .as_ref()
             .map(|p| std::env::split_paths(p).collect::<Vec<_>>())
             .unwrap_or_default();
-        let linux: &[&str] = if cfg!(target_os = "linux") {
-            LINUX_DIRS
-        } else {
-            &[]
-        };
-        let extra = [USER_DIRS, linux, SYSTEM_DIRS]
-            .concat()
+        let extra = install_dirs()
             .into_iter()
             .map(|d| match d.strip_prefix("~/") {
-                Some(rest) => self.home.join(rest),
+                Some(rest) => rest.split('/').fold(self.home.clone(), |p, c| p.join(c)),
                 None => PathBuf::from(d),
             });
         for dir in from_path.into_iter().chain(extra) {
@@ -114,21 +129,22 @@ impl Env {
         out
     }
 
-    /// The `PATH` ttyld and its sessions should run with.
+    /// The `PATH` ttyld and its sessions should run with, joined the OS's
+    /// way (`;` on Windows, whose paths hold `:`). A folder whose name holds
+    /// the separator can't be on it and is left out.
     pub fn search_path(&self) -> String {
-        self.search_dirs()
-            .iter()
-            .map(|d| d.display().to_string())
-            .collect::<Vec<_>>()
-            .join(":")
+        let dirs = self
+            .search_dirs()
+            .into_iter()
+            .filter(|d| std::env::join_paths([d]).is_ok());
+        std::env::join_paths(dirs)
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
     }
 
-    /// The first executable called `name` on the search path.
+    /// The first program called `name` on the search path.
     pub fn find(&self, name: &str) -> Option<PathBuf> {
-        self.search_dirs()
-            .into_iter()
-            .map(|d| d.join(name))
-            .find(|p| is_executable(p))
+        self.search_dirs().iter().find_map(|d| program_in(d, name))
     }
 
     /// Runs a program with the full search path and a time limit.
@@ -151,6 +167,7 @@ impl Env {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        windowless(&mut cmd);
         // ETXTBSY: the program was just written (an installer finishing, or a
         // test's fake tool) and a process forked meanwhile still holds it open
         // for writing. That clears in moments, so try again briefly.
@@ -214,7 +231,21 @@ pub fn is_executable(p: &Path) -> bool {
     #[cfg(not(unix))]
     {
         p.is_file()
+            && p.extension()
+                .is_some_and(|e| PROGRAM_EXTS.iter().any(|x| e.eq_ignore_ascii_case(x)))
     }
+}
+
+/// The program called `name` in `dir`: the file of that name, or on
+/// Windows `name.exe`, `name.cmd` or `name.bat`.
+pub fn program_in(dir: &Path, name: &str) -> Option<PathBuf> {
+    std::iter::once(dir.join(name))
+        .chain(
+            PROGRAM_EXTS
+                .iter()
+                .map(|ext| dir.join(format!("{name}.{ext}"))),
+        )
+        .find(|p| is_executable(p))
 }
 
 /// How a check came out.
@@ -524,9 +555,9 @@ pub fn find_ttyld(env: &Env, beside: Option<&Path>) -> Option<PathBuf> {
     std::env::var_os("TTYLD_BIN")
         .map(PathBuf::from)
         .filter(|p| is_executable(p))
-        .or_else(|| beside.map(|d| d.join("ttyld")).filter(|p| is_executable(p)))
+        .or_else(|| beside.and_then(|d| program_in(d, "ttyld")))
         .or_else(|| env.find("ttyld"))
-        .or_else(|| Some(env.home.join(".cargo/bin/ttyld")).filter(|p| is_executable(p)))
+        .or_else(|| program_in(&env.home.join(".cargo").join("bin"), "ttyld"))
 }
 
 fn uid(env: &Env) -> Option<String> {
@@ -674,20 +705,9 @@ pub fn check_agent(env: &Env, ttyld: Option<&Path>) -> Check {
 /// Stops process `pid` and waits up to 5 s for it to exit, so the socket
 /// it held is free.
 fn stop_process(env: &Env, pid: u32) {
-    let id = pid.to_string();
-    let _ = env.run(Path::new("/bin/kill"), &[&id], Duration::from_secs(5));
+    process::kill(env, pid);
     for _ in 0..50 {
-        // A zombie (the app's own child, not reaped yet) has let go too.
-        let alive = env
-            .run(
-                Path::new("/bin/ps"),
-                &["-o", "stat=", "-p", &id],
-                Duration::from_secs(2),
-            )
-            .is_some_and(|o| {
-                o.success && !o.stdout.trim().is_empty() && !o.stdout.trim().starts_with('Z')
-            });
-        if !alive {
+        if !process::alive(env, pid) {
             return;
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -786,13 +806,7 @@ pub fn replace_ttyld(env: &Env, program: Option<&Path>, log: &Path, pid: Option<
         }
     }
     match pid {
-        Some(pid) => {
-            let _ = env.run(
-                Path::new("/bin/kill"),
-                &[&pid.to_string()],
-                Duration::from_secs(5),
-            );
-        }
+        Some(pid) => process::kill(env, pid),
         // Builds from before `/v1/version` don't say their pid.
         None => {
             let _ = env.run(
@@ -841,9 +855,17 @@ mod tests {
     use super::*;
 
     #[test]
-    #[cfg(unix)]
     fn a_ttyld_the_app_started_is_stopped_and_waited_for() {
-        let mut child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        // Something that runs for 30 s by itself.
+        let mut child = if cfg!(windows) {
+            Command::new("ping")
+                .args(["-n", "31", "127.0.0.1"])
+                .stdout(Stdio::null())
+                .spawn()
+        } else {
+            Command::new("/bin/sleep").arg("30").spawn()
+        }
+        .unwrap();
         let env = Env::current();
         let started = std::time::Instant::now();
         stop_process(&env, child.id());
@@ -967,6 +989,50 @@ mod tests {
                  :/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
             )
         );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn windows_joins_the_search_path_with_semicolons_and_no_unix_folders() {
+        let env = Env {
+            path: Some(OsString::from(
+                r"C:\Windows\system32;C:\Program Files\nodejs",
+            )),
+            ..env_at(Path::new(r"C:\Users\me"))
+        };
+        assert_eq!(
+            env.search_path(),
+            r"C:\Windows\system32;C:\Program Files\nodejs;C:\Users\me\.local\bin;C:\Users\me\.bun\bin;C:\Users\me\.claude\local"
+        );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn windows_finds_programs_by_their_extension() {
+        let t = tempfile::tempdir().unwrap();
+        let file = |dir: &Path, name: &str| {
+            std::fs::create_dir_all(dir).unwrap();
+            let p = dir.join(name);
+            std::fs::write(&p, "").unwrap();
+            p
+        };
+        // npm's shims for one tool: a Git Bash script, the batch file
+        // Windows runs, and PowerShell's.
+        let npm = t.path().join("npm");
+        file(&npm, "codex");
+        let codex = file(&npm, "codex.cmd");
+        file(&npm, "codex.ps1");
+        let claude = file(&t.path().join(".local").join("bin"), "claude.exe");
+        // The installed app: ttyld.exe beside ttyl-app.exe.
+        let app = t.path().join("app");
+        let ttyld = file(&app, "ttyld.exe");
+        let env = Env {
+            path: Some(npm.into_os_string()),
+            ..env_at(t.path())
+        };
+        assert_eq!(env.find("codex"), Some(codex));
+        assert_eq!(env.find("claude"), Some(claude));
+        assert_eq!(find_ttyld(&env, Some(&app)), Some(ttyld));
     }
 
     #[test]
