@@ -603,6 +603,17 @@ impl Browser {
             .lock()
             .unwrap()
             .add(new, &url, Who::person(), now_ms())?;
+        if mark.kind == MarkKind::Artboard {
+            let to = self.page_mates(&mark.page).await;
+            self.tell(
+                &to,
+                &format!(
+                    "From the browser, the person framed an artboard ({}) on {}: work on just that part of the page. browser_comments lists it.",
+                    line(&mark).trim_start_matches("- "),
+                    mark.page
+                ),
+            );
+        }
         if mark.kind.threaded() {
             let to = self.page_mates(&mark.page).await;
             self.tell(&to, &format!(

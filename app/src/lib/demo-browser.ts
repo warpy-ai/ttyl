@@ -141,7 +141,8 @@ export function createDemoBrowser(mates: () => MateView[]) {
       if (msg.kind === 'mark') {
         const n = Math.max(0, ...list.map((m) => m.n ?? 0)) + 1
         const id = Math.max(0, ...list.map((m) => m.id)) + 1
-        marks.set(ws, [...list, { id, n, page: 'http://localhost:4321/', by: YOU, at: Date.now(), resolved: false, ...msg.mark }])
+        const threaded = msg.mark.kind === 'comment' || msg.mark.kind === 'note'
+        marks.set(ws, [...list, { id, ...(threaded ? { n } : {}), page: 'http://localhost:4321/', by: YOU, at: Date.now(), resolved: false, ...msg.mark }])
         picks.set(ws, others())
         return void emit(ws, marksOf(ws))
       }

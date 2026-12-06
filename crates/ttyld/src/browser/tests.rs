@@ -718,7 +718,7 @@ async fn the_person_and_a_mate_comment_on_the_page() {
             BrowserCall::Mark {
                 tab: None,
                 kind: marks::MarkKind::Comment,
-                target: Some(link),
+                target: Some(link.clone()),
                 points: vec![],
                 text: "This label wraps on a phone".into(),
             },
@@ -753,17 +753,53 @@ async fn the_person_and_a_mate_comment_on_the_page() {
         )
         .await
         .unwrap();
+    {
+        let told = told.lock().unwrap();
+        assert_eq!(
+            told.len(),
+            2,
+            "the mate hears the reply on its own thread, not its own reply"
+        );
+        assert!(
+            told[1]
+                .1
+                .contains("the person replied on comment 2 on a.cta"),
+            "{}",
+            told[1].1
+        );
+    }
+
+    let drew = browsers
+        .call(
+            1,
+            &eng,
+            BrowserCall::Mark {
+                tab: None,
+                kind: marks::MarkKind::Box,
+                target: Some(link.clone()),
+                points: vec![],
+                text: String::new(),
+            },
+        )
+        .await
+        .unwrap()
+        .text;
+    assert!(drew.contains("box by #2 eng on a.cta"), "{drew}");
+    let artboard = marks::NewMark {
+        kind: marks::MarkKind::Artboard,
+        target: None,
+        points: vec![[0.0, 0.0], [400.0, 120.0]],
+        text: "Hero".into(),
+    };
+    browsers
+        .input(1, view::ViewIn::Mark { mark: artboard })
+        .await
+        .unwrap();
+    let m = next_of(&mut rx, "marks", |m| {
+        m["marks"].as_array().is_some_and(|a| a.len() == 4)
+    })
+    .await;
+    assert_eq!(m["marks"][3]["kind"], "artboard");
     let told = told.lock().unwrap();
-    assert_eq!(
-        told.len(),
-        2,
-        "the mate hears the reply on its own thread, not its own reply"
-    );
-    assert!(
-        told[1]
-            .1
-            .contains("the person replied on comment 2 on a.cta"),
-        "{}",
-        told[1].1
-    );
+    assert!(told[2].1.contains("framed an artboard"), "{}", told[2].1);
 }

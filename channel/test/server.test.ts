@@ -96,7 +96,7 @@ describe('capabilities', () => {
   test('lists the tools', async () => {
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['browser_act', 'browser_close', 'browser_comment', 'browser_comments', 'browser_console', 'browser_evaluate', 'browser_navigate', 'browser_open', 'browser_reply', 'browser_screenshot', 'browser_snapshot', 'browser_tabs', 'browser_wait_for', 'artifact', 'close_helper', 'consult', 'handoff', 'message_helper', 'notify', 'pass', 'preview', 'read_box', 'recall', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_branch', 'start_helper', 'suggest_name'].sort(),
+      ['browser_act', 'browser_close', 'browser_comment', 'browser_comments', 'browser_console', 'browser_draw', 'browser_evaluate', 'browser_navigate', 'browser_open', 'browser_reply', 'browser_screenshot', 'browser_snapshot', 'browser_tabs', 'browser_wait_for', 'artifact', 'close_helper', 'consult', 'handoff', 'message_helper', 'notify', 'pass', 'preview', 'read_box', 'recall', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_branch', 'start_helper', 'suggest_name'].sort(),
     )
   })
 })
@@ -331,6 +331,8 @@ describe('browser', () => {
       ['browser_comment', { ref: 'e4', text: 'This label wraps on a phone' }],
       ['browser_comment', { text: 'Check the footer too', note: true }],
       ['browser_reply', { id: 2, text: 'Fixed', resolve: true }],
+      ['browser_draw', { shape: 'box', ref: 'e4' }],
+      ['browser_draw', { shape: 'arrow', points: [[10, 20], [80, 90]] }],
     ]
     for (const [name, args] of calls) {
       const r = await client.callTool({ name, arguments: args })
@@ -352,6 +354,8 @@ describe('browser', () => {
       { action: 'mark', kind: 'comment', ref: 'e4', text: 'This label wraps on a phone' },
       { action: 'mark', kind: 'note', text: 'Check the footer too' },
       { action: 'reply', id: 2, text: 'Fixed', resolve: true },
+      { action: 'mark', kind: 'box', ref: 'e4' },
+      { action: 'mark', kind: 'arrow', points: [[10, 20], [80, 90]] },
     ])
   })
 

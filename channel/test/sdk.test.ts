@@ -637,6 +637,7 @@ describe('compliance', () => {
       'mcp__ttyl__browser_close',
       'mcp__ttyl__browser_comments',
       'mcp__ttyl__browser_comment',
+      'mcp__ttyl__browser_draw',
       'mcp__ttyl__browser_reply',
       'TodoWrite',
     ])

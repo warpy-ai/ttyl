@@ -533,6 +533,22 @@ export const TOOLS = [
     },
   },
   {
+    name: 'browser_draw',
+    description:
+      "Draw over your tab's page so the person and the mates see it in the browser panel: a box, circle or artboard around an element (its ref from browser_snapshot) or between two page points, an arrow from one point to another, a pencil stroke through points, or a text label at a point. Points are [x, y] in CSS pixels of the document.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        shape: { type: 'string', enum: ['box', 'circle', 'arrow', 'stroke', 'text', 'artboard'] },
+        ref: { type: 'string', description: 'The element to draw around, like e12.' },
+        points: { type: 'array', items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } },
+        text: { type: 'string', description: "A text label's words, or an artboard's name." },
+        tab: { type: 'string', description: 'A tab id like t1. Default: your latest open tab.' },
+      },
+      required: ['shape'],
+    },
+  },
+  {
     name: 'browser_reply',
     description: 'Answer a comment or note thread by its id from browser_comments, mark it resolved once it is done, or both.',
     inputSchema: {
@@ -604,6 +620,13 @@ export const ArgsSchemas = {
   browser_close: z.object({ tab: tabArg }),
   browser_comments: z.object({ tab: tabArg }),
   browser_comment: z.object({ text: z.string().min(1), ref: z.string().optional(), note: z.boolean().optional(), tab: tabArg }),
+  browser_draw: z.object({
+    shape: z.enum(['box', 'circle', 'arrow', 'stroke', 'text', 'artboard']),
+    ref: z.string().optional(),
+    points: z.array(z.tuple([z.number(), z.number()])).optional(),
+    text: z.string().optional(),
+    tab: tabArg,
+  }),
   browser_reply: z.object({ id: z.number().int().min(1), text: z.string().optional(), resolve: z.boolean().optional() }),
 }
 
@@ -830,6 +853,17 @@ export function browserCall(name: string, args: unknown): BrowserCall {
     case 'browser_comment': {
       const a = ArgsSchemas.browser_comment.parse(args)
       return { action: 'mark', kind: a.note ? 'note' : 'comment', text: a.text, ...(a.ref ? { ref: a.ref } : {}), ...tab(a) }
+    }
+    case 'browser_draw': {
+      const a = ArgsSchemas.browser_draw.parse(args)
+      return {
+        action: 'mark',
+        kind: a.shape,
+        ...(a.ref ? { ref: a.ref } : {}),
+        ...(a.points?.length ? { points: a.points } : {}),
+        ...(a.text ? { text: a.text } : {}),
+        ...tab(a),
+      }
     }
     case 'browser_reply': {
       const a = ArgsSchemas.browser_reply.parse(args)
