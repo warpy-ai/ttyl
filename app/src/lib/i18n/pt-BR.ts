@@ -1665,6 +1665,8 @@ const ptBR: Record<string, string> = {
   'Density': 'Densidade',
   'Comfortable': 'Confortável',
   'Compact': 'Compacto',
+  'Translucent window': 'Fundo translúcido',
+  'The desktop shows through faintly around your panels. Panels and settings stay solid.': 'O fundo da tela aparece de leve em volta das janelas. As janelas e os Ajustes continuam opacos.',
   'Accent': 'Destaque',
   "The theme's own": 'A do tema',
   'Blue': 'Azul',

@@ -5530,6 +5530,7 @@ fn the_appearance_is_validated_and_kept() {
         style: PanelStyle::Seamless,
         density: Density::Compact,
         accent: Some("#3D6EF5".into()),
+        translucent: false,
     };
     let saved = f.core.set_appearance(moss.clone()).unwrap();
     assert_eq!(saved.accent.as_deref(), Some("#3d6ef5"));

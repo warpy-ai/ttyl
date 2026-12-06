@@ -2330,6 +2330,8 @@ button.route-chip:hover span { text-decoration: underline; }
 /* ---- the one window (views/Window.tsx) ----------------------------- */
 
 body { background: var(--window-bg); }
+/* The desktop shows through the ground, under the Mac's vibrancy. Panels, the inbox column and sheets paint over it solid. */
+:root.translucent body { background: color-mix(in srgb, var(--window-bg) 98%, transparent); }
 .window { position: relative; height: 100%; overflow: hidden; --pane-x: 20px; }
 .window-title { position: absolute; left: 0; right: 0; top: 0; height: 44px; display: flex; align-items: center; gap: 8px; padding-right: 16px; user-select: none; -webkit-user-select: none; z-index: 8; }
 .window-lights { width: 76px; height: 100%; flex: none; }

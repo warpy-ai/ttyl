@@ -1,11 +1,13 @@
 // The appearance the window paints (docs/DESIGN.md, "Theming"). ttyld
 // keeps it (`/v1/appearance`) so the phone can follow it; a copy in
 // localStorage lets the first paint use it before ttyld answers. Painting
-// sets the theme's tokens on <html>, its class to `dark` or `light`, and
-// the style and density as `data-style` and `data-density`.
+// sets the theme's tokens on <html>, its class to `dark` or `light` (and
+// `translucent` while the window lets the desktop through), and the style
+// and density as `data-style` and `data-density`.
 
 import { useSyncExternalStore } from 'react'
 import type { Shell } from './bridge.ts'
+import { platform } from './keys.ts'
 import { parseAppearance, schemeOf, themeOf, tokens, type Appearance, type Scheme } from './theme.ts'
 
 const KEY = 'ttyl.appearance'
@@ -24,6 +26,9 @@ const listeners = new Set<() => void>()
 /** The scheme the window paints now: the appearance's, or the system's for Auto. */
 export const paintedScheme = (): Scheme => schemeOf(current, system().matches)
 
+/** Only the Mac's window is see-through (app/src-tauri/src/windows.rs). */
+export const canBeTranslucent = (): boolean => platform === 'mac'
+
 function paint() {
   const scheme = paintedScheme()
   const root = document.documentElement
@@ -31,6 +36,7 @@ function paint() {
     root.style.setProperty(name, value)
   root.classList.toggle('dark', scheme === 'dark')
   root.classList.toggle('light', scheme === 'light')
+  root.classList.toggle('translucent', current.translucent && canBeTranslucent())
   root.style.colorScheme = scheme
   root.dataset.style = current.style
   root.dataset.density = current.density

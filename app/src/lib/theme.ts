@@ -77,6 +77,8 @@ export interface Appearance {
   density: (typeof DENSITIES)[number]
   /** Replaces the theme's accent. */
   accent: Hex | null
+  /** The Mac window's ground lets the desktop through, faintly. */
+  translucent: boolean
 }
 
 export const DEFAULT_APPEARANCE: Appearance = {
@@ -85,6 +87,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   style: 'cards',
   density: 'comfortable',
   accent: null,
+  translucent: true,
 }
 
 export function parseHex(v: unknown): Hex | null {
@@ -106,6 +109,7 @@ export function parseAppearance(raw: unknown): Appearance {
     style: oneOf(o.style, STYLES, d.style),
     density: oneOf(o.density, DENSITIES, d.density),
     accent: parseHex(o.accent),
+    translucent: typeof o.translucent === 'boolean' ? o.translucent : d.translucent,
   }
 }
 
