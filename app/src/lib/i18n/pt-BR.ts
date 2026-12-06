@@ -801,7 +801,6 @@ const ptBR: Record<string, string> = {
   'Model: {model}': 'Modelo: {model}',
   'Search models': 'Buscar modelos',
   'Models': 'Modelos',
-  'No models match': 'Nenhum modelo encontrado',
   'Intelligence': 'Inteligência',
   '{n} of {max}': '{n} de {max}',
   'Med': 'Médio',
@@ -1279,6 +1278,11 @@ const ptBR: Record<string, string> = {
   // A turn's plan (components/TaskList.tsx)
   'Tasks': 'Tarefas',
   'Answer': 'Responder',
+  // components/ModelPick.tsx
+  'No model matches “{query}”.': 'Nenhum modelo bate com “{query}”.',
+  "Click again for the model's own": 'Clique de novo pra usar o do modelo',
+  'Permissions: {mode}': 'Permissões: {mode}',
+  '{hint}. Click for {next}.': '{hint}. Clique pra {next}.',
   'Retry': 'Tentar de novo',
   'To do': 'A fazer',
   'Skipped': 'Pulada',

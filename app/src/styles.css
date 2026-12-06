@@ -277,9 +277,6 @@ button { font: inherit; color: inherit; }
 .rail-left > .chips { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; max-width: none; padding: 0; overflow: hidden; }
 .rail-right { flex: none; display: flex; align-items: center; gap: 2px; }
 .bar-rail .chip, .bar-rail .ib-count, .bar-rail .stash-count, .bar-rail .usage-meter { height: 24px; }
-.bar-rail .model-pick > button { height: 24px; padding: 0 6px 0 8px; background: transparent; color: var(--text); font: 500 12px var(--font); }
-.bar-rail .model-pick > button:hover { background: var(--fill); }
-.bar-rail .model-pick [data-slot='model-picker-detail'] { font-weight: 400; }
 /* The + menu, over the pill's left end. */
 .popover.plus-menu { position: absolute; left: 0; bottom: calc(100% + 8px); width: 248px; margin: 0; z-index: 40; outline: none; animation: rise 140ms var(--ease); }
 .plus-menu .row { cursor: default; }
@@ -1850,18 +1847,54 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .workspace-settings .env-rows { max-height: none; }
 .workspace-settings .env-rows .key, .workspace-settings .env-rows input { font-size: 13px; }
 
-.model-pick { flex: none; }
-/* Rare UI's model picker (components/rare/model-picker.tsx), sized for the bar. */
-.model-pick > button { height: 26px; gap: 6px; padding: 0 6px 0 8px; border-radius: 8px; background: var(--fill-soft); color: var(--text-dim); font: 500 11.5px var(--font); }
-.model-pick > button:hover { color: var(--text); background: var(--fill); }
-/* The footer: the mate's effort and permissions. Clicking them keeps it open. */
-.model-pick .picker-row { display: flex; align-items: center; gap: 8px; }
-.model-pick .picker-label { flex: none; width: 72px; font-size: 11px; color: var(--text-dim); }
-.model-pick .picker-seg { display: flex; flex: 1; min-width: 0; gap: 2px; padding: 2px; border-radius: 8px; background: var(--fill-soft); }
-.model-pick .picker-seg button { flex: 1 1 auto; min-width: 0; padding: 3px 4px; border-radius: 6px; font: 500 11px var(--font); color: var(--text-dim); white-space: nowrap; text-align: center; }
-.model-pick .picker-seg button:hover { color: var(--text); }
-.model-pick .picker-seg button.on { background: var(--fill); color: var(--text); font-weight: 600; }
-.model-pick .picker-missing { font-size: 11px; line-height: 1.4; color: var(--faint); }
+/* The model chip under the composer and its list (components/ModelPick.tsx).
+   Each agent family has a dot: Claude's clay, Codex in ink, ACP in teal. */
+.model-pick { position: relative; flex: none; font-size: 13px; line-height: 1.35; }
+.mp-dot { flex: none; width: 7px; height: 7px; border-radius: 999px; background: var(--tint-6); }
+.mp-dot[data-family='claude'] { background: #e8a27c; }
+.mp-dot[data-family='codex'] { background: var(--text); }
+.mp-chip {
+  all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
+  border-radius: 999px; color: var(--text-dim); white-space: nowrap;
+}
+.mp-chip:hover, .mp-chip[aria-expanded='true'] { background: var(--fill); }
+.mp-chip:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 1px; }
+.mp-name { color: var(--text); font-weight: 500; }
+.mp-panel {
+  position: absolute; z-index: 40; right: 0; bottom: 34px; width: 288px; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 16px;
+  background: var(--card); color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--edge), 0 8px 24px rgba(0, 0, 0, 0.4);
+  animation: rise 140ms var(--ease);
+}
+.mp-search { display: flex; align-items: center; gap: 8px; flex: none; height: 34px; padding: 0 10px; border-radius: 10px; background: var(--solid); color: var(--text-dim); }
+.mp-search input { all: unset; flex: 1; min-width: 0; color: var(--text); font: inherit; }
+.mp-search input::placeholder { color: var(--text-dim); }
+.mp-list { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; scrollbar-width: none; }
+.mp-group { padding: 8px 10px 2px; font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--text-dim); }
+.mp-row { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; border-radius: 10px; cursor: pointer; }
+.mp-row.active { background: var(--fill-soft); }
+.mp-row[aria-selected='true'] { background: var(--edge-strong); }
+.mp-row-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
+.mp-row-agent { flex: none; font-size: 12px; color: var(--text-dim); }
+.mp-check { margin-left: auto; flex: none; }
+.mp-empty { padding: 8px 10px; font-size: 12px; color: var(--text-dim); }
+.mp-detail-card { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding: 10px; border-radius: 10px; background: var(--solid); }
+.mp-about { color: var(--text-dim); }
+.mp-meter { display: flex; align-items: center; gap: 10px; }
+.mp-meter-label { flex: 0 0 84px; color: var(--text-dim); }
+.mp-bars { display: flex; gap: 3px; }
+.mp-bars > span { width: 14px; height: 4px; border-radius: 2px; background: var(--edge-strong); }
+.mp-bars > span.on { background: var(--text); }
+.mp-meter-value { margin-left: auto; font-size: 12px; color: var(--text-dim); }
+.mp-settings { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 8px; box-shadow: inset 0 1px 0 var(--edge); }
+.mp-seg { display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--window-bg); }
+.mp-seg button, .mp-mode { all: unset; cursor: pointer; padding: 2px 9px; border-radius: 999px; color: var(--text-dim); white-space: nowrap; }
+.mp-seg button:hover { color: var(--text); }
+.mp-seg button.on { background: var(--fill); color: var(--text); font-weight: 500; }
+.mp-mode { margin-left: auto; padding: 2px 10px; background: var(--window-bg); color: var(--text); }
+.mp-seg button:focus-visible, .mp-mode:focus-visible { outline: 1px solid var(--edge-strong); }
+:root.dark .mp-seg, :root.dark .mp-mode { background: color-mix(in srgb, var(--window-bg) 72%, #000); }
 
 /* Plugins tab */
 .plugin-commands { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }

@@ -1,0 +1,269 @@
+// The model the addressed mate runs on, as a chip under the composer, and
+// the list it opens to switch it: Claude, Codex and the ACP agents in one
+// list, a search over them, and under it the highlighted model's speed and
+// intelligence and the mate's effort and permissions. Setting those leaves
+// the list open; picking a model closes it.
+
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { agentOf, agentView, modelLabel, offeredAgents, say, type AgentView } from '../lib/agents.ts'
+import { EFFORTS, MODES } from '../lib/commands-builtin.ts'
+import { t } from '../lib/i18n/index.ts'
+import type { MateView, PermissionMode } from '../lib/types.ts'
+
+/** A model's row id: Claude on the profile's model is `null` to ttyld. */
+const DEFAULT_ROW = '__ttyl_default__'
+
+/** The list's three groups: the two agents ttyl speaks to directly, and every ACP agent. */
+export type Family = 'claude' | 'codex' | 'acp'
+const FAMILIES: { id: Family; label: string }[] = [
+  { id: 'claude', label: 'CLAUDE' },
+  { id: 'codex', label: 'CODEX' },
+  { id: 'acp', label: 'ACP' },
+]
+export const familyOf = (agent: string): Family => (agent === 'claude' ? 'claude' : agent === 'codex' ? 'codex' : 'acp')
+
+export interface Row {
+  id: string
+  name: string
+  family: Family
+  /** The agent's label, for an ACP row: there are several. */
+  agent?: string
+  description: string
+  speed?: number
+  intelligence?: number
+  /** More words the search matches. */
+  keywords: string
+}
+
+/** Every model to offer, grouped Claude, Codex, ACP, keeping ttyld's order inside each. */
+export function rowsOf(agents: AgentView[], current: string | null): Row[] {
+  const on = agentOf(current).id
+  const shown = [...offeredAgents(agents), ...agents.filter((a) => a.id === on && !a.installed)]
+  const rows = shown.flatMap((a) => {
+    const family = familyOf(a.id)
+    const list: Row[] = a.models.map((m) => ({
+      id: m.id ?? DEFAULT_ROW,
+      name: say(m.label),
+      family,
+      agent: family === 'acp' ? a.label : undefined,
+      description: say(m.hint) || say(m.label),
+      speed: m.speed,
+      intelligence: m.intelligence,
+      keywords: `${a.label} ${a.maker} ${m.id ?? ''}`.toLowerCase(),
+    }))
+    // A model set with /model that the agent doesn't list still shows, checked.
+    if (a.id === on && current && !a.models.some((m) => m.id === current))
+      list.push({ id: current, name: modelLabel(current), family, agent: family === 'acp' ? a.label : undefined, description: t('set with /model'), keywords: current })
+    return list
+  })
+  return FAMILIES.flatMap((f) => rows.filter((r) => r.family === f.id))
+}
+
+/** The chip's quieter words: the mate's effort, when set, and its permissions. */
+export function settingsDetail(effort: string | null, mode: PermissionMode): string {
+  return [EFFORTS.find((e) => e.id === effort && e.id !== null)?.label, MODES.find((m) => m.id === mode)?.label].filter(Boolean).join(' · ')
+}
+
+const SHORT: Record<string, string> = { medium: t('Med'), xhigh: 'XHigh' }
+
+function Meter({ label, value }: { label: string; value: number }) {
+  return (
+    <span className="mp-meter">
+      <span className="mp-meter-label">{label}</span>
+      <span className="mp-bars" role="img" aria-label={t('{n} of {max}', { n: value, max: 5 })}>
+        {[0, 1, 2, 3, 4].map((i) => (
+          <span key={i} className={i < value ? 'on' : ''} />
+        ))}
+      </span>
+      <span className="mp-meter-value">{t('{n} of {max}', { n: value, max: 5 })}</span>
+    </span>
+  )
+}
+
+export function ModelPick({
+  agents,
+  current,
+  mate,
+  forNew,
+  onOpenChange,
+  onPick,
+  onSettings,
+  returnFocus,
+}: {
+  /** What ttyld lists: every agent, whether this Mac has it, and its models. */
+  agents: AgentView[]
+  current: string | null
+  /** The addressed mate, when exactly one is: its effort and mode show too. */
+  mate: MateView | null
+  forNew: boolean
+  onOpenChange(open: boolean): void
+  onPick(model: string | null): void
+  onSettings(patch: { effort?: string; permission_mode?: PermissionMode }): void
+  returnFocus(): void
+}) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const value = current ?? DEFAULT_ROW
+  const rows = useMemo(() => rowsOf(agents, current), [agents, current])
+  const q = query.trim().toLowerCase()
+  const found = q ? rows.filter((r) => `${r.name} ${r.agent ?? ''} ${r.keywords}`.toLowerCase().includes(q)) : rows
+  const [active, setActive] = useState(value)
+  const root = useRef<HTMLDivElement>(null)
+  const search = useRef<HTMLInputElement>(null)
+  const listId = useId()
+  const on = agentOf(current).id
+  const effortReaches = agentView(on)?.effort ?? on === 'claude'
+  const effort = mate?.effort ?? null
+  const mode = mate?.permission_mode ?? 'ask'
+  const missing = agents.filter((a) => !a.installed && a.id !== 'claude' && a.id !== on)
+  const shown = found.find((r) => r.id === active) ?? found[0]
+
+  const toggle = (next: boolean) => {
+    setOpen(next)
+    onOpenChange(next)
+    if (next) {
+      setQuery('')
+      setActive(value)
+    } else returnFocus()
+  }
+  useEffect(() => {
+    if (!open) return
+    search.current?.focus()
+    const away = (e: PointerEvent) => !root.current?.contains(e.target as Node) && toggle(false)
+    window.addEventListener('pointerdown', away)
+    return () => window.removeEventListener('pointerdown', away)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+  useEffect(() => {
+    if (open) root.current?.querySelector(`[data-id="${CSS.escape(shown?.id ?? '')}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [open, shown?.id])
+
+  const pick = (id: string) => {
+    toggle(false)
+    if (id !== value) onPick(id === DEFAULT_ROW ? null : id)
+  }
+  const onKey = (e: KeyboardEvent) => {
+    const i = found.findIndex((r) => r.id === shown?.id)
+    const go = (j: number) => (e.preventDefault(), found.length && setActive(found[(j + found.length) % found.length]!.id))
+    if (e.key === 'ArrowDown') go(i + 1)
+    else if (e.key === 'ArrowUp') go(i - 1)
+    else if (e.key === 'Home') go(0)
+    else if (e.key === 'End') go(found.length - 1)
+    else if (e.key === 'Enter' && shown) (e.preventDefault(), pick(shown.id))
+    else if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), toggle(false))
+  }
+  const detail = mate ? settingsDetail(effortReaches ? effort : null, mode) : ''
+  const nextMode = MODES[(MODES.findIndex((m) => m.id === mode) + 1) % MODES.length]!
+  return (
+    <div className="model-pick" ref={root} data-family={familyOf(on)}>
+      <button
+        type="button"
+        className="mp-chip"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={t('Model: {model}', { model: modelLabel(current) })}
+        title={forNew ? t('Model for the next new mate (/model)') : t('Model for this mate (/model). An idle mate restarts on it.')}
+        onClick={() => toggle(!open)}
+      >
+        <span className="mp-dot" data-family={familyOf(on)} aria-hidden />
+        <span className="mp-name">{modelLabel(current)}</span>
+        {detail && <span className="mp-detail">{detail}</span>}
+      </button>
+      {open && (
+        <div className="mp-panel" onKeyDown={onKey}>
+          <label className="mp-search">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+              <circle cx="11" cy="11" r="6.5" />
+              <path d="M16 16l4.5 4.5" />
+            </svg>
+            <input
+              ref={search}
+              value={query}
+              placeholder={t('Search models')}
+              aria-label={t('Search models')}
+              aria-controls={listId}
+              aria-activedescendant={shown ? `${listId}-${shown.id}` : undefined}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          <div className="mp-list" role="listbox" id={listId} aria-label={t('Models')}>
+            {FAMILIES.map((f) => {
+              const group = found.filter((r) => r.family === f.id)
+              if (!group.length) return null
+              return [
+                <span key={f.id} className="mp-group" role="presentation">
+                  {f.label}
+                </span>,
+                ...group.map((r) => (
+                  <div
+                    key={r.id}
+                    id={`${listId}-${r.id}`}
+                    role="option"
+                    data-id={r.id}
+                    aria-selected={r.id === value}
+                    className={`mp-row${r.id === shown?.id ? ' active' : ''}`}
+                    onPointerMove={() => r.id !== active && setActive(r.id)}
+                    onClick={() => pick(r.id)}
+                  >
+                    <span className="mp-dot" data-family={r.family} aria-hidden />
+                    <span className="mp-row-name">{r.name}</span>
+                    {r.agent && <span className="mp-row-agent">{r.agent}</span>}
+                    {r.id === value && (
+                      <svg className="mp-check" width="14" height="14" viewBox="0 0 24 24" aria-hidden>
+                        <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    )}
+                  </div>
+                )),
+              ]
+            })}
+            {!found.length && (
+              <span className="mp-empty">
+                {t('No model matches “{query}”.', { query: query.trim() })}
+                {missing.length > 0 &&
+                  ` ${t('Not on this Mac: {names}. Install one and sign in to it, and it shows here.', { names: missing.map((a) => a.label).join(', ') })}`}
+              </span>
+            )}
+          </div>
+          {(shown || mate) && (
+            <div className="mp-detail-card" data-slot="model-picker-footer">
+              {shown && <span className="mp-about">{shown.description}</span>}
+              {shown?.speed != null && <Meter label={t('Speed')} value={shown.speed} />}
+              {shown?.intelligence != null && <Meter label={t('Intelligence')} value={shown.intelligence} />}
+              {mate && (
+                <span className="mp-settings">
+                  {effortReaches && (
+                    <span className="mp-seg" role="radiogroup" aria-label={t('Effort')}>
+                      {EFFORTS.filter((e) => e.id !== null).map((e) => (
+                        <button
+                          key={e.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={e.id === effort}
+                          className={e.id === effort ? 'on' : ''}
+                          title={e.id === effort ? t("Click again for the model's own") : e.hint || e.label}
+                          onClick={() => onSettings({ effort: e.id === effort ? '' : e.id! })}
+                        >
+                          {SHORT[e.id!] ?? e.label}
+                        </button>
+                      ))}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="mp-mode"
+                    aria-label={t('Permissions: {mode}', { mode: MODES.find((m) => m.id === mode)?.label ?? mode })}
+                    title={t('{hint}. Click for {next}.', { hint: MODES.find((m) => m.id === mode)?.hint ?? '', next: nextMode.label })}
+                    onClick={() => onSettings({ permission_mode: nextMode.id })}
+                  >
+                    {MODES.find((m) => m.id === mode)?.label}
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
