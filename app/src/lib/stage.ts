@@ -81,7 +81,7 @@ export function settingsSheet(name: string, workspace = 1): Sheet {
         ? 'apps'
         : name === 'skills' || name === 'plugins'
           ? 'skills'
-          : name === 'profiles' || name === 'artifacts' || name === 'look' || name === 'voice' || name === 'phone' || name === 'about'
+          : name === 'general' || name === 'profiles' || name === 'artifacts' || name === 'look' || name === 'voice' || name === 'phone' || name === 'about'
             ? name
             : 'routines'
   return { kind: 'settings', tab, workspace }
@@ -322,7 +322,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       const prev = s.sheet?.kind === 'settings' ? s.sheet : null
       s.sheet = {
         kind: 'settings',
-        tab: workspace ? 'workspaces' : (tab ?? prev?.tab ?? 'routines'),
+        tab: workspace ? 'workspaces' : (tab ?? prev?.tab ?? 'general'),
         workspace: workspace ?? prev?.workspace ?? s.workspace,
         ...(schedule && workspace ? { schedule: { ...schedule, at: Date.now() } } : {}),
       }

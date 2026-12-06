@@ -124,13 +124,13 @@ const settings: SlashCommand = {
   usage: '[tab]',
   source: 'builtin',
   complete(args) {
-    return ['workspaces', 'skills', 'routines', 'profiles', 'apps', 'look', 'voice', 'router', 'phone'].filter((t) => t.startsWith(args)).map((t) => ({ value: t, label: t }))
+    return ['general', 'workspaces', 'skills', 'routines', 'profiles', 'apps', 'look', 'voice', 'router', 'phone'].filter((t) => t.startsWith(args)).map((t) => ({ value: t, label: t }))
   },
   async run(args, ctx) {
     // The coding team lives in each workspace's settings now.
     const raw = args.trim()
     const asked = raw === 'integrations' ? 'apps' : raw === 'team' ? 'workspaces' : raw
-    const tab = (asked || 'workspaces') as Parameters<typeof ctx.bridge.showManage>[0]
+    const tab = (asked || 'general') as Parameters<typeof ctx.bridge.showManage>[0]
     await ctx.bridge.showManage(tab, tab === 'workspaces' ? ctx.active : undefined)
   },
 }

@@ -9,6 +9,7 @@ import type { MateView, ProfileMode, ProfileView } from '../lib/types.ts'
 import { RoutinesOverview } from './Routines.tsx'
 import { AppsTab } from './Apps.tsx'
 import { About } from './About.tsx'
+import { General } from './General.tsx'
 import { VoiceSettings } from './VoiceSettings.tsx'
 import { RouterSettings } from './RouterSettings.tsx'
 import { LookAndFeel } from './LookAndFeel.tsx'
@@ -30,6 +31,17 @@ const line = (shape: ReactNode) => (
 )
 
 const TABS: { tab: ManageTab; label: string; icon: ReactNode }[] = [
+  {
+    tab: 'general',
+    label: t('General'),
+    icon: line(
+      <>
+        <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+        <circle cx="15" cy="7" r="2" />
+        <circle cx="9" cy="17" r="2" />
+      </>,
+    ),
+  },
   { tab: 'workspaces', label: t('Workspaces'), icon: line(<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />) },
   {
     tab: 'apps',
@@ -204,7 +216,9 @@ export function Manage({
       </header>
       <div className="manage-main">
         <SettingsNav tab={tab} setTab={setTab} connected={connected} />
-        {tab === 'workspaces' ? (
+        {tab === 'general' ? (
+          <General bridge={bridge} />
+        ) : tab === 'workspaces' ? (
           <WorkspaceSettings bridge={bridge} workspace={workspace} setWorkspace={setWorkspace} schedule={schedule} />
         ) : tab === 'skills' ? (
           <SkillsTab bridge={bridge} />

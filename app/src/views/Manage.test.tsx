@@ -45,10 +45,11 @@ describe('the settings sidebar', () => {
     const picked: ManageTab[] = []
     await show(true, picked)
     const tabs = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
-    expect(tabs.length).toBe(11)
+    expect(tabs.length).toBe(12)
     for (const tab of tabs) expect(tab.firstElementChild?.querySelector('svg')).not.toBeNull()
     expect(tabs.find((b) => b.getAttribute('aria-selected') === 'true')?.textContent).toBe('Look & feel')
-    await act(async () => tabs[0]!.click())
+    expect(tabs[0]!.textContent).toBe('General')
+    await act(async () => tabs[1]!.click())
     expect(picked).toEqual(['workspaces'])
   })
 })

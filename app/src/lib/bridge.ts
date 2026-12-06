@@ -14,6 +14,7 @@ import type { PermissionState, SetupStatus, TailscaleCheck } from './setup.ts'
 export type NumberKey = 'mate' | 'project'
 
 export type ManageTab =
+  | 'general'
   | 'workspaces'
   | 'skills'
   | 'routines'

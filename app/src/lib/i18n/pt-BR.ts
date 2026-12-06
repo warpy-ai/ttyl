@@ -4,6 +4,7 @@
 
 const ptBR: Record<string, string> = {
   // views/Manage.tsx
+  'General': 'Geral',
   'Workspaces': 'Workspaces',
   'Apps': 'Apps',
   'Skills': 'Skills',
@@ -16,6 +17,11 @@ const ptBR: Record<string, string> = {
   'Settings': 'Ajustes',
   'Running': 'Rodando',
   'Not running': 'Parado',
+  // views/General.tsx
+  'Language': 'Idioma',
+  'Same as macOS ({language})': 'Igual ao macOS ({language})',
+  'Menus, notifications and new mates follow it. Mates always answer in the language you write to them in.': 'Menus, notificações e parças novos seguem essa escolha. Os parças sempre respondem no idioma em que você escreve.',
+  'Keyboard shortcuts': 'Atalhos de teclado',
   // views/Artifacts.tsx
   'Search artifacts': 'Buscar artefatos',
   'Search artifacts by title': 'Buscar artefatos pelo título',
@@ -105,9 +111,6 @@ const ptBR: Record<string, string> = {
   // views/About.tsx, views/Phone.tsx
   'The activity line, streaming replies, web searches, the voice orb, code blocks, the team activity graph and the sidebars. © 2026 Swami Malode.': 'A linha de atividade, as respostas em streaming, as buscas na web, o orbe de voz, os blocos de código, o gráfico de atividade do time e as barras laterais. © 2026 Swami Malode.',
   'Talk to you later. A team of mates on your Mac.': 'Talk to you later. Um time de parças no seu Mac.',
-  'Language': 'Idioma',
-  'Same as macOS ({language})': 'Igual ao macOS ({language})',
-  'Menus, notifications and new mates follow it. Mates always answer in the language you write to them in.': 'Menus, notificações e parças novos seguem essa escolha. Os parças sempre respondem no idioma em que você escreve.',
   'Credits': 'Créditos',
   'just now': 'agora há pouco',
   '{n} min ago': 'há {n} min',
