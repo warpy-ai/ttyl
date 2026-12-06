@@ -4,7 +4,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { TurnView } from '../lib/types.ts'
 
-// A live turn: the words the mate is writing right now end in a caret.
+// A live turn: the words the mate is writing right now are the reply, ending in a caret.
 
 let animate: Element['animate']
 beforeAll(() => {
@@ -19,15 +19,15 @@ afterAll(() => {
 })
 
 test('the draft keeps its caret once its words are on screen, and offers no copy yet', async () => {
-  const { TurnSteps } = await import('./TurnSteps.tsx')
+  const { LiveTurn } = await import('../views/Box.tsx')
   const turn = { turn: 't1', started_at: Date.now(), entries: [], draft: { kind: 'text', text: 'Fixed the resolver. Running the suite ' } } as TurnView
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  await act(async () => root.render(<TurnSteps turn={turn} live />))
+  await act(async () => root.render(<LiveTurn turn={turn} phase="working" refs={{ hash: () => null, url: () => null }} />))
   for (let n = 0; n < 100 && !host.textContent?.includes('suite'); n++) await act(() => new Promise((r) => setTimeout(r, 20)))
-  expect(host.querySelector('.turn-step.draft')?.textContent).toBe('Fixed the resolver. Running the suite')
-  expect(host.querySelector('.turn-step.draft [data-slot=streaming-response-caret]')).not.toBeNull()
+  expect(host.querySelector('.msg.mate.writing')?.textContent).toBe('Fixed the resolver. Running the suite')
+  expect(host.querySelector('.msg.mate.writing [data-slot=streaming-response-caret]')).not.toBeNull()
   expect(host.querySelector('button[aria-label=Copy]')).toBeNull()
   await act(async () => root.unmount())
   host.remove()

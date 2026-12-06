@@ -54,27 +54,43 @@ test('a reply links #N to what it is now, when refsKey says that changed', async
   host.remove()
 })
 
-test('a finished reply copies its markdown, with nothing to rate or retry', async () => {
+test('a finished reply copies its markdown, keeps its rating, and asks again on retry', async () => {
   const { Message } = await import('./Box.tsx')
   const copied: string[] = []
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } })
   const text = '## Fixed\n\nThe `resolver` waits for **workspaces**:\n\n- one\n- two'
-  const m = { id: 'm2', mate_id: 'c1', role: 'mate', text, created_at: Date.now(), group: null, recipients: null, reply_to: null, file: null } as MessageView
-  const host = document.createElement('div')
-  document.body.append(host)
-  const root = createRoot(host)
-  await act(async () =>
-    root.render(
-      <Message m={m} bridge={{} as Bridge} refs={{ hash: () => null, url: () => null }} nameOf={(id) => id} onArtifact={() => {}} onFile={() => {}} speaking={false} onSpeak={() => {}} fresh={false} onOpen={() => {}} />,
-    ),
+  const asked = { id: 'u2', mate_id: 'c1', role: 'user', text: 'fix the resolver', created_at: Date.now() - 1_000, group: null, recipients: null, reply_to: null, file: null } as MessageView
+  const m = { id: 'm2', mate_id: 'c1', role: 'mate', text, created_at: Date.now(), group: null, recipients: null, reply_to: 'u2', file: null } as MessageView
+  const retried: string[] = []
+  const el = (
+    <Message
+      m={m}
+      asked={asked}
+      onRetry={(a) => retried.push(a.text)}
+      bridge={{} as Bridge}
+      refs={{ hash: () => null, url: () => null }}
+      nameOf={(id) => id}
+      onArtifact={() => {}}
+      onFile={() => {}}
+      speaking={false}
+      onSpeak={() => {}}
+      fresh={false}
+      onOpen={() => {}}
+    />
   )
-  const copy = host.querySelector<HTMLButtonElement>('button[aria-label=Copy]')
-  expect(copy).not.toBeNull()
-  expect(host.querySelector('button[aria-label="Good response"], button[aria-label="Bad response"], button[aria-label=Retry]')).toBeNull()
-  await act(async () => copy!.click())
+  const box = await mount(el)
+  const button = (label: string) => box.host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+  await act(async () => button('Copy').click())
   expect(copied).toEqual([text])
-  await act(async () => root.unmount())
-  host.remove()
+  await act(async () => button('Good response').click())
+  expect(button('Good response').getAttribute('aria-pressed')).toBe('true')
+  await act(async () => button('Retry').click())
+  expect(retried).toEqual(['fix the resolver'])
+  await box.unmount()
+  // The rating stays with the reply.
+  const again = await mount(el)
+  expect(again.host.querySelector('button[aria-label="Good response"]')?.getAttribute('aria-pressed')).toBe('true')
+  await again.unmount()
 })
 
 const noRefs: Refs = { hash: () => null, url: () => null }
