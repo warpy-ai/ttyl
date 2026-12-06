@@ -2360,7 +2360,7 @@ pub struct PutLocale {
 }
 
 /// How the owner's ttyl looks (`GET`/`PUT /v1/appearance`): a theme from
-/// app/src/lib/themes.json, the colour scheme, the window style, the
+/// app/src/lib/themes.json, the colour scheme, the panel style, the
 /// density, and an accent that replaces the theme's. The Mac sets it, so
 /// the phone can follow it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2368,7 +2368,7 @@ pub struct PutLocale {
 pub struct Appearance {
     pub theme: String,
     pub scheme: ColorScheme,
-    pub style: WindowStyle,
+    pub style: PanelStyle,
     pub density: Density,
     /// `#rrggbb`; `None` keeps the theme's own.
     pub accent: Option<String>,
@@ -2379,7 +2379,7 @@ impl Default for Appearance {
         Self {
             theme: "default".into(),
             scheme: ColorScheme::default(),
-            style: WindowStyle::default(),
+            style: PanelStyle::default(),
             density: Density::default(),
             accent: None,
         }
@@ -2396,12 +2396,16 @@ pub enum ColorScheme {
     Dark,
 }
 
+/// How the Mac tiles its boxes: rounded cards apart, or seamless panes
+/// edge to edge. `classic` and `glass`, the styles before these, read as
+/// cards.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum WindowStyle {
+pub enum PanelStyle {
     #[default]
-    Classic,
-    Glass,
+    #[serde(alias = "classic", alias = "glass")]
+    Cards,
+    Seamless,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -2428,8 +2432,26 @@ mod appearance_tests {
         };
         assert_eq!(
             serde_json::to_string(&ev).unwrap(),
-            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"classic","density":"comfortable","accent":"#9b6cf2"}}"##
+            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2"}}"##
         );
+    }
+
+    #[test]
+    fn the_panel_style_round_trips_and_the_old_styles_read_as_cards() {
+        for style in [PanelStyle::Cards, PanelStyle::Seamless] {
+            let json = serde_json::to_string(&style).unwrap();
+            assert_eq!(serde_json::from_str::<PanelStyle>(&json).unwrap(), style);
+        }
+        assert_eq!(
+            serde_json::to_string(&PanelStyle::Seamless).unwrap(),
+            r#""seamless""#
+        );
+        for old in ["classic", "glass"] {
+            let saved: Appearance =
+                serde_json::from_str(&format!(r#"{{"theme":"plum","style":"{old}"}}"#)).unwrap();
+            assert_eq!(saved.style, PanelStyle::Cards, "{old}");
+        }
+        assert!(serde_json::from_str::<PanelStyle>(r#""tiles""#).is_err());
     }
 }
 

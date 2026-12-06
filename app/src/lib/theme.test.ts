@@ -165,15 +165,20 @@ describe('parseAppearance', () => {
   })
 
   test('a valid appearance passes through', () => {
-    const a = { theme: 'moss', scheme: 'light', style: 'glass', density: 'compact', accent: '#3d6ef5' }
+    const a = { theme: 'moss', scheme: 'light', style: 'seamless', density: 'compact', accent: '#3d6ef5' }
     expect(parseAppearance(a)).toEqual(a as never)
   })
 
   test('what it does not know falls back field by field', () => {
-    expect(parseAppearance({ theme: 'sepia', scheme: 'dim', style: 'glass', accent: 'blue' })).toEqual({
+    expect(parseAppearance({ theme: 'sepia', scheme: 'dim', style: 'seamless', accent: 'blue' })).toEqual({
       ...DEFAULT_APPEARANCE,
-      style: 'glass',
+      style: 'seamless',
     })
+  })
+
+  test('the panel style is cards unless it is seamless, the styles before it included', () => {
+    const style = (s: unknown) => parseAppearance({ style: s }).style
+    expect(['classic', 'glass', 'cards', 'seamless', 'tiles', undefined].map(style)).toEqual(['cards', 'cards', 'cards', 'seamless', 'cards', 'cards'])
   })
 
   test('accents are normalised to lowercase #rrggbb', () => {

@@ -5520,14 +5520,14 @@ fn the_locale_is_validated_and_stored() {
 
 #[test]
 fn the_appearance_is_validated_and_kept() {
-    use ttyl_api::api::{Appearance, ColorScheme, Density, WindowStyle};
+    use ttyl_api::api::{Appearance, ColorScheme, Density, PanelStyle};
     let f = fixture();
     assert_eq!(f.core.appearance(), Appearance::default());
 
     let moss = Appearance {
         theme: "moss".into(),
         scheme: ColorScheme::Light,
-        style: WindowStyle::Glass,
+        style: PanelStyle::Seamless,
         density: Density::Compact,
         accent: Some("#3D6EF5".into()),
     };

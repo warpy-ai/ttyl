@@ -1,5 +1,5 @@
 // "Look & feel" in settings (docs/DESIGN.md, "Theming"): the theme, the
-// color scheme, the window style, the density and the accent. Each choice
+// color scheme, the panel style, the density and the accent. Each choice
 // paints at once and is kept in ttyld.
 
 import { useState, type CSSProperties } from 'react'
@@ -43,8 +43,8 @@ export function optionLabel(o: Option): string {
     auto: t('Auto'),
     light: t('Light'),
     dark: t('Dark'),
-    classic: t('Classic'),
-    glass: t('Glass'),
+    cards: t('Cards'),
+    seamless: t('Seamless'),
     comfortable: t('Comfortable'),
     compact: t('Compact'),
   }
@@ -137,7 +137,7 @@ export function LookAndFeel({ bridge }: { bridge: Bridge }) {
         <ThemeTiles look={look} />
       </section>
       {choice('scheme', t('Color scheme'), SCHEMES)}
-      {choice('style', t('Window style'), STYLES)}
+      {choice('style', t('Panel style'), STYLES)}
       {choice('density', t('Density'), DENSITIES)}
       <section>
         <h3>{t('Accent')}</h3>

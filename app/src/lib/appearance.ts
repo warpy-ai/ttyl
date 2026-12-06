@@ -96,5 +96,8 @@ export function onRepaint(l: () => void): () => void {
 /** The appearance, re-rendering when it changes. */
 export const useAppearance = (): Appearance => useSyncExternalStore(onRepaint, () => current)
 
+/** The panel style, re-rendering only when it changes. */
+export const usePanelStyle = (): Appearance['style'] => useSyncExternalStore(onRepaint, () => current.style)
+
 /** The painted scheme, re-rendering when it changes, the system's flips under Auto included. */
 export const usePaintedScheme = (): Scheme => useSyncExternalStore(onRepaint, paintedScheme)
