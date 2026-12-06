@@ -348,10 +348,7 @@ pub async fn open_memory(
 /// older than this app (still running from before an update or a rebuild),
 /// whose missing endpoints would make parts of the app fail.
 async fn ensure_running(client: &Client) {
-    // Windows has no service for ttyld yet, and ttyl-setup finds and stops
-    // ttyld the Unix way, so the app doesn't start or replace one there. It
-    // uses the ttyld that answers on the pipe.
-    if own_socket() || cfg!(windows) {
+    if own_socket() {
         return;
     }
     if client
@@ -409,7 +406,7 @@ async fn ensure_running(client: &Client) {
             cmd.stdout(f).stderr(f2);
         }
     }
-    if let Err(e) = cmd.spawn() {
+    if let Err(e) = ttyl_setup::windowless(&mut cmd).spawn() {
         eprintln!("ttyl: couldn't start {}: {e}", bin.display());
         return;
     }
