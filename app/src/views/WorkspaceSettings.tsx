@@ -55,8 +55,8 @@ export function WorkspaceSettings({
   bridge: Bridge
   workspace: number
   setWorkspace(n: number): void
-  /** "Schedule…" from a mate's menu: the routine form for that mate. */
-  schedule?: { mate: string; at: number } | null
+  /** "New routine…" from a mate's or the workspace's menu: the routine form, for `mate` if set. */
+  schedule?: { mate?: string; at: number } | null
 }) {
   const [list, setList] = useState<WorkspaceView[]>([])
   const [mates, setMates] = useState<MateView[]>([])

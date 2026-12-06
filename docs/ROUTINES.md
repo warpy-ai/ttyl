@@ -64,7 +64,8 @@ Each routine with no workspace moves to the workspace of the lowest-numbered ope
 ## Interface
 
 - **Workspace settings → Routines.** The main home for routines. The form fills in the workspace, and the mate field suggests that workspace's mates.
-- **Mate menu → Schedule….** Opens the same form with the mate and workspace filled in.
+- **Mate menu → New routine….** Opens the same form with the mate and workspace fixed. Mod+K has the same row, **New routine for** the mate.
+- **Workspace menu → New routine….** Opens the same form for that workspace; the mate field suggests its mates.
 - **Mate marker.** A small clock on a mate with enabled routines. Hovering it shows the next run.
 - **Settings → Routines.** An overview grouped by workspace. Rows can still be edited, paused and run.
 
@@ -79,4 +80,4 @@ Each routine with no workspace moves to the workspace of the lowest-numbered ope
 Two pull requests, each on `main`:
 
 1. **Backend.** Required workspace, the scoped lookup, `PatchRoutine.workspace`, the `?workspace=` filter and the migration. Tests cover two workspaces with a same-named mate, a routine whose mate was archived, and the migration of unscoped rows.
-2. **Interface.** The workspace section, Schedule…, the overview grouping and the mate marker.
+2. **Interface.** The workspace section, New routine…, the overview grouping and the mate marker.

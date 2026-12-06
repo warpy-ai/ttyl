@@ -901,6 +901,7 @@ button { font: inherit; color: inherit; }
 .manage textarea { resize: vertical; min-height: 72px; }
 .routine-form .at { display: flex; align-items: center; gap: 2px; }
 .routine-form .at input { flex: 1; }
+.routine-form .at input[readonly] { background: transparent; box-shadow: none; padding-left: 0; }
 .routine-form .gh-events { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin-top: 4px; }
 .routine-form .gh-events label.check { flex-direction: row; align-items: center; gap: 6px; }
 .routine-form .gh-events label.check > span { font-weight: 400; color: var(--text); font-size: 13px; }

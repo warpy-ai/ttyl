@@ -272,7 +272,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
     if (what === 'rename') setRenaming(c.id)
     if (what === 'role') void bridge.askRole(c.id)
     if (what === 'minimize') bridge.hideBox(c.id)
-    if (what === 'schedule' && c.name) void bridge.showManage('workspaces', c.workspace ?? 1, c.name)
+    if (what === 'schedule' && c.name) void bridge.showManage('workspaces', c.workspace ?? 1, { mate: c.name })
     if (what.startsWith('move:')) {
       // "New workspace": ttyld picks its number.
       const n = what === 'move:new' ? await bridge.api<WorkspaceUpdate>('POST', '/v1/workspaces', {}).then((u) => u.workspace.n, () => null) : Number(what.slice(5))
@@ -515,6 +515,9 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
             {t('Open project')}
             {numMenu.n === active && <kbd className="key">{hint('project-view')}</kbd>}
           </button>
+          <button role="menuitem" onClick={() => (setNumMenu(null), void bridge.showManage('workspaces', numMenu.n, {}))}>
+            {t('New routine…')}
+          </button>
           <button role="menuitem" onClick={() => (setNumMenu(null), void bridge.showManage('workspaces', numMenu.n))}>
             {t('Settings…')}
           </button>
@@ -603,7 +606,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                 disabled={!menu.c.name}
                 title={menu.c.name ? t('A prompt it gets on a schedule or on GitHub events') : t('Name it first: routines find their mate by name')}
               >
-                {t('Schedule…')}
+                {t('New routine…')}
               </button>
               <button onClick={() => act('minimize', menu.c)}>{t('Minimize')}</button>
               <hr />

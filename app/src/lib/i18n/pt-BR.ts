@@ -60,9 +60,11 @@ const ptBR: Record<string, string> = {
   "A routine sends a prompt to a mate in this workspace on a schedule, and starts the mate if it isn't open.": 'Uma rotina manda um prompt para um parça deste workspace num horário, e abre o parça se ele não estiver aberto.',
   // components/RoutineMark.tsx
   'Routines: {list}': 'Rotinas: {list}',
-  // views/Box.tsx, views/Workspaces.tsx: the mate menu
-  'Schedule…': 'Agendar…',
+  // views/Box.tsx, views/Workspaces.tsx, lib/palette.ts: a mate's or a workspace's menu
+  'New routine…': 'Nova rotina…',
+  'New routine for {name}…': 'Nova rotina para {name}…',
   'A prompt it gets on a schedule or on GitHub events': 'Um prompt que ele recebe num horário ou em eventos do GitHub',
+  'a prompt it gets on a schedule or on GitHub events': 'um prompt que ele recebe num horário ou em eventos do GitHub',
   'Name it first: routines find their mate by name': 'Dê um nome antes: rotinas acham o parça pelo nome',
   'When': 'Quando',
   'Day': 'Dia',
