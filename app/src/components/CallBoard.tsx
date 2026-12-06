@@ -22,6 +22,10 @@ type Edits = Record<string, CallMark | null>
 
 /** An arrow shorter than this (in board fractions) was a click, not a drag. */
 const MIN_ARROW = 0.01
+/** A drawing's most points, as ttyld takes them (core/call.rs). */
+const MAX_POINTS = 4000
+/** A pointer move shorter than this (in board fractions) adds no point to a drawing. */
+const MIN_STEP = 0.002
 
 let nextId = 0
 const newId = () => `m${Date.now().toString(36)}${(nextId++).toString(36)}`
@@ -39,7 +43,10 @@ interface Props {
 }
 
 export function CallBoard({ bridge, workspace, marks, pointers, mates, onRoom }: Props) {
-  const [edits, setEdits] = useState<Edits>({})
+  const [edits, setEditsState] = useState<Edits>({})
+  // The edits as of the last pointer event, which a drag's end reads before React renders them.
+  const latest = useRef<Edits>({})
+  const setEdits = (f: (e: Edits) => Edits) => setEditsState((latest.current = f(latest.current)))
   const [tool, setTool] = useState<Tool>('select')
   const [picked, setPicked] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
@@ -53,7 +60,12 @@ export function CallBoard({ bridge, workspace, marks, pointers, mates, onRoom }:
     return out
   }, [marks, edits])
   const find = (id: string) => shown.find((m) => m.id === id)
-  const edit = (id: string, f: (m: CallMark) => CallMark) => setEdits((e) => ({ ...e, [id]: f((e[id] ?? find(id))!) }))
+  /** Changes a mark you are editing; one you removed, or a mate took away, stays gone. */
+  const edit = (id: string, f: (m: CallMark) => CallMark) =>
+    setEdits((e) => {
+      const m = e[id] === null ? undefined : (e[id] ?? find(id))
+      return m ? { ...e, [id]: f(m) } : e
+    })
 
   /** Sends a mark (or its removal) to ttyld; the edit goes once ttyld answers with it. */
   const commit = (id: string, m: CallMark | null) => {
@@ -79,6 +91,7 @@ export function CallBoard({ bridge, workspace, marks, pointers, mates, onRoom }:
 
   const at = (e: React.PointerEvent): CallPt => {
     const r = board.current!.getBoundingClientRect()
+    if (!(r.width > 0 && r.height > 0)) return { x: 0, y: 0 }
     return { x: clamp((e.clientX - r.left) / r.width), y: clamp((e.clientY - r.top) / r.height) }
   }
 
@@ -105,7 +118,10 @@ export function CallBoard({ bridge, workspace, marks, pointers, mates, onRoom }:
     const p = at(e)
     edit(d.id, (m) => {
       if (d.kind === 'move' && m.kind === 'note') return { ...m, at: { x: clamp(p.x - d.dx), y: clamp(p.y - d.dy) } }
-      if (m.kind === 'stroke') return { ...m, points: [...m.points, p] }
+      if (m.kind === 'stroke') {
+        const last = m.points[m.points.length - 1]!
+        return m.points.length >= MAX_POINTS || Math.hypot(p.x - last.x, p.y - last.y) < MIN_STEP ? m : { ...m, points: [...m.points, p] }
+      }
       if (m.kind === 'arrow') return { ...m, to: p }
       return m
     })
@@ -115,7 +131,7 @@ export function CallBoard({ bridge, workspace, marks, pointers, mates, onRoom }:
     const d = drag.current
     drag.current = null
     if (!d) return
-    const m = edits[d.id]
+    const m = latest.current[d.id]
     if (!m) return
     if (m.kind === 'arrow' && Math.hypot(m.to.x - m.from.x, m.to.y - m.from.y) < MIN_ARROW) {
       setEdits(({ [d.id]: _, ...rest }) => rest)
