@@ -673,7 +673,8 @@ async fn rating_a_reply_notifies_no_one() {
         speak: None,
     };
     f.core.send(to(&[&a.id], "deploy it")).unwrap();
-    f.core.channel_frame(&a.id, conn, reply_frame(1, "Deployed."));
+    f.core
+        .channel_frame(&a.id, conn, reply_frame(1, "Deployed."));
     let reply = f
         .core
         .messages(&a.id, None, 50)
@@ -704,7 +705,8 @@ async fn rating_a_reply_notifies_no_one() {
 
     // A new reply still notifies, so the watcher was listening.
     f.core.send(to(&[&a.id], "and the docs")).unwrap();
-    f.core.channel_frame(&a.id, conn, reply_frame(2, "Docs too."));
+    f.core
+        .channel_frame(&a.id, conn, reply_frame(2, "Docs too."));
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     let got = alerts(&mut stream);
     assert_eq!(got.len(), 1, "{got:?}");

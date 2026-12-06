@@ -1538,7 +1538,11 @@ async fn main() -> anyhow::Result<()> {
                     StreamEvent::MessageDeleted { mate_id, id } => {
                         println!("{mate_id} dropped queued {id}")
                     }
-                    StreamEvent::MessageRated { mate_id, id, rating } => match rating {
+                    StreamEvent::MessageRated {
+                        mate_id,
+                        id,
+                        rating,
+                    } => match rating {
                         Some(r) => println!("{mate_id} reply {id} rated {r:?}"),
                         None => println!("{mate_id} reply {id} unrated"),
                     },
