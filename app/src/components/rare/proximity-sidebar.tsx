@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Swami Malode. MIT + Commons Clause License Condition v1.0 + Attribution.
 // The copyright notice and credit must stay; see app/THIRD_PARTY.md.
 // Changed for ttyl: controlled mode (activeId, onSelect) with a label beside each dash, for the panel's tabs,
-// and dashScale for a narrow rail in a chat box.
+// an icon in place of the dash when a section has one, and dashScale for a narrow rail in a chat box.
 
 
 import React, {
@@ -31,6 +31,8 @@ export type ProximitySection = {
   label: string
   kind?: SectionKind
   level?: SectionLevel
+  /** ttyl: drawn in place of the dash, with labels. */
+  icon?: React.ReactNode
 }
 
 type DashPreset = {
@@ -179,6 +181,8 @@ const Dash = ({
 
   // ttyl: the label brightens with the same proximity that grows the dash
   const labelOpacity = useTransform(scaleX, [preset.base / MAX_DASH_WIDTH, activeWidth / MAX_DASH_WIDTH], [0.55, 1])
+  const icon = labels && section.icon
+  const tone = active ? "text-[var(--text)]" : "text-[var(--text-dim)]"
 
   return (
     <button
@@ -190,28 +194,38 @@ const Dash = ({
       aria-label={labels ? undefined : t('Go to {name}', { name: section.label })}
       title={labels ? undefined : section.label}
       data-active={active || undefined}
-      className={`group flex items-center border-0 bg-transparent p-0 outline-none ${
-        labels ? "h-7 w-full gap-3 cursor-pointer" : dashScale < 1 ? "h-[7px] cursor-pointer" : "h-px"
+      className={`group flex items-center border-0 outline-none ${
+        icon
+          ? `h-[34px] w-full gap-[10px] rounded-[10px] px-[10px] py-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
+              active ? "bg-[var(--fill)]" : "bg-transparent hover:bg-[var(--fill-soft)]"
+            }`
+          : `bg-transparent p-0 ${labels ? "h-7 w-full gap-3 cursor-pointer" : dashScale < 1 ? "h-[7px] cursor-pointer" : "h-px"}`
       } ${side === "right" ? "flex-row-reverse" : ""}`}
       style={labels ? undefined : { width: MAX_DASH_WIDTH * dashScale }}
       onClick={() => onSelect(section.id)}
     >
-      <span className={labels ? "flex w-[44px] shrink-0" : "contents"} style={labels ? { justifyContent: side === "left" ? "flex-start" : "flex-end" } : undefined}>
-        <motion.span
-          className={`block transition-colors duration-150 ease-out group-focus-visible:ring-2 group-focus-visible:ring-[var(--ring)] group-focus-visible:ring-offset-2 ${
-            active && labels ? "bg-[var(--text)]" : preset.className
-          }`}
-          style={{
-            height: labels && active ? 2 : preset.thickness,
-            scaleX: labels && active ? activeWidth / MAX_DASH_WIDTH : scaleX,
-            transformOrigin: side === "left" ? "left center" : "right center",
-            width: labels ? 44 : MAX_DASH_WIDTH * dashScale,
-          }}
-        />
-      </span>
+      {icon ? (
+        <motion.span className={`flex shrink-0 ${tone}`} style={{ opacity: active ? 1 : labelOpacity }}>
+          {icon}
+        </motion.span>
+      ) : (
+        <span className={labels ? "flex w-[44px] shrink-0" : "contents"} style={labels ? { justifyContent: side === "left" ? "flex-start" : "flex-end" } : undefined}>
+          <motion.span
+            className={`block transition-colors duration-150 ease-out group-focus-visible:ring-2 group-focus-visible:ring-[var(--ring)] group-focus-visible:ring-offset-2 ${
+              active && labels ? "bg-[var(--text)]" : preset.className
+            }`}
+            style={{
+              height: labels && active ? 2 : preset.thickness,
+              scaleX: labels && active ? activeWidth / MAX_DASH_WIDTH : scaleX,
+              transformOrigin: side === "left" ? "left center" : "right center",
+              width: labels ? 44 : MAX_DASH_WIDTH * dashScale,
+            }}
+          />
+        </span>
+      )}
       {labels && (
         <motion.span
-          className={`truncate text-[13px] font-semibold ${active ? "text-[var(--text)]" : "text-[var(--text-dim)]"}`}
+          className={`truncate text-[13px] font-semibold ${tone}`}
           style={{ opacity: active ? 1 : labelOpacity }}
         >
           {section.label}

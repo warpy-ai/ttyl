@@ -14,6 +14,8 @@ const ptBR: Record<string, string> = {
   'About': 'Sobre',
   'Artifacts': 'Artefatos',
   'Settings': 'Ajustes',
+  'Running': 'Rodando',
+  'Not running': 'Parado',
   // views/Artifacts.tsx
   'Search artifacts': 'Buscar artefatos',
   'Search artifacts by title': 'Buscar artefatos pelo título',
