@@ -188,6 +188,11 @@ export function General({ bridge }: { bridge: Bridge }) {
           </Row>
         </Card>
       </Section>
+      <Section title={t('Privacy')}>
+        <Card>
+          <Row title={t('ttyl sends no usage data')} hint={t('No analytics and no crash reports, so there is nothing to turn off.')} />
+        </Card>
+      </Section>
     </Page>
   )
 }

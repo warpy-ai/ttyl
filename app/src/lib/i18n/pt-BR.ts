@@ -1825,6 +1825,9 @@ const ptBR: Record<string, string> = {
   'Enter': 'Enter',
   '{mod} Enter': '{mod} Enter',
   'Enter makes a new line. {key} sends to the background.': 'Enter quebra a linha. {key} envia em segundo plano.',
+  'Privacy': 'Privacidade',
+  'ttyl sends no usage data': 'O ttyl não envia dados de uso',
+  'No analytics and no crash reports, so there is nothing to turn off.': 'Sem análises e sem relatórios de falha, então não há nada para desligar.',
 }
 
 export default ptBR
