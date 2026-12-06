@@ -2553,7 +2553,7 @@ body { background: var(--window-bg); }
 .box-views { flex: none; display: flex; color: var(--text-dim); }
 .box-views .icon-btn.on, .box-views .header-menu > .icon-btn.on { background: var(--p-active); color: var(--text); }
 .box-views .side-btn.on { background: var(--p-ring); }
-.box.pane:not(:hover) .box-header .box-more { display: none; }
+.box.pane:not(:hover):not(:focus-within) .box-header .box-more:not(:has(> .menu)) { display: none; }
 .box.pane .box-header .box-key { margin-left: 0; padding: 2px 6px; border-radius: 6px; background: var(--p-raised); font: 400 11px/16px var(--mono); color: var(--text-dim); }
 .box.pane .messages { padding: 4px var(--pane-x) 16px; }
 /* The view menu: Chat, Terminal and nvim, each with the command that picks it. */
