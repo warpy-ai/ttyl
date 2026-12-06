@@ -1,0 +1,275 @@
+{
+  "codex": {
+    "source": "recorded from codex app-server 0.171.0-alpha.13.2 on 2026-12-06 (results cut to five, snippets dropped); openPage is the shape of an item in the same Codex thread history",
+    "notifications": [
+      {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "type": "webSearch",
+            "id": "exec-d2b65a38-d9b7-4b4e-9c79-f783fa51534f",
+            "query": "",
+            "action": null,
+            "results": null,
+            "startedAtMs": 1796550280135,
+            "completedAtMs": null
+          },
+          "threadId": "01a24abd-a19d-7b11-9149-52010ab018dd",
+          "turnId": "01a24abd-ac12-7dd1-a664-b73a1dc548e9",
+          "startedAtMs": 1796550280135
+        }
+      },
+      {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "type": "webSearch",
+            "id": "exec-d2b65a38-d9b7-4b4e-9c79-f783fa51534f",
+            "query": "Bun 1.3 release notes",
+            "action": {
+              "type": "search",
+              "query": "Bun 1.3 release notes",
+              "queries": null
+            },
+            "results": [
+              {
+                "type": "text_result",
+                "domain": "bun.com",
+                "ref_id": "turn0search0",
+                "title": "Blog | Bun",
+                "url": "https://bun.com/blog"
+              },
+              {
+                "type": "text_result",
+                "domain": "bun.com",
+                "ref_id": "turn0search1",
+                "title": "Bun 1.3 | Bun Blog",
+                "url": "https://bun.com/blog/bun-v1.3"
+              },
+              {
+                "type": "text_result",
+                "domain": "bun.sh",
+                "ref_id": "turn0search2",
+                "title": "Bun 1.3 | Bun Blog",
+                "url": "https://bun.sh/blog/bun-v1.3"
+              },
+              {
+                "type": "text_result",
+                "domain": "bun.sh",
+                "ref_id": "turn0search3",
+                "title": "Bun v1.4.1 | Bun Blog",
+                "url": "https://bun.sh/blog/release-notes/bun-v1.4.1"
+              },
+              {
+                "type": "text_result",
+                "domain": "bun.com",
+                "ref_id": "turn0search4",
+                "title": "Bun v1.3.13 | Bun Blog",
+                "url": "https://bun.com/blog/bun-v1.3.13"
+              }
+            ],
+            "startedAtMs": 1796550280135,
+            "completedAtMs": 1796550281851
+          },
+          "threadId": "01a24abd-a19d-7b11-9149-52010ab018dd",
+          "turnId": "01a24abd-ac12-7dd1-a664-b73a1dc548e9",
+          "contentTokenCount": null,
+          "completedAtMs": 1796550281851
+        }
+      }
+    ],
+    "openPage": {
+      "type": "webSearch",
+      "id": "exec-open",
+      "query": "https://bun.com/blog/bun-v1.3",
+      "action": {
+        "type": "openPage",
+        "url": "https://bun.com/blog/bun-v1.3"
+      },
+      "results": [
+        {
+          "type": "text_result",
+          "ref_id": "turn1view0",
+          "snippet": "Total lines: 1",
+          "title": "Bun 1.3 | Bun Blog"
+        }
+      ]
+    }
+  },
+  "antigravity": {
+    "source": "recorded from agy acp 1.5.20 on 2026-12-06: the result carries no sources",
+    "updates": [
+      {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_14948933551916179987",
+        "name": "search_web",
+        "args": {
+          "query": "Bun 1.3 release notes"
+        },
+        "status": "in_progress",
+        "kind": "search",
+        "title": "\"Bun 1.3 release notes\" on Web",
+        "rawInput": {
+          "query": "Bun 1.3 release notes"
+        }
+      },
+      {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_14948933551916179987",
+        "name": "search_web",
+        "args": {
+          "query": "Bun 1.3 release notes"
+        },
+        "status": "completed",
+        "kind": "search",
+        "title": "\"Bun 1.3 release notes\" on Web",
+        "rawInput": {
+          "query": "Bun 1.3 release notes"
+        }
+      }
+    ]
+  },
+  "gemini": {
+    "source": "built from gemini-cli 0.71.1 (bundle: Session.runTool, WebSearchToolInvocation.getDescription, GrepTool kind); a live run got HTTP 429 on 2026-12-06. The result carries no sources",
+    "updates": [
+      {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "google_web_search-1796550000000-1",
+        "status": "in_progress",
+        "title": "Searching the web for: \"Bun 1.3 release notes\"",
+        "content": [],
+        "locations": [],
+        "kind": "search"
+      },
+      {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "google_web_search-1796550000000-1",
+        "status": "completed",
+        "title": "Searching the web for: \"Bun 1.3 release notes\"",
+        "content": [
+          {
+            "type": "content",
+            "content": {
+              "type": "text",
+              "text": "Search results for \"Bun 1.3 release notes\" returned."
+            }
+          }
+        ],
+        "locations": [],
+        "kind": "search"
+      }
+    ],
+    "grep": {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "grep_search-1796550000000-2",
+      "status": "in_progress",
+      "title": "'Web search' within ./",
+      "content": [],
+      "locations": [],
+      "kind": "search"
+    }
+  },
+  "cursor": {
+    "source": "built from cursor-agent 2026.11.22-e9042b2 (bundle: sendToolCall, summarizeToolCall, extractToolCallInput, getToolKind); a live run got \"Upgrade your plan to continue\" on 2026-12-06. The result carries only a count",
+    "updates": [
+      {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "tool_web_1",
+        "title": "Web Search: \"Bun 1.3 release notes\"",
+        "kind": "search",
+        "status": "pending",
+        "rawInput": {
+          "searchTerm": "Bun 1.3 release notes"
+        }
+      },
+      {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "tool_web_1",
+        "status": "completed",
+        "title": "Web Search: \"Bun 1.3 release notes\"",
+        "rawInput": {
+          "searchTerm": "Bun 1.3 release notes"
+        },
+        "rawOutput": {
+          "referenceCount": 8
+        }
+      }
+    ],
+    "semanticSearch": {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "tool_sem_1",
+      "title": "Search: \"where is the web search block\"",
+      "kind": "search",
+      "status": "pending",
+      "rawInput": {
+        "query": "where is the web search block"
+      }
+    }
+  },
+  "opencode": {
+    "source": "built from opencode 1.1.32 (ACP message.part.updated handler, toToolKind, WebSearchTool); its key has expired. The output is Exa's answer to OpenCode's own request, recorded on 2026-12-06 and cut to three results",
+    "updates": [
+      {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_ws1",
+        "title": "websearch",
+        "kind": "other",
+        "status": "pending",
+        "locations": [],
+        "rawInput": {}
+      },
+      {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_ws1",
+        "status": "in_progress",
+        "kind": "other",
+        "title": "websearch",
+        "locations": [],
+        "rawInput": {
+          "query": "Bun 1.3 release notes",
+          "numResults": 8
+        }
+      },
+      {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_ws1",
+        "status": "completed",
+        "kind": "other",
+        "content": [
+          {
+            "type": "content",
+            "content": {
+              "type": "text",
+              "text": "Title: Bun 1.3 | Bun Blog\nURL: https://bun.com/blog/bun-v1.3\nPublished: 2025-10-10T20:00:00.000Z\nAuthor: Jarred Sumner, Lydia Hallie, Ciro Spaciari, Dylan Conway, Aidan Bloore\nHighlights:\n...\n\n---\n\nTitle: Bun v1.3\nURL: https://github.com/oven-sh/bun/releases/tag/bun-v1.3.0\nPublished: N/A\nAuthor: N/A\nHighlights:\n...\n\n---\n\nTitle: WhatChanged\nURL: https://whatchanged.sh/library/bun/bun-v1.3.0\nPublished: N/A\nAuthor: N/A\nHighlights:\n..."
+            }
+          }
+        ],
+        "title": "Web search: Bun 1.3 release notes",
+        "rawInput": {
+          "query": "Bun 1.3 release notes",
+          "numResults": 8
+        },
+        "rawOutput": {
+          "output": "Title: Bun 1.3 | Bun Blog\nURL: https://bun.com/blog/bun-v1.3\nPublished: 2025-10-10T20:00:00.000Z\nAuthor: Jarred Sumner, Lydia Hallie, Ciro Spaciari, Dylan Conway, Aidan Bloore\nHighlights:\n...\n\n---\n\nTitle: Bun v1.3\nURL: https://github.com/oven-sh/bun/releases/tag/bun-v1.3.0\nPublished: N/A\nAuthor: N/A\nHighlights:\n...\n\n---\n\nTitle: WhatChanged\nURL: https://whatchanged.sh/library/bun/bun-v1.3.0\nPublished: N/A\nAuthor: N/A\nHighlights:\n...",
+          "metadata": {}
+        }
+      }
+    ],
+    "grep": {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "call_g1",
+      "status": "in_progress",
+      "kind": "search",
+      "title": "grep",
+      "locations": [
+        {
+          "path": "/w"
+        }
+      ],
+      "rawInput": {
+        "pattern": "websearch",
+        "path": "/w"
+      }
+    }
+  }
+}

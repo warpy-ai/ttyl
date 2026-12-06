@@ -1,8 +1,8 @@
 // A turn's steps as the box shows them: the mate's words stay in the
 // open, and each run of tool calls between them folds into one group with
 // a summary in plain words ("Ran 6 commands", "Read 4 files, edited 2
-// files"). Every rule reads only the entry lines, so it works the same for
-// Claude, Codex and ACP.
+// files"). Every rule reads the entry lines, or a step's kind when its
+// agent names one (ACP), so it works the same for Claude, Codex and ACP.
 
 import type { SubagentEntry } from './types.ts'
 import { t, tn } from './i18n/index.ts'
@@ -36,23 +36,25 @@ export function splitTool(text: string): [string, string] {
   return i < 0 ? [text, ''] : [text.slice(0, i), text.slice(i + 1)]
 }
 
-type Kind = 'run' | 'read' | 'edit' | 'search' | 'fetch' | 'agent' | 'step'
+export type Kind = 'run' | 'read' | 'edit' | 'search' | 'fetch' | 'agent' | 'step'
 
 /**
  * A line's first word, lowercased, to its kind. Claude's names, Codex's
- * (`codexStepLine`: Bash, Edit, WebSearch, Subagent) and ACP's titles
- * (`acpToolLine`: "ran …" for a command, otherwise the agent's own title).
+ * (`codexStepLine`: Bash, Edit, WebSearch, Subagent) and ACP's titles, for
+ * a step that came without its kind (`acpToolLine`: "ran …" for a command,
+ * otherwise the agent's own title).
  */
 const KIND_OF: Record<string, Kind> = {
   bash: 'run', ran: 'run', shell: 'run',
   read: 'read', read_file: 'read',
   edit: 'edit', write: 'edit', multiedit: 'edit', notebookedit: 'edit', write_file: 'edit', replace: 'edit',
-  grep: 'search', glob: 'search', search: 'search', websearch: 'search',
-  webfetch: 'fetch', fetch: 'fetch',
+  grep: 'search', glob: 'search', search: 'search', websearch: 'search', web_search: 'search', google_web_search: 'search',
+  webfetch: 'fetch', fetch: 'fetch', web_fetch: 'fetch',
   subagent: 'agent', agent: 'agent', task: 'agent',
 }
 
-function kindOf(e: SubagentEntry): Kind {
+export function kindOf(e: SubagentEntry): Kind {
+  if (e.tool_kind && e.tool_kind !== 'unknown') return e.tool_kind
   return KIND_OF[splitTool(e.text)[0].toLowerCase()] ?? 'step'
 }
 

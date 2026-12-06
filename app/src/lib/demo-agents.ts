@@ -23,10 +23,10 @@ export const DEMO_AGENTS: AgentView[] = [
     effort: true,
     models: [
       { id: null, label: 'Default', hint: "the profile's model" },
-      { id: 'opus', label: 'Opus 5.5', hint: 'Best for everyday, complex tasks' },
-      { id: 'fable', label: 'Fable 5.2', hint: 'Most capable for your hardest and longest-running tasks' },
-      { id: 'sonnet', label: 'Sonnet 5.5', hint: 'Efficient for routine tasks' },
-      { id: 'haiku', label: 'Haiku 5.5', hint: 'Fastest for quick answers' },
+      { id: 'opus', label: 'Opus 5.5', hint: 'Best for everyday, complex tasks', speed: 3, intelligence: 4 },
+      { id: 'fable', label: 'Fable 5.2', hint: 'Most capable for your hardest and longest-running tasks', speed: 2, intelligence: 5 },
+      { id: 'sonnet', label: 'Sonnet 5.5', hint: 'Efficient for routine tasks', speed: 4, intelligence: 3 },
+      { id: 'haiku', label: 'Haiku 5.5', hint: 'Fastest for quick answers', speed: 5, intelligence: 2 },
     ],
   },
   {
@@ -37,8 +37,8 @@ export const DEMO_AGENTS: AgentView[] = [
     effort: true,
     models: [
       { id: 'codex', label: 'Codex', hint: 'its default model' },
-      { id: 'codex/gpt-5.5', label: 'GPT-5.5', hint: 'Latest frontier agentic coding model' },
-      { id: 'codex/gpt-5.5-codex-mini', label: 'GPT-5.5 Codex Mini', hint: 'Cheaper, faster, less capable' },
+      { id: 'codex/gpt-5.5', label: 'GPT-5.5', hint: 'Latest frontier agentic coding model', speed: 3, intelligence: 4 },
+      { id: 'codex/gpt-5.5-codex-mini', label: 'GPT-5.5 Codex Mini', hint: 'Cheaper, faster, less capable', speed: 5, intelligence: 2 },
     ],
   },
   { ...other('antigravity', 'Antigravity', 'Google', 'Antigravity') },

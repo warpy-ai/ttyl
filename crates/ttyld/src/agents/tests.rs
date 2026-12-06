@@ -113,6 +113,74 @@ fn what_an_agent_says_becomes_mate_models() {
 }
 
 #[test]
+fn every_rated_model_is_a_mate_model_rated_one_to_five() {
+    for (i, &(id, speed, intelligence)) in METERS.iter().enumerate() {
+        assert!(check_model(id).is_ok(), "{id}");
+        assert!((1..=5).contains(&speed), "{id} speed {speed}");
+        assert!(
+            (1..=5).contains(&intelligence),
+            "{id} intelligence {intelligence}"
+        );
+        assert!(METERS[..i].iter().all(|m| m.0 != id), "{id} twice");
+    }
+}
+
+#[test]
+fn the_models_ttyl_knows_carry_meters_wherever_they_come_from() {
+    let said = |ids: &[&str]| -> Vec<Offer> {
+        ids.iter()
+            .map(|id| Offer {
+                id: (*id).into(),
+                label: (*id).into(),
+                hint: String::new(),
+            })
+            .collect()
+    };
+    let meters = |a: &str, s: &[&str]| -> Vec<(Option<String>, Option<u8>, Option<u8>)> {
+        offered(by_id(a).unwrap(), &said(s))
+            .into_iter()
+            .map(|m| (m.id, m.speed, m.intelligence))
+            .collect()
+    };
+    let rated = |id: &str, s, i| (Some(id.to_owned()), Some(s), Some(i));
+    let bare = |id: Option<&str>| (id.map(str::to_owned), None, None);
+    // The table, when Claude said nothing: the profile's model is unknown.
+    assert_eq!(
+        meters("claude", &[]),
+        [
+            bare(None),
+            rated("opus", 3, 4),
+            rated("sonnet", 4, 3),
+            rated("haiku", 5, 2)
+        ]
+    );
+    // What Claude said: its aliases are known, a pinned model isn't.
+    assert_eq!(
+        meters("claude", &["default", "fable", "claude-opus-4-8"]),
+        [
+            bare(None),
+            rated("fable", 2, 5),
+            bare(Some("claude-opus-4-8"))
+        ]
+    );
+    // Codex's default is whatever it is set to; the models it names are known.
+    assert_eq!(
+        meters("codex", &["gpt-5.5", "gpt-5.5-codex-mini", "gpt-x"]),
+        [
+            bare(Some("codex")),
+            rated("codex/gpt-5.5", 3, 4),
+            rated("codex/gpt-5.5-codex-mini", 5, 2),
+            bare(Some("codex/gpt-x"))
+        ]
+    );
+    // An ACP agent's models show none, even one named like a known model.
+    assert_eq!(
+        meters("cursor", &["opus"]),
+        [bare(Some("cursor")), bare(Some("cursor/opus"))]
+    );
+}
+
+#[test]
 fn reads_each_agents_answer() {
     let tabbed = "gemini-4-neon-high\tGemini 4 Neon (High)\nnot a model\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\n";
     let t = parse(Format::Tabbed, tabbed);

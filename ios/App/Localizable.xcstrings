@@ -1091,6 +1091,16 @@
         }
       }
     },
+    "Jump to latest": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ir para as mais recentes"
+          }
+        }
+      }
+    },
     "Keep editing": {
       "localizations": {
         "pt-BR": {

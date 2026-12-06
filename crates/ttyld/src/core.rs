@@ -2576,10 +2576,13 @@ impl Core {
                     entries,
                     updates,
                     draft,
+                    plan,
                     done,
                 } => (
                     req,
-                    self.on_activity(&mut inner, mate_id, turn, entries, updates, draft, done),
+                    self.on_activity(
+                        &mut inner, mate_id, turn, entries, updates, draft, plan, done,
+                    ),
                 ),
                 ChannelFrame::SuggestName { req, name } => {
                     (req, self.on_suggest_name(&mut inner, mate_id, name))

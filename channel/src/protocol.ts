@@ -220,9 +220,9 @@ export type Request =
    * The running turn, live (src/activity.ts): `turn` is the owner message it
    * answers. The first frame of a turn has neither entries nor draft; then
    * `entries` add steps, `updates` change earlier ones by id, `draft` replaces the text being written
-   * (null clears it), and `done` ends the turn.
+   * (null clears it), `plan` replaces the turn's plan, and `done` ends the turn.
    */
-  | { type: 'activity'; turn: string; entries?: SubagentEntry[]; updates?: StepUpdate[]; draft?: ActivityDraft | null; done?: boolean }
+  | { type: 'activity'; turn: string; entries?: SubagentEntry[]; updates?: StepUpdate[]; draft?: ActivityDraft | null; plan?: PlanItem[]; done?: boolean }
   /**
    * What a running step (a tool call, by its id) printed since the last
    * frame. ttyld keeps a tail per step for whoever opens it; it never goes on
@@ -282,7 +282,12 @@ export interface SubagentEntry {
   exit_code?: number
   /** Unix milliseconds, once the step finished. */
   ended_at?: number
+  /** What a tool step does, when its agent says so. Without it the app reads the kind off `text`. */
+  tool_kind?: ToolKind
 }
+
+/** What a tool step does, in ttyl's words. */
+export type ToolKind = 'run' | 'read' | 'edit' | 'search' | 'fetch'
 
 /** Where a tool step stands. */
 export type StepStatus = 'running' | 'done' | 'failed'
@@ -294,6 +299,14 @@ export interface StepUpdate {
   exit_code?: number
   ended_at?: number
 }
+
+/** One item of the plan an agent keeps for its turn: a Claude todo, a Codex plan step, an ACP plan entry. */
+export interface PlanItem {
+  text: string
+  state: PlanState
+}
+
+export type PlanState = 'todo' | 'running' | 'done'
 
 /** The text or thinking a mate is writing right now, as it streams. */
 export interface ActivityDraft {

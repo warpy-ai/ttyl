@@ -6,6 +6,7 @@
 // (lib/refs.ts). Without `refs`, links stay plain text. The text is GitHub-flavoured markdown parsed by
 // lib/markdown.ts (or GitHub's own HTML) and walked into React through an allowlist, in place of the
 // original line parser, so tables, task lists, alerts, nested lists and the HTML GitHub allows all render.
+// The rating buttons show only with `onFeedback`, as retry does with `onRetry`.
 
 
 import {
@@ -28,6 +29,7 @@ import { cn } from './utils.ts'
 import { refSegments, urlLabel, type Refs, type RefTarget } from '../../lib/refs.ts'
 import { alertOf, BLOCKISH, DROP, imageAllowed, KEEP, parseHtml, preLanguage, safeHref, streamBlocks, takeAlert, toHtml, type AlertKind } from '../../lib/markdown.ts'
 import { modDown } from '../../lib/keys.ts'
+import { t } from '../../lib/i18n/index.ts'
 
 export type StreamingResponseStatus = 'streaming' | 'done' | 'stopped'
 export type StreamingResponseFeedback = 'up' | 'down' | null
@@ -579,7 +581,7 @@ function CodeBlock({ lang, text, children }: { lang: string; text: string; child
         <div className="overflow-hidden rounded-2xl border border-black/[0.06] bg-black/[0.03] dark:border-white/[0.08] dark:bg-white/[0.04]">
             <div className="flex h-9 items-center justify-between pr-1.5 pl-4 text-[12px] text-black/45 dark:text-white/45">
                 <span className="font-mono">{lang || 'code'}</span>
-                <IconButton label={copied ? 'Copied' : 'Copy code'} onClick={copy} className="size-7">
+                <IconButton label={copied ? t('Copied') : t('Copy code')} onClick={copy} className="size-7">
                     <SwapIcon on={copied} off={<Copy className="size-3.5" />} onIcon={<Check className="size-3.5" />} />
                 </IconButton>
             </div>
@@ -815,7 +817,7 @@ function StreamingResponse({
                         className="-ml-2 mt-2 flex items-center text-black/45 dark:text-white/45"
                     >
                         <motion.span variants={itemVariants}>
-                            <IconButton label={copied ? 'Copied' : 'Copy'} onClick={copy}>
+                            <IconButton label={copied ? t('Copied') : t('Copy')} onClick={copy}>
                                 <SwapIcon on={copied} off={<Copy className="size-4" />} onIcon={<Check className="size-4" />} />
                             </IconButton>
                         </motion.span>
@@ -840,7 +842,7 @@ function StreamingResponse({
                                 </IconButton>
                             </motion.span>
                         )}
-                        {(['up', 'down'] as const).map((value) => {
+                        {onFeedback && (['up', 'down'] as const).map((value) => {
                             const active = feedback === value
                             const Icon = value === 'up' ? ThumbsUp : ThumbsDown
                             return (

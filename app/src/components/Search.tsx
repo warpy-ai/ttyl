@@ -4,6 +4,7 @@
 
 import { useState } from 'react'
 import { OpenSourceContext, WebSearch, type WebSource } from './rare/web-search.tsx'
+import { t } from '../lib/i18n/index.ts'
 import type { SearchView } from '../lib/types.ts'
 
 /** Only http(s) links are offered, and never more than twelve. */
@@ -12,6 +13,14 @@ export function toSources(search: SearchView): WebSource[] {
     .filter((s) => /^https?:\/\//i.test(s.url))
     .slice(0, 12)
     .map((s, i) => ({ id: `${i}:${s.url}`, title: s.title.trim() || s.url, url: s.url }))
+}
+
+/**
+ * Most ACP agents never say what a search found, so a finished search with
+ * no sources names its query rather than claiming it searched no sites.
+ */
+export function searchLabel(search: SearchView, sources: number): string | undefined {
+  return search.status === 'done' && sources === 0 ? t('Searched “{query}”', { query: search.query }) : undefined
 }
 
 export function Search({ search, onOpen }: { search: SearchView; onOpen(url: string): void }) {
@@ -26,6 +35,7 @@ export function Search({ search, onOpen }: { search: SearchView; onOpen(url: str
         sources={sources}
         status={search.status}
         query={search.query}
+        label={searchLabel(search, sources.length)}
         open={open}
         onOpenChange={setOpen}
       />

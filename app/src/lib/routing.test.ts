@@ -80,6 +80,24 @@ describe('mentions', () => {
   })
 })
 
+describe('@call', () => {
+  test('on its own it starts the call, before any mate routing, and reaches no mate', () => {
+    for (const line of ['@call', '  @Call ', '@call\n']) {
+      const r = route(line, open, [{ kind: 'mate', id: 'c1' }])
+      expect(r.mode).toBe('call')
+      expect(r.targets).toEqual([])
+    }
+    // Even with a mate named call from before the name was reserved.
+    expect(route('@call', [...open, c(5, 'call')]).mode).toBe('call')
+  })
+
+  test('with more after it, or sent literally, it is no mode', () => {
+    expect(route('@call me later', open).mode).toBeUndefined()
+    expect(route('\\@call', open).mode).toBeUndefined()
+    expect(route('@research @call', open).mode).toBeUndefined()
+  })
+})
+
 describe('leading names', () => {
   test('comma or colon', () => {
     expect(route('research, find the latest Tauri release', open)).toMatchObject({

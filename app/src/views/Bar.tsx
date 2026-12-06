@@ -81,6 +81,7 @@ import {
   type VoiceMode,
 } from '../lib/voice.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
+import { RESERVED_NAMES } from '../lib/names.ts'
 import { hashQuery, insertLink, linkedFooter, matchLinkables, mateLinkables, subagentLinkables, type Linkable } from '../lib/linkables.ts'
 
 interface Props {
@@ -1105,6 +1106,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         hint: statusLabel(c.status),
       }))
     if ('all'.startsWith(q) && open.length) out.push({ key: 'all', insert: 'all', render: <>all</>, hint: tn(open.length, '{n} mate', '{n} mates') })
+    // `@call` on its own turns the workspace into a call.
+    if ('call'.startsWith(q) && /^\s*@[\w-]*$/.test(text)) out.push({ key: 'call', insert: 'call', render: <>call</>, hint: t('a call with this workspace') })
     // `@workspace:2` reaches every mate in workspace 2. Typing `@w`, a
     // workspace's number after `workspace:`, or its name offers them.
     if (q) {
@@ -1128,7 +1131,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         })
       }
     }
-    if (leadingRun && q && /^[a-z][a-z0-9-]*$/.test(q) && !open.some((c) => c.name === q) && q !== 'all' && q !== WORKSPACE_WORD)
+    if (leadingRun && q && /^[a-z][a-z0-9-]*$/.test(q) && !open.some((c) => c.name === q) && !RESERVED_NAMES.includes(q) && q !== WORKSPACE_WORD)
       out.push({
         key: 'new',
         insert: q,
@@ -1413,6 +1416,11 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     if (!spoken && via === typed && text.startsWith('/') && !busy) {
       if (await runCommand(text)) return
     }
+    if (via.mode) {
+      setText('')
+      void bridge.showCall()
+      return
+    }
     const toIds = targetIds(via.targets)
     const toAll = via.targets.some((t) => t.kind === 'all')
     const withNotes = forTargets(notes, toIds, toAll)
@@ -1640,7 +1648,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       e.preventDefault()
       if (text) setText('')
       else if (target.length) setTarget([])
-      else void bridge.hideHuddle()
+      else void bridge.hideHuddle().then(() => bridge.hideCall())
       return
     }
     if (matches(e, 'untarget') && !text && target.length) {
@@ -1660,7 +1668,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // No target: in a project with mates the router picks one ("auto"),
   // in an empty one a new mate starts.
   const routes = open.some((c) => !c.parent && inRoster(c, workspace))
-  const chips = shown.length ? shown : [routes ? ({ kind: 'auto' } as const) : ({ kind: 'new', name: '' } as const)]
+  const chips = r.mode ? [{ kind: 'call' } as const] : shown.length ? shown : [routes ? ({ kind: 'auto' } as const) : ({ kind: 'new', name: '' } as const)]
   const one = r.targets.length === 1 && r.targets[0]!.kind === 'mate' ? open.find((c) => c.id === (r.targets[0] as { id: string }).id) : undefined
   const first = r.targets[0]
   const wsOnly = r.targets.length === 1 && first?.kind === 'workspace' ? first : null
@@ -2063,7 +2071,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         <div className="rail-left">
           <div className="chips">
             {chips.map((c, i) =>
-              c.kind === 'auto' ? (
+              c.kind === 'call' ? (
+                <span key="call" className="chip new">{t('call')}</span>
+              ) : c.kind === 'auto' ? (
                 <span key="auto" className="chip new" title={t('No mate named: ttyld picks one in this project. {key} New mate starts one.', { key: keyLabel('Mod+K') })}>
                   {t('auto')}
                 </span>
@@ -2131,7 +2141,7 @@ const DEFAULT_ROW = '__ttyl_default__'
 /** The model the addressed mate runs on, and Rare UI's model picker to switch
  * it. With one mate addressed, its effort and permissions sit in the picker's
  * footer: setting them leaves the picker open; picking a model closes it. */
-function ModelPick({
+export function ModelPick({
   agents,
   current,
   mate,
@@ -2165,6 +2175,8 @@ function ModelPick({
       provider: a.label,
       icon: <AgentIcon agent={a.id} size={15} />,
       description: say(m.hint) || say(m.label),
+      speed: m.speed,
+      intelligence: m.intelligence,
       keywords: `${a.maker} ${m.id ?? ''}`,
     }))
     // A model set with /model that the agent doesn't list still shows, checked.
@@ -2188,7 +2200,7 @@ function ModelPick({
                 title={e.hint || e.label}
                 onClick={() => onSettings({ effort: e.id ?? '' })}
               >
-                {e.id === null ? t('Default') : e.id === 'xhigh' ? 'XHigh' : e.id === 'medium' ? t('Med') : e.label}
+                {e.id === 'xhigh' ? 'XHigh' : e.id === 'medium' ? t('Med') : e.label}
               </button>
             ))}
           </div>

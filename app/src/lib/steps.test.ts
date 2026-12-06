@@ -93,6 +93,12 @@ describe('summary', () => {
     expect(summary([tool('ran bun test'), tool('ran ls'), tool('Read file.ts')])).toBe('Ran 2 commands, read 1 file')
   })
 
+  test("an ACP step's kind decides over its title", () => {
+    const acp = (text: string, tool_kind: SubagentEntry['tool_kind']): SubagentEntry => ({ ...tool(text), tool_kind })
+    expect(summary([acp('Removing old.ts', 'edit'), acp('Looking up tokio', 'fetch')])).toBe('Edited 1 file, fetched 1 page')
+    expect(summary([acp('Read file.ts', 'unknown')])).toBe('Read 1 file')
+  })
+
   test('an unknown tool counts as a step', () => {
     expect(summary([tool('Frobnicate x'), tool('Zap')])).toBe('2 steps')
   })

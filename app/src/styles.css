@@ -456,9 +456,9 @@ button { font: inherit; color: inherit; }
 .routine-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--text-dim); cursor: pointer; }
 .routine-mark:hover { background: var(--fill-soft); color: var(--text); }
 .box-header .state { font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-.box-header .state-word.running { color: var(--text); }
 .box-header .state-word.ask { color: var(--ask); }
 .box-header .state-word.error { color: var(--error); }
+.box-header .mate-status { flex: 0 1 auto; min-width: 0; }
 .box-header { --under: var(--solid); }
 .box-header .name-edit { width: 128px; border: 0; outline: none; background: var(--fill); color: var(--text); border-radius: 6px; padding: 2px 6px; font-size: 12px; box-shadow: inset 0 0 0 1px transparent; }
 .box-header .name-edit.bad { box-shadow: inset 0 0 0 1px var(--error); }
@@ -472,7 +472,7 @@ button { font: inherit; color: inherit; }
 /* Editing happens on the role line itself. The column takes the header's free
    width, the status and chips step aside, and the header keeps its height. */
 .box-header .who.editing-role { flex: 1; max-width: none; }
-.box-header .who.editing-role ~ .box-info > .state:not(.name-error) { display: none; }
+.box-header .who.editing-role ~ .box-info > :is(.state:not(.name-error), .mate-status, .stalled-restart) { display: none; }
 .box-header .role-edit {
   width: calc(100% + 8px); height: 15px; margin: 0 -4px; padding: 0 4px; border: 0; outline: none; border-radius: 4px;
   background: var(--fill); color: var(--text); font: inherit; font-size: 11px; line-height: 15px;
@@ -538,22 +538,20 @@ button { font: inherit; color: inherit; }
 .box-rail > div { pointer-events: auto; padding: 6px 2px; max-height: 100%; overflow: hidden; }
 /* Hairlines: 10 px at most, one 3 px row per message. */
 .box-rail button { height: 3px; }
-/* Rare UI's AI status inline in the conversation: live at the foot while
-   the mate works, and "Worked for 14s" above a reply that took a while. */
+/* Rare UI's AI status inline in the conversation: "Worked for 14s" above a
+   reply that took a while. */
 .msg.inline-status { align-self: stretch; white-space: normal; color: var(--text-dim); }
 .msg.inline-status .mate-status { color: var(--text-dim); height: 20px; }
-.msg.inline-status.live .mate-status { color: var(--text); }
-.msg.inline-status .status-row { display: flex; align-items: center; gap: 8px; }
 .btn.stalled-restart { padding: 2px 8px; font-size: 12px; line-height: 16px; }
 /* Rare UI's AI status line (components/MateStatus.tsx), sized for a box
    header and a tab's card. */
 .mate-status { height: 22px; font: 500 12px/16px var(--font); color: var(--text); }
 .mate-status [data-slot='ai-status-detail'] span:last-child { max-width: 200px; }
-/* A turn's steps (components/TurnSteps.tsx): live under the status while
-   the mate works, and unfolded from a reply's "Worked for" line. The mate's
-   words stay in the open, each run of tools folds to a summary row that
-   opens to quiet one-line rows, thinking is italic and clamped, and the
-   words being written now are full colour with a caret. */
+/* A turn's steps (components/TurnSteps.tsx): live at the foot of the
+   conversation while the mate works, and unfolded from a reply's "Worked
+   for" line. The mate's words stay in the open, each run of tools folds to
+   a summary row that opens to quiet one-line rows, thinking is italic and
+   clamped, and the words being written now are full colour with a caret. */
 .turn-steps {
   display: flex; flex-direction: column; gap: 4px;
   margin: 4px 0 2px 7px; padding-left: 12px;
@@ -563,12 +561,14 @@ button { font: inherit; color: inherit; }
 .turn-step { min-width: 0; }
 .turn-step.text .reply { font-size: 12.5px; line-height: 18px; color: var(--text-dim); }
 .turn-step.text.draft .reply { color: var(--text); }
-.turn-step.text.draft .reply :is(p, li):last-child::after {
-  content: ''; display: inline-block; width: 6px; height: 12px; margin-left: 2px;
-  vertical-align: -1px; border-radius: 1px; background: currentColor; opacity: .6;
-  animation: turn-caret 1s steps(2, start) infinite;
+/* The caret Rare UI's streaming response draws after the last word of a
+   reply still being written: a blinking bar. */
+[data-slot='streaming-response-caret'] {
+  width: .45em; height: 1.05em; margin-left: 2px; vertical-align: -.15em; border-radius: 2px;
+  animation: reply-caret 1s steps(1) infinite;
 }
-@keyframes turn-caret { to { visibility: hidden; } }
+@keyframes reply-caret { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { [data-slot='streaming-response-caret'] { animation: none; } }
 .turn-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .turn-group-toggle {
   all: unset; cursor: pointer; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px;
@@ -611,6 +611,66 @@ button { font: inherit; color: inherit; }
 .worked-toggle.open .chev { transform: rotate(90deg); }
 .worked-toggle:hover, .worked-toggle:focus-visible { color: var(--text); }
 .worked-toggle:hover .mate-status { color: var(--text); }
+/* A turn's plan (components/TaskList.tsx), in a well above the reply. Each
+   state is a 16 px tile with the mate tile's corners in its colour (`--c`):
+   still dither for to do, waiting on you, failed and skipped, solid once
+   done, and the running row's sweep is a WorkingShimmer canvas. The bar in
+   the header holds one segment per step and never animates. */
+.task-list {
+  display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; border-radius: 12px;
+  background: var(--code-glass); box-shadow: inset 0 0 0 0.7px var(--edge);
+  font-size: 12.5px; line-height: 20px; color: var(--text-dim);
+}
+.task-list + .turn-steps { margin-top: 8px; }
+.task-list [data-state] { --c: var(--faint); }
+.task-list [data-state='running'] { --c: var(--tint-1); }
+.task-list [data-state='ask'] { --c: var(--ask); }
+.task-list [data-state='done'] { --c: var(--tint-2); }
+.task-list [data-state='failed'] { --c: var(--error); }
+.task-head {
+  all: unset; cursor: pointer; display: flex; align-items: center; gap: 10px; min-width: 0; border-radius: 6px;
+}
+.task-head:focus-visible { outline: 1px solid var(--edge); outline-offset: 2px; }
+.task-head > b { flex: none; font-weight: 600; color: var(--text); }
+.task-head .chev { flex: none; opacity: .7; transition: transform .15s ease; }
+.task-list.open .task-head .chev { transform: rotate(90deg); }
+.task-segs { display: flex; gap: 3px; min-width: 0; overflow: hidden; }
+.task-seg {
+  position: relative; overflow: hidden; flex: 0 1 auto; width: 14px; min-width: 3px; height: 4px; border-radius: 2px;
+  background: color-mix(in srgb, var(--c) 22%, transparent);
+}
+.task-now { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); }
+.task-now.quiet { color: var(--text-dim); }
+.task-count { margin-left: auto; flex: none; white-space: nowrap; }
+.task-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.task-row { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.task-row > .task-tile { margin-top: 2px; }
+.task-text { min-width: 0; overflow-wrap: anywhere; }
+.task-row:is([data-state='running'], [data-state='ask']) .task-text { color: var(--text); font-weight: 500; }
+.task-row[data-state='failed'] .task-text { color: var(--text); }
+.task-row[data-state='skipped'] .task-text { color: var(--faint); text-decoration: line-through; }
+.task-side { margin-left: auto; flex: none; padding-left: 10px; font-size: 12px; white-space: nowrap; color: var(--c); }
+.task-tile {
+  position: relative; overflow: hidden; display: grid; place-items: center; flex: none; width: 16px; height: 16px;
+  border-radius: 30%; color: var(--c);
+  background: color-mix(in srgb, var(--c) 18%, var(--under, var(--window-bg)));
+  box-shadow: inset 0 0 0 0.7px color-mix(in srgb, var(--c) 35%, transparent);
+}
+.task-tile::before, .task-seg::before {
+  content: ''; position: absolute; inset: 0; opacity: .3;
+  background-image: repeating-conic-gradient(var(--c) 0 25%, transparent 0 50%); background-size: 2px 2px;
+}
+.task-tile > :not(canvas) { position: relative; z-index: 1; }
+.task-tile > svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.task-tile > b { font: 800 10px/1 var(--font); }
+.task-tile > i { width: 6px; height: 1.5px; background: currentColor; }
+.task-tile:is([data-state='running'], [data-state='done'])::before, .task-seg[data-state='done']::before { display: none; }
+.task-tile[data-state='done'], .task-seg[data-state='done'] { background: var(--c); }
+.task-tile[data-state='done'] { color: var(--solid); }
+.task-tile[data-state='skipped']::before { opacity: .45; mask-image: linear-gradient(135deg, #000, transparent 70%); }
+.task-seg::before { opacity: .45; }
+.task-seg:is([data-state='running'], [data-state='ask'], [data-state='failed'])::before { opacity: .8; }
+@media (prefers-reduced-motion: reduce) { .task-head .chev { transition: none; } }
 
 .messages {
   flex: 1;
@@ -1018,6 +1078,11 @@ button { font: inherit; color: inherit; }
 .msg.mate:hover .speak-btn, .msg .speak-btn:focus-visible, .msg .speak-btn.on { opacity: 1; }
 .msg .speak-btn.on { color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .msg .speak-btn { transition: none; } }
+/* Copy under a finished reply (Rare UI's streaming response actions). */
+.msg .reply [data-slot='streaming-response-actions'] { margin: 4px 0 0 -5px; color: var(--text-dim); }
+.msg .reply [data-slot='streaming-response-actions'] button { width: 24px; height: 24px; border-radius: 6px; }
+.msg .reply [data-slot='streaming-response-actions'] button:is(:hover, :focus-visible) { background: var(--fill-soft); color: var(--text); }
+.msg .reply [data-slot='streaming-response-actions'] svg { width: 14px; height: 14px; }
 
 /* ---- apps (Marketplace) ---------------------------------------------- */
 
@@ -2413,6 +2478,43 @@ body { background: var(--window-bg); }
    off the top of the window (the 44px title bar plus a gap). */
 .window-huddle > .huddle { max-height: calc(100vh - var(--bar-rest, 90px) - 24px - 52px); overflow-y: auto; overscroll-behavior: contain; }
 .window-huddle > .huddle > * { flex: none; }
+
+/* The call (views/Call.tsx), in place of the boxes: the seats and their
+   controls, and the transcript beside them. The wave runs behind a seat's
+   tile, which a ring of the seat's ground keeps clear of it. */
+.call { position: absolute; z-index: 2; display: flex; gap: 6px; animation: rise 160ms var(--ease); }
+.call-stage, .call-transcript { min-width: 0; display: flex; flex-direction: column; border-radius: 14px; background: var(--solid); box-shadow: inset 0 0 0 1px var(--edge); }
+.call-stage { flex: 1 1 auto; }
+.call-head { height: 44px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 20px; font-size: 13px; }
+.call-head .mono { font-size: 14px; font-weight: 500; }
+.call-time { margin-left: auto; font-size: 12px; }
+.call-seats {
+  flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 6px; padding: 0 6px;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); grid-auto-rows: minmax(150px, 1fr);
+}
+.call-seat { --under: var(--window-bg); min-width: 0; position: relative; display: grid; place-items: center; border-radius: 10px; background: var(--window-bg); }
+.call-wave { position: absolute; left: 0; right: 0; top: 50%; height: 72px; transform: translateY(-50%); }
+.call-seat .mate-tile { --size: 64px; box-shadow: 0 0 0 6px var(--window-bg), inset 0 0 0 0.7px color-mix(in srgb, var(--t) 35%, transparent); }
+.call-you { position: relative; z-index: 1; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--text); color: var(--window-bg); }
+.call-seat .call-you { width: 64px; height: 64px; box-shadow: 0 0 0 6px var(--window-bg); }
+.call-who { position: absolute; left: 12px; bottom: 10px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.call-who svg { color: var(--error); }
+.call-say { position: absolute; right: 12px; bottom: 10px; font-size: 12px; color: var(--text-dim); }
+.call-dock { flex: none; display: flex; justify-content: center; gap: 4px; padding: 8px 0 10px; }
+.call-ctl, .call-leave { height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 999px; font: 600 13px var(--font); }
+.call-ctl { width: 44px; background: var(--fill); color: var(--text); }
+.call-ctl:hover { background: var(--fill-soft); }
+.call-ctl.off { background: color-mix(in srgb, var(--error) 18%, transparent); color: var(--error); }
+.call-leave { padding: 0 16px; background: var(--error); color: #1a0a0a; }
+.call-error { padding: 0 20px 10px; text-align: center; font-size: 12px; color: var(--error); }
+.call-transcript { flex: 0 1 300px; font-size: 13px; line-height: 1.5; }
+.call-transcript h2 { height: 44px; flex: none; display: flex; align-items: center; margin: 0; padding: 0 20px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+.call-lines { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 4px 20px 20px; }
+.call-lines > p { margin: 0; }
+.call-line { --under: var(--solid); display: flex; gap: 10px; }
+.call-line .mate-tile, .call-line .call-you { --size: 20px; width: 20px; height: 20px; }
+.call-line b { display: block; font-weight: 600; }
+.call-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Cards: one header row (name, state, Stream and terminal tabs, actions).
    The focused card wears its mate's tint on its edge; the others show
