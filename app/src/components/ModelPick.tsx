@@ -118,13 +118,14 @@ export function ModelPick({
   const missing = agents.filter((a) => !a.installed && a.id !== 'claude' && a.id !== on)
   const shown = found.find((r) => r.id === active) ?? found[0]
 
-  const toggle = (next: boolean) => {
+  /** Closing hands the keyboard back to the bar, unless a click outside put it somewhere else. */
+  const toggle = (next: boolean, refocus = true) => {
     setOpen(next)
     onOpenChange(next)
     if (next) {
       setQuery('')
       setActive(value)
-    } else returnFocus()
+    } else if (refocus) returnFocus()
   }
   useEffect(() => {
     if (!open) return
@@ -143,6 +144,9 @@ export function ModelPick({
     if (id !== value) onPick(id === DEFAULT_ROW ? null : id)
   }
   const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') return void (e.preventDefault(), e.stopPropagation(), toggle(false))
+    // The list keys belong to the search field; the effort and permissions buttons keep theirs.
+    if (e.target !== search.current) return
     const i = found.findIndex((r) => r.id === shown?.id)
     const go = (j: number) => (e.preventDefault(), found.length && setActive(found[(j + found.length) % found.length]!.id))
     if (e.key === 'ArrowDown') go(i + 1)
@@ -150,7 +154,6 @@ export function ModelPick({
     else if (e.key === 'Home') go(0)
     else if (e.key === 'End') go(found.length - 1)
     else if (e.key === 'Enter' && shown) (e.preventDefault(), pick(shown.id))
-    else if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), toggle(false))
   }
   const detail = mate ? settingsDetail(effortReaches ? effort : null, mode) : ''
   const nextMode = MODES[(MODES.findIndex((m) => m.id === mode) + 1) % MODES.length]!

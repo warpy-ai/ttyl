@@ -126,3 +126,30 @@ test('typing filters the list, and Enter picks the highlighted model', async () 
   expect(picked).toEqual(['gemini/gemini-2.5-pro'])
   expect(host.querySelector('[role=listbox]')).toBeNull()
 })
+
+/** Opens the picker on Opus, noting what it picks and whether it hands the keyboard back. */
+async function openNoting() {
+  const seen = { picked: [] as (string | null)[], refocused: 0 }
+  const noop = () => {}
+  await act(async () =>
+    root.render(
+      <ModelPick agents={AGENTS} current="opus" mate={mate} forNew={false} onOpenChange={noop} onPick={(m) => seen.picked.push(m)} onSettings={noop} returnFocus={() => seen.refocused++} />,
+    ),
+  )
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-haspopup=listbox]')!.click())
+  return seen
+}
+
+test('Enter on an effort or permissions button is left to the button', async () => {
+  const seen = await openNoting()
+  for (const b of [host.querySelector('[role=radiogroup][aria-label=Effort] [role=radio]')!, host.querySelector('.mp-mode')!]) {
+    const key = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    await act(async () => b.dispatchEvent(key))
+    expect(key.defaultPrevented).toBe(false)
+    const down = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+    await act(async () => b.dispatchEvent(down))
+    expect(down.defaultPrevented).toBe(false)
+  }
+  expect(seen.picked).toEqual([])
+  expect(host.querySelector('[role=listbox]')).not.toBeNull()
+})
