@@ -55,6 +55,15 @@ describe('the side panel', () => {
     GlobalRegistrator.unregister()
   })
 
+  test('Mod+] opens it on a box with no subagents, and Mod+[ closes it', async () => {
+    await focus(false)
+    expect(document.querySelector('.sub-split')).toBeNull()
+    await press('Mod+]')
+    expect(tabs()).toEqual(['Simulator *', 'Artifacts'])
+    await press('Mod+[')
+    expect(document.querySelector('.sub-split')).toBeNull()
+  })
+
   test('when the Simulator shuts down under its tab, Artifacts shows and its tab is in the strip', async () => {
     await focus(true)
     await click(document.querySelector('.sub-strip .sub-chip:not(.more)')!)

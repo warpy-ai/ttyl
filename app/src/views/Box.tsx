@@ -866,13 +866,14 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       if (matches(e, 'box-archive')) (e.preventDefault(), archive())
       if (matches(e, 'box-expand')) (e.preventDefault(), bridge.toggleExpand(mateId))
       if (matches(e, 'box-focus')) (e.preventDefault(), bridge.toggleFocus(mateId))
-      // Mod+] opens the side panel, or moves to the next subagent; Mod+[ closes it.
+      // Mod+] moves to the next subagent, or opens the side panel when there
+      // are none; Mod+[ closes it.
       const side = [...helpers.map((h) => h.id), ...subagents.map((a) => a.id)]
       if (matches(e, 'box-side-next') && side.length) {
         e.preventDefault()
         const at = side.indexOf(subActive ?? '')
         openSub(side[at < 0 ? side.length - 1 : (at + 1) % side.length]!)
-      }
+      } else if (matches(e, 'box-side-next') && !panelOpen) (e.preventDefault(), toggleSide())
       if (matches(e, 'box-side-close') && subActive) (e.preventDefault(), setSubActive(null))
     }
     window.addEventListener('keydown', onKey)
