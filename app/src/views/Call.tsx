@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { MicOff, User, UserPlus } from 'lucide-react'
 import type { Bridge } from '../lib/bridge.ts'
+import type { CallMode } from '../lib/call.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 import { label } from '../lib/store.ts'
 import type { GithubView, MateView } from '../lib/types.ts'
@@ -28,6 +29,8 @@ interface Line {
   id: string
   mate: MateView | null
   text: string
+  /** A switch of the call's mode, `@unhinged`, set in mono. */
+  mode?: boolean
 }
 
 /** What fills the stage: everyone's seats, the whiteboard, or the screen you share. */
@@ -43,10 +46,12 @@ interface Props {
   workspace: number
   /** The workspace's name, for the header. */
   name: string
+  /** `@call`, or `@unhinged` where the mates roast you (lib/call.ts). */
+  mode?: CallMode
   style: React.CSSProperties
 }
 
-export function Call({ bridge, mates, workspace, name, style }: Props) {
+export function Call({ bridge, mates, workspace, name, mode = 'call', style }: Props) {
   const [since] = useState(Date.now)
   const [speaking, setSpeaking] = useState<string | null>(null)
   const [live, setLive] = useState(false)
@@ -134,6 +139,14 @@ export function Call({ bridge, mates, workspace, name, style }: Props) {
     [bridge, since],
   )
 
+  // Switching between `@call` and `@unhinged` mid-call shows in the transcript as yours.
+  const joinedAs = useRef(mode)
+  useEffect(() => {
+    if (mode === joinedAs.current) return
+    joinedAs.current = mode
+    setLines((ls) => [...ls, { id: `mode:${ls.length}`, mate: null, text: `@${mode}`, mode: true }])
+  }, [mode])
+
   const asks = mates.filter((c) => c.status === 'ask')
   const scroller = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -177,7 +190,7 @@ export function Call({ bridge, mates, workspace, name, style }: Props) {
     <div className="call" style={style} onKeyDown={onKey}>
       <section className="call-stage" aria-label={t('Call')}>
         <header className="call-head">
-          <span className="mono">@call</span>
+          <span className="mono call-mode-tag">@{mode}</span>
           <span className="dim call-sub">{tn(mates.length, '{name} · you and {n} mate', '{name} · you and {n} mates', { name })}</span>
           <span className="dim call-stage-label">{stage === 'whiteboard' ? t('Whiteboard') : stage === 'screen' ? t('Your screen') : t('Everyone')}</span>
           <Elapsed since={since} />
@@ -225,7 +238,7 @@ export function Call({ bridge, mates, workspace, name, style }: Props) {
                     </span>
                   )}
                   <Tile mate={c} n={workspace} emoji={false} shimmer={4}>
-                    <Face mood={moodOf(c, on)} />
+                    <Face mood={mode === 'unhinged' ? 'roasting' : moodOf(c, on)} />
                   </Tile>
                   <span className="call-who">
                     {c.name ?? label(c)}
@@ -293,6 +306,7 @@ export function Call({ bridge, mates, workspace, name, style }: Props) {
             </div>
           ))}
           {!lines.length && !partial && !asks.length && <p className="dim">{t("Say a mate's name, then what you need.")}</p>}
+          {mode === 'unhinged' && <p className="dim call-roast-note">{t('Roasts stay in this call. Type @call to make them behave again.')}</p>}
         </div>
       </aside>
     </div>
@@ -320,7 +334,7 @@ function Screen({ share, onStop }: { share: MediaStream; onStop(): void }) {
 }
 
 /** How a mate on a seat looks: what it is doing, in eyes, brows and mouth. */
-type Mood = 'talking' | 'asking' | 'working' | 'stuck' | 'listening'
+type Mood = 'talking' | 'asking' | 'working' | 'stuck' | 'listening' | 'roasting'
 
 const EYES = 'M8.5 9.5v2M15.5 9.5v2'
 const FACES: Record<Mood, { eyes: string; brows?: string; mouth: string }> = {
@@ -329,6 +343,7 @@ const FACES: Record<Mood, { eyes: string; brows?: string; mouth: string }> = {
   working: { eyes: 'M7.5 11h2.5M14 11h2.5', mouth: 'M10.5 16h3' },
   stuck: { eyes: EYES, mouth: 'M9.5 17c1.5-1.4 3.5-1.4 5 0' },
   listening: { eyes: EYES, mouth: 'M9 15c1.5 2 4.5 2 6 0' },
+  roasting: { eyes: EYES, brows: 'M6.5 6.5l3.5 1.5M17.5 6.5L14 8', mouth: 'M8.5 15.5c2 2.2 5 1.6 7-1' },
 }
 
 function moodOf(c: MateView, talking: boolean): Mood {
@@ -424,7 +439,7 @@ function Said({ line, initial, dim, talking }: { line: Line; initial: string | n
           {line.mate ? (line.mate.name ?? label(line.mate)) : t('You')}
           {talking && <Bars />}
         </b>
-        <span className="call-text">{line.text}</span>
+        <span className={`call-text${line.mode ? ' mono' : ''}`}>{line.text}</span>
       </span>
     </p>
   )

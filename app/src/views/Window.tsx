@@ -245,6 +245,7 @@ export function Window({ shell, sheet }: Props) {
           bridge={bridge}
           mates={roster.map((row) => row.mate)}
           workspace={s.workspace}
+          mode={s.call}
           name={wsList.get(s.workspace)?.name || t('workspace {n}', { n: s.workspace })}
           style={{ left: area.x, top: area.y, width: area.w, height: area.h }}
         />

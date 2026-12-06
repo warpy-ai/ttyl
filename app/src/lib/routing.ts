@@ -4,6 +4,7 @@
 // ttyld's router finds the mate in the project you are in
 // (docs/PROJECTS-PHASE-4.md, 4.4). Pure, so the rules are easy to test.
 
+import type { CallMode } from './call.ts'
 import { agentView } from './agents.ts'
 import { t } from './i18n/index.ts'
 import { keyIndex, matches, type KeyPress } from './keys.ts'
@@ -23,8 +24,8 @@ export type Target =
    */
   | { kind: 'new'; name: string; workspace?: number }
 
-/** What the input bar starts instead of sending: `@call` turns the workspace into a call. */
-export type Mode = 'call'
+/** What the input bar starts instead of sending: `@call` turns the workspace into a call, `@unhinged` into one where mates roast you. */
+export type Mode = CallMode
 
 export interface Route {
   targets: Target[]
@@ -243,7 +244,8 @@ export function route(
 ): Route {
   const literal = input.startsWith('\\') ? input.slice(1) : null
   if (literal === null) {
-    if (/^\s*@call\s*$/i.test(input)) return { targets: [], text: '', source: 'none', prefixLength: input.length, mode: 'call' }
+    const call = /^\s*@(call|unhinged)\s*$/i.exec(input)
+    if (call) return { targets: [], text: '', source: 'none', prefixLength: input.length, mode: call[1]!.toLowerCase() as CallMode }
     const m = mentions(input, open, opts.workspaces, opts.active)
     if (m) return m
     const l = leadingNames(input, open, !!opts.voice, opts.active)

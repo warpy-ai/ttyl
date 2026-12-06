@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, jest, test } from 'bu
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
+import type { CallMode } from '../lib/call.ts'
 import type { SpeechEvent } from '../lib/speech.ts'
 import type { MateView, MessageView, StreamEvent } from '../lib/types.ts'
 import type { VoiceEvent, VoiceMode } from '../lib/voice.ts'
@@ -68,12 +69,12 @@ afterEach(() => {
   host?.remove()
 })
 
-async function call(mode: VoiceMode = 'push_to_talk', slow = false) {
+async function call(mode: VoiceMode = 'push_to_talk', slow = false, callMode: CallMode = 'call') {
   const shell = fakeShell(mode, slow)
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
-  await act(async () => root!.render(<Call bridge={shell.bridge} mates={MATES} workspace={2} name="shop" style={{}} />))
+  await act(async () => root!.render(<Call bridge={shell.bridge} mates={MATES} workspace={2} name="shop" mode={callMode} style={{}} />))
   return shell
 }
 
@@ -182,6 +183,26 @@ describe('the call', () => {
     await call()
     expect(typeof navigator.mediaDevices?.getDisplayMedia).not.toBe('function')
     expect(button('Share screen')).toBeUndefined()
+  })
+
+  test('@unhinged: its tag, every mate roasting, and the way back', async () => {
+    await call('push_to_talk', false, 'unhinged')
+    expect(host.querySelector('.call-mode-tag')!.textContent).toBe('@unhinged')
+    expect([...host.querySelectorAll('.call-face')].map((f) => f.getAttribute('data-mood'))).toEqual(['roasting', 'roasting', 'roasting'])
+    expect(host.querySelector('.call-roast-note')!.textContent).toContain('Type @call')
+  })
+
+  test('switching to @unhinged mid-call shows as your line', async () => {
+    const shell = await call()
+    await act(async () => root!.render(<Call bridge={shell.bridge} mates={MATES} workspace={2} name="shop" mode="unhinged" style={{}} />))
+    expect(transcript()).toEqual(['You: @unhinged'])
+    expect(host.querySelector('.call-mode-tag')!.textContent).toBe('@unhinged')
+  })
+
+  test('@call keeps its faces and has no roast note', async () => {
+    await call()
+    expect(host.querySelector('.call-mode-tag')!.textContent).toBe('@call')
+    expect(host.querySelector('.call-roast-note')).toBeNull()
   })
 
   test('Leave ends the call, and the mic goes back as it was', async () => {

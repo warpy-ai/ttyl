@@ -2539,6 +2539,7 @@ body { background: var(--window-bg); }
 .call-line .mate-tile, .call-line .call-you { --size: 20px; width: 20px; height: 20px; }
 .call-line b { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .call-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+.call-text.mono { font-size: 12px; }
 .call-ask > div { min-width: 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .call-review { height: 30px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--ask); color: #1a1200; font-weight: 600; }
 .call-seats[hidden] { display: none; }
@@ -2579,7 +2580,7 @@ body { background: var(--window-bg); }
 .call-screen-bar button { margin-left: auto; height: 26px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--fill); color: var(--text); font-weight: 500; }
 .call-screen video { flex: 1 1 0; min-height: 0; display: block; width: 100%; object-fit: contain; padding: 6px 20px 20px; }
 /* The input bar while the call is on (views/Bar.tsx). */
-.bar-rail .chip.call-mode { padding: 0 10px; border-radius: 999px; color: var(--text); font: 500 12px var(--mono); }
+.bar-rail .chip.call-mode { border: 0; padding: 0 10px; border-radius: 999px; color: var(--text); font: 500 12px var(--mono); }
 .bar-rail .call-reach { font-size: 13px; padding-right: 4px; }
 .mic.in-call:not(.live) { background: var(--fill); color: var(--text); box-shadow: none; }
 

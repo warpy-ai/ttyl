@@ -2,6 +2,7 @@
 // Tauri shell (which talks to ttyld); in a plain browser it is the demo
 // daemon, so the design can be previewed and screenshotted without a Mac.
 
+import type { CallMode } from './call.ts'
 import type { ArtifactRef, RouteView, SessionView, StreamEvent } from './types.ts'
 import type { MemoryOf } from './roster.ts'
 import type { Target } from './routing.ts'
@@ -265,7 +266,7 @@ export interface Bridge extends Shell {
   showHuddle(): Promise<void>
   hideHuddle(): Promise<void>
   /** `@call`: the workspace's call in place of the boxes; Leave ends it. */
-  showCall(): Promise<void>
+  showCall(mode?: CallMode): Promise<void>
   hideCall(): Promise<void>
   focusBar(): Promise<void>
   /** Alt+Mod+A: tile every open box again. */

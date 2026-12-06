@@ -27,6 +27,7 @@ import {
 import { givable, proposalKey, proposalLine, shownProposal, withProposal } from '../lib/routing.ts'
 import { Proposal } from '../components/Proposal.tsx'
 import { label, useMessages, useWorkspaceList, type DaemonState } from '../lib/store.ts'
+import { callText, type CallMode } from '../lib/call.ts'
 import { inRoster, projectName, rosterCalls } from '../lib/roster.ts'
 import { keyOf, mateOnKey, projectRoster } from '../lib/project.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
@@ -96,8 +97,8 @@ interface Props {
   shows?(id: string): boolean
   /** The box with the focus ring: Mod+K's panel views act on it. */
   ringed?: string | null
-  /** The workspace's call is on: what you send with no name goes to everyone in it. */
-  call?: boolean
+  /** The workspace's call, when on: what you send with no name goes to everyone in it, in its tone. */
+  call?: CallMode | null
 }
 
 interface Option {
@@ -143,7 +144,7 @@ function Chip({ t: to, open, followUp }: { t: Target; open: MateView[]; followUp
   )
 }
 
-export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorkspace = () => {}, shows = () => false, ringed = null, call = false }: Props) {
+export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorkspace = () => {}, shows = () => false, ringed = null, call = null }: Props) {
   // ---- drafts: one per mate, kept across restarts (docs/DESIGN.md, "Drafts") ----
   const key = draftKey(target)
   const lastKey = useRef(key)
@@ -1112,6 +1113,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     if ('all'.startsWith(q) && open.length) out.push({ key: 'all', insert: 'all', render: <>all</>, hint: tn(open.length, '{n} mate', '{n} mates') })
     // `@call` on its own turns the workspace into a call.
     if ('call'.startsWith(q) && /^\s*@[\w-]*$/.test(text)) out.push({ key: 'call', insert: 'call', render: <>call</>, hint: t('a call with this workspace') })
+    if (call && 'unhinged'.startsWith(q) && /^\s*@[\w-]*$/.test(text)) out.push({ key: 'unhinged', insert: 'unhinged', render: <>unhinged</>, hint: t('the mates roast you, in this call only') })
     // `@workspace:2` reaches every mate in workspace 2. Typing `@w`, a
     // workspace's number after `workspace:`, or its name offers them.
     if (q) {
@@ -1425,7 +1427,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     }
     if (via.mode) {
       setText('')
-      void bridge.showCall()
+      void bridge.showCall(via.mode)
       return
     }
     if (call && !via.targets.length) via = { ...via, targets: [{ kind: 'workspace', n: workspace, ids: callers.map((c) => c.id) }] }
@@ -1449,6 +1451,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       if (extras) base.text = compose(via.text, withNotes, contextMates, toIds)
       const footer = linkedFooter(via.text, linked)
       if (footer) base.text = `${base.text}\n\n${footer}`
+      base.text = callText(base.text, call)
       const hold = limitedUntil != null && atReset && !steer
       const req = {
         ...base,
@@ -2085,7 +2088,17 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             {chips.map((c, i) =>
               c.kind === 'call' ? (
                 call ? (
-                  <span key="call" className="chip call-mode mono">@call</span>
+                  <button
+                    key="call"
+                    type="button"
+                    className="chip call-mode mono"
+                    aria-label={t('Switch between call and unhinged')}
+                    title={t('Switch between call and unhinged')}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => void bridge.showCall(call === 'unhinged' ? 'call' : 'unhinged')}
+                  >
+                    @{call}
+                  </button>
                 ) : (
                   <span key="call" className="chip new">{t('call')}</span>
                 )
