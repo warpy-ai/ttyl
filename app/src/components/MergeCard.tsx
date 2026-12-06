@@ -7,8 +7,9 @@ import { cardKey } from '../lib/asks.ts'
 import { live as isLive, setChoice, setMark } from '../lib/merge-set.ts'
 import type { MergeMethod, MergeScope, MergeView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
+import { keyLabel } from '../lib/keys.ts'
 
-/** `keys`: this card owns ⌘⏎ (merge) and ⌘⌫ (not yet) in its window.
+/** `keys`: this card owns Mod+Enter (merge) and Mod+Backspace (not yet) in its window.
  * "Not yet" declines in one step; "Send back with a note…" opens the field. */
 export function MergeCard({
   bridge,
@@ -34,7 +35,7 @@ export function MergeCard({
   const choice = setChoice(merge)
   const set = merge.set ?? []
   const open = set.filter(isLive).length
-  // ⌘⏎ does the safe thing: merge when everything is green, else wait.
+  // Mod+Enter does the safe thing: merge when everything is green, else wait.
   const primary: MergeScope | undefined = choice === 'lone' ? undefined : choice === 'ready' ? 'all' : choice === 'waiting' ? undefined : 'wait'
 
   const answer = async (action: 'merge' | 'decline', scope?: MergeScope, withNote = false) => {
@@ -156,7 +157,7 @@ export function MergeCard({
         <div className="actions">
           <div className="merge-no">
             <button className="btn" disabled={busy || merging} onClick={() => answer('decline')}>
-              {t('Not yet')}{live && <kbd>⌘⌫</kbd>}
+              {t('Not yet')}{live && <kbd>{keyLabel('Mod+Backspace')}</kbd>}
             </button>
             <button className="btn link" disabled={busy || merging} onClick={() => setDeclining(true)}>
               {t('Send back with a note…')}
@@ -176,7 +177,7 @@ export function MergeCard({
           {choice === 'lone' || choice === 'ready' ? (
             <button className="btn primary" disabled={busy || merging} onClick={() => answer('merge', primary)}>
               {merging ? t('Merging…') : choice === 'ready' ? t('Merge all {n}', { n: open }) : t('Merge')}
-              {live && !merging && <kbd>⌘⏎</kbd>}
+              {live && !merging && <kbd>{keyLabel('Mod+Enter')}</kbd>}
             </button>
           ) : merging ? (
             <button className="btn primary" disabled>
@@ -195,7 +196,7 @@ export function MergeCard({
               {choice !== 'waiting' && (
                 <button className="btn primary" disabled={busy} onClick={() => answer('merge', 'wait')}>
                   {t('Wait until all are green')}
-                  {live && <kbd>⌘⏎</kbd>}
+                  {live && <kbd>{keyLabel('Mod+Enter')}</kbd>}
                 </button>
               )}
             </div>

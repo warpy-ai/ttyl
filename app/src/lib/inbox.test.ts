@@ -1,6 +1,12 @@
-import { describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, test } from 'bun:test'
 import { ago, attentionOf, backgroundNote, groupMates, laterChoices, laterLabel, mergeSettled, needsYouCount, rowLine, settledRows, STALLED_NEEDS_YOU_MS } from './inbox.ts'
 import type { MateView, SessionView } from './types.ts'
+import { platform, setPlatformForTests } from './keys.ts'
+
+// A Mac's keys and labels: lib/keys.test.ts covers every platform.
+const desktop = platform
+setPlatformForTests('mac')
+afterAll(() => setPlatformForTests(desktop))
 
 const NOW = new Date(2026, 10, 26, 14, 30).getTime()
 

@@ -23,6 +23,7 @@ import {
   type RepoChoice,
 } from '../lib/workspace-form.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
+import { keyLabel, modDown } from '../lib/keys.ts'
 
 export function GithubMark({ size = 14 }: { size?: number }) {
   return (
@@ -396,7 +397,7 @@ export function RepoPicker({
                 setOpen(true)
                 const d = e.key === 'ArrowDown' ? 1 : -1
                 setActive((a) => (a + d + options.length) % options.length)
-              } else if (e.key === 'Enter' && !e.metaKey && open && options[active]) {
+              } else if (e.key === 'Enter' && !modDown(e) && open && options[active]) {
                 e.preventDefault()
                 void pick(options[active]!)
               } else if (e.key === 'Escape' && open) {
@@ -416,7 +417,7 @@ export function RepoPicker({
         <GithubDeviceCode
           bridge={bridge}
           device={gh.pending}
-          help={t('Paste it (⌘V) into the boxes on GitHub\'s "Authorize your device" page. This form fills in once GitHub says yes.')}
+          help={t('Paste it ({key}) into the boxes on GitHub\'s "Authorize your device" page. This form fills in once GitHub says yes.', { key: keyLabel('Mod+V') })}
           onCancel={() => void bridge.api<GithubView>('DELETE', '/v1/github').then(setGh)}
         />
       )}

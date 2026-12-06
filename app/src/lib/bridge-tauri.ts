@@ -65,6 +65,11 @@ export function createTauriBridge(): Shell {
         .then((u) => (off = u))
       return () => off?.()
     },
+    windowControl: async (action) => {
+      const w = getCurrentWindow()
+      // Close only hides it, as the desktop's own button did (windows.rs).
+      await (action === 'minimize' ? w.minimize() : action === 'maximize' ? w.toggleMaximize() : w.close())
+    },
     openUrl: (url) => invoke('open_url', { url }),
     // pbcopy in the shell: the webview's clipboard API needs focus and a gesture it may not have.
     copyText: (text) => invoke('copy_text', { text }),

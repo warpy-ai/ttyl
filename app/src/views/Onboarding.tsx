@@ -31,7 +31,7 @@ import {
   type SetupStatus,
 } from '../lib/setup.ts'
 import type { ProfileMode, ProfileView, RemoteView, SendResult } from '../lib/types.ts'
-import { keyIndex, matches } from '../lib/keys.ts'
+import { keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { MARK, PERMISSIONS, STEPS, permissionSummary, type Hero as HeroSpec, type PageProps, type PermissionSpec, type StepId } from '../onboarding/steps.ts'
 import { t, tx } from '../lib/i18n/index.ts'
 import { ImportStep } from './Import.tsx'
@@ -762,7 +762,7 @@ function Permissions({ bridge, state, recheck, note, close }: PageProps & { clos
           })}
         </ul>
         {cur?.reopen && curOn && (
-          <p className="ob-reopen">{t('macOS needs ttyl to reopen before it can record the screen. Quit ttyl (⌘Q) and open it again: Setup comes back to this page.')}</p>
+          <p className="ob-reopen">{t('macOS needs ttyl to reopen before it can record the screen. Quit ttyl ({key}) and open it again: Setup comes back to this page.', { key: keyLabel('Mod+Q') })}</p>
         )}
         {error && <div className="manage-error">{error}</div>}
         <div className="ob-pfoot">
@@ -985,7 +985,7 @@ function FirstMate({ bridge, state: { status }, agent, setAgent }: PageProps) {
         <p className="dim">
           {window.__TTYL_BIND__
             ? tx('Its box is open. To talk to your mates from any app, bind a key to {command} in your desktop’s settings.', { command: <code>ttyl app toggle</code> })
-            : t('Its box is open. Press ⌥Space any time to talk to your mates.')}
+            : t('Its box is open. Press {key} any time to talk to your mates.', { key: keyLabel('Alt+Space') })}
         </p>
       </div>
     )

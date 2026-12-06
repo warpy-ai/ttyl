@@ -691,6 +691,8 @@ pub(crate) fn refresh_menu(app: AppHandle) {
         ) {
             let _ = tray.set_menu(Some(menu));
         }
+        // Off a Mac the app menu would land on the window again (windows.rs).
+        #[cfg(target_os = "macos")]
         if let Ok(menu) = crate::menus::app_menu(&app, &archived) {
             let _ = app.set_menu(menu);
         }

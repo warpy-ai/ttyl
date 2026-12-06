@@ -10,6 +10,12 @@ import { mergeBacklog } from './backlog.ts'
 import { keyOf, mateOnKey, matchesQuery, mergeOthers, projectModel, projectRoster } from './project.ts'
 import type { Target } from './routing.ts'
 import type { MateView, SessionView } from './types.ts'
+import { platform, setPlatformForTests } from './keys.ts'
+
+// A Mac's keys and labels: lib/keys.test.ts covers every platform.
+const desktop = platform
+setPlatformForTests('mac')
+afterAll(() => setPlatformForTests(desktop))
 
 const mate = (number: number, extra: Partial<MateView> = {}) =>
   ({ id: `c_${number}`, number, name: `m${number}`, status: 'waiting', workspace: 1, created_at: number, ...extra }) as unknown as MateView

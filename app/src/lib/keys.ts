@@ -1,6 +1,56 @@
 // Every shortcut ttyl has, once (docs/PROJECTS-PHASE-6.md, "One table for
 // keys"). Handlers match a key press by id with `matches`, palette rows take
 // their hint from here, and `bun run keys:spec` writes docs/SPEC.md's table.
+//
+// It is also the one place that knows the desktop. A key is written
+// `Alt+Mod+A`: Mod is ⌘ on a Mac and Ctrl on Linux and Windows, where Super
+// belongs to the desktop. `keyLabel` spells a key the way the platform does
+// (⌥⌘A, Ctrl+Alt+A) and `modDown` reads the mod key off an event, so no
+// other file spells ⌘ or reads `metaKey`.
+
+import { t } from './i18n/index.ts'
+
+/** The desktop ttyl runs on. */
+export type Platform = 'mac' | 'linux' | 'windows'
+
+/** The platform a navigator reports: its `platform`, else its user agent. */
+export function platformOf(nav: { platform?: string; userAgent?: string } | undefined): Platform {
+  const s = `${nav?.platform ?? ''} ${nav?.userAgent ?? ''}`
+  if (/Mac|iPhone|iPad/.test(s)) return 'mac'
+  if (/Win/.test(s)) return 'windows'
+  return 'linux'
+}
+
+/** The platform this page runs on, fixed for its life. */
+export let platform: Platform = platformOf(globalThis.navigator)
+
+/** For tests, and the browser preview: switch the platform. */
+export function setPlatformForTests(p: Platform) {
+  platform = p
+}
+
+/** Whether the mod key is down: ⌘ on a Mac, Ctrl elsewhere. Works for clicks too. */
+export function modDown(e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>): boolean {
+  return platform === 'mac' ? e.metaKey : e.ctrlKey
+}
+
+const MODIFIERS = ['Ctrl', 'Alt', 'Shift'] as const
+const MAC_GLYPHS: Record<string, string> = { Mod: '⌘', Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Enter: '⏎', Backspace: '⌫', Tab: '⇥' }
+
+/**
+ * A key as this platform spells it. On a Mac `Alt+Mod+A` is ⌥⌘A, in the
+ * order written; elsewhere it is Ctrl+Alt+A, modifiers in that order. A
+ * modifier alone (`Mod`, for "Mod-click") is ⌘ or Ctrl, and with a
+ * trailing `+` (`Mod+`, before a word like "number") ⌘ or Ctrl+.
+ */
+export function keyLabel(k: string): string {
+  const parts = k.split('+').map((p) => (p === 'Space' ? t('Space') : p))
+  if (platform === 'mac') return parts.map((p) => MAC_GLYPHS[p] ?? p).join('')
+  const named = new Set(parts.map((p) => (p === 'Mod' ? 'Ctrl' : p)))
+  const last = parts[parts.length - 1]!
+  const key = last === 'Mod' || (MODIFIERS as readonly string[]).includes(last) ? [] : [last]
+  return [...MODIFIERS.filter((m) => named.has(m)), ...key].join('+')
+}
 
 /**
  * Where a key works. Scopes nest: `global` holds the window, the window
@@ -31,7 +81,7 @@ export type Scope = keyof typeof SCOPES
 
 export interface KeyDef {
   id: string
-  /** As shown: modifiers (⌃⌥⇧⌘) then the key. Letters and digits match the physical key. */
+  /** Modifiers (Mod, Ctrl, Alt, Shift) then the key, joined by `+`. Letters and digits match the physical key. */
   keys: readonly string[]
   scope: Scope
   /** SPEC's words for what it does. */
@@ -47,115 +97,115 @@ const digits = (mod = '') => DIGITS.map((d) => mod + d)
 
 export const KEYS = [
   // ---- anywhere: the shell registers these (app/src-tauri/src/lib.rs) ----
-  { id: 'summon', scope: 'global', keys: ['⌥Space'], label: 'The global hotkey (Settings changes it): bring the window forward with the caret in the input bar, from anywhere; again (while it has the keyboard) to hide it' },
-  { id: 'talk', scope: 'global', keys: ['⌃⌥Space'], label: 'Push to talk (Settings changes it): record while held' },
-  { id: 'voice-mode', scope: 'global', keys: ['⌥⌘V'], label: 'Switch between open mic and push to talk' },
+  { id: 'summon', scope: 'global', keys: ['Alt+Space'], label: 'The global hotkey (Settings changes it): bring the window forward with the caret in the input bar, from anywhere; again (while it has the keyboard) to hide it' },
+  { id: 'talk', scope: 'global', keys: ['Ctrl+Alt+Space'], label: 'Push to talk (Settings changes it): record while held' },
+  { id: 'voice-mode', scope: 'global', keys: ['Alt+Mod+V'], label: 'Switch between open mic and push to talk' },
 
   // ---- the window ----
-  { id: 'focus-bar', scope: 'window', keys: ['⌘L'], label: 'From a box or the huddle: back to the input bar' },
-  { id: 'palette', scope: 'window', keys: ['⌘K'], label: 'The command palette over the input bar (mates, workspaces, boxes, settings and every / command)' },
-  { id: 'mate', scope: 'window', keys: DIGITS.map((d) => `⌘${d}`), label: 'The current project’s mate on that key: ⌘1 is its lead, then its own mates by number, then the global mates invited in. Opens its box and puts the caret in the input bar. Hold ⌘ to see each key in the current tab’s card', palette: 'talk' },
-  { id: 'project', scope: 'window', keys: digits('⌥⌘'), label: 'Switch to the 1st to 9th project in the list; deleting one moves the rest up', palette: 'ws' },
-  { id: 'inbox', scope: 'window', keys: ['⌘0'], label: 'The inbox stack over the input bar (what needs you, working, later, settled); again to close it. `@all` still targets every mate', palette: 'inbox' },
-  { id: 'inbox-column', scope: 'window', keys: ['⌘B'], label: 'The Inbox column: every workspace’s mates by what they need; again to close it' },
-  { id: 'arrange', scope: 'window', keys: ['⌥⌘A'], label: 'Arrange the boxes', palette: 'arrange' },
-  { id: 'minimize-all', scope: 'window', keys: ['⌥⌘M'], label: 'Minimize every box; again to bring them back', palette: 'minimize-all' },
-  { id: 'cycle', scope: 'window', keys: ['⌘`'], label: 'The next box', palette: 'cycle' },
+  { id: 'focus-bar', scope: 'window', keys: ['Mod+L'], label: 'From a box or the huddle: back to the input bar' },
+  { id: 'palette', scope: 'window', keys: ['Mod+K'], label: 'The command palette over the input bar (mates, workspaces, boxes, settings and every / command)' },
+  { id: 'mate', scope: 'window', keys: digits('Mod+'), label: 'The current project’s mate on that key: Mod+1 is its lead, then its own mates by number, then the global mates invited in. Opens its box and puts the caret in the input bar. Hold Mod to see each key in the current tab’s card', palette: 'talk' },
+  { id: 'project', scope: 'window', keys: digits('Alt+Mod+'), label: 'Switch to the 1st to 9th project in the list; deleting one moves the rest up', palette: 'ws' },
+  { id: 'inbox', scope: 'window', keys: ['Mod+0'], label: 'The inbox stack over the input bar (what needs you, working, later, settled); again to close it. `@all` still targets every mate', palette: 'inbox' },
+  { id: 'inbox-column', scope: 'window', keys: ['Mod+B'], label: 'The Inbox column: every workspace’s mates by what they need; again to close it' },
+  { id: 'arrange', scope: 'window', keys: ['Alt+Mod+A'], label: 'Arrange the boxes', palette: 'arrange' },
+  { id: 'minimize-all', scope: 'window', keys: ['Alt+Mod+M'], label: 'Minimize every box; again to bring them back', palette: 'minimize-all' },
+  { id: 'cycle', scope: 'window', keys: ['Mod+`'], label: 'The next box', palette: 'cycle' },
 
   // ---- the input bar ----
-  { id: 'send', scope: 'bar', keys: ['⏎'], label: 'Send' },
-  { id: 'background', scope: 'bar', keys: ['⌘⏎'], label: 'With text in the input bar: send it to the background. Nothing opens, an open box of that mate tucks away and the bar is free again' },
-  { id: 'steer', scope: 'bar', keys: ['⌥⏎'], label: 'Send to a busy mate as a steer: it joins the running turn instead of queueing (see [Stopping and the queue](#stopping-and-the-queue))' },
-  { id: 'paste-inline', scope: 'bar', keys: ['⌘⇧V'], label: 'Paste inline, however long (a long `⌘V` paste goes as a text file)' },
-  { id: 'attach-files', scope: 'bar', keys: ['⌘U'], label: 'Add files or photos to the next message (the `+` menu)' },
-  { id: 'stash', scope: 'bar', keys: ['⌘S'], label: 'Stash the draft; on an empty field, bring the newest back' },
-  { id: 'new', scope: 'bar', keys: ['⌘N'], label: 'New conversation (clear the target)' },
-  { id: 'stop', scope: 'bar', keys: ['⌘.'], label: 'Stop what the addressed mate is doing (see [Stopping and the queue](#stopping-and-the-queue))' },
-  { id: 'route-undo', scope: 'bar', keys: ['⌘Z'], label: 'With the field empty, for 30 seconds after a routed send: undo its route (the text comes back to the field). Otherwise ⌘Z undoes typing', palette: 'route-undo' },
-  { id: 'route-reassign', scope: 'bar', keys: ['⌘R'], label: 'With the field empty, for 30 seconds after a routed send: reassign it to a mate you pick (1–9 or a name, then ⏎)', palette: 'route-reassign' },
+  { id: 'send', scope: 'bar', keys: ['Enter'], label: 'Send' },
+  { id: 'background', scope: 'bar', keys: ['Mod+Enter'], label: 'With text in the input bar: send it to the background. Nothing opens, an open box of that mate tucks away and the bar is free again' },
+  { id: 'steer', scope: 'bar', keys: ['Alt+Enter'], label: 'Send to a busy mate as a steer: it joins the running turn instead of queueing (see [Stopping and the queue](#stopping-and-the-queue))' },
+  { id: 'paste-inline', scope: 'bar', keys: ['Mod+Shift+V'], label: 'Paste inline, however long (a long `Mod+V` paste goes as a text file)' },
+  { id: 'attach-files', scope: 'bar', keys: ['Mod+U'], label: 'Add files or photos to the next message (the `+` menu)' },
+  { id: 'stash', scope: 'bar', keys: ['Mod+S'], label: 'Stash the draft; on an empty field, bring the newest back' },
+  { id: 'new', scope: 'bar', keys: ['Mod+N'], label: 'New conversation (clear the target)' },
+  { id: 'stop', scope: 'bar', keys: ['Mod+.'], label: 'Stop what the addressed mate is doing (see [Stopping and the queue](#stopping-and-the-queue))' },
+  { id: 'route-undo', scope: 'bar', keys: ['Mod+Z'], label: 'With the field empty, for 30 seconds after a routed send: undo its route (the text comes back to the field). Otherwise Mod+Z undoes typing', palette: 'route-undo' },
+  { id: 'route-reassign', scope: 'bar', keys: ['Mod+R'], label: 'With the field empty, for 30 seconds after a routed send: reassign it to a mate you pick (1–9 or a name, then ⏎)', palette: 'route-reassign' },
   { id: 'history', scope: 'bar', keys: ['↑', '↓'], label: 'In an empty input bar: your earlier prompts to the addressed mate, newest first (with no mate addressed, what this bar sent)' },
-  { id: 'edit-queued', scope: 'bar', keys: ['⌥↑'], label: 'Take the newest queued message back into the input bar to edit' },
+  { id: 'edit-queued', scope: 'bar', keys: ['Alt+↑'], label: 'Take the newest queued message back into the input bar to edit' },
   { id: 'clear', scope: 'bar', keys: ['Esc'], label: 'Clear the field, then the target, then hide the huddle' },
-  { id: 'untarget', scope: 'bar', keys: ['⌫'], label: 'On an empty field: drop the last target' },
-  { id: 'addressed-keyboard', scope: 'bar', keys: ['⌘J'], label: 'Move the keyboard to the addressed mate’s box, so arrows, Page Up/Down and Space scroll its messages' },
-  { id: 'addressed-minimize', scope: 'bar', keys: ['⌘M'], label: 'Minimize the addressed mate’s box to the dock' },
-  { id: 'addressed-hide', scope: 'bar', keys: ['⌘W'], label: 'Hide the addressed mate’s box (the mate keeps running in the dock)' },
-  { id: 'addressed-expand', scope: 'bar', keys: ['⌘⇧E'], label: 'Expand or shrink the addressed mate’s box' },
-  { id: 'addressed-focus', scope: 'bar', keys: ['⌘⇧F'], label: 'Focus mode on the addressed mate’s box' },
-  { id: 'addressed-archive', scope: 'bar', keys: ['⌘⇧W'], label: 'Archive the addressed mate, with the keyboard on the confirmation in its box' },
-  { id: 'addressed-sessions', scope: 'bar', keys: ['⌘⇧S'], label: 'The addressed mate’s session switcher, in its box: `⌘1` then `⌘⇧S` switches the lead’s session' },
-  { id: 'ask-option', scope: 'ask', keys: digits('⌥'), label: 'Answer the addressed mate’s question with that option' },
-  { id: 'ask-yes', scope: 'ask', keys: ['⌘⏎'], shadows: 'background', label: 'On an empty field: allow the approval or merge' },
-  { id: 'ask-no', scope: 'ask', keys: ['⌘⌫'], label: 'On an empty field: deny the approval, or send the merge back' },
-  { id: 'proposal-accept', scope: 'proposal', keys: ['⏎'], shadows: 'send', label: 'On an empty field: start the proposed mate' },
+  { id: 'untarget', scope: 'bar', keys: ['Backspace'], label: 'On an empty field: drop the last target' },
+  { id: 'addressed-keyboard', scope: 'bar', keys: ['Mod+J'], label: 'Move the keyboard to the addressed mate’s box, so arrows, Page Up/Down and Space scroll its messages' },
+  { id: 'addressed-minimize', scope: 'bar', keys: ['Mod+M'], label: 'Minimize the addressed mate’s box to the dock' },
+  { id: 'addressed-hide', scope: 'bar', keys: ['Mod+W'], label: 'Hide the addressed mate’s box (the mate keeps running in the dock)' },
+  { id: 'addressed-expand', scope: 'bar', keys: ['Mod+Shift+E'], label: 'Expand or shrink the addressed mate’s box' },
+  { id: 'addressed-focus', scope: 'bar', keys: ['Mod+Shift+F'], label: 'Focus mode on the addressed mate’s box' },
+  { id: 'addressed-archive', scope: 'bar', keys: ['Mod+Shift+W'], label: 'Archive the addressed mate, with the keyboard on the confirmation in its box' },
+  { id: 'addressed-sessions', scope: 'bar', keys: ['Mod+Shift+S'], label: 'The addressed mate’s session switcher, in its box: `Mod+1` then `Mod+Shift+S` switches the lead’s session' },
+  { id: 'ask-option', scope: 'ask', keys: digits('Alt+'), label: 'Answer the addressed mate’s question with that option' },
+  { id: 'ask-yes', scope: 'ask', keys: ['Mod+Enter'], shadows: 'background', label: 'On an empty field: allow the approval or merge' },
+  { id: 'ask-no', scope: 'ask', keys: ['Mod+Backspace'], label: 'On an empty field: deny the approval, or send the merge back' },
+  { id: 'proposal-accept', scope: 'proposal', keys: ['Enter'], shadows: 'send', label: 'On an empty field: start the proposed mate' },
   { id: 'proposal-give', scope: 'proposal', keys: DIGITS, label: 'On an empty field: give the message to mate 1 to 9 instead' },
-  { id: 'proposal-reassign', scope: 'proposal', keys: ['⌘R'], shadows: 'route-reassign', label: 'On an empty field: give the message to a mate you pick by name' },
+  { id: 'proposal-reassign', scope: 'proposal', keys: ['Mod+R'], shadows: 'route-reassign', label: 'On an empty field: give the message to a mate you pick by name' },
   { id: 'proposal-back', scope: 'proposal', keys: ['Esc'], shadows: 'clear', label: 'On an empty field: put the proposal back' },
   { id: 'menu-move', scope: 'menu', keys: ['↑', '↓'], shadows: 'history', label: 'Move in the menu' },
-  { id: 'menu-pick', scope: 'menu', keys: ['⏎', '⇥'], shadows: 'send', label: 'Pick the option' },
+  { id: 'menu-pick', scope: 'menu', keys: ['Enter', 'Tab'], shadows: 'send', label: 'Pick the option' },
   { id: 'menu-close', scope: 'menu', keys: ['Esc'], shadows: 'clear', label: 'Shut the menu and keep what you typed' },
   { id: 'inbox-move', scope: 'inbox', keys: ['↑', '↓'], shadows: 'history', label: 'Move between rows' },
-  { id: 'inbox-group', scope: 'inbox', keys: ['⇥', '⇧⇥'], label: 'The next or the previous group' },
-  { id: 'inbox-open', scope: 'inbox', keys: ['⌘O'], label: 'Open the row' },
-  { id: 'inbox-enter', scope: 'inbox', keys: ['⏎'], shadows: 'send', label: 'On an empty field: open the row, or reopen an archived mate' },
-  { id: 'inbox-settle', scope: 'inbox', keys: ['⌘E'], label: 'Settle the row' },
-  { id: 'inbox-later', scope: 'inbox', keys: ['⌘L'], shadows: 'focus-bar', label: 'Later: the menu of when to bring the row back' },
+  { id: 'inbox-group', scope: 'inbox', keys: ['Tab', 'Shift+Tab'], label: 'The next or the previous group' },
+  { id: 'inbox-open', scope: 'inbox', keys: ['Mod+O'], label: 'Open the row' },
+  { id: 'inbox-enter', scope: 'inbox', keys: ['Enter'], shadows: 'send', label: 'On an empty field: open the row, or reopen an archived mate' },
+  { id: 'inbox-settle', scope: 'inbox', keys: ['Mod+E'], label: 'Settle the row' },
+  { id: 'inbox-later', scope: 'inbox', keys: ['Mod+L'], shadows: 'focus-bar', label: 'Later: the menu of when to bring the row back' },
   { id: 'inbox-close', scope: 'inbox', keys: ['Esc'], shadows: 'clear', label: 'On an empty field: close the stack' },
   { id: 'later-pick', scope: 'later', keys: DIGITS, label: 'Pick that choice' },
   { id: 'later-move', scope: 'later', keys: ['→', '↓', '←', '↑'], shadows: 'inbox-move', label: 'Move between choices' },
-  { id: 'later-choose', scope: 'later', keys: ['⏎'], shadows: 'inbox-enter', label: 'Pick the choice' },
+  { id: 'later-choose', scope: 'later', keys: ['Enter'], shadows: 'inbox-enter', label: 'Pick the choice' },
   { id: 'later-close', scope: 'later', keys: ['Esc'], shadows: 'inbox-close', label: 'Close the menu' },
 
   // ---- a box ----
-  { id: 'box-to-bar', scope: 'box', keys: ['⌘J'], label: 'Back to the input bar' },
-  { id: 'box-minimize', scope: 'box', keys: ['⌘M'], label: 'Minimize the box to the dock' },
-  { id: 'box-hide', scope: 'box', keys: ['⌘W'], label: 'Hide the box (the mate keeps running in the dock)' },
-  { id: 'box-expand', scope: 'box', keys: ['⌘⇧E'], label: 'Expand or shrink the box' },
-  { id: 'box-focus', scope: 'box', keys: ['⌘⇧F'], label: 'Focus mode' },
-  { id: 'box-archive', scope: 'box', keys: ['⌘⇧W'], label: 'Archive the mate: it leaves the roster after a confirmation in the box (the box shows its conversation tab for it), and its sessions are kept. Also ⌥-click the box’s ×, right-click its dock icon → Archive mate…, or ⌘K “Archive {name}…”' },
+  { id: 'box-to-bar', scope: 'box', keys: ['Mod+J'], label: 'Back to the input bar' },
+  { id: 'box-minimize', scope: 'box', keys: ['Mod+M'], label: 'Minimize the box to the dock' },
+  { id: 'box-hide', scope: 'box', keys: ['Mod+W'], label: 'Hide the box (the mate keeps running in the dock)' },
+  { id: 'box-expand', scope: 'box', keys: ['Mod+Shift+E'], label: 'Expand or shrink the box' },
+  { id: 'box-focus', scope: 'box', keys: ['Mod+Shift+F'], label: 'Focus mode' },
+  { id: 'box-archive', scope: 'box', keys: ['Mod+Shift+W'], label: 'Archive the mate: it leaves the roster after a confirmation in the box (the box shows its conversation tab for it), and its sessions are kept. Also ⌥-click the box’s ×, right-click its dock icon → Archive mate…, or Mod+K “Archive {name}…”' },
   { id: 'box-archive-cancel', scope: 'box', keys: ['Esc'], label: 'While the archive confirmation shows: keep the mate' },
-  { id: 'box-sessions', scope: 'box', keys: ['⌘⇧S'], label: 'The session switcher: New session, this mate’s sessions and the project’s backlog, typed to filter; again to close it' },
-  { id: 'box-option', scope: 'box', keys: [...DIGITS, ...digits('⌥')], label: 'Answer the mate’s question with that option' },
-  { id: 'box-side-next', scope: 'box', keys: ['⌘]'], label: 'Open the side panel, or move to the next subagent' },
-  { id: 'box-side-close', scope: 'box', keys: ['⌘['], label: 'Close the side panel' },
-  { id: 'box-terminal', scope: 'box', keys: ['⌘T'], label: 'A new terminal tab' },
-  { id: 'box-tab', scope: 'box', keys: ['⌃⇥', '⌃⇧⇥'], label: 'The next or the previous tab' },
-  { id: 'terminal-close', scope: 'terminal', keys: ['⌘⇧W'], shadows: 'box-archive', label: 'Close the terminal' },
+  { id: 'box-sessions', scope: 'box', keys: ['Mod+Shift+S'], label: 'The session switcher: New session, this mate’s sessions and the project’s backlog, typed to filter; again to close it' },
+  { id: 'box-option', scope: 'box', keys: [...DIGITS, ...digits('Alt+')], label: 'Answer the mate’s question with that option' },
+  { id: 'box-side-next', scope: 'box', keys: ['Mod+]'], label: 'Open the side panel, or move to the next subagent' },
+  { id: 'box-side-close', scope: 'box', keys: ['Mod+['], label: 'Close the side panel' },
+  { id: 'box-terminal', scope: 'box', keys: ['Mod+T'], label: 'A new terminal tab' },
+  { id: 'box-tab', scope: 'box', keys: ['Ctrl+Tab', 'Ctrl+Shift+Tab'], label: 'The next or the previous tab' },
+  { id: 'terminal-close', scope: 'terminal', keys: ['Mod+Shift+W'], shadows: 'box-archive', label: 'Close the terminal' },
   { id: 'sessions-move', scope: 'sessions', keys: ['↑', '↓'], label: 'Move between rows' },
-  { id: 'sessions-group', scope: 'sessions', keys: ['⇥', '⇧⇥'], label: 'The next or the previous group: New session, this mate’s sessions, the backlog' },
-  { id: 'sessions-resume', scope: 'sessions', keys: ['⏎'], label: 'Start a new session, resume one of this mate’s, or pick a backlog session up into this mate. The input bar takes the keyboard after' },
+  { id: 'sessions-group', scope: 'sessions', keys: ['Tab', 'Shift+Tab'], label: 'The next or the previous group: New session, this mate’s sessions, the backlog' },
+  { id: 'sessions-resume', scope: 'sessions', keys: ['Enter'], label: 'Start a new session, resume one of this mate’s, or pick a backlog session up into this mate. The input bar takes the keyboard after' },
   { id: 'sessions-reassign', scope: 'sessions', keys: ['→'], label: 'With the caret at the end of the filter: reassign one of this mate’s sessions to another mate' },
   { id: 'sessions-close', scope: 'sessions', keys: ['Esc'], shadows: 'box-archive-cancel', label: 'Close the switcher' },
 
   // ---- cards, the palette and the sheets ----
-  { id: 'card-yes', scope: 'card', keys: ['⌘⏎'], label: 'Allow, merge or accept' },
-  { id: 'card-no', scope: 'card', keys: ['⌘⌫'], label: 'Deny, send back or reject' },
+  { id: 'card-yes', scope: 'card', keys: ['Mod+Enter'], label: 'Allow, merge or accept' },
+  { id: 'card-no', scope: 'card', keys: ['Mod+Backspace'], label: 'Deny, send back or reject' },
   { id: 'palette-move', scope: 'palette', keys: ['↑', '↓'], label: 'Move between actions' },
-  { id: 'palette-run', scope: 'palette', keys: ['⏎'], label: 'Run the action' },
+  { id: 'palette-run', scope: 'palette', keys: ['Enter'], label: 'Run the action' },
   { id: 'palette-close', scope: 'palette', keys: ['Esc'], label: 'Close the palette' },
   { id: 'pick', scope: 'palette', keys: DIGITS, label: 'In a roster (reassign, pick up), on an empty field: that mate' },
   { id: 'huddle-close', scope: 'huddle', keys: ['Esc'], label: 'Close the huddle' },
   { id: 'import-move', scope: 'sheet:import', keys: ['↑', '↓'], label: 'Move between projects' },
   { id: 'import-tick', scope: 'sheet:import', keys: ['Space'], label: 'Tick or untick the project' },
-  { id: 'import-all', scope: 'sheet:import', keys: ['⌘A', '⌃A'], label: 'Tick every project' },
-  { id: 'import-send', scope: 'sheet:import', keys: ['⏎'], label: 'Import the ticked projects' },
+  { id: 'import-all', scope: 'sheet:import', keys: ['Mod+A', 'Ctrl+A'], label: 'Tick every project' },
+  { id: 'import-send', scope: 'sheet:import', keys: ['Enter'], label: 'Import the ticked projects' },
   { id: 'import-close', scope: 'sheet:import', keys: ['Esc'], label: 'Close the sheet' },
   { id: 'manage-close', scope: 'sheet:manage', keys: ['Esc'], label: 'Close settings' },
   { id: 'setup-close', scope: 'sheet:setup', keys: ['Esc'], label: 'Close the permissions panel, else setup' },
   { id: 'setup-page', scope: 'sheet:setup', keys: ['←', '→'], label: 'The previous or the next page' },
 
   // ---- the project view (docs/PROJECTS-PHASE-6.md, 6.3) ----
-  { id: 'project-view', scope: 'window', keys: ['⌘P'], label: 'The project view: the current project’s roster, backlog and sessions, as a sheet', palette: 'project' },
-  { id: 'project-column', scope: 'sheet:project', keys: ['⇥', '⇧⇥'], label: 'The next or the previous column' },
+  { id: 'project-view', scope: 'window', keys: ['Mod+P'], label: 'The project view: the current project’s roster, backlog and sessions, as a sheet', palette: 'project' },
+  { id: 'project-column', scope: 'sheet:project', keys: ['Tab', 'Shift+Tab'], label: 'The next or the previous column' },
   { id: 'project-move', scope: 'sheet:project', keys: ['↑', '↓'], label: 'Move between rows. Typing filters the column: every word must match the title, the agent or the mate' },
-  { id: 'project-enter', scope: 'sheet:project', keys: ['⏎'], label: 'Roster: open the mate’s box. Backlog: pick the mate that picks it up (1–9 or a name). Sessions: open it in its mate’s box, resuming it' },
+  { id: 'project-enter', scope: 'sheet:project', keys: ['Enter'], label: 'Roster: open the mate’s box. Backlog: pick the mate that picks it up (1–9 or a name). Sessions: open it in its mate’s box, resuming it' },
   { id: 'project-pick', scope: 'sheet:project', keys: DIGITS, label: 'Backlog, with no filter typed: the mate on that key picks the session up' },
-  { id: 'project-lead', scope: 'sheet:project', keys: ['⌘⇧L'], label: 'Roster: make the mate the project’s lead' },
-  { id: 'project-invite', scope: 'sheet:project', keys: ['⌘I'], label: 'Roster: invite a global mate (1–9 or a name)' },
-  { id: 'project-remove', scope: 'sheet:project', keys: ['⌘⌫'], label: 'Roster: remove the guest from the project (its sessions there are kept)' },
-  { id: 'project-new', scope: 'sheet:project', keys: ['⌘N'], label: 'Start a new mate in the project' },
-  { id: 'project-reassign', scope: 'sheet:project', keys: ['⌘R'], label: 'Sessions: reassign the session to a mate you pick (1–9 or a name)' },
-  { id: 'project-routes', scope: 'sheet:project', keys: ['⌘Y'], label: 'Routing history: each message sent to the project and who got it, or back to the columns' },
+  { id: 'project-lead', scope: 'sheet:project', keys: ['Mod+Shift+L'], label: 'Roster: make the mate the project’s lead' },
+  { id: 'project-invite', scope: 'sheet:project', keys: ['Mod+I'], label: 'Roster: invite a global mate (1–9 or a name)' },
+  { id: 'project-remove', scope: 'sheet:project', keys: ['Mod+Backspace'], label: 'Roster: remove the guest from the project (its sessions there are kept)' },
+  { id: 'project-new', scope: 'sheet:project', keys: ['Mod+N'], label: 'Start a new mate in the project' },
+  { id: 'project-reassign', scope: 'sheet:project', keys: ['Mod+R'], label: 'Sessions: reassign the session to a mate you pick (1–9 or a name)' },
+  { id: 'project-routes', scope: 'sheet:project', keys: ['Mod+Y'], label: 'Routing history: each message sent to the project and who got it, or back to the columns' },
   { id: 'project-close', scope: 'sheet:project', keys: ['Esc'], label: 'Close the project view' },
 ] as const satisfies readonly KeyDef[]
 
@@ -169,21 +219,21 @@ export function keyDef(id: KeyId): KeyDef {
 
 /** A key as a press: modifiers, and the physical key (`code`) or the character (`key`). */
 export interface Chord {
-  meta: boolean
+  mod: boolean
+  ctrl: boolean
   alt: boolean
   shift: boolean
-  ctrl: boolean
   code?: string
   key?: string
 }
 
-const NAMED: Record<string, string> = { '⏎': 'Enter', Esc: 'Escape', '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight', '⇥': 'Tab', '⌫': 'Backspace', Space: ' ' }
+const NAMED: Record<string, string> = { Enter: 'Enter', Esc: 'Escape', '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight', Tab: 'Tab', Backspace: 'Backspace', Space: ' ' }
 
-/** `⌥⌘A` as a chord. Letters, digits and ` match the physical key; the rest the character. */
+/** `Alt+Mod+A` as a chord. Letters, digits and ` match the physical key; the rest the character. */
 export function chord(s: string): Chord {
-  const mods = /^[⌃⌥⇧⌘]*/.exec(s)![0]
-  const k = s.slice(mods.length)
-  const c: Chord = { meta: mods.includes('⌘'), alt: mods.includes('⌥'), shift: mods.includes('⇧'), ctrl: mods.includes('⌃') }
+  const parts = s.split('+')
+  const k = parts.pop()!
+  const c: Chord = { mod: parts.includes('Mod'), ctrl: parts.includes('Ctrl'), alt: parts.includes('Alt'), shift: parts.includes('Shift') }
   if (/^[A-Z]$/.test(k)) c.code = `Key${k}`
   else if (/^[0-9]$/.test(k)) c.code = `Digit${k}`
   else if (k === '`') c.code = 'Backquote'
@@ -191,22 +241,33 @@ export function chord(s: string): Chord {
   return c
 }
 
-/** One chord's identity, for finding two entries on the same key. */
+/** The keys a chord holds down here: off a Mac the mod key is Ctrl itself. */
+function held(c: Chord): { meta: boolean; ctrl: boolean } {
+  return platform === 'mac' ? { meta: c.mod, ctrl: c.ctrl } : { meta: false, ctrl: c.mod || c.ctrl }
+}
+
+/** One chord's identity on this platform, for finding two entries on the same key. */
 export function chordId(c: Chord): string {
-  return `${c.ctrl ? '⌃' : ''}${c.alt ? '⌥' : ''}${c.shift ? '⇧' : ''}${c.meta ? '⌘' : ''}${c.code ?? c.key}`
+  const h = held(c)
+  return `${h.ctrl ? 'Ctrl+' : ''}${c.alt ? 'Alt+' : ''}${c.shift ? 'Shift+' : ''}${h.meta ? 'Meta+' : ''}${c.code ?? c.key}`
 }
 
 const CHORDS = new Map<string, Chord[]>(KEYS.map((k) => [k.id, k.keys.map(chord)]))
 
-export type KeyPress = Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'altKey' | 'shiftKey' | 'ctrlKey'>
+export type KeyPress = Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'altKey' | 'shiftKey' | 'ctrlKey'> & {
+  getModifierState?(key: string): boolean
+}
 
 function pressed(e: KeyPress, c: Chord): boolean {
-  if (e.metaKey !== c.meta || e.altKey !== c.alt || e.shiftKey !== c.shift || e.ctrlKey !== c.ctrl) return false
+  const h = held(c)
+  if (e.metaKey !== h.meta || e.ctrlKey !== h.ctrl || e.altKey !== c.alt || e.shiftKey !== c.shift) return false
+  // On Windows AltGr holds Ctrl and Alt down to type @, € or ą: that is typing.
+  if (platform !== 'mac' && e.getModifierState?.('AltGraph')) return false
   if (c.key !== undefined) return e.key === c.key
   return e.code === c.code || (c.code!.startsWith('Digit') && e.code === `Numpad${c.code!.slice(5)}`)
 }
 
-/** Which of the entry's keys this press is, or -1: `⌘3` is 2 for `mate`. */
+/** Which of the entry's keys this press is, or -1: `Mod+3` is 2 for `mate`. */
 export function keyIndex(e: KeyPress, id: KeyId): number {
   return CHORDS.get(id)!.findIndex((c) => pressed(e, c))
 }
@@ -215,15 +276,54 @@ export function matches(e: KeyPress, id: KeyId): boolean {
   return keyIndex(e, id) >= 0
 }
 
-/** The entry's key as shown, for a palette row or a key cap: `hint('mate', 2)` is `⌘3`. */
+/** The entry's key as this platform shows it, for a palette row or a key cap: `hint('mate', 2)` is ⌘3 or Ctrl+3. */
 export function hint(id: KeyId, i = 0): string | undefined {
-  return keyDef(id).keys[i]
+  const k = keyDef(id).keys[i]
+  return k === undefined ? undefined : keyLabel(k)
 }
 
-/** A key in Markdown code: ⌘` needs a double fence. */
+const CODES: Record<string, string> = { ' ': 'Space', '.': 'Period', ',': 'Comma', '/': 'Slash', '[': 'BracketLeft', ']': 'BracketRight' }
+
+/** What a keydown of `k` carries on this platform: for replaying a menu's key, and for tests. */
+export function pressOf(k: string): KeyPress {
+  const c = chord(k)
+  const h = held(c)
+  const letter = c.code?.startsWith('Key') ? c.code.slice(3) : undefined
+  const key = c.key ?? (letter ? (c.shift ? letter : letter.toLowerCase()) : c.code!.startsWith('Digit') ? c.code!.slice(5) : '`')
+  return { key, code: c.code ?? CODES[c.key!] ?? c.key!, metaKey: h.meta, ctrlKey: h.ctrl, altKey: c.alt, shiftKey: c.shift }
+}
+
+/** The mod key pressed on its own, as when it is held to show each mate's key. */
+export function modAlone(e: KeyPress): boolean {
+  return e.key === (platform === 'mac' ? 'Meta' : 'Control') && !e.altKey && !e.shiftKey && !(e.metaKey && e.ctrlKey)
+}
+
+/**
+ * Whether a key pressed in a terminal tab goes to the program in it rather
+ * than the window. On a Mac ⌘ chords are the window's, and so is ⌃Tab, which
+ * walks the box's tabs. Elsewhere the mod key is Ctrl, and programs need
+ * Ctrl (^C, ^D, ^R, ^W, ^L…): the window takes only the Ctrl chords a
+ * terminal has no use for, those with Shift or Alt or on a digit, ` or Tab.
+ */
+export function toProgram(e: KeyPress): boolean {
+  if (platform === 'mac') return !e.metaKey && !(e.ctrlKey && e.code === 'Tab')
+  return !(e.ctrlKey && (e.shiftKey || e.altKey || /^(Digit|Numpad)\d$|^(Backquote|Tab)$/.test(e.code)))
+}
+
+/**
+ * Whether a keydown was pressed in a terminal and goes to its program. A
+ * window listener in the capture phase hears every key before the terminal
+ * does, so it checks this first and lets the key go. Off a Mac, Ctrl+B and
+ * Ctrl+T then reach tmux and the shell without the window acting on them too.
+ */
+export function terminalKeeps(e: KeyboardEvent): boolean {
+  return !!(e.target as Partial<Element> | null)?.closest?.('.xterm') && toProgram(e)
+}
+
+/** A key in Markdown code: Mod+` needs a double fence. */
 const code = (k: string) => (k.includes('`') ? `\`\` ${k} \`\`` : `\`${k}\``)
 
-/** The keys as SPEC shows them: a run of digits reads `⌘1` to `⌘9`. */
+/** The keys as SPEC shows them: a run of digits reads `Mod+1` to `Mod+9`. */
 export function shownKeys(def: KeyDef): string {
   const parts: string[] = []
   const ks = def.keys

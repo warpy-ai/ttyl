@@ -12,6 +12,7 @@
 import type { Bridge } from '../lib/bridge.ts'
 import { agentsReady, toolsReady, type PermissionState, type SetupStatus } from '../lib/setup.ts'
 import { t } from '../lib/i18n/index.ts'
+import { keyLabel } from '../lib/keys.ts'
 
 /** What the pages decide from: the shell's checks and the permissions. */
 export interface SetupState {
@@ -177,14 +178,14 @@ export const PERMISSIONS: readonly PermissionSpec[] = [
   {
     id: 'input-monitoring',
     title: t('Input Monitoring'),
-    why: t('Only for holding Fn to talk. ⌃⌥Space works without it.'),
+    why: t('Only for holding Fn to talk. {key} works without it.', { key: keyLabel('Ctrl+Alt+Space') }),
     optional: true,
     how: 'list',
   },
   {
     id: 'screen-recording',
     title: t('Screen Recording'),
-    why: t('For snapshots: press both ⇧ keys and drag over what a mate should see.'),
+    why: t('For snapshots: press both {shift} keys and drag over what a mate should see.', { shift: keyLabel('Shift') }),
     optional: true,
     how: 'list',
     reopen: true,
