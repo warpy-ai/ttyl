@@ -178,8 +178,8 @@ export function Manage({
   active?: number
   /** Open mates, live (`useDaemon`). */
   mates?: MateView[]
-  /** "Schedule…" from a mate's menu: open that workspace's routine form for it. */
-  schedule?: { mate: string; at: number } | null
+  /** "New routine…" from a mate's or a workspace's menu: open that workspace's routine form. */
+  schedule?: { mate?: string; at: number } | null
   setWorkspace?(n: number): void
   /** Whether ttyld answers (`useDaemon`). */
   connected: boolean

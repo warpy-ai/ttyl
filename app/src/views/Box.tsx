@@ -1078,9 +1078,9 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
             role="menuitem"
             disabled={!mate.name}
             title={mate.name ? t('A prompt it gets on a schedule or on GitHub events') : t('Name it first: routines find their mate by name')}
-            onClick={more(() => void bridge.showManage('workspaces', mate.workspace ?? 1, mate.name!))}
+            onClick={more(() => void bridge.showManage('workspaces', mate.workspace ?? 1, { mate: mate.name! }))}
           >
-            {t('Schedule…')}
+            {t('New routine…')}
           </button>
           <button role="menuitem" title={t('{alt}-click: show its folder in Finder.', { alt: keyLabel('Alt') })} onClick={(e) => (setMoreOpen(false), void bridge.openMateFolder(mateId, !e.altKey).catch(() => {}))}>
             {t('Open in editor')}

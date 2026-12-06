@@ -1293,6 +1293,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         journal: (m) => void bridge.openJournal(m.id),
         makeLead: (m, n) => say(roster.makeLead(m, n)),
         setRole: (m) => void bridge.askRole(m.id),
+        newRoutine: (m) => void bridge.showManage('workspaces', m.workspace ?? 1, { mate: m.name! }),
         undoRoute: () => movableRoute && moveRef.current(movableRoute, 'undo'),
         reassignRoute: () => movableRoute && moveRef.current(movableRoute, 'reassign'),
         answerProposal: () => show({ kind: 'answer' }),

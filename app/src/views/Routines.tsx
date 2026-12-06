@@ -1,8 +1,8 @@
 // Routines (docs/ROUTINES.md): prompts a named mate gets on a schedule or
 // on GitHub events, each in one workspace. Their home is the workspace's
-// settings (`WorkspaceRoutines`); a mate's menu has "Schedule…", which
-// opens the same form for it; Settings → Routines is the overview of every
-// workspace's (`RoutinesOverview`).
+// settings (`WorkspaceRoutines`); "New routine…" in a mate's menu opens the
+// same form for that mate, and in a workspace's menu for any of its mates;
+// Settings → Routines is the overview of every workspace's (`RoutinesOverview`).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
@@ -145,10 +145,10 @@ export function RoutinesOverview({ bridge, mates, workspace, onChange }: { bridg
 
 /**
  * Workspace settings → Routines: this workspace's routines, and the form
- * that adds one here. `schedule` opens the form for that mate (the mate
- * menu's "Schedule…"); a new `at` opens it again.
+ * that adds one here. `schedule` opens the form, for its mate if it names
+ * one ("New routine…"); a new `at` opens it again.
  */
-export function WorkspaceRoutines({ bridge, workspace, mates, schedule }: { bridge: Bridge; workspace: number; mates: MateView[]; schedule?: { mate: string; at: number } | null }) {
+export function WorkspaceRoutines({ bridge, workspace, mates, schedule }: { bridge: Bridge; workspace: number; mates: MateView[]; schedule?: { mate?: string; at: number } | null }) {
   const all = useRoutines(bridge)
   const items = byWorkspace(all ?? []).find(([n]) => n === workspace)?.[1] ?? []
   const [editing, setEditing] = useState<RoutineView | { mate: string } | null>(null)
@@ -156,7 +156,7 @@ export function WorkspaceRoutines({ bridge, workspace, mates, schedule }: { brid
   useEffect(() => setEditing(null), [workspace])
   useEffect(() => {
     if (!schedule) return
-    setEditing({ mate: schedule.mate })
+    setEditing({ mate: schedule.mate ?? '' })
     // After the form renders: the section sits low in a long panel.
     requestAnimationFrame(() => ref.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
   }, [schedule?.at])
@@ -219,7 +219,7 @@ export function RoutineForm({
   workspace: number
   workspaces?: WorkspaceView[]
   routine: RoutineView | null
-  /** A new routine's mate, filled in. */
+  /** A new routine's mate, fixed. */
   mate?: string
   className?: string
   onDone(): void
@@ -310,6 +310,7 @@ export function RoutineForm({
             placeholder={suggestions[0] ?? 'morning-brief'}
             list={listId}
             maxLength={16}
+            readOnly={!routine && !!initialMate}
             autoFocus={!routine && !initialMate}
             required
           />
@@ -399,7 +400,7 @@ export function RoutineForm({
           rows={4}
           value={prompt}
           maxLength={PROMPT_MAX}
-          // "Schedule…" fills in the mate, so the prompt is what's left.
+          // "New routine…" from a mate fills it in, so the prompt is what's left.
           autoFocus={!routine && !!initialMate}
           onChange={(e) => setPrompt(e.target.value)}
           placeholder={t("Summarise my inbox and today's calendar. Lead with anything that needs me.")}

@@ -156,6 +156,15 @@ describe('command palette', () => {
     expect(calls).toEqual(['makeLead c_2 1', 'setRole c_1'])
   })
 
+  test('New routine for a named mate only, and it opens the form for that mate', () => {
+    const calls: string[] = []
+    const hooks = new Proxy({} as PaletteHooks, { get: (_t, key) => (m: MateView) => calls.push(`${String(key)} ${m.id}`) })
+    const all = paletteActions({ mates: [mate(1, 'research', 'waiting'), mate(2, null, 'waiting')], workspaces: [1], active: 1, commands: [] }, hooks)
+    expect(matchPalette(all, 'new routine').map((a) => a.label)).toEqual(['New routine for #1 research…'])
+    matchPalette(all, 'routine research')[0]!.run()
+    expect(calls).toEqual(['newRoutine c_1'])
+  })
+
   test('running an action calls its hook', () => {
     const calls: string[] = []
     const all = build(calls)
