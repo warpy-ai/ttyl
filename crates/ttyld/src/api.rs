@@ -1808,8 +1808,8 @@ async fn browser_pump(mut socket: WebSocket, core: Arc<Core>, n: u32) {
             },
         }
     }
-    drop(itx);
-    let _ = inputs.await;
+    // The panel left: its queued input goes with it, and the cast stops now.
+    inputs.abort();
     drop(rx);
     core.browsers().unwatch(n).await;
 }

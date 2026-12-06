@@ -1042,6 +1042,11 @@ fn listen(b: Weak<Browser>, mut events: mpsc::UnboundedReceiver<Event>) {
                 t.console.push_back(line);
             }
         }
+        // Chromium went away. Unless ttyld stopped it (and told the viewers),
+        // it crashed: the panel shows no page now, not at the reaper's next round.
+        if let Some(b) = b.upgrade().filter(|b| b.child.lock().unwrap().is_some()) {
+            let _ = b.out.send(view::EMPTY.into());
+        }
     });
 }
 

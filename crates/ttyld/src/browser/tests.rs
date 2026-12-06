@@ -1034,3 +1034,28 @@ async fn nothing_casts_once_every_viewer_left() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(frames_over(&b, 1000).await, 0, "an unasked cast kept going");
 }
+
+/// A browser that dies under a watching panel shows as no page at once,
+/// not after the idle reaper's next round.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crashed_browser_empties_the_panel() {
+    let data = tempfile::tempdir().unwrap();
+    if std::env::var_os("CI").is_some() || find::chromium(data.path()).is_err() {
+        eprintln!("skipped: no Chromium browser here");
+        return;
+    }
+    let browsers = Browsers::new(data.path());
+    let mate = Caller {
+        id: "m1".into(),
+        label: "#1 ui".into(),
+    };
+    browsers
+        .call(1, &mate, BrowserCall::Open { url: SPINNING.into() })
+        .await
+        .unwrap();
+    let (_, mut rx) = browsers.watch(1).await;
+    next_of(&mut rx, "frame", |_| true).await;
+    let b = browsers.running(1).await.unwrap();
+    let _ = b.child.lock().unwrap().as_mut().unwrap().start_kill();
+    next_of(&mut rx, "page", |p| p["tab"].is_null()).await;
+}
