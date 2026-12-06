@@ -153,6 +153,37 @@ describe("a fresh merge card (another workspace's doesn't take this one over)", 
   })
 })
 
+describe('the Inbox column (Mod+B, ⌘K “Inbox column”)', () => {
+  test('starts closed; each toggle opens or closes it, and the window hears it', async () => {
+    const stage = createStage(shell, () => [])
+    const seen: boolean[] = []
+    stage.on((s) => seen.push(s.inboxColumn))
+    expect(stage.get().inboxColumn).toBe(false)
+    await stage.bridge.toggleInboxColumn()
+    expect(stage.get().inboxColumn).toBe(true)
+    await stage.bridge.toggleInboxColumn()
+    expect(seen).toEqual([true, false])
+    expect(createStage(shell, () => []).get().inboxColumn).toBe(false)
+  })
+})
+
+describe("⌘K's panel views (“Show terminal”, “Open Neovim”…)", () => {
+  test('the box hears the view it was asked for, once it listens, out from under a sheet', async () => {
+    const stage = createStage(shell, () => [mate('m1', 2), mate('h1', 2, 'm1')], { kind: 'settings', tab: 'workspaces', workspace: 1 })
+    await stage.bridge.askView('m1', 'terminal')
+    expect(stage.get()).toMatchObject({ sheet: null, workspace: 2, focused: 'm1' })
+    const got: string[] = []
+    const off = stage.bridge.onAskView('m1', (v) => got.push(v))
+    expect(got).toEqual(['terminal'])
+    // A helper's ask goes to its parent's box.
+    await stage.bridge.askView('h1', 'nvim')
+    expect(got).toEqual(['terminal', 'nvim'])
+    off()
+    await stage.bridge.askView('m2', 'stream')
+    expect(got).toEqual(['terminal', 'nvim'])
+  })
+})
+
 describe('"Schedule…" opens the workspace\'s routine form', () => {
   test('the sheet carries the mate, fresh each time, and only with a workspace', async () => {
     const stage = createStage(shell, () => [], null)

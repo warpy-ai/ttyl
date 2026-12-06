@@ -118,6 +118,21 @@ export function SessionPane({ bridge, state, mate, focused, ringed, mateKey, exp
   }
   const closeTab = (id: string) => void bridge.api('DELETE', `/v1/terms/${id}`).catch(() => {})
 
+  // Mod+K's panel views. An ask waits until the terminals are listed, so
+  // "Show terminal" finds a shell that is already open instead of opening one.
+  useEffect(() => {
+    if (!listed) return
+    return bridge.onAskView(mate.id, (view) => {
+      if (view === 'stream') return pick('stream')
+      if (view === 'new-terminal') return void open('shell')
+      if (view === 'nvim') return void open('nvim')
+      const current = terms.find((x) => x.id === tab)
+      const shell = current?.kind === 'shell' ? current : [...terms].reverse().find((x) => x.kind === 'shell')
+      if (shell) pick(shell.id)
+      else void open('shell')
+    })
+  })
+
   // Mod+T a terminal, ⌃Tab / ⌃⇧Tab walk the tabs, Mod+Shift+W on a terminal closes it.
   const order = useMemo(() => ['stream', ...terms.map((x) => x.id)], [terms])
   useEffect(() => {

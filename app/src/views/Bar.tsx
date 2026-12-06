@@ -92,6 +92,8 @@ interface Props {
   setWorkspace?(n: number): void
   /** Whether a mate's card is on screen: its own question shows there, so the strip stays away (the keys still answer). */
   shows?(id: string): boolean
+  /** The box with the focus ring: Mod+K's panel views act on it. */
+  ringed?: string | null
 }
 
 interface Option {
@@ -137,7 +139,7 @@ function Chip({ t: to, open, followUp }: { t: Target; open: MateView[]; followUp
   )
 }
 
-export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorkspace = () => {}, shows = () => false }: Props) {
+export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorkspace = () => {}, shows = () => false, ringed = null }: Props) {
   // ---- drafts: one per mate, kept across restarts (docs/DESIGN.md, "Drafts") ----
   const key = draftKey(target)
   const lastKey = useRef(key)
@@ -1254,6 +1256,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         picks: new Map([...wsList.values()].map((w) => [w.n, w.lead])),
         lastRoute: movableRoute && routeLine(movableRoute, nameOfMate),
         proposals: otherProposals.length,
+        panel: open.find((m) => m.id === ringed),
       },
       {
         talkTo: (m) => targetMate(m),
@@ -1274,9 +1277,11 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         switchWorkspace: (n) => (setWorkspace(n), setCmdNote(t('In workspace {n}: new mates start here.', { n })), focus()),
         newWorkspace: () => void runCommand('/workspace create'),
         workspaceSettings: (n) => void bridge.showManage('workspaces', n),
+        inboxColumn: () => void bridge.toggleInboxColumn(),
         arrange: () => void bridge.arrangeBoxes(),
         minimizeAll: () => void bridge.minimizeAll(),
         cycle: () => void bridge.cycleBoxes(),
+        view: (m, view) => void bridge.askView(m.id, view),
         settings: (t) => void bridge.showManage(t, t === 'workspaces' ? workspace : undefined),
         setup: () => void bridge.showOnboarding(),
         importProjects: () => void bridge.showImport(),
