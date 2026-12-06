@@ -4,7 +4,7 @@
 // the shell into the Bridge everything inside the window uses, and runs
 // what the shell asks to show (lib/bridge.ts, `Show`).
 
-import type { Bridge, ManageTab, NumberKey, RouteMove, Shell, Show } from './bridge.ts'
+import type { Bridge, ManageTab, NumberKey, PaneView, RouteMove, Shell, Show } from './bridge.ts'
 import type { ArtifactRef, MateView, RouteView, SessionView } from './types.ts'
 import { inRoster } from './roster.ts'
 
@@ -24,17 +24,21 @@ class Bus<T> {
  * Asks for one box, by its mate: the box that listens hears each one, and
  * one made before the box listens (it is still opening) waits for it.
  */
-class BoxAsk {
-  private boxes = new Map<string, () => void>()
-  private waiting = new Set<string>()
-  ask(id: string) {
+class BoxAsk<T = void> {
+  private boxes = new Map<string, (v: T) => void>()
+  private waiting = new Map<string, T>()
+  ask(id: string, v: T) {
     const box = this.boxes.get(id)
-    if (box) box()
-    else this.waiting.add(id)
+    if (box) box(v)
+    else this.waiting.set(id, v)
   }
-  on(id: string, cb: () => void) {
+  on(id: string, cb: (v: T) => void) {
     this.boxes.set(id, cb)
-    if (this.waiting.delete(id)) cb()
+    if (this.waiting.has(id)) {
+      const v = this.waiting.get(id) as T
+      this.waiting.delete(id)
+      cb(v)
+    }
     return () => void (this.boxes.get(id) === cb && this.boxes.delete(id))
   }
 }
@@ -54,6 +58,8 @@ export interface StageState {
   arranged: number
   /** Settings, Setup or the import sheet, over the sessions. */
   sheet: Sheet | null
+  /** Mod+B: the Inbox column on the left, closed at first. */
+  inboxColumn: boolean
 }
 
 export type Sheet =
@@ -130,6 +136,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     minimized: [],
     arranged: 0,
     sheet: first,
+    inboxColumn: false,
   }
   const kept = new Map<number, [string, boolean][]>(saved?.kept ?? [])
   /** Remembers the boxes open in the workspace you're leaving. */
@@ -145,11 +152,12 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   const artifactBoxes = new Map<string, Set<(a: ArtifactRef) => void>>()
   const artifactAsks = new Map<string, ArtifactRef>()
   // Boxes asked to show their journal, their session switcher, the archive
-  // card or their role line to edit.
+  // card, their role line to edit, or a view of their panel.
   const journalAsks = new BoxAsk()
   const sessionAsks = new BoxAsk()
   const archiveAsks = new BoxAsk()
   const roleAsks = new BoxAsk()
+  const viewAsks = new BoxAsk<PaneView>()
   /** Tells the shell what is on screen (for its notification rules). */
   const report = () => outer.windowShows(s.sheet ? [] : s.focus ? [s.focus] : [...s.open.keys()], s.huddle && !s.sheet)
   const publish = () => {
@@ -176,9 +184,9 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   }
 
   /** Asks the mate's box, out from under a sheet, with the keyboard on it. */
-  const askBox = (asks: BoxAsk) => async (raw: string) => {
+  const askBox = <T,>(asks: BoxAsk<T>) => async (raw: string, v: T) => {
     const id = topOf(raw)
-    asks.ask(id)
+    asks.ask(id, v)
     s.sheet = null
     await bridge.openBox(id, { focus: true })
   }
@@ -294,6 +302,12 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     onAskSessions: (id, cb) => sessionAsks.on(id, cb),
     askRole: askBox(roleAsks),
     onAskRole: (id, cb) => roleAsks.on(id, cb),
+    askView: askBox(viewAsks),
+    onAskView: (id, cb) => viewAsks.on(id, cb),
+    toggleInboxColumn: async () => {
+      s.inboxColumn = !s.inboxColumn
+      publish()
+    },
     askRoute: (route, move) => (routeAsks.emit({ route, move }), void focusBar()),
     onAskRoute: (cb) => routeAsks.on(cb),
     askReassign: (session) => (reassignAsks.emit(session), void focusBar()),

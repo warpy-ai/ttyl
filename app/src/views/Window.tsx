@@ -86,7 +86,7 @@ export function Window({ shell, sheet }: Props) {
   }, [state.mates, state.connected])
 
   // Mod+B: the Inbox column, every workspace's mates by what they need.
-  const [inbox, setInbox] = useState(false)
+  const inbox = s.inboxColumn
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     if (!inbox) return
@@ -98,11 +98,11 @@ export function Window({ shell, sheet }: Props) {
     const onKey = (e: KeyboardEvent) => {
       if (terminalKeeps(e) || !matches(e, 'inbox-column')) return
       e.preventDefault()
-      setInbox((v) => !v)
+      void bridge.toggleInboxColumn()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [])
+  }, [bridge])
 
   const [view, setView] = useState({ w: innerWidth, h: innerHeight })
   useEffect(() => {
@@ -206,7 +206,7 @@ export function Window({ shell, sheet }: Props) {
       <div className={`window-title${platform === 'mac' ? '' : ' own-controls'}`} data-tauri-drag-region>
         {platform === 'mac' && <div className="window-lights" data-tauri-drag-region />}
         {/* The sidebar opens on the left, so its switch sits there, after the traffic lights (as in Rex). */}
-        <button className={`icon-btn window-sidebar-btn${inbox ? ' on' : ''}`} title={t('Inbox ({key})', { key: keyLabel('Mod+B') })} aria-label={t('Inbox')} aria-pressed={inbox} onClick={() => setInbox((v) => !v)}>
+        <button className={`icon-btn window-sidebar-btn${inbox ? ' on' : ''}`} title={t('Inbox ({key})', { key: keyLabel('Mod+B') })} aria-label={t('Inbox')} aria-pressed={inbox} onClick={() => void bridge.toggleInboxColumn()}>
           <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
             <rect x="1" y="1.5" width="10" height="9" rx="2" />
             <path d="M4.2 1.5v9" />
@@ -307,7 +307,7 @@ export function Window({ shell, sheet }: Props) {
         </div>
       )}
       <div className="window-bar" ref={barRef} style={{ ['--bar-room' as string]: `${Math.max(120, view.h - TITLE_H - BAR_BOTTOM - barH - MARGIN)}px` }}>
-        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} />
+        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} ringed={ringed} />
       </div>
       {s.sheet && (
         <div className="window-sheet" style={{ top: TITLE_H }} ref={sheetRef} tabIndex={-1}>
