@@ -29,6 +29,11 @@ pub fn socket() -> Option<&'static Path> {
 
 /// Output kept per terminal for clients that attach later.
 pub const SCROLLBACK: usize = 256 * 1024;
+
+/// How long a test waits on a shell it just opened. PowerShell on a busy
+/// Windows runner has taken more than 10 s to show its prompt.
+#[cfg(test)]
+pub const SHELL_START: std::time::Duration = std::time::Duration::from_secs(60);
 /// Terminals one mate may have open.
 pub const MAX_PER_MATE: usize = 8;
 
@@ -501,7 +506,7 @@ mod tests {
         assert_eq!(v.kind, "run");
         assert!(matches!(rx.try_recv(), Ok(StreamEvent::Term { .. })));
         // Wait for the exit event, then the scrollback has everything.
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let deadline = std::time::Instant::now() + SHELL_START;
         loop {
             if let Ok(StreamEvent::Term { term }) = rx.try_recv() {
                 if term.exited.is_some() {
@@ -553,7 +558,7 @@ mod tests {
         t.write(format!("echo typed-$((40+2)){enter}").as_bytes())
             .unwrap();
         let mut seen = String::new();
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let deadline = std::time::Instant::now() + SHELL_START;
         while !seen.contains("typed-42") {
             match rx.try_recv() {
                 Ok(chunk) => seen.push_str(&String::from_utf8_lossy(&chunk)),
