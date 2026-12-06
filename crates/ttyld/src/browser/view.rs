@@ -6,6 +6,7 @@
 
 use serde::Deserialize;
 
+use super::marks::{NewMark, Who};
 use super::*;
 
 /// The page message with no browser running.
@@ -27,6 +28,8 @@ pub(super) struct Shown {
     size: Option<(u32, u32)>,
     /// The session last fitted to `size`.
     fitted: Option<String>,
+    /// What the person and each mate picked last, one each.
+    pub picks: Vec<super::marks::Pick>,
 }
 
 /// What the panel sends: page moves, and the person's input on the page,
@@ -87,6 +90,26 @@ pub enum ViewIn {
     Text {
         text: String,
     },
+    /// Picks the element at a viewport point; `None` lets go.
+    Pick {
+        #[serde(default)]
+        at: Option<(f64, f64)>,
+    },
+    /// Leaves a comment, note or drawing on the shown page.
+    Mark {
+        mark: NewMark,
+    },
+    Reply {
+        id: u64,
+        text: String,
+    },
+    Resolve {
+        id: u64,
+        resolved: bool,
+    },
+    Remove {
+        id: u64,
+    },
 }
 
 impl ViewIn {
@@ -125,6 +148,7 @@ impl Browsers {
         };
         b.recast().await;
         let mut first: Vec<Arc<str>> = vec![b.page_msg().await.into()];
+        first.extend(b.marks_msg().await.map(Into::into));
         first.extend(b.view.lock().unwrap().frame.clone());
         (first, rx)
     }
@@ -160,13 +184,13 @@ impl Browsers {
 }
 
 /// The shown tab: its session and whether it is at phone width.
-struct ShownTab {
-    session: String,
-    phone: bool,
+pub(super) struct ShownTab {
+    pub session: String,
+    pub phone: bool,
 }
 
 impl Browser {
-    fn shown(&self) -> Option<ShownTab> {
+    pub(super) fn shown(&self) -> Option<ShownTab> {
         let id = self.view.lock().unwrap().tab.clone()?;
         let tabs = self.tabs.lock().unwrap();
         tabs.list.iter().find(|t| t.id == id).map(|t| ShownTab {
@@ -194,6 +218,7 @@ impl Browser {
         if self.out.receiver_count() > 0 {
             let msg = self.page_msg().await;
             let _ = self.out.send(msg.into());
+            self.send_marks().await;
         }
     }
 
@@ -225,8 +250,20 @@ impl Browser {
                 "Emulation.setDeviceMetricsOverride",
                 json!({ "width": w, "height": h, "deviceScaleFactor": 1, "mobile": phone }),
             )
-            .await
-            .map(drop)
+            .await?;
+        // A resized page that doesn't repaint sends no frame; casting anew sends one.
+        let casting = {
+            let mut v = self.view.lock().unwrap();
+            (v.casting.as_deref() == Some(session)).then(|| v.casting.take())
+        };
+        if casting.is_some() {
+            let _ = self
+                .cdp
+                .call(Some(session), "Page.stopScreencast", json!({}))
+                .await;
+            self.recast().await;
+        }
+        Ok(())
     }
 
     /// Screencasts the shown tab while anyone watches, and nothing otherwise.
@@ -271,7 +308,8 @@ impl Browser {
     /// every tab with its owner's label and id (`null` for the person's own).
     pub(super) async fn page_msg(&self) -> String {
         let shown_id = self.view.lock().unwrap().tab.clone();
-        let list: Vec<(String, String, Option<(String, String)>, bool)> = {
+        type Owner = Option<(String, String)>;
+        let list: Vec<(String, String, Owner, bool)> = {
             let tabs = self.tabs.lock().unwrap();
             tabs.list
                 .iter()
@@ -429,6 +467,27 @@ impl Browser {
                     .call(s, "Input.insertText", json!({ "text": text }))
                     .await?;
             }
+            ViewIn::Pick { at } => {
+                let pick = match at {
+                    Some((x, y)) => {
+                        let target = self.describe_at(&shown.session, x, y).await;
+                        let id = self.view.lock().unwrap().tab.clone().unwrap_or_default();
+                        let url = self.url_of(&id).await;
+                        target.map(|t| (url, t))
+                    }
+                    None => None,
+                };
+                self.set_pick(Who::person(), pick);
+                self.send_marks().await;
+            }
+            ViewIn::Mark { mark } => self.person_mark(mark).await?,
+            ViewIn::Reply { id, text } => {
+                self.answer(Who::person(), id, &text, None).await?;
+            }
+            ViewIn::Resolve { id, resolved } => {
+                self.answer(Who::person(), id, "", Some(resolved)).await?;
+            }
+            ViewIn::Remove { id } => self.person_remove(id).await?,
         }
         Ok(())
     }

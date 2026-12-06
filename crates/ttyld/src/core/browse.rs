@@ -12,6 +12,19 @@ impl Core {
         &self.browsers
     }
 
+    /// The person's comment or reply in the browser panel, for the mates
+    /// on that page.
+    pub(super) fn tell_from_browser(&self, to: &[String], text: &str) {
+        let mut inner = self.lock();
+        for id in to {
+            if inner.live.get(id).is_some_and(|l| !l.closing) {
+                if let Err(e) = self.deliver_from(&mut inner, id, "browser", text) {
+                    tracing::warn!(mate = %id, "could not pass on a browser comment: {e}");
+                }
+            }
+        }
+    }
+
     /// Answers a mate's browser call; `None` when `conn` is no longer its channel.
     pub async fn on_browser(
         &self,

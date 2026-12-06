@@ -1791,6 +1791,19 @@ const ptBR: Record<string, string> = {
   'Text: click to type a label on the page.': 'Texto: clique pra escrever um rótulo na página.',
   'Notes: stick a note on the page for the mates.': 'Notas: cole um recado na página pros parças.',
   'Artboard: frame part of the page so a mate can work on just that.': 'Prancheta: enquadre um pedaço da página pra um parça trabalhar só nele.',
+  'Comment {n}': 'Comentário {n}',
+  'Comments': 'Comentários',
+  '{n} resolved': '{n} resolvidos',
+  'Resolve': 'Resolver',
+  'No comments yet. Pick the Comment tool and click anything on the page.': 'Nenhum comentário ainda. Pegue a ferramenta Comentar e clique em qualquer coisa na página.',
+  'Reply on comment {n}…': 'Responder no comentário {n}…',
+  'Comment on {what}…': 'Comentar em {what}…',
+  'Everyone on this panel sees it': 'Todo mundo neste painel vê',
+  'A note for the mates…': 'Um recado pros parças…',
+  'Label…': 'Rótulo…',
+  'Shapes: drag to draw a circle. Click the tool again for an arrow.': 'Formas: arraste pra desenhar um círculo. Clique na ferramenta de novo pra uma seta.',
+  'Shapes: drag to draw an arrow. Click the tool again for a box.': 'Formas: arraste pra desenhar uma seta. Clique na ferramenta de novo pra uma caixa.',
+  'Shapes: drag to draw a box. Click the tool again for a circle.': 'Formas: arraste pra desenhar uma caixa. Clique na ferramenta de novo pra um círculo.',
 }
 
 export default ptBR

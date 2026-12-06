@@ -87,6 +87,12 @@ export type BrowserCall =
   | { action: 'evaluate'; tab?: string; expression: string }
   | { action: 'wait_for'; tab?: string; text: string; timeout_ms?: number }
   | { action: 'close'; tab?: string }
+  | { action: 'marks'; tab?: string }
+  | { action: 'mark'; tab?: string; kind: BrowserMark; ref?: string; points?: [number, number][]; text?: string }
+  | { action: 'reply'; id: number; text?: string; resolve?: boolean }
+
+/** What a mate or the person leaves on a page in the shared browser. */
+export type BrowserMark = 'comment' | 'note' | 'stroke' | 'box' | 'circle' | 'arrow' | 'text' | 'artboard'
 
 /** What a browser call did, with a PNG when it took one. */
 export interface BrowserAnswer {

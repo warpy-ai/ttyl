@@ -1,7 +1,7 @@
 // The input bar: one text field for every mate. Shows who a message goes
 // to as chips before it is sent (docs/DESIGN.md, "Input bar").
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Bridge, RouteMove } from '../lib/bridge.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { Glyph } from '../lib/glyphs.tsx'
@@ -83,7 +83,8 @@ import {
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { RESERVED_NAMES } from '../lib/names.ts'
 import { hashQuery, insertLink, linkedFooter, matchLinkables, mateLinkables, subagentLinkables, type Linkable } from '../lib/linkables.ts'
-import { browserTile } from '../lib/browser.ts'
+import { aimedMessage, browserAim, browserTile, onBrowserAim } from '../lib/browser.ts'
+import { tintVar } from '../lib/glyphs.tsx'
 
 interface Props {
   bridge: Bridge
@@ -781,6 +782,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
 
   const wsRefs = useMemo(() => workspaceNumbers.map((n) => ({ n, name: wsList.get(n)?.name ?? null })), [workspaceNumbers.join(','), wsList])
   const typed = useMemo(() => route(text, open, target, { workspaces: wsRefs, active: workspace }), [text, open, target, wsRefs, workspace])
+  // The browser panel has the person's attention: the message goes to its page's comments.
+  const aim = useSyncExternalStore(onBrowserAim, browserAim)
+  const aimed = aim && aim.ws === workspace && !text.startsWith('/') ? aim : null
   const r = pending?.route ?? typed
   // What the targeted mate is waiting on you for (an approval, a merge or a
   // question with options), so it can be answered without leaving the bar.
@@ -1423,6 +1427,13 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     if (!spoken && via === typed && text.startsWith('/') && !busy) {
       if (await runCommand(text)) return
     }
+    if (aimed && via === typed && !spoken) {
+      const body = text.trim()
+      if (!body) return
+      setText('')
+      void bridge.browserSend(aimed.ws, aimedMessage(aimed, body))
+      return
+    }
     if (via.mode) {
       setText('')
       void bridge.showCall()
@@ -1679,7 +1690,11 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const one = r.targets.length === 1 && r.targets[0]!.kind === 'mate' ? open.find((c) => c.id === (r.targets[0] as { id: string }).id) : undefined
   const first = r.targets[0]
   const wsOnly = r.targets.length === 1 && first?.kind === 'workspace' ? first : null
-  const placeholder = one
+  const placeholder = aimed
+    ? 'thread' in aimed
+      ? t('Reply on comment {n}…', { n: aimed.thread.n })
+      : t('Comment on {what}…', { what: aimed.pick.selector })
+    : one
     ? one.status === 'running'
       ? t('Message {name}…  {key} steers', { key: keyLabel('Alt+Enter'), name: label(one) })
       : t('Message {name}…', { name: label(one) })
@@ -2076,6 +2091,29 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       {/* The quiet rail under the pill: who it goes to, the plan's usage, the model. */}
       <div className="bar-rail">
         <div className="rail-left">
+          {aimed ? (
+            <div className="chips">
+              <span className="chip browser-chip">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" />
+                </svg>
+                {t('browser')}
+              </span>
+              {'thread' in aimed ? (
+                <span className="chip browser-chip">
+                  <span className="browser-chip-pin" style={{ background: ((m) => (m ? tintVar(m.slot) : '#ececee'))(open.find((c) => c.id === aimed.thread.by)) }}>
+                    {aimed.thread.n}
+                  </span>
+                  <span className="mono">{aimed.thread.selector}</span>
+                </span>
+              ) : (
+                <span className="chip browser-chip">
+                  <span className="mono">{aimed.pick.selector}</span>
+                </span>
+              )}
+            </div>
+          ) : (
           <div className="chips">
             {chips.map((c, i) =>
               c.kind === 'call' ? (
@@ -2092,6 +2130,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             )}
             {archivedSticky && <span className="chip closed">{t('archived')}</span>}
           </div>
+          )}
           {needsYou > 0 && !inbox && (
             <button className="ib-count mono" title={t('What needs you ({key})', { key: keyLabel('Mod+0') })} onMouseDown={(e) => (e.preventDefault(), openInbox())}>
               {tn(needsYou, '{n} needs you', '{n} need you')} <kbd>{keyLabel('Mod+0')}</kbd>
@@ -2109,6 +2148,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           )}
         </div>
         <div className="rail-right">
+          {aimed ? (
+            <span className="browser-chip-note">{t('Everyone on this panel sees it')}</span>
+          ) : (
+          <>
           <UsageMeter usage={usage} atReset={atReset} onToggle={() => setAtReset((v) => !v)} />
           <ModelPick
             agents={agents}
@@ -2131,6 +2174,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             returnFocus={() => input.current?.focus()}
             onPick={(m) => void chooseModel(m).catch((e) => setError(String((e as Error).message ?? e)))}
           />
+          </>
+          )}
         </div>
       </div>
       </div>

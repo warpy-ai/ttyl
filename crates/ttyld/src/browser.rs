@@ -7,9 +7,11 @@
 
 mod cdp;
 mod find;
+mod marks;
 mod snapshot;
 mod view;
 
+pub use marks::Tell;
 pub use view::ViewIn;
 
 use std::collections::{HashMap, VecDeque};
@@ -78,6 +80,8 @@ pub struct Browsers {
     data_dir: PathBuf,
     running: Running,
     outs: Mutex<HashMap<u32, Out>>,
+    marks: Mutex<HashMap<u32, Arc<Mutex<marks::Marks>>>>,
+    tell: std::sync::OnceLock<Tell>,
 }
 
 impl Browsers {
@@ -86,6 +90,8 @@ impl Browsers {
             data_dir: data_dir.to_owned(),
             running: Running::default(),
             outs: Mutex::default(),
+            marks: Mutex::default(),
+            tell: std::sync::OnceLock::new(),
         }
     }
 
@@ -153,6 +159,10 @@ impl Browsers {
             .join("profiles")
             .join(format!("ws-{ws}"));
         let b = Browser::launch(&bin, &dir, self.out(ws)).await?;
+        let _ = b.store.set(marks::Store {
+            marks: self.marks_of(ws),
+            tell: self.tell.get().cloned(),
+        });
         tracing::info!(ws, bin = %bin.display(), "browser started");
         let guard = OpeningGuard::new(b.clone());
         running.insert(ws, b.clone());
@@ -250,6 +260,7 @@ struct Browser {
     last_used: AtomicU64,
     out: Out,
     view: Mutex<view::Shown>,
+    store: std::sync::OnceLock<marks::Store>,
 }
 
 impl Browser {
@@ -316,6 +327,7 @@ impl Browser {
             last_used: AtomicU64::new(now_ms() as u64),
             out,
             view: Mutex::default(),
+            store: std::sync::OnceLock::new(),
         });
         listen(Arc::downgrade(&b), erx);
         b.cdp
@@ -431,6 +443,39 @@ impl Browser {
                     tokio::time::sleep(Duration::from_millis(200)).await;
                 }
             }
+            BrowserCall::Marks { tab } => self
+                .read_marks(caller, tab.as_deref())
+                .await
+                .map(Into::into),
+            BrowserCall::Mark {
+                tab,
+                kind,
+                target,
+                points,
+                text,
+            } => self
+                .leave_mark(
+                    caller,
+                    tab.as_deref(),
+                    kind,
+                    target.as_deref(),
+                    points,
+                    text,
+                )
+                .await
+                .map(Into::into),
+            BrowserCall::Reply { id, text, resolve } => self
+                .answer(
+                    marks::Who {
+                        id: caller.id.clone(),
+                        label: caller.label.clone(),
+                    },
+                    id,
+                    &text,
+                    resolve,
+                )
+                .await
+                .map(Into::into),
             BrowserCall::Close { tab } => {
                 let (id, _) = self.mine(caller, tab.as_deref())?;
                 let target = {
@@ -802,6 +847,9 @@ impl Browser {
             }
         };
         self.settle(&session).await;
+        if let Some(n) = node {
+            self.picked_by(caller, &session, n).await;
+        }
         let what = target.unwrap_or("the page");
         Ok(format!("{did} {what}; now {}", self.page_line(&id).await))
     }

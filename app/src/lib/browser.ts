@@ -35,7 +35,62 @@ export interface BrowserFrame {
   mime?: string
 }
 
-export type BrowserOut = ({ kind: 'page' } & BrowserPage) | ({ kind: 'frame' } & BrowserFrame)
+/** Who left a mark or picked an element: the person (`person`) or a mate by id and label. */
+export interface BrowserWho {
+  id: string
+  label: string
+}
+
+/** An element on the page: a selector that finds it and its box in document pixels. */
+export interface MarkTarget {
+  selector: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export type MarkKind = 'comment' | 'note' | 'stroke' | 'box' | 'circle' | 'arrow' | 'text' | 'artboard'
+
+export interface MarkReply {
+  by: BrowserWho
+  text: string
+  at: number
+}
+
+/** A comment, note or drawing on a page; `n` numbers a page's comments and notes. */
+export interface Mark {
+  id: number
+  kind: MarkKind
+  n?: number
+  page: string
+  by: BrowserWho
+  at: number
+  target?: MarkTarget
+  points?: [number, number][]
+  text?: string
+  replies?: MarkReply[]
+  resolved: boolean
+}
+
+export interface NewMark {
+  kind: MarkKind
+  target?: MarkTarget
+  points?: [number, number][]
+  text?: string
+}
+
+/** The shown page's marks, and what the person and each mate picked on it. */
+export interface BrowserMarks {
+  page: string
+  marks: Mark[]
+  picks: { by: BrowserWho; target: MarkTarget }[]
+}
+
+export const PERSON = 'person'
+export const NO_MARKS: BrowserMarks = { page: '', marks: [], picks: [] }
+
+export type BrowserOut = ({ kind: 'page' } & BrowserPage) | ({ kind: 'frame' } & BrowserFrame) | ({ kind: 'marks' } & BrowserMarks)
 
 export type MouseAction = 'down' | 'up' | 'move'
 export type MouseButton = 'none' | 'left' | 'middle' | 'right'
@@ -51,6 +106,12 @@ export type BrowserIn =
   | { kind: 'wheel'; x: number; y: number; dx: number; dy: number }
   | { kind: 'key'; down: boolean; key: string; code: string; modifiers: number }
   | { kind: 'text'; text: string }
+  /** Picks the element at a viewport point; no `at` lets go. */
+  | { kind: 'pick'; at?: [number, number] }
+  | { kind: 'mark'; mark: NewMark }
+  | { kind: 'reply'; id: number; text: string }
+  | { kind: 'resolve'; id: number; resolved: boolean }
+  | { kind: 'remove'; id: number }
 
 export const NO_PAGE: BrowserPage = { tab: null, tabs: [] }
 
@@ -103,3 +164,38 @@ export const TOOLS = [
 ] as const
 
 export type Tool = (typeof TOOLS)[number]['id']
+
+/**
+ * Where the input bar's next message goes while the browser panel has the
+ * keyboard's attention: a reply on a thread, or a new comment on the
+ * element the person picked. One per workspace; the panel sets it, the bar
+ * reads it.
+ */
+export type BrowserAim = { ws: number; thread: { id: number; n: number; by: string; selector: string } } | { ws: number; pick: MarkTarget }
+
+let aim: BrowserAim | null = null
+const aimSubs = new Set<() => void>()
+
+export function setBrowserAim(next: BrowserAim | null): void {
+  if (aim === next || (aim == null && next == null)) return
+  aim = next
+  aimSubs.forEach((f) => f())
+}
+
+export const browserAim = (): BrowserAim | null => aim
+
+export function onBrowserAim(f: () => void): () => void {
+  aimSubs.add(f)
+  return () => void aimSubs.delete(f)
+}
+
+/** What the bar sends to the panel's page for `text` with `aim`. */
+export function aimedMessage(a: BrowserAim, text: string): BrowserIn {
+  return 'thread' in a ? { kind: 'reply', id: a.thread.id, text } : { kind: 'mark', mark: { kind: 'comment', target: a.pick, text } }
+}
+
+/** The open and resolved comments and notes, newest last. */
+export function threads(marks: Mark[]): { open: Mark[]; resolved: Mark[] } {
+  const all = marks.filter((m) => m.kind === 'comment' || m.kind === 'note')
+  return { open: all.filter((m) => !m.resolved), resolved: all.filter((m) => m.resolved) }
+}

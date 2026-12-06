@@ -403,16 +403,25 @@ async fn next_of(
     kind: &str,
     ok: impl Fn(&Value) -> bool,
 ) -> Value {
-    tokio::time::timeout(Duration::from_secs(10), async {
+    let mut seen = Vec::new();
+    let found = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let m: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
+            let m: Value = match rx.recv().await {
+                Ok(m) => serde_json::from_str(&m).unwrap(),
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(e) => panic!("{e}"),
+            };
             if m["kind"] == kind && ok(&m) {
                 return m;
             }
+            seen.push(match m["kind"].as_str() {
+                Some("frame") => format!("frame {}x{}", m["w"], m["h"]),
+                _ => clip(m.to_string(), 300),
+            });
         }
     })
-    .await
-    .unwrap_or_else(|_| panic!("no {kind} message"))
+    .await;
+    found.unwrap_or_else(|_| panic!("no {kind} message; saw {seen:#?}"))
 }
 
 /// The person watches a mate's tab, clicks and types on it, and the mate
@@ -609,4 +618,152 @@ async fn a_settled_page_and_a_returning_viewer_still_get_frames() {
         .await
         .unwrap();
     next_of(&mut rx, "frame", |f| f["w"] == 900 && f["h"] == 600).await;
+}
+
+/// The person comments on an element from the panel and the mates on the
+/// page hear it; a mate reads the threads, comments on an element by ref
+/// and answers the person's thread.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_person_and_a_mate_comment_on_the_page() {
+    let data = tempfile::tempdir().unwrap();
+    if std::env::var_os("CI").is_some() || find::chromium(data.path()).is_err() {
+        eprintln!("skipped: no Chromium browser here");
+        return;
+    }
+    let browsers = Browsers::new(data.path());
+    type Told = Vec<(Vec<String>, String)>;
+    let told: Arc<Mutex<Told>> = Arc::default();
+    let heard = told.clone();
+    browsers.on_tell(Arc::new(move |to: &[String], text: &str| {
+        heard.lock().unwrap().push((to.to_vec(), text.to_owned()));
+    }));
+    let (_, mut rx) = browsers.watch(1).await;
+    let eng = Caller {
+        id: "m2".into(),
+        label: "#2 eng".into(),
+    };
+    let page = "data:text/html,<body style=margin:0><h1 class=hero-title style='margin:0;height:80px'>Hi</h1><a class=cta href=%23>Get ttyl</a>";
+    browsers
+        .call(1, &eng, BrowserCall::Open { url: page.into() })
+        .await
+        .unwrap();
+
+    browsers
+        .input(
+            1,
+            view::ViewIn::Pick {
+                at: Some((10.0, 10.0)),
+            },
+        )
+        .await
+        .unwrap();
+    let m = next_of(&mut rx, "marks", |m| m["picks"][0]["by"]["id"] == PERSON).await;
+    let target: marks::Target = serde_json::from_value(m["picks"][0]["target"].clone()).unwrap();
+    assert_eq!(
+        (target.selector.as_str(), target.h),
+        ("h1.hero-title", 80.0)
+    );
+    let comment = marks::NewMark {
+        kind: marks::MarkKind::Comment,
+        target: Some(target),
+        points: vec![],
+        text: "Keep this to two lines".into(),
+    };
+    browsers
+        .input(1, view::ViewIn::Mark { mark: comment })
+        .await
+        .unwrap();
+    let m = next_of(&mut rx, "marks", |m| {
+        m["marks"].as_array().is_some_and(|a| a.len() == 1)
+    })
+    .await;
+    assert_eq!(m["marks"][0]["n"], 1);
+    assert_eq!(m["picks"], json!([]), "a comment lets go of the pick");
+    {
+        let told = told.lock().unwrap();
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].0, vec!["m2".to_string()]);
+        assert!(
+            told[0].1.contains("comment 1 on h1.hero-title"),
+            "{}",
+            told[0].1
+        );
+    }
+
+    let read = browsers
+        .call(1, &eng, BrowserCall::Marks { tab: None })
+        .await
+        .unwrap()
+        .text;
+    assert!(
+        read.contains("- id 1, comment 1 by you on h1.hero-title (open): Keep this to two lines"),
+        "{read}"
+    );
+    let snap = browsers
+        .call(1, &eng, BrowserCall::Snapshot { tab: None })
+        .await
+        .unwrap()
+        .text;
+    let link = snap
+        .lines()
+        .find(|l| l.contains("link \"Get ttyl\""))
+        .and_then(|l| l.split("[ref=").nth(1))
+        .and_then(|r| r.split(']').next())
+        .unwrap_or_else(|| panic!("no link in {snap}"))
+        .to_owned();
+    let left = browsers
+        .call(
+            1,
+            &eng,
+            BrowserCall::Mark {
+                tab: None,
+                kind: marks::MarkKind::Comment,
+                target: Some(link),
+                points: vec![],
+                text: "This label wraps on a phone".into(),
+            },
+        )
+        .await
+        .unwrap()
+        .text;
+    assert!(left.contains("comment 2 by #2 eng on a.cta"), "{left}");
+    browsers
+        .call(
+            1,
+            &eng,
+            BrowserCall::Reply {
+                id: 1,
+                text: "Done, two lines".into(),
+                resolve: Some(true),
+            },
+        )
+        .await
+        .unwrap();
+    let m = next_of(&mut rx, "marks", |m| m["marks"][0]["resolved"] == true).await;
+    assert_eq!(m["marks"][0]["replies"][0]["by"]["label"], "#2 eng");
+    assert_eq!(m["marks"][1]["by"]["id"], "m2");
+
+    browsers
+        .input(
+            1,
+            view::ViewIn::Reply {
+                id: 2,
+                text: "Yes, shorten it".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let told = told.lock().unwrap();
+    assert_eq!(
+        told.len(),
+        2,
+        "the mate hears the reply on its own thread, not its own reply"
+    );
+    assert!(
+        told[1]
+            .1
+            .contains("the person replied on comment 2 on a.cta"),
+        "{}",
+        told[1].1
+    );
 }

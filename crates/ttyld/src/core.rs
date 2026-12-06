@@ -409,6 +409,13 @@ impl Core {
             idempotency: Mutex::new(Idempotency::default()),
         });
         let _ = core.me.set(Arc::downgrade(&core));
+        let me = Arc::downgrade(&core);
+        core.browsers
+            .on_tell(Arc::new(move |to: &[String], text: &str| {
+                if let Some(core) = me.upgrade() {
+                    core.tell_from_browser(to, text);
+                }
+            }));
         core.load_later();
         core.load_locale();
         core.ensure_default_profile()?;
