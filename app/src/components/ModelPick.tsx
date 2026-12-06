@@ -130,7 +130,7 @@ export function ModelPick({
   useEffect(() => {
     if (!open) return
     search.current?.focus()
-    const away = (e: PointerEvent) => !root.current?.contains(e.target as Node) && toggle(false)
+    const away = (e: PointerEvent) => !root.current?.contains(e.target as Node) && toggle(false, false)
     window.addEventListener('pointerdown', away)
     return () => window.removeEventListener('pointerdown', away)
     // eslint-disable-next-line react-hooks/exhaustive-deps
