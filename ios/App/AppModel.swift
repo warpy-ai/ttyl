@@ -364,8 +364,9 @@ final class AppModel: ObservableObject {
             if let p = try? await client.proposals() { board.proposals = p }
             if let a = try? await client.appearance() { heard(a, from: client) }
             await loadAgents()
-            if let id = viewing, let ms = try? await client.messages(of: id) {
-                board.load(messages: ms, for: id)
+            if let id = viewing {
+                board.beginLoad(of: id)
+                if let ms = try? await client.messages(of: id) { board.load(messages: ms, for: id) }
             }
             if let id = viewing { await loadArtifacts(of: id) }
         }
@@ -396,6 +397,7 @@ final class AppModel: ObservableObject {
         guard let client else { return }
         Task {
             do {
+                board.beginLoad(of: mateId)
                 let ms = try await client.messages(of: mateId)
                 board.load(messages: ms, for: mateId)
                 await loadArtifacts(of: mateId)
