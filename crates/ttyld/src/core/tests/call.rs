@@ -140,7 +140,10 @@ async fn the_transcript_is_saved_with_the_board_and_the_board_outlives_the_call(
         .put_call_line(1, "m1", line(Some(&eng.id), "On it."))
         .unwrap();
     let saved = view.saved.expect("saved once it has a line");
-    assert!(saved.contains("/projects/1/calls/"), "{saved}");
+    assert!(
+        saved.replace('\\', "/").contains("/projects/1/calls/"),
+        "{saved}"
+    );
     let md = std::fs::read_to_string(&saved).unwrap();
     assert!(md.contains("**You:** eng, look at the bar"), "{md}");
     assert!(md.contains(":** On it."), "{md}");
