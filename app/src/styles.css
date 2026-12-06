@@ -445,7 +445,7 @@ button { font: inherit; color: inherit; }
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 8px 0 12px;
+  padding: 0 var(--pane-x);
 }
 .box-header > svg { flex: none; }
 .box-header .title { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -617,7 +617,7 @@ button { font: inherit; color: inherit; }
   overflow-y: auto;
   /* The rail down the right edge replaces the scrollbar. */
   scrollbar-width: none;
-  padding: 8px 14px 12px;
+  padding: 8px var(--pane-x) 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1512,7 +1512,6 @@ button { font: inherit; color: inherit; }
 
 /* The Team tab's activity graph (Rare UI's GitHub activity). */
 .team-activity { flex: none; background: var(--fill-soft); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--edge); }
-.box-body:has(.box-rail) > .messages { padding-right: 16px; }
 
 /* ---- tiling -------------------------------------------------------- */
 
@@ -2334,7 +2333,7 @@ button.route-chip:hover span { text-decoration: underline; }
 /* ---- the one window (views/Window.tsx) ----------------------------- */
 
 body { background: var(--window-bg); }
-.window { position: relative; height: 100%; overflow: hidden; }
+.window { position: relative; height: 100%; overflow: hidden; --pane-x: 20px; }
 .window-title { position: absolute; left: 0; right: 0; top: 0; height: 44px; display: flex; align-items: center; gap: 8px; padding-right: 16px; user-select: none; -webkit-user-select: none; z-index: 8; }
 .window-lights { width: 76px; height: 100%; flex: none; }
 .window-sidebar-btn { flex: none; margin-right: 4px; }
@@ -2412,7 +2411,7 @@ body { background: var(--window-bg); }
    name room. */
 .box-main { container: box / inline-size; }
 @container box (max-width: 480px) {
-  .box-header { gap: 4px; padding: 0 6px 0 10px; }
+  .box-header { gap: 4px; padding-right: 6px; }
   .box-header > .icon-btn { width: 22px; }
 }
 /* Near the minimum, the agent icon steps aside. */
@@ -2423,7 +2422,7 @@ body { background: var(--window-bg); }
 .tab-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--link); display: inline-block; }
 .tab-dot.ask { background: var(--ask); }
 .session-body { flex: 1; min-height: 0; display: flex; position: relative; }
-.term-view { flex: 1; min-width: 0; min-height: 0; position: relative; padding: 6px 4px 4px 10px; display: flex; }
+.term-view { flex: 1; min-width: 0; min-height: 0; position: relative; padding: 6px 4px 4px var(--pane-x); display: flex; }
 .term-host { flex: 1; min-width: 0; min-height: 0; }
 .term-host .xterm { height: 100%; }
 .term-host .xterm-viewport { background: transparent !important; scrollbar-width: thin; }
@@ -2700,7 +2699,7 @@ body { background: var(--window-bg); }
   transition: opacity 220ms var(--ease), filter 220ms var(--ease);
 }
 .window.has-focus .box.pane:not(.focused) :is(.box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main ~ *) {
-  opacity: 0.6; filter: saturate(0.35);
+  opacity: 0.7; filter: saturate(0.35);
 }
 .window.has-focus .box.pane:not(.focused):hover :is(.box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main ~ *) {
   opacity: 0.88; filter: none;
@@ -2730,7 +2729,7 @@ body { background: var(--window-bg); }
 
 /* The session, branch and pull requests, at the foot like a status line. */
 .box-meta {
-  flex: none; display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 12px;
+  flex: none; display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 var(--pane-x);
   border-top: 1px solid var(--edge); overflow: hidden; font-size: 11px; color: var(--faint);
 }
 .box-meta .sessions-chip, .box-meta .branch-chip, .box-meta .pr-chip, .box-meta .away-chip { background: none; padding: 0; height: 18px; font-size: 11px; color: var(--faint); }
