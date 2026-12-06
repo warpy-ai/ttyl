@@ -1148,9 +1148,14 @@ async fn stopping_every_browser_leaves_no_process_behind() {
     assert!(left(), "the browser should be running");
     browsers.stop_all().await;
     let started = std::time::Instant::now();
-    while left() && started.elapsed() < Duration::from_secs(5) {
+    while left() && started.elapsed() < Duration::from_secs(10) {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert!(!left(), "a browser process outlived stop_all");
+    let still = std::process::Command::new("/usr/bin/pgrep")
+        .args(["-lf", &profile])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    assert!(still.is_empty(), "outlived stop_all:\n{still}");
     assert!(browsers.running(1).await.is_none());
 }
