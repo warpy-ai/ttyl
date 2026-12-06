@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { clock, DAYS, describe, fromCron, GH_EVENTS, isGithub, outcome, toCron, until, type Preset } from '../lib/schedule.ts'
-import { byWorkspace, mateNames, openMate, routineWorkspace, useRoutines } from '../lib/routines.ts'
+import { byWorkspace, mateNames, openMate, useRoutines } from '../lib/routines.ts'
 import type { MateView, ProfileView, RoutineView, WorkspaceView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
 
@@ -91,10 +91,10 @@ export function RoutinesOverview({ bridge, mates, workspace, onChange }: { bridg
   useEffect(() => {
     bridge.api<WorkspaceView[]>('GET', '/v1/workspaces').then(setWorkspaces, () => {})
   }, [bridge])
-  const groups = byWorkspace(items, mates)
+  const groups = byWorkspace(items)
 
   if (editing) {
-    const ws = editing === 'new' ? workspace : routineWorkspace(editing, mates)
+    const ws = editing === 'new' ? workspace : editing.workspace
     return (
       <RoutineForm
         className="manage-body"
@@ -150,7 +150,7 @@ export function RoutinesOverview({ bridge, mates, workspace, onChange }: { bridg
  */
 export function WorkspaceRoutines({ bridge, workspace, mates, schedule }: { bridge: Bridge; workspace: number; mates: MateView[]; schedule?: { mate: string; at: number } | null }) {
   const all = useRoutines(bridge)
-  const items = byWorkspace(all ?? [], mates).find(([n]) => n === workspace)?.[1] ?? []
+  const items = byWorkspace(all ?? []).find(([n]) => n === workspace)?.[1] ?? []
   const [editing, setEditing] = useState<RoutineView | { mate: string } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => setEditing(null), [workspace])
@@ -270,7 +270,7 @@ export function RoutineForm({
     try {
       if (routine) {
         // Moving a routine to another workspace (docs/ROUTINES.md, PatchRoutine.workspace).
-        if (workspace !== routineWorkspace(routine, mates)) body.workspace = workspace
+        if (workspace !== routine.workspace) body.workspace = workspace
         await bridge.api('PATCH', `/v1/routines/${routine.id}`, body)
       } else await bridge.api('POST', '/v1/routines', { ...body, workspace })
       onDone()

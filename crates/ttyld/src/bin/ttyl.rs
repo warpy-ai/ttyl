@@ -417,7 +417,7 @@ enum ModeArg {
 
 #[derive(Debug, Subcommand)]
 enum RoutineCmd {
-    /// `ttyl routines add morning-brief "0 8 * * 1-5" "Summarise my inbox"`
+    /// `ttyl routines add --workspace 1 morning-brief "0 8 * * 1-5" "Summarise my inbox"`
     Add {
         /// The mate it runs in (started if it isn't open).
         mate: String,
@@ -455,8 +455,9 @@ fn when(ms: Option<i64>) -> String {
 
 fn routine_line(r: &RoutineView) -> String {
     format!(
-        "{}  {:<14} {:<16} {:<3} next {:<16} last {}  {}",
+        "{}  {:<3} {:<14} {:<16} {:<3} next {:<16} last {}  {}",
         r.id,
+        r.workspace,
         r.mate,
         r.schedule,
         if r.enabled { "on" } else { "off" },

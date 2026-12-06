@@ -1018,7 +1018,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           )}
         </span>
         <span className="box-info">
-          <RoutineMark bridge={bridge} mate={mate} mates={state.mates} />
+          <RoutineMark bridge={bridge} mate={mate} />
           {nameError ? (
             <span className="state name-error" role="alert" title={nameError}>
               {nameError}
