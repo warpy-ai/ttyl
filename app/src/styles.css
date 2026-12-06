@@ -2541,12 +2541,12 @@ body { background: var(--window-bg); }
 .panel-status.working { display: inline-flex; align-items: center; gap: 6px; color: var(--tint-1); }
 .panel-status.working svg { flex: none; }
 .panel-status .doing {
-  background: linear-gradient(90deg, var(--tint-1) 0%, var(--text) 50%, var(--tint-1) 100%) 0 0 / 200% 100%;
+  background: linear-gradient(90deg, var(--text-dim) 0%, var(--text) 50%, var(--text-dim) 100%) 0 0 / 200% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent; animation: panel-shim 1.6s linear infinite;
 }
 .panel-status .time { color: var(--text-dim); font-weight: 400; }
 @keyframes panel-shim { to { background-position: -200% 0; } }
-@media (prefers-reduced-motion: reduce) { .panel-status .doing { animation: none; color: var(--tint-1); } }
+@media (prefers-reduced-motion: reduce) { .panel-status .doing { animation: none; color: var(--text); } }
 .panel-status:is(.ask, .stalled) { color: var(--ask); }
 .panel-status.error { color: var(--error); }
 .box.pane .box-header .box-more > .icon-btn, .box-views .icon-btn, .box-views .header-menu > .icon-btn { width: 26px; height: 26px; border-radius: 999px; color: var(--text-dim); }
