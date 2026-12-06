@@ -14,6 +14,7 @@ import type { PermissionState, SetupStatus, TailscaleCheck } from './setup.ts'
 export type NumberKey = 'mate' | 'project'
 
 export type ManageTab =
+  | 'general'
   | 'workspaces'
   | 'skills'
   | 'routines'
@@ -179,6 +180,9 @@ export interface Shell {
    * the menu bar menu and tells ttyld.
    */
   setLanguage(choice: string): Promise<void>
+  /** Whether the OS opens the app when the owner logs in. */
+  openAtLogin(): Promise<boolean>
+  setOpenAtLogin(on: boolean): Promise<void>
 
   /**
    * Attaches to a session terminal: `onData` gets its scrollback, then live
@@ -267,9 +271,10 @@ export interface Bridge extends Shell {
   cycleBoxes(): Promise<void>
   /**
    * Settings, as a sheet over the sessions. `schedule` opens workspace
-   * `workspace`'s routine form for that mate (its menu's "Schedule…").
+   * `workspace`'s routine form: for `mate`, fixed (a mate's "New routine…"),
+   * or for any of its mates (the workspace's "New routine…").
    */
-  showManage(tab?: ManageTab, workspace?: number, schedule?: string): Promise<void>
+  showManage(tab?: ManageTab, workspace?: number, schedule?: { mate?: string }): Promise<void>
   hideManage(): Promise<void>
   /** Setup, as a sheet over the sessions (first run, "Setup…"). */
   showOnboarding(): Promise<void>

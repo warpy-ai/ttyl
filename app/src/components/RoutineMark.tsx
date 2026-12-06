@@ -9,8 +9,8 @@ import type { MateView } from '../lib/types.ts'
  * marker"). Hovering it lists each routine's next run; clicking it opens
  * the routines in its workspace's settings. Nothing shows without one.
  */
-export function RoutineMark({ bridge, mate, mates }: { bridge: Bridge; mate: MateView; mates: readonly MateView[] }) {
-  const mine = routinesOf(useRoutines(bridge) ?? [], mate, mates)
+export function RoutineMark({ bridge, mate }: { bridge: Bridge; mate: MateView }) {
+  const mine = routinesOf(useRoutines(bridge) ?? [], mate)
   // Re-reads "next in 5 min" when the pointer comes back.
   const [now, setNow] = useState(Date.now())
   useEffect(() => setNow(Date.now()), [mine.length])

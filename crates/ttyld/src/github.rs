@@ -56,7 +56,8 @@ pub struct GithubConfig {
     pub api: String,
     /// Clones come from `<clone_base>/<owner>/<name>.git`.
     pub clone_base: String,
-    /// `~/ttyl/repos`: where clones go when no folder is given.
+    /// `~/ttyl/repos`: where clones go when no folder is given and the
+    /// owner picked none in Settings → General.
     pub clone_root: PathBuf,
 }
 
@@ -626,10 +627,16 @@ impl Github {
         Ok(out)
     }
 
-    /// Clones `owner/name` into `<into>/<name>` (or `~/ttyl/repos/owner/name`)
-    /// with the sign-in, unless a checkout is already there. The token goes
-    /// to git through its environment, never into the clone's config.
-    pub async fn clone_repo(&self, full_name: &str, into: Option<&str>) -> Result<ClonedRepo> {
+    /// Clones `owner/name` into `<into>/<name>`, else `<root>/<owner>/<name>`
+    /// with `root` the owner's default folder or `clone_root`, with the
+    /// sign-in, unless a checkout is already there. The token goes to git
+    /// through its environment, never into the clone's config.
+    pub async fn clone_repo(
+        &self,
+        full_name: &str,
+        into: Option<&str>,
+        root: Option<&Path>,
+    ) -> Result<ClonedRepo> {
         let (owner, name) = split_full_name(full_name)
             .ok_or_else(|| bad(format!("\"{full_name}\" isn't owner/name")))?;
         let dest = match into.map(str::trim).filter(|s| !s.is_empty()) {
@@ -640,7 +647,7 @@ impl Github {
                 }
                 dir.join(name)
             }
-            None => self.cfg.clone_root.join(owner).join(name),
+            None => root.unwrap_or(&self.cfg.clone_root).join(owner).join(name),
         };
         let _one = self.cloning.lock().await;
         if dest.join(".git").exists() {

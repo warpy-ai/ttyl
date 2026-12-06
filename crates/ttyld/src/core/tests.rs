@@ -7998,6 +7998,7 @@ fn artifact_folder_lives_under_data_dir_not_workspace() {
 
 mod backlog;
 mod consolidate;
+mod defaults;
 mod grants;
 mod import;
 mod launch;

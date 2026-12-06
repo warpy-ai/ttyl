@@ -968,8 +968,8 @@ function FirstMate({ bridge, state: { status }, agent, setAgent }: PageProps) {
         targets: { all: false, ids: [], names: [] },
         text: text.trim(),
         new_name: name ? name.toLowerCase() : null,
-        // Claude is the default; any other agent is named by its id.
-        new_model: chosen && chosen.id !== 'claude' ? chosen.id : null,
+        // An agent by its id, and Claude as '' (its profile's model) over a default agent.
+        new_model: chosen ? (chosen.id === 'claude' ? '' : chosen.id) : null,
         via: 'new',
       })
       const id = res.created[0] ?? res.deliveries[0]?.mate_id

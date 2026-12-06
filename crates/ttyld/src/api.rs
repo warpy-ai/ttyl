@@ -12,7 +12,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 use ttyl_api::api::{
-    AddComment, AnswerMemoryPass, Appearance, EditArtifact, PatchRouter, ReassignRoute,
+    AddComment, AnswerMemoryPass, Appearance, Defaults, EditArtifact, PatchRouter, ReassignRoute,
 };
 use ttyl_api::api::{
     AnswerApproval, AnswerMerge, ArtifactChanges, ArtifactGrant, ArtifactState, ClearMate,
@@ -210,6 +210,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/stream", get(stream))
         .route("/v1/locale", get(locale).put(put_locale))
         .route("/v1/appearance", get(appearance).put(put_appearance))
+        .route("/v1/defaults", get(defaults).put(put_defaults))
         .route("/v1/app/action", post(app_action))
         .route("/v1/remote", get(remote).put(put_remote))
         .route("/v1/remote/pair", post(remote_pair).delete(remote_unpair))
@@ -1264,9 +1265,10 @@ async fn github_clone(
     State(core): State<Arc<Core>>,
     Json(req): Json<CloneRepo>,
 ) -> ApiResult<impl IntoResponse> {
+    let root = core.defaults().clone_folder.map(std::path::PathBuf::from);
     Ok(Json(
         core.github()?
-            .clone_repo(&req.full_name, req.into.as_deref())
+            .clone_repo(&req.full_name, req.into.as_deref(), root.as_deref())
             .await?,
     ))
 }
@@ -1504,6 +1506,17 @@ async fn put_appearance(
     Json(body): Json<Appearance>,
 ) -> Result<Json<Appearance>, CoreError> {
     core.set_appearance(body).map(Json)
+}
+
+async fn defaults(State(core): State<Arc<Core>>) -> Json<Defaults> {
+    Json(core.defaults())
+}
+
+async fn put_defaults(
+    State(core): State<Arc<Core>>,
+    Json(body): Json<Defaults>,
+) -> Result<Json<Defaults>, CoreError> {
+    core.set_defaults(body).map(Json)
 }
 
 /// `ttyl app …`: relayed on the stream for the desktop app to run.

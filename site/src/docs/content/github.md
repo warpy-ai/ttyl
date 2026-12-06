@@ -32,7 +32,7 @@ A GitHub pick is cloned when you save the workspace, to:
 ~/ttyl/repos/<owner>/<name>
 ```
 
-One that's already there is reused. The token reaches git through environment variables as an `http.extraheader`, so it's never written to the clone's config.
+To clone somewhere else, pick a folder in **Settings › General**; clones go to `<folder>/<owner>/<name>`. One that's already there is reused. The token reaches git through environment variables as an `http.extraheader`, so it's never written to the clone's config.
 
 ## Pull requests in boxes
 

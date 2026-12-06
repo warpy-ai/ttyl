@@ -19,6 +19,7 @@ import { createDemoSkills } from './skills.ts'
 import type { AddCustomApp } from './custom-apps.ts'
 import { DEMO_AGENTS } from './demo-agents.ts'
 import { parseAppearance } from './theme.ts'
+import { defaultModel } from './defaults.ts'
 import { fromPath } from './attach.ts'
 import { demoIssue, demoPull } from './demo-pulls.ts'
 import { mapLine } from './docEdit.ts'
@@ -50,6 +51,7 @@ import type {
   RouteView,
   RouterPick,
   RouterView,
+  Defaults,
   UndoneRoute,
   SendMessage,
   SendResult,
@@ -857,7 +859,7 @@ export function createDemoBridge(): Shell {
       id: rid,
       mate: r.mate,
       profile: r.profile ?? 'default',
-      workspace: r.workspace,
+      workspace: r.workspace ?? 1,
       schedule: r.schedule,
       prompt: r.prompt,
       enabled: r.enabled ?? true,
@@ -901,7 +903,7 @@ export function createDemoBridge(): Shell {
         missing: need.filter((n) => conns.get(`${role}/${n}`) !== 'connected'),
       })),
       ...(() => {
-        const r = [...routines.values()].find((x) => x.mate === 'pm' && x.profile === 'pm' && (x.workspace ?? 1) === n)
+        const r = [...routines.values()].find((x) => x.mate === 'pm' && x.profile === 'pm' && x.workspace === n)
         return r ? { routine_id: r.id } : {}
       })(),
     }
@@ -919,7 +921,7 @@ export function createDemoBridge(): Shell {
     }
     if (method === 'DELETE') {
       teamWs.delete(n)
-      for (const [rid, r] of routines) if (r.mate === 'pm' && (r.workspace ?? 1) === n) routines.delete(rid)
+      for (const [rid, r] of routines) if (r.mate === 'pm' && r.workspace === n) routines.delete(rid)
       events.emit({ type: 'workspace', workspace: wsView(n) })
       return factoryView(n)
     }
@@ -929,7 +931,7 @@ export function createDemoBridge(): Shell {
     const st = wsSettings.get(n)
     if (st) st.worktrees = true
     for (const r of ['pm', 'eng', 'review']) if (!profiles.includes(r)) profiles.push(r)
-    if (![...routines.values()].some((r) => r.mate === 'pm' && (r.workspace ?? 1) === n)) {
+    if (![...routines.values()].some((r) => r.mate === 'pm' && r.workspace === n)) {
       const rid2 = id('r')
       routines.set(rid2, {
         id: rid2, mate: 'pm', profile: 'pm', workspace: n, schedule: '0 9 * * 1-5',
@@ -1197,11 +1199,16 @@ export function createDemoBridge(): Shell {
     return n
   }
 
+  // Settings → General's defaults, for this visit.
+  let defaults: Defaults = { agent: 'claude', permission_mode: 'ask', clone_folder: null }
+
   function create(name: string | null, workspace?: number, model?: string): MateView {
     if ([...mates.values()].filter((c) => !c.parent).length >= 9) throw new Error('9 mates are open; close one first')
     const c = newMate(nextNumber(), name, 'running', 'starting')
     if (workspace) c.workspace = workspace
-    if (model) c.model = model
+    const m = model ?? defaultModel(defaults)
+    if (m) c.model = m
+    c.permission_mode = defaults.permission_mode
     c.slot = nextSlot()
     c.id = id('c')
     c.created_at = now()
@@ -1799,7 +1806,7 @@ export function createDemoBridge(): Shell {
     for (const k of ['pm/linear', 'pm/github', 'eng/github', 'review/github']) conns.set(k, 'connected')
     const triage = id('r')
     routines.set(triage, {
-      id: triage, mate: 'pm', profile: 'pm', schedule: '0 9 * * 1-5',
+      id: triage, mate: 'pm', profile: 'pm', workspace: 1, schedule: '0 9 * * 1-5',
       prompt: 'Triage: look in Linear for the highest-priority issue assigned to me that nobody has started.',
       enabled: true, created_at: now() - 86_400_000, next_run_at: now() + 64_800_000, last_run_at: null, last_result: null,
     })
@@ -2059,6 +2066,10 @@ export function createDemoBridge(): Shell {
       if (method === 'PUT') localStorage.setItem('ttyl.demo.appearance', JSON.stringify(parseAppearance(body)))
       return parseAppearance(JSON.parse(localStorage.getItem('ttyl.demo.appearance') ?? 'null')) as T
     }
+    if (res === 'defaults') {
+      if (method === 'PUT') defaults = body as Defaults
+      return { ...defaults } as T
+    }
     if (res === 'router') {
       if (method === 'PATCH') routerPick = (body as { pick: RouterPick | null }).pick
       return { pick: routerPick, auto: { agent: 'claude', model: 'haiku' }, answer_ms: { claude: 2510, gemini: 2400, antigravity: 7560 } } satisfies RouterView as T
@@ -2084,7 +2095,7 @@ export function createDemoBridge(): Shell {
     if (res === 'mates' && rid && sub === 'reopen' && method === 'POST') {
       const gone = archivedMates.find((x) => x.id === rid) ?? fail('no recently archived mate with that id')!
       archivedMates.splice(archivedMates.indexOf(gone), 1)
-      return create(gone.name, undefined, undefined) as T
+      return create(gone.name, undefined, '') as T
     }
     if (res === 'mates' && rid) {
       const c = mates.get(rid) ?? fail('no open mate')!
@@ -2452,11 +2463,12 @@ export function createDemoBridge(): Shell {
       if (!rid && method === 'POST') {
         const b = body as Partial<RoutineView>
         if (!b.mate || !/^[a-z][a-z0-9-]{0,15}$/.test(b.mate)) fail('names start with a letter: letters, digits or dashes, up to 16')
+        if (!b.workspace) fail('missing field `workspace`')
         const r: RoutineView = {
           id: id('r'),
           mate: b.mate!,
           profile: b.profile ?? 'default',
-          workspace: b.workspace ?? 1,
+          workspace: b.workspace!,
           schedule: b.schedule!,
           prompt: b.prompt!,
           enabled: true,
@@ -2471,7 +2483,7 @@ export function createDemoBridge(): Shell {
       }
       const r = routines.get(rid!) ?? fail('no such routine')!
       if (sub === 'run') {
-        const target = [...mates.values()].find((c) => c.name === r.mate && (r.workspace == null || (c.workspace ?? 1) === r.workspace)) ?? create(r.mate, r.workspace)
+        const target = [...mates.values()].find((c) => c.name === r.mate && (c.workspace ?? 1) === r.workspace) ?? create(r.mate, r.workspace)
         const m = msg(target.id, 'user', r.prompt, 0, { routine: r.id })
         messages.get(target.id)!.push(m)
         events.emit({ type: 'message', message: m })
@@ -2531,6 +2543,7 @@ export function createDemoBridge(): Shell {
   const speechBus = new Bus<SpeechEvent>()
   let speechPrefs: SpeechPrefs = { ...DEFAULT_SPEECH }
   let alertPrefs: AlertPrefs = { ...DEFAULT_ALERTS }
+  let openAtLogin = false
   const synth = typeof speechSynthesis === 'undefined' ? null : speechSynthesis
   const say = (mateId: string | null, text: string, voice: string | null) => {
     if (!synth) return
@@ -2659,6 +2672,10 @@ export function createDemoBridge(): Shell {
     },
     alertTest: async () => {},
     setLanguage: async () => {},
+    openAtLogin: async () => openAtLogin,
+    setOpenAtLogin: async (on) => {
+      openAtLogin = on
+    },
     termAttach: (tid, onData) => demoTerms.attach(tid, onData),
     termWrite: (tid, data) => demoTerms.write(tid, data),
     ...demoSetup(voice),

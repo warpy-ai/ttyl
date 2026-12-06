@@ -38,6 +38,7 @@ import { addAll, fromPath, isLongPaste, pasteFile, quoteBlock, sizeLabel, upload
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
 import { EFFORTS, MODES, modelLabel, runningOf } from '../lib/commands-builtin.ts'
 import { agentOf, agentView, loadAgents, offeredAgents, say, useAgents, type AgentView } from '../lib/agents.ts'
+import { defaultModel, loadDefaults, useDefaults } from '../lib/defaults.ts'
 import { AgentIcon } from '../components/AgentIcon.tsx'
 import { ModelPicker, type PickerModel } from '../components/rare/model-picker.tsx'
 import { watchPlugins } from '../lib/commands-plugins.ts'
@@ -448,6 +449,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // ---- slash commands and the model picker ----
   const [form, setForm] = useState<CommandForm | null>(null)
   const [cmdNote, setCmdNote] = useState<string | null>(null)
+  /** The next new mate's model: `null` is the default agent's, `''` Claude Code on the profile's model. */
   const [newModel, setNewModel] = useState<string | null>(null)
   const [modelMenu, setModelMenu] = useState(false)
   /** Which agents this Mac has and their models, asked again when the model menu opens. */
@@ -455,6 +457,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   useEffect(() => {
     if (modelMenu) void loadAgents(bridge)
   }, [modelMenu, bridge])
+  const defaults = useDefaults()
+  useEffect(() => void loadDefaults(bridge), [modelMenu, bridge])
   const [, setCommandsVersion] = useState(0)
   // ---- one prompt over the bar (docs/PROJECTS-PHASE-6.md, 6.0) ----
   const [slot, setSlot] = useState<Slot>(EMPTY)
@@ -1192,7 +1196,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
 
   async function chooseModel(model: string | null) {
     const ids = addressed()
-    if (!ids.length) return setNewModel(model)
+    if (!ids.length) return setNewModel(model ?? (defaultModel(defaults) ? '' : null))
     for (const id of ids) await bridge.api('PATCH', `/v1/mates/${id}`, { model: model ?? '' })
   }
 
@@ -1296,6 +1300,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         journal: (m) => void bridge.openJournal(m.id),
         makeLead: (m, n) => say(roster.makeLead(m, n)),
         setRole: (m) => void bridge.askRole(m.id),
+        newRoutine: (m) => void bridge.showManage('workspaces', m.workspace ?? 1, { mate: m.name! }),
         undoRoute: () => movableRoute && moveRef.current(movableRoute, 'undo'),
         reassignRoute: () => movableRoute && moveRef.current(movableRoute, 'reassign'),
         answerProposal: () => show({ kind: 'answer' }),
@@ -2102,7 +2107,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             agents={agents}
             current={(() => {
               const ids = addressed()
-              if (!ids.length) return newModel
+              if (!ids.length) return newModel === null ? defaultModel(defaults) : newModel || null
               return open.find((c) => c.id === ids[0])?.model ?? null
             })()}
             forNew={!addressed().length}

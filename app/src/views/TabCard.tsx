@@ -26,16 +26,14 @@ interface Props {
   names: ReadonlyMap<number, string>
   /** Every routine, for the clock on mates that have one. */
   routines?: readonly RoutineView[]
-  /** Every open mate, to place routines from older ttyld builds. */
-  all?: readonly MateView[]
   style: React.CSSProperties
 }
 
-export function TabCard({ n, name, mates, lead, keys, backlog, names, routines = [], all = mates, style }: Props) {
+export function TabCard({ n, name, mates, lead, keys, backlog, names, routines = [], style }: Props) {
   const now = Date.now()
   /** "today 09:00" for a mate's soonest routine, or "on GitHub events". */
   const nextRun = (c: MateView) => {
-    const mine = routinesOf(routines, c, all)
+    const mine = routinesOf(routines, c)
     if (!mine.length) return null
     const timed = mine.filter((r) => !isGithub(r.schedule) && r.next_run_at != null).sort((a, b) => a.next_run_at! - b.next_run_at!)[0]
     return timed ? until(timed.next_run_at, now) : t('on GitHub events')

@@ -55,8 +55,8 @@ export function WorkspaceSettings({
   bridge: Bridge
   workspace: number
   setWorkspace(n: number): void
-  /** "Schedule…" from a mate's menu: the routine form for that mate. */
-  schedule?: { mate: string; at: number } | null
+  /** "New routine…" from a mate's or the workspace's menu: the routine form, for `mate` if set. */
+  schedule?: { mate?: string; at: number } | null
 }) {
   const [list, setList] = useState<WorkspaceView[]>([])
   const [mates, setMates] = useState<MateView[]>([])
@@ -212,7 +212,7 @@ export function WorkspaceSettings({
         <span>{t('More directories')}</span>
         <RepoPicker bridge={bridge} value={draft.repos} onChange={(repos) => set({ repos })} folder={draft.dir} />
         <small className="dim">
-          {t('Other repositories or folders the mates work in beside the first, for work that spans them. GitHub ones are cloned to ~/ttyl/repos first. A folder of repositories or a .code-workspace file brings in several at once.')}
+          {t('Other repositories or folders the mates work in beside the first, for work that spans them. GitHub ones are cloned first, into the folder set in Settings › General. A folder of repositories or a .code-workspace file brings in several at once.')}
         </small>
       </div>
       <label className="field team-check">

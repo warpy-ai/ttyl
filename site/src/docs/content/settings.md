@@ -3,10 +3,11 @@ title: Settings
 description: The settings panel, its tabs, and the defaults ttyl starts with.
 ---
 
-Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu bar menu. It opens as a sheet inside the window, with a sidebar of tabs; [[Esc]] or `×` closes it.
+Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu bar menu. It opens on **General** as a sheet inside the window, with a sidebar of tabs; [[Esc]] or `×` closes it.
 
 | Tab | What's there |
 | --- | --- |
+| **General** | Language, what new mates and workspaces start with, and every [keyboard shortcut](/docs/keyboard-shortcuts/). |
 | **Workspaces** | Each [workspace](/docs/workspaces/#workspace-settings)'s name, folder, repositories, context and environment. |
 | **Skills** | [Skills and plugins](/docs/plugins/) your mates load. |
 | **Team** | The [coding team](/docs/coding-team/): repository, roles, triage routine, recent runs and an activity graph. |
@@ -15,7 +16,7 @@ Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu ba
 | **Apps** | [Apps](/docs/integrations/) mates can use, for every profile or the ones you pick. |
 | **Phone** | [Phone access](/docs/phone/) and paired devices. |
 | **Voice & alerts** | [Voice](/docs/voice/), words to listen for, spoken replies and voices, [notifications](/docs/notifications/). |
-| **About** | Version, credits, licenses and language. |
+| **About** | Version, credits and licenses. |
 
 ## Defaults
 
@@ -28,7 +29,8 @@ Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu ba
 | Voices | Mac voices, a different one per mate |
 | Notifications | On, except when the box is visible |
 | Max open mates | 9 (helpers don't count) |
-| Permissions | Ask first |
+| Agent for new mates | Claude Code |
+| Permissions for new mates | Ask first |
 | Touch ID for Allow | Per profile, off |
 | Appearance | Follows the system |
 | Language | Same as macOS |
@@ -45,5 +47,5 @@ Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu ba
 | --- | --- |
 | `~/Library/Application Support/ttyl/` | ttyld's data: `ttyl.db`, plugins, workspace `.env` files, `ttyld.log` |
 | `~/ttyl/profiles/` | [Profiles](/docs/profiles/), committed nightly to a local git repo |
-| `~/ttyl/repos/<owner>/<name>` | Repositories cloned from GitHub |
+| `~/ttyl/repos/<owner>/<name>` | Repositories cloned from GitHub, unless **General** names another folder |
 | macOS Keychain, `ai.warpy.ttyl` | Integration tokens, your GitHub sign-in, voice provider keys |
