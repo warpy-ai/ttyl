@@ -12,6 +12,7 @@ import { keyIndex, keyLabel, matches, terminalKeeps } from '../lib/keys.ts'
 import { Box } from './Box.tsx'
 import { TerminalView } from './TerminalView.tsx'
 import { HeaderMenu } from './HeaderMenu.tsx'
+import { setShownView } from '../lib/pane-view.ts'
 
 export type SessionTab = 'stream' | string
 
@@ -41,29 +42,30 @@ export function useTerms(bridge: Bridge, mateId: string): TermView[] | null {
   return terms
 }
 
-function KindIcon({ kind }: { kind: TermView['kind'] | 'stream' }) {
-  const p = { width: 12, height: 12, viewBox: '0 0 12 12', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true }
+/** The view icons of the header's switch and its menu (design canvas, Views). */
+function KindIcon({ kind, size = 16 }: { kind: TermView['kind'] | 'stream'; size?: number }) {
+  const p = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true }
   if (kind === 'stream')
     return (
       <svg {...p}>
-        <path d="M2 3h8M2 6h6M2 9h4" />
+        <path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-5 4v-4a2 2 0 0 1-2-2z" />
       </svg>
     )
   if (kind === 'run')
     return (
       <svg {...p}>
-        <path d="M3.5 2.2v7.6L9.6 6z" />
+        <path d="M7 4.5v15l12-7.5z" />
       </svg>
     )
   if (kind === 'nvim')
     return (
       <svg {...p}>
-        <path d="M2.5 9.8V2.2l7 7.6V2.2" />
+        <path d="M4 6h10M4 12h6M4 18h10M18 5v14M16 5h4M16 19h4" />
       </svg>
     )
   return (
     <svg {...p}>
-      <path d="M2.5 3.5 5 6 2.5 8.5M6.5 9h3" />
+      <path d="M5 7l5 5-5 5M12 18h7" />
     </svg>
   )
 }
@@ -183,21 +185,28 @@ export function SessionPane({ bridge, state, mate, focused, focusAsks, ringed, m
     if (!o) (setAsking(null), setDraft(''))
   }
   const here = terms.find((x) => x.id === tab)
-  const kindName: Record<TermView['kind'], string> = { shell: t('Terminal'), run: t('Run'), nvim: t('Neovim') }
   const choose = (act: () => void) => () => {
     setMenuOpen(false)
     act()
   }
+  const viewName = here ? (here.kind === 'shell' ? t('Terminal') : here.kind === 'nvim' ? t('nvim') : here.title) : t('Chat')
+  const shellTab = here?.kind === 'shell' ? here : [...terms].reverse().find((x) => x.kind === 'shell')
+  const nvimTab = here?.kind === 'nvim' ? here : [...terms].reverse().find((x) => x.kind === 'nvim')
+  const views: { kind: 'stream' | 'shell' | 'nvim'; name: string; command: string; on: boolean; go(): void }[] = [
+    { kind: 'stream', name: t('Chat'), command: '/view chat', on: tab === 'stream', go: () => pick('stream') },
+    { kind: 'shell', name: t('Terminal'), command: '/view term', on: here?.kind === 'shell', go: () => (shellTab ? pick(shellTab.id) : void open('shell')) },
+    { kind: 'nvim', name: t('nvim'), command: '/view nvim', on: here?.kind === 'nvim', go: () => (nvimTab ? pick(nvimTab.id) : void open('nvim')) },
+  ]
   const tabs = (
     <HeaderMenu
       open={menu}
       setOpen={setMenuOpen}
       className="session-switch"
-      label={here ? `${kindName[here.kind]}: ${here.title}` : t('Stream')}
-      title={t('Stream, terminals and Neovim ({ctrl}Tab walks them)', { ctrl: keyLabel('Ctrl+') })}
+      label={t('Main view: {view}. Change view', { view: viewName })}
+      title={t('Main view: chat, terminal or nvim ({ctrl}Tab walks them)', { ctrl: keyLabel('Ctrl+') })}
       button={
         <>
-          <KindIcon kind={here ? here.kind : 'stream'} />
+          <KindIcon kind={here ? here.kind : 'stream'} size={15} />
           {fresh.size > 0 && <span className="tab-dot" aria-label={t('new')} />}
         </>
       }
@@ -226,41 +235,49 @@ export function SessionPane({ bridge, state, mate, focused, focusAsks, ringed, m
         </form>
       ) : (
         <>
-      <button role="menuitemradio" aria-checked={tab === 'stream'} onClick={choose(() => pick('stream'))}>
-        <KindIcon kind="stream" /> {t('Stream')}
-      </button>
-      {terms.map((x) => (
-        <button
-          key={x.id}
-          role="menuitemradio"
-          aria-checked={tab === x.id}
-          className={x.exited != null ? 'exited' : undefined}
-          title={`${x.command.join(' ')}\n${x.cwd}${x.opened_by !== 'owner' ? `\n${t('Opened by the mate')}` : ''}`}
-          onClick={choose(() => pick(x.id))}
-        >
-          <KindIcon kind={x.kind} /> <span className="mono">{x.title}</span>
-          {fresh.has(x.id) && <span className="tab-dot" aria-label={t('new')} />}
-        </button>
-      ))}
-      <hr />
-      <button role="menuitem" onClick={choose(() => void open('shell'))}>
-        <KindIcon kind="shell" /> {t('New terminal')} <kbd className="key">{keyLabel('Mod+T')}</kbd>
-      </button>
-      <button role="menuitem" onClick={() => setAsking('run')}>
-        <KindIcon kind="run" /> {t('Run a command…')}
-      </button>
-      <button role="menuitem" onClick={() => setAsking('nvim')}>
-        <KindIcon kind="nvim" /> {t('Neovim…')}
-      </button>
-      {here && (
-        <button role="menuitem" onClick={choose(() => closeTab(here.id))}>
-          <span className="menu-ico" aria-hidden>×</span> {t('Close {name}', { name: here.title })} <kbd className="key">{keyLabel('Mod+Shift+W')}</kbd>
-        </button>
-      )}
+          {views.map((v) => (
+            <button key={v.kind} role="menuitemradio" className="view-row" aria-checked={v.on} onClick={choose(v.go)}>
+              <KindIcon kind={v.kind} /> <span className="view-name">{v.name}</span>
+              <span className="view-cmd">{v.command}</span>
+            </button>
+          ))}
+          {terms.length > 0 && <hr />}
+          {terms.map((x) => (
+            <button
+              key={x.id}
+              role="menuitemradio"
+              aria-checked={tab === x.id}
+              className={x.exited != null ? 'exited' : undefined}
+              title={`${x.command.join(' ')}\n${x.cwd}${x.opened_by !== 'owner' ? `\n${t('Opened by the mate')}` : ''}`}
+              onClick={choose(() => pick(x.id))}
+            >
+              <KindIcon kind={x.kind} /> <span className="mono">{x.title}</span>
+              {fresh.has(x.id) && <span className="tab-dot" aria-label={t('new')} />}
+            </button>
+          ))}
+          {terms.length > 0 && (
+            <button role="menuitem" onClick={choose(() => void open('shell'))}>
+              <KindIcon kind="shell" /> {t('New terminal')} <kbd className="key">{keyLabel('Mod+T')}</kbd>
+            </button>
+          )}
+          <button role="menuitem" onClick={() => setAsking('run')}>
+            <KindIcon kind="run" /> {t('Run a command…')}
+          </button>
+          {here && (
+            <button role="menuitem" onClick={choose(() => closeTab(here.id))}>
+              <span className="menu-ico" aria-hidden>×</span> {t('Close {name}', { name: here.title })} <kbd className="key">{keyLabel('Mod+Shift+W')}</kbd>
+            </button>
+          )}
         </>
       )}
     </HeaderMenu>
   )
+
+  const shownKind = here?.kind
+  useEffect(() => {
+    setShownView(mate.id, shownKind === 'nvim' ? 'nvim' : shownKind ? 'terminal' : 'chat')
+    return () => setShownView(mate.id, null)
+  }, [mate.id, shownKind])
 
   // Terminals stay mounted while the stream shows, so their screens keep.
   const body =

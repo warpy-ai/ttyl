@@ -2,6 +2,7 @@
 // Tauri shell (which talks to ttyld); in a plain browser it is the demo
 // daemon, so the design can be previewed and screenshotted without a Mac.
 
+import type { CallMode } from './call.ts'
 import type { ArtifactRef, RouteView, SessionView, StreamEvent } from './types.ts'
 import type { MemoryOf } from './roster.ts'
 import type { Target } from './routing.ts'
@@ -31,6 +32,11 @@ export type ManageTab =
 export type RouteMove = 'undo' | 'reassign'
 
 /** What a box's panel can show from Mod+K: its stream, its terminal, or a new terminal or Neovim tab. */
+export interface SimDevice {
+  udid: string
+  name: string
+}
+
 export type PaneView = 'stream' | 'terminal' | 'new-terminal' | 'nvim'
 
 export interface FolderInfo {
@@ -74,6 +80,12 @@ export interface Shell {
   openFile(id: string, name: string, reveal?: boolean): Promise<void>
   /** One artifact version's bytes (`GET /v1/artifacts/{id}/v/{version}/raw`). */
   artifactBytes(id: string, version: number): Promise<Uint8Array>
+  /** The booted iOS Simulator, if any (src-tauri simulator.rs); always null off a Mac. */
+  simulatorState(): Promise<SimDevice | null>
+  /** A PNG of the simulator's screen now. */
+  simulatorFrame(udid: string): Promise<Uint8Array>
+  /** Home and Rotate press the Simulator app's Device menu; Screenshot saves one to the Desktop. */
+  simulatorAct(udid: string, action: 'home' | 'rotate' | 'screenshot'): Promise<void>
   /**
    * Copies one artifact version's text, saves it where you pick (false when
    * you cancel), or saves a copy to Downloads and opens it or shows it in Finder.
@@ -265,7 +277,7 @@ export interface Bridge extends Shell {
   showHuddle(): Promise<void>
   hideHuddle(): Promise<void>
   /** `@call`: the workspace's call in place of the boxes; Leave ends it. */
-  showCall(): Promise<void>
+  showCall(mode?: CallMode): Promise<void>
   hideCall(): Promise<void>
   focusBar(): Promise<void>
   /** Alt+Mod+A: tile every open box again. */

@@ -12,11 +12,9 @@ struct MateScreen: View {
     @State private var tab: String?
     @State private var denying: Approval?
     @State private var showSessions = false
-    /// Where the end of the conversation sits, and how tall the view is: the
-    /// gap between them is how far you've scrolled up.
-    @State private var endY: CGFloat = 0
-    @State private var viewHeight: CGFloat = 0
-    private var scrolledUp: Bool { endY - viewHeight > 240 }
+    /// The end of the conversation is well below the screen. Set only when
+    /// that flips, so scrolling doesn't redraw the screen every frame.
+    @State private var scrolledUp = false
     @FocusState private var typing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -215,7 +213,9 @@ struct MateScreen: View {
                                        onReview: { model.path.append(.review(m.parent ?? m.id)) })
                     }
                     Color.clear.frame(height: 1).id("end")
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("chat")).minY } action: { endY = $0 }
+                        .onGeometryChange(for: Bool.self) { g in
+                            g.frame(in: .scrollView).minY > (g.bounds(of: .scrollView)?.height ?? .infinity) + 240
+                        } action: { scrolledUp = $0 }
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 16)
@@ -225,8 +225,12 @@ struct MateScreen: View {
             // on the conversation puts it down; the draft stays.
             .scrollDismissesKeyboard(.never)
             .simultaneousGesture(TapGesture().onEnded { typing = false })
-            .onChange(of: messages.count) { _, _ in
-                withAnimation { proxy.scrollTo("end", anchor: .bottom) }
+            // Open at the latest, and stay there as rows above measure in.
+            .defaultScrollAnchor(.bottom)
+            .onChange(of: messages.count) { old, _ in
+                // The first load jumps: an animated scroll over rows the lazy
+                // stack hasn't measured yet stops short of the end.
+                if old == 0 { jumpToEnd(proxy) } else { withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
             }
             .onChange(of: turn?.entries.count) { _, _ in
                 withAnimation { proxy.scrollTo("end", anchor: .bottom) }
@@ -234,15 +238,11 @@ struct MateScreen: View {
             .onChange(of: approval?.id) { _, _ in
                 withAnimation { proxy.scrollTo("end", anchor: .bottom) }
             }
-            .onAppear { proxy.scrollTo("end", anchor: .bottom) }
-            .coordinateSpace(.named("chat"))
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewHeight = $0 }
+            .onAppear { jumpToEnd(proxy) }
             .overlay(alignment: .bottom) {
                 // Scrolled up from the end: one tap back to the latest.
                 if scrolledUp {
-                    Button {
-                        withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo("end", anchor: .bottom) }
-                    } label: {
+                    Button { jumpToEnd(proxy) } label: {
                         Image(systemName: "arrow.down").font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Theme.text)
                             .frame(width: 40, height: 40)
@@ -257,6 +257,19 @@ struct MateScreen: View {
                 }
             }
             .animation(reduceMotion ? nil : Motion.fade, value: scrolledUp)
+        }
+    }
+
+    /// Scroll to the end, then again once the rows on the way have measured:
+    /// the lazy stack guesses heights it hasn't laid out, so one scroll from
+    /// far up lands short.
+    private func jumpToEnd(_ proxy: ScrollViewProxy) {
+        proxy.scrollTo("end", anchor: .bottom)
+        Task { @MainActor in
+            for delay in [30, 150] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                proxy.scrollTo("end", anchor: .bottom)
+            }
         }
     }
 }

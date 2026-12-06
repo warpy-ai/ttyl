@@ -3,6 +3,7 @@
 
 import { createDemoTerms } from './demo-terms.ts'
 import { createDemoImport } from './demo-import.ts'
+import { createDemoCall } from './demo-call.ts'
 import type { Shell } from './bridge.ts'
 import hostedApps from '../../../crates/ttyld/src/apps.json'
 import { DEFAULT_ALERTS, DEFAULT_SPEECH, type AlertPrefs, type SpeechEvent, type SpeechPrefs } from './speech.ts'
@@ -2025,6 +2026,13 @@ export function createDemoBridge(): Shell {
     return { ...c }
   }
 
+  // The call's room: its whiteboard, pointers, feeds and saved transcript.
+  const demoCall = createDemoCall({
+    emit: (ev) => events.emit(ev),
+    roster: (n) => [...mates.values()].filter((c) => !c.parent && inRoster(c, n)).sort((a, b) => a.number - b.number),
+    folder: (n) => `/Users/you/ttyl/memory/projects/${n}`,
+  })
+
   // The import sheet (docs/PROJECTS-PHASE-5.md, 5.5).
   const demoImport = createDemoImport({
     emit: (ev) => events.emit(ev),
@@ -2047,6 +2055,7 @@ export function createDemoBridge(): Shell {
       return null as T
     }
     if (res === 'workspaces' && sub === 'team') return teamApi(method, Number(rid), body) as T
+    if (res === 'workspaces' && sub === 'call') return demoCall.api(method, parts, body) as T
     if (res === 'workspaces' && sub === 'memory') return { path: `/Users/you/ttyl/memory/projects/${rid}` } as T
     if (res === 'workspaces' && sub === 'roster') return rosterApi(method, Number(rid), method === 'POST' ? (body as { mate_id: string }).mate_id : parts[4]!) as T
     // A project's sessions, `?state=backlog` for its backlog (docs/PROJECTS-PHASE-5.md, 5.4).
@@ -2681,6 +2690,10 @@ export function createDemoBridge(): Shell {
       if (body == null) throw new Error('no such artifact version')
       return new TextEncoder().encode(body)
     },
+    // A booted iPhone, whose screen the side panel draws itself (components/Simulator.tsx).
+    simulatorState: async () => ({ udid: 'DEMO-0000', name: 'iPhone 17 Pro' }),
+    simulatorFrame: async () => new Uint8Array(),
+    simulatorAct: async () => {},
     // The demo has no Finder or save sheet; copy is the one that does something.
     artifactFile: async (aid, version, _name, action) => {
       if (action === 'copy') await navigator.clipboard?.writeText(artifacts.get(aid)?.bodies.get(version) ?? '').catch(() => {})

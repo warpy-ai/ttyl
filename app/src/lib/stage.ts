@@ -4,6 +4,7 @@
 // the shell into the Bridge everything inside the window uses, and runs
 // what the shell asks to show (lib/bridge.ts, `Show`).
 
+import type { CallMode } from './call.ts'
 import type { Bridge, ManageTab, NumberKey, PaneView, RouteMove, Shell, Show } from './bridge.ts'
 import type { ArtifactRef, MateView, RouteView, SessionView } from './types.ts'
 import { inRoster } from './roster.ts'
@@ -56,7 +57,7 @@ export interface StageState {
    * `@call`: the workspace's call in place of the boxes. Another workspace,
    * or a box you ask to see, ends it; a box opened for you stays behind it.
    */
-  call: boolean
+  call: CallMode | null
   /** The workspace the window shows. */
   workspace: number
   /** Boxes put away by Alt+Mod+M, to bring back with the next Alt+Mod+M. */
@@ -140,7 +141,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     focusAsks: 0,
     focus: null,
     huddle: false,
-    call: false,
+    call: null,
     workspace: saved?.workspace ?? 1,
     minimized: [],
     arranged: 0,
@@ -209,14 +210,14 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     openBox: async (raw, opts) => {
       const id = topOf(raw)
       const ws = workspaceOf(id)
-      if (ws != null && ws !== s.workspace) (s.workspace = ws), (s.call = false)
+      if (ws != null && ws !== s.workspace) (s.workspace = ws), (s.call = null)
       if (s.focus && s.focus !== id) s.focus = id
       const prev = s.open.get(id)
       s.open.set(id, { ...prev, expanded: opts?.expand ? !prev?.expanded : (prev?.expanded ?? false) })
       if (opts?.focus !== false) {
         s.focused = id
         s.focusAsks++
-        s.call = false
+        s.call = null
       }
       publish()
     },
@@ -228,7 +229,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     },
     toggleExpand: async (id) => {
       s.focus = null
-      s.call = false
+      s.call = null
       const w = s.open.get(id)
       if (w) w.expanded = !w.expanded
       for (const [other, ow] of s.open) if (other !== id) ow.expanded = false
@@ -243,7 +244,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     toggleFocus: async (id) => {
       if (!s.open.has(id)) return
       s.focus = s.focus === id ? null : id
-      if (s.focus) (s.focused = id), (s.call = false)
+      if (s.focus) (s.focused = id), (s.call = null)
       publish()
     },
     showHuddle: async () => {
@@ -254,13 +255,13 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       s.huddle = false
       publish()
     },
-    showCall: async () => {
-      s.call = true
+    showCall: async (mode) => {
+      s.call = mode ?? s.call ?? 'call'
       publish()
     },
     hideCall: async () => {
       if (!s.call) return
-      s.call = false
+      s.call = null
       publish()
     },
     focusBar,
@@ -289,7 +290,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       if (s.workspace === n) return
       keep()
       s.workspace = n
-      s.call = false
+      s.call = null
       publish()
     },
     showWorkspace: async (n, roster) => {
@@ -299,7 +300,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       if (n === s.workspace && s.open.size && [...s.open.keys()].every((id) => roster.includes(id))) return
       if (n !== s.workspace) keep()
       s.workspace = n
-      s.call = false
+      s.call = null
       const back = kept.get(n)?.filter(([id]) => roster.includes(id)) ?? roster.map((id): [string, boolean] => [id, false])
       s.open = new Map(back.map(([id, expanded]) => [id, { expanded }]))
       s.focus = null
@@ -311,7 +312,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       const ids = [...s.open.keys()]
       if (!ids.length) return
       s.focused = ids[(ids.indexOf(s.focused ?? '') + 1) % ids.length]!
-      s.call = false
+      s.call = null
       publish()
     },
     palette: () => (palettes.emit(null), void focusBar()),

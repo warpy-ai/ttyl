@@ -280,6 +280,13 @@ pub enum ChannelFrame {
         req: u64,
         call: BrowserCall,
     },
+    /// Looks at or marks the call in the mate's workspace (ttyld's
+    /// core/call.rs). Answered with [`DaemonFrame::Call`]; a refusal is an
+    /// [`DaemonFrame::Ack`].
+    Call {
+        req: u64,
+        call: CallAction,
+    },
     /// Tell one of this mate's helpers something.
     MessageHelper {
         req: u64,
@@ -376,6 +383,14 @@ pub enum DaemonFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         png_b64: Option<String>,
     },
+    /// What a [`ChannelFrame::Call`] did, with each shared feed's latest
+    /// frame (JPEG) when it looked.
+    Call {
+        req: u64,
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        jpegs: Vec<String>,
+    },
     /// A successful ack that carries text back to the tool (`read_box`).
     Answer {
         req: u64,
@@ -471,6 +486,31 @@ pub enum BrowserAct {
     Select,
     /// Scrolls `ref` into view, or the page `up` or `down`.
     Scroll,
+}
+
+/// What a mate does to the call it is in. Places are fractions (0 to 1)
+/// of the whiteboard or the shared screen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum CallAction {
+    /// The whiteboard, who points where, and each shared feed's frame.
+    Look,
+    Note {
+        at: crate::api::CallPt,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+    },
+    Arrow {
+        from: crate::api::CallPt,
+        to: crate::api::CallPt,
+    },
+    Point {
+        on: crate::api::CallSurface,
+        at: crate::api::CallPt,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+    },
 }
 
 /// What a [`ChannelFrame::Recall`] searches, in the mate's project. Each
@@ -976,6 +1016,36 @@ mod tests {
             })
             .unwrap(),
             json!({"type": "browser", "req": 4, "text": "ok"})
+        );
+    }
+
+    #[test]
+    fn call_frames() {
+        use crate::api::{CallPt, CallSurface};
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "call", "req": 6,
+            "call": {"action": "point", "on": "screen", "at": {"x": 0.5, "y": 0.25}, "label": "line 214"}
+        }))
+        .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::Call {
+                req: 6,
+                call: CallAction::Point {
+                    on: CallSurface::Screen,
+                    at: CallPt { x: 0.5, y: 0.25 },
+                    label: Some("line 214".into()),
+                },
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(DaemonFrame::Call {
+                req: 6,
+                text: "ok".into(),
+                jpegs: vec![]
+            })
+            .unwrap(),
+            json!({"type": "call", "req": 6, "text": "ok"})
         );
     }
 }

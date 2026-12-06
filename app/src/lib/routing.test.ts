@@ -89,6 +89,8 @@ describe('@call', () => {
     }
     // Even with a mate named call from before the name was reserved.
     expect(route('@call', [...open, c(5, 'call')]).mode).toBe('call')
+    expect(route('@unhinged', open).mode).toBe('unhinged')
+    expect(route('@UNHINGED ', open).mode).toBe('unhinged')
   })
 
   test('with more after it, or sent literally, it is no mode', () => {

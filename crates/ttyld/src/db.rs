@@ -571,6 +571,9 @@ const MIGRATIONS: &[&str] = &[
     // in. 0 for one it hasn't been in; NULL for its current one, and ones
     // from before this mark.
     "ALTER TABLE sessions ADD COLUMN left_seq INTEGER",
+    // The tone of the call an owner message was sent in (core/call.rs,
+    // `tone_note`): its agent reads the tone's note ahead of the text.
+    "ALTER TABLE messages ADD COLUMN tone TEXT",
     // How the owner rated a mate's reply: `up`, `down`, or NULL.
     "ALTER TABLE messages ADD COLUMN rating TEXT",
 ];

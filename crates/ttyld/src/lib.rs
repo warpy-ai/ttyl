@@ -72,8 +72,8 @@ pub async fn serve_listener(core: Arc<core::Core>, listener: Listener) -> anyhow
     });
 
     // Worktrees and branches closed mates left behind (core/cleanup.rs),
-    // once a day, and each project's weekly memory pass
-    // (core/consolidate.rs) when it is due.
+    // once a day, each project's weekly memory pass (core/consolidate.rs)
+    // when it is due, and call frames past their day (core/call.rs).
     let sweeper = Arc::clone(&core);
     tokio::spawn(async move {
         let mut every = tokio::time::interval(Duration::from_secs(3600));
@@ -86,6 +86,7 @@ pub async fn serve_listener(core: Arc<core::Core>, listener: Listener) -> anyhow
             let core = Arc::clone(&sweeper);
             let _ = tokio::task::spawn_blocking(move || {
                 core.tick_memory_passes(crate::util::now_ms());
+                core.prune_call_frames();
             })
             .await;
         }

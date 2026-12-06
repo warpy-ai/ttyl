@@ -259,6 +259,7 @@ const clear: SlashCommand = {
 }
 
 const VIEWS = new Map<string, PaneView>([
+  ['chat', 'stream'],
   ['stream', 'stream'],
   ['term', 'terminal'],
   ['terminal', 'terminal'],
@@ -275,11 +276,11 @@ export function parseView(args: string): PaneView | null {
 const view: SlashCommand = {
   name: 'view',
   description: t("Show the addressed mate's stream, terminal or Neovim in its box"),
-  usage: 'stream | term | nvim',
+  usage: 'chat | term | nvim',
   source: 'builtin',
   complete(args) {
     const out: ArgSuggestion[] = [
-      { value: 'stream', label: 'stream', hint: t('its replies') },
+      { value: 'chat', label: 'chat', hint: t('its replies') },
       { value: 'term', label: 'term', hint: t('its terminal, or a new one') },
       { value: 'nvim', label: 'nvim', hint: t('Neovim on its folder') },
     ]
