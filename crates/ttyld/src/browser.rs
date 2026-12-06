@@ -173,7 +173,6 @@ impl Browsers {
         Ok(guard)
     }
 
-    /// Stops `b` if it has no tabs left; true when it did.
     /// Stops every browser, for ttyld's shutdown: one left running outlives
     /// ttyld, since nothing else ever stops it.
     pub async fn stop_all(&self) {
@@ -188,6 +187,7 @@ impl Browsers {
         }
     }
 
+    /// Stops `b` if it has no tabs left; true when it did.
     async fn stop(&self, ws: u32, b: &Arc<Browser>) -> bool {
         let mut running = self.running.lock().await;
         if !b.is_empty() || !running.get(&ws).is_some_and(|r| Arc::ptr_eq(r, b)) {
