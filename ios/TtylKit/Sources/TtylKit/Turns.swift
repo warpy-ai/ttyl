@@ -15,7 +15,7 @@ public enum TurnEntryKind: String, Codable, Sendable {
 
 /// One step: a tool call (`Bash bun test`), text between tools, an error or
 /// a line of thinking.
-public struct TurnEntry: Codable, Equatable, Sendable {
+public struct TurnEntry: Codable, Equatable, Hashable, Sendable {
     public var kind: TurnEntryKind
     public var text: String
     /// Unix milliseconds.
@@ -49,7 +49,7 @@ public struct DraftAppend: Codable, Equatable, Sendable {
 }
 
 /// A mate's current turn, or its last one once it ended.
-public struct Turn: Equatable, Sendable {
+public struct Turn: Equatable, Sendable, Decodable {
     /// The owner message the turn answers.
     public var id: String
     public var startedAt: Int64
@@ -60,10 +60,23 @@ public struct Turn: Equatable, Sendable {
     /// Steps kept per turn; older ones drop off the front.
     public static let keep = 80
 
+    enum CodingKeys: String, CodingKey { case id = "turn", startedAt, entries, draft, endedAt }
+
     public init(id: String, startedAt: Int64, entries: [TurnEntry] = [],
                 draft: TurnDraft? = nil, endedAt: Int64? = nil) {
         self.id = id; self.startedAt = startedAt; self.entries = entries
         self.draft = draft; self.endedAt = endedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        startedAt = try c.decodeIfPresent(Int64.self, forKey: .startedAt) ?? 0
+        var list = (try? c.decodeIfPresent([TurnEntry].self, forKey: .entries)) ?? []
+        if list.count > Turn.keep { list.removeFirst(list.count - Turn.keep) }
+        entries = list
+        draft = try? c.decodeIfPresent(TurnDraft.self, forKey: .draft)
+        endedAt = try c.decodeIfPresent(Int64.self, forKey: .endedAt)
     }
 
     public var isRunning: Bool { endedAt == nil }

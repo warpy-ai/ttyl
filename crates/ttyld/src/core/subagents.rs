@@ -233,6 +233,7 @@ impl Core {
             // The note comes from the subagent panel in the mate's box.
             via: Some(Via::Box),
             route: None,
+            idempotency_key: None,
         })
     }
 }

@@ -440,4 +440,54 @@ final class TurnTests: XCTestCase {
         XCTAssertEqual(AskKind(tool: "mcp__github__create_pr"), .connector("Github"))
         XCTAssertEqual(AskKind(tool: "Task"), .tool("Task"))
     }
+
+    func testDecodesTurnsFromRestEndpoint() throws {
+        let json = """
+        [
+          {
+            "turn": "u1",
+            "started_at": 1000,
+            "entries": [
+              {"kind": "tool", "text": "Read Board.swift", "at": 1100, "id": "c1", "status": "done"},
+              {"kind": "text", "text": "Checking turns", "at": 1200}
+            ],
+            "draft": {"kind": "text", "text": "Almost", "rev": 3},
+            "plan": [{"text": "step 1", "state": "running"}],
+            "ended_at": null
+          }
+        ]
+        """
+        let list = try Wire.decoder().decode([Turn].self, from: Data(json.utf8))
+        XCTAssertEqual(list.count, 1)
+        XCTAssertEqual(list[0].id, "u1")
+        XCTAssertEqual(list[0].startedAt, 1000)
+        XCTAssertEqual(list[0].entries.count, 2)
+        XCTAssertEqual(list[0].draft, TurnDraft(kind: .text, text: "Almost", rev: 3))
+        XCTAssertTrue(list[0].isRunning)
+    }
+
+    func testLoadTurnsHydratesAndReplaysInFlightUpdatesWithoutDuplicates() {
+        var b = Board()
+        b.apply(StreamFrame(seq: nil, event: .snapshot(mates: [Mate(id: "m1", number: 1)], approvals: [])))
+        b.beginLoadTurns(of: "m1")
+
+        // Stream delivers step 2 (already in the GET answer) and step 3 (newer) while GET is in flight.
+        let s1 = TurnEntry(kind: .tool, text: "Read a", at: 100)
+        let s2 = TurnEntry(kind: .tool, text: "Read b", at: 200)
+        let s3 = TurnEntry(kind: .tool, text: "Edit b", at: 300)
+        b.apply(StreamFrame(seq: 1, event: .turn(TurnUpdate(
+            mateId: "m1", turn: "t1", startedAt: 50, entries: [s2], draft: .set(TurnDraft(kind: .text, text: "hi", rev: 1))
+        ))))
+        b.apply(StreamFrame(seq: 2, event: .turn(TurnUpdate(
+            mateId: "m1", turn: "t1", startedAt: 50, entries: [s3], draftAppend: DraftAppend(rev: 2, text: " there")
+        ))))
+
+        let fetched = [Turn(id: "t1", startedAt: 50, entries: [s1, s2], draft: TurnDraft(kind: .text, text: "hi", rev: 1))]
+        b.load(turns: fetched, for: "m1")
+
+        let turn = b.turns["m1"]
+        XCTAssertEqual(turn?.id, "t1")
+        XCTAssertEqual(turn?.entries, [s1, s2, s3])
+        XCTAssertEqual(turn?.draft, TurnDraft(kind: .text, text: "hi there", rev: 2))
+    }
 }
