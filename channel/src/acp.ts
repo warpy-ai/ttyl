@@ -12,6 +12,7 @@ import type { McpServer } from './mcp-config.ts'
 import { memoryAccess, NO_MEMORY, type FileCall, type MemoryRoots } from './memory-access.ts'
 import type { Behavior, PermissionMode } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
+import { acpSearchTracker } from './search.ts'
 import { TOOLS } from './tools.ts'
 import type { Ask, Backend, TurnInput, TurnResult } from './turns.ts'
 
@@ -259,6 +260,7 @@ export function createAcp(o: AcpOptions): Backend {
   const chunks = chunkedDraft(live)
   /** Tool calls already shown, by id. */
   const shown = new Set<string>()
+  const searches = acpSearchTracker()
   /** The MCP server of each tool call Cursor named one for, by id. */
   const servers = new Map<string, string>()
   const otherServers = Object.keys(o.mcpServers ?? {}).filter((n) => n !== 'ttyl')
@@ -267,6 +269,7 @@ export function createAcp(o: AcpOptions): Backend {
     const u = p?.update
     if (!turn || !u) return
     if (typeof u.rawInput?.providerIdentifier === 'string') servers.set(u.toolCallId, u.rawInput.providerIdentifier)
+    for (const frame of searches.update(u)) live.search?.(frame)
     if (u.sessionUpdate === 'tool_call') {
       turn.acted = true
       const line = acpToolLine(u)
@@ -415,6 +418,7 @@ export function createAcp(o: AcpOptions): Backend {
       } finally {
         // The last text is the reply, which lands as a message of its own.
         chunks.drop()
+        for (const frame of searches.end()) live.search?.(frame)
         if (turn === t) turn = null
       }
     },

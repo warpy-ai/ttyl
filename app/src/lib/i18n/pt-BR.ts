@@ -1213,6 +1213,8 @@ const ptBR: Record<string, string> = {
   'Searching the web': 'Buscando na web',
   'Searched {n} site': 'Buscou em {n} site',
   'Searched {n} sites': 'Buscou em {n} sites',
+  // components/Search.tsx
+  'Searched “{query}”': 'Buscou “{query}”',
   'Show less': 'Mostrar menos',
   'Show {n} more sources': 'Mostrar mais {n} fontes',
   'more source': 'fonte a mais',

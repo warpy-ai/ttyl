@@ -15,6 +15,7 @@ import { toolsSocket } from '../src/relay.ts'
 import { Rpc, type Transport } from '../src/rpc.ts'
 import type { Hub } from '../src/tools.ts'
 import { createTurnWorker, type Ask } from '../src/turns.ts'
+import recorded from './fixtures/web-search.json'
 import { memoryLayout } from './memory-layout.ts'
 
 class FakeHub implements Hub {
@@ -340,6 +341,54 @@ describe('codex streaming', () => {
     // The turn's frames come before the reply.
     const order = hub.requests.map((r) => (r.type === 'activity' && r.done ? 'done' : r.type))
     expect(order.indexOf('done')).toBeLessThan(order.indexOf('reply'))
+  })
+})
+
+describe('web search blocks', () => {
+  const searches = (hub: FakeHub) => hub.requests.flatMap((r) => (r.type === 'search' ? [`${r.status} ${r.query} (${r.sources?.length})`] : []))
+
+  test("a Codex mate's search reaches the box with its sources", async () => {
+    const hub = new FakeHub()
+    const [started, completed] = recorded.codex.notifications
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { userAgent: 'codex' } })
+      if (m.method === 'thread/start') return out.send({ id: m.id, result: { thread: { id: started!.params.threadId } } })
+      if (m.method === 'turn/start') {
+        const turn = { id: started!.params.turnId, items: [], status: 'completed', error: null }
+        out.send({ id: m.id, result: { turn: { ...turn, status: 'inProgress' } } })
+        out.send(started)
+        out.send(completed)
+        out.send({ method: 'item/completed', params: { threadId: turn.id, turnId: turn.id, item: { type: 'agentMessage', id: 'a1', text: 'Found it.' } } })
+        out.send({ method: 'turn/completed', params: { threadId: started!.params.threadId, turn } })
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: '/w', writableRoots: [], instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('search it', meta('1'))
+    await w.idle()
+    expect(searches(hub)).toEqual(['done Bun 1.3 release notes (5)'])
+  })
+
+  test("an ACP mate's search reaches the box as it starts and when it ends", async () => {
+    const hub = new FakeHub()
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: 's1' } })
+      if (m.method === 'session/prompt') {
+        for (const update of recorded.antigravity.updates) out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update } })
+        out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Found it.' } } } })
+        return out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('antigravity')!, ask, live, cwd: '/w', instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('search it', meta('1'))
+    await w.idle()
+    expect(searches(hub)).toEqual(['searching Bun 1.3 release notes (0)', 'done Bun 1.3 release notes (0)'])
   })
 })
 
