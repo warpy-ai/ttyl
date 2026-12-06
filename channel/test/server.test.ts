@@ -6,7 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { z } from 'zod'
 import { createChannelServer, cleanMeta, type Hub } from '../src/server.ts'
-import type { ArtifactAck, BrowserAnswer, ChannelFrame, PreviewAnswer, Request } from '../src/protocol.ts'
+import type { ArtifactAck, BrowserAnswer, CallAnswer, ChannelFrame, PreviewAnswer, Request } from '../src/protocol.ts'
 import { isOneEmoji } from '../src/tools.ts'
 
 class FakeHub implements Hub {
@@ -40,6 +40,13 @@ class FakeHub implements Hub {
     this.requests.push(req)
     if (this.failWith) throw new Error(this.failWith)
     return this.browsed
+  }
+  /** What ttyld answers a call action with. */
+  called: CallAnswer = { text: 'ok' }
+  async call(req: Extract<Request, { type: 'call' }>) {
+    this.requests.push(req)
+    if (this.failWith) throw new Error(this.failWith)
+    return this.called
   }
   send(frame: ChannelFrame) {
     this.sent.push(frame)
@@ -96,7 +103,7 @@ describe('capabilities', () => {
   test('lists the tools', async () => {
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['browser_act', 'browser_close', 'browser_console', 'browser_evaluate', 'browser_navigate', 'browser_open', 'browser_screenshot', 'browser_snapshot', 'browser_tabs', 'browser_wait_for', 'artifact', 'close_helper', 'consult', 'handoff', 'message_helper', 'notify', 'pass', 'preview', 'read_box', 'recall', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_branch', 'start_helper', 'suggest_name'].sort(),
+      ['browser_act', 'browser_close', 'browser_console', 'browser_evaluate', 'browser_navigate', 'browser_open', 'browser_screenshot', 'browser_snapshot', 'browser_tabs', 'browser_wait_for', 'call_draw', 'call_look', 'call_point', 'artifact', 'close_helper', 'consult', 'handoff', 'message_helper', 'notify', 'pass', 'preview', 'read_box', 'recall', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_branch', 'start_helper', 'suggest_name'].sort(),
     )
   })
 })
@@ -365,6 +372,40 @@ describe('browser', () => {
     const r = await client.callTool({ name: 'browser_navigate', arguments: {} })
     expect(r.isError).toBe(true)
     expect(hub.requests).toEqual([])
+  })
+})
+
+describe('call', () => {
+  test('look answers with the shared frames as pictures', async () => {
+    hub.called = { text: 'The whiteboard is empty.', jpegs: ['/9j/AA==', '/9j/BB=='] }
+    const r = await client.callTool({ name: 'call_look', arguments: {} })
+    expect(hub.requests.at(-1)).toEqual({ type: 'call', call: { action: 'look' } })
+    expect(r.content).toEqual([
+      { type: 'image', data: '/9j/AA==', mimeType: 'image/jpeg' },
+      { type: 'image', data: '/9j/BB==', mimeType: 'image/jpeg' },
+      { type: 'text', text: 'The whiteboard is empty.' },
+    ])
+  })
+
+  test('draw and point send places as fractions', async () => {
+    await client.callTool({ name: 'call_draw', arguments: { kind: 'note', x: 40, y: 22, text: ' mates, PRs ', title: 'lib/linkables.ts' } })
+    await client.callTool({ name: 'call_draw', arguments: { kind: 'arrow', x: 50, y: 38, to_x: 50, to_y: 56 } })
+    await client.callTool({ name: 'call_point', arguments: { on: 'screen', x: 25, y: 50, label: 'line 214' } })
+    expect(hub.requests).toEqual([
+      { type: 'call', call: { action: 'note', at: { x: 0.4, y: 0.22 }, text: 'mates, PRs', title: 'lib/linkables.ts' } },
+      { type: 'call', call: { action: 'arrow', from: { x: 0.5, y: 0.38 }, to: { x: 0.5, y: 0.56 } } },
+      { type: 'call', call: { action: 'point', on: 'screen', at: { x: 0.25, y: 0.5 }, label: 'line 214' } },
+    ])
+  })
+
+  test('a note needs text and an arrow its end; no call is an error', async () => {
+    expect((await client.callTool({ name: 'call_draw', arguments: { kind: 'note', x: 1, y: 1 } })).isError).toBe(true)
+    expect((await client.callTool({ name: 'call_draw', arguments: { kind: 'arrow', x: 1, y: 1 } })).isError).toBe(true)
+    expect(hub.requests).toEqual([])
+    hub.failWith = 'no call is on in your workspace'
+    const r = await client.callTool({ name: 'call_look', arguments: {} })
+    expect(r.isError).toBe(true)
+    expect(JSON.stringify(r.content)).toContain('no call is on')
   })
 })
 
