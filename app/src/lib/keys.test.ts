@@ -294,14 +294,21 @@ for (const platform of ['mac', 'linux'] as const)
     let indexSpy: ReturnType<typeof spyOn<typeof keys, 'keyIndex'>>
     let stageSpy: ReturnType<typeof spyOn<typeof stageModule, 'createStage'>>
     let n = 0
+    const natives = { alert: globalThis.alert, confirm: globalThis.confirm, prompt: globalThis.prompt }
 
     const settle = (ms = 30) => act(async () => void (await new Promise((r) => setTimeout(r, ms))))
     const $ = <E extends Element = HTMLElement>(sel: string) => document.querySelector<E>(sel)
     const field = () => $<HTMLTextAreaElement>('.bar-wrap textarea')!
 
-    /** Waits up to 3 seconds for `ok`, as a person would: a send flashes over the field for a moment. */
+    /** Waits up to 3 seconds for `ok`, as a person would: a send flashes over the field for a moment. Whether it came. */
+    async function waited(ok: () => unknown, ms = 3000): Promise<boolean> {
+      for (const end = Date.now() + ms; !ok(); await settle()) if (Date.now() > end) return false
+      return true
+    }
+
+    /** Like `waited`, but a test that never sees `ok` fails here, saying what it waited for. */
     async function until(ok: () => unknown) {
-      for (let i = 0; i < 100 && !ok(); i++) await settle()
+      if (!(await waited(ok))) throw new Error(`waited 3 s for ${ok.toString()}`)
     }
 
     /**
@@ -394,7 +401,7 @@ for (const platform of ['mac', 'linux'] as const)
           for (let i = 0; i < 5 && !menu(); i++) {
             await type('')
             await type(`@${'rcdsi'[n++ % 5]}`)
-            await until(menu)
+            await waited(menu)
           }
           return field()
         case 'inbox':
@@ -503,6 +510,10 @@ for (const platform of ['mac', 'linux'] as const)
     beforeAll(async () => {
       setPlatformForTests(platform)
       GlobalRegistrator.register({ url: 'http://localhost:5173/' })
+      // Bun's own alert, confirm and prompt read stdin and block the whole
+      // process, test timeouts too. A box alerts when the demo refuses an
+      // approval the test made up, so they answer as a dismissed dialog.
+      Object.assign(globalThis, { alert: () => {}, confirm: () => false, prompt: () => null })
       ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
       // happy-dom rejects a cancelled animation's `finished`, which nobody awaits.
       const animate = Element.prototype.animate
@@ -536,7 +547,7 @@ for (const platform of ['mac', 'linux'] as const)
       root = createRoot(el)
       await act(async () => root.render(createElement(Window, { shell, sheet: null })))
       await settle(300)
-    })
+    }, 30_000) // Run alone, the first import of the demo and the window is cold: more than the 5 s a hook gets.
 
     afterAll(async () => {
       await act(async () => root.unmount())
@@ -544,6 +555,7 @@ for (const platform of ['mac', 'linux'] as const)
       indexSpy.mockRestore()
       stageSpy.mockRestore()
       GlobalRegistrator.unregister()
+      Object.assign(globalThis, natives)
     })
 
     /** No box open, no palette, no sheet: a fresh window. */

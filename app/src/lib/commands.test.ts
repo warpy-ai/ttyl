@@ -1,6 +1,8 @@
-import { describe, expect, test } from 'bun:test'
+import { beforeEach, describe, expect, test } from 'bun:test'
+import { setAgents } from './agents.ts'
 import { allCommands, matchCommands, parseCommand, passthrough, registerSource, type CommandContext } from './commands.ts'
 import { parseHelper, parseView } from './commands-builtin.ts'
+import { DEMO_AGENTS } from './demo-agents.ts'
 
 function ctx(over: Partial<CommandContext> = {}): CommandContext & { sent: string[]; forms: unknown[]; active: number } {
   const sent: string[] = []
@@ -25,6 +27,9 @@ function ctx(over: Partial<CommandContext> = {}): CommandContext & { sent: strin
 }
 
 describe('slash commands', () => {
+  // /helper reads the agents ttyld listed; don't lean on another file having set them.
+  beforeEach(() => setAgents(DEMO_AGENTS))
+
   test('a line splits into name and arguments', () => {
     expect(parseCommand('/workspace create Heater app')).toEqual({ name: 'workspace', args: 'create Heater app' })
     expect(parseCommand('/pstack:unslop')).toEqual({ name: 'pstack:unslop', args: '' })
