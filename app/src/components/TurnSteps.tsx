@@ -38,14 +38,18 @@ export function timings(turn: TurnView): string | null {
   return line ? line.charAt(0).toUpperCase() + line.slice(1) : null
 }
 
-/** How long the tool in flight has run, ticking, so a long one is visibly alive; nothing once it isn't in flight. */
+/** Whether a tool step's line is the one `busy.tool` names, which its worker cuts to 200 characters. */
+const names = (tool: string, line: string) => tool === line || (tool.endsWith('…') && line.startsWith(tool.slice(0, -1)))
+
+/** How long the tool in flight has run, ticking, so a long one is visibly alive; nothing once the turn's latest step isn't that tool. */
 function InFlight({ turn, busy }: { turn: TurnView; busy?: BusyView }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
   }, [])
-  const open = openTool(turn, busy, now)
+  const last = turn.entries.at(-1)
+  const open = last?.kind === 'tool' && (!busy || names(busy.tool, last.text)) ? openTool(turn, busy, now) : null
   return open ? <span className="turn-step-time"> · {duration(now - open.since)}</span> : null
 }
 
