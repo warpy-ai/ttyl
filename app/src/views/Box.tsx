@@ -1548,7 +1548,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         </div>
       )}
       {approval && <ApprovalCard key={approval.id} bridge={bridge} approval={approval} name={name} keys={focused} brief />}
-      <SubagentStrip agents={subagents} helpers={helpers} open={subActive} onOpen={openSub} />
+      <SubagentStrip bridge={bridge} agents={subagents} helpers={helpers} open={subActive} onOpen={openSub} />
       </div>
       {/* The session, branch and pull requests: a quiet line at the foot, so the header keeps to who and where. */}
       {(away || mate.branch || (mate.prs ?? []).length > 0) && (

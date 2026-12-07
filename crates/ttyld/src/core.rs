@@ -1466,29 +1466,40 @@ impl Core {
     /// (core/wrap_up.rs), then its worker stops. Its sessions are kept,
     /// archived, and it can be reopened for 30 days.
     pub fn archive(&self, id: &str) -> Result<()> {
+        self.begin_archive(&mut self.lock(), id)?;
+        self.finish_archive(id)
+    }
+
+    /// The part of [`Self::archive`] under the lock: the mate leaves the
+    /// roster. A caller that decides under the same lock whether to archive
+    /// calls this, then [`Self::finish_archive`] once it lets go.
+    fn begin_archive(&self, inner: &mut Inner, id: &str) -> Result<()> {
+        open_live(inner, id)?;
+        let now = now_ms();
+        inner.db.execute(
+            "UPDATE mates SET closed_at = ?2 WHERE id = ?1",
+            params![id, now],
+        )?;
+        inner.db.execute(
+            "UPDATE sessions SET state = ?2 WHERE mate_id = ?1",
+            params![id, SessionState::Archived.as_str()],
+        )?;
+        self.publish_session(inner, id)?;
+        inner.db.execute(
+            "UPDATE approvals SET resolved_at = ?2, behavior = 'deny'
+             WHERE mate_id = ?1 AND resolved_at IS NULL",
+            params![id, now],
+        )?;
+        Self::audit(inner, "mate_archive", Some(id), "");
+        Self::drop_invites(inner, id)?;
+        inner.live.get_mut(id).unwrap().closing = true;
+        Ok(())
+    }
+
+    /// The rest of [`Self::archive`]: its terminals close, its helpers go
+    /// with it, and its session wraps up.
+    fn finish_archive(&self, id: &str) -> Result<()> {
         self.terms.close_mate(id, &self.events);
-        {
-            let mut inner = self.lock();
-            open_live(&inner, id)?;
-            let now = now_ms();
-            inner.db.execute(
-                "UPDATE mates SET closed_at = ?2 WHERE id = ?1",
-                params![id, now],
-            )?;
-            inner.db.execute(
-                "UPDATE sessions SET state = ?2 WHERE mate_id = ?1",
-                params![id, SessionState::Archived.as_str()],
-            )?;
-            self.publish_session(&inner, id)?;
-            inner.db.execute(
-                "UPDATE approvals SET resolved_at = ?2, behavior = 'deny'
-                 WHERE mate_id = ?1 AND resolved_at IS NULL",
-                params![id, now],
-            )?;
-            Self::audit(&inner, "mate_archive", Some(id), "");
-            Self::drop_invites(&mut inner, id)?;
-            inner.live.get_mut(id).unwrap().closing = true;
-        }
         self.emit(StreamEvent::MateClosed { id: id.into() });
         // Its helpers go with it.
         let helpers = Self::helpers_of(&self.lock(), id);
@@ -3622,6 +3633,8 @@ impl Core {
         self.reassign_due();
         self.switch_due(None);
         self.wake_due();
+        // Before sleeping: a finished helper closes rather than sleeps.
+        self.close_finished_helpers(now);
         self.hibernate_idle(now);
         self.settle_long_idle(now);
         self.snapshot_profiles_if_due(now);
@@ -3699,6 +3712,7 @@ impl Core {
         let l = inner.live.get_mut(id).unwrap();
         l.started_at -= by_ms;
         l.last_activity_at -= by_ms;
+        l.status_since -= by_ms;
         if let Some(n) = l.nudged_at.as_mut() {
             *n -= by_ms;
         }

@@ -74,13 +74,15 @@ export function helperDot(s: Status): SubagentStatus | 'ask' {
 const HELPER_WORD: Record<Status, string> = { running: t('working'), stalled: t('stalled'), ask: t('needs you'), error: t('problem'), waiting: t('idle'), unreachable: t('offline') }
 
 export function SubagentStrip({
+  bridge,
   agents,
   helpers,
   open,
   onOpen,
 }: {
+  bridge: Bridge
   agents: SubagentDetail[]
-  /** This mate's helpers, always shown while open. */
+  /** This mate's helpers, shown while open: ttyld closes finished ones, and × closes one now. */
   helpers: MateView[]
   /** The subagent or helper the panel shows, if it is open. */
   open: string | null
@@ -92,18 +94,26 @@ export function SubagentStrip({
   return (
     <div className="sub-strip" role="list" aria-label={t('Helpers and subagents')}>
       {helpers.map((h) => (
-        <button
-          key={h.id}
-          role="listitem"
-          className={`sub-chip helper${open === h.id ? ' open' : ''}${h.status === 'ask' ? ' asking' : ''}`}
-          title={open === h.id ? t('Helper {name}: {status}. Click to close its panel.', { name: label(h), status: HELPER_WORD[h.status] }) : t('Helper {name}: {status}. Click to open its panel.', { name: label(h), status: HELPER_WORD[h.status] })}
-          onClick={() => onOpen(h.id)}
-        >
-          <AgentIcon agent={agentOf(h.model).id} size={12} />
-          <span className="sub-name">{label(h)}</span>
-          <Dot status={helperDot(h.status)} />
-          {h.status !== 'running' && <span className="sub-word">{HELPER_WORD[h.status]}</span>}
-        </button>
+        <span key={h.id} role="listitem" className={`sub-chip helper${open === h.id ? ' open' : ''}${h.status === 'ask' ? ' asking' : ''}`}>
+          <button
+            className="sub-chip-pick"
+            title={open === h.id ? t('Helper {name}: {status}. Click to close its panel.', { name: label(h), status: HELPER_WORD[h.status] }) : t('Helper {name}: {status}. Click to open its panel.', { name: label(h), status: HELPER_WORD[h.status] })}
+            onClick={() => onOpen(h.id)}
+          >
+            <AgentIcon agent={agentOf(h.model).id} size={12} />
+            <span className="sub-name">{label(h)}</span>
+            <Dot status={helperDot(h.status)} />
+            {h.status !== 'running' && <span className="sub-word">{HELPER_WORD[h.status]}</span>}
+          </button>
+          <button
+            className="sub-chip-x"
+            title={t('Close {name}', { name: label(h) })}
+            aria-label={t('Close {name}', { name: label(h) })}
+            onClick={() => void bridge.api('POST', `/v1/mates/${h.id}/archive`).catch(() => {})}
+          >
+            ×
+          </button>
+        </span>
       ))}
       {shown.map((a) => (
         <button

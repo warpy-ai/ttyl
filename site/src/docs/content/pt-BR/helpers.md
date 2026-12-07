@@ -14,7 +14,7 @@ Um parça pode chamar dois tipos de ajuda:
 
 Tudo que um parça repassou aparece como uma ficha no rodapé da janela dele, com um ponto de status.
 
-- Os **ajudantes** vêm primeiro: borda sólida e a marca do agente. O ponto pulsa enquanto trabalha, fica âmbar quando precisa de um sim, vermelho num problema, verde quando parado.
+- Os **ajudantes** vêm primeiro: borda sólida e a marca do agente. O ponto pulsa enquanto trabalha, fica âmbar quando precisa de um sim, vermelho num problema, verde quando parado. O `×` fecha o ajudante.
 - **Agentes rápidos**: um ponto cinza pulsa enquanto ele roda; verde é pronto, vermelho é falha. Os terminados ficam por dez minutos, no máximo quatro fichas, depois `+N`.
 
 ## O painel lateral {#the-side-panel}
@@ -59,3 +59,12 @@ Os ajudantes ficam com o pai pra não lotar a janela.
 - Até quatro ajudantes abertos por parça, e um ajudante não pode iniciar outro.
 - Qualquer coisa que abriria a janela de um ajudante abre a do pai. Arquivar um parça fecha os ajudantes dele.
 - Um ajudante que pede algo aparece na linha do pai na [caixa de entrada](/docs/inbox/).
+
+## Quando um ajudante fecha {#when-a-helper-closes}
+
+Um ajudante terminou quando já deu o retorno e não tem nada pendente: nenhuma mensagem sem resposta, aprovação ou cartão de merge, e nenhum turno rodando. Dez minutos depois disso, ou de você responder o retorno dele por último, o ttyl fecha ele.
+
+- Fechar libera o lugar dele entre os quatro. Os retornos dele ficam na conversa do pai.
+- Ele fica aberto enquanto o pai não respondeu ao retorno dele, pra o pai ainda poder falar com ele.
+- Um ajudante com quem você falou direto fica aberto até você ou o pai fecharem.
+- Pra fechar antes, clique no `×` da ficha dele ou em **fechar ajudante** na aba dele. O pai pode chamar `close_helper`.
