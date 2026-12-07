@@ -629,6 +629,41 @@ button { font: inherit; color: inherit; }
   .turn-group-rows { animation: none; }
   .turn-group-toggle .chev { transition: none; }
 }
+/* A step row (components/StepRow.tsx): its title gives way, how it failed
+   stays whole. A command opens to a terminal-like block: the command after
+   a `$`, then what it printed, at most 16 lines before it scrolls. */
+.turn-row { display: flex; align-items: center; gap: 6px; }
+.turn-row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.turn-row-failed { flex: none; color: var(--error); }
+.turn-cmd { display: flex; flex-direction: column; min-width: 0; }
+.turn-row-toggle {
+  all: unset; cursor: pointer; display: flex; align-items: center; gap: 6px; min-width: 0;
+  border-radius: 4px; font-size: 12px; white-space: nowrap; color: var(--text-dim);
+}
+.turn-row-toggle .chev { flex: none; transition: transform .15s ease; opacity: .7; }
+.turn-row-toggle.open .chev { transform: rotate(90deg); }
+.turn-row-toggle:hover, .turn-row-toggle:focus-visible, .turn-row-toggle.open { color: var(--text); }
+.turn-row-toggle:focus-visible { outline: 1px solid var(--edge); outline-offset: 2px; }
+.turn-cmd-body {
+  margin: 4px 0; border-radius: 6px; overflow: hidden;
+  background: var(--fill-soft); box-shadow: inset 0 0 0 1px var(--edge);
+}
+.turn-cmd-part { display: flex; align-items: flex-start; gap: 6px; padding: 6px 4px 6px 8px; }
+.turn-cmd-part + .turn-cmd-part { border-top: 1px solid var(--edge); }
+.turn-cmd-part.running { padding: 6px 8px; font-size: 12px; color: var(--text-dim); }
+.turn-cmd-prompt { flex: none; font: 11.5px/17px var(--mono); color: var(--faint); user-select: none; }
+.turn-cmd-body pre.turn-cmd-text {
+  flex: 1; min-width: 0; margin: 0; padding: 0; border-radius: 0; background: none;
+  font: 11.5px/17px var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.turn-cmd-part.out pre.turn-cmd-text { max-height: calc(17px * 16); overflow: auto; color: var(--text-dim); outline: none; }
+.turn-cmd-part.out pre.turn-cmd-text:focus-visible { outline: 1px solid var(--edge); outline-offset: 2px; }
+.turn-cmd-copy {
+  all: unset; flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-top: -2px;
+  border-radius: 5px; color: var(--faint); cursor: pointer;
+}
+.turn-cmd-copy:hover, .turn-cmd-copy:focus-visible { background: var(--fill); color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .turn-row-toggle .chev { transition: none; } }
 .turn-step.thinking {
   all: unset; cursor: pointer; font-style: italic; white-space: pre-wrap; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
