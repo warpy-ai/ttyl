@@ -44,7 +44,7 @@ const TAIL_CHARS = 2000
  * its `<` becomes `&lt;`, as in channelTag's attributes (src/sdk.ts).
  */
 export function tailOf(output: string): string {
-  const lines = output.replace(/\s+$/, '').split('\n').slice(-TAIL_LINES).join('\n')
+  const lines = output.replace(/\s+$/, '').split(/\r?\n/).slice(-TAIL_LINES).join('\n')
   const tail = lines.length > TAIL_CHARS ? lines.slice(-TAIL_CHARS) : lines
   return tail.replace(/```/g, "'''").replace(/<(?=\s*\/?\s*channel)/gi, '&lt;')
 }
