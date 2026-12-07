@@ -697,6 +697,10 @@ impl Hosts {
         if !self.lock().saved.peers.iter().any(|p| p.id == id) {
             return Err(CoreError::NotFound(format!("no host {id}")));
         }
+        // Refused before anything changes on the peer.
+        if req.name.as_deref().is_some_and(|n| n.trim().is_empty()) {
+            return Err(CoreError::BadRequest("a host needs a name".into()));
+        }
         if req.mode.is_some() || req.max_mates.is_some() {
             if req.max_mates == Some(0) {
                 return Err(CoreError::BadRequest("max_mates must be at least 1".into()));
@@ -719,9 +723,6 @@ impl Hosts {
         }
         let mut st = self.lock();
         if let Some(name) = req.name.as_deref().map(str::trim) {
-            if name.is_empty() {
-                return Err(CoreError::BadRequest("a host needs a name".into()));
-            }
             let name: String = name.chars().take(60).collect();
             if let Some(p) = st.saved.peers.iter_mut().find(|p| p.id == id) {
                 p.name = name;
@@ -753,13 +754,27 @@ impl Hosts {
             let live = st.live.remove(id).unwrap_or_default();
             self.save(&st);
             self.publish(&st);
-            (live.mates.into_keys().collect::<Vec<_>>(), live.task)
+            let mut out: Vec<StreamEvent> = live
+                .approvals
+                .into_values()
+                .map(|a| StreamEvent::ApprovalResolved {
+                    id: a.id,
+                    mate_id: a.mate_id,
+                    behavior: None,
+                })
+                .collect();
+            out.extend(
+                live.mates
+                    .into_keys()
+                    .map(|id| StreamEvent::MateClosed { id }),
+            );
+            (out, live.task)
         };
         if let Some(t) = task {
             t.abort();
         }
-        for id in closed {
-            self.emit(StreamEvent::MateClosed { id });
+        for ev in closed {
+            self.emit(ev);
         }
         if let Some(client) = client {
             let _ = self.call(&client, Method::DELETE, "/v1/pair", None).await;
@@ -849,7 +864,18 @@ impl Hosts {
             r.route = None;
             let mut body = serde_json::to_value(&r).map_err(|e| CoreError::Internal(e.into()))?;
             unprefix_json(&mut body, &host);
-            let online = self.lock().live.get(&host).is_some_and(|l| l.online);
+            // Behind messages still held for it (it just came back and is
+            // flushing), this one waits its turn too.
+            let online = {
+                let st = self.lock();
+                st.live.get(&host).is_some_and(|l| l.online)
+                    && st
+                        .saved
+                        .peers
+                        .iter()
+                        .find(|p| p.id == host)
+                        .is_some_and(|p| p.queue.is_empty())
+            };
             let sent = match (online, self.client_of(&host)) {
                 (true, Some(client)) => {
                     match self
@@ -893,10 +919,15 @@ impl Hosts {
             return out;
         };
         for mate in ids {
+            let id = crate::util::new_id("held");
             let mut r = req.clone();
             r.targets.ids = vec![mate.clone()];
+            // One key per held message: the peer would take a shared one
+            // for a retry and drop every mate after the first; and a
+            // flush that broke after the peer took it can safely resend.
+            r.idempotency_key = Some(id.clone());
             let held = Held {
-                id: crate::util::new_id("held"),
+                id,
                 mate: mate.clone(),
                 at: now_ms(),
                 req: r,
@@ -1041,7 +1072,8 @@ impl Hosts {
             Ok(b) => b,
             Err(e) => return error(StatusCode::PAYLOAD_TOO_LARGE, e.to_string()),
         };
-        let body = match (is_json(ct.as_deref()), body.is_empty()) {
+        let raw = opaque(&segs);
+        let body = match (is_json(ct.as_deref()) && !raw, body.is_empty()) {
             (true, false) => match serde_json::from_slice::<Value>(&body) {
                 Ok(mut v) => {
                     unprefix_json(&mut v, &host);
@@ -1062,7 +1094,7 @@ impl Hosts {
             Err(_) => return down("it didn't answer in time".into()),
         };
         let status = StatusCode::from_u16(res.status).unwrap_or(StatusCode::BAD_GATEWAY);
-        let body = if is_json(res.content_type.as_deref()) && !res.body.is_empty() {
+        let body = if is_json(res.content_type.as_deref()) && !raw && !res.body.is_empty() {
             match serde_json::from_slice::<Value>(&res.body) {
                 Ok(mut v) if status.is_success() => {
                     prefix_json(&mut v, &host);
@@ -1247,7 +1279,7 @@ fn strip_path(path_q: &str, host: &str) -> String {
 fn is_id_key(k: &str) -> bool {
     matches!(
         k,
-        "id" | "parent" | "reply_to" | "session" | "run" | "group"
+        "id" | "parent" | "reply_to" | "session" | "run" | "group" | "turn"
     ) || k.ends_with("_id")
 }
 
@@ -1278,18 +1310,47 @@ pub fn prefix_json(v: &mut Value, host: &str) {
     }
 }
 
-/// Takes `host:` off every string in a request bound for that peer.
+/// Takes `host:` off the ids in a request bound for that peer: strings
+/// (or lists of them) under id keys and `ids`. Text the owner wrote, which
+/// may well start with `box:`, stays as it is.
 pub fn unprefix_json(v: &mut Value, host: &str) {
+    let strip = |s: &mut String| {
+        if let Some(rest) = unprefix_id(s, host) {
+            *s = rest.to_owned();
+        }
+    };
     match v {
-        Value::String(s) => {
-            if let Some(rest) = unprefix_id(s, host) {
-                *s = rest.to_owned();
+        Value::Object(map) => {
+            for (k, val) in map.iter_mut() {
+                if is_id_key(k) || k == "ids" {
+                    match val {
+                        Value::String(s) => {
+                            strip(s);
+                            continue;
+                        }
+                        Value::Array(a) if a.iter().all(Value::is_string) => {
+                            for x in a.iter_mut() {
+                                if let Value::String(s) = x {
+                                    strip(s);
+                                }
+                            }
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
+                unprefix_json(val, host);
             }
         }
-        Value::Object(map) => map.values_mut().for_each(|x| unprefix_json(x, host)),
         Value::Array(a) => a.iter_mut().for_each(|x| unprefix_json(x, host)),
         _ => {}
     }
+}
+
+/// Bodies that are the owner's or a page's own JSON, passed as they are:
+/// an artifact page's state, whose keys (`id`, `session`) are the page's.
+fn opaque(segs: &[&str]) -> bool {
+    matches!(segs, ["v1", "artifacts", _, "state", ..])
 }
 
 fn rewrite<T: Serialize + serde::de::DeserializeOwned>(t: &T, host: &str) -> Option<T> {
@@ -1365,7 +1426,8 @@ pub fn event_host(ev: &StreamEvent) -> Option<String> {
     let id: &str = match ev {
         Mate { mate } => return mate.host.clone(),
         MateClosed { id } => id,
-        Session { session } => session.mate_id.as_deref()?,
+        Session { session } => &session.id,
+        ArtifactComment { comment } => &comment.id,
         Message { message } => &message.mate_id,
         Artifact { artifact } => &artifact.mate_id,
         Approval { approval } => &approval.mate_id,

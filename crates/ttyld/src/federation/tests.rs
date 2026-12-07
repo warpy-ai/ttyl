@@ -51,11 +51,28 @@ fn ids_get_the_host_and_lose_it_on_the_way_back() {
     assert!(v["nested"].get("host").is_none(), "only mates get a host");
 
     let mut req = serde_json::json!({
-        "targets": {"ids": ["box:c_1", "other:c_2"]}, "text": "box:c_1 stays? no: it's an id",
+        "targets": {"ids": ["box:c_1", "other:c_2"]},
+        "text": "box: check the build",
+        "name": "box:builder",
+        "mate_id": "box:c_3",
     });
     unprefix_json(&mut req, "box");
     assert_eq!(req["targets"]["ids"][0], "c_1");
     assert_eq!(req["targets"]["ids"][1], "other:c_2");
+    assert_eq!(req["mate_id"], "c_3");
+    // What the owner wrote stays as written.
+    assert_eq!(req["text"], "box: check the build");
+    assert_eq!(req["name"], "box:builder");
+
+    // A turn is named by the owner's message, as replies' `reply_to` are.
+    let mut turn = serde_json::json!({"type": "turn", "mate_id": "c_1", "turn": "m_1"});
+    prefix_json(&mut turn, "box");
+    assert_eq!(turn["turn"], "box:m_1");
+
+    // A page's own state passes untouched.
+    assert!(opaque(&["v1", "artifacts", "box:a_1", "state"]));
+    assert!(opaque(&["v1", "artifacts", "box:a_1", "state", "k"]));
+    assert!(!opaque(&["v1", "artifacts", "box:a_1"]));
 }
 
 #[test]
@@ -110,6 +127,15 @@ fn only_a_peers_mate_events_go_on() {
         "box"
     )
     .is_none());
+    // Comments and backlog sessions (no mate) are tagged too.
+    let comment = StreamEvent::ArtifactComment {
+        comment: serde_json::from_value(serde_json::json!({
+            "id": "box:cm_1", "artifact_id": "box:a_1", "version": 1, "line": 1,
+            "body": "b", "author": "owner", "created_at": 0,
+        }))
+        .unwrap_or_else(|e| panic!("comment shape: {e}")),
+    };
+    assert_eq!(event_host(&comment).as_deref(), Some("box"));
     // This ttyld's own events carry no host.
     assert_eq!(
         event_host(&StreamEvent::MateClosed { id: "c_1".into() }),
@@ -470,6 +496,25 @@ async fn pairs_lists_patches_and_removes_a_host() {
         .unwrap();
     assert!(!String::from_utf8_lossy(&listed).contains("token"));
     until("the host's status", || hub.hosts.list()[0].status.is_some()).await;
+
+    // A blank name is refused before the peer's settings change.
+    let blank = hub
+        .client
+        .request::<PeerView>(
+            Method::PATCH,
+            "/v1/hosts/linux-box",
+            Some(&PatchHost {
+                name: Some("  ".into()),
+                max_mates: Some(5),
+                ..Default::default()
+            }),
+        )
+        .await;
+    assert!(blank.is_err());
+    assert_ne!(
+        crate::host::Settings::load(&peer.core.config().data_dir).max_mates,
+        5
+    );
 
     // Renamed here; mode and maximum set on the peer itself.
     let patched: PeerView = hub
@@ -851,6 +896,69 @@ async fn a_peers_asks_and_errors_go_through_the_hubs_alerts() {
     let pending: Vec<ApprovalView> = hub.client.get("/v1/approvals").await.unwrap();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].mate_id, pid);
+
+    // Forgetting the host leaves no ghost approval behind.
+    hub.client
+        .raw(Method::DELETE, "/v1/hosts/linux-box", None::<&()>)
+        .await
+        .unwrap();
+    let frame = next_matching(
+        &mut frames,
+        |f| matches!(&f.event, StreamEvent::ApprovalResolved { id, .. } if id == "linux-box:ap_1"),
+    )
+    .await;
+    assert!(
+        matches!(&frame.event, StreamEvent::ApprovalResolved { mate_id, .. } if *mate_id == pid)
+    );
+    next_matching(
+        &mut frames,
+        |f| matches!(&f.event, StreamEvent::MateClosed { id } if *id == pid),
+    )
+    .await;
+    let pending: Vec<ApprovalView> = hub.client.get("/v1/approvals").await.unwrap();
+    assert!(pending.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_held_for_several_mates_reaches_each() {
+    let mut peer = Peer::start().await;
+    let a = peer.core.create(CreateMate::default()).unwrap();
+    let b = peer.core.create(CreateMate::default()).unwrap();
+    let hub = Hub::start().await;
+    hub.add(&peer).await;
+    until("the peer's mates", || hub.hosts.mates().len() == 2).await;
+    peer.unplug();
+    until("the peer is offline", || !hub.hosts.list()[0].online).await;
+
+    let ids = [format!("linux-box:{}", a.id), format!("linux-box:{}", b.id)];
+    let res: SendResult = hub
+        .client
+        .post(
+            "/v1/messages",
+            &SendMessage {
+                targets: Targets {
+                    ids: ids.to_vec(),
+                    ..Default::default()
+                },
+                idempotency_key: Some("k1".into()),
+                ..send_to("", "both of you")
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.deliveries.len(), 2);
+    assert_eq!(hub.hosts.list()[0].queued, 2);
+
+    peer.plug_in().await;
+    until("both held messages go", || hub.hosts.list()[0].queued == 0).await;
+    for m in [&a, &b] {
+        assert_eq!(
+            texts(&peer.core.messages(&m.id, None, 50).unwrap()),
+            ["both of you"],
+            "{}",
+            m.id
+        );
+    }
 }
 
 async fn next_matching<S>(frames: &mut S, mut want: impl FnMut(&StreamFrame) -> bool) -> StreamFrame
