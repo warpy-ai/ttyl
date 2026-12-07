@@ -5,7 +5,8 @@
 use super::*;
 use crate::core::helpers::CLOSE_FINISHED_AFTER_MS;
 
-/// A connected parent whose helper `e2e` took its task and reported back.
+/// A connected parent whose helper `e2e` took its task and reported back,
+/// and which answered that report.
 struct Reported {
     parent: MateView,
     pc: u64,
@@ -33,6 +34,7 @@ fn reported(f: &Fixture) -> Reported {
         .unwrap();
     let (hc, _hrx) = connect(&f.core, &helper.id);
     reply(&f.core, &helper.id, hc, "All green now.");
+    reply(&f.core, &parent.id, pc, "The e2e tests are fixed.");
     Reported {
         parent,
         pc,
@@ -127,8 +129,9 @@ async fn a_helper_with_an_unanswered_message_stays_open() {
     after_the_grace(&f);
     assert!(open(&f, &s.helper.id));
 
-    // Once it reports on that too, it is finished again.
+    // Once it reports on that too and its parent answers, it is finished again.
     reply(&f.core, &s.helper.id, s.hc, "Lint is clean too.");
+    reply(&f.core, &s.parent.id, s.pc, "Lint is clean as well.");
     after_the_grace(&f);
     assert!(!open(&f, &s.helper.id));
 }
@@ -178,5 +181,30 @@ async fn a_helper_the_owner_wrote_to_stays_until_closed() {
         },
     )
     .unwrap();
+    assert!(!open(&f, &s.helper.id));
+}
+
+#[tokio::test]
+async fn a_report_its_parent_has_not_answered_keeps_it_open() {
+    let f = fixture();
+    let s = reported(&f);
+    // It reports again while its parent is busy with something else.
+    helper_frame(
+        &f.core,
+        &s.parent.id,
+        s.pc,
+        ChannelFrame::MessageHelper {
+            req: 4,
+            helper: "e2e".into(),
+            text: "Also check the retry test.".into(),
+        },
+    )
+    .unwrap();
+    reply(&f.core, &s.helper.id, s.hc, "Checked: it passes too.");
+    after_the_grace(&f);
+    assert!(open(&f, &s.helper.id));
+
+    reply(&f.core, &s.parent.id, s.pc, "Both are fixed.");
+    after_the_grace(&f);
     assert!(!open(&f, &s.helper.id));
 }

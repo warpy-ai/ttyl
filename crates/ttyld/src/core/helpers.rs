@@ -17,7 +17,7 @@
 //! - A helper closes when its parent calls `close_helper`, when the owner
 //!   closes it, or on its own once it has been finished
 //!   ([`Work::finished`]) for [`CLOSE_FINISHED_AFTER_MS`], unless the owner
-//!   wrote to it directly. Closing archives it, as for any mate.
+//!   wrote to it directly or its parent hasn't answered its report yet. Closing archives it, as for any mate.
 
 use super::*;
 use ttyl_api::api::{StartHelper, SubagentStatus};
@@ -52,6 +52,9 @@ struct Work {
     in_turn: bool,
     /// The owner wrote to it directly, not through its parent.
     owner_wrote: bool,
+    /// Its parent hasn't answered a report of its yet: closing it now
+    /// would leave the parent nobody to follow up with.
+    parent_reading: bool,
 }
 
 impl Work {
@@ -71,6 +74,15 @@ impl Work {
             [id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )?;
+        let parent_reading = match &l.rec.parent {
+            Some(p) => inner.db.query_row(
+                "SELECT EXISTS (SELECT 1 FROM messages WHERE mate_id = ?1 AND role = 'user'
+                   AND kind = 'handoff' AND from_label = ?2 AND answered_at IS NULL)",
+                params![p, l.label()],
+                |r| r.get(0),
+            )?,
+            None => false,
+        };
         let turn_ended = l.turns.last().and_then(|t| t.ended_at).unwrap_or(0);
         Ok(Work {
             status: l.derived.status,
@@ -86,6 +98,7 @@ impl Work {
                     .iter()
                     .any(|s| s.agent.status == SubagentStatus::Running),
             owner_wrote,
+            parent_reading,
         })
     }
 
@@ -101,9 +114,13 @@ impl Work {
     }
 
     /// ttyld closes it on its own: finished and quiet for
-    /// [`CLOSE_FINISHED_AFTER_MS`], and the owner never wrote to it.
+    /// [`CLOSE_FINISHED_AFTER_MS`], its parent has answered its reports,
+    /// and the owner never wrote to it.
     fn closes(&self, now: i64) -> bool {
-        self.finished() && !self.owner_wrote && now - self.quiet_since >= CLOSE_FINISHED_AFTER_MS
+        self.finished()
+            && !self.owner_wrote
+            && !self.parent_reading
+            && now - self.quiet_since >= CLOSE_FINISHED_AFTER_MS
     }
 }
 
