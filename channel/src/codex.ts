@@ -241,7 +241,9 @@ export function createCodex(o: CodexOptions): Backend {
   /** Each file change's paths, by item id: its approval names only the item. */
   const changes = new Map<string, string[] | null>()
 
-  // What it writes and thinks, as it streams.
+  // What it writes and thinks, as it streams. Deltas from one read of
+  // Codex's stdout go out as one draft (chunkedDraft); anything that must
+  // come after the text flushes it first.
   o.rpc.on('item/agentMessage/delta', (p: any) => {
     if (ours(p) && typeof p?.delta === 'string') chunks.add('text', p.delta)
   })
@@ -252,7 +254,9 @@ export function createCodex(o: CodexOptions): Backend {
   o.rpc.on('item/reasoning/textDelta', thinking)
   // Its plan, whole, each time it changes (TurnPlanUpdatedNotification).
   o.rpc.on('turn/plan/updated', (p: any) => {
-    if (ours(p)) live.plan?.(planItems(p?.plan, 'step'))
+    if (!ours(p)) return
+    chunks.flush()
+    live.plan?.(planItems(p?.plan, 'step'))
   })
   // Each tool as it starts.
   o.rpc.on('item/started', (p: any) => {
@@ -275,6 +279,8 @@ export function createCodex(o: CodexOptions): Backend {
       turn.texts.push(item.text)
     }
     if (!ours(p)) return
+    // A reasoning item settles the text below; anything else goes after it.
+    if (item?.type !== 'reasoning') chunks.flush()
     const search = codexSearch(item)
     if (search) live.search?.(search)
     // Text waits: if nothing follows it, it is the reply, which lands as a message.
@@ -292,7 +298,10 @@ export function createCodex(o: CodexOptions): Backend {
     finish(t)
   })
   o.rpc.on('error', (p: any) => log(`codex: ${p?.error?.message ?? JSON.stringify(p)}`))
-  o.rpc.onClose = (why) => turn?.done({ text: null, error: why })
+  o.rpc.onClose = (why) => {
+    chunks.drop()
+    turn?.done({ text: null, error: why })
+  }
 
   function finish(t: any) {
     const cur = turn
@@ -305,6 +314,8 @@ export function createCodex(o: CodexOptions): Backend {
   }
 
   const approval = (accept: string) => async (p: any, tool: string, description: string, input: Record<string, unknown>) => {
+    // What it wrote before asking shows while the question waits.
+    chunks.flush()
     const b = await o.ask({ tool, description, input })
     return { decision: b === 'allow' ? accept : 'decline' }
   }
@@ -329,6 +340,7 @@ export function createCodex(o: CodexOptions): Backend {
     const meta = p?._meta ?? {}
     const tool = typeof meta.tool_name === 'string' ? `mcp__${p.serverName}__${meta.tool_name}` : `mcp__${p.serverName}`
     const input = meta.tool_params && typeof meta.tool_params === 'object' ? meta.tool_params : {}
+    chunks.flush()
     const b = await o.ask({ tool, description: p?.message ?? '', input })
     return b === 'allow' ? { action: 'accept', content: {}, _meta: null } : { action: 'decline', content: null, _meta: null }
   })

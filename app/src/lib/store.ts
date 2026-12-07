@@ -8,6 +8,7 @@ import { mergeComment } from './docEdit.ts'
 import { mergeMessage, rateIn } from './sessions.ts'
 import { rosters } from './roster.ts'
 import { syncList } from './sync.ts'
+import { onMateEvent } from './mateEvents.ts'
 import { t } from './i18n/index.ts'
 
 export interface DaemonState {
@@ -153,6 +154,9 @@ export function useMessages(bridge: Shell, mateId: string): MessageView[] {
       pick: (ev) => (ev.type === 'message' || ev.type === 'message_deleted' || ev.type === 'message_rated' ? ev : undefined),
       fold: (ms, ev) => foldMessage(ms, ev, mateId),
       set: setMessages,
+      mate: mateId,
+      // A message shown here that moved to another mate leaves this box.
+      claims: (ms, ev) => ev.type === 'message' && (!ms || ms.some((m) => m.id === ev.message.id)),
     })
     return sync.stop
   }, [bridge, mateId])
@@ -189,6 +193,7 @@ export function useSubagents(bridge: Shell, mateId: string): SubagentDetail[] {
       pick: (ev) => (ev.type === 'subagent' && ev.mate_id === mateId ? ev : undefined),
       fold: mergeSubagent,
       set: setAgents,
+      mate: mateId,
     })
     return sync.stop
   }, [bridge, mateId])
@@ -202,8 +207,8 @@ export function useArtifacts(bridge: Shell, mateId: string): Map<string, Artifac
     setAll(new Map())
     if (!mateId) return
     let live = true
-    const off = bridge.onEvent((ev) => {
-      if (ev.type === 'artifact' && ev.artifact.mate_id === mateId) setAll((m) => mergeArtifact(m, ev.artifact))
+    const off = onMateEvent(bridge, mateId, (ev) => {
+      if (ev.type === 'artifact') setAll((m) => mergeArtifact(m, ev.artifact))
     })
     bridge
       .api<ArtifactView[]>('GET', `/v1/artifacts?mate=${encodeURIComponent(mateId)}`)
@@ -274,6 +279,7 @@ export function useTurns(bridge: Shell, mateId: string): TurnView[] {
         return mergeTurn(ts, ev)
       },
       set: setTurns,
+      mate: mateId,
     })
     return sync.stop
   }, [bridge, mateId])
