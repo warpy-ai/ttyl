@@ -79,6 +79,7 @@ export function SubagentStrip({
   open,
   onOpen,
 }: {
+  bridge: Bridge
   agents: SubagentDetail[]
   /** This mate's helpers, always shown while open. */
   helpers: MateView[]
