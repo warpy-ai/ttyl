@@ -17,6 +17,7 @@ import type { Refs } from '../lib/refs.ts'
 import type { SubagentEntry, TurnView } from '../lib/types.ts'
 import { segments, summary, title } from '../lib/steps.ts'
 import { t } from '../lib/i18n/index.ts'
+import { StepRow } from './StepRow.tsx'
 
 function ThinkingStep({ text, live }: { text: string; live?: boolean }) {
   const [open, setOpen] = useState(false)
@@ -34,11 +35,7 @@ function ThinkingStep({ text, live }: { text: string; live?: boolean }) {
 
 function Row({ e }: { e: SubagentEntry }) {
   if (e.kind === 'thinking') return <ThinkingStep text={e.text} />
-  return (
-    <div className={`turn-row${e.kind === 'error' ? ' error' : ''}`} title={e.text}>
-      {title(e)}
-    </div>
-  )
+  return <StepRow e={e} />
 }
 
 /** A run of steps, folded to its summary. `current` while the turn is still in it. */

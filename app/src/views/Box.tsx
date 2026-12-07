@@ -461,9 +461,10 @@ export function Rows({
 }
 
 /** The turn at the foot of the conversation: its plan, its steps unless it
- * failed, and the words the mate is writing now as the reply itself. The
- * status line for these steps is in the header. */
+ * failed, the running mate's phrase ("Thinking · 17s"), and the words the
+ * mate is writing now as the reply itself. */
 export const LiveTurn = memo(function LiveTurn({
+  mate,
   turn,
   phase,
   refs,
@@ -471,6 +472,7 @@ export const LiveTurn = memo(function LiveTurn({
   onAnswer,
   onRetry,
 }: {
+  mate?: MateView
   turn: TurnView
   phase: TurnPhase
   refs: Refs
@@ -487,6 +489,7 @@ export const LiveTurn = memo(function LiveTurn({
         )}
         {phase !== 'failed' && <TurnSteps turn={turn} live refs={refs} />}
       </div>
+      {mate && <PanelStatus mate={mate} turn={turn} at="foot" />}
       {writing && (
         <div className="msg mate writing">
           <Reply text={writing} fresh={false} live refs={refs} />
@@ -1118,8 +1121,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   }
   const footRetry = footAsked?.role === 'user' && footAsked.text ? () => stable.onRetry(footAsked) : undefined
   latest.current = { refs, nameOf, onSpeak, answer, footRetry }
-  // The live turn is memoized: a box render that isn't the draft moving
-  // (a keystroke, a card, a status) leaves it be.
+  // The live turn is memoized: a box render that isn't the draft or the
+  // mate moving (a keystroke, a card) leaves it be.
   const fc = footCtx.current
   if (fc.base !== taskCtx || fc.note !== footNote) footCtx.current = { base: taskCtx, note: footNote, ctx: { ...taskCtx, note: footNote } }
   const refsKey = [
@@ -1256,7 +1259,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               {offlineLine(hosts, mate)}
             </span>
           ) : (
-            <PanelStatus mate={mate} approval={approval} turn={lastTurn} />
+            <PanelStatus mate={mate} approval={approval} turn={lastTurn} at="header" />
           )}
         </span>
         {/* Everything else a box can do, behind one button that shows under the pointer, so the header keeps to who, what and where. */}
@@ -1431,6 +1434,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           {foot && (
             <LiveTurn
               key={foot.turn}
+              mate={mate}
               turn={foot}
               phase={footPhase}
               refs={liveRefs}
@@ -1439,6 +1443,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               onRetry={footRetry && stable.onFootRetry}
             />
           )}
+          {/* Running before its turn has started (the message just went out): the phrase alone. */}
+          {!foot && <PanelStatus mate={mate} turn={lastTurn} at="foot" />}
           {waiting.map((m) => (
             // Sent for another of its sessions: it waits here, under what
             // the mate does now, and joins the conversation where it moves.
