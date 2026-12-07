@@ -70,6 +70,7 @@ impl Core {
                         && l.derived.status == Status::Waiting
                         && now - l.last_activity_at >= idle
                         && l.waiting.is_empty()
+                        && l.background.is_empty()
                         && !l
                             .subagents
                             .iter()

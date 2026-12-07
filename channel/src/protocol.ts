@@ -268,6 +268,19 @@ export type Request =
    */
   | { type: 'busy'; tool: string | null; since: number | null; working: boolean }
   /**
+   * The background commands the agent left running when a turn ended, as a
+   * whole list that replaces the last one (src/background.ts), and the
+   * `background_done` events turns have since taken up. Sent at the end of
+   * a turn, and again after a reconnect while any runs.
+   */
+  | { type: 'background'; running: BackgroundCommand[]; answered?: string[] }
+  /**
+   * One of those commands ended: `text` goes in the box as a system event
+   * under `msg_id`, which the worker made, so sending it again changes
+   * nothing. The worker holds the event itself and starts its turn.
+   */
+  | { type: 'background_done'; msg_id: string; id: string; text: string }
+  /**
    * One of Claude Code's subagents: sent when it starts and on each change,
    * with only the fields that changed. `entries` add to its transcript.
    */
@@ -298,6 +311,16 @@ export type Request =
     }
 
 export type SubagentStatus = 'running' | 'completed' | 'failed' | 'stopped'
+
+/** A command the agent runs in the background, which outlived the turn that started it. */
+export interface BackgroundCommand {
+  /** The agent's own id for it: Claude Code's task id, Codex's item id. */
+  id: string
+  /** The command line, as the agent ran it. */
+  command: string
+  /** When it started (Unix ms). */
+  started_at: number
+}
 
 /** One line of a subagent's transcript. */
 export interface SubagentEntry {

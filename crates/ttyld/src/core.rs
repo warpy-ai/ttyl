@@ -157,6 +157,9 @@ struct Live {
     commands: Vec<String>,
     /// Subagents its turns started, oldest first (core/agents.rs).
     subagents: Vec<ttyl_api::api::SubagentDetail>,
+    /// Commands its agent left running in the background when a turn
+    /// ended, from the worker (core/background.rs).
+    background: Vec<ttyl_api::channel::BackgroundCommand>,
     /// Its running turn and the last few finished ones (core/activity.rs).
     turns: Vec<ttyl_api::api::TurnView>,
     /// A turn ended since its artifacts folder was last published
@@ -204,6 +207,7 @@ impl Live {
             waiting: Vec::new(),
             commands: Vec::new(),
             subagents: Vec::new(),
+            background: Vec::new(),
             turns: Vec::new(),
             turn_ended: false,
             draft_whole: 0,
@@ -2424,6 +2428,9 @@ impl Core {
         }
         l.channel = None;
         l.disconnected_since = Some(now_ms());
+        // The worker says again what still runs once it is back
+        // (core/background.rs); a new one has nothing running.
+        l.background.clear();
         self.end_turn(l, mate_id, now_ms());
         self.subagents_lost(&mut inner, mate_id);
         // Undelivered-but-sent messages go out again on reconnect; a
@@ -2720,6 +2727,8 @@ impl Core {
                     | ChannelFrame::Commands { .. }
                     | ChannelFrame::RateLimit { .. }
                     | ChannelFrame::NativeId { .. }
+                    | ChannelFrame::Background { .. }
+                    | ChannelFrame::BackgroundDone { .. }
             ) {
                 // The session moved on, so any prompt it raised was answered
                 // in the terminal. (A search note can arrive while the
@@ -2840,6 +2849,23 @@ impl Core {
                 ChannelFrame::NativeId { req, agent, id } => {
                     (req, backlog::note_native_id(&inner.db, &agent, &id))
                 }
+                ChannelFrame::Background {
+                    req,
+                    running,
+                    answered,
+                } => (
+                    req,
+                    self.on_background(&mut inner, mate_id, running, answered),
+                ),
+                ChannelFrame::BackgroundDone {
+                    req,
+                    msg_id,
+                    id,
+                    text,
+                } => (
+                    req,
+                    self.on_background_done(&mut inner, mate_id, msg_id, id, text),
+                ),
                 ChannelFrame::Commands { req, names } => {
                     // Names only: letters, digits and `-_.:`, short, at most 200.
                     let mut names: Vec<String> = names
@@ -2954,11 +2980,13 @@ impl Core {
     }
 
     /// Tells the session to end its turn and settles the books: the turn's
-    /// messages count as answered and the mate's own `working` is over.
-    /// `false` when nothing was running.
+    /// messages count as answered and the mate's own `working` is over. The
+    /// worker stops any command its agent left running in the background
+    /// too. `false` when nothing was running.
     fn stop_turn(&self, inner: &mut Inner, id: &str, note: &str) -> Result<bool> {
         let l = inner.live.get(id).unwrap();
-        let working = matches!(l.reported, Some((ChannelState::Working, _)));
+        let working =
+            matches!(l.reported, Some((ChannelState::Working, _))) || !l.background.is_empty();
         let waiting = l.waiting.clone();
         let current: Vec<String> = {
             let mut stmt = inner.db.prepare(
@@ -3000,6 +3028,8 @@ impl Core {
         l.reported_note = None;
         l.reported_emoji = None;
         l.last_activity_at = now;
+        // Its next `background` frame confirms it.
+        l.background.clear();
         Self::audit(inner, "stop", Some(id), note);
         self.refresh(inner, id, true);
         Ok(true)
@@ -4569,6 +4599,7 @@ mod appearance;
 mod artifact_edits;
 mod artifacts;
 mod attention;
+mod background;
 pub mod backlog;
 mod browse;
 mod call;

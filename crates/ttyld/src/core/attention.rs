@@ -186,14 +186,15 @@ impl Core {
 
     /// Whether the mate can settle to make room: awake, a mate rather than
     /// a helper, not starting, not in a terminal the owner may be watching,
-    /// and idle (not mid-turn, nothing on its way to it, no subagent
-    /// running).
+    /// and idle (not mid-turn, nothing on its way to it, no subagent or
+    /// background command running).
     fn idle(&self, inner: &Inner, l: &Live, now: i64) -> bool {
         l.rec.parent.is_none()
             && !l.closing
             && l.asleep.is_none()
             && l.wrap_up.is_none()
             && !l.starting
+            && l.background.is_empty()
             && !sessions::mid_turn(inner, l)
             && !undelivered(inner, &l.rec.id, now)
             && !l
