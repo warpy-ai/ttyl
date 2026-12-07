@@ -14,15 +14,98 @@
 //!   the nine running sessions ([`ttyl_api::MAX_RUNNING`]). A mate has at
 //!   most [`MAX_HELPERS`] open; a helper can't start one. Archiving a mate
 //!   archives its helpers.
+//! - A helper closes when its parent calls `close_helper`, when the owner
+//!   closes it, or on its own once it has been finished
+//!   ([`Work::finished`]) for [`CLOSE_FINISHED_AFTER_MS`], unless the owner
+//!   wrote to it directly. Closing archives it, as for any mate.
 
 use super::*;
-use ttyl_api::api::StartHelper;
+use ttyl_api::api::{StartHelper, SubagentStatus};
 use ttyl_api::MAX_HELPERS;
 
 /// The longest task a helper is given.
 pub const MAX_HELPER_TASK: usize = 8000;
 /// The longest report passed to the parent.
 const MAX_REPORT: usize = 8000;
+/// How long a finished helper stays open, so its parent and the owner can
+/// read its report and follow up, before ttyld closes it.
+pub const CLOSE_FINISHED_AFTER_MS: i64 = 10 * 60_000;
+
+/// What ttyld knows of a helper's work, to tell whether it is done.
+struct Work {
+    status: Status,
+    /// The latest of: its status changing, its last sign of life, its last
+    /// turn ending.
+    quiet_since: i64,
+    /// The `seq` of the last message it was given: by its parent, another
+    /// mate or the owner.
+    last_given: Option<i64>,
+    /// The `seq` of its last reply. Each reply also reaches its parent.
+    last_reply: Option<i64>,
+    /// Messages to it not answered yet, held ones included.
+    unanswered: usize,
+    /// Its approvals the owner hasn't answered.
+    approvals: usize,
+    /// Its merge cards the owner hasn't answered.
+    merges: usize,
+    /// A turn of its own runs or is about to, or one of its subagents runs.
+    in_turn: bool,
+    /// The owner wrote to it directly, not through its parent.
+    owner_wrote: bool,
+}
+
+impl Work {
+    fn of(inner: &Inner, l: &Live) -> rusqlite::Result<Work> {
+        let id = &l.rec.id;
+        let (last_given, last_reply, unanswered, approvals, owner_wrote) = inner.db.query_row(
+            "SELECT
+               (SELECT MAX(seq) FROM messages WHERE mate_id = ?1 AND role = 'user'
+                  AND kind IN ('chat', 'handoff', 'routine')),
+               (SELECT MAX(seq) FROM messages WHERE mate_id = ?1 AND role = 'mate'
+                  AND kind = 'chat' AND file_id IS NULL AND artifact_id IS NULL),
+               (SELECT COUNT(*) FROM messages WHERE mate_id = ?1 AND role = 'user'
+                  AND answered_at IS NULL),
+               (SELECT COUNT(*) FROM approvals WHERE mate_id = ?1 AND resolved_at IS NULL),
+               EXISTS (SELECT 1 FROM messages WHERE mate_id = ?1 AND role = 'user'
+                  AND kind = 'chat')",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )?;
+        let turn_ended = l.turns.last().and_then(|t| t.ended_at).unwrap_or(0);
+        Ok(Work {
+            status: l.derived.status,
+            quiet_since: l.status_since.max(l.last_activity_at).max(turn_ended),
+            last_given,
+            last_reply,
+            unanswered,
+            approvals,
+            merges: Core::open_merges_of(inner, id),
+            in_turn: sessions::mid_turn(inner, l)
+                || l.busy.is_some()
+                || l.subagents
+                    .iter()
+                    .any(|s| s.agent.status == SubagentStatus::Running),
+            owner_wrote,
+        })
+    }
+
+    /// Finished: it has reported to its parent since it was last given
+    /// anything, and nothing waits on it or on the owner.
+    fn finished(&self) -> bool {
+        self.status == Status::Waiting
+            && matches!((self.last_given, self.last_reply), (Some(g), Some(r)) if r > g)
+            && self.unanswered == 0
+            && self.approvals == 0
+            && self.merges == 0
+            && !self.in_turn
+    }
+
+    /// ttyld closes it on its own: finished and quiet for
+    /// [`CLOSE_FINISHED_AFTER_MS`], and the owner never wrote to it.
+    fn closes(&self, now: i64) -> bool {
+        self.finished() && !self.owner_wrote && now - self.quiet_since >= CLOSE_FINISHED_AFTER_MS
+    }
+}
 
 /// What a helper takes from its parent.
 pub(super) struct HelperSpec {
@@ -278,7 +361,9 @@ impl Core {
         Ok(format!(
             "Started helper {label}. It has the task and works on its own; each reply it makes \
              reaches you as a message from it. The owner can watch and steer it from your box. \
-             Use message_helper to tell it more, close_helper when you no longer need it."
+             Use message_helper to tell it more, close_helper when you no longer need it. Once \
+             it has reported back with nothing pending, it closes on its own after {} minutes.",
+            CLOSE_FINISHED_AFTER_MS / 60_000
         ))
     }
 
@@ -310,6 +395,27 @@ impl Core {
         let id = self.find_helper(from, helper)?;
         self.archive(&id).map_err(|e| e.to_string())?;
         Ok("Closed.".into())
+    }
+
+    /// Closes, as `close_helper` does, every helper that [`Work::closes`]
+    /// says is done. From the watchdog.
+    pub(super) fn close_finished_helpers(&self, now: i64) {
+        let done: Vec<String> = {
+            let inner = self.lock();
+            inner
+                .live
+                .values()
+                .filter(|l| !l.closing && l.rec.parent.is_some())
+                .filter(|l| Work::of(&inner, l).is_ok_and(|w| w.closes(now)))
+                .map(|l| l.rec.id.clone())
+                .collect()
+        };
+        for id in done {
+            Self::audit(&self.lock(), "helper_close", Some(&id), "finished");
+            if let Err(e) = self.archive(&id) {
+                tracing::warn!("couldn't close finished helper {id}: {e}");
+            }
+        }
     }
 }
 

@@ -3538,6 +3538,8 @@ impl Core {
         self.reassign_due();
         self.switch_due(None);
         self.wake_due();
+        // Before sleeping: a finished helper closes rather than sleeps.
+        self.close_finished_helpers(now);
         self.hibernate_idle(now);
         self.settle_long_idle(now);
         self.snapshot_profiles_if_due(now);
@@ -3615,6 +3617,7 @@ impl Core {
         let l = inner.live.get_mut(id).unwrap();
         l.started_at -= by_ms;
         l.last_activity_at -= by_ms;
+        l.status_since -= by_ms;
         if let Some(n) = l.nudged_at.as_mut() {
             *n -= by_ms;
         }
