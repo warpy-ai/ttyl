@@ -109,6 +109,10 @@ public struct Board: Equatable, Sendable {
             messages[mateId]?.removeAll { $0.id == id }
             loading[mateId]?.deleted.insert(id)
             loading[mateId]?.touched.remove(id)
+        case .messageRated(let id, let mateId, let rating):
+            if let i = messages[mateId]?.firstIndex(where: { $0.id == id }) {
+                messages[mateId]?[i].rating = rating
+            }
         case .workspace(let w):
             workspaces[w.n] = w
         case .workspaceRemoved(let n):

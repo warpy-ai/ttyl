@@ -34,7 +34,7 @@ const AGENTS: AgentView[] = [
   },
 ]
 
-let ModelPick: typeof import('./Bar.tsx').ModelPick
+let ModelPick: typeof import('../components/ModelPick.tsx').ModelPick
 let host: HTMLElement
 let root: Root
 
@@ -50,7 +50,7 @@ beforeAll(async () => {
   }
   const { setAgents } = await import('../lib/agents.ts')
   setAgents(AGENTS)
-  ModelPick = (await import('./Bar.tsx')).ModelPick
+  ModelPick = (await import('../components/ModelPick.tsx')).ModelPick
 })
 afterAll(() => GlobalRegistrator.unregister())
 
@@ -77,10 +77,9 @@ async function open(current: string) {
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-haspopup=listbox]')!.click())
 }
 
-const footer = () => host.querySelector('[data-slot=model-picker-footer]')!
-const meters = () => [...footer().querySelectorAll('[role=img]')].map((m) => `${m.previousElementSibling?.textContent} ${m.getAttribute('aria-label')}`)
+const meters = () => [...host.querySelectorAll('.mp-detail-card [role=img]')].map((m) => `${m.previousElementSibling?.textContent} ${m.getAttribute('aria-label')}`)
 const options = () => [...host.querySelectorAll('[role=option]')].map((o) => o.getAttribute('data-id'))
-const efforts = () => [...footer().querySelectorAll('[role=radiogroup][aria-label=Effort] [role=radio]')].map((b) => b.textContent)
+const efforts = () => [...host.querySelectorAll('[role=radiogroup][aria-label=Effort] [role=radio]')].map((b) => b.textContent)
 
 test("a Claude model ttyl knows shows ttyld's speed and intelligence", async () => {
   await open('opus')
@@ -100,7 +99,68 @@ test('an ACP model opens the list, without meters or effort', async () => {
   expect(efforts()).toEqual([])
 })
 
-test("the model's own effort reads Auto, and every effort stays", async () => {
+test('every effort stays, none chosen while the model picks its own', async () => {
   await open('opus')
-  expect(efforts()).toEqual(['Auto', 'Low', 'Med', 'High', 'XHigh', 'Max'])
+  expect(efforts()).toEqual(['Low', 'Med', 'High', 'XHigh', 'Max'])
+  expect(host.querySelector('[role=radio][aria-checked=true]')).toBeNull()
+})
+
+test('Claude, Codex and ACP models list under their own heading', async () => {
+  await open('opus')
+  expect([...host.querySelectorAll('.mp-group')].map((g) => g.textContent)).toEqual(['CLAUDE', 'ACP'])
+  expect(host.querySelector('[role=option][aria-selected=true]')?.getAttribute('data-id')).toBe('opus')
+})
+
+test('typing filters the list, and Enter picks the highlighted model', async () => {
+  const picked: (string | null)[] = []
+  const noop = () => {}
+  await act(async () =>
+    root.render(<ModelPick agents={AGENTS} current="opus" mate={mate} forNew={false} onOpenChange={noop} onPick={(m) => picked.push(m)} onSettings={noop} returnFocus={noop} />),
+  )
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-haspopup=listbox]')!.click())
+  const input = host.querySelector<HTMLInputElement>('.mp-search input')!
+  const props = Object.entries(input).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+  await act(async () => props.onChange({ target: { value: '2.5-pro' }, currentTarget: input }))
+  expect(options()).toEqual(['gemini/gemini-2.5-pro'])
+  await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+  expect(picked).toEqual(['gemini/gemini-2.5-pro'])
+  expect(host.querySelector('[role=listbox]')).toBeNull()
+})
+
+/** Opens the picker on Opus, noting what it picks and whether it hands the keyboard back. */
+async function openNoting() {
+  const seen = { picked: [] as (string | null)[], refocused: 0 }
+  const noop = () => {}
+  await act(async () =>
+    root.render(
+      <ModelPick agents={AGENTS} current="opus" mate={mate} forNew={false} onOpenChange={noop} onPick={(m) => seen.picked.push(m)} onSettings={noop} returnFocus={() => seen.refocused++} />,
+    ),
+  )
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-haspopup=listbox]')!.click())
+  return seen
+}
+
+test('Enter on an effort or permissions button is left to the button', async () => {
+  const seen = await openNoting()
+  for (const b of [host.querySelector('[role=radiogroup][aria-label=Effort] [role=radio]')!, host.querySelector('.mp-mode')!]) {
+    const key = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    await act(async () => b.dispatchEvent(key))
+    expect(key.defaultPrevented).toBe(false)
+    const down = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+    await act(async () => b.dispatchEvent(down))
+    expect(down.defaultPrevented).toBe(false)
+  }
+  expect(seen.picked).toEqual([])
+  expect(host.querySelector('[role=listbox]')).not.toBeNull()
+})
+
+test('a click outside closes the picker where it lands; Escape hands the keyboard back', async () => {
+  const seen = await openNoting()
+  await act(async () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
+  expect(host.querySelector('[role=listbox]')).toBeNull()
+  expect(seen.refocused).toBe(0)
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-haspopup=listbox]')!.click())
+  await act(async () => host.querySelector('.mp-search input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  expect(host.querySelector('[role=listbox]')).toBeNull()
+  expect(seen.refocused).toBe(1)
 })

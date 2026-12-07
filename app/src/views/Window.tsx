@@ -30,6 +30,7 @@ import { ProjectSheet } from './Project.tsx'
 import { SessionPane } from './SessionPane.tsx'
 import { Workspaces } from './Workspaces.tsx'
 import { Tile } from '../components/Tile.tsx'
+import { moveLocalRatings } from '../lib/ratings.ts'
 
 /** The title bar's height (styles.css, .window-title; src-tauri windows.rs centres the traffic lights in it). */
 const TITLE_H = 48
@@ -93,6 +94,10 @@ export function Window({ shell, sheet }: Props) {
   useEffect(() => {
     shell.setupNeeded().then((yes) => yes && void bridge.showOnboarding(), () => {})
   }, [shell, bridge])
+  // Ratings older builds kept on this Mac go to ttyld.
+  useEffect(() => {
+    if (state.connected) void moveLocalRatings(bridge)
+  }, [state.connected, bridge])
   // Boxes of mates that closed go away.
   useEffect(() => {
     if (!state.connected) return

@@ -346,6 +346,11 @@ public struct Attachment: Codable, Equatable, Sendable, Hashable {
     }
 }
 
+/// How the owner rated a mate's reply, from any of their devices.
+public enum Rating: String, Codable, Equatable, Sendable {
+    case up, down
+}
+
 public struct Message: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var mateId: String
@@ -376,22 +381,26 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     /// mate worked. It grows when the mate moves into the session the
     /// message waited in (a routed message, a picked-up session's history).
     public var seq: Int64?
+    /// On a mate's reply: how you rated it.
+    public var rating: Rating?
 
     enum CodingKeys: String, CodingKey {
         case id, mateId, role, text, replyTo, options, createdAt, from, file, attachments, artifact
-        case wrapUp, memoryPass, route, withdrawn, seq
+        case wrapUp, memoryPass, route, withdrawn, seq, rating
     }
 
     public init(id: String, mateId: String, role: Role, text: String, createdAt: Int64,
                 options: [String] = [], replyTo: String? = nil, from: String? = nil,
                 file: FileRef? = nil, attachments: [Attachment] = [],
                 artifact: ArtifactRef? = nil, wrapUp: Bool = false, memoryPass: MemoryPass? = nil,
-                route: RouteView? = nil, withdrawn: Bool = false, seq: Int64? = nil) {
+                route: RouteView? = nil, withdrawn: Bool = false, seq: Int64? = nil,
+                rating: Rating? = nil) {
         self.id = id; self.mateId = mateId; self.role = role; self.text = text
         self.createdAt = createdAt; self.options = options; self.replyTo = replyTo
         self.from = from; self.file = file; self.attachments = attachments
         self.artifact = artifact; self.wrapUp = wrapUp; self.memoryPass = memoryPass
         self.route = route; self.withdrawn = withdrawn; self.seq = seq
+        self.rating = rating
     }
 
     public init(from decoder: Decoder) throws {
@@ -412,6 +421,7 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
         route = try? c.decodeIfPresent(RouteView.self, forKey: .route)
         withdrawn = (try? c.decodeIfPresent(Bool.self, forKey: .withdrawn)) ?? false
         seq = try? c.decodeIfPresent(Int64.self, forKey: .seq)
+        rating = try? c.decodeIfPresent(Rating.self, forKey: .rating)
     }
 
     /// Whether it comes before `other` in the conversation: by place when

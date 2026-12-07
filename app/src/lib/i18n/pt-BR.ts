@@ -801,7 +801,6 @@ const ptBR: Record<string, string> = {
   'Model: {model}': 'Modelo: {model}',
   'Search models': 'Buscar modelos',
   'Models': 'Modelos',
-  'No models match': 'Nenhum modelo encontrado',
   'Intelligence': 'Inteligência',
   '{n} of {max}': '{n} de {max}',
   'Med': 'Médio',
@@ -1226,17 +1225,25 @@ const ptBR: Record<string, string> = {
   'Done': 'Pronto',
   'Failed after {time}': 'Falhou depois de {time}',
   'Failed': 'Falhou',
-  // components/rare/web-search.tsx, components/rare/github-activity.tsx, components/rare/code-block.tsx, components/rare/proximity-sidebar.tsx
-  'Searching “{query}”': 'Buscando “{query}”',
-  'Searching the web': 'Buscando na web',
-  'Searched {n} site': 'Buscou em {n} site',
-  'Searched {n} sites': 'Buscou em {n} sites',
+  // components/rare/github-activity.tsx, components/rare/code-block.tsx, components/rare/proximity-sidebar.tsx
   // components/Search.tsx
+  'Searching “{query}”': 'Buscando “{query}”',
   'Searched “{query}”': 'Buscou “{query}”',
+  'Show fewer sources': 'Mostrar menos fontes',
+  '{n} source': '{n} fonte',
+  '{n} sources': '{n} fontes',
+  // components/rare/streaming-response.tsx: a finished reply's actions
+  'Good response': 'Boa resposta',
+  'Bad response': 'Resposta ruim',
+  'Retry': 'Tentar de novo',
+  // components/ModelPick.tsx
+  'No model matches “{query}”.': 'Nenhum modelo bate com “{query}”.',
+  "Click again for the model's own": 'Clique de novo pra usar o do modelo',
+  'Permissions: {mode}': 'Permissões: {mode}',
+  '{hint}. Click for {next}.': '{hint}. Clique pra {next}.',
   'Show less': 'Mostrar menos',
+  'Show {n} more source': 'Mostrar mais {n} fonte',
   'Show {n} more sources': 'Mostrar mais {n} fontes',
-  'more source': 'fonte a mais',
-  'more sources': 'fontes a mais',
   'Top contributions in:': 'Mais contribuições em:',
   '{n} contribution on {date}': '{n} contribuição em {date}',
   '{n} contributions on {date}': '{n} contribuições em {date}',
@@ -1275,6 +1282,7 @@ const ptBR: Record<string, string> = {
   'Show all of it': 'Mostrar tudo',
   // A turn's plan (components/TaskList.tsx)
   'Tasks': 'Tarefas',
+  'Answer': 'Responder',
   'To do': 'A fazer',
   'Skipped': 'Pulada',
   // A turn's folded groups (lib/steps.ts)
@@ -1828,7 +1836,6 @@ const ptBR: Record<string, string> = {
   'Soft cards': 'Cartões suaves',
   'Seamless splits': 'Divisões contínuas',
   'Nothing needs you': 'Nada precisa de você',
-  'Review the ask': 'Ver a pergunta',
   'Edit role…': 'Editar papel…',
   'Side panel': 'Painel lateral',
   'Side panel ({key})': 'Painel lateral ({key})',

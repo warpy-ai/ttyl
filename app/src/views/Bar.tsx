@@ -34,17 +34,16 @@ import { callFrames } from '../lib/useCall.ts'
 import { inRoster, projectName, rosterCalls } from '../lib/roster.ts'
 import { keyOf, mateOnKey, projectRoster } from '../lib/project.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
-import type { Attention, ArchivedMate, MateView, PermissionMode, QueuedMessage, RouteView, SendResult, SessionView, SubagentView, UndoneRoute, UsageView } from '../lib/types.ts'
+import type { Attention, ArchivedMate, MateView, QueuedMessage, RouteView, SendResult, SessionView, SubagentView, UndoneRoute, UsageView } from '../lib/types.ts'
 import { statusLabel } from '../lib/status.ts'
 import { meterOf, resetLabel, windowLabel } from '../lib/usage.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
 import { addAll, fromPath, isLongPaste, pasteFile, quoteBlock, sizeLabel, upload, type Pending } from '../lib/attach.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
-import { EFFORTS, MODES, modelLabel, runningOf } from '../lib/commands-builtin.ts'
-import { agentOf, agentView, loadAgents, offeredAgents, say, useAgents, type AgentView } from '../lib/agents.ts'
+import { runningOf } from '../lib/commands-builtin.ts'
+import { agentView, loadAgents, say, useAgents } from '../lib/agents.ts'
 import { defaultModel, loadDefaults, useDefaults } from '../lib/defaults.ts'
-import { AgentIcon } from '../components/AgentIcon.tsx'
-import { ModelPicker, type PickerModel } from '../components/rare/model-picker.tsx'
+import { ModelPick } from '../components/ModelPick.tsx'
 import { watchPlugins } from '../lib/commands-plugins.ts'
 import { PluginsSubmenu } from '../components/PluginsSubmenu.tsx'
 import { setClaudeMates } from '../lib/commands-claude.ts'
@@ -2194,123 +2193,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   )
 }
 
-/** A model's row id in the picker: Claude on the profile's model is `null` to ttyld.
- * Printable on purpose: `CSS.escape` turns U+0000 into U+FFFD, so a NUL id never
- * matches the picker's `[data-id]` lookup and the close animation can't fold back. */
-const DEFAULT_ROW = '__ttyl_default__'
-
-/** The model the addressed mate runs on, and Rare UI's model picker to switch
- * it. With one mate addressed, its effort and permissions sit in the picker's
- * footer: setting them leaves the picker open; picking a model closes it. */
-export function ModelPick({
-  agents,
-  current,
-  mate,
-  forNew,
-  onOpenChange,
-  onPick,
-  onSettings,
-  returnFocus,
-}: {
-  /** What ttyld lists: every agent, whether this Mac has it, and its models. */
-  agents: AgentView[]
-  current: string | null
-  /** The addressed mate, when exactly one is: its effort and mode show too. */
-  mate: MateView | null
-  forNew: boolean
-  onOpenChange(open: boolean): void
-  onPick(model: string | null): void
-  onSettings(patch: { effort?: string; permission_mode?: PermissionMode }): void
-  returnFocus(): void
-}) {
-  const effort = mate?.effort ?? null
-  const mode = mate?.permission_mode ?? 'ask'
-  const on = agentOf(current).id
-  const effortReaches = agentView(on)?.effort ?? on === 'claude'
-  const shown = [...offeredAgents(agents), ...agents.filter((a) => a.id === on && !a.installed)]
-  const missing = agents.filter((a) => !shown.includes(a))
-  const models: PickerModel[] = shown.flatMap((a) => {
-    const rows: PickerModel[] = a.models.map((m) => ({
-      id: m.id ?? DEFAULT_ROW,
-      name: say(m.label),
-      provider: a.label,
-      icon: <AgentIcon agent={a.id} size={15} />,
-      description: say(m.hint) || say(m.label),
-      speed: m.speed,
-      intelligence: m.intelligence,
-      keywords: `${a.maker} ${m.id ?? ''}`,
-    }))
-    // A model set with /model that the agent doesn't list still shows, checked.
-    if (a.id === on && current && !a.models.some((m) => m.id === current))
-      rows.push({ id: current, name: modelLabel(current), provider: a.label, icon: <AgentIcon agent={a.id} size={15} />, description: t('set with /model') })
-    return rows
-  })
-  const footer = (
-    <>
-      {mate && effortReaches && (
-        <div className="picker-row">
-          <span className="picker-label">{t('Effort')}</span>
-          <div className="picker-seg" role="radiogroup" aria-label={t('Effort')}>
-            {EFFORTS.map((e) => (
-              <button
-                key={e.label}
-                type="button"
-                role="radio"
-                aria-checked={e.id === effort}
-                className={e.id === effort ? 'on' : ''}
-                title={e.hint || e.label}
-                onClick={() => onSettings({ effort: e.id ?? '' })}
-              >
-                {e.id === 'xhigh' ? 'XHigh' : e.id === 'medium' ? t('Med') : e.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-      {mate && (
-        <div className="picker-row">
-          <span className="picker-label">{t('Permissions')}</span>
-          <div className="picker-seg" role="radiogroup" aria-label={t('Permissions')}>
-            {MODES.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                role="radio"
-                aria-checked={m.id === mode}
-                className={m.id === mode ? 'on' : ''}
-                title={m.hint}
-                onClick={() => onSettings({ permission_mode: m.id })}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-      {missing.length > 0 && (
-        <div className="picker-missing">
-          {t('Not on this Mac: {names}. Install one and sign in to it, and it shows here.', { names: missing.map((a) => a.label).join(', ') })}
-        </div>
-      )}
-    </>
-  )
-  return (
-    <ModelPicker
-      className="model-pick"
-      models={models}
-      value={current ?? DEFAULT_ROW}
-      label={modelLabel(current)}
-      detail={mate ? settingsDetail(effortReaches ? effort : null, mode) : undefined}
-      title={forNew ? t('Model for the next new mate (/model)') : t('Model for this mate (/model). An idle mate restarts on it.')}
-      width={372}
-      footer={footer}
-      onOpenChange={onOpenChange}
-      returnFocus={returnFocus}
-      onChange={(id) => onPick(id === DEFAULT_ROW ? null : id)}
-    />
-  )
-}
-
 /** The `+` menu's row icons. */
 function PlusIcon({ kind }: { kind: 'files' | 'folder' | 'commands' | 'plugins' }) {
   return (
@@ -2329,12 +2211,6 @@ function PlusIcon({ kind }: { kind: 'files' | 'folder' | 'commands' | 'plugins' 
       )}
     </svg>
   )
-}
-
-/** The model button's quieter words: the mate's effort and, past "Ask first", its mode (`High  Auto`). */
-function settingsDetail(effort: string | null, mode: PermissionMode): string | undefined {
-  const words = [EFFORTS.find((e) => e.id === effort && e.id !== null)?.label, mode !== 'ask' ? MODES.find((m) => m.id === mode)?.label : undefined]
-  return words.filter(Boolean).join('  ') || undefined
 }
 
 /** Notes on replies and mates dragged in as context, sent with the next message. */

@@ -2,9 +2,10 @@
 // wrote between tools stays in the open, and each run of tool calls between
 // them folds into one group with a summary ("Ran 6 commands ›") that opens
 // to one titled row per step. While the turn runs, its last group words the
-// summary as still going and shows the latest step under it, and the words
-// it is writing right now stream at the end. A finished turn unfolds from
-// its reply's "Worked for" line.
+// summary as still going and shows the latest step under it, and what it is
+// thinking right now shows at the end; the words it is writing stream as the
+// reply itself (views/Box.tsx LiveTurn). A finished turn unfolds from its
+// reply's "Worked for" line.
 //
 // Everything here comes from the session and is untrusted: tools and
 // thinking are plain text, the mate's own words go through Reply like any
@@ -77,7 +78,7 @@ function Group({ steps, current }: { steps: SubagentEntry[]; current: boolean })
 export function TurnSteps({ turn, live, refs }: { turn: TurnView; live?: boolean; refs?: Refs }) {
   const segs = segments(turn.entries)
   const draft = live && turn.draft?.text.trim() ? turn.draft : null
-  if (!segs.length && !draft) return null
+  if (!segs.length && draft?.kind !== 'thinking') return null
   // The last group is still going until the mate starts writing again.
   const going = live && draft?.kind !== 'text' ? segs.length - 1 : -1
   return (
@@ -91,14 +92,7 @@ export function TurnSteps({ turn, live, refs }: { turn: TurnView; live?: boolean
           <Group key={s.key} steps={s.steps} current={i === going} />
         ),
       )}
-      {draft &&
-        (draft.kind === 'thinking' ? (
-          <ThinkingStep text={draft.text} live />
-        ) : (
-          <div className="turn-step text draft">
-            <Reply text={draft.text} fresh={false} live refs={refs} />
-          </div>
-        ))}
+      {draft?.kind === 'thinking' && <ThinkingStep text={draft.text} live />}
     </div>
   )
 }

@@ -8,6 +8,7 @@ import { lazy, Suspense, useCallback, useEffect, useState, type CSSProperties } 
 import { StreamingResponse } from './rare/streaming-response.tsx'
 import type { Refs } from '../lib/refs.ts'
 import { guessLanguage, languageName, prismLanguage } from '../lib/markdown.ts'
+import type { Rating } from '../lib/types.ts'
 
 // Highlighting is the heaviest part of the UI, and most replies have no code,
 // so it and the extra grammars load the first time one does.
@@ -18,7 +19,8 @@ export const GLASS = { '--cb-bg': 'var(--code-glass)' } as CSSProperties
 
 /** `fresh` replies animate in; `live` is a draft the mate is still writing,
  * which ends in a caret; `copy` offers the markdown once the reply is shown
- * in full; `accent` is the mate's tint; `refs` makes links and #N
+ * in full, with thumbs showing `rating` when `onRate` takes a new one and a
+ * retry when `onRetry` asks again; `accent` is the mate's tint; `refs` makes links and #N
  * references clickable (lib/refs.ts). `github` is text written on GitHub: it
  * renders as GitHub does, from GitHub's own `html` when ttyld has it, and
  * without the mate-only touches (paths turned into code). */
@@ -30,6 +32,9 @@ export function Reply({
   fresh,
   live,
   copy,
+  rating,
+  onRate,
+  onRetry,
   refs,
   className,
 }: {
@@ -40,6 +45,10 @@ export function Reply({
   fresh: boolean
   live?: boolean
   copy?: boolean
+  rating?: Rating | null
+  /** Rejects when the rating didn't take: the thumbs go back. */
+  onRate?(rating: Rating | null): void | Promise<unknown>
+  onRetry?(): void
   refs?: Refs
   className?: string
 }) {
@@ -85,6 +94,9 @@ export function Reply({
       ink={accent}
       speed={40}
       actions={!!copy}
+      defaultFeedback={rating ?? null}
+      onFeedback={onRate}
+      onRetry={onRetry}
       renderCode={renderCode}
     />
   )

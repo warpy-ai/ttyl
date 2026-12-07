@@ -22,9 +22,10 @@ import { artifactTabId, onLatest, parseArtifactTab, reopen, type ArtifactTab } f
 import { isOpen } from '../lib/docEdit.ts'
 import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
 import { TurnSteps } from '../components/TurnSteps.tsx'
-import { TaskList, tasksOf, type TurnPhase } from '../components/TaskList.tsx'
+import { ctxFor, TaskList, tasksOf, type TurnContext, type TurnPhase } from '../components/TaskList.tsx'
 import { ARTIFACTS_TAB, SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
-import type { ApprovalView, ArtifactGrant, ArtifactRef, MateView, MessageView, RouteView, SessionView, TurnView } from '../lib/types.ts'
+import type { ApprovalView, ArtifactGrant, ArtifactRef, MateView, MessageView, Rating, RouteView, SessionView, TurnView } from '../lib/types.ts'
+import { rateMessage } from '../lib/ratings.ts'
 import { chipped, movable, routeLine } from '../lib/routing.ts'
 import { Reply } from '../components/Reply.tsx'
 import { Search } from '../components/Search.tsx'
@@ -188,8 +189,17 @@ export const Message = memo(function Message({
   onArtifact,
   wrapTitle,
   nameOf,
+  onRetry,
+  onRate,
+  taskCtx,
 }: {
   bridge: Bridge
+  /** Asks the mate again what this reply answers. */
+  onRetry?(asked: MessageView): void
+  /** Rates a reply, or clears its rating. */
+  onRate?(id: string, rating: Rating | null): void | Promise<unknown>
+  /** What the turn's plan rows need from the box: the mates and helpers a step can name. */
+  taskCtx?: TurnContext
   /** Changes when what `refs` and `nameOf` resolve to does, so the memoized message renders again. */
   refsKey?: string
   /** A mate's label, for a route chip. */
@@ -241,7 +251,7 @@ export const Message = memo(function Message({
       {turn?.plan?.length ? (
         // The turn's plan, folded to how long the mate took; it opens onto the steps too.
         <div className="msg inline-status">
-          <TaskList tasks={tasksOf(turn.plan, asking ? 'asking' : 'ended')} ended worked={worked}>
+          <TaskList tasks={tasksOf(turn.plan, asking ? 'asking' : 'ended', { ...taskCtx, started: turn.started_at })} ended worked={worked}>
             {steps > 0 && <TurnSteps turn={turn} refs={refs} />}
           </TaskList>
         </div>
@@ -329,7 +339,16 @@ export const Message = memo(function Message({
           </button>
         ) : m.role === 'mate' ? (
           <>
-            <Reply text={m.text} accent={accent} fresh={fresh} copy refs={refs} />
+            <Reply
+              text={m.text}
+              accent={accent}
+              fresh={fresh}
+              copy
+              rating={m.rating ?? null}
+              onRate={onRate && ((r) => onRate(m.id, r))}
+              onRetry={onRetry && asked?.role === 'user' && asked.text ? () => onRetry(asked) : undefined}
+              refs={refs}
+            />
             <button
               className={`speak-btn ${speaking ? 'on' : ''}`}
               aria-label={speaking ? t('Stop reading') : t('Read aloud')}
@@ -369,14 +388,39 @@ export const Message = memo(function Message({
   )
 })
 
-/** The turn at the foot of the conversation: its plan, and its steps unless
- * it failed. The status line for these steps is in the header. */
-export function LiveTurn({ turn, phase, refs }: { turn: TurnView; phase: TurnPhase; refs: Refs }) {
+/** The turn at the foot of the conversation: its plan, its steps unless it
+ * failed, and the words the mate is writing now as the reply itself. The
+ * status line for these steps is in the header. */
+export function LiveTurn({
+  turn,
+  phase,
+  refs,
+  ctx,
+  onAnswer,
+  onRetry,
+}: {
+  turn: TurnView
+  phase: TurnPhase
+  refs: Refs
+  ctx?: TurnContext
+  onAnswer?(): void
+  onRetry?(): void
+}) {
+  const writing = phase !== 'failed' && turn.draft?.kind === 'text' && turn.draft.text.trim() ? turn.draft.text : null
   return (
-    <div className="msg inline-status">
-      {!!turn.plan?.length && <TaskList tasks={tasksOf(turn.plan, phase)} />}
-      {phase !== 'failed' && <TurnSteps turn={turn} live refs={refs} />}
-    </div>
+    <>
+      <div className="msg inline-status">
+        {!!turn.plan?.length && (
+          <TaskList tasks={tasksOf(turn.plan, phase, { ...ctx, started: turn.started_at })} onAnswer={onAnswer} onRetry={onRetry} />
+        )}
+        {phase !== 'failed' && <TurnSteps turn={turn} live refs={refs} />}
+      </div>
+      {writing && (
+        <div className="msg mate writing">
+          <Reply text={writing} fresh={false} live refs={refs} />
+        </div>
+      )}
+    </>
   )
 }
 
@@ -705,9 +749,18 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       onArtifact: (a: ArtifactRef) => openArtifactRef.current(a),
       onFile: (id: string, name: string, reveal: boolean) => void bridge.openFile(id, name, reveal),
       onOpen: (url: string) => void bridge.openUrl(url).catch(() => {}),
+      onRetry: (asked: MessageView) =>
+        void bridge.api('POST', '/v1/messages', { targets: { ids: [asked.mate_id] }, text: asked.text, via: 'box' }).catch((e) => alert(String((e as Error).message ?? e))),
+      onRate: (id: string, rating: Rating | null) =>
+        rateMessage(bridge, id, rating).catch((e) => {
+          alert(String((e as Error).message ?? e))
+          throw e
+        }),
     }),
     [bridge],
   )
+  // What a plan's rows resolve: the helper a step went to.
+  const taskCtx = useMemo<TurnContext>(() => ({ mates: [...state.mates, ...state.helpers] }), [state.mates, state.helpers])
   const list = useRef<HTMLDivElement>(null)
   // Replies newer than the box play in; older ones are history.
   const [openedAt] = useState(Date.now)
@@ -909,6 +962,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const live = mate.status === 'running' || mate.status === 'stalled'
   const byId = new Map(messages.map((m) => [m.id, m]))
   const turnsById = new Map(turns.filter((x) => x.ended_at).map((x) => [x.turn, x]))
+  const turnOf = (m: MessageView) => (m.role === 'mate' && m.reply_to ? turnsById.get(m.reply_to) : undefined)
   const lastTurn = turns.at(-1)
   const running = lastTurn && !lastTurn.ended_at ? lastTurn : undefined
   const asking = mate.status === 'ask' || pendingAsk(mateId, state.approvals, state.merges, messages) !== null
@@ -923,6 +977,25 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       ? running
       : undefined
   const footPhase: TurnPhase = failed ? 'failed' : asking ? 'asking' : 'working'
+  const footAsked = foot ? byId.get(foot.turn) : undefined
+  // What the waiting step asks, or what the failed one hit.
+  const footNote =
+    footPhase === 'asking' && approval
+      ? approval.description || `${approval.tool_name} ${approval.input_preview}`
+      : footPhase === 'failed'
+        ? (foot?.entries.filter((e) => e.kind === 'error').at(-1)?.text ?? messages.filter((m) => m.role === 'system' && m.created_at >= (foot?.started_at ?? 0)).at(-1)?.text)
+        : undefined
+  // Answering is the approval card when there is one, else a reply from the bar.
+  const answer = () => {
+    const card = list.current?.parentElement?.querySelector<HTMLElement>('.card[role=alertdialog]')
+    if (card) {
+      card.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      card.querySelector<HTMLButtonElement>('.btn.primary')?.focus()
+      return
+    }
+    bridge.setTarget([{ kind: 'mate', id: mateId }])
+    bridge.focusBar()
+  }
   const shown = messages.slice(start)
   const rail = railSections(shown)
   const dividers = new Map(sessionDividers(messages, mate.session, sessions).map((d) => [d.at, d]))
@@ -1263,7 +1336,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
             bridge={bridge}
             refs={stable.refs}
             refsKey={refsKey}
-            turn={m.role === 'mate' && m.reply_to ? turnsById.get(m.reply_to) : undefined}
+            turn={turnOf(m)}
             asking={asking && !!m.reply_to && m.reply_to === lastTurn?.turn}
             latest={m.artifact && artifacts.get(m.artifact.id)?.latest}
             grants={m.artifact && artifacts.get(m.artifact.id)?.grants}
@@ -1271,10 +1344,23 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
             onArtifact={stable.onArtifact}
             wrapTitle={m.wrap_up ? sessions.find((s) => s.id === m.session)?.title : undefined}
             nameOf={stable.nameOf}
+            onRetry={stable.onRetry}
+            onRate={stable.onRate}
+            taskCtx={ctxFor(turnOf(m)?.plan, taskCtx)}
           />,
         ])}
         {dividers.has(messages.length) && <Divider d={dividers.get(messages.length)!} />}
-        {foot && <LiveTurn key={foot.turn} turn={foot} phase={footPhase} refs={liveRefs} />}
+        {foot && (
+          <LiveTurn
+            key={foot.turn}
+            turn={foot}
+            phase={footPhase}
+            refs={liveRefs}
+            ctx={{ ...taskCtx, note: footNote }}
+            onAnswer={answer}
+            onRetry={footAsked?.role === 'user' && footAsked.text ? () => stable.onRetry(footAsked) : undefined}
+          />
+        )}
         {waiting.map((m) => (
           // Sent for another of its sessions: it waits here, under what
           // the mate does now, and joins the conversation where it moves.

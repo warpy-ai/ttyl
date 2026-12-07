@@ -212,6 +212,7 @@ pub fn router(core: Arc<Core>) -> Router {
             get(artifact_comments).post(add_artifact_comment),
         )
         .route("/v1/messages/{id}/attachments/{n}", get(message_attachment))
+        .route("/v1/messages/{id}/rating", put(rate_message))
         .route(
             "/v1/uploads",
             // Base64 of the largest upload, with room to spare.
@@ -1535,6 +1536,15 @@ async fn artifact_raw(
         .header(header::CONTENT_DISPOSITION, "inline")
         .body(Body::from(data))
         .unwrap())
+}
+
+/// How the owner rated a mate's reply, from the app or the phone.
+async fn rate_message(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<ttyl_api::api::RateMessage>,
+) -> ApiResult<Json<ttyl_api::api::MessageView>> {
+    Ok(Json(core.rate_message(&id, req.rating)?))
 }
 
 /// One of a message's attachments, so the phone can show what the owner

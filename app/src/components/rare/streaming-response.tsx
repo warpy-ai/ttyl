@@ -640,7 +640,8 @@ export type StreamingResponseProps = Omit<React.ComponentProps<'div'>, 'children
     ink?: string
     actions?: boolean
     defaultFeedback?: StreamingResponseFeedback
-    onFeedback?: (feedback: StreamingResponseFeedback) => void
+    /** A promise that rejects puts the thumbs back as they were. */
+    onFeedback?: (feedback: StreamingResponseFeedback) => void | Promise<unknown>
     onRetry?: () => void
     onCopy?: (text: string) => void
     /** ttyl: renders a finished fenced code block. */
@@ -774,6 +775,7 @@ function StreamingResponse({
     }, [])
 
     const [feedback, setFeedback] = useState<StreamingResponseFeedback>(defaultFeedback)
+    useEffect(() => setFeedback(defaultFeedback), [defaultFeedback])
     const [copied, setCopied] = useState(false)
     const [spins, setSpins] = useState(0)
     const copyTimer = useRef<number | undefined>(undefined)
@@ -791,8 +793,9 @@ function StreamingResponse({
 
     const vote = (value: 'up' | 'down') => {
         const next = feedback === value ? null : value
+        const was = feedback
         setFeedback(next)
-        onFeedback?.(next)
+        Promise.resolve(onFeedback?.(next)).catch(() => setFeedback(was))
     }
 
     return (
@@ -821,34 +824,13 @@ function StreamingResponse({
                                 <SwapIcon on={copied} off={<Copy className="size-4" />} onIcon={<Check className="size-4" />} />
                             </IconButton>
                         </motion.span>
-                        {onRetry && (
-                            <motion.span variants={itemVariants}>
-                                <IconButton
-                                    label="Retry"
-                                    onClick={() => {
-                                        setSpins((n) => n + 1)
-                                        onRetry()
-                                    }}
-                                >
-                                    <motion.span
-                                        key={spins}
-                                        className="grid place-items-center"
-                                        initial={spins && !reduced ? { rotate: 0 } : false}
-                                        animate={{ rotate: -360 }}
-                                        transition={{ type: 'spring', duration: 0.7, bounce: 0.2 }}
-                                    >
-                                        <RotateCcw className="size-4" />
-                                    </motion.span>
-                                </IconButton>
-                            </motion.span>
-                        )}
                         {onFeedback && (['up', 'down'] as const).map((value) => {
                             const active = feedback === value
                             const Icon = value === 'up' ? ThumbsUp : ThumbsDown
                             return (
                                 <motion.span key={value} variants={itemVariants}>
                                     <IconButton
-                                        label={value === 'up' ? 'Good response' : 'Bad response'}
+                                        label={value === 'up' ? t('Good response') : t('Bad response')}
                                         pressed={active}
                                         onClick={() => vote(value)}
                                         className={active ? 'text-black dark:text-white' : undefined}
@@ -867,6 +849,27 @@ function StreamingResponse({
                                 </motion.span>
                             )
                         })}
+                        {onRetry && (
+                            <motion.span variants={itemVariants}>
+                                <IconButton
+                                    label={t('Retry')}
+                                    onClick={() => {
+                                        setSpins((n) => n + 1)
+                                        onRetry()
+                                    }}
+                                >
+                                    <motion.span
+                                        key={spins}
+                                        className="grid place-items-center"
+                                        initial={spins && !reduced ? { rotate: 0 } : false}
+                                        animate={{ rotate: -360 }}
+                                        transition={{ type: 'spring', duration: 0.7, bounce: 0.2 }}
+                                    >
+                                        <RotateCcw className="size-4" />
+                                    </motion.span>
+                                </IconButton>
+                            </motion.span>
+                        )}
                     </motion.div>
                 )}
             </AnimatePresence>

@@ -1555,6 +1555,14 @@ async fn main() -> anyhow::Result<()> {
                     StreamEvent::MessageDeleted { mate_id, id } => {
                         println!("{mate_id} dropped queued {id}")
                     }
+                    StreamEvent::MessageRated {
+                        mate_id,
+                        id,
+                        rating,
+                    } => match rating {
+                        Some(r) => println!("{mate_id} reply {id} rated {r:?}"),
+                        None => println!("{mate_id} reply {id} unrated"),
+                    },
                     StreamEvent::Routine { routine } => println!("{}", routine_line(&routine)),
                     StreamEvent::RoutineDeleted { id } => println!("routine {id} deleted"),
                     StreamEvent::Notify { mate_id, body, .. } => {

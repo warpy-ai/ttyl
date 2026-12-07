@@ -890,11 +890,10 @@ mod tests {
         };
         assert_eq!(
             plan,
-            Some(vec![crate::api::PlanItem {
-                text: "Fix the parser".into(),
-                state: crate::api::PlanState::Done,
-                since: None,
-            }])
+            Some(vec![crate::api::PlanItem::new(
+                "Fix the parser",
+                crate::api::PlanState::Done
+            )])
         );
     }
 
