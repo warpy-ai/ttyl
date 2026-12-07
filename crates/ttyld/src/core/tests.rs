@@ -8252,6 +8252,35 @@ async fn hibernation_wraps_up_once_then_sleeps() {
 }
 
 #[tokio::test]
+async fn a_turn_still_open_when_its_mate_falls_asleep_ends() {
+    let f = fixture();
+    let (a, conn, mut rx) = worked(&f, "fix the login redirect", "Fixed.");
+    read(&f.core, &a.id);
+    f.core.age(&a.id, 3_600_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    // The worker answers the wrap-up before it says its turn is over
+    // (the reply tool, or a reply stored ahead of the turn's end): the
+    // mate sleeps on that reply, and the turn's end comes too late.
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::Activity {
+            req: 1,
+            turn: "wrap".into(),
+            entries: vec![],
+            updates: vec![],
+            draft: None,
+            plan: None,
+            done: false,
+        },
+    );
+    answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Fixed the redirect loop.");
+    assert!(f.core.get(&a.id).unwrap().asleep);
+    let turns = f.core.turns(&a.id).unwrap();
+    assert!(turns.last().unwrap().ended_at.is_some());
+}
+
+#[tokio::test]
 async fn making_room_stores_the_last_reply_with_no_turn() {
     let f = fixture();
     // The oldest idle mate makes room for a tenth: no turn, the fallback.
