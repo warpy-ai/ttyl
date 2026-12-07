@@ -664,6 +664,9 @@ button { font: inherit; color: inherit; }
 }
 .turn-cmd-copy:hover, .turn-cmd-copy:focus-visible { background: var(--fill); color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .turn-row-toggle .chev { transition: none; } }
+/* A running mate's phrase at the foot of its conversation (components/PanelStatus.tsx,
+   `at: 'foot'`): after the live turn's steps, before the words it writes. */
+.panel-status.at-foot { align-self: flex-start; max-width: 100%; font-size: 12.5px; line-height: 18px; }
 .turn-step.thinking {
   all: unset; cursor: pointer; font-style: italic; white-space: pre-wrap; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;

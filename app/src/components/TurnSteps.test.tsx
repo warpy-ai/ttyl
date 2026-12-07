@@ -2,7 +2,7 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { act, type ReactElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { SubagentEntry, TurnView } from '../lib/types.ts'
+import type { MateView, SubagentEntry, TurnView } from '../lib/types.ts'
 
 // A live turn: the words the mate is writing right now are the reply, ending in a caret.
 
@@ -100,6 +100,46 @@ test('a command that failed says how it exited, and one still running says so un
   await t.render(<TurnSteps turn={live({ ...run, status: 'done', exit_code: 0 })} live />)
   expect(t.host.querySelector('.turn-cmd-body')?.textContent).toBe('$./build.sh')
   await t.done()
+})
+
+test("a running mate's phrase sits at the foot, after its steps and before its words; the header keeps every other phrase", async () => {
+  const { LiveTurn } = await import('../views/Box.tsx')
+  const { PanelStatus } = await import('./PanelStatus.tsx')
+  const mate = (status: MateView['status']) => ({ id: 'c1', number: 1, slot: 0, status, status_since: Date.now() - 17_000, status_note: null }) as MateView
+  const turn = {
+    turn: 't1',
+    started_at: Date.now() - 20_000,
+    entries: [{ kind: 'tool', text: 'Bash bun test', at: Date.now() - 15_000 }],
+    draft: { kind: 'text', text: 'Fixed the resolver.' },
+  } as TurnView
+  const refs = { hash: () => null, url: () => null }
+  // The phrase a tab card shows, for the same mate and turn.
+  const card = await mount(<PanelStatus mate={mate('running')} turn={turn} />)
+  const phrase = card.host.textContent!
+  expect(phrase).toContain('17s')
+  await card.done()
+
+  const t = await mount(<LiveTurn mate={mate('running')} turn={turn} phase="working" refs={refs} />)
+  const status = t.host.querySelector('[role=status]')!
+  expect(status.textContent).toBe(phrase)
+  const steps = t.host.querySelector('.turn-steps')!
+  const words = t.host.querySelector('.msg.mate.writing')!
+  expect(steps.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(status.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  // Waiting on you: the foot has no phrase, the header says what it asks.
+  await t.render(<LiveTurn mate={mate('ask')} turn={turn} phase="asking" refs={refs} />)
+  expect(t.host.querySelector('[role=status]')).toBeNull()
+  await t.done()
+
+  const header = await mount(<PanelStatus mate={mate('running')} turn={turn} at="header" />)
+  expect(header.host.textContent).toBe('')
+  for (const [status, text] of [['ask', 'Needs you'], ['stalled', 'Stalled · 17s'], ['error', 'Hit a problem']] as const) {
+    await header.render(<PanelStatus mate={mate(status)} turn={turn} at="header" />)
+    expect(header.host.textContent).toBe(text)
+    await header.render(<PanelStatus mate={mate(status)} turn={turn} at="foot" />)
+    expect(header.host.textContent).toBe('')
+  }
+  await header.done()
 })
 
 test('the draft keeps its caret once its words are on screen, and offers no copy yet', async () => {
