@@ -307,6 +307,16 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
       const at = now()
       flush(entries.map((e) => ({ kind: e.kind, text: clip(e.text.trim(), MAX_TEXT), at })).filter((e) => e.text))
     },
+    /**
+     * Whether the draft shows `text`, the reply about to be stored in its
+     * place (#453): then it goes out now, whole, and stays up until `end`.
+     */
+    handOver(text: string) {
+      const d = typeof draft === 'function' ? draft() : draft
+      if (!turn || d?.kind !== 'text' || d.text.trim() !== text.trim()) return false
+      flush()
+      return true
+    },
   }
 }
 
@@ -349,8 +359,18 @@ export function chunkedDraft(live: LiveSink) {
     flush,
     /** The text so far becomes a step. */
     settle,
+    /**
+     * Hands the text so far to the reply that may take its place as the
+     * turn ends (src/turns.ts): it stays up as the draft, sent now.
+     */
+    keep() {
+      if (cur?.kind !== 'text') return
+      flush()
+      cur = null
+    },
     /** Drops the text so far without a step (it landed some other way). */
     drop() {
+      if (!cur) return
       cur = null
       queued = false
       live.draft(null)
@@ -385,11 +405,19 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
   const quietIds = new Set<string>()
   /** The reply tool's call whose words the draft still shows, until it has run. */
   let replying: string | null = null
+  /** The text a landed message ended on, still the draft: the answer, unless more follows. */
+  let last: string | null = null
+  /** That text was no answer: it is a step after all. */
+  const settleLast = () => {
+    if (last !== null) live.land([{ kind: 'text', text: last }])
+    last = null
+  }
 
   return {
     begin(id: string) {
       block = null
       replying = null
+      last = null
       quietIds.clear()
       live.begin(id)
     },
@@ -397,7 +425,15 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
     end() {
       block = null
       replying = null
+      settleLast()
       live.end()
+    },
+
+    /** {@link LiveTurn.handOver}: the turn's last text is the answer, stored as the reply. */
+    handOver(text: string) {
+      if (!live.handOver(text)) return false
+      last = null
+      return true
     },
 
     feed(message: unknown) {
@@ -406,6 +442,7 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
       if (message.type === 'stream_event' && isRecord(message.event)) {
         const ev = message.event
         if (ev.type === 'content_block_start') {
+          settleLast()
           const b = isRecord(ev.content_block) ? ev.content_block : {}
           block =
             b.type === 'text'
@@ -437,6 +474,7 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
         // goes. A reply lands as the mate's message once the tool has run,
         // so it is no step, and its words stay up until then: the box
         // never goes blank before the reply takes their place.
+        settleLast()
         const entries: { kind: SubagentEntry['kind']; text: string }[] = []
         for (const b of blocks(message)) {
           if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
@@ -456,9 +494,12 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
             entries.push({ kind: 'tool', text: AGENT_TOOLS.has(b.name) ? line.replace(/^(Agent|Task)\b/, 'Subagent') : line })
           }
         }
+        // The text it ends on may be the answer, sent as the reply when the
+        // turn ends without the tool: it stays up too, until more follows.
+        last = block?.kind === 'text' && entries.at(-1)?.kind === 'text' ? entries.pop()!.text : null
         replying = block?.kind === 'reply' && lazy?.() ? block.id : null
         block = null
-        live.land(entries, replying !== null)
+        live.land(entries, replying !== null || last !== null)
         for (const [id, line] of pending.splice(0)) live.toolStart(id, line)
         return
       }
