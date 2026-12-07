@@ -375,6 +375,18 @@ describe('the Claude worker', () => {
     expect(t.hub.of('background_done')).toEqual([])
   })
 
+  test('a shell the stopped turn starts in the background after the owner’s stop stops too', async () => {
+    const t = setup()
+    t.worker.deliver('run the tests in the background', owner('m_a'))
+    await t.fedCount(1)
+    await t.emit(init, bash('tu1', 'npm test'))
+    t.worker.control({ type: 'stop' })
+    // The call was on its way: its shell starts before the interrupt lands.
+    await t.emit(started('b1', 'tu1'), result('', t.fed[0].uuid))
+    expect(t.stopped).toEqual(['b1'])
+    expect(t.hub.of('background').flatMap((b) => b.running)).toEqual([])
+  })
+
   test('an ending no turn took up yet is answered by the owner’s stop, and again when sent back', async () => {
     const t = setup()
     await t.leaveRunning()
