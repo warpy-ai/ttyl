@@ -360,6 +360,18 @@ describe('the Claude worker', () => {
     await t.emit(notification('b1', t.output, 'stopped'))
     expect(t.hub.of('background_done')).toEqual([])
   })
+
+  test('send now and a stop that keeps them leave what the turn left running, and its end still starts a turn', async () => {
+    const t = setup()
+    await t.leaveRunning()
+    t.hub.requests = []
+    t.worker.control({ type: 'send_now', msg_id: 'm_b' })
+    t.worker.control({ type: 'stop', keep_background: true })
+    expect(t.stopped).toEqual([])
+    expect(t.hub.of('background')).toEqual([])
+    await t.emit(notification('b1', t.output))
+    expect(t.hub.of('background_done').map((d) => d.id)).toEqual(['b1'])
+  })
 })
 
 /** A command item as Codex 0.171 sent it for `npm test` run in the background. */
@@ -464,6 +476,20 @@ describe('the Codex worker', () => {
     await w.idle()
     expect(hub.of('background_done')).toEqual([])
     expect(c.prompts()).toHaveLength(1)
+  })
+
+  test('after send now or a stop that keeps them, the command’s end still starts a turn', async () => {
+    const { hub, c, w } = setupCodex()
+    w.deliver('run the tests in the background', owner('m_a'))
+    await w.idle()
+    w.control({ type: 'send_now', msg_id: 'm_b' })
+    w.control({ type: 'stop', keep_background: true })
+    expect(hub.of('background')).toEqual([{ type: 'background', running: [{ id: 'exec-1', command: 'npm test', started_at: 1000 }] }])
+    c.end()
+    await tick()
+    await w.idle()
+    expect(hub.of('background_done')).toHaveLength(1)
+    expect(c.prompts()).toHaveLength(2)
   })
 
   test('commands open when Codex goes away leave the list with no ending', async () => {
