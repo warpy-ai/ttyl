@@ -11,7 +11,7 @@ use futures_util::StreamExt;
 use tauri::{AppHandle, Emitter, Manager};
 use ttyl_api::api::{MateView, MergeState, MessageView, Role, StreamEvent};
 use ttyl_api::Status;
-use ttyl_client::{Client, Method};
+use ttyl_client::{Client, Method, StreamCursor, StreamError};
 use ttyl_desk::alerts::AlertKind;
 
 use crate::platform::{self, Open};
@@ -545,15 +545,29 @@ async fn replace_if_stale(client: &Client) -> bool {
 
 pub fn spawn_stream(app: AppHandle, daemon: Arc<Daemon>) {
     tauri::async_runtime::spawn(async move {
+        // Where to pick up after a drop, so ttyld replays what we missed.
+        let mut cursor = StreamCursor::default();
         loop {
             ensure_running(&daemon.client).await;
-            match daemon.client.stream().await {
-                Ok(mut events) => {
+            match daemon.client.stream_from(&cursor).await {
+                Ok(mut frames) => {
                     crate::language::tell_daemon(&daemon).await;
                     let _ = app.emit("ttyl://connection", true);
-                    while let Some(Ok(ev)) = events.next().await {
-                        handle(&app, &daemon, &ev);
-                        let _ = app.emit("ttyl://event", &ev);
+                    while let Some(item) = frames.next().await {
+                        match item {
+                            Ok(frame) => {
+                                cursor.see(&frame);
+                                handle(&app, &daemon, &frame.event);
+                                let _ = app.emit("ttyl://event", &frame.event);
+                            }
+                            // One frame this build can't read (a newer
+                            // ttyld's event): skip it, keep the stream.
+                            Err(e @ StreamError::Malformed { .. }) => eprintln!("ttyl: {e}"),
+                            Err(e) => {
+                                eprintln!("ttyl: {e}");
+                                break;
+                            }
+                        }
                     }
                 }
                 Err(e) => eprintln!("ttyl: can't reach ttyld: {e:#}"),

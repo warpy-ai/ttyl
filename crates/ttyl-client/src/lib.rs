@@ -17,7 +17,7 @@ use hyper::Request;
 use hyper_util::rt::TokioIo;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use ttyl_api::api::{ErrorBody, StreamEvent};
+use ttyl_api::api::{ErrorBody, StreamEvent, StreamFrame};
 
 use crate::local::LocalStream;
 
@@ -116,16 +116,107 @@ impl Client {
     pub async fn stream(
         &self,
     ) -> anyhow::Result<futures_util::stream::BoxStream<'static, anyhow::Result<StreamEvent>>> {
+        let frames = self.stream_from(&StreamCursor::default()).await?;
+        Ok(Box::pin(
+            frames.map(|f| f.map(|f| f.event).map_err(anyhow::Error::from)),
+        ))
+    }
+
+    /// Opens `/v1/stream` where `cursor` left off: ttyld replays the
+    /// events missed since, or sends a fresh snapshot when it can't.
+    /// A frame that doesn't parse (say, an event from a newer ttyld)
+    /// comes out as [`StreamError::Malformed`] and the stream goes on;
+    /// [`StreamError::Socket`] means it's over.
+    pub async fn stream_from(
+        &self,
+        cursor: &StreamCursor,
+    ) -> anyhow::Result<futures_util::stream::BoxStream<'static, Result<StreamFrame, StreamError>>>
+    {
         let stream = local::connect(&self.socket).await?;
-        let (ws, _) = tokio_tungstenite::client_async("ws://ttyld/v1/stream", stream).await?;
+        let url = format!("ws://ttyld/v1/stream{}", cursor.query());
+        let (ws, _) = tokio_tungstenite::client_async(url, stream).await?;
         Ok(Box::pin(ws.filter_map(|msg| async move {
             match msg {
-                Ok(tokio_tungstenite::tungstenite::Message::Text(t)) => {
-                    Some(serde_json::from_str(&t).map_err(Into::into))
-                }
+                Ok(WsMessage::Text(t)) => Some(parse_frame(&t)),
                 Ok(_) => None,
-                Err(e) => Some(Err(e.into())),
+                Err(e) => Some(Err(StreamError::Socket(e))),
             }
         })))
     }
 }
+
+/// One `/v1/stream` text frame. Numbered events carry `seq` beside the
+/// event; `hello` isn't numbered and has a `seq` of its own, which the
+/// flattened [`StreamFrame`] would take, so it parses as a bare event.
+fn parse_frame(text: &str) -> Result<StreamFrame, StreamError> {
+    serde_json::from_str::<StreamFrame>(text).or_else(|_| {
+        serde_json::from_str::<StreamEvent>(text)
+            .map(|event| StreamFrame { seq: None, event })
+            .map_err(|error| StreamError::Malformed {
+                error,
+                frame: text.chars().take(200).collect(),
+            })
+    })
+}
+
+/// Why `/v1/stream` yielded no event.
+#[derive(Debug, thiserror::Error)]
+pub enum StreamError {
+    /// One frame didn't parse; skip it, the rest still comes.
+    #[error("unreadable stream frame ({error}): {frame}")]
+    Malformed {
+        error: serde_json::Error,
+        /// The start of the frame, for the log.
+        frame: String,
+    },
+    /// The socket failed; the stream is over.
+    #[error("stream socket: {0}")]
+    Socket(#[from] tokio_tungstenite::tungstenite::Error),
+}
+
+/// Where a reconnecting stream client picks up: the `epoch` and last
+/// `seq` it has fully seen. Feed it every frame with [`StreamCursor::see`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StreamCursor {
+    /// What to resume from; `None` until a snapshot or a resume lands.
+    at: Option<(String, u64)>,
+    /// The last hello's `(epoch, seq)`, which its snapshot covers.
+    hello: Option<(String, u64)>,
+}
+
+impl StreamCursor {
+    /// The `?epoch=&since=` to connect with, or nothing for a fresh start.
+    pub fn query(&self) -> String {
+        match &self.at {
+            Some((epoch, since)) => format!("?epoch={epoch}&since={since}"),
+            None => String::new(),
+        }
+    }
+
+    pub fn see(&mut self, frame: &StreamFrame) {
+        match &frame.event {
+            StreamEvent::Hello { epoch, seq, .. } => {
+                // Another epoch: ttyld restarted, nothing to resume until
+                // its snapshot arrives. The same epoch: the missed events
+                // follow (or a snapshot, if they're gone).
+                if self.at.as_ref().is_some_and(|(e, _)| e != epoch) {
+                    self.at = None;
+                }
+                self.hello = Some((epoch.clone(), *seq));
+            }
+            StreamEvent::Snapshot { .. } => {
+                if let Some(h) = self.hello.take() {
+                    self.at = Some(h);
+                }
+            }
+            _ => {
+                if let (Some(seq), Some((_, at))) = (frame.seq, self.at.as_mut()) {
+                    *at = (*at).max(seq);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
