@@ -5093,6 +5093,49 @@ async fn a_sleeping_mate_waits_for_room_to_wake() {
 }
 
 #[tokio::test]
+async fn a_mate_asleep_from_start_is_not_working() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = Config {
+        data_dir: dir.path().join("data"),
+        profiles_dir: dir.path().join("profiles"),
+        memory_dir: dir.path().join("memory"),
+        channel_command: vec!["bun".into(), "channel.ts".into()],
+    };
+    std::fs::create_dir_all(&cfg.data_dir).unwrap();
+    let db_path = cfg.data_dir.join("mate.db");
+    let open = |cfg: Config| {
+        Core::new(
+            cfg,
+            Arc::new(ManualEngine),
+            crate::db::open(&db_path).unwrap(),
+        )
+        .unwrap()
+    };
+    // One mate more than may run, none with anything to do.
+    {
+        let core = open(cfg.clone());
+        for _ in 0..=ttyl_api::MAX_RUNNING {
+            let v = new(&core);
+            core.wait_started(&v.id, std::time::Duration::from_secs(10));
+        }
+    }
+    // ttyld starts again: the mate past nine sleeps, and reads as idle
+    // from the first snapshot on, so nothing holds the machine awake.
+    let core = open(cfg);
+    let (snapshot, _rx) = core.subscribe();
+    let StreamEvent::Snapshot { mates, .. } = &snapshot else {
+        panic!("not a snapshot");
+    };
+    let asleep: Vec<_> = mates.iter().filter(|m| m.asleep).collect();
+    assert_eq!(asleep.len(), 1);
+    assert_eq!(
+        (asleep[0].status, asleep[0].status_note.as_deref()),
+        (Status::Waiting, None)
+    );
+    assert!(!crate::awake::Working::default().apply(&snapshot));
+}
+
+#[tokio::test]
 async fn a_mate_settled_for_a_day_sleeps_and_wakes_in_its_session() {
     use ttyl_api::api::SessionState;
     let f = fixture();
@@ -8252,6 +8295,74 @@ async fn hibernation_wraps_up_once_then_sleeps() {
 }
 
 #[tokio::test]
+async fn a_turn_still_open_when_its_mate_falls_asleep_ends() {
+    let f = fixture();
+    let (a, conn, mut rx) = worked(&f, "fix the login redirect", "Fixed.");
+    read(&f.core, &a.id);
+    f.core.age(&a.id, 3_600_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    // The worker answers the wrap-up before it says its turn is over
+    // (the reply tool, or a reply stored ahead of the turn's end): the
+    // mate sleeps on that reply, and the turn's end comes too late.
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::Activity {
+            req: 1,
+            turn: "wrap".into(),
+            entries: vec![],
+            updates: vec![],
+            draft: None,
+            plan: None,
+            done: false,
+        },
+    );
+    answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Fixed the redirect loop.");
+    assert!(f.core.get(&a.id).unwrap().asleep);
+    let turns = f.core.turns(&a.id).unwrap();
+    assert!(turns.last().unwrap().ended_at.is_some());
+}
+
+#[tokio::test]
+async fn a_turn_still_open_when_its_mate_switches_sessions_ends() {
+    let f = fixture();
+    let (a, conn, mut rx) = worked(&f, "fix the login redirect", "Fixed.");
+    let first = f.core.get(&a.id).unwrap().session.unwrap();
+    f.core.switch_session(&a.id, None).unwrap();
+    let (_, mut stream) = f.core.subscribe();
+    // The worker answers the wrap-up before it says its turn is over: the
+    // switch restarts it on that reply, and the turn's end comes too late.
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::Activity {
+            req: 1,
+            turn: "wrap".into(),
+            entries: vec![],
+            updates: vec![],
+            draft: None,
+            plan: None,
+            done: false,
+        },
+    );
+    answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Fixed the redirect loop.");
+    assert_ne!(f.core.get(&a.id).unwrap().session, Some(first));
+    let mut ended = false;
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::Turn {
+            mate_id,
+            turn,
+            ended_at: Some(_),
+            ..
+        } = ev
+        {
+            ended |= mate_id == a.id && turn == "wrap";
+        }
+    }
+    assert!(ended, "clients never hear the wrap-up turn end");
+}
+
+#[tokio::test]
 async fn making_room_stores_the_last_reply_with_no_turn() {
     let f = fixture();
     // The oldest idle mate makes room for a tenth: no turn, the fallback.
@@ -8424,11 +8535,14 @@ mod backlog;
 mod call;
 mod consolidate;
 mod defaults;
+mod finished_helpers;
 mod grants;
 mod import;
 mod launch;
 mod lead;
+mod mate_busy;
 mod pickup;
+mod placed;
 mod proposals;
 mod reassign;
 mod recall;
@@ -8436,6 +8550,7 @@ mod roster;
 mod router;
 mod routes;
 mod team;
+mod turn_marks;
 mod undo;
 
 #[tokio::test]
@@ -8640,4 +8755,26 @@ async fn host_reports_the_machine_agents_and_mates() {
     assert!(!h.lending);
     assert_eq!(h.agents.len(), 1);
     assert_eq!(h.agents[0].signed_in, Some(true));
+}
+
+#[test]
+fn the_hosts_audit_lists_host_changes_newest_first() {
+    let f = fixture();
+    f.core
+        .host_audit("host_added", "linux-box", None, "linux-box");
+    f.core
+        .host_audit("mate_start", "ignored", None, "not a host line");
+    f.core.host_audit(
+        "host_mate_start",
+        "linux-box",
+        Some("linux-box:c_1"),
+        "scout",
+    );
+    let log = f.core.host_audit_log(10);
+    let kinds: Vec<_> = log.iter().map(|e| e.kind.as_str()).collect();
+    assert_eq!(kinds, ["host_mate_start", "host_added"]);
+    assert_eq!(log[0].host, "linux-box");
+    assert_eq!(log[0].mate_id.as_deref(), Some("linux-box:c_1"));
+    assert_eq!(log[0].detail, "scout");
+    assert_eq!(f.core.host_audit_log(1).len(), 1);
 }

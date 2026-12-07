@@ -79,7 +79,7 @@ interface Turn {
   meta: EventMeta
   attachments?: Attachment[]
   stopped?: boolean
-  /** It answered with the reply or pass tool, so its last message isn't sent too. */
+  /** It answered already (the reply or pass tool, or its last message before its end), so its last message isn't sent after it. */
   replied?: boolean
   steered?: Turn[]
   /** Gives up on the running turn once its agent was killed. */
@@ -239,7 +239,14 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
         clearTimeout(turn.grace)
         turn.abandon = undefined
         current = null
-        // The steps fold away before the reply lands, so its text isn't shown twice.
+        // An answer the draft shows stays up until the reply is stored in
+        // its place; the turn ends after it (#453).
+        const answer = turn.stopped || closed || turn.replied || result.error ? undefined : result.text?.trim()
+        if (answer && live.handOver(answer)) {
+          turn.replied = true
+          await o.hub.request({ type: 'reply', text: answer, msg_id: turn.steered?.at(-1)?.msgId ?? turn.msgId }).catch((e) => log(`${e}`))
+        }
+        // Otherwise the steps fold away before the reply lands, so its text isn't shown twice.
         live.end()
         denyAll()
         // What it left running, and the ending it took up.

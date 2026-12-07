@@ -296,7 +296,9 @@ pub async fn open_terminal(
 
 /// Opens a mate's folder (its worktrees) in Finder, or with `editor` its
 /// `ttyl.code-workspace` in the app that opens those (Cursor, VS Code),
-/// falling back to the folder when there is none.
+/// falling back to the folder when there is none. A mate on another host
+/// (docs/HOSTS.md) opens over SSH in the editor through the hub's
+/// `vscode-remote` link: its folder isn't on this Mac.
 #[tauri::command]
 pub async fn open_mate_folder(
     daemon: tauri::State<'_, Arc<Daemon>>,
@@ -307,12 +309,20 @@ pub async fn open_mate_folder(
     struct Set {
         root: String,
         editor_file: Option<String>,
+        #[serde(default)]
+        remote: Option<String>,
     }
     let set: Set = daemon
         .client
         .get(&format!("/v1/mates/{id}/set"))
         .await
         .map_err(|e| e.to_string())?;
+    if let Some(link) = set
+        .remote
+        .filter(|l| l.starts_with("vscode://vscode-remote/"))
+    {
+        return platform::open(Open::Item(link.as_ref()));
+    }
     let file = set.editor_file.filter(|_| editor);
     if let Some(f) = &file {
         if platform::open_and_wait(Open::Item(f.as_ref())).is_ok() {

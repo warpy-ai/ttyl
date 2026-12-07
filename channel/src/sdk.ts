@@ -846,7 +846,13 @@ export function createWorker(o: WorkerOptions): Worker {
     current = null
     const done = turnDone
     turnDone = null
-    // The steps fold away before the reply lands, so its text isn't shown twice.
+    // An answer the draft shows stays up until the reply is stored in its
+    // place; the turn ends after it (#453).
+    if (turn && !turn.replied && !turn.stopped && !error && text?.trim() && activity.handOver(text)) {
+      turn.replied = true
+      await hub.request({ type: 'reply', text: text.trim(), msg_id: turn.steered?.at(-1)?.msgId ?? turn.msgId }).catch((e) => log(`${e}`))
+    }
+    // Otherwise the steps fold away before the reply lands, so its text isn't shown twice.
     activity.end()
     // A turn Claude Code started with no ending of ours has nothing to answer.
     if (turn && !turn.replied && !turn.stopped && turn.msgId) {

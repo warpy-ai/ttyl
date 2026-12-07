@@ -69,7 +69,17 @@ The hub side lives in `crates/ttyld/src/federation.rs`.
 - The app API's middleware sends any request with a `{host}:` segment (mates, terms, approvals, messages, merges, artifacts) to that peer, prefix off and token on, and puts the prefix back on JSON answers. WebSockets (terminals, step output) are bridged. `POST /v1/messages` splits its targets: local ones stay, each peer gets its part. `POST /v1/mates {host}` starts the mate on that peer; `auto` is refused until phase 6.
 - A peer that drops shows its mates `unreachable` ("linux-box is offline"), and `GET /v1/mates/{id}` answers from the hub's copy. Messages sent to them are held in `hosts.json`, show in the mate's `queued`, can be removed from there, and go out in order once the peer is back.
 
-Not yet: a peer's mates aren't remembered across a hub restart until the peer answers; attachments and uploads are paths on the hub, which a peer can't read (phase 5); workspace numbers are the peer's own (phase 5).
+Not yet: a peer's mates aren't remembered across a hub restart until the peer answers; attachments and uploads are paths on the hub, which a peer can't read.
+
+### What phase 5 built
+
+- `POST /v1/workspaces/place {key, name, repos, worktrees, context}` on a peer (`crates/ttyld/src/core/placed.rs`, on the `host` allowlist): `repos` are `origin` URLs. The peer matches each by a normalized `host/owner/name` (`git@github.com:o/r.git`, `https://github.com/O/r` and `ssh://git@github.com:22/o/r` are one repository) against its workspaces' checkouts and ttyl's clone folders, and clones the rest from GitHub into `~/ttyl/checkouts/<owner>/<name>`. It keeps one workspace of its own per `key` (`{hub}:{n}`, in the `placed_for` column), updated on every placement; its mates get worktrees as on the hub.
+- `POST /v1/mates {host, workspace}` on the hub places the workspace first (up to 15 minutes, for a clone), then starts the mate in the peer's number for it. `hosts.json` keeps each peer's `{peer n: hub n}`, and every `workspace` number in a peer's answers and events is swapped to the hub's (and back in requests).
+- `WorkspaceView.hosts`: `local` (this ttyld; `CreateMate.host: "local"` means here, and no peer gets that id), then every peer when each repository has a remote off the disk. A plain folder, a checkout with no `origin`, or one whose `origin` is a path keeps the workspace on `local`, and starting it on a peer answers 409.
+- `?host={id}` on any request sends it to that peer, and renumbers `/v1/workspaces/{n}/…`: an image preview (`POST /v1/previews?host=`), a workspace's headless browser (`/v1/workspaces/{n}/browser?host=`). Files, artifacts and their changes, terminals and step output already go by the peer's prefixed ids.
+- `MateSet.remote` on a peer's mate: `vscode://vscode-remote/ssh-remote+<address><root>`. The desktop app's Open in editor / Open folder use it, because the mate's folder isn't on the Mac.
+
+Not yet: workspace variables stay on the hub (their values never leave the ttyld that holds them); a mate moved to another workspace on a peer keeps the peer's numbering unless that workspace was placed there.
 
 ### API changes (ttyl-api)
 
@@ -83,7 +93,7 @@ Not yet: a peer's mates aren't remembered across a hub restart until the peer an
 - `GET /v1/hosts`, `POST /v1/hosts` (with a pairing code), `PATCH /v1/hosts/{id}` (name, mode, maximum mates) and `DELETE /v1/hosts/{id}`, on the hub.
 - `MateView.host: Option<String>`. `None` means this ttyld. On the hub, a peer's mate ids get a prefix, `{host}:{id}`, so ids from different hosts never clash. The prefix is opaque to clients.
 - `CreateMate.host: Option<String>`: a host id, or `"auto"`. Left out, the mate runs on the hub, as today.
-- `WorkspaceView.hosts`: the hosts where this workspace can run (see Workspaces).
+- `WorkspaceView.hosts`: the hosts where this workspace can run, `local` first (see Workspaces).
 - A new mate state, `unreachable`: the host is offline. It is shown apart from `error`, because the mate may still be working.
 
 ### Workspaces on other hosts

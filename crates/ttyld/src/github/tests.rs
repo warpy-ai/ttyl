@@ -103,6 +103,7 @@ fn github(
             api: base.into(),
             clone_base: root.join("remote").display().to_string(),
             clone_root: root.join("repos"),
+            checkouts_root: root.join("checkouts"),
         },
         Arc::new(MemoryStore::default()),
         tx,

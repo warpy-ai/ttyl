@@ -12,6 +12,7 @@ import { attentionOf } from '../lib/inbox.ts'
 import { statusLabel } from '../lib/status.ts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
+import { hostTag, useHosts } from '../lib/hosts.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import type { Target } from '../lib/routing.ts'
 import { label, useWorkspaceList, type DaemonState } from '../lib/store.ts'
@@ -141,6 +142,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   const [numMenu, setNumMenu] = useState<{ n: number; x: number; y: number } | null>(null)
   const list = useWorkspaceList(bridge)
   const routines = useRoutines(bridge)
+  const hosts = useHosts(bridge)
   // A new order while a tab is dragged, and after the drop until ttyld's
   // own order catches up.
   const [order, setOrder] = useState<number[] | null>(null)
@@ -368,7 +370,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
           setMenu({ c, n, x: Math.min(e.clientX, innerWidth - 240), y: r.bottom + 6 })
         }}
       >
-        <Tile mate={c} n={n} num shimmer={1.5} />
+        <Tile mate={c} n={n} num shimmer={1.5} host={hostTag(hosts, c)} />
       </button>
     )
   }
@@ -540,7 +542,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                 {w.mates.length > 0 && (
                   <span className="stack">
                     {w.mates.slice(0, STACK).map((c) => (
-                      <Tile key={c.id} mate={c} n={w.n} />
+                      <Tile key={c.id} mate={c} n={w.n} host={hostTag(hosts, c)} />
                     ))}
                   </span>
                 )}

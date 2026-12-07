@@ -12,7 +12,7 @@ public enum CellState: Equatable, Sendable {
         case .error: self = .error
         case .reply: self = status == .stalled ? .stalled : .reply
         case .working: self = status == .stalled ? .stalled : .working
-        case .settled, .later, .held: self = .idle
+        case .settled, .later, .held, .offline: self = .idle
         }
     }
 }

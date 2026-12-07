@@ -59,6 +59,9 @@ pub struct GithubConfig {
     /// `~/ttyl/repos`: where clones go when no folder is given and the
     /// owner picked none in Settings → General.
     pub clone_root: PathBuf,
+    /// `~/ttyl/checkouts`: where a peer clones a hub's workspace
+    /// repositories it has no checkout of (docs/HOSTS.md).
+    pub checkouts_root: PathBuf,
 }
 
 impl GithubConfig {
@@ -71,6 +74,7 @@ impl GithubConfig {
             api: "https://api.github.com".into(),
             clone_base: "https://github.com".into(),
             clone_root: home.join("ttyl/repos"),
+            checkouts_root: home.join("ttyl/checkouts"),
         }
     }
 }
@@ -625,6 +629,35 @@ impl Github {
         // ISO 8601 sorts as text.
         out.sort_by(|a, b| b.pushed_at.cmp(&a.pushed_at));
         Ok(out)
+    }
+
+    /// The folders ttyl clones into: `<clone_root>` and `<checkouts_root>`,
+    /// each holding `<owner>/<name>`.
+    pub fn clone_roots(&self) -> [&Path; 2] {
+        [&self.cfg.clone_root, &self.cfg.checkouts_root]
+    }
+
+    /// Clones `owner/name` for a hub's workspace, into
+    /// `~/ttyl/checkouts/<owner>/<name>` (docs/HOSTS.md), or finds the
+    /// checkout already there.
+    pub async fn checkout(&self, full_name: &str) -> Result<ClonedRepo> {
+        let root = self.cfg.checkouts_root.clone();
+        self.clone_repo(full_name, None, Some(&root)).await
+    }
+
+    /// Signs in as `login` with `token`, for tests.
+    #[cfg(test)]
+    pub(crate) fn sign_in_for_tests(&self, login: &str, token: &str) {
+        let saved = Saved {
+            access_token: token.into(),
+            refresh_token: None,
+            expires_at: None,
+            login: login.into(),
+            avatar_url: None,
+        };
+        self.store
+            .set(ACCOUNT, &serde_json::to_string(&saved).unwrap())
+            .unwrap();
     }
 
     /// Clones `owner/name` into `<into>/<name>`, else `<root>/<owner>/<name>`

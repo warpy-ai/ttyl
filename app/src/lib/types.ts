@@ -37,6 +37,10 @@ export interface MateView {
   permission_mode?: PermissionMode
   created_at: number
   status_since: number
+  /** The tool call its session runs, from its worker's beats (the first comes a minute in). Older ttyld builds leave it out. */
+  busy?: BusyView
+  /** Its last sign of life (Unix ms) as of this view; its running turn's own times may be newer. Older ttyld builds leave it out. */
+  last_activity_at?: number
   /** Your messages it hasn't started on yet, oldest first. Older ttyld builds leave it out. */
   queued?: QueuedMessage[]
   /** Slash commands its session can run, without the slash. */
@@ -76,6 +80,16 @@ export interface MateView {
   invited?: number[]
   /** What it covers, for the router: the owner's line, else a team mate's role blurb. */
   role?: string | null
+}
+
+/** The tool call a mate's session runs (`MateView.busy`). */
+export interface BusyView {
+  /** What it runs, as a tool step's line: `Bash cargo build`. */
+  tool: string
+  /** Unix ms: when the call started. */
+  since: number
+  /** The latest beat found its processes using CPU. */
+  active: boolean
 }
 
 export interface PrLink {
@@ -681,6 +695,8 @@ export type StreamEvent =
       /** The whole plan, when it changed. */
       plan?: PlanItem[]
       ended_at?: number | null
+      /** All the turn's marks, when one of them changed. */
+      marks?: TurnMarks
     }
   /** First frame on the stream: protocol, and where event numbering stands. */
   | { type: 'hello'; protocol: number; epoch: string; seq: number; caps: string[]; host: string }
@@ -688,6 +704,8 @@ export type StreamEvent =
   | { type: 'alert'; alert: AlertView }
   /** Phone access changed. */
   | { type: 'remote'; remote: RemoteView }
+  /** A hub's peers changed: added, removed, renamed, online or offline. The whole list. */
+  | { type: 'hosts'; hosts: PeerView[] }
   /** A session terminal opened, or its program exited (`exited` set). */
   | { type: 'term'; term: TermView }
   | { type: 'term_closed'; id: string; mate_id: string }
@@ -1207,6 +1225,20 @@ export interface TurnView {
   plan?: PlanItem[]
   /** Set once the turn ended. */
   ended_at?: number | null
+  /** Where its time went, between `started_at` and `ended_at`. Older ttyld builds leave it out. */
+  marks?: TurnMarks
+}
+
+/** When each step of a turn happened (Unix ms): sent → delivered → started → first output → reply → ended. */
+export interface TurnMarks {
+  /** You sent the message the turn answers. */
+  sent_at?: number
+  /** ttyld handed it to the mate's session. */
+  delivered_at?: number
+  /** The model's first output: a draft, a step or a plan. */
+  first_output_at?: number
+  /** ttyld stored the turn's reply (its latest, if it replied twice). */
+  replied_at?: number
 }
 
 /**
@@ -1259,6 +1291,66 @@ export interface PairingView {
   url: string
   /** The QR code as SVG, drawn by ttyld. */
   qr_svg: string
+}
+
+/** When a host takes work (docs/HOSTS.md, "Lending idle machines"). */
+export type HostMode = 'always' | 'when_idle' | 'manual'
+
+/** `GET /v1/host`: a ttyld as a host that can run mates. A field its OS can't tell is missing. */
+export interface HostView {
+  name: string
+  os: string
+  arch: string
+  version: string
+  cpu_cores: number
+  /** The 1, 5 and 15 minute load averages. */
+  load_avg?: [number, number, number]
+  mem_free?: number
+  mem_total?: number
+  on_battery?: boolean
+  idle_secs?: number
+  agents: { id: string; label: string; installed: boolean; signed_in?: boolean; limited_until?: number }[]
+  /** Mates open on it. */
+  mates: number
+  /** Of those, the ones in a turn now. */
+  mates_working: number
+  max_mates: number
+  mode: HostMode
+  /** Whether it takes new work now, by its mode. */
+  lending: boolean
+}
+
+/** A peer this hub paired with (`GET /v1/hosts`). */
+export interface PeerView {
+  /** The prefix of its mates' ids, `{id}:{mate}`, and `MateView.host`. Never changes. */
+  id: string
+  name: string
+  address: string
+  port: number
+  online: boolean
+  last_seen_at?: number
+  /** Why it's offline, in words for the owner. */
+  error?: string
+  mates: number
+  /** Messages waiting on the hub for it to come back. */
+  queued: number
+  status?: HostView
+  added_at: number
+}
+
+export interface PatchHost {
+  name?: string
+  mode?: HostMode
+  max_mates?: number
+}
+
+/** One line of `GET /v1/hosts/audit`, newest first. */
+export interface HostAuditEntry {
+  at: number
+  kind: 'host_added' | 'host_renamed' | 'host_settings' | 'host_removed' | 'host_mate_start' | (string & {})
+  host: string
+  mate_id?: string
+  detail?: string
 }
 
 /** A mate closed in the last 30 days (`GET /v1/closed`); it can be reopened. */

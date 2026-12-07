@@ -18,7 +18,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "TTYL_UPDATER_PUBLIC_KEY_UNSET",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDAwMDQxNEZCODhENzU0NkIKUldSclZOZUkreFFFQUszZzVReU9idVVoSmZ0S1g1QU9qVnB2ZXk5cEtPRUJzczRwSGhLUERudjgK",
       "endpoints": ["https://github.com/warpy-ai/ttyl/releases/latest/download/latest.json"]
     }
   },

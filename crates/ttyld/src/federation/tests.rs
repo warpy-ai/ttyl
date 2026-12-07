@@ -986,3 +986,324 @@ where
         other => panic!("no output: {other:?}"),
     }
 }
+
+// ---- workspaces on peers (docs/HOSTS.md, phase 5) -----------------------------
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+}
+
+/// Canonical path without Windows' `\\?\` verbatim prefix, which `git`
+/// rejects in local clone URLs and `git worktree add` targets.
+fn real(p: &Path) -> PathBuf {
+    let p = p.canonicalize().unwrap();
+    #[cfg(windows)]
+    if let Some(s) = p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        return PathBuf::from(s);
+    }
+    p
+}
+
+fn checkout(dir: &Path, origin: &str) -> PathBuf {
+    std::fs::create_dir_all(dir).unwrap();
+    git(dir, &["init", "-q"]);
+    git(dir, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    git(dir, &["remote", "add", "origin", origin]);
+    real(dir)
+}
+
+fn dirs(core: &Arc<Core>, n: u32, dirs: &[&Path], worktrees: bool) {
+    core.put_workspace(
+        n,
+        ttyl_api::api::PutWorkspace {
+            dirs: Some(dirs.iter().map(|d| d.display().to_string()).collect()),
+            worktrees: Some(worktrees),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn workspace_numbers_swap_and_links_open_over_ssh() {
+    let mut v = serde_json::json!({
+        "workspace": 2, "n": 2,
+        "mates": [{"id": "c_1", "workspace": 3}, {"id": "c_2", "workspace": 9}],
+        "session": {"workspace": "2"},
+    });
+    map_workspaces(&mut v, &|w| (w == 2).then_some(5).or((w == 3).then_some(6)));
+    assert_eq!(v["workspace"], 5);
+    assert_eq!(v["n"], 2, "only `workspace` keys");
+    assert_eq!(v["mates"][0]["workspace"], 6);
+    assert_eq!(v["mates"][1]["workspace"], 9, "unknown numbers stay");
+    assert_eq!(v["session"]["workspace"], "2");
+
+    assert_eq!(
+        remote_link("box.tail.ts.net", "/home/me/ttyl/mates/c_1"),
+        "vscode://vscode-remote/ssh-remote+box.tail.ts.net/home/me/ttyl/mates/c_1"
+    );
+    assert_eq!(
+        remote_link("box", "/home/me/My Code/#1"),
+        "vscode://vscode-remote/ssh-remote+box/home/me/My%20Code/%231"
+    );
+    assert_eq!(
+        remote_link("win", "C:\\Users\\me\\code"),
+        "vscode://vscode-remote/ssh-remote+win/C:/Users/me/code"
+    );
+    assert_eq!(
+        remote_link("win", r"\\?\C:\Users\me\code"),
+        "vscode://vscode-remote/ssh-remote+win/C:/Users/me/code"
+    );
+}
+
+#[test]
+fn host_query_allowlist_only_permits_explicit_routes() {
+    for (method, path) in [
+        (Method::POST, "/v1/previews"),
+        (Method::GET, "/v1/workspaces/1"),
+        (Method::GET, "/v1/workspaces/5/browser"),
+        (Method::GET, "/v1/workspaces/5/routes"),
+        (Method::GET, "/v1/workspaces/5/memory"),
+        (Method::GET, "/v1/workspaces/5/team"),
+    ] {
+        assert!(allows_host_query(&method, path), "{method} {path}");
+    }
+    for (method, path) in [
+        (Method::DELETE, "/v1/pair"),
+        (Method::POST, "/v1/pair"),
+        (Method::POST, "/v1/mates"),
+        (Method::GET, "/v1/mates"),
+        (Method::POST, "/v1/workspaces/place"),
+        (Method::GET, "/v1/workspaces/place"),
+        (Method::PUT, "/v1/workspaces/5"),
+        (Method::DELETE, "/v1/workspaces/5"),
+        (Method::GET, "/v1/hosts"),
+        (Method::DELETE, "/v1/hosts/linux-box"),
+        (Method::GET, "/v1/previews"),
+    ] {
+        assert!(!allows_host_query(&method, path), "{method} {path}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mate_on_a_peer_works_in_its_copy_of_the_hubs_workspace() {
+    let peer = Peer::start().await;
+    let hub = Hub::start().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = real(tmp.path());
+    // The same repository on both machines, at different paths and by
+    // different spellings of its remote.
+    let mine = checkout(&root.join("mac/app"), "git@github.com:acme/app.git");
+    let theirs = checkout(&root.join("box/app"), "https://github.com/acme/app");
+    dirs(&peer.core, 1, &[&theirs], false);
+    dirs(&hub.core, 5, &[&mine], true);
+    // And a plain folder, which only the Mac has.
+    let notes = root.join("mac/notes");
+    std::fs::create_dir_all(&notes).unwrap();
+    dirs(&hub.core, 6, &[&notes], false);
+
+    let hosts = |n: u32| hub.core.workspace(n).unwrap().hosts;
+    assert_eq!(hosts(5), [LOCAL_HOST], "no peers yet");
+    hub.add(&peer).await;
+    assert_eq!(hosts(5), [LOCAL_HOST, "linux-box"]);
+    assert_eq!(hosts(6), [LOCAL_HOST], "a plain folder stays on its host");
+    let listed: Vec<ttyl_api::api::WorkspaceView> = hub.client.get("/v1/workspaces").await.unwrap();
+    let five = listed.iter().find(|w| w.n == 5).unwrap();
+    assert_eq!(five.hosts, [LOCAL_HOST, "linux-box"]);
+
+    // Starting a mate there places the workspace on the peer first: the
+    // peer's checkout, the hub's worktree choice, a number of its own.
+    let made: MateView = hub
+        .client
+        .post(
+            "/v1/mates",
+            &CreateMate {
+                workspace: Some(5),
+                host: Some("linux-box".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(made.workspace, 5, "the hub's number");
+    let own = made.id.strip_prefix("linux-box:").unwrap().to_owned();
+    let there = peer.core.get(&own).unwrap();
+    assert_ne!(there.workspace, 5);
+    let ws = peer.core.workspace(there.workspace).unwrap();
+    let theirs_canon = theirs.canonicalize().unwrap();
+    assert_eq!(ws.dirs, [theirs_canon.display().to_string()]);
+    assert!(ws.worktrees);
+    // On the hub's list and stream, and when read, it's in workspace 5.
+    until("the peer's mate shows", || {
+        hub.hosts
+            .mates()
+            .iter()
+            .any(|m| m.id == made.id && m.workspace == 5)
+    })
+    .await;
+    let one: MateView = hub
+        .client
+        .get(&format!("/v1/mates/{}", made.id))
+        .await
+        .unwrap();
+    assert_eq!(one.workspace, 5);
+    // A second mate reuses the peer's workspace.
+    let second: MateView = hub
+        .client
+        .post(
+            "/v1/mates",
+            &CreateMate {
+                workspace: Some(5),
+                host: Some("linux-box".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let own2 = second.id.strip_prefix("linux-box:").unwrap();
+    assert_eq!(peer.core.get(own2).unwrap().workspace, there.workspace);
+    // The hub remembers the numbers across restarts.
+    let saved = std::fs::read_to_string(hub.dir.path().join("data").join(FILE)).unwrap();
+    assert!(saved.contains("\"workspaces\""), "{saved}");
+
+    // Its set: a worktree of the peer's checkout, and a link that opens it
+    // there over SSH.
+    let set: MateSet = hub
+        .client
+        .get(&format!("/v1/mates/{}/set", made.id))
+        .await
+        .unwrap();
+    assert_eq!(set.repos[0].source, theirs_canon.display().to_string());
+    assert_eq!(
+        set.remote.as_deref(),
+        Some(remote_link("127.0.0.1", &set.root).as_str())
+    );
+
+    // The plain folder's workspace can't go; `local` is the hub itself.
+    let err = hub
+        .client
+        .post::<MateView>(
+            "/v1/mates",
+            &CreateMate {
+                workspace: Some(6),
+                host: Some("linux-box".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("runs only on this machine"),
+        "{err}"
+    );
+    let here: MateView = hub
+        .client
+        .post(
+            "/v1/mates",
+            &CreateMate {
+                host: Some(LOCAL_HOST.into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(here.host, None);
+
+    // `?host=`: a workspace, read on the peer by the hub's number (as its
+    // browser is), an image there, and nowhere else.
+    let far: ttyl_api::api::WorkspaceView = hub
+        .client
+        .get("/v1/workspaces/5?host=linux-box")
+        .await
+        .unwrap();
+    assert_eq!(far.dirs, [theirs_canon.display().to_string()]);
+    for (path, want) in [
+        ("/v1/workspaces/6?host=linux-box", "no mates on Linux Box"),
+        ("/v1/workspaces/5?host=nowhere", "no host nowhere"),
+    ] {
+        let err = hub
+            .client
+            .get::<ttyl_api::api::WorkspaceView>(path)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains(want), "{path}: {err}");
+    }
+    let shot = theirs.join("shot.png");
+    std::fs::write(&shot, b"\x89PNG\r\n\x1a\n").unwrap();
+    let pv: ttyl_api::api::Preview = hub
+        .client
+        .post(
+            "/v1/previews?host=linux-box",
+            &ttyl_api::api::PreviewIn {
+                path: shot.display().to_string(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(pv.mime, "image/png");
+
+    // Non-allowlisted routes reject `?host=` without forwarding to the peer.
+    let err = hub
+        .client
+        .raw(Method::DELETE, "/v1/pair?host=linux-box", None::<&()>)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("doesn't take ?host="), "{err}");
+    assert_eq!(peer.remote.view().devices.len(), 1, "peer must stay paired");
+    let mates_before = peer.core.list().len();
+    let err = hub
+        .client
+        .post::<MateView>("/v1/mates?host=linux-box", &CreateMate::default())
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("doesn't take ?host="), "{err}");
+    assert_eq!(peer.core.list().len(), mates_before);
+    let err = hub
+        .client
+        .raw(
+            Method::POST,
+            "/v1/workspaces/place?host=linux-box",
+            Some(&serde_json::json!({
+                "key": "evil:1", "repos": [], "worktrees": false, "context": ""
+            })),
+        )
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("doesn't take ?host="), "{err}");
+
+    // A file the mate sent, and an artifact's changes: by their ids.
+    let fid = peer.core.seed_file(&own, "shot.png", &shot);
+    let bytes = hub
+        .client
+        .raw(
+            Method::GET,
+            &format!("/v1/files/linux-box:{fid}"),
+            None::<&()>,
+        )
+        .await
+        .unwrap();
+    assert_eq!(&bytes[..], b"\x89PNG\r\n\x1a\n");
+    let page = theirs.join("plan.md");
+    let (aid, _) = peer
+        .core
+        .publish_artifact(&own, &page, b"one\n", None)
+        .unwrap();
+    peer.core
+        .publish_artifact(&own, &page, b"two\n", None)
+        .unwrap();
+    let changes: ttyl_api::api::ArtifactChanges = hub
+        .client
+        .get(&format!(
+            "/v1/artifacts/linux-box:{aid}/changes?from=1&to=2"
+        ))
+        .await
+        .unwrap();
+    assert!(changes.diff.contains("-one") && changes.diff.contains("+two"));
+}

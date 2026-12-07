@@ -7,9 +7,14 @@ description: Todo parça aberto é uma sessão na janela, com a conversa, os ter
 
 Cada parça aberto é uma sessão na [janela](/docs/desktop/), um painel sólido lado a lado com os outros.
 
-- **Cabeçalho**: o símbolo e o agente do parça, `#3 research`, o status em palavras (`rodando · lendo 4 arquivos`), fichas de pull request, depois a fileira de abas, e abrir no editor, parar, minimizar, foco, expandir e esconder. O cabeçalho é a alça pra arrastar.
+- **Cabeçalho**: o símbolo e o agente do parça, `#3 research`, o status em palavras, fichas de pull request, depois a fileira de abas, e abrir no editor, parar, minimizar, foco, expandir e esconder. O cabeçalho é a alça pra arrastar.
+- **Status**: enquanto o parça trabalha, o cabeçalho diz o que está acontecendo agora, igual pra parças Claude, Codex e ACP:
+  - a ferramenta que ele roda e há quanto tempo, e depois de um minuto se os processos dela estão trabalhando ou parados (`cargo test · 6m · parado`);
+  - `Esperando o modelo · 14s` quando o modelo fica alguns segundos em silêncio;
+  - `Finalizando` quando a resposta já chegou mas o turno não terminou;
+  - fora isso, uma palavra pro que ele faz (`Pesquisando · 42s`).
 - **Mensagens**: as suas alinhadas à direita num balão; as do parça como texto com Markdown, pra respostas longas lerem como notas. As respostas chegam palavra por palavra. Blocos de código vêm destacados, com um botão de copiar.
-- **Linha de status**: enquanto o parça trabalha, um status animado no pé da conversa ("Analisando · lendo o código da organização · 42s"). Uma resposta que levou mais de cinco segundos ganha um discreto `Trabalhou por 1m 04s`.
+- **Passos**: enquanto o parça trabalha, os passos dele se dobram sob a conversa, e o passo em andamento conta o tempo (`cargo test · 6m 12s`). Uma resposta que levou mais de cinco segundos ganha um discreto `Trabalhou por 1m 04s`. Abra pra ver os passos e pra onde foi o tempo: `Esperou 2s · primeira saída em 14s · respondeu em 6s · terminou 3s depois`. Sem passos, passe o ponteiro por cima.
 - **Trilho**: a partir de três mensagens, um tracinho por mensagem desce pela borda direita no lugar da barra de rolagem. Os tracinhos crescem quando o ponteiro chega perto; clique num pra pular pra aquela mensagem.
 - **Rodapé**: cartões de aprovação e de pergunta, e fichas de [ajudantes e subagentes](/docs/helpers/).
 

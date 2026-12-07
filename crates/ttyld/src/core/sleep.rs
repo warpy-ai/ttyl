@@ -123,6 +123,9 @@ impl Core {
             return;
         };
         l.asleep = Some(now);
+        // Its turn is over with its session: the worker's own word for it
+        // would come on a channel that is gone by then.
+        self.end_turn(l, id, now);
         // Dropping the channel first means its close isn't taken for a
         // crash.
         l.channel = None;

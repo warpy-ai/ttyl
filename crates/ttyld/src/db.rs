@@ -580,6 +580,9 @@ const MIGRATIONS: &[&str] = &[
     // A routine's name in Settings → Routines; NULL shows its prompt's
     // first line.
     "ALTER TABLE routines ADD COLUMN title TEXT",
+    // On a peer, the hub's workspace this one stands for, `{hub}:{n}`
+    // (core/placed.rs); NULL for the owner's own.
+    "ALTER TABLE workspaces ADD COLUMN placed_for TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

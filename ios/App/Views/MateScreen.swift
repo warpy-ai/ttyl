@@ -158,6 +158,7 @@ struct MateScreen: View {
         case .error: parts.append(m.statusNote ?? t("error"))
         case .stalled: parts.append(t("stalled"))
         case .waiting: parts.append(t("waiting"))
+        case .unreachable: parts.append(MateLook.offline(m))
         }
         return parts.joined(separator: " · ")
     }

@@ -37,6 +37,11 @@ export interface Route {
   prefixLength: number
   /** Set when the line starts a mode: nothing is sent to a mate. */
   mode?: Mode
+  /**
+   * `@linux-box`: a peer's id (docs/HOSTS.md, "Host picker"). The new mate
+   * the line starts, named or not, runs there.
+   */
+  host?: string
 }
 
 export interface RouteOptions {
@@ -47,6 +52,8 @@ export interface RouteOptions {
   /** The workspace you are in: a name two workspaces share (each team's
    *  `pm`) means the mate here. */
   active?: number
+  /** The hub's peers, so `@linux-box` starts a new mate there. */
+  hosts?: { id: string; name: string }[]
 }
 
 /** The word that names a workspace in a mention: `@workspace:2`. */
@@ -115,11 +122,12 @@ function dedupe(targets: Target[]): Target[] {
 }
 
 /** `@2 @research @all @pam:2 @workspace:2` at the start of the message. */
-function mentions(input: string, open: MateView[], workspaces: RouteOptions['workspaces'], active?: number): Route | null {
+function mentions(input: string, open: MateView[], workspaces: RouteOptions['workspaces'], active?: number, hosts: RouteOptions['hosts'] = []): Route | null {
   const re = /^@([A-Za-z0-9-]+)(?::([1-9]\d*))?(?![\w:])\s*/
   const wsRe = /^@workspace:([A-Za-z0-9][A-Za-z0-9-]*)(?![\w:])\s*/i
   let rest = input.replace(/^\s+/, '')
   const targets: Target[] = []
+  let host: string | undefined
   let m: RegExpExecArray | null
   for (;;) {
     const w = wsRe.exec(rest)
@@ -144,19 +152,24 @@ function mentions(input: string, open: MateView[], workspaces: RouteOptions['wor
       // only one mate has reaches it wherever it is.
       const ws = m[2] ? Number(m[2]) : undefined
       const c = byName(open, word, ws ?? active)
+      const peer = c || ws ? undefined : hosts.find((h) => h.id === word.toLowerCase() || h.name.toLowerCase() === word.toLowerCase())
       if (c) targets.push({ kind: 'mate', id: c.id })
+      else if (peer) host = peer.id
       else if (NAME.test(word)) targets.push(ws ? { kind: 'new', name: word.toLowerCase(), workspace: ws } : { kind: 'new', name: word.toLowerCase() })
     }
   }
-  if (!targets.length) return null
+  if (!targets.length && !host) return null
+  // `@linux-box` alone: a new unnamed mate on that host.
+  if (host && !targets.length) targets.push({ kind: 'new', name: '' })
   // `@all` with nobody open means "no target": a new unnamed mate. An empty
   // `@workspace:N` keeps its new mate, so it starts in workspace N.
-  const cleaned = targets.filter((t) => !(t.kind === 'new' && t.name === '' && !t.workspace))
+  const cleaned = targets.filter((t) => !(t.kind === 'new' && t.name === '' && !t.workspace && !host))
   return {
     targets: dedupe(cleaned),
     text: rest,
     source: cleaned.length ? 'mention' : 'none',
     prefixLength: input.length - rest.length,
+    ...(host ? { host } : {}),
   }
 }
 
@@ -246,7 +259,7 @@ export function route(
   if (literal === null) {
     const call = /^\s*@(call|unhinged)\s*$/i.exec(input)
     if (call) return { targets: [], text: '', source: 'none', prefixLength: input.length, mode: call[1]!.toLowerCase() as CallMode }
-    const m = mentions(input, open, opts.workspaces, opts.active)
+    const m = mentions(input, open, opts.workspaces, opts.active, opts.hosts)
     if (m) return m
     const l = leadingNames(input, open, !!opts.voice, opts.active)
     if (l) return l

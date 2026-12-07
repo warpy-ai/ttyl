@@ -15,6 +15,8 @@ export type Prompt =
   | { kind: 'pickup'; session: SessionView | null }
   /** Mod+0: the stack. */
   | { kind: 'inbox' }
+  /** `/hosts`: the fleet, grouped by machine (docs/HOSTS.md, "Hosts panel"). */
+  | { kind: 'hosts' }
   /** The @ or / menu over what is typed in the field. */
   | { kind: 'options'; text: string }
 

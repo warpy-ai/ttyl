@@ -1220,6 +1220,7 @@ async fn github_connects_through_the_ttyl_github_app() {
             api: base.clone(),
             clone_base: base.clone(),
             clone_root: s.data.join("repos"),
+            checkouts_root: s.data.join("checkouts"),
         },
         Arc::new(MemoryStore::default()),
         s.integ.events.clone(),

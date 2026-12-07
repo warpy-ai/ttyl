@@ -313,6 +313,12 @@ pub(crate) fn resolve(
 /// `#12` can open in the side panel. A worktree's `.git` file is followed
 /// to the main checkout's config.
 pub(crate) fn github_slug(repo: &Path) -> Option<String> {
+    remote_slug(&git_config(repo)?)
+}
+
+/// The git config of a checkout or worktree (a worktree's `.git` file is
+/// followed to the main checkout's).
+fn git_config(repo: &Path) -> Option<String> {
     let dot = repo.join(".git");
     let git_dir = if dot.is_dir() {
         dot
@@ -336,8 +342,81 @@ pub(crate) fn github_slug(repo: &Path) -> Option<String> {
             Err(_) => dir,
         }
     };
-    let config = std::fs::read_to_string(git_dir.join("config")).ok()?;
-    remote_slug(&config)
+    std::fs::read_to_string(git_dir.join("config")).ok()
+}
+
+/// The URL of a checkout's `origin` remote, as its config has it.
+pub(crate) fn origin_url(repo: &Path) -> Option<String> {
+    let config = git_config(repo)?;
+    let mut in_origin = false;
+    for line in config.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_origin = line == "[remote \"origin\"]";
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=').filter(|_| in_origin) else {
+            continue;
+        };
+        if k.trim().eq_ignore_ascii_case("url") {
+            let url = v.trim().trim_matches('"');
+            return (!url.is_empty()).then(|| url.to_owned());
+        }
+    }
+    None
+}
+
+/// The same repository in any of a remote URL's spellings, as
+/// `host/owner/name`, lowercase (docs/HOSTS.md: a peer finds a workspace's
+/// repositories by `origin`): `https://github.com/O/r.git`,
+/// `git@github.com:o/r` and `ssh://git@github.com:22/o/r` are all
+/// `github.com/o/r`. `None` for a remote on a disk, which no other host
+/// can reach.
+pub(crate) fn repo_key(url: &str) -> Option<String> {
+    let url = url.trim().trim_matches('"');
+    let (host, path) = match url.split_once("://") {
+        Some((scheme, rest)) => {
+            if scheme.eq_ignore_ascii_case("file") {
+                return None;
+            }
+            rest.split_once('/')?
+        }
+        // scp-like: `[user@]host:path`, never a Windows drive or a path.
+        None => {
+            let (host, path) = url.split_once(':')?;
+            if host.contains('/') || host.len() < 2 {
+                return None;
+            }
+            (host, path)
+        }
+    };
+    let host = host.rsplit('@').next()?;
+    let host = match host.rsplit_once(':') {
+        Some((h, port)) if port.chars().all(|c| c.is_ascii_digit()) => h,
+        _ => host,
+    };
+    let path = path.trim_matches('/').to_lowercase();
+    let path = path.strip_suffix(".git").unwrap_or(&path);
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    if host.is_empty() || parts.len() < 2 || parts.iter().any(|p| *p == "." || *p == "..") {
+        return None;
+    }
+    Some(format!("{}/{}", host.to_lowercase(), parts.join("/")))
+}
+
+/// Drops any `userinfo@` from a URL with a scheme (`https://token@host/...`,
+/// `ssh://user:pass@host/...`), so embedded credentials never leave this host
+/// or appear in peer error messages.
+pub(crate) fn strip_credentials(url: &str) -> String {
+    let url = url.trim().trim_matches('"');
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_owned();
+    };
+    let (authority, tail) = match rest.find(['/', '?', '#']) {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, ""),
+    };
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    format!("{scheme}://{host}{tail}")
 }
 
 /// The GitHub `owner/name` in a git config's remotes.
@@ -558,6 +637,96 @@ mod tests {
         assert_eq!(
             remote_slug("[remote \"origin\"]\n url = /srv/r.git\n"),
             None
+        );
+    }
+
+    #[test]
+    fn repo_keys_match_every_spelling_of_a_remote() {
+        let want = Some("github.com/warpy-ai/ttyl");
+        for url in [
+            "https://github.com/warpy-ai/ttyl.git",
+            "https://github.com/Warpy-AI/ttyl.GIT",
+            "https://github.com/Warpy-AI/ttyl",
+            "https://github.com/warpy-ai/ttyl/",
+            "git@github.com:warpy-ai/ttyl.git",
+            "git@github.com:warpy-ai/ttyl.Git",
+            "ssh://git@github.com/warpy-ai/ttyl.git",
+            "ssh://git@github.com:22/warpy-ai/ttyl",
+            "https://x-access-token:abc@github.com/warpy-ai/ttyl.git",
+            "\"git@github.com:warpy-ai/ttyl\"",
+        ] {
+            assert_eq!(repo_key(url).as_deref(), want, "{url}");
+        }
+        // Other forges keep their host and any group depth.
+        assert_eq!(
+            repo_key("git@gitlab.com:group/sub/app.git").as_deref(),
+            Some("gitlab.com/group/sub/app")
+        );
+        assert_ne!(
+            repo_key("https://gitlab.com/warpy-ai/ttyl"),
+            repo_key("https://github.com/warpy-ai/ttyl")
+        );
+        // Nothing another machine could reach.
+        for url in [
+            "/srv/git/app.git",
+            "./app",
+            "../app.git",
+            "file:///srv/git/app.git",
+            "C:\\code\\app",
+            "https://github.com/o",
+            "https://github.com/o/../r",
+            "",
+        ] {
+            assert_eq!(repo_key(url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn strip_credentials_drops_userinfo_from_scheme_urls() {
+        for (raw, want) in [
+            (
+                "https://x-access-token:ghs_secret@github.com/acme/app.git",
+                "https://github.com/acme/app.git",
+            ),
+            (
+                "https://ghp_secret@github.com/acme/app.git",
+                "https://github.com/acme/app.git",
+            ),
+            (
+                "https://user:p@ss@gitlab.com/group/app.git",
+                "https://gitlab.com/group/app.git",
+            ),
+            (
+                "ssh://git@github.com:22/acme/app.git",
+                "ssh://github.com:22/acme/app.git",
+            ),
+            (
+                "https://github.com/acme/app.git",
+                "https://github.com/acme/app.git",
+            ),
+            ("git@github.com:acme/app.git", "git@github.com:acme/app.git"),
+        ] {
+            assert_eq!(strip_credentials(raw), want, "{raw}");
+        }
+    }
+
+    #[test]
+    fn origin_url_reads_origin_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let main = repo(&tmp.path().join("main"));
+        assert_eq!(origin_url(&main), None);
+        git(
+            &main,
+            &["remote", "add", "upstream", "git@github.com:up/r.git"],
+        );
+        assert_eq!(origin_url(&main), None, "only origin counts");
+        git(
+            &main,
+            &["remote", "add", "origin", "git@github.com:me/r.git"],
+        );
+        assert_eq!(
+            origin_url(&main).as_deref(),
+            Some("git@github.com:me/r.git")
         );
     }
 

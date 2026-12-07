@@ -537,6 +537,7 @@ struct QueueRow: View {
         case .idle:
             switch bubble {
             case .held: return t("Waiting for the usage limit")
+            case .offline: return MateLook.offline(mate)
             case .later: return mate.lastReply ?? mate.statusNote ?? t("Later")
             default: return mate.lastReply ?? mate.statusNote ?? t("Nothing needs you")
             }
@@ -561,6 +562,7 @@ struct QueueRow: View {
             return at.map { Theme.clock($0) } ?? Theme.ago(mate.statusSince)
         case .later: return mate.laterUntil.map { Theme.clock($0) } ?? Theme.ago(mate.statusSince)
         case .settled: return Theme.ago(mate.settledSince ?? mate.statusSince)
+        case .offline: return Theme.ago(mate.statusSince)
         case .ask, .error, .reply, .working: return Theme.ago(mate.statusSince)
         }
     }

@@ -286,6 +286,8 @@ pub struct Core {
     router_deadline_ms: std::sync::atomic::AtomicU64,
     /// Held by the import that is running (core/import.rs): one at a time.
     importing: tokio::sync::Mutex<()>,
+    /// Held while placing a hub workspace (core/placed.rs): one at a time.
+    placing: tokio::sync::Mutex<()>,
     /// The ACP agents' lists that scans share while they come in
     /// (core/scan.rs).
     scan_round: Mutex<Option<scan::Round>>,
@@ -423,6 +425,7 @@ impl Core {
             quick_slots: tokio::sync::Semaphore::new(quick::SLOTS),
             router_deadline_ms: router::deadline_from_env().into(),
             importing: tokio::sync::Mutex::new(()),
+            placing: tokio::sync::Mutex::new(()),
             scan_round: Mutex::new(None),
             browsers,
             idempotency: Mutex::new(Idempotency::default()),
@@ -437,6 +440,15 @@ impl Core {
                 }
             }));
         core.load_later();
+        // Every mate starts from its real status: the watchdog never
+        // refreshes one asleep from here, so its placeholder would stay.
+        {
+            let mut inner = core.lock();
+            let ids: Vec<String> = inner.live.keys().cloned().collect();
+            for id in ids {
+                core.refresh(&mut inner, &id, false);
+            }
+        }
         core.load_locale();
         core.ensure_default_profile()?;
         Ok(core)
@@ -589,6 +601,12 @@ impl Core {
             permission_mode: l.rec.permission_mode,
             created_at: l.rec.created_at,
             status_since: l.status_since,
+            busy: l
+                .busy
+                .as_ref()
+                .filter(|b| now_ms() - b.heard_at <= status::BUSY_FRESH_MS)
+                .map(busy_view),
+            last_activity_at: l.last_activity_at,
             queued: Self::queued_of(inner, l),
             commands: l.commands.clone(),
             parent: l.rec.parent.clone(),
@@ -678,6 +696,52 @@ impl Core {
     /// The hub's peers (docs/HOSTS.md), once set up.
     pub fn hosts(&self) -> Option<&Arc<crate::federation::Hosts>> {
         self.hosts.get()
+    }
+
+    /// Records a change to the hub's hosts for Settings › Hosts. `kind` is
+    /// one of `HostAuditEntry::kind`'s; host and detail go in `detail`.
+    pub fn host_audit(&self, kind: &str, host: &str, mate_id: Option<&str>, detail: &str) {
+        let inner = self.lock();
+        let detail = serde_json::json!({ "host": host, "detail": detail }).to_string();
+        Self::audit(&inner, kind, mate_id, &detail);
+    }
+
+    /// The hosts audit, newest first (`GET /v1/hosts/audit`).
+    pub fn host_audit_log(&self, limit: u32) -> Vec<ttyl_api::api::HostAuditEntry> {
+        let inner = self.lock();
+        let Ok(mut q) = inner.db.prepare(
+            "SELECT at, kind, mate_id, detail FROM audit_log WHERE kind LIKE 'host\\_%' ESCAPE '\\'
+             ORDER BY id DESC LIMIT ?1",
+        ) else {
+            return vec![];
+        };
+        let rows = q.query_map(params![limit], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        });
+        let Ok(rows) = rows else { return vec![] };
+        rows.flatten()
+            .map(|(at, kind, mate_id, raw)| {
+                let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+                let field = |k: &str| {
+                    v.get(k)
+                        .and_then(|x| x.as_str())
+                        .unwrap_or_default()
+                        .to_string()
+                };
+                ttyl_api::api::HostAuditEntry {
+                    at,
+                    kind,
+                    host: field("host"),
+                    mate_id,
+                    detail: field("detail"),
+                }
+            })
+            .collect()
     }
 
     /// Open mates here and on every peer (`GET /v1/mates`).
@@ -1416,29 +1480,40 @@ impl Core {
     /// (core/wrap_up.rs), then its worker stops. Its sessions are kept,
     /// archived, and it can be reopened for 30 days.
     pub fn archive(&self, id: &str) -> Result<()> {
+        self.begin_archive(&mut self.lock(), id)?;
+        self.finish_archive(id)
+    }
+
+    /// The part of [`Self::archive`] under the lock: the mate leaves the
+    /// roster. A caller that decides under the same lock whether to archive
+    /// calls this, then [`Self::finish_archive`] once it lets go.
+    fn begin_archive(&self, inner: &mut Inner, id: &str) -> Result<()> {
+        open_live(inner, id)?;
+        let now = now_ms();
+        inner.db.execute(
+            "UPDATE mates SET closed_at = ?2 WHERE id = ?1",
+            params![id, now],
+        )?;
+        inner.db.execute(
+            "UPDATE sessions SET state = ?2 WHERE mate_id = ?1",
+            params![id, SessionState::Archived.as_str()],
+        )?;
+        self.publish_session(inner, id)?;
+        inner.db.execute(
+            "UPDATE approvals SET resolved_at = ?2, behavior = 'deny'
+             WHERE mate_id = ?1 AND resolved_at IS NULL",
+            params![id, now],
+        )?;
+        Self::audit(inner, "mate_archive", Some(id), "");
+        Self::drop_invites(inner, id)?;
+        inner.live.get_mut(id).unwrap().closing = true;
+        Ok(())
+    }
+
+    /// The rest of [`Self::archive`]: its terminals close, its helpers go
+    /// with it, and its session wraps up.
+    fn finish_archive(&self, id: &str) -> Result<()> {
         self.terms.close_mate(id, &self.events);
-        {
-            let mut inner = self.lock();
-            open_live(&inner, id)?;
-            let now = now_ms();
-            inner.db.execute(
-                "UPDATE mates SET closed_at = ?2 WHERE id = ?1",
-                params![id, now],
-            )?;
-            inner.db.execute(
-                "UPDATE sessions SET state = ?2 WHERE mate_id = ?1",
-                params![id, SessionState::Archived.as_str()],
-            )?;
-            self.publish_session(&inner, id)?;
-            inner.db.execute(
-                "UPDATE approvals SET resolved_at = ?2, behavior = 'deny'
-                 WHERE mate_id = ?1 AND resolved_at IS NULL",
-                params![id, now],
-            )?;
-            Self::audit(&inner, "mate_archive", Some(id), "");
-            Self::drop_invites(&mut inner, id)?;
-            inner.live.get_mut(id).unwrap().closing = true;
-        }
         self.emit(StreamEvent::MateClosed { id: id.into() });
         // Its helpers go with it.
         let helpers = Self::helpers_of(&self.lock(), id);
@@ -1595,6 +1670,9 @@ impl Core {
             let spec = self.prepare_launch(&inner, &rec)?;
             let now = now_ms();
             let l = inner.live.get_mut(id).unwrap();
+            // The worker's own word for its turn would come on the channel
+            // dropped here.
+            self.end_turn(l, id, now);
             let channel = l.channel.take();
             *l = Live::new(rec, now);
             l.starting = true;
@@ -2200,6 +2278,29 @@ impl Core {
 
     // ---- files ----------------------------------------------------------
 
+    /// A file `mate_id` sent, as `send_file` keeps it, for tests.
+    #[cfg(test)]
+    pub(crate) fn seed_file(&self, mate_id: &str, name: &str, path: &Path) -> String {
+        let id = crate::util::new_id("f");
+        let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0) as i64;
+        self.lock()
+            .db
+            .execute(
+                "INSERT INTO files (id, mate_id, name, size, path, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    id,
+                    mate_id,
+                    name,
+                    size,
+                    path.display().to_string(),
+                    now_ms()
+                ],
+            )
+            .unwrap();
+        id
+    }
+
     pub fn file(&self, file_id: &str) -> Result<(String, PathBuf)> {
         let inner = self.lock();
         inner
@@ -2435,6 +2536,9 @@ impl Core {
         // The worker says again what still runs once it is back
         // (core/background.rs); a new one has nothing running.
         l.background.clear();
+        // Its worker's tool call went with it; a beat after a reconnect
+        // brings it back. Clients show it, so its end goes out.
+        let had_busy = l.busy.take().is_some();
         self.end_turn(l, mate_id, now_ms());
         self.subagents_lost(&mut inner, mate_id);
         // Undelivered-but-sent messages go out again on reconnect; a
@@ -2444,7 +2548,7 @@ impl Core {
              WHERE mate_id = ?1 AND role = 'user' AND answered_at IS NULL AND kind != 'wrap_up'",
             [mate_id],
         );
-        self.refresh(&mut inner, mate_id, false);
+        self.refresh(&mut inner, mate_id, had_busy);
         drop(inner);
         self.publish_artifact_folder(mate_id);
         self.settle_wrap_up(mate_id, now_ms());
@@ -2632,6 +2736,7 @@ impl Core {
                 l.last_activity_at = now;
                 l.nudged_at = None;
             }
+            let shown = l.busy.as_ref().map(busy_view);
             l.busy = tool.map(|tool| {
                 let since = since.unwrap_or(now);
                 let before = l.busy.take().filter(|b| b.since == since && b.tool == tool);
@@ -2649,7 +2754,9 @@ impl Core {
             if working {
                 l.nudged_at = None;
             }
-            self.refresh(&mut inner, mate_id, false);
+            // Clients show the tool, so a change to it goes out.
+            let changed = l.busy.as_ref().map(busy_view) != shown;
+            self.refresh(&mut inner, mate_id, changed);
             return Some(DaemonFrame::Ack {
                 req,
                 ok: true,
@@ -3223,6 +3330,7 @@ impl Core {
         let now = now_ms();
         let answered =
             mark_answered(inner, mate_id, msg_id.as_deref(), now).map_err(|e| e.to_string())?;
+        self.turn_replied(inner, mate_id, answered.as_deref(), now);
         let l = inner.live.get_mut(mate_id).unwrap();
         if matches!(l.reported, Some((ChannelState::Working, _))) {
             l.reported = Some((ChannelState::Done, now));
@@ -3581,6 +3689,8 @@ impl Core {
         self.reassign_due();
         self.switch_due(None);
         self.wake_due();
+        // Before sleeping: a finished helper closes rather than sleeps.
+        self.close_finished_helpers(now);
         self.hibernate_idle(now);
         self.settle_long_idle(now);
         self.snapshot_profiles_if_due(now);
@@ -3608,7 +3718,14 @@ impl Core {
         let mut recover = Vec::new();
         let mut inner = self.lock();
         for id in &ids {
-            self.refresh(&mut inner, id, false);
+            // A tool call no beat kept fresh is off the view, which clients
+            // hear even when the mate's own note holds its status.
+            let stale = inner.live.get_mut(id).is_some_and(|l| {
+                l.busy
+                    .take_if(|b| now - b.heard_at > status::BUSY_FRESH_MS)
+                    .is_some()
+            });
+            self.refresh(&mut inner, id, stale);
             let Some(l) = inner.live.get_mut(id) else {
                 continue;
             };
@@ -3658,6 +3775,7 @@ impl Core {
         let l = inner.live.get_mut(id).unwrap();
         l.started_at -= by_ms;
         l.last_activity_at -= by_ms;
+        l.status_since -= by_ms;
         if let Some(n) = l.nudged_at.as_mut() {
             *n -= by_ms;
         }
@@ -4070,6 +4188,15 @@ fn mark_told(db: &Connection, withdrawn: &[(String, String)], now: i64) -> rusql
         )?;
     }
     Ok(())
+}
+
+/// The tool call a mate runs, as clients see it.
+fn busy_view(b: &status::Busy) -> ttyl_api::api::BusyView {
+    ttyl_api::api::BusyView {
+        tool: b.tool.clone(),
+        since: b.since,
+        active: b.worked_at == Some(b.heard_at),
+    }
 }
 
 /// Marks owner messages answered: the given one and everything before it,
@@ -4628,6 +4755,7 @@ mod host;
 mod import;
 mod locale;
 mod memory;
+mod placed;
 mod plugins;
 mod pr_sets;
 mod profiles;

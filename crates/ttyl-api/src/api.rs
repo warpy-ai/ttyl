@@ -64,6 +64,16 @@ pub struct MateView {
     pub created_at: i64,
     /// Unix milliseconds of the last status change.
     pub status_since: i64,
+    /// The tool call its session is running, from its worker's beats: the
+    /// first comes a minute into the call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub busy: Option<BusyView>,
+    /// Unix milliseconds of its last sign of life (a frame from its session,
+    /// a delivery, a tool ending) as of this view. A view goes out when
+    /// something on it changes, not on every frame, so its running turn's
+    /// own times may be newer.
+    #[serde(default)]
+    pub last_activity_at: i64,
     /// The owner's messages waiting behind the running turn (or for the
     /// session to connect), oldest first. Each can be sent now, edited or
     /// removed.
@@ -121,6 +131,17 @@ pub struct MateView {
     /// host as a prefix, `{host}:{id}`, which clients treat as opaque.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+}
+
+/// The tool call a mate's session is running ([`MateView::busy`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BusyView {
+    /// What it runs, as the box shows a tool step (`Bash cargo build`).
+    pub tool: String,
+    /// Unix milliseconds: when the call started.
+    pub since: i64,
+    /// The latest beat found its processes using CPU.
+    pub active: bool,
 }
 
 /// A pull request a mate opened or linked (docs/SPEC.md, "Pull requests").
@@ -374,7 +395,8 @@ pub struct CreateMate {
     #[serde(default)]
     pub model: Option<String>,
     /// The host it runs on: a peer's id from `GET /v1/hosts`. Left out,
-    /// it runs here. (`auto` comes with placement, docs/HOSTS.md.)
+    /// or [`LOCAL_HOST`], it runs here. On a peer, its workspace is the
+    /// peer's own copy of the hub's (`POST /v1/workspaces/place`). (`auto` comes with placement, docs/HOSTS.md.)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
 }
@@ -2277,7 +2299,8 @@ pub enum StreamEvent {
     /// A mate's turn moved on: `entries` are its new steps, `updates` what
     /// changed about earlier ones, `draft` the text being written now
     /// (absent when it didn't change, null when it cleared), `plan` the
-    /// whole plan when it changed, `ended_at` set when the turn ended.
+    /// whole plan when it changed, `marks` all of them when one changed,
+    /// `ended_at` set when the turn ended.
     Turn {
         mate_id: String,
         turn: String,
@@ -2296,6 +2319,8 @@ pub enum StreamEvent {
         plan: Option<Vec<PlanItem>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ended_at: Option<i64>,
+        #[serde(default, skip_serializing_if = "TurnMarks::is_empty")]
+        marks: TurnMarks,
     },
     /// The first frame on `/v1/stream`: which protocol this ttyld speaks
     /// and where its event numbering stands. Clients that resume pass
@@ -2697,6 +2722,25 @@ pub struct PatchHostSettings {
     pub mode: Option<HostMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_mates: Option<u32>,
+}
+
+/// One line of the hub's hosts audit (`GET /v1/hosts/audit`, newest
+/// first): a host added, renamed, set or removed, or a mate started on it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HostAuditEntry {
+    /// Unix ms.
+    pub at: i64,
+    /// `host_added`, `host_renamed`, `host_settings`, `host_removed` or
+    /// `host_mate_start`.
+    pub kind: String,
+    /// The peer's id.
+    pub host: String,
+    /// The mate it started, as the hub names it (`{host}:{id}`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mate_id: Option<String>,
+    /// A few words: the new name, the mode and maximum, the mate's name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
 }
 
 /// When a host takes work (docs/HOSTS.md, "Lending idle machines").
@@ -3147,6 +3191,34 @@ pub struct TurnView {
     pub plan: Vec<PlanItem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<i64>,
+    /// Where the turn's time went, between `started_at` and `ended_at`.
+    #[serde(default, skip_serializing_if = "TurnMarks::is_empty")]
+    pub marks: TurnMarks,
+}
+
+/// When each step of a turn happened, Unix milliseconds, as ttyld saw it:
+/// sent → delivered → `started_at` → first output → reply → `ended_at`.
+/// A mark ttyld has no fact for stays absent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnMarks {
+    /// The owner sent the message the turn answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_at: Option<i64>,
+    /// ttyld handed that message to the mate's session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivered_at: Option<i64>,
+    /// The model's first output: a draft, a step or a plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_output_at: Option<i64>,
+    /// ttyld stored the turn's reply; the latest one, if it replied twice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replied_at: Option<i64>,
+}
+
+impl TurnMarks {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// One item of an agent's plan: a Claude todo, a Codex plan step, an ACP
@@ -3733,6 +3805,46 @@ pub struct WorkspaceView {
     /// by number, so a new workspace lands at the end.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pos: Option<u32>,
+    /// The hosts its mates can run on (docs/HOSTS.md, "Workspaces on other
+    /// hosts"): [`LOCAL_HOST`] for this ttyld, then each peer's id when
+    /// every repository in it has an `origin` a peer can find or clone. A
+    /// plain folder, or a checkout with no remote, keeps it here.
+    #[serde(default)]
+    pub hosts: Vec<String>,
+}
+
+/// This ttyld in `WorkspaceView.hosts` and `CreateMate.host`. No peer gets
+/// this id.
+pub const LOCAL_HOST: &str = "local";
+
+/// `POST /v1/workspaces/place`, from a hub to a peer: make or update the
+/// peer's own workspace for one of the hub's, before a mate starts in it
+/// (docs/HOSTS.md, "Workspaces on other hosts").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PlaceWorkspace {
+    /// Names the hub's workspace, `{hub}:{n}`. The same key finds the same
+    /// workspace on the peer again.
+    pub key: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The `origin` URL of each repository, in order. The peer uses its
+    /// own checkout with that origin, or clones it into
+    /// `~/ttyl/checkouts/<owner>/<name>`.
+    #[serde(default)]
+    pub repos: Vec<String>,
+    #[serde(default)]
+    pub worktrees: bool,
+    #[serde(default)]
+    pub context: String,
+}
+
+/// What `POST /v1/workspaces/place` made.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PlacedWorkspace {
+    pub workspace: WorkspaceView,
+    /// The checkouts it cloned for this, by path.
+    #[serde(default)]
+    pub cloned: Vec<String>,
 }
 
 /// `PUT /v1/workspaces/order`: the tabs, by number, in the owner's order.
@@ -3839,6 +3951,12 @@ pub struct MateSet {
     /// Plain folders every mate shares.
     #[serde(default)]
     pub shared: Vec<String>,
+    /// For a mate on another host, as the hub shows it: a link that opens
+    /// `root` there in the editor
+    /// (`vscode://vscode-remote/ssh-remote+<host>/<path>`). Its paths are
+    /// that host's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -4260,6 +4378,7 @@ mod turn_tests {
                 PlanItem::new("Run the suite", PlanState::Todo),
             ],
             ended_at: None,
+            marks: TurnMarks::default(),
         };
         let wire = serde_json::to_value(&turn).unwrap();
         assert_eq!(
@@ -4279,6 +4398,22 @@ mod turn_tests {
             serde_json::from_value(json!({"turn": "m_1", "started_at": 1})).unwrap();
         assert!(turn.plan.is_empty());
         assert!(serde_json::to_value(&turn).unwrap().get("plan").is_none());
+    }
+
+    #[test]
+    fn a_turn_carries_only_the_marks_ttyld_has() {
+        let marks = json!({"sent_at": 1, "delivered_at": 2, "first_output_at": 4});
+        let turn: TurnView =
+            serde_json::from_value(json!({"turn": "m_1", "started_at": 3, "marks": marks.clone()}))
+                .unwrap();
+        assert_eq!(turn.marks.first_output_at, Some(4));
+        assert_eq!(turn.marks.replied_at, None);
+        assert_eq!(serde_json::to_value(&turn).unwrap()["marks"], marks);
+        // An older ttyld sends none, and a turn without any sends none.
+        let old: TurnView =
+            serde_json::from_value(json!({"turn": "m_1", "started_at": 3})).unwrap();
+        assert!(old.marks.is_empty());
+        assert!(serde_json::to_value(&old).unwrap().get("marks").is_none());
     }
 
     #[test]

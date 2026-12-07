@@ -154,6 +154,52 @@ button { font: inherit; color: inherit; }
 .tile-globe svg { width: 7px; height: 7px; }
 .tile-globe.guest { box-shadow: none; outline: 1px dashed var(--text-dim); outline-offset: -1px; color: var(--text); }
 
+/* Hosts (docs/HOSTS.md, "Host badge"): the host's letter at the tile's foot,
+   only with more than one host; a mate whose host is offline goes grey. */
+.tile-host, .host-tag {
+  min-width: 9px; height: 9px; padding: 0 1.5px; border-radius: 3px; text-align: center;
+  background: var(--under, var(--window-bg)); color: var(--text-dim); box-shadow: inset 0 0 0 0.7px var(--edge-strong);
+  font: 600 7px/9px var(--mono);
+}
+.tile-host { left: 50%; bottom: -4px; transform: translateX(-50%); }
+.mate-tile.hosted .tile-globe { left: 88%; }
+.tile-host.offline, .host-tag.offline { text-decoration: line-through; color: var(--faint); }
+.host-tag { display: inline-block; vertical-align: 1px; margin-left: 4px; }
+.mate-tile.offline { --t: var(--text-dim) !important; opacity: 0.7; }
+
+/* A host's status dot and load bar (Settings › Hosts, the host picker, the
+   Hosts panel): green when online, a hollow ring when not; the bar fills
+   with mates over the host's most. */
+:root { --host-on: #1f8a5f; }
+:root.dark { --host-on: #52c79a; }
+.host-dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 999px; box-shadow: inset 0 0 0 1.5px var(--faint); }
+.host-dot.on { background: var(--host-on); box-shadow: 0 0 0 2px color-mix(in srgb, var(--host-on) 22%, transparent); }
+.host-load { flex: none; display: inline-block; width: 36px; height: 4px; border-radius: 999px; overflow: hidden; background: var(--fill); box-shadow: inset 0 0 0 0.5px var(--edge); }
+.host-load.wide { width: 64px; }
+.host-load > span { display: block; height: 100%; border-radius: inherit; background: var(--text-dim); transition: width 240ms var(--ease); }
+.host-load-cell { flex: none; display: inline-flex; align-items: center; gap: 8px; font-size: 12px; }
+
+/* The input bar's host picker (components/HostPick.tsx), dressed as the model chip. */
+.host-pick .mp-chip .host-tag { margin-left: 0; }
+.host-panel { width: 264px; }
+.host-panel .mp-list:focus { outline: none; }
+.host-panel .mp-row-agent { margin-left: auto; }
+.mp-row.offline { cursor: default; color: var(--text-dim); }
+.mp-row.offline .mp-row-name { text-decoration: line-through; text-decoration-color: var(--faint); }
+.mp-row.offline .host-load { opacity: 0.4; }
+.host-chip { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The Hosts panel over the bar (views/HostsPanel.tsx): one section per host,
+   its mates under a head with the dot, the load and the mode. */
+.fleet-host + .fleet-host { margin-top: 4px; padding-top: 4px; box-shadow: inset 0 1px 0 var(--edge); }
+.fleet-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 8px; font-size: 11px; color: var(--text-dim); }
+.fleet-head b { min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
+.fleet-host.offline .fleet-head b { color: var(--text-dim); }
+.fleet-empty { padding: 2px 8px 8px 23px; font-size: 12px; }
+.fleet-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; padding: 6px 8px 2px; font-size: 11px; box-shadow: inset 0 1px 0 var(--edge); }
+.fleet-foot .link { all: unset; cursor: pointer; color: var(--text-dim); }
+.fleet-foot .link:hover, .fleet-foot .link:focus-visible { color: var(--text); text-decoration: underline; }
+
 /* A tab's hover card (views/TabCard.tsx), dropped under its tab. */
 .tab-card {
   --under: var(--raised);
@@ -571,7 +617,11 @@ button { font: inherit; color: inherit; }
   min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   font-size: 12px; color: var(--text-dim);
 }
-.turn-group-latest { opacity: .75; }
+.turn-group-latest { display: flex; opacity: .75; }
+.turn-group-latest > .turn-step-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The tool in flight's timer stays whole while its title gives way. */
+.turn-step-time { flex: none; white-space: pre; font-variant-numeric: tabular-nums; }
+.turn-timings { font-size: 12px; color: var(--text-dim); opacity: .75; }
 .turn-group-latest.error, .turn-row.error { color: var(--error); }
 .turn-group-rows {
   display: flex; flex-direction: column; gap: 2px; margin-top: 2px; padding: 6px 10px;
@@ -1917,8 +1967,12 @@ button.route-chip:hover span { text-decoration: underline; }
 .sub-dot.completed { background: var(--tint-2); }
 .sub-dot.failed { background: var(--error); }
 .sub-dot.ask { background: var(--ask); }
-/* Helpers are mates of their own: a solid edge sets them apart from quick agents. */
-.sub-chip.helper { border-color: var(--edge); }
+/* Helpers are mates of their own: a solid edge sets them apart from quick agents.
+   Their chip holds two buttons: one opens the panel, × closes the helper. */
+.sub-chip.helper { border-color: var(--edge); padding-right: 4px; }
+.sub-chip-pick { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: default; }
+.sub-chip-x { flex: none; height: 100%; padding: 0 2px; border: 0; background: none; color: var(--text-dim); font-size: 13px; line-height: 1; cursor: default; }
+.sub-chip-x:hover, .sub-chip-x:focus-visible { color: var(--text); }
 .sub-chip.asking { border-color: var(--ask); }
 .sub-reply { user-select: text; }
 .sub-reply .reply { font-size: 13px; line-height: 19px; }
@@ -2115,6 +2169,8 @@ button.route-chip:hover span { text-decoration: underline; }
 .ib-row.sel { background: var(--fill); box-shadow: inset 0 0 0 1px var(--edge); }
 .ib-row.settled, .ib-row.closed { opacity: 0.7; }
 .ib-row.sel.settled, .ib-row.sel.closed { opacity: 1; }
+.ib-row.offline .ib-icon { filter: grayscale(1); opacity: 0.55; }
+.ib-row.offline .ib-line { color: var(--faint); }
 .ib-icon {
   position: relative; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
   background: var(--fill-soft); box-shadow: inset 0 0 0 1px var(--edge);

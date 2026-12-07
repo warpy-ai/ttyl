@@ -796,9 +796,17 @@ fn host_allowlist() {
         (Method::GET, "/v1/workspaces/2/browser"),
         (Method::GET, "/v1/files/f1"),
         (Method::POST, "/v1/previews"),
+        // The hub's workspace, placed here (docs/HOSTS.md, phase 5).
+        (Method::POST, "/v1/workspaces/place"),
     ] {
         assert!(allowed_for(DeviceKind::Host, &m, path), "{m} {path}");
     }
+    // A phone can't make workspaces on the Mac.
+    assert!(!allowed_for(
+        DeviceKind::Phone,
+        &Method::POST,
+        "/v1/workspaces/place"
+    ));
     // Never setup, secrets, tokens or pairing.
     for (m, path) in [
         // Setup: profiles (and their keys and .env), integrations,

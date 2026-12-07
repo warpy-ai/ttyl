@@ -101,16 +101,18 @@ export function Menu<T extends string>({
   onChange,
   label,
   mono,
+  disabled,
 }: {
   value: T
   options: readonly { value: T; label: string }[]
   onChange(v: T): void
   label: string
   mono?: boolean
+  disabled?: boolean
 }) {
   return (
     <span className={`set-fld set-menu${mono ? ' mono' : ''}`}>
-      <select value={value} aria-label={label} onChange={(e) => onChange(e.target.value as T)}>
+      <select value={value} aria-label={label} disabled={disabled} onChange={(e) => onChange(e.target.value as T)}>
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}

@@ -28,6 +28,7 @@ export type ManageTab =
   | 'voice'
   | 'router'
   | 'phone'
+  | 'hosts'
   | 'about'
 
 /** What you can do with a route after it sent its message. */

@@ -187,7 +187,7 @@ struct HiveGlance: View {
                         case .working:
                             HoneycombView.arc(&g, d.at, radius, angle: time * 2 * .pi / 1.4 + Double(d.index) * 1.7,
                                               Theme.running, 0.8)
-                        case .settled, .later, .held: break
+                        case .settled, .later, .held, .offline: break
                         }
                     }
                 }
@@ -212,7 +212,7 @@ struct HiveGlance: View {
         case .error: return Theme.error
         case .reply: return Theme.text
         case .working: return Theme.running
-        case .settled, .later, .held: return Theme.edge
+        case .settled, .later, .held, .offline: return Theme.edge
         }
     }
 }
