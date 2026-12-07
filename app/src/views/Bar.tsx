@@ -46,7 +46,7 @@ import { defaultModel, loadDefaults, useDefaults } from '../lib/defaults.ts'
 import { ModelPick } from '../components/ModelPick.tsx'
 import { HostPick } from '../components/HostPick.tsx'
 import { HostsPanel } from './HostsPanel.tsx'
-import { hostByRef, hostName, multiHost, useHosts } from '../lib/hosts.ts'
+import { hostName, multiHost, useHosts } from '../lib/hosts.ts'
 import { watchPlugins } from '../lib/commands-plugins.ts'
 import { PluginsSubmenu } from '../components/PluginsSubmenu.tsx'
 import { setClaudeMates } from '../lib/commands-claude.ts'
@@ -1527,9 +1527,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       if (res.route) {
         // ttyld decides; the chip follows its route event.
       } else if (background) {
-        const created = res.created.length
-          ? await bridge.api<MateView>('GET', `/v1/mates/${res.created[0]}`).catch(() => null)
-          : null
+        const created =
+          made ?? (res.created.length ? await bridge.api<MateView>('GET', `/v1/mates/${res.created[0]}`).catch(() => null) : null)
         setSent(backgroundNote(created ? [label(created)] : names, created?.workspace, created?.number))
       } else {
         setSent(hold ? t('→ {names} at {time}', { names: names.join(', '), time: resetLabel(limitedUntil + 60_000) }) : `→ ${names.join(', ')}`)

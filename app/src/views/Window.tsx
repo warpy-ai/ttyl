@@ -33,6 +33,7 @@ import { BrowserPanel } from './BrowserPanel.tsx'
 import { browserTile, browserTileOf } from '../lib/browser.ts'
 import { Workspaces } from './Workspaces.tsx'
 import { Tile } from '../components/Tile.tsx'
+import { hostTag, offlineLine, useHosts, type Hosts } from '../lib/hosts.ts'
 import { moveLocalRatings } from '../lib/ratings.ts'
 
 /** The title bar's height (styles.css, .window-title; src-tauri windows.rs centres the traffic lights in it). */
@@ -78,6 +79,7 @@ export function Window({ shell, sheet }: Props) {
   useEffect(() => stage.on(setS), [stage])
   const [target, setTarget] = useTarget(bridge)
   const huddle = useHuddle(bridge, s.workspace)
+  const hosts = useHosts(shell)
   useWindowShortcuts(bridge)
 
   // Mod+1–9 in the bar picks mate N; show its box here too.
@@ -313,6 +315,7 @@ export function Window({ shell, sheet }: Props) {
       {inbox && (
         <InboxColumn
           state={state}
+          hosts={hosts}
           now={now}
           focused={s.focused}
           style={{ left: margin, top: area.y, width: INBOX_W, height: area.h }}
@@ -467,11 +470,13 @@ function WindowControls({ bridge }: { bridge: Bridge }) {
 function InboxColumn({
   state,
   now,
+  hosts,
   focused,
   style,
   onPick,
 }: {
   state: DaemonState
+  hosts: Hosts
   now: number
   focused: string | null
   style: React.CSSProperties
@@ -480,7 +485,7 @@ function InboxColumn({
   const groups = groupMates(state.mates, now)
   const lineOf = (m: MateView) => {
     const ask = m.status === 'ask' ? state.approvals.find((a) => a.mate_id === m.id) : undefined
-    return ask ? askSummary(ask) : rowLine(m, now)
+    return ask ? askSummary(ask) : (offlineLine(hosts, m, now) ?? rowLine(m, now))
   }
   return (
     <aside className="window-inbox" style={style} aria-label={t('Inbox')}>
@@ -492,7 +497,7 @@ function InboxColumn({
             </h2>
             {groups[g.id].map((m) => (
               <button key={m.id} className={`window-inbox-row${focused === m.id ? ' on' : ''}`} onClick={() => onPick(m.id)}>
-                <Tile mate={m} n={m.workspace ?? 1} emoji={false} shimmer={2} />
+                <Tile mate={m} n={m.workspace ?? 1} emoji={false} shimmer={2} host={hostTag(hosts, m)} />
                 <span className="who">
                   <span className="name">
                     {m.name ?? label(m)}

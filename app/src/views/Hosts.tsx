@@ -82,6 +82,7 @@ function PeerRow({ p, now, busy, onPatch, onRemove }: { p: PeerView; now: number
           options={MODES.map((m) => ({ value: m.id, label: m.label }))}
           onChange={(mode) => onPatch({ mode })}
           label={t('Mode of {name}', { name: p.name })}
+          disabled={!p.online || busy}
         />
         <input
           type="number"

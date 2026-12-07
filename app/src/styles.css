@@ -167,6 +167,39 @@ button { font: inherit; color: inherit; }
 .host-tag { display: inline-block; vertical-align: 1px; margin-left: 4px; }
 .mate-tile.offline { --t: var(--text-dim) !important; opacity: 0.7; }
 
+/* A host's status dot and load bar (Settings › Hosts, the host picker, the
+   Hosts panel): green when online, a hollow ring when not; the bar fills
+   with mates over the host's most. */
+:root { --host-on: #1f8a5f; }
+:root.dark { --host-on: #52c79a; }
+.host-dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 999px; box-shadow: inset 0 0 0 1.5px var(--faint); }
+.host-dot.on { background: var(--host-on); box-shadow: 0 0 0 2px color-mix(in srgb, var(--host-on) 22%, transparent); }
+.host-load { flex: none; display: inline-block; width: 36px; height: 4px; border-radius: 999px; overflow: hidden; background: var(--fill); box-shadow: inset 0 0 0 0.5px var(--edge); }
+.host-load.wide { width: 64px; }
+.host-load > span { display: block; height: 100%; border-radius: inherit; background: var(--text-dim); transition: width 240ms var(--ease); }
+.host-load-cell { flex: none; display: inline-flex; align-items: center; gap: 8px; font-size: 12px; }
+
+/* The input bar's host picker (components/HostPick.tsx), dressed as the model chip. */
+.host-pick .mp-chip .host-tag { margin-left: 0; }
+.host-panel { width: 264px; }
+.host-panel .mp-list:focus { outline: none; }
+.host-panel .mp-row-agent { margin-left: auto; }
+.mp-row.offline { cursor: default; color: var(--text-dim); }
+.mp-row.offline .mp-row-name { text-decoration: line-through; text-decoration-color: var(--faint); }
+.mp-row.offline .host-load { opacity: 0.4; }
+.host-chip { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The Hosts panel over the bar (views/HostsPanel.tsx): one section per host,
+   its mates under a head with the dot, the load and the mode. */
+.fleet-host + .fleet-host { margin-top: 4px; padding-top: 4px; box-shadow: inset 0 1px 0 var(--edge); }
+.fleet-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 8px; font-size: 11px; color: var(--text-dim); }
+.fleet-head b { min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
+.fleet-host.offline .fleet-head b { color: var(--text-dim); }
+.fleet-empty { padding: 2px 8px 8px 23px; font-size: 12px; }
+.fleet-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; padding: 6px 8px 2px; font-size: 11px; box-shadow: inset 0 1px 0 var(--edge); }
+.fleet-foot .link { all: unset; cursor: pointer; color: var(--text-dim); }
+.fleet-foot .link:hover, .fleet-foot .link:focus-visible { color: var(--text); text-decoration: underline; }
+
 /* A tab's hover card (views/TabCard.tsx), dropped under its tab. */
 .tab-card {
   --under: var(--raised);
