@@ -9,7 +9,7 @@ fn set(f: &Fixture, agent: &str, mode: PermissionMode) {
         .set_defaults(Defaults {
             agent: agent.into(),
             permission_mode: mode,
-            clone_folder: None,
+            ..Default::default()
         })
         .unwrap();
 }
@@ -87,4 +87,68 @@ async fn the_defaults_take_only_a_known_agent_and_a_full_folder() {
     // Blank goes back to ~/ttyl/repos.
     assert_eq!(put("codex", Some("")).unwrap().clone_folder, None);
     assert_eq!(f.core.defaults().clone_folder, None);
+}
+
+#[tokio::test]
+async fn new_mates_start_in_the_picked_profile_until_it_goes() {
+    let f = fixture();
+    f.core
+        .create_profile(ttyl_api::api::CreateProfile {
+            name: "work".into(),
+            from: None,
+        })
+        .unwrap();
+    let pick = |profile: &str| {
+        f.core.set_defaults(Defaults {
+            profile: profile.into(),
+            ..Default::default()
+        })
+    };
+    assert!(pick("nope").is_err());
+    assert_eq!(pick(" work ").unwrap().profile, "work");
+    assert_eq!(new(&f.core).profile, "work");
+    // A profile named on the mate wins.
+    let named = f
+        .core
+        .create(CreateMate {
+            profile: Some("default".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(named.profile, "default");
+    // Gone from disk, new mates start in `default` again.
+    std::fs::remove_dir_all(f.core.config().profiles_dir.join("work")).unwrap();
+    assert_eq!(f.core.defaults().profile, "default");
+}
+
+#[tokio::test]
+async fn a_codex_profile_starts_its_new_mates_on_codex() {
+    use ttyl_api::api::{PatchProfile, ProfileMode};
+    let f = fixture();
+    let p = f
+        .core
+        .patch_profile(
+            "code",
+            PatchProfile {
+                mode: Some(ProfileMode::Codex),
+            },
+        )
+        .unwrap();
+    assert_eq!(p.mode, ProfileMode::Codex);
+    assert!(p.key_file.is_none());
+    let in_code = |model: Option<&str>| {
+        f.core
+            .create(CreateMate {
+                profile: Some("code".into()),
+                model: model.map(str::to_owned),
+                ..Default::default()
+            })
+            .unwrap()
+            .model
+    };
+    assert_eq!(in_code(None).as_deref(), Some("codex"));
+    // A model of its own wins.
+    assert_eq!(in_code(Some("opus")).as_deref(), Some("opus"));
+    // Other profiles follow the defaults.
+    assert_eq!(new(&f.core).model, None);
 }

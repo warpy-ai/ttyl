@@ -1,6 +1,7 @@
 //! What new mates and workspaces start with (`GET`/`PUT /v1/defaults`),
 //! set in Settings → General: the agent and permission mode of a new mate,
-//! and the folder GitHub repositories are cloned into.
+//! and the folder GitHub repositories are cloned into; and in Settings →
+//! Profiles, the profile a new mate starts in.
 
 use rusqlite::{params, Connection};
 use ttyl_api::api::Defaults;
@@ -28,7 +29,11 @@ pub(super) fn read(db: &Connection) -> Defaults {
 
 impl Core {
     pub fn defaults(&self) -> Defaults {
-        read(&self.lock().db)
+        let mut d = read(&self.lock().db);
+        if self.profile_dir(&d.profile).is_err() {
+            d.profile = Defaults::default().profile;
+        }
+        d
     }
 
     pub fn set_defaults(&self, mut d: Defaults) -> Result<Defaults> {
@@ -38,6 +43,8 @@ impl Core {
                 d.agent
             )));
         }
+        d.profile = d.profile.trim().to_owned();
+        self.profile_dir(&d.profile)?;
         d.clone_folder = match d.clone_folder.as_deref().map(str::trim) {
             None | Some("") => None,
             Some(raw) => {

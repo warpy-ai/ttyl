@@ -347,7 +347,8 @@ export type RouteDecision =
   | { pick_up: { mate_id: string; session_id: string } }
 
 /** Where a route stands (docs/PROJECTS-PHASE-4.md, "Undo and reassign"). */
-export type RouteState = 'deciding' | 'delivered' | 'proposed' | 'undone' | 'reassigned'
+/** `asking`: the router couldn't decide, and the message waits for you to pick its mate. */
+export type RouteState = 'deciding' | 'delivered' | 'proposed' | 'undone' | 'reassigned' | 'asking'
 
 export interface RouteView {
   rule: RouteRule
@@ -411,6 +412,8 @@ export interface RouterView {
   auto: RouterPick | null
   /** Each agent's median quick-call time, in ms. */
   answer_ms: Record<string, number>
+  /** "Ask me which mate": an undecided message waits for you instead of going to the lead. */
+  ask?: boolean
 }
 
 /** Claude plan usage, as Claude Code reported it to the mates' sessions. */
@@ -462,10 +465,13 @@ export interface RoutineView {
   next_run_at: number | null
   last_run_at: number | null
   last_result: string | null
+  /** Its name in Settings → Routines; absent shows the prompt's first line. */
+  title?: string
 }
 
 /** How a profile's mates run: on the owner's plan, or the Agent SDK with a Console key. */
-export type ProfileMode = 'subscription' | 'api_key'
+/** How a profile's mates run: Claude Code on the plan, the Agent SDK on a Console key, or Codex on a ChatGPT plan. */
+export type ProfileMode = 'subscription' | 'api_key' | 'codex'
 
 export interface ProfileView {
   name: string
@@ -473,9 +479,12 @@ export interface ProfileView {
   routines: number
   path: string
   mode: ProfileMode
-  /** API-key mode: where the owner puts ANTHROPIC_API_KEY. */
+  /** API-key mode: where the owner can put ANTHROPIC_API_KEY by hand. */
   key_file?: string
+  /** API-key mode: a key is in the Keychain or the file. */
   key_set: boolean
+  /** API-key mode: the key was saved through ttyl (PUT /v1/profiles/{name}/key) and sits in the Keychain. Older ttyld: absent. */
+  key_stored?: boolean
 }
 
 export type IntegrationState = 'disconnected' | 'connecting' | 'connected' | 'expired' | 'error'
@@ -683,6 +692,8 @@ export type StreamEvent =
   | { type: 'import'; progress: ImportProgress }
   /** One more ACP agent answered a streamed scan: the whole view again (5.5). */
   | { type: 'scan'; scan: ScanView }
+  /** A new look saved from any window, the phone or `ttyl`; `appearance` is ttyld's shape (lib/theme.ts parses it). */
+  | { type: 'appearance'; appearance: unknown }
   /** A workspace's call changed: a mark, a pointer, a feed, or where its transcript is saved. */
   | { type: 'call'; call: CallView }
 
@@ -1115,6 +1126,8 @@ export interface Defaults {
   permission_mode: PermissionMode
   /** Where GitHub repositories are cloned, as `<folder>/<owner>/<name>`; `null` is `~/ttyl/repos`. */
   clone_folder: string | null
+  /** The profile a new mate starts in when none is named (Settings → Profiles). Older ttyld: absent, `default`. */
+  profile?: string
 }
 
 /** One of a mate's subagents (Claude Code's Agent tool), as ttyld keeps it.

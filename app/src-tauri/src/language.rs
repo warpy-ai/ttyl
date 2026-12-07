@@ -74,15 +74,32 @@ pub async fn tell_daemon(daemon: &Daemon) {
 }
 
 #[tauri::command]
-pub async fn set_language(app: AppHandle, choice: String) -> Result<(), String> {
+pub async fn set_language(
+    app: AppHandle,
+    window: tauri::Window,
+    choice: String,
+) -> Result<(), String> {
     if !valid(&choice) {
         return Err(format!("ttyl doesn't speak `{choice}` yet"));
     }
     let _ = std::fs::create_dir_all(crate::daemon::data_dir());
     std::fs::write(path(), &choice).map_err(|e| e.to_string())?;
-    // The window reloads itself with the new choice.
+    let before = i18n::locale();
     i18n::set_locale(resolve(&choice));
     crate::daemon::refresh_menu(app.clone());
+    if let Some(w) = app.get_webview_window(crate::windows::SETTINGS) {
+        let _ = w.set_title(i18n::tr("Settings"));
+    }
+    // The window that asked reloads itself (i18n/index.ts,
+    // setLanguageChoice); the others reload here, and read the choice
+    // from the storage they share.
+    if i18n::locale() != before {
+        for (label, w) in app.webview_windows() {
+            if label != window.label() {
+                let _ = w.reload();
+            }
+        }
+    }
     let daemon = app.state::<std::sync::Arc<Daemon>>().inner().clone();
     tell_daemon(&daemon).await;
     Ok(())

@@ -1,33 +1,12 @@
-// The Marketplace's Apps tab (docs/SPEC.md, "Integrations"): groups,
-// search, the connected strip and the "who can use it" line. Kept apart
-// from the view so it can be tested.
+// Settings → Apps (docs/SPEC.md, "Integrations"): search, the connected
+// card and the "who can use it" line. Kept apart from the view so it can
+// be tested.
 
 import type { IntegrationView } from './types.ts'
 import { t } from './i18n/index.ts'
 
 /** The scope of a connection every profile (or a chosen few) shares. */
 export const SHARED = '*'
-
-export const CATEGORIES: { id: string; label: string }[] = [
-  { id: 'custom', label: t('Added by you') },
-  { id: 'coding', label: t('Coding') },
-  { id: 'docs', label: t('Docs & files') },
-  { id: 'work', label: t('Work & meetings') },
-  { id: 'design', label: t('Design') },
-  { id: 'research', label: t('Research') },
-  { id: 'data', label: t('Data') },
-  { id: 'business', label: t('Business') },
-  { id: 'automation', label: t('Automation') },
-]
-
-/** Rows shown in a group before "See all". */
-export const GROUP_PREVIEW = 6
-
-export interface AppGroup {
-  id: string
-  label: string
-  apps: IntegrationView[]
-}
 
 const norm = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
 
@@ -40,16 +19,7 @@ export function searchApps(list: IntegrationView[], query: string): IntegrationV
   return [...byName, ...byBlurb]
 }
 
-/** The groups in their fixed order, empty ones left out; unknown groups go last as "Other". */
-export function groupApps(list: IntegrationView[]): AppGroup[] {
-  const known = new Set(CATEGORIES.map((c) => c.id))
-  const groups: AppGroup[] = CATEGORIES.map((c) => ({ ...c, apps: list.filter((a) => a.category === c.id) }))
-  const other = list.filter((a) => !a.category || !known.has(a.category))
-  if (other.length) groups.push({ id: 'other', label: t('Other'), apps: other })
-  return groups.filter((g) => g.apps.length > 0)
-}
-
-/** Apps worth a chip above the groups: connected, signing in, or needing attention. */
+/** Apps in the Connected card: connected, signing in, or needing attention. */
 export function connectedApps(list: IntegrationView[]): IntegrationView[] {
   const rank = { expired: 0, error: 1, connecting: 2, connected: 3, disconnected: 4 } as const
   return list

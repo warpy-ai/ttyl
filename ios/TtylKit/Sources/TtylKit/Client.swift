@@ -184,6 +184,10 @@ public final class Client: @unchecked Sendable {
 
     /// The open proposals of a new mate, oldest first.
     public func proposals() async throws -> [RouteView] { try await get("/v1/routes/proposed") }
+    /// The routes the router couldn't place, waiting for you to pick a mate.
+    public func asking() async throws -> [RouteView] { try await get("/v1/routes/asking") }
+    /// The Mac's router setting: whether an undecided message waits for you.
+    public func router() async throws -> RouterSettings { try await get("/v1/router") }
 
     /// Takes a route's message back: what you sent, for the field.
     public func undo(route id: String) async throws -> UndoneRoute {

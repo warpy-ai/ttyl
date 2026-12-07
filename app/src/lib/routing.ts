@@ -335,7 +335,7 @@ export function routedTo(r: RouteView): string | null {
  * fix”`), and what you did with it since.
  */
 export function routeLine(r: RouteView, nameOf: (id: string) => string): string {
-  if (r.state === 'proposed') return proposalLine(r)
+  if (r.state === 'proposed' || r.state === 'asking') return proposalLine(r)
   if (r.state === 'undone') return t('undone')
   if (r.state === 'reassigned') return r.reassigned_to ? t('reassigned to {name}', { name: nameOf(r.reassigned_to) }) : t('reassigned')
   const to = routedTo(r)
@@ -357,7 +357,12 @@ export function routeLine(r: RouteView, nameOf: (id: string) => string): string 
 
 /** Routes shown as a chip: the ones ttyld decided, and your reassigns. A proposal has its card instead. */
 export function chipped(r: RouteView): boolean {
-  return (r.rule === 'router' || r.rule === 'lead' || r.rule === 'owner') && r.state !== 'proposed'
+  return (r.rule === 'router' || r.rule === 'lead' || r.rule === 'owner') && !waits(r)
+}
+
+/** A route waiting for you on the card: a proposed mate, or the router asking which mate. */
+export function waits(r: RouteView): boolean {
+  return r.state === 'proposed' || r.state === 'asking'
 }
 
 /**
@@ -365,7 +370,7 @@ export function chipped(r: RouteView): boolean {
  * with why: an undo of a message its mate answered.
  */
 export function movable(r: RouteView): boolean {
-  return !!r.id && (r.state === 'deciding' || r.state === 'delivered')
+  return !!r.id && (r.state === 'deciding' || r.state === 'delivered' || r.state === 'asking')
 }
 
 /** How long after a send Mod+Z and Mod+R act on its route (docs/PROJECTS-PHASE-4.md, Question 3). */
@@ -386,6 +391,7 @@ export function routeKeysLive(last: SentRoute | null, text: string, now: number)
 
 /** A proposal's line: `new mate: billing (payments, Stripe webhooks)`. */
 export function proposalLine(r: RouteView): string {
+  if (r.state === 'asking') return t('which mate? The router couldn’t decide')
   const p = r.decision && 'propose' in r.decision ? r.decision.propose : null
   if (!p) return t('new mate')
   return p.role ? t('new mate: {name} ({role})', { name: p.name, role: p.role }) : t('new mate: {name}', { name: p.name })
@@ -394,8 +400,8 @@ export function proposalLine(r: RouteView): string {
 /** The open proposals, oldest first, after a route event: a proposal joins or changes, anything else leaves. */
 export function withProposal(list: RouteView[], r: RouteView): RouteView[] {
   const known = list.some((x) => x.id === r.id)
-  if (!r.id || (!known && r.state !== 'proposed')) return list
-  if (r.state !== 'proposed') return list.filter((x) => x.id !== r.id)
+  if (!r.id || (!known && !waits(r))) return list
+  if (!waits(r)) return list.filter((x) => x.id !== r.id)
   return known ? list.map((x) => (x.id === r.id ? r : x)) : [...list, r]
 }
 

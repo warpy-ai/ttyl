@@ -91,6 +91,13 @@ export function imageType(name: string): string {
   return IMAGE_TYPES[extOf(name)] ?? 'application/octet-stream'
 }
 
+/** A data: URL, which the app's content policy allows for images (a blob: URL it doesn't). */
+export function dataUrl(bytes: Uint8Array, type: string): string {
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return `data:${type};base64,${btoa(bin)}`
+}
+
 /** Kinds whose tab can show the rendered version or its text. */
 export function hasSource(kind: ArtifactKind, name: string): boolean {
   return kind === 'doc' || kind === 'table' || framed(kind) || (kind === 'image' && extOf(name) === 'svg')

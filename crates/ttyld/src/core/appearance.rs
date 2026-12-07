@@ -32,6 +32,11 @@ impl Core {
 
     pub fn set_appearance(&self, mut a: Appearance) -> Result<Appearance> {
         theme_id(&a.theme)?;
+        for pick in [&a.dark_theme, &a.light_theme] {
+            if !pick.is_empty() {
+                theme_id(pick)?;
+            }
+        }
         if let Some(accent) = &a.accent {
             a.accent = Some(colour(accent)?);
         }

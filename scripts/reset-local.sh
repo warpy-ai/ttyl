@@ -6,24 +6,32 @@
 #   scripts/reset-local.sh --yes           # do it
 #   scripts/reset-local.sh --yes --builds  # also drop build caches (~15 GB, slow rebuild)
 #   scripts/reset-local.sh --yes --claude  # also drop Claude Code's history of mates
+#   scripts/reset-local.sh --yes --keep-app --then-open /Applications/ttyl.app
+#                                          # Settings → About "Reset this Mac": keep the
+#                                          # app and its permissions, then open it again
+#   scripts/reset-local.sh --yes --files-only  # only the files under $HOME (the tests)
 #
 # The repo checkout is never touched. Claude Code's own sign-in is never
 # touched. Paths follow crates/ttyld/src/paths.rs, crates/ttyl-setup and
 # app/src-tauri; keep this list in step when a new one appears.
 set -u
 
-yes=0 builds=0 claude=0
-for a in "$@"; do
-  case "$a" in
+yes=0 builds=0 claude=0 keep_app=0 files_only=0 then_open=
+while [ $# -gt 0 ]; do
+  case "$1" in
     --yes|-y) yes=1 ;;
     --builds) builds=1 ;;
     --claude) claude=1 ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
-    *) echo "unknown option: $a" >&2; exit 2 ;;
+    --keep-app) keep_app=1 ;;
+    --files-only) files_only=1 ;;
+    --then-open) shift; then_open=${1:-} ;;
+    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
+  shift
 done
 
-[ "$(uname -s)" = Darwin ] || { echo "macOS only" >&2; exit 1; }
+[ $files_only = 1 ] || [ "$(uname -s)" = Darwin ] || { echo "macOS only" >&2; exit 1; }
 
 H=$HOME
 L="$H/Library"
@@ -32,6 +40,7 @@ ids="ai.warpy.ttyl"
 labels="ai.warpy.ttyl.ttyld"
 
 run() {
+  [ $files_only = 1 ] && return 0
   if [ $yes = 1 ]; then "$@"; else printf '  would run: %s\n' "$*"; fi
 }
 
@@ -50,14 +59,14 @@ gone() {
 [ $yes = 1 ] || echo "Dry run. Nothing is changed until you pass --yes."
 
 echo "== Processes"
-for n in ttyl-app ttyld; do
+[ $files_only = 1 ] || for n in ttyl-app ttyld; do
   pgrep -x "$n" >/dev/null && { echo "  running: $n"; run pkill -x "$n"; }
 done
-pgrep -f '/ttyl.app/Contents/MacOS/' >/dev/null && run pkill -f '/ttyl.app/Contents/MacOS/'
-for l in $labels; do
+[ $files_only = 1 ] || { pgrep -f '/ttyl.app/Contents/MacOS/' >/dev/null && run pkill -f '/ttyl.app/Contents/MacOS/'; }
+[ $files_only = 1 ] || for l in $labels; do
   launchctl print "gui/$uid/$l" >/dev/null 2>&1 && run launchctl bootout "gui/$uid/$l"
 done
-[ $yes = 1 ] && sleep 1
+[ $yes = 1 ] && [ $files_only = 0 ] && sleep 1
 
 echo "== Launch agents"
 for l in $labels; do gone "$L/LaunchAgents/$l.plist"; done
@@ -72,14 +81,14 @@ for id in $ids; do
        "$L/Saved Application State/$id.savedState" \
        "$L/Preferences/$id.plist" "$L/Application Support/$id" "$L/Logs/$id"
 done
-for id in $ids; do
+[ $files_only = 1 ] || for id in $ids; do
   defaults read "$id" >/dev/null 2>&1 && run defaults delete "$id"
 done
 
 echo "== Keychain"
 # Integration and GitHub tokens: service ai.warpy.ttyl, one item per account.
 # Voice keys: "ttyl speech (<provider>)".
-for s in ai.warpy.ttyl "ttyl speech (openai)" "ttyl speech (elevenlabs)"; do
+[ $files_only = 1 ] || for s in ai.warpy.ttyl "ttyl speech (openai)" "ttyl speech (elevenlabs)"; do
   n=0
   while security find-generic-password -s "$s" >/dev/null 2>&1; do
     acct=$(security find-generic-password -s "$s" 2>/dev/null | sed -n 's/.*"acct"<blob>="\(.*\)"/\1/p')
@@ -94,14 +103,17 @@ for s in ai.warpy.ttyl "ttyl speech (openai)" "ttyl speech (elevenlabs)"; do
   done
 done
 
-echo "== Privacy permissions (microphone, screen, input monitoring, automation)"
-for id in $ids; do run tccutil reset All "$id" 2>/dev/null; done
+if [ $keep_app = 0 ]; then
+  echo "== Privacy permissions (microphone, screen, input monitoring, automation)"
+  for id in $ids; do run tccutil reset All "$id" 2>/dev/null; done
 
-echo "== Installer disk image and installed app"
-for v in /Volumes/ttyl /Volumes/ttyl\ *; do
-  [ -d "$v" ] && run hdiutil detach "$v" -quiet
-done
-gone /Applications/ttyl.app "$H/Applications/ttyl.app"
+  echo "== Installer disk image and installed app"
+  for v in /Volumes/ttyl /Volumes/ttyl\ *; do
+    [ -d "$v" ] && run hdiutil detach "$v" -quiet
+  done
+  [ $files_only = 1 ] || gone /Applications/ttyl.app
+  gone "$H/Applications/ttyl.app"
+fi
 
 if [ $claude = 1 ]; then
   echo "== Claude Code history of mates (~/.claude/projects)"
@@ -115,7 +127,10 @@ if [ $builds = 1 ]; then
   gone "$L/Caches/ttyl" "$L/Caches/ttyl-target"
 fi
 
-if [ $yes = 1 ]; then
+if [ $yes = 1 ] && [ -n "$then_open" ]; then
+  echo "Done. Opening $then_open for a first run."
+  [ $files_only = 1 ] || open -n "$then_open"
+elif [ $yes = 1 ]; then
   echo "Done. Start ttyl again (scripts/tauri.sh dev) for a first run."
   echo "A dev build gets its permissions through the app you launch it from (Terminal, your editor)."
   echo "If macOS doesn't ask again, remove that app under System Settings > Privacy & Security."

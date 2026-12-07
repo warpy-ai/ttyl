@@ -12,11 +12,13 @@ mod hotkeys;
 mod language;
 mod menus;
 mod platform;
+mod reset;
 mod setup;
 mod simulator;
 mod snapshot;
 mod speech;
 mod terms;
+mod updates;
 mod voice;
 mod windows;
 
@@ -63,6 +65,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_autostart::Builder::new()
                 .app_name("ai.warpy.ttyl")
@@ -96,6 +99,11 @@ pub fn run() {
             folders::inspect_folder,
             folders::read_env_file,
             windows::window_shows,
+            windows::open_settings,
+            windows::settings_asked,
+            menu_bar,
+            set_menu_bar,
+            windows::to_main,
             voice::voice_set_mode,
             voice::voice_ptt,
             voice::voice_state,
@@ -121,6 +129,12 @@ pub fn run() {
             simulator::simulator_act,
             open_at_login,
             set_open_at_login,
+            updates::update_check,
+            updates::update_install,
+            updates::update_auto,
+            updates::update_set_auto,
+            reset::reset_ready,
+            reset::reset_mac,
             setup::setup_status,
             setup::setup_tailscale,
             setup::setup_run,
@@ -142,6 +156,7 @@ pub fn run() {
             app.manage(browser::Attached::default());
             app.manage(Arc::clone(&daemon));
             app.manage(windows::Shown::default());
+            app.manage(windows::Asked::default());
             app.manage(voice::Voice::default());
             app.manage(speech::Speech::load());
             app.manage(alerts::Alerts::load());
@@ -162,6 +177,7 @@ pub fn run() {
             windows::watch_activation(app.handle());
             if installed {
                 snapshot::spawn_watch(app.handle().clone());
+                updates::spawn_auto(app.handle().clone());
             }
             Ok(())
         })
@@ -181,6 +197,35 @@ fn open_at_login(app: AppHandle) -> Result<bool, String> {
 fn set_open_at_login(app: AppHandle, on: bool) -> Result<(), String> {
     let login = app.autolaunch();
     if on { login.enable() } else { login.disable() }.map_err(|e| e.to_string())
+}
+
+/// Present while General's "Show ttyl in the menu bar" is off.
+fn menu_bar_hidden() -> std::path::PathBuf {
+    daemon::data_dir().join("menu-bar-hidden")
+}
+
+#[tauri::command]
+fn menu_bar() -> bool {
+    !menu_bar_hidden().exists()
+}
+
+#[tauri::command]
+fn set_menu_bar(app: AppHandle, on: bool) -> Result<(), String> {
+    if on {
+        std::fs::remove_file(menu_bar_hidden())
+            .or_else(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => Ok(()),
+                _ => Err(e),
+            })
+            .map_err(|e| e.to_string())?;
+    } else {
+        let _ = std::fs::create_dir_all(daemon::data_dir());
+        std::fs::write(menu_bar_hidden(), b"").map_err(|e| e.to_string())?;
+    }
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        tray.set_visible(on).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// The menu bar menu. Lists approvals waiting on you and recently archived
@@ -328,7 +373,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 windows::toggle(tray.app_handle());
             }
         })
-        .build(app)?;
+        .build(app)?
+        .set_visible(menu_bar())?;
     Ok(())
 }
 

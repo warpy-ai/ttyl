@@ -53,6 +53,8 @@ const TITLE_CHARS: usize = 60;
 const TIMED_CALLS: usize = 10;
 /// The `meta` row holding the owner's pick.
 const META_KEY: &str = "router";
+/// The `meta` row that is there while "Ask me which mate" is on.
+const ASK_KEY: &str = "router_ask";
 
 /// Backlog sessions the prompt lists (docs/PROJECTS-PHASE-5.md, 5.6).
 const BACKLOG_HITS: usize = 3;
@@ -695,6 +697,9 @@ impl Core {
                 None,
                 Some(&called),
             ),
+            Err(why) if Self::router_asks(&inner) && !seated(&inner, n).is_empty() => {
+                self.ask_owner(&inner, route, why, &called)
+            }
             Err(why) => match fallback(&inner, n) {
                 Some(lead) => {
                     let decision = RouteDecision::Continue { mate_id: lead };
@@ -742,6 +747,31 @@ impl Core {
         )?;
         let view = routes::propose(&inner.db, &route.id)?;
         Self::audit(inner, "route_proposed", None, &route.id);
+        self.emit(StreamEvent::Route { route: view });
+        Ok(None)
+    }
+
+    /// The router couldn't decide and the owner asked to pick: the route
+    /// waits for a reassign or an undo, and nothing is delivered.
+    fn ask_owner(
+        &self,
+        inner: &Inner,
+        route: &Deciding,
+        why: Why,
+        called: &Called,
+    ) -> Result<Option<String>> {
+        if !routes::still_deciding(&inner.db, &route.id)? {
+            return Ok(None);
+        }
+        let view = routes::ask(
+            &inner.db,
+            &route.id,
+            &why.to_string(),
+            called.ms,
+            &called.pick.agent,
+            called.pick.model.as_deref(),
+        )?;
+        Self::audit(inner, "route_asking", None, &route.id);
         self.emit(StreamEvent::Route { route: view });
         Ok(None)
     }
@@ -980,20 +1010,33 @@ impl Core {
         raw.and_then(|r| serde_json::from_str(&r).ok())
     }
 
+    /// Whether a route the router can't decide waits for the owner.
+    pub(super) fn router_asks(inner: &Inner) -> bool {
+        inner
+            .db
+            .query_row("SELECT 1 FROM meta WHERE key = ?1", [ASK_KEY], |_| Ok(()))
+            .optional()
+            .ok()
+            .flatten()
+            .is_some()
+    }
+
     /// `GET /v1/router`. Finding the agents touches the disk.
     pub fn router(&self) -> RouterView {
         RouterView {
             pick: self.router_pick(),
             auto: auto(&self.agents.list()),
             answer_ms: self.answer_ms(),
+            ask: Self::router_asks(&self.lock()),
         }
     }
 
     /// `PATCH /v1/router`: a pick of an agent ttyl knows and one of its
-    /// models, or Auto.
+    /// models, or Auto; and whether to ask when the router can't decide.
     pub fn set_router(&self, req: PatchRouter) -> Result<RouterView> {
-        match &req.pick {
-            Some(pick) => {
+        // Check the pick before writing anything, so a bad pick changes nothing.
+        let pick = match &req.pick {
+            Some(Some(pick)) => {
                 let agent = crate::agents::by_id(&pick.agent).ok_or_else(|| {
                     CoreError::BadRequest(format!("`{}` isn't an agent ttyl knows", pick.agent))
                 })?;
@@ -1006,17 +1049,37 @@ impl Core {
                         )));
                     }
                 }
-                let json = serde_json::to_string(pick).map_err(anyhow::Error::from)?;
-                self.lock().db.execute(
-                    "INSERT INTO meta (key, value) VALUES (?1, ?2)
-                     ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-                    params![META_KEY, json],
-                )?;
+                Some(Some(
+                    serde_json::to_string(pick).map_err(anyhow::Error::from)?,
+                ))
             }
-            None => {
-                self.lock()
-                    .db
-                    .execute("DELETE FROM meta WHERE key = ?1", [META_KEY])?;
+            Some(None) => Some(None),
+            None => None,
+        };
+        {
+            let db = &self.lock().db;
+            if let Some(ask) = req.ask {
+                if ask {
+                    db.execute(
+                    "INSERT INTO meta (key, value) VALUES (?1, '1') ON CONFLICT (key) DO NOTHING",
+                    [ASK_KEY],
+                )?;
+                } else {
+                    db.execute("DELETE FROM meta WHERE key = ?1", [ASK_KEY])?;
+                }
+            }
+            match pick {
+                None => {}
+                Some(Some(json)) => {
+                    db.execute(
+                        "INSERT INTO meta (key, value) VALUES (?1, ?2)
+                     ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                        params![META_KEY, json],
+                    )?;
+                }
+                Some(None) => {
+                    db.execute("DELETE FROM meta WHERE key = ?1", [META_KEY])?;
+                }
             }
         }
         Ok(self.router())

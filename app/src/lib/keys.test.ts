@@ -692,3 +692,39 @@ for (const platform of ['mac', 'linux'] as const)
       }, 60_000)
     }
   })
+
+describe('Send a message with', () => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  beforeEach(() => {
+    const store = new Map<string, string>()
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) },
+    })
+  })
+  afterEach(() => {
+    if (had) Object.defineProperty(globalThis, 'localStorage', had)
+    else delete (globalThis as { localStorage?: unknown }).localStorage
+  })
+
+  const enter = press('Enter', 'Enter')
+  const withMod = (m: Partial<KeyPress>) => press('Enter', 'Enter', { ...(keys.platform === 'mac' ? { metaKey: true } : { ctrlKey: true }), ...m })
+
+  test('Enter sends and Mod+Enter sends to the background by default', () => {
+    expect(keys.sendKey()).toBe('enter')
+    expect(keys.matches(enter, 'send')).toBe(true)
+    expect(keys.matches(withMod({}), 'background')).toBe(true)
+    expect(keys.matches(withMod({}), 'send')).toBe(false)
+  })
+
+  test('with Mod+Enter to send, Enter makes a new line and the background send moves to Alt+Mod+Enter', () => {
+    keys.setSendKey('mod-enter')
+    expect(keys.matches(enter, 'send')).toBe(false)
+    expect(keys.matches(enter, 'newline')).toBe(true)
+    expect(keys.matches(withMod({}), 'send')).toBe(true)
+    expect(keys.matches(withMod({}), 'background')).toBe(false)
+    expect(keys.matches(withMod({ altKey: true }), 'background')).toBe(true)
+    expect(keys.hint('background')).toBe(keyLabel('Alt+Mod+Enter'))
+    expect(keys.shownCaps(byId.get('send')!)).toEqual([keyLabel('Mod+Enter')])
+  })
+})

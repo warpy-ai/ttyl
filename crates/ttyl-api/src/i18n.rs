@@ -161,6 +161,7 @@ const PT_BR: &[(&str, &str)] = &[
     ("Mates", "Parças"),
     ("Window", "Janela"),
     ("Help", "Ajuda"),
+    ("Settings", "Ajustes"),
     ("Settings…", "Ajustes…"),
     ("New Mate", "Novo Parça"),
     ("New Terminal Tab", "Nova Aba de Terminal"),

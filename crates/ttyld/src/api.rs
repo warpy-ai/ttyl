@@ -96,6 +96,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/routes/{id}/undo", post(undo_route))
         .route("/v1/routes/{id}/reassign", post(reassign_route))
         .route("/v1/routes/proposed", get(proposals))
+        .route("/v1/routes/asking", get(asking))
         .route("/v1/routes/{id}/accept", post(accept_route))
         .route("/v1/plugins", get(plugins).post(add_plugin))
         .route(
@@ -126,6 +127,10 @@ pub fn router(core: Arc<Core>) -> Router {
         .route(
             "/v1/profiles/{name}",
             axum::routing::patch(patch_profile).delete(delete_profile),
+        )
+        .route(
+            "/v1/profiles/{name}/key",
+            axum::routing::put(put_profile_key).delete(delete_profile_key),
         )
         .route("/v1/routines", get(routines).post(create_routine))
         .route(
@@ -525,6 +530,11 @@ async fn proposals(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse
     Ok(Json(core.proposals()?))
 }
 
+/// Routes the router couldn't decide, waiting for the owner to pick a mate.
+async fn asking(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.asking()?))
+}
+
 /// The owner's answer to a proposed mate: start it, or give the message to
 /// a mate there is.
 async fn accept_route(
@@ -922,6 +932,21 @@ async fn patch_profile(
     Json(req): Json<PatchProfile>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.patch_profile(&name, req)?))
+}
+
+async fn put_profile_key(
+    State(core): State<Arc<Core>>,
+    Path(name): Path<String>,
+    Json(req): Json<ttyl_api::api::PutProfileKey>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.set_profile_key(&name, req)?))
+}
+
+async fn delete_profile_key(
+    State(core): State<Arc<Core>>,
+    Path(name): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.delete_profile_key(&name)?))
 }
 
 async fn delete_profile(

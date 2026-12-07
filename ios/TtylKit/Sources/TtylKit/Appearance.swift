@@ -17,7 +17,12 @@ public struct Appearance: Equatable, Sendable, Codable {
     }
 
     /// A theme's id. One the table doesn't have paints as the default.
+    /// From the Mac, the theme its window paints now.
     public var theme: String
+    /// The Mac's two picks (Look & feel): its theme for dark and for light.
+    /// A look saved before them has one `theme`, which stands for both.
+    public var darkTheme: String
+    public var lightTheme: String
     public var scheme: SchemeChoice
     public var density: Density
     /// Replaces the theme's own accent.
@@ -25,9 +30,14 @@ public struct Appearance: Equatable, Sendable, Codable {
     /// The themes the owner imported on the Mac (`ThemeTable.with`).
     public var themes: [ThemeEntry]
 
-    public init(theme: String = "default", scheme: SchemeChoice = .auto, density: Density = .comfortable, accent: RGBA? = nil, themes: [ThemeEntry] = []) {
+    public init(theme: String = "default", darkTheme: String? = nil, lightTheme: String? = nil, scheme: SchemeChoice = .auto,
+                density: Density = .comfortable, accent: RGBA? = nil, themes: [ThemeEntry] = []) {
         (self.theme, self.scheme, self.density, self.accent, self.themes) = (theme, scheme, density, accent, themes)
+        (self.darkTheme, self.lightTheme) = (darkTheme ?? theme, lightTheme ?? theme)
     }
+
+    /// The theme picked for a dark or a light screen.
+    public func theme(dark: Bool) -> String { dark ? darkTheme : lightTheme }
 
     /// A stored appearance. Nothing stored, or nothing readable, is the default.
     public init(json: String) {
@@ -45,19 +55,24 @@ public struct Appearance: Equatable, Sendable, Codable {
             own.themes = mac.themes
             return own
         }
-        return Appearance(theme: mac.theme, scheme: scheme, density: density, accent: mac.accent, themes: mac.themes)
+        return Appearance(theme: mac.theme, darkTheme: mac.darkTheme, lightTheme: mac.lightTheme, scheme: scheme,
+                          density: density, accent: mac.accent, themes: mac.themes)
     }
 
     public var json: String {
         String(decoding: (try? JSONEncoder().encode(self)) ?? Data(), as: UTF8.self)
     }
 
-    private enum Key: String, CodingKey { case theme, scheme, density, accent, themes }
+    private enum Key: String, CodingKey {
+        case theme, scheme, density, accent, themes
+        case darkTheme = "dark_theme", lightTheme = "light_theme"
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
-        let theme = (try? c.decode(String.self, forKey: .theme)) ?? ""
-        self.init(theme: theme.isEmpty ? "default" : theme,
+        let named = { (k: Key) in ((try? c.decode(String.self, forKey: k)) ?? "").nonEmpty }
+        let theme = named(.theme) ?? "default"
+        self.init(theme: theme, darkTheme: named(.darkTheme), lightTheme: named(.lightTheme),
                   scheme: (try? c.decode(SchemeChoice.self, forKey: .scheme)) ?? .auto,
                   density: (try? c.decode(Density.self, forKey: .density)) ?? .comfortable,
                   accent: (try? c.decode(String.self, forKey: .accent)).flatMap(RGBA.init(hex:)),
@@ -67,6 +82,8 @@ public struct Appearance: Equatable, Sendable, Codable {
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: Key.self)
         try c.encode(theme, forKey: .theme)
+        try c.encode(darkTheme, forKey: .darkTheme)
+        try c.encode(lightTheme, forKey: .lightTheme)
         try c.encode(scheme, forKey: .scheme)
         try c.encode(density, forKey: .density)
         try c.encode(accent?.hex, forKey: .accent)
@@ -78,4 +95,8 @@ public struct Appearance: Equatable, Sendable, Codable {
 private struct Lossy<T: Decodable>: Decodable {
     let value: T?
     init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+}
+
+private extension String {
+    var nonEmpty: String? { isEmpty ? nil : self }
 }

@@ -1,15 +1,18 @@
 // Routines (docs/ROUTINES.md): prompts a named mate gets on a schedule or
-// on GitHub events, each in one workspace. Their home is the workspace's
-// settings (`WorkspaceRoutines`); "New routine…" in a mate's menu opens the
-// same form for that mate, and in a workspace's menu for any of its mates;
-// Settings → Routines is the overview of every workspace's (`RoutinesOverview`).
+// on GitHub events, each in one workspace. Settings → Routines lists every
+// workspace's (`RoutinesOverview`), and a row opens its form under it.
+// "New routine…" in a mate's or a workspace's menu opens the same form as a
+// card on that workspace's settings page, with what ttyl already knows set
+// (`RoutineForm` with `from`).
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
+import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import { clock, DAYS, describe, fromCron, GH_EVENTS, isGithub, outcome, toCron, until, type Preset } from '../lib/schedule.ts'
-import { byWorkspace, mateNames, openMate, useRoutines } from '../lib/routines.ts'
+import { byWorkspace, openMate, useRoutines } from '../lib/routines.ts'
 import type { MateView, ProfileView, RoutineView, WorkspaceView } from '../lib/types.ts'
-import { t } from '../lib/i18n/index.ts'
+import { t, tn } from '../lib/i18n/index.ts'
+import { Card, Field, Menu, Page, Section, Seg, Switch } from '../components/SettingsKit.tsx'
 
 /** The longest prompt ttyld keeps (docs/ROUTINES.md). */
 const PROMPT_MAX = 4000
@@ -24,218 +27,236 @@ function useNow(): number {
   return now
 }
 
-/** Routine rows: a click edits, the switch pauses, "Run now" runs. */
-function RoutineRows({ bridge, items, onEdit, onChange }: { bridge: Bridge; items: RoutineView[]; onEdit(r: RoutineView): void; onChange?(): void }) {
-  const now = useNow()
-  const [error, setError] = useState<string | null>(null)
-  const act = async (fn: () => Promise<unknown>) => {
-    setError(null)
-    try {
-      await fn()
-      onChange?.()
-    } catch (e) {
-      setError(String((e as Error).message ?? e))
-    }
-  }
+const errorText = (e: unknown) => String((e as Error).message ?? e)
+const nameOf = (workspaces: readonly WorkspaceView[], n: number) => workspaces.find((w) => w.n === n)?.name ?? t('Workspace {n}', { n })
+/** The open mates a routine in `workspace` can run in, by number. */
+const matesIn = (mates: readonly MateView[], workspace: number) =>
+  mates.filter((m) => !m.parent && m.name && (m.workspace ?? 1) === workspace).sort((a, b) => a.number - b.number)
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
+
+const lock = (
+  <svg aria-hidden width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="set-lock">
+    <rect x="5" y="11" width="14" height="9" rx="2" />
+    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+  </svg>
+)
+const chevron = (
+  <svg aria-hidden width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M6 9l6 6 6-6" />
+  </svg>
+)
+
+/** A mate's tile; a mate that isn't open has no slot, so its tile is a plain clock. */
+function MateTile({ slot, size }: { slot?: number; size: number }) {
   return (
-    <>
-      {error && <div className="manage-error">{error}</div>}
-      <ul className="routines">
-        {items.map((r) => {
-          const o = outcome(r.last_result)
-          return (
-            <li key={r.id} className={r.enabled ? '' : 'paused'}>
-              <button className="main" onClick={() => onEdit(r)} title={t('Edit')}>
-                <div className="line1">
-                  <span className="who">@{r.mate}</span>
-                  <span className="when">{describe(r.schedule)}</span>
-                  {r.profile !== 'default' && <span className="chip">{r.profile}</span>}
-                </div>
-                <div className="prompt">{r.prompt}</div>
-                <div className="line3 dim">
-                  {!r.enabled ? t('paused') : isGithub(r.schedule) ? t('on GitHub events') : t('next {when}', { when: until(r.next_run_at, now) })}
-                  {' · '}
-                  <span className={`outcome ${o.tone}`} title={r.last_result ?? undefined}>
-                    {o.tone === 'warn' ? t('skipped: {why}', { why: o.text }) : o.text}
-                  </span>
-                </div>
-              </button>
-              <div className="row-actions">
-                <label className="switch" title={r.enabled ? t('Pause') : t('Resume')}>
-                  <input
-                    type="checkbox"
-                    checked={r.enabled}
-                    aria-label={r.enabled ? t('Pause @{mate}', { mate: r.mate }) : t('Resume @{mate}', { mate: r.mate })}
-                    onChange={(e) => act(() => bridge.api('PATCH', `/v1/routines/${r.id}`, { enabled: e.target.checked }))}
-                  />
-                  <span />
-                </label>
-                <button className="btn" onClick={() => act(() => bridge.api('POST', `/v1/routines/${r.id}/run`))}>
-                  {t('Run now')}
-                </button>
-              </div>
-            </li>
-          )
-        })}
-      </ul>
-    </>
+    <span className="mate-tile" style={{ '--t': slot === undefined ? 'var(--text-dim)' : tintVar(slot), '--size': `${size}px` } as CSSProperties} aria-hidden>
+      {slot === undefined ? (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="8" />
+          <path d="M12 8v4l2.5 1.5" />
+        </svg>
+      ) : (
+        <Glyph slot={slot} />
+      )}
+    </span>
   )
 }
 
-/** Settings → Routines: every workspace's routines, grouped by workspace. */
+/** What a form under the overview is for: a routine, or a new one in a workspace (null: the header's, any workspace). */
+type Opened = { kind: 'edit'; id: string } | { kind: 'new'; workspace: number | null }
+
+/** Settings → Routines: every workspace's routines, a card each. */
 export function RoutinesOverview({ bridge, mates, workspace, onChange }: { bridge: Bridge; mates: MateView[]; workspace: number; onChange(): void }) {
-  const loaded = useRoutines(bridge)
-  const items = loaded ?? []
+  const items = useRoutines(bridge) ?? []
+  const now = useNow()
   const [workspaces, setWorkspaces] = useState<WorkspaceView[]>([])
-  const [editing, setEditing] = useState<RoutineView | 'new' | null>(null)
+  const [opened, setOpened] = useState<Opened | null>(null)
+  const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     bridge.api<WorkspaceView[]>('GET', '/v1/workspaces').then(setWorkspaces, () => {})
   }, [bridge])
-  const groups = byWorkspace(items)
 
-  if (editing) {
-    const ws = editing === 'new' ? workspace : editing.workspace
-    return (
-      <RoutineForm
-        className="manage-body"
-        bridge={bridge}
-        mates={mates}
-        workspace={ws}
-        workspaces={workspaces}
-        routine={editing === 'new' ? null : editing}
-        onDone={() => {
-          setEditing(null)
-          onChange()
-        }}
-      />
-    )
+  // Workspace 1 always stays (ttyld), so it is listed even before it has settings.
+  const ns = [...new Set([1, ...workspaces.map((w) => w.n)])]
+  const groups = new Map(byWorkspace(items))
+  const orphans = items.filter((r) => !ns.includes(r.workspace))
+  const done = () => {
+    setOpened(null)
+    onChange()
   }
-  const nameOf = (n: number) => workspaces.find((w) => w.n === n)?.name ?? t('Workspace {n}', { n })
+  const toggle = (r: RoutineView, enabled: boolean) => {
+    setError(null)
+    bridge.api('PATCH', `/v1/routines/${r.id}`, { enabled }).then(onChange, (e) => setError(errorText(e)))
+  }
+  const isOpen = (r: RoutineView) => opened?.kind === 'edit' && opened.id === r.id
+  const form = (r: RoutineView | null, ws: number, from?: { mate?: string }) => (
+    <RoutineForm bridge={bridge} mates={mates} workspaces={workspaces} workspace={ws} routine={r} from={from} onDone={done} />
+  )
+  const row = (r: RoutineView) => (
+    <RoutineRow key={r.id} r={r} mates={mates} now={now} open={isOpen(r)} onOpen={() => setOpened(isOpen(r) ? null : { kind: 'edit', id: r.id })} onToggle={(on) => toggle(r, on)} />
+  )
+  const lost = orphans[0]
+
   return (
-    <div className="manage-body">
-      {loaded && items.length === 0 && (
-        <div className="empty">
-          <p>{t('No routines yet.')}</p>
-          <p className="dim">
-            {t(
-              'A routine sends a prompt to a named mate on a schedule, like a morning brief on weekdays at 08:00. It runs while the app is closed, as long as your Mac is awake.',
-            )}
-          </p>
-        </div>
-      )}
-      {groups.map(([n, rs]) => (
-        <section key={n} className="routine-group" aria-label={nameOf(n)}>
-          <h3>
-            <span className="mono">{n}</span> {nameOf(n)}
-            <button className="link" onClick={() => void bridge.showManage('workspaces', n)}>
-              {t('Workspace settings')}
-            </button>
-          </h3>
-          <RoutineRows bridge={bridge} items={rs} onEdit={setEditing} onChange={onChange} />
-        </section>
-      ))}
-      <footer>
-        <button className="btn primary" onClick={() => setEditing('new')}>
+    <Page
+      title={t('Routines')}
+      actions={
+        <button type="button" className="btn pri" onClick={() => setOpened({ kind: 'new', workspace: null })}>
           {t('New routine')}
         </button>
-      </footer>
-    </div>
-  )
-}
-
-/**
- * Workspace settings → Routines: this workspace's routines, and the form
- * that adds one here. `schedule` opens the form, for its mate if it names
- * one ("New routine…"); a new `at` opens it again.
- */
-export function WorkspaceRoutines({ bridge, workspace, mates, schedule }: { bridge: Bridge; workspace: number; mates: MateView[]; schedule?: { mate?: string; at: number } | null }) {
-  const all = useRoutines(bridge)
-  const items = byWorkspace(all ?? []).find(([n]) => n === workspace)?.[1] ?? []
-  const [editing, setEditing] = useState<RoutineView | { mate: string } | null>(null)
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => setEditing(null), [workspace])
-  useEffect(() => {
-    if (!schedule) return
-    setEditing({ mate: schedule.mate ?? '' })
-    // After the form renders: the section sits low in a long panel.
-    requestAnimationFrame(() => ref.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
-  }, [schedule?.at])
-  return (
-    <div className="field ws-routines" ref={ref}>
-      <span>{t('Routines')}</span>
-      {editing ? (
-        <RoutineForm
-          className="inline"
-          bridge={bridge}
-          mates={mates}
-          workspace={workspace}
-          routine={'id' in editing ? (editing as RoutineView) : null}
-          mate={'id' in editing ? undefined : editing.mate}
-          onDone={() => setEditing(null)}
-        />
-      ) : (
-        <>
-          {items.length > 0 && <RoutineRows bridge={bridge} items={items} onEdit={setEditing} />}
-          <div className="cleanup-line">
-            <span className="dim">{items.length ? '' : t('No routines here yet.')}</span>
-            <button type="button" className="btn" onClick={() => setEditing({ mate: '' })}>
-              {t('New routine')}
+      }
+    >
+      <p className="set-intro">
+        {t("Every routine belongs to one workspace and runs in one mate in that workspace. You can also start one from a mate's menu or a workspace's menu.")}
+      </p>
+      {error && <p className="set-error">{error}</p>}
+      {opened?.kind === 'new' && opened.workspace === null && (
+        <RoutineForm card bridge={bridge} mates={mates} workspaces={workspaces} workspace={workspace} routine={null} onDone={done} />
+      )}
+      {lost && (
+        <div className="set-card set-rt-lost">
+          <div className="set-row">
+            <span className="set-l">
+              <b>{tn(orphans.length, '{n} routine has no workspace', '{n} routines have no workspace')}</b>
+              <span className="dim">
+                {t('“{prompt}”, {when}, in a mate named {mate}.', { prompt: lost.prompt.split('\n')[0]!.replace(/[.\s]+$/, ''), when: lowerFirst(describe(lost.schedule)), mate: lost.mate })}{' '}
+                {lost.enabled
+                  ? t('Its workspace, {n}, is gone: pick the workspace it belongs to.', { n: lost.workspace })
+                  : t('It is paused until you pick the workspace it belongs to.')}
+              </span>
+            </span>
+            <button type="button" className="btn set-rt-pick" onClick={() => setOpened({ kind: 'edit', id: lost.id })}>
+              {t('Pick a workspace')}
             </button>
           </div>
-        </>
+          {isOpen(lost) && form(lost, lost.workspace)}
+        </div>
       )}
-      <small className="dim">{t("A routine sends a prompt to a mate in this workspace on a schedule, and starts the mate if it isn't open.")}</small>
+      <Section title={t('By workspace')}>
+        {ns.map((n) => {
+          const rs = groups.get(n) ?? []
+          return (
+            <Card key={n} className="set-rt-group">
+              <div className="set-row set-rt-head">
+                <span className="set-l">
+                  <button type="button" className="set-rt-ws" title={t('Workspace settings')} onClick={() => void bridge.showManage('workspaces', n)}>
+                    {nameOf(workspaces, n)}
+                  </button>
+                </span>
+                <span className="dim">{rs.length ? tn(rs.length, '{n} routine', '{n} routines') : t('No routines')}</span>
+                <button type="button" className="btn set-rt-add" onClick={() => setOpened({ kind: 'new', workspace: n })}>
+                  {t('New routine')}
+                </button>
+              </div>
+              {opened?.kind === 'new' && opened.workspace === n && form(null, n, {})}
+              {rs.map((r) => (
+                <Fragment key={r.id}>
+                  {row(r)}
+                  {isOpen(r) && form(r, n)}
+                </Fragment>
+              ))}
+            </Card>
+          )
+        })}
+      </Section>
+    </Page>
+  )
+}
+
+/** A routine's name: its title, else its prompt's first line. */
+export const routineTitle = (r: Pick<RoutineView, 'title' | 'prompt'>): string => r.title || r.prompt.split('\n')[0]!
+
+/** A routine: its mate, its prompt, when it runs next and how the last run went, and its switch. A click opens its form. */
+function RoutineRow({
+  r,
+  mates,
+  now,
+  open,
+  onOpen,
+  onToggle,
+}: {
+  r: RoutineView
+  mates: MateView[]
+  now: number
+  open: boolean
+  onOpen(): void
+  onToggle(on: boolean): void
+}) {
+  const o = outcome(r.last_result)
+  const failed = !!r.last_result?.startsWith('failed')
+  const last = o.tone === 'warn' && !failed ? t('skipped: {why}', { why: o.text }) : o.text
+  return (
+    <div className={`set-row set-rt${open ? ' open' : ''}`} onClick={(e) => !(e.target as HTMLElement).closest('button') && onOpen()}>
+      <MateTile slot={openMate(mates, r.mate, r.workspace)?.slot} size={24} />
+      <span className="set-l">
+        <button type="button" className="set-rt-title" aria-expanded={open} onClick={onOpen}>
+          {routineTitle(r)}
+        </button>
+        <span className="dim">
+          <span className="set-rt-mate">{r.mate}</span> · {describe(r.schedule)}
+        </span>
+      </span>
+      <span className="dim set-rt-when">
+        <span>{!r.enabled ? t('Paused') : isGithub(r.schedule) ? t('Runs on GitHub events') : t('Next: {when}', { when: until(r.next_run_at, now) })}</span>
+        <span className={o.tone === 'warn' && !failed ? 'outcome warn' : ''} title={r.last_result ?? undefined}>
+          {t('Last: {what}', { what: last })}
+        </span>
+      </span>
+      {failed && <span className="set-rt-failed">{t('Failed')}</span>}
+      <Switch on={r.enabled} onChange={onToggle} label={r.enabled ? t('Pause @{mate}', { mate: r.mate }) : t('Resume @{mate}', { mate: r.mate })} />
     </div>
   )
 }
 
-const PRESETS: { kind: Preset['kind']; label: string }[] = [
-  { kind: 'weekdays', label: t('Weekdays') },
-  { kind: 'daily', label: t('Every day') },
-  { kind: 'weekly', label: t('Once a week') },
-  { kind: 'hourly', label: t('Every hour') },
-  { kind: 'github', label: t('On GitHub events') },
-  { kind: 'custom', label: t('Custom (cron)') },
+const PRESETS: { value: Preset['kind']; label: string }[] = [
+  { value: 'weekdays', label: t('Weekdays') },
+  { value: 'daily', label: t('Every day') },
+  { value: 'weekly', label: t('Once a week') },
+  { value: 'hourly', label: t('Every hour') },
+  { value: 'github', label: t('On GitHub events') },
+  { value: 'custom', label: t('Custom (cron)') },
 ]
 
 /**
- * A new routine, or `routine` to edit. It belongs to `workspace`; with
- * `workspaces` the form lets you pick another. The mate field suggests the
- * workspace's mates, and for one that is open the profile is that mate's,
- * so the picker hides.
+ * A new routine, or `routine` to edit, in `workspace`. Started `from` a
+ * mate's menu (`from.mate`) or a workspace's (`from` without one), the
+ * workspace is set, and from a mate the mate too; otherwise both are picked
+ * here. The mate field lists the workspace's open mates; for an open one the
+ * profile is that mate's, so the picker hides. `card` is the titled card
+ * "New routine…" opens; without it the form sits under a row.
  */
 export function RoutineForm({
   bridge,
   mates,
-  workspace: initialWorkspace,
   workspaces,
+  workspace: initialWorkspace,
   routine,
-  mate: initialMate,
-  className = '',
+  from,
+  card = false,
   onDone,
 }: {
   bridge: Bridge
   mates: MateView[]
+  workspaces: WorkspaceView[]
   workspace: number
-  workspaces?: WorkspaceView[]
   routine: RoutineView | null
-  /** A new routine's mate, fixed. */
-  mate?: string
-  className?: string
+  from?: { mate?: string }
+  card?: boolean
   onDone(): void
 }) {
-  const initial = useMemo<Preset>(() => (routine ? fromCron(routine.schedule) : { kind: 'weekdays', hour: 8, minute: 0 }), [routine])
+  const initial = useMemo<Preset>(() => (routine ? fromCron(routine.schedule) : { kind: 'weekdays', hour: 9, minute: 0 }), [routine])
   const [kind, setKind] = useState<Preset['kind']>(initial.kind)
-  const [time, setTime] = useState('hour' in initial ? clock(initial.hour, initial.minute) : 'minute' in initial ? clock(8, initial.minute) : '08:00')
+  const [time, setTime] = useState('hour' in initial ? clock(initial.hour, initial.minute) : 'minute' in initial ? clock(9, initial.minute) : '09:00')
   const [day, setDay] = useState(initial.kind === 'weekly' ? initial.day : 1)
-  const [cron, setCron] = useState(routine && initial.kind === 'custom' ? routine.schedule : '0 8 * * 1-5')
+  const [cron, setCron] = useState(routine && initial.kind === 'custom' ? routine.schedule : '0 9 * * 1-5')
   const [repo, setRepo] = useState(initial.kind === 'github' ? initial.repo : '')
   const [events, setEvents] = useState<string[]>(initial.kind === 'github' ? initial.events : ['pr_merged'])
   const [workspace, setWorkspace] = useState(initialWorkspace)
-  const [mate, setMate] = useState(routine?.mate ?? initialMate ?? '')
+  const [mate, setMate] = useState(routine?.mate ?? from?.mate ?? '')
   const [profile, setProfile] = useState(routine?.profile ?? 'default')
   const [profiles, setProfiles] = useState<string[]>([])
   const [prompt, setPrompt] = useState(routine?.prompt ?? '')
+  const [title, setTitle] = useState(routine?.title ?? '')
   const [error, setError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   useEffect(() => {
@@ -244,9 +265,9 @@ export function RoutineForm({
 
   // An open mate with this name here: the routine runs in it, with its profile.
   const open = openMate(mates, mate, workspace)
-  const suggestions = mateNames(mates, workspace)
-  const listId = `routine-mates-${workspace}`
-  const mateFixed = !routine && !!initialMate
+  const own = matesIn(mates, workspace)
+  const wsName = nameOf(workspaces, workspace)
+  const mateFixed = !routine && !!from?.mate
 
   const [hh, mm] = time.split(':').map(Number) as [number, number]
   const preset: Preset =
@@ -268,6 +289,7 @@ export function RoutineForm({
       return
     }
     const body: Record<string, unknown> = { mate: mate.trim(), profile: open?.profile ?? profile, schedule, prompt: prompt.trim() }
+    if (title.trim() || routine?.title) body.title = title.trim()
     try {
       if (routine) {
         // Moving a routine to another workspace (docs/ROUTINES.md, PatchRoutine.workspace).
@@ -276,172 +298,287 @@ export function RoutineForm({
       } else await bridge.api('POST', '/v1/routines', { ...body, workspace })
       onDone()
     } catch (e) {
-      setError(String((e as Error).message ?? e))
+      setError(errorText(e))
     }
   }
+  const act = (fn: () => Promise<unknown>) => fn().then(onDone, (e) => setError(errorText(e)))
 
-  const nameOf = (w: WorkspaceView) => (w.name ? `${w.n} · ${w.name}` : t('Workspace {n}', { n: w.n }))
+  const timeField = (
+    <span className="set-rt-sub">
+      <span className="dim">{t('Time')}</span>
+      <input type="time" className="mono" value={time} onChange={(e) => setTime(e.target.value)} aria-label={t('Time')} required />
+    </span>
+  )
+  const when: Record<Preset['kind'], ReactNode> = {
+    weekdays: timeField,
+    daily: timeField,
+    weekly: (
+      <span className="set-rt-sub">
+        <span className="dim">{t('Day')}</span>
+        <Menu value={String(day)} label={t('Day')} options={DAYS.map((d, i) => ({ value: String(i), label: d }))} onChange={(v) => setDay(Number(v))} />
+        <span className="dim">{t('Time')}</span>
+        <input type="time" className="mono" value={time} onChange={(e) => setTime(e.target.value)} aria-label={t('Time')} required />
+      </span>
+    ),
+    hourly: (
+      <span className="set-rt-sub">
+        <span className="dim">{t('Minute')}</span>
+        <Menu
+          value={String(mm || 0)}
+          label={t('Minute')}
+          options={[0, 15, 30, 45].map((m) => ({ value: String(m), label: t('at :{mm}', { mm: String(m).padStart(2, '0') }) }))}
+          onChange={(v) => setTime(clock(9, Number(v)))}
+        />
+      </span>
+    ),
+    custom: <input className="mono" value={cron} onChange={(e) => setCron(e.target.value)} aria-label="Cron" required />,
+    github: (
+      <>
+        <input
+          className="mono"
+          value={repo}
+          onChange={(e) => setRepo(e.target.value.trim())}
+          placeholder="owner/repo"
+          pattern="[A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+"
+          aria-label={t('Repository')}
+          required
+        />
+        <span className="set-seg set-rt-events" role="group" aria-label={t('On GitHub events')}>
+          {GH_EVENTS.map((g) => {
+            const on = events.includes(g.key)
+            return (
+              <button
+                key={g.key}
+                type="button"
+                aria-pressed={on}
+                className={on ? 'on' : ''}
+                onClick={() => setEvents((list) => (on ? list.filter((k) => k !== g.key) : GH_EVENTS.map((x) => x.key).filter((k) => k === g.key || list.includes(k))))}
+              >
+                {g.label}
+              </button>
+            )
+          })}
+        </span>
+      </>
+    ),
+  }
+
   return (
     <form
-      className={`routine-form ${className}`}
+      className={card ? 'set-card set-rt-new' : 'set-rt-form'}
       onSubmit={(e) => {
         e.preventDefault()
         void save()
       }}
     >
-      {workspaces && workspaces.length > 0 && (
-        <label>
-          <span>{t('Workspace')}</span>
-          <select value={workspace} onChange={(e) => setWorkspace(Number(e.target.value))}>
-            {[...workspaces, ...(workspaces.some((w) => w.n === workspace) ? [] : [{ n: workspace, name: null } as WorkspaceView])].map((w) => (
-              <option key={w.n} value={w.n}>
-                {nameOf(w)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <label>
-        <span>{t('Mate')}</span>
-        <div className="at">
-          <span className="dim">@</span>
-          <input
-            value={mate}
-            onChange={(e) => setMate(e.target.value.toLowerCase())}
-            placeholder={suggestions[0] ?? 'morning-brief'}
-            list={mateFixed ? undefined : listId}
-            maxLength={16}
-            readOnly={mateFixed}
-            autoFocus={!routine && !initialMate}
-            required
+      {card && <b className="set-rt-new-title">{t('New routine')}</b>}
+      <Field label={t('Workspace')} hint={from ? undefined : t('Required. The routine belongs to this workspace.')}>
+        {from ? (
+          <span className="set-fld" aria-label={t('Workspace')}>
+            {wsName}
+            {lock}
+          </span>
+        ) : (
+          <Menu
+            value={String(workspace)}
+            label={t('Workspace')}
+            options={[...new Set([...workspaces.map((w) => w.n), workspace])].map((n) => ({ value: String(n), label: nameOf(workspaces, n) }))}
+            onChange={(v) => setWorkspace(Number(v))}
           />
-          {!mateFixed && (
-            <datalist id={listId}>
-              {suggestions.map((n) => (
-                <option key={n} value={n} />
-              ))}
-            </datalist>
-          )}
-        </div>
-        <small className="dim">
-          {open ? t('Runs in @{mate}, open in this workspace.', { mate: open.name! }) : t("Runs in the mate with this name in this workspace, and starts it if it isn't open.")}
-        </small>
-      </label>
-      <label>
-        <span>{t('When')}</span>
-        <div className="when-row">
-          <select value={kind} onChange={(e) => setKind(e.target.value as Preset['kind'])}>
-            {PRESETS.map((p) => (
-              <option key={p.kind} value={p.kind}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-          {kind === 'weekly' && (
-            <select value={day} onChange={(e) => setDay(Number(e.target.value))} aria-label={t('Day')}>
-              {DAYS.map((d, i) => (
-                <option key={d} value={i}>
-                  {d}
-                </option>
-              ))}
-            </select>
-          )}
-          {kind === 'hourly' && (
-            <select value={mm} onChange={(e) => setTime(clock(8, Number(e.target.value)))} aria-label={t('Minute')}>
-              {[0, 15, 30, 45].map((m) => (
-                <option key={m} value={m}>
-                  {t('at :{mm}', { mm: String(m).padStart(2, '0') })}
-                </option>
-              ))}
-            </select>
-          )}
-          {kind === 'github' && (
-            <input
-              className="mono"
-              value={repo}
-              onChange={(e) => setRepo(e.target.value.trim())}
-              placeholder="owner/repo"
-              pattern="[A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+"
-              aria-label={t('Repository')}
-              required
-            />
-          )}
-          {kind !== 'hourly' && kind !== 'custom' && kind !== 'github' && (
-            <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label={t('Time')} required />
-          )}
-          {kind === 'custom' && <input className="mono" value={cron} onChange={(e) => setCron(e.target.value)} aria-label="Cron" required />}
-        </div>
-        {kind === 'github' && (
-          <div className="gh-events">
-            {GH_EVENTS.map((g) => (
-              <label key={g.key} className="check">
-                <input
-                  type="checkbox"
-                  checked={events.includes(g.key)}
-                  onChange={(e) =>
-                    setEvents((list) =>
-                      e.target.checked ? GH_EVENTS.map((x) => x.key).filter((k) => k === g.key || list.includes(k)) : list.filter((k) => k !== g.key),
-                    )
-                  }
-                />
-                <span>{g.label}</span>
-              </label>
-            ))}
-          </div>
         )}
-        <small className="dim">
-          {kind === 'custom'
+      </Field>
+      <Field
+        label={t('Mate')}
+        hint={
+          own.length === 0
+            ? !mateFixed && t('No mates in {workspace} yet. Name one, and ttyl starts it when the routine runs.', { workspace: wsName })
+            : !from && t('Only mates in {workspace}: {names}.', { workspace: wsName, names: own.map((m) => m.name).join(', ') })
+        }
+      >
+        <MateField value={mate} onChange={setMate} own={own} slot={open?.slot} workspace={wsName} locked={mateFixed} autoFocus={!routine && !mateFixed} />
+      </Field>
+      <Field
+        label={t('When')}
+        hint={
+          kind === 'custom'
             ? t('minute hour day month weekday, in local time')
             : kind === 'github'
               ? t('{schedule}. Checked every 2 minutes (5 without GitHub sign-in); the mate gets what happened after the prompt.', { schedule: describe(schedule) })
-              : describe(schedule)}
-        </small>
-      </label>
-      <label>
-        <span>{t('Prompt')}</span>
+              : undefined
+        }
+      >
+        <Seg value={kind} label={t('When')} options={PRESETS} onChange={(k) => setKind(k)} />
+        {when[kind]}
+      </Field>
+      <Field label={t('Title')} hint={t('Optional. The list shows the prompt’s first line without one.')}>
+        <input
+          className="set-fld"
+          value={title}
+          maxLength={80}
+          aria-label={t('Title')}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder={prompt.split('\n')[0] || t('Morning brief')}
+        />
+      </Field>
+      <Field label={t('Prompt')}>
         <textarea
-          rows={4}
+          rows={3}
           value={prompt}
           maxLength={PROMPT_MAX}
-          // "New routine…" from a mate fills it in, so the prompt is what's left.
+          aria-label={t('Prompt')}
+          // "New routine…" from a mate fills the rest in, so the prompt is what's left.
           autoFocus={mateFixed}
           onChange={(e) => setPrompt(e.target.value)}
-          placeholder={t("Summarise my inbox and today's calendar. Lead with anything that needs me.")}
+          placeholder={t('What should it do each time?')}
           required
         />
-      </label>
+      </Field>
       {/* An open mate keeps its own profile; the picker is for one the routine starts. */}
-      {!open && (
-        <label>
-          <span>{t('Profile')}</span>
-          <select value={profile} onChange={(e) => setProfile(e.target.value)}>
-            {[...new Set([...(profiles.length ? profiles : ['default']), profile])].map((p) => (
-              <option key={p}>{p}</option>
-            ))}
-          </select>
-          <small className="dim">{t('Used when the routine has to start the mate.')}</small>
-        </label>
+      {!open && mate.trim() && (
+        <Field label={t('Profile')} hint={t('The mate starts in this profile when it is not open.')}>
+          <Menu
+            value={profile}
+            label={t('Profile')}
+            options={[...new Set([...(profiles.length ? profiles : ['default']), profile])].map((p) => ({ value: p, label: p }))}
+            onChange={setProfile}
+          />
+        </Field>
       )}
-      {error && <div className="manage-error">{error}</div>}
-      <footer>
-        {routine &&
-          (confirmDelete ? (
-            <button type="button" className="btn danger" onClick={() => bridge.api('DELETE', `/v1/routines/${routine.id}`).then(onDone, (e) => setError(String(e.message ?? e)))}>
-              {t("Delete @{mate}'s routine", { mate: routine.mate })}
+      {from && !routine && (
+        <p className="dim">
+          {from.mate
+            ? t('Workspace and mate are already set, because you started from {mate} in {workspace}.', { mate: from.mate, workspace: wsName })
+            : own.length
+              ? tn(own.length, 'The workspace is set. The list only has the {n} mate in {workspace}.', 'The workspace is set. The list only has the {n} mates in {workspace}.', { workspace: wsName })
+              : t('The workspace is set.')}
+        </p>
+      )}
+      {error && <p className="set-error">{error}</p>}
+      <div className="set-actions">
+        {routine && (
+          <span className="set-rt-left">
+            {confirmDelete ? (
+              <button type="button" className="btn danger" onClick={() => act(() => bridge.api('DELETE', `/v1/routines/${routine.id}`))}>
+                {t("Delete @{mate}'s routine", { mate: routine.mate })}
+              </button>
+            ) : (
+              <button type="button" className="btn danger-text" onClick={() => setConfirmDelete(true)}>
+                {t('Delete…')}
+              </button>
+            )}
+            <button type="button" className="btn" onClick={() => act(() => bridge.api('POST', `/v1/routines/${routine.id}/run`))}>
+              {t('Run now')}
             </button>
-          ) : (
-            <button type="button" className="btn" onClick={() => setConfirmDelete(true)}>
-              {t('Delete…')}
-            </button>
-          ))}
-        <span style={{ flex: 1 }} />
+          </span>
+        )}
         <button type="button" className="btn" onClick={onDone}>
           {t('Cancel')}
         </button>
-        <button type="submit" className="btn primary">
+        <button type="submit" className="btn pri">
           {routine ? t('Save') : t('Add routine')}
         </button>
-      </footer>
+      </div>
     </form>
+  )
+}
+
+/**
+ * The mate a routine runs in: a field with its tile, and under it the
+ * workspace's open mates to pick from. A name no open mate has is kept too:
+ * ttyld starts that mate when the routine runs.
+ */
+function MateField({
+  value,
+  onChange,
+  own,
+  slot,
+  workspace,
+  locked,
+  autoFocus,
+}: {
+  value: string
+  onChange(name: string): void
+  own: MateView[]
+  /** The tile of the open mate `value` names, if any. */
+  slot?: number
+  workspace: string
+  locked: boolean
+  autoFocus: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(0)
+  const typed = value.trim()
+  const shown = !typed || own.some((m) => m.name === typed) ? own : own.filter((m) => m.name!.startsWith(typed))
+  const listed = open && !locked && shown.length > 0
+  const pick = (name: string) => {
+    onChange(name)
+    setOpen(false)
+  }
+  return (
+    <div className="set-mate" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOpen(false)}>
+      <span className="set-fld">
+        {(typed || locked) && <MateTile slot={slot} size={18} />}
+        <input
+          value={value}
+          aria-label={t('Mate')}
+          placeholder={t('Pick a mate in {workspace}', { workspace })}
+          readOnly={locked}
+          required
+          maxLength={16}
+          autoFocus={autoFocus}
+          spellCheck={false}
+          role={locked ? undefined : 'combobox'}
+          aria-expanded={locked ? undefined : listed}
+          onFocus={() => !locked && setOpen(true)}
+          onClick={() => !locked && setOpen(true)}
+          onChange={(e) => {
+            onChange(e.target.value.toLowerCase())
+            setOpen(true)
+            setActive(0)
+          }}
+          onKeyDown={(e) => {
+            if (locked) return
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault()
+              setOpen(true)
+              const d = e.key === 'ArrowDown' ? 1 : -1
+              setActive((a) => (a + d + shown.length) % Math.max(shown.length, 1))
+            } else if (e.key === 'Enter' && listed && shown[active]) {
+              e.preventDefault()
+              pick(shown[active]!.name!)
+            } else if (e.key === 'Escape' && listed) {
+              e.preventDefault()
+              e.stopPropagation()
+              setOpen(false)
+            }
+          }}
+        />
+        {locked ? (
+          lock
+        ) : (
+          <button type="button" tabIndex={-1} className="set-mate-open" aria-label={t('Pick a mate in {workspace}', { workspace })} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen((o) => !o)}>
+            {chevron}
+          </button>
+        )}
+      </span>
+      {listed && (
+        <ul role="listbox" className="set-mate-list" aria-label={t('Mates in {workspace}', { workspace })}>
+          {shown.map((m, i) => (
+            <li
+              key={m.id}
+              role="option"
+              aria-selected={m.name === typed}
+              className={i === active ? 'on' : ''}
+              onMouseEnter={() => setActive(i)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pick(m.name!)}
+            >
+              <MateTile slot={m.slot} size={18} />
+              {m.name}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }

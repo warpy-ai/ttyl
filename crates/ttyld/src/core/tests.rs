@@ -25,6 +25,7 @@ fn fixture() -> Fixture {
     )
     .unwrap();
     core.set_hub_url("ws://127.0.0.1:1/channel".into()).unwrap();
+    core.set_secrets(Arc::new(crate::secrets::MemoryStore::default()));
     Fixture { core, _dir: dir }
 }
 
@@ -2313,6 +2314,7 @@ fn routine_in(
         prompt: "Summarise my inbox".into(),
         enabled: None,
         workspace,
+        title: None,
     })
     .unwrap()
 }
@@ -2339,6 +2341,7 @@ fn routines_are_validated() {
                 prompt: prompt.into(),
                 enabled: None,
                 workspace,
+                title: None,
             })
             .unwrap_err()
     };
@@ -2517,6 +2520,53 @@ fn routine_cross_workspace_name_collision_and_rename() {
 }
 
 #[test]
+fn a_routine_keeps_a_trimmed_title_until_it_is_cleared() {
+    let f = fixture();
+    let r = f
+        .core
+        .create_routine(ttyl_api::api::CreateRoutine {
+            mate: "brief".into(),
+            workspace: 1,
+            schedule: "@daily".into(),
+            prompt: "Summarise my inbox".into(),
+            title: Some("  Morning brief ".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(r.title.as_deref(), Some("Morning brief"));
+    let kept = f
+        .core
+        .patch_routine(
+            &r.id,
+            ttyl_api::api::PatchRoutine {
+                enabled: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(kept.title.as_deref(), Some("Morning brief"));
+    let cleared = f
+        .core
+        .patch_routine(
+            &r.id,
+            ttyl_api::api::PatchRoutine {
+                title: Some(" ".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(cleared.title, None);
+    let long = f.core.patch_routine(
+        &r.id,
+        ttyl_api::api::PatchRoutine {
+            title: Some("x".repeat(81)),
+            ..Default::default()
+        },
+    );
+    assert!(matches!(long, Err(CoreError::BadRequest(_))));
+}
+
+#[test]
 fn routine_restarts_archived_mate_in_its_workspace() {
     let f = fixture();
     let r = f
@@ -2528,6 +2578,7 @@ fn routine_restarts_archived_mate_in_its_workspace() {
             schedule: "@daily".into(),
             prompt: "Morning check".into(),
             enabled: None,
+            title: None,
         })
         .unwrap();
 
@@ -2897,6 +2948,55 @@ fn snapshot_runs_once_a_day_after_three() {
     assert!(f
         .core
         .snapshot_profiles_if_due(three + 24 * 3_600_000 + 60_000));
+}
+
+#[test]
+fn a_saved_key_goes_to_the_keychain_and_only_to_api_key_mates() {
+    use ttyl_api::api::{PatchProfile, ProfileMode, PutProfileKey};
+    let f = fixture();
+    let put = |key: &str| {
+        f.core
+            .set_profile_key("code", PutProfileKey { key: key.into() })
+    };
+    assert!(put("  ").is_err());
+    assert!(put("sk-ant x").is_err());
+    let p = put(" sk-ant-saved\n").unwrap();
+    // Plan mode: the key waits, and no mate gets it.
+    assert!(!p.key_stored && !p.key_set);
+    let launch = |profile: &str| {
+        let c = f
+            .core
+            .create(CreateMate {
+                profile: Some(profile.into()),
+                ..Default::default()
+            })
+            .unwrap();
+        let rec = f.core.lock().live.get(&c.id).unwrap().rec.clone();
+        let spec = f.core.prepare_launch(&f.core.lock(), &rec).unwrap();
+        spec.env
+            .into_iter()
+            .find(|(k, _)| k == super::profiles::KEY_VAR)
+            .map(|(_, v)| v)
+    };
+    assert_eq!(launch("code"), None);
+
+    let p = f
+        .core
+        .patch_profile(
+            "code",
+            PatchProfile {
+                mode: Some(ProfileMode::ApiKey),
+            },
+        )
+        .unwrap();
+    assert!(p.key_stored && p.key_set);
+    assert!(!PathBuf::from(p.key_file.unwrap()).exists());
+    assert_eq!(launch("code").as_deref(), Some("sk-ant-saved"));
+    assert_eq!(launch("default"), None);
+
+    let p = f.core.delete_profile_key("code").unwrap();
+    assert!(!p.key_stored && !p.key_set);
+    assert_eq!(launch("code"), None);
 }
 
 #[test]
@@ -5890,6 +5990,8 @@ fn the_appearance_is_validated_and_kept() {
 
     let moss = Appearance {
         theme: "moss".into(),
+        dark_theme: "ink".into(),
+        light_theme: "moss".into(),
         scheme: ColorScheme::Light,
         style: PanelStyle::Seamless,
         density: Density::Compact,
@@ -5908,6 +6010,14 @@ fn the_appearance_is_validated_and_kept() {
         },
         Appearance {
             theme: String::new(),
+            ..moss.clone()
+        },
+        Appearance {
+            dark_theme: "../etc".into(),
+            ..moss.clone()
+        },
+        Appearance {
+            light_theme: "Not A Slug".into(),
             ..moss.clone()
         },
         Appearance {

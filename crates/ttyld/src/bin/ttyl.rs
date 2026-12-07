@@ -413,6 +413,7 @@ enum ProfileCmd {
 enum ModeArg {
     Subscription,
     ApiKey,
+    Codex,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1094,6 +1095,7 @@ async fn main() -> anyhow::Result<()> {
                     (ProfileMode::Subscription, _) => "plan",
                     (ProfileMode::ApiKey, true) => "api key",
                     (ProfileMode::ApiKey, false) => "api key (missing)",
+                    (ProfileMode::Codex, _) => "codex",
                 };
                 println!(
                     "{:<16} {:<18} {} open, {} routines  {}",
@@ -1123,6 +1125,7 @@ async fn main() -> anyhow::Result<()> {
             let mode = match mode {
                 ModeArg::Subscription => ProfileMode::Subscription,
                 ModeArg::ApiKey => ProfileMode::ApiKey,
+                ModeArg::Codex => ProfileMode::Codex,
             };
             let p: ProfileView = client
                 .request(
@@ -1140,6 +1143,10 @@ async fn main() -> anyhow::Result<()> {
                 (ProfileMode::ApiKey, _) => {
                     println!("{} now runs new mates on its Console API key.", p.name)
                 }
+                (ProfileMode::Codex, _) => println!(
+                    "{} now starts new mates on Codex, on your ChatGPT plan.",
+                    p.name
+                ),
                 _ => println!("{} now runs new mates on your plan.", p.name),
             }
         }
@@ -1185,6 +1192,7 @@ async fn main() -> anyhow::Result<()> {
                                 prompt: prompt.join(" "),
                                 enabled: None,
                                 workspace,
+                                title: None,
                             },
                         )
                         .await?,

@@ -736,10 +736,29 @@ public enum RouteState: String, Codable, Sendable {
     case undone
     /// You sent it to another mate, on a new route.
     case reassigned
+    /// The router couldn't decide, and the Mac's "Ask me which mate" holds
+    /// it for you to pick (`RouterSettings.ask`).
+    case asking
 
     public init(from decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)
         self = RouteState(rawValue: raw) ?? .delivered
+    }
+}
+
+/// The Mac's router setting (`GET /v1/router`): with `ask` on, a message
+/// the router can't place waits for you (`RouteState.asking`) instead of
+/// going to the project's lead.
+public struct RouterSettings: Equatable, Sendable, Decodable {
+    public var ask: Bool
+
+    public init(ask: Bool = false) { self.ask = ask }
+
+    private enum Key: String, CodingKey { case ask }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        ask = (try? c.decode(Bool.self, forKey: .ask)) ?? false
     }
 }
 
@@ -909,7 +928,8 @@ public struct RouteView: Codable, Equatable, Sendable, Identifiable {
         case .proposed: return .proposal(name: proposed?.name, role: proposed?.role)
         case .undone: return .undone
         case .reassigned: return .reassignedTo(reassignedTo)
-        case .deciding, .delivered: break
+        // The phone has no picker for it yet: it reads as routing.
+        case .deciding, .delivered, .asking: break
         }
         guard state == .delivered, let to = mateId, let decision else { return .routing }
         if rule == .owner { return .reassigned(to: to, from: reassignedFrom) }

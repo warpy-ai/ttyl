@@ -21,6 +21,11 @@ name: Release
 # or with an Apple ID:
 #   APPLE_ID, APPLE_PASSWORD (an app-specific password), APPLE_TEAM_ID
 #
+# Updates, also optional (docs/RELEASING.md). With these the bundles are
+# signed for the in-app updater and the release gets a latest.json:
+#   TAURI_SIGNING_PRIVATE_KEY           the updater's private key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password
+#
 # Pull requests that touch the release files build without publishing.
 
 on:
@@ -30,6 +35,7 @@ on:
     paths:
       - '.github/workflows/release.yml'
       - 'scripts/release-build.sh'
+      - 'scripts/updater-manifest.ts'
       - 'app/src-tauri/tauri.release.conf.json'
       - 'app/src-tauri/Entitlements.plist'
       - 'app/src-tauri/dmg/**'
@@ -167,6 +173,8 @@ jobs:
           # client ids are in the source; the secrets stay out of it.
           TTYL_GOOGLE_CLIENT_SECRET: ${{ secrets.TTYL_GOOGLE_CLIENT_SECRET }}
           TTYL_SLACK_CLIENT_SECRET: ${{ secrets.TTYL_SLACK_CLIENT_SECRET }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           # Tauri skips the Finder styling of the .dmg (background, window
           # size, icon positions) when CI=true unless this is set.
           TAURI_BUNDLER_DMG_IGNORE_CI: 'true'
@@ -320,10 +328,22 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          persist-credentials: false
+          path: src
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
+      # The in-app updater's feed, when the builds were signed for it.
+      - name: Update manifest
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          GH_REPO: ${{ github.repository }}
+        run: bun src/scripts/updater-manifest.ts dist "$TAG" "$GH_REPO"
       - name: Checksums
         working-directory: dist
         run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt

@@ -112,7 +112,12 @@ pub fn app_menu(app: &AppHandle, archived: &[ArchivedMate]) -> tauri::Result<Men
         None,
     )?)?;
     view.append(&sep(app)?)?;
-    view.append(&item(app, "look", tr("Look & Feel…"), None)?)?;
+    view.append(&item(
+        app,
+        "look",
+        &tr("Look & Feel…").replace('&', "&&"),
+        None,
+    )?)?;
     view.append(&PredefinedMenuItem::fullscreen(app, None)?)?;
     menu.append(&view)?;
 
@@ -315,15 +320,10 @@ pub fn handle(app: &AppHandle, id: &str) {
 }
 
 fn settings(app: &AppHandle, tab: &str) {
-    windows::show(
-        app,
-        Show::Settings {
-            tab: tab.to_owned(),
-        },
-    );
+    windows::settings(app, windows::SettingsAsk::page(tab));
 }
 
 /// Replays a shortcut in the window (lib/menuKey.ts turns it into a key press).
 fn menu_key(app: &AppHandle, accel: &str) {
-    let _: R = app.emit_to(windows::MAIN, "ttyl://menu-key", accel);
+    let _: R = app.emit_to(windows::focused_label(app), "ttyl://menu-key", accel);
 }

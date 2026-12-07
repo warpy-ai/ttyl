@@ -277,6 +277,7 @@ async fn main() -> anyhow::Result<()> {
     let exe = std::env::current_exe()?;
     tracing::debug!("setting up integrations");
     let store: Arc<dyn secrets::SecretStore> = Arc::from(secrets::platform_store(&data_dir));
+    core.set_secrets(Arc::clone(&store));
     core.set_integrations(Integrations::new(
         IntegrationsConfig {
             data_dir: data_dir.clone(),

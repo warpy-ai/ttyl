@@ -186,6 +186,7 @@ export function RepoPicker({
   onChange,
   folder,
   max = MAX_REPOS,
+  stacked = false,
 }: {
   bridge: Bridge
   value: RepoChoice[]
@@ -194,17 +195,23 @@ export function RepoPicker({
   folder: string
   /** How many can be chosen; with 1 the chip is the whole answer. */
   max?: number
+  /** Settings: each directory on a line of its own, and the search behind "Add a directory". */
+  stacked?: boolean
 }) {
   const [gh, setGh] = useGithub(bridge)
   const [repos, setRepos] = useState<GithubRepo[] | null>(null)
   const [reposError, setReposError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
+  const [adding, setAdding] = useState(false)
   const [active, setActive] = useState(0)
   const [busy, setBusy] = useState(false)
   const [expanded, setExpanded] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
+  useEffect(() => {
+    if (adding) input.current?.focus()
+  }, [adding])
 
   const signedIn = !!gh?.signed_in
   useEffect(() => {
@@ -348,10 +355,46 @@ export function RepoPicker({
     }
   }
 
+  const remove = (r: RepoChoice) => onChange(value.filter((x) => repoKey(x) !== repoKey(r)))
+  const searching = !stacked || adding
+  const sourceLists = value.map((c) =>
+    c.kind === 'source' && expanded === repoKey(c) ? (
+      <SourceList key={repoKey(c)} choice={c} onChange={(next) => onChange(value.map((x) => (repoKey(x) === repoKey(c) ? next : x)))} />
+    ) : null,
+  )
   return (
-    <div className="repo-picker" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOpen(false)}>
+    <div
+      className={`repo-picker${stacked ? ' stacked' : ''}`}
+      onBlur={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node)) return
+        setOpen(false)
+        if (!query) setAdding(false)
+      }}
+    >
+      {stacked &&
+        value.map((r) => {
+          const key = repoKey(r)
+          const count = r.kind === 'source' ? sourceCount(r) : null
+          return (
+            <span key={key} className="set-fld mono repo-line" title={r.kind === 'github' ? `github.com/${r.full_name}` : r.path}>
+              {r.kind === 'github' && <GithubMark size={12} />}
+              <span className="repo-line-name">{r.kind === 'github' ? r.full_name : r.path.replace(/^\/Users\/[^/]+/, '~')}</span>
+              {r.kind === 'source' && (
+                <button type="button" className="repo-line-more" aria-expanded={expanded === key} onClick={() => setExpanded(expanded === key ? null : key)}>
+                  {count ? (count.on === count.all ? t('{n} repos', { n: count.all }) : t('{on} of {n} repos', { on: count.on, n: count.all })) : '…'}
+                  {expanded === key ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                </button>
+              )}
+              <button type="button" className="repo-line-x" aria-label={t('Remove {name}', { name: r.kind === 'github' ? r.full_name : r.path })} onClick={() => remove(r)}>
+                <X size={12} />
+              </button>
+            </span>
+          )
+        })}
+      {stacked && sourceLists}
+      {searching && (
       <div className="repo-box" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), input.current?.focus())}>
-        {value.map((r) => {
+        {!stacked && value.map((r) => {
           const key = repoKey(r)
           const count = r.kind === 'source' ? sourceCount(r) : null
           return (
@@ -412,6 +455,7 @@ export function RepoPicker({
           />
         </span>
       </div>
+      )}
 
       {gh?.pending && (
         <GithubDeviceCode
@@ -468,17 +512,14 @@ export function RepoPicker({
           )}
         </div>
       )}
-      {value.map((c) =>
-        c.kind === 'source' && expanded === repoKey(c) ? (
-          <SourceList
-            key={repoKey(c)}
-            choice={c}
-            onChange={(next) => onChange(value.map((x) => (repoKey(x) === repoKey(c) ? next : x)))}
-          />
-        ) : null,
-      )}
+      {!stacked && sourceLists}
       {(reposError || gh?.error) && <small className="warn">{reposError ?? gh?.error}</small>}
       {busy && <small className="dim">{t('Asking GitHub for a code…')}</small>}
+      {stacked && !adding && !full && (
+        <button type="button" className="btn" onClick={() => setAdding(true)}>
+          {t('Add a directory')}
+        </button>
+      )}
     </div>
   )
 }
@@ -543,6 +584,7 @@ export function EnvEditor({
   folderInfo,
   existing = [],
   existingRow,
+  stacked = false,
 }: {
   bridge: Bridge
   rows: EnvRow[]
@@ -553,11 +595,13 @@ export function EnvEditor({
   existing?: string[]
   /** Draws a saved variable above the new rows. */
   existingRow?: (key: string) => React.ReactNode
+  /** Settings: no empty row until "Add a variable", and the tools under the list. */
+  stacked?: boolean
 }) {
   const [show, setShow] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [menu, setMenu] = useState(false)
-  const shown = rows.length ? rows : [{ key: '', value: '' }]
+  const shown = rows.length || stacked ? rows : [{ key: '', value: '' }]
   const files = folderInfo?.env_files ?? []
 
   const set = (i: number, patch: Partial<EnvRow>) => onChange(shown.map((r, j) => (j === i ? { ...r, ...patch } : r)))
@@ -581,36 +625,49 @@ export function EnvEditor({
     }
   }
 
-  return (
-    <div className="env-editor">
-      <div className="env-tools">
-        {files.length > 0 && (
-          <span className="env-import">
-            <button
-              type="button"
-              className="btn small"
-              aria-expanded={menu}
-              onClick={() => (files.length === 1 ? void importFile(files[0]!) : setMenu((m) => !m))}
-              onBlur={(e) => !e.currentTarget.parentElement?.contains(e.relatedTarget as Node) && setMenu(false)}
-            >
-              <FileInput size={13} aria-hidden />
-              {t('Import {file}', { file: files.length === 1 ? files[0]! : '.env' })}
-            </button>
-            {menu && (
-              <span className="env-menu glass" role="menu">
-                {files.map((f) => (
-                  <button key={f} type="button" role="menuitem" className="mono" onClick={() => void importFile(f)}>
-                    {f}
-                  </button>
-                ))}
-              </span>
-            )}
-          </span>
-        )}
+  const add = () => onChange([...shown, { key: '', value: '' }])
+  const tools = (
+    <div className="env-tools">
+      {stacked && (
+        <button type="button" className="btn" onClick={add}>
+          {t('Add a variable')}
+        </button>
+      )}
+      {files.length > 0 && (
+        <span className="env-import">
+          <button
+            type="button"
+            className={stacked ? 'btn' : 'btn small'}
+            aria-expanded={menu}
+            onClick={() => (files.length === 1 ? void importFile(files[0]!) : setMenu((m) => !m))}
+            onBlur={(e) => !e.currentTarget.parentElement?.contains(e.relatedTarget as Node) && setMenu(false)}
+          >
+            <FileInput size={13} aria-hidden />
+            {t('Import {file}', { file: files.length === 1 ? files[0]! : '.env' })}
+          </button>
+          {menu && (
+            <span className="env-menu glass" role="menu">
+              {files.map((f) => (
+                <button key={f} type="button" role="menuitem" className="mono" onClick={() => void importFile(f)}>
+                  {f}
+                </button>
+              ))}
+            </span>
+          )}
+        </span>
+      )}
+      {(!stacked || shown.length > 0) && (
         <button type="button" className="icon" aria-pressed={show} title={show ? t('Hide values') : t('Show values')} aria-label={show ? t('Hide values') : t('Show values')} onClick={() => setShow((s) => !s)}>
           {show ? <EyeOff size={13} /> : <Eye size={13} />}
         </button>
-      </div>
+      )}
+      {stacked && note && <span className="dim">{note}</span>}
+    </div>
+  )
+
+  return (
+    <div className={`env-editor${stacked ? ' stacked' : ''}`}>
+      {!stacked && tools}
       <ul className="env-rows">
         {existing.map((k) => existingRow?.(k))}
         {shown.map((r, i) => {
@@ -620,6 +677,7 @@ export function EnvEditor({
               <input
                 className="mono key"
                 aria-label={t('Variable name')}
+                autoFocus={stacked && i === shown.length - 1 && !r.key}
                 value={r.key}
                 placeholder="KEY"
                 spellCheck={false}
@@ -656,12 +714,16 @@ export function EnvEditor({
           )
         })}
       </ul>
-      <div className="env-foot">
-        <button type="button" className="link" onClick={() => onChange([...shown, { key: '', value: '' }])}>
-          <Plus size={12} aria-hidden /> {t('Add variable')}
-        </button>
-        <span className="dim">{note ?? t('Paste KEY=value lines into a name to add several.')}</span>
-      </div>
+      {stacked ? (
+        tools
+      ) : (
+        <div className="env-foot">
+          <button type="button" className="link" onClick={add}>
+            <Plus size={12} aria-hidden /> {t('Add variable')}
+          </button>
+          <span className="dim">{note ?? t('Paste KEY=value lines into a name to add several.')}</span>
+        </div>
+      )}
     </div>
   )
 }

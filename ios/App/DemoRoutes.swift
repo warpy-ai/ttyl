@@ -170,7 +170,7 @@ extension Demo {
         switch a.route.state {
         case .undone: throw ClientError(status: 409, message: "it was already undone")
         case .reassigned: throw ClientError(status: 409, message: "it was already reassigned")
-        case .deciding, .delivered, .proposed: return a
+        case .deciding, .delivered, .proposed, .asking: return a
         }
     }
 

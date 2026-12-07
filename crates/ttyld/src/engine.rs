@@ -333,7 +333,7 @@ impl ModeEngine {
     fn pick(&self, mode: ProfileMode) -> &dyn Engine {
         match mode {
             ProfileMode::Subscription => self.subscription.as_ref(),
-            ProfileMode::ApiKey => self.api_key.as_ref(),
+            ProfileMode::ApiKey | ProfileMode::Codex => self.api_key.as_ref(),
         }
     }
 
@@ -384,7 +384,7 @@ impl Engine for ModeEngine {
 
     fn attach_command(&self, mate_id: &str) -> Option<String> {
         match self.of(mate_id) {
-            Some(ProfileMode::ApiKey) => None,
+            Some(ProfileMode::ApiKey | ProfileMode::Codex) => None,
             _ => self.subscription.attach_command(mate_id),
         }
     }

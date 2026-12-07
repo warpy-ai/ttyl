@@ -940,7 +940,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const [pickedProposal, setPickedProposal] = useState<string | null>(null)
   useEffect(() => {
     // An older ttyld has none.
-    const load = () => void bridge.api<RouteView[]>('GET', '/v1/routes/proposed').then(setProposals, () => setProposals([]))
+    const list = (which: string) => bridge.api<RouteView[]>('GET', `/v1/routes/${which}`).catch(() => [] as RouteView[])
+    const load = () => void Promise.all([list('proposed'), list('asking')]).then(([p, a]) => setProposals([...p, ...a]))
     load()
     const offConn = bridge.onConnection((up) => up && load())
     const off = bridge.onEvent((ev) => ev.type === 'route' && setProposals((l) => withProposal(l, ev.route)))
@@ -1563,7 +1564,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         setText('')
         return
       }
-      if (e.key === 'Enter' && !e.shiftKey) {
+      if (matches(e, 'send')) {
         e.preventDefault()
         return void send(pending.route)
       }
@@ -1578,8 +1579,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         if (i !== null) return (e.preventDefault(), void answerAsk(i))
       }
       if (ask.kind !== 'options') {
-        // With text in the field Mod+Enter sends it to the background instead
-        // (below), so finishing a sentence never approves anything.
+        // With text in the field Mod+Enter sends it (below), to the
+        // background or not, so finishing a sentence never approves anything.
         if (matches(e, 'ask-yes') && !hasDraft()) return (e.preventDefault(), void answerAsk('yes'))
         if (matches(e, 'ask-no') && !text) return (e.preventDefault(), void answerAsk('no'))
       }
@@ -1588,7 +1589,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     // the message to that mate, Esc puts it back.
     if (proposal && !menu && !attachedRef.current.length) {
       const k = proposalKey(e, text, givable(proposal))
-      if (k === 'accept') return (e.preventDefault(), void acceptProposal(proposal))
+      if (k === 'accept' && proposal.state === 'proposed') return (e.preventDefault(), void acceptProposal(proposal))
       if (k === 'back') return (e.preventDefault(), void putBack(proposal))
       if (typeof k === 'number' && giveTo(proposal, k)) return e.preventDefault()
     }
@@ -1662,7 +1663,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       e.preventDefault()
       return setTarget([])
     }
-    // Mod+Enter sends to the background: nothing opens.
+    // The background send (Mod+Enter, or Alt+Mod+Enter when Mod+Enter sends): nothing opens.
     if (matches(e, 'background')) {
       e.preventDefault()
       if (hasDraft()) return void send(r, false, false, true)
@@ -1672,6 +1673,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       e.preventDefault()
       return void send(r, false, true)
     }
+    if (matches(e, 'newline')) return
     if (matches(e, 'send')) {
       e.preventDefault()
       return void send()

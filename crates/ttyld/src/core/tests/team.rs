@@ -116,10 +116,11 @@ async fn a_calls_three_mates_become_three_offers_and_nothing_starts() {
     // The owner's pick of the router's agent is what the call runs on.
     fx.core
         .set_router(PatchRouter {
-            pick: Some(RouterPick {
+            pick: Some(Some(RouterPick {
                 agent: "gemini".into(),
                 model: Some("gemini/gemini-3.5-flash-lite".into()),
-            }),
+            })),
+            ..Default::default()
         })
         .unwrap();
 

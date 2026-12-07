@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { chosenVoice, DEFAULT_SPEECH, voiceKey, withVoice } from './speech.ts'
+import { alertOn, chosenVoice, DEFAULT_ALERTS, DEFAULT_SPEECH, voiceKey, withAlert, withVoice } from './speech.ts'
 
 describe('voice choices', () => {
   test('keys by name, else slot', () => {
@@ -17,5 +17,22 @@ describe('voice choices', () => {
     expect(chosenVoice(p, 'research')).toBe('nova')
     p = withVoice(p, 'research', null)
     expect(p.voices).toEqual({})
+  })
+})
+
+describe('notification switches', () => {
+  test('each kind switches on its own', () => {
+    const p = withAlert(DEFAULT_ALERTS, 'notes', false)
+    expect(alertOn(p, 'notes')).toBe(false)
+    expect(alertOn(p, 'replies')).toBe(true)
+  })
+
+  test('after every notification was switched off, turning one on brings back only that one', () => {
+    const off = { ...DEFAULT_ALERTS, enabled: false }
+    expect(alertOn(off, 'replies')).toBe(false)
+    const p = withAlert(off, 'asks', true)
+    expect(alertOn(p, 'asks')).toBe(true)
+    expect(alertOn(p, 'replies')).toBe(false)
+    expect(alertOn(p, 'sound')).toBe(false)
   })
 })

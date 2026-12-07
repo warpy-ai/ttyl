@@ -9,6 +9,7 @@ import { SHARED } from '../lib/apps.ts'
 import { type CustomMode, type CustomServer, formProblem, parseServers, toRequest } from '../lib/custom-apps.ts'
 import type { ConnectStarted, IntegrationView } from '../lib/types.ts'
 import { WhoPicker } from '../components/WhoPicker.tsx'
+import { Page } from '../components/SettingsKit.tsx'
 import { t, tx } from '../lib/i18n/index.ts'
 
 const errText = (e: unknown) => String((e as Error).message ?? e)
@@ -137,168 +138,165 @@ export function AddCustomSheet({
     set({ signIn: v, keys: v === 'key' && form.keys.length === 0 ? [{ name: kind === 'url' ? 'Authorization' : '', value: '' }] : form.keys })
 
   return (
-    <form
-      className="app-sheet custom-sheet"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (mode === 'paste') read()
-        else void add()
-      }}
+    <Page
+      title={t('Add an app of your own')}
+      actions={
+        <button type="button" className="btn" onClick={onBack}>
+          {t('‹ All apps')}
+        </button>
+      }
     >
-      <button type="button" className="btn link back" onClick={onBack}>
-        ‹ All apps
-      </button>
-      <div className="app-sheet-head">
-        <span className="app-tile big custom-tile" aria-hidden="true">
-          +
-        </span>
-        <div className="tx">
-          <h3>{t('Add an app of your own')}</h3>
-          <div className="dim">{t('Any MCP server works: one on the web, or one that runs on this Mac.')}</div>
+      <p className="set-intro">{t('Any MCP server works: one on the web, or one that runs on this Mac.')}</p>
+      <form
+        className="set-card set-form custom-sheet"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (mode === 'paste') read()
+          else void add()
+        }}
+      >
+        <div className="seg wide" role="tablist" aria-label={t('How to add it')}>
+          {MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="tab"
+              aria-selected={mode === m.id}
+              className={mode === m.id ? 'on' : ''}
+              onClick={() => {
+                if (m.id !== 'paste' && m.id !== kind) {
+                  // Headers and variables don't carry over between the two.
+                  setForm((f) => ({ ...f, signIn: m.id === 'url' ? 'auto' : 'none', keys: [] }))
+                }
+                setMode(m.id)
+                setError(null)
+                if (m.id !== 'paste') setNote(null)
+              }}
+            >
+              {m.label}
+            </button>
+          ))}
         </div>
-      </div>
-      <div className="seg wide" role="tablist" aria-label={t('How to add it')}>
-        {MODES.map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            role="tab"
-            aria-selected={mode === m.id}
-            className={mode === m.id ? 'on' : ''}
-            onClick={() => {
-              if (m.id !== 'paste' && m.id !== kind) {
-                // Headers and variables don't carry over between the two.
-                setForm((f) => ({ ...f, signIn: m.id === 'url' ? 'auto' : 'none', keys: [] }))
-              }
-              setMode(m.id)
-              setError(null)
-              if (m.id !== 'paste') setNote(null)
-            }}
-          >
-            {m.label}
-          </button>
-        ))}
-      </div>
 
-      {mode === 'paste' ? (
-        <>
-          <label className="custom-field">
-            <span>{t('What the app’s docs show')}</span>
-            <textarea
-              className="mono"
-              rows={7}
-              value={pasted}
-              onChange={(e) => setPasted(e.target.value)}
-              placeholder={`{\n  "mcpServers": {\n    "acme": { "url": "https://mcp.acme.com/mcp" }\n  }\n}\n\n${t('or:')} claude mcp add --transport http acme https://mcp.acme.com/mcp`}
-              spellCheck={false}
-              aria-label={t('Pasted config')}
-            />
-            <small className="dim">
-              {tx('An {a} block from Claude or Cursor, VS Code’s {b}, Zed’s {c}, or a {d} line.', {
-                a: <code>mcpServers</code>,
-                b: <code>servers</code>,
-                c: <code>context_servers</code>,
-                d: <code>claude mcp add</code>,
-              })}
-            </small>
-          </label>
-          {found && (
-            <div className="custom-found" aria-label={t('Servers found')}>
-              <span className="dim">{t('That has {n} servers. Pick one:', { n: found.length })}</span>
-              {found.map((s) => (
-                <button key={s.name} type="button" className="chip" onClick={() => use(s)}>
-                  {s.name}
-                </button>
-              ))}
-            </div>
-          )}
-        </>
-      ) : (
-        <>
-          {note && <div className="key-hint">{note}</div>}
-          <label className="custom-field">
-            <span>{t('Name')}</span>
-            <input value={form.name} onChange={(e) => set({ name: e.target.value })} placeholder={t('Team wiki')} maxLength={40} />
-          </label>
-          {kind === 'url' ? (
-            <>
-              <label className="custom-field">
-                <span>{t('Server address')}</span>
-                <input
-                  className="mono"
-                  value={form.url ?? ''}
-                  onChange={(e) => set({ url: e.target.value })}
-                  placeholder="https://mcp.example.com/mcp"
-                  spellCheck={false}
-                  inputMode="url"
-                />
-              </label>
-              <fieldset className="custom-signin">
-                <legend>{t('Sign-in')}</legend>
-                {(
-                  [
-                    ['auto', t('Find out'), t('ttyl asks the server when you add it')],
-                    ['browser', t('In the browser'), t('You sign in once; tokens stay in the Keychain')],
-                    ['key', t('API key'), t('A header with your key, sent with every request')],
-                    ['none', t('None'), t('An open server')],
-                  ] as const
-                ).map(([id, label, hint]) => (
-                  <label key={id} className={`app-opt${form.signIn === id ? ' on' : ''}`}>
-                    <input type="radio" name="custom-signin" checked={form.signIn === id} onChange={() => signIn(id)} />
-                    <span>
-                      <span>{label}</span>
-                      <small className="dim">{hint}</small>
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
-            </>
-          ) : (
-            <>
-              <label className="custom-field">
-                <span>{t('Command')}</span>
-                <input
-                  className="mono"
-                  value={form.command ?? ''}
-                  onChange={(e) => set({ command: e.target.value })}
-                  placeholder="npx -y @acme/mcp-server"
-                  spellCheck={false}
-                />
-                <small className="dim">{t('Runs on this Mac each time a mate starts. Quote a path with spaces.')}</small>
-              </label>
-              <label className="custom-check">
-                <input type="checkbox" checked={form.signIn === 'key'} onChange={(e) => signIn(e.target.checked ? 'key' : 'none')} />
-                <span>{t('It needs a key or other environment variables')}</span>
-              </label>
-            </>
-          )}
-          {form.signIn === 'key' && (
-            <>
-              <KeyRows mode={kind} keys={form.keys} setKeys={(keys) => set({ keys })} />
-              <small className="dim">{t('Kept in your macOS Keychain. ttyl hands it to the server, never to a file.')}</small>
-            </>
-          )}
-          <WhoPicker id="custom" profiles={profiles} who={who} setWho={(w) => {
-              if (!w || w.length) setWho(w)
-            }} busy={busy} />
-        </>
-      )}
-      {error && <div className="manage-error">{error}</div>}
-      <footer>
-        <small className="dim">
-          {t('Only add servers you trust: a mate can call any tool they offer, after you approve it.')}
-        </small>
-        <span style={{ flex: 1 }} />
         {mode === 'paste' ? (
-          <button type="submit" className="btn primary" disabled={!pasted.trim()}>
-            {t('Read it')}
-          </button>
+          <>
+            <label className="custom-field">
+              <span>{t('What the app’s docs show')}</span>
+              <textarea
+                className="mono"
+                rows={7}
+                value={pasted}
+                onChange={(e) => setPasted(e.target.value)}
+                placeholder={`{\n  "mcpServers": {\n    "acme": { "url": "https://mcp.acme.com/mcp" }\n  }\n}\n\n${t('or:')} claude mcp add --transport http acme https://mcp.acme.com/mcp`}
+                spellCheck={false}
+                aria-label={t('Pasted config')}
+              />
+              <small className="dim">
+                {tx('An {a} block from Claude or Cursor, VS Code’s {b}, Zed’s {c}, or a {d} line.', {
+                  a: <code>mcpServers</code>,
+                  b: <code>servers</code>,
+                  c: <code>context_servers</code>,
+                  d: <code>claude mcp add</code>,
+                })}
+              </small>
+            </label>
+            {found && (
+              <div className="custom-found" aria-label={t('Servers found')}>
+                <span className="dim">{t('That has {n} servers. Pick one:', { n: found.length })}</span>
+                {found.map((s) => (
+                  <button key={s.name} type="button" className="chip" onClick={() => use(s)}>
+                    {s.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
         ) : (
-          <button type="submit" className="btn primary" disabled={busy}>
-            {busy ? t('Adding…') : form.signIn === 'browser' ? t('Add and sign in') : t('Add')}
-          </button>
+          <>
+            {note && <div className="key-hint">{note}</div>}
+            <label className="custom-field">
+              <span>{t('Name')}</span>
+              <input value={form.name} onChange={(e) => set({ name: e.target.value })} placeholder={t('Team wiki')} maxLength={40} />
+            </label>
+            {kind === 'url' ? (
+              <>
+                <label className="custom-field">
+                  <span>{t('Server address')}</span>
+                  <input
+                    className="mono"
+                    value={form.url ?? ''}
+                    onChange={(e) => set({ url: e.target.value })}
+                    placeholder="https://mcp.example.com/mcp"
+                    spellCheck={false}
+                    inputMode="url"
+                  />
+                </label>
+                <fieldset className="custom-signin">
+                  <legend>{t('Sign-in')}</legend>
+                  {(
+                    [
+                      ['auto', t('Find out'), t('ttyl asks the server when you add it')],
+                      ['browser', t('In the browser'), t('You sign in once; tokens stay in the Keychain')],
+                      ['key', t('API key'), t('A header with your key, sent with every request')],
+                      ['none', t('None'), t('An open server')],
+                    ] as const
+                  ).map(([id, label, hint]) => (
+                    <label key={id} className={`app-opt${form.signIn === id ? ' on' : ''}`}>
+                      <input type="radio" name="custom-signin" checked={form.signIn === id} onChange={() => signIn(id)} />
+                      <span>
+                        <span>{label}</span>
+                        <small className="dim">{hint}</small>
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+              </>
+            ) : (
+              <>
+                <label className="custom-field">
+                  <span>{t('Command')}</span>
+                  <input
+                    className="mono"
+                    value={form.command ?? ''}
+                    onChange={(e) => set({ command: e.target.value })}
+                    placeholder="npx -y @acme/mcp-server"
+                    spellCheck={false}
+                  />
+                  <small className="dim">{t('Runs on this Mac each time a mate starts. Quote a path with spaces.')}</small>
+                </label>
+                <label className="custom-check">
+                  <input type="checkbox" checked={form.signIn === 'key'} onChange={(e) => signIn(e.target.checked ? 'key' : 'none')} />
+                  <span>{t('It needs a key or other environment variables')}</span>
+                </label>
+              </>
+            )}
+            {form.signIn === 'key' && (
+              <>
+                <KeyRows mode={kind} keys={form.keys} setKeys={(keys) => set({ keys })} />
+                <small className="dim">{t('Kept in your macOS Keychain. ttyl hands it to the server, never to a file.')}</small>
+              </>
+            )}
+            <WhoPicker id="custom" profiles={profiles} who={who} setWho={(w) => {
+                if (!w || w.length) setWho(w)
+              }} busy={busy} />
+          </>
         )}
-      </footer>
-    </form>
+        {error && <p className="set-error">{error}</p>}
+        <div className="set-actions">
+          <small className="set-note custom-trust">
+            {t('Only add servers you trust: a mate can call any tool they offer, after you approve it.')}
+          </small>
+          {mode === 'paste' ? (
+            <button type="submit" className="btn primary" disabled={!pasted.trim()}>
+              {t('Read it')}
+            </button>
+          ) : (
+            <button type="submit" className="btn primary" disabled={busy}>
+              {busy ? t('Adding…') : form.signIn === 'browser' ? t('Add and sign in') : t('Add')}
+            </button>
+          )}
+        </div>
+      </form>
+    </Page>
   )
 }

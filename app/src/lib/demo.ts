@@ -7,6 +7,7 @@ import { createDemoImport } from './demo-import.ts'
 import { createDemoCall } from './demo-call.ts'
 import type { Shell } from './bridge.ts'
 import hostedApps from '../../../crates/ttyld/src/apps.json'
+import { version } from '../../package.json'
 import { DEFAULT_ALERTS, DEFAULT_SPEECH, type AlertPrefs, type SpeechEvent, type SpeechPrefs } from './speech.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
@@ -886,7 +887,7 @@ export function createDemoBridge(): Shell {
       events.emit({ type: 'message', message: (() => { const m = msg(review.id, 'mate', `PR #${pr} looks good. Asked you to merge.`); messages.get(review.id)!.push(m); return m })() })
     }, 8200)
   }
-  const profiles = team ? ['default', 'pm', 'eng', 'review'] : ['default', 'code']
+  const profiles = team ? ['default', 'pm', 'eng', 'review'] : ['default', 'code', 'codex']
   const routines = new Map<string, RoutineView>()
   /** Days from today at a local clock time. */
   const at = ([days, h, m]: number[]) => {
@@ -896,9 +897,12 @@ export function createDemoBridge(): Shell {
     return d.getTime()
   }
   for (const r of [
-    { mate: 'morning-brief', schedule: '0 8 * * 1-5', prompt: "Summarise my inbox and today's calendar. Lead with anything that needs me.", next: [1, 8, 0], last: 'sent' },
+    { mate: 'morning-brief', title: 'Morning brief', schedule: '0 8 * * 1-5', prompt: "Summarise my inbox and today's calendar. Lead with anything that needs me.", next: [1, 8, 0], last: 'sent' },
     { mate: 'code', schedule: '0 17 * * 5', prompt: 'List my open PRs with failing CI or unanswered reviews.', next: [2, 17, 0], last: null, profile: 'code' },
     { mate: 'deps', schedule: '30 9 1 * *', prompt: 'Check the ttyl repo for outdated dependencies and draft a PR.', next: [6, 9, 30], last: 'skipped: 9 mates are open; close one first', profile: 'code', enabled: false, workspace: 2 },
+    { mate: 'nightly', title: 'Nightly build', schedule: '30 7 * * *', prompt: 'Check the nightly build and tell me what broke.', next: [1, 7, 30], last: 'failed: could not start the mate', workspace: 2 },
+    // Its workspace is gone (no settings, no open mate): Settings → Routines asks where it belongs.
+    { mate: 'payroll', schedule: '0 8 * * *', prompt: "Summarise yesterday's errors.", next: [1, 8, 0], last: null, enabled: false, workspace: 7 },
   ]) {
     const rid = id('r')
     routines.set(rid, {
@@ -913,9 +917,12 @@ export function createDemoBridge(): Shell {
       next_run_at: r.enabled === false ? null : at(r.next),
       last_run_at: r.last ? now() - 3_600_000 : null,
       last_result: r.last,
+      ...('title' in r ? { title: r.title } : {}),
     })
   }
-  const modes = new Map<string, ProfileMode>([['code', 'api_key']])
+  const modes = new Map<string, ProfileMode>([['code', 'api_key'], ['codex', 'codex']])
+  /** Profiles whose Console key was saved in Settings → Profiles (ttyld keeps it in the Keychain). */
+  const savedKeys = new Set<string>(['code'])
   // Six months of made-up team activity, quieter at weekends.
   const activityView = (): ActivityView => {
     const days: ActivityView['days'] = []
@@ -1007,7 +1014,8 @@ export function createDemoBridge(): Shell {
         routines: [...routines.values()].filter((r) => r.profile === name).length,
         path: `~/ttyl/profiles/${name}`,
         mode,
-        key_set: false,
+        key_set: mode === 'api_key' && savedKeys.has(name),
+        key_stored: mode === 'api_key' && savedKeys.has(name),
         ...(mode === 'api_key' ? { key_file: `~/ttyl/profiles/${name}/.env` } : {}),
       }
     })
@@ -1307,7 +1315,7 @@ export function createDemoBridge(): Shell {
   }
 
   // Settings → General's defaults, for this visit.
-  let defaults: Defaults = { agent: 'claude', permission_mode: 'ask', clone_folder: null }
+  let defaults: Defaults = { agent: 'claude', permission_mode: 'ask', clone_folder: null, profile: 'default' }
 
   function create(name: string | null, workspace?: number, model?: string): MateView {
     if ([...mates.values()].filter((c) => !c.parent).length >= 9) throw new Error('9 mates are open; close one first')
@@ -1319,6 +1327,8 @@ export function createDemoBridge(): Shell {
     c.slot = nextSlot()
     c.id = id('c')
     c.created_at = now()
+    if (defaults.profile && profiles.includes(defaults.profile)) c.profile = defaults.profile
+    if (!model && modes.get(c.profile) === 'codex') c.model = 'codex'
     if (name && ['pm', 'eng', 'review'].includes(name) && profiles.includes(name)) c.profile = name
     mates.set(c.id, c)
     messages.set(c.id, [])
@@ -1401,6 +1411,7 @@ export function createDemoBridge(): Shell {
 
   // ---- the router (docs/PROJECTS-PHASE-4.md, 4.4), by keywords ---------
   let routerPick: RouterPick | null = null
+  let routerAsk = false
   const ROUTER_WORDS: [RegExp, string][] = [
     [/\b(spec|plan|issue|linear|roadmap|priorit)/i, 'pm'],
     [/\b(review|pull request|approve)/i, 'review'],
@@ -1433,6 +1444,11 @@ export function createDemoBridge(): Shell {
       const shelf = picked && !earlier ? backlogHit(n, words) : undefined
       if (shelf) return void pickUpRouted(kept, to, shelf, req.text)
       // New work ("add …", "start …") clears into a session of its own.
+      // "Ask me which mate": a message no keyword places waits for you instead.
+      if (!picked && routerAsk) {
+        kept.route = { ...deciding, state: 'asking', why: 'timeout', text: req.text }
+        return void events.emit({ type: 'route', route: { ...kept.route } })
+      }
       const fresh = picked && !earlier && /^(add|start|new)\b/i.test(req.text.trim()) ? newSession(to, req.text.trim().replace(/^(add|start|new)\s+(an?\s+|the\s+)?/i, '')) : null
       // A message no keyword places goes to the lead, as a router that timed out would.
       const decided: RouteView = !picked
@@ -2166,6 +2182,7 @@ export function createDemoBridge(): Shell {
     }
     if (res === 'agents' && method === 'GET')
       return DEMO_AGENTS as T
+    if (res === 'routes' && method === 'GET' && rid === 'asking') return [...demoRoutes.values()].filter((r) => r.route.state === 'asking').map((r) => ({ ...r.route })) as T
     if (res === 'routes' && method === 'GET' && rid === 'proposed') return [...demoRoutes.values()].filter((r) => r.route.state === 'proposed').map((r) => ({ ...r.route })) as T
     if (res === 'routes' && method === 'POST') return moveRoute(rid!, sub!, body) as T
     // The demo's ttyld keeps the appearance in this browser.
@@ -2174,12 +2191,21 @@ export function createDemoBridge(): Shell {
       return parseAppearance(JSON.parse(localStorage.getItem('ttyl.demo.appearance') ?? 'null')) as T
     }
     if (res === 'defaults') {
-      if (method === 'PUT') defaults = body as Defaults
+      if (method === 'PUT') {
+        const next = body as Defaults
+        if (next.profile && !profiles.includes(next.profile)) fail(`no profile named \`${next.profile}\``)
+        defaults = next
+      }
       return { ...defaults } as T
     }
+    if (res === 'version' && method === 'GET') return { version } as T
     if (res === 'router') {
-      if (method === 'PATCH') routerPick = (body as { pick: RouterPick | null }).pick
-      return { pick: routerPick, auto: { agent: 'claude', model: 'haiku' }, answer_ms: { claude: 2510, gemini: 2400, antigravity: 7560 } } satisfies RouterView as T
+      if (method === 'PATCH') {
+        const patch = body as { pick?: RouterPick | null; ask?: boolean }
+        if (patch.pick !== undefined) routerPick = patch.pick
+        if (patch.ask !== undefined) routerAsk = patch.ask
+      }
+      return { pick: routerPick, auto: { agent: 'claude', model: 'haiku' }, answer_ms: { claude: 2510, gemini: 2400, antigravity: 7560 }, ask: routerAsk } satisfies RouterView as T
     }
     if (res === 'remote') return remoteApi(method, rid, parts[3], body) as T
     if (res === 'sessions' && rid === 'settled' && method === 'GET')
@@ -2563,6 +2589,15 @@ export function createDemoBridge(): Shell {
       profiles.push(name)
       return profileViews().find((p) => p.name === name) as T
     }
+    if (res === 'profiles' && sub === 'key') {
+      if (!profiles.includes(rid!)) fail(`no profile named \`${rid}\``)
+      if (method === 'PUT') {
+        const key = (body as { key?: string }).key?.trim() ?? ''
+        if (!key || /\s/.test(key)) fail('paste the key on its own, like sk-ant-…')
+        savedKeys.add(rid!)
+      } else savedKeys.delete(rid!)
+      return profileViews().find((p) => p.name === rid) as T
+    }
     if (res === 'profiles' && method === 'PATCH') {
       if (!profiles.includes(rid!)) fail(`no profile named \`${rid}\``)
       const { mode } = body as { mode?: ProfileMode }
@@ -2573,6 +2608,7 @@ export function createDemoBridge(): Shell {
       const p = profileViews().find((x) => x.name === rid) ?? fail('no such profile')!
       if (p.open + p.routines) fail(`\`${rid}\` is in use`)
       profiles.splice(profiles.indexOf(rid!), 1)
+      savedKeys.delete(rid!)
       return null as T
     }
     if (res === 'routines') {
@@ -2593,6 +2629,7 @@ export function createDemoBridge(): Shell {
           next_run_at: now() + 9 * 3_600_000,
           last_run_at: null,
           last_result: null,
+          ...(b.title?.trim() ? { title: b.title.trim() } : {}),
         }
         routines.set(r.id, r)
         events.emit({ type: 'routine', routine: { ...r } })
@@ -2612,6 +2649,7 @@ export function createDemoBridge(): Shell {
       }
       if (method === 'PATCH') {
         Object.assign(r, body)
+        if (!r.title?.trim()) delete r.title
         r.next_run_at = r.enabled ? now() + 9 * 3_600_000 : null
         events.emit({ type: 'routine', routine: { ...r } })
         return r as T
@@ -2661,6 +2699,8 @@ export function createDemoBridge(): Shell {
   let speechPrefs: SpeechPrefs = { ...DEFAULT_SPEECH }
   let alertPrefs: AlertPrefs = { ...DEFAULT_ALERTS }
   let openAtLogin = false
+  let menuBar = true
+  let autoUpdate = true
   const synth = typeof speechSynthesis === 'undefined' ? null : speechSynthesis
   const say = (mateId: string | null, text: string, voice: string | null) => {
     if (!synth) return
@@ -2685,6 +2725,10 @@ export function createDemoBridge(): Shell {
     setTarget: (t) => targets.emit(t),
     onTarget: (cb) => targets.on(cb),
     onShow: () => () => {},
+    openSettings: async () => false,
+    onSettings: () => () => {},
+    toMain: () => {},
+    onForward: () => () => {},
     windowShows: (ids) => void (shown = new Set(ids)),
     openFile: async () => {},
     artifactBytes: async (aid, version) => {
@@ -2713,6 +2757,23 @@ export function createDemoBridge(): Shell {
     openUrl: async (url) => {
       // The demo has no browser sign-in; the connect call simulates one.
       if (!url.startsWith('https://example.com/')) window.open(url, '_blank', 'noopener')
+    },
+    appVersion: async () => version,
+    updateCheck: async () => ({ state: 'current', version }),
+    updateInstall: async () => {},
+    updateAuto: async () => ({ on: autoUpdate, signed: true }),
+    updateSetAuto: async (on) => {
+      autoUpdate = on
+    },
+    resetReady: async () => ({ ready: true }),
+    resetMac: async (typed) => {
+      if (typed.trim().toLowerCase() !== 'reset') throw new Error('type reset to confirm')
+      try {
+        localStorage.clear()
+      } catch {
+        // No storage: the reload alone starts over.
+      }
+      location.reload()
     },
     copyText: async (text) => {
       await navigator.clipboard?.writeText(text).catch(() => {})
@@ -2794,6 +2855,10 @@ export function createDemoBridge(): Shell {
     alertTest: async () => {},
     setLanguage: async () => {},
     openAtLogin: async () => openAtLogin,
+    menuBar: async () => menuBar,
+    setMenuBar: async (on) => {
+      menuBar = on
+    },
     setOpenAtLogin: async (on) => {
       openAtLogin = on
     },

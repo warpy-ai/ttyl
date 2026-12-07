@@ -64,10 +64,16 @@ final class RouteWireTests: XCTestCase {
         XCTAssertFalse(new.contains(#""route""#), new)
     }
 
+    func testReadsTheMacsRouterSetting() throws {
+        XCTAssertTrue(try decode(RouterSettings.self, #"{"pick":null,"auto":{"agent":"claude","model":"haiku"},"answer_ms":{},"ask":true}"#).ask)
+        // An older ttyld has no ask: it never holds a message.
+        XCTAssertFalse(try decode(RouterSettings.self, #"{"pick":null,"auto":null}"#).ask)
+    }
+
     func testDecodesEveryRouteState() throws {
         let states: [(String, RouteState)] = [
             ("deciding", .deciding), ("delivered", .delivered), ("proposed", .proposed),
-            ("undone", .undone), ("reassigned", .reassigned),
+            ("undone", .undone), ("reassigned", .reassigned), ("asking", .asking),
             // A newer ttyld's state reads as ttyld's default.
             ("pondering", .delivered),
         ]

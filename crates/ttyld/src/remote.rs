@@ -272,7 +272,10 @@ pub fn allowed(method: &Method, path: &str) -> bool {
             | ("DELETE", ["v1", "pair"])
             // Where a message with no target went, and the owner's answer
             // to it; who has a session or a run (docs/PROJECTS-PHASE-4.md, 4.9).
-            | ("GET", ["v1", "routes", "proposed"])
+            | ("GET", ["v1", "routes", "proposed" | "asking"])
+            // "Ask me which mate": whether it is on, read-only; changing
+            // it stays on the Mac.
+            | ("GET", ["v1", "router"])
             | ("POST", ["v1", "routes", _, "undo" | "reassign" | "accept"])
             | ("GET", ["v1", "mates", _, "sessions"])
             | ("POST", ["v1", "sessions", _, "reassign"])

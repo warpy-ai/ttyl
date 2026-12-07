@@ -314,6 +314,8 @@ fn a_phone_reaches_a_pages_grants_state_and_message() {
 fn a_phone_reaches_routes_sessions_and_runs() {
     for (m, path) in [
         (Method::GET, "/v1/routes/proposed"),
+        (Method::GET, "/v1/routes/asking"),
+        (Method::GET, "/v1/router"),
         (Method::POST, "/v1/routes/rt_1/undo"),
         (Method::POST, "/v1/routes/rt_1/reassign"),
         (Method::POST, "/v1/routes/rt_1/accept"),
@@ -324,11 +326,11 @@ fn a_phone_reaches_routes_sessions_and_runs() {
     ] {
         assert!(allowed(&m, path), "{m} {path}");
     }
-    // Nothing next to them: the router's setting, starting a session, and
-    // other verbs stay on the Mac.
+    // Nothing next to them: changing the router's setting, starting a
+    // session, and other verbs stay on the Mac.
     for (m, path) in [
-        (Method::GET, "/v1/router"),
         (Method::PATCH, "/v1/router"),
+        (Method::POST, "/v1/routes/asking"),
         (Method::GET, "/v1/routes/rt_1/undo"),
         (Method::POST, "/v1/routes/proposed"),
         (Method::POST, "/v1/routes/rt_1/delete"),
@@ -404,7 +406,11 @@ async fn a_paired_phone_gets_through_to_routes_sessions_and_runs() {
             "/v1/runs/{id}/reassign",
             axum::routing::post(|| async { "run moved" }),
         )
-        .route("/v1/router", get(|| async { "router" }));
+        .route("/v1/routes/asking", get(|| async { "asking" }))
+        .route(
+            "/v1/router",
+            get(|| async { "router" }).patch(|| async { "changed" }),
+        );
     let svc = r.router(app);
     let code = r.start_pairing().unwrap().pairing.unwrap().code;
     let (_, body) = call(
@@ -427,11 +433,13 @@ async fn a_paired_phone_gets_through_to_routes_sessions_and_runs() {
         ("POST", "/v1/sessions/se_1/reassign", "moved"),
         ("GET", "/v1/runs?limit=10", "runs"),
         ("POST", "/v1/runs/run_1/reassign", "run moved"),
+        ("GET", "/v1/routes/asking", "asking"),
+        ("GET", "/v1/router", "router"),
     ] {
         let (s, body) = call(&svc, "100.64.0.2", m, path, t, None).await;
         assert_eq!((s, body.as_str()), (StatusCode::OK, said), "{m} {path}");
     }
-    let (s, _) = call(&svc, "100.64.0.2", "GET", "/v1/router", t, None).await;
+    let (s, _) = call(&svc, "100.64.0.2", "PATCH", "/v1/router", t, None).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     let (s, _) = call(
         &svc,

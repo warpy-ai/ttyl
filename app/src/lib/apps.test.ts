@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { connectedApps, groupApps, monogram, searchApps, tileHue, toggleProfile, whoText } from './apps.ts'
+import { connectedApps, monogram, searchApps, tileHue, toggleProfile, whoText } from './apps.ts'
 import type { IntegrationView } from './types.ts'
 
 const app = (id: string, over: Partial<IntegrationView> = {}): IntegrationView => ({
@@ -14,19 +14,13 @@ const app = (id: string, over: Partial<IntegrationView> = {}): IntegrationView =
 })
 
 describe('apps', () => {
-  test('groups keep their order, skip empty ones and put unknown ones last', () => {
-    const g = groupApps([app('canva', { category: 'design' }), app('neon'), app('odd', { category: 'games' })])
-    expect(g.map((x) => x.id)).toEqual(['coding', 'design', 'other'])
-    expect(g[0]!.apps.map((a) => a.id)).toEqual(['neon'])
-  })
-
   test('search matches names before what an app does', () => {
     const list = [app('neon', { blurb: 'Postgres' }), app('supabase', { blurb: 'Postgres and auth' }), app('posty')]
     expect(searchApps(list, 'post').map((a) => a.id)).toEqual(['posty', 'neon', 'supabase'])
     expect(searchApps(list, '  ')).toBe(list)
   })
 
-  test('the strip shows trouble first and leaves out failed first tries', () => {
+  test('the connected card shows trouble first and leaves out failed first tries', () => {
     const list = [
       app('a', { state: 'connected' }),
       app('b', { state: 'expired' }),

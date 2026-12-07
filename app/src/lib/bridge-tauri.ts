@@ -1,21 +1,30 @@
+import { getVersion } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
 import type { BrowserOut } from './browser.ts'
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import type { Shell, Show } from './bridge.ts'
+import type { Forward, SettingsAsk, Shell, Show } from './bridge.ts'
 import type { SpeechEvent } from './speech.ts'
 import type { StreamEvent } from './types.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent } from './voice.ts'
 import { replayAccelerator } from './menuKey.ts'
 
-function sub<T>(event: string, cb: (payload: T) => void): () => void {
+/**
+ * Hears `event` emitted to every window, or with `mine` only what is sent
+ * to this one. `ready` runs once it listens.
+ */
+function sub<T>(event: string, cb: (payload: T) => void, mine = false, ready?: () => void): () => void {
   let off: (() => void) | null = null
   let dead = false
-  listen<T>(event, (e) => cb(e.payload)).then((u) => {
+  const heard = (e: { payload: T }) => cb(e.payload)
+  ;(mine ? getCurrentWindow().listen<T>(event, heard) : listen<T>(event, heard)).then((u) => {
     if (dead) u()
-    else off = u
+    else {
+      off = u
+      ready?.()
+    }
   })
   return () => {
     dead = true
@@ -28,7 +37,7 @@ let nextAttach = Date.now()
 
 export function createTauriBridge(): Shell {
   // Menu bar items replay their shortcut here (lib/menuKey.ts).
-  sub<string>('ttyl://menu-key', (accel) => void replayAccelerator(accel))
+  sub<string>('ttyl://menu-key', (accel) => void replayAccelerator(accel), true)
   return {
     demo: false,
     api: (method, path, body) => invoke('api', { method, path, body: body ?? null }),
@@ -36,7 +45,15 @@ export function createTauriBridge(): Shell {
     onConnection: (cb) => sub<boolean>('ttyl://connection', cb),
     setTarget: (targets) => void emit('ttyl://target', targets),
     onTarget: (cb) => sub<Target[]>('ttyl://target', cb),
-    onShow: (cb) => sub<Show>('ttyl://show', cb),
+    onShow: (cb) => sub<Show>('ttyl://show', cb, true),
+    openSettings: (ask) => invoke('open_settings', { ask }).then(() => true),
+    // A page asked while this one loaded was sent before it listened.
+    onSettings: (cb) =>
+      sub<SettingsAsk>('ttyl://settings', cb, true, () =>
+        invoke<SettingsAsk | null>('settings_asked').then((ask) => ask && cb(ask), () => {}),
+      ),
+    toMain: (call, show) => void invoke('to_main', { call, show }).catch(() => {}),
+    onForward: (cb) => sub<Forward>('ttyl://forward', cb, true),
     windowShows: (mates, huddle) => void invoke('window_shows', { mates, huddle }).catch(() => {}),
     openFile: (id, name, reveal) => invoke('open_file', { id, name, reveal: !!reveal }),
     artifactBytes: async (id, version) => new Uint8Array(await invoke<ArrayBuffer>('artifact_bytes', { id, version })),
@@ -78,6 +95,13 @@ export function createTauriBridge(): Shell {
       await (action === 'minimize' ? w.minimize() : action === 'maximize' ? w.toggleMaximize() : w.close())
     },
     openUrl: (url) => invoke('open_url', { url }),
+    appVersion: () => getVersion(),
+    updateCheck: () => invoke('update_check'),
+    updateInstall: () => invoke('update_install'),
+    updateAuto: () => invoke('update_auto'),
+    updateSetAuto: (on) => invoke('update_set_auto', { on }),
+    resetReady: () => invoke('reset_ready'),
+    resetMac: (typed) => invoke('reset_mac', { typed }),
     // pbcopy in the shell: the webview's clipboard API needs focus and a gesture it may not have.
     copyText: (text) => invoke('copy_text', { text }),
     pasteText: () => invoke<string>('paste_text'),
@@ -110,6 +134,8 @@ export function createTauriBridge(): Shell {
     setLanguage: (choice) => invoke('set_language', { choice }),
     openAtLogin: () => invoke('open_at_login'),
     setOpenAtLogin: (on) => invoke('set_open_at_login', { on }),
+    menuBar: () => invoke('menu_bar'),
+    setMenuBar: (on) => invoke('set_menu_bar', { on }),
     setupStatus: () => invoke('setup_status'),
     tailscaleStatus: () => invoke('setup_tailscale'),
     setupRun: (action) => invoke('setup_run', { action }),

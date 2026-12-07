@@ -1,8 +1,9 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
-import { paintedScheme, setAppearance, startAppearance } from './appearance.ts'
+import { followAppearance, paintedScheme, setAppearance, startAppearance } from './appearance.ts'
 import { platform, setPlatformForTests } from './keys.ts'
 import { DEFAULT_APPEARANCE, type Appearance, type Hex } from './theme.ts'
+import type { StreamEvent } from './types.ts'
 
 beforeAll(() => {
   GlobalRegistrator.register()
@@ -113,12 +114,52 @@ describe('a theme with one scheme', () => {
   }
 
   test('paints its own scheme whatever scheme is asked for', async () => {
-    expect(await paint({ theme: 'sky', scheme: 'dark' })).toEqual(['light', 'light', 'light', '#dcebfa'])
-    expect(await paint({ theme: 'ink', scheme: 'light' })).toEqual(['dark', 'dark', 'dark', '#000000'])
+    expect(await paint({ dark_theme: 'sky', scheme: 'dark' })).toEqual(['light', 'light', 'light', '#dcebfa'])
+    expect(await paint({ light_theme: 'ink', scheme: 'light' })).toEqual(['dark', 'dark', 'dark', '#000000'])
   })
 
   test('hands the asked scheme back to a theme that has it', async () => {
-    await paint({ theme: 'sky', scheme: 'dark' })
-    expect(await paint({ theme: 'default', scheme: 'dark' })).toEqual(['dark', 'dark', 'dark', '#16110f'])
+    await paint({ dark_theme: 'sky', scheme: 'dark' })
+    expect(await paint({ dark_theme: 'default', scheme: 'dark' })).toEqual(['dark', 'dark', 'dark', '#16110f'])
+  })
+
+  test('each scheme paints its own pick', async () => {
+    const both = { dark_theme: 'ink', light_theme: 'sky' }
+    expect(await paint({ ...both, scheme: 'dark' })).toEqual(['dark', 'dark', 'dark', '#000000'])
+    expect(await paint({ ...both, scheme: 'light' })).toEqual(['light', 'light', 'light', '#dcebfa'])
+  })
+})
+
+describe('followAppearance', () => {
+  /** A ttyld that answers GETs with `now` and lets the test send stream events. */
+  function streaming(now: Appearance) {
+    const subs: ((ev: StreamEvent) => void)[] = []
+    const shell = {
+      api: <T,>() => Promise.resolve(now as T),
+      onConnection: () => () => {},
+      onEvent: (cb: (ev: StreamEvent) => void) => (subs.push(cb), () => {}),
+    }
+    return { shell, send: (ev: StreamEvent) => subs.forEach((cb) => cb(ev)) }
+  }
+
+  test("a look saved in another window (Settings is its own) paints this one", async () => {
+    const ttyld = streaming(withAccent('#111111'))
+    followAppearance(ttyld.shell)
+    await settle()
+    ttyld.send({ type: 'appearance', appearance: withAccent('#e0457b') })
+    expect(painted()).toBe('#e0457b')
+  })
+
+  test("while this window's own save is out, another window's look waits for its answer", async () => {
+    const ttyld = streaming(withAccent('#111111'))
+    followAppearance(ttyld.shell)
+    await settle()
+    const slow = slowTtyld()
+    const save = setAppearance(slow, withAccent('#3d6ef5'))
+    ttyld.send({ type: 'appearance', appearance: withAccent('#e0457b') })
+    expect(painted()).toBe('#3d6ef5')
+    slow.pending[0]!.ok()
+    await save
+    expect(painted()).toBe('#3d6ef5')
   })
 })

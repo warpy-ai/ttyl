@@ -1,21 +1,24 @@
-// Workspace settings, in the panel above the input bar: where a
-// workspace's mates work (a folder, git repositories), extra environment
-// variables, and the context every mate in it reads first (docs/DESIGN.md,
-// "Workspace settings"). Variable values are write-only: ttyld keeps them
-// in a private file and only ever reports their names.
+// Settings → Workspaces: the workspaces on the left; on the right, the
+// picked one's form: where its mates work (directories, worktrees), the
+// context every mate in it reads first, extra environment variables and its
+// routines (docs/DESIGN.md, "Workspace settings"). Variable values are
+// write-only: ttyld keeps them in a private file and only ever reports their
+// names. "New routine…" from a mate's or a workspace's menu lands here with
+// `schedule`, on the routine form.
 
 import { useEffect, useState } from 'react'
+import { FolderOpen } from 'lucide-react'
 import type { Bridge } from '../lib/bridge.ts'
-import { Glyph } from '../lib/glyphs.tsx'
 import { cleanupLine, keptIn, shortPath } from '../lib/cleanup.ts'
 import { label } from '../lib/store.ts'
-import { guestIn } from '../lib/roster.ts'
+import { useRoutines } from '../lib/routines.ts'
 import type { CleanupView, MateView, MemoryFolder, PutWorkspace, WorkspaceUpdate, WorkspaceView } from '../lib/types.ts'
 import { rowsToEnv, sameChoices, sourcesOf, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
 import { resolveRepos } from './NewWorkspace.tsx'
 import { WorkspaceTeam } from './Team.tsx'
-import { WorkspaceRoutines } from './Routines.tsx'
-import { EnvEditor, FolderField, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
+import { RoutineForm } from './Routines.tsx'
+import { EnvEditor, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
+import { Card, Field, Page, Row, Switch } from '../components/SettingsKit.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
 
 interface Draft {
@@ -31,6 +34,7 @@ interface Draft {
 }
 
 const dirsOf = (w: WorkspaceView) => w.dirs ?? [...(w.dir ? [w.dir] : []), ...w.repos]
+const errorText = (e: unknown) => String((e as Error).message ?? e)
 
 const toDraft = (w: WorkspaceView): Draft => ({
   name: w.name ?? '',
@@ -66,12 +70,15 @@ export function WorkspaceSettings({
   const [note, setNote] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
+  /** The routine form, open in place of the workspace's, for `mate` if set. */
+  const [composing, setComposing] = useState<{ mate?: string } | null>(null)
+  const routines = useRoutines(bridge) ?? []
   const info = useFolderInfo(bridge, draft?.dir ?? '')
 
   const current = list.find((w) => w.n === workspace)
   useEffect(() => {
     const load = () => {
-      bridge.api<WorkspaceView[]>('GET', '/v1/workspaces').then(setList, (e) => setError(String(e.message ?? e)))
+      bridge.api<WorkspaceView[]>('GET', '/v1/workspaces').then(setList, (e) => setError(errorText(e)))
       bridge.api<MateView[]>('GET', '/v1/mates').then(setMates, () => {})
     }
     load()
@@ -81,25 +88,39 @@ export function WorkspaceSettings({
       if (ev.type === 'mate' || ev.type === 'mate_closed') load()
     })
   }, [bridge])
-  // A fresh draft whenever another workspace is picked.
+  // A fresh draft whenever another workspace is picked, or once the list has it.
   useEffect(() => {
     setNote(null)
     setError(null)
     setRows([])
+    setComposing(null)
+  }, [workspace])
+  useEffect(() => {
     if (current) setDraft(toDraft(current))
     else bridge.api<WorkspaceView>('GET', `/v1/workspaces/${workspace}`).then((w) => setDraft(toDraft(w)), () => {})
   }, [workspace, current?.n])
+  useEffect(() => {
+    if (schedule) setComposing({ mate: schedule.mate })
+  }, [schedule?.at])
 
-  if (!draft) return <div className="manage-body" />
-  const keys = [...new Set([...(current?.env_keys ?? []), ...Object.keys(draft.env)])]
-    .filter((k) => draft.env[k] !== null)
-    .sort()
-  const members = mates.filter((c) => (c.workspace ?? 1) === workspace).sort((a, b) => a.number - b.number)
-  // Global mates invited in: in the roster, but removing the workspace only takes them out of it.
-  const guests = mates.filter((c) => !c.parent && guestIn(c, workspace)).sort((a, b) => a.number - b.number)
-  const tabs = [...new Set([...list.map((w) => w.n), workspace])].sort((a, b) => a - b)
-  // A draft tab for a new workspace; saving it asks ttyld for the number.
+  const tabs = [...new Set([...list.map((w) => w.n), workspace])]
+  // A draft for a new workspace; saving it asks ttyld for the number.
   const next = Math.max(0, ...tabs) + 1
+  const head = (
+    <button type="button" className="btn" onClick={() => setWorkspace(next)}>
+      {t('New workspace')}
+    </button>
+  )
+  if (!draft)
+    return (
+      <Page title={t('Workspaces')} actions={head}>
+        {error && <p className="set-error">{error}</p>}
+      </Page>
+    )
+  const keys = [...new Set([...(current?.env_keys ?? []), ...Object.keys(draft.env)])].filter((k) => draft.env[k] !== null).sort()
+  const members = mates.filter((c) => (c.workspace ?? 1) === workspace)
+  const mine = routines.filter((r) => r.workspace === workspace)
+  const missing = draft.dir.trim() && info && !info.exists
 
   async function save() {
     if (!draft) return
@@ -146,7 +167,7 @@ export function WorkspaceSettings({
         )
       setNote(parts.join(' '))
     } catch (e) {
-      setError(String((e as Error).message ?? e))
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -162,131 +183,170 @@ export function WorkspaceSettings({
       setList((xs) => xs.filter((w) => w.n !== workspace))
       setWorkspace(1)
     } catch (e) {
-      setError(String((e as Error).message ?? e))
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
   }
 
+  const cancel = () => {
+    if (!current) return setWorkspace(list[0]?.n ?? 1)
+    setDraft(toDraft(current))
+    setRows([])
+    setNote(null)
+    setError(null)
+    setConfirmRemove(false)
+  }
+
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch })
+  const hinted = (text: string, hint: string) => <span title={hint}>{text}</span>
   return (
-    <div className="manage-body workspace-settings">
-      <div className="ws-tabs" role="tablist" aria-label={t('Workspaces')}>
-        {tabs.map((n) => {
-          const w = list.find((x) => x.n === n)
-          return (
-            <button key={n} role="tab" aria-selected={n === workspace} className={n === workspace ? 'on' : ''} onClick={() => setWorkspace(n)}>
-              <span className="mono">{n}</span>
-              {w?.name && <span>{w.name}</span>}
-            </button>
-          )
-        })}
-        <button className="add" title={t('Settings for a new workspace; move mates into it from their icon')} onClick={() => setWorkspace(next)}>
-          +
-        </button>
-      </div>
-
-      <div className="ws-members">
-        {members.length || guests.length ? (
-          [...members, ...guests].map((c) => (
-            <span key={c.id} className={`chip${guests.includes(c) ? ' guest' : ''}`} title={guests.includes(c) ? t('Global, invited here') : undefined}>
-              <Glyph slot={c.slot} size={16} />
-              {label(c)}
-            </span>
-          ))
-        ) : (
-          <span className="dim">{t("No mates yet. Right-click a mate's icon to move it here.")}</span>
-        )}
-      </div>
-
-      <label className="field">
-        <span>{t('Name')}</span>
-        <input value={draft.name} maxLength={24} placeholder={t('Workspace {n}', { n: workspace })} onChange={(e) => set({ name: e.target.value })} />
-      </label>
-      <div className="field">
-        <span>{t('Directory')}</span>
-        <FolderField bridge={bridge} value={draft.dir} onChange={(dir) => set({ dir })} info={info} />
-        <small className="dim">{t('Mates work right here: their sessions start in this directory and edit it directly.')}</small>
-      </div>
-      <div className="field">
-        <span>{t('More directories')}</span>
-        <RepoPicker bridge={bridge} value={draft.repos} onChange={(repos) => set({ repos })} folder={draft.dir} />
-        <small className="dim">
-          {t('Other repositories or folders the mates work in beside the first, for work that spans them. GitHub ones are cloned first, into the folder set in Settings › General. A folder of repositories or a .code-workspace file brings in several at once.')}
-        </small>
-      </div>
-      <label className="field team-check">
-        <input type="checkbox" checked={draft.worktrees} onChange={(e) => set({ worktrees: e.target.checked })} />
-        <span>
-          {t('Each mate in its own git worktree')}
-          <small className="dim">
-            {t('Off: mates edit your directories directly. On: each mate gets its own worktree of every repository, so mates never step on each other or on your checkout. The coding team turns this on.')}
-          </small>
-        </span>
-      </label>
-      <label className="field">
-        <span>{t('Context')}</span>
-        <textarea rows={6} value={draft.context} placeholder={t('What this workspace is about, conventions, where things live…')} onChange={(e) => set({ context: e.target.value })} />
-        <small className="dim">{t('Every mate here reads this first, and again when it changes.')}</small>
-      </label>
-
-      <div className="field">
-        <span>{t('Environment')}</span>
-        <EnvEditor
-          bridge={bridge}
-          rows={rows}
-          onChange={setRows}
-          folder={draft.dir}
-          folderInfo={info}
-          existing={keys}
-          existingRow={(k) => (
-            <li key={`saved:${k}`} className="saved">
-              <span className="mono key">{k}</span>
-              {draft.env[k] !== undefined ? (
-                <span className="dim value">{t('changed')}</span>
-              ) : (
-                <input
-                  className="mono value"
-                  type="password"
-                  aria-label={t('New value for {key}', { key: k })}
-                  placeholder={t('••••••  (type to replace)')}
-                  onChange={(e) => set({ env: { ...draft.env, [k]: e.target.value } })}
-                />
-              )}
-              <button type="button" className="icon" aria-label={t('Remove {key}', { key: k })} title={t('Remove')} onClick={() => set({ env: { ...draft.env, [k]: null } })}>
-                ×
+    <Page title={t('Workspaces')} actions={head}>
+      <div className="set-ws">
+        <Card className="set-ws-list">
+          {tabs.map((n) => {
+            const w = list.find((x) => x.n === n)
+            return (
+              <button key={n} type="button" className={`set-ws-item${n === workspace ? ' on' : ''}`} aria-current={n === workspace ? 'page' : undefined} onClick={() => setWorkspace(n)}>
+                <span className="set-ws-name">{w ? (w.name ?? t('Workspace {n}', { n })) : t('New workspace')}</span>
+                {w && <span className="dim">{w.mates.length ? tn(w.mates.length, '{n} mate', '{n} mates') : t('No mates')}</span>}
               </button>
-            </li>
+            )
+          })}
+        </Card>
+        <div className="set-ws-main">
+          {composing && current ? (
+            <RoutineForm card bridge={bridge} mates={mates} workspaces={list} workspace={workspace} routine={null} from={composing} onDone={() => setComposing(null)} />
+          ) : (
+            <div className="set-card set-form">
+              <Field label={t('Name')}>
+                <input value={draft.name} maxLength={24} aria-label={t('Name')} placeholder={t('Workspace {n}', { n: workspace })} onChange={(e) => set({ name: e.target.value })} />
+              </Field>
+              <Field label={hinted(t('Directory'), t('Mates work right here: their sessions start in this directory and edit it directly.'))}>
+                <span className="set-fld set-ws-dir">
+                  <input className="mono" aria-label={t('Directory')} value={draft.dir} placeholder="~/code/app" spellCheck={false} onChange={(e) => set({ dir: e.target.value })} />
+                  <button
+                    type="button"
+                    className="set-ws-pick"
+                    title={t('Choose…')}
+                    aria-label={t('Choose…')}
+                    onClick={async () => {
+                      const picked = await bridge.pickFolder(draft.dir || undefined).catch(() => null)
+                      if (picked) set({ dir: picked })
+                    }}
+                  >
+                    <FolderOpen size={14} aria-hidden />
+                  </button>
+                </span>
+                {missing && <span className="set-warn">{t('No folder there yet.')}</span>}
+              </Field>
+              <Field
+                label={hinted(
+                  t('More directories'),
+                  t('Other repositories or folders the mates work in beside the first, for work that spans them. GitHub ones are cloned first, into the folder set in Settings › General. A folder of repositories or a .code-workspace file brings in several at once.'),
+                )}
+              >
+                <RepoPicker stacked bridge={bridge} value={draft.repos} onChange={(repos) => set({ repos })} folder={draft.dir} />
+              </Field>
+              <Field label={t('Worktrees')}>
+                <span
+                  className="set-ws-check"
+                  title={t('Off: mates edit your directories directly. On: each mate gets its own worktree of every repository, so mates never step on each other or on your checkout. The coding team turns this on.')}
+                >
+                  <Switch on={draft.worktrees} onChange={(worktrees) => set({ worktrees })} label={t('Each mate in its own git worktree')} />
+                  <span>{t('Each mate in its own git worktree')}</span>
+                </span>
+              </Field>
+              <Field label={t('Context')} hint={t('Every mate here reads this first, and again when it changes.')}>
+                <textarea
+                  rows={3}
+                  value={draft.context}
+                  aria-label={t('Context')}
+                  placeholder={t('What this workspace is about, conventions, where things live…')}
+                  onChange={(e) => set({ context: e.target.value })}
+                />
+              </Field>
+              <Field label={hinted(t('Environment'), t("Kept in a private file on this Mac; ttyl never shows a value again. Claude sign-in variables aren't allowed."))}>
+                <EnvEditor
+                  stacked
+                  bridge={bridge}
+                  rows={rows}
+                  onChange={setRows}
+                  folder={draft.dir}
+                  folderInfo={info}
+                  existing={keys}
+                  existingRow={(k) => (
+                    <li key={`saved:${k}`} className="saved">
+                      <span className="mono key">{k}</span>
+                      {draft.env[k] !== undefined ? (
+                        <span className="dim value">{t('changed')}</span>
+                      ) : (
+                        <input
+                          className="mono value"
+                          type="password"
+                          aria-label={t('New value for {key}', { key: k })}
+                          title={t('Type a new value to replace it')}
+                          placeholder="••••••"
+                          onChange={(e) => set({ env: { ...draft.env, [k]: e.target.value } })}
+                        />
+                      )}
+                      <button type="button" className="icon" aria-label={t('Remove {key}', { key: k })} title={t('Remove')} onClick={() => set({ env: { ...draft.env, [k]: null } })}>
+                        ×
+                      </button>
+                    </li>
+                  )}
+                />
+              </Field>
+              {current && (
+                <Field label={t('Routines')}>
+                  <span className="set-ws-routines">
+                    <span>{mine.length ? tn(mine.length, '{n} routine runs in this workspace.', '{n} routines run in this workspace.') : t('No routines run in this workspace yet.')}</span>
+                    {mine.length > 0 && (
+                      <button type="button" className="set-link" onClick={() => void bridge.showManage('routines')}>
+                        {t('See them')}
+                      </button>
+                    )}
+                    <button type="button" className="btn" onClick={() => setComposing({})}>
+                      {t('New routine')}
+                    </button>
+                  </span>
+                </Field>
+              )}
+              {error && <p className="set-error">{error}</p>}
+              {note && <p className="dim">{note}</p>}
+              <div className="set-actions">
+                {workspace > 1 && current && (
+                  <button type="button" className={`btn danger-link${confirmRemove ? ' danger' : ''}`} disabled={busy} onClick={remove} onBlur={() => setConfirmRemove(false)}>
+                    {confirmRemove
+                      ? members.length
+                        ? tn(members.length, 'Delete it, moving {n} mate to 1?', 'Delete it, moving {n} mates to 1?')
+                        : t('Delete it?')
+                      : t('Delete…')}
+                  </button>
+                )}
+                <button type="button" className="btn" disabled={busy} onClick={cancel}>
+                  {t('Cancel')}
+                </button>
+                <button type="button" className="btn pri" disabled={busy} onClick={save}>
+                  {busy ? t('Saving…') : current ? t('Save') : t('Create workspace')}
+                </button>
+              </div>
+            </div>
           )}
-        />
-        <small className="dim">{t("Kept in a private file on this Mac; ttyl never shows a value again. Claude sign-in variables aren't allowed.")}</small>
+          {!composing && (
+            <div className="set-ws-team">
+              <WorkspaceTeam bridge={bridge} workspace={workspace} saved={!!current} hasRepo={!!current && ((current.resolved ?? []).length > 0 || dirsOf(current).length > 0)} />
+            </div>
+          )}
+          {!composing && current && (
+            <Card>
+              <ProjectMemory bridge={bridge} workspace={workspace} />
+              <Cleanup bridge={bridge} workspace={workspace} />
+            </Card>
+          )}
+        </div>
       </div>
-
-      <WorkspaceTeam bridge={bridge} workspace={workspace} saved={!!current} hasRepo={!!current && ((current.resolved ?? []).length > 0 || dirsOf(current).length > 0)} />
-
-      {current && <WorkspaceRoutines bridge={bridge} workspace={workspace} mates={mates} schedule={schedule} />}
-
-      {current && <ProjectMemory bridge={bridge} workspace={workspace} />}
-
-      {current && <Cleanup bridge={bridge} workspace={workspace} />}
-
-      {error && <div className="manage-error">{error}</div>}
-      {note && <div className="dim" style={{ fontSize: 13 }}>{note}</div>}
-      <footer>
-        {workspace > 1 && current && (
-          <button className="btn danger" disabled={busy} onClick={remove} onBlur={() => setConfirmRemove(false)}>
-            {confirmRemove
-              ? members.length
-                ? tn(members.length, 'Remove it, moving {n} mate to 1?', 'Remove it, moving {n} mates to 1?')
-                : t('Remove it?')
-              : t('Remove workspace')}
-          </button>
-        )}
-        <button className="btn primary" disabled={busy} onClick={save}>
-          {busy ? t('Saving…') : current ? t('Save') : t('Create workspace')}
-        </button>
-      </footer>
-    </div>
+    </Page>
   )
 }
 
@@ -299,23 +359,24 @@ function ProjectMemory({ bridge, workspace }: { bridge: Bridge; workspace: numbe
     setError(null)
     bridge.api<MemoryFolder>('GET', `/v1/workspaces/${workspace}/memory`).then((f) => setPath(f.path), () => {})
   }, [bridge, workspace])
-  const open = () => void bridge.openMemory({ workspace }).catch((e) => setError(String((e as Error).message ?? e)))
+  const open = () => void bridge.openMemory({ workspace }).catch((e) => setError(errorText(e)))
   return (
-    <div className="field cleanup">
-      <span>{t('Project memory')}</span>
-      <div className="cleanup-line">
-        <span className="dim mono" title={path ?? undefined}>
-          {path ? path.replace(/^\/Users\/[^/]+/, '~') : '…'}
+    <Row
+      title={
+        <span
+          title={t(
+            'What every mate working here knows about this project, one file per subject. Mates write the files and ttyl keeps the index; the folder’s git history keeps every old version.',
+          )}
+        >
+          {t('Project memory')}
         </span>
-        <button type="button" className="btn" onClick={open}>
-          {t('Open folder')}
-        </button>
-      </div>
-      {error && <div className="manage-error">{error}</div>}
-      <small className="dim">
-        {t('What every mate working here knows about this project, one file per subject. Mates write the files and ttyl keeps the index; the folder’s git history keeps every old version.')}
-      </small>
-    </div>
+      }
+      hint={error ?? <span className="mono">{path ? path.replace(/^\/Users\/[^/]+/, '~') : '…'}</span>}
+    >
+      <button type="button" className="btn" onClick={open}>
+        {t('Open folder')}
+      </button>
+    </Row>
   )
 }
 
@@ -336,22 +397,31 @@ function Cleanup({ bridge, workspace }: { bridge: Bridge; workspace: number }) {
     try {
       setView(await bridge.api<CleanupView>('POST', '/v1/cleanup'))
     } catch (e) {
-      setError(String((e as Error).message ?? e))
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
   }
   return (
-    <div className="field cleanup">
-      <span>{t('Cleanup')}</span>
-      <div className="cleanup-line">
-        <span className="dim">{cleanupLine(view, Date.now())}</span>
+    <>
+      <Row
+        title={
+          <span
+            title={t(
+              'Once a day ttyl removes worktrees closed mates left behind and deletes their branches once every commit is pushed. Anything with unsaved or unpushed work is kept and listed here.',
+            )}
+          >
+            {t('Cleanup')}
+          </span>
+        }
+        hint={error ?? cleanupLine(view, Date.now())}
+      >
         <button type="button" className="btn" disabled={busy} onClick={run}>
           {busy ? t('Cleaning…') : t('Clean up now')}
         </button>
-      </div>
+      </Row>
       {kept.length > 0 && (
-        <ul className="kept-list" aria-label={t('Kept for you')}>
+        <ul className="set-row set-ws-kept" aria-label={t('Kept for you')}>
           {kept.map((k) => (
             <li key={`${k.path}:${k.branch ?? ''}`}>
               <span className="mono" title={k.path}>
@@ -362,10 +432,6 @@ function Cleanup({ bridge, workspace }: { bridge: Bridge; workspace: number }) {
           ))}
         </ul>
       )}
-      {error && <div className="manage-error">{error}</div>}
-      <small className="dim">
-        {t('Once a day ttyl removes worktrees closed mates left behind and deletes their branches once every commit is pushed. Anything with unsaved or unpushed work is kept and listed here.')}
-      </small>
-    </div>
+    </>
   )
 }

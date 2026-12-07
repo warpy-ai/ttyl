@@ -224,6 +224,32 @@ pub(super) fn propose(db: &Connection, id: &str) -> rusqlite::Result<RouteView> 
     view(db, id)
 }
 
+/// The router couldn't decide route `id` and the owner picks (`asking`):
+/// why, and the call that failed, with no decision and no message.
+pub(super) fn ask(
+    db: &Connection,
+    id: &str,
+    why: &str,
+    call_ms: i64,
+    agent: &str,
+    model: Option<&str>,
+) -> rusqlite::Result<RouteView> {
+    db.execute(
+        "UPDATE routes SET rule = ?2, state = ?3, why = ?4, call_ms = ?5, agent = ?6, model = ?7
+         WHERE id = ?1",
+        params![
+            id,
+            RouteRule::Router.as_str(),
+            RouteState::Asking.as_str(),
+            why,
+            call_ms,
+            agent,
+            model
+        ],
+    )?;
+    view(db, id)
+}
+
 /// The owner accepted route `id`'s proposal, which started `mate`: its
 /// decision names that mate.
 fn accepted(db: &Connection, id: &str, mate: &str) -> rusqlite::Result<()> {
@@ -452,7 +478,8 @@ fn moving(db: &Connection, id: &str) -> Result<Moving> {
 /// reply after it; a stop alone doesn't answer it.
 fn stage(inner: &Inner, r: &Moving) -> rusqlite::Result<Stage> {
     match r.view.state {
-        RouteState::Deciding => return Ok(Stage::Deciding),
+        // No message yet either way: an undo or a reassign drops the route.
+        RouteState::Deciding | RouteState::Asking => return Ok(Stage::Deciding),
         RouteState::Proposed if r.view.rule == RouteRule::Import => return Ok(Stage::Offered),
         RouteState::Proposed => return Ok(Stage::Proposed),
         RouteState::Undone => return Ok(Stage::Undone),
@@ -510,15 +537,25 @@ fn stage(inner: &Inner, r: &Moving) -> rusqlite::Result<Stage> {
 impl Core {
     /// `GET /v1/routes/proposed`: every open proposal, oldest first.
     pub fn proposals(&self) -> Result<Vec<RouteView>> {
+        self.routes_in(RouteState::Proposed)
+    }
+
+    /// `GET /v1/routes/asking`: every route waiting for the owner to pick
+    /// its mate, oldest first.
+    pub fn asking(&self) -> Result<Vec<RouteView>> {
+        self.routes_in(RouteState::Asking)
+    }
+
+    fn routes_in(&self, state: RouteState) -> Result<Vec<RouteView>> {
         let inner = self.lock();
         let raw: Vec<String> = inner
             .db
             .prepare(concat!(
                 "SELECT ",
                 route_json!(),
-                " FROM routes r WHERE r.state = 'proposed' ORDER BY r.rowid"
+                " FROM routes r WHERE r.state = ?1 ORDER BY r.rowid"
             ))?
-            .query_map([], |r| r.get(0))?
+            .query_map([state.as_str()], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(raw
             .iter()

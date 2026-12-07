@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { demoPluginView } from './plugins.ts'
-import { createDemoSkills, groupListings, looksLikeSource, pluginLine, sourceText } from './skills.ts'
+import { createDemoSkills, looksLikeSource, pluginLine, searchListings, sourceText } from './skills.ts'
 import type { SkillListing, SkillView } from './types.ts'
 
 describe('skills', () => {
@@ -10,11 +10,12 @@ describe('skills', () => {
     for (const s of ['', 'review', 'release notes', 'a/b c']) expect(looksLikeSource(s), s).toBe(false)
   })
 
-  test('groups starter skills by category and search', () => {
+  test('finds starter skills by name or what they do', () => {
     const l = (id: string, category: string, description = ''): SkillListing => ({ id, name: id, category, description, added: false })
     const list = [l('standup', 'work'), l('change-review', 'coding', 'find bugs'), l('plain-edit', 'writing')]
-    expect(groupListings(list, '').map((g) => g.id)).toEqual(['coding', 'work', 'writing'])
-    expect(groupListings(list, 'bugs').map((g) => g.items.map((i) => i.id))).toEqual([['change-review']])
+    expect(searchListings(list, '  ')).toEqual(list)
+    expect(searchListings(list, 'bugs').map((i) => i.id)).toEqual(['change-review'])
+    expect(searchListings(list, 'PLAIN').map((i) => i.id)).toEqual(['plain-edit'])
   })
 
   test('says where a skill came from', () => {

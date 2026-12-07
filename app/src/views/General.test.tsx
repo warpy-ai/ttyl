@@ -5,7 +5,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import type { AgentView } from '../lib/agents.ts'
 import type { Bridge } from '../lib/bridge.ts'
 import type { Defaults } from '../lib/types.ts'
-import { KEYS, platform, setPlatformForTests, type Platform } from '../lib/keys.ts'
+import { KEYS, platform, sendKey, setPlatformForTests, type Platform } from '../lib/keys.ts'
+import type { UpdateCheck } from '../lib/updates.ts'
 import { About } from './About.tsx'
 import { General } from './General.tsx'
 
@@ -22,16 +23,30 @@ describe('the General settings page', () => {
   let root: Root
   const languages: string[] = []
   let atLogin = false
+  let menuBar = true
   let loginRefusal: string | null = null
+  let updates: { on: boolean; signed: boolean } = { on: true, signed: false }
+  let check: UpdateCheck = { state: 'unsigned' }
+  let resetReady = true
+  const resets: string[] = []
   const agent = (id: string, installed = true): AgentView => ({ id, label: id, maker: '', installed, effort: false, models: [] })
   let agents: AgentView[] = []
   let saved: Defaults
   const bridge = {
     setLanguage: async (c: string) => void languages.push(c),
     openUrl: async () => {},
+    appVersion: async () => '0.1.0',
     openAtLogin: async () => atLogin,
     setOpenAtLogin: (on: boolean) => (loginRefusal ? Promise.reject(loginRefusal) : Promise.resolve(void (atLogin = on))),
+    menuBar: async () => menuBar,
+    setMenuBar: async (on: boolean) => void (menuBar = on),
     pickFolder: async () => '/Users/me/code',
+    updateAuto: async () => ({ ...updates }),
+    updateSetAuto: async (on: boolean) => void (updates.on = on),
+    updateCheck: async () => check,
+    updateInstall: async () => {},
+    resetReady: async () => ({ ready: resetReady }),
+    resetMac: async (typed: string) => void resets.push(typed),
     api: async (method: string, path: string, body?: Defaults) => {
       if (path === '/v1/agents') return agents
       if (method === 'PUT') saved = body!
@@ -46,6 +61,11 @@ describe('the General settings page', () => {
     languages.length = 0
     atLogin = false
     loginRefusal = null
+    updates = { on: true, signed: false }
+    check = { state: 'unsigned' }
+    resetReady = true
+    resets.length = 0
+    localStorage.clear()
     agents = [agent('claude'), agent('codex'), agent('cursor'), agent('gemini', false)]
     saved = { agent: 'claude', permission_mode: 'ask', clone_folder: null }
   })
@@ -55,13 +75,20 @@ describe('the General settings page', () => {
     setPlatformForTests(home)
   })
 
-  const show = (on: Platform) => (setPlatformForTests(on), act(async () => root.render(<General bridge={bridge} />)))
-  const row = (words: string) => [...host.querySelectorAll('.shortcuts li')].find((li) => li.textContent!.includes(words))!
+  const button = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === text)
+  const show = async (on: Platform, keys = true) => {
+    setPlatformForTests(on)
+    await act(async () => root.render(<General bridge={bridge} />))
+    if (keys) await act(async () => button('View all')!.click())
+  }
+  const row = (words: string) => [...host.querySelectorAll('.set-keys li')].find((li) => li.textContent!.includes(words))!
   const caps = (words: string) => [...row(words).querySelectorAll('kbd')].map((k) => k.textContent)
 
-  test('lists one row per entry in the key table', async () => {
-    await show('mac')
-    expect(host.querySelectorAll('.shortcuts li').length).toBe(KEYS.length)
+  test('lists one row per entry in the key table, after View all', async () => {
+    await show('mac', false)
+    expect(host.querySelectorAll('.set-keys li').length).toBe(0)
+    await act(async () => button('View all')!.click())
+    expect(host.querySelectorAll('.set-keys li').length).toBe(KEYS.length)
   })
 
   test('spells keys as the Mac does, a run of digits as one cap, and links as their text', async () => {
@@ -90,32 +117,37 @@ describe('the General settings page', () => {
   test('the login switch shows the saved state and saves through the shell', async () => {
     atLogin = true
     await show('mac')
-    const box = host.querySelector<HTMLInputElement>('input[aria-label="Open ttyl at login"]')!
-    expect(box.checked).toBe(true)
+    const box = host.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Open ttyl when you log in"]')!
+    expect(box.getAttribute('aria-checked')).toBe('true')
     await act(async () => box.click())
-    expect(box.checked).toBe(false)
+    expect(box.getAttribute('aria-checked')).toBe('false')
     expect(atLogin).toBe(false)
+  })
+
+  test('the menu bar switch hides the crescent through the shell', async () => {
+    await show('mac')
+    const box = host.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Show ttyl in the menu bar"]')!
+    expect(box.getAttribute('aria-checked')).toBe('true')
+    await act(async () => box.click())
+    expect(menuBar).toBe(false)
   })
 
   test('when the OS refuses the login switch, it flips back and says why', async () => {
     loginRefusal = 'Operation not permitted'
     await show('mac')
-    const box = host.querySelector<HTMLInputElement>('input[aria-label="Open ttyl at login"]')!
+    const box = host.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Open ttyl when you log in"]')!
     await act(async () => box.click())
-    expect(box.checked).toBe(false)
-    expect(host.querySelector('.manage-error')!.textContent).toBe('Couldn’t switch it: Operation not permitted')
+    expect(box.getAttribute('aria-checked')).toBe('false')
+    expect(host.querySelector('.set-error')!.textContent).toBe('Couldn’t switch it: Operation not permitted')
   })
 
-  const agentOptions = () => [...host.querySelector<HTMLSelectElement>('select[aria-label="Agent for new mates"]')!.options].map((o) => o.value)
+  const agentButtons = () => [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Agent for new mates"] button')]
+  const agentOptions = () => agentButtons().map((o) => o.textContent)
 
   test('new mates start on an agent this Mac has: Claude, Codex or an ACP agent', async () => {
     await show('mac')
-    const select = host.querySelector<HTMLSelectElement>('select[aria-label="Agent for new mates"]')!
     expect(agentOptions()).toEqual(['claude', 'codex', 'cursor'])
-    await act(async () => {
-      select.value = 'cursor'
-      select.dispatchEvent(new Event('change', { bubbles: true }))
-    })
+    await act(async () => agentButtons()[2]!.click())
     expect(saved).toEqual({ agent: 'cursor', permission_mode: 'ask', clone_folder: null })
   })
 
@@ -129,18 +161,21 @@ describe('the General settings page', () => {
     expect(agentOptions()).toEqual(shown)
   })
 
-  const button = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('.new-defaults button')].find((b) => b.textContent === text)
+  const folder = () => host.querySelector<HTMLButtonElement>('[aria-label="Default folder for new workspaces"]')!
 
   test('the permissions and the clone folder for new work save to ttyld', async () => {
     await show('mac')
-    const plan = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Permissions for new mates"] button')].find((b) => b.textContent === 'Plan only')!
-    await act(async () => plan.click())
+    const modes = host.querySelector<HTMLSelectElement>('select[aria-label="Permissions for new mates"]')!
+    await act(async () => {
+      modes.value = 'plan'
+      modes.dispatchEvent(new Event('change', { bubbles: true }))
+    })
     expect(saved.permission_mode).toBe('plan')
-    expect(host.querySelector('.new-defaults')!.textContent).toContain('~/ttyl/repos')
+    expect(folder().textContent).toContain('~/ttyl/repos')
     expect(button('Reset')).toBeUndefined()
-    await act(async () => button('Choose…')!.click())
+    await act(async () => folder().click())
     expect(saved.clone_folder).toBe('/Users/me/code')
-    expect(host.querySelector('.new-defaults')!.textContent).toContain('~/code')
+    expect(folder().textContent).toContain('~/code')
   })
 
   test('Reset clones into ~/ttyl/repos again', async () => {
@@ -148,8 +183,82 @@ describe('the General settings page', () => {
     await show('mac')
     await act(async () => button('Reset')!.click())
     expect(saved.clone_folder).toBeNull()
-    expect(host.querySelector('.new-defaults')!.textContent).toContain('~/ttyl/repos')
+    expect(folder().textContent).toContain('~/ttyl/repos')
     expect(button('Reset')).toBeUndefined()
+  })
+
+  test('⌘Enter to send moves the background send to ⌥⌘Enter in the key list', async () => {
+    await show('mac')
+    expect(caps('Send')[0]).toBe('⏎')
+    await act(async () => button('⌘ Enter')!.click())
+    expect(sendKey()).toBe('mod-enter')
+    expect(host.textContent).toContain('Enter makes a new line. ⌥⌘⏎ sends to the background.')
+    await act(async () => button('Hide')!.click())
+    await act(async () => button('View all')!.click())
+    expect(caps('send it to the background')).toEqual(['⌥⌘⏎'])
+    expect(caps('A new line')).toEqual(['⏎', '⇧⏎'])
+  })
+
+  test('without the updater key the switch stays off and says why', async () => {
+    await show('mac', false)
+    const box = host.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Install updates automatically"]')!
+    expect([box.getAttribute('aria-checked'), box.disabled]).toEqual(['false', true])
+    expect(host.textContent).toContain('Updates need a signed release; see docs/RELEASING.md.')
+    await act(async () => root.render(<About bridge={bridge} />))
+    expect(host.textContent).toContain('Updates need a signed release')
+    expect(button('Check again')).toBeUndefined()
+  })
+
+  test('with the key, the switch saves and About checks the feed', async () => {
+    updates = { on: true, signed: true }
+    check = { state: 'current', version: '0.1.0' }
+    await show('mac', false)
+    const box = host.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Install updates automatically"]')!
+    expect(box.getAttribute('aria-checked')).toBe('true')
+    await act(async () => box.click())
+    expect(updates.on).toBe(false)
+    await act(async () => root.render(<About bridge={bridge} />))
+    expect(host.textContent).toContain('ttyl is up to date')
+    expect(host.textContent).toContain('Checked just now')
+    check = { state: 'available', version: '0.2.0' }
+    await act(async () => button('Check again')!.click())
+    expect(host.textContent).toContain('ttyl 0.2.0 is ready')
+    expect(button('Install and restart')).toBeDefined()
+  })
+
+  test('when Install finds nothing newer, About checks the feed again', async () => {
+    updates = { on: true, signed: true }
+    check = { state: 'available', version: '0.2.0' }
+    await act(async () => root.render(<About bridge={bridge} />))
+    check = { state: 'current', version: '0.1.0' }
+    await act(async () => button('Install and restart')!.click())
+    expect(host.textContent).toContain('ttyl is up to date')
+  })
+
+  test('Privacy says ttyl sends no usage data, with nothing to switch', async () => {
+    await show('mac', false)
+    expect(host.textContent).toContain('ttyl sends no usage data')
+    expect(host.querySelector('[role="switch"][aria-label*="usage"]')).toBeNull()
+  })
+
+  test('Reset this Mac waits for a typed "reset"', async () => {
+    await act(async () => root.render(<About bridge={bridge} />))
+    await act(async () => button('Reset…')!.click())
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Type reset to confirm"]')!
+    const go = () => [...host.querySelectorAll<HTMLButtonElement>('button.danger')].find((b) => b.textContent === 'Reset this Mac')!
+    expect(go().disabled).toBe(true)
+    const props = Object.entries(field).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+    await act(async () => props.onChange({ target: { value: 'Reset' } }))
+    expect(go().disabled).toBe(false)
+    await act(async () => go().click())
+    expect(resets).toEqual(['Reset'])
+  })
+
+  test('a dev build points at the script instead', async () => {
+    resetReady = false
+    await act(async () => root.render(<About bridge={bridge} />))
+    expect(button('Reset…')!.disabled).toBe(true)
+    expect(host.textContent).toContain('From a checkout, run scripts/reset-local.sh.')
   })
 
   test('About no longer has the language picker', async () => {

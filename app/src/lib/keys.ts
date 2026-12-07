@@ -114,6 +114,7 @@ export const KEYS = [
 
   // ---- the input bar ----
   { id: 'send', scope: 'bar', keys: ['Enter'], label: 'Send' },
+  { id: 'newline', scope: 'bar', keys: ['Shift+Enter'], label: 'A new line' },
   { id: 'background', scope: 'bar', keys: ['Mod+Enter'], label: 'With text in the input bar: send it to the background. Nothing opens, an open box of that mate tucks away and the bar is free again' },
   { id: 'steer', scope: 'bar', keys: ['Alt+Enter'], label: 'Send to a busy mate as a steer: it joins the running turn instead of queueing (see [Stopping and the queue](#stopping-and-the-queue))' },
   { id: 'paste-inline', scope: 'bar', keys: ['Mod+Shift+V'], label: 'Paste inline, however long (a long `Mod+V` paste goes as a text file)' },
@@ -191,6 +192,7 @@ export const KEYS = [
   { id: 'import-send', scope: 'sheet:import', keys: ['Enter'], label: 'Import the ticked projects' },
   { id: 'import-close', scope: 'sheet:import', keys: ['Esc'], label: 'Close the sheet' },
   { id: 'manage-close', scope: 'sheet:manage', keys: ['Esc'], label: 'Close settings' },
+  { id: 'settings-close', scope: 'sheet:manage', keys: ['Mod+W'], label: 'Close the settings window' },
   { id: 'setup-close', scope: 'sheet:setup', keys: ['Esc'], label: 'Close the permissions panel, else setup' },
   { id: 'setup-page', scope: 'sheet:setup', keys: ['←', '→'], label: 'The previous or the next page' },
 
@@ -252,7 +254,40 @@ export function chordId(c: Chord): string {
   return `${h.ctrl ? 'Ctrl+' : ''}${c.alt ? 'Alt+' : ''}${c.shift ? 'Shift+' : ''}${h.meta ? 'Meta+' : ''}${c.code ?? c.key}`
 }
 
-const CHORDS = new Map<string, Chord[]>(KEYS.map((k) => [k.id, k.keys.map(chord)]))
+/** General's "Send a message with": Enter, or ⌘Enter so Enter makes a new line. */
+export type SendKey = 'enter' | 'mod-enter'
+const SEND_KEY = 'ttyl.keys.send'
+
+export function sendKey(): SendKey {
+  try {
+    return localStorage.getItem(SEND_KEY) === 'mod-enter' ? 'mod-enter' : 'enter'
+  } catch {
+    return 'enter'
+  }
+}
+
+export function setSendKey(v: SendKey) {
+  try {
+    localStorage.setItem(SEND_KEY, v)
+  } catch {
+    // No storage: Enter sends, as before.
+  }
+}
+
+/** With ⌘Enter to send, the background send moves to ⌥⌘Enter and Enter makes a new line. */
+const MOD_ENTER: Partial<Record<string, readonly string[]>> = {
+  send: ['Mod+Enter'],
+  background: ['Alt+Mod+Enter'],
+  newline: ['Enter', 'Shift+Enter'],
+}
+
+/** The entry's keys under the current "Send a message with" choice. */
+export function liveKeys(def: KeyDef): readonly string[] {
+  return (sendKey() === 'mod-enter' && MOD_ENTER[def.id]) || def.keys
+}
+
+const chordsOf = (swap: boolean) => new Map<string, Chord[]>(KEYS.map((k) => [k.id, ((swap && MOD_ENTER[k.id]) || k.keys).map(chord)]))
+const CHORDS = { enter: chordsOf(false), 'mod-enter': chordsOf(true) }
 
 export type KeyPress = Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'altKey' | 'shiftKey' | 'ctrlKey'> & {
   getModifierState?(key: string): boolean
@@ -269,7 +304,7 @@ function pressed(e: KeyPress, c: Chord): boolean {
 
 /** Which of the entry's keys this press is, or -1: `Mod+3` is 2 for `mate`. */
 export function keyIndex(e: KeyPress, id: KeyId): number {
-  return CHORDS.get(id)!.findIndex((c) => pressed(e, c))
+  return CHORDS[sendKey()].get(id)!.findIndex((c) => pressed(e, c))
 }
 
 export function matches(e: KeyPress, id: KeyId): boolean {
@@ -278,7 +313,7 @@ export function matches(e: KeyPress, id: KeyId): boolean {
 
 /** The entry's key as this platform shows it, for a palette row or a key cap: `hint('mate', 2)` is ⌘3 or Ctrl+3. */
 export function hint(id: KeyId, i = 0): string | undefined {
-  const k = keyDef(id).keys[i]
+  const k = liveKeys(keyDef(id))[i]
   return k === undefined ? undefined : keyLabel(k)
 }
 
@@ -359,7 +394,7 @@ export function shownKeys(def: KeyDef): string {
 
 /** The keys as the app shows them, each once: a run of digits reads ⌘1–⌘9. */
 export function shownCaps(def: KeyDef): string[] {
-  return [...new Set(keyRuns(def.keys).map((run) => run.map((k) => keyLabel(k!)).join('–')))]
+  return [...new Set(keyRuns(liveKeys(def)).map((run) => run.map((k) => keyLabel(k!)).join('–')))]
 }
 
 /** The label as the app shows it: a link as its text, a key as this platform spells it. */

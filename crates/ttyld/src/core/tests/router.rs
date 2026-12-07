@@ -1014,6 +1014,62 @@ async fn routed_messages_keep_their_order() {
 
 #[tokio::test]
 #[cfg(unix)]
+async fn with_ask_on_an_undecided_route_waits_for_the_owner() {
+    let f = routed_fixture();
+    let (pm, eng, _review) = team(&f);
+    let view = f
+        .core
+        .set_router(PatchRouter {
+            ask: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(view.ask);
+    assert!(view.pick.is_none(), "turning ask on kept Auto");
+
+    answering(&f, r#"{"mate": "ops"}"#);
+    let r = routed(&f, 1, "set up Stripe webhooks");
+    let id = r.route.as_ref().unwrap().id.clone();
+    let asking = loop {
+        let v = crate::core::routes::view(&f.core.lock().db, &id).unwrap();
+        if v.state != RouteState::Deciding {
+            break v;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert_eq!(asking.state, RouteState::Asking);
+    assert_eq!(asking.why.as_deref(), Some("no such mate"));
+    assert!(asking.decision.is_none());
+    assert_eq!(asking.text.as_deref(), Some("set up Stripe webhooks"));
+    assert_eq!(f.core.asking().unwrap().len(), 1);
+    assert!(f.core.proposals().unwrap().is_empty());
+
+    // The next message routes while that one waits.
+    answering(&f, r#"{"mate": "review"}"#);
+    let next = decided(&f, &routed(&f, 1, "look at the PR")).await;
+    assert_eq!(next.rule, RouteRule::Router);
+
+    // The owner picks eng.
+    let to_eng = f.core.reassign_route(&id, &eng.id).unwrap();
+    assert_eq!(to_eng.rule, RouteRule::Owner);
+    assert_eq!(message_of(&f, &to_eng.id).0, eng.id);
+    assert!(f.core.asking().unwrap().is_empty());
+
+    // Off again, a failure goes to the lead.
+    f.core
+        .set_router(PatchRouter {
+            ask: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
+    answering(&f, r#"{"mate": "ops"}"#);
+    let route = decided(&f, &routed(&f, 1, "ship it")).await;
+    assert_eq!(route.rule, RouteRule::Lead);
+    assert_eq!(message_of(&f, &route.id).0, pm.id);
+}
+
+#[tokio::test]
+#[cfg(unix)]
 async fn a_sleeping_lead_stays_asleep_and_the_saved_pick_decides() {
     let f = routed_fixture();
     let (pm, eng, _review) = team(&f);
@@ -1021,10 +1077,11 @@ async fn a_sleeping_lead_stays_asleep_and_the_saved_pick_decides() {
     assert!(f.core.get(&pm.id).unwrap().asleep);
     f.core
         .set_router(PatchRouter {
-            pick: Some(RouterPick {
+            pick: Some(Some(RouterPick {
                 agent: "gemini".into(),
                 model: Some("gemini/gemini-3.5-flash-lite".into()),
-            }),
+            })),
+            ..Default::default()
         })
         .unwrap();
     answering(&f, r#"{"mate": "eng"}"#);
@@ -1044,17 +1101,33 @@ async fn a_sleeping_lead_stays_asleep_and_the_saved_pick_decides() {
     // Back to Auto; a model of another agent isn't a pick.
     assert!(f
         .core
-        .set_router(PatchRouter { pick: None })
+        .set_router(PatchRouter {
+            pick: Some(None),
+            ..Default::default()
+        })
         .unwrap()
         .pick
         .is_none());
     let wrong = f.core.set_router(PatchRouter {
-        pick: Some(RouterPick {
+        pick: Some(Some(RouterPick {
             agent: "claude".into(),
             model: Some("codex/gpt-5.5".into()),
-        }),
+        })),
+        ..Default::default()
     });
     assert!(matches!(wrong, Err(CoreError::BadRequest(_))));
+    // A bad pick sent with "Ask me which mate" changes neither.
+    let both = f.core.set_router(PatchRouter {
+        pick: Some(Some(RouterPick {
+            agent: "nope".into(),
+            model: None,
+        })),
+        ask: Some(true),
+    });
+    assert!(matches!(both, Err(CoreError::BadRequest(_))));
+    let view = f.core.router();
+    assert!(!view.ask, "a refused PATCH turned ask on");
+    assert!(view.pick.is_none());
 }
 
 #[tokio::test]

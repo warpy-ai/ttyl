@@ -196,6 +196,12 @@ impl Core {
             .env(mode.var(), "1")
             .env("TTYL_PROFILE_DIR", self.cfg.profiles_dir.join(profile))
             .env("TTYL_SDK_HOME", dir.join("home"));
+        let dir = self.cfg.profiles_dir.join(profile);
+        if super::profiles::profile_mode(&dir) == ttyl_api::api::ProfileMode::ApiKey {
+            if let Some(key) = self.stored_key(profile) {
+                cmd.env(super::profiles::KEY_VAR, key);
+            }
+        }
         Ok(cmd)
     }
 
