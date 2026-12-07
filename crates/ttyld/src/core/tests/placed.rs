@@ -174,10 +174,36 @@ async fn a_peer_finds_a_repository_by_origin_or_clones_it() {
     );
     assert!(set.repos.iter().all(|r| r.path.starts_with(&set.root)));
 
-    // Not here and not on GitHub; on the hub's disk; no key.
+    // Not here and not on GitHub; on the hub's disk; no key; credentials stripped from errors.
     let err = f
         .core
         .place_workspace(place("Mac:5", &["git@gitlab.com:acme/x.git"]))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("only GitHub"), "{err}");
+    let err = f
+        .core
+        .place_workspace(place(
+            "Mac:5",
+            &["https://x-access-token:ghs_secret@gitlab.com/acme/x.git"],
+        ))
+        .await
+        .unwrap_err();
+    assert!(
+        !err.to_string().contains("ghs_secret") && !err.to_string().contains("x-access-token"),
+        "credentials leaked in error: {err}"
+    );
+    // A worktree under checkouts/ has a `.git` file, not a dir: ignored by known_checkouts.
+    let gl = checkout(&root.join("outside/gl"), Some("git@gitlab.com:acme/wt.git"));
+    let wt = root.join("checkouts/acme/wt");
+    std::fs::create_dir_all(wt.parent().unwrap()).unwrap();
+    git(
+        &gl,
+        &["worktree", "add", "-q", "-b", "wt", wt.to_str().unwrap()],
+    );
+    let err = f
+        .core
+        .place_workspace(place("Mac:6", &["git@gitlab.com:acme/wt.git"]))
         .await
         .unwrap_err();
     assert!(err.to_string().contains("only GitHub"), "{err}");
@@ -255,4 +281,38 @@ fn only_a_workspace_of_remotes_can_leave_its_host() {
     let err = f.core.placement("Mac", 6).unwrap_err();
     assert!(matches!(err, CoreError::Conflict(_)), "{err}");
     assert!(err.to_string().contains("app-wt"), "{err}");
+
+    // Embedded credentials in origin URLs are stripped before leaving the host.
+    let authed = checkout(
+        &root.join("authed"),
+        Some("https://x-access-token:ghs_secret@github.com/acme/authed.git"),
+    );
+    put(7, vec![&authed]);
+    let p = f.core.placement("Mac", 7).unwrap();
+    assert_eq!(p.repos, ["https://github.com/acme/authed.git"]);
+
+    // A folder source with more than MAX_DIRS repos can't be placed on a peer.
+    let many = root.join("many");
+    for i in 0..=workspaces::MAX_DIRS {
+        checkout(
+            &many.join(format!("r{i}")),
+            Some(&format!("https://github.com/acme/r{i}.git")),
+        );
+    }
+    f.core
+        .put_workspace(
+            8,
+            PutWorkspace {
+                sources: Some(vec![ttyl_api::api::WorkspaceSource {
+                    kind: ttyl_api::api::SourceKind::Folder,
+                    path: many.display().to_string(),
+                    excluded: vec![],
+                }]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let err = f.core.placement("Mac", 8).unwrap_err();
+    assert!(matches!(err, CoreError::Conflict(_)), "{err}");
+    assert!(err.to_string().contains("at most"), "{err}");
 }

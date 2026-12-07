@@ -1000,12 +1000,23 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(out.status.success(), "git {args:?}: {out:?}");
 }
 
+/// Canonical path without Windows' `\\?\` verbatim prefix, which `git`
+/// rejects in local clone URLs and `git worktree add` targets.
+fn real(p: &Path) -> PathBuf {
+    let p = p.canonicalize().unwrap();
+    #[cfg(windows)]
+    if let Some(s) = p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        return PathBuf::from(s);
+    }
+    p
+}
+
 fn checkout(dir: &Path, origin: &str) -> PathBuf {
     std::fs::create_dir_all(dir).unwrap();
     git(dir, &["init", "-q"]);
     git(dir, &["commit", "-q", "--allow-empty", "-m", "first"]);
     git(dir, &["remote", "add", "origin", origin]);
-    dir.canonicalize().unwrap()
+    real(dir)
 }
 
 fn dirs(core: &Arc<Core>, n: u32, dirs: &[&Path], worktrees: bool) {
@@ -1046,6 +1057,39 @@ fn workspace_numbers_swap_and_links_open_over_ssh() {
         remote_link("win", "C:\\Users\\me\\code"),
         "vscode://vscode-remote/ssh-remote+win/C:/Users/me/code"
     );
+    assert_eq!(
+        remote_link("win", r"\\?\C:\Users\me\code"),
+        "vscode://vscode-remote/ssh-remote+win/C:/Users/me/code"
+    );
+}
+
+#[test]
+fn host_query_allowlist_only_permits_explicit_routes() {
+    for (method, path) in [
+        (Method::POST, "/v1/previews"),
+        (Method::GET, "/v1/workspaces/1"),
+        (Method::GET, "/v1/workspaces/5/browser"),
+        (Method::GET, "/v1/workspaces/5/routes"),
+        (Method::GET, "/v1/workspaces/5/memory"),
+        (Method::GET, "/v1/workspaces/5/team"),
+    ] {
+        assert!(allows_host_query(&method, path), "{method} {path}");
+    }
+    for (method, path) in [
+        (Method::DELETE, "/v1/pair"),
+        (Method::POST, "/v1/pair"),
+        (Method::POST, "/v1/mates"),
+        (Method::GET, "/v1/mates"),
+        (Method::POST, "/v1/workspaces/place"),
+        (Method::GET, "/v1/workspaces/place"),
+        (Method::PUT, "/v1/workspaces/5"),
+        (Method::DELETE, "/v1/workspaces/5"),
+        (Method::GET, "/v1/hosts"),
+        (Method::DELETE, "/v1/hosts/linux-box"),
+        (Method::GET, "/v1/previews"),
+    ] {
+        assert!(!allows_host_query(&method, path), "{method} {path}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1053,7 +1097,7 @@ async fn a_mate_on_a_peer_works_in_its_copy_of_the_hubs_workspace() {
     let peer = Peer::start().await;
     let hub = Hub::start().await;
     let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
+    let root = real(tmp.path());
     // The same repository on both machines, at different paths and by
     // different spellings of its remote.
     let mine = checkout(&root.join("mac/app"), "git@github.com:acme/app.git");
@@ -1203,6 +1247,35 @@ async fn a_mate_on_a_peer_works_in_its_copy_of_the_hubs_workspace() {
         .await
         .unwrap();
     assert_eq!(pv.mime, "image/png");
+
+    // Non-allowlisted routes reject `?host=` without forwarding to the peer.
+    let err = hub
+        .client
+        .raw(Method::DELETE, "/v1/pair?host=linux-box", None::<&()>)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("doesn't take ?host="), "{err}");
+    assert_eq!(peer.remote.view().devices.len(), 1, "peer must stay paired");
+    let mates_before = peer.core.list().len();
+    let err = hub
+        .client
+        .post::<MateView>("/v1/mates?host=linux-box", &CreateMate::default())
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("doesn't take ?host="), "{err}");
+    assert_eq!(peer.core.list().len(), mates_before);
+    let err = hub
+        .client
+        .raw(
+            Method::POST,
+            "/v1/workspaces/place?host=linux-box",
+            Some(&serde_json::json!({
+                "key": "evil:1", "repos": [], "worktrees": false, "context": ""
+            })),
+        )
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("doesn't take ?host="), "{err}");
 
     // A file the mate sent, and an artifact's changes: by their ids.
     let fid = peer.core.seed_file(&own, "shot.png", &shot);

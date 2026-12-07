@@ -386,7 +386,7 @@ impl Core {
             .filter(|l| !l.closing && l.rec.workspace == n)
             .collect();
         mates.sort_by_key(|l| l.rec.number);
-        let hosts = self.hosts_for(&s);
+        let hosts = self.hosts_for(&s.dirs, &resolved, &folders);
         WorkspaceView {
             n,
             name: s.name.clone(),

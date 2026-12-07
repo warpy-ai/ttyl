@@ -394,13 +394,29 @@ pub(crate) fn repo_key(url: &str) -> Option<String> {
         Some((h, port)) if port.chars().all(|c| c.is_ascii_digit()) => h,
         _ => host,
     };
-    let path = path.trim_matches('/');
-    let path = path.strip_suffix(".git").unwrap_or(path);
+    let path = path.trim_matches('/').to_lowercase();
+    let path = path.strip_suffix(".git").unwrap_or(&path);
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
     if host.is_empty() || parts.len() < 2 || parts.iter().any(|p| *p == "." || *p == "..") {
         return None;
     }
-    Some(format!("{host}/{}", parts.join("/")).to_lowercase())
+    Some(format!("{}/{}", host.to_lowercase(), parts.join("/")))
+}
+
+/// Drops any `userinfo@` from a URL with a scheme (`https://token@host/...`,
+/// `ssh://user:pass@host/...`), so embedded credentials never leave this host
+/// or appear in peer error messages.
+pub(crate) fn strip_credentials(url: &str) -> String {
+    let url = url.trim().trim_matches('"');
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_owned();
+    };
+    let (authority, tail) = match rest.find(['/', '?', '#']) {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, ""),
+    };
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    format!("{scheme}://{host}{tail}")
 }
 
 /// The GitHub `owner/name` in a git config's remotes.
@@ -629,9 +645,11 @@ mod tests {
         let want = Some("github.com/warpy-ai/ttyl");
         for url in [
             "https://github.com/warpy-ai/ttyl.git",
+            "https://github.com/Warpy-AI/ttyl.GIT",
             "https://github.com/Warpy-AI/ttyl",
             "https://github.com/warpy-ai/ttyl/",
             "git@github.com:warpy-ai/ttyl.git",
+            "git@github.com:warpy-ai/ttyl.Git",
             "ssh://git@github.com/warpy-ai/ttyl.git",
             "ssh://git@github.com:22/warpy-ai/ttyl",
             "https://x-access-token:abc@github.com/warpy-ai/ttyl.git",
@@ -660,6 +678,35 @@ mod tests {
             "",
         ] {
             assert_eq!(repo_key(url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn strip_credentials_drops_userinfo_from_scheme_urls() {
+        for (raw, want) in [
+            (
+                "https://x-access-token:ghs_secret@github.com/acme/app.git",
+                "https://github.com/acme/app.git",
+            ),
+            (
+                "https://ghp_secret@github.com/acme/app.git",
+                "https://github.com/acme/app.git",
+            ),
+            (
+                "https://user:p@ss@gitlab.com/group/app.git",
+                "https://gitlab.com/group/app.git",
+            ),
+            (
+                "ssh://git@github.com:22/acme/app.git",
+                "ssh://github.com:22/acme/app.git",
+            ),
+            (
+                "https://github.com/acme/app.git",
+                "https://github.com/acme/app.git",
+            ),
+            ("git@github.com:acme/app.git", "git@github.com:acme/app.git"),
+        ] {
+            assert_eq!(strip_credentials(raw), want, "{raw}");
         }
     }
 

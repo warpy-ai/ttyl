@@ -278,6 +278,8 @@ pub struct Core {
     router_deadline_ms: std::sync::atomic::AtomicU64,
     /// Held by the import that is running (core/import.rs): one at a time.
     importing: tokio::sync::Mutex<()>,
+    /// Held while placing a hub workspace (core/placed.rs): one at a time.
+    placing: tokio::sync::Mutex<()>,
     /// The ACP agents' lists that scans share while they come in
     /// (core/scan.rs).
     scan_round: Mutex<Option<scan::Round>>,
@@ -415,6 +417,7 @@ impl Core {
             quick_slots: tokio::sync::Semaphore::new(quick::SLOTS),
             router_deadline_ms: router::deadline_from_env().into(),
             importing: tokio::sync::Mutex::new(()),
+            placing: tokio::sync::Mutex::new(()),
             scan_round: Mutex::new(None),
             browsers,
             idempotency: Mutex::new(Idempotency::default()),
