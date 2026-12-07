@@ -125,7 +125,7 @@ const settings: SlashCommand = {
   usage: '[tab]',
   source: 'builtin',
   complete(args) {
-    return ['general', 'workspaces', 'skills', 'routines', 'profiles', 'apps', 'look', 'voice', 'router', 'phone'].filter((t) => t.startsWith(args)).map((t) => ({ value: t, label: t }))
+    return ['general', 'workspaces', 'skills', 'routines', 'profiles', 'apps', 'look', 'voice', 'router', 'phone', 'hosts'].filter((t) => t.startsWith(args)).map((t) => ({ value: t, label: t }))
   },
   async run(args, ctx) {
     // The coding team lives in each workspace's settings now.
@@ -295,6 +295,50 @@ const view: SlashCommand = {
   },
 }
 
+/**
+ * `/host linux-box`: where the next new mate runs (docs/HOSTS.md, "Host
+ * picker"); `/host here` is this machine. `@linux-box` at the start of a
+ * message does the same for that one message.
+ */
+const host: SlashCommand = {
+  name: 'host',
+  description: t('Pick the host the next new mate runs on'),
+  usage: 'here | <host>',
+  source: 'builtin',
+  complete(args, ctx) {
+    const q = args.trim().toLowerCase()
+    const out: ArgSuggestion[] = [{ value: 'here', label: 'here', hint: ctx.hereName ?? t('this machine') }]
+    for (const h of ctx.hosts ?? []) out.push({ value: h.id, label: h.id, hint: h.online ? h.name : t('{host} is offline', { host: h.name }) })
+    return out.filter((o) => o.value.startsWith(q))
+  },
+  run(args, ctx) {
+    const peers = ctx.hosts ?? []
+    if (!peers.length) return { error: t('Only this machine runs mates. Add a host in Settings › Hosts.') }
+    const ref = args.trim().toLowerCase()
+    if (!ref) return { error: t('Which host? /host here, or one of: {hosts}', { hosts: peers.map((h) => h.id).join(', ') }) }
+    if (ref === 'here' || ref === 'local' || ref === ctx.hereName?.toLowerCase()) {
+      ctx.chooseHost?.('')
+      return { note: t('The next new mate runs here.') }
+    }
+    const h = peers.find((p) => p.id === ref || p.name.toLowerCase() === ref)
+    if (!h) return { error: t('No host {host}. Try here, or one of: {hosts}', { host: args.trim(), hosts: peers.map((p) => p.id).join(', ') }) }
+    if (!h.online) return { error: t('{host} is offline.', { host: h.name }) }
+    ctx.chooseHost?.(h.id)
+    return { note: t('The next new mate runs on {host}.', { host: h.name }) }
+  },
+}
+
+/** `/hosts`: the Hosts panel, every machine and its mates. */
+const hosts: SlashCommand = {
+  name: 'hosts',
+  description: t('Show every host and the mates it runs'),
+  source: 'builtin',
+  run(_args, ctx) {
+    if (!ctx.hosts?.length) return { error: t('Only this machine runs mates. Add a host in Settings › Hosts.') }
+    ctx.openHosts?.()
+  },
+}
+
 /** Of these mates, the ones with a turn to stop. */
 export function runningOf(ids: string[], mates: { id: string; status: string }[]): string[] {
   return ids.filter((id) => {
@@ -303,4 +347,4 @@ export function runningOf(ids: string[], mates: { id: string; status: string }[]
   })
 }
 
-registerSource('builtin', () => [workspace, model, helper, branch, rename, clear, view, stop, settings])
+registerSource('builtin', () => [workspace, model, host, hosts, helper, branch, rename, clear, view, stop, settings])

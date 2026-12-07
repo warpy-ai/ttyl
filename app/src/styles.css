@@ -154,6 +154,19 @@ button { font: inherit; color: inherit; }
 .tile-globe svg { width: 7px; height: 7px; }
 .tile-globe.guest { box-shadow: none; outline: 1px dashed var(--text-dim); outline-offset: -1px; color: var(--text); }
 
+/* Hosts (docs/HOSTS.md, "Host badge"): the host's letter at the tile's foot,
+   only with more than one host; a mate whose host is offline goes grey. */
+.tile-host, .host-tag {
+  min-width: 9px; height: 9px; padding: 0 1.5px; border-radius: 3px; text-align: center;
+  background: var(--under, var(--window-bg)); color: var(--text-dim); box-shadow: inset 0 0 0 0.7px var(--edge-strong);
+  font: 600 7px/9px var(--mono);
+}
+.tile-host { left: 50%; bottom: -4px; transform: translateX(-50%); }
+.mate-tile.hosted .tile-globe { left: 88%; }
+.tile-host.offline, .host-tag.offline { text-decoration: line-through; color: var(--faint); }
+.host-tag { display: inline-block; vertical-align: 1px; margin-left: 4px; }
+.mate-tile.offline { --t: var(--text-dim) !important; opacity: 0.7; }
+
 /* A tab's hover card (views/TabCard.tsx), dropped under its tab. */
 .tab-card {
   --under: var(--raised);
@@ -2115,6 +2128,8 @@ button.route-chip:hover span { text-decoration: underline; }
 .ib-row.sel { background: var(--fill); box-shadow: inset 0 0 0 1px var(--edge); }
 .ib-row.settled, .ib-row.closed { opacity: 0.7; }
 .ib-row.sel.settled, .ib-row.sel.closed { opacity: 1; }
+.ib-row.offline .ib-icon { filter: grayscale(1); opacity: 0.55; }
+.ib-row.offline .ib-line { color: var(--faint); }
 .ib-icon {
   position: relative; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
   background: var(--fill-soft); box-shadow: inset 0 0 0 1px var(--edge);

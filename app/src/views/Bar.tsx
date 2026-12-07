@@ -44,6 +44,9 @@ import { runningOf } from '../lib/commands-builtin.ts'
 import { agentView, loadAgents, say, useAgents } from '../lib/agents.ts'
 import { defaultModel, loadDefaults, useDefaults } from '../lib/defaults.ts'
 import { ModelPick } from '../components/ModelPick.tsx'
+import { HostPick } from '../components/HostPick.tsx'
+import { HostsPanel } from './HostsPanel.tsx'
+import { hostByRef, hostName, multiHost, useHosts } from '../lib/hosts.ts'
 import { watchPlugins } from '../lib/commands-plugins.ts'
 import { PluginsSubmenu } from '../components/PluginsSubmenu.tsx'
 import { setClaudeMates } from '../lib/commands-claude.ts'
@@ -460,6 +463,14 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   /** The next new mate's model: `null` is the default agent's, `''` Claude Code on the profile's model. */
   const [newModel, setNewModel] = useState<string | null>(null)
   const [modelMenu, setModelMenu] = useState(false)
+  /** The hub's hosts; with more than one, where the next new mate runs (`''` is here, docs/HOSTS.md). */
+  const hosts = useHosts(bridge)
+  const [newHost, setNewHost] = useState('')
+  const hostRefs = useMemo(() => hosts.peers.map((p) => ({ id: p.id, name: p.name })), [hosts.peers])
+  // A host that went away takes the choice with it.
+  useEffect(() => {
+    if (newHost && !hosts.peers.some((p) => p.id === newHost)) setNewHost('')
+  }, [hosts.peers, newHost])
   /** Which agents this Mac has and their models, asked again when the model menu opens. */
   const agents = useAgents()
   useEffect(() => {
@@ -788,7 +799,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   useEffect(() => void bridge.voiceSetMates(mateNames ? mateNames.split(',') : []).catch(() => {}), [bridge, mateNames])
 
   const wsRefs = useMemo(() => workspaceNumbers.map((n) => ({ n, name: wsList.get(n)?.name ?? null })), [workspaceNumbers.join(','), wsList])
-  const typed = useMemo(() => route(text, open, target, { workspaces: wsRefs, active: workspace }), [text, open, target, wsRefs, workspace])
+  const typed = useMemo(() => route(text, open, target, { workspaces: wsRefs, active: workspace, hosts: hostRefs }), [text, open, target, wsRefs, workspace, hostRefs])
   // The browser panel has the person's attention: the message goes to its page's comments.
   const aim = useSyncExternalStore(onBrowserAim, browserAim)
   const aimed = aim && aim.ws === workspace && !text.startsWith('/') ? aim : null
@@ -1233,6 +1244,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       active: workspace,
       setWorkspace,
       chooseModel,
+      hosts: hosts.peers.map((p) => ({ id: p.id, name: p.name, online: p.online })),
+      hereName: hosts.here?.name,
+      chooseHost: (id) => setNewHost(id),
+      openHosts: () => show({ kind: 'hosts' }),
     }
   }
 
@@ -1278,6 +1293,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         lastRoute: movableRoute && routeLine(movableRoute, nameOfMate),
         proposals: otherProposals.length,
         panel: open.find((m) => m.id === ringed),
+        peers: hosts.peers.length,
       },
       {
         talkTo: (m) => targetMate(m),
@@ -1295,6 +1311,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         newMate: () => (setTarget([{ kind: 'new', name: '' }]), focus()),
         everyMate: () => (setTarget([{ kind: 'all' }]), focus()),
         inbox: () => openInbox(),
+        hosts: () => show({ kind: 'hosts' }),
         switchWorkspace: (n) => (setWorkspace(n), setCmdNote(t('In workspace {n}: new mates start here.', { n })), focus()),
         newWorkspace: () => void runCommand('/workspace create'),
         workspaceSettings: (n) => void bridge.showManage('workspaces', n),
@@ -1480,11 +1497,28 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         ...(hold ? { at_reset: true } : {}),
         tone: callTone(call),
       }
-      const res = await bridge.api<SendResult>('POST', '/v1/messages', req)
-      if (res.created.length) setNewModel(null)
+      // A new mate on another host (`@linux-box`, `/host`, the host button):
+      // it starts there first, then the message goes to it (docs/HOSTS.md).
+      const lone = !base.targets.all && !base.targets.ids.length
+      const onHost = lone && !call ? (via.host ?? newHost) : ''
+      const made = onHost
+        ? await bridge.api<MateView>('POST', '/v1/mates', {
+            ...(base.new_name ? { name: base.new_name } : {}),
+            workspace: base.new_workspace ?? workspace,
+            ...(newModel !== null ? { model: newModel } : {}),
+            host: onHost,
+          })
+        : null
+      const res = await bridge.api<SendResult>(
+        'POST',
+        '/v1/messages',
+        made ? { ...req, targets: { all: false, ids: [made.id], names: [] }, new_name: null, new_workspace: null, route: undefined, via: 'new' } : req,
+      )
+      if (res.created.length || made) setNewModel(null)
+      if (made) setNewHost('')
       if (spoken) void bridge.speechExpect(res.deliveries.map((d) => d.msg_id)).catch(() => {})
       const names = res.deliveries.map((d) => {
-        const c = open.find((x) => x.id === d.mate_id)
+        const c = open.find((x) => x.id === d.mate_id) ?? (made?.id === d.mate_id ? made : undefined)
         return c ? label(c) : req.new_name ? t('new: {name}', { name: req.new_name }) : t('new mate')
       })
       // A routed message's chip shows above the field, and the field stays
@@ -1526,7 +1560,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       } else if (res.deliveries[0]) {
         const id = res.deliveries[0].mate_id
         bridge.openBox(id, { focus: false })
-        if (res.created.length) setTarget([{ kind: 'mate', id }])
+        if (res.created.length || made) setTarget([{ kind: 'mate', id }])
       }
     } catch (e) {
       setError(String((e as Error).message ?? e))
@@ -1711,13 +1745,15 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     if (inCall) setTarget([])
   }, [inCall])
   // In a call its mode chip leads, then whoever a name picks out.
+  // The host the line's new mate starts on, when it starts one somewhere else.
+  const newMateHost = !call && !r.mode && r.targets.every((x) => x.kind === 'new') ? (r.host ?? newHost) : ''
   const chips = call
     ? [{ kind: 'call' } as const, ...(r.mode ? [] : shown)]
     : r.mode
       ? [{ kind: 'call' } as const]
       : shown.length
         ? shown
-        : [routes ? ({ kind: 'auto' } as const) : ({ kind: 'new', name: '' } as const)]
+        : [routes && !newMateHost ? ({ kind: 'auto' } as const) : ({ kind: 'new', name: '' } as const)]
   const one = r.targets.length === 1 && r.targets[0]!.kind === 'mate' ? open.find((c) => c.id === (r.targets[0] as { id: string }).id) : undefined
   const first = r.targets[0]
   const wsOnly = r.targets.length === 1 && first?.kind === 'workspace' ? first : null
@@ -1768,6 +1804,17 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             onOpen={(row) => void inboxAction(row.kind === 'archived' ? 'reopen' : 'open', row)}
             onToggle={toggleGroup}
             onLater={(i) => void pickLater(i)}
+            hosts={hosts}
+          />
+        )}
+        {prompt?.kind === 'hosts' && (
+          <HostsPanel
+            hosts={hosts}
+            mates={open}
+            now={now}
+            onPick={(m) => (dismiss(prompt), setTarget([{ kind: 'mate', id: m.id }]), bridge.openBox(m.id, { focus: false }), input.current?.focus())}
+            onClose={() => (dismiss(prompt), input.current?.focus())}
+            onSettings={() => (dismiss(prompt), void bridge.showManage('hosts'))}
           />
         )}
         {palette && (
@@ -2176,6 +2223,11 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
                   <Chip key={i} t={c} open={open} followUp={followUp} />
                 ),
               )}
+              {newMateHost && (
+                <span className="chip new host-chip" title={t('The new mate runs on {host}', { host: hostName(hosts, newMateHost) })}>
+                  {t('on {host}', { host: hostName(hosts, newMateHost) })}
+                </span>
+              )}
               {archivedSticky && <span className="chip closed">{t('archived')}</span>}
             </div>
           )}
@@ -2209,6 +2261,15 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           ) : (
             <>
               <UsageMeter usage={usage} atReset={atReset} onToggle={() => setAtReset((v) => !v)} />
+              {multiHost(hosts) && !addressed().length && (
+                <HostPick
+                  hosts={hosts}
+                  current={newHost}
+                  onPick={(id) => (setNewHost(id), setCmdNote(t('The next new mate runs on {host}.', { host: hostName(hosts, id) })))}
+                  onOpenChange={setModelMenu}
+                  returnFocus={() => input.current?.focus()}
+                />
+              )}
               <ModelPick
                 agents={agents}
                 current={(() => {

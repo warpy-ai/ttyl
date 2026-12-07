@@ -42,6 +42,7 @@ import { githubUrl, pickRepo, repoOf, type Refs } from '../lib/refs.ts'
 import { githubRef, parsePullTab, pullTabId } from '../lib/pulls.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { renameMate } from '../lib/names.ts'
+import { hostTag, offlineLine, useHosts } from '../lib/hosts.ts'
 
 const TEN_MIN = 10 * 60_000
 
@@ -623,6 +624,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   )
   // Its sessions, for the header's switcher and the dividers between them.
   const sessions = useSessions(bridge, mateId)
+  const hosts = useHosts(bridge)
   const [sessionsOpen, setSessionsOpen] = useState(false)
   useEffect(() => bridge.onAskSessions(mateId, () => setSessionsOpen(true)), [bridge, mateId])
   // The role line under the name, open to edit (Mod+K or the mate menu asked).
@@ -1159,7 +1161,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         }}
       >
         {/* A running mate's tile shimmers, focused or not: the dither says "running", so the header doesn't. */}
-        <Tile mate={mate} n={mate.workspace ?? 1} emoji={false} shimmer={2} />
+        <Tile mate={mate} n={mate.workspace ?? 1} emoji={false} shimmer={2} host={hostTag(hosts, mate)} />
         {editing ? (
           <input
             autoFocus
@@ -1248,6 +1250,10 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           {nameError ? (
             <span className="panel-status error name-error" role="alert" title={nameError}>
               {nameError}
+            </span>
+          ) : mate.status === 'unreachable' ? (
+            <span className="panel-status idle" role="status" title={t('Messages wait on the hub and go out when it is back.')}>
+              {offlineLine(hosts, mate)}
             </span>
           ) : (
             <PanelStatus mate={mate} approval={approval} turn={lastTurn} />
