@@ -4,7 +4,9 @@
 import { glyph } from '../lib/attach.ts'
 import { Thumb } from '../components/Thumb.tsx'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Bridge } from '../lib/bridge.ts'
+import { estimateRow, followBottom, sentByYou, streamedLive, type Follow } from '../lib/follow.ts'
 import { tintVar } from '../lib/glyphs.tsx'
 import { RoutineMark } from '../components/RoutineMark.tsx'
 import { Tile } from '../components/Tile.tsx'
@@ -388,10 +390,70 @@ export const Message = memo(function Message({
   )
 })
 
+export type RowsHandle = { scrollToIndex(i: number, o?: { align?: 'start' | 'center' | 'end' | 'auto' }): void }
+
+/**
+ * The conversation's messages, virtualized (#410): only the rows near the
+ * view are in the page, each measured once it renders and kept at that
+ * height, so a long conversation costs what a short one does. Rows flow
+ * inside one spacer, so a selection and the keyboard move through them as
+ * through any page. Scrolling re-renders this list, not the box around it.
+ */
+export function Rows({
+  messages,
+  scroller,
+  handle,
+  children,
+}: {
+  messages: MessageView[]
+  scroller: React.RefObject<HTMLDivElement | null>
+  handle: React.RefObject<RowsHandle | null>
+  children(i: number): React.ReactNode
+}) {
+  const spacer = useRef<HTMLDivElement>(null)
+  const [margin, setMargin] = useState(0)
+  const rows = useVirtualizer({
+    count: messages.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: (i) => estimateRow(messages[i]!, scroller.current?.clientWidth),
+    getItemKey: (i) => messages[i]!.id,
+    overscan: OVERSCAN,
+    scrollMargin: margin,
+    // A hidden box measures every row 0px tall, which would put all of them
+    // in view at once: those keep their estimate until they show.
+    measureElement: (el, entry) => {
+      const h = entry?.borderBoxSize?.[0]?.blockSize ?? (el as HTMLElement).offsetHeight
+      return h > 0 ? Math.round(h) : estimateRow(messages[Number((el as HTMLElement).dataset.index)] ?? { role: 'mate', text: '' }, scroller.current?.clientWidth)
+    },
+  })
+  handle.current = rows
+  // Where the rows start in the scroller: below its padding, or the empty note.
+  useLayoutEffect(() => {
+    const el = scroller.current
+    const sp = spacer.current
+    if (!el || !sp) return
+    const at = sp.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
+    if (Math.abs(at - margin) > 0.5) setMargin(at)
+  }, [messages.length === 0])
+  // A box with no height (hidden, or not laid out yet) has no view to fill:
+  // it keeps the newest rows, where it opens.
+  const inView = rows.getVirtualItems()
+  const items = inView.length ? inView : rows.measurementsCache.slice(-2 * OVERSCAN)
+  return (
+    <div ref={spacer} className="messages-rows" style={{ height: rows.getTotalSize(), paddingTop: (items[0]?.start ?? margin) - margin }}>
+      {items.map((v) => (
+        <div key={v.key} className="msg-row" data-index={v.index} ref={rows.measureElement} style={v.index ? undefined : { paddingTop: 0 }}>
+          {children(v.index)}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /** The turn at the foot of the conversation: its plan, its steps unless it
  * failed, and the words the mate is writing now as the reply itself. The
  * status line for these steps is in the header. */
-export function LiveTurn({
+export const LiveTurn = memo(function LiveTurn({
   turn,
   phase,
   refs,
@@ -422,7 +484,7 @@ export function LiveTurn({
       )}
     </>
   )
-}
+})
 
 /** Where the mate moved to another session: the one it saved, and the one it went back to. */
 /**
@@ -522,10 +584,9 @@ export function workedFor(reply: MessageView, asked: MessageView): number | null
   return s >= 5 && s < 7200 ? Math.round(s) : null
 }
 
-/** Messages a box mounts at a time, newest first, and how close to the top
- * (px) the reader scrolls before the next page of older ones mounts. */
-const PAGE = 40
-const NEAR = 600
+/** Rows rendered past each edge of the view: room for a selection to reach
+ * past it, and for a quick scroll not to show blank space. */
+const OVERSCAN = 6
 
 /** The box's rail: one dash per message, longer for yours. Newest last. */
 export function railSections(messages: MessageView[], max = 40) {
@@ -740,12 +801,14 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   // resize) doesn't re-parse every reply's markdown. Its callbacks keep one
   // identity and call the box's latest ones; `refsKey` re-renders messages
   // when what their links resolve to changes.
-  const latest = useRef<{ refs: Refs; nameOf(id: string): string; onSpeak(m: MessageView): void }>(null)
+  const latest = useRef<{ refs: Refs; nameOf(id: string): string; onSpeak(m: MessageView): void; answer(): void; footRetry?(): void }>(null)
   const stable = useMemo(
     () => ({
       refs: { hash: (n: number, repo?: string) => latest.current!.refs.hash(n, repo), url: (u: string) => latest.current!.refs.url(u) } satisfies Refs,
       nameOf: (id: string) => latest.current!.nameOf(id),
       onSpeak: (m: MessageView) => latest.current!.onSpeak(m),
+      onAnswer: () => latest.current!.answer(),
+      onFootRetry: () => latest.current!.footRetry?.(),
       onArtifact: (a: ArtifactRef) => openArtifactRef.current(a),
       onFile: (id: string, name: string, reveal: boolean) => void bridge.openFile(id, name, reveal),
       onOpen: (url: string) => void bridge.openUrl(url).catch(() => {}),
@@ -764,6 +827,17 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const list = useRef<HTMLDivElement>(null)
   // Replies newer than the box play in; older ones are history.
   const [openedAt] = useState(Date.now)
+  // What each turn's live draft last said, by turn: its reply shows settled.
+  const drafted = useRef(new Map<string, string>())
+  // Replies that played in once: a row scrolled away and back remounts, and
+  // shouldn't play again. Marked after the render that played them.
+  const played = useRef(new Set<string>())
+  const playing = useRef(new Set<string>())
+  useEffect(() => {
+    for (const id of playing.current) played.current.add(id)
+    playing.current.clear()
+  })
+  const footCtx = useRef<{ base?: TurnContext; note?: string; ctx?: TurnContext }>({})
   const [hovered, setHovered] = useState(false)
   const [editing, setEditing] = useState(false)
   // Why the name typed in the header didn't take, shown in place of the status.
@@ -806,74 +880,35 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const answerOption = (o: string) =>
     bridge.api('POST', '/v1/messages', { targets: { ids: [mateId] }, text: o, via: 'box' }).catch((e) => alert(String(e.message ?? e)))
 
-  // The box always follows the conversation: any update (a message, a
-  // search filling in, a status, a card) scrolls to the newest line, and so
-  // does content that grows after it lands (a reply playing in, code
-  // highlighting, search results opening). Scrolling up to read holds the
-  // box still until the next update.
-  const follow = useRef(true)
-  const toBottom = () => {
-    const el = list.current
-    if (el) el.scrollTop = el.scrollHeight
-  }
-  useEffect(() => {
-    follow.current = true
-    toBottom()
-  }, [messages, approval?.id, merges.length, pass?.id, mate?.status, archiving])
-
-  useEffect(() => {
-    const el = list.current
-    if (!el) return
-    // Only the reader's own scrolling (wheel, keys, drag) lets go.
-    const letGo = () =>
-      requestAnimationFrame(() => (follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24))
-    const ro = new ResizeObserver(() => follow.current && toBottom())
-    const watch = () => {
-      ro.disconnect()
-      ro.observe(el)
-      for (const c of Array.from(el.children)) ro.observe(c)
-    }
-    watch()
-    const mo = new MutationObserver(watch)
-    mo.observe(el, { childList: true })
-    el.addEventListener('wheel', letGo, { passive: true })
-    el.addEventListener('keydown', letGo)
-    el.addEventListener('pointerup', letGo)
-    return () => {
-      ro.disconnect()
-      mo.disconnect()
-      el.removeEventListener('wheel', letGo)
-      el.removeEventListener('keydown', letGo)
-      el.removeEventListener('pointerup', letGo)
-    }
-  }, [mate != null])
-
-  // A box mounts its newest messages only; scrolling near the top brings in
-  // older ones a page at a time, holding the view where the reader is.
-  const [count, setCount] = useState(PAGE)
-  const start = Math.max(0, messages.length - count)
-  const older = useRef<number | null>(null)
-  useEffect(() => {
-    const el = list.current
-    if (!el || start === 0) return
-    const near = () => el.scrollTop < NEAR || el.scrollHeight - el.clientHeight < NEAR
-    const more = () => {
-      if (older.current !== null || !near()) return
-      // Reading back, not following: a scrollbar drag lets go only on release.
-      follow.current = false
-      older.current = el.scrollHeight - el.scrollTop
-      setCount((c) => c + PAGE)
-    }
-    el.addEventListener('scroll', more, { passive: true })
-    // A page too short to scroll never fires one.
-    if (el.scrollHeight - el.clientHeight < NEAR) more()
-    return () => el.removeEventListener('scroll', more)
-  }, [start === 0, count, mate != null])
+  // The box sticks to the newest line while you're at the bottom; scrolling
+  // up to read holds it still through new messages, statuses and tool
+  // steps, until you scroll back down or send a message (lib/follow.ts).
+  // One observer on the inner wrapper sees every change in height.
+  const inner = useRef<HTMLDivElement>(null)
+  const follow = useRef<Follow | null>(null)
   useLayoutEffect(() => {
     const el = list.current
-    if (el && older.current !== null) el.scrollTop = el.scrollHeight - older.current
-    older.current = null
-  }, [count])
+    if (!el) return
+    const f = followBottom(el, inner.current)
+    follow.current = f
+    f.follow()
+    return () => {
+      f.dispose()
+      follow.current = null
+    }
+  }, [mate != null])
+  const sent = [messages.at(-1), waiting.at(-1)].find((m) => m && sentByYou(m) && m.created_at > openedAt)
+  useLayoutEffect(() => {
+    if (sent) follow.current?.follow()
+  }, [sent?.id])
+
+  // A jump from the rail reads back, and its message may not be rendered yet.
+  const rows = useRef<RowsHandle>(null)
+  const reveal = (id: string) => {
+    follow.current?.release()
+    const i = messages.findIndex((m) => `m-${m.id}` === id)
+    if (i >= 0 && !document.getElementById(id)) rows.current?.scrollToIndex(i, { align: 'start' })
+  }
 
   // With the keyboard on this box, the messages take it, so arrows,
   // Page Up/Down and Space scroll them.
@@ -996,8 +1031,19 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     bridge.setTarget([{ kind: 'mate', id: mateId }])
     bridge.focusBar()
   }
-  const shown = messages.slice(start)
-  const rail = railSections(shown)
+  // A reply that already streamed live as the draft lands settled (#408).
+  if (foot?.draft?.kind === 'text' && foot.draft.text.trim()) {
+    drafted.current.set(foot.turn, foot.draft.text)
+    // Only the last few turns' replies can still land.
+    if (drafted.current.size > 16) drafted.current.delete(drafted.current.keys().next().value!)
+  }
+  const fresh = (m: MessageView) => {
+    if (m.created_at <= openedAt || played.current.has(m.id)) return false
+    if (m.role === 'mate' && m.reply_to && streamedLive(drafted.current.get(m.reply_to), m.text)) return false
+    playing.current.add(m.id)
+    return true
+  }
+  const rail = railSections(messages)
   const dividers = new Map(sessionDividers(messages, mate.session, sessions).map((d) => [d.at, d]))
   const currentTitle = sessions.find((s) => s.id === mate.session)?.title
   // The header's dim line: what the current session is about, else the mate's role.
@@ -1055,7 +1101,12 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       return { title: url, open: () => void bridge.openUrl(url).catch(() => {}) }
     },
   }
-  latest.current = { refs, nameOf, onSpeak }
+  const footRetry = footAsked?.role === 'user' && footAsked.text ? () => stable.onRetry(footAsked) : undefined
+  latest.current = { refs, nameOf, onSpeak, answer, footRetry }
+  // The live turn is memoized: a box render that isn't the draft moving
+  // (a keystroke, a card, a status) leaves it be.
+  const fc = footCtx.current
+  if (fc.base !== taskCtx || fc.note !== footNote) footCtx.current = { base: taskCtx, note: footNote, ctx: { ...taskCtx, note: footNote } }
   const refsKey = [
     repo,
     mate.number,
@@ -1318,101 +1369,109 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         </form>
       )}
       <div className="messages" ref={list} tabIndex={-1}>
-        {messages.length === 0 && waiting.length === 0 && <div className="empty">Say something to {name}.</div>}
-        {shown.map((m, i) => [
-          dividers.has(start + i) && <Divider key={`d-${m.id}`} d={dividers.get(start + i)!} />,
-          <Message
-            key={m.id}
-            m={m}
-            prev={messages[start + i - 1]}
-            onFile={stable.onFile}
-            speaking={reading === m.id}
-            onSpeak={stable.onSpeak}
-            accent={accent}
-            fresh={m.created_at > openedAt}
-            onOpen={stable.onOpen}
-            asked={m.reply_to ? byId.get(m.reply_to) : undefined}
-            queued={queuedIds.has(m.id)}
-            bridge={bridge}
-            refs={stable.refs}
-            refsKey={refsKey}
-            turn={turnOf(m)}
-            asking={asking && !!m.reply_to && m.reply_to === lastTurn?.turn}
-            latest={m.artifact && artifacts.get(m.artifact.id)?.latest}
-            grants={m.artifact && artifacts.get(m.artifact.id)?.grants}
-            comments={m.artifact && comments.get(m.artifact.id)?.filter(isOpen).length}
-            onArtifact={stable.onArtifact}
-            wrapTitle={m.wrap_up ? sessions.find((s) => s.id === m.session)?.title : undefined}
-            nameOf={stable.nameOf}
-            onRetry={stable.onRetry}
-            onRate={stable.onRate}
-            taskCtx={ctxFor(turnOf(m)?.plan, taskCtx)}
-          />,
-        ])}
-        {dividers.has(messages.length) && <Divider d={dividers.get(messages.length)!} />}
-        {foot && (
-          <LiveTurn
-            key={foot.turn}
-            turn={foot}
-            phase={footPhase}
-            refs={liveRefs}
-            ctx={{ ...taskCtx, note: footNote }}
-            onAnswer={answer}
-            onRetry={footAsked?.role === 'user' && footAsked.text ? () => stable.onRetry(footAsked) : undefined}
-          />
-        )}
-        {waiting.map((m) => (
-          // Sent for another of its sessions: it waits here, under what
-          // the mate does now, and joins the conversation where it moves.
-          <div key={m.id} className="waits-for">
-            <div className="waits-for-note">
-              {t('Waits for “{title}”: {name} moves there once it is idle', {
-                title: sessions.find((s) => s.id === m.session)?.title ?? t('another session'),
-                name,
-              })}
-            </div>
-            <Message
-              m={m}
-              onFile={stable.onFile}
-              speaking={reading === m.id}
-              onSpeak={stable.onSpeak}
-              accent={accent}
-              fresh={m.created_at > openedAt}
-              onOpen={stable.onOpen}
-              queued
-              bridge={bridge}
-              refs={stable.refs}
-              refsKey={refsKey}
-              onArtifact={stable.onArtifact}
-              nameOf={stable.nameOf}
+        <div className="messages-inner" ref={inner}>
+          {messages.length === 0 && waiting.length === 0 && <div className="empty">Say something to {name}.</div>}
+          <Rows handle={rows} scroller={list} messages={messages}>
+            {(i) => {
+              const m = messages[i]!
+              return (
+                <>
+                  {dividers.has(i) && <Divider d={dividers.get(i)!} />}
+                  <Message
+                    m={m}
+                    prev={messages[i - 1]}
+                    onFile={stable.onFile}
+                    speaking={reading === m.id}
+                    onSpeak={stable.onSpeak}
+                    accent={accent}
+                    fresh={fresh(m)}
+                    onOpen={stable.onOpen}
+                    asked={m.reply_to ? byId.get(m.reply_to) : undefined}
+                    queued={queuedIds.has(m.id)}
+                    bridge={bridge}
+                    refs={stable.refs}
+                    refsKey={refsKey}
+                    turn={turnOf(m)}
+                    asking={asking && !!m.reply_to && m.reply_to === lastTurn?.turn}
+                    latest={m.artifact && artifacts.get(m.artifact.id)?.latest}
+                    grants={m.artifact && artifacts.get(m.artifact.id)?.grants}
+                    comments={m.artifact && comments.get(m.artifact.id)?.filter(isOpen).length}
+                    onArtifact={stable.onArtifact}
+                    wrapTitle={m.wrap_up ? sessions.find((s) => s.id === m.session)?.title : undefined}
+                    nameOf={stable.nameOf}
+                    onRetry={stable.onRetry}
+                    onRate={stable.onRate}
+                    taskCtx={ctxFor(turnOf(m)?.plan, taskCtx)}
+                  />
+                </>
+              )
+            }}
+          </Rows>
+          {dividers.has(messages.length) && <Divider d={dividers.get(messages.length)!} />}
+          {foot && (
+            <LiveTurn
+              key={foot.turn}
+              turn={foot}
+              phase={footPhase}
+              refs={liveRefs}
+              ctx={footCtx.current.ctx}
+              onAnswer={stable.onAnswer}
+              onRetry={footRetry && stable.onFootRetry}
             />
-          </div>
-        ))}
-        {(() => {
-          // Suggested answers show under the latest message while it is
-          // still the mate's question.
-          if (!options.length) return null
-          return (
-            <div className="answers">
-              {options.map((o, i) => (
-                <button
-                  key={o}
-                  className="chip answer"
-                  title={i < MAX_KEYED ? t('Press {n} here, or {key} in the input bar', { n: i + 1, key: hint('ask-option', i)! }) : undefined}
-                  onClick={() => void answerOption(o)}
-                >
-                  {i < MAX_KEYED && <kbd className="key">{hint('box-option', i)}</kbd>}
-                  {o}
-                </button>
-              ))}
+          )}
+          {waiting.map((m) => (
+            // Sent for another of its sessions: it waits here, under what
+            // the mate does now, and joins the conversation where it moves.
+            <div key={m.id} className="waits-for">
+              <div className="waits-for-note">
+                {t('Waits for “{title}”: {name} moves there once it is idle', {
+                  title: sessions.find((s) => s.id === m.session)?.title ?? t('another session'),
+                  name,
+                })}
+              </div>
+              <Message
+                m={m}
+                onFile={stable.onFile}
+                speaking={reading === m.id}
+                onSpeak={stable.onSpeak}
+                accent={accent}
+                fresh={fresh(m)}
+                onOpen={stable.onOpen}
+                queued
+                bridge={bridge}
+                refs={stable.refs}
+                refsKey={refsKey}
+                onArtifact={stable.onArtifact}
+                nameOf={stable.nameOf}
+              />
             </div>
-          )
-        })()}
+          ))}
+          {(() => {
+            // Suggested answers show under the latest message while it is
+            // still the mate's question.
+            if (!options.length) return null
+            return (
+              <div className="answers">
+                {options.map((o, i) => (
+                  <button
+                    key={o}
+                    className="chip answer"
+                    title={i < MAX_KEYED ? t('Press {n} here, or {key} in the input bar', { n: i + 1, key: hint('ask-option', i)! }) : undefined}
+                    onClick={() => void answerOption(o)}
+                  >
+                    {i < MAX_KEYED && <kbd className="key">{hint('box-option', i)}</kbd>}
+                    {o}
+                  </button>
+                ))}
+              </div>
+            )
+          })()}
+        </div>
       </div>
       {rail.length >= 3 && (
         // Rare UI's proximity sidebar: one dash per message; hover to find
         // one, click to jump to it.
-        <ProximitySidebar className="box-rail" side="right" dashScale={10 / 110} sections={rail} activeOffset={0.6} />
+        <ProximitySidebar className="box-rail" side="right" dashScale={10 / 110} sections={rail} activeOffset={0.6} reveal={reveal} />
       )}
       </div>
 

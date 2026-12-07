@@ -45,6 +45,10 @@ const DEVELOP_MS = 520
 const GLIDE_MS = 180
 const STAGGER_MS = 16
 const MAX_STAGGER_MS = 60
+// ttyl: past this many words mounting in one frame (a reply landing whole,
+// a big catch-up chunk), the rest just show: a few hundred animations at
+// once cost more than the frame they're meant to smooth (#408).
+const MAX_DEVELOPING = 48
 const COPIED_MS = 1600
 
 const POP: Transition = { type: 'spring', duration: 0.4, bounce: 0.45 }
@@ -89,6 +93,9 @@ function Word({ animate, ink, children }: { animate: boolean; ink?: string; chil
             fresh.at = now
             fresh.n = 0
         }
+        if (fresh.n >= MAX_DEVELOPING) {
+            return
+        }
         const delay = Math.min(fresh.n * STAGGER_MS, MAX_STAGGER_MS)
         fresh.n += 1
         el.animate([{ filter: 'blur(5px)' }, { filter: 'blur(0px)' }], {
@@ -104,8 +111,9 @@ function Word({ animate, ink, children }: { animate: boolean; ink?: string; chil
             fill: 'backwards',
         })
         if (ink) {
-            const settled = getComputedStyle(el).color
-            el.animate([{ color: ink }, { color: settled }], { duration: DEVELOP_MS, delay, easing: 'ease-out', fill: 'backwards' })
+            // ttyl: a lone 0% keyframe eases to the word's own colour, with no
+            // getComputedStyle per word forcing a style recalc mid-stream (#408)
+            el.animate([{ color: ink, offset: 0 }], { duration: DEVELOP_MS, delay, easing: 'ease-out', fill: 'backwards' })
         }
     }, [animate, ink])
 

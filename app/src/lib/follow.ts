@@ -1,0 +1,115 @@
+// A box's conversation sticks to its newest line while you're at the bottom
+// and lets go the moment you scroll up (#409). New messages, a status, tool
+// steps or a reply growing don't pull you back down: only reaching the
+// bottom again, or sending a message (`follow()`), does.
+
+/** How close (px) to the bottom still counts as at the bottom. */
+export const SLACK = 24
+
+const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home'])
+
+export type Follow = {
+  /** Whether the box is stuck to the bottom. */
+  readonly on: boolean
+  /** Stick to the bottom again and go there, as sending a message does. */
+  follow(): void
+  /** Let go without scrolling, as jumping to an older message does. */
+  release(): void
+  /** The content changed size: keep to the bottom if stuck there. */
+  resized(): void
+  dispose(): void
+}
+
+/** Follows `el`'s bottom while `content` (its one inner wrapper) grows. */
+export function followBottom(el: HTMLElement, content: HTMLElement | null): Follow {
+  let on = true
+  let lastTop = el.scrollTop
+  const set = (next: boolean) => {
+    on = next
+    // Browser scroll anchoring would fight the jump to the bottom; while
+    // you read back it keeps your place as content above you changes.
+    el.style.overflowAnchor = on ? 'none' : ''
+  }
+  const toBottom = () => {
+    el.scrollTop = el.scrollHeight
+    lastTop = el.scrollTop
+  }
+  const scrollable = () => el.scrollHeight - el.clientHeight > SLACK
+  // Any scroll that ends at the bottom sticks. Moving up lets go only under
+  // a held pointer (a selection dragged upward): the virtualized rows also
+  // move the scroll position as they measure, and that's not the reader.
+  let held = false
+  const onScroll = () => {
+    const top = el.scrollTop
+    if (el.scrollHeight - top - el.clientHeight < SLACK) set(true)
+    else if (held && top < lastTop - 1) set(false)
+    lastTop = top
+  }
+  const onDown = () => void (held = true)
+  const onUp = () => void (held = false)
+  // The intent is known before the scroll event lands, and an update in
+  // between would otherwise snap the reader back down.
+  const onWheel = (e: WheelEvent) => {
+    if (e.deltaY < 0 && scrollable()) set(false)
+  }
+  const onKey = (e: KeyboardEvent) => {
+    if ((UP_KEYS.has(e.key) || (e.key === ' ' && e.shiftKey)) && scrollable()) set(false)
+  }
+  set(true)
+  el.addEventListener('scroll', onScroll, { passive: true })
+  el.addEventListener('wheel', onWheel, { passive: true })
+  el.addEventListener('keydown', onKey)
+  el.addEventListener('pointerdown', onDown)
+  window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onUp)
+  const resized = () => {
+    if (on) toBottom()
+  }
+  const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resized)
+  if (content) ro?.observe(content)
+  ro?.observe(el)
+  return {
+    get on() {
+      return on
+    },
+    follow() {
+      set(true)
+      toBottom()
+    },
+    release: () => set(false),
+    resized,
+    dispose() {
+      ro?.disconnect()
+      el.removeEventListener('scroll', onScroll)
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('keydown', onKey)
+      el.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    },
+  }
+}
+
+/** What you typed into the box or the bar, as against a mate's words, a
+ * routine's prompt or ttyld's own: sending one follows the box again. */
+export function sentByYou(m: { role: string; from?: string | null; routine?: string | null; wrap_up?: boolean; memory_pass?: unknown }) {
+  return m.role === 'user' && !m.from && !m.routine && !m.wrap_up && !m.memory_pass
+}
+
+const flat = (s: string) => s.replace(/\s+/g, ' ').trim()
+
+/** A reply whose words already streamed in the box's live draft: it shows
+ * settled when it lands, instead of playing in a second time (#408). */
+export function streamedLive(draft: string | undefined, reply: string) {
+  if (!draft) return false
+  const head = flat(draft).slice(0, 48)
+  return head.length > 0 && flat(reply).startsWith(head)
+}
+
+/** A row's height before it renders, in a list `width` px wide, so the
+ * rows above the view take about the room they will. */
+export function estimateRow(m: { role: string; text: string }, width = 600) {
+  const perLine = Math.max(24, Math.floor((m.role === 'user' ? width * 0.8 - 28 : width) / 7.5))
+  const lines = Math.ceil(m.text.length / perLine) + (m.text.match(/\n/g)?.length ?? 0) / 2
+  return Math.round((m.role === 'user' ? 36 : m.role === 'mate' ? 44 : 20) + Math.min(lines, 80) * 20)
+}
