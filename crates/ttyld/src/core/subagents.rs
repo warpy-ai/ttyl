@@ -130,6 +130,8 @@ impl Core {
                 id: e
                     .id
                     .filter(|id| !id.is_empty() && id.len() <= super::activity::MAX_ID),
+                input: e.input.as_deref().and_then(super::activity::command_line),
+                output: e.output.as_deref().and_then(super::activity::printed),
                 ..e
             })
             .filter(|e| !e.text.is_empty())
