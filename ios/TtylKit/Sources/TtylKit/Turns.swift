@@ -13,16 +13,94 @@ public enum TurnEntryKind: String, Codable, Sendable {
     }
 }
 
+/// Where a tool step stands. `unknown` is one a newer ttyld sends that this
+/// build doesn't know.
+public enum StepStatus: String, Codable, Sendable {
+    case running, done, failed, unknown
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = StepStatus(rawValue: raw) ?? .unknown
+    }
+}
+
+/// What a tool step does, when its agent says so (an ACP tool call's kind).
+/// `unknown` is one this build doesn't know: the app reads the step's line.
+public enum ToolKind: String, Codable, Sendable {
+    case run, read, edit, search, fetch, unknown
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = ToolKind(rawValue: raw) ?? .unknown
+    }
+}
+
 /// One step: a tool call (`Bash bun test`), text between tools, an error or
-/// a line of thinking.
+/// a line of thinking. A tool step may carry its call id, where it stands
+/// and, for a command, what it ran and printed; all of it is optional, as
+/// older ttylds and other agents leave it out.
 public struct TurnEntry: Codable, Equatable, Hashable, Sendable {
     public var kind: TurnEntryKind
     public var text: String
     /// Unix milliseconds.
     public var at: Int64
+    /// The tool call's id, which later `StepUpdate`s name.
+    public var id: String?
+    public var status: StepStatus?
+    /// A command's exit code, once it exited.
+    public var exitCode: Int?
+    /// Unix milliseconds, once the step finished.
+    public var endedAt: Int64?
+    public var toolKind: ToolKind?
+    /// A command step's whole command (up to 2000 characters).
+    public var input: String?
+    /// What it printed: its last 4000 characters, starting with `…` when cut.
+    public var output: String?
 
-    public init(kind: TurnEntryKind, text: String, at: Int64) {
-        self.kind = kind; self.text = text; self.at = at
+    public init(kind: TurnEntryKind, text: String, at: Int64, id: String? = nil,
+                status: StepStatus? = nil, exitCode: Int? = nil, endedAt: Int64? = nil,
+                toolKind: ToolKind? = nil, input: String? = nil, output: String? = nil) {
+        self.kind = kind; self.text = text; self.at = at; self.id = id
+        self.status = status; self.exitCode = exitCode; self.endedAt = endedAt
+        self.toolKind = toolKind; self.input = input; self.output = output
+    }
+
+    enum CodingKeys: String, CodingKey { case kind, text, at, id, status, exitCode, endedAt, toolKind, input, output }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(TurnEntryKind.self, forKey: .kind)
+        text = try c.decode(String.self, forKey: .text)
+        at = try c.decode(Int64.self, forKey: .at)
+        // A field this build can't read drops that field, not the step.
+        id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? nil
+        status = (try? c.decodeIfPresent(StepStatus.self, forKey: .status)) ?? nil
+        exitCode = (try? c.decodeIfPresent(Int.self, forKey: .exitCode)) ?? nil
+        endedAt = (try? c.decodeIfPresent(Int64.self, forKey: .endedAt)) ?? nil
+        toolKind = (try? c.decodeIfPresent(ToolKind.self, forKey: .toolKind)) ?? nil
+        input = (try? c.decodeIfPresent(String.self, forKey: .input)) ?? nil
+        output = (try? c.decodeIfPresent(String.self, forKey: .output)) ?? nil
+    }
+
+    /// The same step as `other`, whatever has changed about it since.
+    func sameStep(_ other: TurnEntry) -> Bool {
+        at == other.at && kind == other.kind && text == other.text
+    }
+}
+
+/// What changed about an earlier step of the running turn, found by its
+/// `id`. Absent fields stay as they were.
+public struct StepUpdate: Codable, Equatable, Sendable {
+    public var id: String
+    public var status: StepStatus?
+    public var exitCode: Int?
+    public var endedAt: Int64?
+    public var output: String?
+
+    public init(id: String, status: StepStatus? = nil, exitCode: Int? = nil,
+                endedAt: Int64? = nil, output: String? = nil) {
+        self.id = id; self.status = status; self.exitCode = exitCode
+        self.endedAt = endedAt; self.output = output
     }
 }
 
@@ -94,16 +172,20 @@ public struct TurnUpdate: Decodable, Equatable, Sendable {
     public var turn: String
     public var startedAt: Int64
     public var entries: [TurnEntry]
+    /// What changed about earlier steps.
+    public var updates: [StepUpdate]
     public var draft: DraftChange
     public var draftAppend: DraftAppend?
     public var endedAt: Int64?
 
-    enum CodingKeys: String, CodingKey { case mateId, turn, startedAt, entries, draft, draftAppend, endedAt }
+    enum CodingKeys: String, CodingKey { case mateId, turn, startedAt, entries, updates, draft, draftAppend, endedAt }
 
     public init(mateId: String, turn: String, startedAt: Int64, entries: [TurnEntry] = [],
-                draft: DraftChange = .keep, draftAppend: DraftAppend? = nil, endedAt: Int64? = nil) {
+                updates: [StepUpdate] = [], draft: DraftChange = .keep, draftAppend: DraftAppend? = nil,
+                endedAt: Int64? = nil) {
         self.mateId = mateId; self.turn = turn; self.startedAt = startedAt
-        self.entries = entries; self.draft = draft; self.draftAppend = draftAppend; self.endedAt = endedAt
+        self.entries = entries; self.updates = updates
+        self.draft = draft; self.draftAppend = draftAppend; self.endedAt = endedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -112,6 +194,7 @@ public struct TurnUpdate: Decodable, Equatable, Sendable {
         turn = try c.decode(String.self, forKey: .turn)
         startedAt = try c.decodeIfPresent(Int64.self, forKey: .startedAt) ?? 0
         entries = (try? c.decodeIfPresent([TurnEntry].self, forKey: .entries)) ?? []
+        updates = (try? c.decodeIfPresent([StepUpdate].self, forKey: .updates)) ?? []
         endedAt = try c.decodeIfPresent(Int64.self, forKey: .endedAt)
         draftAppend = try? c.decodeIfPresent(DraftAppend.self, forKey: .draftAppend)
         if !c.contains(.draft) {
@@ -134,6 +217,7 @@ extension Turn {
         }
         entries.append(contentsOf: u.entries)
         if entries.count > Turn.keep { entries.removeFirst(entries.count - Turn.keep) }
+        for change in u.updates { update(change) }
         switch u.draft {
         case .keep: break
         case .clear: draft = nil
@@ -154,6 +238,16 @@ extension Turn {
             endedAt = e
             draft = nil
         }
+    }
+
+    /// Changes the newest step with the update's id, which may be one the
+    /// same frame added, as ttyld does. An id no step has changes nothing.
+    mutating func update(_ u: StepUpdate) {
+        guard let i = entries.lastIndex(where: { $0.id == u.id }) else { return }
+        if let s = u.status { entries[i].status = s }
+        if let c = u.exitCode { entries[i].exitCode = c }
+        if let e = u.endedAt { entries[i].endedAt = e }
+        if let o = u.output { entries[i].output = o }
     }
 
     /// Whether `u` appends to a draft `turn` can't extend: an append was

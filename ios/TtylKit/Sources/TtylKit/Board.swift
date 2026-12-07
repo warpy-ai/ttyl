@@ -194,8 +194,9 @@ public struct Board: Equatable, Sendable {
         for var u in buffered {
             if var cur = latest {
                 if u.turn == cur.id, !u.entries.isEmpty {
-                    let seen = Set(cur.entries)
-                    u.entries.removeAll { seen.contains($0) }
+                    // The read may hold a step already further on (done, with
+                    // its output) than the frame that added it.
+                    u.entries.removeAll { e in cur.entries.contains { $0.sameStep(e) } }
                 }
                 cur.apply(u)
                 latest = cur
