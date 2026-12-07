@@ -419,22 +419,33 @@ impl Core {
     }
 
     /// Closes, as `close_helper` does, every helper that [`Work::closes`]
-    /// says is done. From the watchdog.
+    /// says is done. From the watchdog. Each is judged and leaves the
+    /// roster under one lock, so a message or approval can't reach it in
+    /// between and be lost.
     pub(super) fn close_finished_helpers(&self, now: i64) {
-        let done: Vec<String> = {
-            let inner = self.lock();
-            inner
+        let mut closed = Vec::new();
+        {
+            let mut inner = self.lock();
+            let done: Vec<String> = inner
                 .live
                 .values()
                 .filter(|l| !l.closing && l.rec.parent.is_some())
                 .filter(|l| Work::of(&inner, l).is_ok_and(|w| w.closes(now)))
                 .map(|l| l.rec.id.clone())
-                .collect()
-        };
-        for id in done {
-            Self::audit(&self.lock(), "helper_close", Some(&id), "finished");
-            if let Err(e) = self.archive(&id) {
-                tracing::warn!("couldn't close finished helper {id}: {e}");
+                .collect();
+            for id in done {
+                match self.begin_archive(&mut inner, &id) {
+                    Ok(()) => {
+                        Self::audit(&inner, "helper_close", Some(&id), "finished");
+                        closed.push(id);
+                    }
+                    Err(e) => tracing::warn!("couldn't close finished helper {id}: {e}"),
+                }
+            }
+        }
+        for id in closed {
+            if let Err(e) = self.finish_archive(&id) {
+                tracing::warn!("couldn't wrap up closed helper {id}: {e}");
             }
         }
     }
