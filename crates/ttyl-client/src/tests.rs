@@ -70,6 +70,8 @@ fn a_new_epoch_drops_the_cursor_until_its_snapshot() {
 
 #[cfg(unix)]
 #[tokio::test]
+// The handshake callback's error type is tungstenite's, not ours.
+#[allow(clippy::result_large_err)]
 async fn a_malformed_frame_is_skipped_not_fatal() {
     use futures_util::SinkExt;
     let dir = std::env::temp_dir().join(format!("ttyl-client-{}", std::process::id()));
