@@ -78,6 +78,12 @@ describe('summary', () => {
     expect(summary([tool('Bash a'), error('boom')])).toBe('Ran 1 command, 1 failed')
   })
 
+  test('a failed step counts once, with or without the error line that reports it', () => {
+    const broke = { ...tool('Bash a'), status: 'failed' as const, exit_code: 1 }
+    expect(summary([broke, tool('Bash b')])).toBe('Ran 2 commands, 1 failed')
+    expect(summary([broke, error('Exit code 1'), tool('Bash b')])).toBe('Ran 2 commands, 1 failed')
+  })
+
   test('live words it as still going', () => {
     expect(summary([tool('Bash a'), tool('Bash b'), tool('Bash c')], true)).toBe('Running 3 commands')
     expect(summary([tool('Read a'), tool('Read b'), tool('Edit c')], true)).toBe('Reading 2 files, editing 1 file')

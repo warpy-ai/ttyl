@@ -12,11 +12,8 @@ import type { SubagentEntry } from '../lib/types.ts'
 import { title } from '../lib/steps.ts'
 import { t } from '../lib/i18n/index.ts'
 
-/** A step with the command it ran (up to 2000 characters) and the last 4000 characters it printed, `…` first when cut. */
-type Step = SubagentEntry & { input?: string; output?: string }
-
 /** How a step ended badly: its exit code, else that it failed. */
-function failure(e: Step): string | null {
+function failure(e: SubagentEntry): string | null {
   if (e.exit_code) return t('Exited with code {code}', { code: e.exit_code })
   return e.status === 'failed' ? t('Failed') : null
 }
@@ -67,7 +64,7 @@ function Output({ text }: { text: string }) {
   )
 }
 
-export function StepRow({ e }: { e: Step }) {
+export function StepRow({ e }: { e: SubagentEntry }) {
   const [open, setOpen] = useState(false)
   const failed = failure(e)
   const line = (
