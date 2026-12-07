@@ -278,7 +278,7 @@ interface Turn {
   attachments?: Attachment[]
   /** The owner stopped it: it ends without a reply. */
   stopped?: boolean
-  /** The owner's stop ended its background commands: any it starts after stop too. */
+  /** The owner's stop ended its background commands; any it starts later stop when it ends. */
   dropBackground?: boolean
   /** The slash command it ran, when it was one. */
   command?: string
