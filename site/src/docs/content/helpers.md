@@ -14,7 +14,7 @@ There are two kinds of help a mate can bring in:
 
 Everything a mate has handed off shows as a chip in its box's footer, with a status dot.
 
-- **Helpers** come first: a solid edge and the agent's mark. The dot pulses while working, amber when it needs a yes, red on a problem, green when idle.
+- **Helpers** come first: a solid edge and the agent's mark. The dot pulses while working, amber when it needs a yes, red on a problem, green when idle. `×` closes the helper.
 - **Quick agents**: a grey dot pulses while it runs; green is done, red failed. Finished ones stay for ten minutes, at most four chips, then `+N`.
 
 ## The side panel
@@ -59,3 +59,11 @@ Helpers stay with their parent so they don't crowd the window.
 - Up to four open helpers per mate, and a helper can't start its own.
 - Anything that would open a helper's box opens its parent's. Archiving a mate closes its helpers.
 - A helper that asks for something shows on its parent's row in the [inbox](/docs/inbox/).
+
+## When a helper closes
+
+A helper is finished once it has reported back and nothing is pending: no unanswered message, approval or merge card, and no turn running. Ten minutes later, ttyl closes it.
+
+- Closing frees its place among the four. Its reports stay in its parent's conversation.
+- A helper you wrote to directly stays open until you or its parent close it.
+- To close one sooner, click `×` on its chip or **close helper** in its tab. Its parent can call `close_helper`.
