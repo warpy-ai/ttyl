@@ -117,11 +117,16 @@ async fn a_peer_finds_a_repository_by_origin_or_clones_it() {
         ],
     );
     let placed = f.core.place_workspace(req.clone()).await.unwrap();
-    let lib_here = root.join("checkouts/acme/lib");
+    let lib_here = root.join("checkouts").join("acme").join("lib");
+    let app_canon = app.canonicalize().unwrap();
+    let lib_canon = lib_here.canonicalize().unwrap();
     let ws = &placed.workspace;
     assert_eq!(
         ws.dirs,
-        [app.display().to_string(), lib_here.display().to_string()]
+        [
+            app_canon.display().to_string(),
+            lib_canon.display().to_string()
+        ]
     );
     assert_eq!(placed.cloned, [lib_here.display().to_string()]);
     assert!(lib_here.join("README.md").exists());
@@ -151,7 +156,7 @@ async fn a_peer_finds_a_repository_by_origin_or_clones_it() {
         .unwrap();
     assert_ne!(other.workspace.n, ws.n);
     assert!(other.cloned.is_empty());
-    assert_eq!(other.workspace.dirs, [lib_here.display().to_string()]);
+    assert_eq!(other.workspace.dirs, [lib_canon.display().to_string()]);
 
     // A mate there gets a worktree of each, as on the hub.
     let m = f
@@ -163,7 +168,10 @@ async fn a_peer_finds_a_repository_by_origin_or_clones_it() {
         .unwrap();
     let set = f.core.mate_set(&m.id).unwrap();
     let sources: Vec<&str> = set.repos.iter().map(|r| r.source.as_str()).collect();
-    assert_eq!(sources, [app.to_str().unwrap(), lib_here.to_str().unwrap()]);
+    assert_eq!(
+        sources,
+        [app_canon.to_str().unwrap(), lib_canon.to_str().unwrap()]
+    );
     assert!(set.repos.iter().all(|r| r.path.starts_with(&set.root)));
 
     // Not here and not on GitHub; on the hub's disk; no key.
