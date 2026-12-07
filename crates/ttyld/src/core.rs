@@ -593,6 +593,12 @@ impl Core {
             permission_mode: l.rec.permission_mode,
             created_at: l.rec.created_at,
             status_since: l.status_since,
+            busy: l
+                .busy
+                .as_ref()
+                .filter(|b| now_ms() - b.heard_at <= status::BUSY_FRESH_MS)
+                .map(busy_view),
+            last_activity_at: l.last_activity_at,
             queued: Self::queued_of(inner, l),
             commands: l.commands.clone(),
             parent: l.rec.parent.clone(),
@@ -2519,6 +2525,9 @@ impl Core {
         }
         l.channel = None;
         l.disconnected_since = Some(now_ms());
+        // Its worker's tool call went with it; a beat after a reconnect
+        // brings it back. Clients show it, so its end goes out.
+        let had_busy = l.busy.take().is_some();
         self.end_turn(l, mate_id, now_ms());
         self.subagents_lost(&mut inner, mate_id);
         // Undelivered-but-sent messages go out again on reconnect; a
@@ -2528,7 +2537,7 @@ impl Core {
              WHERE mate_id = ?1 AND role = 'user' AND answered_at IS NULL AND kind != 'wrap_up'",
             [mate_id],
         );
-        self.refresh(&mut inner, mate_id, false);
+        self.refresh(&mut inner, mate_id, had_busy);
         drop(inner);
         self.publish_artifact_folder(mate_id);
         self.settle_wrap_up(mate_id, now_ms());
@@ -2716,6 +2725,7 @@ impl Core {
                 l.last_activity_at = now;
                 l.nudged_at = None;
             }
+            let shown = l.busy.as_ref().map(busy_view);
             l.busy = tool.map(|tool| {
                 let since = since.unwrap_or(now);
                 let before = l.busy.take().filter(|b| b.since == since && b.tool == tool);
@@ -2733,7 +2743,9 @@ impl Core {
             if working {
                 l.nudged_at = None;
             }
-            self.refresh(&mut inner, mate_id, false);
+            // Clients show the tool, so a change to it goes out.
+            let changed = l.busy.as_ref().map(busy_view) != shown;
+            self.refresh(&mut inner, mate_id, changed);
             return Some(DaemonFrame::Ack {
                 req,
                 ok: true,
@@ -3275,6 +3287,7 @@ impl Core {
         let now = now_ms();
         let answered =
             mark_answered(inner, mate_id, msg_id.as_deref(), now).map_err(|e| e.to_string())?;
+        self.turn_replied(inner, mate_id, answered.as_deref(), now);
         let l = inner.live.get_mut(mate_id).unwrap();
         if matches!(l.reported, Some((ChannelState::Working, _))) {
             l.reported = Some((ChannelState::Done, now));
@@ -3662,7 +3675,14 @@ impl Core {
         let mut recover = Vec::new();
         let mut inner = self.lock();
         for id in &ids {
-            self.refresh(&mut inner, id, false);
+            // A tool call no beat kept fresh is off the view, which clients
+            // hear even when the mate's own note holds its status.
+            let stale = inner.live.get_mut(id).is_some_and(|l| {
+                l.busy
+                    .take_if(|b| now - b.heard_at > status::BUSY_FRESH_MS)
+                    .is_some()
+            });
+            self.refresh(&mut inner, id, stale);
             let Some(l) = inner.live.get_mut(id) else {
                 continue;
             };
@@ -4125,6 +4145,15 @@ fn mark_told(db: &Connection, withdrawn: &[(String, String)], now: i64) -> rusql
         )?;
     }
     Ok(())
+}
+
+/// The tool call a mate runs, as clients see it.
+fn busy_view(b: &status::Busy) -> ttyl_api::api::BusyView {
+    ttyl_api::api::BusyView {
+        tool: b.tool.clone(),
+        since: b.since,
+        active: b.worked_at == Some(b.heard_at),
+    }
 }
 
 /// Marks owner messages answered: the given one and everything before it,

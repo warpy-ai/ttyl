@@ -37,6 +37,10 @@ export interface MateView {
   permission_mode?: PermissionMode
   created_at: number
   status_since: number
+  /** The tool call its session runs, from its worker's beats (the first comes a minute in). Older ttyld builds leave it out. */
+  busy?: BusyView
+  /** Its last sign of life (Unix ms) as of this view; its running turn's own times may be newer. Older ttyld builds leave it out. */
+  last_activity_at?: number
   /** Your messages it hasn't started on yet, oldest first. Older ttyld builds leave it out. */
   queued?: QueuedMessage[]
   /** Slash commands its session can run, without the slash. */
@@ -76,6 +80,16 @@ export interface MateView {
   invited?: number[]
   /** What it covers, for the router: the owner's line, else a team mate's role blurb. */
   role?: string | null
+}
+
+/** The tool call a mate's session runs (`MateView.busy`). */
+export interface BusyView {
+  /** What it runs, as a tool step's line: `Bash cargo build`. */
+  tool: string
+  /** Unix ms: when the call started. */
+  since: number
+  /** The latest beat found its processes using CPU. */
+  active: boolean
 }
 
 export interface PrLink {
@@ -681,6 +695,8 @@ export type StreamEvent =
       /** The whole plan, when it changed. */
       plan?: PlanItem[]
       ended_at?: number | null
+      /** All the turn's marks, when one of them changed. */
+      marks?: TurnMarks
     }
   /** First frame on the stream: protocol, and where event numbering stands. */
   | { type: 'hello'; protocol: number; epoch: string; seq: number; caps: string[]; host: string }
@@ -1209,6 +1225,20 @@ export interface TurnView {
   plan?: PlanItem[]
   /** Set once the turn ended. */
   ended_at?: number | null
+  /** Where its time went, between `started_at` and `ended_at`. Older ttyld builds leave it out. */
+  marks?: TurnMarks
+}
+
+/** When each step of a turn happened (Unix ms): sent → delivered → started → first output → reply → ended. */
+export interface TurnMarks {
+  /** You sent the message the turn answers. */
+  sent_at?: number
+  /** ttyld handed it to the mate's session. */
+  delivered_at?: number
+  /** The model's first output: a draft, a step or a plan. */
+  first_output_at?: number
+  /** ttyld stored the turn's reply (its latest, if it replied twice). */
+  replied_at?: number
 }
 
 /**

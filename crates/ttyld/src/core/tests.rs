@@ -8539,6 +8539,7 @@ mod grants;
 mod import;
 mod launch;
 mod lead;
+mod mate_busy;
 mod pickup;
 mod placed;
 mod proposals;
@@ -8548,6 +8549,7 @@ mod roster;
 mod router;
 mod routes;
 mod team;
+mod turn_marks;
 mod undo;
 
 #[tokio::test]
