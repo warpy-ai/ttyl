@@ -63,6 +63,9 @@ final class AppModel: ObservableObject {
     }
 
     @Published private(set) var pairing: Pairing?
+
+    /// The host letter on `m`'s bubble, or `nil` with one host.
+    func hostTag(of m: Mate) -> String? { board.hostTag(of: m, hub: pairing?.macName) }
     @Published private(set) var board = Board() {
         // A version the mate publishes meanwhile turns an edit stale before you save.
         didSet {

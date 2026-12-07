@@ -111,7 +111,7 @@ struct WorkspaceStory: View {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack {
                     if let mode = look.orb { StoryOrb(mode: mode, color: look.color, size: 168) }
-                    MateBubble(mate: m, state: look.state, size: 60, badge: false)
+                    MateBubble(mate: m, state: look.state, size: 60, badge: false, hostTag: model.hostTag(of: m))
                 }
                 .frame(width: 168, height: 168)
                 .frame(maxWidth: .infinity)
@@ -336,6 +336,9 @@ struct MateLook {
         case .held:
             (tag, color, orb) = (t("held"), Theme.dim, nil)
             words = t("Waiting for the usage limit")
+        case .offline:
+            (tag, color, orb) = (t("offline"), Theme.dim, nil)
+            words = MateLook.offline(m)
         case .later:
             (tag, color, orb) = (t("later"), Theme.dim, nil)
             words = m.lastReply ?? m.statusNote ?? t("Nothing needs you")
@@ -343,6 +346,11 @@ struct MateLook {
             (tag, color, orb) = (t("settled"), Theme.dim, nil)
             words = m.lastReply ?? m.statusNote ?? t("Nothing needs you")
         }
+    }
+
+    /// "linux-box offline since 14:02", for a mate whose host is unreachable.
+    static func offline(_ m: Mate) -> String {
+        t("{host} offline since {time}", ["host": m.host ?? t("Host"), "time": Theme.clock(m.statusSince)])
     }
 }
 
