@@ -159,6 +159,7 @@ impl super::Core {
                 editor_file: None,
                 repos: Vec::new(),
                 shared,
+                remote: None,
             });
         }
         let (repos, shared) = (l.repos, l.shared);
@@ -186,6 +187,7 @@ impl super::Core {
                 })
                 .collect(),
             shared: shared.iter().map(|f| f.display().to_string()).collect(),
+            remote: None,
         })
     }
 

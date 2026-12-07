@@ -60,6 +60,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces", get(workspaces).post(create_workspace))
         .route("/v1/workspaces/detect", post(detect_source))
         .route("/v1/workspaces/order", put(order_workspaces))
+        .route("/v1/workspaces/place", post(place_workspace))
         .route("/v1/workspaces/{n}/sessions", get(workspace_sessions))
         .route("/v1/workspaces/{n}/routes", get(route_log))
         .route("/v1/workspaces/{n}/roster", post(invite))
@@ -280,13 +281,16 @@ async fn create(
     State(core): State<Arc<Core>>,
     body: Option<Json<CreateMate>>,
 ) -> ApiResult<impl IntoResponse> {
-    let req = body.map(|b| b.0).unwrap_or_default();
+    let mut req = body.map(|b| b.0).unwrap_or_default();
+    if req.host.as_deref() == Some(ttyl_api::api::LOCAL_HOST) {
+        req.host = None;
+    }
     if req.host.is_some() {
         let hosts = core
             .hosts()
             .ok_or_else(|| CoreError::NotFound("no hosts are set up here".into()))?;
         let host = req.host.clone().unwrap_or_default();
-        let mate = hosts.create(req).await?;
+        let mate = hosts.create(&core, req).await?;
         let name = mate
             .name
             .clone()
@@ -407,6 +411,14 @@ async fn preview(
     Json(req): Json<ttyl_api::api::PreviewIn>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.preview(&req.path)?))
+}
+
+/// A hub's workspace, on this machine (docs/HOSTS.md, core/placed.rs).
+async fn place_workspace(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<ttyl_api::api::PlaceWorkspace>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.place_workspace(req).await?))
 }
 
 async fn reopen(

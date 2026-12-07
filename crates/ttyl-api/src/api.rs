@@ -374,7 +374,8 @@ pub struct CreateMate {
     #[serde(default)]
     pub model: Option<String>,
     /// The host it runs on: a peer's id from `GET /v1/hosts`. Left out,
-    /// it runs here. (`auto` comes with placement, docs/HOSTS.md.)
+    /// or [`LOCAL_HOST`], it runs here. On a peer, its workspace is the
+    /// peer's own copy of the hub's (`POST /v1/workspaces/place`). (`auto` comes with placement, docs/HOSTS.md.)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
 }
@@ -3752,6 +3753,46 @@ pub struct WorkspaceView {
     /// by number, so a new workspace lands at the end.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pos: Option<u32>,
+    /// The hosts its mates can run on (docs/HOSTS.md, "Workspaces on other
+    /// hosts"): [`LOCAL_HOST`] for this ttyld, then each peer's id when
+    /// every repository in it has an `origin` a peer can find or clone. A
+    /// plain folder, or a checkout with no remote, keeps it here.
+    #[serde(default)]
+    pub hosts: Vec<String>,
+}
+
+/// This ttyld in `WorkspaceView.hosts` and `CreateMate.host`. No peer gets
+/// this id.
+pub const LOCAL_HOST: &str = "local";
+
+/// `POST /v1/workspaces/place`, from a hub to a peer: make or update the
+/// peer's own workspace for one of the hub's, before a mate starts in it
+/// (docs/HOSTS.md, "Workspaces on other hosts").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PlaceWorkspace {
+    /// Names the hub's workspace, `{hub}:{n}`. The same key finds the same
+    /// workspace on the peer again.
+    pub key: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The `origin` URL of each repository, in order. The peer uses its
+    /// own checkout with that origin, or clones it into
+    /// `~/ttyl/checkouts/<owner>/<name>`.
+    #[serde(default)]
+    pub repos: Vec<String>,
+    #[serde(default)]
+    pub worktrees: bool,
+    #[serde(default)]
+    pub context: String,
+}
+
+/// What `POST /v1/workspaces/place` made.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PlacedWorkspace {
+    pub workspace: WorkspaceView,
+    /// The checkouts it cloned for this, by path.
+    #[serde(default)]
+    pub cloned: Vec<String>,
 }
 
 /// `PUT /v1/workspaces/order`: the tabs, by number, in the owner's order.
@@ -3858,6 +3899,12 @@ pub struct MateSet {
     /// Plain folders every mate shares.
     #[serde(default)]
     pub shared: Vec<String>,
+    /// For a mate on another host, as the hub shows it: a link that opens
+    /// `root` there in the editor
+    /// (`vscode://vscode-remote/ssh-remote+<host>/<path>`). Its paths are
+    /// that host's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
