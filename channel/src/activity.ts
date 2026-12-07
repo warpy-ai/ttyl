@@ -151,6 +151,13 @@ export function activitySender(hub: { request(r: LiveRequest): Promise<unknown> 
   }
 }
 
+/**
+ * A draft read only when it goes out: the agent's buffer as it stands at
+ * the flush, rather than parsed again on every token. Null keeps what the
+ * app last saw (the text hasn't started yet).
+ */
+export type LazyDraft = () => ActivityDraft | null
+
 /** A finished step as a worker hands it over; `liveTurn` stamps its time. */
 export type LiveStep = Pick<SubagentEntry, 'kind' | 'text' | 'tool_kind'>
 
@@ -159,7 +166,7 @@ export interface LiveSink {
   /** Finished steps. */
   step(...entries: LiveStep[]): void
   /** The text being written now, or null when it landed or went away. */
-  draft(d: ActivityDraft | null): void
+  draft(d: ActivityDraft | null | LazyDraft): void
   /** The agent's whole plan, each time it changes. */
   plan?(items: PlanItem[]): void
   /** A tool call started (`line` says what it runs), for ttyld's watchdog. */
@@ -204,7 +211,7 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
     if (beaten) send({ type: 'busy', tool: null, since: null, working: false })
     beaten = false
   }
-  let draft: ActivityDraft | null = null
+  let draft: ActivityDraft | null | LazyDraft = null
   /** The draft the app last saw ('' for none). */
   let sentDraft = ''
   /** The plan the app last saw, as JSON ('' for none yet). */
@@ -217,12 +224,14 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
     if (timer) clearTimeout(timer)
     timer = null
     if (!turn) return
-    const key = draftKey(draft)
+    const d = typeof draft === 'function' ? draft() : draft
+    // A lazy draft with nothing yet leaves the one shown.
+    const key = typeof draft === 'function' && !d ? sentDraft : draftKey(d)
     const changed = key !== sentDraft
     if (!entries.length && !changed) return
     const frame: ActivityRequest = { type: 'activity', turn }
     if (entries.length) frame.entries = entries
-    if (changed) frame.draft = key ? { kind: draft!.kind, text: draft!.text } : null
+    if (changed) frame.draft = key ? { kind: d!.kind, text: d!.text } : null
     sentDraft = key
     send(frame)
   }
@@ -265,8 +274,11 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
       sentPlan = key
       send({ type: 'activity', turn, plan: items })
     },
-    /** The draft goes out within `throttleMs`; clearing it goes out at once. */
-    draft(d: ActivityDraft | null) {
+    /**
+     * The draft goes out within `throttleMs`; clearing it goes out at once.
+     * A lazy one is read only then, however many tokens came since.
+     */
+    draft(d: ActivityDraft | null | LazyDraft) {
       if (!turn) return
       draft = d
       if (!d) return flush()
@@ -302,13 +314,23 @@ export type LiveTurn = ReturnType<typeof liveTurn>
 /**
  * Collects streamed text into a draft per kind; a change of kind, or a
  * tool, turns the text so far into a step. For agents that stream plain
- * chunks (ACP, Codex).
+ * chunks (ACP, Codex). Chunks that arrive together (one read of the
+ * agent's stdout) go out as one draft, once they've all been added:
+ * `flush` sends it sooner, before a step or a question that must follow it.
  */
 export function chunkedDraft(live: LiveSink) {
   let cur: ActivityDraft | null = null
+  /** Whether a draft waits for the end of this tick. */
+  let queued = false
+  const flush = () => {
+    if (!queued) return
+    queued = false
+    if (cur) live.draft({ ...cur })
+  }
   const settle = () => {
     const done = cur
     cur = null
+    queued = false
     live.draft(null)
     if (done?.text.trim()) live.step({ kind: done.kind, text: done.text })
   }
@@ -318,15 +340,31 @@ export function chunkedDraft(live: LiveSink) {
       if (cur && cur.kind !== kind) settle()
       cur ??= { kind, text: '' }
       cur.text += text
-      live.draft({ ...cur })
+      if (queued) return
+      queued = true
+      queueMicrotask(flush)
     },
+    /** The text so far goes out now, rather than at the end of the tick. */
+    flush,
     /** The text so far becomes a step. */
     settle,
     /** Drops the text so far without a step (it landed some other way). */
     drop() {
       cur = null
+      queued = false
       live.draft(null)
     },
+  }
+}
+
+type StreamBlock = { kind: 'text' | 'thinking'; text: string } | { kind: 'reply'; json: string }
+
+/** Reads a streamed block as a draft; the reply tool's text is parsed out of its JSON only then. */
+function readDraft(b: StreamBlock): LazyDraft {
+  if (b.kind !== 'reply') return () => ({ kind: b.kind, text: b.text })
+  return () => {
+    const text = partialJsonString(b.json, 'text')
+    return text ? { kind: 'text', text } : null
   }
 }
 
@@ -339,7 +377,9 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
   /** Tool calls in the message landing now, started once it has. */
   const pending: [string, string][] = []
   /** The block being streamed: text, thinking, or the reply tool's input. */
-  let block: { kind: 'text' | 'thinking'; text: string } | { kind: 'reply'; json: string } | null = null
+  let block: StreamBlock | null = null
+  /** The block's draft, read at the flush rather than on every token. */
+  let lazy: LazyDraft | null = null
   /** Calls to ttyl's own tools, whose refusals the mate handles itself. */
   const quietIds = new Set<string>()
 
@@ -370,19 +410,19 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
                 : b.type === 'tool_use' && typeof b.name === 'string' && REPLY_TOOLS.test(b.name)
                   ? { kind: 'reply', json: '' }
                   : null
+          lazy = block && readDraft(block)
         } else if (ev.type === 'content_block_delta' && isRecord(ev.delta) && block) {
           const d = ev.delta
           if (block.kind === 'reply') {
             if (d.type !== 'input_json_delta' || typeof d.partial_json !== 'string') return
             block.json += d.partial_json
-            const text = partialJsonString(block.json, 'text')
-            if (text) live.draft({ kind: 'text', text })
+            live.draft(lazy!)
             return
           }
           if (d.type === 'text_delta' && typeof d.text === 'string' && block.kind === 'text') block.text += d.text
           else if (d.type === 'thinking_delta' && typeof d.thinking === 'string' && block.kind === 'thinking') block.text += d.thinking
           else return
-          live.draft({ kind: block.kind, text: block.text })
+          live.draft(lazy!)
         }
         return
       }

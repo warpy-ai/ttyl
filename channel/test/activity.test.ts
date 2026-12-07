@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { activityTracker, partialJsonString } from '../src/activity.ts'
+import { activityTracker, chunkedDraft, partialJsonString, type LiveSink } from '../src/activity.ts'
 import type { Request } from '../src/protocol.ts'
 
 type Frame = Extract<Request, { type: 'activity' }>
@@ -127,5 +127,106 @@ describe('partialJsonString', () => {
     expect(partialJsonString('{"text": "cut \\u00', 'text')).toBe('cut ')
     expect(partialJsonString('{"text": "done", "options": ["x"]}', 'text')).toBe('done')
     expect(partialJsonString('{"context": "the text: \\"x\\"", "text": "y', 'text')).toBe('y')
+  })
+})
+
+describe('coalescing', () => {
+  test("the reply's text is parsed once per flush, not once per token, and comes out exact", async () => {
+    const out: Frame[] = []
+    const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
+    a.begin('m_4')
+    a.feed({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 't1', name: 'mcp__ttyl__reply', input: {} } } })
+    const json = (partial_json: string) => ({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } } })
+    const text = String.raw`Done: 3 files, \"quoted\", a tab\there and \u00e9.`
+    const whole = `{"msg_id": "m_4", "text": "${text}"}`
+    // One token at a time, as the SDK streams it.
+    let reads = 0
+    const realExec = RegExp.prototype.exec
+    RegExp.prototype.exec = function (this: RegExp, s: string) {
+      if (this.source.includes('"text"')) reads++
+      return realExec.call(this, s)
+    }
+    try {
+      for (const c of whole) a.feed(json(c))
+    } finally {
+      RegExp.prototype.exec = realExec
+    }
+    expect(reads).toBe(0)
+    await Bun.sleep(15)
+    const drafts = out.flatMap((f) => (f.draft ? [f.draft.text] : []))
+    expect(drafts).toEqual(['Done: 3 files, "quoted", a tab\there and é.'])
+    // A flush with nothing new sends nothing.
+    a.feed(json(''))
+    await Bun.sleep(15)
+    expect(out.flatMap((f) => (f.draft ? [f.draft.text] : []))).toHaveLength(1)
+  })
+
+  test('a reply that has not reached its text yet leaves the draft shown', async () => {
+    const out: Frame[] = []
+    const a = activityTracker((f) => out.push(f as Frame), () => 1, 1)
+    a.begin('m_5')
+    a.feed(start('text'))
+    a.feed(delta('Let me answer.'))
+    await Bun.sleep(5)
+    a.feed({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 't1', name: 'mcp__ttyl__reply', input: {} } } })
+    a.feed({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"msg_id": "m_5", ' } } })
+    await Bun.sleep(5)
+    expect(out.map((f) => f.draft).filter((d) => d !== undefined)).toEqual([{ kind: 'text', text: 'Let me answer.' }])
+  })
+
+  test('the draft never outlives the turn: end drops a pending flush', async () => {
+    const out: Frame[] = []
+    const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
+    a.begin('m_6')
+    a.feed(start('text'))
+    a.feed(delta('half a tho'))
+    a.end()
+    await Bun.sleep(15)
+    expect(out).toEqual([
+      { type: 'activity', turn: 'm_6' },
+      { type: 'activity', turn: 'm_6', done: true },
+    ])
+  })
+})
+
+describe('chunkedDraft', () => {
+  const sink = () => {
+    const calls: string[] = []
+    const live: LiveSink = {
+      draft: (d) => calls.push(`draft ${d && typeof d !== 'function' ? `${d.kind}:${d.text}` : 'null'}`),
+      step: (...e) => calls.push(...e.map((x) => `step ${x.kind}:${x.text}`)),
+    }
+    return { calls, live }
+  }
+
+  test('chunks from one read go out as one draft, with the exact text', async () => {
+    const { calls, live } = sink()
+    const c = chunkedDraft(live)
+    for (const t of ['Hel', 'lo, ', 'wor', 'ld', '\n', '']) c.add('text', t)
+    expect(calls).toEqual([])
+    await Promise.resolve()
+    expect(calls).toEqual(['draft text:Hello, world\n'])
+    c.add('text', '!')
+    await Promise.resolve()
+    expect(calls.at(-1)).toBe('draft text:Hello, world\n!')
+  })
+
+  test('a step, a question or the end comes after the text it follows', async () => {
+    const { calls, live } = sink()
+    const c = chunkedDraft(live)
+    c.add('thinking', 'pondering')
+    c.add('text', 'Running it')
+    // The change of kind settled the thinking at once.
+    expect(calls).toEqual(['draft null', 'step thinking:pondering'])
+    c.flush()
+    expect(calls.at(-1)).toBe('draft text:Running it')
+    c.add('text', ' now')
+    c.settle()
+    expect(calls.slice(-2)).toEqual(['draft null', 'step text:Running it now'])
+    c.add('text', 'gone')
+    c.drop()
+    await Promise.resolve()
+    // Neither a settle nor a drop lets a stale draft out afterwards.
+    expect(calls.slice(-2)).toEqual(['step text:Running it now', 'draft null'])
   })
 })
