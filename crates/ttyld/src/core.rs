@@ -581,6 +581,12 @@ impl Core {
             permission_mode: l.rec.permission_mode,
             created_at: l.rec.created_at,
             status_since: l.status_since,
+            busy: l
+                .busy
+                .as_ref()
+                .filter(|b| now_ms() - b.heard_at <= status::BUSY_FRESH_MS)
+                .map(busy_view),
+            last_activity_at: l.last_activity_at,
             queued: Self::queued_of(inner, l),
             commands: l.commands.clone(),
             parent: l.rec.parent.clone(),
@@ -2621,6 +2627,7 @@ impl Core {
                 l.last_activity_at = now;
                 l.nudged_at = None;
             }
+            let shown = l.busy.as_ref().map(busy_view);
             l.busy = tool.map(|tool| {
                 let since = since.unwrap_or(now);
                 let before = l.busy.take().filter(|b| b.since == since && b.tool == tool);
@@ -2638,7 +2645,9 @@ impl Core {
             if working {
                 l.nudged_at = None;
             }
-            self.refresh(&mut inner, mate_id, false);
+            // Clients show the tool, so a change to it goes out.
+            let changed = l.busy.as_ref().map(busy_view) != shown;
+            self.refresh(&mut inner, mate_id, changed);
             return Some(DaemonFrame::Ack {
                 req,
                 ok: true,
@@ -4028,6 +4037,15 @@ fn mark_told(db: &Connection, withdrawn: &[(String, String)], now: i64) -> rusql
         )?;
     }
     Ok(())
+}
+
+/// The tool call a mate runs, as clients see it.
+fn busy_view(b: &status::Busy) -> ttyl_api::api::BusyView {
+    ttyl_api::api::BusyView {
+        tool: b.tool.clone(),
+        since: b.since,
+        active: b.worked_at == Some(b.heard_at),
+    }
 }
 
 /// Marks owner messages answered: the given one and everything before it,

@@ -64,6 +64,16 @@ pub struct MateView {
     pub created_at: i64,
     /// Unix milliseconds of the last status change.
     pub status_since: i64,
+    /// The tool call its session is running, from its worker's beats: the
+    /// first comes a minute into the call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub busy: Option<BusyView>,
+    /// Unix milliseconds of its last sign of life (a frame from its session,
+    /// a delivery, a tool ending) as of this view. A view goes out when
+    /// something on it changes, not on every frame, so its running turn's
+    /// own times may be newer.
+    #[serde(default)]
+    pub last_activity_at: i64,
     /// The owner's messages waiting behind the running turn (or for the
     /// session to connect), oldest first. Each can be sent now, edited or
     /// removed.
@@ -121,6 +131,17 @@ pub struct MateView {
     /// host as a prefix, `{host}:{id}`, which clients treat as opaque.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+}
+
+/// The tool call a mate's session is running ([`MateView::busy`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BusyView {
+    /// What it runs, as the box shows a tool step (`Bash cargo build`).
+    pub tool: String,
+    /// Unix milliseconds: when the call started.
+    pub since: i64,
+    /// The latest beat found its processes using CPU.
+    pub active: bool,
 }
 
 /// A pull request a mate opened or linked (docs/SPEC.md, "Pull requests").
