@@ -78,7 +78,14 @@ fn new(core: &Core) -> MateView {
 #[tokio::test]
 async fn numbers_and_slots_go_past_nine() {
     let f = fixture();
-    let views: Vec<_> = (0..10).map(|_| new(&f.core)).collect();
+    // Nine run at most, and a mate still starting can't settle to make room
+    // for #10: let the first nine finish starting, as a slow machine may not.
+    let mut views: Vec<_> = (0..9).map(|_| new(&f.core)).collect();
+    for v in &views {
+        f.core
+            .wait_started(&v.id, std::time::Duration::from_secs(10));
+    }
+    views.push(new(&f.core));
     let numbers: Vec<u32> = views.iter().map(|v| v.number).collect();
     assert_eq!(numbers, (1..=10).collect::<Vec<_>>());
     let slots: HashSet<u32> = views.iter().map(|v| v.slot).collect();
