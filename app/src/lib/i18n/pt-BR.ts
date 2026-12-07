@@ -1216,6 +1216,7 @@ const ptBR: Record<string, string> = {
   'needs you': 'precisa de você',
   'problem': 'problema',
   'idle': 'parado',
+  'offline': 'offline',
   'Helpers and subagents': 'Ajudantes e subagentes',
   'Helper {name}: {status}. Click to close its panel.': 'Ajudante {name}: {status}. Clique pra fechar o painel dele.',
   'Helper {name}: {status}. Click to open its panel.': 'Ajudante {name}: {status}. Clique pra abrir o painel dele.',

@@ -71,7 +71,7 @@ export function helperDot(s: Status): SubagentStatus | 'ask' {
   return 'completed'
 }
 
-const HELPER_WORD: Record<Status, string> = { running: t('working'), stalled: t('stalled'), ask: t('needs you'), error: t('problem'), waiting: t('idle') }
+const HELPER_WORD: Record<Status, string> = { running: t('working'), stalled: t('stalled'), ask: t('needs you'), error: t('problem'), waiting: t('idle'), unreachable: t('offline') }
 
 export function SubagentStrip({
   agents,

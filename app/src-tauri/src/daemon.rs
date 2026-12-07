@@ -664,7 +664,10 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
                 );
             }
         }
-        StreamEvent::Hello { .. } | StreamEvent::Remote { .. } | StreamEvent::Import { .. } => {}
+        StreamEvent::Hello { .. }
+        | StreamEvent::Remote { .. }
+        | StreamEvent::Hosts { .. }
+        | StreamEvent::Import { .. } => {}
         // A streamed scan's next view: the import sheet reads it.
         StreamEvent::Scan { .. } => {}
         // The call view follows its own room.

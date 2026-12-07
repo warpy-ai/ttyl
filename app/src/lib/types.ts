@@ -1,6 +1,7 @@
 // Mirrors crates/ttyl-api/src/api.rs.
 
-export type Status = 'running' | 'waiting' | 'ask' | 'stalled' | 'error'
+/** `unreachable`: a hub's peer mate whose host is offline (docs/HOSTS.md). */
+export type Status = 'running' | 'waiting' | 'ask' | 'stalled' | 'error' | 'unreachable'
 export type Behavior = 'allow' | 'deny'
 export type Role = 'user' | 'mate' | 'system'
 
@@ -66,6 +67,8 @@ export interface MateView {
   branch?: string
   /** Its current session (`GET /v1/mates/{id}/sessions`). */
   session?: string
+  /** The peer it runs on, on a hub (docs/HOSTS.md); absent for this ttyld's own. */
+  host?: string
   /** A global mate can be invited into any workspace's roster
    * (`POST /v1/workspaces/{n}/roster`) and works there in that workspace's session. */
   global?: boolean

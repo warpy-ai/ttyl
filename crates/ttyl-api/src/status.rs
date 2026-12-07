@@ -12,6 +12,9 @@ pub enum Status {
     Ask,
     Stalled,
     Error,
+    /// Its host is offline (docs/HOSTS.md): the hub can't see it, though
+    /// it may still be working. Only a hub's peer mates have it.
+    Unreachable,
 }
 
 impl Status {
@@ -23,7 +26,7 @@ impl Status {
             Status::Error => 3,
             Status::Stalled => 2,
             Status::Running => 1,
-            Status::Waiting => 0,
+            Status::Waiting | Status::Unreachable => 0,
         }
     }
 
@@ -34,6 +37,7 @@ impl Status {
             Status::Ask => "ask",
             Status::Stalled => "stalled",
             Status::Error => "error",
+            Status::Unreachable => "unreachable",
         }
     }
 }

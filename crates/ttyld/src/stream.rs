@@ -92,6 +92,7 @@ impl Journal {
         ring.seq += 1;
         let frame = StreamFrame {
             seq: Some(ring.seq),
+            host: crate::federation::event_host(&event),
             event,
         };
         let json = serde_json::to_string(&frame).expect("events serialize");

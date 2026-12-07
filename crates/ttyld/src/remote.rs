@@ -306,7 +306,7 @@ pub fn allowed_host(method: &Method, path: &str) -> bool {
     let m = method.as_str();
     matches!(
         (m, segs.as_slice()),
-        ("GET", ["v1", "host"])
+        ("GET" | "PATCH", ["v1", "host"])
             | ("GET", ["v1", "version"])
             // Starting, closing and reopening mates.
             | ("POST", ["v1", "mates"])
@@ -650,6 +650,12 @@ impl Remote {
         self.save(&st);
         self.publish(&st);
         Ok(self.view_of(&st))
+    }
+
+    /// Stands in for a running Tailscale, so tests can open codes.
+    #[cfg(test)]
+    pub(crate) fn set_node(&self, node: SelfNode) {
+        self.lock().node = Some(node);
     }
 
     /// A phone's or a hub's `POST /v1/pair`. The code says which kind of
