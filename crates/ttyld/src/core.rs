@@ -157,6 +157,12 @@ struct Live {
     commands: Vec<String>,
     /// Subagents its turns started, oldest first (core/agents.rs).
     subagents: Vec<ttyl_api::api::SubagentDetail>,
+    /// Commands its agent left running in the background when a turn
+    /// ended, from the worker (core/background.rs).
+    background: Vec<ttyl_api::channel::BackgroundCommand>,
+    /// The ids of the commands the box last said it waits on. Kept across
+    /// a reconnect, so the list the worker sends again adds no line.
+    background_shown: Vec<String>,
     /// Its running turn and the last few finished ones (core/activity.rs).
     turns: Vec<ttyl_api::api::TurnView>,
     /// A turn ended since its artifacts folder was last published
@@ -204,6 +210,8 @@ impl Live {
             waiting: Vec::new(),
             commands: Vec::new(),
             subagents: Vec::new(),
+            background: Vec::new(),
+            background_shown: Vec::new(),
             turns: Vec::new(),
             turn_ended: false,
             draft_whole: 0,
@@ -2525,6 +2533,9 @@ impl Core {
         }
         l.channel = None;
         l.disconnected_since = Some(now_ms());
+        // The worker says again what still runs once it is back
+        // (core/background.rs); a new one has nothing running.
+        l.background.clear();
         // Its worker's tool call went with it; a beat after a reconnect
         // brings it back. Clients show it, so its end goes out.
         let had_busy = l.busy.take().is_some();
@@ -2827,6 +2838,8 @@ impl Core {
                     | ChannelFrame::Commands { .. }
                     | ChannelFrame::RateLimit { .. }
                     | ChannelFrame::NativeId { .. }
+                    | ChannelFrame::Background { .. }
+                    | ChannelFrame::BackgroundDone { .. }
             ) {
                 // The session moved on, so any prompt it raised was answered
                 // in the terminal. (A search note can arrive while the
@@ -2947,6 +2960,23 @@ impl Core {
                 ChannelFrame::NativeId { req, agent, id } => {
                     (req, backlog::note_native_id(&inner.db, &agent, &id))
                 }
+                ChannelFrame::Background {
+                    req,
+                    running,
+                    answered,
+                } => (
+                    req,
+                    self.on_background(&mut inner, mate_id, running, answered),
+                ),
+                ChannelFrame::BackgroundDone {
+                    req,
+                    msg_id,
+                    id,
+                    text,
+                } => (
+                    req,
+                    self.on_background_done(&mut inner, mate_id, msg_id, id, text),
+                ),
                 ChannelFrame::Commands { req, names } => {
                     // Names only: letters, digits and `-_.:`, short, at most 200.
                     let mut names: Vec<String> = names
@@ -3050,7 +3080,7 @@ impl Core {
         let view = {
             let mut inner = self.lock();
             open_live(&inner, id)?;
-            if !self.stop_turn(&mut inner, id, "Stopped")? {
+            if !self.stop_turn(&mut inner, id, "Stopped", false)? {
                 return Err(CoreError::Conflict("it isn't working on anything".into()));
             }
             Self::view(&inner, inner.live.get(id).unwrap())
@@ -3062,10 +3092,19 @@ impl Core {
 
     /// Tells the session to end its turn and settles the books: the turn's
     /// messages count as answered and the mate's own `working` is over.
-    /// `false` when nothing was running.
-    fn stop_turn(&self, inner: &mut Inner, id: &str, note: &str) -> Result<bool> {
+    /// Unless `keep_background`, which only the owner's Stop leaves out, the
+    /// worker stops any command its agent left running in the background
+    /// too. `false` when nothing was running.
+    fn stop_turn(
+        &self,
+        inner: &mut Inner,
+        id: &str,
+        note: &str,
+        keep_background: bool,
+    ) -> Result<bool> {
         let l = inner.live.get(id).unwrap();
-        let working = matches!(l.reported, Some((ChannelState::Working, _)));
+        let working = matches!(l.reported, Some((ChannelState::Working, _)))
+            || (!keep_background && !l.background.is_empty());
         let waiting = l.waiting.clone();
         let current: Vec<String> = {
             let mut stmt = inner.db.prepare(
@@ -3081,7 +3120,7 @@ impl Core {
             return Ok(false);
         }
         let now = now_ms();
-        l.send(DaemonFrame::Stop);
+        l.send(DaemonFrame::Stop { keep_background });
         // The worker denies any prompt the turn had open; clear its cards.
         self.resolve_in_terminal(inner, id);
         for m in &current {
@@ -3107,6 +3146,10 @@ impl Core {
         l.reported_note = None;
         l.reported_emoji = None;
         l.last_activity_at = now;
+        if !keep_background {
+            // Its next `background` frame confirms it.
+            l.background.clear();
+        }
         Self::audit(inner, "stop", Some(id), note);
         self.refresh(inner, id, true);
         Ok(true)
@@ -3175,7 +3218,7 @@ impl Core {
         // `stop_turn` would count the promoted message as the current turn
         // too; keep it unanswered by marking it waiting for the moment.
         inner.live.get_mut(id).unwrap().waiting.push(msg_id.into());
-        let stopped = self.stop_turn(&mut inner, id, "Stopped to take your next message")?;
+        let stopped = self.stop_turn(&mut inner, id, "Stopped to take your next message", true)?;
         inner.live.get_mut(id).unwrap().waiting = waiting_rest;
         if !stopped {
             self.refresh(&mut inner, id, true);
@@ -3213,7 +3256,7 @@ impl Core {
                 })?;
         if waits_in.is_some() && waits_in != current {
             if sessions::mid_turn(&inner, open_live(&inner, id)?) {
-                self.stop_turn(&mut inner, id, "Stopped to take your next message")?;
+                self.stop_turn(&mut inner, id, "Stopped to take your next message", true)?;
             }
             drop(inner);
             self.switch_due(Some(id));
@@ -4696,6 +4739,7 @@ mod appearance;
 mod artifact_edits;
 mod artifacts;
 mod attention;
+mod background;
 pub mod backlog;
 mod browse;
 mod call;

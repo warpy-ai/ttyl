@@ -505,7 +505,7 @@ async fn a_pass_with_no_change_ends_empty_and_one_stuck_ends_after_a_day() {
     assert_eq!(view.unwrap(), "proposed");
     let mut stopped = false;
     while let Ok(frame) = rx.try_recv() {
-        stopped |= matches!(frame, DaemonFrame::Stop);
+        stopped |= matches!(frame, DaemonFrame::Stop { .. });
     }
     assert!(stopped, "its turn stops");
 }

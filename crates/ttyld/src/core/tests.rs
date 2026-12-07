@@ -4412,7 +4412,7 @@ async fn queue_stop_and_send_now() {
     // Send now stops `a` and leaves `b` to run next, unanswered.
     f.core.send_now(&m.id, &b).unwrap();
     assert!(matches!(rx.try_recv(), Ok(DaemonFrame::SendNow { msg_id }) if msg_id == b));
-    assert!(matches!(rx.try_recv(), Ok(DaemonFrame::Stop)));
+    assert!(matches!(rx.try_recv(), Ok(DaemonFrame::Stop { .. })));
     let v = f.core.get(&m.id).unwrap();
     assert!(v.queued.is_empty());
     assert_eq!(v.status, Status::Running);
@@ -4429,7 +4429,7 @@ async fn queue_stop_and_send_now() {
     );
     let v = f.core.stop(&m.id).unwrap();
     assert_eq!(v.status, Status::Waiting);
-    assert!(matches!(rx.try_recv(), Ok(DaemonFrame::Stop)));
+    assert!(matches!(rx.try_recv(), Ok(DaemonFrame::Stop { .. })));
     let log = f.core.messages(&m.id, None, 50).unwrap();
     assert!(log
         .iter()
@@ -8186,7 +8186,7 @@ async fn a_wrap_up_with_no_answer_ends_after_45_seconds_with_the_last_reply() {
     // Its turn was stopped, and the card went with it.
     let mut stopped = false;
     while let Ok(frame) = rx.try_recv() {
-        stopped |= matches!(frame, DaemonFrame::Stop);
+        stopped |= matches!(frame, DaemonFrame::Stop { .. });
     }
     assert!(stopped);
     assert!(f.core.approvals().unwrap().is_empty());
@@ -8530,6 +8530,7 @@ fn artifact_folder_lives_under_data_dir_not_workspace() {
     );
 }
 
+mod background;
 mod backlog;
 mod call;
 mod consolidate;

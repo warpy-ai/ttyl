@@ -257,6 +257,29 @@ pub enum ChannelFrame {
         #[serde(default)]
         working: bool,
     },
+    /// The background commands the mate's agent left running when a turn
+    /// ended, as a whole list that replaces the last one, and the
+    /// [`ChannelFrame::BackgroundDone`] events its turns have since taken
+    /// up. Sent at the end of a turn, and again after a reconnect while any
+    /// runs. Never resolves an approval.
+    Background {
+        req: u64,
+        #[serde(default)]
+        running: Vec<BackgroundCommand>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        answered: Vec<String>,
+    },
+    /// One of those commands ended. `text` (how it ended and the tail of
+    /// its output) goes in the box as a system event under `msg_id`, which
+    /// the worker made, so sending it again changes nothing. The worker
+    /// already holds the event and starts the turn that takes it up.
+    BackgroundDone {
+        req: u64,
+        msg_id: String,
+        /// The command's id in [`ChannelFrame::Background`].
+        id: String,
+        text: String,
+    },
     /// Start a helper: a mate of its own that takes part of this mate's
     /// work. Answered with [`DaemonFrame::Answer`].
     StartHelper {
@@ -337,10 +360,16 @@ pub enum DaemonFrame {
         effort: Option<String>,
         permission_mode: crate::api::PermissionMode,
     },
-    /// The owner stopped the mate: end the running turn now. Messages
-    /// queued behind it still run, in order. Engines that can't stop a
-    /// turn ignore it.
-    Stop,
+    /// End the running turn now. Messages queued behind it still run, in
+    /// order. Engines that can't stop a turn ignore it.
+    Stop {
+        /// Leave the commands the agent left running in the background
+        /// running, and their endings still start a turn: the owner sent a
+        /// message now, or a wrap-up ran out of time. Without it (the
+        /// owner's Stop) the worker stops them.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        keep_background: bool,
+    },
     /// Drop a message that is still waiting behind the running turn. The
     /// worker confirms with a [`ChannelFrame::Queue`] that lists it in
     /// `dropped`.
@@ -591,6 +620,18 @@ pub struct ArtifactAck {
     pub title: String,
 }
 
+/// A command the mate's agent runs in the background, which outlived the
+/// turn that started it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackgroundCommand {
+    /// The agent's own id for it: Claude Code's task id, Codex's item id.
+    pub id: String,
+    /// The command line, as the agent ran it.
+    pub command: String,
+    /// When it started (Unix ms).
+    pub started_at: i64,
+}
+
 /// Channel event meta. Claude Code only accepts string values and keys made
 /// of letters, digits and underscores.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -828,9 +869,26 @@ mod tests {
             json!({"type": "permission_verdict", "request_id": "abcde", "behavior": "deny"})
         );
         assert_eq!(
-            serde_json::to_value(DaemonFrame::Stop).unwrap(),
+            serde_json::to_value(DaemonFrame::Stop {
+                keep_background: false
+            })
+            .unwrap(),
             json!({"type": "stop"})
         );
+        assert_eq!(
+            serde_json::to_value(DaemonFrame::Stop {
+                keep_background: true
+            })
+            .unwrap(),
+            json!({"type": "stop", "keep_background": true})
+        );
+        // An older ttyld's stop stops them.
+        assert!(matches!(
+            serde_json::from_value(json!({"type": "stop"})).unwrap(),
+            DaemonFrame::Stop {
+                keep_background: false
+            }
+        ));
         assert_eq!(
             serde_json::to_value(DaemonFrame::SendNow {
                 msg_id: "m2".into()
@@ -1002,6 +1060,53 @@ mod tests {
                 req: 4,
                 agent: "codex".into(),
                 id: "th_1".into()
+            }
+        );
+    }
+
+    #[test]
+    fn background_frames_match_wire_format() {
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "background", "req": 5,
+            "running": [{"id": "b1", "command": "npm test", "started_at": 1000}]
+        }))
+        .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::Background {
+                req: 5,
+                running: vec![BackgroundCommand {
+                    id: "b1".into(),
+                    command: "npm test".into(),
+                    started_at: 1000
+                }],
+                answered: vec![]
+            }
+        );
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "background", "req": 6, "running": [], "answered": ["bg_1"]
+        }))
+        .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::Background {
+                req: 6,
+                running: vec![],
+                answered: vec!["bg_1".into()]
+            }
+        );
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "background_done", "req": 7, "msg_id": "bg_1", "id": "b1",
+            "text": "Background command `npm test` exited with code 0."
+        }))
+        .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::BackgroundDone {
+                req: 7,
+                msg_id: "bg_1".into(),
+                id: "b1".into(),
+                text: "Background command `npm test` exited with code 0.".into()
             }
         );
     }

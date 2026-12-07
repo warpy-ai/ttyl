@@ -909,7 +909,7 @@ impl Core {
             }
             Effect::Withdraw => {
                 if open {
-                    self.stop_turn(inner, &mate, "Stopped: you took your message back")?;
+                    self.stop_turn(inner, &mate, "Stopped: you took your message back", true)?;
                 }
                 inner.db.execute(
                     "UPDATE messages SET withdrawn_at = ?2 WHERE id = ?1",

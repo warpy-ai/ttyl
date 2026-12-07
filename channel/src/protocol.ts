@@ -169,8 +169,12 @@ export type DaemonFrame =
   | { type: 'permission_verdict'; request_id: string; behavior: Behavior }
   /** The mate's effort level and permission mode: on welcome and on change. */
   | { type: 'settings'; effort?: string | null; permission_mode: PermissionMode }
-  /** The owner stopped the mate: end the running turn. */
-  | { type: 'stop' }
+  /**
+   * End the running turn. With `keep_background` (a send now, a wrap-up out
+   * of time) the commands the agent left running keep running and their
+   * endings still start a turn; without it (the owner's stop) they stop.
+   */
+  | { type: 'stop'; keep_background?: boolean }
   /** Drop a message still waiting behind the running turn. */
   | { type: 'unqueue'; msg_id: string }
   /** Move a waiting message to the front and stop the running turn. */
@@ -268,6 +272,19 @@ export type Request =
    */
   | { type: 'busy'; tool: string | null; since: number | null; working: boolean }
   /**
+   * The background commands the agent left running when a turn ended, as a
+   * whole list that replaces the last one (src/background.ts), and the
+   * `background_done` events turns have since taken up. Sent at the end of
+   * a turn, and again after a reconnect while any runs.
+   */
+  | { type: 'background'; running: BackgroundCommand[]; answered?: string[] }
+  /**
+   * One of those commands ended: `text` goes in the box as a system event
+   * under `msg_id`, which the worker made, so sending it again changes
+   * nothing. The worker holds the event itself and starts its turn.
+   */
+  | { type: 'background_done'; msg_id: string; id: string; text: string }
+  /**
    * One of Claude Code's subagents: sent when it starts and on each change,
    * with only the fields that changed. `entries` add to its transcript.
    */
@@ -298,6 +315,16 @@ export type Request =
     }
 
 export type SubagentStatus = 'running' | 'completed' | 'failed' | 'stopped'
+
+/** A command the agent runs in the background, which outlived the turn that started it. */
+export interface BackgroundCommand {
+  /** The agent's own id for it: Claude Code's task id, Codex's item id. */
+  id: string
+  /** The command line, as the agent ran it. */
+  command: string
+  /** When it started (Unix ms). */
+  started_at: number
+}
 
 /** One line of a subagent's transcript. */
 export interface SubagentEntry {
