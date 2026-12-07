@@ -261,9 +261,15 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
    * Ends the running turn. Unless `keepBackground` (send now, a wrap-up out
    * of time), the worker also stops waiting on what the agent left running,
    * as the agent gives no way to stop it, and its end starts no turn.
+   * Endings waiting in line go too, answered.
    */
   function stop(keepBackground: boolean) {
-    if (!keepBackground) bg.drop()
+    if (!keepBackground) {
+      const endings = inbox.filter((t) => bg.mine(t.msgId)).map((t) => t.msgId)
+      for (const id of endings) inbox.splice(inbox.findIndex((t) => t.msgId === id), 1)
+      bg.drop(endings)
+      reportQueue()
+    }
     const turn = current
     if (!turn || turn.stopped) return
     turn.stopped = true
