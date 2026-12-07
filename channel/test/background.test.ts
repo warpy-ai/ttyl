@@ -293,6 +293,17 @@ describe('the Claude worker', () => {
     expect(t.hub.of('background').at(-1)).toEqual({ type: 'background', running: [], answered: [done.msg_id] })
   })
 
+  test('a turn Claude Code starts itself before the ending comes answers under the ending', async () => {
+    const t = setup()
+    await t.leaveRunning()
+    t.hub.requests = []
+    await t.emit(init, notification('b1', t.output), requesting, result('The tests pass.'))
+    const [done] = t.hub.of('background_done')
+    expect(t.hub.of('activity').map((a) => a.turn)).toContain(done.msg_id)
+    expect(t.hub.of('reply')).toEqual([{ type: 'reply', text: 'The tests pass.', msg_id: done.msg_id }])
+    expect(t.hub.of('background').at(-1)).toEqual({ type: 'background', running: [], answered: [done.msg_id] })
+  })
+
   test('an ending the model sees on its next request is answered with that turn', async () => {
     const t = setup()
     await t.leaveRunning()
