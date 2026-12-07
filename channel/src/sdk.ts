@@ -869,6 +869,8 @@ export function createWorker(o: WorkerOptions): Worker {
       }
     }
     bg.report(turn?.events ?? [])
+    // A Bash call that started no task by now never will (denied, say).
+    bashCalls.clear()
     // An ending that came during its last request gets a turn of its own.
     if (unheard.size) holdForWake()
     done?.()
