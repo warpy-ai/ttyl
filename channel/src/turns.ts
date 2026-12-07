@@ -257,10 +257,13 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
     }
   }
 
-  function stop() {
-    // The agent gives no way to stop what it left running: the worker
-    // stops waiting on it, and its end starts no turn.
-    bg.drop()
+  /**
+   * Ends the running turn. Unless `keepBackground` (send now, a wrap-up out
+   * of time), the worker also stops waiting on what the agent left running,
+   * as the agent gives no way to stop it, and its end starts no turn.
+   */
+  function stop(keepBackground: boolean) {
+    if (!keepBackground) bg.drop()
     const turn = current
     if (!turn || turn.stopped) return
     turn.stopped = true
@@ -308,7 +311,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
         bg.resend()
         return
       }
-      if (frame.type === 'stop') return stop()
+      if (frame.type === 'stop') return stop(!!frame.keep_background)
       // Other agents have no Claude Code subagents to stop.
       if (frame.type === 'stop_subagent') return
       const i = inbox.findIndex((t) => t.msgId === frame.msg_id)
@@ -345,7 +348,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
       // send_now: to the front, then end the running turn.
       if (i > 0) inbox.unshift(...inbox.splice(i, 1))
       reportQueue()
-      stop()
+      stop(true)
     },
     verdict(id, behavior) {
       const resolve = approvals.get(id)

@@ -791,9 +791,13 @@ export function createWorker(o: WorkerOptions): Worker {
     bg.drop()
   }
 
-  /** Ends the running turn early, and any command left running; it finishes without a reply. */
-  function stop() {
-    stopShells()
+  /**
+   * Ends the running turn early; it finishes without a reply. Unless
+   * `keepBackground` (send now, a wrap-up out of time), what the session
+   * left running in the background stops too.
+   */
+  function stop(keepBackground: boolean) {
+    if (!keepBackground) stopShells()
     const turn = current
     if (!turn || turn.stopped) return
     turn.stopped = true
@@ -1150,7 +1154,7 @@ export function createWorker(o: WorkerOptions): Worker {
         bg.resend()
         return applySettings(frame.effort ?? null, frame.permission_mode)
       }
-      if (frame.type === 'stop') return stop()
+      if (frame.type === 'stop') return stop(!!frame.keep_background)
       if (frame.type === 'stop_subagent') {
         const q = activeQuery
         if (q && typeof q.stopTask === 'function') {
@@ -1181,7 +1185,7 @@ export function createWorker(o: WorkerOptions): Worker {
       // send_now: to the front, then end the running turn.
       if (i > 0) inbox.unshift(...inbox.splice(i, 1))
       reportQueue()
-      stop()
+      stop(true)
     },
     verdict(id, behavior) {
       const resolve = approvals.get(id)
