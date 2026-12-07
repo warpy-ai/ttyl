@@ -16,8 +16,9 @@
 //! - A mate started on a peer runs in the peer's own copy of the hub's
 //!   workspace (core/placed.rs). The hub remembers which of the peer's
 //!   workspace numbers stands for which of its own, and swaps every
-//!   `workspace` number on the way through. `?host={id}` sends any other
-//!   request to that peer (an image preview, a workspace's browser).
+//!   `workspace` number on the way through. `?host={id}` forwards only
+//!   explicitly allowlisted host-targeted routes (image previews and
+//!   read-only workspace views).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -1282,6 +1283,12 @@ pub async fn proxy(State(core): State<Arc<Core>>, mut req: Request, next: Next) 
         .find_map(|kv| kv.strip_prefix("host="))
         .map(str::to_owned);
     if let Some(h) = named.filter(|h| h != LOCAL_HOST) {
+        if !allows_host_query(req.method(), req.uri().path()) {
+            return error(
+                StatusCode::BAD_REQUEST,
+                format!("{} {} doesn't take ?host=", req.method(), req.uri().path()),
+            );
+        }
         if !hosts.ids().contains(&h) {
             return error(StatusCode::NOT_FOUND, format!("no host {h}"));
         }
@@ -1301,6 +1308,22 @@ pub async fn proxy(State(core): State<Arc<Core>>, mut req: Request, next: Next) 
     match host {
         Some(h) => Arc::clone(hosts).forward(h, req).await,
         None => next.run(req).await,
+    }
+}
+
+/// Routes that accept `?host={id}` to target a peer directly. Everything
+/// else routes by a prefixed id in the path or stays on the hub, so a
+/// phone or peer can never bounce `/v1/pair`, `/v1/mates`, or
+/// `/v1/workspaces/place` through the hub's host token.
+fn allows_host_query(method: &Method, path: &str) -> bool {
+    let segs: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    match (method.as_str(), segs.as_slice()) {
+        ("POST", ["v1", "previews"]) => true,
+        ("GET", ["v1", "workspaces", n])
+        | ("GET", ["v1", "workspaces", n, "browser" | "routes" | "memory" | "team"]) => {
+            n.parse::<u32>().is_ok()
+        }
+        _ => false,
     }
 }
 
@@ -1528,6 +1551,7 @@ fn opaque(segs: &[&str]) -> bool {
 /// `vscode://vscode-remote/ssh-remote+<address><path>`: opens a folder on
 /// another machine in VS Code (or Cursor) over SSH.
 pub fn remote_link(address: &str, path: &str) -> String {
+    let path = path.strip_prefix(r"\\?\").unwrap_or(path);
     let path = if path.starts_with('/') {
         path.to_owned()
     } else {

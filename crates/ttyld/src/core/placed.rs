@@ -9,37 +9,52 @@
 //! elsewhere: such a workspace runs only on its own host.
 
 use super::*;
-use ttyl_api::api::{PlaceWorkspace, PlacedWorkspace, PutWorkspace, LOCAL_HOST};
+use ttyl_api::api::{FoundRepo, PlaceWorkspace, PlacedWorkspace, PutWorkspace, LOCAL_HOST};
 use workspaces::Settings;
 
 /// The longest `PlaceWorkspace.key`.
 const MAX_KEY: usize = 128;
 
-/// One placement at a time, so two mates starting at once in the same
-/// hub workspace share one workspace on the peer, and one clone.
-static PLACING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Why a workspace can't be placed on another host.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum NotPortable {
+    /// A plain folder or checkout with no remote off this disk.
+    NotRemote(String),
+    /// More repositories than a placed workspace can hold (`workspaces::MAX_DIRS`).
+    TooMany(usize),
+}
 
 /// The `origin` URL of every repository in a workspace, in order, one per
-/// repository, when another host can find them all. `Err` names what keeps
-/// it on this host: a plain folder, or a checkout with no remote off this
-/// disk.
-pub(crate) fn portable(s: &Settings) -> std::result::Result<Vec<String>, String> {
+/// repository, when another host can find them all.
+pub(crate) fn portable(s: &Settings) -> std::result::Result<Vec<String>, NotPortable> {
     let (found, folders) = s.resolved();
+    portable_resolved(&s.dirs, &found, &folders)
+}
+
+/// [`portable`] using an already-resolved workspace scan.
+pub(crate) fn portable_resolved(
+    dirs: &[PathBuf],
+    found: &[FoundRepo],
+    folders: &[PathBuf],
+) -> std::result::Result<Vec<String>, NotPortable> {
     if let Some(f) = folders.first() {
-        return Err(f.display().to_string());
+        return Err(NotPortable::NotRemote(f.display().to_string()));
     }
-    if let Some(d) = s.dirs.iter().find(|d| !d.join(".git").is_dir()) {
-        return Err(d.display().to_string());
+    if let Some(d) = dirs.iter().find(|d| !d.join(".git").is_dir()) {
+        return Err(NotPortable::NotRemote(d.display().to_string()));
     }
     let mut out: Vec<(String, String)> = Vec::new();
-    for r in &found {
+    for r in found {
         let url = sources::origin_url(Path::new(&r.path));
         let Some((url, key)) = url.and_then(|u| sources::repo_key(&u).map(|k| (u, k))) else {
-            return Err(r.path.clone());
+            return Err(NotPortable::NotRemote(r.path.clone()));
         };
         if !out.iter().any(|(_, k)| *k == key) {
-            out.push((url, key));
+            out.push((sources::strip_credentials(&url), key));
         }
+    }
+    if out.len() > workspaces::MAX_DIRS {
+        return Err(NotPortable::TooMany(out.len()));
     }
     Ok(out.into_iter().map(|(u, _)| u).collect())
 }
@@ -47,11 +62,16 @@ pub(crate) fn portable(s: &Settings) -> std::result::Result<Vec<String>, String>
 impl Core {
     /// `WorkspaceView.hosts`: here, and every peer when the workspace's
     /// repositories can be found there.
-    pub(crate) fn hosts_for(&self, s: &Settings) -> Vec<String> {
+    pub(crate) fn hosts_for(
+        &self,
+        dirs: &[PathBuf],
+        found: &[FoundRepo],
+        folders: &[PathBuf],
+    ) -> Vec<String> {
         let mut out = vec![LOCAL_HOST.to_owned()];
         if let Some(h) = self.hosts() {
             let peers = h.ids();
-            if !peers.is_empty() && portable(s).is_ok() {
+            if !peers.is_empty() && portable_resolved(dirs, found, folders).is_ok() {
                 out.extend(peers);
             }
         }
@@ -63,11 +83,16 @@ impl Core {
     pub fn placement(&self, me: &str, n: u32) -> Result<PlaceWorkspace> {
         workspaces::check_n(n)?;
         let s = workspaces::load(&self.lock().db, n);
-        let repos = portable(&s).map_err(|what| {
-            CoreError::Conflict(format!(
+        let repos = portable(&s).map_err(|why| match why {
+            NotPortable::NotRemote(what) => CoreError::Conflict(format!(
                 "{what} isn't a git checkout with a remote, so workspace {n} runs only on this \
                  machine"
-            ))
+            )),
+            NotPortable::TooMany(count) => CoreError::Conflict(format!(
+                "workspace {n} has {count} repositories (at most {} can be placed on another \
+                 host), so it runs only on this machine",
+                workspaces::MAX_DIRS
+            )),
         })?;
         Ok(PlaceWorkspace {
             key: format!("{me}:{n}"),
@@ -96,14 +121,15 @@ impl Core {
         }
         let mut wanted: Vec<(String, String)> = Vec::new();
         for url in &req.repos {
-            let k = sources::repo_key(url).ok_or_else(|| {
+            let safe = sources::strip_credentials(url);
+            let k = sources::repo_key(&safe).ok_or_else(|| {
                 CoreError::BadRequest(format!(
-                    "{url} is on the hub's disk; no other host can reach it"
+                    "{safe} is on the hub's disk; no other host can reach it"
                 ))
             })?;
-            wanted.push((url.clone(), k));
+            wanted.push((safe, k));
         }
-        let _one = PLACING.lock().await;
+        let _one = self.placing.lock().await;
         let known = {
             let me = Arc::clone(self);
             tokio::task::spawn_blocking(move || me.known_checkouts())
@@ -192,7 +218,7 @@ impl Core {
         }
         let mut out: Vec<(PathBuf, String)> = Vec::new();
         for p in paths {
-            if out.iter().any(|(q, _)| *q == p) || !p.join(".git").exists() {
+            if out.iter().any(|(q, _)| *q == p) || !p.join(".git").is_dir() {
                 continue;
             }
             if let Some(k) = sources::origin_url(&p).and_then(|u| sources::repo_key(&u)) {
