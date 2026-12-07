@@ -364,6 +364,20 @@ describe('the Claude worker', () => {
     expect(t.hub.of('background_done')).toEqual([])
   })
 
+  test('an ending no turn took up yet is answered by the owner’s stop, and again when sent back', async () => {
+    const t = setup()
+    await t.leaveRunning()
+    await t.emit(notification('b1', t.output))
+    const [done] = t.hub.of('background_done')
+    t.hub.requests = []
+    // The stop crosses the ending on its way to ttyld, so ttyld can't count it answered itself.
+    t.worker.control({ type: 'stop' })
+    expect(t.hub.of('background')).toEqual([{ type: 'background', running: [], answered: [done.msg_id] }])
+    t.hub.requests = []
+    t.worker.deliver(done.text, { mate_id: 'c_1', msg_id: done.msg_id, kind: 'system', sender: 'ttyld' })
+    expect(t.hub.of('background')).toEqual([{ type: 'background', running: [], answered: [done.msg_id] }])
+  })
+
   test('send now and a stop that keeps them leave what the turn left running, and its end still starts a turn', async () => {
     const t = setup()
     await t.leaveRunning()
