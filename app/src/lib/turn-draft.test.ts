@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { mergeTurn } from './store.ts'
+import { draftGap, mergeTurn } from './store.ts'
 import type { StreamEvent, TurnView } from './types.ts'
 
 type TurnEvent = Extract<StreamEvent, { type: 'turn' }>
@@ -39,5 +39,48 @@ describe("the turn's plan", () => {
     list = mergeTurn(list, ev({ plan }))
     list = mergeTurn(list, ev({ draft: { kind: 'text', text: 'Done', rev: 1 }, ended_at: 9 }))
     expect(list[0]?.plan).toEqual(plan)
+  })
+})
+
+describe('draft recovery', () => {
+  test('a repeated append is not applied twice', () => {
+    let list = mergeTurn([], ev({ draft: { kind: 'text', text: 'Hel', rev: 1 } }))
+    list = mergeTurn(list, ev({ draft_append: { rev: 2, text: 'lo' } }))
+    expect(draftGap(list, ev({ draft_append: { rev: 2, text: 'lo' } }))).toBe(false)
+    list = mergeTurn(list, ev({ draft_append: { rev: 2, text: 'lo' } }))
+    expect(draftOf(list)?.text).toBe('Hello')
+  })
+
+  test('a skipped rev is a gap; the next one in order is not', () => {
+    const list = mergeTurn([], ev({ draft: { kind: 'text', text: 'Hel', rev: 1 } }))
+    expect(draftGap(list, ev({ draft_append: { rev: 2, text: 'lo' } }))).toBe(false)
+    expect(draftGap(list, ev({ draft_append: { rev: 3, text: '!' } }))).toBe(true)
+  })
+
+  test('an append with no draft to extend is a gap, unless the turn ended', () => {
+    expect(draftGap([], ev({ draft_append: { rev: 2, text: 'lo' } }))).toBe(true)
+    const ended = mergeTurn([], ev({ ended_at: 5 }))
+    expect(draftGap(ended, ev({ draft_append: { rev: 2, text: 'lo' } }))).toBe(false)
+  })
+
+  test('a whole draft is never a gap', () => {
+    expect(draftGap([], ev({ draft: { kind: 'text', text: 'x', rev: 7 } }))).toBe(false)
+  })
+
+  test('a replayed older whole draft does not roll back a newer one', () => {
+    let list = mergeTurn([], ev({ draft: { kind: 'text', text: 'Hello there', rev: 5 } }))
+    list = mergeTurn(list, ev({ draft: { kind: 'text', text: 'Hello', rev: 3 } }))
+    expect(draftOf(list)).toEqual({ kind: 'text', text: 'Hello there', rev: 5 })
+    list = mergeTurn(list, ev({ draft_append: { rev: 6, text: '!' } }))
+    expect(draftOf(list)?.text).toBe('Hello there!')
+  })
+
+  test('after a gap, the read turns with later appends folded in carry on', () => {
+    // What useTurns does on a gap: read the turns again, then fold what
+    // came while reading.
+    const read = mergeTurn([], ev({ draft: { kind: 'text', text: 'Hello the', rev: 4 } }))
+    const held = [ev({ draft_append: { rev: 4, text: 're' } }), ev({ draft_append: { rev: 5, text: 're' } })]
+    const list = held.reduce(mergeTurn, read)
+    expect(draftOf(list)).toEqual({ kind: 'text', text: 'Hello there', rev: 5 })
   })
 })

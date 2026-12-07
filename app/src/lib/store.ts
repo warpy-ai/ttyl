@@ -7,6 +7,7 @@ import { mergeArtifact } from './artifacts.ts'
 import { mergeComment } from './docEdit.ts'
 import { mergeMessage, rateIn } from './sessions.ts'
 import { rosters } from './roster.ts'
+import { syncList } from './sync.ts'
 import { t } from './i18n/index.ts'
 
 export interface DaemonState {
@@ -146,30 +147,32 @@ export function useMessages(bridge: Shell, mateId: string): MessageView[] {
       setMessages([])
       return
     }
-    let live = true
-    bridge
-      .api<MessageView[]>('GET', `/v1/mates/${mateId}/messages?limit=200`)
-      .then((ms) => live && setMessages(ms))
-      .catch(() => {})
-    const off = bridge.onEvent((ev) => {
-      if (ev.type === 'message') {
-        // A search message comes again when its results land, one you sent
-        // while the mate wrapped up comes again in its next session, and a
-        // reassigned session's come again with their new mate.
-        setMessages((ms) => mergeMessage(ms, ev.message, mateId))
-      } else if (ev.type === 'message_deleted' && ev.mate_id === mateId) {
-        // A queued message you took back before the mate started on it.
-        setMessages((ms) => ms.filter((m) => m.id !== ev.id))
-      } else if (ev.type === 'message_rated' && ev.mate_id === mateId) {
-        setMessages((ms) => rateIn(ms, ev.id, ev.rating))
-      }
+    setMessages([])
+    const sync = syncList(bridge, {
+      load: () => bridge.api<MessageView[]>('GET', `/v1/mates/${mateId}/messages?limit=200`),
+      pick: (ev) => (ev.type === 'message' || ev.type === 'message_deleted' || ev.type === 'message_rated' ? ev : undefined),
+      fold: (ms, ev) => foldMessage(ms, ev, mateId),
+      set: setMessages,
     })
-    return () => {
-      live = false
-      off()
-    }
+    return sync.stop
   }, [bridge, mateId])
   return messages
+}
+
+type MessageEvent = Extract<StreamEvent, { type: 'message' | 'message_deleted' | 'message_rated' }>
+
+/** Folds one message event into mate `mateId`'s conversation; by id, so one seen twice changes nothing. */
+export function foldMessage(ms: MessageView[], ev: MessageEvent, mateId: string): MessageView[] {
+  if (ev.type === 'message') {
+    // A search message comes again when its results land, one you sent
+    // while the mate wrapped up comes again in its next session, and a
+    // reassigned session's come again with their new mate.
+    return mergeMessage(ms, ev.message, mateId)
+  }
+  if (ev.mate_id !== mateId) return ms
+  // A queued message you took back before the mate started on it.
+  if (ev.type === 'message_deleted') return ms.some((m) => m.id === ev.id) ? ms.filter((m) => m.id !== ev.id) : ms
+  return rateIn(ms, ev.id, ev.rating)
 }
 
 /** A mate's subagents with their transcripts, oldest first, kept current. */
@@ -180,27 +183,14 @@ export function useSubagents(bridge: Shell, mateId: string): SubagentDetail[] {
       setAgents([])
       return
     }
-    let live = true
-    // Events that land before the list does are merged into it.
-    const early: Extract<StreamEvent, { type: 'subagent' }>[] = []
-    let loaded = false
-    const off = bridge.onEvent((ev) => {
-      if (ev.type !== 'subagent' || ev.mate_id !== mateId) return
-      if (!loaded) return void early.push(ev)
-      setAgents((as) => mergeSubagent(as, ev))
+    setAgents([])
+    const sync = syncList(bridge, {
+      load: () => bridge.api<SubagentDetail[]>('GET', `/v1/mates/${mateId}/subagents`),
+      pick: (ev) => (ev.type === 'subagent' && ev.mate_id === mateId ? ev : undefined),
+      fold: mergeSubagent,
+      set: setAgents,
     })
-    bridge
-      .api<SubagentDetail[]>('GET', `/v1/mates/${mateId}/subagents`)
-      .catch(() => [] as SubagentDetail[])
-      .then((list) => {
-        if (!live) return
-        loaded = true
-        setAgents(early.reduce(mergeSubagent, list))
-      })
-    return () => {
-      live = false
-      off()
-    }
+    return sync.stop
   }, [bridge, mateId])
   return agents
 }
@@ -273,33 +263,44 @@ export function useTurns(bridge: Shell, mateId: string): TurnView[] {
       setTurns([])
       return
     }
-    let live = true
-    const early: Extract<StreamEvent, { type: 'turn' }>[] = []
-    let loaded = false
-    const off = bridge.onEvent((ev) => {
-      if (ev.type !== 'turn' || ev.mate_id !== mateId) return
-      if (!loaded) return void early.push(ev)
-      setTurns((ts) => mergeTurn(ts, ev))
+    setTurns([])
+    const sync = syncList(bridge, {
+      load: () => bridge.api<TurnView[]>('GET', `/v1/mates/${mateId}/turns`),
+      pick: (ev) => (ev.type === 'turn' && ev.mate_id === mateId ? ev : undefined),
+      fold: (ts, ev) => {
+        // A missed append would hold the draft until ttyld next sends it
+        // whole; read the turns again instead.
+        if (draftGap(ts, ev)) queueMicrotask(sync.resync)
+        return mergeTurn(ts, ev)
+      },
+      set: setTurns,
     })
-    bridge
-      .api<TurnView[]>('GET', `/v1/mates/${mateId}/turns`)
-      .catch(() => [] as TurnView[])
-      .then((list) => {
-        if (!live) return
-        loaded = true
-        setTurns(early.reduce(mergeTurn, list))
-      })
-    return () => {
-      live = false
-      off()
-    }
+    return sync.stop
   }, [bridge, mateId])
   return turns
 }
 
-/** The draft with `ap` added, when `ap` follows it; else unchanged until the next whole draft. */
+/** The draft with `ap` added, when `ap` follows it; else unchanged (a repeat, or after a gap until the draft comes whole). */
 function extend(d: TurnDraft | null | undefined, ap: { rev: number; text: string }): TurnDraft | null | undefined {
   return d && d.rev === ap.rev - 1 ? { ...d, text: d.text + ap.text, rev: ap.rev } : d
+}
+
+/** A whole draft older than the one shown (a replayed event after a fresh read) doesn't replace it. */
+function replace(d: TurnDraft | null | undefined, next: TurnDraft | null): TurnDraft | null | undefined {
+  return d?.rev != null && next?.rev != null && next.rev < d.rev ? d : next
+}
+
+/**
+ * Whether `ev` appends to a draft this list can't extend: it missed an
+ * append, or the draft itself. A repeat of one already applied isn't a gap.
+ */
+export function draftGap(list: TurnView[], ev: Extract<StreamEvent, { type: 'turn' }>): boolean {
+  const ap = ev.draft_append
+  if (!ap || ev.draft !== undefined || ev.ended_at) return false
+  const t = list.find((x) => x.turn === ev.turn)
+  if (t?.ended_at) return false
+  if (!t?.draft) return true
+  return t.draft.rev != null && ap.rev > t.draft.rev + 1
 }
 
 /** Folds one `turn` event in: new steps added, earlier ones updated by id, the draft replaced or extended and the plan replaced when sent. */
@@ -321,7 +322,7 @@ export function mergeTurn(list: TurnView[], ev: Extract<StreamEvent, { type: 'tu
   const next: TurnView = {
     ...prev,
     entries,
-    draft: ev.draft !== undefined ? ev.draft : ev.draft_append ? extend(prev.draft, ev.draft_append) : prev.draft,
+    draft: ev.draft !== undefined ? replace(prev.draft, ev.draft) : ev.draft_append ? extend(prev.draft, ev.draft_append) : prev.draft,
     plan: ev.plan ?? prev.plan,
     ended_at: ev.ended_at ?? prev.ended_at ?? null,
   }
