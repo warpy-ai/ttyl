@@ -2,8 +2,8 @@ import SwiftUI
 import TtylKit
 
 /// One mate's conversation, with its helpers as tabs under the header. While
-/// it works, its steps stream in as quiet mono lines; when the turn ends they
-/// fold into one line you can open again.
+/// it works, each run of its steps is one quiet row that opens them in a
+/// sheet; when the turn ends they fold into one line you can open again.
 struct MateScreen: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -12,6 +12,8 @@ struct MateScreen: View {
     @State private var tab: String?
     @State private var denying: Approval?
     @State private var showSessions = false
+    /// The run of steps open in a sheet, as it was when tapped.
+    @State private var steps: StepGroup?
     /// The end of the conversation is well below the screen. Set only when
     /// that flips, so scrolling doesn't redraw the screen every frame.
     @State private var scrolledUp = false
@@ -45,6 +47,7 @@ struct MateScreen: View {
             }
             .sheet(item: $denying) { a in AskSheet(approval: a).presentationDetents([.medium, .large]) }
             .sheet(isPresented: $showSessions) { SessionsSheet(mateId: mateId).presentationDetents([.medium, .large]) }
+            .sheet(item: $steps) { tapped in stepsSheet(tapped) }
             .background {
                 // The artifact viewer hangs here, not on its card, which can scroll out of the list.
                 Color.clear.sheet(item: $model.artifactOpen) { o in ArtifactSheet(ref: o.ref, latest: o.latest) }
@@ -194,11 +197,11 @@ struct MateScreen: View {
                     }
                     ForEach(messages) { msg in
                         if msg.id == firstWhileAway { AwayDivider() }
-                        if msg.id == anchor, let turn { TurnSteps(turn: turn) }
+                        if msg.id == anchor, let turn { TurnSteps(turn: turn) { steps = $0 } }
                         MessageRow(message: msg)
                     }
                     if let turn, turn.isRunning || anchor == nil, turn.entries.count > 0 || turn.draft != nil {
-                        TurnSteps(turn: turn)
+                        TurnSteps(turn: turn) { steps = $0 }
                     }
                     if let last = messages.last(where: { $0.role == .mate }), !last.options.isEmpty,
                        last.id == messages.last?.id {
@@ -261,6 +264,17 @@ struct MateScreen: View {
         }
     }
 
+    /// The steps sheet follows the turn as it moves on: new steps, their
+    /// output, their end. A run the turn no longer has stays as it was.
+    private func stepsSheet(_ tapped: StepGroup) -> some View {
+        let turn = model.board.turns[shownId]
+        let now = turn?.segments.lazy.compactMap { s -> StepGroup? in
+            if case .group(let g) = s, g.id == tapped.id { return g } else { return nil }
+        }.first
+        return StepsSheet(group: now ?? tapped, live: now != nil && turn?.liveGroup?.id == tapped.id,
+                          running: now != nil && turn?.isRunning == true)
+    }
+
     /// Scroll to the end, then again once the rows on the way have measured:
     /// the lazy stack guesses heights it hasn't laid out, so one scroll from
     /// far up lands short.
@@ -271,82 +285,6 @@ struct MateScreen: View {
                 try? await Task.sleep(for: .milliseconds(delay))
                 proxy.scrollTo("end", anchor: .bottom)
             }
-        }
-    }
-}
-
-/// A mate's turn: tool calls as quiet mono lines, the text between them,
-/// and the words it's writing right now. Folded once the turn is over.
-struct TurnSteps: View {
-    let turn: Turn
-    @State private var open = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private let recent = 6
-
-    var body: some View {
-        if turn.isRunning || open {
-            VStack(alignment: .leading, spacing: 6) {
-                let hidden = open ? 0 : max(0, turn.entries.count - recent)
-                if hidden > 0 {
-                    Button(hidden == 1 ? t("1 earlier step") : t("{n} earlier steps", ["n": hidden])) {
-                        withAnimation(.easeOut(duration: 0.2)) { open = true }
-                    }
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.faint)
-                    .buttonStyle(.plain)
-                }
-                ForEach(Array(turn.entries.dropFirst(hidden).enumerated()), id: \.offset) { _, e in
-                    line(e)
-                        .transition(Motion.slide(.bottom, reduce: reduceMotion))
-                }
-                if let d = turn.draft, !d.text.isEmpty {
-                    if d.kind == .thinking {
-                        Text(verbatim: d.text).italic().lineLimit(2)
-                            .font(.system(size: 13)).foregroundStyle(Theme.faint)
-                    } else {
-                        (Text(verbatim: d.text) + Text(verbatim: " ▍").foregroundColor(Theme.dim))
-                            .font(.system(size: Theme.Size.body))
-                    }
-                }
-                if !turn.isRunning {
-                    Button(t("Hide the steps")) { withAnimation(.easeOut(duration: 0.2)) { open = false } }
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(Theme.faint)
-                        .buttonStyle(.plain)
-                }
-            }
-            .animation(.easeOut(duration: 0.12), value: turn.entries.count)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            Button {
-                withAnimation(.easeOut(duration: 0.2)) { open = true }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(t("Worked for {time} · {n} steps", [
-                        "time": Theme.duration((turn.endedAt ?? turn.startedAt) - turn.startedAt),
-                        "n": turn.steps,
-                    ]))
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
-                }
-                .font(.system(size: 12.5))
-                .foregroundStyle(Theme.faint)
-                .frame(minHeight: 32)
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    @ViewBuilder
-    private func line(_ e: TurnEntry) -> some View {
-        switch e.kind {
-        case .tool:
-            Text(verbatim: e.text).font(Theme.mono(12)).foregroundStyle(Theme.dim).lineLimit(2)
-        case .error:
-            Text(verbatim: e.text).font(Theme.mono(12)).foregroundStyle(Theme.errorText).lineLimit(3)
-        case .thinking:
-            Text(verbatim: e.text).italic().font(.system(size: 13)).foregroundStyle(Theme.faint).lineLimit(2)
-        case .text:
-            Text(verbatim: e.text).font(.system(size: 13.5)).foregroundStyle(Theme.dim).lineLimit(4)
         }
     }
 }
