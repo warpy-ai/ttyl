@@ -317,7 +317,10 @@ pub async fn open_mate_folder(
         .get(&format!("/v1/mates/{id}/set"))
         .await
         .map_err(|e| e.to_string())?;
-    if let Some(link) = set.remote.filter(|l| l.starts_with("vscode://vscode-remote/")) {
+    if let Some(link) = set
+        .remote
+        .filter(|l| l.starts_with("vscode://vscode-remote/"))
+    {
         return platform::open(Open::Item(link.as_ref()));
     }
     let file = set.editor_file.filter(|_| editor);

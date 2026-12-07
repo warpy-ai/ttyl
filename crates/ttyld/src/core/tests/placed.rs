@@ -22,6 +22,17 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(out.status.success(), "git {args:?}: {out:?}");
 }
 
+/// Canonical path without Windows' `\\?\` verbatim prefix, which `git`
+/// rejects in local clone URLs and `git worktree add` targets.
+fn real(p: &Path) -> PathBuf {
+    let p = p.canonicalize().unwrap();
+    #[cfg(windows)]
+    if let Some(s) = p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        return PathBuf::from(s);
+    }
+    p
+}
+
 /// A checkout with one commit, and `origin` when given.
 fn checkout(dir: &Path, origin: Option<&str>) -> PathBuf {
     std::fs::create_dir_all(dir).unwrap();
@@ -32,7 +43,7 @@ fn checkout(dir: &Path, origin: Option<&str>) -> PathBuf {
     if let Some(url) = origin {
         git(dir, &["remote", "add", "origin", url]);
     }
-    dir.canonicalize().unwrap()
+    real(dir)
 }
 
 /// GitHub, signed in, cloning from bare repositories under
@@ -69,7 +80,7 @@ fn place(key: &str, repos: &[&str]) -> PlaceWorkspace {
 async fn a_peer_finds_a_repository_by_origin_or_clones_it() {
     let f = fixture();
     let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
+    let root = real(tmp.path());
     // A checkout this machine has already, in one of its own workspaces.
     let app = checkout(&root.join("code/app"), Some("git@github.com:acme/app.git"));
     f.core
@@ -175,7 +186,7 @@ async fn a_peer_finds_a_repository_by_origin_or_clones_it() {
 fn only_a_workspace_of_remotes_can_leave_its_host() {
     let f = fixture();
     let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
+    let root = real(tmp.path());
     let put = |n: u32, dirs: Vec<&Path>| {
         f.core
             .put_workspace(

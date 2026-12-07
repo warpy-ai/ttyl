@@ -1138,7 +1138,7 @@ async fn a_mate_on_a_peer_works_in_its_copy_of_the_hubs_workspace() {
     assert_eq!(set.repos[0].source, theirs.display().to_string());
     assert_eq!(
         set.remote.as_deref(),
-        Some(format!("vscode://vscode-remote/ssh-remote+127.0.0.1{}", set.root).as_str())
+        Some(remote_link("127.0.0.1", &set.root).as_str())
     );
 
     // The plain folder's workspace can't go; `local` is the hub itself.
