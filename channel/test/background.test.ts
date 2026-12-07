@@ -409,9 +409,9 @@ const commandItem = (status: string, exitCode: number | null = null, aggregatedO
  * Codex's side of the pipe: its first turn starts `npm test` and ends with
  * `first` (completed, as Codex does, unless a test says otherwise) with the
  * command still open; `end` completes the command later, under the turn
- * that started it.
+ * that started it. With `busy`, later turns run until they are interrupted.
  */
-function backgroundCodex(first = 'completed') {
+function backgroundCodex({ first = 'completed', busy = false } = {}) {
   const seen: any[] = []
   let line: (l: string) => void = () => {}
   const send = (o: unknown) => queueMicrotask(() => line(JSON.stringify(o)))
@@ -426,10 +426,15 @@ function backgroundCodex(first = 'completed') {
         const id = `t${++turns}`
         send({ id: m.id, result: { turn: { id } } })
         if (turns === 1) send({ method: 'item/started', params: { threadId: 'th1', turnId: id, item: commandItem('inProgress') } })
+        if (turns > 1 && busy) return
         const text = turns === 1 ? 'Started the tests.' : 'The tests failed: 1 failing.'
         send({ method: 'item/completed', params: { threadId: 'th1', turnId: id, item: { type: 'agentMessage', id: `msg${turns}`, text } } })
         const status = turns === 1 ? first : 'completed'
         send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id, status, error: null } } })
+      }
+      if (m.method === 'turn/interrupt') {
+        send({ id: m.id, result: {} })
+        send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id: m.params.turnId, status: 'interrupted', error: null } } })
       }
     },
     onLine: (cb) => (line = cb),
@@ -443,9 +448,9 @@ function backgroundCodex(first = 'completed') {
 }
 
 describe('the Codex worker', () => {
-  function setupCodex(first?: string) {
+  function setupCodex(o?: Parameters<typeof backgroundCodex>[0]) {
     const hub = new FakeHub()
-    const c = backgroundCodex(first)
+    const c = backgroundCodex(o)
     const home = mkdtempSync(join(tmpdir(), 'ttyl-codex-'))
     const w = createTurnWorker({
       hub,
@@ -485,7 +490,7 @@ describe('the Codex worker', () => {
   })
 
   test('a command of a turn that was interrupted isn’t left running when a later turn completes', async () => {
-    const { hub, w } = setupCodex('interrupted')
+    const { hub, w } = setupCodex({ first: 'interrupted' })
     w.deliver('run the tests in the background', owner('m_a'))
     await w.idle()
     w.deliver('and the docs?', owner('m_b'))
@@ -516,6 +521,23 @@ describe('the Codex worker', () => {
     await w.idle()
     expect(hub.of('background_done')).toEqual([])
     expect(c.prompts()).toHaveLength(1)
+  })
+
+  test('the owner’s stop drops an ending waiting behind the running turn, answered', async () => {
+    const { hub, c, w } = setupCodex({ busy: true })
+    w.deliver('run the tests in the background', owner('m_a'))
+    await w.idle()
+    w.deliver('and the docs?', owner('m_b'))
+    await tick()
+    c.end()
+    await tick()
+    const [done] = hub.of('background_done')
+    expect(hub.of('queue').at(-1)).toEqual({ type: 'queue', waiting: [done.msg_id] })
+    w.control({ type: 'stop' })
+    await tick()
+    expect(c.prompts()).toHaveLength(2)
+    expect(hub.of('queue').at(-1)).toEqual({ type: 'queue', waiting: [] })
+    expect(hub.of('background').at(-1)).toEqual({ type: 'background', running: [], answered: [done.msg_id] })
   })
 
   test('after send now or a stop that keeps them, the command’s end still starts a turn', async () => {
