@@ -1,15 +1,19 @@
 // Background commands that outlive their turn (src/background.ts), and the
-// Claude worker's side of them (src/sdk.ts). The SDK streams below follow
-// what Claude Code 2.1.334 sent in the probes for warpy-ai/ttyl#455.
+// Claude and Codex workers' sides of them (src/sdk.ts, src/codex.ts). The
+// streams below follow what Claude Code 2.1.334 and Codex 0.171 sent in the
+// probes for warpy-ai/ttyl#455.
 
 import { describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { backgroundSet, endingText, fileTail, tailOf } from '../src/background.ts'
+import { createCodex } from '../src/codex.ts'
 import type { ChannelFrame, EventMeta, Request } from '../src/protocol.ts'
+import { Rpc, type Transport } from '../src/rpc.ts'
 import { createWorker, exitCode, type Sdk } from '../src/sdk.ts'
 import type { Hub } from '../src/tools.ts'
+import { createTurnWorker } from '../src/turns.ts'
 
 const tick = (ms = 15) => new Promise((r) => setTimeout(r, ms))
 
@@ -355,5 +359,131 @@ describe('the Claude worker', () => {
     expect(t.hub.of('background')).toEqual([{ type: 'background', running: [] }])
     await t.emit(notification('b1', t.output, 'stopped'))
     expect(t.hub.of('background_done')).toEqual([])
+  })
+})
+
+/** A command item as Codex 0.171 sent it for `npm test` run in the background. */
+const commandItem = (status: string, exitCode: number | null = null, aggregatedOutput: string | null = null) => ({
+  type: 'commandExecution',
+  id: 'exec-1',
+  command: "/bin/zsh -lc 'npm test'",
+  processId: '59819',
+  source: 'unifiedExecStartup',
+  status,
+  commandActions: [{ type: 'unknown', command: 'npm test' }],
+  aggregatedOutput,
+  exitCode,
+  startedAtMs: 1000,
+})
+
+/**
+ * Codex's side of the pipe: its first turn starts `npm test` and completes
+ * with the command still open, as Codex does; `end` completes the command
+ * later, under the turn that started it.
+ */
+function backgroundCodex() {
+  const seen: any[] = []
+  let line: (l: string) => void = () => {}
+  const send = (o: unknown) => queueMicrotask(() => line(JSON.stringify(o)))
+  let turns = 0
+  const t: Transport = {
+    write(l) {
+      const m = JSON.parse(l)
+      seen.push(m)
+      if (m.method === 'initialize') send({ id: m.id, result: { userAgent: 'codex' } })
+      if (m.method === 'thread/start' || m.method === 'thread/resume') send({ id: m.id, result: { thread: { id: 'th1' } } })
+      if (m.method === 'turn/start') {
+        const id = `t${++turns}`
+        send({ id: m.id, result: { turn: { id } } })
+        if (turns === 1) send({ method: 'item/started', params: { threadId: 'th1', turnId: id, item: commandItem('inProgress') } })
+        const text = turns === 1 ? 'Started the tests.' : 'The tests failed: 1 failing.'
+        send({ method: 'item/completed', params: { threadId: 'th1', turnId: id, item: { type: 'agentMessage', id: `msg${turns}`, text } } })
+        send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id, status: 'completed', error: null } } })
+      }
+    },
+    onLine: (cb) => (line = cb),
+    onClose: () => {},
+    close: () => {},
+  }
+  const end = () =>
+    send({ method: 'item/completed', params: { threadId: 'th1', turnId: 't1', item: commandItem('failed', 3, 'building\n1 failing\n') } })
+  const prompts = () => seen.filter((m) => m.method === 'turn/start').map((m) => m.params.input[0].text as string)
+  return { t, end, prompts }
+}
+
+describe('the Codex worker', () => {
+  function setupCodex() {
+    const hub = new FakeHub()
+    const c = backgroundCodex()
+    const home = mkdtempSync(join(tmpdir(), 'ttyl-codex-'))
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live, background) =>
+        createCodex({ rpc: new Rpc(c.t), ask, live, cwd: '/w', writableRoots: [], instructions: '', home, version: '0', background }),
+    })
+    return { hub, c, w }
+  }
+
+  test('a command still open when the turn completes is left running, and its end starts a turn, once', async () => {
+    const { hub, c, w } = setupCodex()
+    w.deliver('run the tests in the background', owner('m_a'))
+    await w.idle()
+    expect(hub.of('reply')).toEqual([{ type: 'reply', text: 'Started the tests.', msg_id: 'm_a' }])
+    expect(hub.of('background')).toEqual([{ type: 'background', running: [{ id: 'exec-1', command: 'npm test', started_at: 1000 }] }])
+    // Codex completes the item later; a second completion is no second ending.
+    c.end()
+    c.end()
+    await tick()
+    await w.idle()
+    const endings = hub.of('background_done')
+    expect(endings).toHaveLength(1)
+    const [done] = endings
+    expect(done.text).toBe('Background command `npm test` exited with code 3.\nLast output:\n```\nbuilding\n1 failing\n```')
+    // The ending is the next turn's message, as a system event from ttyld.
+    const prompts = c.prompts()
+    expect(prompts).toHaveLength(2)
+    expect(prompts[1]).toContain(`msg_id="${done.msg_id}"`)
+    expect(prompts[1]).toContain('kind="system"')
+    expect(prompts[1]).toContain('exited with code 3')
+    expect(hub.of('reply').at(-1)).toEqual({ type: 'reply', text: 'The tests failed: 1 failing.', msg_id: done.msg_id })
+    expect(hub.of('background').at(-1)).toEqual({ type: 'background', running: [], answered: [done.msg_id] })
+    // Sent back after a reconnect, it starts nothing.
+    w.deliver(done.text, { mate_id: 'c_1', msg_id: done.msg_id, kind: 'system', sender: 'ttyld' })
+    await w.idle()
+    expect(c.prompts()).toHaveLength(2)
+  })
+
+  test('after the owner’s stop, the command’s end starts nothing', async () => {
+    const { hub, c, w } = setupCodex()
+    w.deliver('run the tests in the background', owner('m_a'))
+    await w.idle()
+    w.control({ type: 'stop' })
+    expect(hub.of('background').at(-1)).toEqual({ type: 'background', running: [] })
+    c.end()
+    await tick()
+    await w.idle()
+    expect(hub.of('background_done')).toEqual([])
+    expect(c.prompts()).toHaveLength(1)
+  })
+
+  test('commands open when Codex goes away leave the list with no ending', async () => {
+    const ended: unknown[] = []
+    const outlived: unknown[] = []
+    const c = backgroundCodex()
+    const home = mkdtempSync(join(tmpdir(), 'ttyl-codex-'))
+    const codex = createCodex({
+      rpc: new Rpc(c.t),
+      ask: async () => 'deny',
+      cwd: '/w',
+      writableRoots: [],
+      instructions: '',
+      home,
+      version: '0',
+      background: { outlived: (cmd) => outlived.push(cmd), ended: (id, end) => ended.push([id, end]) },
+    })
+    await codex.turn({ text: 'run the tests in the background', images: [] })
+    expect(outlived).toEqual([{ id: 'exec-1', command: 'npm test', started_at: 1000 }])
+    codex.close()
+    expect(ended).toEqual([['exec-1', { status: 'stopped', tail: '' }]])
   })
 })

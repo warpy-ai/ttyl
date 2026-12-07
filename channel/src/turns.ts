@@ -5,6 +5,7 @@
 // The agent's own last message of a turn is the reply.
 
 import { activitySender, liveTurn, type LiveSink } from './activity.ts'
+import { backgroundSet, type BackgroundSink } from './background.ts'
 import type { Attachment, Behavior, Control, EventMeta, PermissionMode } from './protocol.ts'
 import { TRUSTED_SENDERS } from './protocol.ts'
 import { serveTools } from './relay.ts'
@@ -49,9 +50,11 @@ export interface TurnWorkerOptions {
   hub: Hub
   /**
    * Starts the agent session; `ask` puts a tool call in front of the owner,
-   * `live` shows the running turn in the mate's box (src/activity.ts).
+   * `live` shows the running turn in the mate's box (src/activity.ts), and
+   * `background` hears of commands that outlive their turn
+   * (src/background.ts), from an agent that tells.
    */
-  backend(ask: (a: Ask) => Promise<Behavior>, live: LiveSink): Backend
+  backend(ask: (a: Ask) => Promise<Behavior>, live: LiveSink, background: BackgroundSink): Backend
   /**
    * Where to serve the mate tools to the agent's ttyl MCP server
    * (src/relay.ts), and the workspace their paths are in.
@@ -139,6 +142,22 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
     search: (f) => void o.hub.request(f).catch((e) => log(`search note failed: ${e}`)),
   }
   const tools = o.tools && serveTools(o.tools.socket, mateTool(o.tools.workspace), log)
+  // Commands the agent left running (src/background.ts). Their endings are
+  // system events this worker runs as turns of their own, in line.
+  const bg = backgroundSet((r) => o.hub.request(r), log)
+  /** The mate's id, from the messages it gets. */
+  let mateId = ''
+  const background: BackgroundSink = {
+    outlived: (cmd) => bg.outlived(cmd),
+    ended(id, end) {
+      const ending = bg.end(id, end)
+      if (!ending || closed) return
+      const { msgId, text } = ending
+      inbox.push({ msgId, content: text, meta: { mate_id: mateId, msg_id: msgId, kind: 'system', sender: 'ttyld' } })
+      if (current) reportQueue()
+      void loop()
+    },
+  }
 
   /** A mate tool call from the agent's ttyl server, made on this worker's hub. */
   function mateTool(workspace: string) {
@@ -170,7 +189,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
 
   function session(): Backend {
     if (!backend) {
-      backend = o.backend(ask, sink)
+      backend = o.backend(ask, sink, background)
       backend.settings(effort, mode)
     }
     return backend
@@ -223,6 +242,8 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
         // The steps fold away before the reply lands, so its text isn't shown twice.
         live.end()
         denyAll()
+        // What it left running, and the ending it took up.
+        bg.report(bg.mine(turn.msgId) ? [turn.msgId] : [])
         if (turn.stopped || closed || (turn.replied && !result.error)) continue
         const body = result.error ? `Something went wrong: ${result.error}` : result.text?.trim()
         if (body) {
@@ -237,6 +258,9 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
   }
 
   function stop() {
+    // The agent gives no way to stop what it left running: the worker
+    // stops waiting on it, and its end starts no turn.
+    bg.drop()
     const turn = current
     if (!turn || turn.stopped) return
     turn.stopped = true
@@ -267,6 +291,9 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
     },
     deliver(content, meta, attachments) {
       if (closed || !TRUSTED_SENDERS.has(meta.sender)) return
+      mateId = meta.mate_id
+      // One of its own endings, sent again after a reconnect.
+      if (bg.mine(meta.msg_id)) return bg.redelivered(meta.msg_id)
       inbox.push({ msgId: meta.msg_id, content, meta, ...(attachments?.length ? { attachments } : {}) })
       if (current) reportQueue()
       void loop()
@@ -277,6 +304,8 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
         effort = frame.effort ?? null
         mode = frame.permission_mode
         backend?.settings(effort, mode)
+        // ttyld sends them on each welcome: after a reconnect it forgot the list.
+        bg.resend()
         return
       }
       if (frame.type === 'stop') return stop()

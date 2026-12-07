@@ -6,6 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { chunkedDraft, planItems, type LiveSink } from './activity.ts'
 import type { QuickAsk } from './ask.ts'
+import type { BackgroundSink } from './background.ts'
 import { codexItemLine, record } from './journal.ts'
 import type { McpServer } from './mcp-config.ts'
 import { memoryAccess, NO_MEMORY, type MemoryRoots } from './memory-access.ts'
@@ -39,6 +40,8 @@ export interface CodexOptions {
   home: string
   /** Hears each thread id it starts or resumes, for ttyld's ledger of ttyl's own. */
   nativeId?(id: string): void
+  /** Hears of commands that outlive their turn, and of their end (src/background.ts). */
+  background?: BackgroundSink
   version: string
   log?(m: string): void
 }
@@ -135,6 +138,15 @@ export function codexChangePaths(item: any): string[] | null {
   }
   return paths.length ? paths : null
 }
+
+/** A command item's command line: as the model wrote it, else the shell's. */
+export function codexCommand(item: any): string {
+  const actions = Array.isArray(item?.commandActions) ? item.commandActions : []
+  const asked = actions.length === 1 && typeof actions[0]?.command === 'string' ? actions[0].command : ''
+  return asked || (typeof item?.command === 'string' ? item.command : '')
+}
+
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 
 /** A Codex item that is a step of its own, as one line. */
 export function codexStepLine(item: any): string | null {
@@ -240,6 +252,13 @@ export function createCodex(o: CodexOptions): Backend {
   const ours = (p: any) => !!turn && (!turn.id || !p?.turnId || p.turnId === turn.id)
   /** Each file change's paths, by item id: its approval names only the item. */
   const changes = new Map<string, string[] | null>()
+  /**
+   * Commands that haven't ended, by item id. One still open when its turn
+   * completes keeps running in the background (a unified exec session):
+   * Codex completes its item later, with the exit code and the output.
+   */
+  const commands = new Map<string, { command: string; startedAt: number }>()
+  const outlived = new Set<string>()
 
   // What it writes and thinks, as it streams. Deltas from one read of
   // Codex's stdout go out as one draft (chunkedDraft); anything that must
@@ -261,6 +280,9 @@ export function createCodex(o: CodexOptions): Backend {
   // Each tool as it starts.
   o.rpc.on('item/started', (p: any) => {
     if (p?.item?.type === 'fileChange' && typeof p.item.id === 'string') changes.set(p.item.id, codexChangePaths(p.item))
+    if (p?.item?.type === 'commandExecution' && typeof p.item.id === 'string') {
+      commands.set(p.item.id, { command: codexCommand(p.item), startedAt: num(p.item.startedAtMs) ?? Date.now() })
+    }
     if (!ours(p)) return
     const line = codexStepLine(p?.item)
     if (!line) return
@@ -273,6 +295,16 @@ export function createCodex(o: CodexOptions): Backend {
     const item = p?.item
     if (typeof item?.id === 'string') live.toolEnd?.(item.id)
     if (item?.type === 'fileChange') changes.delete(item.id)
+    if (item?.type === 'commandExecution') {
+      commands.delete(item.id)
+      if (outlived.delete(item.id)) {
+        o.background?.ended(item.id, {
+          status: item.status === 'completed' ? 'completed' : 'failed',
+          ...(num(item.exitCode) !== undefined ? { exit_code: num(item.exitCode) } : {}),
+          tail: typeof item.aggregatedOutput === 'string' ? item.aggregatedOutput : '',
+        })
+      }
+    }
     const line = codexItemLine(item)
     if (line) record(o.home, [line])
     if (turn && item?.type === 'agentMessage' && typeof item.text === 'string' && (!turn.id || p.turnId === turn.id)) {
@@ -300,6 +332,10 @@ export function createCodex(o: CodexOptions): Backend {
   o.rpc.on('error', (p: any) => log(`codex: ${p?.error?.message ?? JSON.stringify(p)}`))
   o.rpc.onClose = (why) => {
     chunks.drop()
+    // Its commands end with it, and nobody hears how: they leave the list.
+    for (const id of outlived) o.background?.ended(id, { status: 'stopped', tail: '' })
+    outlived.clear()
+    commands.clear()
     turn?.done({ text: null, error: why })
   }
 
@@ -308,6 +344,15 @@ export function createCodex(o: CodexOptions): Backend {
     if (!cur) return
     turn = null
     chunks.drop()
+    // What the turn left running. An interrupted or failed turn's commands
+    // are no work the mate goes on with.
+    if (t.status === 'completed') {
+      for (const [id, c] of commands) {
+        if (outlived.has(id)) continue
+        outlived.add(id)
+        o.background?.outlived({ id, command: c.command, started_at: c.startedAt })
+      }
+    }
     const text = cur.texts.at(-1) ?? null
     if (t.status === 'failed') cur.done({ text: null, error: t.error?.message ?? 'Codex failed' })
     else cur.done({ text, error: null })
