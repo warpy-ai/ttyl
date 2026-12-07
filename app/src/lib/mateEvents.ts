@@ -29,6 +29,7 @@ export function eventMate(ev: StreamEvent): string | undefined {
 }
 
 interface Sub {
+  mateId: string
   cb: Listener
   /**
    * Whether this subscriber also wants another mate's event: a message it
@@ -51,9 +52,10 @@ function dispatch(hub: Hub, ev: StreamEvent) {
   const id = eventMate(ev)
   if (id === undefined) return
   const mine = hub.byMate.get(id)
-  if (mine) for (const s of [...mine]) s.cb(ev)
+  // A listener that unsubscribes mid-dispatch hears nothing more, this event included.
+  if (mine) for (const s of [...mine]) if (mine.has(s)) s.cb(ev)
   if (!hub.claimers.size) return
-  for (const s of [...hub.claimers]) if (!mine?.has(s) && s.claims!(ev)) s.cb(ev)
+  for (const s of [...hub.claimers]) if (hub.claimers.has(s) && s.mateId !== id && s.claims!(ev)) s.cb(ev)
 }
 
 /**
@@ -74,7 +76,7 @@ export function onMateEvent(
     hubs.set(bridge, h)
     hub = h
   }
-  const sub: Sub = { cb, claims }
+  const sub: Sub = { mateId, cb, claims }
   let set = hub.byMate.get(mateId)
   if (!set) hub.byMate.set(mateId, (set = new Set()))
   set.add(sub)

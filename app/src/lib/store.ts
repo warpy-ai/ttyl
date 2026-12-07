@@ -156,7 +156,7 @@ export function useMessages(bridge: Shell, mateId: string): MessageView[] {
       set: setMessages,
       mate: mateId,
       // A message shown here that moved to another mate leaves this box.
-      claims: (ms, ev) => ev.type === 'message' && ms.some((m) => m.id === ev.message.id),
+      claims: (ms, ev) => ev.type === 'message' && (!ms || ms.some((m) => m.id === ev.message.id)),
     })
     return sync.stop
   }, [bridge, mateId])

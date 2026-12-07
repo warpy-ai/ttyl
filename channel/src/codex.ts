@@ -254,8 +254,9 @@ export function createCodex(o: CodexOptions): Backend {
   o.rpc.on('item/reasoning/textDelta', thinking)
   // Its plan, whole, each time it changes (TurnPlanUpdatedNotification).
   o.rpc.on('turn/plan/updated', (p: any) => {
+    if (!ours(p)) return
     chunks.flush()
-    if (ours(p)) live.plan?.(planItems(p?.plan, 'step'))
+    live.plan?.(planItems(p?.plan, 'step'))
   })
   // Each tool as it starts.
   o.rpc.on('item/started', (p: any) => {
@@ -269,7 +270,6 @@ export function createCodex(o: CodexOptions): Backend {
   })
 
   o.rpc.on('item/completed', (p: any) => {
-    chunks.flush()
     const item = p?.item
     if (typeof item?.id === 'string') live.toolEnd?.(item.id)
     if (item?.type === 'fileChange') changes.delete(item.id)
@@ -279,6 +279,8 @@ export function createCodex(o: CodexOptions): Backend {
       turn.texts.push(item.text)
     }
     if (!ours(p)) return
+    // A reasoning item settles the text below; anything else goes after it.
+    if (item?.type !== 'reasoning') chunks.flush()
     const search = codexSearch(item)
     if (search) live.search?.(search)
     // Text waits: if nothing follows it, it is the reply, which lands as a message.
@@ -296,7 +298,10 @@ export function createCodex(o: CodexOptions): Backend {
     finish(t)
   })
   o.rpc.on('error', (p: any) => log(`codex: ${p?.error?.message ?? JSON.stringify(p)}`))
-  o.rpc.onClose = (why) => turn?.done({ text: null, error: why })
+  o.rpc.onClose = (why) => {
+    chunks.drop()
+    turn?.done({ text: null, error: why })
+  }
 
   function finish(t: any) {
     const cur = turn

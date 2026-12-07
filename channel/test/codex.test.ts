@@ -148,3 +148,37 @@ describe('codex deltas', () => {
     expect(drafts.filter((d) => d !== null)).toEqual(['Checking the build'])
   })
 })
+
+describe('codex going away', () => {
+  test('a draft waiting for the end of the tick never goes out after Codex closes', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'ttyl-codex-'))
+    let line: (l: string) => void = () => {}
+    let close: (why: string) => void = () => {}
+    const read = (...os: unknown[]) => queueMicrotask(() => os.forEach((o) => line(JSON.stringify(o))))
+    const t: Transport = {
+      write(l) {
+        const m = JSON.parse(l)
+        if (m.method === 'initialize') read({ id: m.id, result: { userAgent: 'codex' } })
+        if (m.method === 'thread/start') read({ id: m.id, result: { thread: { id: 'th1' } } })
+        if (m.method === 'turn/start') {
+          read({ id: m.id, result: { turn: { id: 't1' } } })
+          queueMicrotask(() =>
+            queueMicrotask(() => {
+              line(JSON.stringify({ method: 'item/agentMessage/delta', params: { turnId: 't1', delta: 'half' } }))
+              close('codex exited')
+            }),
+          )
+        }
+      },
+      onLine: (cb) => (line = cb),
+      onClose: (cb) => (close = cb),
+      close: () => {},
+    }
+    const drafts: (string | null)[] = []
+    const live = { step() {}, draft: (d: any) => drafts.push(d ? d.text : null) }
+    const codex = createCodex({ rpc: new Rpc(t), ask: async () => 'deny', cwd: '/w', writableRoots: [], instructions: '', home, version: '0', live })
+    await codex.turn({ text: 'hi', images: [] })
+    await Bun.sleep(1)
+    expect(drafts.filter((d) => d !== null)).toEqual([])
+  })
+})

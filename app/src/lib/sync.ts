@@ -16,8 +16,13 @@ export interface SyncList<T, E> {
    * (lib/mateEvents.ts), not every mate's.
    */
   mate?: string
-  /** With `mate`, whether `list` wants another mate's event too (a message of its own that moved away). */
-  claims?: (list: T[], ev: StreamEvent) => boolean
+  /**
+   * With `mate`, whether `list` wants another mate's event too (a message
+   * of its own that moved away). `null` while a read is in flight: the list
+   * it will return isn't known yet, so say yes to anything it might hold;
+   * `fold` drops what turns out not to be.
+   */
+  claims?: (list: T[] | null, ev: StreamEvent) => boolean
 }
 
 export interface Synced {
@@ -66,7 +71,7 @@ export function syncList<T, E>(bridge: Pick<Shell, 'onEvent' | 'onConnection'>, 
   const offEvent =
     o.mate === undefined
       ? bridge.onEvent(heard)
-      : onMateEvent(bridge, o.mate, heard, claims && ((ev) => claims(list, ev)))
+      : onMateEvent(bridge, o.mate, heard, claims && ((ev) => claims(held ? null : list, ev)))
   const offConn = bridge.onConnection((up) => {
     if (up) read()
   })

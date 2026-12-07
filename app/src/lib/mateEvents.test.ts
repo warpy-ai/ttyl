@@ -56,7 +56,7 @@ describe('per-mate events', () => {
     off()
   })
 
-  test('a listener that leaves while an event is being handed out stops at once; the others still hear it', () => {
+  test('a listener that leaves while an event is being handed out hears nothing more, that event included', () => {
     const f = fakeBridge()
     const heard: string[] = []
     let offB = () => {}
@@ -64,7 +64,7 @@ describe('per-mate events', () => {
     offB = onMateEvent(f.bridge, 'a', () => heard.push('a2'))
     f.emit(turn('a', 1))
     f.emit(turn('a', 2))
-    expect(heard).toEqual(['a1', 'a2', 'a1'])
+    expect(heard).toEqual(['a1', 'a1'])
     offA()
     offB()
     expect(f.listening()).toBe(0)
@@ -101,7 +101,7 @@ describe('per-mate events', () => {
         fold: (ms, ev) => foldMessage(ms, ev, mate),
         set: (l) => shown.set(mate, l.map((m) => m.id)),
         mate,
-        claims: (ms, ev) => ev.type === 'message' && ms.some((m) => m.id === ev.message.id),
+        claims: (ms, ev) => ev.type === 'message' && (!ms || ms.some((m) => m.id === ev.message.id)),
       })
     const a = box('a', [msg('1', 'a'), msg('2', 'a')])
     const b = box('b', [])
@@ -116,5 +116,37 @@ describe('per-mate events', () => {
     expect(cHeard).toBe(0)
     ;[a, b, c].forEach((s) => s.stop())
     offC()
+  })
+
+  test('a message that moves away while its box is still reading leaves that box too', async () => {
+    const f = fakeBridge()
+    let shown: string[] = []
+    let answer: (ms: MessageView[]) => void = () => {}
+    const a = syncList(f.bridge, {
+      load: () => new Promise<MessageView[]>((r) => (answer = r)),
+      pick: (ev) => (ev.type === 'message' || ev.type === 'message_deleted' || ev.type === 'message_rated' ? ev : undefined),
+      fold: (ms, ev) => foldMessage(ms, ev, 'a'),
+      set: (l) => (shown = l.map((m) => m.id)),
+      mate: 'a',
+      claims: (ms, ev) => ev.type === 'message' && (!ms || ms.some((m) => m.id === ev.message.id)),
+    })
+    // The read hasn't come back: the box can't know it holds message 2 yet.
+    f.emit({ type: 'message', message: msg('2', 'b') })
+    // Another mate's message it never held is folded in as nothing.
+    f.emit({ type: 'message', message: msg('7', 'b') })
+    answer([msg('1', 'a'), msg('2', 'a')])
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(shown).toEqual(['1'])
+    a.stop()
+  })
+
+  test("a claimer never hears its own mate's event twice", () => {
+    const f = fakeBridge()
+    let n = 0
+    const off = onMateEvent(f.bridge, 'a', () => n++, () => true)
+    f.emit({ type: 'message', message: msg('1', 'a') })
+    expect(n).toBe(1)
+    off()
   })
 })

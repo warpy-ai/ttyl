@@ -297,6 +297,7 @@ export function createAcp(o: AcpOptions): Backend {
       if (typeof u.toolCallId === 'string' && u.status !== 'completed' && u.status !== 'failed') live.toolStart?.(u.toolCallId, line ?? 'a tool')
     } else if (u.sessionUpdate === 'tool_call_update' && u.status === 'failed') {
       const title = acpToolLine(u)
+      chunks.flush()
       live.step({ kind: 'error', text: title ? `${title} failed` : 'Tool failed' })
       live.toolEnd?.(u.toolCallId)
     } else if (u.sessionUpdate === 'tool_call_update' && u.status === 'completed') {
@@ -306,6 +307,7 @@ export function createAcp(o: AcpOptions): Backend {
     } else if (u.sessionUpdate === 'agent_thought_chunk' && u.content?.type === 'text') {
       chunks.add('thinking', u.content.text)
     } else if (u.sessionUpdate === 'plan') {
+      chunks.flush()
       live.plan?.(planItems(u.entries, 'content'))
     }
     if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') {
