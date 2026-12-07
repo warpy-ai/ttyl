@@ -7,7 +7,12 @@
 
 mod cdp;
 mod find;
+mod marks;
 mod snapshot;
+mod view;
+
+pub use marks::Tell;
+pub use view::ViewIn;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -16,7 +21,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tokio::sync::mpsc;
+use tokio::sync::{broadcast, mpsc};
 use ttyl_api::channel::{BrowserAct, BrowserCall, BrowserGo};
 
 use crate::util::now_ms;
@@ -36,6 +41,10 @@ const CONSOLE_KEEP: usize = 200;
 const MAX_EVAL_CHARS: usize = 20_000;
 /// The tallest full-page screenshot, in CSS pixels.
 const MAX_SHOT_HEIGHT: f64 = 8000.0;
+
+/// The owner of the tabs the person opens from the panel. Any mate may
+/// drive them: the person and the mates work on the same page.
+const PERSON: &str = "person";
 
 /// The mate making a call.
 pub struct Caller {
@@ -62,10 +71,19 @@ impl From<String> for Answer {
 
 type Running = Arc<tokio::sync::Mutex<HashMap<u32, Arc<Browser>>>>;
 
+/// What a workspace's viewers get: page states and frames, as JSON
+/// ([`view`]). It outlives the browser, so a panel left open sees the next one.
+type Out = broadcast::Sender<Arc<str>>;
+
 /// Every workspace's browser.
 pub struct Browsers {
     data_dir: PathBuf,
     running: Running,
+    outs: Mutex<HashMap<u32, Out>>,
+    marks: Mutex<HashMap<u32, Arc<Mutex<marks::Marks>>>>,
+    tell: std::sync::OnceLock<Tell>,
+    /// Each workspace's panel page area, so a browser opens at its size.
+    sizes: Mutex<HashMap<u32, (u32, u32)>>,
 }
 
 impl Browsers {
@@ -73,7 +91,29 @@ impl Browsers {
         Browsers {
             data_dir: data_dir.to_owned(),
             running: Running::default(),
+            outs: Mutex::default(),
+            marks: Mutex::default(),
+            tell: std::sync::OnceLock::new(),
+            sizes: Mutex::default(),
         }
+    }
+
+    fn out(&self, ws: u32) -> Out {
+        self.outs
+            .lock()
+            .unwrap()
+            .entry(ws)
+            .or_insert_with(|| broadcast::channel(16).0)
+            .clone()
+    }
+
+    async fn running(&self, ws: u32) -> Option<Arc<Browser>> {
+        self.running
+            .lock()
+            .await
+            .get(&ws)
+            .filter(|b| b.alive())
+            .cloned()
     }
 
     /// Runs `call` for `caller` on workspace `ws`'s browser. An error is a
@@ -89,14 +129,7 @@ impl Browsers {
                 let guard = self.start(ws).await?;
                 (guard.browser.clone(), Some(guard))
             }
-            _ => match self
-                .running
-                .lock()
-                .await
-                .get(&ws)
-                .filter(|b| b.alive())
-                .cloned()
-            {
+            _ => match self.running(ws).await {
                 Some(b) => (b, None),
                 None if matches!(call, BrowserCall::Tabs) => return Ok(no_tabs().into()),
                 None => return Err("no tab is open; open one with browser_open".into()),
@@ -107,8 +140,8 @@ impl Browsers {
         let out = b.run(caller, call).await;
         let open_failed = opening.is_some() && out.is_err();
         drop(opening);
-        if (closing || open_failed) && b.is_empty() {
-            self.stop(ws, &b).await;
+        if !((closing || open_failed) && b.is_empty() && self.stop(ws, &b).await) {
+            b.changed().await;
         }
         out
     }
@@ -127,7 +160,12 @@ impl Browsers {
             .join("browser")
             .join("profiles")
             .join(format!("ws-{ws}"));
-        let b = Browser::launch(&bin, &dir).await?;
+        let b = Browser::launch(&bin, &dir, self.out(ws)).await?;
+        let _ = b.store.set(marks::Store {
+            marks: self.marks_of(ws),
+            tell: self.tell.get().cloned(),
+        });
+        b.view.lock().unwrap().size = self.sizes.lock().unwrap().get(&ws).copied();
         tracing::info!(ws, bin = %bin.display(), "browser started");
         let guard = OpeningGuard::new(b.clone());
         running.insert(ws, b.clone());
@@ -135,16 +173,31 @@ impl Browsers {
         Ok(guard)
     }
 
-    async fn stop(&self, ws: u32, b: &Arc<Browser>) {
+    /// Stops every browser, for ttyld's shutdown: one left running outlives
+    /// ttyld, since nothing else ever stops it.
+    pub async fn stop_all(&self) {
+        let all: Vec<_> = self.running.lock().await.drain().collect();
+        for (ws, b) in all {
+            let child = b.child.lock().unwrap().take();
+            if let Some(mut c) = child {
+                let _ = c.kill().await;
+            }
+            let _ = b.out.send(view::EMPTY.into());
+            tracing::info!(ws, "browser stopped: ttyld is stopping");
+        }
+    }
+
+    /// Stops `b` if it has no tabs left; true when it did.
+    async fn stop(&self, ws: u32, b: &Arc<Browser>) -> bool {
         let mut running = self.running.lock().await;
-        if !b.is_empty() {
-            return;
+        if !b.is_empty() || !running.get(&ws).is_some_and(|r| Arc::ptr_eq(r, b)) {
+            return false;
         }
-        if running.get(&ws).is_some_and(|r| Arc::ptr_eq(r, b)) {
-            running.remove(&ws);
-            b.kill();
-            tracing::info!(ws, "browser stopped: no tabs left");
-        }
+        running.remove(&ws);
+        b.kill();
+        let _ = b.out.send(view::EMPTY.into());
+        tracing::info!(ws, "browser stopped: no tabs left");
+        true
     }
 }
 
@@ -155,7 +208,8 @@ fn reap_when_idle(running: Running, ws: u32, b: Weak<Browser>) {
             tokio::time::sleep(Duration::from_secs(60)).await;
             let Some(browser) = b.upgrade() else { return };
             let idle = (now_ms() as u64).saturating_sub(browser.last_used.load(Ordering::Relaxed));
-            if idle < IDLE.as_millis() as u64 && browser.alive() {
+            let watched = browser.out.receiver_count() > 0;
+            if (watched || idle < IDLE.as_millis() as u64) && browser.alive() {
                 continue;
             }
             let mut r = running.lock().await;
@@ -163,6 +217,7 @@ fn reap_when_idle(running: Running, ws: u32, b: Weak<Browser>) {
                 r.remove(&ws);
             }
             browser.kill();
+            let _ = browser.out.send(view::EMPTY.into());
             tracing::info!(ws, "browser stopped: idle");
             return;
         }
@@ -183,6 +238,8 @@ struct Tab {
     /// The latest snapshot's refs, ref to backend DOM node id.
     refs: HashMap<String, i64>,
     console: VecDeque<String>,
+    /// Laid out at phone width (390x844) rather than [`VIEWPORT`].
+    phone: bool,
 }
 
 #[derive(Default)]
@@ -218,12 +275,21 @@ struct Browser {
     cdp: Cdp,
     tabs: Mutex<Tabs>,
     last_used: AtomicU64,
+    out: Out,
+    view: Mutex<view::Shown>,
+    /// Held while the screencast starts or stops, so two changes can't
+    /// interleave their CDP calls.
+    casting: tokio::sync::Mutex<()>,
+    store: std::sync::OnceLock<marks::Store>,
+    /// Screencast frames Chromium sent, watched or not.
+    #[cfg(test)]
+    frames: AtomicU64,
 }
 
 impl Browser {
     /// Starts `bin` headless with its own profile in `dir`, listening on a
     /// free loopback port, and connects to it.
-    async fn launch(bin: &Path, dir: &Path) -> Result<Arc<Browser>, String> {
+    async fn launch(bin: &Path, dir: &Path, out: Out) -> Result<Arc<Browser>, String> {
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("could not make the browser's profile folder: {e}"))?;
         stop_leftover(dir).await;
@@ -282,8 +348,21 @@ impl Browser {
             cdp,
             tabs: Mutex::default(),
             last_used: AtomicU64::new(now_ms() as u64),
+            out,
+            view: Mutex::default(),
+            casting: tokio::sync::Mutex::default(),
+            store: std::sync::OnceLock::new(),
+            #[cfg(test)]
+            frames: AtomicU64::new(0),
         });
         listen(Arc::downgrade(&b), erx);
+        b.cdp
+            .call(
+                None,
+                "Target.setDiscoverTargets",
+                json!({ "discover": true }),
+            )
+            .await?;
         Ok(b)
     }
 
@@ -317,22 +396,7 @@ impl Browser {
             }
             BrowserCall::Go { tab, to } => {
                 let (id, session) = self.mine(caller, tab.as_deref())?;
-                match to {
-                    BrowserGo::Reload => {
-                        self.cdp
-                            .call(Some(&session), "Page.reload", json!({}))
-                            .await?;
-                    }
-                    BrowserGo::Back | BrowserGo::Forward => {
-                        let js = if to == BrowserGo::Back {
-                            "history.back()"
-                        } else {
-                            "history.forward()"
-                        };
-                        self.eval(&session, js).await?;
-                    }
-                }
-                self.settle(&session).await;
+                self.go(&session, to).await?;
                 Ok(self.page_line(&id).await.into())
             }
             BrowserCall::Snapshot { tab } => {
@@ -405,6 +469,39 @@ impl Browser {
                     tokio::time::sleep(Duration::from_millis(200)).await;
                 }
             }
+            BrowserCall::Marks { tab } => self
+                .read_marks(caller, tab.as_deref())
+                .await
+                .map(Into::into),
+            BrowserCall::Mark {
+                tab,
+                kind,
+                target,
+                points,
+                text,
+            } => self
+                .leave_mark(
+                    caller,
+                    tab.as_deref(),
+                    kind,
+                    target.as_deref(),
+                    points,
+                    text,
+                )
+                .await
+                .map(Into::into),
+            BrowserCall::Reply { id, text, resolve } => self
+                .answer(
+                    marks::Who {
+                        id: caller.id.clone(),
+                        label: caller.label.clone(),
+                    },
+                    id,
+                    &text,
+                    resolve,
+                )
+                .await
+                .map(Into::into),
             BrowserCall::Close { tab } => {
                 let (id, _) = self.mine(caller, tab.as_deref())?;
                 let target = {
@@ -439,9 +536,15 @@ impl Browser {
                 .iter()
                 .rev()
                 .find(|t| t.owner == caller.id)
+                .or_else(|| {
+                    let shown = self.view.lock().unwrap().tab.clone();
+                    tabs.list
+                        .iter()
+                        .find(|t| Some(&t.id) == shown.as_ref() && t.owner == PERSON)
+                })
                 .ok_or("you have no tab open; open one with browser_open")?,
         };
-        if t.owner != caller.id {
+        if t.owner != caller.id && t.owner != PERSON {
             return Err(format!(
                 "{} is {}'s tab; open your own with browser_open, or ask {} with consult",
                 t.id, t.owner_label, t.owner_label
@@ -475,6 +578,13 @@ impl Browser {
         for (id, target, owner, yours) in tabs {
             let (title, url) = self.page(&target).await;
             let whose = if yours { "yours".to_owned() } else { owner };
+            let watched = self.out.receiver_count() > 0;
+            let whose = if watched && self.view.lock().unwrap().tab.as_deref() == Some(id.as_str())
+            {
+                format!("{whose}, on the person's panel")
+            } else {
+                whose
+            };
             lines.push(format!("- {id} ({whose}): {title:?} {url}"));
         }
         Ok(lines.join("\n"))
@@ -524,13 +634,35 @@ impl Browser {
                 owner_label: caller.label.clone(),
                 refs: HashMap::new(),
                 console: VecDeque::new(),
+                phone: false,
             });
             id
         };
+        self.view.lock().unwrap().tab = Some(id.clone());
         if url != "about:blank" {
             self.navigate(&session, url).await?;
         }
         Ok(format!("opened {}", self.page_line(&id).await))
+    }
+
+    async fn go(&self, session: &str, to: BrowserGo) -> Result<(), String> {
+        match to {
+            BrowserGo::Reload => {
+                self.cdp
+                    .call(Some(session), "Page.reload", json!({}))
+                    .await?;
+            }
+            BrowserGo::Back | BrowserGo::Forward => {
+                let js = if to == BrowserGo::Back {
+                    "history.back()"
+                } else {
+                    "history.forward()"
+                };
+                self.eval(session, js).await?;
+            }
+        }
+        self.settle(session).await;
+        Ok(())
     }
 
     async fn navigate(&self, session: &str, url: &str) -> Result<(), String> {
@@ -741,6 +873,9 @@ impl Browser {
             }
         };
         self.settle(&session).await;
+        if let Some(n) = node {
+            self.picked_by(caller, &session, n).await;
+        }
         let what = target.unwrap_or("the page");
         Ok(format!("{did} {what}; now {}", self.page_line(&id).await))
     }
@@ -882,10 +1017,15 @@ fn listen(b: Weak<Browser>, mut events: mpsc::UnboundedReceiver<Event>) {
     tokio::spawn(async move {
         while let Some(e) = events.recv().await {
             let Some(b) = b.upgrade() else { return };
+            if view::on_event(&b, &e) {
+                continue;
+            }
             let mut tabs = b.tabs.lock().unwrap();
             if e.method == "Target.detachedFromTarget" {
                 let gone = e.params.get("sessionId").and_then(Value::as_str);
                 tabs.list.retain(|t| Some(t.session.as_str()) != gone);
+                drop(tabs);
+                b.spawn_changed();
                 continue;
             }
             // A new document makes the last snapshot's refs point at nothing.
@@ -897,6 +1037,8 @@ fn listen(b: Weak<Browser>, mut events: mpsc::UnboundedReceiver<Event>) {
                 {
                     t.refs.clear();
                 }
+                drop(tabs);
+                b.spawn_changed();
                 continue;
             }
             let Some(line) = console_line(&e) else {
@@ -912,6 +1054,11 @@ fn listen(b: Weak<Browser>, mut events: mpsc::UnboundedReceiver<Event>) {
                 }
                 t.console.push_back(line);
             }
+        }
+        // Chromium went away. Unless ttyld stopped it (and told the viewers),
+        // it crashed: the panel shows no page now, not at the reaper's next round.
+        if let Some(b) = b.upgrade().filter(|b| b.child.lock().unwrap().is_some()) {
+            let _ = b.out.send(view::EMPTY.into());
         }
     });
 }
@@ -1007,25 +1154,30 @@ fn check_url(url: &str) -> Result<(), String> {
     }
 }
 
+/// A named key: its `key`, its Windows key code, and the text it types.
+fn named_key(key: &str) -> Option<(&'static str, i64, &'static str)> {
+    Some(match key {
+        "Enter" => ("Enter", 13, "\r"),
+        "Tab" => ("Tab", 9, ""),
+        "Escape" => ("Escape", 27, ""),
+        "Backspace" => ("Backspace", 8, ""),
+        "Delete" => ("Delete", 46, ""),
+        "Space" | " " => (" ", 32, " "),
+        "ArrowUp" => ("ArrowUp", 38, ""),
+        "ArrowDown" => ("ArrowDown", 40, ""),
+        "ArrowLeft" => ("ArrowLeft", 37, ""),
+        "ArrowRight" => ("ArrowRight", 39, ""),
+        "Home" => ("Home", 36, ""),
+        "End" => ("End", 35, ""),
+        "PageUp" => ("PageUp", 33, ""),
+        "PageDown" => ("PageDown", 34, ""),
+        _ => return None,
+    })
+}
+
 /// The key events that press `key`: a named key or one character.
 fn key_events(key: &str) -> Result<Vec<Value>, String> {
-    let named: Option<(&str, i64, &str)> = match key {
-        "Enter" => Some(("Enter", 13, "\r")),
-        "Tab" => Some(("Tab", 9, "")),
-        "Escape" => Some(("Escape", 27, "")),
-        "Backspace" => Some(("Backspace", 8, "")),
-        "Delete" => Some(("Delete", 46, "")),
-        "Space" | " " => Some((" ", 32, " ")),
-        "ArrowUp" => Some(("ArrowUp", 38, "")),
-        "ArrowDown" => Some(("ArrowDown", 40, "")),
-        "ArrowLeft" => Some(("ArrowLeft", 37, "")),
-        "ArrowRight" => Some(("ArrowRight", 39, "")),
-        "Home" => Some(("Home", 36, "")),
-        "End" => Some(("End", 35, "")),
-        "PageUp" => Some(("PageUp", 33, "")),
-        "PageDown" => Some(("PageDown", 34, "")),
-        _ => None,
-    };
+    let named = named_key(key);
     let (k, code, text) = match named {
         Some(n) => (n.0.to_owned(), n.1, n.2.to_owned()),
         None if key.chars().count() == 1 => {

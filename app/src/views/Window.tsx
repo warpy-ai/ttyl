@@ -28,6 +28,8 @@ import { keyLabel, matches, platform, terminalKeeps } from '../lib/keys.ts'
 import { ImportSheet } from './Import.tsx'
 import { ProjectSheet } from './Project.tsx'
 import { SessionPane } from './SessionPane.tsx'
+import { BrowserPanel } from './BrowserPanel.tsx'
+import { browserTile, browserTileOf } from '../lib/browser.ts'
 import { Workspaces } from './Workspaces.tsx'
 import { Tile } from '../components/Tile.tsx'
 import { moveLocalRatings } from '../lib/ratings.ts'
@@ -82,6 +84,16 @@ export function Window({ shell, sheet }: Props) {
     const ids = target.flatMap((x) => (x.kind === 'mate' ? [x.id] : []))
     if (ids.length === 1 && !s.open.has(ids[0]!)) void bridge.openBox(ids[0]!, { focus: false })
   }, [target])
+  // The demo's `?browser`: the shared browser panel beside the mates.
+  const demoBrowser = useRef(shell.demo && new URLSearchParams(location.search).has('browser'))
+  useEffect(() => {
+    const beside = ['eng', 'review'].flatMap((name) => mates.current.filter((x) => x.name === name))
+    if (!demoBrowser.current || beside.length < 2) return
+    demoBrowser.current = false
+    void bridge.openBox(browserTile(s.workspace), { focus: true }).then(async () => {
+      for (const m of beside) await bridge.openBox(m.id, { focus: false })
+    })
+  }, [state.mates])
   // The shell (menu bar, a notification, ⌥Space) asked to show something.
   useEffect(() => shell.onShow(stage.show), [shell, stage])
   // A sheet takes the keyboard from the input bar under it, unless a field in it already took it.
@@ -101,7 +113,7 @@ export function Window({ shell, sheet }: Props) {
   // Boxes of mates that closed go away.
   useEffect(() => {
     if (!state.connected) return
-    for (const id of s.open.keys()) if (!mates.current.some((m) => m.id === id)) void bridge.hideBox(id)
+    for (const id of s.open.keys()) if (browserTileOf(id) == null && !mates.current.some((m) => m.id === id)) void bridge.hideBox(id)
   }, [state.mates, state.connected])
 
   // Mod+B: the Inbox column, every workspace's mates by what they need.
@@ -315,7 +327,8 @@ export function Window({ shell, sheet }: Props) {
       )}
       {rects.map(([id, r]) => {
         const mate = state.mates.find((m) => m.id === id)
-        if (!mate) return null
+        const browserWs = browserTileOf(id)
+        if (!mate && browserWs == null) return null
         // Focus mode: one box attached above the bar, the rest away.
         if (focus && id !== focus) return null
         const g = active?.kind === 'drag' && active.id === id && active.moved ? active : null
@@ -330,24 +343,30 @@ export function Window({ shell, sheet }: Props) {
             onMouseDownCapture={(e) => {
               if (s.focused !== id) void bridge.openBox(id, { focus: true })
               // Clicking a box addresses the input to its mate, as Mod+1–9 does.
-              if (target.length !== 1 || target[0]!.kind !== 'mate' || target[0]!.id !== id) setTarget([{ kind: 'mate', id }])
+              if (mate && (target.length !== 1 || target[0]!.kind !== 'mate' || target[0]!.id !== id)) setTarget([{ kind: 'mate', id }])
               const el = e.target as HTMLElement
               if (id !== zoomed && id !== focus && el.closest('.box-header') && !el.closest('button, input') && e.detail < 2) {
                 gesture.current = { kind: 'drag', id, dx: e.clientX - place.x, dy: e.clientY - place.y, x: place.x, y: place.y, moved: false }
               }
             }}
           >
-            <SessionPane
-              bridge={bridge}
-              state={state}
-              mate={mate}
-              focused={focused}
-              focusAsks={s.focusAsks}
-              ringed={ringed === id}
-              mateKey={keyOf(roster, id)}
-              expanded={id === zoomed}
-              focusMode={id === focus}
-            />
+            {mate ? (
+              <>
+                <SessionPane
+                  bridge={bridge}
+                  state={state}
+                  mate={mate}
+                  focused={focused}
+                  focusAsks={s.focusAsks}
+                  ringed={ringed === id}
+                  mateKey={keyOf(roster, id)}
+                  expanded={id === zoomed}
+                  focusMode={id === focus}
+                />
+              </>
+            ) : (
+              <BrowserPanel bridge={bridge} n={browserWs!} ringed={ringed === id} mates={state.mates} />
+            )}
           </div>
         )
       })}

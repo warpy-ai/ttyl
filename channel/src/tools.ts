@@ -550,6 +550,56 @@ export const TOOLS = [
     description: "Close your tab. The browser stops when this workspace's last tab closes.",
     inputSchema: { type: 'object', properties: { tab: { type: 'string', description: 'A tab id like t1. Default: your latest open tab.' } } },
   },
+  {
+    name: 'browser_comments',
+    description:
+      "Read the comment threads, notes and drawings the person and the mates left on your tab's page in the shared browser: each with its id, number, author, element and replies. The person sees the same page in ttyl's browser panel and comments on it; their comments and replies also reach you as messages from the browser.",
+    inputSchema: { type: 'object', properties: { tab: { type: 'string', description: 'A tab id like t1. Default: your latest open tab.' } } },
+  },
+  {
+    name: 'browser_comment',
+    description:
+      "Start a comment thread on an element of your tab's page, by its ref from browser_snapshot, or stick a note on the page. The person and the mates see it pinned there in the browser panel and can reply.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string' },
+        ref: { type: 'string', description: 'The element, like e12. A note may leave it out.' },
+        note: { type: 'boolean', description: 'A sticky note instead of a comment thread.' },
+        tab: { type: 'string', description: 'A tab id like t1. Default: your latest open tab.' },
+      },
+      required: ['text'],
+    },
+  },
+  {
+    name: 'browser_draw',
+    description:
+      "Draw over your tab's page so the person and the mates see it in the browser panel: a box, circle or artboard around an element (its ref from browser_snapshot) or between two page points, an arrow from one point to another, a pencil stroke through points, or a text label at a point. Points are [x, y] in CSS pixels of the document.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        shape: { type: 'string', enum: ['box', 'circle', 'arrow', 'stroke', 'text', 'artboard'] },
+        ref: { type: 'string', description: 'The element to draw around, like e12.' },
+        points: { type: 'array', items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } },
+        text: { type: 'string', description: "A text label's words, or an artboard's name." },
+        tab: { type: 'string', description: 'A tab id like t1. Default: your latest open tab.' },
+      },
+      required: ['shape'],
+    },
+  },
+  {
+    name: 'browser_reply',
+    description: 'Answer a comment or note thread by its id from browser_comments, mark it resolved once it is done, or both.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number' },
+        text: { type: 'string' },
+        resolve: { type: 'boolean', description: 'true marks the thread resolved; false opens it again.' },
+      },
+      required: ['id'],
+    },
+  },
 ] as const
 
 const tabArg = z.string().min(1).optional()
@@ -618,6 +668,16 @@ export const ArgsSchemas = {
   browser_evaluate: z.object({ expression: z.string().min(1), tab: tabArg }),
   browser_wait_for: z.object({ text: z.string().min(1), timeout_ms: z.number().int().min(0).optional(), tab: tabArg }),
   browser_close: z.object({ tab: tabArg }),
+  browser_comments: z.object({ tab: tabArg }),
+  browser_comment: z.object({ text: z.string().min(1), ref: z.string().optional(), note: z.boolean().optional(), tab: tabArg }),
+  browser_draw: z.object({
+    shape: z.enum(['box', 'circle', 'arrow', 'stroke', 'text', 'artboard']),
+    ref: z.string().optional(),
+    points: z.array(z.tuple([z.number(), z.number()])).optional(),
+    text: z.string().optional(),
+    tab: tabArg,
+  }),
+  browser_reply: z.object({ id: z.number().int().min(1), text: z.string().optional(), resolve: z.boolean().optional() }),
 }
 
 // One emoji: a flag, a keycap, or pictographs joined by ZWJ with optional
@@ -870,6 +930,28 @@ export function browserCall(name: string, args: unknown): BrowserCall {
     }
     case 'browser_close':
       return { action: 'close', ...tab(ArgsSchemas.browser_close.parse(args)) }
+    case 'browser_comments':
+      return { action: 'marks', ...tab(ArgsSchemas.browser_comments.parse(args)) }
+    case 'browser_comment': {
+      const a = ArgsSchemas.browser_comment.parse(args)
+      return { action: 'mark', kind: a.note ? 'note' : 'comment', text: a.text, ...(a.ref ? { ref: a.ref } : {}), ...tab(a) }
+    }
+    case 'browser_draw': {
+      const a = ArgsSchemas.browser_draw.parse(args)
+      return {
+        action: 'mark',
+        kind: a.shape,
+        ...(a.ref ? { ref: a.ref } : {}),
+        ...(a.points?.length ? { points: a.points } : {}),
+        ...(a.text ? { text: a.text } : {}),
+        ...tab(a),
+      }
+    }
+    case 'browser_reply': {
+      const a = ArgsSchemas.browser_reply.parse(args)
+      if (!a.text?.trim() && a.resolve === undefined) throw new Error('give text, resolve, or both')
+      return { action: 'reply', id: a.id, ...(a.text?.trim() ? { text: a.text } : {}), ...(a.resolve !== undefined ? { resolve: a.resolve } : {}) }
+    }
     default:
       throw new Error(`unknown tool ${name}`)
   }

@@ -2,6 +2,7 @@
 // Tauri shell (which talks to ttyld); in a plain browser it is the demo
 // daemon, so the design can be previewed and screenshotted without a Mac.
 
+import type { BrowserIn, BrowserOut } from './browser.ts'
 import type { CallMode } from './call.ts'
 import type { ArtifactRef, RouteView, SessionView, StreamEvent } from './types.ts'
 import type { MemoryOf } from './roster.ts'
@@ -207,6 +208,15 @@ export interface Shell {
   termAttach(id: string, onData: (bytes: Uint8Array | null) => void): () => void
   /** Keystrokes or pasted text for an attached terminal. */
   termWrite(id: string, data: string): void
+
+  /**
+   * Watches workspace `ws`'s shared browser (lib/browser.ts): the page it
+   * shows, then each change and frame, then `null` once the view closes.
+   * The returned function stops watching; the browser keeps running.
+   */
+  browserAttach(ws: number, onMsg: (m: BrowserOut | null) => void): () => void
+  /** The person's input on a watched browser. */
+  browserSend(ws: number, msg: BrowserIn): void
 }
 
 /**

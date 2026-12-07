@@ -463,6 +463,60 @@ pub enum BrowserCall {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<String>,
     },
+    /// The comments, notes and drawings the person and the mates left on
+    /// the tab's page.
+    Marks {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<String>,
+    },
+    /// Leaves a comment, note or drawing on the tab's page, on an element
+    /// (a snapshot ref) or at page points (CSS pixels of the document).
+    Mark {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<String>,
+        kind: BrowserMark,
+        #[serde(default, rename = "ref", skip_serializing_if = "Option::is_none")]
+        target: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        points: Vec<[f64; 2]>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        text: String,
+    },
+    /// Answers a comment or note thread by its id from `marks`, resolves
+    /// it, or both.
+    Reply {
+        id: u64,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resolve: Option<bool>,
+    },
+}
+
+/// What is left on a page in the shared browser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserMark {
+    /// A thread on an element.
+    Comment,
+    /// A sticky note for the mates.
+    Note,
+    /// A pencil line.
+    Stroke,
+    Box,
+    Circle,
+    Arrow,
+    /// A label typed on the page.
+    Text,
+    /// A frame around part of the page, for a mate to work on just that.
+    Artboard,
+}
+
+impl BrowserMark {
+    /// Comments and notes carry a pin number and a thread.
+    pub fn threaded(self) -> bool {
+        matches!(self, BrowserMark::Comment | BrowserMark::Note)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

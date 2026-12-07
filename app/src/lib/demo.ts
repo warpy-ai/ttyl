@@ -2,6 +2,7 @@
 // previewed without a Mac: `bun run dev`, then open the printed URL.
 
 import { createDemoTerms } from './demo-terms.ts'
+import { createDemoBrowser } from './demo-browser.ts'
 import { createDemoImport } from './demo-import.ts'
 import { createDemoCall } from './demo-call.ts'
 import type { Shell } from './bridge.ts'
@@ -208,6 +209,7 @@ export function createDemoBridge(): Shell {
   let shown = new Set<string>()
   const mates = new Map<string, MateView>()
   const demoTerms = createDemoTerms((ev) => events.emit(ev))
+  const demoBrowser = createDemoBrowser(() => [...mates.values()].filter((m) => m.name === 'eng' || m.name === 'review'))
   const messages = new Map<string, MessageView[]>()
   /**
    * Each mate's sessions, newest first (docs/PROJECTS.md, "Session"): /clear
@@ -2797,6 +2799,8 @@ export function createDemoBridge(): Shell {
     },
     termAttach: (tid, onData) => demoTerms.attach(tid, onData),
     termWrite: (tid, data) => demoTerms.write(tid, data),
+    browserAttach: (ws, onMsg) => demoBrowser.attach(ws, onMsg),
+    browserSend: (ws, msg) => demoBrowser.send(ws, msg),
     ...demoSetup(voice),
   }
 }
