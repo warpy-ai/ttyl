@@ -776,8 +776,7 @@ export function createWorker(o: WorkerOptions): Worker {
 
   /**
    * Stops every shell the session runs in the background: an interrupt
-   * leaves them running. Endings no turn took up go too; ttyld counts them
-   * answered.
+   * leaves them running. Endings no turn took up go too, answered.
    */
   function stopShells() {
     const q = stoppable
@@ -786,9 +785,9 @@ export function createWorker(o: WorkerOptions): Worker {
       shells.delete(id)
       q?.stopTask(id).catch((e) => log(`stopping ${id} failed: ${(e as Error).message}`))
     }
+    bg.drop([...unheard.keys()])
     unheard.clear()
     release()
-    bg.drop()
   }
 
   /**

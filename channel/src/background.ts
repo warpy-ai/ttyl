@@ -148,10 +148,13 @@ export function backgroundSet(request: (r: Request) => Promise<unknown>, log: (m
       send({ type: 'background_done', msg_id: msgId, id, text })
       return { msgId, text }
     },
-    /** Forgets every command: the owner stopped them, or the agent is gone. */
-    drop() {
+    /**
+     * Forgets every command: the owner stopped them, or the agent is gone.
+     * `answered`: endings no turn will take up now, which ttyld counts answered.
+     */
+    drop(answered: string[] = []) {
       running.clear()
-      report()
+      report(answered)
     },
     /** Tells ttyld the list if it changed, and which endings turns answered. */
     report,
