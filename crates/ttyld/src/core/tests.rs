@@ -8435,6 +8435,7 @@ mod roster;
 mod router;
 mod routes;
 mod team;
+mod turn_marks;
 mod undo;
 
 #[tokio::test]

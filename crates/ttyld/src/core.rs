@@ -3180,6 +3180,7 @@ impl Core {
         let now = now_ms();
         let answered =
             mark_answered(inner, mate_id, msg_id.as_deref(), now).map_err(|e| e.to_string())?;
+        self.turn_replied(inner, mate_id, answered.as_deref(), now);
         let l = inner.live.get_mut(mate_id).unwrap();
         if matches!(l.reported, Some((ChannelState::Working, _))) {
             l.reported = Some((ChannelState::Done, now));

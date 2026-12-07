@@ -8,7 +8,7 @@
 use super::*;
 use std::collections::HashSet;
 use ttyl_api::api::{
-    DraftAppend, PlanItem, PlanState, StepUpdate, SubagentEntry, TurnDraft, TurnView,
+    DraftAppend, PlanItem, PlanState, StepUpdate, SubagentEntry, TurnDraft, TurnMarks, TurnView,
 };
 
 /// Finished turns kept per mate.
@@ -72,11 +72,24 @@ impl Core {
         let l = inner.live.get_mut(mate_id).unwrap();
         // A frame for a turn we don't know starts it; any turn still open
         // before it ended without saying so.
-        if l.turns.last().map(|a| a.turn.as_str()) != Some(turn.as_str()) {
+        let started = l.turns.last().map(|a| a.turn.as_str()) != Some(turn.as_str());
+        if started {
             if done {
                 return Ok(());
             }
             self.end_turn(l, mate_id, now);
+            // The turn's id is the owner message it answers.
+            let (sent_at, delivered_at) = inner
+                .db
+                .query_row(
+                    "SELECT created_at, delivered_at FROM messages WHERE id = ?1 AND mate_id = ?2",
+                    params![turn, mate_id],
+                    |r| Ok((Some(r.get(0)?), r.get(1)?)),
+                )
+                .optional()
+                .ok()
+                .flatten()
+                .unwrap_or_default();
             l.turns.push(TurnView {
                 turn: turn.clone(),
                 started_at: now,
@@ -84,6 +97,11 @@ impl Core {
                 draft: None,
                 plan: Vec::new(),
                 ended_at: None,
+                marks: TurnMarks {
+                    sent_at,
+                    delivered_at,
+                    ..TurnMarks::default()
+                },
             });
             let over = l.turns.len().saturating_sub(KEPT + 1);
             l.turns.drain(..over);
@@ -92,6 +110,11 @@ impl Core {
         if a.ended_at.is_some() {
             return Ok(());
         }
+        let marked = if started {
+            TurnMarks::default()
+        } else {
+            a.marks
+        };
         let entries: Vec<SubagentEntry> = entries
             .into_iter()
             .take(MAX_ENTRIES)
@@ -171,6 +194,9 @@ impl Core {
         if let Some(p) = &plan {
             a.plan = p.clone();
         }
+        if a.marks.first_output_at.is_none() && (added > 0 || a.draft.is_some() || plan.is_some()) {
+            a.marks.first_output_at = Some(now);
+        }
         if done {
             a.draft = None;
             a.ended_at = Some(now);
@@ -191,6 +217,11 @@ impl Core {
             draft_append,
             plan,
             ended_at: a.ended_at,
+            marks: if a.marks != marked {
+                a.marks
+            } else {
+                TurnMarks::default()
+            },
         });
         l.turn_ended |= done;
         if replanned {
@@ -267,6 +298,40 @@ impl Core {
             draft_append: None,
             plan: Some(a.plan.clone()),
             ended_at: a.ended_at,
+            marks: TurnMarks::default(),
+        });
+    }
+
+    /// Marks the reply ttyld just stored on the turn it belongs to: the
+    /// open turn, or, from a worker that replies once its turn ended
+    /// (Codex, ACP), the turn for the message it answers.
+    pub(super) fn turn_replied(
+        &self,
+        inner: &mut Inner,
+        mate_id: &str,
+        answered: Option<&str>,
+        now: i64,
+    ) {
+        let Some(a) = inner.live.get_mut(mate_id).and_then(|l| {
+            l.turns.iter_mut().rev().find(|a| {
+                a.ended_at.is_none()
+                    || (a.marks.replied_at.is_none() && answered == Some(a.turn.as_str()))
+            })
+        }) else {
+            return;
+        };
+        a.marks.replied_at = Some(now);
+        self.emit(StreamEvent::Turn {
+            mate_id: mate_id.into(),
+            turn: a.turn.clone(),
+            started_at: a.started_at,
+            entries: Vec::new(),
+            updates: Vec::new(),
+            draft: None,
+            draft_append: None,
+            plan: None,
+            ended_at: a.ended_at,
+            marks: a.marks,
         });
     }
 
@@ -290,6 +355,7 @@ impl Core {
             draft_append: None,
             plan: None,
             ended_at: Some(now),
+            marks: TurnMarks::default(),
         });
         l.turn_ended = true;
     }

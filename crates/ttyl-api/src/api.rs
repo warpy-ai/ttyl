@@ -2277,7 +2277,8 @@ pub enum StreamEvent {
     /// A mate's turn moved on: `entries` are its new steps, `updates` what
     /// changed about earlier ones, `draft` the text being written now
     /// (absent when it didn't change, null when it cleared), `plan` the
-    /// whole plan when it changed, `ended_at` set when the turn ended.
+    /// whole plan when it changed, `marks` all of them when one changed,
+    /// `ended_at` set when the turn ended.
     Turn {
         mate_id: String,
         turn: String,
@@ -2296,6 +2297,8 @@ pub enum StreamEvent {
         plan: Option<Vec<PlanItem>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ended_at: Option<i64>,
+        #[serde(default, skip_serializing_if = "TurnMarks::is_empty")]
+        marks: TurnMarks,
     },
     /// The first frame on `/v1/stream`: which protocol this ttyld speaks
     /// and where its event numbering stands. Clients that resume pass
@@ -3147,6 +3150,34 @@ pub struct TurnView {
     pub plan: Vec<PlanItem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<i64>,
+    /// Where the turn's time went, between `started_at` and `ended_at`.
+    #[serde(default, skip_serializing_if = "TurnMarks::is_empty")]
+    pub marks: TurnMarks,
+}
+
+/// When each step of a turn happened, Unix milliseconds, as ttyld saw it:
+/// sent → delivered → `started_at` → first output → reply → `ended_at`.
+/// A mark ttyld has no fact for stays absent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnMarks {
+    /// The owner sent the message the turn answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_at: Option<i64>,
+    /// ttyld handed that message to the mate's session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivered_at: Option<i64>,
+    /// The model's first output: a draft, a step or a plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_output_at: Option<i64>,
+    /// ttyld stored the turn's reply; the latest one, if it replied twice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replied_at: Option<i64>,
+}
+
+impl TurnMarks {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// One item of an agent's plan: a Claude todo, a Codex plan step, an ACP
@@ -4260,6 +4291,7 @@ mod turn_tests {
                 PlanItem::new("Run the suite", PlanState::Todo),
             ],
             ended_at: None,
+            marks: TurnMarks::default(),
         };
         let wire = serde_json::to_value(&turn).unwrap();
         assert_eq!(
@@ -4279,6 +4311,22 @@ mod turn_tests {
             serde_json::from_value(json!({"turn": "m_1", "started_at": 1})).unwrap();
         assert!(turn.plan.is_empty());
         assert!(serde_json::to_value(&turn).unwrap().get("plan").is_none());
+    }
+
+    #[test]
+    fn a_turn_carries_only_the_marks_ttyld_has() {
+        let marks = json!({"sent_at": 1, "delivered_at": 2, "first_output_at": 4});
+        let turn: TurnView =
+            serde_json::from_value(json!({"turn": "m_1", "started_at": 3, "marks": marks.clone()}))
+                .unwrap();
+        assert_eq!(turn.marks.first_output_at, Some(4));
+        assert_eq!(turn.marks.replied_at, None);
+        assert_eq!(serde_json::to_value(&turn).unwrap()["marks"], marks);
+        // An older ttyld sends none, and a turn without any sends none.
+        let old: TurnView =
+            serde_json::from_value(json!({"turn": "m_1", "started_at": 3})).unwrap();
+        assert!(old.marks.is_empty());
+        assert!(serde_json::to_value(&old).unwrap().get("marks").is_none());
     }
 
     #[test]
