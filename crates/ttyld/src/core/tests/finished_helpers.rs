@@ -208,3 +208,29 @@ async fn a_report_its_parent_has_not_answered_keeps_it_open() {
     after_the_grace(&f);
     assert!(!open(&f, &s.helper.id));
 }
+
+#[tokio::test]
+async fn a_late_answer_from_its_parent_starts_the_grace_again() {
+    let f = fixture();
+    let s = reported(&f);
+    helper_frame(
+        &f.core,
+        &s.parent.id,
+        s.pc,
+        ChannelFrame::MessageHelper {
+            req: 4,
+            helper: "e2e".into(),
+            text: "Also check the retry test.".into(),
+        },
+    )
+    .unwrap();
+    reply(&f.core, &s.helper.id, s.hc, "Checked: it passes too.");
+    // Its parent is busy for longer than the grace, then answers.
+    f.core.age(&s.helper.id, CLOSE_FINISHED_AFTER_MS + 60_000);
+    reply(&f.core, &s.parent.id, s.pc, "Both are fixed.");
+
+    f.core.close_finished_helpers(now_ms());
+    assert!(open(&f, &s.helper.id));
+    after_the_grace(&f);
+    assert!(!open(&f, &s.helper.id));
+}
