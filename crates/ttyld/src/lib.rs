@@ -10,6 +10,7 @@ pub mod cron;
 pub mod db;
 pub mod engine;
 pub mod github;
+pub mod host;
 pub mod hub;
 pub mod integrations;
 #[cfg(windows)]

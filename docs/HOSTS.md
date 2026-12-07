@@ -1,6 +1,6 @@
 # Hosts: mates on more than one machine
 
-Status: design only, 2026-12-07. Nothing here is built. This file is the target design that the Hosts epic and its issues build from.
+Status: phase 1 built (#414): `GET /v1/host`, the `host` device kind and `ttyl host pair`. The rest is design, the target that the Hosts epic and its issues build from.
 
 Today every mate runs on the Mac (or Linux or Windows box) where the app runs. Hosts lets one ttyl run mates on any of your machines: a Linux box that is on 24/7, a Mac mini in a closet, the gaming PC while you're away from it. You still talk to all of them from one bar, one inbox and one phone.
 
@@ -50,6 +50,13 @@ ttyl host pair          # prints a code and the host's tailnet name; valid 5 min
 On the hub: **Settings › Hosts › Add host**, or `ttyl hosts add <code>`. Under the hood, this reuses the phone's pairing flow (`POST /v1/pair`) with a new device kind, `host`. The new kind gets its own route allowlist (see Security).
 
 A headless Linux box needs no desktop app: `ttyl setup --headless` installs the systemd unit, turns on lingering, checks that the agent CLIs are signed in, and turns on the tailnet listener.
+
+What phase 1 built:
+
+- `ttyl host pair` turns on tailnet access if it is off, then asks ttyld for a host code (`POST /v1/remote/pair` with `{"kind":"host"}`) and prints it with the tailnet name. A host code sits beside the phone's (`RemoteView.host_pairing`), so neither replaces the other.
+- The hub sends `POST /v1/pair` with `{"code", "name", "kind":"host"}`. The code decides the kind; a `kind` that doesn't match counts as a wrong code. The answer carries `kind`, and `DeviceView.kind` tells phones from hosts. Devices saved before this are phones.
+- The host allowlist is `remote::allowed_host`: the phone's routes, plus `/v1/host` and `/v1/version`, starting, closing and reopening mates, terminals, reading workspaces, and image previews. Workspace setup (create, put, patch, delete) waits for phase 5.
+- `GET /v1/host` reads the mode and maximum from `host.json` in ttyld's data folder (default `always`, 8 mates); `PATCH /v1/hosts/{id}` on the hub comes in phase 3. `ttyl host status` prints it.
 
 ### API changes (ttyl-api)
 

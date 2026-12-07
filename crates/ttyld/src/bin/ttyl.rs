@@ -13,6 +13,7 @@ use ttyl_api::api::{
     PatchMate, PatchProfile, PatchRoutine, PluginView, ProfileMode, ProfileView, Role, RoutineView,
     RunView, SendMessage, SendResult, StreamEvent, Targets, TeamCall, WorkspaceView,
 };
+use ttyl_api::api::{DeviceKind, HostView, LimitStatus, PutRemote, RemoteView, StartPairing};
 use ttyl_api::channel::Behavior;
 use ttyl_client::Client;
 use ttyld::paths;
@@ -154,6 +155,12 @@ enum Cmd {
         #[command(subcommand)]
         cmd: ServiceCmd,
     },
+    /// This machine as a host that runs mates for a hub (docs/HOSTS.md):
+    /// `pair` or `status`.
+    Host {
+        #[command(subcommand)]
+        cmd: HostCmd,
+    },
     /// The coding team (pm, eng, review): status, or
     /// `setup`/`runs`/`merges`/`merge`/`decline`.
     Team {
@@ -270,6 +277,18 @@ enum ServiceCmd {
     Install,
     /// Whether it's installed, runs this ttyld, and is up.
     Status,
+}
+
+#[derive(Debug, Subcommand)]
+enum HostCmd {
+    /// Print a code, good for 5 minutes, and this machine's tailnet name,
+    /// for the hub to pair with. Turns on tailnet access if it's off.
+    Pair,
+    /// Load, memory, agents and mates, as the hub sees them.
+    Status {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -452,6 +471,108 @@ fn when(ms: Option<i64>) -> String {
     ms.and_then(|ms| chrono::Local.timestamp_millis_opt(ms).single())
         .map(|t| t.format("%a %d %b %H:%M").to_string())
         .unwrap_or_else(|| "-".into())
+}
+
+/// `ttyl host pair`: a host code from ttyld, with the name the hub
+/// reaches this machine by.
+async fn host_pair(client: &Client) -> anyhow::Result<()> {
+    let mut view: RemoteView = client.get("/v1/remote").await?;
+    if !view.enabled {
+        view = client
+            .request(
+                Method::PUT,
+                "/v1/remote",
+                Some(&PutRemote { enabled: true }),
+            )
+            .await?;
+        println!("Turned on tailnet access, so a hub can reach this machine.");
+    }
+    // ttyld asks Tailscale right after it's turned on; give it a moment.
+    for _ in 0..20 {
+        if view.tailnet.is_some() || view.error.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        view = client.get("/v1/remote").await?;
+    }
+    if view.tailnet.is_none() {
+        anyhow::bail!(view
+            .error
+            .unwrap_or_else(|| "Tailscale isn't ready yet.".into()));
+    }
+    let view: RemoteView = client
+        .post(
+            "/v1/remote/pair",
+            &StartPairing {
+                kind: DeviceKind::Host,
+            },
+        )
+        .await?;
+    let (Some(p), Some(tn)) = (view.host_pairing, view.tailnet) else {
+        anyhow::bail!("ttyld didn't open a host code");
+    };
+    let code = if p.code.len() == 8 {
+        format!("{}-{}", &p.code[..4], &p.code[4..])
+    } else {
+        p.code
+    };
+    println!("Code:  {code}");
+    println!("Host:  {}", tn.dns_name);
+    println!("Valid until {}.", when(Some(p.expires_at)));
+    println!("On the hub: Settings › Hosts › Add host, or `ttyl hosts add {code}`.");
+    Ok(())
+}
+
+async fn host_status(client: &Client, json: bool) -> anyhow::Result<()> {
+    let h: HostView = client.get("/v1/host").await?;
+    if json {
+        println!("{}", serde_json::to_string(&h)?);
+        return Ok(());
+    }
+    let gb = |b: Option<u64>| b.map_or("-".into(), |b| format!("{:.1} GB", b as f64 / 1e9));
+    println!("{}  {} {}  ttyld {}", h.name, h.os, h.arch, h.version);
+    println!(
+        "cpu {} cores, load {}",
+        h.cpu_cores,
+        h.load_avg.map_or("-".into(), |l| format!(
+            "{:.2} {:.2} {:.2}",
+            l[0], l[1], l[2]
+        ))
+    );
+    println!("memory {} free of {}", gb(h.mem_free), gb(h.mem_total));
+    if let Some(b) = h.on_battery {
+        println!("{}", if b { "on battery" } else { "on power" });
+    }
+    if let Some(s) = h.idle_secs {
+        println!("idle {}m {}s", s / 60, s % 60);
+    }
+    println!(
+        "mates {} open, {} working, max {}",
+        h.mates, h.mates_working, h.max_mates
+    );
+    println!(
+        "mode {}, {}",
+        serde_json::to_value(h.mode)?.as_str().unwrap_or("?"),
+        if h.lending {
+            "taking work"
+        } else {
+            "not taking work"
+        }
+    );
+    for a in h.agents.iter().filter(|a| a.installed) {
+        let signed = match a.signed_in {
+            Some(true) => "signed in",
+            Some(false) => "signed out",
+            None => "sign-in unknown",
+        };
+        let limit = match a.limit {
+            Some(LimitStatus::Limited) => format!(", limited until {}", when(a.limited_until)),
+            Some(LimitStatus::Warning) => ", near its limit".into(),
+            _ => String::new(),
+        };
+        println!("  {:<12} {signed}{limit}", a.id);
+    }
+    Ok(())
 }
 
 fn routine_line(r: &RoutineView) -> String {
@@ -852,6 +973,10 @@ async fn main() -> anyhow::Result<()> {
                 .await?;
         }
         Cmd::Service { cmd } => service(&client, cmd, own_socket).await?,
+        Cmd::Host { cmd: HostCmd::Pair } => host_pair(&client).await?,
+        Cmd::Host {
+            cmd: HostCmd::Status { json },
+        } => host_status(&client, json).await?,
         Cmd::Mcp { allow_approvals } => {
             ttyld::mcp::serve_stdio(ttyld::mcp::Server::new(client, allow_approvals)).await?
         }

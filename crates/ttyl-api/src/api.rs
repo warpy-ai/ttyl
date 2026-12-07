@@ -2476,6 +2476,21 @@ pub struct RemoteView {
     /// A pairing code waiting to be scanned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pairing: Option<PairingView>,
+    /// A code from `ttyl host pair`, waiting for a hub to send it
+    /// (docs/HOSTS.md, "Pairing a host").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_pairing: Option<PairingView>,
+}
+
+/// What a paired device is. Each kind has its own route allowlist in
+/// `crates/ttyld/src/remote.rs`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceKind {
+    #[default]
+    Phone,
+    /// Another ttyld, the hub, that runs mates here (docs/HOSTS.md).
+    Host,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2491,6 +2506,9 @@ pub struct TailnetView {
 pub struct DeviceView {
     pub id: String,
     pub name: String,
+    /// A phone, or another ttyl host (docs/HOSTS.md, "Pairing a host").
+    #[serde(default)]
+    pub kind: DeviceKind,
     pub login: String,
     pub created_at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2516,8 +2534,20 @@ pub struct PutRemote {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PairRequest {
     pub code: String,
-    /// The phone's name, like "Lucas's iPhone".
+    /// The phone's name, like "Lucas's iPhone", or the hub's.
     pub name: String,
+    /// What the caller expects to pair as. Left out, the code decides; if
+    /// given, it must match the kind the code was made for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<DeviceKind>,
+}
+
+/// `POST /v1/remote/pair`: which kind of code to show. No body is a
+/// phone's.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct StartPairing {
+    #[serde(default)]
+    pub kind: DeviceKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2527,6 +2557,79 @@ pub struct PairResponse {
     pub token: String,
     /// The Mac's name.
     pub host: String,
+    #[serde(default)]
+    pub kind: DeviceKind,
+}
+
+/// `GET /v1/host`: this ttyld as a host that can run mates
+/// (docs/HOSTS.md, "API changes"). A field this OS can't tell is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct HostView {
+    /// The machine's name, as clients show it.
+    pub name: String,
+    /// `macos`, `linux` or `windows`.
+    pub os: String,
+    /// `aarch64`, `x86_64`, ….
+    pub arch: String,
+    /// ttyld's version.
+    pub version: String,
+    pub cpu_cores: u32,
+    /// The 1, 5 and 15 minute load averages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load_avg: Option<[f64; 3]>,
+    /// Memory a new process could use without swapping, in bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mem_free: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mem_total: Option<u64>,
+    /// Whether it runs on battery now. `None` with no battery or no way to
+    /// tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_battery: Option<bool>,
+    /// Seconds since the owner last touched the keyboard or mouse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_secs: Option<u64>,
+    /// The coding agents, installed or not.
+    pub agents: Vec<HostAgent>,
+    /// Mates open on this host.
+    pub mates: u32,
+    /// Of those, the ones in a turn now.
+    pub mates_working: u32,
+    pub max_mates: u32,
+    pub mode: HostMode,
+    /// Whether this host takes new work now, by its mode.
+    pub lending: bool,
+}
+
+/// One coding agent on a host.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct HostAgent {
+    pub id: String,
+    pub label: String,
+    pub installed: bool,
+    /// From the agent's own status command or sign-in file; `None` when
+    /// ttyl can't tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signed_in: Option<bool>,
+    /// The plan's state, where the agent reports one (Claude Code).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<LimitStatus>,
+    /// When a hit limit resets (Unix ms).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limited_until: Option<i64>,
+}
+
+/// When a host takes work (docs/HOSTS.md, "Lending idle machines").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HostMode {
+    /// A server: at any time.
+    #[default]
+    Always,
+    /// A personal machine: only after some idle minutes.
+    WhenIdle,
+    /// Only mates started on it by name.
+    Manual,
 }
 
 /// The version of the `/v1/stream` protocol (the `hello` frame).
