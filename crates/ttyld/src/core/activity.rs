@@ -23,6 +23,36 @@ pub(super) const MAX_ID: usize = 128;
 const MAX_PLAN: usize = 100;
 /// Characters kept per plan item.
 const MAX_PLAN_TEXT: usize = 500;
+/// Characters kept of a command step's command line, from its start.
+const MAX_INPUT: usize = 2000;
+/// Characters kept of what a command step printed, from its end.
+const MAX_OUTPUT: usize = 4000;
+
+/// A command line as clients get it: its first [`MAX_INPUT`] characters,
+/// `…` after them when cut. None when blank.
+pub(super) fn command_line(s: &str) -> Option<String> {
+    let s = s.trim();
+    if s.is_empty() {
+        return None;
+    }
+    Some(match s.char_indices().nth(MAX_INPUT) {
+        Some((i, _)) => format!("{}…", &s[..i]),
+        None => s.to_owned(),
+    })
+}
+
+/// What a command printed as clients get it: its last [`MAX_OUTPUT`]
+/// characters, `…` before them when cut. None when blank.
+pub(super) fn printed(s: &str) -> Option<String> {
+    let s = s.trim_end();
+    if s.is_empty() {
+        return None;
+    }
+    Some(match s.char_indices().nth_back(MAX_OUTPUT - 1) {
+        Some((i, _)) if i > 0 => format!("…{}", &s[i..]),
+        _ => s.to_owned(),
+    })
+}
 
 /// A worker's plan as clients get it: trimmed, capped, each text once (so a
 /// client can key its rows by text), and each item stamped with when it
@@ -98,6 +128,8 @@ impl Core {
             .map(|e| SubagentEntry {
                 text: truncate(e.text.trim(), MAX_TEXT),
                 id: e.id.filter(|id| !id.is_empty() && id.len() <= MAX_ID),
+                input: e.input.as_deref().and_then(command_line),
+                output: e.output.as_deref().and_then(printed),
                 ..e
             })
             .filter(|e| !e.text.is_empty())
@@ -111,6 +143,10 @@ impl Core {
         let updates: Vec<StepUpdate> = updates
             .into_iter()
             .take(MAX_ENTRIES)
+            .map(|u| StepUpdate {
+                output: u.output.as_deref().and_then(printed),
+                ..u
+            })
             .filter(|u| {
                 let Some(step) = a
                     .entries
@@ -123,6 +159,7 @@ impl Core {
                 step.status = u.status.or(step.status);
                 step.exit_code = u.exit_code.or(step.exit_code);
                 step.ended_at = u.ended_at.or(step.ended_at);
+                step.output = u.output.clone().or(step.output.take());
                 true
             })
             .collect();
