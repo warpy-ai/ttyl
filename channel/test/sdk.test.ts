@@ -31,8 +31,11 @@ class FakeHub implements Hub {
   nativeIds: string[] = []
   /** Live turn frames (src/activity.ts), kept apart like the queue. */
   activity: Extract<Request, { type: 'activity' }>[] = []
+  /** Live turn frames and replies, in the order ttyld got them. */
+  turn: Request[] = []
   sent: ChannelFrame[] = []
   async request(req: Request) {
+    if (req.type === 'activity' || req.type === 'reply') this.turn.push(req)
     if (req.type === 'queue') this.queues.push(req)
     else if (req.type === 'activity') this.activity.push(req)
     else if (req.type === 'commands') this.commands.push(req.names)
@@ -427,6 +430,24 @@ describe('turns', () => {
     worker.deliver('hello', meta('m_1'))
     await worker.idle()
     expect(hub.requests).toEqual([{ type: 'reply', text: 'plain answer', msg_id: 'm_1' }])
+  })
+
+  test('an answer without the reply tool stays up as the draft until it is stored, then the turn ends (#453)', async () => {
+    const { hub, worker } = setup(async (_t, ctx) => {
+      ctx.emit({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } })
+      ctx.emit({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'All good.' } } })
+      ctx.emit({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text: 'All good.' }] } })
+      return 'All good.'
+    })
+    worker.deliver('check the logs', meta('m_1'))
+    await worker.idle()
+    await Bun.sleep(0)
+    expect(hub.turn).toEqual([
+      { type: 'activity', turn: 'm_1' },
+      { type: 'activity', turn: 'm_1', draft: { kind: 'text', text: 'All good.' } },
+      { type: 'reply', text: 'All good.', msg_id: 'm_1' },
+      { type: 'activity', turn: 'm_1', done: true },
+    ])
   })
 
   test('pass counts as an answer', async () => {

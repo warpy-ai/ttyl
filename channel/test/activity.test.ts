@@ -16,7 +16,7 @@ const start = (type: string) => ({
 })
 
 describe('activity', () => {
-  test('streamed text goes out as a throttled draft, then as a step', async () => {
+  test('streamed text goes out as a throttled draft, then as a step once more follows it', async () => {
     const out: Frame[] = []
     const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
     a.begin('m_1')
@@ -26,10 +26,21 @@ describe('activity', () => {
     expect(out).toEqual([{ type: 'activity', turn: 'm_1' }])
     await Bun.sleep(15)
     expect(out[1]).toEqual({ type: 'activity', turn: 'm_1', draft: { kind: 'text', text: 'Hello' } })
+    // Landed, it may be the answer (#453): the draft stays up.
     a.feed({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text: 'Hello' }] } })
+    expect(out).toHaveLength(2)
+    // More follows, so it was no answer.
+    a.feed(start('thinking'))
     expect(out[2]).toEqual({ type: 'activity', turn: 'm_1', entries: [{ kind: 'text', text: 'Hello', at: 1 }], draft: null })
+    // A last text no reply took is a step too, once the turn ends.
+    a.feed(start('text'))
+    a.feed(delta('Done.'))
+    a.feed({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text: 'Done.' }] } })
     a.end()
-    expect(out.at(-1)).toEqual({ type: 'activity', turn: 'm_1', done: true })
+    expect(out.slice(-2)).toEqual([
+      { type: 'activity', turn: 'm_1', entries: [{ kind: 'text', text: 'Done.', at: 1 }], draft: null },
+      { type: 'activity', turn: 'm_1', done: true },
+    ])
   })
 
   test('a long draft goes out whole, so the app only ever appends to it', async () => {
