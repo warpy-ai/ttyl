@@ -8537,3 +8537,71 @@ async fn upload_idempotency_deduplicates_within_device_scope() {
         Err(CoreError::BadRequest(_))
     ));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reconnecting_stream_gets_what_it_missed() {
+    use futures_util::StreamExt;
+    use ttyl_api::api::StreamFrame;
+    use ttyl_client::StreamCursor;
+    let f = fixture();
+    let socket = f._dir.path().join("r.sock");
+    let core = f.core.clone();
+    let sock = socket.clone();
+    tokio::spawn(async move { crate::serve_socket(core, &sock).await });
+    for _ in 0..100 {
+        if socket.exists() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let client = ttyl_client::Client::new(&socket);
+    async fn next<S>(s: &mut S) -> StreamFrame
+    where
+        S: futures_util::Stream<Item = Result<StreamFrame, ttyl_client::StreamError>> + Unpin,
+    {
+        match tokio::time::timeout(std::time::Duration::from_secs(5), s.next()).await {
+            Ok(Some(Ok(f))) => f,
+            other => panic!("no frame: {other:?}"),
+        }
+    }
+    let closed = |id: &str| StreamEvent::MateClosed { id: id.into() };
+    let id_of = |f: &StreamFrame| match &f.event {
+        StreamEvent::MateClosed { id } => id.clone(),
+        other => panic!("unexpected {other:?}"),
+    };
+
+    let mut cursor = StreamCursor::default();
+    let mut frames = client.stream_from(&cursor).await.unwrap();
+    let hello = next(&mut frames).await;
+    assert!(matches!(hello.event, StreamEvent::Hello { .. }));
+    cursor.see(&hello);
+    let snap = next(&mut frames).await;
+    assert!(matches!(snap.event, StreamEvent::Snapshot { .. }));
+    cursor.see(&snap);
+    f.core.emit(closed("a"));
+    let a = next(&mut frames).await;
+    assert_eq!(id_of(&a), "a");
+    cursor.see(&a);
+    drop(frames);
+
+    // While it's away.
+    for id in ["b", "c", "d"] {
+        f.core.emit(closed(id));
+    }
+    // Let the journal number them.
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    let mut frames = client.stream_from(&cursor).await.unwrap();
+    let hello = next(&mut frames).await;
+    assert!(matches!(hello.event, StreamEvent::Hello { .. }));
+    cursor.see(&hello);
+    let mut got = vec![];
+    for _ in 0..3 {
+        let fr = next(&mut frames).await;
+        cursor.see(&fr);
+        got.push(id_of(&fr));
+    }
+    assert_eq!(got, ["b", "c", "d"], "replayed in order, no snapshot");
+    f.core.emit(closed("e"));
+    assert_eq!(id_of(&next(&mut frames).await), "e");
+}
