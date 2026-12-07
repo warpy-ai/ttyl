@@ -39,6 +39,7 @@ import { searchTracker } from './search.ts'
 import { activitySender, activityTracker } from './activity.ts'
 import { artifactsRule } from './agent-env.ts'
 import { agentToHelper, agentTracker } from './subagents.ts'
+import { backgroundSet, fileTail } from './background.ts'
 import { memoryAccess, NO_MEMORY, type FileCall, type FileOp, type MemoryRoots } from './memory-access.ts'
 import { ArgsSchemas, TOOLS, callTool, instructionsFor, memoryRules, toolContent, type Hub } from './tools.ts'
 
@@ -287,6 +288,10 @@ interface Turn {
   pending?: Set<string>
   /** A result that came while steered messages were still unanswered. */
   held?: { text: string | null; error: string | null }
+  /** Background command endings it took up (src/background.ts): their msg ids. */
+  events?: string[]
+  /** Claude Code started it itself, for background work that ended. */
+  selfStarted?: boolean
 }
 
 /** What to say when a command finished without output of its own. */
@@ -297,6 +302,19 @@ export function commandDone(name: string): string {
 
 /** How long an interrupted turn gets to wind down before the query is aborted. */
 export const STOP_GRACE_MS = 10_000
+
+/**
+ * How long the next message waits for the turn Claude Code starts by itself
+ * when a background command ends with no turn to take it up. It starts
+ * within a second or two (measured: 0.1 to 1.5 s).
+ */
+export const WAKE_GRACE_MS = 5_000
+
+/** The exit code in a task notification's summary, e.g. "completed (exit code 0)". */
+export function exitCode(summary: string): number | undefined {
+  const m = /exit code (-?\d+)/.exec(summary)
+  return m ? Number(m[1]) : undefined
+}
 
 export interface WorkerOptions {
   hub: Hub
@@ -338,6 +356,8 @@ export interface WorkerOptions {
   baseEnv?: Record<string, string | undefined>
   /** The memory folders it reads or writes without asking (memory-access.ts). */
   memory?: MemoryRoots
+  /** {@link WAKE_GRACE_MS}; for tests. */
+  wakeGraceMs?: number
   log?(msg: string): void
 }
 
@@ -424,6 +444,8 @@ export function createWorker(o: WorkerOptions): Worker {
   let tunable: Partial<Pick<Query, 'applyFlagSettings' | 'setPermissionMode'>> | null = null
   /** The running query, when it can interrupt a turn. */
   let interruptible: Pick<Query, 'interrupt'> | null = null
+  /** The running query, when it can stop a task (a background shell). */
+  let stoppable: Pick<Query, 'stopTask'> | null = null
   let ttylServer: McpServerConfig | null = null
   let outsideJson = ''
   /** The plugins the running query loaded, and its slash commands. */
@@ -440,6 +462,23 @@ export function createWorker(o: WorkerOptions): Worker {
   let reportedCommands = false
   /** The session ids ttyld has heard of from this worker. */
   const reportedIds = new Set<string>()
+
+  // Background commands (src/background.ts). Claude Code reports each shell
+  // it runs as a task; one in the background that is still running when its
+  // turn ends goes in the set. When it ends, Claude Code shows the model on
+  // its next request, or starts a turn of its own for it right away.
+  /** The main session's shell tasks that haven't ended, by task id. */
+  const shells = new Map<string, { command: string; startedAt: number; background: boolean }>()
+  /** Bash commands by tool call id, until their task starts. */
+  const bashCalls = new Map<string, string>()
+  const bg = backgroundSet((r) => o.hub.request(r), log)
+  /** Endings no turn has taken up yet, by msg id with their text. */
+  const unheard = new Map<string, string>()
+  /** The next message waits for the turn Claude Code starts for them, until this goes off. */
+  let hold: ReturnType<typeof setTimeout> | null = null
+  const wakeGrace = o.wakeGraceMs ?? WAKE_GRACE_MS
+  /** The mate's id, from the messages it gets. */
+  let mateId = ''
 
   // Approvals: while one is open, other frames wait, because ttyld takes
   // any other frame as a sign the prompt was answered elsewhere.
@@ -529,7 +568,9 @@ export function createWorker(o: WorkerOptions): Worker {
   let fedAt = 0
   async function* prompts(mine: number): AsyncGenerator<SDKUserMessage> {
     while (!closed && mine === generation) {
-      const next = inbox.shift()
+      // A turn Claude Code started itself runs to its end first, and so
+      // does the one it is about to start for an ending no turn took up.
+      const next = current || (unheard.size && hold) ? undefined : inbox.shift()
       if (!next) {
         await new Promise<void>((r) => (wake = r))
         wake = null
@@ -733,8 +774,26 @@ export function createWorker(o: WorkerOptions): Worker {
       .catch((e) => log(`queue report failed: ${e}`))
   }
 
-  /** Ends the running turn early; it finishes without a reply. */
+  /**
+   * Stops every shell the session runs in the background: an interrupt
+   * leaves them running. Endings no turn took up go too; ttyld counts them
+   * answered.
+   */
+  function stopShells() {
+    const q = stoppable
+    for (const [id, s] of shells) {
+      if (!s.background && !bg.has(id)) continue
+      shells.delete(id)
+      q?.stopTask(id).catch((e) => log(`stopping ${id} failed: ${(e as Error).message}`))
+    }
+    unheard.clear()
+    release()
+    bg.drop()
+  }
+
+  /** Ends the running turn early, and any command left running; it finishes without a reply. */
   function stop() {
+    stopShells()
     const turn = current
     if (!turn || turn.stopped) return
     turn.stopped = true
@@ -781,7 +840,8 @@ export function createWorker(o: WorkerOptions): Worker {
     turnDone = null
     // The steps fold away before the reply lands, so its text isn't shown twice.
     activity.end()
-    if (turn && !turn.replied && !turn.stopped) {
+    // A turn Claude Code started with no ending of ours has nothing to answer.
+    if (turn && !turn.replied && !turn.stopped && turn.msgId) {
       // The model answered without the reply tool, or the turn failed:
       // either way the person should hear back.
       const body = error
@@ -793,8 +853,89 @@ export function createWorker(o: WorkerOptions): Worker {
         await hub.request({ type: 'reply', text: body, msg_id: msgId }).catch((e) => log(`${e}`))
       }
     }
+    // What the turn left running, and the endings it took up.
+    for (const [id, s] of shells) {
+      if (s.background && !bg.has(id)) bg.outlived({ id, command: s.command, started_at: s.startedAt })
+    }
+    bg.report(turn?.events ?? [])
+    // An ending that came during its last request gets a turn of its own.
+    if (unheard.size) holdForWake()
     done?.()
+    wake?.()
     settle()
+  }
+
+  /** The next message waits a moment for Claude Code's own turn. */
+  function holdForWake() {
+    release()
+    hold = setTimeout(() => {
+      hold = null
+      wake?.()
+    }, wakeGrace)
+    hold.unref?.()
+  }
+
+  function release() {
+    if (hold) clearTimeout(hold)
+    hold = null
+  }
+
+  /**
+   * Follows the session's shells: a Bash call starts a task, which may run
+   * in the background from the start or move there, and ends with a
+   * notification. Only the main session's: a subagent's are its own.
+   */
+  function watchShells(m: SDKMessage) {
+    if (m.type === 'assistant' && m.parent_tool_use_id === null) {
+      for (const b of m.message.content) {
+        if (b.type !== 'tool_use' || b.name !== 'Bash') continue
+        const command = (b.input as { command?: unknown } | null)?.command
+        if (typeof command === 'string') bashCalls.set(b.id, command)
+      }
+      return
+    }
+    if (m.type !== 'system') return
+    if (m.subtype === 'task_started') {
+      if (m.task_type !== 'local_bash' || m.parent_task_id) return
+      const command = (m.tool_use_id && bashCalls.get(m.tool_use_id)) || m.description
+      if (m.tool_use_id) bashCalls.delete(m.tool_use_id)
+      shells.set(m.task_id, { command, startedAt: Date.now(), background: !!m.is_backgrounded })
+    } else if (m.subtype === 'task_updated') {
+      const s = shells.get(m.task_id)
+      if (s && m.patch.is_backgrounded) s.background = true
+    } else if (m.subtype === 'task_notification') {
+      if (!shells.delete(m.task_id)) return
+      const ending = bg.end(m.task_id, { status: m.status, exit_code: exitCode(m.summary), tail: fileTail(m.output_file) })
+      if (!ending) return
+      unheard.set(ending.msgId, ending.text)
+      if (!current) holdForWake()
+    } else if (m.subtype === 'status' && m.status === 'requesting' && current && unheard.size) {
+      // Claude Code shows the model what ended on its next request.
+      ;(current.events ??= []).push(...unheard.keys())
+      unheard.clear()
+    }
+  }
+
+  /**
+   * Claude Code started a turn with none of ours running: for background
+   * work that ended. It runs like one of ours, live in the box under the
+   * ending it takes up, and the next message waits for it.
+   */
+  function adoptTurn() {
+    const events = [...unheard.keys()]
+    unheard.clear()
+    release()
+    const msgId = events[0] ?? ''
+    current = {
+      msgId,
+      content: '',
+      meta: { mate_id: mateId, msg_id: msgId, kind: 'system', sender: 'ttyld' },
+      replied: false,
+      selfStarted: true,
+      events,
+    }
+    if (msgId) activity.begin(msgId)
+    reportQueue()
   }
 
   function settle() {
@@ -823,6 +964,7 @@ export function createWorker(o: WorkerOptions): Worker {
     const q = o.sdk.query({ prompt: prompts(++generation), options: options(auth) })
     activeQuery = 'setMcpServers' in q ? (q as Query) : null
     interruptible = typeof (q as Query).interrupt === 'function' ? (q as Query) : null
+    stoppable = typeof (q as Query).stopTask === 'function' ? (q as Query) : null
     tunable = q as Partial<Query>
     // Web searches show in the mate's box as they run (src/search.ts).
     const searches = searchTracker()
@@ -838,6 +980,9 @@ export function createWorker(o: WorkerOptions): Worker {
         for (const frame of agents(m)) {
           hub.request(frame).catch((e) => log(`subagent note failed: ${e}`))
         }
+        // Claude Code reports init at the start of every turn, its own too.
+        if (m.type === 'system' && m.subtype === 'init' && !current) adoptTurn()
+        watchShells(m)
         activity.feed(m)
         // What it ran and changed, for a later switch to another agent.
         record(o.home, sdkToolLines(m))
@@ -874,6 +1019,12 @@ export function createWorker(o: WorkerOptions): Worker {
             writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
             reportId(m.session_id)
           }
+          // The end of a turn Claude Code started itself, run while one of
+          // ours was already on its way: that one isn't over.
+          if (m.origin?.kind === 'task-notification' && current && !current.selfStarted) {
+            log('a turn of its own for background work ended inside ours')
+            continue
+          }
           const answered = m.user_message_uuids ?? (m.user_message_uuid ? [m.user_message_uuid] : undefined)
           if (m.subtype === 'success') await onResult(m.is_error ? null : m.result, m.is_error ? m.result : null, answered)
           else await onResult(null, m.errors?.join('; ') || m.subtype.replace(/_/g, ' '), answered)
@@ -890,7 +1041,25 @@ export function createWorker(o: WorkerOptions): Worker {
       running = null
       activeQuery = null
       interruptible = null
+      stoppable = null
       tunable = null
+      // A turn of Claude Code's own ends with it; so do its shells. An
+      // ending no turn took up goes to the next session as a message.
+      if (current?.selfStarted) await finishTurn(null, null)
+      shells.clear()
+      bashCalls.clear()
+      bg.drop()
+      inbox.unshift(
+        ...[...unheard].map(([msgId, content]): Turn => ({
+          msgId,
+          content,
+          meta: { mate_id: mateId, msg_id: msgId, kind: 'system', sender: 'ttyld' },
+          replied: false,
+          events: [msgId],
+        })),
+      )
+      unheard.clear()
+      release()
       // A turn queued while the query was failing starts a fresh one.
       if (!closed && inbox.length > 0) start()
     }
@@ -919,7 +1088,7 @@ export function createWorker(o: WorkerOptions): Worker {
     generation++
     if (current) {
       activity.end()
-      inbox.unshift(current)
+      if (!current.selfStarted) inbox.unshift(current)
       current = null
       const done = turnDone
       turnDone = null
@@ -965,15 +1134,22 @@ export function createWorker(o: WorkerOptions): Worker {
     },
     deliver(content, meta, attachments) {
       if (closed || !TRUSTED_SENDERS.has(meta.sender)) return
+      mateId = meta.mate_id
+      // One of its own endings, sent again after a reconnect (src/background.ts).
+      if (bg.mine(meta.msg_id)) return bg.redelivered(meta.msg_id)
       inbox.push({ msgId: meta.msg_id, content, meta, replied: false, ...(attachments?.length ? { attachments } : {}) })
       // Behind a running turn it waits, and the app shows it queued.
-      if (current) reportQueue()
+      if (current || unheard.size) reportQueue()
       wake?.()
       start()
     },
     control(frame) {
       if (closed) return
-      if (frame.type === 'settings') return applySettings(frame.effort ?? null, frame.permission_mode)
+      if (frame.type === 'settings') {
+        // ttyld sends them on each welcome: after a reconnect it forgot the list.
+        bg.resend()
+        return applySettings(frame.effort ?? null, frame.permission_mode)
+      }
       if (frame.type === 'stop') return stop()
       if (frame.type === 'stop_subagent') {
         const q = activeQuery
@@ -990,11 +1166,15 @@ export function createWorker(o: WorkerOptions): Worker {
         return
       }
       if (frame.type === 'steer') {
-        // Only into a running turn; otherwise it simply runs next in line.
-        if (i >= 0 && current && !current.stopped) {
+        // Only into a running turn of ours; otherwise it simply runs next in line.
+        if (i >= 0 && current && !current.stopped && !current.selfStarted) {
           steers.push(...inbox.splice(i, 1))
           reportQueue()
           poke?.()
+        } else if (i >= 0 && current?.selfStarted) {
+          // ttyld showed it taken: show it waiting again.
+          reportedQueue = ''
+          reportQueue()
         }
         return
       }
@@ -1022,6 +1202,8 @@ export function createWorker(o: WorkerOptions): Worker {
       for (const [, resolve] of approvals) resolve('deny')
       approvals.clear()
       openGate?.()
+      // Archived or asleep: what it left running goes too.
+      stopShells()
       abort?.abort()
       wake?.()
       turnDone?.()

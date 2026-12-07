@@ -1,0 +1,359 @@
+// Background commands that outlive their turn (src/background.ts), and the
+// Claude worker's side of them (src/sdk.ts). The SDK streams below follow
+// what Claude Code 2.1.334 sent in the probes for warpy-ai/ttyl#455.
+
+import { describe, expect, test } from 'bun:test'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { backgroundSet, endingText, fileTail, tailOf } from '../src/background.ts'
+import type { ChannelFrame, EventMeta, Request } from '../src/protocol.ts'
+import { createWorker, exitCode, type Sdk } from '../src/sdk.ts'
+import type { Hub } from '../src/tools.ts'
+
+const tick = (ms = 15) => new Promise((r) => setTimeout(r, ms))
+
+class FakeHub implements Hub {
+  requests: Request[] = []
+  async request(req: Request) {
+    this.requests.push(req)
+  }
+  async publish(): Promise<never> {
+    throw new Error('not used')
+  }
+  async preview(): Promise<never> {
+    throw new Error('not used')
+  }
+  send(_frame: ChannelFrame) {}
+  of<T extends Request['type']>(type: T) {
+    return this.requests.filter((r): r is Extract<Request, { type: T }> => r.type === type)
+  }
+}
+
+describe('the background set', () => {
+  const cmd = { id: 'b1', command: 'npm test', started_at: 1 }
+
+  test('an ending goes out once, under an id of the worker’s own', async () => {
+    const hub = new FakeHub()
+    const bg = backgroundSet((r) => hub.request(r), () => {})
+    expect(bg.end('b1', { status: 'completed', exit_code: 0, tail: '' })).toBeNull()
+    bg.outlived(cmd)
+    bg.report()
+    expect(hub.of('background')).toEqual([{ type: 'background', running: [cmd] }])
+    const ending = bg.end('b1', { status: 'failed', exit_code: 1, tail: '1 failing\n' })!
+    expect(ending.msgId).toMatch(/^bg_[0-9a-f]{12}$/)
+    expect(bg.end('b1', { status: 'failed', exit_code: 1, tail: '' })).toBeNull()
+    expect(hub.of('background_done')).toEqual([
+      { type: 'background_done', msg_id: ending.msgId, id: 'b1', text: ending.text },
+    ])
+    expect(bg.size).toBe(0)
+    expect(bg.mine(ending.msgId)).toBe(true)
+    expect(bg.mine('m_1')).toBe(false)
+  })
+
+  test('a stopped command leaves the list with no ending', () => {
+    const hub = new FakeHub()
+    const bg = backgroundSet((r) => hub.request(r), () => {})
+    bg.outlived(cmd)
+    bg.report()
+    expect(bg.end('b1', { status: 'stopped', tail: '' })).toBeNull()
+    expect(hub.of('background_done')).toEqual([])
+    expect(hub.of('background').at(-1)).toEqual({ type: 'background', running: [] })
+  })
+
+  test('a reconnect gets the list again, and any ending ttyld never acknowledged', async () => {
+    const hub = new FakeHub()
+    let refuse = true
+    const bg = backgroundSet(async (r) => {
+      await hub.request(r)
+      if (refuse && r.type === 'background_done') throw new Error('the ttyl app did not answer')
+    }, () => {})
+    bg.resend()
+    expect(hub.requests).toEqual([])
+    bg.outlived(cmd)
+    bg.outlived({ id: 'b2', command: 'npm run dev', started_at: 2 })
+    bg.report()
+    const ending = bg.end('b1', { status: 'completed', exit_code: 0, tail: '' })!
+    await tick()
+    hub.requests = []
+    refuse = false
+    bg.resend()
+    await tick()
+    expect(hub.requests).toEqual([
+      { type: 'background', running: [{ id: 'b2', command: 'npm run dev', started_at: 2 }] },
+      { type: 'background_done', msg_id: ending.msgId, id: 'b1', text: ending.text },
+    ])
+    // Acknowledged now: not sent a third time.
+    hub.requests = []
+    bg.resend()
+    expect(hub.of('background_done')).toEqual([])
+  })
+
+  test('an ending sent back after a reconnect is answered again only once a turn answered it', () => {
+    const hub = new FakeHub()
+    const bg = backgroundSet((r) => hub.request(r), () => {})
+    bg.outlived(cmd)
+    const ending = bg.end('b1', { status: 'completed', exit_code: 0, tail: '' })!
+    hub.requests = []
+    bg.redelivered(ending.msgId)
+    expect(hub.requests).toEqual([])
+    bg.report([ending.msgId])
+    hub.requests = []
+    bg.redelivered(ending.msgId)
+    expect(hub.requests).toEqual([{ type: 'background', running: [], answered: [ending.msgId] }])
+  })
+
+  test('the ending says how it ended, with the tail of its output', () => {
+    expect(endingText(cmd, { status: 'completed', exit_code: 0, tail: '' })).toBe(
+      'Background command `npm test` exited with code 0.',
+    )
+    expect(endingText({ ...cmd, command: 'echo `date`\n  && make' }, { status: 'failed', tail: 'boom\n\n' })).toBe(
+      "Background command `echo 'date' && make` failed.\nLast output:\n```\nboom\n```",
+    )
+    const long = Array.from({ length: 50 }, (_, i) => `line ${i}`).join('\n')
+    expect(tailOf(long).split('\n')).toHaveLength(20)
+    expect(tailOf(long).endsWith('line 49')).toBe(true)
+    expect(tailOf('a ``` b')).toBe("a ''' b")
+    expect(exitCode('Background command "x" failed with exit code 2')).toBe(2)
+    expect(exitCode('Background command "x" completed (exit code 0)')).toBe(0)
+    expect(exitCode('Sleep 30 seconds')).toBeUndefined()
+  })
+
+  test('the tail of an output file starts at a whole line', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-bg-'))
+    const file = join(dir, 'out')
+    writeFileSync(file, 'first line\nsecond line\nthird\n')
+    expect(fileTail(file, 15)).toBe('third\n')
+    expect(fileTail(file)).toBe('first line\nsecond line\nthird\n')
+    expect(fileTail(join(dir, 'missing'))).toBe('')
+  })
+})
+
+/** An SDK whose stream the test writes, message by message, as Claude Code would. */
+function streamSdk() {
+  /** Every user message the session read, in order. */
+  const fed: any[] = []
+  const stopped: string[] = []
+  const out: unknown[] = []
+  let pull: (() => void) | null = null
+  let read: (() => void) | null = null
+  const sdk = {
+    tool: (name: string, _d: string, _s: unknown, handler: (a: unknown) => Promise<unknown>) => ({ name, handler }),
+    createSdkMcpServer: (o: { tools: unknown[] }) => ({ type: 'sdk', name: 'ttyl', tools: o.tools }),
+    query: ({ prompt }: { prompt: AsyncIterable<any> }) => {
+      void (async () => {
+        for await (const m of prompt) {
+          fed.push(m)
+          read?.()
+        }
+      })()
+      const gen = (async function* () {
+        while (true) {
+          const m = out.shift()
+          if (m) {
+            yield m
+            continue
+          }
+          await new Promise<void>((r) => (pull = r))
+          pull = null
+        }
+      })()
+      return Object.assign(gen, {
+        interrupt: async () => {},
+        stopTask: async (id: string) => void stopped.push(id),
+      })
+    },
+  }
+  return {
+    sdk: sdk as unknown as Sdk,
+    fed,
+    stopped,
+    /** Streams messages, and lets the worker take them in. */
+    async emit(...ms: unknown[]) {
+      out.push(...ms)
+      pull?.()
+      await tick()
+    },
+    async fedCount(n: number) {
+      while (fed.length < n) await new Promise<void>((r) => (read = r))
+    },
+  }
+}
+
+const owner = (msg_id: string): EventMeta => ({ mate_id: 'c_1', msg_id, kind: 'chat', sender: 'owner' })
+const init = { type: 'system', subtype: 'init', session_id: 's1', slash_commands: [] }
+const requesting = { type: 'system', subtype: 'status', status: 'requesting' }
+const bash = (id: string, command: string) => ({
+  type: 'assistant',
+  parent_tool_use_id: null,
+  message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command, run_in_background: true } }] },
+})
+const started = (task_id: string, tool_use_id: string) => ({
+  type: 'system',
+  subtype: 'task_started',
+  task_id,
+  tool_use_id,
+  description: 'Run the tests',
+  is_backgrounded: true,
+  task_type: 'local_bash',
+})
+const notification = (task_id: string, output_file: string, status = 'completed', code = 0) => ({
+  type: 'system',
+  subtype: 'task_notification',
+  task_id,
+  status,
+  output_file,
+  summary: status === 'stopped' ? 'Run the tests' : `Background command "Run the tests" completed (exit code ${code})`,
+})
+const result = (text: string, uuid?: string) => ({
+  type: 'result',
+  subtype: 'success',
+  is_error: false,
+  result: text,
+  session_id: 's1',
+  ...(uuid ? { user_message_uuids: [uuid] } : { origin: { kind: 'task-notification', producer: 'session-task', runId: 'r1' } }),
+})
+
+function setup(wakeGraceMs = 5_000) {
+  const dir = mkdtempSync(join(tmpdir(), 'ttyl-bg-'))
+  const profileDir = join(dir, 'profile')
+  const workspace = join(profileDir, 'workspaces', 'c_1')
+  const home = join(dir, 'home')
+  mkdirSync(workspace, { recursive: true })
+  mkdirSync(home)
+  writeFileSync(join(profileDir, 'ttyl.json'), '{"mode":"api_key"}')
+  const output = join(dir, 'b1.output')
+  writeFileSync(output, 'compiling\n12 passing\n')
+  const hub = new FakeHub()
+  const s = streamSdk()
+  const worker = createWorker({
+    hub,
+    sdk: s.sdk,
+    profileDir,
+    workspace,
+    home,
+    apiKey: () => ({ ok: true, key: 'sk-ant-test' }),
+    claudePath: '/usr/local/bin/claude',
+    baseEnv: { PATH: '/bin', HOME: '/home/me' },
+    wakeGraceMs,
+  })
+  /** Owner message A, whose turn leaves `npm test` running in the background. */
+  async function leaveRunning() {
+    worker.deliver('run the tests in the background', owner('m_a'))
+    await s.fedCount(1)
+    await s.emit(init, bash('tu1', 'npm test'), started('b1', 'tu1'), result('Started them.', s.fed[0].uuid))
+  }
+  return { hub, worker, output, ...s, leaveRunning }
+}
+
+describe('the Claude worker', () => {
+  test('a turn that leaves a command running says so', async () => {
+    const t = setup()
+    await t.leaveRunning()
+    expect(t.hub.of('reply')).toEqual([{ type: 'reply', text: 'Started them.', msg_id: 'm_a' }])
+    expect(t.hub.of('background')).toEqual([
+      { type: 'background', running: [{ id: 'b1', command: 'npm test', started_at: expect.any(Number) }] },
+    ])
+    // After a reconnect, ttyld hears it again.
+    t.worker.control({ type: 'settings', permission_mode: 'ask' })
+    expect(t.hub.of('background')).toHaveLength(2)
+  })
+
+  test('the turn Claude Code starts itself when the command ends shows and answers the ending, once', async () => {
+    const t = setup()
+    await t.leaveRunning()
+    t.hub.requests = []
+    // Idle: Claude Code tells the model in a turn of its own.
+    await t.emit(notification('b1', t.output))
+    const [done] = t.hub.of('background_done')
+    expect(done).toEqual({
+      type: 'background_done',
+      msg_id: expect.stringMatching(/^bg_/),
+      id: 'b1',
+      text: 'Background command `npm test` exited with code 0.\nLast output:\n```\ncompiling\n12 passing\n```',
+    })
+    await t.emit(init, requesting, result('The tests pass.'))
+    // Live in the box under the ending, and answered under it.
+    expect(t.hub.of('activity').map((a) => a.turn)).toContain(done.msg_id)
+    expect(t.hub.of('reply')).toEqual([{ type: 'reply', text: 'The tests pass.', msg_id: done.msg_id }])
+    expect(t.hub.of('background').at(-1)).toEqual({ type: 'background', running: [], answered: [done.msg_id] })
+    expect(t.fed).toHaveLength(1)
+    // The same ending, sent back by ttyld after a reconnect, starts nothing.
+    t.worker.deliver(done.text, { mate_id: 'c_1', msg_id: done.msg_id, kind: 'system', sender: 'ttyld' })
+    await tick()
+    expect(t.fed).toHaveLength(1)
+    expect(t.hub.of('background_done')).toHaveLength(1)
+    expect(t.hub.of('background').at(-1)).toEqual({ type: 'background', running: [], answered: [done.msg_id] })
+  })
+
+  test('an ending the model sees on its next request is answered with that turn', async () => {
+    const t = setup()
+    await t.leaveRunning()
+    t.worker.deliver('and the docs?', owner('m_b'))
+    await t.fedCount(2)
+    t.hub.requests = []
+    await t.emit(init, notification('b1', t.output), requesting, result('Docs done; the tests passed too.', t.fed[1].uuid))
+    const [done] = t.hub.of('background_done')
+    expect(t.hub.of('reply')).toEqual([{ type: 'reply', text: 'Docs done; the tests passed too.', msg_id: 'm_b' }])
+    expect(t.hub.of('background')).toEqual([{ type: 'background', running: [], answered: [done.msg_id] }])
+  })
+
+  test('the next message waits for the turn Claude Code starts for an ending', async () => {
+    const t = setup()
+    await t.leaveRunning()
+    t.worker.deliver('and the docs?', owner('m_b'))
+    await t.fedCount(2)
+    // The command ends during B's last request, and C comes meanwhile.
+    await t.emit(init, notification('b1', t.output))
+    t.worker.deliver('and the changelog?', owner('m_c'))
+    await tick()
+    await t.emit(result('Docs done.', t.fed[1].uuid))
+    expect(t.fed).toHaveLength(2)
+    const [done] = t.hub.of('background_done')
+    await t.emit(init, requesting)
+    expect(t.hub.of('queue').at(-1)).toEqual({ type: 'queue', waiting: ['m_c'] })
+    await t.emit(result('The tests passed.'))
+    await t.fedCount(3)
+    expect(t.hub.of('reply').map((r) => [r.msg_id, r.text])).toEqual([
+      ['m_a', 'Started them.'],
+      ['m_b', 'Docs done.'],
+      [done.msg_id, 'The tests passed.'],
+    ])
+  })
+
+  test('when Claude Code starts no turn of its own, the next message goes and takes the ending up', async () => {
+    const t = setup(150)
+    await t.leaveRunning()
+    t.hub.requests = []
+    await t.emit(notification('b1', t.output))
+    const [done] = t.hub.of('background_done')
+    t.worker.deliver('and the docs?', owner('m_b'))
+    await tick(5)
+    expect(t.fed).toHaveLength(1)
+    await t.fedCount(2)
+    await t.emit(init, requesting, result('Docs done; the tests passed.', t.fed[1].uuid))
+    expect(t.hub.of('reply')).toEqual([{ type: 'reply', text: 'Docs done; the tests passed.', msg_id: 'm_b' }])
+    expect(t.hub.of('background').at(-1)).toEqual({ type: 'background', running: [], answered: [done.msg_id] })
+  })
+
+  test('a turn of Claude Code’s own that ends inside one of ours doesn’t end ours', async () => {
+    const t = setup()
+    t.worker.deliver('hello', owner('m_a'))
+    await t.fedCount(1)
+    await t.emit(init, result('Something else.'))
+    expect(t.hub.of('reply')).toEqual([])
+    await t.emit(result('Hello.', t.fed[0].uuid))
+    expect(t.hub.of('reply')).toEqual([{ type: 'reply', text: 'Hello.', msg_id: 'm_a' }])
+  })
+
+  test('the owner’s stop stops what the turn left running, and its ending starts nothing', async () => {
+    const t = setup()
+    await t.leaveRunning()
+    t.hub.requests = []
+    t.worker.control({ type: 'stop' })
+    expect(t.stopped).toEqual(['b1'])
+    expect(t.hub.of('background')).toEqual([{ type: 'background', running: [] }])
+    await t.emit(notification('b1', t.output, 'stopped'))
+    expect(t.hub.of('background_done')).toEqual([])
+  })
+})
