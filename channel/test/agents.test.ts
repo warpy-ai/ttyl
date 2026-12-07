@@ -35,10 +35,12 @@ class FakeHub implements Hub {
   send(frame: ChannelFrame) {
     this.sent.push(frame)
   }
-  /** The live turn's steps and drafts, in order, as `kind: text` lines. */
+  /** The live turn's steps and drafts, and the replies, in order, as `kind: text` lines. */
   live() {
     return this.requests.flatMap((r) =>
-      r.type !== 'activity'
+      r.type === 'reply'
+        ? [`reply: ${r.text}`]
+        : r.type !== 'activity'
         ? []
         : [
             ...(r.entries ?? []).map((e) => `${e.kind}: ${e.text}`),
@@ -334,15 +336,12 @@ describe('codex streaming', () => {
     expect(lines.slice(0, 2)).toEqual(['thinking: Checking the build', 'tool: Bash bun test'])
     expect(lines).toContain('tool: Bash bun test')
     expect(lines).toContain('error: Bash bun test failed')
-    // The answer is drafted as it streams, in more than one piece, then folds away.
+    // The answer is drafted as it streams, in more than one piece, and stays
+    // up until the reply is stored in its place; the turn ends after (#453).
     const drafts = lines.filter((l) => l.startsWith('draft: text'))
     expect(drafts.length).toBeGreaterThan(1)
-    expect(drafts.at(-1)).toBe('draft: text done: hello there')
-    expect(lines.slice(-2)).toEqual(['draft: -', 'done'])
+    expect(lines.slice(-3)).toEqual(['draft: text done: hello there', 'reply: done: hello there', 'done'])
     expect(hub.replies()).toEqual(['done: hello there'])
-    // The turn's frames come before the reply.
-    const order = hub.requests.map((r) => (r.type === 'activity' && r.done ? 'done' : r.type))
-    expect(order.indexOf('done')).toBeLessThan(order.indexOf('reply'))
   })
 })
 
@@ -510,13 +509,40 @@ describe('acp', () => {
     expect(lines).toContain('tool: Read file')
     expect(lines.indexOf('text: Let me look.')).toBeLessThan(lines.indexOf('tool: Read file'))
     expect(lines.filter((l) => l.startsWith('text:'))).toEqual(['text: Let me look.'])
-    // The answer streams as the same text draft as Claude's and Codex's, in pieces, then folds away.
+    // The answer streams as the same text draft as Claude's and Codex's, in
+    // pieces, and stays up until the reply takes its place (#453).
     const drafts = lines.slice(lines.indexOf('tool: Read file')).filter((l) => l.startsWith('draft: text'))
     expect(drafts).toEqual(['draft: text All ', 'draft: text All good (ok).'])
-    expect(lines.slice(-2)).toEqual(['draft: -', 'done'])
+    expect(lines.slice(-3)).toEqual(['draft: text All good (ok).', 'reply: All good (ok).', 'done'])
     const prompt = a.seen.find((m) => m.method === 'session/prompt')
     expect(prompt.jsonrpc).toBe('2.0')
     expect(prompt.params.prompt[0].text).toBe('be witty\n\ncheck it')
+  })
+
+  test('the last words of an answer that ends at once reach the draft before its reply (#453)', async () => {
+    const hub = new FakeHub()
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: 's1' } })
+      if (m.method === 'session/prompt') {
+        void (async () => {
+          const up = (text: string) => out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } })
+          up('All ')
+          await Bun.sleep(60)
+          // The turn ends within the throttle of its last words.
+          up('good.')
+          out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+        })()
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      throttleMs: 50,
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('antigravity')!, ask, live, cwd: '/w', instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('check it', meta('1'))
+    await w.idle()
+    expect(hub.live()).toEqual(['draft: text All ', 'draft: text All good.', 'reply: All good.', 'done'])
   })
 
   test("a tool call carries its kind in ttyl's words, so its title needs no reading", async () => {

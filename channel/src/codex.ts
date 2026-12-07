@@ -306,6 +306,8 @@ export function createCodex(o: CodexOptions): Backend {
   function finish(t: any) {
     const cur = turn
     if (!cur) return
+    // The last text is the reply, which takes the draft's place (src/turns.ts).
+    if (t.status === 'completed') chunks.keep()
     turn = null
     chunks.drop()
     const text = cur.texts.at(-1) ?? null
