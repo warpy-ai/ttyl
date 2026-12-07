@@ -62,7 +62,7 @@ Helpers stay with their parent so they don't crowd the window.
 
 ## When a helper closes
 
-A helper is finished once it has reported back and nothing is pending: no unanswered message, approval or merge card, and no turn running. Ten minutes later, ttyl closes it.
+A helper is finished once it has reported back and nothing is pending: no unanswered message, approval or merge card, and no turn running. Ten minutes after that, or after you last answer its report, ttyl closes it.
 
 - Closing frees its place among the four. Its reports stay in its parent's conversation.
 - It stays open while its parent hasn't answered its report, so the parent can still follow up with it.

@@ -62,7 +62,7 @@ Os ajudantes ficam com o pai pra não lotar a janela.
 
 ## Quando um ajudante fecha {#when-a-helper-closes}
 
-Um ajudante terminou quando já deu o retorno e não tem nada pendente: nenhuma mensagem sem resposta, aprovação ou cartão de merge, e nenhum turno rodando. Dez minutos depois, o ttyl fecha ele.
+Um ajudante terminou quando já deu o retorno e não tem nada pendente: nenhuma mensagem sem resposta, aprovação ou cartão de merge, e nenhum turno rodando. Dez minutos depois disso, ou de você responder o retorno dele por último, o ttyl fecha ele.
 
 - Fechar libera o lugar dele entre os quatro. Os retornos dele ficam na conversa do pai.
 - Ele fica aberto enquanto o pai não respondeu ao retorno dele, pra o pai ainda poder falar com ele.
