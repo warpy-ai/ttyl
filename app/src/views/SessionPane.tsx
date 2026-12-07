@@ -13,6 +13,7 @@ import { Box } from './Box.tsx'
 import { TerminalView } from './TerminalView.tsx'
 import { HeaderMenu } from './HeaderMenu.tsx'
 import { setShownView } from '../lib/pane-view.ts'
+import { onMateEvent } from '../lib/mateEvents.ts'
 
 export type SessionTab = 'stream' | string
 
@@ -27,10 +28,10 @@ export function useTerms(bridge: Bridge, mateId: string): TermView[] | null {
       (ts) => live && setTerms(ts ?? []),
       () => live && setTerms([]),
     )
-    const off = bridge.onEvent((ev) => {
-      if (ev.type === 'term' && ev.term.mate_id === mateId) {
+    const off = onMateEvent(bridge, mateId, (ev) => {
+      if (ev.type === 'term') {
         setTerms((ts) => ts && (ts.some((x) => x.id === ev.term.id) ? ts.map((x) => (x.id === ev.term.id ? ev.term : x)) : [...ts, ev.term]))
-      } else if (ev.type === 'term_closed' && ev.mate_id === mateId) {
+      } else if (ev.type === 'term_closed') {
         setTerms((ts) => ts && ts.filter((x) => x.id !== ev.id))
       }
     })
