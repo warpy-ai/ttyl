@@ -278,6 +278,8 @@ interface Turn {
   attachments?: Attachment[]
   /** The owner stopped it: it ends without a reply. */
   stopped?: boolean
+  /** The owner's stop ended its background commands: any it starts after stop too. */
+  dropBackground?: boolean
   /** The slash command it ran, when it was one. */
   command?: string
   /** Sent to the SDK with the message, and echoed on the result that answers it. */
@@ -796,7 +798,10 @@ export function createWorker(o: WorkerOptions): Worker {
    * left running in the background stops too.
    */
   function stop(keepBackground: boolean) {
-    if (!keepBackground) stopShells()
+    if (!keepBackground) {
+      stopShells()
+      if (current) current.dropBackground = true
+    }
     const turn = current
     if (!turn || turn.stopped) return
     turn.stopped = true
@@ -857,8 +862,11 @@ export function createWorker(o: WorkerOptions): Worker {
       }
     }
     // What the turn left running, and the endings it took up.
-    for (const [id, s] of shells) {
-      if (s.background && !bg.has(id)) bg.outlived({ id, command: s.command, started_at: s.startedAt })
+    if (turn?.dropBackground) stopShells()
+    else {
+      for (const [id, s] of shells) {
+        if (s.background && !bg.has(id)) bg.outlived({ id, command: s.command, started_at: s.startedAt })
+      }
     }
     bg.report(turn?.events ?? [])
     // An ending that came during its last request gets a turn of its own.
