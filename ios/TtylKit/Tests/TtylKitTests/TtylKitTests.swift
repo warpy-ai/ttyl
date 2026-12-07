@@ -354,6 +354,74 @@ final class TurnTests: XCTestCase {
         XCTAssertEqual(t.draft?.text, "Hello there")
     }
 
+    private func turnFrame(_ seq: UInt64, _ draft: TurnUpdate.DraftChange = .keep, append: DraftAppend? = nil,
+                           turn: String = "u1", ended: Int64? = nil) -> StreamFrame {
+        StreamFrame(seq: seq, event: .turn(TurnUpdate(
+            mateId: "m1", turn: turn, startedAt: 1, draft: draft, draftAppend: append, endedAt: ended
+        )))
+    }
+
+    func testASkippedRevReadsTheTurnsAgainThenLaterAppendsLand() {
+        var b = Board()
+        b.apply(StreamFrame(seq: nil, event: .snapshot(mates: [Mate(id: "m1", number: 1)], approvals: [])))
+        b.apply(turnFrame(1, .set(TurnDraft(kind: .text, text: "Hel", rev: 1))))
+        b.apply(turnFrame(2, append: DraftAppend(rev: 2, text: "lo")))
+        XCTAssertEqual(b.takeStaleTurns(), [])
+        // rev 3 never arrives.
+        b.apply(turnFrame(4, append: DraftAppend(rev: 4, text: " the")))
+        XCTAssertEqual(b.turns["m1"]?.draft?.text, "Hello", "a gap changes nothing by itself")
+        XCTAssertEqual(b.takeStaleTurns(), ["m1"])
+        XCTAssertEqual(b.takeStaleTurns(), [], "taken once")
+
+        // The app begins one read; what streams meanwhile is held, not flagged.
+        b.beginLoadTurns(of: "m1")
+        b.apply(turnFrame(5, append: DraftAppend(rev: 5, text: "re")))
+        XCTAssertEqual(b.takeStaleTurns(), [])
+        b.load(turns: [Turn(id: "u1", startedAt: 1, draft: TurnDraft(kind: .text, text: "Hello the", rev: 4))], for: "m1")
+        XCTAssertEqual(b.turns["m1"]?.draft, TurnDraft(kind: .text, text: "Hello there", rev: 5))
+
+        b.apply(turnFrame(6, append: DraftAppend(rev: 6, text: "!")))
+        XCTAssertEqual(b.turns["m1"]?.draft?.text, "Hello there!")
+        XCTAssertEqual(b.takeStaleTurns(), [])
+    }
+
+    func testARepeatedAppendIsAppliedOnceAndIsNoGap() {
+        var b = Board()
+        b.apply(StreamFrame(seq: nil, event: .snapshot(mates: [Mate(id: "m1", number: 1)], approvals: [])))
+        b.apply(turnFrame(1, .set(TurnDraft(kind: .text, text: "Hel", rev: 1))))
+        b.apply(turnFrame(2, append: DraftAppend(rev: 2, text: "lo")))
+        b.apply(turnFrame(2, append: DraftAppend(rev: 2, text: "lo")))
+        XCTAssertEqual(b.turns["m1"]?.draft, TurnDraft(kind: .text, text: "Hello", rev: 2))
+        XCTAssertEqual(b.takeStaleTurns(), [])
+    }
+
+    func testAReplayedOlderWholeDraftDoesNotRollBack() {
+        var t = Turn(id: "u1", startedAt: 1, draft: TurnDraft(kind: .text, text: "Hello there", rev: 5))
+        t.apply(TurnUpdate(mateId: "m1", turn: "u1", startedAt: 1, draft: .set(TurnDraft(kind: .text, text: "Hello", rev: 3))))
+        XCTAssertEqual(t.draft, TurnDraft(kind: .text, text: "Hello there", rev: 5))
+        t.apply(TurnUpdate(mateId: "m1", turn: "u1", startedAt: 1, draftAppend: DraftAppend(rev: 6, text: "!")))
+        XCTAssertEqual(t.draft?.text, "Hello there!")
+        // A null draft still clears it.
+        t.apply(TurnUpdate(mateId: "m1", turn: "u1", startedAt: 1, draft: .clear))
+        XCTAssertNil(t.draft)
+    }
+
+    func testWhatCountsAsAMissedDraft() {
+        let running = Turn(id: "u1", startedAt: 1, draft: TurnDraft(kind: .text, text: "Hi", rev: 2))
+        let ap = { (rev: UInt32, turn: String) in
+            TurnUpdate(mateId: "m1", turn: turn, startedAt: 1, draftAppend: DraftAppend(rev: rev, text: "x"))
+        }
+        XCTAssertFalse(Turn.missesDraft(running, ap(3, "u1")), "the next one")
+        XCTAssertFalse(Turn.missesDraft(running, ap(2, "u1")), "a repeat")
+        XCTAssertTrue(Turn.missesDraft(running, ap(4, "u1")), "one skipped")
+        XCTAssertTrue(Turn.missesDraft(nil, ap(4, "u1")), "no turn yet")
+        XCTAssertTrue(Turn.missesDraft(running, ap(2, "u2")), "a turn whose start was missed")
+        XCTAssertTrue(Turn.missesDraft(Turn(id: "u1", startedAt: 1), ap(2, "u1")), "no draft to extend")
+        XCTAssertFalse(Turn.missesDraft(Turn(id: "u1", startedAt: 1, endedAt: 5), ap(2, "u1")), "the turn ended")
+        let whole = TurnUpdate(mateId: "m1", turn: "u1", startedAt: 1, draft: .set(TurnDraft(kind: .text, text: "Hi!", rev: 9)))
+        XCTAssertFalse(Turn.missesDraft(running, whole), "a whole draft")
+    }
+
     func testBoardKeepsTheLatestTurn() {
         var b = Board()
         b.apply(StreamFrame(seq: nil, event: .snapshot(mates: [Mate(id: "m1", number: 1)], approvals: [])))

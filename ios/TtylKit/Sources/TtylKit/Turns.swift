@@ -137,9 +137,14 @@ extension Turn {
         switch u.draft {
         case .keep: break
         case .clear: draft = nil
-        case .set(let d): draft = d
+        case .set(let d):
+            // A whole draft older than the one shown (a replay landing after
+            // a fresh read) doesn't roll it back.
+            if let shown = draft?.rev, let rev = d.rev, rev < shown { break }
+            draft = d
         }
-        // An append that doesn't follow this draft waits for the next whole one.
+        // An append that doesn't follow this draft changes nothing: a repeat
+        // is already in, and a gap is the caller's to heal (`missesDraft`).
         if let a = u.draftAppend, var d = draft, let rev = d.rev, rev &+ 1 == a.rev {
             d.text += a.text
             d.rev = a.rev
@@ -149,6 +154,19 @@ extension Turn {
             endedAt = e
             draft = nil
         }
+    }
+
+    /// Whether `u` appends to a draft `turn` can't extend: an append was
+    /// missed, or the draft itself was. Then only a fresh
+    /// `GET /v1/mates/:id/turns` brings the draft back, since ttyld sends
+    /// it whole again only when it doubles. A repeat isn't a gap.
+    public static func missesDraft(_ turn: Turn?, _ u: TurnUpdate) -> Bool {
+        guard let a = u.draftAppend, u.draft == .keep, u.endedAt == nil else { return false }
+        guard let turn, turn.id == u.turn else { return true }
+        if turn.endedAt != nil { return false }
+        guard let d = turn.draft else { return true }
+        guard let rev = d.rev else { return false }
+        return a.rev > rev &+ 1
     }
 }
 

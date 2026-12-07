@@ -344,6 +344,7 @@ final class AppModel: ObservableObject {
                 versionMismatch = compat == .ok ? nil : compat
             }
             let alerts = board.apply(frame)
+            for id in board.takeStaleTurns() { reloadTurns(of: id) }
             if case .appearance(let a) = frame.event { heard(a, from: client) }
             if case .snapshot = frame.event {
                 refreshExtras()
@@ -385,6 +386,27 @@ final class AppModel: ObservableObject {
             if let p = try? await client.proposals() { board.proposals = p }
             if let a = try? await client.appearance() { heard(a, from: client) }
             await loadAgents()
+        }
+    }
+
+    private var turnReloads: [String: Date] = [:]
+
+    /// Reads a mate's turns again after its live draft missed an append;
+    /// frames until the answer are held and replayed onto it.
+    /// At most one read every 2 s per mate, so a read that keeps failing
+    /// doesn't run once per streamed word.
+    private func reloadTurns(of mateId: String) {
+        guard let client else { return }
+        let now = Date()
+        if let last = turnReloads[mateId], now.timeIntervalSince(last) < 2 { return }
+        turnReloads[mateId] = now
+        board.beginLoadTurns(of: mateId)
+        Task {
+            if let ts = try? await client.turns(of: mateId) {
+                board.load(turns: ts, for: mateId)
+            } else {
+                board.cancelLoadTurns(of: mateId)
+            }
         }
     }
 
