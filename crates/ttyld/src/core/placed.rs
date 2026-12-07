@@ -28,7 +28,7 @@ pub(crate) fn portable(s: &Settings) -> std::result::Result<Vec<String>, String>
     if let Some(f) = folders.first() {
         return Err(f.display().to_string());
     }
-    if let Some(d) = s.dirs.iter().find(|d| !d.join(".git").exists()) {
+    if let Some(d) = s.dirs.iter().find(|d| !d.join(".git").is_dir()) {
         return Err(d.display().to_string());
     }
     let mut out: Vec<(String, String)> = Vec::new();

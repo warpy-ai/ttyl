@@ -225,4 +225,15 @@ fn only_a_workspace_of_remotes_can_leave_its_host() {
     let local = checkout(&root.join("local"), Some("/srv/git/local.git"));
     put(5, vec![&local]);
     assert!(f.core.placement("Mac", 5).is_err());
+    // A git worktree has a `.git` file, not a directory; `git_dirs` skips it,
+    // so `portable` must reject it rather than silently dropping it.
+    let wt = root.join("app-wt");
+    git(
+        &app,
+        &["worktree", "add", "-q", "-b", "wt", wt.to_str().unwrap()],
+    );
+    put(6, vec![&wt]);
+    let err = f.core.placement("Mac", 6).unwrap_err();
+    assert!(matches!(err, CoreError::Conflict(_)), "{err}");
+    assert!(err.to_string().contains("app-wt"), "{err}");
 }
