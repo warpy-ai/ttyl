@@ -1137,7 +1137,8 @@ async fn a_mate_on_a_peer_works_in_its_copy_of_the_hubs_workspace() {
     let there = peer.core.get(&own).unwrap();
     assert_ne!(there.workspace, 5);
     let ws = peer.core.workspace(there.workspace).unwrap();
-    assert_eq!(ws.dirs, [theirs.display().to_string()]);
+    let theirs_canon = theirs.canonicalize().unwrap();
+    assert_eq!(ws.dirs, [theirs_canon.display().to_string()]);
     assert!(ws.worktrees);
     // On the hub's list and stream, and when read, it's in workspace 5.
     until("the peer's mate shows", || {
@@ -1179,7 +1180,7 @@ async fn a_mate_on_a_peer_works_in_its_copy_of_the_hubs_workspace() {
         .get(&format!("/v1/mates/{}/set", made.id))
         .await
         .unwrap();
-    assert_eq!(set.repos[0].source, theirs.display().to_string());
+    assert_eq!(set.repos[0].source, theirs_canon.display().to_string());
     assert_eq!(
         set.remote.as_deref(),
         Some(remote_link("127.0.0.1", &set.root).as_str())
@@ -1222,7 +1223,7 @@ async fn a_mate_on_a_peer_works_in_its_copy_of_the_hubs_workspace() {
         .get("/v1/workspaces/5?host=linux-box")
         .await
         .unwrap();
-    assert_eq!(far.dirs, [theirs.display().to_string()]);
+    assert_eq!(far.dirs, [theirs_canon.display().to_string()]);
     for (path, want) in [
         ("/v1/workspaces/6?host=linux-box", "no mates on Linux Box"),
         ("/v1/workspaces/5?host=nowhere", "no host nowhere"),
