@@ -36,6 +36,9 @@ public struct Board: Equatable, Sendable {
     /// Turn frames that arrived while `GET /v1/mates/:id/turns` was on its way,
     /// replayed onto its answer (`beginLoadTurns`).
     private var loadingTurns: [String: [TurnUpdate]] = [:]
+    /// Mates whose live draft missed an append and needs
+    /// `GET /v1/mates/:id/turns` again (`takeStaleTurns`).
+    public private(set) var staleTurns: Set<String> = []
 
     private struct Loading: Equatable, Sendable {
         var touched: Set<String> = []
@@ -64,6 +67,7 @@ public struct Board: Equatable, Sendable {
             loading = loading.filter { mates[$0.key] != nil }
             loadingTurns = loadingTurns.filter { mates[$0.key] != nil }
             turns = [:]
+            staleTurns = []
             artifacts = artifacts.filter { mates[$0.value.mateId] != nil }
             comments = comments.filter { artifacts[$0.key] != nil }
             sessions = sessions.filter { mates[$0.key] != nil }
@@ -76,6 +80,7 @@ public struct Board: Equatable, Sendable {
             loadingTurns[id] = nil
             sessions[id] = nil
             turns[id] = nil
+            staleTurns.remove(id)
             artifacts = artifacts.filter { $0.value.mateId != id }
             comments = comments.filter { artifacts[$0.key] != nil }
             approvals = approvals.filter { $0.value.mateId != id }
@@ -120,7 +125,12 @@ public struct Board: Equatable, Sendable {
         case .alert(let a):
             return [a]
         case .turn(let u):
-            loadingTurns[u.mateId]?.append(u)
+            if loadingTurns[u.mateId] != nil {
+                // The read under way covers it; the frame replays onto it.
+                loadingTurns[u.mateId]?.append(u)
+            } else if Turn.missesDraft(turns[u.mateId], u) {
+                staleTurns.insert(u.mateId)
+            }
             var t = turns[u.mateId] ?? Turn(id: u.turn, startedAt: u.startedAt)
             t.apply(u)
             turns[u.mateId] = t
@@ -165,6 +175,15 @@ public struct Board: Equatable, Sendable {
     /// the GET is on its way are replayed onto its answer (`load(turns:for:)`).
     public mutating func beginLoadTurns(of mateId: String) {
         loadingTurns[mateId] = []
+        staleTurns.remove(mateId)
+    }
+
+    /// The mates whose turns to read again, once each: a read is begun for
+    /// each with `beginLoadTurns`, so frames until it answers are held and
+    /// no second read starts.
+    public mutating func takeStaleTurns() -> Set<String> {
+        defer { staleTurns = [] }
+        return staleTurns
     }
 
     /// Sets a mate's latest turn from `GET /v1/mates/:id/turns`, replaying any
