@@ -199,7 +199,7 @@ async fn the_owners_stop_reaches_a_mate_with_only_background_commands() {
     f.core.stop(&a.id).unwrap();
     let mut stopped = false;
     while let Ok(fr) = rx.try_recv() {
-        stopped |= matches!(fr, DaemonFrame::Stop);
+        stopped |= matches!(fr, DaemonFrame::Stop { .. });
     }
     assert!(stopped);
     assert!(running(&f, &a.id).is_empty());

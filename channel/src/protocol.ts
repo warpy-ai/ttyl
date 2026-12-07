@@ -169,8 +169,12 @@ export type DaemonFrame =
   | { type: 'permission_verdict'; request_id: string; behavior: Behavior }
   /** The mate's effort level and permission mode: on welcome and on change. */
   | { type: 'settings'; effort?: string | null; permission_mode: PermissionMode }
-  /** The owner stopped the mate: end the running turn. */
-  | { type: 'stop' }
+  /**
+   * End the running turn. With `keep_background` (a send now, a wrap-up out
+   * of time) the commands the agent left running keep running and their
+   * endings still start a turn; without it (the owner's stop) they stop.
+   */
+  | { type: 'stop'; keep_background?: boolean }
   /** Drop a message still waiting behind the running turn. */
   | { type: 'unqueue'; msg_id: string }
   /** Move a waiting message to the front and stop the running turn. */

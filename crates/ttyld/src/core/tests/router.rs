@@ -1389,8 +1389,8 @@ async fn send_now_on_a_message_waiting_in_another_session_takes_the_mate_there()
     assert!(view.queued.iter().any(|q| q.id == msg));
 
     f.core.send_now(&eng.id, &msg).unwrap();
-    let stopped =
-        std::iter::from_fn(|| chan.1.try_recv().ok()).any(|fr| matches!(fr, DaemonFrame::Stop));
+    let stopped = std::iter::from_fn(|| chan.1.try_recv().ok())
+        .any(|fr| matches!(fr, DaemonFrame::Stop { .. }));
     assert!(stopped, "the running turn stops");
     wrap_up_with(&f, &eng.id, &mut chan, "started the long job").await;
     until_in(&f, &eng.id, &fresh).await;

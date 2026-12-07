@@ -80,7 +80,7 @@ async fn router_done(f: &Fixture, n: usize) {
 }
 
 fn stopped(rx: &mut mpsc::UnboundedReceiver<DaemonFrame>) -> bool {
-    std::iter::from_fn(|| rx.try_recv().ok()).any(|f| matches!(f, DaemonFrame::Stop))
+    std::iter::from_fn(|| rx.try_recv().ok()).any(|f| matches!(f, DaemonFrame::Stop { .. }))
 }
 
 #[tokio::test]

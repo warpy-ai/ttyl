@@ -3002,7 +3002,9 @@ impl Core {
             return Ok(false);
         }
         let now = now_ms();
-        l.send(DaemonFrame::Stop);
+        l.send(DaemonFrame::Stop {
+            keep_background: false,
+        });
         // The worker denies any prompt the turn had open; clear its cards.
         self.resolve_in_terminal(inner, id);
         for m in &current {

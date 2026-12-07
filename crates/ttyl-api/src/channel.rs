@@ -360,10 +360,16 @@ pub enum DaemonFrame {
         effort: Option<String>,
         permission_mode: crate::api::PermissionMode,
     },
-    /// The owner stopped the mate: end the running turn now. Messages
-    /// queued behind it still run, in order. Engines that can't stop a
-    /// turn ignore it.
-    Stop,
+    /// End the running turn now. Messages queued behind it still run, in
+    /// order. Engines that can't stop a turn ignore it.
+    Stop {
+        /// Leave the commands the agent left running in the background
+        /// running, and their endings still start a turn: the owner sent a
+        /// message now, or a wrap-up ran out of time. Without it (the
+        /// owner's Stop) the worker stops them.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        keep_background: bool,
+    },
     /// Drop a message that is still waiting behind the running turn. The
     /// worker confirms with a [`ChannelFrame::Queue`] that lists it in
     /// `dropped`.
@@ -863,9 +869,26 @@ mod tests {
             json!({"type": "permission_verdict", "request_id": "abcde", "behavior": "deny"})
         );
         assert_eq!(
-            serde_json::to_value(DaemonFrame::Stop).unwrap(),
+            serde_json::to_value(DaemonFrame::Stop {
+                keep_background: false
+            })
+            .unwrap(),
             json!({"type": "stop"})
         );
+        assert_eq!(
+            serde_json::to_value(DaemonFrame::Stop {
+                keep_background: true
+            })
+            .unwrap(),
+            json!({"type": "stop", "keep_background": true})
+        );
+        // An older ttyld's stop stops them.
+        assert!(matches!(
+            serde_json::from_value(json!({"type": "stop"})).unwrap(),
+            DaemonFrame::Stop {
+                keep_background: false
+            }
+        ));
         assert_eq!(
             serde_json::to_value(DaemonFrame::SendNow {
                 msg_id: "m2".into()
