@@ -194,8 +194,11 @@ export const Message = memo(function Message({
   onRetry,
   onRate,
   taskCtx,
+  onPlayed,
 }: {
   bridge: Bridge
+  /** A reply mounted playing in: the box won't play it again. */
+  onPlayed?(id: string): void
   /** Asks the mate again what this reply answers. */
   onRetry?(asked: MessageView): void
   /** Rates a reply, or clears its rating. */
@@ -243,6 +246,8 @@ export const Message = memo(function Message({
   const worked = asked ? workedFor(m, asked) : null
   const steps = turn?.entries.length ?? 0
   const [unfolded, setUnfolded] = useState(false)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => void (fresh && onPlayed?.(m.id)), [])
   // `refs` keeps one identity; this one changes with what it resolves to,
   // so the reply's finished pieces render their links again.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -419,11 +424,15 @@ export function Rows({
     getItemKey: (i) => messages[i]!.id,
     overscan: OVERSCAN,
     scrollMargin: margin,
-    // A hidden box measures every row 0px tall, which would put all of them
-    // in view at once: those keep their estimate until they show.
-    measureElement: (el, entry) => {
+    // A hidden box (a terminal tab in front) measures every row 0px tall,
+    // which would put all of them in view at once: those keep the height
+    // they had, else their estimate, until they show.
+    measureElement: (el, entry, v) => {
       const h = entry?.borderBoxSize?.[0]?.blockSize ?? (el as HTMLElement).offsetHeight
-      return h > 0 ? Math.round(h) : estimateRow(messages[Number((el as HTMLElement).dataset.index)] ?? { role: 'mate', text: '' }, scroller.current?.clientWidth)
+      if (h > 0) return Math.round(h)
+      const i = Number((el as HTMLElement).dataset.index)
+      const m = messages[i]
+      return (m && v.itemSizeCache.get(m.id)) || estimateRow(m ?? { role: 'mate', text: '' }, scroller.current?.clientWidth)
     },
   })
   handle.current = rows
@@ -808,6 +817,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       nameOf: (id: string) => latest.current!.nameOf(id),
       onSpeak: (m: MessageView) => latest.current!.onSpeak(m),
       onAnswer: () => latest.current!.answer(),
+      onPlayed: (id: string) => void played.current.add(id),
       onFootRetry: () => latest.current!.footRetry?.(),
       onArtifact: (a: ArtifactRef) => openArtifactRef.current(a),
       onFile: (id: string, name: string, reveal: boolean) => void bridge.openFile(id, name, reveal),
@@ -830,13 +840,9 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   // What each turn's live draft last said, by turn: its reply shows settled.
   const drafted = useRef(new Map<string, string>())
   // Replies that played in once: a row scrolled away and back remounts, and
-  // shouldn't play again. Marked after the render that played them.
+  // shouldn't play again. A message marks itself once it mounted playing,
+  // since scrolling renders the rows without the box.
   const played = useRef(new Set<string>())
-  const playing = useRef(new Set<string>())
-  useEffect(() => {
-    for (const id of playing.current) played.current.add(id)
-    playing.current.clear()
-  })
   const footCtx = useRef<{ base?: TurnContext; note?: string; ctx?: TurnContext }>({})
   const [hovered, setHovered] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -903,7 +909,10 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     if (firstSession.current) return void (firstSession.current = false)
     follow.current?.follow()
   }, [mate?.session])
-  const sent = [messages.at(-1), waiting.at(-1)].find((m) => m && sentByYou(m) && m.created_at > openedAt)
+  // The newest thing you sent, in the conversation or waiting for another session.
+  const sent = [messages.at(-1), waiting.at(-1)]
+    .filter((m): m is MessageView => !!m && sentByYou(m) && m.created_at > openedAt)
+    .sort((a, b) => b.created_at - a.created_at)[0]
   useLayoutEffect(() => {
     if (sent) follow.current?.follow()
   }, [sent?.id])
@@ -1045,9 +1054,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   }
   const fresh = (m: MessageView) => {
     if (m.created_at <= openedAt || played.current.has(m.id)) return false
-    if (m.role === 'mate' && m.reply_to && streamedLive(drafted.current.get(m.reply_to), m.text)) return false
-    playing.current.add(m.id)
-    return true
+    return !(m.role === 'mate' && m.reply_to && streamedLive(drafted.current.get(m.reply_to), m.text))
   }
   const rail = railSections(messages)
   const dividers = new Map(sessionDividers(messages, mate.session, sessions).map((d) => [d.at, d]))
@@ -1391,6 +1398,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
                     onSpeak={stable.onSpeak}
                     accent={accent}
                     fresh={fresh(m)}
+                    onPlayed={stable.onPlayed}
                     onOpen={stable.onOpen}
                     asked={m.reply_to ? byId.get(m.reply_to) : undefined}
                     queued={queuedIds.has(m.id)}
@@ -1477,7 +1485,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       {rail.length >= 3 && (
         // Rare UI's proximity sidebar: one dash per message; hover to find
         // one, click to jump to it.
-        <ProximitySidebar className="box-rail" side="right" dashScale={10 / 110} sections={rail} activeOffset={0.6} reveal={reveal} />
+        <ProximitySidebar className="box-rail" side="right" dashScale={10 / 110} sections={rail} activeOffset={0.6} reveal={reveal} scroller={list} />
       )}
       </div>
 

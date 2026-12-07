@@ -23,29 +23,35 @@ export type Follow = {
 /** Follows `el`'s bottom while `content` (its one inner wrapper) grows. */
 export function followBottom(el: HTMLElement, content: HTMLElement | null): Follow {
   let on = true
+  const distance = () => el.scrollHeight - el.scrollTop - el.clientHeight
   let lastTop = el.scrollTop
-  const set = (next: boolean) => {
-    on = next
-    // Browser scroll anchoring would fight the jump to the bottom; while
-    // you read back it keeps your place as content above you changes.
-    el.style.overflowAnchor = on ? 'none' : ''
-  }
+  let lastDist = distance()
+  const set = (next: boolean) => void (on = next)
+  // Browser scroll anchoring stays off for good: it would fight the jump
+  // to the bottom, and the virtualizer already keeps your place when rows
+  // above you change size (two corrections would jump twice).
+  el.style.overflowAnchor = 'none'
   const toBottom = () => {
     el.scrollTop = el.scrollHeight
     lastTop = el.scrollTop
+    lastDist = distance()
   }
   const scrollable = () => el.scrollHeight - el.clientHeight > SLACK
-  // A scroll down that ends at the bottom sticks; one moving up never does,
-  // or a small trackpad tick or the first frame of a smooth jump up would
-  // pin it right back. Moving up lets go only under
-  // a held pointer (a selection dragged upward): the virtualized rows also
-  // move the scroll position as they measure, and that's not the reader.
+  // A scroll that comes closer to the bottom and ends there sticks. One
+  // moving away never does, or a small trackpad tick or the first frame of
+  // a smooth jump up would pin it right back; nor does the virtualizer
+  // moving the position as a row above grows, which leaves the distance be.
+  // Moving up lets go only under a held pointer (a selection dragged
+  // upward): the virtualized rows also move the position as they measure,
+  // and that's not the reader.
   let held = false
   const onScroll = () => {
     const top = el.scrollTop
-    if (top > lastTop && el.scrollHeight - top - el.clientHeight < SLACK) set(true)
+    const dist = distance()
+    if (dist < lastDist - 1 && dist < SLACK) set(true)
     else if (held && top < lastTop - 1) set(false)
     lastTop = top
+    lastDist = dist
   }
   const onDown = () => void (held = true)
   const onUp = () => void (held = false)
@@ -53,6 +59,8 @@ export function followBottom(el: HTMLElement, content: HTMLElement | null): Foll
   // between would otherwise snap the reader back down.
   const onWheel = (e: WheelEvent) => {
     if (e.deltaY < 0 && scrollable()) set(false)
+    // Already at the bottom, a wheel down never scrolls: it pins here.
+    else if (e.deltaY > 0 && distance() < SLACK) set(true)
   }
   const onKey = (e: KeyboardEvent) => {
     if ((UP_KEYS.has(e.key) || (e.key === ' ' && e.shiftKey)) && scrollable()) set(false)
@@ -64,6 +72,7 @@ export function followBottom(el: HTMLElement, content: HTMLElement | null): Foll
   el.addEventListener('pointerdown', onDown)
   window.addEventListener('pointerup', onUp)
   window.addEventListener('pointercancel', onUp)
+  window.addEventListener('blur', onUp)
   const resized = () => {
     if (on) toBottom()
   }
@@ -88,6 +97,7 @@ export function followBottom(el: HTMLElement, content: HTMLElement | null): Foll
       el.removeEventListener('pointerdown', onDown)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
+      window.removeEventListener('blur', onUp)
     },
   }
 }

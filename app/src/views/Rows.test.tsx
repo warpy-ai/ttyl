@@ -33,18 +33,21 @@ test('a long conversation renders the rows near the view, not all of them', asyn
   const ref = { current: scroller }
   const handle = createRef<import('./Box.tsx').RowsHandle>()
   const root = createRoot(scroller)
-  await act(async () => root.render(<Rows messages={messages} scroller={ref} handle={handle}>{(i) => <div className="msg">{messages[i]!.text}</div>}</Rows>))
-  const rows = () => scroller.querySelectorAll('.msg-row').length
-  expect(rows()).toBeGreaterThan(0)
-  expect(rows()).toBeLessThan(40)
-  expect(scroller.textContent).toContain('message 0')
-  // Jumping to the end brings the newest in, still bounded.
-  await act(async () => handle.current!.scrollToIndex(1999, { align: 'end' }))
-  await act(async () => void (await new Promise((r) => setTimeout(r, 50))))
-  expect(rows()).toBeLessThan(40)
-  await act(async () => root.unmount())
-  scroller.remove()
-  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offset)
+  try {
+    await act(async () => root.render(<Rows messages={messages} scroller={ref} handle={handle}>{(i) => <div className="msg">{messages[i]!.text}</div>}</Rows>))
+    const rows = () => scroller.querySelectorAll('.msg-row').length
+    expect(rows()).toBeGreaterThan(0)
+    expect(rows()).toBeLessThan(40)
+    expect(scroller.textContent).toContain('message 0')
+    // Jumping to the end brings the newest in, still bounded.
+    await act(async () => handle.current!.scrollToIndex(1999, { align: 'end' }))
+    await act(async () => void (await new Promise((r) => setTimeout(r, 50))))
+    expect(rows()).toBeLessThan(40)
+  } finally {
+    await act(async () => root.unmount())
+    scroller.remove()
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offset)
+  }
 })
 
 test('a hidden box (every row 0px tall) renders a few of the newest rows', async () => {
