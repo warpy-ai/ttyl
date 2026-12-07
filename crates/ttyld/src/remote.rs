@@ -294,9 +294,11 @@ pub fn allowed(method: &Method, path: &str) -> bool {
 }
 
 /// The routes a paired host (the hub, docs/HOSTS.md) may call: a phone's,
-/// and what running mates here for the hub takes. Never setup (profiles,
-/// integrations, plugins, skills, routines, GitHub, workspace setup),
-/// secrets, integration tokens or pairing another device.
+/// and what running mates here for the hub takes, including this
+/// machine's copy of a hub's workspace (`POST /v1/workspaces/place`, which
+/// may clone with this machine's GitHub sign-in). Never other setup
+/// (profiles, integrations, plugins, skills, routines, GitHub, the owner's
+/// own workspaces), secrets, integration tokens or pairing another device.
 pub fn allowed_host(method: &Method, path: &str) -> bool {
     if allowed(method, path) {
         return true;
@@ -321,7 +323,9 @@ pub fn allowed_host(method: &Method, path: &str) -> bool {
             | ("DELETE", ["v1", "terms", _])
             | ("POST", ["v1", "terms", _, "input" | "resize"])
             | ("GET", ["v1", "terms", _, "io"])
-            // Workspaces, read-only, and their browser.
+            // Workspaces: the hub's, placed here; the rest read-only, and
+            // their browser.
+            | ("POST", ["v1", "workspaces", "place"])
             | ("GET", ["v1", "workspaces", _])
             | ("GET", ["v1", "workspaces", _, "routes" | "memory" | "team" | "browser"])
             // Previews of attached images.

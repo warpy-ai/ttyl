@@ -2192,6 +2192,29 @@ impl Core {
 
     // ---- files ----------------------------------------------------------
 
+    /// A file `mate_id` sent, as `send_file` keeps it, for tests.
+    #[cfg(test)]
+    pub(crate) fn seed_file(&self, mate_id: &str, name: &str, path: &Path) -> String {
+        let id = crate::util::new_id("f");
+        let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0) as i64;
+        self.lock()
+            .db
+            .execute(
+                "INSERT INTO files (id, mate_id, name, size, path, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    id,
+                    mate_id,
+                    name,
+                    size,
+                    path.display().to_string(),
+                    now_ms()
+                ],
+            )
+            .unwrap();
+        id
+    }
+
     pub fn file(&self, file_id: &str) -> Result<(String, PathBuf)> {
         let inner = self.lock();
         inner
@@ -4584,6 +4607,7 @@ mod host;
 mod import;
 mod locale;
 mod memory;
+mod placed;
 mod plugins;
 mod pr_sets;
 mod profiles;

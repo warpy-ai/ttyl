@@ -13,6 +13,11 @@
 //!   the prefix put on. WebSockets (terminals) are bridged.
 //! - A peer that drops shows its mates as `unreachable`. Messages sent to
 //!   them wait in `hosts.json` and go out once it is back.
+//! - A mate started on a peer runs in the peer's own copy of the hub's
+//!   workspace (core/placed.rs). The hub remembers which of the peer's
+//!   workspace numbers stands for which of its own, and swaps every
+//!   `workspace` number on the way through. `?host={id}` sends any other
+//!   request to that peer (an image preview, a workspace's browser).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -31,9 +36,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::broadcast;
 use ttyl_api::api::{
-    AddHost, ApprovalView, CreateMate, Delivery, DeviceKind, ErrorBody, HostView, MateView,
-    PairRequest, PairResponse, PatchHost, PatchHostSettings, PeerView, QueuedMessage, SendMessage,
-    SendResult, StreamEvent,
+    AddHost, ApprovalView, CreateMate, Delivery, DeviceKind, ErrorBody, HostView, MateSet,
+    MateView, PairRequest, PairResponse, PatchHost, PatchHostSettings, PeerView, PlacedWorkspace,
+    QueuedMessage, SendMessage, SendResult, StreamEvent, LOCAL_HOST,
 };
 use ttyl_api::Status;
 use ttyl_client::{Bytes, Client, StreamCursor, StreamError, WsMessage};
@@ -47,6 +52,8 @@ pub const FILE: &str = "hosts.json";
 pub const SEP: char = ':';
 /// The longest a proxied body may be.
 const MAX_BODY: usize = 64 * 1024 * 1024;
+/// How long a peer may take to place a workspace: it may clone.
+const PLACE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 /// How often the hub reads a peer's `GET /v1/host`, which also tells it
 /// the peer is still there; and the longest it waits between tries to
@@ -86,6 +93,10 @@ struct SavedPeer {
     /// are the peer's own, unprefixed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     queue: Vec<Held>,
+    /// The peer's workspace for each of the hub's it placed, by the
+    /// peer's number: `{peer n: hub n}`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    workspaces: BTreeMap<u32, u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -333,6 +344,27 @@ impl Hosts {
         Some(Self::mate_view(&st, host, m))
     }
 
+    /// Every peer's id, in the order they were added.
+    pub fn ids(&self) -> Vec<String> {
+        self.lock()
+            .saved
+            .peers
+            .iter()
+            .map(|p| p.id.clone())
+            .collect()
+    }
+
+    /// A peer's workspaces as the hub numbers them: `{peer n: hub n}`.
+    fn ws_map(&self, host: &str) -> BTreeMap<u32, u32> {
+        self.lock()
+            .saved
+            .peers
+            .iter()
+            .find(|p| p.id == host)
+            .map(|p| p.workspaces.clone())
+            .unwrap_or_default()
+    }
+
     /// The peer an id or path segment belongs to, if it is a peer's.
     pub fn peer_of(&self, id: &str) -> Option<String> {
         let (host, _) = id.split_once(SEP)?;
@@ -472,12 +504,21 @@ impl Hosts {
 
     /// One event from a peer's stream.
     fn on_event(&self, host: &str, ev: StreamEvent) {
+        let map = self.ws_map(host);
+        let ours = |w: u32| map.get(&w).copied();
         match ev {
             StreamEvent::Snapshot { mates, approvals } => {
                 let mates: Vec<MateView> = mates
                     .into_iter()
                     .filter(|m| m.host.is_none())
                     .filter_map(|m| rewrite(&m, host))
+                    .map(|m| {
+                        if map.is_empty() {
+                            m
+                        } else {
+                            renumber(m, &ours)
+                        }
+                    })
                     .collect();
                 let approvals: Vec<ApprovalView> = approvals
                     .into_iter()
@@ -529,6 +570,11 @@ impl Hosts {
             ev => {
                 let Some(ev) = rewrite_event(ev, host) else {
                     return;
+                };
+                let ev = if map.is_empty() {
+                    ev
+                } else {
+                    renumber(ev, &ours)
                 };
                 let mut st = self.lock();
                 let Some(l) = st.live.get_mut(host) else {
@@ -584,6 +630,18 @@ impl Hosts {
         path: &str,
         body: Option<&Value>,
     ) -> Result<Value, Fail> {
+        self.call_within(self.timing.request_timeout, client, method, path, body)
+            .await
+    }
+
+    async fn call_within(
+        &self,
+        limit: Duration,
+        client: &Client,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, Fail> {
         let (ct, bytes) = match body {
             Some(b) => (
                 Some("application/json"),
@@ -591,13 +649,10 @@ impl Hosts {
             ),
             None => (None, Bytes::new()),
         };
-        let res = tokio::time::timeout(
-            self.timing.request_timeout,
-            client.call(method, path, ct, bytes),
-        )
-        .await
-        .map_err(|_| Fail::Down("it didn't answer in time".into()))?
-        .map_err(|e| Fail::Down(format!("{e:#}")))?;
+        let res = tokio::time::timeout(limit, client.call(method, path, ct, bytes))
+            .await
+            .map_err(|_| Fail::Down("it didn't answer in time".into()))?
+            .map_err(|e| Fail::Down(format!("{e:#}")))?;
         if !(200..300).contains(&res.status) {
             return Err(Fail::Http(res.status, res.error()));
         }
@@ -671,7 +726,9 @@ impl Hosts {
             .collect::<String>();
         let view = {
             let mut st = self.lock();
-            let id = unique_id(&slug(&name), |c| st.saved.peers.iter().any(|p| p.id == c));
+            let id = unique_id(&slug(&name), |c| {
+                c == LOCAL_HOST || st.saved.peers.iter().any(|p| p.id == c)
+            });
             let peer = SavedPeer {
                 id: id.clone(),
                 name,
@@ -680,6 +737,7 @@ impl Hosts {
                 token: paired.token,
                 added_at: now_ms(),
                 queue: vec![],
+                workspaces: BTreeMap::new(),
             };
             st.saved.peers.push(peer.clone());
             st.live.insert(id.clone(), Live::default());
@@ -782,8 +840,10 @@ impl Hosts {
         Ok(())
     }
 
-    /// `POST /v1/mates` with `host`: starts the mate on that peer.
-    pub async fn create(&self, mut req: CreateMate) -> Result<MateView, CoreError> {
+    /// `POST /v1/mates` with `host`: starts the mate on that peer, in the
+    /// peer's copy of the workspace (`POST /v1/workspaces/place` there
+    /// first, which may clone).
+    pub async fn create(&self, core: &Core, mut req: CreateMate) -> Result<MateView, CoreError> {
         let host = req.host.take().unwrap_or_default();
         if host == "auto" {
             return Err(CoreError::BadRequest(
@@ -799,12 +859,39 @@ impl Hosts {
                 self.name_of(&host)
             )));
         }
+        let n = req.workspace.unwrap_or(1);
+        let place = core.placement(&self.me, n)?;
+        let body = serde_json::to_value(&place).map_err(|e| CoreError::Internal(e.into()))?;
+        let placed = self
+            .call_within(
+                PLACE_TIMEOUT,
+                &client,
+                Method::POST,
+                "/v1/workspaces/place",
+                Some(&body),
+            )
+            .await
+            .map_err(|f| self.fail(&host, f))?;
+        let placed: PlacedWorkspace =
+            serde_json::from_value(placed).map_err(|e| CoreError::Internal(e.into()))?;
+        let theirs = placed.workspace.n;
+        {
+            let mut st = self.lock();
+            if let Some(p) = st.saved.peers.iter_mut().find(|p| p.id == host) {
+                p.workspaces.retain(|_, hub| *hub != n);
+                p.workspaces.insert(theirs, n);
+            }
+            self.save(&st);
+        }
+        req.workspace = Some(theirs);
         let body = serde_json::to_value(&req).map_err(|e| CoreError::Internal(e.into()))?;
         let mut v = self
             .call(&client, Method::POST, "/v1/mates", Some(&body))
             .await
             .map_err(|f| self.fail(&host, f))?;
         prefix_json(&mut v, &host);
+        let map = self.ws_map(&host);
+        map_workspaces(&mut v, &|w| map.get(&w).copied());
         let mate: MateView =
             serde_json::from_value(v).map_err(|e| CoreError::Internal(e.into()))?;
         let view = {
@@ -1007,6 +1094,60 @@ impl Hosts {
         }
     }
 
+    /// A peer's mate's set, with the link that opens its folder there in
+    /// the editor over SSH (docs/HOSTS.md: its paths aren't the hub's).
+    fn link_set(&self, host: &str, v: &mut Value) {
+        let Ok(mut set) = serde_json::from_value::<MateSet>(v.clone()) else {
+            return;
+        };
+        let address = {
+            let st = self.lock();
+            let Some(p) = st.saved.peers.iter().find(|p| p.id == host) else {
+                return;
+            };
+            p.address.clone()
+        };
+        set.remote = Some(remote_link(&address, &set.root));
+        if let Ok(out) = serde_json::to_value(&set) {
+            *v = out;
+        }
+    }
+
+    /// Where `?host=` sends a request: the peer, with the parameter off
+    /// and a workspace in the path renumbered as the peer has it.
+    fn retarget(&self, host: &str, uri: &axum::http::Uri) -> Result<String, (StatusCode, String)> {
+        let query: Vec<&str> = uri
+            .query()
+            .unwrap_or("")
+            .split('&')
+            .filter(|kv| !kv.is_empty() && kv.split('=').next() != Some("host"))
+            .collect();
+        let mut segs: Vec<String> = uri.path().split('/').map(str::to_owned).collect();
+        // ["", "v1", "workspaces", n, …]
+        if segs.len() > 3 && segs[1] == "v1" && segs[2] == "workspaces" {
+            if let Ok(n) = segs[3].parse::<u32>() {
+                let theirs = self
+                    .ws_map(host)
+                    .into_iter()
+                    .find(|(_, hub)| *hub == n)
+                    .map(|(peer, _)| peer);
+                let Some(theirs) = theirs else {
+                    return Err((
+                        StatusCode::NOT_FOUND,
+                        format!("workspace {n} has no mates on {}", self.name_of(host)),
+                    ));
+                };
+                segs[3] = theirs.to_string();
+            }
+        }
+        let mut out = segs.join("/");
+        if !query.is_empty() {
+            out.push('?');
+            out.push_str(&query.join("&"));
+        }
+        Ok(out)
+    }
+
     // ---- the proxy ----------------------------------------------------
 
     /// Passes a request for a peer's mate (or its term, approval…) on.
@@ -1073,10 +1214,14 @@ impl Hosts {
             Err(e) => return error(StatusCode::PAYLOAD_TOO_LARGE, e.to_string()),
         };
         let raw = opaque(&segs);
+        let map = self.ws_map(&host);
         let body = match (is_json(ct.as_deref()) && !raw, body.is_empty()) {
             (true, false) => match serde_json::from_slice::<Value>(&body) {
                 Ok(mut v) => {
                     unprefix_json(&mut v, &host);
+                    map_workspaces(&mut v, &|hub| {
+                        map.iter().find(|(_, h)| **h == hub).map(|(peer, _)| *peer)
+                    });
                     Bytes::from(serde_json::to_vec(&v).unwrap_or_default())
                 }
                 Err(_) => body,
@@ -1085,7 +1230,7 @@ impl Hosts {
         };
         let res = match tokio::time::timeout(
             self.timing.request_timeout,
-            client.call(method, &target, ct.as_deref(), body),
+            client.call(method.clone(), &target, ct.as_deref(), body),
         )
         .await
         {
@@ -1098,6 +1243,10 @@ impl Hosts {
             match serde_json::from_slice::<Value>(&res.body) {
                 Ok(mut v) if status.is_success() => {
                     prefix_json(&mut v, &host);
+                    map_workspaces(&mut v, &|peer| map.get(&peer).copied());
+                    if let (&Method::GET, ["v1", "mates", _, "set"]) = (&method, segs.as_slice()) {
+                        self.link_set(&host, &mut v);
+                    }
                     Bytes::from(serde_json::to_vec(&v).unwrap_or_default())
                 }
                 _ => res.body,
@@ -1119,10 +1268,33 @@ impl Hosts {
 
 /// The app API's middleware: a request naming a peer's id goes to that
 /// peer; everything else to the hub's own handlers.
-pub async fn proxy(State(core): State<Arc<Core>>, req: Request, next: Next) -> Response {
+pub async fn proxy(State(core): State<Arc<Core>>, mut req: Request, next: Next) -> Response {
     let Some(hosts) = core.hosts() else {
         return next.run(req).await;
     };
+    // `?host={id}`: a request that names no peer's id but is for one (an
+    // image on it, a workspace's browser there).
+    let named = req
+        .uri()
+        .query()
+        .unwrap_or("")
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("host="))
+        .map(str::to_owned);
+    if let Some(h) = named.filter(|h| h != LOCAL_HOST) {
+        if !hosts.ids().contains(&h) {
+            return error(StatusCode::NOT_FOUND, format!("no host {h}"));
+        }
+        let target = match hosts.retarget(&h, req.uri()) {
+            Ok(t) => t,
+            Err((status, msg)) => return error(status, msg),
+        };
+        match target.parse() {
+            Ok(uri) => *req.uri_mut() = uri,
+            Err(_) => return error(StatusCode::BAD_REQUEST, "bad path".into()),
+        }
+        return Arc::clone(hosts).forward(h, req).await;
+    }
     let host = segments(req.uri().path())
         .iter()
         .find_map(|s| hosts.peer_of(s));
@@ -1351,6 +1523,72 @@ pub fn unprefix_json(v: &mut Value, host: &str) {
 /// an artifact page's state, whose keys (`id`, `session`) are the page's.
 fn opaque(segs: &[&str]) -> bool {
     matches!(segs, ["v1", "artifacts", _, "state", ..])
+}
+
+/// `vscode://vscode-remote/ssh-remote+<address><path>`: opens a folder on
+/// another machine in VS Code (or Cursor) over SSH.
+pub fn remote_link(address: &str, path: &str) -> String {
+    let path = if path.starts_with('/') {
+        path.to_owned()
+    } else {
+        format!("/{}", path.replace('\\', "/"))
+    };
+    let enc = |s: &str| -> String {
+        s.chars()
+            .map(|c| match c {
+                ' ' => "%20".to_owned(),
+                '#' => "%23".to_owned(),
+                '?' => "%3F".to_owned(),
+                '%' => "%25".to_owned(),
+                c => c.to_string(),
+            })
+            .collect()
+    };
+    format!(
+        "vscode://vscode-remote/ssh-remote+{}{}",
+        enc(address),
+        enc(&path)
+    )
+}
+
+/// Swaps each `workspace` number in `v` that `to` knows; leaves the rest.
+pub fn map_workspaces(v: &mut Value, to: &dyn Fn(u32) -> Option<u32>) {
+    match v {
+        Value::Object(m) => {
+            for (k, x) in m.iter_mut() {
+                match x {
+                    Value::Number(num) if k == "workspace" => {
+                        let swapped = num
+                            .as_u64()
+                            .and_then(|w| u32::try_from(w).ok())
+                            .and_then(to);
+                        if let Some(w) = swapped {
+                            *x = Value::from(w);
+                        }
+                    }
+                    _ => map_workspaces(x, to),
+                }
+            }
+        }
+        Value::Array(a) => {
+            for x in a {
+                map_workspaces(x, to);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `t` with its `workspace` numbers swapped by `to`.
+fn renumber<T: Serialize + serde::de::DeserializeOwned>(
+    t: T,
+    to: &dyn Fn(u32) -> Option<u32>,
+) -> T {
+    let Ok(mut v) = serde_json::to_value(&t) else {
+        return t;
+    };
+    map_workspaces(&mut v, to);
+    serde_json::from_value(v).unwrap_or(t)
 }
 
 fn rewrite<T: Serialize + serde::de::DeserializeOwned>(t: &T, host: &str) -> Option<T> {
