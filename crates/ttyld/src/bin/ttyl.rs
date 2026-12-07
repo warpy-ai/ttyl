@@ -148,6 +148,14 @@ enum Cmd {
     /// Check what ttyl needs: Claude Code, the background service and
     /// Claude Code's sign-in.
     Doctor,
+    /// Set up this machine to run mates with no desktop app open:
+    /// `--headless` for a Linux server or a Mac mini with no screen.
+    Setup {
+        /// Install the background service, turn on lingering (Linux), check
+        /// the coding agents' sign-in and turn on the tailnet listener.
+        #[arg(long)]
+        headless: bool,
+    },
     /// The background service that keeps ttyld running (a launch agent on
     /// macOS, a systemd user unit on Linux): `install` or `status`.
     Service {
@@ -846,6 +854,15 @@ async fn main() -> anyhow::Result<()> {
             shell_tool("show_box", args).await
         }
         Cmd::Doctor => doctor(&client).await,
+        Cmd::Setup { headless } => {
+            anyhow::ensure!(
+                headless,
+                "the desktop app sets ttyl up; on a machine with no desktop, run `ttyl setup --headless`"
+            );
+            if !setup_headless(&client, own_socket).await? {
+                std::process::exit(1);
+            }
+        }
         Cmd::App { cmd } => {
             client
                 .raw(Method::POST, "/v1/app/action", Some(&cmd.action()))
@@ -1790,6 +1807,165 @@ async fn service(client: &Client, cmd: ServiceCmd, own_socket: bool) -> anyhow::
     }
     print_service(&env, ttyld.as_deref());
     Ok(())
+}
+
+/// One row of `ttyl setup --headless`, with its fix. Returns whether it's
+/// done.
+fn setup_row(c: &ttyl_setup::Check) -> bool {
+    println!(
+        "{}  {:<8} {}",
+        mark(c.state),
+        c.id,
+        c.detail.as_deref().unwrap_or_default()
+    );
+    if let Some(fix) = &c.install {
+        println!("           fix: {fix}");
+    }
+    c.state == ttyl_setup::State::Ok
+}
+
+/// `ttyl setup --headless` (docs/HOSTS.md, "Pairing a host"): the service,
+/// what keeps it running with nobody at the machine, the agents' sign-in
+/// and the tailnet listener. Safe to run again; prints a fix for each
+/// step it can't do without the owner. Returns whether every step is done.
+async fn setup_headless(client: &Client, own_socket: bool) -> anyhow::Result<bool> {
+    use ttyl_setup::{headless, Check, Manager, State};
+    anyhow::ensure!(
+        !cfg!(windows),
+        "headless hosts run on Linux or macOS for now"
+    );
+    anyhow::ensure!(
+        !own_socket,
+        "this ttyl talks to its own ttyld (TTYL_SOCKET), not the service"
+    );
+    let env = ttyl_setup::Env::current();
+    let Some(bin) = local_ttyld(&env) else {
+        anyhow::bail!("no ttyld beside ttyl or on PATH; set TTYLD_BIN to one");
+    };
+    if env.manager == Manager::Systemd {
+        if let Some(c) = headless::no_user_bus(std::env::var_os("XDG_RUNTIME_DIR").as_deref()) {
+            setup_row(&c);
+            anyhow::bail!("systemctl --user can't run in this session");
+        }
+    }
+    let mut done = true;
+
+    // The service. A Mac nobody is logged in to has no session for the
+    // launch agent yet: it is written now and loads at the next login.
+    let log = paths::data_dir().join("ttyld.log");
+    let waiting_for_login =
+        env.manager == Manager::Launchd && headless::mac_gui_session(&env) == Some(false);
+    if waiting_for_login {
+        ttyl_setup::write_agent(&env, &bin, &log).map_err(anyhow::Error::msg)?;
+    } else {
+        let running = client
+            .get::<serde_json::Value>("/v1/version")
+            .await
+            .ok()
+            .and_then(|v| v["pid"].as_u64())
+            .and_then(|p| u32::try_from(p).ok());
+        ttyl_setup::install_agent(&env, &bin, &log, running).map_err(anyhow::Error::msg)?;
+    }
+    // systemd says `activating` for a moment after `enable --now`.
+    // Lingering is left out here: it has its own row below.
+    let mut service = ttyl_setup::check_agent_running(&env, Some(&bin));
+    for _ in 0..10 {
+        if waiting_for_login || service.state == State::Ok {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        service = ttyl_setup::check_agent_running(&env, Some(&bin));
+    }
+    if waiting_for_login {
+        service.detail = Some("Installed; it starts when you log in to this Mac.".into());
+    } else if service.state == State::Ok {
+        service.detail = Some(format!(
+            "{} runs {}",
+            env.manager.file(&env.home).display(),
+            bin.display()
+        ));
+    }
+    done &= setup_row(&service);
+
+    let me = std::env::var("USER").unwrap_or_default();
+    for c in headless::host_checks(&env, &me) {
+        done &= setup_row(&c);
+    }
+    done &= setup_row(&headless::agents_check(&ttyl_setup::check_coding_agents(
+        &env,
+    )));
+
+    let tailnet = headless::tailnet_check(&ttyl_setup::check_tailscale(&env));
+    done &= setup_row(&tailnet);
+    if tailnet.state == State::Ok && waiting_for_login {
+        // No ttyld to ask until someone logs in; the listener is a
+        // setting it keeps, so this run can't turn it on yet.
+        let mut c = Check::new("listener", State::Problem);
+        c.detail = Some(
+            "Off until ttyld runs: log in to this Mac, then run `ttyl setup --headless` again."
+                .into(),
+        );
+        done &= setup_row(&c);
+    } else if tailnet.state == State::Ok {
+        let mut c = Check::new("listener", State::Ok);
+        match enable_remote(client).await {
+            Ok(r) if !r.listening.is_empty() => {
+                c.detail = Some(format!("listening on {}", r.listening.join(", ")));
+            }
+            Ok(r) => {
+                c.state = State::Problem;
+                c.detail = Some(
+                    r.error
+                        .unwrap_or_else(|| "turned on, not listening yet".into()),
+                );
+            }
+            Err(e) => {
+                c.state = State::Problem;
+                c.detail = Some(format!("couldn't turn it on: {e}"));
+            }
+        }
+        done &= setup_row(&c);
+    }
+
+    println!();
+    if done {
+        println!("Ready. To add it to your hub, run `ttyl host pair` here.");
+    } else {
+        println!("Run the fixes above, then `ttyl setup --headless` again.");
+    }
+    Ok(done)
+}
+
+/// Turns on the tailnet listener (as Settings › Phone does) once ttyld
+/// answers, and waits a moment for it to bind.
+async fn enable_remote(client: &Client) -> anyhow::Result<ttyl_api::api::RemoteView> {
+    use std::time::Duration;
+    use ttyl_api::api::{PutRemote, RemoteView};
+    let mut tries = 0;
+    while client
+        .raw(Method::GET, "/v1/health", None::<&()>)
+        .await
+        .is_err()
+    {
+        tries += 1;
+        anyhow::ensure!(tries < 30, "ttyld isn't answering on its socket");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let mut view: RemoteView = client
+        .request(
+            Method::PUT,
+            "/v1/remote",
+            Some(&PutRemote { enabled: true }),
+        )
+        .await?;
+    for _ in 0..20 {
+        if !view.listening.is_empty() || view.error.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        view = client.get("/v1/remote").await?;
+    }
+    Ok(view)
 }
 
 /// `5h 72% · 7d 40%`, and when work can go again if a limit is hit.

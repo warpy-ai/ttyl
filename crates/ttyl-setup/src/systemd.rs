@@ -82,16 +82,21 @@ fn loginctl(env: &Env, args: &[&str]) -> Option<Output> {
 }
 
 /// Whether the user's services run without a login session.
-fn lingers(env: &Env) -> Option<bool> {
+pub(crate) fn lingers(env: &Env) -> Option<bool> {
     let u = uid(env)?;
     let out = loginctl(env, &["show-user", &u, "--property=Linger", "--value"])?;
-    Some(first_line(&out.stdout)? == "yes")
+    crate::headless::parse_linger(&out.stdout)
 }
 
-pub(crate) fn up(env: &Env) -> Option<Result<(), &'static str>> {
+/// Whether the unit is active and, with `linger`, keeps running after
+/// logout.
+pub(crate) fn up(env: &Env, linger: bool) -> Option<Result<(), &'static str>> {
     let out = systemctl(env, &["is-active", UNIT])?;
     if first_line(&out.stdout)? != "active" {
         return Some(Err(NOT_RUNNING));
+    }
+    if !linger {
+        return Some(Ok(()));
     }
     Some(match lingers(env) {
         Some(false) => Err(NO_LINGER),

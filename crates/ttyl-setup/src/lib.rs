@@ -20,6 +20,7 @@ use serde::Serialize;
 
 mod coding;
 pub use coding::*;
+pub mod headless;
 mod process;
 pub use process::windowless;
 mod systemd;
@@ -623,8 +624,9 @@ impl Manager {
     }
 
     /// Whether ttyld is up as the manager sees it, or why not. `None` when
-    /// the manager doesn't answer.
-    fn up(self, env: &Env) -> Option<Result<(), &'static str>> {
+    /// the manager doesn't answer. With `linger`, a systemd unit that stops
+    /// at logout counts as a problem.
+    fn up(self, env: &Env, linger: bool) -> Option<Result<(), &'static str>> {
         match self {
             Self::Launchd => {
                 let u = uid(env)?;
@@ -635,7 +637,7 @@ impl Manager {
                     Err(NOT_RUNNING)
                 })
             }
-            Self::Systemd => systemd::up(env),
+            Self::Systemd => systemd::up(env, linger),
         }
     }
 
@@ -668,6 +670,16 @@ impl Manager {
 
 /// Is the agent installed, pointing at this copy of ttyld, and loaded?
 pub fn check_agent(env: &Env, ttyld: Option<&Path>) -> Check {
+    agent_check(env, ttyld, true)
+}
+
+/// [`check_agent`] without lingering: whether the service runs now. For
+/// `ttyl setup --headless`, which reports lingering on its own row.
+pub fn check_agent_running(env: &Env, ttyld: Option<&Path>) -> Check {
+    agent_check(env, ttyld, false)
+}
+
+fn agent_check(env: &Env, ttyld: Option<&Path>, linger: bool) -> Check {
     let mut c = Check::new("ttyld", State::Ok);
     if cfg!(windows) {
         c.state = State::Unknown;
@@ -691,7 +703,7 @@ pub fn check_agent(env: &Env, ttyld: Option<&Path>) -> Check {
         c.detail = Some("Set up for an older copy of ttyl. Setting it up again fixes it.".into());
         return c;
     }
-    match env.manager.up(env) {
+    match env.manager.up(env, linger) {
         Some(Ok(())) => {}
         Some(Err(why)) => {
             c.state = State::Problem;
@@ -724,6 +736,13 @@ pub fn install_agent(
     log: &Path,
     running: Option<u32>,
 ) -> Result<(), String> {
+    let file = write_agent(env, program, log)?;
+    env.manager.load(env, &file, running)
+}
+
+/// Writes the service without loading it, for a Mac with nobody logged
+/// in: launchd loads it at the next login. Returns where it went.
+pub fn write_agent(env: &Env, program: &Path, log: &Path) -> Result<PathBuf, String> {
     if cfg!(windows) {
         return Err(NO_SERVICE.into());
     }
@@ -739,7 +758,7 @@ pub fn install_agent(
         .manager
         .definition(program, &env.search_path(), claude.as_deref(), log);
     std::fs::write(&file, text).map_err(|e| e.to_string())?;
-    env.manager.load(env, &file, running)
+    Ok(file)
 }
 
 fn launchd_load(env: &Env, plist: &Path, running: Option<u32>) -> Result<(), String> {
@@ -1216,6 +1235,10 @@ mod tests {
         let c = check_agent(&env, Some(old));
         assert_eq!(c.state, State::Problem);
         assert!(c.detail.unwrap().contains("loginctl enable-linger"));
+        // Headless setup reports lingering on its own row: the active
+        // unit itself is fine.
+        assert_eq!(check_agent_running(&env, Some(old)).state, State::Ok);
+        assert_eq!(check_agent_running(&env, Some(new)).state, State::Problem);
         // Replacing it with another copy rewrites the unit.
         std::fs::remove_file(&log_file).unwrap();
         assert!(replace_ttyld(&env, Some(new), &log, None));
@@ -1223,6 +1246,40 @@ mod tests {
         assert!(std::fs::read_to_string(Manager::Systemd.file(t.path()))
             .unwrap()
             .contains("ExecStart=\"/new/ttyld\"\n"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn headless_linux_reports_lingering_and_its_fix() {
+        use headless::{check_linger, host_checks, LINGER_FIX};
+        let t = tempfile::tempdir().unwrap();
+        let (env, log_file) = fake_systemd(t.path(), "no");
+        let u = uid(&env).unwrap();
+        // `ttyl setup --headless` installs, which asks for lingering; the
+        // fake loginctl still says no (polkit refused), so the fix shows.
+        install_agent(&env, Path::new("/x/ttyld"), &t.path().join("l"), None).unwrap();
+        assert!(calls(&log_file).contains(&format!("loginctl enable-linger {u}")));
+        let c = check_linger(&env);
+        assert_eq!(c.state, State::Problem);
+        assert_eq!(c.install.as_deref(), Some(LINGER_FIX));
+        // Linux checks lingering only; automatic login is a Mac thing.
+        let ids: Vec<String> = host_checks(&env, "me").into_iter().map(|c| c.id).collect();
+        assert_eq!(ids, ["linger"]);
+
+        let t = tempfile::tempdir().unwrap();
+        let (env, _) = fake_systemd(t.path(), "yes");
+        assert_eq!(check_linger(&env).state, State::Ok);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn write_agent_only_writes() {
+        let t = tempfile::tempdir().unwrap();
+        let env = env_at(t.path());
+        let file = write_agent(&env, Path::new("/x/ttyld"), &t.path().join("l")).unwrap();
+        assert_eq!(file, agent_plist_path(t.path()));
+        let text = std::fs::read_to_string(file).unwrap();
+        assert_eq!(agent_program(&text).as_deref(), Some("/x/ttyld"));
     }
 
     #[test]
