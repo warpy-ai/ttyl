@@ -333,6 +333,15 @@ async fn main() -> anyhow::Result<()> {
         core.event_sender(),
     );
     core.set_remote(Arc::clone(&remote));
+    // Peers this ttyld is the hub for (docs/HOSTS.md).
+    let hosts = ttyld::federation::Hosts::new(
+        &data_dir,
+        ttyld::util::host_name(),
+        core.event_sender(),
+        ttyld::federation::Timing::default(),
+    );
+    core.set_hosts(Arc::clone(&hosts));
+    hosts.start();
     remote.start(ttyld::api::router(Arc::clone(&core)));
     tracing::debug!("starting the channel hub");
     let hub_url = hub::serve(Arc::clone(&core), args.hub_port).await?;

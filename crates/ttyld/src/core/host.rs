@@ -35,6 +35,23 @@ impl Core {
         })
     }
 
+    /// `PATCH /v1/host`: the mode and maximum mates, from the owner or
+    /// the hub (docs/HOSTS.md).
+    pub fn set_host_settings(&self, req: ttyl_api::api::PatchHostSettings) -> Result<()> {
+        let mut s = crate::host::Settings::load(&self.cfg.data_dir);
+        if let Some(m) = req.mode {
+            s.mode = m;
+        }
+        if let Some(n) = req.max_mates {
+            if n == 0 {
+                return Err(CoreError::BadRequest("max_mates must be at least 1".into()));
+            }
+            s.max_mates = n;
+        }
+        s.save(&self.cfg.data_dir)
+            .map_err(|e| CoreError::Internal(e.into()))
+    }
+
     fn host_agent_checks(&self) -> Vec<ttyl_setup::AgentCheck> {
         {
             let cache = self.host_agents.lock().unwrap_or_else(|e| e.into_inner());

@@ -66,5 +66,7 @@ export function panelStatus(m: MateView, approval: ApprovalView | undefined, tur
     case 'waiting':
       if (isIdle(m, turn) || !turn?.ended_at) return { tone: 'idle', text: t('Idle · {time}', { time: clock(m.status_since) }) }
       return { tone: 'done', text: t('Done · {time}', { time: clock(turn.ended_at) }) }
+    case 'unreachable':
+      return { tone: 'idle', text: m.status_note || t('offline') }
   }
 }

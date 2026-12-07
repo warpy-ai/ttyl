@@ -146,6 +146,7 @@ impl Core {
                     // It works where its parent runs.
                     workspace: Some(sessions::runs_in(&inner.db, &p.rec)),
                     model: req.model.clone().or_else(|| p.rec.model.clone()),
+                    host: None,
                 },
             )
         };

@@ -30,7 +30,7 @@ export function attentionOf(m: MateView, now: number): Attention {
 export type Grouped = Record<Attention, MateView[]>
 
 /** Most urgent first within Needs you: asks, then errors, then the rest. */
-const URGENCY: Record<Status, number> = { ask: 0, error: 1, stalled: 2, waiting: 3, running: 4 }
+const URGENCY: Record<Status, number> = { ask: 0, error: 1, stalled: 2, waiting: 3, running: 4, unreachable: 5 }
 
 /**
  * Mates in the roster by group, newest first. Helpers live in their

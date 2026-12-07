@@ -254,6 +254,8 @@ pub struct Core {
     secrets: std::sync::OnceLock<Arc<dyn crate::secrets::SecretStore>>,
     journal: std::sync::OnceLock<Arc<crate::stream::Journal>>,
     remote: std::sync::OnceLock<Arc<crate::remote::Remote>>,
+    /// The peers, when this ttyld is a hub (federation.rs).
+    hosts: std::sync::OnceLock<Arc<crate::federation::Hosts>>,
     /// Itself, for work that needs an `Arc` (closing a mate) from `&self`.
     me: std::sync::OnceLock<std::sync::Weak<Core>>,
     /// Plan usage as the sessions last reported it (core/usage.rs).
@@ -402,6 +404,7 @@ impl Core {
             secrets: std::sync::OnceLock::new(),
             journal: std::sync::OnceLock::new(),
             remote: std::sync::OnceLock::new(),
+            hosts: std::sync::OnceLock::new(),
             me: std::sync::OnceLock::new(),
             usage: Mutex::new(HashMap::new()),
             host_agents: Mutex::new(None),
@@ -592,6 +595,7 @@ impl Core {
             prs: Self::prs_of(inner, &l.rec.id),
             branch: set::branch_of(inner, &l.rec.id),
             session,
+            host: None,
         }
     }
 
@@ -658,6 +662,34 @@ impl Core {
             .ok_or_else(|| CoreError::NotFound("phone access isn't set up in this ttyld".into()))
     }
 
+    /// Hooks up the hub's peers (once, at startup).
+    pub fn set_hosts(&self, hosts: Arc<crate::federation::Hosts>) {
+        let _ = self.hosts.set(hosts);
+    }
+
+    /// The hub's peers (docs/HOSTS.md), once set up.
+    pub fn hosts(&self) -> Option<&Arc<crate::federation::Hosts>> {
+        self.hosts.get()
+    }
+
+    /// Open mates here and on every peer (`GET /v1/mates`).
+    pub fn list_all(&self) -> Vec<MateView> {
+        let mut out = self.list();
+        if let Some(h) = self.hosts() {
+            out.extend(h.mates());
+        }
+        out
+    }
+
+    /// Pending approvals here and on every peer.
+    pub fn approvals_all(&self) -> Result<Vec<ApprovalView>> {
+        let mut out = self.approvals()?;
+        if let Some(h) = self.hosts() {
+            out.extend(h.approvals());
+        }
+        Ok(out)
+    }
+
     /// The numbered journal behind `/v1/stream`. Starts it, with the
     /// alerts and keep-awake watchers, the first time it's asked for;
     /// `ttyld` does that at startup so nothing is missed.
@@ -680,8 +712,8 @@ impl Core {
     /// What a stream client starts from: open mates and pending approvals.
     pub fn snapshot(&self) -> StreamEvent {
         StreamEvent::Snapshot {
-            mates: self.list(),
-            approvals: self.approvals().unwrap_or_default(),
+            mates: self.list_all(),
+            approvals: self.approvals_all().unwrap_or_default(),
         }
     }
 
@@ -1780,6 +1812,7 @@ impl Core {
                 name: req.new_name.clone(),
                 workspace: new_workspace,
                 model: req.new_model.clone(),
+                host: None,
             })?;
             created.push(view.id.clone());
             targets.push(view.id);

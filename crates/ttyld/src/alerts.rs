@@ -163,6 +163,25 @@ impl Alerter {
                     .map(|a| (a.id.clone(), a.mate_id.clone()))
                     .collect();
             }
+            // A peer's mate whose host went offline (docs/HOSTS.md): its
+            // last known status stands, so it doesn't buzz again for an
+            // ask or error already announced when the host is back.
+            StreamEvent::Mate { mate } if mate.status == Status::Unreachable => {
+                let was = st.mates.get(&mate.id).map(|p| p.status);
+                let mut m = mate.clone();
+                if let Some(s) = was {
+                    m.status = s;
+                }
+                st.mates.insert(mate.id.clone(), m);
+            }
+            // A peer's mate the hub sees for the first time (it just
+            // connected): what it was doing before is no news, as for
+            // this ttyld's own mates at startup.
+            StreamEvent::Mate { mate }
+                if mate.host.is_some() && !st.mates.contains_key(&mate.id) =>
+            {
+                st.mates.insert(mate.id.clone(), mate.clone());
+            }
             StreamEvent::Mate { mate } => {
                 let prev = st.mates.insert(mate.id.clone(), mate.clone());
                 let was_back = prev.as_ref().is_some_and(|p| p.back);
@@ -217,8 +236,14 @@ impl Alerter {
                 st.mates.remove(id);
             }
             StreamEvent::Approval { approval } => {
-                st.approvals
-                    .insert(approval.id.clone(), approval.mate_id.clone());
+                // A peer sends its pending ones again when it reconnects.
+                if st
+                    .approvals
+                    .insert(approval.id.clone(), approval.mate_id.clone())
+                    .is_some()
+                {
+                    return;
+                }
                 let title = trf(
                     "{name} needs a yes",
                     &[("name", &st.name_of(&approval.mate_id))],

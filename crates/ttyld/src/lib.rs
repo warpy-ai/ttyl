@@ -9,6 +9,7 @@ pub mod core;
 pub mod cron;
 pub mod db;
 pub mod engine;
+pub mod federation;
 pub mod github;
 pub mod host;
 pub mod hub;

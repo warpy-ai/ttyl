@@ -29,7 +29,12 @@ pub fn router(core: Arc<Core>) -> Router {
     Router::new()
         .route("/v1/health", get(|| async { "ok" }))
         .route("/v1/version", get(version))
-        .route("/v1/host", get(host))
+        .route("/v1/host", get(host).patch(patch_host))
+        .route("/v1/hosts", get(hosts).post(add_host))
+        .route(
+            "/v1/hosts/{id}",
+            axum::routing::patch(patch_peer).delete(remove_peer),
+        )
         .route("/v1/mates", get(list).post(create))
         .route("/v1/mates/{id}", get(get_one).patch(patch))
         .route("/v1/mates/{id}/archive", post(archive))
@@ -237,6 +242,11 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/remote", get(remote).put(put_remote))
         .route("/v1/remote/pair", post(remote_pair).delete(remote_unpair))
         .route("/v1/remote/devices/{id}", delete(remote_device))
+        // A peer's mates, terms and approvals go to the peer (docs/HOSTS.md).
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::clone(&core),
+            crate::federation::proxy,
+        ))
         .with_state(core)
 }
 
@@ -262,7 +272,7 @@ impl IntoResponse for CoreError {
 type ApiResult<T> = Result<T, CoreError>;
 
 async fn list(State(core): State<Arc<Core>>) -> impl IntoResponse {
-    Json(core.list())
+    Json(core.list_all())
 }
 
 async fn create(
@@ -270,6 +280,12 @@ async fn create(
     body: Option<Json<CreateMate>>,
 ) -> ApiResult<impl IntoResponse> {
     let req = body.map(|b| b.0).unwrap_or_default();
+    if req.host.is_some() {
+        let hosts = core
+            .hosts()
+            .ok_or_else(|| CoreError::NotFound("no hosts are set up here".into()))?;
+        return Ok((StatusCode::CREATED, Json(hosts.create(req).await?)));
+    }
     Ok((StatusCode::CREATED, Json(core.create(req)?)))
 }
 
@@ -900,11 +916,15 @@ async fn send(
     Json(req): Json<SendMessage>,
 ) -> ApiResult<impl IntoResponse> {
     let scope = device.map(|d| d.0.id).unwrap_or_default();
+    if let Some(hosts) = core.hosts().filter(|h| h.names_peers(&req)) {
+        let res = hosts.send(req, |r| core.send_idempotent(&scope, r)).await?;
+        return Ok(Json(res));
+    }
     Ok(Json(core.send_idempotent(&scope, req)?))
 }
 
 async fn approvals(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.approvals()?))
+    Ok(Json(core.approvals_all()?))
 }
 
 async fn answer(
@@ -1695,6 +1715,46 @@ async fn host(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
         .await
         .map_err(|e| CoreError::Internal(e.into()))?;
     Ok(Json(view))
+}
+
+async fn patch_host(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<ttyl_api::api::PatchHostSettings>,
+) -> ApiResult<impl IntoResponse> {
+    core.set_host_settings(req)?;
+    host(State(core)).await
+}
+
+fn hosts_of(core: &Core) -> ApiResult<&Arc<crate::federation::Hosts>> {
+    core.hosts()
+        .ok_or_else(|| CoreError::NotFound("no hosts are set up here".into()))
+}
+
+async fn hosts(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(hosts_of(&core)?.list()))
+}
+
+async fn add_host(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<ttyl_api::api::AddHost>,
+) -> ApiResult<impl IntoResponse> {
+    Ok((StatusCode::CREATED, Json(hosts_of(&core)?.add(req).await?)))
+}
+
+async fn patch_peer(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<ttyl_api::api::PatchHost>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(hosts_of(&core)?.patch(&id, req).await?))
+}
+
+async fn remove_peer(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    hosts_of(&core)?.remove(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn remote_device(

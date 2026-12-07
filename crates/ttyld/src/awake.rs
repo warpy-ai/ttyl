@@ -31,7 +31,11 @@ pub struct Working {
 impl Working {
     pub fn new(mates: &[MateView]) -> Self {
         Self {
-            status: mates.iter().map(|m| (m.id.clone(), m.status)).collect(),
+            status: mates
+                .iter()
+                .filter(|m| m.host.is_none())
+                .map(|m| (m.id.clone(), m.status))
+                .collect(),
         }
     }
 
@@ -39,6 +43,8 @@ impl Working {
     pub fn apply(&mut self, ev: &StreamEvent) -> bool {
         match ev {
             StreamEvent::Snapshot { mates, .. } => *self = Self::new(mates),
+            // A peer's mate works on its own machine (docs/HOSTS.md).
+            StreamEvent::Mate { mate } if mate.host.is_some() => {}
             StreamEvent::Mate { mate } => {
                 self.status.insert(mate.id.clone(), mate.status);
             }

@@ -7,13 +7,15 @@ use futures_util::StreamExt;
 use hyper::Method;
 use ttyl_api::api::AppAction;
 use ttyl_api::api::{
+    AddHost, DeviceKind, HostView, LimitStatus, PeerView, PutRemote, RemoteView, StartPairing,
+};
+use ttyl_api::api::{
     AddPlugin, AnswerApproval, AnswerMerge, ApprovalView, ArchivedMate, ConnectIntegration,
     ConnectStarted, CreateMate, CreateProfile, CreateRoutine, FactoryView, IntegrationApp,
     IntegrationState, IntegrationView, MateView, MergeAction, MergeState, MergeView, MessageView,
     PatchMate, PatchProfile, PatchRoutine, PluginView, ProfileMode, ProfileView, Role, RoutineView,
     RunView, SendMessage, SendResult, StreamEvent, Targets, TeamCall, WorkspaceView,
 };
-use ttyl_api::api::{DeviceKind, HostView, LimitStatus, PutRemote, RemoteView, StartPairing};
 use ttyl_api::channel::Behavior;
 use ttyl_client::Client;
 use ttyld::paths;
@@ -169,6 +171,12 @@ enum Cmd {
         #[command(subcommand)]
         cmd: HostCmd,
     },
+    /// The hosts this machine is the hub for (docs/HOSTS.md): list them,
+    /// `add` one by its pairing code, or `rm` one.
+    Hosts {
+        #[command(subcommand)]
+        cmd: Option<HostsCmd>,
+    },
     /// The coding team (pm, eng, review): status, or
     /// `setup`/`runs`/`merges`/`merge`/`decline`.
     Team {
@@ -297,6 +305,29 @@ enum HostCmd {
         #[arg(long)]
         json: bool,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum HostsCmd {
+    /// Each host, online or not, and its mates.
+    Ls {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Pair with a host: the code and tailnet name `ttyl host pair`
+    /// printed on it.
+    Add {
+        code: String,
+        /// Its tailnet name (or address), with `:port` if it isn't the
+        /// default.
+        #[arg(long)]
+        host: String,
+        /// What to call it here; its own name when left out.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Forget a host, and its mates here.
+    Rm { id: String },
 }
 
 #[derive(Debug, Subcommand)]
@@ -527,7 +558,63 @@ async fn host_pair(client: &Client) -> anyhow::Result<()> {
     println!("Code:  {code}");
     println!("Host:  {}", tn.dns_name);
     println!("Valid until {}.", when(Some(p.expires_at)));
-    println!("On the hub: Settings › Hosts › Add host, or `ttyl hosts add {code}`.");
+    println!(
+        "On the hub: Settings › Hosts › Add host, or `ttyl hosts add {code} --host {}`.",
+        tn.dns_name
+    );
+    Ok(())
+}
+
+async fn hosts(client: &Client, cmd: HostsCmd) -> anyhow::Result<()> {
+    match cmd {
+        HostsCmd::Ls { json } => {
+            let all: Vec<PeerView> = client.get("/v1/hosts").await?;
+            if json {
+                println!("{}", serde_json::to_string(&all)?);
+                return Ok(());
+            }
+            if all.is_empty() {
+                println!("No hosts yet. Run `ttyl host pair` on one, then `ttyl hosts add`.");
+            }
+            for h in all {
+                let state = if h.online {
+                    "online".to_owned()
+                } else {
+                    format!("offline since {}", when(h.last_seen_at))
+                };
+                let queued = match h.queued {
+                    0 => String::new(),
+                    n => format!(", {n} waiting"),
+                };
+                println!(
+                    "{:<16} {:<24} {state}, {} mates{queued}",
+                    h.id,
+                    format!("{}:{}", h.address, h.port),
+                    h.mates
+                );
+            }
+        }
+        HostsCmd::Add { code, host, name } => {
+            let h: PeerView = client
+                .post(
+                    "/v1/hosts",
+                    &AddHost {
+                        code,
+                        address: host,
+                        port: None,
+                        name,
+                    },
+                )
+                .await?;
+            println!("Added {} as `{}`.", h.name, h.id);
+        }
+        HostsCmd::Rm { id } => {
+            client
+                .raw(Method::DELETE, &format!("/v1/hosts/{id}"), None::<&()>)
+                .await?;
+            println!("Removed {id}.");
+        }
+    }
     Ok(())
 }
 
@@ -994,6 +1081,7 @@ async fn main() -> anyhow::Result<()> {
         Cmd::Host {
             cmd: HostCmd::Status { json },
         } => host_status(&client, json).await?,
+        Cmd::Hosts { cmd } => hosts(&client, cmd.unwrap_or(HostsCmd::Ls { json: false })).await?,
         Cmd::Mcp { allow_approvals } => {
             ttyld::mcp::serve_stdio(ttyld::mcp::Server::new(client, allow_approvals)).await?
         }
@@ -1602,6 +1690,18 @@ async fn main() -> anyhow::Result<()> {
                     StreamEvent::Alert { alert } => {
                         println!("alert {:?}: {}: {}", alert.kind, alert.title, alert.body)
                     }
+                    StreamEvent::Hosts { hosts } => println!(
+                        "hosts: {}",
+                        hosts
+                            .iter()
+                            .map(|h| format!(
+                                "{} {}",
+                                h.id,
+                                if h.online { "online" } else { "offline" }
+                            ))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
                     StreamEvent::Appearance { appearance: a } => println!(
                         "appearance: {} {:?}, accent {}",
                         a.theme,

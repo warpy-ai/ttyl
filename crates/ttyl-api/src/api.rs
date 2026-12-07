@@ -116,6 +116,11 @@ pub struct MateView {
     /// Its current session (`GET /v1/mates/{id}/sessions`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// The peer it runs on (docs/HOSTS.md): a host id from
+    /// `GET /v1/hosts`. `None` is this ttyld. A peer's mate ids carry the
+    /// host as a prefix, `{host}:{id}`, which clients treat as opaque.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
 }
 
 /// A pull request a mate opened or linked (docs/SPEC.md, "Pull requests").
@@ -206,7 +211,7 @@ pub fn attention_of(
         Status::Stalled if now - status_since >= STALLED_NEEDS_YOU_MS => Attention::NeedsYou,
         Status::Running | Status::Stalled => Attention::Working,
         Status::Waiting if unread > 0 => Attention::NeedsYou,
-        Status::Waiting => Attention::Settled,
+        Status::Waiting | Status::Unreachable => Attention::Settled,
     }
 }
 
@@ -368,6 +373,10 @@ pub struct CreateMate {
     /// (`GET /v1/defaults`); `""` is Claude Code on the profile's model.
     #[serde(default)]
     pub model: Option<String>,
+    /// The host it runs on: a peer's id from `GET /v1/hosts`. Left out,
+    /// it runs here. (`auto` comes with placement, docs/HOSTS.md.)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -2321,6 +2330,11 @@ pub enum StreamEvent {
     Remote {
         remote: RemoteView,
     },
+    /// A hub's peers changed: added, removed, renamed, or one went online
+    /// or offline (docs/HOSTS.md). The whole list, as `GET /v1/hosts`.
+    Hosts {
+        hosts: Vec<PeerView>,
+    },
     /// The owner picked another look (`PUT /v1/appearance`), so a phone
     /// that matches the Mac follows it.
     Appearance {
@@ -2619,6 +2633,72 @@ pub struct HostAgent {
     pub limited_until: Option<i64>,
 }
 
+/// A peer this hub paired with (`GET /v1/hosts`, docs/HOSTS.md). Its
+/// token stays in the hub's `hosts.json` and is never shown.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PeerView {
+    /// The prefix of its mates' ids, `{id}:{mate}`. Never changes.
+    pub id: String,
+    pub name: String,
+    /// Its tailnet name or address.
+    pub address: String,
+    pub port: u16,
+    /// Whether the hub's stream to it is up.
+    pub online: bool,
+    /// When it was last online (Unix ms).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen_at: Option<i64>,
+    /// Why it's offline, in words for the owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// Its mates, open on it now.
+    pub mates: u32,
+    /// Messages waiting on the hub for it to come back.
+    pub queued: u32,
+    /// Its own `GET /v1/host`, as last read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<HostView>,
+    pub added_at: i64,
+}
+
+/// `POST /v1/hosts`: pair with a peer by the code `ttyl host pair` printed
+/// on it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AddHost {
+    pub code: String,
+    /// Its tailnet name or address, as `ttyl host pair` printed it. A
+    /// `:port` on the end overrides `port`.
+    pub address: String,
+    /// Its tailnet port; ttyld's default when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    /// What to call it; the peer's own name when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// `PATCH /v1/hosts/{id}`: rename a peer locally, or set its mode and
+/// maximum mates on the peer itself (`PATCH /v1/host` there).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PatchHost {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<HostMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_mates: Option<u32>,
+}
+
+/// `PATCH /v1/host`: this host's mode and maximum mates, from its owner
+/// or its hub.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PatchHostSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<HostMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_mates: Option<u32>,
+}
+
 /// When a host takes work (docs/HOSTS.md, "Lending idle machines").
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -2641,6 +2721,10 @@ pub const STREAM_PROTOCOL: u32 = 2;
 pub struct StreamFrame {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seq: Option<u64>,
+    /// The peer the event came from, on a hub (docs/HOSTS.md). Absent for
+    /// this ttyld's own events.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
     #[serde(flatten)]
     pub event: StreamEvent,
 }
