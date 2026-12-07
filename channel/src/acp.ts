@@ -477,7 +477,9 @@ export function createAcp(o: AcpOptions): Backend {
         }
         return { text, error: null }
       } finally {
-        // The last text is the reply, which lands as a message of its own.
+        // The last text is the reply, which lands as a message of its own,
+        // in the draft's place (src/turns.ts). A stopped turn has none.
+        if (!t.stopped) chunks.keep()
         chunks.drop()
         for (const frame of searches.end()) live.search?.(frame)
         if (turn === t) turn = null

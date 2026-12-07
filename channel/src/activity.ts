@@ -11,7 +11,8 @@
 // `activityTracker` feeds it from Claude Code (the Agent SDK with
 // `includePartialMessages`). A Claude mate answers through ttyl's `reply`
 // tool, so the reply is written as that tool's input: its `text` is read
-// out of the streamed JSON and shown as the draft, word by word. Codex and
+// out of the streamed JSON and shown as the draft, word by word, until the
+// tool has run and the reply is ttyld's message. Codex and
 // ACP agents feed `liveTurn` from their own events (src/codex.ts,
 // src/acp.ts). Only the mate's own thread: subagents have their
 // transcripts already (src/subagents.ts).
@@ -354,11 +355,21 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
       if (!tools.delete(id) || tools.size) return
       toolsDone()
     },
-    /** Steps and a cleared draft in one frame, as a whole message lands. */
-    land(steps: LiveStep[]) {
+    /** Steps and a cleared draft in one frame, as a whole message lands; with `keep`, the draft as it stands instead. */
+    land(steps: LiveStep[], keep = false) {
       if (!turn) return
-      draft = null
+      if (!keep) draft = null
       flush(entries(steps, now()))
+    },
+    /**
+     * Whether the draft shows `text`, the reply about to be stored in its
+     * place (#453): then it goes out now, whole, and stays up until `end`.
+     */
+    handOver(text: string) {
+      const d = typeof draft === 'function' ? draft() : draft
+      if (!turn || d?.kind !== 'text' || d.text.trim() !== text.trim()) return false
+      flush()
+      return true
     },
   }
 }
@@ -402,8 +413,18 @@ export function chunkedDraft(live: LiveSink) {
     flush,
     /** The text so far becomes a step. */
     settle,
+    /**
+     * Hands the text so far to the reply that may take its place as the
+     * turn ends (src/turns.ts): it stays up as the draft, sent now.
+     */
+    keep() {
+      if (cur?.kind !== 'text') return
+      flush()
+      cur = null
+    },
     /** Drops the text so far without a step (it landed some other way). */
     drop() {
+      if (!cur) return
       cur = null
       queued = false
       live.draft(null)
@@ -411,7 +432,7 @@ export function chunkedDraft(live: LiveSink) {
   }
 }
 
-type StreamBlock = { kind: 'text' | 'thinking'; text: string } | { kind: 'reply'; json: string }
+type StreamBlock = { kind: 'text' | 'thinking'; text: string } | { kind: 'reply'; id: string | null; json: string }
 
 /** Reads a streamed block as a draft; the reply tool's text is parsed out of its JSON only then. */
 function readDraft(b: StreamBlock): LazyDraft {
@@ -454,10 +475,21 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
   const quietIds = new Set<string>()
   /** Bash calls, whose results are what their command printed. */
   const commands = new Set<string>()
+  /** The reply tool's call whose words the draft still shows, until it has run. */
+  let replying: string | null = null
+  /** The text a landed message ended on, still the draft: the answer, unless more follows. */
+  let last: string | null = null
+  /** That text was no answer: it is a step after all. */
+  const settleLast = () => {
+    if (last !== null) live.land([{ kind: 'text', text: last }])
+    last = null
+  }
 
   return {
     begin(id: string) {
       block = null
+      replying = null
+      last = null
       quietIds.clear()
       commands.clear()
       live.begin(id)
@@ -465,7 +497,16 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
 
     end() {
       block = null
+      replying = null
+      settleLast()
       live.end()
+    },
+
+    /** {@link LiveTurn.handOver}: the turn's last text is the answer, stored as the reply. */
+    handOver(text: string) {
+      if (!live.handOver(text)) return false
+      last = null
+      return true
     },
 
     feed(message: unknown) {
@@ -474,6 +515,7 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
       if (message.type === 'stream_event' && isRecord(message.event)) {
         const ev = message.event
         if (ev.type === 'content_block_start') {
+          settleLast()
           const b = isRecord(ev.content_block) ? ev.content_block : {}
           block =
             b.type === 'text'
@@ -481,7 +523,7 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
               : b.type === 'thinking'
                 ? { kind: 'thinking', text: '' }
                 : b.type === 'tool_use' && typeof b.name === 'string' && REPLY_TOOLS.test(b.name)
-                  ? { kind: 'reply', json: '' }
+                  ? { kind: 'reply', id: typeof b.id === 'string' ? b.id : null, json: '' }
                   : null
           lazy = block && readDraft(block)
         } else if (ev.type === 'content_block_delta' && isRecord(ev.delta) && block) {
@@ -502,7 +544,10 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
 
       if (message.type === 'assistant') {
         // The whole message landed: its blocks become steps, the draft
-        // goes. A reply lands as the mate's message, so it is no step.
+        // goes. A reply lands as the mate's message once the tool has run,
+        // so it is no step, and its words stay up until then: the box
+        // never goes blank before the reply takes their place.
+        settleLast()
         const entries: LiveStep[] = []
         for (const b of blocks(message)) {
           if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
@@ -525,8 +570,12 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
             entries.push({ kind: 'tool', text: AGENT_TOOLS.has(b.name) ? line.replace(/^(Agent|Task)\b/, 'Subagent') : line, id, input: command })
           }
         }
+        // The text it ends on may be the answer, sent as the reply when the
+        // turn ends without the tool: it stays up too, until more follows.
+        last = block?.kind === 'text' && entries.at(-1)?.kind === 'text' ? entries.pop()!.text : null
+        replying = block?.kind === 'reply' && lazy?.() ? block.id : null
         block = null
-        live.land(entries)
+        live.land(entries, replying !== null || last !== null)
         for (const [id, line] of pending.splice(0)) live.toolStart(id, line)
         return
       }
@@ -538,6 +587,10 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
           const id = typeof b.tool_use_id === 'string' ? b.tool_use_id : undefined
           const failed = b.is_error === true
           if (id) live.toolEnd(id, claudeEnd(failed, commands.has(id) ? resultText(b.content, '\n') : undefined))
+          if (id && replying !== null && id === replying) {
+            replying = null
+            live.draft(null)
+          }
           if (!failed || (id && quietIds.has(id))) continue
           entries.push({ kind: 'error', text: clip(resultText(b.content, ' ').trim() || 'Tool failed', 300) })
         }

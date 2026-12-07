@@ -66,7 +66,7 @@ describe('the side panel', () => {
 
   test('when the Simulator shuts down under its tab, Artifacts shows and its tab is in the strip', async () => {
     await focus(true)
-    await click(document.querySelector('.sub-strip .sub-chip:not(.more)')!)
+    await click(document.querySelector('.sub-strip .sub-chip-pick, .sub-strip button.sub-chip:not(.more)')!)
     const sub = tabs()[1]!.replace(' *', '')
     await click(document.querySelector('.sub-tab .sub-tab-pick')!)
     expect(tabs()).toEqual(['Simulator *', sub])

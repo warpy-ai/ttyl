@@ -8387,6 +8387,74 @@ async fn hibernation_wraps_up_once_then_sleeps() {
 }
 
 #[tokio::test]
+async fn a_turn_still_open_when_its_mate_falls_asleep_ends() {
+    let f = fixture();
+    let (a, conn, mut rx) = worked(&f, "fix the login redirect", "Fixed.");
+    read(&f.core, &a.id);
+    f.core.age(&a.id, 3_600_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    // The worker answers the wrap-up before it says its turn is over
+    // (the reply tool, or a reply stored ahead of the turn's end): the
+    // mate sleeps on that reply, and the turn's end comes too late.
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::Activity {
+            req: 1,
+            turn: "wrap".into(),
+            entries: vec![],
+            updates: vec![],
+            draft: None,
+            plan: None,
+            done: false,
+        },
+    );
+    answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Fixed the redirect loop.");
+    assert!(f.core.get(&a.id).unwrap().asleep);
+    let turns = f.core.turns(&a.id).unwrap();
+    assert!(turns.last().unwrap().ended_at.is_some());
+}
+
+#[tokio::test]
+async fn a_turn_still_open_when_its_mate_switches_sessions_ends() {
+    let f = fixture();
+    let (a, conn, mut rx) = worked(&f, "fix the login redirect", "Fixed.");
+    let first = f.core.get(&a.id).unwrap().session.unwrap();
+    f.core.switch_session(&a.id, None).unwrap();
+    let (_, mut stream) = f.core.subscribe();
+    // The worker answers the wrap-up before it says its turn is over: the
+    // switch restarts it on that reply, and the turn's end comes too late.
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::Activity {
+            req: 1,
+            turn: "wrap".into(),
+            entries: vec![],
+            updates: vec![],
+            draft: None,
+            plan: None,
+            done: false,
+        },
+    );
+    answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Fixed the redirect loop.");
+    assert_ne!(f.core.get(&a.id).unwrap().session, Some(first));
+    let mut ended = false;
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::Turn {
+            mate_id,
+            turn,
+            ended_at: Some(_),
+            ..
+        } = ev
+        {
+            ended |= mate_id == a.id && turn == "wrap";
+        }
+    }
+    assert!(ended, "clients never hear the wrap-up turn end");
+}
+
+#[tokio::test]
 async fn making_room_stores_the_last_reply_with_no_turn() {
     let f = fixture();
     // The oldest idle mate makes room for a tenth: no turn, the fallback.
@@ -8558,10 +8626,12 @@ mod backlog;
 mod call;
 mod consolidate;
 mod defaults;
+mod finished_helpers;
 mod grants;
 mod import;
 mod launch;
 mod lead;
+mod mate_busy;
 mod pickup;
 mod placed;
 mod proposals;
@@ -8571,6 +8641,7 @@ mod roster;
 mod router;
 mod routes;
 mod team;
+mod turn_marks;
 mod undo;
 
 #[tokio::test]

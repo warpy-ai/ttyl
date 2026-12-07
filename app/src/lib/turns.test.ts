@@ -57,3 +57,13 @@ test('an update reaches a step added in the same event, and only the newest step
   ])
   expect(next.entries[0]).toBe(running.entries[0])
 })
+
+test("a turn keeps its marks until an event brings them, the new turn's first included", () => {
+  const ev = (turn: string, marks?: TurnView['marks']) => ({ type: 'turn' as const, mate_id: 'c_1', turn, started_at: 1, ...(marks && { marks }) })
+  const [fresh] = mergeTurn([], ev('m_2', { sent_at: 1, delivered_at: 2 }))
+  expect(fresh.marks).toEqual({ sent_at: 1, delivered_at: 2 })
+  const [quiet] = mergeTurn([fresh], ev('m_2'))
+  expect(quiet.marks).toEqual({ sent_at: 1, delivered_at: 2 })
+  const [replied] = mergeTurn([quiet], ev('m_2', { sent_at: 1, delivered_at: 2, first_output_at: 4, replied_at: 9 }))
+  expect(replied.marks).toEqual({ sent_at: 1, delivered_at: 2, first_output_at: 4, replied_at: 9 })
+})

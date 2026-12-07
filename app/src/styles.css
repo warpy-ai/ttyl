@@ -617,7 +617,11 @@ button { font: inherit; color: inherit; }
   min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   font-size: 12px; color: var(--text-dim);
 }
-.turn-group-latest { opacity: .75; }
+.turn-group-latest { display: flex; opacity: .75; }
+.turn-group-latest > .turn-step-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The tool in flight's timer stays whole while its title gives way. */
+.turn-step-time { flex: none; white-space: pre; font-variant-numeric: tabular-nums; }
+.turn-timings { font-size: 12px; color: var(--text-dim); opacity: .75; }
 .turn-group-latest.error, .turn-row.error { color: var(--error); }
 .turn-group-rows {
   display: flex; flex-direction: column; gap: 2px; margin-top: 2px; padding: 6px 10px;
@@ -2001,8 +2005,12 @@ button.route-chip:hover span { text-decoration: underline; }
 .sub-dot.completed { background: var(--tint-2); }
 .sub-dot.failed { background: var(--error); }
 .sub-dot.ask { background: var(--ask); }
-/* Helpers are mates of their own: a solid edge sets them apart from quick agents. */
-.sub-chip.helper { border-color: var(--edge); }
+/* Helpers are mates of their own: a solid edge sets them apart from quick agents.
+   Their chip holds two buttons: one opens the panel, × closes the helper. */
+.sub-chip.helper { border-color: var(--edge); padding-right: 4px; }
+.sub-chip-pick { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: default; }
+.sub-chip-x { flex: none; height: 100%; padding: 0 2px; border: 0; background: none; color: var(--text-dim); font-size: 13px; line-height: 1; cursor: default; }
+.sub-chip-x:hover, .sub-chip-x:focus-visible { color: var(--text); }
 .sub-chip.asking { border-color: var(--ask); }
 .sub-reply { user-select: text; }
 .sub-reply .reply { font-size: 13px; line-height: 19px; }

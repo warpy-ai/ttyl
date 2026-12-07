@@ -331,6 +331,7 @@ export function mergeTurn(list: TurnView[], ev: Extract<StreamEvent, { type: 'tu
     draft: ev.draft !== undefined ? replace(prev.draft, ev.draft) : ev.draft_append ? extend(prev.draft, ev.draft_append) : prev.draft,
     plan: ev.plan ?? prev.plan,
     ended_at: ev.ended_at ?? prev.ended_at ?? null,
+    marks: ev.marks ? { ...prev.marks, ...ev.marks } : prev.marks,
   }
   if (next.ended_at) next.draft = null
   return i >= 0 ? list.map((t, j) => (j === i ? next : t)) : [...list, next].slice(-9)

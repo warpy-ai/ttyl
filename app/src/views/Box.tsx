@@ -6,7 +6,7 @@ import { Thumb } from '../components/Thumb.tsx'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Bridge } from '../lib/bridge.ts'
-import { estimateRow, followBottom, sentByYou, streamedLive, type Follow } from '../lib/follow.ts'
+import { estimateRow, followBottom, replyTurn, sentByYou, streamedLive, type Follow } from '../lib/follow.ts'
 import { tintVar } from '../lib/glyphs.tsx'
 import { RoutineMark } from '../components/RoutineMark.tsx'
 import { Tile } from '../components/Tile.tsx'
@@ -23,10 +23,10 @@ import { Switcher } from './Switcher.tsx'
 import { artifactTabId, onLatest, parseArtifactTab, reopen, type ArtifactTab } from '../lib/artifacts.ts'
 import { isOpen } from '../lib/docEdit.ts'
 import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
-import { TurnSteps } from '../components/TurnSteps.tsx'
+import { timings, TurnSteps } from '../components/TurnSteps.tsx'
 import { ctxFor, TaskList, tasksOf, type TurnContext, type TurnPhase } from '../components/TaskList.tsx'
 import { ARTIFACTS_TAB, SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
-import type { ApprovalView, ArtifactGrant, ArtifactRef, MateView, MessageView, Rating, RouteView, SessionView, TurnView } from '../lib/types.ts'
+import type { ApprovalView, ArtifactGrant, ArtifactRef, BusyView, MateView, MessageView, Rating, RouteView, SessionView, TurnView } from '../lib/types.ts'
 import { rateMessage } from '../lib/ratings.ts'
 import { chipped, movable, routeLine } from '../lib/routing.ts'
 import { Reply } from '../components/Reply.tsx'
@@ -284,8 +284,8 @@ export const Message = memo(function Message({
             {unfolded && turn && <TurnSteps turn={turn} refs={refs} />}
           </div>
         ) : (
-          // Rare UI's AI status, inline: how long the mate took on this reply.
-          <div className="msg inline-status">
+          // Rare UI's AI status, inline: how long the mate took on this reply, and where that went.
+          <div className="msg inline-status" title={(turn && timings(turn)) ?? undefined}>
             <AiStatus state="done" elapsed={worked} className="mate-status" />
           </div>
         ))
@@ -466,28 +466,34 @@ export function Rows({
 export const LiveTurn = memo(function LiveTurn({
   mate,
   turn,
+  replied,
   phase,
   refs,
   ctx,
+  busy,
   onAnswer,
   onRetry,
 }: {
   mate?: MateView
   turn: TurnView
+  /** The reply its draft was writing is in the box: it shows there instead. */
+  replied?: boolean
   phase: TurnPhase
   refs: Refs
   ctx?: TurnContext
+  /** The tool call ttyld says the mate runs, for the step in flight's timer. */
+  busy?: BusyView
   onAnswer?(): void
   onRetry?(): void
 }) {
-  const writing = phase !== 'failed' && turn.draft?.kind === 'text' && turn.draft.text.trim() ? turn.draft.text : null
+  const writing = !replied && phase !== 'failed' && turn.draft?.kind === 'text' && turn.draft.text.trim() ? turn.draft.text : null
   return (
     <>
       <div className="msg inline-status">
         {!!turn.plan?.length && (
           <TaskList tasks={tasksOf(turn.plan, phase, { ...ctx, started: turn.started_at })} onAnswer={onAnswer} onRetry={onRetry} />
         )}
-        {phase !== 'failed' && <TurnSteps turn={turn} live refs={refs} />}
+        {phase !== 'failed' && <TurnSteps turn={turn} live busy={busy} refs={refs} />}
       </div>
       {mate && <PanelStatus mate={mate} turn={turn} at="foot" />}
       {writing && (
@@ -1051,16 +1057,21 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     bridge.setTarget([{ kind: 'mate', id: mateId }])
     bridge.focusBar()
   }
-  // A reply that already streamed live as the draft lands settled (#408).
-  if (foot?.draft?.kind === 'text' && foot.draft.text.trim()) {
-    drafted.current.set(foot.turn, foot.draft.text)
+  // A reply that already streamed live as its turn's draft lands settled
+  // (#408), whichever message it answers (#453).
+  const writing = foot?.draft?.kind === 'text' && foot.draft.text.trim() ? foot.draft.text : null
+  if (foot && writing) {
+    drafted.current.set(foot.turn, writing)
     // Only the last few turns' replies can still land.
     if (drafted.current.size > 16) drafted.current.delete(drafted.current.keys().next().value!)
   }
   const fresh = (m: MessageView) => {
     if (m.created_at <= openedAt || played.current.has(m.id)) return false
-    return !(m.role === 'mate' && m.reply_to && streamedLive(drafted.current.get(m.reply_to), m.text))
+    return !(m.role === 'mate' && streamedLive(drafted.current.get(replyTurn(turns, m)?.turn ?? ''), m.text))
   }
+  // The reply tool's words stay up as the draft until ttyld has the reply
+  // (channel/src/activity.ts), which then takes their place.
+  const replied = !!writing && messages.some((m) => m.role === 'mate' && m.created_at >= foot!.started_at && streamedLive(writing, m.text))
   const rail = railSections(messages)
   const dividers = new Map(sessionDividers(messages, mate.session, sessions).map((d) => [d.at, d]))
   const currentTitle = sessions.find((s) => s.id === mate.session)?.title
@@ -1436,9 +1447,11 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               key={foot.turn}
               mate={mate}
               turn={foot}
+              replied={replied}
               phase={footPhase}
               refs={liveRefs}
               ctx={footCtx.current.ctx}
+              busy={mate.busy}
               onAnswer={stable.onAnswer}
               onRetry={footRetry && stable.onFootRetry}
             />
@@ -1545,7 +1558,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         </div>
       )}
       {approval && <ApprovalCard key={approval.id} bridge={bridge} approval={approval} name={name} keys={focused} brief />}
-      <SubagentStrip agents={subagents} helpers={helpers} open={subActive} onOpen={openSub} />
+      <SubagentStrip bridge={bridge} agents={subagents} helpers={helpers} open={subActive} onOpen={openSub} />
       </div>
       {/* The session, branch and pull requests: a quiet line at the foot, so the header keeps to who and where. */}
       {(away || mate.branch || (mate.prs ?? []).length > 0) && (

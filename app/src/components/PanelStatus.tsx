@@ -29,6 +29,7 @@ export function PanelStatus({ mate, approval, turn, at }: { mate: MateView; appr
           </svg>
           <span className="doing">{s.text}</span>
           <span className="time">· {s.time}</span>
+          {s.detail && <span className="time">· {s.detail}</span>}
         </>
       ) : (
         s.text

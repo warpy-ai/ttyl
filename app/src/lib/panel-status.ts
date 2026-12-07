@@ -1,14 +1,19 @@
 // The status at the right of a panel's header (design canvas, Cards, Seamless
 // and Parts): one coloured phrase. A working mate says what it does now
-// ("Researching · 14s", lib/activity.ts), an ask says what it asks in amber,
-// a finished turn says when it ended, and a mate whose session went to sleep
-// is idle, which dims its whole panel.
+// (lib/activity.ts): the tool it runs and whether that works ("cargo test ·
+// 6m · idle"), a silent model ("Waiting on model · 14s"), a reply already in
+// ("Finishing up"), else a word ("Researching · 14s"). An ask says what it
+// asks in amber, a finished turn says when it ended, and a mate whose
+// session went to sleep is idle, which dims its whole panel.
 
-import { activity, type Activity } from './activity.ts'
+import { liveness, type Activity } from './activity.ts'
 import { t } from './i18n/index.ts'
+import { title } from './steps.ts'
 import type { ApprovalView, MateView, TurnView } from './types.ts'
 
-export type PanelStatus = { tone: 'working'; text: string; time: string } | { tone: 'stalled' | 'ask' | 'error' | 'done' | 'idle'; text: string }
+export type PanelStatus =
+  | { tone: 'working'; text: string; time: string; detail?: string }
+  | { tone: 'stalled' | 'ask' | 'error' | 'done' | 'idle'; text: string }
 
 const DOING: Record<Activity, () => string> = {
   thinking: () => t('Thinking'),
@@ -53,10 +58,28 @@ export function askSummary(a: Pick<ApprovalView, 'tool_name' | 'input_preview'>)
 /** Waiting with nothing finished to show, or its session asleep: the panel steps back. */
 export const isIdle = (m: MateView, turn: TurnView | undefined): boolean => m.status === 'waiting' && (!!m.asleep || !turn?.ended_at)
 
+/** A running mate's phrase. */
+function working(m: MateView, turn: TurnView | undefined, now: number): PanelStatus {
+  const l = liveness(m, turn, now)
+  switch (l.kind) {
+    case 'tool': {
+      const text = title({ kind: 'tool', text: l.line, at: l.since })
+      const time = since(now - l.since)
+      return l.procs ? { tone: 'working', text, time, detail: l.procs === 'working' ? t('working') : t('idle') } : { tone: 'working', text, time }
+    }
+    case 'model':
+      return { tone: 'working', text: t('Waiting on model'), time: since(now - l.since) }
+    case 'finishing':
+      return { tone: 'done', text: t('Finishing up') }
+    case 'doing':
+      return { tone: 'working', text: DOING[l.activity](), time: since(now - m.status_since) }
+  }
+}
+
 export function panelStatus(m: MateView, approval: ApprovalView | undefined, turn: TurnView | undefined, now: number): PanelStatus {
   switch (m.status) {
     case 'running':
-      return { tone: 'working', text: DOING[activity(m.status_note, turn?.ended_at ? undefined : turn)](), time: since(now - m.status_since) }
+      return working(m, turn, now)
     case 'stalled':
       return { tone: 'stalled', text: t('Stalled · {time}', { time: since(now - m.status_since) }) }
     case 'ask':

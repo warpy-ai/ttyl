@@ -125,6 +125,20 @@ test('a reply that streamed in the draft is known, one that did not is not', asy
   expect(sentByYou({ role: 'mate' })).toBe(false)
 })
 
+test("a reply's turn is the one running when it landed, or the one that just ended", async () => {
+  const { replyTurn } = await import('./follow.ts')
+  const turns = [
+    { turn: 'u1', started_at: 100 },
+    { turn: 'u3', started_at: 500 },
+  ]
+  // Through the reply tool, while u1 runs; sent for u1 once it ended, before u3.
+  expect(replyTurn(turns, { created_at: 300 })?.turn).toBe('u1')
+  expect(replyTurn(turns, { created_at: 499 })?.turn).toBe('u1')
+  expect(replyTurn(turns, { created_at: 800 })?.turn).toBe('u3')
+  // Older than every turn the box knows.
+  expect(replyTurn(turns, { created_at: 50 })).toBeUndefined()
+})
+
 test('rows measuring above the view move the position without letting go', async () => {
   const { followBottom } = await import('./follow.ts')
   const b = box(1000)
