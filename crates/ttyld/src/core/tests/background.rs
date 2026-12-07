@@ -197,12 +197,66 @@ async fn the_owners_stop_reaches_a_mate_with_only_background_commands() {
     assert!(f.core.stop(&a.id).is_err());
     left_running(&f.core, &a.id, conn, &[("b1", "npm run dev")], &[]);
     f.core.stop(&a.id).unwrap();
-    let mut stopped = false;
-    while let Ok(fr) = rx.try_recv() {
-        stopped |= matches!(fr, DaemonFrame::Stop { .. });
-    }
-    assert!(stopped);
+    assert_eq!(stops(&mut rx), vec![false]);
     assert!(running(&f, &a.id).is_empty());
+}
+
+/// The `keep_background` of each stop the worker got.
+fn stops(rx: &mut mpsc::UnboundedReceiver<DaemonFrame>) -> Vec<bool> {
+    std::iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|fr| match fr {
+            DaemonFrame::Stop { keep_background } => Some(keep_background),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn send_now_leaves_background_commands_running() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    left_running(&f.core, &a.id, conn, &[("b1", "npm run dev")], &[]);
+    f.core.send(to(&[&a.id], "fix the header")).unwrap();
+    let next = f
+        .core
+        .send(to(&[&a.id], "then the footer"))
+        .unwrap()
+        .deliveries[0]
+        .msg_id
+        .clone();
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::Queue {
+            req: 1,
+            waiting: vec![next.clone()],
+            dropped: vec![],
+        },
+    );
+    events(&mut rx);
+    f.core.send_now(&a.id, &next).unwrap();
+    assert_eq!(stops(&mut rx), vec![true]);
+    assert_eq!(running(&f, &a.id), vec!["b1".to_string()]);
+    // Its end still comes in as work to pick up.
+    let ack = ended(&f.core, &a.id, conn, "bg_1", "b1", DONE);
+    assert!(
+        matches!(ack, Some(DaemonFrame::Ack { ok: true, .. })),
+        "{ack:?}"
+    );
+    assert!(answered_at(&f, "bg_1").is_none());
+}
+
+#[tokio::test]
+async fn a_wrap_up_out_of_time_leaves_background_commands_running() {
+    let f = fixture();
+    let (a, conn, mut rx) = worked(&f, "start the dev server", "Started it.");
+    left_running(&f.core, &a.id, conn, &[("b1", "npm run dev")], &[]);
+    f.core.switch_session(&a.id, None).unwrap();
+    assert_eq!(events(&mut rx).len(), 1);
+    f.core.settle_wrap_ups(now_ms() + wrap_up::WRAP_UP_MS);
+    assert_eq!(stops(&mut rx), vec![true]);
+    assert_eq!(running(&f, &a.id), vec!["b1".to_string()]);
 }
 
 #[tokio::test]
