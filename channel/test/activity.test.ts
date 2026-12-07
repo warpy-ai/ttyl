@@ -92,9 +92,28 @@ describe('activity', () => {
     await Bun.sleep(5)
     const drafts = out.flatMap((f) => (f.draft ? [f.draft.text] : []))
     expect(drafts).toEqual(['Turned off all ', 'Turned off all 7 workflows.\nNone were'])
-    // It lands as the mate's message, never as a step, and the draft goes.
-    a.feed({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 't1', name: 'mcp__ttyl__reply', input: { msg_id: 'm_3', text: 'x' } }] } })
-    expect(out.at(-1)).toEqual({ type: 'activity', turn: 'm_3', draft: null })
+  })
+
+  test("the reply tool's draft stays up, whole, until ttyld has the reply (#453)", async () => {
+    const out: Frame[] = []
+    const a = activityTracker((f) => out.push(f as Frame), () => 1, 50)
+    a.begin('m_3')
+    a.feed({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 't1', name: 'mcp__ttyl__reply', input: {} } } })
+    const json = (partial_json: string) => ({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } } })
+    a.feed(json('{"msg_id": "m_3", "text": "Turned off all 7 workflows.'))
+    await Bun.sleep(60)
+    a.feed(json(' None were running."}'))
+    // It lands as the mate's message, never as a step. The rest of its words
+    // go out at once, and stay while the tool stores the reply.
+    const input = { msg_id: 'm_3', text: 'Turned off all 7 workflows. None were running.' }
+    a.feed({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 't1', name: 'mcp__ttyl__reply', input }] } })
+    const draft = (text: string): Frame => ({ type: 'activity', turn: 'm_3', draft: { kind: 'text', text } })
+    expect(out.slice(1)).toEqual([draft('Turned off all 7 workflows.'), draft(input.text)])
+    await Bun.sleep(60)
+    expect(out).toHaveLength(3)
+    // The tool returned: ttyld has the reply, and the box shows it in the draft's place.
+    a.feed({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'sent' }] } })
+    expect(out.slice(3)).toEqual([{ type: 'activity', turn: 'm_3', draft: null }])
     expect(out.flatMap((f) => f.entries ?? [])).toEqual([])
   })
 
