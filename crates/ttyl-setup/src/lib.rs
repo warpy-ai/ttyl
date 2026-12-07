@@ -624,8 +624,9 @@ impl Manager {
     }
 
     /// Whether ttyld is up as the manager sees it, or why not. `None` when
-    /// the manager doesn't answer.
-    fn up(self, env: &Env) -> Option<Result<(), &'static str>> {
+    /// the manager doesn't answer. With `linger`, a systemd unit that stops
+    /// at logout counts as a problem.
+    fn up(self, env: &Env, linger: bool) -> Option<Result<(), &'static str>> {
         match self {
             Self::Launchd => {
                 let u = uid(env)?;
@@ -636,7 +637,7 @@ impl Manager {
                     Err(NOT_RUNNING)
                 })
             }
-            Self::Systemd => systemd::up(env),
+            Self::Systemd => systemd::up(env, linger),
         }
     }
 
@@ -669,6 +670,16 @@ impl Manager {
 
 /// Is the agent installed, pointing at this copy of ttyld, and loaded?
 pub fn check_agent(env: &Env, ttyld: Option<&Path>) -> Check {
+    agent_check(env, ttyld, true)
+}
+
+/// [`check_agent`] without lingering: whether the service runs now. For
+/// `ttyl setup --headless`, which reports lingering on its own row.
+pub fn check_agent_running(env: &Env, ttyld: Option<&Path>) -> Check {
+    agent_check(env, ttyld, false)
+}
+
+fn agent_check(env: &Env, ttyld: Option<&Path>, linger: bool) -> Check {
     let mut c = Check::new("ttyld", State::Ok);
     if cfg!(windows) {
         c.state = State::Unknown;
@@ -692,7 +703,7 @@ pub fn check_agent(env: &Env, ttyld: Option<&Path>) -> Check {
         c.detail = Some("Set up for an older copy of ttyl. Setting it up again fixes it.".into());
         return c;
     }
-    match env.manager.up(env) {
+    match env.manager.up(env, linger) {
         Some(Ok(())) => {}
         Some(Err(why)) => {
             c.state = State::Problem;
@@ -1224,6 +1235,10 @@ mod tests {
         let c = check_agent(&env, Some(old));
         assert_eq!(c.state, State::Problem);
         assert!(c.detail.unwrap().contains("loginctl enable-linger"));
+        // Headless setup reports lingering on its own row: the active
+        // unit itself is fine.
+        assert_eq!(check_agent_running(&env, Some(old)).state, State::Ok);
+        assert_eq!(check_agent_running(&env, Some(new)).state, State::Problem);
         // Replacing it with another copy rewrites the unit.
         std::fs::remove_file(&log_file).unwrap();
         assert!(replace_ttyld(&env, Some(new), &log, None));
@@ -1257,6 +1272,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn write_agent_only_writes() {
         let t = tempfile::tempdir().unwrap();
         let env = env_at(t.path());

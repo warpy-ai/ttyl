@@ -207,6 +207,15 @@ pub fn agents_check(agents: &[AgentCheck]) -> Check {
             State::Problem,
             "No coding agent is signed in, so no mate can start here.".into(),
         )
+    } else if let Some(a) = agents.iter().find(|a| a.installed == State::Ok) {
+        // Installed, but its sign-in can't be checked from here.
+        (
+            State::Unknown,
+            format!(
+                "{} is installed; check it's signed in by running it once.",
+                a.label
+            ),
+        )
     } else {
         (
             State::Missing,
@@ -335,6 +344,10 @@ mod tests {
         let unknown = agents_check(&[agent("claude", Ok, Ok), agent("goose", Ok, Unknown)]);
         assert_eq!(unknown.detail.as_deref(), Some("ready: claude"));
         assert!(unknown.install.is_none());
+        // Installed with nothing to ask: not reported as missing.
+        let only = agents_check(&[agent("goose", Ok, Unknown)]);
+        assert_eq!(only.state, Unknown);
+        assert!(only.detail.unwrap().starts_with("goose is installed"));
     }
 
     fn tailscale(state: State) -> TailscaleCheck {

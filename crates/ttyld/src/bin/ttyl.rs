@@ -1867,13 +1867,14 @@ async fn setup_headless(client: &Client, own_socket: bool) -> anyhow::Result<boo
         ttyl_setup::install_agent(&env, &bin, &log, running).map_err(anyhow::Error::msg)?;
     }
     // systemd says `activating` for a moment after `enable --now`.
-    let mut service = ttyl_setup::check_agent(&env, Some(&bin));
+    // Lingering is left out here: it has its own row below.
+    let mut service = ttyl_setup::check_agent_running(&env, Some(&bin));
     for _ in 0..10 {
         if waiting_for_login || service.state == State::Ok {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        service = ttyl_setup::check_agent(&env, Some(&bin));
+        service = ttyl_setup::check_agent_running(&env, Some(&bin));
     }
     if waiting_for_login {
         service.detail = Some("Installed; it starts when you log in to this Mac.".into());
@@ -1896,7 +1897,16 @@ async fn setup_headless(client: &Client, own_socket: bool) -> anyhow::Result<boo
 
     let tailnet = headless::tailnet_check(&ttyl_setup::check_tailscale(&env));
     done &= setup_row(&tailnet);
-    if tailnet.state == State::Ok {
+    if tailnet.state == State::Ok && waiting_for_login {
+        // No ttyld to ask until someone logs in; the listener is a
+        // setting it keeps, so this run can't turn it on yet.
+        let mut c = Check::new("listener", State::Problem);
+        c.detail = Some(
+            "Off until ttyld runs: log in to this Mac, then run `ttyl setup --headless` again."
+                .into(),
+        );
+        done &= setup_row(&c);
+    } else if tailnet.state == State::Ok {
         let mut c = Check::new("listener", State::Ok);
         match enable_remote(client).await {
             Ok(r) if !r.listening.is_empty() => {
