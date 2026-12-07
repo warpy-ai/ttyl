@@ -2,21 +2,52 @@
 // wrote between tools stays in the open, and each run of tool calls between
 // them folds into one group with a summary ("Ran 6 commands ›") that opens
 // to one titled row per step. While the turn runs, its last group words the
-// summary as still going and shows the latest step under it, and what it is
-// thinking right now shows at the end; the words it is writing stream as the
-// reply itself (views/Box.tsx LiveTurn). A finished turn unfolds from its
-// reply's "Worked for" line.
+// summary as still going and shows the latest step under it, with a timer
+// while that step is the tool in flight, and what it is thinking right now
+// shows at the end; the words it is writing stream as the reply itself
+// (views/Box.tsx LiveTurn). A finished turn unfolds from its reply's "Worked
+// for" line, led by where its time went.
 //
 // Everything here comes from the session and is untrusted: tools and
 // thinking are plain text, the mate's own words go through Reply like any
 // reply.
 
-import { useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Reply } from './Reply.tsx'
+import { duration } from './Subagents.tsx'
+import { openTool } from '../lib/activity.ts'
 import type { Refs } from '../lib/refs.ts'
-import type { SubagentEntry, TurnView } from '../lib/types.ts'
+import type { BusyView, SubagentEntry, TurnView } from '../lib/types.ts'
 import { segments, summary, title } from '../lib/steps.ts'
 import { t } from '../lib/i18n/index.ts'
+
+/**
+ * Where a finished turn's time went, from ttyld's marks: "waited 2s · first
+ * output in 14s · answered in 6s · finished 6m 06s later". Null without them.
+ */
+export function timings(turn: TurnView): string | null {
+  const m = turn.marks ?? {}
+  const span = (from: number | null | undefined, to: number | null | undefined) => (from != null && to != null && to >= from ? duration(to - from) : null)
+  const parts = [
+    [span(m.sent_at, turn.started_at), (time: string) => t('waited {time}', { time })],
+    [span(turn.started_at, m.first_output_at), (time: string) => t('first output in {time}', { time })],
+    [span(m.first_output_at ?? turn.started_at, m.replied_at), (time: string) => t('answered in {time}', { time })],
+    [span(m.replied_at, turn.ended_at), (time: string) => t('finished {time} later', { time })],
+  ] as const
+  const line = parts.flatMap(([time, say]) => (time ? [say(time)] : [])).join(' · ')
+  return line ? line.charAt(0).toUpperCase() + line.slice(1) : null
+}
+
+/** How long the tool in flight has run, ticking, so a long one is visibly alive; nothing once it isn't in flight. */
+function InFlight({ turn, busy }: { turn: TurnView; busy?: BusyView }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [])
+  const open = openTool(turn, busy, now)
+  return open ? <span className="turn-step-time"> · {duration(now - open.since)}</span> : null
+}
 
 function ThinkingStep({ text, live }: { text: string; live?: boolean }) {
   const [open, setOpen] = useState(false)
@@ -41,8 +72,8 @@ function Row({ e }: { e: SubagentEntry }) {
   )
 }
 
-/** A run of steps, folded to its summary. `current` while the turn is still in it. */
-function Group({ steps, current }: { steps: SubagentEntry[]; current: boolean }) {
+/** A run of steps, folded to its summary. `current` while the turn is still in it; `timer` follows its latest step while that is the turn's newest. */
+function Group({ steps, current, timer }: { steps: SubagentEntry[]; current: boolean; timer?: ReactNode }) {
   const [open, setOpen] = useState(false)
   const failed = steps.some((e) => e.kind === 'error')
   const latest = current && !open ? steps.filter((e) => e.kind !== 'thinking').at(-1) : undefined
@@ -61,7 +92,8 @@ function Group({ steps, current }: { steps: SubagentEntry[]; current: boolean })
       </button>
       {latest && (
         <div className={`turn-group-latest${latest.kind === 'error' ? ' error' : ''}`} title={latest.text}>
-          {title(latest)}
+          <span className="turn-step-title">{title(latest)}</span>
+          {latest === steps.at(-1) && timer}
         </div>
       )}
       {open && (
@@ -75,21 +107,29 @@ function Group({ steps, current }: { steps: SubagentEntry[]; current: boolean })
   )
 }
 
-export function TurnSteps({ turn, live, refs }: { turn: TurnView; live?: boolean; refs?: Refs }) {
+/** `busy` is the tool call ttyld says the mate runs (`MateView.busy`), for the live turn's timer. */
+export function TurnSteps({ turn, live, busy, refs }: { turn: TurnView; live?: boolean; busy?: BusyView; refs?: Refs }) {
   const segs = segments(turn.entries)
   const draft = live && turn.draft?.text.trim() ? turn.draft : null
   if (!segs.length && draft?.kind !== 'thinking') return null
   // The last group is still going until the mate starts writing again.
   const going = live && draft?.kind !== 'text' ? segs.length - 1 : -1
+  const spent = live ? null : timings(turn)
   return (
     <div className={`turn-steps${live ? ' live' : ''}`}>
+      {spent && <div className="turn-timings">{spent}</div>}
       {segs.map((s, i) =>
         s.kind === 'text' ? (
           <div key={`${s.entry.at}-${i}`} className="turn-step text">
             <Reply text={s.entry.text} fresh={false} refs={refs} />
           </div>
         ) : (
-          <Group key={s.key} steps={s.steps} current={i === going} />
+          <Group
+            key={s.key}
+            steps={s.steps}
+            current={i === going}
+            timer={i === going && <InFlight turn={turn} busy={busy} />}
+          />
         ),
       )}
       {draft?.kind === 'thinking' && <ThinkingStep text={draft.text} live />}

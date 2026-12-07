@@ -23,10 +23,10 @@ import { Switcher } from './Switcher.tsx'
 import { artifactTabId, onLatest, parseArtifactTab, reopen, type ArtifactTab } from '../lib/artifacts.ts'
 import { isOpen } from '../lib/docEdit.ts'
 import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
-import { TurnSteps } from '../components/TurnSteps.tsx'
+import { timings, TurnSteps } from '../components/TurnSteps.tsx'
 import { ctxFor, TaskList, tasksOf, type TurnContext, type TurnPhase } from '../components/TaskList.tsx'
 import { ARTIFACTS_TAB, SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
-import type { ApprovalView, ArtifactGrant, ArtifactRef, MateView, MessageView, Rating, RouteView, SessionView, TurnView } from '../lib/types.ts'
+import type { ApprovalView, ArtifactGrant, ArtifactRef, BusyView, MateView, MessageView, Rating, RouteView, SessionView, TurnView } from '../lib/types.ts'
 import { rateMessage } from '../lib/ratings.ts'
 import { chipped, movable, routeLine } from '../lib/routing.ts'
 import { Reply } from '../components/Reply.tsx'
@@ -283,8 +283,8 @@ export const Message = memo(function Message({
             {unfolded && turn && <TurnSteps turn={turn} refs={refs} />}
           </div>
         ) : (
-          // Rare UI's AI status, inline: how long the mate took on this reply.
-          <div className="msg inline-status">
+          // Rare UI's AI status, inline: how long the mate took on this reply, and where that went.
+          <div className="msg inline-status" title={(turn && timings(turn)) ?? undefined}>
             <AiStatus state="done" elapsed={worked} className="mate-status" />
           </div>
         ))
@@ -467,6 +467,7 @@ export const LiveTurn = memo(function LiveTurn({
   phase,
   refs,
   ctx,
+  busy,
   onAnswer,
   onRetry,
 }: {
@@ -474,6 +475,8 @@ export const LiveTurn = memo(function LiveTurn({
   phase: TurnPhase
   refs: Refs
   ctx?: TurnContext
+  /** The tool call ttyld says the mate runs, for the step in flight's timer. */
+  busy?: BusyView
   onAnswer?(): void
   onRetry?(): void
 }) {
@@ -484,7 +487,7 @@ export const LiveTurn = memo(function LiveTurn({
         {!!turn.plan?.length && (
           <TaskList tasks={tasksOf(turn.plan, phase, { ...ctx, started: turn.started_at })} onAnswer={onAnswer} onRetry={onRetry} />
         )}
-        {phase !== 'failed' && <TurnSteps turn={turn} live refs={refs} />}
+        {phase !== 'failed' && <TurnSteps turn={turn} live busy={busy} refs={refs} />}
       </div>
       {writing && (
         <div className="msg mate writing">
@@ -1429,6 +1432,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               phase={footPhase}
               refs={liveRefs}
               ctx={footCtx.current.ctx}
+              busy={mate.busy}
               onAnswer={stable.onAnswer}
               onRetry={footRetry && stable.onFootRetry}
             />
