@@ -27,12 +27,13 @@ import { t } from '../lib/i18n/index.ts'
  */
 export function timings(turn: TurnView): string | null {
   const m = turn.marks ?? {}
-  const span = (from: number | null | undefined, to: number | null | undefined) => (from != null && to != null && to >= from ? duration(to - from) : null)
+  const span = (from: number | null | undefined, to: number | null | undefined, least = 0) => (from != null && to != null && to - from >= least ? duration(to - from) : null)
   const parts = [
     [span(m.sent_at, turn.started_at), (time: string) => t('waited {time}', { time })],
     [span(turn.started_at, m.first_output_at), (time: string) => t('first output in {time}', { time })],
     [span(m.first_output_at ?? turn.started_at, m.replied_at), (time: string) => t('answered in {time}', { time })],
-    [span(m.replied_at, turn.ended_at), (time: string) => t('finished {time} later', { time })],
+    // A turn that ended right on its reply has nothing to add.
+    [span(m.replied_at, turn.ended_at, 1000), (time: string) => t('finished {time} later', { time })],
   ] as const
   const line = parts.flatMap(([time, say]) => (time ? [say(time)] : [])).join(' · ')
   return line ? line.charAt(0).toUpperCase() + line.slice(1) : null
@@ -44,12 +45,15 @@ const names = (tool: string, line: string) => tool === line || (tool.endsWith('�
 /** How long the tool in flight has run, ticking, so a long one is visibly alive; nothing once the turn's latest step isn't that tool. */
 function InFlight({ turn, busy }: { turn: TurnView; busy?: BusyView }) {
   const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
-  }, [])
   const last = turn.entries.at(-1)
   const open = last?.kind === 'tool' && (!busy || names(busy.tool, last.text)) ? openTool(turn, busy, now) : null
+  const ticking = open != null
+  useEffect(() => {
+    if (!ticking) return
+    setNow(Date.now())
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [ticking])
   return open ? <span className="turn-step-time"> · {duration(now - open.since)}</span> : null
 }
 
