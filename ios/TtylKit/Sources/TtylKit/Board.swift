@@ -294,6 +294,7 @@ public struct Board: Equatable, Sendable {
 
     /// How a mate's bubble looks.
     public func bubble(of m: Mate) -> BubbleState {
+        if m.status == .unreachable { return .offline }
         if m.isHeld { return .held }
         switch priority(of: m) {
         case 0: return .ask
@@ -355,9 +356,11 @@ public enum BubbleState: Equatable, Sendable {
     case later
     /// Waiting for the usage limit to reset: grey, and it stops floating.
     case held
+    /// Its host is offline: grey, and it stops floating.
+    case offline
 
-    public var floats: Bool { self != .held }
-    public var dim: Bool { self == .settled || self == .later || self == .held }
+    public var floats: Bool { self != .held && self != .offline }
+    public var dim: Bool { self == .settled || self == .later || self == .held || self == .offline }
 }
 
 /// A workspace and its open top-level mates.

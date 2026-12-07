@@ -6,7 +6,7 @@ description: Rode o ttyld e seus parças num servidor Linux ou num Mac mini sem 
 Um host headless é uma máquina que roda parças sem ninguém nela: um servidor Linux ligado o tempo todo, ou um Mac mini largado num armário. Ele roda o ttyld como serviço em segundo plano, sem o app. Quem configura é o `ttyl setup --headless`.
 
 > [!NOTE]
-> Os hosts estão sendo construídos em etapas. Hoje um host headless roda o ttyld, os parças dele e o listener da tailnet, e você fala com ele pelo `ttyl` via SSH ou pelo celular. Ver os parças dele no app de outra máquina chega com o pareamento de hosts (`ttyl host pair`).
+> Pra ver os parças de um host headless no app de outra máquina, pareie ele com o seu hub: veja [hosts](/docs/hosts/#add-a-host). Sozinho, você fala com ele pelo `ttyl` via SSH ou pelo celular.
 
 ## Antes de começar {#before-you-start}
 

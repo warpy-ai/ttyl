@@ -8641,3 +8641,25 @@ async fn host_reports_the_machine_agents_and_mates() {
     assert_eq!(h.agents.len(), 1);
     assert_eq!(h.agents[0].signed_in, Some(true));
 }
+
+#[test]
+fn the_hosts_audit_lists_host_changes_newest_first() {
+    let f = fixture();
+    f.core
+        .host_audit("host_added", "linux-box", None, "linux-box");
+    f.core
+        .host_audit("mate_start", "ignored", None, "not a host line");
+    f.core.host_audit(
+        "host_mate_start",
+        "linux-box",
+        Some("linux-box:c_1"),
+        "scout",
+    );
+    let log = f.core.host_audit_log(10);
+    let kinds: Vec<_> = log.iter().map(|e| e.kind.as_str()).collect();
+    assert_eq!(kinds, ["host_mate_start", "host_added"]);
+    assert_eq!(log[0].host, "linux-box");
+    assert_eq!(log[0].mate_id.as_deref(), Some("linux-box:c_1"));
+    assert_eq!(log[0].detail, "scout");
+    assert_eq!(f.core.host_audit_log(1).len(), 1);
+}

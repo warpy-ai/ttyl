@@ -2700,6 +2700,25 @@ pub struct PatchHostSettings {
     pub max_mates: Option<u32>,
 }
 
+/// One line of the hub's hosts audit (`GET /v1/hosts/audit`, newest
+/// first): a host added, renamed, set or removed, or a mate started on it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HostAuditEntry {
+    /// Unix ms.
+    pub at: i64,
+    /// `host_added`, `host_renamed`, `host_settings`, `host_removed` or
+    /// `host_mate_start`.
+    pub kind: String,
+    /// The peer's id.
+    pub host: String,
+    /// The mate it started, as the hub names it (`{host}:{id}`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mate_id: Option<String>,
+    /// A few words: the new name, the mode and maximum, the mate's name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
+}
+
 /// When a host takes work (docs/HOSTS.md, "Lending idle machines").
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
