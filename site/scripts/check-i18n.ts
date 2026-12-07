@@ -28,6 +28,7 @@ const FORBIDDEN_PT_BR = [/\bo usuário\b/i, /\bdeixe comigo\b/i]
 const GLOSSARY_RULES: Array<{ en: RegExp; badPt: RegExp; why: string }> = [
   { en: /\basks?\b/i, badPt: /\bpedidos?\b/i, why: 'translate "ask" as "pergunta", not "pedido"' },
   { en: /\bmates?\b/i, badPt: /\b(?:companheiros?|colegas?)\b/i, why: 'translate "mate" as "parça", not "companheiro"/"colega"' },
+  { en: /\bhosts?\b/i, badPt: /\b(?:anfitri(?:ão|ões)|hospedeiros?)\b/i, why: 'keep "host" as "host", not "anfitrião"/"hospedeiro"' },
 ]
 
 const problems: string[] = []

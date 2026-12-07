@@ -6,7 +6,7 @@ description: Run ttyld and its mates on a Linux server or a Mac mini with no des
 A headless host is a machine that runs mates with nobody at it: a Linux box that is on all the time, or a Mac mini in a closet. It runs ttyld as a background service, with no desktop app. `ttyl setup --headless` sets it up.
 
 > [!NOTE]
-> Hosts are being built in stages. Today a headless host runs ttyld, its mates and the tailnet listener, and you reach it with the `ttyl` CLI over SSH or from your phone. Showing its mates in another machine's app comes with pairing hosts (`ttyl host pair`).
+> To see a headless host's mates in another machine's app, pair it with your hub: see [hosts](/docs/hosts/#add-a-host). On its own, you reach it with the `ttyl` CLI over SSH or from your phone.
 
 ## Before you start
 
