@@ -35,7 +35,7 @@ pub const CLOSE_FINISHED_AFTER_MS: i64 = 10 * 60_000;
 struct Work {
     status: Status,
     /// The latest of: its status changing, its last sign of life, its last
-    /// turn ending.
+    /// turn ending, its parent answering one of its reports.
     quiet_since: i64,
     /// The `seq` of the last message it was given: by its parent, another
     /// mate or the owner.
@@ -74,19 +74,23 @@ impl Work {
             [id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )?;
-        let parent_reading = match &l.rec.parent {
+        let (parent_reading, parent_answered) = match &l.rec.parent {
             Some(p) => inner.db.query_row(
-                "SELECT EXISTS (SELECT 1 FROM messages WHERE mate_id = ?1 AND role = 'user'
-                   AND kind = 'handoff' AND from_label = ?2 AND answered_at IS NULL)",
+                "SELECT COUNT(*) > COUNT(answered_at), MAX(answered_at) FROM messages
+                 WHERE mate_id = ?1 AND role = 'user' AND kind = 'handoff' AND from_label = ?2",
                 params![p, l.label()],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get::<_, Option<i64>>(1)?)),
             )?,
-            None => false,
+            None => (false, None),
         };
         let turn_ended = l.turns.last().and_then(|t| t.ended_at).unwrap_or(0);
         Ok(Work {
             status: l.derived.status,
-            quiet_since: l.status_since.max(l.last_activity_at).max(turn_ended),
+            quiet_since: l
+                .status_since
+                .max(l.last_activity_at)
+                .max(turn_ended)
+                .max(parent_answered.unwrap_or(0)),
             last_given,
             last_reply,
             unanswered,

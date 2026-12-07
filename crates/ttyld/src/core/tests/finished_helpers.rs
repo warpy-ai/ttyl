@@ -106,7 +106,16 @@ async fn the_watchdog_closes_a_helper_finished_for_the_grace() {
     let s = reported(&f);
     f.core.tick();
     assert!(open(&f, &s.helper.id));
+    // The grace goes by for its report and for its parent's answer.
     f.core.age(&s.helper.id, CLOSE_FINISHED_AFTER_MS);
+    f.core
+        .lock()
+        .db
+        .execute(
+            "UPDATE messages SET answered_at = answered_at - ?2 WHERE mate_id = ?1",
+            params![s.parent.id, CLOSE_FINISHED_AFTER_MS],
+        )
+        .unwrap();
     f.core.tick();
     assert!(!open(&f, &s.helper.id));
 }
