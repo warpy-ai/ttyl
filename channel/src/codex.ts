@@ -345,7 +345,7 @@ export function createCodex(o: CodexOptions): Backend {
     turn = null
     chunks.drop()
     // What the turn left running. An interrupted or failed turn's commands
-    // are no work the mate goes on with.
+    // are no work the mate goes on with, nor are they the next turn's.
     if (t.status === 'completed') {
       for (const [id, c] of commands) {
         if (outlived.has(id)) continue
@@ -353,6 +353,7 @@ export function createCodex(o: CodexOptions): Backend {
         o.background?.outlived({ id, command: c.command, started_at: c.startedAt })
       }
     }
+    commands.clear()
     const text = cur.texts.at(-1) ?? null
     if (t.status === 'failed') cur.done({ text: null, error: t.error?.message ?? 'Codex failed' })
     else cur.done({ text, error: null })
