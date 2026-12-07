@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { auditLine, fleet, hostByRef, hostTag, loadShare, multiHost, offlineLine, tagLetter, type Hosts } from './hosts.ts'
+import { auditLine, fleet, hostByRef, hostTag, loadShare, moveTargets, multiHost, offlineLine, tagLetter, type Hosts } from './hosts.ts'
 import type { MateView, PeerView } from './types.ts'
 
 function peer(id: string, over: Partial<PeerView> = {}): PeerView {
@@ -82,5 +82,19 @@ describe('hosts', () => {
     expect(auditLine(two, { at: 0, kind: 'host_added', host: 'linux-box', detail: 'linux-box' })).toBe('Added linux-box')
     expect(auditLine(two, { at: 0, kind: 'host_mate_start', host: 'linux-box', mate_id: 'linux-box:c1', detail: 'scout' })).toBe('Started scout on linux-box')
     expect(auditLine(two, { at: 0, kind: 'host_removed', host: 'old', detail: 'Old box' })).toBe('Removed Old box')
+    expect(auditLine(two, { at: 0, kind: 'host_mate_move', host: 'linux-box', mate_id: 'linux-box:c1', detail: 'eng (studio → linux-box)' })).toBe('Moved eng (studio → linux-box) to linux-box')
+    expect(auditLine(two, { at: 0, kind: 'host_mate_move', host: 'local', mate_id: 'c2', detail: 'eng (linux-box → studio)' })).toBe('Moved eng (linux-box → studio) to studio')
+  })
+
+  test('moveTargets lists every host except the mate’s current one', () => {
+    expect(moveTargets(one, mate(1))).toEqual([])
+    expect(moveTargets(two, mate(1))).toEqual([
+      { id: 'linux-box', name: 'linux-box', online: true },
+      { id: 'mac-mini', name: 'mac-mini', online: false },
+    ])
+    expect(moveTargets(two, mate(2, 'linux-box'))).toEqual([
+      { id: '', name: 'studio', online: true },
+      { id: 'mac-mini', name: 'mac-mini', online: false },
+    ])
   })
 })

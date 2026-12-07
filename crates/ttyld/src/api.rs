@@ -16,10 +16,10 @@ use ttyl_api::api::{
 };
 use ttyl_api::api::{
     AnswerApproval, AnswerMerge, ArtifactChanges, ArtifactGrant, ArtifactState, ClearMate,
-    CloneRepo, ConnectIntegration, CreateMate, CreateProfile, CreateRoutine, ErrorBody,
-    IntegrationApp, InviteMate, IssueState, LocaleView, MergeAction, PageMessage, PatchMate,
-    PatchProfile, PatchRoutine, PullComment, PullMerge, PullReview, PutLocale, PutRemote,
-    RemoteView, RenderIn, RestoreArtifact, SendMessage, SetArtifactState,
+    CloneRepo, ConnectIntegration, CreateMate, CreateProfile, CreateRoutine, ErrorBody, ExportMate,
+    IntegrationApp, InviteMate, IssueState, LocaleView, MergeAction, MoveMate, PageMessage,
+    PatchMate, PatchProfile, PatchRoutine, PullComment, PullMerge, PullReview, PutLocale,
+    PutRemote, ReceiveMate, RemoteView, RenderIn, RestoreArtifact, SendMessage, SetArtifactState,
 };
 use ttyl_api::api::{AppAction, StreamEvent};
 
@@ -37,7 +37,10 @@ pub fn router(core: Arc<Core>) -> Router {
             axum::routing::patch(patch_peer).delete(remove_peer),
         )
         .route("/v1/mates", get(list).post(create))
+        .route("/v1/mates/receive", post(receive_mate))
         .route("/v1/mates/{id}", get(get_one).patch(patch))
+        .route("/v1/mates/{id}/move", post(move_mate))
+        .route("/v1/mates/{id}/export", post(export_mate))
         .route("/v1/mates/{id}/archive", post(archive))
         .route("/v1/mates/{id}/restart", post(restart))
         .route("/v1/mates/{id}/stop", post(stop))
@@ -316,12 +319,51 @@ async fn patch(
     Ok(Json(core.patch(&id, req)?))
 }
 
+#[derive(Debug, Default, Deserialize)]
+struct ArchiveQuery {
+    #[serde(default)]
+    quiet: Option<bool>,
+}
+
 async fn archive(
     State(core): State<Arc<Core>>,
     Path(id): Path<String>,
+    Query(q): Query<ArchiveQuery>,
 ) -> ApiResult<impl IntoResponse> {
-    core.archive(&id)?;
+    if q.quiet == Some(true) {
+        core.close_moved(&id)?;
+    } else {
+        core.archive(&id)?;
+    }
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn move_mate(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<MoveMate>,
+) -> ApiResult<impl IntoResponse> {
+    let hosts = core
+        .hosts()
+        .ok_or_else(|| CoreError::NotFound("no hosts are set up here".into()))?;
+    let mate = hosts.move_mate(&core, &id, req).await?;
+    Ok((StatusCode::CREATED, Json(mate)))
+}
+
+async fn export_mate(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    body: Option<Json<ExportMate>>,
+) -> ApiResult<impl IntoResponse> {
+    let req = body.map(|b| b.0).unwrap_or_default();
+    Ok(Json(core.export_mate(&id, req).await?))
+}
+
+async fn receive_mate(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<ReceiveMate>,
+) -> ApiResult<impl IntoResponse> {
+    Ok((StatusCode::CREATED, Json(core.receive_mate(req).await?)))
 }
 
 async fn restart(

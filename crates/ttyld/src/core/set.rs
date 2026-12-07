@@ -63,7 +63,10 @@ pub fn worktree_path(workspace: &Path, repos: &[PathBuf], repo: &Path) -> PathBu
 impl super::Core {
     /// A mate's folder and where it works, resolved now. Reads folders,
     /// so it takes the lock only to look the mate up.
-    fn layout_of(&self, id: &str) -> super::Result<(PathBuf, super::workspaces::Layout)> {
+    pub(super) fn layout_of(
+        &self,
+        id: &str,
+    ) -> super::Result<(PathBuf, super::workspaces::Layout)> {
         let (workspace, profile_dir, ws, imported) = {
             let inner = self.lock();
             let rec = inner

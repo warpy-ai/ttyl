@@ -42,7 +42,7 @@ import { githubUrl, pickRepo, repoOf, type Refs } from '../lib/refs.ts'
 import { githubRef, parsePullTab, pullTabId } from '../lib/pulls.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { renameMate } from '../lib/names.ts'
-import { hostTag, offlineLine, useHosts } from '../lib/hosts.ts'
+import { hostTag, moveMate, moveTargets, multiHost, offlineLine, useHosts } from '../lib/hosts.ts'
 
 const TEN_MIN = 10 * 60_000
 
@@ -631,6 +631,9 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   // Its sessions, for the header's switcher and the dividers between them.
   const sessions = useSessions(bridge, mateId)
   const hosts = useHosts(bridge)
+  const [moveHostOpen, setMoveHostOpen] = useState(false)
+  const [movingHost, setMovingHost] = useState(false)
+  const [moveError, setMoveError] = useState<string | null>(null)
   const [sessionsOpen, setSessionsOpen] = useState(false)
   useEffect(() => bridge.onAskSessions(mateId, () => setSessionsOpen(true)), [bridge, mateId])
   // The role line under the name, open to edit (Mod+K or the mate menu asked).
@@ -1273,7 +1276,13 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         {/* Everything else a box can do, behind one button that shows under the pointer, so the header keeps to who, what and where. */}
         <HeaderMenu
           open={moreOpen}
-          setOpen={setMoreOpen}
+          setOpen={(open) => {
+            setMoreOpen(open)
+            if (!open) {
+              setMoveHostOpen(false)
+              setMoveError(null)
+            }
+          }}
           className="box-more"
           label={t('More')}
           title={t('More')}
@@ -1285,44 +1294,86 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
             </svg>
           }
         >
-          {working && (
-            <button role="menuitem" onClick={more(() => void bridge.api('POST', `/v1/mates/${mateId}/stop`).catch(() => {}))}>
-              {t('Stop')} <kbd className="key">{keyLabel('Mod+.')}</kbd>
-            </button>
+          {moveHostOpen ? (
+            <>
+              <div className="menu-head">{t('Move to host')}</div>
+              {moveTargets(hosts, mate).map((h) => (
+                <button
+                  key={h.id || 'local'}
+                  role="menuitem"
+                  className="menu-host-row"
+                  disabled={!h.online || movingHost}
+                  onClick={() => {
+                    setMovingHost(true)
+                    setMoveError(null)
+                    void moveMate(bridge, mateId, h.id)
+                      .then((moved) => {
+                        setMoreOpen(false)
+                        setMoveHostOpen(false)
+                        bridge.openBox(moved.id, { focus: true })
+                      })
+                      .catch((e) => setMoveError(e instanceof Error ? e.message : String(e)))
+                      .finally(() => setMovingHost(false))
+                  }}
+                >
+                  <span className={`host-dot${h.online ? ' on' : ''}`} aria-hidden />
+                  <span>{h.name}</span>
+                  {!h.online && <span className="dim">{t('offline')}</span>}
+                </button>
+              ))}
+              {moveError && <div className="menu-note error">{moveError}</div>}
+              <hr />
+              <button role="menuitem" disabled={movingHost} onClick={() => (setMoveHostOpen(false), setMoveError(null))}>
+                {t('Back')}
+              </button>
+            </>
+          ) : (
+            <>
+              {working && (
+                <button role="menuitem" onClick={more(() => void bridge.api('POST', `/v1/mates/${mateId}/stop`).catch(() => {}))}>
+                  {t('Stop')} <kbd className="key">{keyLabel('Mod+.')}</kbd>
+                </button>
+              )}
+              <button role="menuitem" onClick={more(() => setEditing(true))}>
+                {t('Rename…')}
+              </button>
+              <button role="menuitem" onClick={more(() => setEditingRole(true))}>
+                {t('Edit role…')}
+              </button>
+              <button
+                role="menuitem"
+                disabled={!mate.name}
+                title={mate.name ? t('A prompt it gets on a schedule or on GitHub events') : t('Name it first: routines find their mate by name')}
+                onClick={more(() => void bridge.showManage('workspaces', mate.workspace ?? 1, { mate: mate.name! }))}
+              >
+                {t('New routine…')}
+              </button>
+              <button role="menuitem" title={t('{alt}-click: show its folder in Finder.', { alt: keyLabel('Alt') })} onClick={(e) => (setMoreOpen(false), void bridge.openMateFolder(mateId, !e.altKey).catch(() => {}))}>
+                {t('Open in editor')}
+              </button>
+              {multiHost(hosts) && !mate.parent && (
+                <button role="menuitem" disabled={mate.status === 'unreachable'} onClick={() => setMoveHostOpen(true)}>
+                  {t('Move to host…')}
+                </button>
+              )}
+              <hr />
+              {!attached && (
+                <button role="menuitem" onClick={more(() => bridge.toggleExpand(mateId))}>
+                  {zoomed ? t('Back to its place') : t('Expand over the others')} <kbd className="key">{keyLabel('Mod+Shift+E')}</kbd>
+                </button>
+              )}
+              <button role="menuitem" onClick={more(() => bridge.toggleFocus(mateId))}>
+                {attached ? t('Leave focus mode') : t('Focus')} <kbd className="key">{keyLabel('Mod+Shift+F')}</kbd>
+              </button>
+              <button role="menuitem" onClick={more(() => bridge.hideBox(mateId))}>
+                {t('Minimize')} <kbd className="key">{keyLabel('Mod+M')}</kbd>
+              </button>
+              <hr />
+              <button role="menuitem" className="danger" onClick={more(archive)}>
+                {t('Archive mate')} <kbd className="key">{keyLabel('Mod+Shift+W')}</kbd>
+              </button>
+            </>
           )}
-          <button role="menuitem" onClick={more(() => setEditing(true))}>
-            {t('Rename…')}
-          </button>
-          <button role="menuitem" onClick={more(() => setEditingRole(true))}>
-            {t('Edit role…')}
-          </button>
-          <button
-            role="menuitem"
-            disabled={!mate.name}
-            title={mate.name ? t('A prompt it gets on a schedule or on GitHub events') : t('Name it first: routines find their mate by name')}
-            onClick={more(() => void bridge.showManage('workspaces', mate.workspace ?? 1, { mate: mate.name! }))}
-          >
-            {t('New routine…')}
-          </button>
-          <button role="menuitem" title={t('{alt}-click: show its folder in Finder.', { alt: keyLabel('Alt') })} onClick={(e) => (setMoreOpen(false), void bridge.openMateFolder(mateId, !e.altKey).catch(() => {}))}>
-            {t('Open in editor')}
-          </button>
-          <hr />
-          {!attached && (
-            <button role="menuitem" onClick={more(() => bridge.toggleExpand(mateId))}>
-              {zoomed ? t('Back to its place') : t('Expand over the others')} <kbd className="key">{keyLabel('Mod+Shift+E')}</kbd>
-            </button>
-          )}
-          <button role="menuitem" onClick={more(() => bridge.toggleFocus(mateId))}>
-            {attached ? t('Leave focus mode') : t('Focus')} <kbd className="key">{keyLabel('Mod+Shift+F')}</kbd>
-          </button>
-          <button role="menuitem" onClick={more(() => bridge.hideBox(mateId))}>
-            {t('Minimize')} <kbd className="key">{keyLabel('Mod+M')}</kbd>
-          </button>
-          <hr />
-          <button role="menuitem" className="danger" onClick={more(archive)}>
-            {t('Archive mate')} <kbd className="key">{keyLabel('Mod+Shift+W')}</kbd>
-          </button>
         </HeaderMenu>
         <span className="box-views">
           {pane.tabs}

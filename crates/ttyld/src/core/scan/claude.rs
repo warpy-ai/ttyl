@@ -207,7 +207,7 @@ pub(crate) fn slug(folder: &Path) -> String {
 }
 
 /// `8-4-4-4-12` hex digits: the only ids `--resume` takes.
-fn is_uuid(s: &str) -> bool {
+pub(crate) fn is_uuid(s: &str) -> bool {
     s.len() == 36
         && s.bytes().enumerate().all(|(i, b)| match i {
             8 | 13 | 18 | 23 => b == b'-',

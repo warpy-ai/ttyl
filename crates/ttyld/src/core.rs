@@ -288,6 +288,8 @@ pub struct Core {
     importing: tokio::sync::Mutex<()>,
     /// Held while placing a hub workspace (core/placed.rs): one at a time.
     placing: tokio::sync::Mutex<()>,
+    /// Optional test override for Claude Code's config directory (`~/.claude`).
+    claude_home_override: Mutex<Option<PathBuf>>,
     /// The ACP agents' lists that scans share while they come in
     /// (core/scan.rs).
     scan_round: Mutex<Option<scan::Round>>,
@@ -426,6 +428,7 @@ impl Core {
             router_deadline_ms: router::deadline_from_env().into(),
             importing: tokio::sync::Mutex::new(()),
             placing: tokio::sync::Mutex::new(()),
+            claude_home_override: Mutex::new(None),
             scan_round: Mutex::new(None),
             browsers,
             idempotency: Mutex::new(Idempotency::default()),
@@ -4755,6 +4758,7 @@ mod host;
 mod import;
 mod locale;
 mod memory;
+mod move_mate;
 mod placed;
 mod plugins;
 mod pr_sets;
@@ -4766,7 +4770,7 @@ mod roster;
 mod router;
 mod routes;
 mod routines;
-mod scan;
+pub(crate) mod scan;
 pub(crate) mod sessions;
 mod set;
 mod skills;

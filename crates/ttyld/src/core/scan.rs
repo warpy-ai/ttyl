@@ -10,7 +10,7 @@
 //! ttyl's data folder, and never decodes a `session-owner` record.
 
 mod acp;
-mod claude;
+pub(crate) mod claude;
 mod codex;
 mod gemini;
 mod resolve;

@@ -798,14 +798,28 @@ fn host_allowlist() {
         (Method::POST, "/v1/previews"),
         // The hub's workspace, placed here (docs/HOSTS.md, phase 5).
         (Method::POST, "/v1/workspaces/place"),
+        // Moving a mate (docs/HOSTS.md, phase 8).
+        (Method::POST, "/v1/mates/m1/export"),
+        (Method::POST, "/v1/mates/receive"),
+        (Method::POST, "/v1/mates/m1/move"),
     ] {
         assert!(allowed_for(DeviceKind::Host, &m, path), "{m} {path}");
     }
-    // A phone can't make workspaces on the Mac.
+    // A phone can't make workspaces or export/receive mates directly.
     assert!(!allowed_for(
         DeviceKind::Phone,
         &Method::POST,
         "/v1/workspaces/place"
+    ));
+    assert!(!allowed_for(
+        DeviceKind::Phone,
+        &Method::POST,
+        "/v1/mates/m1/export"
+    ));
+    assert!(!allowed_for(
+        DeviceKind::Phone,
+        &Method::POST,
+        "/v1/mates/receive"
     ));
     // Never setup, secrets, tokens or pairing.
     for (m, path) in [
