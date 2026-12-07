@@ -59,6 +59,10 @@ type ProximitySidebarProps = {
   className?: string
   sections: ProximitySection[]
   side?: Side
+  /** ttyl: the element the sections scroll in, followed even when none of them is on the page (virtualized). */
+  scroller?: React.RefObject<HTMLElement | null>
+  /** ttyl: told of every jump first; brings a section that isn't on the page (a virtualized row) into view. */
+  reveal?: (id: string) => void
   /** ttyl: controlled mode. With onSelect, a dash picks a tab instead of scrolling. */
   activeId?: string
   onSelect?: (id: string) => void
@@ -242,6 +246,8 @@ const ProximitySidebar = ({
   sections,
   activeId: controlledId,
   onSelect,
+  reveal,
+  scroller,
   labels,
   dashScale = 1,
 }: ProximitySidebarProps) => {
@@ -317,8 +323,13 @@ const ProximitySidebar = ({
         onSelect(id)
         return
       }
+      reveal?.(id)
       const element = getSectionElement(id)
-      if (!element) return
+      if (!element) {
+        setActiveId(id)
+        pulseDash(id)
+        return
+      }
 
       element.scrollIntoView({
         behavior: shouldReduceMotion ? "auto" : "smooth",
@@ -329,7 +340,7 @@ const ProximitySidebar = ({
       setActiveId(id)
       pulseDash(id)
     },
-    [onSelect, pulseDash, shouldReduceMotion]
+    [onSelect, pulseDash, reveal, shouldReduceMotion]
   )
 
   useEffect(() => () => clearPendingReset(), [clearPendingReset])
@@ -392,6 +403,7 @@ const ProximitySidebar = ({
     }
 
     const scrollParents = new Set<EventTarget>([window])
+    if (scroller?.current) scrollParents.add(scroller.current)
 
     for (const section of sections) {
       const element = getSectionElement(section.id)

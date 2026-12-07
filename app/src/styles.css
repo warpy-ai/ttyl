@@ -695,6 +695,13 @@ button { font: inherit; color: inherit; }
   user-select: text;
   -webkit-user-select: text;
 }
+/* The one wrapper a box's follow-the-bottom observes (lib/follow.ts); it
+   fills the box, so the empty note still centres. */
+.messages-inner { flex: 1 0 auto; display: flex; flex-direction: column; gap: 14px; }
+/* The virtualized rows (#410): each is measured whole, so the gap between
+   messages is its top padding rather than the list's flex gap. */
+.messages-rows { flex: none; box-sizing: border-box; }
+.msg-row { display: flex; flex-direction: column; gap: 14px; padding-top: 14px; }
 .msg { max-width: 100%; white-space: pre-wrap; word-wrap: break-word; }
 .msg.user {
   align-self: flex-end;
