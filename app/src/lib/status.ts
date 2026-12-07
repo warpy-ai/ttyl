@@ -15,6 +15,8 @@ export function statusLabel(s: Status | string): string {
       return t('stalled')
     case 'error':
       return t('error')
+    case 'unreachable':
+      return t('offline')
     default:
       return s
   }

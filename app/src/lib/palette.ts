@@ -39,6 +39,8 @@ export interface PaletteHooks {
   everyMate(): void
   /** The inbox stack: what needs you, working, later, settled. */
   inbox(): void
+  /** The Hosts panel: every machine's mates (docs/HOSTS.md). */
+  hosts(): void
   switchWorkspace(n: number): void
   newWorkspace(): void
   workspaceSettings(n: number): void
@@ -113,7 +115,7 @@ export const PROJECT_ENTRIES: Entry<[MateView, number, string | undefined]>[] = 
   { id: 'lead', when: (m, n, lead) => inRoster(m, n) && m.id !== lead, label: (name, project) => t("Make {name} {project}'s lead", { name, project }), hint: () => t('it runs the weekly memory pass'), run: (h, m, n) => h.makeLead(m, n) },
 ]
 
-export const SETTINGS_TABS = ['general', 'workspaces', 'skills', 'routines', 'profiles', 'apps', 'look', 'voice', 'phone'] as const
+export const SETTINGS_TABS = ['general', 'workspaces', 'skills', 'routines', 'profiles', 'apps', 'look', 'voice', 'phone', 'hosts'] as const
 export type SettingsTab = (typeof SETTINGS_TABS)[number]
 
 /** A settings tab's name, as Manage shows it. */
@@ -137,6 +139,8 @@ function tabLabel(tab: SettingsTab): string {
       return t('Voice')
     case 'phone':
       return t('Phone')
+    case 'hosts':
+      return t('Hosts')
   }
 }
 
@@ -176,6 +180,8 @@ export function paletteActions(
     proposals?: number
     /** The box with the focus ring: the panel views act on it. */
     panel?: MateView
+    /** The hub's peers: with any, "Hosts" opens the fleet (docs/HOSTS.md). */
+    peers?: number
   },
   h: PaletteHooks,
 ): PaletteAction[] {
@@ -198,6 +204,7 @@ export function paletteActions(
   // Before the stack, so that "inbox" then ⏎ opens the column.
   out.push({ id: 'inbox-column', group: 'Mates', label: t('Inbox column'), hint: t('every workspace’s mates, by what they need'), keys: hint('inbox-column'), run: h.inboxColumn })
   out.push({ id: 'inbox', group: 'Mates', label: t('Inbox'), hint: t('what needs you, working, later, settled'), keys: hint('inbox'), run: h.inbox })
+  if (o.peers) out.push({ id: 'hosts', group: 'Mates', label: t('Hosts'), hint: t('every machine and the mates it runs'), run: h.hosts })
   out.push({ id: 'new-mate', group: 'Mates', label: t('New mate'), hint: t('ask a new mate anything'), run: h.newMate })
   if (mates.length > 1) out.push({ id: 'all', group: 'Mates', label: t('Message every mate'), run: h.everyMate })
   for (const m of mates) {

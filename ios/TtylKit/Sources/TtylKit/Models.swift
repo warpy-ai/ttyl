@@ -7,6 +7,8 @@ import Foundation
 /// A mate's status, as on its icon.
 public enum MateStatus: String, Codable, Sendable {
     case running, waiting, ask, stalled, error
+    /// Its host is offline: the hub can't reach it. It may still be working.
+    case unreachable
 
     public init(from decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)
@@ -74,12 +76,14 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
     public var permissionMode: PermissionMode
     /// Slash commands its session can run, without the slash, as it reported them.
     public var commands: [String]
+    /// The peer it runs on, by host id; `nil` for the hub's own mates.
+    public var host: String?
 
     enum CodingKeys: String, CodingKey {
         case id, number, name, profile, slot, status, statusNote, statusEmoji, unread
         case workspace, model, createdAt, statusSince, queued, parent, attention
         case laterUntil, back, lastReply, settledSince, helperAsk, role, invited, session
-        case effort, permissionMode, commands
+        case effort, permissionMode, commands, host
     }
 
     public init(
@@ -90,7 +94,8 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         parent: String? = nil, attention: Attention = .settled, laterUntil: Int64? = nil,
         back: Bool = false, lastReply: String? = nil, settledSince: Int64? = nil,
         helperAsk: String? = nil, role: String? = nil, invited: [Int] = [], session: String? = nil,
-        effort: String? = nil, permissionMode: PermissionMode = .ask, commands: [String] = []
+        effort: String? = nil, permissionMode: PermissionMode = .ask, commands: [String] = [],
+        host: String? = nil
     ) {
         self.id = id; self.number = number; self.name = name; self.profile = profile
         self.slot = slot; self.status = status; self.statusNote = statusNote
@@ -101,6 +106,7 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         self.settledSince = settledSince; self.helperAsk = helperAsk
         self.role = role; self.invited = invited; self.session = session
         self.effort = effort; self.permissionMode = permissionMode; self.commands = commands
+        self.host = host
     }
 
     public init(from decoder: Decoder) throws {
@@ -132,6 +138,7 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         effort = try? c.decodeIfPresent(String.self, forKey: .effort)
         permissionMode = (try? c.decodeIfPresent(PermissionMode.self, forKey: .permissionMode)) ?? .ask
         commands = (try? c.decodeIfPresent([String].self, forKey: .commands)) ?? []
+        host = try? c.decodeIfPresent(String.self, forKey: .host)
     }
 
     /// `#3 inbox`, or `#3` for a mate without a name.

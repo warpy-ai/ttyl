@@ -510,3 +510,32 @@ describe('Ask me which mate', () => {
     expect(routeLine(asking, (id) => id)).toBe('which mate? The router couldn’t decide')
   })
 })
+
+describe('@host (docs/HOSTS.md, "Host picker")', () => {
+  const hosts = [{ id: 'linux-box', name: 'Linux Box' }]
+
+  test('alone, it starts a new unnamed mate on that host', () => {
+    const r = route('@linux-box fix the build', open, [], { hosts })
+    expect(r.host).toBe('linux-box')
+    expect(r.targets).toEqual([{ kind: 'new', name: '' }])
+    expect(r.text).toBe('fix the build')
+    expect(toRequest(r).via).toBe('new')
+  })
+
+  test('with a new name, that mate starts there', () => {
+    const r = route('@linux-box @scout look around', open, [], { hosts })
+    expect(r.host).toBe('linux-box')
+    expect(r.targets).toEqual([{ kind: 'new', name: 'scout' }])
+  })
+
+  test("a mate's name wins over a host's, and without hosts it's a new name", () => {
+    expect(route('@code hi', [...open], [], { hosts: [{ id: 'code', name: 'code' }] }).host).toBeUndefined()
+    const r = route('@linux-box hi', open)
+    expect(r.host).toBeUndefined()
+    expect(r.targets).toEqual([{ kind: 'new', name: 'linux-box' }])
+  })
+
+  test("the host's name works too, any case", () => {
+    expect(route('@linux-box hi', open, [], { hosts: [{ id: 'linux', name: 'linux-box' }] }).host).toBe('linux')
+  })
+})

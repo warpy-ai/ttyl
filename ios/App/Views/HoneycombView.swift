@@ -155,7 +155,7 @@ struct HoneycombView: View {
                     Self.glow(&ctx, p.point, r, r * 1.35, Theme.dim, 0.5 * p.opacity)
                 case .working:
                     Self.arc(&ctx, p.point, r, angle: spin(p, time), Theme.running, 0.8 * p.opacity)
-                case .settled, .later, .held:
+                case .settled, .later, .held, .offline:
                     break
                 }
             }
@@ -218,7 +218,8 @@ struct HoneycombView: View {
                 // Opaque underneath, so a faded bubble never shows the dither through it.
                 Circle().fill(Theme.bg)
                 ZStack {
-                    MateBubble(mate: p.mate, state: p.state, size: p.diameter, badge: false, spin: spin)
+                    MateBubble(mate: p.mate, state: p.state, size: p.diameter, badge: false, spin: spin,
+                               hostTag: model.hostTag(of: p.mate))
                     ForEach(Array(helpers.prefix(4).enumerated()), id: \.element.id) { j, h in
                         let o = Honeycomb.satellite(index: j, radius: Double(p.diameter) * 0.62)
                         HelperDot(state: model.board.bubble(of: h), size: max(7, p.diameter * 0.2))

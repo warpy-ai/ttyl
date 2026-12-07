@@ -16,6 +16,7 @@ import { LookAndFeel } from './LookAndFeel.tsx'
 import { WorkspaceSettings } from './WorkspaceSettings.tsx'
 import { SkillsTab } from './Skills.tsx'
 import { PhoneTab } from './Phone.tsx'
+import { HostsTab } from './Hosts.tsx'
 import { matches } from '../lib/keys.ts'
 import { ArtifactsTab } from './Artifacts.tsx'
 import { Mark } from '../components/Mark.tsx'
@@ -131,6 +132,18 @@ const TABS: { tab: ManageTab; label: string; icon: ReactNode; words: string[] }[
       </>,
     ),
     words: ['Tailscale', t('Pair a phone')],
+  },
+  {
+    tab: 'hosts',
+    label: t('Hosts'),
+    icon: line(
+      <>
+        <rect x="3" y="4" width="18" height="6" rx="1.5" />
+        <rect x="3" y="14" width="18" height="6" rx="1.5" />
+        <path d="M7 7h.01M7 17h.01" />
+      </>,
+    ),
+    words: [t('Machines'), t('Add host'), 'Tailscale'],
   },
   {
     tab: 'about',
@@ -277,6 +290,8 @@ export function Manage({
           <RouterSettings bridge={bridge} />
         ) : tab === 'phone' ? (
           <PhoneTab bridge={bridge} />
+        ) : tab === 'hosts' ? (
+          <HostsTab bridge={bridge} mates={mates} />
         ) : (
           <About bridge={bridge} />
         )}

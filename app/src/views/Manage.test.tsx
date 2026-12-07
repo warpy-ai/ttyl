@@ -46,7 +46,7 @@ describe('the settings sidebar', () => {
     const picked: ManageTab[] = []
     await show(true, picked)
     const tabs = [...host.querySelectorAll<HTMLButtonElement>('.set-nav')]
-    expect(tabs.length).toBe(12)
+    expect(tabs.length).toBe(13)
     for (const tab of tabs) expect(tab.firstElementChild?.tagName.toLowerCase()).toBe('svg')
     expect(tabs.find((b) => b.getAttribute('aria-current') === 'page')?.textContent).toBe('Look & feel')
     expect(tabs[0]!.textContent).toBe('General')
@@ -54,10 +54,10 @@ describe('the settings sidebar', () => {
     expect(picked).toEqual(['workspaces'])
   })
   test('search finds pages by name first, then by a setting on them', () => {
-    expect(searchTabs('tailscale')).toEqual(['phone'])
+    expect(searchTabs('tailscale')).toEqual(['phone', 'hosts'])
     expect(searchTabs('ro')).toEqual(['routines', 'profiles', 'router', 'workspaces'])
     expect(searchTabs('language')).toEqual(['general'])
-    expect(searchTabs('  ')).toHaveLength(12)
+    expect(searchTabs('  ')).toHaveLength(13)
     expect(searchTabs('zzz')).toEqual([])
   })
 })

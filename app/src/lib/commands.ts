@@ -24,6 +24,14 @@ export interface CommandContext {
   setWorkspace(n: number): void
   /** Sets the model of the addressed mates, or of the next new mate. */
   chooseModel(model: string | null): Promise<void>
+  /** The hub's peers (docs/HOSTS.md); none with one host. */
+  hosts?: { id: string; name: string; online: boolean }[]
+  /** This machine's name, which `/host` also takes for "here". */
+  hereName?: string
+  /** Where the next new mate runs: a peer's id, `''` for here. */
+  chooseHost?(id: string): void
+  /** Opens the Hosts panel over the bar. */
+  openHosts?(): void
 }
 
 /** A form the bar shows above the input while a command needs details. */

@@ -96,7 +96,7 @@ export function settingsPage(name: string): { tab: ManageTab; workspace?: number
         ? 'apps'
         : name === 'skills' || name === 'plugins'
           ? 'skills'
-          : name === 'general' || name === 'profiles' || name === 'artifacts' || name === 'look' || name === 'voice' || name === 'router' || name === 'phone' || name === 'about'
+          : name === 'general' || name === 'profiles' || name === 'artifacts' || name === 'look' || name === 'voice' || name === 'router' || name === 'phone' || name === 'hosts' || name === 'about'
             ? name
             : 'routines'
   return { tab }

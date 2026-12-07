@@ -58,6 +58,8 @@ struct MateBubble: View {
     var badge = true
     /// Where the working arc points, in radians.
     var spin: Double = 0
+    /// Its host's letter, with more than one host (`Board.hostTag`).
+    var hostTag: String? = nil
 
     var body: some View {
         let tint = Theme.tint(slot: mate.slot)
@@ -71,10 +73,13 @@ struct MateBubble: View {
             ring(width: ringWidth)
         }
         .frame(width: size, height: size)
-        .saturation(state == .held ? 0 : 1)
+        .saturation(state == .held || state == .offline ? 0 : 1)
         .opacity(state.dim ? 0.6 : 1)
         .overlay(alignment: .topTrailing) {
             if badge && size >= 40 { badgeView }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if let hostTag, size >= 28 { hostTagView(hostTag) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: "\(mate.label), \(Self.describe(state))"))
@@ -98,6 +103,8 @@ struct MateBubble: View {
             }
         case .held:
             Circle().stroke(Theme.held, lineWidth: width)
+        case .offline:
+            Circle().stroke(Theme.edge, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
         case .settled, .later:
             Circle().stroke(Theme.edge, lineWidth: 1)
         }
@@ -125,9 +132,27 @@ struct MateBubble: View {
                 Image(systemName: "pause.fill").font(.system(size: d * 0.42)).foregroundStyle(Theme.dim)
             }
             .offset(y: size - d)
+        case .offline:
+            badgeCircle(Theme.raised, d) {
+                Image(systemName: "wifi.slash").font(.system(size: d * 0.42)).foregroundStyle(Theme.dim)
+            }
+            .offset(y: size - d)
         case .working, .settled:
             EmptyView()
         }
+    }
+
+    /// The host's letter on a small plate at the bottom left.
+    private func hostTagView(_ letter: String) -> some View {
+        let d = max(13, size * 0.26)
+        return Text(verbatim: letter)
+            .font(Theme.mono(d * 0.6, .semibold))
+            .foregroundStyle(Theme.dim)
+            .frame(width: d, height: d)
+            .background(Theme.raised, in: RoundedRectangle(cornerRadius: d * 0.3, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: d * 0.3, style: .continuous).stroke(Theme.bg, lineWidth: 1.5))
+            .offset(x: -d * 0.1, y: d * 0.1)
+            .accessibilityHidden(true)
     }
 
     private func badgeCircle<C: View>(_ color: Color, _ d: CGFloat, @ViewBuilder _ content: () -> C) -> some View {
@@ -147,6 +172,7 @@ struct MateBubble: View {
         case .settled: return t("settled")
         case .later: return t("later")
         case .held: return t("waiting for the usage limit")
+        case .offline: return t("offline")
         }
     }
 }

@@ -3,6 +3,7 @@ import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import { t } from '../lib/i18n/index.ts'
 import { guestIn } from '../lib/roster.ts'
 import type { MateView } from '../lib/types.ts'
+import type { HostTag as Tag } from '../lib/hosts.ts'
 import { WorkingShimmer, phaseOf } from './WorkingShimmer.tsx'
 
 /**
@@ -14,10 +15,13 @@ import { WorkingShimmer, phaseOf } from './WorkingShimmer.tsx'
  * of workspace `n`. The mate's badge emoji shows only where `emoji` is on:
  * the hover card and the box header don't repeat it. Where `shimmer` is set
  * (the dither cell, in px), a running mate's tile shimmers (WorkingShimmer).
+ * With more than one host, `host` puts its host's letter at the tile's foot
+ * (docs/HOSTS.md, "Host badge"); a mate whose host is offline is greyed.
  */
-export function Tile({ mate: c, n, num = false, emoji = true, shimmer, children }: { mate: MateView; n?: number; num?: boolean; emoji?: boolean; shimmer?: number; children?: ReactNode }) {
+export function Tile({ mate: c, n, num = false, emoji = true, shimmer, host, children }: { mate: MateView; n?: number; num?: boolean; emoji?: boolean; shimmer?: number; host?: Tag | null; children?: ReactNode }) {
+  const cls = `mate-tile${host ? ' hosted' : ''}${c.status === 'unreachable' ? ' offline' : ''}`
   return (
-    <span className="mate-tile" style={{ '--t': tintVar(c.slot) } as React.CSSProperties}>
+    <span className={cls} style={{ '--t': tintVar(c.slot) } as React.CSSProperties}>
       <Glyph slot={c.slot} />
       {shimmer && c.status === 'running' && <WorkingShimmer cell={shimmer} phase={phaseOf(c.number)} />}
       {num && <span className="tile-num">{c.number}</span>}
@@ -31,6 +35,7 @@ export function Tile({ mate: c, n, num = false, emoji = true, shimmer, children 
         </span>
       )}
       {c.global && <GlobalMark guest={n != null && guestIn(c, n)} />}
+      {host && <HostMark tag={host} />}
       {children}
     </span>
   )
@@ -46,6 +51,15 @@ function Badge({ c, emoji }: { c: MateView; emoji: string | null | undefined }) 
   if (c.status === 'stalled') return null
   if (c.status === 'ask') return emoji ? <span className="tile-badge ask emoji" aria-hidden>{emoji}</span> : <span className="tile-badge ask">?</span>
   return emoji ? <span className="tile-badge emoji" aria-hidden>{emoji}</span> : null
+}
+
+/** The host's letter, struck through while that host is offline. */
+export function HostMark({ tag, inline = false }: { tag: Tag; inline?: boolean }) {
+  return (
+    <span className={`${inline ? 'host-tag' : 'tile-host'}${tag.online ? '' : ' offline'}`} title={tag.online ? t('On {host}', { host: tag.name }) : t('{host} is offline', { host: tag.name })}>
+      {tag.letter}
+    </span>
+  )
 }
 
 /** A global mate's globe; in a project it was invited into, on a dashed rim, a guest's. */

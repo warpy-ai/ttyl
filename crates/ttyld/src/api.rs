@@ -31,6 +31,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/version", get(version))
         .route("/v1/host", get(host).patch(patch_host))
         .route("/v1/hosts", get(hosts).post(add_host))
+        .route("/v1/hosts/audit", get(hosts_audit))
         .route(
             "/v1/hosts/{id}",
             axum::routing::patch(patch_peer).delete(remove_peer),
@@ -284,7 +285,14 @@ async fn create(
         let hosts = core
             .hosts()
             .ok_or_else(|| CoreError::NotFound("no hosts are set up here".into()))?;
-        return Ok((StatusCode::CREATED, Json(hosts.create(req).await?)));
+        let host = req.host.clone().unwrap_or_default();
+        let mate = hosts.create(req).await?;
+        let name = mate
+            .name
+            .clone()
+            .unwrap_or_else(|| format!("#{}", mate.number));
+        core.host_audit("host_mate_start", &host, Some(&mate.id), &name);
+        return Ok((StatusCode::CREATED, Json(mate)));
     }
     Ok((StatusCode::CREATED, Json(core.create(req)?)))
 }
@@ -1738,7 +1746,22 @@ async fn add_host(
     State(core): State<Arc<Core>>,
     Json(req): Json<ttyl_api::api::AddHost>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok((StatusCode::CREATED, Json(hosts_of(&core)?.add(req).await?)))
+    let peer = hosts_of(&core)?.add(req).await?;
+    core.host_audit("host_added", &peer.id, None, &peer.name);
+    Ok((StatusCode::CREATED, Json(peer)))
+}
+
+#[derive(Deserialize)]
+struct AuditQuery {
+    limit: Option<u32>,
+}
+
+/// The hosts audit for Settings › Hosts, newest first.
+async fn hosts_audit(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<AuditQuery>,
+) -> impl IntoResponse {
+    Json(core.host_audit_log(q.limit.unwrap_or(100).min(500)))
 }
 
 async fn patch_peer(
@@ -1746,14 +1769,42 @@ async fn patch_peer(
     Path(id): Path<String>,
     Json(req): Json<ttyl_api::api::PatchHost>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(hosts_of(&core)?.patch(&id, req).await?))
+    let renamed = req.name.as_deref().map(str::trim).map(str::to_string);
+    let settings = [
+        req.mode.map(|m| match m {
+            ttyl_api::api::HostMode::Always => "always".to_string(),
+            ttyl_api::api::HostMode::WhenIdle => "when_idle".to_string(),
+            ttyl_api::api::HostMode::Manual => "manual".to_string(),
+        }),
+        req.max_mates.map(|n| format!("max {n}")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(", ");
+    let peer = hosts_of(&core)?.patch(&id, req).await?;
+    if let Some(name) = renamed {
+        core.host_audit("host_renamed", &id, None, &name);
+    }
+    if !settings.is_empty() {
+        core.host_audit("host_settings", &id, None, &settings);
+    }
+    Ok(Json(peer))
 }
 
 async fn remove_peer(
     State(core): State<Arc<Core>>,
     Path(id): Path<String>,
 ) -> ApiResult<impl IntoResponse> {
-    hosts_of(&core)?.remove(&id).await?;
+    let hosts = hosts_of(&core)?;
+    let name = hosts
+        .list()
+        .into_iter()
+        .find(|p| p.id == id)
+        .map(|p| p.name)
+        .unwrap_or_default();
+    hosts.remove(&id).await?;
+    core.host_audit("host_removed", &id, None, &name);
     Ok(StatusCode::NO_CONTENT)
 }
 

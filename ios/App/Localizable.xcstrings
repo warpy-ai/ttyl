@@ -1051,6 +1051,16 @@
         }
       }
     },
+    "Host": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host"
+          }
+        }
+      }
+    },
     "Images": {
       "localizations": {
         "pt-BR": {
@@ -3987,6 +3997,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "{agent} · como primeira mensagem"
+          }
+        }
+      }
+    },
+    "{host} offline since {time}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{host} offline desde {time}"
           }
         }
       }

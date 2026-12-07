@@ -10,6 +10,8 @@ import { ago, GROUPS, rowLine, type Grouped, type LaterChoice, type SettledRow }
 import type { Attention, ArchivedMate, MateView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
 import { keyLabel } from '../lib/keys.ts'
+import { hostTag, offlineLine, type Hosts } from '../lib/hosts.ts'
+import { HostMark } from '../components/Tile.tsx'
 
 /**
  * One selectable line: a mate in the roster, a settled session of one (⏎
@@ -73,6 +75,8 @@ interface Props {
   onOpen(row: InboxRow): void
   onToggle(group: Attention): void
   onLater(i: number): void
+  /** The hub's hosts, for the host tag and the offline line. */
+  hosts?: Hosts
 }
 
 const Moon = () => (
@@ -81,7 +85,9 @@ const Moon = () => (
   </svg>
 )
 
-function MateRow({ m, group, now, sel, onSelect, onOpen }: { m: MateView; group: Attention; now: number; sel: boolean; onSelect(): void; onOpen(): void }) {
+function MateRow({ m, group, now, sel, hosts, onSelect, onOpen }: { m: MateView; group: Attention; now: number; sel: boolean; hosts?: Hosts; onSelect(): void; onOpen(): void }) {
+  const tag = hosts ? hostTag(hosts, m) : null
+  const offline = hosts ? offlineLine(hosts, m, now) : null
   const mark =
     m.later_until != null ? (
       <span className="ib-mark later"><Moon /></span>
@@ -94,7 +100,7 @@ function MateRow({ m, group, now, sel, onSelect, onOpen }: { m: MateView; group:
     ) : null
   return (
     <div
-      className={`ib-row${sel ? ' sel' : ''} ${group}`}
+      className={`ib-row${sel ? ' sel' : ''} ${group}${offline ? ' offline' : ''}`}
       role="option"
       aria-selected={sel}
       onMouseDown={(e) => (e.preventDefault(), onSelect())}
@@ -107,17 +113,18 @@ function MateRow({ m, group, now, sel, onSelect, onOpen }: { m: MateView; group:
       <span className="ib-text">
         <span className="ib-who">
           <span className="mono">#{m.number}</span> <b>{m.name ?? t('unnamed')}</b>
+          {tag && <HostMark tag={tag} inline />}
           <span className="ib-ws mono">{t('ws {n}', { n: m.workspace ?? 1 })}</span>
           {m.back && <span className="ib-back">{t('back')}</span>}
         </span>
-        <span className="ib-line">{rowLine(m, now)}</span>
+        <span className="ib-line">{offline ?? rowLine(m, now)}</span>
       </span>
       <span className="ib-age mono">{ago(group === 'settled' && m.settled_since ? m.settled_since : m.status_since, now)}</span>
     </div>
   )
 }
 
-export function Inbox({ groups, settled, archived, expanded, selected, now, later, onSelect, onOpen, onToggle, onLater }: Props) {
+export function Inbox({ groups, settled, archived, expanded, selected, now, later, onSelect, onOpen, onToggle, onLater, hosts }: Props) {
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
     list.current?.querySelector('.ib-row.sel')?.scrollIntoView({ block: 'nearest' })
@@ -141,6 +148,7 @@ export function Inbox({ groups, settled, archived, expanded, selected, now, late
                     <MateRow
                       key={m.id}
                       m={m}
+                      hosts={hosts}
                       group={g.id}
                       now={now}
                       sel={selected === m.id}

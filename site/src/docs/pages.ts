@@ -26,7 +26,7 @@ export const GROUPS: { label: string; slugs: string[] }[] = [
     slugs: ['keyboard-shortcuts', 'commands', 'models-and-agents', 'profiles', 'routines', 'plugins', 'integrations', 'notifications', 'settings'],
   },
   { label: t('Coding team'), slugs: ['coding-team'] },
-  { label: t('Connect'), slugs: ['phone', 'headless', 'mcp-server', 'cli', 'neovim'] },
+  { label: t('Connect'), slugs: ['phone', 'hosts', 'headless', 'mcp-server', 'cli', 'neovim'] },
   { label: t('Reference'), slugs: ['how-it-works', 'privacy-and-safety', 'releases', 'troubleshooting'] },
 ]
 

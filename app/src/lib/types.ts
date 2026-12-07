@@ -688,6 +688,8 @@ export type StreamEvent =
   | { type: 'alert'; alert: AlertView }
   /** Phone access changed. */
   | { type: 'remote'; remote: RemoteView }
+  /** A hub's peers changed: added, removed, renamed, online or offline. The whole list. */
+  | { type: 'hosts'; hosts: PeerView[] }
   /** A session terminal opened, or its program exited (`exited` set). */
   | { type: 'term'; term: TermView }
   | { type: 'term_closed'; id: string; mate_id: string }
@@ -1259,6 +1261,66 @@ export interface PairingView {
   url: string
   /** The QR code as SVG, drawn by ttyld. */
   qr_svg: string
+}
+
+/** When a host takes work (docs/HOSTS.md, "Lending idle machines"). */
+export type HostMode = 'always' | 'when_idle' | 'manual'
+
+/** `GET /v1/host`: a ttyld as a host that can run mates. A field its OS can't tell is missing. */
+export interface HostView {
+  name: string
+  os: string
+  arch: string
+  version: string
+  cpu_cores: number
+  /** The 1, 5 and 15 minute load averages. */
+  load_avg?: [number, number, number]
+  mem_free?: number
+  mem_total?: number
+  on_battery?: boolean
+  idle_secs?: number
+  agents: { id: string; label: string; installed: boolean; signed_in?: boolean; limited_until?: number }[]
+  /** Mates open on it. */
+  mates: number
+  /** Of those, the ones in a turn now. */
+  mates_working: number
+  max_mates: number
+  mode: HostMode
+  /** Whether it takes new work now, by its mode. */
+  lending: boolean
+}
+
+/** A peer this hub paired with (`GET /v1/hosts`). */
+export interface PeerView {
+  /** The prefix of its mates' ids, `{id}:{mate}`, and `MateView.host`. Never changes. */
+  id: string
+  name: string
+  address: string
+  port: number
+  online: boolean
+  last_seen_at?: number
+  /** Why it's offline, in words for the owner. */
+  error?: string
+  mates: number
+  /** Messages waiting on the hub for it to come back. */
+  queued: number
+  status?: HostView
+  added_at: number
+}
+
+export interface PatchHost {
+  name?: string
+  mode?: HostMode
+  max_mates?: number
+}
+
+/** One line of `GET /v1/hosts/audit`, newest first. */
+export interface HostAuditEntry {
+  at: number
+  kind: 'host_added' | 'host_renamed' | 'host_settings' | 'host_removed' | 'host_mate_start' | (string & {})
+  host: string
+  mate_id?: string
+  detail?: string
 }
 
 /** A mate closed in the last 30 days (`GET /v1/closed`); it can be reopened. */
