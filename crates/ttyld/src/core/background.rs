@@ -93,9 +93,8 @@ impl Core {
             })
             .collect();
         let l = inner.live.get_mut(mate_id).unwrap();
-        let new = running
-            .iter()
-            .any(|c| l.background.iter().all(|b| b.id != c.id));
+        let new = running.iter().any(|c| !l.background_shown.contains(&c.id));
+        l.background_shown = running.iter().map(|c| c.id.clone()).collect();
         l.background = running;
         if new {
             let line = waiting_line(&l.background);

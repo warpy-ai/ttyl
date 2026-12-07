@@ -160,6 +160,9 @@ struct Live {
     /// Commands its agent left running in the background when a turn
     /// ended, from the worker (core/background.rs).
     background: Vec<ttyl_api::channel::BackgroundCommand>,
+    /// The ids of the commands the box last said it waits on. Kept across
+    /// a reconnect, so the list the worker sends again adds no line.
+    background_shown: Vec<String>,
     /// Its running turn and the last few finished ones (core/activity.rs).
     turns: Vec<ttyl_api::api::TurnView>,
     /// A turn ended since its artifacts folder was last published
@@ -208,6 +211,7 @@ impl Live {
             commands: Vec::new(),
             subagents: Vec::new(),
             background: Vec::new(),
+            background_shown: Vec::new(),
             turns: Vec::new(),
             turn_ended: false,
             draft_whole: 0,
