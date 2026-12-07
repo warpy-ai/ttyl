@@ -11,7 +11,8 @@
 // `activityTracker` feeds it from Claude Code (the Agent SDK with
 // `includePartialMessages`). A Claude mate answers through ttyl's `reply`
 // tool, so the reply is written as that tool's input: its `text` is read
-// out of the streamed JSON and shown as the draft, word by word. Codex and
+// out of the streamed JSON and shown as the draft, word by word, until the
+// tool has run and the reply is ttyld's message. Codex and
 // ACP agents feed `liveTurn` from their own events (src/codex.ts,
 // src/acp.ts). Only the mate's own thread: subagents have their
 // transcripts already (src/subagents.ts).
@@ -299,10 +300,10 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
       if (!tools.delete(id) || tools.size) return
       toolsDone()
     },
-    /** Steps and a cleared draft in one frame, as a whole message lands. */
-    land(entries: { kind: SubagentEntry['kind']; text: string }[]) {
+    /** Steps and a cleared draft in one frame, as a whole message lands; with `keep`, the draft as it stands instead. */
+    land(entries: { kind: SubagentEntry['kind']; text: string }[], keep = false) {
       if (!turn) return
-      draft = null
+      if (!keep) draft = null
       const at = now()
       flush(entries.map((e) => ({ kind: e.kind, text: clip(e.text.trim(), MAX_TEXT), at })).filter((e) => e.text))
     },
@@ -357,7 +358,7 @@ export function chunkedDraft(live: LiveSink) {
   }
 }
 
-type StreamBlock = { kind: 'text' | 'thinking'; text: string } | { kind: 'reply'; json: string }
+type StreamBlock = { kind: 'text' | 'thinking'; text: string } | { kind: 'reply'; id: string | null; json: string }
 
 /** Reads a streamed block as a draft; the reply tool's text is parsed out of its JSON only then. */
 function readDraft(b: StreamBlock): LazyDraft {
@@ -382,16 +383,20 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
   let lazy: LazyDraft | null = null
   /** Calls to ttyl's own tools, whose refusals the mate handles itself. */
   const quietIds = new Set<string>()
+  /** The reply tool's call whose words the draft still shows, until it has run. */
+  let replying: string | null = null
 
   return {
     begin(id: string) {
       block = null
+      replying = null
       quietIds.clear()
       live.begin(id)
     },
 
     end() {
       block = null
+      replying = null
       live.end()
     },
 
@@ -408,7 +413,7 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
               : b.type === 'thinking'
                 ? { kind: 'thinking', text: '' }
                 : b.type === 'tool_use' && typeof b.name === 'string' && REPLY_TOOLS.test(b.name)
-                  ? { kind: 'reply', json: '' }
+                  ? { kind: 'reply', id: typeof b.id === 'string' ? b.id : null, json: '' }
                   : null
           lazy = block && readDraft(block)
         } else if (ev.type === 'content_block_delta' && isRecord(ev.delta) && block) {
@@ -429,7 +434,9 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
 
       if (message.type === 'assistant') {
         // The whole message landed: its blocks become steps, the draft
-        // goes. A reply lands as the mate's message, so it is no step.
+        // goes. A reply lands as the mate's message once the tool has run,
+        // so it is no step, and its words stay up until then: the box
+        // never goes blank before the reply takes their place.
         const entries: { kind: SubagentEntry['kind']; text: string }[] = []
         for (const b of blocks(message)) {
           if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
@@ -449,8 +456,9 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
             entries.push({ kind: 'tool', text: AGENT_TOOLS.has(b.name) ? line.replace(/^(Agent|Task)\b/, 'Subagent') : line })
           }
         }
+        replying = block?.kind === 'reply' && lazy?.() ? block.id : null
         block = null
-        live.land(entries)
+        live.land(entries, replying !== null)
         for (const [id, line] of pending.splice(0)) live.toolStart(id, line)
         return
       }
@@ -459,6 +467,10 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
         const entries: { kind: SubagentEntry['kind']; text: string }[] = []
         for (const b of blocks(message)) {
           if (b.type === 'tool_result' && typeof b.tool_use_id === 'string') live.toolEnd(b.tool_use_id)
+          if (b.type === 'tool_result' && replying !== null && b.tool_use_id === replying) {
+            replying = null
+            live.draft(null)
+          }
           if (b.type !== 'tool_result' || b.is_error !== true) continue
           if (typeof b.tool_use_id === 'string' && quietIds.has(b.tool_use_id)) continue
           const c = b.content
