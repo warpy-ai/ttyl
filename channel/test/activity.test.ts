@@ -163,6 +163,27 @@ describe('a tool step and its end', () => {
     ])
   })
 
+  test('an exit code ttyld cannot hold as an i32 still fails the step but goes unsaid', () => {
+    const out: Frame[] = []
+    const live = liveTurn((f) => out.push(f as Frame), () => 3, 1)
+    live.begin('m_1')
+    live.step({ kind: 'tool', text: 'Bash x', id: 'c1', input: 'x' })
+    live.toolEnd('c1', { failed: true, exit_code: 99999999999 })
+    expect(out.at(-1)).toEqual({ type: 'activity', turn: 'm_1', updates: [{ id: 'c1', status: 'failed', ended_at: 3 }] })
+  })
+
+  test('a step still running when its turn ends sends no end into the next turn', () => {
+    const out: Frame[] = []
+    const live = liveTurn((f) => out.push(f as Frame), () => 3, 1)
+    live.begin('m_1')
+    live.step({ kind: 'tool', text: 'Bash x', id: 'c1', input: 'x' })
+    live.end()
+    live.begin('m_2')
+    const sent = out.length
+    live.toolEnd('c1', { failed: false, exit_code: 0 })
+    expect(out.length).toBe(sent)
+  })
+
   test('a long command keeps its start and a long output its end, and neither cut splits a character', () => {
     const out: Frame[] = []
     const live = liveTurn((f) => out.push(f as Frame), () => 3, 1)

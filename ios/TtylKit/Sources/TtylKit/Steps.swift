@@ -116,7 +116,7 @@ extension TurnEntry {
     public var outcome: StepOutcome? {
         if kind == .error { return .failed(nil) }
         guard kind == .tool else { return nil }
-        if status == .failed || (exitCode ?? 0) != 0 { return .failed(exitCode) }
+        if status == .failed || (exitCode ?? 0) != 0 { return .failed(exitCode == 0 ? nil : exitCode) }
         if status == .done || exitCode != nil || endedAt != nil { return .done }
         if status == .running { return .running }
         return nil
@@ -142,15 +142,20 @@ public struct StepSummary: Equatable, Sendable {
     public init(_ steps: [TurnEntry], live: Bool = false) {
         var counts: [Count] = []
         var failed = 0
-        for (i, e) in steps.enumerated() {
+        // A failed step and the error line that reports it are one failure,
+        // even when other calls ran between them: each failed step covers one error.
+        var unreported = 0
+        for e in steps {
             if e.kind == .tool {
                 let k = e.stepKind
                 if let j = counts.firstIndex(where: { $0.kind == k }) { counts[j].n += 1 } else { counts.append(Count(kind: k, n: 1)) }
             }
-            // A failed step and the error line that reports it are one failure.
-            if case .failed = e.outcome {
-                let reported = e.kind == .error && i > 0 && steps[i - 1].kind == .tool && steps[i - 1].outcome.isFailed
-                if !reported { failed += 1 }
+            guard case .failed = e.outcome else { continue }
+            if e.kind == .error && unreported > 0 {
+                unreported -= 1
+            } else {
+                failed += 1
+                if e.kind == .tool { unreported += 1 }
             }
         }
         let ranked = counts.enumerated().sorted { a, b in

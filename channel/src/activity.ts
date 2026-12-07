@@ -298,6 +298,7 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
       toolsDone()
       send({ type: 'activity', turn, done: true })
       turn = null
+      running.clear()
       draft = null
       sentDraft = ''
     },
@@ -343,10 +344,12 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
       if (end && turn && running.delete(id)) {
         const output = end.output?.trimEnd()
         const exited = end.exit_code !== undefined
+        // ttyld reads it as an i32: one out of range would cost the whole frame.
+        const code = exited && (end.exit_code! | 0) === end.exit_code ? end.exit_code : undefined
         const update: StepUpdate = {
           id,
           status: end.failed || (exited && end.exit_code !== 0) ? 'failed' : 'done',
-          ...(exited ? { exit_code: end.exit_code } : {}),
+          ...(code !== undefined ? { exit_code: code } : {}),
           ended_at: now(),
           ...(output ? { output: tail(output, MAX_OUTPUT) } : {}),
         }
@@ -498,6 +501,7 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
     end() {
       block = null
       replying = null
+      commands.clear()
       settleLast()
       live.end()
     },

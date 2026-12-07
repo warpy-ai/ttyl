@@ -41,9 +41,11 @@ pub(super) fn command_line(s: &str) -> Option<String> {
     })
 }
 
-/// What a command printed as clients get it: its last [`MAX_OUTPUT`]
-/// characters, `…` before them when cut. None when blank.
+/// What a command printed as clients get it: plain text (see [`plain`]),
+/// its last [`MAX_OUTPUT`] characters, `…` before them when cut. None when
+/// blank.
 pub(super) fn printed(s: &str) -> Option<String> {
+    let s = plain(s);
     let s = s.trim_end();
     if s.is_empty() {
         return None;
@@ -52,6 +54,42 @@ pub(super) fn printed(s: &str) -> Option<String> {
         Some((i, _)) if i > 0 => format!("…{}", &s[i..]),
         _ => s.to_owned(),
     })
+}
+
+/// Terminal output as text: colour and other escape sequences (CSI, OSC
+/// and two-byte ones) and control characters go, except newlines and tabs.
+/// A carriage return goes too, so progress lines run together rather than
+/// overwrite each other.
+fn plain(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1b}' => match chars.next() {
+                // CSI: parameters and intermediates, then one final byte.
+                Some('[') => {
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                // OSC: up to BEL or ESC \.
+                Some(']') => {
+                    while let Some(c) = chars.next() {
+                        if c == '\u{7}' || (c == '\u{1b}' && chars.next_if_eq(&'\\').is_some()) {
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            },
+            '\n' | '\t' => out.push(c),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// A worker's plan as clients get it: trimmed, capped, each text once (so a
@@ -401,5 +439,17 @@ impl Core {
     pub fn turns(&self, mate_id: &str) -> Result<Vec<TurnView>> {
         let inner = self.lock();
         Ok(open_live(&inner, mate_id)?.turns.clone())
+    }
+}
+
+#[cfg(test)]
+mod plain_tests {
+    use super::printed;
+
+    #[test]
+    fn output_loses_colour_and_control_characters() {
+        let raw = "\u{1b}[1;32m✓\u{1b}[0m pass\r\n\u{1b}]8;;https://x\u{7}link\u{1b}]8;;\u{1b}\\\tdone\u{8}\n";
+        assert_eq!(printed(raw).as_deref(), Some("✓ pass\nlink\tdone"));
+        assert_eq!(printed("\u{1b}[2K\r").as_deref(), None);
     }
 }

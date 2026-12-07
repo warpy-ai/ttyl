@@ -81,14 +81,21 @@ const PHRASE: Record<Kind, (n: number, live: boolean) => string> = {
 export function summary(steps: SubagentEntry[], live = false): string {
   const counts = new Map<Kind, number>()
   let failed = 0
-  steps.forEach((e, i) => {
-    // A failed step and the error line that reports it are one failure.
-    if (e.kind === 'error' && !(i > 0 && broke(steps[i - 1]!))) failed++
-    else if (e.kind === 'tool') {
+  // A failed step and the error line that reports it are one failure, even
+  // when other calls ran between them: each failed step covers one error.
+  let unreported = 0
+  for (const e of steps) {
+    if (e.kind === 'error') {
+      if (unreported) unreported--
+      else failed++
+    } else if (e.kind === 'tool') {
       counts.set(kindOf(e), (counts.get(kindOf(e)) ?? 0) + 1)
-      if (broke(e)) failed++
+      if (broke(e)) {
+        failed++
+        unreported++
+      }
     }
-  })
+  }
   // Map keeps first-seen order, and the sort is stable, so ties go to the earlier kind.
   const kinds = [...counts].sort((a, b) => b[1] - a[1])
   if (!kinds.length) return live ? t('Thinking') : t('Thought')

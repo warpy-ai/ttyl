@@ -30,10 +30,15 @@ function CopyButton({ text, label }: { text: string; label: string }) {
       aria-label={shown}
       title={shown}
       onClick={() => {
-        navigator.clipboard?.writeText(text).catch(() => {})
-        setCopied(true)
-        window.clearTimeout(timer.current)
-        timer.current = window.setTimeout(() => setCopied(false), 1600)
+        // "Copied" only once the clipboard took it.
+        navigator.clipboard
+          ?.writeText(text)
+          .then(() => {
+            setCopied(true)
+            window.clearTimeout(timer.current)
+            timer.current = window.setTimeout(() => setCopied(false), 1600)
+          })
+          .catch(() => {})
       }}
     >
       {copied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />}

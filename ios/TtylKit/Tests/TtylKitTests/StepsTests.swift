@@ -133,6 +133,9 @@ final class StepsTests: XCTestCase {
         var failed = tool("Bash c")
         failed.status = .failed
         XCTAssertEqual(summary([bad, failed, error("boom")]), "Ran 2 commands, 2 failed")
+        // Parallel calls: the error line lands after the other call's step.
+        XCTAssertEqual(summary([bad, tool("Read a"), error("exit 2")]), "Ran 1 command, read 1 file, 1 failed")
+        XCTAssertEqual(summary([bad, tool("Read a"), error("exit 2"), error("boom")]), "Ran 1 command, read 1 file, 2 failed")
     }
 
     func testLiveWordsItAsStillGoing() {
@@ -211,6 +214,8 @@ final class StepsTests: XCTestCase {
         e.exitCode = nil
         e.status = .failed
         XCTAssertEqual(e.outcome, .failed(nil))
+        e.exitCode = 0
+        XCTAssertEqual(e.outcome, .failed(nil), "failed with code 0 says only that it failed")
         XCTAssertEqual(error("boom").outcome, .failed(nil))
         XCTAssertNil(thinking("hm").outcome)
     }
@@ -281,5 +286,17 @@ final class StepsTests: XCTestCase {
         XCTAssertEqual(b.turns["m1"]?.entries.count, 1)
         XCTAssertEqual(b.turns["m1"]?.entries.first?.status, .done)
         XCTAssertEqual(b.turns["m1"]?.entries.first?.output, "ok", "the buffered update replays onto the read")
+    }
+
+    func testTwoParallelCallsWithTheSameLineAndStampBothSurviveARead() {
+        var b = Board()
+        b.apply(StreamFrame(seq: nil, event: .snapshot(mates: [Mate(id: "m1", number: 1)], approvals: [])))
+        b.beginLoadTurns(of: "m1")
+        let one = TurnEntry(kind: .tool, text: "Bash bun test", at: 2, id: "t1", status: .running)
+        var two = one
+        two.id = "t2"
+        b.apply(StreamFrame(seq: 1, event: .turn(TurnUpdate(mateId: "m1", turn: "u1", startedAt: 1, entries: [one, two]))))
+        b.load(turns: [Turn(id: "u1", startedAt: 1, entries: [one])], for: "m1")
+        XCTAssertEqual(b.turns["m1"]?.entries.map(\.id), ["t1", "t2"])
     }
 }

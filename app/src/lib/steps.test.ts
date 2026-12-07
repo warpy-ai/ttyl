@@ -82,6 +82,9 @@ describe('summary', () => {
     const broke = { ...tool('Bash a'), status: 'failed' as const, exit_code: 1 }
     expect(summary([broke, tool('Bash b')])).toBe('Ran 2 commands, 1 failed')
     expect(summary([broke, error('Exit code 1'), tool('Bash b')])).toBe('Ran 2 commands, 1 failed')
+    // Parallel calls: the error line lands after the other call's step.
+    expect(summary([broke, tool('Read a'), error('Exit code 1')])).toBe('Ran 1 command, read 1 file, 1 failed')
+    expect(summary([broke, tool('Read a'), error('Exit code 1'), error('boom')])).toBe('Ran 1 command, read 1 file, 2 failed')
   })
 
   test('live words it as still going', () => {

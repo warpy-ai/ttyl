@@ -84,7 +84,9 @@ public struct TurnEntry: Codable, Equatable, Hashable, Sendable {
 
     /// The same step as `other`, whatever has changed about it since.
     func sameStep(_ other: TurnEntry) -> Bool {
-        at == other.at && kind == other.kind && text == other.text
+        // Two parallel calls can share a line and a stamp: their ids tell them apart.
+        if let a = id, let b = other.id { return a == b }
+        return at == other.at && kind == other.kind && text == other.text
     }
 }
 
