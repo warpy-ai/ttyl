@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { activity, type Activity } from './activity.ts'
-import type { SubagentEntry, TurnDraft, TurnView } from './types.ts'
+import { activity, BEAT_MS, liveness, QUIET_MS, type Activity } from './activity.ts'
+import type { MateView, SubagentEntry, TurnDraft, TurnView } from './types.ts'
 
 let at = 0
 const turn = (entries: SubagentEntry[], draft?: TurnDraft): TurnView => ({ turn: 'm1', started_at: 0, entries, draft })
@@ -82,5 +82,56 @@ test('a turn with no steps reads the note', () => {
   expect(activity('running the tests')).toBe('analyzing')
   expect(activity('pondering')).toBe('thinking')
   expect(activity(null)).toBe('thinking')
+})
+
+describe('liveness: what the header says a running mate is doing', () => {
+  const NOW = 1_000_000
+  const view = (over: Partial<MateView> = {}) => ({ status_note: null, ...over })
+  const live = (entries: SubagentEntry[], over: Partial<TurnView> = {}): TurnView => ({ turn: 'm1', started_at: NOW - 20_000, entries, ...over })
+  const step = (text: string, ago: number): SubagentEntry => ({ kind: 'tool', text, at: NOW - ago })
+  // Each agent's line for a command, as its worker writes it; ttyld's beat carries the same line.
+  const COMMANDS = { claude: 'Bash cargo test', codex: 'Bash cargo test', acp: 'ran cargo test' }
+
+  for (const [agent, line] of Object.entries(COMMANDS))
+    test(`the same for a ${agent} mate`, () => {
+      const beat = (active: boolean) => view({ busy: { tool: line, since: NOW - 360_000, active } })
+      // A tool with a beat: working, or idle.
+      expect(liveness(beat(true), live([step(line, 360_000)]), NOW)).toEqual({ kind: 'tool', line, since: NOW - 360_000, procs: 'working' })
+      expect(liveness(beat(false), live([step(line, 360_000)]), NOW)).toEqual({ kind: 'tool', line, since: NOW - 360_000, procs: 'idle' })
+      // A tool too young for a beat: the newest step, with no word on its processes.
+      expect(liveness(view(), live([step(line, 4_000)]), NOW)).toEqual({ kind: 'tool', line, since: NOW - 4_000 })
+      // No tool open, nothing streaming, quiet past QUIET_MS: the model.
+      expect(liveness(view(), live([step(line, BEAT_MS + 1)], { started_at: NOW - 100_000 }), NOW)).toEqual({ kind: 'model', since: NOW - BEAT_MS - 1 })
+      expect(liveness(view(), live([]), NOW)).toEqual({ kind: 'model', since: NOW - 20_000 })
+      // The reply is stored and nothing followed it.
+      const replied = live([step(line, 30_000)], { marks: { replied_at: NOW - 10_000 } })
+      expect(liveness(view(), replied, NOW)).toEqual({ kind: 'finishing', since: NOW - 10_000 })
+      // Plain: words streaming, or quiet for less than QUIET_MS.
+      expect(liveness(view(), live([step(line, 30_000)], { draft: { kind: 'text', text: 'All green.' } }), NOW)).toEqual({ kind: 'doing', activity: 'writing' })
+      expect(liveness(view(), live([], { started_at: NOW - QUIET_MS + 1 }), NOW)).toEqual({ kind: 'doing', activity: 'thinking' })
+    })
+
+  test("the latest sign of life counts, the view's included", () => {
+    const quiet = live([step('Bash cargo test', 600_000)], { marks: { first_output_at: NOW - 590_000 } })
+    expect(liveness(view({ last_activity_at: NOW - 7_000 }), quiet, NOW)).toEqual({ kind: 'model', since: NOW - 7_000 })
+    expect(liveness(view({ last_activity_at: NOW - 3_000 }), quiet, NOW).kind).toBe('doing')
+  })
+
+  test("a step that ended, or that the reply followed, isn't open", () => {
+    const done = step('Bash ls', 2_000)
+    expect(liveness(view(), live([{ ...done, status: 'done' }]), NOW).kind).toBe('doing')
+    expect(liveness(view(), live([done], { marks: { replied_at: NOW - 1_000 } }), NOW).kind).toBe('finishing')
+  })
+
+  test('a step after the reply is more work, not finishing', () => {
+    const more = live([step('Edit /w/notes.md', 2_000)], { marks: { replied_at: NOW - 9_000 } })
+    expect(liveness(view(), more, NOW)).toEqual({ kind: 'tool', line: 'Edit /w/notes.md', since: NOW - 2_000 })
+  })
+
+  test('with no running turn, only the beat or the note speak', () => {
+    const ended = live([step('Bash ls', 2_000)], { ended_at: NOW - 1_000 })
+    expect(liveness(view({ status_note: 'reading auth.ts' }), ended, NOW)).toEqual({ kind: 'doing', activity: 'researching' })
+    expect(liveness(view({ busy: { tool: 'Bash make', since: NOW - 90_000, active: true } }), undefined, NOW).kind).toBe('tool')
+  })
 })
 

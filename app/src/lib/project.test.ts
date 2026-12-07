@@ -234,7 +234,8 @@ describe('⌘1–⌘9 and ⌥⌘1–⌥⌘9 in the window', () => {
     expect(box('code').querySelector('.box.focused')).not.toBeNull()
     expect(document.querySelector('.window .tile .status-outline')).toBeNull()
     expect(tone('code')).toBe('working')
-    expect(box('code').querySelector('.panel-status')!.textContent).toMatch(/^(Thinking|Researching|Analyzing|Writing)· \d+[smh]/)
+    // The demo's code mate is on its last edit, or writing about it.
+    expect(box('code').querySelector('.panel-status')!.textContent).toMatch(/^(Edit routing\.ts|Writing)· \d+[smh]/)
     expect(tone('inbox')).toBe('ask')
     expect(['done', 'idle']).toContain(tone('research')!)
   })

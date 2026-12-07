@@ -1973,6 +1973,8 @@ const ptBR: Record<string, string> = {
   'Stalled · {time}': 'Travado · {time}',
   'Idle · {time}': 'Parado · {time}',
   'Done · {time}': 'Pronto · {time}',
+  'Waiting on model': 'Esperando o modelo',
+  'Finishing up': 'Finalizando',
   'nvim': 'nvim',
   'Chat': 'Chat',
   'Main view: {view}. Change view': 'Vista principal: {view}. Trocar a vista',
