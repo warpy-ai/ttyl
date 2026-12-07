@@ -916,6 +916,11 @@ export function createWorker(o: WorkerOptions): Worker {
       // Claude Code shows the model what ended on its next request.
       ;(current.events ??= []).push(...unheard.keys())
       unheard.clear()
+      // A turn of its own that started before the ending came runs under it.
+      if (!current.msgId) {
+        current.msgId = current.events[0]
+        activity.begin(current.msgId)
+      }
     }
   }
 
