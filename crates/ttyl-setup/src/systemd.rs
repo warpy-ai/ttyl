@@ -82,10 +82,10 @@ fn loginctl(env: &Env, args: &[&str]) -> Option<Output> {
 }
 
 /// Whether the user's services run without a login session.
-fn lingers(env: &Env) -> Option<bool> {
+pub(crate) fn lingers(env: &Env) -> Option<bool> {
     let u = uid(env)?;
     let out = loginctl(env, &["show-user", &u, "--property=Linger", "--value"])?;
-    Some(first_line(&out.stdout)? == "yes")
+    crate::headless::parse_linger(&out.stdout)
 }
 
 pub(crate) fn up(env: &Env) -> Option<Result<(), &'static str>> {

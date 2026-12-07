@@ -20,6 +20,7 @@ use serde::Serialize;
 
 mod coding;
 pub use coding::*;
+pub mod headless;
 mod process;
 pub use process::windowless;
 mod systemd;
@@ -724,6 +725,13 @@ pub fn install_agent(
     log: &Path,
     running: Option<u32>,
 ) -> Result<(), String> {
+    let file = write_agent(env, program, log)?;
+    env.manager.load(env, &file, running)
+}
+
+/// Writes the service without loading it, for a Mac with nobody logged
+/// in: launchd loads it at the next login. Returns where it went.
+pub fn write_agent(env: &Env, program: &Path, log: &Path) -> Result<PathBuf, String> {
     if cfg!(windows) {
         return Err(NO_SERVICE.into());
     }
@@ -739,7 +747,7 @@ pub fn install_agent(
         .manager
         .definition(program, &env.search_path(), claude.as_deref(), log);
     std::fs::write(&file, text).map_err(|e| e.to_string())?;
-    env.manager.load(env, &file, running)
+    Ok(file)
 }
 
 fn launchd_load(env: &Env, plist: &Path, running: Option<u32>) -> Result<(), String> {
@@ -1223,6 +1231,39 @@ mod tests {
         assert!(std::fs::read_to_string(Manager::Systemd.file(t.path()))
             .unwrap()
             .contains("ExecStart=\"/new/ttyld\"\n"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn headless_linux_reports_lingering_and_its_fix() {
+        use headless::{check_linger, host_checks, LINGER_FIX};
+        let t = tempfile::tempdir().unwrap();
+        let (env, log_file) = fake_systemd(t.path(), "no");
+        let u = uid(&env).unwrap();
+        // `ttyl setup --headless` installs, which asks for lingering; the
+        // fake loginctl still says no (polkit refused), so the fix shows.
+        install_agent(&env, Path::new("/x/ttyld"), &t.path().join("l"), None).unwrap();
+        assert!(calls(&log_file).contains(&format!("loginctl enable-linger {u}")));
+        let c = check_linger(&env);
+        assert_eq!(c.state, State::Problem);
+        assert_eq!(c.install.as_deref(), Some(LINGER_FIX));
+        // Linux checks lingering only; automatic login is a Mac thing.
+        let ids: Vec<String> = host_checks(&env, "me").into_iter().map(|c| c.id).collect();
+        assert_eq!(ids, ["linger"]);
+
+        let t = tempfile::tempdir().unwrap();
+        let (env, _) = fake_systemd(t.path(), "yes");
+        assert_eq!(check_linger(&env).state, State::Ok);
+    }
+
+    #[test]
+    fn write_agent_only_writes() {
+        let t = tempfile::tempdir().unwrap();
+        let env = env_at(t.path());
+        let file = write_agent(&env, Path::new("/x/ttyld"), &t.path().join("l")).unwrap();
+        assert_eq!(file, agent_plist_path(t.path()));
+        let text = std::fs::read_to_string(file).unwrap();
+        assert_eq!(agent_program(&text).as_deref(), Some("/x/ttyld"));
     }
 
     #[test]

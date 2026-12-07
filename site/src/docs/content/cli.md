@@ -111,6 +111,7 @@ ttyl team decline <id> please add a test
 ttyl doctor                               # check Claude Code, the service and sign-in
 ttyl service install                      # run ttyld as a service (launchd; systemd on Linux)
 ttyl service status
+ttyl setup --headless                     # set up a server or Mac mini to run mates (see Headless host)
 ttyl mcp [--allow-approvals]              # serve ttyl over MCP on stdio
 ```
 
@@ -131,6 +132,8 @@ ttyl app open-mic                         # what ⌥⌘V does
 `ttyld` runs as a launch agent (`ai.warpy.ttyl.ttyld`) installed by first-run setup, so mates and routines keep running when the app is closed.
 
 On Linux, `ttyl service install` writes a systemd user unit (`~/.config/systemd/user/ttyld.service`) and turns on lingering, so ttyld starts at boot and keeps running after you log out of SSH. Its log is `~/.local/share/ttyl/ttyld.log`.
+
+For a machine with no desktop app, `ttyl setup --headless` does this and checks the rest: lingering, the agents' sign-in and the tailnet listener. See [Headless host](/docs/headless/).
 
 ```sh
 ttyld                     # default engine: the Agent SDK worker, no terminals
