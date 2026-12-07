@@ -37,4 +37,5 @@ test("a helper's chip opens its panel, and its × closes the helper", async () =
   expect(calls).toEqual(['POST /v1/mates/c_h/archive'])
   expect(opened).toEqual(['c_h'])
   await act(async () => root.unmount())
+  el.remove()
 })
