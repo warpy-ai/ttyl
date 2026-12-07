@@ -429,6 +429,15 @@ impl Core {
                 }
             }));
         core.load_later();
+        // Every mate starts from its real status: the watchdog never
+        // refreshes one asleep from here, so its placeholder would stay.
+        {
+            let mut inner = core.lock();
+            let ids: Vec<String> = inner.live.keys().cloned().collect();
+            for id in ids {
+                core.refresh(&mut inner, &id, false);
+            }
+        }
         core.load_locale();
         core.ensure_default_profile()?;
         Ok(core)
