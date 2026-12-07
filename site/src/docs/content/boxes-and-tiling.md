@@ -7,9 +7,14 @@ description: Every open mate is a session in the window, with its conversation, 
 
 Each open mate is a session in the [window](/docs/desktop/), a solid panel tiled beside the others.
 
-- **Header**: the mate's glyph and agent, `#3 research`, its status in words (`running · reading 4 files`), pull request chips, then the tab strip, and open in editor, stop, minimize, focus, expand and hide. The header is the drag handle.
+- **Header**: the mate's glyph and agent, `#3 research`, its status in words, pull request chips, then the tab strip, and open in editor, stop, minimize, focus, expand and hide. The header is the drag handle.
+- **Status**: while the mate works, the header says what is happening right now, the same for Claude, Codex and ACP mates:
+  - the tool it runs and for how long, and after a minute whether that tool's processes are working or idle (`cargo test · 6m · idle`);
+  - `Waiting on model · 14s` once the model has been silent for a few seconds;
+  - `Finishing up` once its reply is in but the turn hasn't ended;
+  - otherwise a word for what it does (`Researching · 42s`).
 - **Messages**: yours right-aligned in a bubble; the mate's as plain text with Markdown, so long answers read like notes. Replies stream in word by word. Code blocks are highlighted, with a copy button.
-- **Status line**: while the mate works, an animated status at the foot of the conversation ("Analyzing · reading the tiling code · 42s"). A reply that took more than five seconds gets a quiet `Worked for 1m 04s`.
+- **Steps**: while the mate works, its steps fold under the conversation, and the step in flight counts up (`cargo test · 6m 12s`). A reply that took more than five seconds gets a quiet `Worked for 1m 04s`. Unfold it for the steps and where the time went: `Waited 2s · first output in 14s · answered in 6s · finished 3s later`. With no steps, hover it.
 - **Rail**: once there are three messages, a dash per message runs down the right edge instead of a scrollbar. Dashes grow as the pointer nears; click one to jump to that message.
 - **Footer**: approval and question cards, and chips for [helpers and subagents](/docs/helpers/).
 
