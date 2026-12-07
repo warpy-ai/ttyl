@@ -672,6 +672,52 @@ impl Core {
         self.hosts.get()
     }
 
+    /// Records a change to the hub's hosts for Settings › Hosts. `kind` is
+    /// one of `HostAuditEntry::kind`'s; host and detail go in `detail`.
+    pub fn host_audit(&self, kind: &str, host: &str, mate_id: Option<&str>, detail: &str) {
+        let inner = self.lock();
+        let detail = serde_json::json!({ "host": host, "detail": detail }).to_string();
+        Self::audit(&inner, kind, mate_id, &detail);
+    }
+
+    /// The hosts audit, newest first (`GET /v1/hosts/audit`).
+    pub fn host_audit_log(&self, limit: u32) -> Vec<ttyl_api::api::HostAuditEntry> {
+        let inner = self.lock();
+        let Ok(mut q) = inner.db.prepare(
+            "SELECT at, kind, mate_id, detail FROM audit_log WHERE kind LIKE 'host\\_%' ESCAPE '\\'
+             ORDER BY id DESC LIMIT ?1",
+        ) else {
+            return vec![];
+        };
+        let rows = q.query_map(params![limit], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        });
+        let Ok(rows) = rows else { return vec![] };
+        rows.flatten()
+            .map(|(at, kind, mate_id, raw)| {
+                let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+                let field = |k: &str| {
+                    v.get(k)
+                        .and_then(|x| x.as_str())
+                        .unwrap_or_default()
+                        .to_string()
+                };
+                ttyl_api::api::HostAuditEntry {
+                    at,
+                    kind,
+                    host: field("host"),
+                    mate_id,
+                    detail: field("detail"),
+                }
+            })
+            .collect()
+    }
+
     /// Open mates here and on every peer (`GET /v1/mates`).
     pub fn list_all(&self) -> Vec<MateView> {
         let mut out = self.list();
