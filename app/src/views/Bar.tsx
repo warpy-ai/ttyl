@@ -1,7 +1,7 @@
 // The input bar: one text field for every mate. Shows who a message goes
 // to as chips before it is sent (docs/DESIGN.md, "Input bar").
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Bridge, RouteMove } from '../lib/bridge.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { Glyph } from '../lib/glyphs.tsx'
@@ -34,17 +34,16 @@ import { callFrames } from '../lib/useCall.ts'
 import { inRoster, projectName, rosterCalls } from '../lib/roster.ts'
 import { keyOf, mateOnKey, projectRoster } from '../lib/project.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
-import type { Attention, ArchivedMate, MateView, PermissionMode, QueuedMessage, RouteView, SendResult, SessionView, SubagentView, UndoneRoute, UsageView } from '../lib/types.ts'
+import type { Attention, ArchivedMate, MateView, QueuedMessage, RouteView, SendResult, SessionView, SubagentView, UndoneRoute, UsageView } from '../lib/types.ts'
 import { statusLabel } from '../lib/status.ts'
 import { meterOf, resetLabel, windowLabel } from '../lib/usage.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
 import { addAll, fromPath, isLongPaste, pasteFile, quoteBlock, sizeLabel, upload, type Pending } from '../lib/attach.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
-import { EFFORTS, MODES, modelLabel, runningOf } from '../lib/commands-builtin.ts'
-import { agentOf, agentView, loadAgents, offeredAgents, say, useAgents, type AgentView } from '../lib/agents.ts'
+import { runningOf } from '../lib/commands-builtin.ts'
+import { agentView, loadAgents, say, useAgents } from '../lib/agents.ts'
 import { defaultModel, loadDefaults, useDefaults } from '../lib/defaults.ts'
-import { AgentIcon } from '../components/AgentIcon.tsx'
-import { ModelPicker, type PickerModel } from '../components/rare/model-picker.tsx'
+import { ModelPick } from '../components/ModelPick.tsx'
 import { watchPlugins } from '../lib/commands-plugins.ts'
 import { PluginsSubmenu } from '../components/PluginsSubmenu.tsx'
 import { setClaudeMates } from '../lib/commands-claude.ts'
@@ -87,6 +86,8 @@ import {
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { RESERVED_NAMES } from '../lib/names.ts'
 import { hashQuery, insertLink, linkedFooter, matchLinkables, mateLinkables, subagentLinkables, type Linkable } from '../lib/linkables.ts'
+import { aimedMessage, browserAim, browserTile, onBrowserAim } from '../lib/browser.ts'
+import { tintVar } from '../lib/glyphs.tsx'
 
 interface Props {
   bridge: Bridge
@@ -788,6 +789,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
 
   const wsRefs = useMemo(() => workspaceNumbers.map((n) => ({ n, name: wsList.get(n)?.name ?? null })), [workspaceNumbers.join(','), wsList])
   const typed = useMemo(() => route(text, open, target, { workspaces: wsRefs, active: workspace }), [text, open, target, wsRefs, workspace])
+  // The browser panel has the person's attention: the message goes to its page's comments.
+  const aim = useSyncExternalStore(onBrowserAim, browserAim)
+  const aimed = aim && aim.ws === workspace && !text.startsWith('/') ? aim : null
   const r = pending?.route ?? typed
   // What the targeted mate is waiting on you for (an approval, a merge or a
   // question with options), so it can be answered without leaving the bar.
@@ -1296,6 +1300,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         workspaceSettings: (n) => void bridge.showManage('workspaces', n),
         inboxColumn: () => void bridge.toggleInboxColumn(),
         arrange: () => void bridge.arrangeBoxes(),
+        browser: () => void bridge.openBox(browserTile(workspace), { focus: true }),
         minimizeAll: () => void bridge.minimizeAll(),
         cycle: () => void bridge.cycleBoxes(),
         view: (m, view) => void bridge.askView(m.id, view),
@@ -1430,6 +1435,13 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   async function send(via: Route = r, spoken = false, steer = false, background = false) {
     if (!spoken && via === typed && text.startsWith('/') && !busy) {
       if (await runCommand(text)) return
+    }
+    if (aimed && via === typed && !spoken) {
+      const body = text.trim()
+      if (!body) return
+      setText('')
+      void bridge.browserSend(aimed.ws, aimedMessage(aimed, body))
+      return
     }
     if (via.mode) {
       setText('')
@@ -1709,19 +1721,23 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const one = r.targets.length === 1 && r.targets[0]!.kind === 'mate' ? open.find((c) => c.id === (r.targets[0] as { id: string }).id) : undefined
   const first = r.targets[0]
   const wsOnly = r.targets.length === 1 && first?.kind === 'workspace' ? first : null
-  const placeholder = call && !r.targets.length
-    ? t('Type to everyone in the call…')
-    : one
-    ? one.status === 'running'
-      ? t('Message {name}…  {key} steers', { key: keyLabel('Alt+Enter'), name: label(one) })
-      : t('Message {name}…', { name: label(one) })
-      : r.targets.some((x) => x.kind === 'all')
-        ? t('Message every mate…')
-        : wsOnly
-          ? t('Message every mate in workspace {n}…', { n: wsOnly.n })
-          : routes && !r.targets.length
-            ? t('Ask this project…  @ picks a mate, / for commands')
-            : t('Ask a new mate…  @ picks one, / for commands')
+  const placeholder = aimed
+    ? 'thread' in aimed
+      ? t('Reply on comment {n}…', { n: aimed.thread.n })
+      : t('Comment on {what}…', { what: aimed.pick.selector })
+    : call && !r.targets.length
+      ? t('Type to everyone in the call…')
+      : one
+        ? one.status === 'running'
+          ? t('Message {name}…  {key} steers', { key: keyLabel('Alt+Enter'), name: label(one) })
+          : t('Message {name}…', { name: label(one) })
+        : r.targets.some((x) => x.kind === 'all')
+          ? t('Message every mate…')
+          : wsOnly
+            ? t('Message every mate in workspace {n}…', { n: wsOnly.n })
+            : routes && !r.targets.length
+              ? t('Ask this project…  @ picks a mate, / for commands')
+              : t('Ask a new mate…  @ picks one, / for commands')
   // In a call the seats and the transcript show your voice, so the field stays free to type.
   const listening = live && !text && !call
   /** The pill's top tray: attachments, notes and context going with the message. */
@@ -2109,36 +2125,60 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       {/* The quiet rail under the pill: who it goes to, the plan's usage, the model. */}
       <div className="bar-rail">
         <div className="rail-left">
-          <div className="chips">
-            {chips.map((c, i) =>
-              c.kind === 'call' ? (
-                call ? (
-                  <button
-                    key="call"
-                    type="button"
-                    className="chip call-mode mono"
-                    aria-label={t('Switch between call and unhinged')}
-                    title={t('Switch between call and unhinged')}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => void bridge.showCall(call === 'unhinged' ? 'call' : 'unhinged')}
-                  >
-                    @{call}
-                  </button>
-                ) : (
-                  <span key="call" className="chip new">{t('call')}</span>
-                )
-              ) : c.kind === 'auto' ? (
-                <span key="auto" className="chip new" title={t('No mate named: ttyld picks one in this project. {key} New mate starts one.', { key: keyLabel('Mod+K') })}>
-                  {t('auto')}
+          {aimed ? (
+            <div className="chips">
+              <span className="chip browser-chip">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" />
+                </svg>
+                {t('browser')}
+              </span>
+              {'thread' in aimed ? (
+                <span className="chip browser-chip">
+                  <span className="browser-chip-pin" style={{ background: ((m) => (m ? tintVar(m.slot) : '#ececee'))(open.find((c) => c.id === aimed.thread.by)) }}>
+                    {aimed.thread.n}
+                  </span>
+                  <span className="mono">{aimed.thread.selector}</span>
                 </span>
-              ) : c.kind === 'new' && !c.name ? (
-                <span key="new" className="chip new">{t('new')}</span>
               ) : (
-                <Chip key={i} t={c} open={open} followUp={followUp} />
-              ),
-            )}
-            {archivedSticky && <span className="chip closed">{t('archived')}</span>}
-          </div>
+                <span className="chip browser-chip">
+                  <span className="mono">{aimed.pick.selector}</span>
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="chips">
+              {chips.map((c, i) =>
+                c.kind === 'call' ? (
+                  call ? (
+                    <button
+                      key="call"
+                      type="button"
+                      className="chip call-mode mono"
+                      aria-label={t('Switch between call and unhinged')}
+                      title={t('Switch between call and unhinged')}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => void bridge.showCall(call === 'unhinged' ? 'call' : 'unhinged')}
+                    >
+                      @{call}
+                    </button>
+                  ) : (
+                    <span key="call" className="chip new">{t('call')}</span>
+                  )
+                ) : c.kind === 'auto' ? (
+                  <span key="auto" className="chip new" title={t('No mate named: ttyld picks one in this project. {key} New mate starts one.', { key: keyLabel('Mod+K') })}>
+                    {t('auto')}
+                  </span>
+                ) : c.kind === 'new' && !c.name ? (
+                  <span key="new" className="chip new">{t('new')}</span>
+                ) : (
+                  <Chip key={i} t={c} open={open} followUp={followUp} />
+                ),
+              )}
+              {archivedSticky && <span className="chip closed">{t('archived')}</span>}
+            </div>
+          )}
           {needsYou > 0 && !inbox && (
             <button className="ib-count mono" title={t('What needs you ({key})', { key: keyLabel('Mod+0') })} onMouseDown={(e) => (e.preventDefault(), openInbox())}>
               {tn(needsYou, '{n} needs you', '{n} need you')} <kbd>{keyLabel('Mod+0')}</kbd>
@@ -2164,28 +2204,34 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           </div>
         ) : (
         <div className="rail-right">
-          <UsageMeter usage={usage} atReset={atReset} onToggle={() => setAtReset((v) => !v)} />
-          <ModelPick
-            agents={agents}
-            current={(() => {
-              const ids = addressed()
-              if (!ids.length) return newModel === null ? defaultModel(defaults) : newModel || null
-              return open.find((c) => c.id === ids[0])?.model ?? null
-            })()}
-            forNew={!addressed().length}
-            mate={(() => {
-              const ids = addressed()
-              return ids.length === 1 ? (open.find((c) => c.id === ids[0]) ?? null) : null
-            })()}
-            onSettings={(patch) => {
-              const ids = addressed()
-              for (const id of ids)
-                void bridge.api('PATCH', `/v1/mates/${id}`, patch).catch((e) => setError(String((e as Error).message ?? e)))
-            }}
-            onOpenChange={setModelMenu}
-            returnFocus={() => input.current?.focus()}
-            onPick={(m) => void chooseModel(m).catch((e) => setError(String((e as Error).message ?? e)))}
-          />
+          {aimed ? (
+            <span className="browser-chip-note">{t('Everyone on this panel sees it')}</span>
+          ) : (
+            <>
+              <UsageMeter usage={usage} atReset={atReset} onToggle={() => setAtReset((v) => !v)} />
+              <ModelPick
+                agents={agents}
+                current={(() => {
+                  const ids = addressed()
+                  if (!ids.length) return newModel === null ? defaultModel(defaults) : newModel || null
+                  return open.find((c) => c.id === ids[0])?.model ?? null
+                })()}
+                forNew={!addressed().length}
+                mate={(() => {
+                  const ids = addressed()
+                  return ids.length === 1 ? (open.find((c) => c.id === ids[0]) ?? null) : null
+                })()}
+                onSettings={(patch) => {
+                  const ids = addressed()
+                  for (const id of ids)
+                    void bridge.api('PATCH', `/v1/mates/${id}`, patch).catch((e) => setError(String((e as Error).message ?? e)))
+                }}
+                onOpenChange={setModelMenu}
+                returnFocus={() => input.current?.focus()}
+                onPick={(m) => void chooseModel(m).catch((e) => setError(String((e as Error).message ?? e)))}
+              />
+            </>
+          )}
         </div>
         )}
       </div>
@@ -2193,123 +2239,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       {modelNote && <div className="voice-note dim">{modelNote}</div>}
       {!state.connected && <div className="dim" style={{ fontSize: 12, paddingTop: 4 }}>{t("Can't reach ttyld. Is it running?")}</div>}
     </div>
-  )
-}
-
-/** A model's row id in the picker: Claude on the profile's model is `null` to ttyld.
- * Printable on purpose: `CSS.escape` turns U+0000 into U+FFFD, so a NUL id never
- * matches the picker's `[data-id]` lookup and the close animation can't fold back. */
-const DEFAULT_ROW = '__ttyl_default__'
-
-/** The model the addressed mate runs on, and Rare UI's model picker to switch
- * it. With one mate addressed, its effort and permissions sit in the picker's
- * footer: setting them leaves the picker open; picking a model closes it. */
-export function ModelPick({
-  agents,
-  current,
-  mate,
-  forNew,
-  onOpenChange,
-  onPick,
-  onSettings,
-  returnFocus,
-}: {
-  /** What ttyld lists: every agent, whether this Mac has it, and its models. */
-  agents: AgentView[]
-  current: string | null
-  /** The addressed mate, when exactly one is: its effort and mode show too. */
-  mate: MateView | null
-  forNew: boolean
-  onOpenChange(open: boolean): void
-  onPick(model: string | null): void
-  onSettings(patch: { effort?: string; permission_mode?: PermissionMode }): void
-  returnFocus(): void
-}) {
-  const effort = mate?.effort ?? null
-  const mode = mate?.permission_mode ?? 'ask'
-  const on = agentOf(current).id
-  const effortReaches = agentView(on)?.effort ?? on === 'claude'
-  const shown = [...offeredAgents(agents), ...agents.filter((a) => a.id === on && !a.installed)]
-  const missing = agents.filter((a) => !shown.includes(a))
-  const models: PickerModel[] = shown.flatMap((a) => {
-    const rows: PickerModel[] = a.models.map((m) => ({
-      id: m.id ?? DEFAULT_ROW,
-      name: say(m.label),
-      provider: a.label,
-      icon: <AgentIcon agent={a.id} size={15} />,
-      description: say(m.hint) || say(m.label),
-      speed: m.speed,
-      intelligence: m.intelligence,
-      keywords: `${a.maker} ${m.id ?? ''}`,
-    }))
-    // A model set with /model that the agent doesn't list still shows, checked.
-    if (a.id === on && current && !a.models.some((m) => m.id === current))
-      rows.push({ id: current, name: modelLabel(current), provider: a.label, icon: <AgentIcon agent={a.id} size={15} />, description: t('set with /model') })
-    return rows
-  })
-  const footer = (
-    <>
-      {mate && effortReaches && (
-        <div className="picker-row">
-          <span className="picker-label">{t('Effort')}</span>
-          <div className="picker-seg" role="radiogroup" aria-label={t('Effort')}>
-            {EFFORTS.map((e) => (
-              <button
-                key={e.label}
-                type="button"
-                role="radio"
-                aria-checked={e.id === effort}
-                className={e.id === effort ? 'on' : ''}
-                title={e.hint || e.label}
-                onClick={() => onSettings({ effort: e.id ?? '' })}
-              >
-                {e.id === 'xhigh' ? 'XHigh' : e.id === 'medium' ? t('Med') : e.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-      {mate && (
-        <div className="picker-row">
-          <span className="picker-label">{t('Permissions')}</span>
-          <div className="picker-seg" role="radiogroup" aria-label={t('Permissions')}>
-            {MODES.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                role="radio"
-                aria-checked={m.id === mode}
-                className={m.id === mode ? 'on' : ''}
-                title={m.hint}
-                onClick={() => onSettings({ permission_mode: m.id })}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-      {missing.length > 0 && (
-        <div className="picker-missing">
-          {t('Not on this Mac: {names}. Install one and sign in to it, and it shows here.', { names: missing.map((a) => a.label).join(', ') })}
-        </div>
-      )}
-    </>
-  )
-  return (
-    <ModelPicker
-      className="model-pick"
-      models={models}
-      value={current ?? DEFAULT_ROW}
-      label={modelLabel(current)}
-      detail={mate ? settingsDetail(effortReaches ? effort : null, mode) : undefined}
-      title={forNew ? t('Model for the next new mate (/model)') : t('Model for this mate (/model). An idle mate restarts on it.')}
-      width={372}
-      footer={footer}
-      onOpenChange={onOpenChange}
-      returnFocus={returnFocus}
-      onChange={(id) => onPick(id === DEFAULT_ROW ? null : id)}
-    />
   )
 }
 
@@ -2331,12 +2260,6 @@ function PlusIcon({ kind }: { kind: 'files' | 'folder' | 'commands' | 'plugins' 
       )}
     </svg>
   )
-}
-
-/** The model button's quieter words: the mate's effort and, past "Ask first", its mode (`High  Auto`). */
-function settingsDetail(effort: string | null, mode: PermissionMode): string | undefined {
-  const words = [EFFORTS.find((e) => e.id === effort && e.id !== null)?.label, mode !== 'ask' ? MODES.find((m) => m.id === mode)?.label : undefined]
-  return words.filter(Boolean).join('  ') || undefined
 }
 
 /** Notes on replies and mates dragged in as context, sent with the next message. */

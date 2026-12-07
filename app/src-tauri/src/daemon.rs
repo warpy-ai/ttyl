@@ -621,6 +621,8 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         StreamEvent::Subagent { .. } | StreamEvent::Turn { .. } => {}
         // A queued message taken back: the boxes drop it themselves.
         StreamEvent::MessageDeleted { .. } => {}
+        // A rating changed on a reply already shown: the boxes patch it.
+        StreamEvent::MessageRated { .. } => {}
         StreamEvent::Merge { merge } => {
             let fresh = merge.state == MergeState::Open
                 && daemon.merges_seen.lock().unwrap().insert(merge.id.clone());

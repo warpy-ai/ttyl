@@ -45,6 +45,8 @@ export interface PaletteHooks {
   /** The Inbox column on the window's left, open or closed. */
   inboxColumn(): void
   arrange(): void
+  /** The current workspace's shared browser panel. */
+  browser(): void
   minimizeAll(): void
   cycle(): void
   /** The mate's box with this view in its panel. */
@@ -229,6 +231,7 @@ export function paletteActions(
   out.push({ id: 'ws-settings', group: 'Workspaces', label: t('Workspace {n} settings', { n: o.active }), run: () => h.workspaceSettings(o.active) })
   for (const n of o.workspaces)
     out.push({ id: `ws-memory:${n}`, group: 'Workspaces', label: t('Open {project} memory', { project: projectName(n, o.names) }), hint: t('what every mate there knows, in Finder'), run: () => h.openMemory({ workspace: n }) })
+  out.push({ id: 'browser', group: 'Windows', label: t('Browser'), hint: t('the page the mates test, shared with you'), run: h.browser })
   out.push({ id: 'arrange', group: 'Windows', label: t('Arrange boxes'), keys: hint('arrange'), run: h.arrange })
   out.push({ id: 'minimize-all', group: 'Windows', label: t('Minimize all boxes'), hint: t('press again to bring them back'), keys: hint('minimize-all'), run: h.minimizeAll })
   out.push({ id: 'cycle', group: 'Windows', label: t('Next box'), keys: hint('cycle'), run: h.cycle })

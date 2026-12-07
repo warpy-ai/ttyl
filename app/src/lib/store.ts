@@ -5,7 +5,7 @@ import type { SubagentDetail, ApprovalView, ArtifactComment, ArtifactView, MateV
 import { loadAgents } from './agents.ts'
 import { mergeArtifact } from './artifacts.ts'
 import { mergeComment } from './docEdit.ts'
-import { mergeMessage } from './sessions.ts'
+import { mergeMessage, rateIn } from './sessions.ts'
 import { rosters } from './roster.ts'
 import { t } from './i18n/index.ts'
 
@@ -160,6 +160,8 @@ export function useMessages(bridge: Shell, mateId: string): MessageView[] {
       } else if (ev.type === 'message_deleted' && ev.mate_id === mateId) {
         // A queued message you took back before the mate started on it.
         setMessages((ms) => ms.filter((m) => m.id !== ev.id))
+      } else if (ev.type === 'message_rated' && ev.mate_id === mateId) {
+        setMessages((ms) => rateIn(ms, ev.id, ev.rating))
       }
     })
     return () => {

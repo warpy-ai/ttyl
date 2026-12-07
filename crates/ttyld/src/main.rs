@@ -340,13 +340,37 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("channel hub at {hub_url}");
     tracing::info!("app API at {}", socket.display());
 
+    let stopping = Arc::clone(&core);
     tokio::select! {
         r = ttyld::serve_listener(core, listener) => r?,
-        _ = tokio::signal::ctrl_c() => {
+        _ = stop_signal() => {
+            stopping.browsers().stop_all().await;
             let _ = std::fs::remove_file(&socket);
+            // Now, rather than after the runtime waits on blocking tasks.
+            std::process::exit(0);
         }
     }
     Ok(())
+}
+
+/// Ctrl-C, or the SIGTERM that launchd, an update or a quitting app sends.
+/// Without this a SIGTERM ends ttyld at once and its browsers keep running.
+async fn stop_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        match signal(SignalKind::terminate()) {
+            Ok(mut term) => tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term.recv() => {}
+            },
+            Err(_) => {
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 #[cfg(test)]

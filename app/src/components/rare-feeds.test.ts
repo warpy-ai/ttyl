@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { toContributions } from './TeamActivity.tsx'
-import { searchLabel, toSources } from './Search.tsx'
+import { searchLabel, siteLetter, toSources } from './Search.tsx'
 
 test('activity fills every day from a Sunday to today', () => {
   const today = new Date(2026, 10, 25) // a Wednesday
@@ -21,15 +21,17 @@ test('search sources keep http(s) links only', () => {
       { title: '', url: 'http://b.dev/' },
     ],
   })
-  expect(s.map((x) => [x.title, x.url])).toEqual([
-    ['A', 'https://a.dev/'],
-    ['http://b.dev/', 'http://b.dev/'],
+  expect(s.map((x) => [x.title, x.url, x.site])).toEqual([
+    ['A', 'https://a.dev/', 'a.dev'],
+    ['http://b.dev/', 'http://b.dev/', 'b.dev'],
   ])
 })
 
-test('a finished search with no sources names its query instead of a count of none', () => {
-  expect(searchLabel({ query: 'bun 1.3', status: 'done', sources: [] }, 0)).toBe('Searched “bun 1.3”')
-  // With sources, or while it runs, the block's own label stands.
-  expect(searchLabel({ query: 'bun 1.3', status: 'done', sources: [] }, 2)).toBeUndefined()
-  expect(searchLabel({ query: 'bun 1.3', status: 'searching', sources: [] }, 0)).toBeUndefined()
+test('the header names the query, running or done', () => {
+  expect(searchLabel({ query: 'bun 1.3', status: 'done', sources: [] })).toBe('Searched “bun 1.3”')
+  expect(searchLabel({ query: 'bun 1.3', status: 'searching', sources: [] })).toBe('Searching “bun 1.3”')
+})
+
+test("a source's tile shows its site's own name", () => {
+  expect(['tauri.app', 'github.com', 'developer.apple.com', 'localhost'].map(siteLetter)).toEqual(['T', 'G', 'A', 'L'])
 })

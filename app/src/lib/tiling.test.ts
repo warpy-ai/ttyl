@@ -20,6 +20,15 @@ for (const [style, { gap: GAP }] of Object.entries(SPACING)) describe(`tiling, $
     expect(tiling(['a']).rects(AREA)).toEqual([['a', AREA]])
   })
 
+  test('the browser panel takes the first column alone, the boxes share the rest', () => {
+    const t = tiling(['a', 'browser:1', 'b'])
+    const r = new Map(t.rects(AREA))
+    expect(r.get('browser:1')).toMatchObject({ x: AREA.x, y: AREA.y, h: AREA.h })
+    expect(r.get('a')!.x).toBe(r.get('b')!.x)
+    expect(r.get('browser:1')!.w).toBeGreaterThan(r.get('a')!.w * 2.5)
+    expect(tiling(['browser:1']).rects(AREA)).toEqual([['browser:1', AREA]])
+  })
+
   /** Rows × columns, read from where the boxes land. */
   function shape(t: Tiling): [number, number] {
     const xs = t.rects(AREA).map(([, r]) => r.x)

@@ -151,6 +151,7 @@ impl Core {
         };
         let view = self.create_with(create, Some(spec))?;
         let mut inner = self.lock();
+        self.step_to_helper(&mut inner, parent_id, &view.id);
         let from = inner
             .live
             .get(parent_id)

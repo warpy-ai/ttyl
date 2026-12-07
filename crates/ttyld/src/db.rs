@@ -575,6 +575,8 @@ const MIGRATIONS: &[&str] = &[
     // The tone of the call an owner message was sent in (core/call.rs,
     // `tone_note`): its agent reads the tone's note ahead of the text.
     "ALTER TABLE messages ADD COLUMN tone TEXT",
+    // How the owner rated a mate's reply: `up`, `down`, or NULL.
+    "ALTER TABLE messages ADD COLUMN rating TEXT",
     // A routine's name in Settings → Routines; NULL shows its prompt's
     // first line.
     "ALTER TABLE routines ADD COLUMN title TEXT",

@@ -2,6 +2,7 @@
 // previewed without a Mac: `bun run dev`, then open the printed URL.
 
 import { createDemoTerms } from './demo-terms.ts'
+import { createDemoBrowser } from './demo-browser.ts'
 import { createDemoImport } from './demo-import.ts'
 import { createDemoCall } from './demo-call.ts'
 import type { Shell } from './bridge.ts'
@@ -183,6 +184,15 @@ const TAURI_SOURCES = [
   { title: 'Tauri 2.12: tray template images on macOS', url: 'https://news.ycombinator.com/item?id=43100000' },
 ]
 
+const VIBRANCY_SOURCES = [
+  { title: 'Window customization: transparent and vibrant windows', url: 'https://tauri.app/learn/window-customization/' },
+  { title: 'window-vibrancy: apply NSVisualEffectView to a window', url: 'https://github.com/tauri-apps/window-vibrancy' },
+  { title: 'NSVisualEffectView materials and blending modes', url: 'https://developer.apple.com/documentation/appkit/nsvisualeffectview' },
+  { title: 'Transparent titlebar with vibrancy, a walkthrough', url: 'https://dev.to/tauri/vibrancy' },
+  { title: 'Vibrancy and accessibility: reduce transparency', url: 'https://support.apple.com/guide/mac-help/reduce-transparency' },
+  { title: 'Is window vibrancy expensive on battery?', url: 'https://stackoverflow.com/questions/vibrancy-battery' },
+]
+
 const SEARCH_SOURCES = [
   { title: 'Release notes: what changed this month', url: 'https://github.blog/changelog/' },
   { title: 'MDN Web Docs', url: 'https://developer.mozilla.org/en-US/docs/Web' },
@@ -200,6 +210,7 @@ export function createDemoBridge(): Shell {
   let shown = new Set<string>()
   const mates = new Map<string, MateView>()
   const demoTerms = createDemoTerms((ev) => events.emit(ev))
+  const demoBrowser = createDemoBrowser(() => [...mates.values()].filter((m) => m.name === 'eng' || m.name === 'review'))
   const messages = new Map<string, MessageView[]>()
   /**
    * Each mate's sessions, newest first (docs/PROJECTS.md, "Session"): /clear
@@ -644,6 +655,10 @@ export function createDemoBridge(): Shell {
   messages.get('c_demo2')!.push(
     msg('c_demo2', 'mate', 'Opened #76 for the settle-on-merge work. While testing I saw the tray bug from #12 again; it looks unrelated.\n\n- **#76, #80:** ready, CI passes.\n- **#81–#84:** stacked on #80; hold on #83/#84.\n- **Issues:** #12 waits on you; `gh issue view 15` shows #15 is a duplicate.', 420_000),
     suite,
+    // Codex searched before it touched the window code.
+    msg('c_demo2', 'system', 'Searched the web for tauri window vibrancy macOS', 280_000, {
+      search: { query: 'tauri window vibrancy macOS', status: 'done', sources: VIBRANCY_SOURCES },
+    }),
   )
   // Turns, live (docs/DESIGN.md, "Live turns"): the research mate's last
   // answer unfolds from "Worked for", and the code mate streams as it works.
@@ -740,7 +755,34 @@ export function createDemoBridge(): Shell {
     input_preview: 'git push origin feat/receipts',
     created_at: now() - 140_000,
   })
-  messages.get('c_demo4')!.push(msg('c_demo4', 'user', 'summarise the 40 PDFs in ~/Downloads/papers', 1_400_000))
+  const papers = msg('c_demo4', 'user', 'summarise the 40 PDFs in ~/Downloads/papers', 1_400_000)
+  messages.get('c_demo4')!.push(papers)
+  // Its plan has sub-steps, and hands the check to the research mate.
+  turns.set('c_demo4', [
+    {
+      turn: papers.id,
+      started_at: now() - 1_395_000,
+      entries: [
+        { kind: 'tool', text: 'Bash ls ~/Downloads/papers', at: now() - 1_390_000 },
+        { kind: 'tool', text: 'Read ~/Downloads/papers/01-attention.pdf', at: now() - 1_200_000 },
+      ],
+      plan: [
+        { text: 'List the papers', state: 'done', since: now() - 1_380_000 },
+        {
+          text: 'Summarise each paper',
+          state: 'running',
+          since: now() - 1_380_000,
+          steps: [
+            { text: 'Papers 1 to 20', state: 'done' },
+            { text: 'Papers 21 to 40', state: 'running' },
+            { text: 'Merge the notes into one file', state: 'todo' },
+          ],
+        },
+        { text: 'Check the summaries against the abstracts', state: 'todo', mate: 'c_demo1' },
+        { text: 'Write the digest', state: 'todo' },
+      ],
+    },
+  ])
   const deploy = msg('c_demo5', 'user', 'deploy the staging build', 3_000_000)
   messages.get('c_demo5')!.push(deploy, msg('c_demo5', 'system', 'The session ended unexpectedly.', 2_900_000))
   // The session died mid-upload: its plan shows the step that failed.
@@ -749,7 +791,10 @@ export function createDemoBridge(): Shell {
       turn: deploy.id,
       started_at: now() - 2_995_000,
       ended_at: now() - 2_900_000,
-      entries: [{ kind: 'tool', text: 'Bash bun run build:staging', at: now() - 2_990_000 }],
+      entries: [
+        { kind: 'tool', text: 'Bash bun run build:staging', at: now() - 2_990_000 },
+        { kind: 'error', text: 'upload: 403 Forbidden from the staging bucket', at: now() - 2_905_000 },
+      ],
       plan: [
         { text: 'Build the staging bundle', state: 'done', since: now() - 2_950_000 },
         { text: 'Upload it to the staging bucket', state: 'running', since: now() - 2_950_000 },
@@ -1105,6 +1150,67 @@ export function createDemoBridge(): Shell {
     }
   }
 
+  /** A question's turn, live: it searches, works through its plan, and streams its answer. */
+  function playTurn(c: MateView, asked: MessageView, query: string) {
+    const t0 = now()
+    const live: TurnView = {
+      turn: asked.id,
+      started_at: t0,
+      entries: [],
+      plan: [
+        { text: 'Search the web', state: 'running', since: t0 },
+        { text: 'Read the best sources', state: 'todo', since: t0 },
+        { text: 'Write the answer', state: 'todo', since: t0 },
+      ],
+    }
+    turns.set(c.id, [...(turns.get(c.id) ?? []), live].slice(-9))
+    const emit = (extra: Partial<Extract<StreamEvent, { type: 'turn' }>> = {}) =>
+      events.emit({ type: 'turn', mate_id: c.id, turn: live.turn, started_at: live.started_at, plan: live.plan, ...extra })
+    const step = (done: number) => {
+      const at = now()
+      live.plan = live.plan!.map((p, i) => (i < done ? (p.state === 'done' ? p : { ...p, state: 'done', since: at }) : i === done ? { ...p, state: 'running', since: at } : p))
+    }
+    const sm = msg(c.id, 'system', `Searched the web for ${query}`, 0, { search: { query, status: 'searching', sources: [] } })
+    setTimeout(() => {
+      messages.get(c.id)!.push(sm)
+      events.emit({ type: 'message', message: sm })
+      setStatus(c, 'running', 'searching the web')
+      const e = { kind: 'tool' as const, text: `WebSearch ${query}`, at: now() }
+      live.entries.push(e)
+      emit({ entries: [e] })
+    }, 300)
+    setTimeout(() => {
+      sm.search = { query, status: 'done', sources: SEARCH_SOURCES }
+      events.emit({ type: 'message', message: { ...sm } })
+      step(1)
+      const e = { kind: 'tool' as const, text: `WebFetch ${SEARCH_SOURCES[0]!.url}`, at: now() }
+      live.entries.push(e)
+      setStatus(c, 'running', 'reading sources')
+      emit({ entries: [e] })
+    }, 2200)
+    const answer = `Here is the short version for ${query}: the official guide and the changelog agree, and the accepted answer on Stack Overflow covers the one edge case. Nothing to change on our side yet.`
+    const words = answer.split(' ')
+    setTimeout(() => {
+      step(2)
+      setStatus(c, 'running', 'writing')
+      emit()
+      let w = 0
+      const tick = setInterval(() => {
+        w += 1 + Math.floor(Math.random() * 2)
+        if (w < words.length) {
+          live.draft = { kind: 'text', text: words.slice(0, w).join(' ') }
+          return emit({ draft: live.draft })
+        }
+        clearInterval(tick)
+        step(3)
+        live.ended_at = now()
+        live.draft = null
+        emit({ ended_at: live.ended_at, draft: null })
+        reply(c, answer, { reply_to: asked.id })
+      }, 140)
+    }, 3600)
+  }
+
   function publish(mateId: string, name: string, title: string, kind: ArtifactKind, body: string, ago = 0, author?: ArtifactAuthor) {
     let a = [...artifacts.values()].find((x) => x.view.mate_id === mateId && x.view.name === name)
     if (!a) {
@@ -1270,21 +1376,13 @@ export function createDemoBridge(): Shell {
       const blocked = () => [...approvals.values()].some((a) => a.mate_id === cid)
       if (!blocked()) setStatus(c, 'running', null)
       const delay = 900 + i * 700 + Math.random() * 600 + (!group && /\?\s*$/.test(req.text) ? 2000 : 0)
-      // A question to a lone mate gets a web search first, like a real one would.
-      const searches = !group && /\?\s*$/.test(req.text)
-      if (searches) {
-        const query = req.text.replace(/\?\s*$/, '').toLowerCase().slice(0, 60)
-        const sm = msg(cid, 'system', `Searched the web for ${query}`, 0, { search: { query, status: 'searching', sources: [] } })
-        setTimeout(() => {
-          messages.get(cid)!.push(sm)
-          events.emit({ type: 'message', message: sm })
-          setStatus(c, 'running', 'searching the web')
-        }, 300)
-        setTimeout(() => {
-          sm.search = { query, status: 'done', sources: SEARCH_SOURCES }
-          events.emit({ type: 'message', message: { ...sm } })
-        }, 2200)
-      } else setTimeout(() => !blocked() && setStatus(c, 'running', 'reading 4 files'), 400)
+      // A question to a lone mate plays a whole turn, like a real one would:
+      // a web search, a plan that moves on, then the answer streaming in.
+      if (!group && /\?\s*$/.test(req.text) && !blocked()) {
+        playTurn(c, m, req.text.replace(/\?\s*$/, '').toLowerCase().slice(0, 60))
+        return { mate_id: cid, msg_id: m.id }
+      }
+      setTimeout(() => !blocked() && setStatus(c, 'running', 'reading 4 files'), 400)
       setTimeout(() => {
         if (blocked() || withdrawn.has(m.id)) return
         if (group && i % 3 === 2) {
@@ -2287,6 +2385,16 @@ export function createDemoBridge(): Shell {
       }
     }
     if (res === 'messages' && method === 'POST') return send(body as SendMessage) as T
+    if (res === 'messages' && sub === 'rating' && method === 'PUT') {
+      const m = [...messages.values()].flat().find((x) => x.id === rid)
+      if (!m) fail(`no message ${rid}`)
+      if (m!.role !== 'mate') fail("only a mate's reply takes a rating")
+      const rating = (body as { rating: MessageView['rating'] | null }).rating
+      if (rating) m!.rating = rating
+      else delete m!.rating
+      events.emit({ type: 'message_rated', id: m!.id, mate_id: m!.mate_id, rating: rating ?? null })
+      return { ...m! } as T
+    }
     if (res === 'uploads' && method === 'POST') {
       const { name, data_b64 } = body as { name: string; data_b64: string }
       const a: Attachment = {
@@ -2756,6 +2864,8 @@ export function createDemoBridge(): Shell {
     },
     termAttach: (tid, onData) => demoTerms.attach(tid, onData),
     termWrite: (tid, data) => demoTerms.write(tid, data),
+    browserAttach: (ws, onMsg) => demoBrowser.attach(ws, onMsg),
+    browserSend: (ws, msg) => demoBrowser.send(ws, msg),
     ...demoSetup(voice),
   }
 }

@@ -638,6 +638,10 @@ describe('compliance', () => {
       'mcp__ttyl__browser_evaluate',
       'mcp__ttyl__browser_wait_for',
       'mcp__ttyl__browser_close',
+      'mcp__ttyl__browser_comments',
+      'mcp__ttyl__browser_comment',
+      'mcp__ttyl__browser_draw',
+      'mcp__ttyl__browser_reply',
       'TodoWrite',
     ])
     expect(o.disallowedTools).toContain('AskUserQuestion')

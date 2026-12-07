@@ -79,7 +79,14 @@ fn new(core: &Core) -> MateView {
 #[tokio::test]
 async fn numbers_and_slots_go_past_nine() {
     let f = fixture();
-    let views: Vec<_> = (0..10).map(|_| new(&f.core)).collect();
+    // Nine run at most, and a mate still starting can't settle to make room
+    // for #10: let the first nine finish starting, as a slow machine may not.
+    let mut views: Vec<_> = (0..9).map(|_| new(&f.core)).collect();
+    for v in &views {
+        f.core
+            .wait_started(&v.id, std::time::Duration::from_secs(10));
+    }
+    views.push(new(&f.core));
     let numbers: Vec<u32> = views.iter().map(|v| v.number).collect();
     assert_eq!(numbers, (1..=10).collect::<Vec<_>>());
     let slots: HashSet<u32> = views.iter().map(|v| v.slot).collect();
@@ -618,11 +625,7 @@ async fn a_turn_keeps_the_plan_its_worker_last_sent() {
     let (conn, mut rx) = connect(&f.core, &a.id);
     while rx.try_recv().is_ok() {}
     let (_, mut stream) = f.core.subscribe();
-    let item = |text: &str, state| PlanItem {
-        text: text.into(),
-        state,
-        since: None,
-    };
+    let item = |text: &str, state| PlanItem::new(text, state);
     let unstamped = |plan: Vec<PlanItem>| {
         plan.into_iter()
             .map(|p| PlanItem { since: None, ..p })
@@ -666,6 +669,240 @@ async fn a_turn_keeps_the_plan_its_worker_last_sent() {
 }
 
 #[tokio::test]
+async fn rating_a_reply_notifies_no_one() {
+    use ttyl_api::api::Rating;
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let reply_frame = |req: u64, text: &str| ChannelFrame::Reply {
+        req,
+        text: text.into(),
+        msg_id: None,
+        options: vec![],
+        speak: None,
+    };
+    f.core.send(to(&[&a.id], "deploy it")).unwrap();
+    f.core
+        .channel_frame(&a.id, conn, reply_frame(1, "Deployed."));
+    let reply = f
+        .core
+        .messages(&a.id, None, 50)
+        .unwrap()
+        .into_iter()
+        .find(|m| m.role == Role::Mate)
+        .unwrap()
+        .id;
+    // The alerts watcher starts with the journal, as in ttyld.
+    f.core.journal();
+    let (_, mut stream) = f.core.subscribe();
+    let alerts = |stream: &mut tokio::sync::broadcast::Receiver<StreamEvent>| {
+        std::iter::from_fn(|| stream.try_recv().ok())
+            .filter_map(|ev| match ev {
+                StreamEvent::Alert { alert } => Some(alert),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+
+    // Rating, re-rating and clearing, as the app does when it moves the
+    // ratings an older build kept: no notification, nothing read aloud.
+    f.core.rate_message(&reply, Some(Rating::Up)).unwrap();
+    f.core.rate_message(&reply, Some(Rating::Down)).unwrap();
+    f.core.rate_message(&reply, None).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(alerts(&mut stream), vec![]);
+
+    // A new reply still notifies, so the watcher was listening.
+    f.core.send(to(&[&a.id], "and the docs")).unwrap();
+    f.core
+        .channel_frame(&a.id, conn, reply_frame(2, "Docs too."));
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    let got = alerts(&mut stream);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].kind, ttyl_api::api::AlertKind::Reply);
+    assert_eq!(got[0].body, "Docs too.");
+}
+
+#[tokio::test]
+async fn a_reply_keeps_its_rating_and_every_client_hears_it() {
+    use ttyl_api::api::Rating;
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "deploy it")).unwrap();
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::Reply {
+            req: 1,
+            text: "Deployed.".into(),
+            msg_id: None,
+            options: vec![],
+            speak: None,
+        },
+    );
+    let all = f.core.messages(&a.id, None, 50).unwrap();
+    let asked = all
+        .iter()
+        .find(|m| m.role == Role::User)
+        .unwrap()
+        .id
+        .clone();
+    let reply = all
+        .iter()
+        .find(|m| m.role == Role::Mate)
+        .unwrap()
+        .id
+        .clone();
+    let (_, mut stream) = f.core.subscribe();
+
+    let rated = f.core.rate_message(&reply, Some(Rating::Down)).unwrap();
+    assert_eq!(rated.rating, Some(Rating::Down));
+    let heard = std::iter::from_fn(|| stream.try_recv().ok()).find_map(|ev| match ev {
+        StreamEvent::MessageRated {
+            id,
+            mate_id,
+            rating,
+        } if id == reply && mate_id == a.id => Some(rating),
+        _ => None,
+    });
+    assert_eq!(heard, Some(Some(Rating::Down)));
+    let stored = |id: &str| {
+        f.core
+            .messages(&a.id, None, 50)
+            .unwrap()
+            .into_iter()
+            .find(|m| m.id == id)
+            .unwrap()
+            .rating
+    };
+    assert_eq!(stored(&reply), Some(Rating::Down));
+    f.core.rate_message(&reply, None).unwrap();
+    assert_eq!(stored(&reply), None);
+
+    assert!(matches!(
+        f.core.rate_message(&asked, Some(Rating::Up)),
+        Err(CoreError::BadRequest(_))
+    ));
+    assert!(matches!(
+        f.core.rate_message("m_gone", Some(Rating::Up)),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_step_a_mate_hands_a_helper_carries_the_helper_and_its_plan() {
+    use ttyl_api::api::{PlanItem, PlanState};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    while rx.try_recv().is_ok() {}
+    let frame = |req, plan| ChannelFrame::Activity {
+        req,
+        turn: "m_1".into(),
+        entries: vec![],
+        updates: vec![],
+        draft: None,
+        plan: Some(plan),
+        done: false,
+    };
+    // A worker's own `mate` and `steps` are not taken.
+    let claimed = PlanItem {
+        mate: Some("c_other".into()),
+        steps: vec![PlanItem::new("made up", PlanState::Todo)],
+        ..PlanItem::new("Fix the parser", PlanState::Running)
+    };
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        frame(
+            1,
+            vec![
+                PlanItem::new("Read the failing test", PlanState::Done),
+                claimed,
+                PlanItem::new("Run the suite", PlanState::Todo),
+            ],
+        ),
+    );
+    let plan = |id: &str| f.core.turns(id).unwrap().last().unwrap().plan.clone();
+    assert!(plan(&a.id)
+        .iter()
+        .all(|p| p.mate.is_none() && p.steps.is_empty()));
+
+    let h = f
+        .core
+        .start_helper(
+            &a.id,
+            ttyl_api::api::StartHelper {
+                task: "fix the parser".into(),
+                name: None,
+                model: None,
+                agent_type: None,
+            },
+        )
+        .unwrap();
+    let mates: Vec<_> = plan(&a.id).into_iter().map(|p| p.mate).collect();
+    assert_eq!(mates, vec![None, Some(h.id.clone()), None]);
+
+    let (_, mut stream) = f.core.subscribe();
+    let (hconn, mut hrx) = connect(&f.core, &h.id);
+    while hrx.try_recv().is_ok() {}
+    f.core.channel_frame(
+        &h.id,
+        hconn,
+        frame(
+            1,
+            vec![
+                PlanItem::new("Find the bad token", PlanState::Done),
+                PlanItem::new("Patch the lexer", PlanState::Running),
+            ],
+        ),
+    );
+    let sub = |plan: Vec<PlanItem>| -> Vec<(String, PlanState)> {
+        plan[1]
+            .steps
+            .iter()
+            .map(|s| (s.text.clone(), s.state))
+            .collect()
+    };
+    let want = vec![
+        ("Find the bad token".to_owned(), PlanState::Done),
+        ("Patch the lexer".to_owned(), PlanState::Running),
+    ];
+    assert_eq!(sub(plan(&a.id)), want);
+    let mut sent = None;
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::Turn {
+            mate_id,
+            plan: Some(p),
+            ..
+        } = ev
+        {
+            if mate_id == a.id {
+                sent = Some(p);
+            }
+        }
+    }
+    assert_eq!(sub(sent.expect("the parent's plan goes out")), want);
+
+    // The parent's next plan keeps both, by the step's text.
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        frame(
+            2,
+            vec![
+                PlanItem::new("Read the failing test", PlanState::Done),
+                PlanItem::new("Fix the parser", PlanState::Done),
+                PlanItem::new("Run the suite", PlanState::Running),
+            ],
+        ),
+    );
+    assert_eq!(plan(&a.id)[1].mate.as_deref(), Some(h.id.as_str()));
+    assert_eq!(sub(plan(&a.id)), want);
+}
+
+#[tokio::test]
 async fn a_plan_item_keeps_the_time_it_entered_its_state() {
     use ttyl_api::api::{PlanItem, PlanState};
     let f = fixture();
@@ -675,11 +912,7 @@ async fn a_plan_item_keeps_the_time_it_entered_its_state() {
     let send = |req, plan: &[(&str, PlanState)]| {
         let plan = plan
             .iter()
-            .map(|&(text, state)| PlanItem {
-                text: text.into(),
-                state,
-                since: None,
-            })
+            .map(|&(text, state)| PlanItem::new(text, state))
             .collect();
         f.core.channel_frame(
             &a.id,

@@ -165,7 +165,12 @@ export interface ArtifactChanges {
   diff: string
 }
 
+/** How the owner rated a mate's reply. */
+export type Rating = 'up' | 'down'
+
 export interface MessageView {
+  /** On a mate's reply: how you rated it, from any of your devices. */
+  rating?: Rating
   /** What you attached to it. */
   attachments?: Attachment[]
   id: string
@@ -634,6 +639,8 @@ export type StreamEvent =
   /** A comment on a doc was added, sent to the mate or resolved. */
   | { type: 'artifact_comment'; comment: ArtifactComment }
   | { type: 'message_deleted'; id: string; mate_id: string }
+  /** The owner rated a reply, or cleared its rating, from any device. Not a new reply: nothing notifies. */
+  | { type: 'message_rated'; id: string; mate_id: string; rating: Rating | null }
   | { type: 'approval'; approval: ApprovalView }
   | { type: 'approval_resolved'; id: string; mate_id: string; behavior: Behavior | null }
   | { type: 'passed'; mate_id: string; msg_id: string }
@@ -1208,6 +1215,10 @@ export interface PlanItem {
   state: 'todo' | 'running' | 'done'
   /** Unix milliseconds: when ttyld saw the item enter its state. */
   since?: number
+  /** One level of sub-steps. */
+  steps?: PlanItem[]
+  /** The id of the mate the step was handed to. */
+  mate?: string
 }
 
 /** `GET /v1/mates/:id/subagents`: a subagent and its transcript. */

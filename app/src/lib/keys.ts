@@ -328,6 +328,17 @@ export function pressOf(k: string): KeyPress {
   return { key, code: c.code ?? CODES[c.key!] ?? c.key!, metaKey: h.meta, ctrlKey: h.ctrl, altKey: c.alt, shiftKey: c.shift }
 }
 
+/** A key or click's modifiers as the shared browser's page gets them (CDP's bits: Alt 1, Ctrl 2, Meta 4, Shift 8). */
+export function pageModifiers(e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): number {
+  return (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0)
+}
+
+/** Whether a key on the browser panel goes to the page: all but the window's chords; mod with A, Z, X or C edits the page. */
+export function pageTakes(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'>): boolean {
+  if (!e.metaKey && !e.ctrlKey) return true
+  return modDown(e) && ['a', 'z', 'x', 'c'].includes(e.key.toLowerCase())
+}
+
 /** The mod key pressed on its own, as when it is held to show each mate's key. */
 export function modAlone(e: KeyPress): boolean {
   return e.key === (platform === 'mac' ? 'Meta' : 'Control') && !e.altKey && !e.shiftKey && !(e.metaKey && e.ctrlKey)

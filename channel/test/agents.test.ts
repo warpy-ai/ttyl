@@ -484,13 +484,16 @@ describe('acp', () => {
           up({ sessionUpdate: 'tool_call', toolCallId: 'x', title: 'Read file', kind: 'read' })
           const r = await out.ask('session/request_permission', { sessionId: 's1', toolCall: { toolCallId: 'x', title: 'Run tests', kind: 'execute', rawInput: { command: 'bun test' } }, options: [{ optionId: 'ok', kind: 'allow_once' }, { optionId: 'no', kind: 'reject_once' }] })
           up({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `All ` } })
+          await Bun.sleep(5)
           up({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `good (${r.outcome.optionId}).` } })
+          await Bun.sleep(5)
           out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
         })()
       }
     })
     const w = createTurnWorker({
       hub,
+      throttleMs: 1,
       backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('gemini')!, ask, live, cwd: '/w', instructions: 'be witty', home: home(), version: '0' }),
     })
     w.deliver('check it', meta('1'))
@@ -507,7 +510,10 @@ describe('acp', () => {
     expect(lines).toContain('tool: Read file')
     expect(lines.indexOf('text: Let me look.')).toBeLessThan(lines.indexOf('tool: Read file'))
     expect(lines.filter((l) => l.startsWith('text:'))).toEqual(['text: Let me look.'])
-    expect(lines.at(-1)).toBe('done')
+    // The answer streams as the same text draft as Claude's and Codex's, in pieces, then folds away.
+    const drafts = lines.slice(lines.indexOf('tool: Read file')).filter((l) => l.startsWith('draft: text'))
+    expect(drafts).toEqual(['draft: text All ', 'draft: text All good (ok).'])
+    expect(lines.slice(-2)).toEqual(['draft: -', 'done'])
     const prompt = a.seen.find((m) => m.method === 'session/prompt')
     expect(prompt.jsonrpc).toBe('2.0')
     expect(prompt.params.prompt[0].text).toBe('be witty\n\ncheck it')

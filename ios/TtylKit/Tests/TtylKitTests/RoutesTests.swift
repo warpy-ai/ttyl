@@ -27,6 +27,15 @@ final class RouteWireTests: XCTestCase {
         XCTAssertFalse(plain.withdrawn)
     }
 
+    func testDecodesAReplysRating() throws {
+        let rated = try decode(Message.self, #"{"id":"r1","mate_id":"m2","role":"mate","text":"done","created_at":7,"rating":"down"}"#)
+        XCTAssertEqual(rated.rating, .down)
+        let unknown = try decode(Message.self, #"{"id":"r2","mate_id":"m2","role":"mate","text":"done","created_at":8,"rating":"meh"}"#)
+        XCTAssertNil(unknown.rating)
+        let plain = try decode(Message.self, #"{"id":"r3","mate_id":"m2","role":"mate","text":"done","created_at":9}"#)
+        XCTAssertNil(plain.rating)
+    }
+
     func testOrdersAListMixingMessagesWithAndWithoutASeq() throws {
         // Comparing seqs where both have one and times otherwise isn't
         // transitive here (a < b < c < a); unsequenced messages go first.

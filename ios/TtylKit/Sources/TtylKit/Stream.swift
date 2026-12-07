@@ -67,6 +67,8 @@ public enum StreamEvent: Equatable, Sendable {
     case approvalResolved(id: String, mateId: String)
     case usage(Usage)
     case messageDeleted(id: String, mateId: String)
+    /// A reply was rated, or its rating cleared (`nil`), on any device.
+    case messageRated(id: String, mateId: String, rating: Rating?)
     case workspace(Workspace)
     case workspaceRemoved(n: Int)
     case alert(Alert)
@@ -94,7 +96,7 @@ public struct StreamFrame: Equatable, Sendable {
 extension StreamFrame: Decodable {
     enum Key: String, CodingKey {
         case type, seq, mates, approvals, mate, id, mateId, message, approval
-        case usage, workspace, n, alert, artifact, comment, route, session, appearance
+        case usage, workspace, n, alert, artifact, comment, route, session, appearance, rating
     }
 
     public init(from decoder: Decoder) throws {
@@ -130,6 +132,11 @@ extension StreamFrame: Decodable {
             event = .messageDeleted(
                 id: try c.decode(String.self, forKey: .id),
                 mateId: try c.decodeIfPresent(String.self, forKey: .mateId) ?? "")
+        case "message_rated":
+            event = .messageRated(
+                id: try c.decode(String.self, forKey: .id),
+                mateId: try c.decodeIfPresent(String.self, forKey: .mateId) ?? "",
+                rating: try? c.decodeIfPresent(Rating.self, forKey: .rating))
         case "workspace":
             event = .workspace(try c.decode(Workspace.self, forKey: .workspace))
         case "workspace_removed":
