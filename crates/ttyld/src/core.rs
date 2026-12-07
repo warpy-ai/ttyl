@@ -1587,6 +1587,9 @@ impl Core {
             let spec = self.prepare_launch(&inner, &rec)?;
             let now = now_ms();
             let l = inner.live.get_mut(id).unwrap();
+            // The worker's own word for its turn would come on the channel
+            // dropped here.
+            self.end_turn(l, id, now);
             let channel = l.channel.take();
             *l = Live::new(rec, now);
             l.starting = true;
