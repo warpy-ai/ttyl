@@ -2,7 +2,7 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { TurnView } from '../lib/types.ts'
+import type { SubagentEntry, TurnView } from '../lib/types.ts'
 
 // A live turn: the words the mate is writing right now are the reply, ending in a caret.
 
@@ -40,6 +40,8 @@ test("a finished turn's marks say where its time went", async () => {
   expect(timings(turn({ marks }))).toBe('Waited 2s · first output in 14s · answered in 6s · finished 6m 06s later')
   // A Codex or ACP worker replies once the turn ended: nothing comes after the reply.
   expect(timings(turn({ marks: { ...marks, replied_at: 397_000 } }))).toBe('Waited 2s · first output in 14s · answered in 6m 13s')
+  // A turn that ends within a second of its reply has nothing to add.
+  expect(timings(turn({ marks: { ...marks, replied_at: 395_600 } }))).toBe('Waited 2s · first output in 14s · answered in 6m 12s')
   // An older ttyld sends no marks.
   expect(timings(turn({}))).toBeNull()
 })
@@ -68,6 +70,34 @@ test('the tool in flight shows how long it has run, and a finished turn leads wi
   const done = turn(3_000, { ended_at: now, marks: { sent_at: now - 401_000, first_output_at: now - 396_000 } })
   await act(async () => root.render(<TurnSteps turn={done} />))
   expect(host.querySelector('.turn-timings')?.textContent).toBe('Waited 1s · first output in 4s')
+  await act(async () => root.unmount())
+  host.remove()
+})
+
+test('the timer only follows the step the beat names', async () => {
+  const { TurnSteps } = await import('./TurnSteps.tsx')
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  const now = Date.now()
+  const turn = (...entries: Partial<SubagentEntry>[]) =>
+    ({ turn: 't1', started_at: now - 400_000, entries: entries.map((e) => ({ kind: 'tool', at: now - 60_000, ...e })) }) as TurnView
+  const latest = () => host.querySelector('.turn-group-latest')?.textContent
+  const beat = { tool: 'Bash cargo test', since: now - 60_000, active: true }
+  const show = (t: TurnView, busy = beat) => act(async () => root.render(<TurnSteps turn={t} live busy={busy} />))
+
+  await show(turn({ text: 'Bash cargo test' }))
+  expect(latest()).toBe('cargo test · 1m 00s')
+  // An error came after it.
+  await show(turn({ text: 'Bash cargo test' }, { kind: 'error', text: 'permission denied' }))
+  expect(latest()).toBe('permission denied')
+  // A newer tool than the one the beat names.
+  await show(turn({ text: 'Bash cargo test' }, { text: 'Read src/main.rs' }))
+  expect(latest()).toBe('Read main.rs')
+  // The beat cuts its line to 200 characters; the step keeps all of it.
+  const long = `Bash ${'x'.repeat(300)}`
+  await show(turn({ text: long }), { ...beat, tool: `${long.slice(0, 199)}…` })
+  expect(latest()).toBe(`${'x'.repeat(300)} · 1m 00s`)
   await act(async () => root.unmount())
   host.remove()
 })
