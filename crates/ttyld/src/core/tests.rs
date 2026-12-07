@@ -5093,6 +5093,49 @@ async fn a_sleeping_mate_waits_for_room_to_wake() {
 }
 
 #[tokio::test]
+async fn a_mate_asleep_from_start_is_not_working() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = Config {
+        data_dir: dir.path().join("data"),
+        profiles_dir: dir.path().join("profiles"),
+        memory_dir: dir.path().join("memory"),
+        channel_command: vec!["bun".into(), "channel.ts".into()],
+    };
+    std::fs::create_dir_all(&cfg.data_dir).unwrap();
+    let db_path = cfg.data_dir.join("mate.db");
+    let open = |cfg: Config| {
+        Core::new(
+            cfg,
+            Arc::new(ManualEngine),
+            crate::db::open(&db_path).unwrap(),
+        )
+        .unwrap()
+    };
+    // One mate more than may run, none with anything to do.
+    {
+        let core = open(cfg.clone());
+        for _ in 0..=ttyl_api::MAX_RUNNING {
+            let v = new(&core);
+            core.wait_started(&v.id, std::time::Duration::from_secs(10));
+        }
+    }
+    // ttyld starts again: the mate past nine sleeps, and reads as idle
+    // from the first snapshot on, so nothing holds the machine awake.
+    let core = open(cfg);
+    let (snapshot, _rx) = core.subscribe();
+    let StreamEvent::Snapshot { mates, .. } = &snapshot else {
+        panic!("not a snapshot");
+    };
+    let asleep: Vec<_> = mates.iter().filter(|m| m.asleep).collect();
+    assert_eq!(asleep.len(), 1);
+    assert_eq!(
+        (asleep[0].status, asleep[0].status_note.as_deref()),
+        (Status::Waiting, None)
+    );
+    assert!(!crate::awake::Working::default().apply(&snapshot));
+}
+
+#[tokio::test]
 async fn a_mate_settled_for_a_day_sleeps_and_wakes_in_its_session() {
     use ttyl_api::api::SessionState;
     let f = fixture();
