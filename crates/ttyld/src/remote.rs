@@ -9,10 +9,13 @@
 //!    isn't a tagged server (`tailscale whois`).
 //! 3. It carries the bearer token a device got when it scanned the
 //!    pairing QR code (only `POST /v1/pair` goes without one).
-//! 4. The route is on the phone allowlist: reading mates and messages,
-//!    answering asks, sending and stopping, undoing or moving where a
-//!    message went, and which agents and models a new mate can start on.
-//!    Setup stays on the Mac.
+//! 4. The route is on its device kind's allowlist. A phone's: reading
+//!    mates and messages, answering asks, sending and stopping, undoing or
+//!    moving where a message went, and which agents and models a new mate
+//!    can start on. A host's (another ttyld, the hub, docs/HOSTS.md) is
+//!    wider: starting and closing mates, workspaces, terminals and
+//!    previews, and `/v1/host`. Setup, secrets, tokens and pairing stay on
+//!    the Mac for both.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
@@ -31,8 +34,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::{broadcast, watch, Notify};
 use ttyl_api::api::{
-    DeviceView, ErrorBody, PairRequest, PairResponse, PairingView, RemoteView, StreamEvent,
-    TailnetView,
+    DeviceKind, DeviceView, ErrorBody, PairRequest, PairResponse, PairingView, RemoteView,
+    StreamEvent, TailnetView,
 };
 
 use crate::util::now_ms;
@@ -290,12 +293,59 @@ pub fn allowed(method: &Method, path: &str) -> bool {
     )
 }
 
+/// The routes a paired host (the hub, docs/HOSTS.md) may call: a phone's,
+/// and what running mates here for the hub takes. Never setup (profiles,
+/// integrations, plugins, skills, routines, GitHub, workspace setup),
+/// secrets, integration tokens or pairing another device.
+pub fn allowed_host(method: &Method, path: &str) -> bool {
+    if allowed(method, path) {
+        return true;
+    }
+    let path = path.split('?').next().unwrap_or("");
+    let segs: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    let m = method.as_str();
+    matches!(
+        (m, segs.as_slice()),
+        ("GET", ["v1", "host"])
+            | ("GET", ["v1", "version"])
+            // Starting, closing and reopening mates.
+            | ("POST", ["v1", "mates"])
+            | ("GET", ["v1", "archived"])
+            | ("POST", ["v1", "mates", _, "archive" | "reopen" | "branch" | "helpers"])
+            | ("GET", ["v1", "mates", _, "set" | "memory" | "subagents" | "attach"])
+            | ("POST", ["v1", "mates", _, "queue", _, "steer"])
+            | ("POST", ["v1", "mates", _, "subagents", _, "stop" | "note"])
+            | ("GET", ["v1", "mates", _, "steps", _, "output"])
+            // Terminals.
+            | ("GET" | "POST", ["v1", "mates", _, "terms"])
+            | ("DELETE", ["v1", "terms", _])
+            | ("POST", ["v1", "terms", _, "input" | "resize"])
+            | ("GET", ["v1", "terms", _, "io"])
+            // Workspaces, read-only, and their browser.
+            | ("GET", ["v1", "workspaces", _])
+            | ("GET", ["v1", "workspaces", _, "routes" | "memory" | "team" | "browser"])
+            // Previews of attached images.
+            | ("POST", ["v1", "previews"])
+    )
+}
+
+/// Whether a device of `kind` may call `method path`.
+pub fn allowed_for(kind: DeviceKind, method: &Method, path: &str) -> bool {
+    match kind {
+        DeviceKind::Phone => allowed(method, path),
+        DeviceKind::Host => allowed_host(method, path),
+    }
+}
+
 // ---- state ----------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Device {
     id: String,
     name: String,
+    /// Devices paired before hosts existed are phones.
+    #[serde(default)]
+    kind: DeviceKind,
     login: String,
     /// SHA-256 of the token, hex. The token itself is never stored.
     token_sha256: String,
@@ -330,6 +380,9 @@ struct State_ {
     node: Option<SelfNode>,
     error: Option<String>,
     pairing: Option<Pairing>,
+    /// A code from `ttyl host pair`, apart from the phone's so neither
+    /// throws the other away.
+    host_pairing: Option<Pairing>,
     listening: Option<Listening>,
     whois: HashMap<IpAddr, (Instant, Result<Peer, String>)>,
     /// Flips to `true` when a device is removed, closing its sockets.
@@ -350,6 +403,7 @@ pub struct Remote {
 #[derive(Clone)]
 pub struct DeviceAuth {
     pub id: String,
+    pub kind: DeviceKind,
     pub revoked: watch::Receiver<bool>,
 }
 
@@ -419,6 +473,7 @@ impl Remote {
                 node: None,
                 error: None,
                 pairing: None,
+                host_pairing: None,
                 listening: None,
                 whois: HashMap::new(),
                 revoked: HashMap::new(),
@@ -473,26 +528,35 @@ impl Remote {
                 .map(|d| DeviceView {
                     id: d.id.clone(),
                     name: d.name.clone(),
+                    kind: d.kind,
                     login: d.login.clone(),
                     created_at: d.created_at,
                     last_seen_at: d.last_seen_at,
                 })
                 .collect(),
-            pairing: st
-                .pairing
-                .as_ref()
-                .filter(|p| p.expires_at > now)
-                .and_then(|p| {
-                    let node = st.node.as_ref()?;
-                    let url = self.pair_url(node, Self::port(st), &p.code);
-                    Some(PairingView {
-                        code: p.code.clone(),
-                        expires_at: p.expires_at,
-                        qr_svg: qr_svg(&url),
-                        url,
-                    })
-                }),
+            pairing: self.pairing_view(st, DeviceKind::Phone, now),
+            host_pairing: self.pairing_view(st, DeviceKind::Host, now),
         }
+    }
+
+    fn pairing_view(&self, st: &State_, kind: DeviceKind, now: i64) -> Option<PairingView> {
+        let p = slot(st, kind).as_ref().filter(|p| p.expires_at > now)?;
+        let node = st.node.as_ref()?;
+        let mut url = self.pair_url(node, Self::port(st), &p.code);
+        let qr_svg = match kind {
+            DeviceKind::Phone => qr_svg(&url),
+            // Typed into the hub, never scanned.
+            DeviceKind::Host => {
+                url.push_str("&kind=host");
+                String::new()
+            }
+        };
+        Some(PairingView {
+            code: p.code.clone(),
+            expires_at: p.expires_at,
+            qr_svg,
+            url,
+        })
     }
 
     fn pair_url(&self, node: &SelfNode, port: u16, code: &str) -> String {
@@ -529,6 +593,7 @@ impl Remote {
             st.saved.enabled = enabled;
             if !enabled {
                 st.pairing = None;
+                st.host_pairing = None;
             }
             self.save(&st);
             self.view_of(&st)
@@ -537,11 +602,16 @@ impl Remote {
         view
     }
 
-    /// Starts a pairing: a fresh code, good for five minutes.
-    pub fn start_pairing(&self) -> Result<RemoteView, String> {
+    /// Starts a pairing for a phone or a host: a fresh code, good for five
+    /// minutes.
+    pub fn start_pairing(&self, kind: DeviceKind) -> Result<RemoteView, String> {
         let mut st = self.lock();
         if !st.saved.enabled {
-            return Err("Turn on phone access first.".into());
+            return Err(match kind {
+                DeviceKind::Phone => "Turn on phone access first.",
+                DeviceKind::Host => "Turn on tailnet access first.",
+            }
+            .into());
         }
         if st.node.is_none() {
             return Err(st
@@ -549,7 +619,7 @@ impl Remote {
                 .clone()
                 .unwrap_or_else(|| "Tailscale isn't ready yet.".into()));
         }
-        st.pairing = Some(Pairing {
+        *slot_mut(&mut st, kind) = Some(Pairing {
             code: new_code(),
             expires_at: now_ms() + PAIRING_TTL_MS,
             tries: 0,
@@ -559,9 +629,9 @@ impl Remote {
         Ok(view)
     }
 
-    pub fn cancel_pairing(&self) -> RemoteView {
+    pub fn cancel_pairing(&self, kind: DeviceKind) -> RemoteView {
         let mut st = self.lock();
-        st.pairing = None;
+        *slot_mut(&mut st, kind) = None;
         self.publish(&st);
         self.view_of(&st)
     }
@@ -582,7 +652,8 @@ impl Remote {
         Ok(self.view_of(&st))
     }
 
-    /// A phone's `POST /v1/pair`.
+    /// A phone's or a hub's `POST /v1/pair`. The code says which kind of
+    /// device it pairs.
     pub fn pair(
         &self,
         req: &PairRequest,
@@ -590,38 +661,60 @@ impl Remote {
     ) -> Result<PairResponse, (StatusCode, String)> {
         let mut st = self.lock();
         let now = now_ms();
-        let Some(p) = st.pairing.as_mut().filter(|p| p.expires_at > now) else {
+        let open: Vec<DeviceKind> = [DeviceKind::Phone, DeviceKind::Host]
+            .into_iter()
+            .filter(|k| slot(&st, *k).as_ref().is_some_and(|p| p.expires_at > now))
+            .collect();
+        if open.is_empty() {
             return Err((
                 StatusCode::GONE,
-                "No pairing code is open. Show a new one in ttyl's Settings on your Mac.".into(),
+                match req.kind {
+                    Some(DeviceKind::Host) => {
+                        "No host pairing code is open. Run `ttyl host pair` on that machine."
+                    }
+                    _ => "No pairing code is open. Show a new one in ttyl's Settings on your Mac.",
+                }
+                .into(),
             ));
-        };
-        let code = req.code.trim().to_ascii_uppercase().replace(['-', ' '], "");
-        if code != p.code {
-            p.tries += 1;
-            if p.tries >= PAIRING_TRIES {
-                st.pairing = None;
-                self.publish(&st);
-            }
-            return Err((StatusCode::FORBIDDEN, "That code doesn't match.".into()));
         }
-        st.pairing = None;
+        let code = req.code.trim().to_ascii_uppercase().replace(['-', ' '], "");
+        let hit = open
+            .iter()
+            .copied()
+            .find(|k| slot(&st, *k).as_ref().is_some_and(|p| p.code == code))
+            // A code for the other kind counts as a wrong one.
+            .filter(|k| req.kind.is_none_or(|want| want == *k));
+        let Some(kind) = hit else {
+            for k in open {
+                let s = slot_mut(&mut st, k);
+                if let Some(p) = s.as_mut() {
+                    p.tries += 1;
+                    if p.tries >= PAIRING_TRIES {
+                        *s = None;
+                    }
+                }
+            }
+            self.publish(&st);
+            return Err((StatusCode::FORBIDDEN, "That code doesn't match.".into()));
+        };
+        *slot_mut(&mut st, kind) = None;
         let name: String = req.name.trim().chars().take(60).collect();
         let token = new_token();
         let device = Device {
             id: crate::util::new_id("dev"),
-            name: if name.is_empty() {
-                "Phone".into()
-            } else {
-                name
+            name: match (name.is_empty(), kind) {
+                (false, _) => name,
+                (true, DeviceKind::Phone) => "Phone".into(),
+                (true, DeviceKind::Host) => "Host".into(),
             },
+            kind,
             login: login.to_owned(),
             token_sha256: hash(&token),
             created_at: now,
             last_seen_at: Some(now),
         };
         let device_id = device.id.clone();
-        tracing::info!(device = %device_id, name = %device.name, "device paired");
+        tracing::info!(device = %device_id, name = %device.name, ?kind, "device paired");
         st.saved.devices.push(device);
         self.save(&st);
         self.publish(&st);
@@ -629,6 +722,7 @@ impl Remote {
             device_id,
             token,
             host: self.host.clone(),
+            kind,
         })
     }
 
@@ -639,6 +733,7 @@ impl Remote {
         let now = now_ms();
         let d = st.saved.devices.iter_mut().find(|d| d.token_sha256 == h)?;
         let id = d.id.clone();
+        let kind = d.kind;
         // Saved at most once a minute.
         let stale = d.last_seen_at.is_none_or(|t| now - t > 60_000);
         d.last_seen_at = Some(now);
@@ -650,7 +745,11 @@ impl Remote {
             .entry(id.clone())
             .or_insert_with(|| watch::channel(false).0)
             .subscribe();
-        Some(DeviceAuth { id, revoked: rx })
+        Some(DeviceAuth {
+            id,
+            kind,
+            revoked: rx,
+        })
     }
 
     /// Whether `ip` is a device signed in to the Mac owner's Tailscale
@@ -793,6 +892,20 @@ impl Remote {
     }
 }
 
+fn slot(st: &State_, kind: DeviceKind) -> &Option<Pairing> {
+    match kind {
+        DeviceKind::Phone => &st.pairing,
+        DeviceKind::Host => &st.host_pairing,
+    }
+}
+
+fn slot_mut(st: &mut State_, kind: DeviceKind) -> &mut Option<Pairing> {
+    match kind {
+        DeviceKind::Phone => &mut st.pairing,
+        DeviceKind::Host => &mut st.host_pairing,
+    }
+}
+
 fn stop(st: &mut State_) {
     if let Some(l) = st.listening.take() {
         for t in l.tasks {
@@ -856,7 +969,7 @@ async fn guard(
             "Pair this device first: Settings › Phone on your Mac.",
         );
     };
-    if !allowed(req.method(), &path) {
+    if !allowed_for(auth.kind, req.method(), &path) {
         return deny(StatusCode::FORBIDDEN, "That's only available on the Mac.");
     }
     req.extensions_mut().insert(auth);

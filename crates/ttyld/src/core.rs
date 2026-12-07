@@ -258,6 +258,9 @@ pub struct Core {
     me: std::sync::OnceLock<std::sync::Weak<Core>>,
     /// Plan usage as the sessions last reported it (core/usage.rs).
     usage: Mutex<HashMap<String, ttyl_api::api::UsageWindow>>,
+    /// The agents' sign-in checks for `GET /v1/host`, and when they ran
+    /// (core/host.rs).
+    host_agents: Mutex<Option<(std::time::Instant, Vec<ttyl_setup::AgentCheck>)>>,
     /// Session terminals (shells, runs, nvim) by id.
     pub terms: crate::terms::Terms,
     /// What mates' running commands print (step_output.rs).
@@ -401,6 +404,7 @@ impl Core {
             remote: std::sync::OnceLock::new(),
             me: std::sync::OnceLock::new(),
             usage: Mutex::new(HashMap::new()),
+            host_agents: Mutex::new(None),
             terms: crate::terms::Terms::default(),
             step_outputs: crate::step_output::StepOutputs::default(),
             artifact_files: Mutex::new(HashMap::new()),
@@ -4543,6 +4547,7 @@ mod factory;
 mod gh_routines;
 mod grants;
 mod helpers;
+mod host;
 mod import;
 mod locale;
 mod memory;

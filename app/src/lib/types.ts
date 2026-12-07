@@ -1236,11 +1236,15 @@ export interface RemoteView {
   error?: string
   devices: DeviceView[]
   pairing?: PairingView
+  /** A code from `ttyl host pair`, for a hub to send (docs/HOSTS.md). */
+  host_pairing?: PairingView
 }
 
 export interface DeviceView {
   id: string
   name: string
+  /** A phone, or another ttyl host (docs/HOSTS.md). Missing on an older ttyld. */
+  kind?: 'phone' | 'host'
   login: string
   created_at: number
   last_seen_at?: number

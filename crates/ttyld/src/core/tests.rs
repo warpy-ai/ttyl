@@ -8605,3 +8605,38 @@ async fn a_reconnecting_stream_gets_what_it_missed() {
     f.core.emit(closed("e"));
     assert_eq!(id_of(&next(&mut frames).await), "e");
 }
+
+/// `GET /v1/host` (docs/HOSTS.md): this machine, its agents and its mates.
+#[tokio::test]
+async fn host_reports_the_machine_agents_and_mates() {
+    let f = fixture();
+    f.core.seed_host_agents(vec![ttyl_setup::AgentCheck {
+        id: "claude".into(),
+        label: "Claude Code".into(),
+        maker: "Anthropic".into(),
+        installed: ttyl_setup::State::Ok,
+        path: None,
+        signed_in: ttyl_setup::State::Ok,
+        method: None,
+        detail: None,
+        install: None,
+        login: String::new(),
+    }]);
+    f.core.create(CreateMate::default()).unwrap();
+    std::fs::write(
+        f.core.cfg.data_dir.join("host.json"),
+        r#"{"mode":"manual","max_mates":3}"#,
+    )
+    .unwrap();
+    let h: ttyl_api::api::HostView = api_json(&f.core, "/v1/host").await;
+    assert_eq!(h.os, std::env::consts::OS);
+    assert_eq!(h.arch, std::env::consts::ARCH);
+    assert_eq!(h.version, env!("CARGO_PKG_VERSION"));
+    assert!(h.cpu_cores >= 1);
+    assert_eq!(h.mates, 1);
+    assert_eq!(h.max_mates, 3);
+    assert_eq!(h.mode, ttyl_api::api::HostMode::Manual);
+    assert!(!h.lending);
+    assert_eq!(h.agents.len(), 1);
+    assert_eq!(h.agents[0].signed_in, Some(true));
+}

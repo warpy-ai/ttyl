@@ -91,7 +91,7 @@ async fn pairs_then_uses_the_token() {
     let (s, _) = call(&svc, "100.64.0.2", "GET", "/v1/mates", None, None).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 
-    let view = r.start_pairing().unwrap();
+    let view = r.start_pairing(DeviceKind::Phone).unwrap();
     let p = view.pairing.unwrap();
     assert!(p
         .url
@@ -153,7 +153,12 @@ async fn pairs_then_uses_the_token() {
 #[tokio::test]
 async fn a_phone_can_unpair_itself() {
     let (r, svc, _dir) = setup();
-    let code = r.start_pairing().unwrap().pairing.unwrap().code;
+    let code = r
+        .start_pairing(DeviceKind::Phone)
+        .unwrap()
+        .pairing
+        .unwrap()
+        .code;
     let (_, body) = call(
         &svc,
         "100.64.0.2",
@@ -175,7 +180,12 @@ async fn a_phone_can_unpair_itself() {
 #[tokio::test]
 async fn other_accounts_tags_and_non_tailnet_are_refused() {
     let (r, svc, _dir) = setup();
-    let code = r.start_pairing().unwrap().pairing.unwrap().code;
+    let code = r
+        .start_pairing(DeviceKind::Phone)
+        .unwrap()
+        .pairing
+        .unwrap()
+        .code;
     for from in ["100.64.0.3", "100.64.0.4", "192.168.1.5", "100.64.0.9"] {
         let (s, _) = call(
             &svc,
@@ -194,7 +204,7 @@ async fn other_accounts_tags_and_non_tailnet_are_refused() {
 #[tokio::test]
 async fn wrong_codes_close_the_pairing() {
     let (r, svc, _dir) = setup();
-    r.start_pairing().unwrap();
+    r.start_pairing(DeviceKind::Phone).unwrap();
     for _ in 0..PAIRING_TRIES {
         let (s, _) = call(
             &svc,
@@ -215,7 +225,7 @@ fn pairing_needs_it_on() {
     let dir = tempfile::tempdir().unwrap();
     let (tx, _) = broadcast::channel(16);
     let r = Remote::new(dir.path(), "m".into(), Arc::new(Fake), tx);
-    assert!(r.start_pairing().is_err());
+    assert!(r.start_pairing(DeviceKind::Phone).is_err());
 }
 
 #[test]
@@ -412,7 +422,12 @@ async fn a_paired_phone_gets_through_to_routes_sessions_and_runs() {
             get(|| async { "router" }).patch(|| async { "changed" }),
         );
     let svc = r.router(app);
-    let code = r.start_pairing().unwrap().pairing.unwrap().code;
+    let code = r
+        .start_pairing(DeviceKind::Phone)
+        .unwrap()
+        .pairing
+        .unwrap()
+        .code;
     let (_, body) = call(
         &svc,
         "100.64.0.2",
@@ -471,7 +486,12 @@ async fn a_paired_phone_gets_through_to_a_pages_routes() {
         )
         .route("/v1/previews", axum::routing::post(|| async { "preview" }));
     let svc = r.router(app);
-    let code = r.start_pairing().unwrap().pairing.unwrap().code;
+    let code = r
+        .start_pairing(DeviceKind::Phone)
+        .unwrap()
+        .pairing
+        .unwrap()
+        .code;
     let (_, body) = call(
         &svc,
         "100.64.0.2",
@@ -559,4 +579,284 @@ fn cli_errors_read_as_something_to_do() {
         explain_cli_error("something new\nmore"),
         "Tailscale said: something new"
     );
+}
+
+// ---- hosts (docs/HOSTS.md, "Pairing a host") -------------------------------
+
+async fn pair_as(svc: &Router, code: &str, kind: Option<&str>) -> (StatusCode, String) {
+    let mut body = serde_json::json!({ "code": code, "name": "hub" });
+    if let Some(k) = kind {
+        body["kind"] = k.into();
+    }
+    call(svc, "100.64.0.2", "POST", "/v1/pair", None, Some(body)).await
+}
+
+#[tokio::test]
+async fn a_host_pairs_with_its_own_code_and_gets_the_host_routes() {
+    let (r, _, _dir) = setup();
+    let app = Router::new()
+        .route("/v1/host", get(|| async { "host" }))
+        .route("/v1/mates", axum::routing::post(|| async { "created" }))
+        .route(
+            "/v1/terms/{id}/input",
+            axum::routing::post(|| async { "typed" }),
+        )
+        .route("/v1/profiles", get(|| async { "[]" }))
+        .route("/v1/remote/pair", axum::routing::post(|| async { "code" }));
+    let svc = r.router(app);
+
+    let view = r.start_pairing(DeviceKind::Host).unwrap();
+    // A host code sits apart from the phone's, and isn't a QR.
+    assert!(view.pairing.is_none());
+    let p = view.host_pairing.unwrap();
+    assert!(p.url.ends_with("&kind=host"));
+    assert!(p.qr_svg.is_empty());
+
+    let (s, body) = pair_as(&svc, &p.code, Some("host")).await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    let resp: PairResponse = serde_json::from_str(&body).unwrap();
+    assert_eq!(resp.kind, DeviceKind::Host);
+    assert_eq!(r.view().devices[0].kind, DeviceKind::Host);
+    assert!(r.view().host_pairing.is_none());
+
+    let t = Some(resp.token.as_str());
+    for (m, path, said) in [
+        ("GET", "/v1/host", "host"),
+        ("POST", "/v1/mates", "created"),
+        ("POST", "/v1/terms/t1/input", "typed"),
+    ] {
+        let (s, body) = call(&svc, "100.64.0.2", m, path, t, None).await;
+        assert_eq!((s, body.as_str()), (StatusCode::OK, said), "{m} {path}");
+    }
+    for (m, path) in [("GET", "/v1/profiles"), ("POST", "/v1/remote/pair")] {
+        let (s, _) = call(&svc, "100.64.0.2", m, path, t, None).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{m} {path}");
+    }
+
+    // Saved as a host across a restart.
+    let (tx, _) = broadcast::channel(16);
+    let again = Remote::new(_dir.path(), "x".into(), Arc::new(Fake), tx);
+    assert_eq!(again.view().devices[0].kind, DeviceKind::Host);
+}
+
+#[tokio::test]
+async fn a_phone_never_gets_the_host_routes() {
+    let (r, _, _dir) = setup();
+    let app = Router::new()
+        .route("/v1/host", get(|| async { "host" }))
+        .route("/v1/mates", axum::routing::post(|| async { "created" }));
+    let svc = r.router(app);
+    let code = r
+        .start_pairing(DeviceKind::Phone)
+        .unwrap()
+        .pairing
+        .unwrap()
+        .code;
+    let (_, body) = pair_as(&svc, &code, None).await;
+    let resp: PairResponse = serde_json::from_str(&body).unwrap();
+    assert_eq!(resp.kind, DeviceKind::Phone);
+    let t = Some(resp.token.as_str());
+    for (m, path) in [("GET", "/v1/host"), ("POST", "/v1/mates")] {
+        let (s, _) = call(&svc, "100.64.0.2", m, path, t, None).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{m} {path}");
+    }
+}
+
+#[tokio::test]
+async fn phone_and_host_codes_live_side_by_side() {
+    let (r, svc, _dir) = setup();
+    let phone = r
+        .start_pairing(DeviceKind::Phone)
+        .unwrap()
+        .pairing
+        .unwrap()
+        .code;
+    let host = r
+        .start_pairing(DeviceKind::Host)
+        .unwrap()
+        .host_pairing
+        .unwrap()
+        .code;
+    let v = r.view();
+    assert!(v.pairing.is_some() && v.host_pairing.is_some());
+
+    // A phone sending the host's code is turned away, and the code stays.
+    let (s, _) = pair_as(&svc, &host, Some("phone")).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    // The host's code pairs a host, with the code typed as printed.
+    let typed = format!("{}-{}", &host[..4], &host[4..]).to_lowercase();
+    let (s, body) = pair_as(&svc, &typed, None).await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    let resp: PairResponse = serde_json::from_str(&body).unwrap();
+    assert_eq!(resp.kind, DeviceKind::Host);
+    // The phone's code is untouched.
+    assert_eq!(r.view().pairing.unwrap().code, phone);
+    let (s, body) = pair_as(&svc, &phone, None).await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+
+    // Cancelling one leaves the other.
+    r.start_pairing(DeviceKind::Phone).unwrap();
+    r.start_pairing(DeviceKind::Host).unwrap();
+    let v = r.cancel_pairing(DeviceKind::Host);
+    assert!(v.host_pairing.is_none() && v.pairing.is_some());
+    // Turning tailnet access off closes both.
+    r.start_pairing(DeviceKind::Host).unwrap();
+    let v = r.set_enabled(false);
+    assert!(v.host_pairing.is_none() && v.pairing.is_none());
+}
+
+#[tokio::test]
+async fn a_host_with_no_code_open_is_told_where_to_get_one() {
+    let (_r, svc, _dir) = setup();
+    let (s, body) = pair_as(&svc, "ABCDEFGH", Some("host")).await;
+    assert_eq!(s, StatusCode::GONE);
+    assert!(body.contains("ttyl host pair"), "{body}");
+}
+
+#[tokio::test]
+async fn hosts_on_other_accounts_or_tagged_are_refused() {
+    let (r, svc, _dir) = setup();
+    let code = r
+        .start_pairing(DeviceKind::Host)
+        .unwrap()
+        .host_pairing
+        .unwrap()
+        .code;
+    for from in ["100.64.0.3", "100.64.0.4", "192.168.1.5"] {
+        let (s, _) = call(
+            &svc,
+            from,
+            "POST",
+            "/v1/pair",
+            None,
+            Some(serde_json::json!({ "code": code, "name": "hub", "kind": "host" })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{from}");
+    }
+    assert!(r.view().devices.is_empty());
+}
+
+#[tokio::test]
+async fn wrong_codes_close_a_host_code_too() {
+    let (r, svc, _dir) = setup();
+    r.start_pairing(DeviceKind::Host).unwrap();
+    for _ in 0..PAIRING_TRIES {
+        let (s, _) = pair_as(&svc, "WRONGONE", Some("host")).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+    }
+    assert!(r.view().host_pairing.is_none());
+}
+
+#[test]
+fn host_pairing_needs_it_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, _) = broadcast::channel(16);
+    let r = Remote::new(dir.path(), "m".into(), Arc::new(Fake), tx);
+    assert!(r
+        .start_pairing(DeviceKind::Host)
+        .unwrap_err()
+        .contains("tailnet"));
+}
+
+#[test]
+fn host_allowlist() {
+    for (m, path) in [
+        (Method::GET, "/v1/host"),
+        (Method::GET, "/v1/version"),
+        // Everything a phone may.
+        (Method::GET, "/v1/mates"),
+        (Method::GET, "/v1/stream?epoch=e&since=4"),
+        (Method::POST, "/v1/messages"),
+        (Method::DELETE, "/v1/pair"),
+        // Mates.
+        (Method::POST, "/v1/mates"),
+        (Method::GET, "/v1/archived"),
+        (Method::POST, "/v1/mates/m1/archive"),
+        (Method::POST, "/v1/mates/m1/reopen"),
+        (Method::POST, "/v1/mates/m1/branch"),
+        (Method::POST, "/v1/mates/m1/helpers"),
+        (Method::GET, "/v1/mates/m1/set"),
+        (Method::GET, "/v1/mates/m1/memory"),
+        (Method::GET, "/v1/mates/m1/subagents"),
+        (Method::POST, "/v1/mates/m1/subagents/t1/stop"),
+        (Method::POST, "/v1/mates/m1/queue/q1/steer"),
+        (Method::GET, "/v1/mates/m1/steps/s1/output"),
+        // Terminals.
+        (Method::GET, "/v1/mates/m1/terms"),
+        (Method::POST, "/v1/mates/m1/terms"),
+        (Method::POST, "/v1/terms/t1/input"),
+        (Method::POST, "/v1/terms/t1/resize"),
+        (Method::GET, "/v1/terms/t1/io"),
+        (Method::DELETE, "/v1/terms/t1"),
+        // Workspaces, files, previews.
+        (Method::GET, "/v1/workspaces"),
+        (Method::GET, "/v1/workspaces/2"),
+        (Method::GET, "/v1/workspaces/2/team"),
+        (Method::GET, "/v1/workspaces/2/browser"),
+        (Method::GET, "/v1/files/f1"),
+        (Method::POST, "/v1/previews"),
+    ] {
+        assert!(allowed_for(DeviceKind::Host, &m, path), "{m} {path}");
+    }
+    // Never setup, secrets, tokens or pairing.
+    for (m, path) in [
+        // Setup: profiles (and their keys and .env), integrations,
+        // plugins, skills, routines, GitHub, workspace setup, the Mac's
+        // settings and global keys.
+        (Method::GET, "/v1/profiles"),
+        (Method::POST, "/v1/profiles"),
+        (Method::PATCH, "/v1/profiles/code"),
+        (Method::PUT, "/v1/profiles/code/key"),
+        (Method::GET, "/v1/integrations"),
+        (Method::POST, "/v1/integrations/linear/connect"),
+        (Method::GET, "/v1/integrations/x/headers"),
+        (Method::GET, "/v1/integrations/x/launch"),
+        (Method::POST, "/v1/custom-apps"),
+        (Method::POST, "/v1/plugins"),
+        (Method::GET, "/v1/skills"),
+        (Method::POST, "/v1/routines"),
+        (Method::GET, "/v1/github"),
+        (Method::POST, "/v1/github/login"),
+        (Method::POST, "/v1/github/clone"),
+        (Method::POST, "/v1/workspaces"),
+        (Method::PUT, "/v1/workspaces/2"),
+        (Method::PATCH, "/v1/workspaces/2"),
+        (Method::DELETE, "/v1/workspaces/2"),
+        (Method::POST, "/v1/workspaces/2/team"),
+        (Method::PUT, "/v1/defaults"),
+        (Method::PUT, "/v1/appearance"),
+        (Method::POST, "/v1/app/action"),
+        (Method::POST, "/v1/import"),
+        // Pairing other devices and the remote settings.
+        (Method::GET, "/v1/remote"),
+        (Method::PUT, "/v1/remote"),
+        (Method::POST, "/v1/remote/pair"),
+        (Method::DELETE, "/v1/remote/pair"),
+        (Method::DELETE, "/v1/remote/devices/dev_1"),
+        // Nothing beside the host's own routes.
+        (Method::POST, "/v1/host"),
+        (Method::GET, "/v1/host/x"),
+        (Method::DELETE, "/v1/mates/m1"),
+        (Method::POST, "/v1/terms/t1/io"),
+    ] {
+        assert!(!allowed_for(DeviceKind::Host, &m, path), "{m} {path}");
+    }
+    // The phone keeps its own list.
+    assert!(!allowed_for(DeviceKind::Phone, &Method::GET, "/v1/host"));
+    assert!(!allowed_for(DeviceKind::Phone, &Method::POST, "/v1/mates"));
+    assert!(!allowed_for(
+        DeviceKind::Phone,
+        &Method::POST,
+        "/v1/previews"
+    ));
+}
+
+#[test]
+fn devices_saved_before_hosts_are_phones() {
+    let d: Device = serde_json::from_value(serde_json::json!({
+        "id": "dev_1", "name": "Phone", "login": "l", "token_sha256": "ab", "created_at": 1
+    }))
+    .unwrap();
+    assert_eq!(d.kind, DeviceKind::Phone);
 }

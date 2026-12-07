@@ -29,6 +29,7 @@ pub fn router(core: Arc<Core>) -> Router {
     Router::new()
         .route("/v1/health", get(|| async { "ok" }))
         .route("/v1/version", get(version))
+        .route("/v1/host", get(host))
         .route("/v1/mates", get(list).post(create))
         .route("/v1/mates/{id}", get(get_one).patch(patch))
         .route("/v1/mates/{id}/archive", post(archive))
@@ -1653,15 +1654,47 @@ async fn put_remote(
     Ok(Json(core.remote()?.set_enabled(body.enabled)))
 }
 
-async fn remote_pair(State(core): State<Arc<Core>>) -> Result<Json<RemoteView>, CoreError> {
+/// A phone's pairing code with no body, a host's with `{"kind":"host"}`.
+async fn remote_pair(
+    State(core): State<Arc<Core>>,
+    body: axum::body::Bytes,
+) -> Result<Json<RemoteView>, CoreError> {
+    // The app's Phone page sends no body, with or without a JSON
+    // content type.
+    let kind = if body.iter().all(u8::is_ascii_whitespace) {
+        ttyl_api::api::DeviceKind::Phone
+    } else {
+        serde_json::from_slice::<ttyl_api::api::StartPairing>(&body)
+            .map_err(|e| CoreError::BadRequest(format!("bad pairing request: {e}")))?
+            .kind
+    };
     core.remote()?
-        .start_pairing()
+        .start_pairing(kind)
         .map(Json)
         .map_err(CoreError::BadRequest)
 }
 
-async fn remote_unpair(State(core): State<Arc<Core>>) -> Result<Json<RemoteView>, CoreError> {
-    Ok(Json(core.remote()?.cancel_pairing()))
+#[derive(Debug, Deserialize)]
+struct KindQuery {
+    #[serde(default)]
+    kind: ttyl_api::api::DeviceKind,
+}
+
+/// Closes the phone's code, or the host's with `?kind=host`.
+async fn remote_unpair(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<KindQuery>,
+) -> Result<Json<RemoteView>, CoreError> {
+    Ok(Json(core.remote()?.cancel_pairing(q.kind)))
+}
+
+/// This ttyld as a host (docs/HOSTS.md): load, memory, agents, mates.
+/// Reading the counters runs commands: off the async threads.
+async fn host(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    let view = tokio::task::spawn_blocking(move || core.host())
+        .await
+        .map_err(|e| CoreError::Internal(e.into()))?;
+    Ok(Json(view))
 }
 
 async fn remote_device(
