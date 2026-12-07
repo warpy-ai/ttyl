@@ -897,6 +897,12 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       follow.current = null
     }
   }, [mate != null])
+  // Another session is another conversation: it opens at its newest line.
+  const firstSession = useRef(true)
+  useLayoutEffect(() => {
+    if (firstSession.current) return void (firstSession.current = false)
+    follow.current?.follow()
+  }, [mate?.session])
   const sent = [messages.at(-1), waiting.at(-1)].find((m) => m && sentByYou(m) && m.created_at > openedAt)
   useLayoutEffect(() => {
     if (sent) follow.current?.follow()

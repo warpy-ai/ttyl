@@ -153,3 +153,35 @@ test('a selection dragged upward lets go', async () => {
   expect(f.on).toBe(true)
   f.dispose()
 })
+
+test('a small trackpad tick up lets go, even inside the slack', async () => {
+  const { followBottom } = await import('./follow.ts')
+  const b = box(1000)
+  const f = followBottom(b.el, b.content)
+  f.resized()
+  b.el.dispatchEvent(new WheelEvent('wheel', { deltaY: -6 }))
+  b.scroll(694)
+  expect(f.on).toBe(false)
+  b.size.height = 1100
+  f.resized()
+  expect(b.el.scrollTop).toBe(694)
+  f.dispose()
+})
+
+test('a released box stays released through a small step up', async () => {
+  const { followBottom } = await import('./follow.ts')
+  const b = box(1000)
+  const f = followBottom(b.el, b.content)
+  f.resized()
+  f.release()
+  // The first frame of a smooth scrollIntoView, still inside the slack.
+  b.scroll(690)
+  expect(f.on).toBe(false)
+  b.size.height = 1100
+  f.resized()
+  expect(b.el.scrollTop).toBe(690)
+  // Scrolling back down to the bottom pins it again.
+  b.scroll(800)
+  expect(f.on).toBe(true)
+  f.dispose()
+})

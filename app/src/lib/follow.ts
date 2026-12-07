@@ -35,13 +35,15 @@ export function followBottom(el: HTMLElement, content: HTMLElement | null): Foll
     lastTop = el.scrollTop
   }
   const scrollable = () => el.scrollHeight - el.clientHeight > SLACK
-  // Any scroll that ends at the bottom sticks. Moving up lets go only under
+  // A scroll down that ends at the bottom sticks; one moving up never does,
+  // or a small trackpad tick or the first frame of a smooth jump up would
+  // pin it right back. Moving up lets go only under
   // a held pointer (a selection dragged upward): the virtualized rows also
   // move the scroll position as they measure, and that's not the reader.
   let held = false
   const onScroll = () => {
     const top = el.scrollTop
-    if (el.scrollHeight - top - el.clientHeight < SLACK) set(true)
+    if (top > lastTop && el.scrollHeight - top - el.clientHeight < SLACK) set(true)
     else if (held && top < lastTop - 1) set(false)
     lastTop = top
   }
