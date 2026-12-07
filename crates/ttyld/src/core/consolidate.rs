@@ -607,7 +607,9 @@ impl Core {
                     ended.push((id, n, base, true));
                 } else if now - began >= RUNNING_MS {
                     if sessions::mid_turn(&inner, l) {
-                        if let Err(e) = self.stop_turn(&mut inner, &mate, "Memory pass stopped") {
+                        if let Err(e) =
+                            self.stop_turn(&mut inner, &mate, "Memory pass stopped", true)
+                        {
                             tracing::warn!("couldn't stop {mate}'s memory pass: {e}");
                         }
                     }

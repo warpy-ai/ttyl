@@ -5,8 +5,9 @@
 //!
 //! While any runs the mate isn't idle: it neither sleeps (core/sleep.rs) nor
 //! settles to make room (core/attention.rs), and the owner's stop reaches
-//! the worker, which stops them. An ending is a system event, which the
-//! worker's own turn takes up and answers.
+//! the worker, which stops them. Any other stop of a turn (send now, a
+//! wrap-up out of time) leaves them running. An ending is a system event,
+//! which the worker's own turn takes up and answers.
 
 use super::*;
 use ttyl_api::channel::BackgroundCommand;

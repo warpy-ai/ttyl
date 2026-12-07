@@ -2969,7 +2969,7 @@ impl Core {
         let view = {
             let mut inner = self.lock();
             open_live(&inner, id)?;
-            if !self.stop_turn(&mut inner, id, "Stopped")? {
+            if !self.stop_turn(&mut inner, id, "Stopped", false)? {
                 return Err(CoreError::Conflict("it isn't working on anything".into()));
             }
             Self::view(&inner, inner.live.get(id).unwrap())
@@ -2980,13 +2980,20 @@ impl Core {
     }
 
     /// Tells the session to end its turn and settles the books: the turn's
-    /// messages count as answered and the mate's own `working` is over. The
+    /// messages count as answered and the mate's own `working` is over.
+    /// Unless `keep_background`, which only the owner's Stop leaves out, the
     /// worker stops any command its agent left running in the background
     /// too. `false` when nothing was running.
-    fn stop_turn(&self, inner: &mut Inner, id: &str, note: &str) -> Result<bool> {
+    fn stop_turn(
+        &self,
+        inner: &mut Inner,
+        id: &str,
+        note: &str,
+        keep_background: bool,
+    ) -> Result<bool> {
         let l = inner.live.get(id).unwrap();
-        let working =
-            matches!(l.reported, Some((ChannelState::Working, _))) || !l.background.is_empty();
+        let working = matches!(l.reported, Some((ChannelState::Working, _)))
+            || (!keep_background && !l.background.is_empty());
         let waiting = l.waiting.clone();
         let current: Vec<String> = {
             let mut stmt = inner.db.prepare(
@@ -3002,9 +3009,7 @@ impl Core {
             return Ok(false);
         }
         let now = now_ms();
-        l.send(DaemonFrame::Stop {
-            keep_background: false,
-        });
+        l.send(DaemonFrame::Stop { keep_background });
         // The worker denies any prompt the turn had open; clear its cards.
         self.resolve_in_terminal(inner, id);
         for m in &current {
@@ -3030,8 +3035,10 @@ impl Core {
         l.reported_note = None;
         l.reported_emoji = None;
         l.last_activity_at = now;
-        // Its next `background` frame confirms it.
-        l.background.clear();
+        if !keep_background {
+            // Its next `background` frame confirms it.
+            l.background.clear();
+        }
         Self::audit(inner, "stop", Some(id), note);
         self.refresh(inner, id, true);
         Ok(true)
@@ -3100,7 +3107,7 @@ impl Core {
         // `stop_turn` would count the promoted message as the current turn
         // too; keep it unanswered by marking it waiting for the moment.
         inner.live.get_mut(id).unwrap().waiting.push(msg_id.into());
-        let stopped = self.stop_turn(&mut inner, id, "Stopped to take your next message")?;
+        let stopped = self.stop_turn(&mut inner, id, "Stopped to take your next message", true)?;
         inner.live.get_mut(id).unwrap().waiting = waiting_rest;
         if !stopped {
             self.refresh(&mut inner, id, true);
@@ -3138,7 +3145,7 @@ impl Core {
                 })?;
         if waits_in.is_some() && waits_in != current {
             if sessions::mid_turn(&inner, open_live(&inner, id)?) {
-                self.stop_turn(&mut inner, id, "Stopped to take your next message")?;
+                self.stop_turn(&mut inner, id, "Stopped to take your next message", true)?;
             }
             drop(inner);
             self.switch_due(Some(id));

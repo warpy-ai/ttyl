@@ -98,7 +98,7 @@ impl Core {
     /// answer. A running turn stops first, as a clear always did.
     fn ask(&self, inner: &mut Inner, id: &str, session: &str, after: &After) -> Result<()> {
         if sessions::mid_turn(inner, inner.live.get(id).unwrap()) {
-            self.stop_turn(inner, id, "Stopped to wrap up")?;
+            self.stop_turn(inner, id, "Stopped to wrap up", true)?;
         }
         let text = self.prompt(inner, id, session)?;
         let now = now_ms();
@@ -278,7 +278,9 @@ impl Core {
             if timed_out {
                 // Its turn stops, so nothing is left waiting on it, such as
                 // an approval for a memory write the owner never answered.
-                if let Err(e) = self.stop_turn(&mut inner, id, "Wrap-up stopped after 45 seconds") {
+                if let Err(e) =
+                    self.stop_turn(&mut inner, id, "Wrap-up stopped after 45 seconds", true)
+                {
                     tracing::warn!("couldn't stop {id}'s wrap-up: {e}");
                 }
             }
