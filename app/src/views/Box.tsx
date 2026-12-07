@@ -6,7 +6,7 @@ import { Thumb } from '../components/Thumb.tsx'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Bridge } from '../lib/bridge.ts'
-import { estimateRow, followBottom, sentByYou, streamedLive, type Follow } from '../lib/follow.ts'
+import { estimateRow, followBottom, replyTurn, sentByYou, streamedLive, type Follow } from '../lib/follow.ts'
 import { tintVar } from '../lib/glyphs.tsx'
 import { RoutineMark } from '../components/RoutineMark.tsx'
 import { Tile } from '../components/Tile.tsx'
@@ -464,6 +464,7 @@ export function Rows({
  * status line for these steps is in the header. */
 export const LiveTurn = memo(function LiveTurn({
   turn,
+  replied,
   phase,
   refs,
   ctx,
@@ -471,13 +472,15 @@ export const LiveTurn = memo(function LiveTurn({
   onRetry,
 }: {
   turn: TurnView
+  /** The reply its draft was writing is in the box: it shows there instead. */
+  replied?: boolean
   phase: TurnPhase
   refs: Refs
   ctx?: TurnContext
   onAnswer?(): void
   onRetry?(): void
 }) {
-  const writing = phase !== 'failed' && turn.draft?.kind === 'text' && turn.draft.text.trim() ? turn.draft.text : null
+  const writing = !replied && phase !== 'failed' && turn.draft?.kind === 'text' && turn.draft.text.trim() ? turn.draft.text : null
   return (
     <>
       <div className="msg inline-status">
@@ -1046,16 +1049,21 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     bridge.setTarget([{ kind: 'mate', id: mateId }])
     bridge.focusBar()
   }
-  // A reply that already streamed live as the draft lands settled (#408).
-  if (foot?.draft?.kind === 'text' && foot.draft.text.trim()) {
-    drafted.current.set(foot.turn, foot.draft.text)
+  // A reply that already streamed live as its turn's draft lands settled
+  // (#408), whichever message it answers (#453).
+  const writing = foot?.draft?.kind === 'text' && foot.draft.text.trim() ? foot.draft.text : null
+  if (foot && writing) {
+    drafted.current.set(foot.turn, writing)
     // Only the last few turns' replies can still land.
     if (drafted.current.size > 16) drafted.current.delete(drafted.current.keys().next().value!)
   }
   const fresh = (m: MessageView) => {
     if (m.created_at <= openedAt || played.current.has(m.id)) return false
-    return !(m.role === 'mate' && m.reply_to && streamedLive(drafted.current.get(m.reply_to), m.text))
+    return !(m.role === 'mate' && streamedLive(drafted.current.get(replyTurn(turns, m)?.turn ?? ''), m.text))
   }
+  // The reply tool's words stay up as the draft until ttyld has the reply
+  // (channel/src/activity.ts), which then takes their place.
+  const replied = !!writing && messages.some((m) => m.role === 'mate' && m.created_at >= foot!.started_at && streamedLive(writing, m.text))
   const rail = railSections(messages)
   const dividers = new Map(sessionDividers(messages, mate.session, sessions).map((d) => [d.at, d]))
   const currentTitle = sessions.find((s) => s.id === mate.session)?.title
@@ -1426,6 +1434,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
             <LiveTurn
               key={foot.turn}
               turn={foot}
+              replied={replied}
               phase={footPhase}
               refs={liveRefs}
               ctx={footCtx.current.ctx}

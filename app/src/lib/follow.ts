@@ -118,6 +118,14 @@ export function streamedLive(draft: string | undefined, reply: string) {
   return head.length > 0 && flat(reply).startsWith(head)
 }
 
+/** The turn a reply came from, whichever message it answers (#453): the
+ * last to start before it landed. Through the reply tool it lands while its
+ * turn runs; sent for the turn, right after it ends and before the next. */
+export function replyTurn<T extends { started_at: number }>(turns: readonly T[], reply: { created_at: number }): T | undefined {
+  for (let i = turns.length - 1; i >= 0; i--) if (turns[i]!.started_at <= reply.created_at) return turns[i]
+  return undefined
+}
+
 /** A row's height before it renders, in a list `width` px wide, so the
  * rows above the view take about the room they will. */
 export function estimateRow(m: { role: string; text: string }, width = 600) {
