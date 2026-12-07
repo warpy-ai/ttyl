@@ -2430,6 +2430,9 @@ impl Core {
         }
         l.channel = None;
         l.disconnected_since = Some(now_ms());
+        // Its worker's tool call went with it; a beat after a reconnect
+        // brings it back. Clients show it, so its end goes out.
+        let had_busy = l.busy.take().is_some();
         self.end_turn(l, mate_id, now_ms());
         self.subagents_lost(&mut inner, mate_id);
         // Undelivered-but-sent messages go out again on reconnect; a
@@ -2439,7 +2442,7 @@ impl Core {
              WHERE mate_id = ?1 AND role = 'user' AND answered_at IS NULL AND kind != 'wrap_up'",
             [mate_id],
         );
-        self.refresh(&mut inner, mate_id, false);
+        self.refresh(&mut inner, mate_id, had_busy);
         drop(inner);
         self.publish_artifact_folder(mate_id);
         self.settle_wrap_up(mate_id, now_ms());
@@ -3575,7 +3578,14 @@ impl Core {
         let mut recover = Vec::new();
         let mut inner = self.lock();
         for id in &ids {
-            self.refresh(&mut inner, id, false);
+            // A tool call no beat kept fresh is off the view, which clients
+            // hear even when the mate's own note holds its status.
+            let stale = inner.live.get_mut(id).is_some_and(|l| {
+                l.busy
+                    .take_if(|b| now - b.heard_at > status::BUSY_FRESH_MS)
+                    .is_some()
+            });
+            self.refresh(&mut inner, id, stale);
             let Some(l) = inner.live.get_mut(id) else {
                 continue;
             };
