@@ -284,10 +284,28 @@ async fn a_reconnect_forgets_the_list_and_sends_an_unanswered_ending_again() {
     assert!(running(&f, &a.id).is_empty());
     // The ending nobody answered goes to the new connection; the worker
     // that made it knows it by its id and drops it.
-    let (_conn, mut rx) = connect(&f.core, &a.id);
+    let (conn, mut rx) = connect(&f.core, &a.id);
     let got = events(&mut rx);
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got[0].1.msg_id, "bg_1");
     assert_eq!(got[0].1.kind, EventKind::System);
     assert_eq!(got[0].0, DONE);
+
+    // The old worker says again what still runs: the box already said so.
+    let shown = lines(&f, &a.id);
+    left_running(&f.core, &a.id, conn, &[("b2", "npm run build")], &[]);
+    assert_eq!(running(&f, &a.id), vec!["b2".to_string()]);
+    assert_eq!(lines(&f, &a.id), shown);
+    // A command it starts later still gets a line.
+    left_running(
+        &f.core,
+        &a.id,
+        conn,
+        &[("b2", "npm run build"), ("b3", "npm run dev")],
+        &[],
+    );
+    assert_eq!(
+        lines(&f, &a.id).last().unwrap(),
+        "Waiting on 2 background commands: `npm run build`, `npm run dev`"
+    );
 }
