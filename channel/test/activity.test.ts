@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { activityTracker, chunkedDraft, partialJsonString, type LiveSink } from '../src/activity.ts'
+import { activityTracker, chunkedDraft, liveTurn, partialJsonString, type LiveSink } from '../src/activity.ts'
 import type { Request } from '../src/protocol.ts'
 
 type Frame = Extract<Request, { type: 'activity' }>
@@ -145,6 +145,62 @@ describe('activity', () => {
     })
     a.feed({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'q2', is_error: true, content: 'you already have a name' }] } })
     expect(out.flatMap((f) => f.entries ?? []).map((e) => e.text)).toEqual(['ToolSearch select:WebFetch'])
+  })
+})
+
+describe('a tool step and its end', () => {
+  test('a step goes out running; its end goes out once, a non-zero exit failed, and only for a step the turn sent', () => {
+    const out: Frame[] = []
+    const live = liveTurn((f) => out.push(f as Frame), () => 3, 1)
+    live.begin('m_1')
+    live.step({ kind: 'tool', text: 'Bash make', id: 'c1', input: ' make all ' })
+    live.toolEnd('c1', { failed: false, exit_code: 2, output: 'make: *** [all] Error 2\n\n' })
+    live.toolEnd('c1', { failed: false, exit_code: 0 })
+    live.toolEnd('never-a-step', { failed: false })
+    expect(out.slice(1)).toEqual([
+      { type: 'activity', turn: 'm_1', entries: [{ kind: 'tool', text: 'Bash make', at: 3, id: 'c1', status: 'running', input: 'make all' }] },
+      { type: 'activity', turn: 'm_1', updates: [{ id: 'c1', status: 'failed', exit_code: 2, ended_at: 3, output: 'make: *** [all] Error 2' }] },
+    ])
+  })
+
+  test('an exit code ttyld cannot hold as an i32 still fails the step but goes unsaid', () => {
+    const out: Frame[] = []
+    const live = liveTurn((f) => out.push(f as Frame), () => 3, 1)
+    live.begin('m_1')
+    live.step({ kind: 'tool', text: 'Bash x', id: 'c1', input: 'x' })
+    live.toolEnd('c1', { failed: true, exit_code: 99999999999 })
+    expect(out.at(-1)).toEqual({ type: 'activity', turn: 'm_1', updates: [{ id: 'c1', status: 'failed', ended_at: 3 }] })
+  })
+
+  test('a step still running when its turn ends sends no end into the next turn', () => {
+    const out: Frame[] = []
+    const live = liveTurn((f) => out.push(f as Frame), () => 3, 1)
+    live.begin('m_1')
+    live.step({ kind: 'tool', text: 'Bash x', id: 'c1', input: 'x' })
+    live.end()
+    live.begin('m_2')
+    const sent = out.length
+    live.toolEnd('c1', { failed: false, exit_code: 0 })
+    expect(out.length).toBe(sent)
+  })
+
+  test('a long command keeps its start and a long output its end, and neither cut splits a character', () => {
+    const out: Frame[] = []
+    const live = liveTurn((f) => out.push(f as Frame), () => 3, 1)
+    live.begin('m_1')
+    // Each emoji is two UTF-16 units; the cuts fall in the middle of one.
+    const command = `echo ${'😀'.repeat(1500)}`
+    live.step({ kind: 'tool', text: 'Bash echo', id: 'c1', input: command })
+    live.toolEnd('c1', { failed: false, output: `${'😀'.repeat(3000)}tail!` })
+    const step = out[1].entries![0]
+    const update = out[2].updates![0]
+    expect(step.input!.startsWith('echo 😀')).toBe(true)
+    expect(step.input!.endsWith('😀…')).toBe(true)
+    expect(step.input!.length).toBeLessThanOrEqual(2001)
+    expect(update.output!.startsWith('…😀')).toBe(true)
+    expect(update.output!.endsWith('😀tail!')).toBe(true)
+    expect(update.output!.length).toBeLessThanOrEqual(4001)
+    expect(JSON.stringify(out)).not.toMatch(/\\ud[89a-f]/i)
   })
 })
 

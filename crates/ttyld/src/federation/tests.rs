@@ -1462,7 +1462,9 @@ async fn moving_a_claude_mate_pushes_wip_copies_transcript_resumes_and_audits() 
     // 2. WIP file was committed, pushed, and checked out on peer's worktree.
     let peer_cwd = peer.core.mate_cwd(&peer_id).unwrap();
     assert_eq!(
-        std::fs::read_to_string(peer_cwd.join("wip.txt")).unwrap(),
+        std::fs::read_to_string(peer_cwd.join("wip.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
         "work in progress\n"
     );
 
@@ -1474,7 +1476,7 @@ async fn moving_a_claude_mate_pushes_wip_copies_transcript_resumes_and_audits() 
         .join(format!("{uuid}.jsonl"));
     let peer_jsonl = std::fs::read_to_string(&peer_jsonl_path).expect("peer transcript copied");
     assert!(
-        peer_jsonl.contains(&peer_cwd.display().to_string()),
+        peer_jsonl.contains(&peer_cwd.display().to_string().replace('\\', "\\\\")),
         "cwd should be rewritten to peer worktree: {peer_jsonl}"
     );
     let peer_resume = peer

@@ -28,6 +28,19 @@ test('a turn event updates its earlier steps by id and adds new ones', () => {
   expect(next.entries[1].ended_at).toBe(9)
 })
 
+test("a command's output lands on its step when the call ends, and a later update keeps it", () => {
+  const ended = mergeTurn([running], {
+    type: 'turn',
+    mate_id: 'c_1',
+    turn: 'm_1',
+    started_at: 1,
+    updates: [{ id: 'toolu_2', status: 'failed', exit_code: 101, ended_at: 9, output: 'test a ... FAILED\n2 failed' }],
+  })
+  const [next] = mergeTurn(ended, { type: 'turn', mate_id: 'c_1', turn: 'm_1', started_at: 1, updates: [{ id: 'toolu_2', ended_at: 10 }] })
+  expect(next.entries[1]).toMatchObject({ text: 'Bash cargo test', status: 'failed', exit_code: 101, output: 'test a ... FAILED\n2 failed', ended_at: 10 })
+  expect(next.entries[0].output).toBeUndefined()
+})
+
 test('an update reaches a step added in the same event, and only the newest step with its id', () => {
   const [next] = mergeTurn([running], {
     type: 'turn',

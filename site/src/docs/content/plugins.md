@@ -37,7 +37,7 @@ ttyl plugin rm my-plugin
 
 Adding a name that already exists replaces it, which is how you update a plugin.
 
-![The slash menu listing pstack plugin commands beside /goal and /compact](/shots/guide/commands-slash.webp "Plugin commands join the slash menu as /plugin:name.")
+![The slash menu listing huddle plugin commands beside /goal and /compact](/shots/guide/commands-slash.webp "Plugin commands join the slash menu as /plugin:name.")
 
 ## Single skills
 
@@ -56,10 +56,10 @@ ttyl also ships a few starter skills (`/change-review`, `/release-notes`, `/stan
 A plugin's commands and skills join the [slash menu](/docs/commands/#plugin-commands) as `/<plugin>:<name>` with their description and argument hint. The line goes to the addressed mate as typed and Claude Code runs it; the result is the reply in that mate's box.
 
 ```text
-/pstack:unslop src/app.ts
+/huddle:unslop src/app.ts
 ```
 
-Plugins that fan work out to background agents (like pstack's arena and swarm) get [helpers](/docs/helpers/) you can watch and steer.
+Plugins that fan work out to background agents (like huddle's fanout and panel) get [helpers](/docs/helpers/) you can watch and steer.
 
 > [!WARNING]
 > Hooks and MCP servers in a plugin run on your Mac. Add plugins you trust. A plugin's tool calls still go through the approval card like any other tool.

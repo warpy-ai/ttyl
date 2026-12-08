@@ -21,7 +21,6 @@
 import { mkdirSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
 import type { Server } from 'node:net'
-import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk'
 import { readEnvFile } from './env.ts'
 import { HubClient } from './hub.ts'
 import { loadMcpServers, ttylCommand, type McpServer } from './mcp-config.ts'
@@ -30,7 +29,8 @@ import { createAcp } from './acp.ts'
 import { agentEnv, agentInstructions, agentNotices, findCommand, folderEnv, VERSION } from './agent-env.ts'
 import { parseModel, type AgentSpec } from './agents.ts'
 import { createCodex } from './codex.ts'
-import { Rpc, processTransport } from './rpc.ts'
+import { pooledTransport, spawnPoolBroker } from './pool.ts'
+import { Rpc } from './rpc.ts'
 import { createWorker, readPlugins, type Worker } from './sdk.ts'
 import { createTurnWorker } from './turns.ts'
 import { memoryRoots } from './memory-access.ts'
@@ -39,7 +39,10 @@ import { runAsk } from './ask.ts'
 import { runSessions } from './sessions.ts'
 
 // A quick call and the import's ACP helper need no hub, no mate and no session.
-if (process.env.TTYL_ASK === '1') process.exit(await runAsk(await Bun.stdin.text(), process.env, { query }, claudePath()))
+if (process.env.TTYL_ASK === '1') {
+  const { query } = await import('@anthropic-ai/claude-agent-sdk')
+  process.exit(await runAsk(await Bun.stdin.text(), process.env, { query }, claudePath()))
+}
 if (process.env.TTYL_SESSIONS === '1') process.exit(await runSessions(await Bun.stdin.text(), process.env))
 
 const need = (name: string): string => {
@@ -94,7 +97,7 @@ const addDirs = (process.env.TTYL_ADD_DIRS ?? '').split(':').filter(Boolean)
 const memory = memoryRoots(process.env)
 worker = picked.agent.protocol === 'claude' ? createWorker({
   hub,
-  sdk: { query, createSdkMcpServer, tool },
+  sdk: await import('@anthropic-ai/claude-agent-sdk').then(({ query, createSdkMcpServer, tool }) => ({ query, createSdkMcpServer, tool })),
   profileDir,
   workspace: process.cwd(),
   addDirs,
@@ -151,7 +154,15 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
         log(text)
         for (const notice of agentNotices(agent, text)) live.step({ kind: 'error', text: notice })
       }
-      const rpc = new Rpc(processTransport(command, agent.args, { cwd, env, log: stderr }), { jsonrpc: agent.protocol === 'acp', log })
+      // Share one warm codex app-server / ACP server across mates in this data dir.
+      // Falls back transparently to a direct process if the pool is unavailable.
+      const poolSocket = join(dirname(dirname(dirname(envFile))), 'agent-pool.sock')
+      const transport = pooledTransport(
+        poolSocket,
+        { protocol: agent.protocol === 'codex' ? 'codex' : 'acp', command, args: agent.args, cwd, env },
+        { spawnBroker: () => spawnPoolBroker(poolSocket), log: stderr },
+      )
+      const rpc = new Rpc(transport, { jsonrpc: agent.protocol === 'acp', log })
       // Read at each start, like the Claude worker, so a new connector is there.
       const mcpServers = { ...loadMcpServers(process.env.TTYL_MCP_CONFIG, undefined, log), ...ttylServer }
       const common = { rpc, ask, live, cwd, instructions, home, version: VERSION, log, mcpServers, memory, nativeId }

@@ -2,7 +2,7 @@
 // window (docs/DESIGN.md, "Chat box" and "Ask moments").
 
 import { glyph } from '../lib/attach.ts'
-import { Thumb } from '../components/Thumb.tsx'
+import { ImageGrid } from '../components/ImageGrid.tsx'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Bridge } from '../lib/bridge.ts'
@@ -260,7 +260,7 @@ export const Message = memo(function Message({
         // The turn's plan, folded to how long the mate took; it opens onto the steps too.
         <div className="msg inline-status">
           <TaskList tasks={tasksOf(turn.plan, asking ? 'asking' : 'ended', { ...taskCtx, started: turn.started_at })} ended worked={worked}>
-            {steps > 0 && <TurnSteps turn={turn} refs={refs} />}
+            {steps > 0 && <TurnSteps turn={turn} refs={refs} onCopy={(text) => bridge.copyText(text)} />}
           </TaskList>
         </div>
       ) : (
@@ -281,7 +281,7 @@ export const Message = memo(function Message({
                 <path d="M2.5 1.5 5.5 4l-3 2.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </button>
-            {unfolded && turn && <TurnSteps turn={turn} refs={refs} />}
+            {unfolded && turn && <TurnSteps turn={turn} refs={refs} onCopy={(text) => bridge.copyText(text)} />}
           </div>
         ) : (
           // Rare UI's AI status, inline: how long the mate took on this reply, and where that went.
@@ -374,18 +374,17 @@ export const Message = memo(function Message({
             {m.withdrawn ? <s>{m.text}</s> : m.text}
             {!!m.attachments?.length && (
               <div className="attachments">
-                {m.attachments.map((a) =>
-                  // Images as a small preview; the rest by name. The full path shows on hover.
-                  a.kind === 'image' ? (
-                    <span key={a.path} className="image" title={a.path}>
-                      <Thumb bridge={bridge} a={a} />
-                    </span>
-                  ) : (
+                {/* Images as a grid that opens up close; the rest by name. The full path shows on hover. */}
+                {m.attachments.some((a) => a.kind === 'image') && (
+                  <ImageGrid bridge={bridge} images={m.attachments.filter((a) => a.kind === 'image')} />
+                )}
+                {m.attachments
+                  .filter((a) => a.kind !== 'image')
+                  .map((a) => (
                     <span key={a.path} title={a.path}>
                       {glyph(a.kind)} {a.name}
                     </span>
-                  ),
-                )}
+                  ))}
               </div>
             )}
           </>
@@ -461,9 +460,10 @@ export function Rows({
 }
 
 /** The turn at the foot of the conversation: its plan, its steps unless it
- * failed, and the words the mate is writing now as the reply itself. The
- * status line for these steps is in the header. */
+ * failed, the running mate's phrase ("Thinking · 17s"), and the words the
+ * mate is writing now as the reply itself. */
 export const LiveTurn = memo(function LiveTurn({
+  mate,
   turn,
   replied,
   phase,
@@ -472,7 +472,9 @@ export const LiveTurn = memo(function LiveTurn({
   busy,
   onAnswer,
   onRetry,
+  onCopy,
 }: {
+  mate?: MateView
   turn: TurnView
   /** The reply its draft was writing is in the box: it shows there instead. */
   replied?: boolean
@@ -481,6 +483,7 @@ export const LiveTurn = memo(function LiveTurn({
   ctx?: TurnContext
   /** The tool call ttyld says the mate runs, for the step in flight's timer. */
   busy?: BusyView
+  onCopy?(text: string): Promise<void>
   onAnswer?(): void
   onRetry?(): void
 }) {
@@ -491,8 +494,9 @@ export const LiveTurn = memo(function LiveTurn({
         {!!turn.plan?.length && (
           <TaskList tasks={tasksOf(turn.plan, phase, { ...ctx, started: turn.started_at })} onAnswer={onAnswer} onRetry={onRetry} />
         )}
-        {phase !== 'failed' && <TurnSteps turn={turn} live busy={busy} refs={refs} />}
+        {phase !== 'failed' && <TurnSteps turn={turn} live busy={busy} refs={refs} onCopy={onCopy} />}
       </div>
+      {mate && <PanelStatus mate={mate} turn={turn} at="foot" />}
       {writing && (
         <div className="msg mate writing">
           <Reply text={writing} fresh={false} live refs={refs} />
@@ -1132,8 +1136,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   }
   const footRetry = footAsked?.role === 'user' && footAsked.text ? () => stable.onRetry(footAsked) : undefined
   latest.current = { refs, nameOf, onSpeak, answer, footRetry }
-  // The live turn is memoized: a box render that isn't the draft moving
-  // (a keystroke, a card, a status) leaves it be.
+  // The live turn is memoized: a box render that isn't the draft or the
+  // mate moving (a keystroke, a card) leaves it be.
   const fc = footCtx.current
   if (fc.base !== taskCtx || fc.note !== footNote) footCtx.current = { base: taskCtx, note: footNote, ctx: { ...taskCtx, note: footNote } }
   const refsKey = [
@@ -1270,7 +1274,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               {offlineLine(hosts, mate)}
             </span>
           ) : (
-            <PanelStatus mate={mate} approval={approval} turn={lastTurn} />
+            <PanelStatus mate={mate} approval={approval} turn={lastTurn} at="header" />
           )}
         </span>
         {/* Everything else a box can do, behind one button that shows under the pointer, so the header keeps to who, what and where. */}
@@ -1493,16 +1497,20 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           {foot && (
             <LiveTurn
               key={foot.turn}
+              mate={mate}
               turn={foot}
               replied={replied}
               phase={footPhase}
               refs={liveRefs}
               ctx={footCtx.current.ctx}
               busy={mate.busy}
+              onCopy={(text) => bridge.copyText(text)}
               onAnswer={stable.onAnswer}
               onRetry={footRetry && stable.onFootRetry}
             />
           )}
+          {/* Running before its turn has started (the message just went out): the phrase alone. */}
+          {!foot && <PanelStatus mate={mate} turn={lastTurn} at="foot" />}
           {waiting.map((m) => (
             // Sent for another of its sessions: it waits here, under what
             // the mate does now, and joins the conversation where it moves.

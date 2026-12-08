@@ -44,7 +44,7 @@ Each subagent is a tab: what it was asked, its transcript and tool calls, a live
 /helper sonnet summarise the open issues             on Sonnet
 ```
 
-Type it with one mate addressed. Mates can also start helpers themselves (`start_helper`), and a background Agent call in a Claude mate (`run_in_background: true`, which plugins like pstack's arena and swarm use) becomes a helper you can steer.
+Type it with one mate addressed. Mates can also start helpers themselves (`start_helper`), and a background Agent call in a Claude mate (`run_in_background: true`, which plugins like huddle's fanout and panel use) becomes a helper you can steer.
 
 - A helper takes its parent's profile, workspace, effort and permissions.
 - Its first message is the task, shown `from #1 research`. Each reply also reaches the parent.

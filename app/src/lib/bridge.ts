@@ -2,7 +2,7 @@
 // Tauri shell (which talks to ttyld); in a plain browser it is the demo
 // daemon, so the design can be previewed and screenshotted without a Mac.
 
-import type { UpdateCheck } from './updates.ts'
+import type { UpdateBanner, UpdateCheck } from './updates.ts'
 import type { BrowserIn, BrowserOut } from './browser.ts'
 import type { CallMode } from './call.ts'
 import type { ArtifactRef, RouteView, SessionView, StreamEvent } from './types.ts'
@@ -151,6 +151,11 @@ export interface Shell {
   updateCheck(): Promise<UpdateCheck>
   /** Installs the newer version, then restarts into it. */
   updateInstall(): Promise<void>
+  /** Current title-bar update pill state (available to install, or ready to restart). */
+  updateBanner(): Promise<UpdateBanner | null>
+  /** Restarts into an update already installed in the background. */
+  updateRestart(): Promise<void>
+  onUpdateBanner(cb: (banner: UpdateBanner | null) => void): () => void
   /** General's "Install updates automatically": a newer version installs at launch. */
   updateAuto(): Promise<{ on: boolean; signed: boolean }>
   updateSetAuto(on: boolean): Promise<void>

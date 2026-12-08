@@ -850,8 +850,14 @@ mod tests {
             .join(scan::claude::slug(&dst_cwd))
             .join(format!("{uuid}.jsonl"));
         let installed = std::fs::read_to_string(&dst_file).unwrap();
-        assert!(installed.contains(&dst_cwd.display().to_string()));
-        assert!(!installed.contains(&src_cwd.display().to_string()));
+        // JSON escapes Windows backslashes, so compare the parsed `cwd`.
+        let cwds: Vec<String> = installed
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter_map(|v| v.get("cwd").and_then(|c| c.as_str()).map(str::to_owned))
+            .collect();
+        assert!(cwds.contains(&dst_cwd.display().to_string()));
+        assert!(!cwds.contains(&src_cwd.display().to_string()));
         assert_eq!(
             std::fs::read_to_string(dst_sdk.join("session")).unwrap(),
             uuid

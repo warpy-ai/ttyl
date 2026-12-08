@@ -1322,6 +1322,11 @@ const ptBR: Record<string, string> = {
   "Couldn't load this workspace's coding team: {error}": 'Não deu pra carregar o time de código deste workspace: {error}',
   // Live turns (components/TurnSteps.tsx)
   'Show all of it': 'Mostrar tudo',
+  // A command step, opened (components/StepRow.tsx)
+  'Exited with code {code}': 'Saiu com código {code}',
+  'Copy command': 'Copiar comando',
+  'Copy output': 'Copiar saída',
+  'Running…': 'Rodando…',
   // A turn's plan (components/TaskList.tsx)
   'Tasks': 'Tarefas',
   'Answer': 'Responder',
@@ -2054,6 +2059,21 @@ const ptBR: Record<string, string> = {
   'Messages wait on the hub and go out when it is back.': 'As mensagens esperam no hub e saem quando ele volta.',
   'The new mate runs on {host}': 'O parça novo roda em {host}',
   'on {host}': 'em {host}',
+  // components/ImageViewer.tsx, components/ImageGrid.tsx
+  '{i} of {n}': '{i} de {n}',
+  'Zoom out': 'Diminuir zoom',
+  'Zoom in': 'Aumentar zoom',
+  'Fit to window': 'Ajustar à janela',
+  'This image can’t be shown.': 'Não dá pra mostrar essa imagem.',
+  'Previous image': 'Imagem anterior',
+  'Next image': 'Próxima imagem',
+  '{name} and {n} more': '{name} e mais {n}',
+  'Open up close': 'Ver de perto',
+  'Update {version}': 'Atualizar {version}',
+  'Updating…': 'Atualizando…',
+  'Restart to update': 'Reiniciar para atualizar',
+  'Download, install and restart ttyl {version}': 'Baixar, instalar e reiniciar o ttyl {version}',
+  'Restart ttyl to finish updating to {version}': 'Reiniciar o ttyl para concluir a atualização para {version}',
 }
 
 export default ptBR

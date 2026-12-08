@@ -23,7 +23,7 @@ Uma linha que começa com `/` é um comando, não uma mensagem, igual no Claude 
 | `/plugin add <source> [plugin]` | Adiciona um plugin do Claude Code pra todos os parças. |
 | `/plugin remove <name>` | Remove ele. |
 
-![O menu de barra: /plugin, comandos do pstack, /goal, /compact, /clear, /context, /btw, /review](/shots/guide/commands-slash.webp)
+![O menu de barra: /plugin, comandos do huddle, /goal, /compact, /clear, /context, /btw, /review](/shots/guide/commands-slash.webp)
 
 Pra mandar uma linha que começa com `/` como texto comum, comece com `\`:
 
@@ -54,7 +54,7 @@ Comandos que só fazem sentido no terminal (`/login`, `/config`) e os que o ttyl
 Os [plugins](/docs/plugins/) adicionam seus comandos e skills como `/<plugin>:<nome>`, listados embaixo dos nativos com as dicas de argumentos:
 
 ```text
-/pstack:unslop src/app.ts
+/huddle:unslop src/app.ts
 ```
 
 Eles vão pro parça chamado do jeito que você digitou, e o Claude Code roda.

@@ -1,0 +1,12 @@
+{
+  "name": "huddle",
+  "version": "0.1.0",
+  "description": "Team workflows for ttyl mates: route a task to a playbook, split it across subagents, helpers and other mates in parallel, hand work along pm -> eng -> review, and verify before anyone calls it done.",
+  "author": {
+    "name": "warpy-ai"
+  },
+  "homepage": "https://github.com/warpy-ai/ttyl/tree/main/plugins/huddle",
+  "repository": "https://github.com/warpy-ai/ttyl",
+  "license": "MIT",
+  "keywords": ["ttyl", "huddle", "mates", "multi-agent", "handoff", "subagents", "workflow"]
+}

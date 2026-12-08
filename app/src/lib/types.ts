@@ -48,7 +48,7 @@ export interface MateView {
   /** For a helper: the mate that started it. Helpers live in their
    * parent's box, not in the workspace row. */
   parent?: string
-  /** For a helper: the Claude Code agent it runs as, e.g. `pstack:reviewer`. */
+  /** For a helper: the Claude Code agent it runs as, e.g. `huddle:reviewer`. */
   agent_type?: string
   /** Its inbox group (ttyld works it out; lib/inbox.ts mirrors it). */
   attention?: Attention
@@ -930,7 +930,7 @@ export interface PluginView {
 }
 
 export interface PluginCommand {
-  /** Namespaced, without the slash: `pstack:unslop`. */
+  /** Namespaced, without the slash: `huddle:unslop`. */
   name: string
   description: string
   kind: 'command' | 'skill'
@@ -1190,6 +1190,10 @@ export interface SubagentEntry {
   ended_at?: number
   /** What a tool step does, when its agent says so (an ACP tool call's kind). `unknown` is one this build doesn't know. */
   tool_kind?: ToolKind | 'unknown'
+  /** A command step's whole command line (its first 2000 characters, `…` after them when cut). */
+  input?: string
+  /** What a command step printed, stdout and stderr together (its last 4000 characters, `…` before them when cut), once the call ended. */
+  output?: string
 }
 
 /** What a tool step does, in ttyl's words. */
@@ -1204,6 +1208,8 @@ export interface StepUpdate {
   status?: StepStatus
   exit_code?: number
   ended_at?: number
+  /** What a command step printed, sent when its call ends. */
+  output?: string
 }
 
 /** The text or thinking a mate is writing right now. */

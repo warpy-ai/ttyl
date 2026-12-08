@@ -111,17 +111,35 @@ enum Demo {
             "m5": Turn(id: "y1", startedAt: now - 10 * min, entries: [
                 TurnEntry(kind: .tool, text: "Read site/src/pages/pricing.astro", at: now - 10 * min),
                 TurnEntry(kind: .tool, text: "Edit site/src/pages/pricing.astro", at: now - 9 * min),
-                TurnEntry(kind: .tool, text: "Bash bun run build", at: now - 7 * min),
+                TurnEntry(kind: .text, text: "Three tiers now, and the annual toggle starts on yearly.", at: now - 8 * min),
+                command("Bash Build the site", at: now - 7 * min, input: "cd site && bun run build",
+                        output: "…\n▶ src/pages/pricing.astro\n  └─ /pricing/index.html (+18ms)\n✓ Completed in 412ms.\n14 page(s) built in 2.31s\nComplete!", exit: 0),
+                command("Bash Check the preview serves it", at: now - 7 * min + 20_000,
+                        input: "curl -s -o /dev/null -w '%{http_code}' http://localhost:4321/pricing", output: "200", exit: 0),
             ], endedAt: now - 6 * min - 48_000),
             "m2": Turn(id: "z1", startedAt: now - 4 * min, entries: [
                 TurnEntry(kind: .tool, text: "Read App/Views/HomeView.swift", at: now - 4 * min),
                 TurnEntry(kind: .text, text: "The inbox grouping moves into the home list.", at: now - 3 * min),
-                TurnEntry(kind: .tool, text: "Edit App/Views/HomeView.swift", at: now - 2 * min),
-                TurnEntry(kind: .tool, text: "Edit App/Theme.swift", at: now - min),
-            ], draft: TurnDraft(kind: .text, text: "Now the review screen. It takes the asks in order and")),
+                TurnEntry(kind: .tool, text: "Edit App/Views/HomeView.swift", at: now - 2 * min, id: "e1", status: .done),
+                TurnEntry(kind: .tool, text: "Edit App/Theme.swift", at: now - 2 * min + 9_000, id: "e2", status: .done),
+                TurnEntry(kind: .text, text: "Now the queue order. Building, then the tests.", at: now - 2 * min + 20_000),
+                command("Bash Build the app for the Simulator", at: now - min,
+                        input: "xcodebuild -project ttyl.xcodeproj -scheme ttyl -destination 'platform=iOS Simulator,name=iPhone 17' build",
+                        output: "…\nCompileSwift normal arm64 App/Views/HomeView.swift\nLd ttyl.app/ttyl normal\n** BUILD SUCCEEDED **", exit: 0),
+                command("Bash Run the TtylKit tests", at: now - 40_000, input: "cd TtylKit && swift test",
+                        output: "…\nTest Case '-[TtylKitTests.HomeTests testQueueOrder]' started.\nHomeTests.swift:41: error: XCTAssertEqual failed: (\"[m2, m3]\") is not equal to (\"[m3, m2]\")\nTest Case '-[TtylKitTests.HomeTests testQueueOrder]' failed (0.004 seconds).\n\t Executed 231 tests, with 1 failure (0 unexpected) in 2.710 seconds", exit: 1),
+                command("Bash Run only the queue tests", at: now - 12_000, input: "cd TtylKit && swift test --filter HomeTests"),
+            ], draft: TurnDraft(kind: .thinking, text: "Asks sort before working mates, so the order flips when #3 asks.")),
         ]
         if offers { offer(&b) }
         return b
+    }
+
+    /// A command step as ttyld sends it: still running without an exit code.
+    static func command(_ line: String, at: Int64, input: String, output: String? = nil, exit: Int? = nil) -> TurnEntry {
+        TurnEntry(kind: .tool, text: line, at: at, id: "c\(at)",
+                  status: exit.map { $0 == 0 ? .done : .failed } ?? .running, exitCode: exit,
+                  endedAt: exit.map { _ in at + 3_000 }, toolKind: .run, input: input, output: output)
     }
 
     // ---- an artifact with versions -------------------------------------------

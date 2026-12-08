@@ -1,0 +1,54 @@
+/* A message's image grid and the up-close viewer (ImageGrid.tsx, ImageViewer.tsx). */
+
+/* ---- the grid in a message ---- */
+.msg .attachments .image-grid { display: grid; gap: 3px; border-radius: 10px; overflow: hidden; flex: 0 0 auto; line-height: 0; }
+.image-grid.cols-1 { grid-template-columns: minmax(0, 260px); }
+.image-grid.cols-2 { grid-template-columns: repeat(2, 128px); }
+.image-grid.cols-2.n-3 > .image-tile:first-child { grid-row: span 2; height: auto; }
+.image-tile { position: relative; padding: 0; border: 0; margin: 0; background: var(--fill-soft); cursor: zoom-in; overflow: hidden; display: block; height: 96px; }
+.image-grid.cols-1 .image-tile { height: auto; max-height: 220px; }
+.image-tile:focus-visible { outline: 2px solid var(--ring, var(--accent)); outline-offset: -2px; }
+.msg .attachments .image-tile img.thumb { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: cover; border-radius: 0; box-shadow: none; display: block; transition: transform 0.2s var(--ease), filter 0.2s var(--ease); }
+.msg .attachments .image-grid.cols-1 img.thumb { height: auto; max-height: 220px; }
+.image-tile:hover img.thumb { transform: scale(1.03); filter: brightness(1.05); }
+.image-tile .glyph { display: grid; place-items: center; width: 100%; height: 100%; font-size: 20px; line-height: 1; }
+.msg .attachments span.image-more { position: absolute; inset: 0; display: grid; place-items: center; max-width: none; padding: 0; border-radius: 0; background: rgba(0, 0, 0, 0.55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); color: #fff; font-size: 20px; font-weight: 600; line-height: 1; }
+
+/* ---- the artifact panel's image opens up close ---- */
+.art-image-open { padding: 0; border: 0; margin: 0; background: none; cursor: zoom-in; align-self: flex-start; max-width: 100%; line-height: 0; border-radius: 6px; }
+.art-image-open .art-image { display: block; }
+.art-image-open:focus-visible { outline: 2px solid var(--ring, var(--accent)); outline-offset: 2px; }
+
+/* ---- the viewer, over the whole window ---- */
+.viewer { position: fixed; inset: 0; z-index: 10000; display: flex; flex-direction: column; background: rgba(8, 8, 10, 0.94); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); color: #f4f4f5; font-family: var(--font); outline: none; animation: viewer-in 0.16s var(--ease); }
+@keyframes viewer-in { from { opacity: 0; } to { opacity: 1; } }
+.viewer-bar { display: flex; align-items: center; gap: 6px; padding: 0 12px 0 16px; height: 48px; font-size: 13px; flex: none; }
+/* On a Mac the window's traffic lights sit at the top left, over the bar. */
+body:has(.window-title:not(.own-controls)) .viewer-bar { padding-left: 84px; }
+.viewer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.viewer-count { flex: none; color: rgba(244, 244, 245, 0.6); font-variant-numeric: tabular-nums; }
+.viewer-error { color: var(--error); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewer button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; border-radius: 7px; }
+.viewer button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+.viewer button:disabled { opacity: 0.35; cursor: default; }
+.viewer button:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.6); outline-offset: 1px; }
+.viewer-act { padding: 5px 9px; white-space: nowrap; flex: none; }
+.viewer-icon { display: grid; place-items: center; width: 30px; height: 30px; flex: none; }
+.viewer-zoom { min-width: 48px; padding: 5px 4px; font-variant-numeric: tabular-nums; color: rgba(244, 244, 245, 0.75); flex: none; }
+.viewer-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 0 56px 24px; touch-action: none; user-select: none; cursor: zoom-in; }
+.viewer-stage.zoomed { cursor: grab; }
+.viewer-stage.zoomed:active { cursor: grabbing; }
+.viewer-stage img { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: 50% 50%; transition: transform 0.12s var(--ease); will-change: transform; border-radius: 4px; box-shadow: 0 12px 48px rgba(0, 0, 0, 0.5); }
+.viewer-stage.zoomed img { transition: none; }
+/* A vector has no size of its own worth keeping: it fills the stage. */
+.viewer-stage img.vector { width: 100%; height: 100%; box-shadow: none; }
+.viewer-note { color: rgba(244, 244, 245, 0.6); font-size: 13px; }
+.viewer .viewer-nav { position: absolute; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: rgba(255, 255, 255, 0.08); }
+.viewer-nav.prev { left: 10px; }
+.viewer-nav.next { right: 10px; }
+@media (max-width: 520px) {
+  .viewer-stage { padding: 0 8px 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .viewer, .viewer-stage img, .image-tile img.thumb { animation: none; transition: none; }
+}

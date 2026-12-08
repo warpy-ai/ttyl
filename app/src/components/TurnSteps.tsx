@@ -20,6 +20,7 @@ import type { Refs } from '../lib/refs.ts'
 import type { BusyView, SubagentEntry, TurnView } from '../lib/types.ts'
 import { segments, summary, title } from '../lib/steps.ts'
 import { t } from '../lib/i18n/index.ts'
+import { StepRow } from './StepRow.tsx'
 
 /**
  * Where a finished turn's time went, from ttyld's marks: "waited 2s · first
@@ -71,19 +72,29 @@ function ThinkingStep({ text, live }: { text: string; live?: boolean }) {
   )
 }
 
-function Row({ e }: { e: SubagentEntry }) {
+function Row({ e, live, onCopy }: { e: SubagentEntry; live?: boolean; onCopy?: (text: string) => Promise<void> }) {
   if (e.kind === 'thinking') return <ThinkingStep text={e.text} />
-  return (
-    <div className={`turn-row${e.kind === 'error' ? ' error' : ''}`} title={e.text}>
-      {title(e)}
-    </div>
-  )
+  return <StepRow e={e} live={live} onCopy={onCopy} />
 }
 
+const isFailed = (e: SubagentEntry) => e.kind === 'error' || e.status === 'failed' || !!e.exit_code
+
 /** A run of steps, folded to its summary. `current` while the turn is still in it; `timer` follows its latest step while that is the turn's newest. */
-function Group({ steps, current, timer }: { steps: SubagentEntry[]; current: boolean; timer?: ReactNode }) {
+function Group({
+  steps,
+  current,
+  live,
+  timer,
+  onCopy,
+}: {
+  steps: SubagentEntry[]
+  current: boolean
+  live?: boolean
+  timer?: ReactNode
+  onCopy?: (text: string) => Promise<void>
+}) {
   const [open, setOpen] = useState(false)
-  const failed = steps.some((e) => e.kind === 'error')
+  const failed = steps.some(isFailed)
   const latest = current && !open ? steps.filter((e) => e.kind !== 'thinking').at(-1) : undefined
   return (
     <div className="turn-group">
@@ -99,7 +110,7 @@ function Group({ steps, current, timer }: { steps: SubagentEntry[]; current: boo
         </svg>
       </button>
       {latest && (
-        <div className={`turn-group-latest${latest.kind === 'error' ? ' error' : ''}`} title={latest.text}>
+        <div className={`turn-group-latest${isFailed(latest) ? ' error' : ''}`} title={latest.text}>
           <span className="turn-step-title">{title(latest)}</span>
           {latest === steps.at(-1) && timer}
         </div>
@@ -107,7 +118,7 @@ function Group({ steps, current, timer }: { steps: SubagentEntry[]; current: boo
       {open && (
         <div className="turn-group-rows">
           {steps.map((e, i) => (
-            <Row key={`${e.at}-${i}`} e={e} />
+            <Row key={`${e.at}-${i}`} e={e} live={live} onCopy={onCopy} />
           ))}
         </div>
       )}
@@ -116,7 +127,19 @@ function Group({ steps, current, timer }: { steps: SubagentEntry[]; current: boo
 }
 
 /** `busy` is the tool call ttyld says the mate runs (`MateView.busy`), for the live turn's timer. */
-export function TurnSteps({ turn, live, busy, refs }: { turn: TurnView; live?: boolean; busy?: BusyView; refs?: Refs }) {
+export function TurnSteps({
+  turn,
+  live,
+  busy,
+  refs,
+  onCopy,
+}: {
+  turn: TurnView
+  live?: boolean
+  busy?: BusyView
+  refs?: Refs
+  onCopy?: (text: string) => Promise<void>
+}) {
   const segs = segments(turn.entries)
   const draft = live && turn.draft?.text.trim() ? turn.draft : null
   if (!segs.length && draft?.kind !== 'thinking') return null
@@ -136,7 +159,9 @@ export function TurnSteps({ turn, live, busy, refs }: { turn: TurnView; live?: b
             key={s.key}
             steps={s.steps}
             current={i === going}
+            live={live}
             timer={i === going && <InFlight turn={turn} busy={busy} />}
+            onCopy={onCopy}
           />
         ),
       )}

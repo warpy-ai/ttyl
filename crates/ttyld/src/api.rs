@@ -43,6 +43,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates/{id}/export", post(export_mate))
         .route("/v1/mates/{id}/archive", post(archive))
         .route("/v1/mates/{id}/restart", post(restart))
+        .route("/v1/mates/{id}/wake", post(wake))
         .route("/v1/mates/{id}/stop", post(stop))
         .route("/v1/mates/{id}/queue/{msg}", delete(unqueue))
         .route("/v1/mates/{id}/queue/{msg}/now", post(send_now))
@@ -371,6 +372,14 @@ async fn restart(
     Path(id): Path<String>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.restart(&id)?))
+}
+
+async fn wake(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    core.wake_mate(&id)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn stop(

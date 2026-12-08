@@ -1,0 +1,14 @@
+{
+  "name": "ttyl",
+  "description": "Plugins made for ttyl mates.",
+  "owner": {
+    "name": "warpy-ai"
+  },
+  "plugins": [
+    {
+      "name": "huddle",
+      "source": "./plugins/huddle",
+      "description": "Team workflows for ttyl mates: playbooks, parallel fan-out across subagents and mates, the pm -> eng -> review relay, and cross-vendor review panels."
+    }
+  ]
+}

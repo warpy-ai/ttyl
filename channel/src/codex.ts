@@ -4,7 +4,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { chunkedDraft, planItems, type LiveSink } from './activity.ts'
+import { chunkedDraft, planItems, type LiveSink, type ToolEnd } from './activity.ts'
 import type { QuickAsk } from './ask.ts'
 import type { BackgroundSink } from './background.ts'
 import { codexItemLine, record } from './journal.ts'
@@ -172,6 +172,16 @@ export function codexStepLine(item: any): string | null {
   }
 }
 
+/** How a finished Codex item ended: a command gives its exit code and what it printed. */
+function codexEnd(item: any): ToolEnd {
+  const command = item.type === 'commandExecution'
+  return {
+    failed: item.status === 'failed' || item.status === 'declined',
+    ...(command && Number.isInteger(item.exitCode) ? { exit_code: item.exitCode } : {}),
+    ...(command && typeof item.aggregatedOutput === 'string' ? { output: item.aggregatedOutput } : {}),
+  }
+}
+
 /**
  * A quick call (src/ask.ts): one turn on an ephemeral thread, in a
  * read-only sandbox with no MCP servers, where Codex never asks for
@@ -287,13 +297,14 @@ export function createCodex(o: CodexOptions): Backend {
     const line = codexStepLine(p?.item)
     if (!line) return
     chunks.settle()
-    live.step({ kind: 'tool', text: line })
-    if (typeof p.item.id === 'string') live.toolStart?.(p.item.id, line)
+    const id = typeof p.item.id === 'string' ? p.item.id : undefined
+    live.step({ kind: 'tool', text: line, id, input: p.item.type === 'commandExecution' && typeof p.item.command === 'string' ? p.item.command : undefined })
+    if (id) live.toolStart?.(id, line)
   })
 
   o.rpc.on('item/completed', (p: any) => {
     const item = p?.item
-    if (typeof item?.id === 'string') live.toolEnd?.(item.id)
+    if (typeof item?.id === 'string') live.toolEnd?.(item.id, codexEnd(item))
     if (item?.type === 'fileChange') changes.delete(item.id)
     if (item?.type === 'commandExecution') {
       commands.delete(item.id)

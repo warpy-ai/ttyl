@@ -301,3 +301,22 @@ describe('"New routine…" opens the workspace\'s routine form', () => {
     expect(sheet?.kind === 'settings' && sheet.schedule && !('mate' in sheet.schedule) && sheet.schedule.at > 0).toBe(true)
   })
 })
+
+describe('pre-warming a sleeping mate when its box opens', () => {
+  test('calls POST /v1/mates/{id}/wake for an asleep mate and skips awake ones', async () => {
+    const calls: string[] = []
+    const spy = {
+      ...shell,
+      api: async (method: string, path: string) => {
+        calls.push(`${method} ${path}`)
+        return undefined as never
+      },
+    } as Shell
+    const asleep = { ...mate('m1', 1), asleep: true }
+    const awake = { ...mate('m2', 1), asleep: false }
+    const stage = createStage(spy, () => [asleep, awake])
+    await stage.bridge.openBox('m1')
+    await stage.bridge.openBox('m2')
+    expect(calls).toEqual(['POST /v1/mates/m1/wake'])
+  })
+})
