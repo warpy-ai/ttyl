@@ -792,12 +792,51 @@ pub fn agent_installed(env: &Env) -> bool {
     env.manager.file(&env.home).is_file()
 }
 
+/// The data directory ttyld uses by default (crates/ttyld/src/paths.rs).
+fn default_data_dir(env: &Env) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        env.home.join("Library/Application Support/ttyl")
+    } else if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| env.home.join("AppData").join("Local"))
+            .join("ttyl")
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| env.home.join(".local/share"))
+            .join("ttyl")
+    }
+}
+
+/// Stops the ttyld its pid file names, unless that is `except` (the one on
+/// the socket, which the caller replaces itself). A ttyld the socket
+/// doesn't show (it was displaced by a reset, say) still holds workers, so
+/// an install or update looks for it here too (issue #487). Returns whether
+/// one was stopped.
+pub fn stop_recorded_ttyld(env: &Env, except: Option<u32>) -> bool {
+    let file = default_data_dir(env).join("ttyld.pid");
+    let Some(pid) = std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|t| t.trim().parse::<u32>().ok())
+    else {
+        return false;
+    };
+    if Some(pid) == except || !process::alive(env, pid) {
+        return false;
+    }
+    stop_process(env, pid);
+    true
+}
+
 /// Replaces a running ttyld that is older than the app with `program`.
 /// With the service installed, it is pointed at `program` (if it ran
 /// another copy) and restarted by its manager; otherwise the old process
 /// is stopped and the caller starts the new one. Returns whether the
 /// manager owns the restart.
 pub fn replace_ttyld(env: &Env, program: Option<&Path>, log: &Path, pid: Option<u32>) -> bool {
+    // A second ttyld for this data directory that the socket doesn't show.
+    stop_recorded_ttyld(env, pid);
     let file = env.manager.file(&env.home);
     if file.is_file() {
         // The old ttyld may not be the service's: one the app started before
@@ -1107,6 +1146,28 @@ mod tests {
             agent_program(&p).as_deref(),
             Some("/Applications/ttyl.app/Contents/MacOS/ttyld")
         );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_ttyld_the_pid_file_names_is_stopped_but_not_the_one_on_the_socket() {
+        let t = tempfile::tempdir().unwrap();
+        let env = env_at(t.path());
+        let dir = default_data_dir(&env);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut child = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        std::fs::write(dir.join("ttyld.pid"), child.id().to_string()).unwrap();
+        // The pid the socket shows is left for the caller to replace.
+        assert!(!stop_recorded_ttyld(&env, Some(child.id())));
+        assert!(child.try_wait().unwrap().is_none(), "still running");
+        // Any other one is a ttyld nobody was talking to: stop it.
+        assert!(stop_recorded_ttyld(&env, Some(1)));
+        assert!(child.wait().is_ok());
+        // Nothing to stop once it is gone (a stale pid file).
+        assert!(!stop_recorded_ttyld(&env, None));
     }
 
     #[test]
