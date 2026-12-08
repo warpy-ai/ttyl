@@ -4,6 +4,7 @@
 //! puts the updater's public key in tauri.conf.json there is nothing to
 //! check against, and the app says so instead of pretending.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -59,6 +60,37 @@ impl BannerState {
     }
 }
 
+/// Set while a download-and-install runs, so the background loop and a click
+/// on the pill or About's row never install at the same time.
+static INSTALLING: AtomicBool = AtomicBool::new(false);
+
+struct InstallGuard;
+
+impl InstallGuard {
+    fn take() -> Option<Self> {
+        INSTALLING
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .map(|_| Self)
+    }
+}
+
+impl Drop for InstallGuard {
+    fn drop(&mut self) {
+        INSTALLING.store(false, Ordering::Release);
+    }
+}
+
+/// The feed has nothing newer: drop an `Available` pill, keep a `Ready` one
+/// (that update is already installed and only needs a restart).
+fn clear_stale(app: &AppHandle) {
+    if let Some(state) = app.try_state::<BannerState>() {
+        if !matches!(state.get(), Some(UpdateBanner::Ready { .. })) {
+            state.set(app, None);
+        }
+    }
+}
+
 fn signed(app: &AppHandle) -> bool {
     let key = app
         .config()
@@ -102,9 +134,12 @@ pub async fn update_check(app: AppHandle) -> Result<UpdateCheck, String> {
                 notes: u.body,
             }
         }
-        None => UpdateCheck::Current {
-            version: app.package_info().version.to_string(),
-        },
+        None => {
+            clear_stale(&app);
+            UpdateCheck::Current {
+                version: app.package_info().version.to_string(),
+            }
+        }
     })
 }
 
@@ -135,6 +170,9 @@ async fn install(app: &AppHandle) -> Result<Option<String>, String> {
     if !signed(app) {
         return Err("this build has no updater key".into());
     }
+    let Some(_guard) = InstallGuard::take() else {
+        return Err("an update is already installing".into());
+    };
     let Some(update) = app
         .updater()
         .map_err(|e| e.to_string())?
@@ -142,6 +180,7 @@ async fn install(app: &AppHandle) -> Result<Option<String>, String> {
         .await
         .map_err(|e| e.to_string())?
     else {
+        clear_stale(app);
         return Ok(None);
     };
     let version = update.version.clone();
@@ -215,15 +254,19 @@ pub fn spawn_auto(app: AppHandle) {
                     Err(e) => eprintln!("ttyl: automatic update failed: {e}"),
                 }
             } else if let Ok(updater) = app.updater() {
-                if let Ok(Some(update)) = updater.check().await {
-                    if let Some(state) = app.try_state::<BannerState>() {
-                        state.set(
-                            &app,
-                            Some(UpdateBanner::Available {
-                                version: update.version,
-                            }),
-                        );
+                match updater.check().await {
+                    Ok(Some(update)) => {
+                        if let Some(state) = app.try_state::<BannerState>() {
+                            state.set(
+                                &app,
+                                Some(UpdateBanner::Available {
+                                    version: update.version,
+                                }),
+                            );
+                        }
                     }
+                    Ok(None) => clear_stale(&app),
+                    Err(_) => {}
                 }
             }
             tokio::time::sleep(RECHECK_INTERVAL).await;

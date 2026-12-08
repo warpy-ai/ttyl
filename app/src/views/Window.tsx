@@ -255,7 +255,7 @@ export function Window({ shell, sheet }: Props) {
   // The project tabs leave 80px of title bar to drag the window by, left of
   // its end buttons. Settings takes 40px on a Mac. Settings with minimize,
   // maximize and close takes 120px elsewhere (both measured).
-  const titleEnd = (platform === 'mac' ? 40 : 120) + 80 + (update.banner ? 130 : 0)
+  const titleEnd = (platform === 'mac' ? 40 : 120) + 80 + (update.banner ? 200 : 0)
   return (
     <div className={`window${s.focused && !s.sheet ? ' has-focus' : ''}`} style={{ ['--bar-rest' as string]: `${BAR_REST}px` }}>
       <div className={`window-title${platform === 'mac' ? '' : ' own-controls'}`} data-tauri-drag-region>

@@ -87,7 +87,10 @@ export function useUpdateBanner(shell: Shell) {
       return
     }
     setInstalling(true)
-    shell.updateInstall().catch(() => setInstalling(false))
+    shell
+      .updateInstall()
+      .catch(() => {})
+      .finally(() => setInstalling(false))
   }
   return { banner, installing, apply }
 }
