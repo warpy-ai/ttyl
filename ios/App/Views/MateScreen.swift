@@ -191,7 +191,11 @@ struct MateScreen: View {
         }
         return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                // Not lazy: a lazy stack guesses the heights of rows it hasn't
+                // laid out, so a scroll to the end landed short, opened at the
+                // top, or left the screen blank until you scrolled. A load is
+                // at most a page of messages, cheap to lay out in full.
+                VStack(alignment: .leading, spacing: 14) {
                     if messages.isEmpty && turn == nil {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                     }
@@ -229,11 +233,10 @@ struct MateScreen: View {
             // on the conversation puts it down; the draft stays.
             .scrollDismissesKeyboard(.never)
             .simultaneousGesture(TapGesture().onEnded { typing = false })
-            // Open at the latest, and stay there as rows above measure in.
+            // Open at the latest.
             .defaultScrollAnchor(.bottom)
             .onChange(of: messages.count) { old, _ in
-                // The first load jumps: an animated scroll over rows the lazy
-                // stack hasn't measured yet stops short of the end.
+                // The first load jumps; later messages glide in.
                 if old == 0 { jumpToEnd(proxy) } else { withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
             }
             .onChange(of: turn?.entries.count) { _, _ in
@@ -262,6 +265,9 @@ struct MateScreen: View {
             }
             .animation(reduceMotion ? nil : Motion.fade, value: scrolledUp)
         }
+        // Each conversation scrolls on its own: a helper's tab opens at its
+        // latest, not at the offset the last one was left at.
+        .id(m.id)
     }
 
     /// The steps sheet follows the turn as it moves on: new steps, their
@@ -275,9 +281,8 @@ struct MateScreen: View {
                           running: now != nil && turn?.isRunning == true)
     }
 
-    /// Scroll to the end, then again once the rows on the way have measured:
-    /// the lazy stack guesses heights it hasn't laid out, so one scroll from
-    /// far up lands short.
+    /// Scroll to the end, then again shortly after: images and cards that
+    /// load in a moment later grow the rows above it.
     private func jumpToEnd(_ proxy: ScrollViewProxy) {
         proxy.scrollTo("end", anchor: .bottom)
         Task { @MainActor in
