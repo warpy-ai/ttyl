@@ -489,6 +489,10 @@ fn xml_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
+/// The open-file limit ttyld and the workers it starts get: launchd's own
+/// default is 256, which a busy turn can use up (issue #486).
+pub const OPEN_FILES: u32 = 65536;
+
 /// A per-user agent that keeps ttyld running from login, with a `PATH`
 /// that finds claude, tmux and the other coding agents.
 pub fn agent_plist(program: &Path, path_env: &str, claude: Option<&Path>, log: &Path) -> String {
@@ -523,6 +527,11 @@ pub fn agent_plist(program: &Path, path_env: &str, claude: Option<&Path>, log: &
   <dict>
     <key>SuccessfulExit</key>
     <false/>
+  </dict>
+  <key>SoftResourceLimits</key>
+  <dict>
+    <key>NumberOfFiles</key>
+    <integer>{OPEN_FILES}</integer>
   </dict>
   <key>ProcessType</key>
   <string>Background</string>
@@ -1103,6 +1112,10 @@ mod tests {
         assert!(p.contains("ttyl.app"));
         assert!(p.contains("<key>TTYL_CLAUDE</key>"));
         assert!(p.contains("<string>/a:/b</string>"));
+        // launchd starts it with 256 open files otherwise.
+        assert!(p.contains(
+            "<key>SoftResourceLimits</key>\n  <dict>\n    <key>NumberOfFiles</key>\n    <integer>65536</integer>"
+        ));
         assert_eq!(
             agent_program(&p).as_deref(),
             Some("/Applications/ttyl.app/Contents/MacOS/ttyld")

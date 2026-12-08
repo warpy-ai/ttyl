@@ -3,8 +3,8 @@
 # Enabled by `bun install` in app/ (sets core.hooksPath to .githooks).
 set -eu
 
-root=$(git rev-parse --show-toplevel)
-sh "$root/scripts/clean-appledouble.sh"
+# Only what is being committed: sweeping the whole tree (target/,
+# node_modules/) takes minutes on exFAT. The build scripts do the full sweep.
 
 # Unstage any that were force-added or staged before the cleanup ran.
 staged=$(git diff --cached --name-only --diff-filter=AM | grep -E '(^|/)(\._[^/]*|\.DS_Store)$' || true)

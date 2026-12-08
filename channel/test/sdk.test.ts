@@ -17,6 +17,7 @@ import {
   type KeyLookup,
   type Sdk,
   type WorkerOptions,
+  thinkingFor,
 } from '../src/sdk.ts'
 import type { Hub } from '../src/tools.ts'
 import { memoryLayout } from './memory-layout.ts'
@@ -1086,5 +1087,18 @@ describe('language rule', () => {
     expect(languageRule('en')).toContain('reply in English')
     expect(languageRule()).toContain('Reply in the language the person writes to you in.')
     expect(instructionsFor('pt-BR')).toContain('Brazilian Portuguese')
+  })
+})
+
+describe('thinkingFor', () => {
+  test('asks newer models to stream their reasoning', () => {
+    for (const m of [undefined, '', 'claude-opus-4-7', 'claude-sonnet-5-5', 'opus', 'claude-fable-5-2',
+      'claude-opus-4-6@20260101', 'us.anthropic.claude-opus-4-6-v1:0', 'claude-sonnet-4-6@default'])
+      expect(thinkingFor(m)).toEqual({ type: 'adaptive', display: 'summarized' })
+  })
+  test('leaves older models on their default', () => {
+    for (const m of ['claude-3-5-sonnet-20241022', 'claude-sonnet-4-5', 'claude-opus-4-1-20250805', 'claude-sonnet-4',
+      'us.anthropic.claude-sonnet-4-5-20250929-v1:0', 'claude-sonnet-4-5@20250929', 'claude-sonnet-4-5[1m]'])
+      expect(thinkingFor(m)).toBeNull()
   })
 })
