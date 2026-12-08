@@ -289,6 +289,8 @@ interface Turn {
   /** Timestamps for turn latency tracing (#476 / #474). */
   deliveredAt?: number
   refreshMs?: number
+  /** When this turn's message went to Claude Code. */
+  fedAt?: number
   firstEventAt?: number
   /** Uuids sent for this turn that no result has answered yet. */
   pending?: Set<string>
@@ -598,6 +600,7 @@ export function createWorker(o: WorkerOptions): Worker {
       await refreshServers()
       next.refreshMs = Date.now() - refreshStart
       fedAt = Date.now()
+      next.fedAt = fedAt
       const done = new Promise<void>((r) => (turnDone = r))
       // The owner's slash command goes to Claude Code as typed, so it runs
       // the command; an unanswered turn still gets its reply (finishTurn).
@@ -854,7 +857,7 @@ export function createWorker(o: WorkerOptions): Worker {
     turnDone = null
     if (turn?.deliveredAt) {
       const now = Date.now()
-      const queueMs = fedAt ? Math.max(0, fedAt - turn.deliveredAt - (turn.refreshMs ?? 0)) : 0
+      const queueMs = turn.fedAt ? Math.max(0, turn.fedAt - turn.deliveredAt - (turn.refreshMs ?? 0)) : 0
       const firstMs = turn.firstEventAt ? Math.max(0, turn.firstEventAt - turn.deliveredAt) : null
       log(
         `turn ${turn.msgId}: queue=${queueMs}ms refresh=${turn.refreshMs ?? 0}ms${firstMs !== null ? ` first_event=${firstMs}ms` : ''} total=${now - turn.deliveredAt}ms`,
