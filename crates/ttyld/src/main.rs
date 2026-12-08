@@ -187,6 +187,10 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
     ttyld::api::note_build();
+    // Before any worker starts, so each inherits the raised limit.
+    if let Some((before, after)) = ttyld::limits::raise_open_files() {
+        tracing::info!("open-file limit raised from {before} to {after}");
+    }
     let args = Args::parse();
     if let Some(cmd) = &args.cmd {
         let socket = args.socket.clone().unwrap_or_else(|| {
