@@ -827,8 +827,8 @@ mod tests {
             .join(scan::claude::slug(&src_cwd));
         std::fs::create_dir_all(&src_proj).unwrap();
         let jsonl = format!(
-            "{{\"type\":\"user\",\"cwd\":\"{}\",\"sessionId\":\"{uuid}\"}}\n",
-            src_cwd.display()
+            "{}\n",
+            serde_json::json!({"type": "user", "cwd": src_cwd.display().to_string(), "sessionId": uuid})
         );
         std::fs::write(src_proj.join(format!("{uuid}.jsonl")), &jsonl).unwrap();
 

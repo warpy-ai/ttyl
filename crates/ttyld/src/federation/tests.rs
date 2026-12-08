@@ -1430,8 +1430,8 @@ async fn moving_a_claude_mate_pushes_wip_copies_transcript_resumes_and_audits() 
     let proj_dir = hub_claude.join("projects").join(&slug);
     std::fs::create_dir_all(&proj_dir).unwrap();
     let jsonl = format!(
-        "{{\"type\":\"user\",\"cwd\":\"{}\",\"sessionId\":\"{uuid}\",\"message\":{{\"content\":\"fix it\"}}}}\n",
-        orig_cwd.display()
+        "{}\n",
+        serde_json::json!({"type": "user", "cwd": orig_cwd.display().to_string(), "sessionId": uuid, "message": {"content": "fix it"}})
     );
     std::fs::write(proj_dir.join(format!("{uuid}.jsonl")), &jsonl).unwrap();
 
