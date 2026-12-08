@@ -1092,11 +1092,13 @@ describe('language rule', () => {
 
 describe('thinkingFor', () => {
   test('asks newer models to stream their reasoning', () => {
-    for (const m of [undefined, '', 'claude-opus-4-7', 'claude-sonnet-5-5', 'opus', 'claude-fable-5-2'])
+    for (const m of [undefined, '', 'claude-opus-4-7', 'claude-sonnet-5-5', 'opus', 'claude-fable-5-2',
+      'claude-opus-4-6@20260101', 'us.anthropic.claude-opus-4-6-v1:0', 'claude-sonnet-4-6@default'])
       expect(thinkingFor(m)).toEqual({ type: 'adaptive', display: 'summarized' })
   })
   test('leaves older models on their default', () => {
-    for (const m of ['claude-3-5-sonnet-20241022', 'claude-sonnet-4-5', 'claude-opus-4-1-20250805', 'claude-sonnet-4'])
+    for (const m of ['claude-3-5-sonnet-20241022', 'claude-sonnet-4-5', 'claude-opus-4-1-20250805', 'claude-sonnet-4',
+      'us.anthropic.claude-sonnet-4-5-20250929-v1:0', 'claude-sonnet-4-5@20250929', 'claude-sonnet-4-5[1m]'])
       expect(thinkingFor(m)).toBeNull()
   })
 })

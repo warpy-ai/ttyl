@@ -94,7 +94,6 @@ export function readPlugins(path: string | undefined): PluginEntry[] {
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 type EffortLevel = (typeof EFFORTS)[number]
 
-/** ttyl's permission modes in Claude Code's words. Full access is never offered. */
 /**
  * Claude's thinking as it streams. Newer models leave the text out of the
  * stream unless asked ("omitted": the box said Thinking and showed the
@@ -103,11 +102,12 @@ type EffortLevel = (typeof EFFORTS)[number]
  */
 export function thinkingFor(model: string | undefined): { type: 'adaptive'; display: 'summarized' } | null {
   const m = (model ?? '').toLowerCase()
-  const legacy = /claude-3|(opus|sonnet|haiku)-4(-[0-5])?(-\d{8})?(\[.*\])?$/.test(m)
+  const legacy = /claude-3|(opus|sonnet|haiku)-4(-[0-5])?(-\d{8})?([@:\[]|-v\d|$)/.test(m)
   const modern = !legacy
   return modern ? { type: 'adaptive', display: 'summarized' } : null
 }
 
+/** ttyl's permission modes in Claude Code's words. Full access is never offered. */
 export function sdkMode(m: PermissionMode): 'default' | 'acceptEdits' | 'plan' | 'auto' {
   return m === 'accept_edits' ? 'acceptEdits' : m === 'plan' ? 'plan' : m === 'auto' ? 'auto' : 'default'
 }
