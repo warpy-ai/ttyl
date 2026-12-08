@@ -56,10 +56,10 @@ O ttyl também traz algumas skills de partida (`/change-review`, `/release-notes
 Os comandos e skills de um plugin entram no [menu de barra](/docs/commands/#plugin-commands) como `/<plugin>:<nome>`, com descrição e dica de argumentos. A linha vai pro parça chamado do jeito que você digitou, e o Claude Code roda ela; o resultado é a resposta na janela do parça.
 
 ```text
-/pstack:unslop src/app.ts
+/huddle:unslop src/app.ts
 ```
 
-Plugins que espalham trabalho pra agentes em segundo plano (como o arena e o swarm do pstack) ganham [ajudantes](/docs/helpers/) que você pode acompanhar e redirecionar.
+Plugins que espalham trabalho pra agentes em segundo plano (como o fanout e o panel do huddle) ganham [ajudantes](/docs/helpers/) que você pode acompanhar e redirecionar.
 
 > [!WARNING]
 > Hooks e servidores MCP de um plugin rodam no seu Mac. Adicione plugins em que você confia. As chamadas de ferramenta de um plugin ainda passam pelo cartão de aprovação como qualquer outra ferramenta.

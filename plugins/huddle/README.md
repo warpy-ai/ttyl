@@ -2,18 +2,24 @@
 
 Team workflows for ttyl mates. A mate on huddle routes each task to a playbook. It does small work itself and hands the rest to subagents, helpers or other mates, in parallel where the files don't overlap. Then it checks the combined result before it reports.
 
-huddle is based on [pstack](https://github.com/cursor/plugins/tree/main/pstack). pstack assumes one chat that starts short-lived subagents. huddle assumes a team: persistent mates with roles and memory, running different agents, talking through `handoff`, `consult` and helpers, and ending at `request_merge`. See `NOTICE`.
+huddle assumes a team, not one chat: persistent mates with roles and memory, running different agents, talking through `handoff`, `consult` and helpers, and ending at `request_merge`. Licensing and credits are in `NOTICE`.
 
 ## Install
 
-In ttyl: `/plugin add warpy-ai/ttyl huddle`, or add the `plugins/huddle` folder from the Plugins tab.
-
-In Claude Code:
+No marketplace needed. In ttyl, add the folder or the repository from the Plugins tab, or:
 
 ```
-/plugin marketplace add warpy-ai/ttyl
-/plugin install huddle@ttyl
+/plugin add ~/code/ttyl/plugins/huddle
+/plugin add https://github.com/warpy-ai/ttyl/tree/main/plugins/huddle
 ```
+
+A marketplace is optional. `.claude-plugin/` and `.cursor-plugin/` both ship here, so the same folder installs on:
+
+- Claude Code: `/plugin marketplace add warpy-ai/ttyl`, then `/plugin install huddle@ttyl`
+- Cursor and Grok Build: add `warpy-ai/ttyl` as a plugin marketplace, or the `plugins/huddle` folder directly
+- Codex, Hermes and other Agent Skills hosts: point them at `skills/`; every skill is a plain `SKILL.md`
+
+The two manifest folders hold identical files. Edit both together.
 
 ## What's inside
 
