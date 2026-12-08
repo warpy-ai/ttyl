@@ -137,6 +137,7 @@ impl Core {
             return Err("turn id is missing or too long".into());
         }
         let now = now_ms();
+        self.mark_step(inner, mate_id, super::stats::Step::FirstOutput);
         let l = inner.live.get_mut(mate_id).unwrap();
         // A frame for a turn we don't know starts it; any turn still open
         // before it ended without saying so.

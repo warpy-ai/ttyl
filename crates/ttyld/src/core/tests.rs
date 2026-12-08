@@ -4556,6 +4556,27 @@ async fn sessions_report_their_slash_commands() {
 }
 
 #[tokio::test]
+async fn stats_list_each_open_mate_with_its_state() {
+    let f = fixture();
+    let m = new(&f.core);
+    let (_conn, _rx) = connect(&f.core, &m.id);
+    let stats = f.core.stats();
+    let mine = stats
+        .mates
+        .iter()
+        .find(|x| x.id == m.id)
+        .expect("the mate is listed");
+    assert_eq!(mine.state, "loaded");
+    assert_eq!(mine.number, m.number);
+    // ttyld itself is measurable wherever there is a reader.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    assert!(stats.ttyld_footprint_bytes.is_some());
+    // The JSON a client reads leaves out what it has no number for.
+    let json = serde_json::to_value(&stats).unwrap();
+    assert!(json["mates"][0].get("state").is_some());
+}
+
+#[tokio::test]
 async fn attachments_reach_the_session_by_path() {
     let f = fixture();
     let m = new(&f.core);

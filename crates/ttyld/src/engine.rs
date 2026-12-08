@@ -81,6 +81,11 @@ pub trait Engine: Send + Sync {
     fn quick_command(&self) -> Option<Command> {
         None
     }
+    /// The worker's process id, for what it costs (`GET /v1/stats`); `None`
+    /// when this engine has no process of its own to name.
+    fn pid(&self, _mate_id: &str) -> Option<u32> {
+        None
+    }
 }
 
 /// Starts nothing. The channel is run by hand (or by a test).
@@ -306,6 +311,10 @@ impl Engine for CommandEngine {
         Some(matches!(child.try_wait(), Ok(None)))
     }
 
+    fn pid(&self, mate_id: &str) -> Option<u32> {
+        self.children.lock().unwrap().get(mate_id).map(|c| c.id())
+    }
+
     fn quick_command(&self) -> Option<Command> {
         let mut c = Command::new(&self.program);
         c.args(&self.args)
@@ -389,6 +398,10 @@ impl Engine for ModeEngine {
             Some(ProfileMode::ApiKey | ProfileMode::Codex) => None,
             _ => self.subscription.attach_command(mate_id),
         }
+    }
+
+    fn pid(&self, mate_id: &str) -> Option<u32> {
+        self.pick(self.of(mate_id)?).pid(mate_id)
     }
 
     /// The Agent SDK worker, whatever runs subscription mates: tmux only
