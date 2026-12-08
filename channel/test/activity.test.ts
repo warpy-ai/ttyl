@@ -21,17 +21,19 @@ describe('activity', () => {
     const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
     a.begin('m_1')
     a.feed(start('text'))
+    // The first words go out at once; the rest waits for its slot.
     a.feed(delta('Hel'))
+    expect(out[1]).toEqual({ type: 'activity', turn: 'm_1', draft: { kind: 'text', text: 'Hel' } })
     a.feed(delta('lo'))
-    expect(out).toEqual([{ type: 'activity', turn: 'm_1' }])
+    expect(out).toHaveLength(2)
     await Bun.sleep(15)
-    expect(out[1]).toEqual({ type: 'activity', turn: 'm_1', draft: { kind: 'text', text: 'Hello' } })
+    expect(out[2]).toEqual({ type: 'activity', turn: 'm_1', draft: { kind: 'text', text: 'Hello' } })
     // Landed, it may be the answer (#453): the draft stays up.
     a.feed({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text: 'Hello' }] } })
-    expect(out).toHaveLength(2)
+    expect(out).toHaveLength(3)
     // More follows, so it was no answer.
     a.feed(start('thinking'))
-    expect(out[2]).toEqual({ type: 'activity', turn: 'm_1', entries: [{ kind: 'text', text: 'Hello', at: 1 }], draft: null })
+    expect(out[3]).toEqual({ type: 'activity', turn: 'm_1', entries: [{ kind: 'text', text: 'Hello', at: 1 }], draft: null })
     // A last text no reply took is a step too, once the turn ends.
     a.feed(start('text'))
     a.feed(delta('Done.'))
@@ -237,7 +239,8 @@ describe('coalescing', () => {
     } finally {
       RegExp.prototype.exec = realExec
     }
-    expect(reads).toBe(0)
+    // The first token's slot reads it once (nothing to show yet); the rest wait.
+    expect(reads).toBeLessThanOrEqual(1)
     await Bun.sleep(15)
     const drafts = out.flatMap((f) => (f.draft ? [f.draft.text] : []))
     expect(drafts).toEqual(['Done: 3 files, "quoted", a tab\there and é.'])
@@ -265,11 +268,13 @@ describe('coalescing', () => {
     const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
     a.begin('m_6')
     a.feed(start('text'))
-    a.feed(delta('half a tho'))
+    a.feed(delta('half'))
+    a.feed(delta(' a tho'))
     a.end()
     await Bun.sleep(15)
     expect(out).toEqual([
       { type: 'activity', turn: 'm_6' },
+      { type: 'activity', turn: 'm_6', draft: { kind: 'text', text: 'half' } },
       { type: 'activity', turn: 'm_6', done: true },
     ])
   })

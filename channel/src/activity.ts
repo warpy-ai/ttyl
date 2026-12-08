@@ -21,6 +21,7 @@ import type { ActivityDraft, PlanItem, PlanState, Request, StepUpdate, SubagentE
 import type { SearchRequest } from './search.ts'
 import { AGENT_TOOLS, toolLine } from './subagents.ts'
 import { BUSY_EVERY_MS, workSampler } from './busy.ts'
+import { latencyLine, latencyMeter, queuedAt } from './latency.ts'
 
 type ActivityRequest = Extract<Request, { type: 'activity' }>
 type BusyRequest = Extract<Request, { type: 'busy' }>
@@ -132,14 +133,22 @@ export function activitySender(hub: { request(r: LiveRequest): Promise<unknown> 
   let known = false
   let failing = false
   let pausedUntil = 0
+  const meter = latencyMeter()
   return (f: LiveRequest) => {
     // A ttyld from before `busy` refuses it; that's no reason to stop
     // showing the turn's steps.
     if (f.type === 'busy') return void hub.request(f).catch(() => {})
     if (now() < pausedUntil) return
+    const sentAt = now()
     hub.request(f).then(
       () => {
         known = true
+        // From the change reaching the worker to ttyld taking the frame.
+        if (f.type === 'activity' && (f.draft !== undefined || f.entries || f.updates)) meter.add(now() - (queuedAt.get(f) ?? sentAt))
+        if (f.type === 'activity' && f.done) {
+          const s = meter.take()
+          if (s.n) log(latencyLine(s))
+        }
         if (!failing) return
         failing = false
         log('live turn steps are back')
@@ -236,6 +245,9 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
   /** The plan the app last saw, as JSON ('' for none yet). */
   let sentPlan = ''
   let timer: ReturnType<typeof setTimeout> | null = null
+  /** When the draft last went out, and when it changed with no frame sent since. */
+  let lastDraftAt = -Infinity
+  let changedAt: number | null = null
   /** The turn's tool steps still running, by call id. */
   const running = new Set<string>()
 
@@ -245,6 +257,7 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
     if (timer) clearTimeout(timer)
     timer = null
     if (!turn) return
+    lastDraftAt = now()
     const d = typeof draft === 'function' ? draft() : draft
     // A lazy draft with nothing yet leaves the one shown.
     const key = typeof draft === 'function' && !d ? sentDraft : draftKey(d)
@@ -254,6 +267,8 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
     if (entries.length) frame.entries = entries
     if (updates.length) frame.updates = updates
     if (changed) frame.draft = key ? { kind: d!.kind, text: d!.text } : null
+    queuedAt.set(frame, changed && changedAt !== null ? changedAt : now())
+    changedAt = null
     sentDraft = key
     send(frame)
   }
@@ -289,6 +304,8 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
       sentDraft = ''
       sentPlan = ''
       running.clear()
+      lastDraftAt = -Infinity
+      changedAt = null
       send({ type: 'activity', turn: id })
     },
     end() {
@@ -328,7 +345,13 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
       if (!turn) return
       draft = d
       if (!d) return flush()
-      if (!timer) timer = setTimeout(() => flush(), throttleMs)
+      if (timer) return
+      const t = now()
+      changedAt ??= t
+      // The first words go out at once; after that, at most every throttleMs.
+      const wait = Math.max(0, lastDraftAt + throttleMs - t)
+      if (wait === 0) return flush()
+      timer = setTimeout(() => flush(), wait)
     },
     toolStart(id: string, line: string) {
       if (!turn) return
