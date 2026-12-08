@@ -86,6 +86,8 @@ interface Turn {
   abandon?: () => void
   /** The force-kill after a stop that didn't take. */
   grace?: ReturnType<typeof setTimeout>
+  /** When the message arrived, for turn latency tracing (#476 / #474). */
+  deliveredAt?: number
 }
 
 const ID_LETTERS = 'abcdefghijkmnopqrstuvwxyz'
@@ -220,6 +222,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
     try {
       while (!closed && inbox.length) {
         const turn = inbox.shift()!
+        const startedAt = Date.now()
         current = turn
         reportQueue()
         let result: TurnResult
@@ -239,6 +242,10 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
         clearTimeout(turn.grace)
         turn.abandon = undefined
         current = null
+        if (turn.deliveredAt) {
+          const now = Date.now()
+          log(`turn ${turn.msgId}: queue=${Math.max(0, startedAt - turn.deliveredAt)}ms total=${now - turn.deliveredAt}ms`)
+        }
         // An answer the draft shows stays up until the reply is stored in
         // its place; the turn ends after it (#453).
         const answer = turn.stopped || closed || turn.replied || result.error ? undefined : result.text?.trim()
@@ -310,7 +317,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
       mateId = meta.mate_id
       // One of its own endings, sent again after a reconnect.
       if (bg.mine(meta.msg_id)) return bg.redelivered(meta.msg_id)
-      inbox.push({ msgId: meta.msg_id, content, meta, ...(attachments?.length ? { attachments } : {}) })
+      inbox.push({ msgId: meta.msg_id, content, meta, deliveredAt: Date.now(), ...(attachments?.length ? { attachments } : {}) })
       if (current) reportQueue()
       void loop()
     },
