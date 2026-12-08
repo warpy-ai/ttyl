@@ -28,7 +28,7 @@ const plugin = (name: string, extra: Partial<PluginView> = {}): PluginView => ({
 
 describe('plugin toggles', () => {
   const apps = [app('linear', 'Linear'), app('sentry', 'Sentry', { state: 'expired' }), app('github', 'GitHub', { enabled: false }), app('slack', 'Slack', { state: 'disconnected' })]
-  const plugins = [plugin('pstack', { description: 'Rigorous agent workflows' }), plugin('kit', { enabled: false })]
+  const plugins = [plugin('huddle', { description: 'Rigorous agent workflows' }), plugin('kit', { enabled: false })]
 
   test('connected apps, on or off, and every plugin, sorted by name', () => {
     const s = toggleSections(apps, plugins, '')
@@ -37,15 +37,15 @@ describe('plugin toggles', () => {
       ['Linear', true],
     ])
     expect(s.plugins.map((r) => [r.key, r.enabled])).toEqual([
+      ['plugin:huddle', true],
       ['plugin:kit', false],
-      ['plugin:pstack', true],
     ])
     // A plugin with no description says what it brings.
-    expect(s.plugins[0]!.detail).toBe('1 command')
+    expect(s.plugins[1]!.detail).toBe('1 command')
   })
 
   test('search matches every word in name, id or description, across both lists', () => {
-    expect(toggleSections(apps, plugins, 'workflows')).toEqual({ apps: [], plugins: [expect.objectContaining({ id: 'pstack' })] })
+    expect(toggleSections(apps, plugins, 'workflows')).toEqual({ apps: [], plugins: [expect.objectContaining({ id: 'huddle' })] })
     expect(toggleSections(apps, plugins, 'git').apps.map((r) => r.id)).toEqual(['github'])
     expect(toggleSections(apps, plugins, 'LINEAR issues').apps.map((r) => r.id)).toEqual(['linear'])
     expect(toggleSections(apps, plugins, 'linear nope').apps).toEqual([])

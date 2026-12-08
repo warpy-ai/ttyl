@@ -7,7 +7,7 @@
 //! - A mate starts one with the `start_helper` tool, the owner with
 //!   `/helper` (`POST /v1/mates/:id/helpers`), and a background Agent call
 //!   in the SDK worker becomes one too, so plugin skills that fan out
-//!   (pstack's arena and swarm) get helpers the owner can steer.
+//!   (huddle's fanout and panel) get helpers the owner can steer.
 //! - Its first message is the task, shown as from its parent. Each reply
 //!   it makes also goes to the parent, as a message from the helper.
 //! - Helpers take the lowest free number from 10 and don't count against
@@ -462,7 +462,7 @@ mod unit {
             Some("fix-the")
         );
         assert_eq!(name_from("  123 go").as_deref(), None);
-        assert!(check_agent_type("pstack:reviewer").is_ok());
+        assert!(check_agent_type("huddle:reviewer").is_ok());
         assert!(check_agent_type("rm -rf").is_err());
     }
 }

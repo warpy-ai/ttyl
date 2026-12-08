@@ -14,7 +14,7 @@ test('falls back to the common commands until a session reports its own', () => 
 
 test('every open mate counts; plugin, terminal-only and ttyl-owned ones are left out', () => {
   const names = claudeCommands([
-    { commands: ['compact', 'model', 'review', 'pstack:unslop', 'zeta'] },
+    { commands: ['compact', 'model', 'review', 'huddle:unslop', 'zeta'] },
     { commands: ['goal', 'login', 'compact'] },
   ]).map((c) => c.name)
   expect(names).toEqual(['goal', 'compact', 'review', 'zeta'])

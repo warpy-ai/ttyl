@@ -41,7 +41,7 @@ Voice uses the same rules as [typing](/docs/talking-to-mates/), plus three for s
 Whisper is told what to expect before every transcript: `ttyl`, your open mates' names, and your own list from **Settings › Voice & alerts › Words to listen for** (comma-separated, up to 60):
 
 ```text
-Tauri, ttyld, LIN-42, pstack, Kubernetes, Priya
+Tauri, ttyld, LIN-42, huddle, Kubernetes, Priya
 ```
 
 It's a hint, not a filter: anything else you say still comes through.

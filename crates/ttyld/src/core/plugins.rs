@@ -128,16 +128,31 @@ pub(crate) fn frontmatter(text: &str) -> HashMap<String, String> {
     out
 }
 
+/// Manifest folders other plugin hosts use for the same layout.
+const MANIFEST_DIRS: [&str; 3] = [".claude-plugin", ".cursor-plugin", ".grok-plugin"];
+
 pub(crate) fn manifest(dir: &Path) -> Option<serde_json::Value> {
-    [".claude-plugin/plugin.json", "plugin.json"]
+    MANIFEST_DIRS
         .iter()
+        .map(|d| format!("{d}/plugin.json"))
+        .chain(["plugin.json".to_owned()])
         .find_map(|f| std::fs::read_to_string(dir.join(f)).ok())
         .and_then(|t| serde_json::from_str(&t).ok())
 }
 
-/// Whether a folder looks like a Claude Code plugin.
+/// The marketplace file, in whichever host's folder it sits.
+fn marketplace_file(dir: &Path) -> Option<PathBuf> {
+    MANIFEST_DIRS
+        .iter()
+        .map(|d| dir.join(d).join("marketplace.json"))
+        .find(|p| p.is_file())
+}
+
+/// Whether a folder looks like a plugin (Claude Code, Cursor or Grok layout).
 fn is_plugin(dir: &Path) -> bool {
-    dir.join(".claude-plugin/plugin.json").is_file()
+    MANIFEST_DIRS
+        .iter()
+        .any(|d| dir.join(d).join("plugin.json").is_file())
         || ["commands", "skills", "agents"]
             .iter()
             .any(|d| dir.join(d).is_dir())
@@ -386,7 +401,7 @@ pub(crate) fn copy_tree(from: &Path, to: &Path, budget: &mut u64) -> Result<()> 
 /// folder a zip wraps, a `plugin` picked from a marketplace, or the only
 /// plugin a marketplace lists.
 pub(crate) fn find_root(dir: &Path, plugin: Option<&str>) -> Result<PathBuf> {
-    let market = dir.join(".claude-plugin/marketplace.json");
+    let market = marketplace_file(dir).unwrap_or_default();
     if market.is_file() && (plugin.is_some() || !is_plugin(dir)) {
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&market)?)
             .map_err(|e| CoreError::BadRequest(format!("its marketplace.json is broken: {e}")))?;
@@ -461,8 +476,8 @@ pub(crate) fn find_root(dir: &Path, plugin: Option<&str>) -> Result<PathBuf> {
         return Ok(inner[0].clone());
     }
     Err(CoreError::BadRequest(
-        "that isn't a Claude Code plugin: it has no .claude-plugin/plugin.json, commands, \
-         skills or agents"
+        "that isn't a plugin: it has no .claude-plugin/plugin.json (or .cursor-plugin), \
+         commands, skills or agents"
             .into(),
     ))
 }
@@ -650,11 +665,11 @@ mod tests {
             }
         );
         assert_eq!(
-            parse_source("https://github.com/cursor/plugins/tree/main/pstack").unwrap(),
+            parse_source("https://github.com/acme/plugins/tree/main/review").unwrap(),
             Source::Git {
-                url: "https://github.com/cursor/plugins.git".into(),
+                url: "https://github.com/acme/plugins.git".into(),
                 rev: Some("main".into()),
-                sub: Some("pstack".into())
+                sub: Some("review".into())
             }
         );
         assert!(matches!(
@@ -667,7 +682,7 @@ mod tests {
 
     #[test]
     fn names() {
-        assert_eq!(clean_name("PStack").as_deref(), Some("pstack"));
+        assert_eq!(clean_name("Huddle").as_deref(), Some("huddle"));
         assert_eq!(clean_name("my plugin").as_deref(), Some("my-plugin"));
         assert!(clean_name("../etc").is_none());
         assert!(clean_name("-x").is_none());
@@ -686,5 +701,16 @@ mod tests {
         assert_eq!(fm["description"], "one two");
         assert_eq!(fm["name"], "x");
         assert!(frontmatter("no frontmatter").is_empty());
+    }
+
+    #[test]
+    fn other_hosts_manifests() {
+        let d = std::env::temp_dir().join(format!("ttyl-cursor-plugin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join(".cursor-plugin")).unwrap();
+        std::fs::write(d.join(".cursor-plugin/plugin.json"), r#"{"name":"x"}"#).unwrap();
+        assert_eq!(find_root(&d, None).unwrap(), d);
+        assert_eq!(manifest(&d).unwrap()["name"], "x");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

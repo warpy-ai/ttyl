@@ -23,7 +23,7 @@ describe('skills', () => {
     expect(sourceText('https://github.com/anthropics/skills/tree/main/pdf')).toBe('From anthropics/skills')
     expect(sourceText('acme/skills')).toBe('From acme/skills')
     expect(sourceText('~/Downloads/kit.zip')).toBe('From kit.zip')
-    expect(pluginLine(demoPluginView('pstack'))).toBe('Plugin · 4 skills')
+    expect(pluginLine(demoPluginView('huddle'))).toBe('Plugin · 4 skills')
   })
 
   test('the demo daemon adds, moves and removes skills', () => {

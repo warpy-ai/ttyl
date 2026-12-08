@@ -83,7 +83,7 @@ export function readPlugins(path: string | undefined): PluginEntry[] {
 
 /**
  * The slash command a message starts with, when the session should run it
- * as one: plugin commands (`/pstack:unslop …`) and any command the session
+ * as one: plugin commands (`/huddle:unslop …`) and any command the session
  * listed when it started. Anything else is ordinary text.
  */
 /**

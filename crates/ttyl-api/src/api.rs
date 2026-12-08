@@ -257,7 +257,7 @@ pub struct StartHelper {
     /// A model or another agent (`codex`, `codex/gpt-5.5`); the parent's when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// A Claude Code agent to run as, e.g. `pstack:reviewer`.
+    /// A Claude Code agent to run as, e.g. `huddle:huddle-worker`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_type: Option<String>,
 }
@@ -3625,7 +3625,7 @@ pub struct ModelView {
 /// every workspace (docs/SPEC.md, "Plugins").
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PluginView {
-    /// The plugin's name, also the prefix of its commands (`pstack:unslop`).
+    /// The plugin's name, also the prefix of its commands (`huddle:unslop`).
     pub name: String,
     pub version: Option<String>,
     pub description: Option<String>,
@@ -3661,7 +3661,7 @@ pub enum PluginCommandKind {
 /// One slash command or skill from a plugin.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginCommand {
-    /// Namespaced, without the slash: `pstack:unslop`.
+    /// Namespaced, without the slash: `huddle:unslop`.
     pub name: String,
     #[serde(default)]
     pub description: String,

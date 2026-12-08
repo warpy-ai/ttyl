@@ -264,7 +264,7 @@ impl Core {
                     });
                 }
                 return Err(CoreError::BadRequest(
-                    "found no SKILL.md there, and it isn't a Claude Code plugin".into(),
+                    "found no SKILL.md there, and it isn't a plugin".into(),
                 ));
             }
             Ok(SkillPreview {

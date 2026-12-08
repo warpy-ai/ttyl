@@ -76,7 +76,7 @@ function demoPreview(source: string, plugin: (s: string) => PluginView): SkillPr
     if (!l) throw new Error(`ttyl has no skill \`${s}\``)
     return { kind: 'skills', skills: [{ name: l.name, description: l.description }] }
   }
-  if (/plugin|pstack|\.zip$/i.test(s)) return { kind: 'plugin', plugin: plugin(s), skills: [] }
+  if (/plugin|huddle|\.zip$/i.test(s)) return { kind: 'plugin', plugin: plugin(s), skills: [] }
   if (/anthropics\/skills\/?$/.test(s))
     return {
       kind: 'skills',

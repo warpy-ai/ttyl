@@ -38,13 +38,13 @@ describe('plugin commands', () => {
       calls.push([m, p, b])
       return m === 'GET' ? [kit] : m === 'POST' ? kit : null
     })
-    expect(await cmd.run('add cursor/plugins pstack', c)).toEqual({
+    expect(await cmd.run('add cursor/plugins huddle', c)).toEqual({
       note: 'Added kit for every mate (1 skill). Try /kit:tidy.',
     })
     expect(await cmd.run('rm kit', c)).toEqual({ note: 'Removed kit from every mate.' })
     expect((await cmd.run('', c)) as { note: string }).toEqual({ note: 'kit: 1 skill' })
     expect(calls).toEqual([
-      ['POST', '/v1/plugins', { source: 'cursor/plugins', plugin: 'pstack' }],
+      ['POST', '/v1/plugins', { source: 'cursor/plugins', plugin: 'huddle' }],
       ['DELETE', '/v1/plugins/kit', undefined],
       ['GET', '/v1/plugins', undefined],
     ])
