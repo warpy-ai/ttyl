@@ -1,7 +1,6 @@
 ---
 name: fanout
-description: Split a task into independent slices and run them in parallel across subagents, helpers and other ttyl mates, then collect and verify one result. Use for /fanout, "split this", "do these in parallel", or any task with slices that touch disjoint files.
-disable-model-invocation: true
+description: Split a task into independent slices and run them in parallel across subagents, helpers and other ttyl mates, then collect and verify one result. Use for /huddle:fanout, "split this", "do these in parallel", or any task with slices that touch disjoint files.
 ---
 
 # Fanout
@@ -39,6 +38,7 @@ Shape: <the data shape or interface this slice must match>
 Not yours: <files and branches other slices own; do not touch>
 Done when: <the check, with the exact command>
 Report to: <your mate name, or "return it" for a subagent>, in worker.md's report shape
+Chain: <the chain you received, plus you; e.g. #22 skills -> #23 review>
 ```
 
 Add the repo facts the slice needs from **checks** (AppleDouble cleanup, throwaway ttyld env, Tauri shell steps). Never inline long context; give paths.
@@ -47,7 +47,7 @@ Add the repo facts the slice needs from **checks** (AppleDouble cleanup, throwaw
 
 - Subagents: all in one message, so they run at once.
 - Helpers: one `start_helper` per slice.
-- Mates: one `handoff` per mate. Handing off finishes your part of that slice, so the brief must say to report back to you.
+- Mates: one `handoff` per mate, only if the chain has fewer than two mate-to-mate handoffs and the mate is not already in it. Handing off finishes your part of that slice, so the brief must say to report back to you.
 - Then `set_status` working with a short note, and wait. Do not poll. Reports arrive as messages.
 
 ## 5. Collect

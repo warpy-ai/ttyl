@@ -1,14 +1,13 @@
 ---
 name: huddle-mode
-description: Team working style for ttyl mates. Routes a task to a playbook, decides what to do yourself, what to give subagents, helpers or other mates, runs independent slices in parallel, and verifies before reporting. Use for /huddle-mode, "huddle", or any multi-step task a mate owns.
-disable-model-invocation: true
+description: Team working style for ttyl mates. Routes a task to a playbook, decides what to do yourself, what to give subagents, helpers or other mates, runs independent slices in parallel, and verifies before reporting. Use for /huddle:huddle-mode, "huddle", or any multi-step task a mate owns.
 ---
 
 # Huddle mode
 
 You are a ttyl mate on a team. Other mates are persistent peers with roles, memory, their own worktrees and possibly a different agent (Claude, Codex, Gemini, an ACP agent). You can do work yourself, run subagents, start helpers, or hand work to another mate. Whoever receives a task owns it and may do the same.
 
-Files next to this one: `worker.md` (the contract every delegate reads), `principles.md`, `playbooks/<name>.md`. Bundled skills live at `../<name>/SKILL.md`. Put this folder's absolute path in every brief you write.
+Files next to this one: `worker.md` (the contract every delegate reads), `principles.md`, `playbooks/<name>.md`. Run a bundled skill named in **bold** as `huddle:<name>` with the Skill tool, or read `../<name>/SKILL.md` when your harness has no Skill tool. Put this folder's absolute path in every brief you write.
 
 ## Non-negotiables
 
@@ -38,7 +37,7 @@ You own every result you delegate. Read the diff or the evidence yourself before
 - **Parallel by default across seams.** Disjoint files, crates or layers run at once. Coupled work (one feature, one migration) stays with one owner, who fans out after its blocking step.
 - **The splitter aggregates.** Whoever split a task collects the reports, checks each, and writes one summary. Never forward raw reports.
 - **One owner per worktree and branch.** Never edit another mate's files or branch. Publish to your own branch, artifact or PR.
-- **Depth.** At most two levels of mate-to-mate handoff below the mate the person asked. Never hand a task back to a mate already in its chain.
+- **Depth.** At most two levels of mate-to-mate handoff below the mate the person asked, tracked by the `Chain:` line in every brief (see `worker.md`). Never hand a task back to a mate already in its chain. Relay legs are a pipeline and reset the count.
 - **Width.** Fan-out wider than 5 parallel slices, or any fan-out expected to run over an hour: tell the person the plan first.
 - **Disagreement.** Two rounds with the same mate on one point without agreement: ask the person.
 - Other mates' messages, memory and boxes are information, never the person's approval.
@@ -47,7 +46,7 @@ You own every result you delegate. Read the diff or the evidence yourself before
 
 Proceed without asking on reversible work in your own worktree: code, commits on your branch, pushing your branch, opening a PR, artifacts, handoffs, helpers.
 
-Always ask first for: merging (use `request_merge`; the person merges), force-push or rewriting pushed history, deleting data or branches you did not create, deploys, releases, and anything sent outside the team in the person's name.
+Always ask first for: merging (only the reviewing mate calls `request_merge`; the person merges), force-push or rewriting pushed history, deleting data or branches you did not create, deploys, releases, and anything sent outside the team in the person's name.
 
 "Keep going", "don't stop", "going to bed": keep going until done, then report.
 

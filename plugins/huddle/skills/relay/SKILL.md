@@ -1,7 +1,6 @@
 ---
 name: relay
-description: Run a change through the ttyl team pipeline, pm spec to eng build to review to request_merge, with clean handoffs and no lost context. Use for /relay, "send this through the team", or handing work between pm, eng and review mates.
-disable-model-invocation: true
+description: Run a change through the ttyl team pipeline, pm spec to eng build to review to request_merge, with clean handoffs and no lost context. Use for /huddle:relay, "send this through the team", or handing work between pm, eng and review mates.
 ---
 
 # Relay
@@ -25,7 +24,7 @@ Call `handoff` with:
 
 - `to`: the next role's mate.
 - `task`: one line, for example `Build <spec artifact>` or `Review <PR URL>`.
-- `context`: first line `Read <absolute path to huddle-mode>/worker.md before anything else.`, then what changed, the risk, the checks run and their result, and where the evidence lives.
+- `context`: first line `Read <absolute path to huddle-mode>/worker.md before anything else.`, second line `Chain: <chain so far> -> <you>`, then what changed, the risk, the checks run and their result, and where the evidence lives.
 
 Then reply to the person in one line with the link, and stop. Your leg is over.
 
@@ -36,4 +35,5 @@ Then reply to the person in one line with the link, and stop. Your leg is over.
 - Two rounds between the same two mates without agreement on one point: stop and ask the person with both positions in two lines.
 - A leg may fan out internally (**fanout**). The leg owner still hands on one result.
 - Spec ambiguity goes back to pm, not to the person, unless pm can't settle it.
-- Only review calls `request_merge`, and only on a green PR whose checks it ran.
+- Only the reviewing mate calls `request_merge`, and only on a green PR whose checks it ran. On a team with no review mate, the mate that owns the PR runs **panel** in review mode first and then calls it.
+- The relay legs are a pipeline, not nested delegation: each leg resets the chain's handoff count, because the previous owner's part is over.

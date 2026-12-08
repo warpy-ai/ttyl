@@ -1,6 +1,6 @@
 ---
 name: open-pr
-description: Open a pull request the ttyl way, one PR per area off main, never stacked, never force-pushed, with a short structured body. Use when a change is ready for review, for /open-pr, or at the end of any huddle playbook.
+description: Open a pull request the ttyl way, one PR per area off main, never stacked, never force-pushed, with a short structured body. Use when a change is ready for review, for /huddle:open-pr, or at the end of any huddle playbook.
 ---
 
 # Open a PR

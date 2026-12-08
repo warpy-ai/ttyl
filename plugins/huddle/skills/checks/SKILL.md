@@ -21,17 +21,16 @@ Run the rows whose paths the change touches. Quote the exact result (`tests 412/
 
 | Touched | Run |
 | --- | --- |
-| `crates/` | `cargo test --workspace && cargo fmt --all --check` |
-| `crates/ttyl-api` types or routes | also the app shell: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, each with `--manifest-path app/src-tauri/Cargo.toml`, after `cd app && bunx vite build` |
-| `app/src-tauri/` | the app shell row above |
+| `crates/`, `channel/`, `profiles/`, `Cargo.toml`, `Cargo.lock` | `cargo test --workspace && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings` |
+| `app/src-tauri/`, `crates/ttyl-api`, `crates/ttyl-client`, `crates/ttyl-desk`, `crates/ttyl-setup`, `Cargo.toml` | the app shell: `cd app && bunx vite build`, then `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`, each with `--manifest-path app/src-tauri/Cargo.toml` |
 | `channel/` | `cd channel && bun run typecheck && bun test` |
-| `app/src` | `cd app && bun run typecheck && bun test src` |
-| UI strings | `cd site && bun run check:i18n`, and add every new string to `app/src/lib/i18n/pt-BR.ts` |
-| `site/` | `cd site && bun run check:i18n && bun run build` |
-| `ios/` | `cd ios/TtylKit && swift test` |
-| `plugins/` | each `SKILL.md` has `name` and `description` frontmatter; every path it names exists |
+| `app/src`, `app/*` | `cd app && bun run typecheck && bun test src && bunx vite build` |
+| App UI strings | covered by `bun test src` (`app/src/lib/i18n/i18n.test.ts`): add every new string to `app/src/lib/i18n/pt-BR.ts` |
+| `site/` (its strings live in `site/src`) | `cd site && bun run check:i18n && bun run build` |
+| `ios/`, `app/src/lib/themes.json`, `app/src/lib/project-roster.json` | `cd ios/TtylKit && swift test` |
+| `plugins/` | `claude plugin validate plugins/<name>`; every path a `SKILL.md` names exists |
 
-`AGENTS.md` is the source of truth. If it disagrees with this table, follow it and fix this file.
+`.github/workflows/ci.yml` (its `changes` filters) and `AGENTS.md` are the source of truth. If they disagree with this table, follow them and fix this file.
 
 ## Throwaway ttyld
 

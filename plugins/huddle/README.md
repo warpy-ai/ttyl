@@ -17,6 +17,8 @@ In Claude Code:
 
 ## What's inside
 
+Each skill runs as `/huddle:<name>` in ttyl and Claude Code.
+
 | Skill | Use it for |
 | --- | --- |
 | `huddle-mode` | Start here. Delegation ladder, team rules, autonomy, playbook index. |

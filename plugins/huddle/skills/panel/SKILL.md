@@ -1,7 +1,6 @@
 ---
 name: panel
-description: Put the same brief to several mates or agents on different vendors and keep only findings or designs a run proves. Two modes, review (try to break a change) and bakeoff (competing implementations, one picked). Use for /panel, "adversarial review", "second opinion", "bakeoff", "stress test this".
-disable-model-invocation: true
+description: Put the same brief to several mates or agents on different vendors and keep only findings or designs a run proves. Two modes, review (try to break a change) and bakeoff (competing implementations, one picked). Use for /huddle:panel, "adversarial review", "second opinion", "bakeoff", "stress test this".
 ---
 
 # Panel

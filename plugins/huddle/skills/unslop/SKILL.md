@@ -1,6 +1,6 @@
 ---
 name: unslop
-description: Cut AI writing tells from replies, PR bodies, commits, docs and UI copy. Use when writing or editing any prose, or for /unslop.
+description: Cut AI writing tells from replies, PR bodies, commits, docs and UI copy. Use when writing or editing any prose, or for /huddle:unslop.
 ---
 
 # Unslop
