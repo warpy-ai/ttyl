@@ -109,6 +109,7 @@ pub async fn serve_listener(core: Arc<core::Core>, listener: Listener) -> anyhow
 /// what is still this ttyld's, so a displaced ttyld that exits never takes
 /// down the live one's socket (issue #487).
 pub struct Guard {
+    #[cfg(unix)]
     socket: std::path::PathBuf,
     dir: std::path::PathBuf,
     #[cfg(unix)]
@@ -231,7 +232,6 @@ pub async fn claim_socket(socket: &Path, dir: &Path) -> anyhow::Result<(Listener
     Ok((
         listener,
         Guard {
-            socket: socket.to_path_buf(),
             dir: dir.to_path_buf(),
         },
     ))
