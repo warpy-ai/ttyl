@@ -383,3 +383,37 @@ describe('a tool step shows when its call starts (#474)', () => {
     expect(last.status).toBe('failed')
   })
 })
+
+
+describe('a recorded turn, replayed (#474, #469)', () => {
+  test('thinking and text show while they stream, the tool step follows the reasoning, and no draft stalls', async () => {
+    const out: { at: number; f: Frame }[] = []
+    const t0 = Date.now()
+    const a = activityTracker((f) => out.push({ at: Date.now() - t0, f: f as Frame }), Date.now, 10)
+    a.begin('m_1')
+    a.feed(start('thinking'))
+    for (let i = 0; i < 12; i++) {
+      a.feed(delta(`t${i} `, 'thinking_delta'))
+      await Bun.sleep(4)
+    }
+    a.feed({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: {
+        content: [
+          { type: 'thinking', thinking: 'done thinking' },
+          { type: 'tool_use', id: 'tu_1', name: 'Bash', input: { command: 'ls' } },
+        ],
+      },
+    })
+    const toolAt = out.findIndex((o) => o.f.entries?.some((e) => e.kind === 'tool'))
+    expect(toolAt).toBeGreaterThan(-1)
+    // The reasoning was on screen before the tool, not after.
+    const thoughts = out.slice(0, toolAt).filter((o) => o.f.draft?.kind === 'thinking')
+    expect(thoughts.length).toBeGreaterThan(1)
+    expect(thoughts.at(-1)!.f.draft!.text.startsWith('t0 t1')).toBe(true)
+    // Steady: draft frames come at the throttle, never a long stall in between.
+    const gaps = thoughts.slice(1).map((o, i) => o.at - thoughts[i]!.at)
+    expect(Math.max(...gaps)).toBeLessThan(150)
+  })
+})
