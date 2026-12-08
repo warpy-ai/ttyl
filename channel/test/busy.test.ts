@@ -148,7 +148,7 @@ describe('busy', () => {
     send({ type: 'activity', turn: 'a' })
     await Bun.sleep(1)
     expect(logs).toHaveLength(1)
-    expect(logs[0]).toStartWith('live turn steps paused for 60 s')
+    expect(logs[0]).toStartWith(`live turn steps paused for ${STEPS_RETRY_MS / 1000} s`)
     old = false
     t = STEPS_RETRY_MS - 1
     send({ type: 'activity', turn: 'b' })

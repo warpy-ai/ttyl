@@ -21,7 +21,6 @@
 import { mkdirSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
 import type { Server } from 'node:net'
-import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk'
 import { readEnvFile } from './env.ts'
 import { HubClient } from './hub.ts'
 import { loadMcpServers, ttylCommand, type McpServer } from './mcp-config.ts'
@@ -39,7 +38,10 @@ import { runAsk } from './ask.ts'
 import { runSessions } from './sessions.ts'
 
 // A quick call and the import's ACP helper need no hub, no mate and no session.
-if (process.env.TTYL_ASK === '1') process.exit(await runAsk(await Bun.stdin.text(), process.env, { query }, claudePath()))
+if (process.env.TTYL_ASK === '1') {
+  const { query } = await import('@anthropic-ai/claude-agent-sdk')
+  process.exit(await runAsk(await Bun.stdin.text(), process.env, { query }, claudePath()))
+}
 if (process.env.TTYL_SESSIONS === '1') process.exit(await runSessions(await Bun.stdin.text(), process.env))
 
 const need = (name: string): string => {
@@ -94,7 +96,7 @@ const addDirs = (process.env.TTYL_ADD_DIRS ?? '').split(':').filter(Boolean)
 const memory = memoryRoots(process.env)
 worker = picked.agent.protocol === 'claude' ? createWorker({
   hub,
-  sdk: { query, createSdkMcpServer, tool },
+  sdk: await import('@anthropic-ai/claude-agent-sdk').then(({ query, createSdkMcpServer, tool }) => ({ query, createSdkMcpServer, tool })),
   profileDir,
   workspace: process.cwd(),
   addDirs,
