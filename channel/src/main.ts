@@ -7,11 +7,12 @@
 const roles = new Map<string | undefined, () => Promise<unknown>>([
   ['channel', () => import('./index.ts')],
   ['sdk', () => import('./sdk-main.ts')],
+  ['pool', () => import('./pool-main.ts')],
 ])
 
 const start = roles.get(process.argv[2])
 if (!start) {
-  console.error('usage: ttyl-worker channel|sdk')
+  console.error('usage: ttyl-worker channel|sdk|pool')
   process.exit(2)
 }
 // The entries see the argv they would see run on their own.
