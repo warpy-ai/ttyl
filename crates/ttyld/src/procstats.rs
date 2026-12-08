@@ -243,7 +243,6 @@ mod tests {
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn open_files_counts_the_real_descriptors_not_an_estimate() {
         // Other tests open and close files in this process meanwhile, so
@@ -264,6 +263,7 @@ mod tests {
         panic!("never saw +20: {seen:?}");
     }
 
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn this_process_has_a_footprint_and_open_files() {
         let u = usage(std::process::id()).expect("our own usage");
