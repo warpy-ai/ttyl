@@ -180,6 +180,8 @@ struct Live {
     /// Its session is being started (worktrees, then the engine), so the
     /// watchdog doesn't take the engine's silence for a dead session.
     starting: bool,
+    /// How long its last session took to come up (core/stats.rs).
+    timing: stats::Timing,
 }
 
 impl Live {
@@ -219,6 +221,7 @@ impl Live {
             asleep: None,
             wrap_up: None,
             starting: false,
+            timing: stats::Timing::default(),
             closing: false,
             notified: Vec::new(),
             sent_context: None,
@@ -1206,6 +1209,9 @@ impl Core {
                 &spec.shared,
                 spec.owner_dir.as_deref(),
             );
+        }
+        if let Some(l) = self.lock().live.get_mut(&spec.mate_id) {
+            l.timing.begin();
         }
         let started = self.engine.start(spec);
         if let Some(l) = self.lock().live.get_mut(&spec.mate_id) {
@@ -2516,6 +2522,7 @@ impl Core {
         l.last_activity_at = now_ms();
         inner.next_conn += 1;
         Self::audit(&inner, "channel_connect", Some(mate_id), "");
+        self.mark_step(&mut inner, mate_id, stats::Step::Connected);
         // The workspace's context goes first, before any queued message.
         workspaces::push_context(&mut inner, mate_id);
         let _ = flush(&mut inner, mate_id);
@@ -2992,6 +2999,8 @@ impl Core {
                     names.sort();
                     names.dedup();
                     inner.live.get_mut(mate_id).unwrap().commands = names;
+                    // The session lists its commands once it is up.
+                    self.mark_step(&mut inner, mate_id, stats::Step::Ready);
                     self.refresh(&mut inner, mate_id, true);
                     (req, Ok(()))
                 }
@@ -4772,6 +4781,7 @@ mod set;
 mod skills;
 mod sleep;
 mod sources;
+mod stats;
 mod subagents;
 mod switch;
 mod team;

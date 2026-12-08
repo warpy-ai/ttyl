@@ -22,6 +22,7 @@ pub mod paths;
 #[cfg(windows)]
 pub mod pipe;
 pub mod preview;
+pub mod procstats;
 pub mod quote;
 pub mod remote;
 pub mod secrets;

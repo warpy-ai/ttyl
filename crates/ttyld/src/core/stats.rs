@@ -1,0 +1,236 @@
+//! What each mate costs (`GET /v1/stats`, issue #485): its worker's and
+//! agent's memory footprint and open files, its state, and how long its
+//! last wake took: worker started → channel connected → session ready →
+//! first output. Every number that a change to how mates run has to be
+//! checked against comes from here.
+
+use std::time::Instant;
+
+use serde::Serialize;
+
+use super::{Core, Inner};
+use crate::procstats::{self, Usage};
+
+/// When each step of a session's start happened, measured from the moment
+/// ttyld launched its worker. Steps that haven't happened yet are `None`.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Timing {
+    began: Option<Instant>,
+    pub connected_ms: Option<u64>,
+    pub ready_ms: Option<u64>,
+    pub first_output_ms: Option<u64>,
+    /// How many sessions this mate has started since ttyld did.
+    pub starts: u32,
+}
+
+/// What a step marked: the first time it happens in a session logs one line.
+pub(super) enum Step {
+    Connected,
+    Ready,
+    FirstOutput,
+}
+
+impl Timing {
+    /// A session is being launched: the clock starts and the steps clear.
+    pub fn begin(&mut self) {
+        *self = Timing {
+            began: Some(Instant::now()),
+            starts: self.starts + 1,
+            ..Timing::default()
+        };
+    }
+
+    /// Records `step` unless it already has been; the milliseconds since
+    /// launch when it is the first time.
+    pub fn mark(&mut self, step: Step) -> Option<u64> {
+        let ms = self.began?.elapsed().as_millis() as u64;
+        let slot = match step {
+            Step::Connected => &mut self.connected_ms,
+            Step::Ready => &mut self.ready_ms,
+            Step::FirstOutput => &mut self.first_output_ms,
+        };
+        if slot.is_some() {
+            return None;
+        }
+        *slot = Some(ms);
+        Some(ms)
+    }
+}
+
+/// A mate's session cost and last wake.
+#[derive(Debug, Clone, Serialize)]
+pub struct MateStats {
+    pub id: String,
+    pub number: u32,
+    /// `working` (a turn is running), `loaded` (a session waits) or
+    /// `asleep` (no session).
+    pub state: &'static str,
+    /// The worker's pid, when ttyld started one and it still runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    /// Bytes: the worker, its agent and what they started.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub footprint_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open_files: Option<u32>,
+    /// Sessions started since ttyld did.
+    pub starts: u32,
+    /// Milliseconds from launching the worker to its channel connecting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub connected_ms: Option<u64>,
+    /// ... to the agent's session being ready (it reported its commands).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ready_ms: Option<u64>,
+    /// ... to the first output of a turn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_output_ms: Option<u64>,
+}
+
+/// Processes shared by every mate, so no one mate owns them.
+#[derive(Debug, Clone, Serialize)]
+pub struct SharedStats {
+    /// The warm Codex/ACP agent pool's broker and its agents.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pool_footprint_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pool_open_files: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Stats {
+    /// ttyld itself.
+    pub ttyld_footprint_bytes: Option<u64>,
+    pub ttyld_open_files: Option<u32>,
+    pub shared: SharedStats,
+    pub mates: Vec<MateStats>,
+    /// What every mate's worker costs together, plus the pool and ttyld.
+    pub total_footprint_bytes: u64,
+}
+
+/// What a mate shows as, from what ttyld holds for it.
+pub(super) fn state_of(l: &super::Live) -> &'static str {
+    if l.asleep.is_some() {
+        "asleep"
+    } else if l.turns.last().is_some_and(|t| t.ended_at.is_none()) {
+        "working"
+    } else {
+        "loaded"
+    }
+}
+
+impl Core {
+    /// Every open mate's cost now. Reads the process table once.
+    pub fn stats(&self) -> Stats {
+        // Under the lock: who is live and which pid is each one's. The
+        // process reads come after it, so a slow `ps` holds nothing up.
+        let rows: Vec<(String, u32, &'static str, Option<u32>, Timing)> = {
+            let inner = self.lock();
+            let mut v: Vec<_> = inner
+                .live
+                .values()
+                .filter(|l| !l.closing)
+                .map(|l| {
+                    (
+                        l.rec.id.clone(),
+                        l.rec.number,
+                        state_of(l),
+                        self.engine.pid(&l.rec.id),
+                        l.timing.clone(),
+                    )
+                })
+                .collect();
+            v.sort_by_key(|r| r.1);
+            v
+        };
+        let table = procstats::table();
+        // The pool's broker is detached, so it hangs off whichever worker
+        // started it (or off init); find it by the socket it serves and
+        // keep it out of that worker's number.
+        let sock = self.cfg.data_dir.join("agent-pool.sock");
+        let sock = sock.to_string_lossy();
+        let broker: Vec<u32> = table
+            .iter()
+            .filter(|p| p.command.contains(sock.as_ref()))
+            .map(|p| p.pid)
+            .collect();
+        let pool = broker
+            .iter()
+            .filter_map(|&pid| procstats::tree_usage(pid, &table, &[]))
+            .fold(None::<Usage>, |acc, u| {
+                let mut a = acc.unwrap_or_default();
+                a += u;
+                Some(a)
+            });
+        let mates: Vec<MateStats> = rows
+            .into_iter()
+            .map(|(id, number, state, pid, t)| {
+                let usage = pid.and_then(|p| procstats::tree_usage(p, &table, &broker));
+                MateStats {
+                    id,
+                    number,
+                    state,
+                    pid,
+                    footprint_bytes: usage.map(|u| u.footprint),
+                    open_files: usage.map(|u| u.open_files),
+                    starts: t.starts,
+                    connected_ms: t.connected_ms,
+                    ready_ms: t.ready_ms,
+                    first_output_ms: t.first_output_ms,
+                }
+            })
+            .collect();
+        let own = procstats::usage(std::process::id());
+        let total = own.map_or(0, |u| u.footprint)
+            + pool.map_or(0, |u| u.footprint)
+            + mates.iter().filter_map(|m| m.footprint_bytes).sum::<u64>();
+        Stats {
+            ttyld_footprint_bytes: own.map(|u| u.footprint),
+            ttyld_open_files: own.map(|u| u.open_files),
+            shared: SharedStats {
+                pool_footprint_bytes: pool.map(|u| u.footprint),
+                pool_open_files: pool.map(|u| u.open_files),
+            },
+            mates,
+            total_footprint_bytes: total,
+        }
+    }
+
+    /// Marks `step` in mate `id`'s session start, logging the first time:
+    /// one line per wake, so a log says what a wake cost.
+    pub(super) fn mark_step(&self, inner: &mut Inner, id: &str, step: Step) {
+        let Some(l) = inner.live.get_mut(id) else {
+            return;
+        };
+        let which = match step {
+            Step::Connected => "worker connected",
+            Step::Ready => "session ready",
+            Step::FirstOutput => "first output",
+        };
+        if let Some(ms) = l.timing.mark(step) {
+            tracing::info!(
+                "mate {} wake: {which} after {ms} ms (start #{})",
+                l.label(),
+                l.timing.starts
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_step_of_a_start_is_recorded_once_and_a_new_start_clears_them() {
+        let mut t = Timing::default();
+        // Nothing launched: nothing to measure from.
+        assert_eq!(t.mark(Step::Connected), None);
+        t.begin();
+        assert!(t.mark(Step::Connected).is_some());
+        assert_eq!(t.mark(Step::Connected), None);
+        assert!(t.mark(Step::Ready).is_some());
+        assert_eq!(t.starts, 1);
+        t.begin();
+        assert_eq!((t.connected_ms, t.ready_ms, t.starts), (None, None, 2));
+    }
+}
