@@ -30,7 +30,8 @@ import { createAcp } from './acp.ts'
 import { agentEnv, agentInstructions, agentNotices, findCommand, folderEnv, VERSION } from './agent-env.ts'
 import { parseModel, type AgentSpec } from './agents.ts'
 import { createCodex } from './codex.ts'
-import { Rpc, processTransport } from './rpc.ts'
+import { pooledTransport, spawnPoolBroker } from './pool.ts'
+import { Rpc } from './rpc.ts'
 import { createWorker, readPlugins, type Worker } from './sdk.ts'
 import { createTurnWorker } from './turns.ts'
 import { memoryRoots } from './memory-access.ts'
@@ -151,7 +152,15 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
         log(text)
         for (const notice of agentNotices(agent, text)) live.step({ kind: 'error', text: notice })
       }
-      const rpc = new Rpc(processTransport(command, agent.args, { cwd, env, log: stderr }), { jsonrpc: agent.protocol === 'acp', log })
+      // Share one warm codex app-server / ACP server across mates in this data dir.
+      // Falls back transparently to a direct process if the pool is unavailable.
+      const poolSocket = join(dirname(dirname(dirname(envFile))), 'agent-pool.sock')
+      const transport = pooledTransport(
+        poolSocket,
+        { protocol: agent.protocol === 'codex' ? 'codex' : 'acp', command, args: agent.args, cwd, env },
+        { spawnBroker: () => spawnPoolBroker(poolSocket), log: stderr },
+      )
+      const rpc = new Rpc(transport, { jsonrpc: agent.protocol === 'acp', log })
       // Read at each start, like the Claude worker, so a new connector is there.
       const mcpServers = { ...loadMcpServers(process.env.TTYL_MCP_CONFIG, undefined, log), ...ttylServer }
       const common = { rpc, ask, live, cwd, instructions, home, version: VERSION, log, mcpServers, memory, nativeId }

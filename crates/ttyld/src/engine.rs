@@ -254,6 +254,8 @@ impl Engine for CommandEngine {
                 "TTYL_ADD_DIRS",
                 std::env::join_paths(&spec.add_dirs).unwrap_or_default(),
             )
+            // The warm agent pool's broker exits when this ttyld does.
+            .env("TTYL_DAEMON_PID", std::process::id().to_string())
             .env("TTYL_ARTIFACTS", &spec.artifacts)
             .env("TTYL_PROJECT_MEMORY", &spec.project_memory)
             .envs(spec.mate_memory.iter().map(|d| ("TTYL_MATE_MEMORY", d)))
