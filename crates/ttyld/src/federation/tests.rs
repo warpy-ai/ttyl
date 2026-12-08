@@ -648,20 +648,18 @@ async fn a_peers_mates_show_on_the_hub_and_their_requests_go_to_it() {
     assert!(made.id.starts_with("linux-box:"));
     assert_eq!(made.host.as_deref(), Some("linux-box"));
     assert_eq!(peer.core.list().len(), 2);
-    for (host, want) in [("auto", "placement"), ("nowhere", "no host")] {
-        let err = hub
-            .client
-            .post::<MateView>(
-                "/v1/mates",
-                &CreateMate {
-                    host: Some(host.into()),
-                    ..Default::default()
-                },
-            )
-            .await
-            .unwrap_err();
-        assert!(err.to_string().contains(want), "{host}: {err}");
-    }
+    let err = hub
+        .client
+        .post::<MateView>(
+            "/v1/mates",
+            &CreateMate {
+                host: Some("nowhere".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("no host"), "nowhere: {err}");
 
     // A socket (a step's output) is bridged both ways.
     peer.core
@@ -1306,4 +1304,136 @@ async fn a_mate_on_a_peer_works_in_its_copy_of_the_hubs_workspace() {
         .await
         .unwrap();
     assert!(changes.diff.contains("-one") && changes.diff.contains("+two"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn auto_placement_picks_least_busy_host_and_records_reason() {
+    let claude_ok = || {
+        vec![ttyl_setup::AgentCheck {
+            id: "claude".into(),
+            label: "Claude Code".into(),
+            maker: "Anthropic".into(),
+            installed: ttyl_setup::State::Ok,
+            path: None,
+            signed_in: ttyl_setup::State::Ok,
+            method: None,
+            detail: None,
+            install: None,
+            login: String::new(),
+        }]
+    };
+    let peer = Peer::start().await;
+    let hub = Hub::start().await;
+    hub.core.seed_host_agents(claude_ok());
+    peer.core.seed_host_agents(claude_ok());
+
+    hub.add(&peer).await;
+    // Wait until the hub has read the peer's GET /v1/host status.
+    for _ in 0..100 {
+        if hub
+            .hosts
+            .list()
+            .into_iter()
+            .any(|p| p.id == "linux-box" && p.online && p.status.is_some())
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+
+    // Make the hub busier than linux-box (5/8 vs 0/8) so auto picks linux-box
+    // regardless of the test machine's CPU/memory/battery.
+    for _ in 0..5 {
+        hub.core.create(CreateMate::default()).unwrap();
+    }
+
+    let placed: MateView = hub
+        .client
+        .post(
+            "/v1/mates",
+            &CreateMate {
+                name: Some("auto-peer".into()),
+                host: Some(ttyl_api::api::AUTO_HOST.into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(placed.host.as_deref(), Some("linux-box"));
+    assert!(placed.id.starts_with("linux-box:"));
+    assert_eq!(
+        placed.host_reason.as_deref(),
+        Some("on Linux Box, least busy")
+    );
+
+    // GET /v1/mates preserves the placement reason.
+    let all: Vec<MateView> = hub.client.get("/v1/mates").await.unwrap();
+    let seen = all.iter().find(|m| m.id == placed.id).unwrap();
+    assert_eq!(
+        seen.host_reason.as_deref(),
+        Some("on Linux Box, least busy")
+    );
+
+    // A plain folder workspace is only reachable on the hub -> lands locally
+    // with "only eligible host".
+    let tmp = tempfile::tempdir().unwrap();
+    let plain = tmp.path().join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    dirs(&hub.core, 6, &[&plain], false);
+    let local: MateView = hub
+        .client
+        .post(
+            "/v1/mates",
+            &CreateMate {
+                name: Some("auto-local".into()),
+                workspace: Some(6),
+                host: Some(ttyl_api::api::AUTO_HOST.into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(local.host.is_none());
+    assert!(
+        local
+            .host_reason
+            .as_deref()
+            .is_some_and(|r| r.ends_with(", only eligible host")),
+        "{:?}",
+        local.host_reason
+    );
+
+    // Setting the peer to manual excludes it from auto placement.
+    let _: PeerView = hub
+        .hosts
+        .patch(
+            "linux-box",
+            PatchHost {
+                mode: Some(ttyl_api::api::HostMode::Manual),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let manual_local: MateView = hub
+        .client
+        .post(
+            "/v1/mates",
+            &CreateMate {
+                name: Some("auto-manual".into()),
+                host: Some(ttyl_api::api::AUTO_HOST.into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(manual_local.host.is_none());
+    assert!(
+        manual_local
+            .host_reason
+            .as_deref()
+            .is_some_and(|r| r.ends_with(", only eligible host")),
+        "{:?}",
+        manual_local.host_reason
+    );
 }

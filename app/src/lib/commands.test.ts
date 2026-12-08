@@ -144,11 +144,13 @@ describe('/host', () => {
     const c = ctx({ hosts, hereName: 'studio', chooseHost: (id) => void (chosen = id) })
     expect(await host().run('linux-box', c)).toEqual({ note: 'The next new mate runs on linux-box.' })
     expect(chosen).toBe('linux-box')
+    expect(await host().run('auto', c)).toEqual({ note: 'The next new mate runs on the least busy host.' })
+    expect(chosen).toBe('auto')
     expect(await host().run('here', c)).toEqual({ note: 'The next new mate runs here.' })
     expect(chosen).toBe('')
     expect(await host().run('mac mini', c)).toEqual({ error: 'Mac mini is offline.' })
     expect((await host().run('nope', c)) as { error: string }).toHaveProperty('error')
-    expect(host().complete!('', c).map((s) => s.value)).toEqual(['here', 'linux-box', 'mac-mini'])
+    expect(host().complete!('', c).map((s) => s.value)).toEqual(['auto', 'here', 'linux-box', 'mac-mini'])
   })
 
   test('with one host it says how to add one', async () => {

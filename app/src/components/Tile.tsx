@@ -56,7 +56,7 @@ function Badge({ c, emoji }: { c: MateView; emoji: string | null | undefined }) 
 /** The host's letter, struck through while that host is offline. */
 export function HostMark({ tag, inline = false }: { tag: Tag; inline?: boolean }) {
   return (
-    <span className={`${inline ? 'host-tag' : 'tile-host'}${tag.online ? '' : ' offline'}`} title={tag.online ? t('On {host}', { host: tag.name }) : t('{host} is offline', { host: tag.name })}>
+    <span className={`${inline ? 'host-tag' : 'tile-host'}${tag.online ? '' : ' offline'}`} title={tag.online ? (tag.reason || t('On {host}', { host: tag.name })) : t('{host} is offline', { host: tag.name })}>
       {tag.letter}
     </span>
   )

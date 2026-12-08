@@ -3,7 +3,7 @@
 // than one host and no mate addressed; `/host` and `@host` set the same.
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { hereName, hostName, loadShare, tagLetter, type Hosts } from '../lib/hosts.ts'
+import { AUTO_HOST, hereName, hostName, loadShare, tagLetter, type Hosts } from '../lib/hosts.ts'
 import { t } from '../lib/i18n/index.ts'
 
 interface Row {
@@ -15,8 +15,12 @@ interface Row {
 }
 
 export function hostRows(h: Hosts): Row[] {
+  const auto: Row[] = h.peers.some((p) => p.online)
+    ? [{ id: AUTO_HOST, name: t('Auto'), online: true, load: 0, hint: t('least busy host') }]
+    : []
   const here: Row = { id: '', name: hereName(h), online: true, load: loadShare(h.here ?? undefined), hint: t('this machine') }
   return [
+    ...auto,
     here,
     ...h.peers.map((p) => ({
       id: p.id,
@@ -90,9 +94,11 @@ export function HostPick({ hosts, current, onPick, onOpenChange, returnFocus }: 
                 <span className={`host-dot${r.online ? ' on' : ''}`} aria-hidden />
                 <span className="mp-row-name">{r.name}</span>
                 <span className="mp-row-agent">{r.hint}</span>
-                <span className="host-load" aria-hidden>
-                  <span style={{ width: `${Math.round(r.load * 100)}%` }} />
-                </span>
+                {r.id !== AUTO_HOST && (
+                  <span className="host-load" aria-hidden>
+                    <span style={{ width: `${Math.round(r.load * 100)}%` }} />
+                  </span>
+                )}
               </div>
             ))}
           </div>

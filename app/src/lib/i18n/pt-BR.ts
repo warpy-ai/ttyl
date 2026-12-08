@@ -2007,6 +2007,8 @@ const ptBR: Record<string, string> = {
   'The next new mate runs here.': 'O próximo parça novo roda aqui.',
   'No host {host}. Try here, or one of: {hosts}': 'Não tem host {host}. Tente here, ou um destes: {hosts}',
   'The next new mate runs on {host}.': 'O próximo parça novo roda em {host}.',
+  'The next new mate runs on the least busy host.': 'O próximo parça novo roda no host menos ocupado.',
+  'least busy host': 'host menos ocupado',
   'Show every host and the mates it runs': 'Mostra cada host e os parças que ele roda',
   'every machine and the mates it runs': 'cada máquina e os parças que ela roda',
   'Its host': 'O host dele',

@@ -583,6 +583,9 @@ const MIGRATIONS: &[&str] = &[
     // On a peer, the hub's workspace this one stands for, `{hub}:{n}`
     // (core/placed.rs); NULL for the owner's own.
     "ALTER TABLE workspaces ADD COLUMN placed_for TEXT",
+    // Why auto placement picked this mate's host (docs/HOSTS.md,
+    // "Placement"), e.g. "on Mac, least busy"; NULL otherwise.
+    "ALTER TABLE mates ADD COLUMN host_reason TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

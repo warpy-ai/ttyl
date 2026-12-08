@@ -131,6 +131,11 @@ pub struct MateView {
     /// host as a prefix, `{host}:{id}`, which clients treat as opaque.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+    /// Why auto placement picked this mate's host (docs/HOSTS.md,
+    /// "Placement"), e.g. `"on linux-box, least busy"`. Absent for mates
+    /// started on a named host or with a single host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_reason: Option<String>,
 }
 
 /// The tool call a mate's session is running ([`MateView::busy`]).
@@ -394,9 +399,10 @@ pub struct CreateMate {
     /// (`GET /v1/defaults`); `""` is Claude Code on the profile's model.
     #[serde(default)]
     pub model: Option<String>,
-    /// The host it runs on: a peer's id from `GET /v1/hosts`. Left out,
-    /// or [`LOCAL_HOST`], it runs here. On a peer, its workspace is the
-    /// peer's own copy of the hub's (`POST /v1/workspaces/place`). (`auto` comes with placement, docs/HOSTS.md.)
+    /// The host it runs on: a peer's id from `GET /v1/hosts`, [`LOCAL_HOST`]
+    /// (this ttyld), or [`AUTO_HOST`] (pick the least busy eligible host).
+    /// Left out, it runs here. On a peer, its workspace is the peer's own
+    /// copy of the hub's (`POST /v1/workspaces/place`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
 }
@@ -3816,6 +3822,10 @@ pub struct WorkspaceView {
 /// This ttyld in `WorkspaceView.hosts` and `CreateMate.host`. No peer gets
 /// this id.
 pub const LOCAL_HOST: &str = "local";
+
+/// Automatic placement in `CreateMate.host` (docs/HOSTS.md, "Placement"):
+/// the hub picks the least busy eligible host. No peer gets this id.
+pub const AUTO_HOST: &str = "auto";
 
 /// `POST /v1/workspaces/place`, from a hub to a peer: make or update the
 /// peer's own workspace for one of the hub's, before a mate starts in it

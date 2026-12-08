@@ -303,11 +303,15 @@ const view: SlashCommand = {
 const host: SlashCommand = {
   name: 'host',
   description: t('Pick the host the next new mate runs on'),
-  usage: 'here | <host>',
+  usage: 'auto | here | <host>',
   source: 'builtin',
   complete(args, ctx) {
     const q = args.trim().toLowerCase()
-    const out: ArgSuggestion[] = [{ value: 'here', label: 'here', hint: ctx.hereName ?? t('this machine') }]
+    const out: ArgSuggestion[] = []
+    if ((ctx.hosts ?? []).some((h) => h.online)) {
+      out.push({ value: 'auto', label: 'auto', hint: t('least busy host') })
+    }
+    out.push({ value: 'here', label: 'here', hint: ctx.hereName ?? t('this machine') })
     for (const h of ctx.hosts ?? []) out.push({ value: h.id, label: h.id, hint: h.online ? h.name : t('{host} is offline', { host: h.name }) })
     return out.filter((o) => o.value.startsWith(q))
   },
@@ -316,6 +320,10 @@ const host: SlashCommand = {
     if (!peers.length) return { error: t('Only this machine runs mates. Add a host in Settings › Hosts.') }
     const ref = args.trim().toLowerCase()
     if (!ref) return { error: t('Which host? /host here, or one of: {hosts}', { hosts: peers.map((h) => h.id).join(', ') }) }
+    if (ref === 'auto') {
+      ctx.chooseHost?.('auto')
+      return { note: t('The next new mate runs on the least busy host.') }
+    }
     if (ref === 'here' || ref === 'local' || ref === ctx.hereName?.toLowerCase()) {
       ctx.chooseHost?.('')
       return { note: t('The next new mate runs here.') }

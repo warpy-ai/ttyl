@@ -285,6 +285,55 @@ async fn create(
     if req.host.as_deref() == Some(ttyl_api::api::LOCAL_HOST) {
         req.host = None;
     }
+    if req.host.as_deref() == Some(ttyl_api::api::AUTO_HOST) {
+        let c = core.clone();
+        let local = tokio::task::spawn_blocking(move || c.host())
+            .await
+            .map_err(|e| CoreError::Internal(e.into()))?;
+        let pick = match core.hosts() {
+            Some(hosts) => hosts.place(&core, &local, &req)?,
+            None => {
+                let agent = core.target_agent(&req)?;
+                let ws = core.workspace(req.workspace.unwrap_or(1))?;
+                crate::federation::placement::pick(
+                    &[crate::federation::placement::Candidate {
+                        id: ttyl_api::api::LOCAL_HOST,
+                        name: &local.name,
+                        is_hub: true,
+                        online: true,
+                        status: Some(&local),
+                    }],
+                    &crate::federation::placement::Need {
+                        agent,
+                        reachable_hosts: &ws.hosts,
+                    },
+                )
+                .map_err(|rej| {
+                    CoreError::Conflict(crate::federation::placement::no_eligible_message(&rej))
+                })?
+            }
+        };
+        if pick.is_hub {
+            req.host = None;
+            return Ok((
+                StatusCode::CREATED,
+                Json(core.create_placed(req, Some(pick.reason))?),
+            ));
+        }
+        let hosts = core
+            .hosts()
+            .ok_or_else(|| CoreError::NotFound("no hosts are set up here".into()))?;
+        req.host = Some(pick.host_id.clone());
+        let mate = hosts
+            .create_with_reason(&core, req, Some(pick.reason))
+            .await?;
+        let name = mate
+            .name
+            .clone()
+            .unwrap_or_else(|| format!("#{}", mate.number));
+        core.host_audit("host_mate_start", &pick.host_id, Some(&mate.id), &name);
+        return Ok((StatusCode::CREATED, Json(mate)));
+    }
     if req.host.is_some() {
         let hosts = core
             .hosts()

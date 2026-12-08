@@ -46,7 +46,7 @@ import { defaultModel, loadDefaults, useDefaults } from '../lib/defaults.ts'
 import { ModelPick } from '../components/ModelPick.tsx'
 import { HostPick } from '../components/HostPick.tsx'
 import { HostsPanel } from './HostsPanel.tsx'
-import { hostName, multiHost, useHosts } from '../lib/hosts.ts'
+import { AUTO_HOST, defaultHost, hostName, multiHost, useHosts } from '../lib/hosts.ts'
 import { watchPlugins } from '../lib/commands-plugins.ts'
 import { PluginsSubmenu } from '../components/PluginsSubmenu.tsx'
 import { setClaudeMates } from '../lib/commands-claude.ts'
@@ -463,14 +463,15 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   /** The next new mate's model: `null` is the default agent's, `''` Claude Code on the profile's model. */
   const [newModel, setNewModel] = useState<string | null>(null)
   const [modelMenu, setModelMenu] = useState(false)
-  /** The hub's hosts; with more than one, where the next new mate runs (`''` is here, docs/HOSTS.md). */
+  /** The hub's hosts; with more than one online, defaults to Auto (`'auto'`, docs/HOSTS.md). */
   const hosts = useHosts(bridge)
-  const [newHost, setNewHost] = useState('')
+  const [pickedHost, setPickedHost] = useState<string | null>(null)
+  const newHost = pickedHost ?? defaultHost(hosts)
   const hostRefs = useMemo(() => hosts.peers.map((p) => ({ id: p.id, name: p.name })), [hosts.peers])
   // A host that went away takes the choice with it.
   useEffect(() => {
-    if (newHost && !hosts.peers.some((p) => p.id === newHost)) setNewHost('')
-  }, [hosts.peers, newHost])
+    if (pickedHost && pickedHost !== AUTO_HOST && !hosts.peers.some((p) => p.id === pickedHost)) setPickedHost(null)
+  }, [hosts.peers, pickedHost])
   /** Which agents this Mac has and their models, asked again when the model menu opens. */
   const agents = useAgents()
   useEffect(() => {
@@ -1246,7 +1247,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       chooseModel,
       hosts: hosts.peers.map((p) => ({ id: p.id, name: p.name, online: p.online })),
       hereName: hosts.here?.name,
-      chooseHost: (id) => setNewHost(id),
+      chooseHost: (id) => setPickedHost(id),
       openHosts: () => show({ kind: 'hosts' }),
     }
   }
@@ -1497,9 +1498,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         ...(hold ? { at_reset: true } : {}),
         tone: callTone(call),
       }
-      // A new mate on another host (`@linux-box`, `/host`, the host button):
-      // it starts there first, then the message goes to it (docs/HOSTS.md).
-      const lone = !base.targets.all && !base.targets.ids.length
+      // A new mate on another host (`@linux-box`, `/host`, the host button, or
+      // Auto when >1 host is online): it starts there first, then the message
+      // goes to it (docs/HOSTS.md).
+      const lone = !base.targets.all && !base.targets.ids.length && !base.route
       const onHost = lone && !call ? (via.host ?? newHost) : ''
       const made = onHost
         ? await bridge.api<MateView>('POST', '/v1/mates', {
@@ -1515,7 +1517,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         made ? { ...req, targets: { all: false, ids: [made.id], names: [] }, new_name: null, new_workspace: null, route: undefined, via: 'new' } : req,
       )
       if (res.created.length || made) setNewModel(null)
-      if (made) setNewHost('')
+      if (made) setPickedHost(null)
       if (spoken) void bridge.speechExpect(res.deliveries.map((d) => d.msg_id)).catch(() => {})
       const names = res.deliveries.map((d) => {
         const c = open.find((x) => x.id === d.mate_id) ?? (made?.id === d.mate_id ? made : undefined)
@@ -1745,7 +1747,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   }, [inCall])
   // In a call its mode chip leads, then whoever a name picks out.
   // The host the line's new mate starts on, when it starts one somewhere else.
-  const newMateHost = !call && !r.mode && r.targets.every((x) => x.kind === 'new') ? (r.host ?? newHost) : ''
+  const newMateHost = !call && !r.mode && r.targets.every((x) => x.kind === 'new') ? (r.host ?? (pickedHost && pickedHost !== AUTO_HOST ? pickedHost : '')) : ''
   const chips = call
     ? [{ kind: 'call' } as const, ...(r.mode ? [] : shown)]
     : r.mode
@@ -2264,7 +2266,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
                 <HostPick
                   hosts={hosts}
                   current={newHost}
-                  onPick={(id) => (setNewHost(id), setCmdNote(t('The next new mate runs on {host}.', { host: hostName(hosts, id) })))}
+                  onPick={(id) => (
+                    setPickedHost(id),
+                    setCmdNote(id === AUTO_HOST ? t('The next new mate runs on the least busy host.') : t('The next new mate runs on {host}.', { host: hostName(hosts, id) }))
+                  )}
                   onOpenChange={setModelMenu}
                   returnFocus={() => input.current?.focus()}
                 />

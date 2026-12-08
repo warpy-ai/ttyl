@@ -16,9 +16,17 @@ export interface Hosts {
 
 const NONE: Hosts = { peers: [], here: null }
 
+/** Automatic placement (`CreateMate.host = "auto"`, docs/HOSTS.md, "Placement"). */
+export const AUTO_HOST = 'auto'
+
 /** Whether hosts show at all: with one host (no peers), nothing changes. */
 export function multiHost(h: Hosts): boolean {
   return h.peers.length > 0
+}
+
+/** The default host for a new mate: Auto when more than one host is online, else here. */
+export function defaultHost(h: Hosts): string {
+  return h.peers.some((p) => p.online) ? AUTO_HOST : ''
 }
 
 /** The hub's own name, as a tag and a group title. */
@@ -26,9 +34,10 @@ export function hereName(h: Hosts): string {
   return h.here?.name || t('This Mac')
 }
 
-/** A host's name by id; `''` or a missing id is the hub. */
+/** A host's name by id; `''` or a missing id is the hub, `'auto'` is Auto. */
 export function hostName(h: Hosts, id: string | null | undefined): string {
   if (!id) return hereName(h)
+  if (id === AUTO_HOST) return t('Auto')
   return h.peers.find((p) => p.id === id)?.name ?? id
 }
 
@@ -43,15 +52,16 @@ export interface HostTag {
   letter: string
   name: string
   online: boolean
+  reason?: string
 }
 
 /** The tag on a mate's avatar, or null when there is only one host. */
-export function hostTag(h: Hosts, mate: Pick<MateView, 'host'>): HostTag | null {
+export function hostTag(h: Hosts, mate: Pick<MateView, 'host' | 'host_reason'>): HostTag | null {
   if (!multiHost(h)) return null
   const id = mate.host ?? ''
   const name = hostName(h, id)
   const online = !id || (h.peers.find((p) => p.id === id)?.online ?? false)
-  return { id, letter: tagLetter(name), name, online }
+  return { id, letter: tagLetter(name), name, online, ...(mate.host_reason ? { reason: mate.host_reason } : {}) }
 }
 
 /** `14:02` today, `Dec 6 14:02` on another day. */
@@ -121,6 +131,7 @@ export function fleet(h: Hosts, mates: MateView[]): FleetHost[] {
 export function hostByRef(h: Hosts, ref: string): string | undefined {
   const r = ref.trim().toLowerCase()
   if (!r) return undefined
+  if (r === AUTO_HOST) return AUTO_HOST
   if (r === 'here' || r === 'local' || r === (h.here?.name ?? '').toLowerCase()) return ''
   return h.peers.find((p) => p.id === r || p.name.toLowerCase() === r)?.id
 }

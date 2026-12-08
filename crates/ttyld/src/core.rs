@@ -118,6 +118,8 @@ struct Record {
     /// What it covers, as the owner put it; `None` for its default
     /// (core/roster.rs).
     role: Option<String>,
+    /// Why auto placement picked this host (docs/HOSTS.md, "Placement").
+    host_reason: Option<String>,
 }
 
 struct Live {
@@ -622,6 +624,7 @@ impl Core {
             branch: set::branch_of(inner, &l.rec.id),
             session,
             host: None,
+            host_reason: l.rec.host_reason.clone(),
         }
     }
 
@@ -872,7 +875,32 @@ impl Core {
     // ---- mate lifecycle -----------------------------------------------
 
     pub fn create(&self, req: CreateMate) -> Result<MateView> {
-        self.create_with(req, None)
+        self.create_with(req, None, None)
+    }
+
+    /// Starts a mate locally with an auto-placement reason
+    /// (docs/HOSTS.md, "Placement").
+    pub fn create_placed(&self, req: CreateMate, host_reason: Option<String>) -> Result<MateView> {
+        self.create_with(req, None, host_reason)
+    }
+
+    /// The coding agent id (`claude`, `codex`, `gemini`, …) a new mate
+    /// created from `req` will run on, matching [`Self::create`].
+    pub fn target_agent(&self, req: &CreateMate) -> Result<&'static str> {
+        let profile = match &req.profile {
+            Some(p) => p.clone(),
+            None => self.defaults().profile,
+        };
+        let codex = profiles::profile_mode(&self.profile_dir(&profile)?)
+            == ttyl_api::api::ProfileMode::Codex;
+        let defaults = defaults::read(&self.lock().db);
+        let model = match req.model.as_deref().map(str::trim) {
+            Some("") => None,
+            Some(m) => Some(check_model(m)?),
+            None if codex => Some("codex".into()),
+            None => (defaults.agent != "claude").then(|| defaults.agent.clone()),
+        };
+        Ok(crate::agents::agent_of(model.as_deref()).id)
     }
 
     /// Starts a mate, or with `helper` a helper of another mate
@@ -883,6 +911,7 @@ impl Core {
         &self,
         req: CreateMate,
         helper: Option<helpers::HelperSpec>,
+        host_reason: Option<String>,
     ) -> Result<MateView> {
         let profile = match req.profile {
             Some(p) => p,
@@ -953,6 +982,7 @@ impl Core {
                 global: false,
                 invited: BTreeSet::new(),
                 role: None,
+                host_reason,
             };
             // A number nobody has used yet (`new_workspace`, `@pam:12`)
             // makes that workspace. Workspace 1 needs no row: it always
@@ -974,8 +1004,8 @@ impl Core {
             inner.db.execute(
                 "INSERT INTO mates (id, number, name, profile, slot, secret, created_at,
                                     workspace, model, effort, permission_mode, parent_id,
-                                    agent_type, session_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                                    agent_type, session_id, host_reason)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
                 params![
                     rec.id,
                     rec.number,
@@ -990,7 +1020,8 @@ impl Core {
                     rec.permission_mode.as_str(),
                     rec.parent,
                     rec.agent_type,
-                    session
+                    session,
+                    rec.host_reason
                 ],
             )?;
             self.publish_session(&inner, &rec.id)?;
@@ -4558,7 +4589,7 @@ fn settings_frame(rec: &Record) -> DaemonFrame {
 /// The columns [`row_to_record`] reads, in its order.
 const MATE_COLUMNS: &str = "id, number, name, profile, slot, secret, window, suggested_name,
      suggested_once, created_at, workspace, model, effort, permission_mode, parent_id,
-     agent_type, global, role";
+     agent_type, global, role, host_reason";
 
 /// A mate's row. Its invites are another table's: none until loaded.
 fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
@@ -4585,6 +4616,7 @@ fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
         global: r.get::<_, i64>(16)? != 0,
         invited: BTreeSet::new(),
         role: r.get(17)?,
+        host_reason: r.get(18)?,
     })
 }
 

@@ -1257,6 +1257,11 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               </button>
             </span>
           )}
+          {mate.host_reason && mate.status !== 'unreachable' && (
+            <span className="panel-status idle host-reason" title={mate.host_reason}>
+              {mate.host_reason}
+            </span>
+          )}
           {mate.status === 'stalled' && <StalledRestart bridge={bridge} mate={mate} />}
           {nameError ? (
             <span className="panel-status error name-error" role="alert" title={nameError}>

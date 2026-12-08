@@ -39,13 +39,15 @@ use tokio::sync::broadcast;
 use ttyl_api::api::{
     AddHost, ApprovalView, CreateMate, Delivery, DeviceKind, ErrorBody, HostView, MateSet,
     MateView, PairRequest, PairResponse, PatchHost, PatchHostSettings, PeerView, PlacedWorkspace,
-    QueuedMessage, SendMessage, SendResult, StreamEvent, LOCAL_HOST,
+    QueuedMessage, SendMessage, SendResult, StreamEvent, AUTO_HOST, LOCAL_HOST,
 };
 use ttyl_api::Status;
 use ttyl_client::{Bytes, Client, StreamCursor, StreamError, WsMessage};
 
 use crate::core::{Core, CoreError};
 use crate::util::now_ms;
+
+pub mod placement;
 
 /// The peers, in ttyld's data folder.
 pub const FILE: &str = "hosts.json";
@@ -98,6 +100,10 @@ struct SavedPeer {
     /// peer's number: `{peer n: hub n}`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     workspaces: BTreeMap<u32, u32>,
+    /// Auto-placement reasons remembered for its mates, by the peer's own
+    /// unprefixed mate id (`{mate_id: reason}`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    reasons: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -302,6 +308,9 @@ impl Hosts {
         }
         if let Some(p) = st.saved.peers.iter().find(|p| p.id == host) {
             let own = unprefix_id(&v.id, host).unwrap_or(&v.id).to_owned();
+            if v.host_reason.is_none() {
+                v.host_reason = p.reasons.get(&own).cloned();
+            }
             v.queued.extend(
                 p.queue
                     .iter()
@@ -593,7 +602,14 @@ impl Hosts {
                         StreamEvent::Mate { mate }
                     }
                     StreamEvent::MateClosed { id } => {
-                        if l.mates.remove(&id).is_some() {
+                        let own = unprefix_id(&id, host).unwrap_or(&id).to_owned();
+                        let removed_mate = l.mates.remove(&id).is_some();
+                        if let Some(p) = st.saved.peers.iter_mut().find(|p| p.id == host) {
+                            if p.reasons.remove(&own).is_some() {
+                                self.save(&st);
+                            }
+                        }
+                        if removed_mate {
                             self.publish(&st);
                         }
                         StreamEvent::MateClosed { id }
@@ -728,7 +744,7 @@ impl Hosts {
         let view = {
             let mut st = self.lock();
             let id = unique_id(&slug(&name), |c| {
-                c == LOCAL_HOST || st.saved.peers.iter().any(|p| p.id == c)
+                c == LOCAL_HOST || c == AUTO_HOST || st.saved.peers.iter().any(|p| p.id == c)
             });
             let peer = SavedPeer {
                 id: id.clone(),
@@ -739,6 +755,7 @@ impl Hosts {
                 added_at: now_ms(),
                 queue: vec![],
                 workspaces: BTreeMap::new(),
+                reasons: BTreeMap::new(),
             };
             st.saved.peers.push(peer.clone());
             st.live.insert(id.clone(), Live::default());
@@ -841,16 +858,76 @@ impl Hosts {
         Ok(())
     }
 
+    /// Picks the least busy eligible host for `req` (docs/HOSTS.md,
+    /// "Placement"), comparing this hub (`local`) against every paired peer.
+    pub fn place(
+        &self,
+        core: &Core,
+        local: &HostView,
+        req: &CreateMate,
+    ) -> Result<placement::Pick, CoreError> {
+        let agent = core.target_agent(req)?;
+        let n = req.workspace.unwrap_or(1);
+        let ws = core.workspace(n)?;
+        let peers: Vec<(String, String, bool, Option<HostView>)> = {
+            let st = self.lock();
+            st.saved
+                .peers
+                .iter()
+                .map(|p| {
+                    let l = st.live.get(&p.id);
+                    (
+                        p.id.clone(),
+                        p.name.clone(),
+                        l.is_some_and(|l| l.online),
+                        l.and_then(|l| l.status.clone()),
+                    )
+                })
+                .collect()
+        };
+        let mut candidates = Vec::with_capacity(1 + peers.len());
+        candidates.push(placement::Candidate {
+            id: LOCAL_HOST,
+            name: &local.name,
+            is_hub: true,
+            online: true,
+            status: Some(local),
+        });
+        for (id, name, online, status) in &peers {
+            candidates.push(placement::Candidate {
+                id,
+                name,
+                is_hub: false,
+                online: *online,
+                status: status.as_ref(),
+            });
+        }
+        placement::pick(
+            &candidates,
+            &placement::Need {
+                agent,
+                reachable_hosts: &ws.hosts,
+            },
+        )
+        .map_err(|rej| CoreError::Conflict(placement::no_eligible_message(&rej)))
+    }
+
     /// `POST /v1/mates` with `host`: starts the mate on that peer, in the
     /// peer's copy of the workspace (`POST /v1/workspaces/place` there
     /// first, which may clone).
-    pub async fn create(&self, core: &Core, mut req: CreateMate) -> Result<MateView, CoreError> {
+    pub async fn create(&self, core: &Core, req: CreateMate) -> Result<MateView, CoreError> {
+        self.create_with_reason(core, req, None).await
+    }
+
+    /// Like [`Self::create`], recording an optional auto-placement reason
+    /// on the hub so the mate carries it in [`MateView::host_reason`].
+    pub async fn create_with_reason(
+        &self,
+        core: &Core,
+        mut req: CreateMate,
+        reason: Option<String>,
+    ) -> Result<MateView, CoreError> {
         let host = req.host.take().unwrap_or_default();
-        if host == "auto" {
-            return Err(CoreError::BadRequest(
-                "automatic placement isn't here yet; name a host".into(),
-            ));
-        }
         let client = self
             .client_of(&host)
             .ok_or_else(|| CoreError::NotFound(format!("no host {host}")))?;
@@ -897,6 +974,13 @@ impl Hosts {
             serde_json::from_value(v).map_err(|e| CoreError::Internal(e.into()))?;
         let view = {
             let mut st = self.lock();
+            if let Some(reason) = reason {
+                let own = unprefix_id(&mate.id, &host).unwrap_or(&mate.id).to_owned();
+                if let Some(p) = st.saved.peers.iter_mut().find(|p| p.id == host) {
+                    p.reasons.insert(own, reason);
+                }
+                self.save(&st);
+            }
             if let Some(l) = st.live.get_mut(&host) {
                 l.mates.insert(mate.id.clone(), mate.clone());
             }

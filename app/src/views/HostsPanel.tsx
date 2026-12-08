@@ -53,7 +53,7 @@ export function HostsPanel({ hosts, mates, now, onPick, onClose, onSettings }: {
                         <span className="mono">#{m.number}</span> <b>{m.name ?? t('unnamed')}</b>
                         <span className="ib-ws mono">{t('ws {n}', { n: m.workspace ?? 1 })}</span>
                       </span>
-                      <span className="ib-line">{offlineLine(hosts, m, now) ?? m.status_note ?? statusLabel(m.status)}</span>
+                      <span className="ib-line">{offlineLine(hosts, m, now) ?? m.status_note ?? m.host_reason ?? statusLabel(m.status)}</span>
                     </span>
                     <span className="ib-age mono" title={label(m)}>
                       {statusLabel(m.status)}

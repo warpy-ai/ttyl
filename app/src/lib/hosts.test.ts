@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { auditLine, fleet, hostByRef, hostTag, loadShare, multiHost, offlineLine, tagLetter, type Hosts } from './hosts.ts'
+import { AUTO_HOST, auditLine, defaultHost, fleet, hostByRef, hostName, hostTag, loadShare, multiHost, offlineLine, tagLetter, type Hosts } from './hosts.ts'
 import type { MateView, PeerView } from './types.ts'
 
 function peer(id: string, over: Partial<PeerView> = {}): PeerView {
@@ -70,12 +70,23 @@ describe('hosts', () => {
     expect(f[3]!.online).toBe(false)
   })
 
-  test('/host takes an id, a name, or here', () => {
+  test('/host takes an id, a name, auto, or here', () => {
+    expect(hostByRef(two, 'auto')).toBe(AUTO_HOST)
     expect(hostByRef(two, 'linux-box')).toBe('linux-box')
     expect(hostByRef(two, 'Mac-Mini')).toBe('mac-mini')
     expect(hostByRef(two, 'here')).toBe('')
     expect(hostByRef(two, 'studio')).toBe('')
     expect(hostByRef(two, 'nope')).toBeUndefined()
+  })
+
+  test('defaultHost is auto when >1 host is online, else here', () => {
+    expect(defaultHost(one)).toBe('')
+    expect(defaultHost(two)).toBe(AUTO_HOST)
+    expect(defaultHost({ peers: [peer('mac-mini', { online: false })], here: null })).toBe('')
+    expect(hostName(two, AUTO_HOST)).toBe('Auto')
+    expect(hostTag(two, mate(2, 'linux-box', { host_reason: 'on linux-box, least busy' }))).toMatchObject({
+      reason: 'on linux-box, least busy',
+    })
   })
 
   test('the audit reads in words', () => {

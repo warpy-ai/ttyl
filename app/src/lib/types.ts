@@ -73,6 +73,8 @@ export interface MateView {
   session?: string
   /** The peer it runs on, on a hub (docs/HOSTS.md); absent for this ttyld's own. */
   host?: string
+  /** Why auto placement picked this mate's host (docs/HOSTS.md, "Placement"). */
+  host_reason?: string
   /** A global mate can be invited into any workspace's roster
    * (`POST /v1/workspaces/{n}/roster`) and works there in that workspace's session. */
   global?: boolean
