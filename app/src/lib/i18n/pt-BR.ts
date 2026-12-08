@@ -2062,6 +2062,11 @@ const ptBR: Record<string, string> = {
   'Next image': 'Próxima imagem',
   '{name} and {n} more': '{name} e mais {n}',
   'Open up close': 'Ver de perto',
+  'Update {version}': 'Atualizar {version}',
+  'Updating…': 'Atualizando…',
+  'Restart to update': 'Reiniciar para atualizar',
+  'Download, install and restart ttyl {version}': 'Baixar, instalar e reiniciar o ttyl {version}',
+  'Restart ttyl to finish updating to {version}': 'Reiniciar o ttyl para concluir a atualização para {version}',
 }
 
 export default ptBR

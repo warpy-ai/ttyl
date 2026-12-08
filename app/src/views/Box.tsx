@@ -260,7 +260,7 @@ export const Message = memo(function Message({
         // The turn's plan, folded to how long the mate took; it opens onto the steps too.
         <div className="msg inline-status">
           <TaskList tasks={tasksOf(turn.plan, asking ? 'asking' : 'ended', { ...taskCtx, started: turn.started_at })} ended worked={worked}>
-            {steps > 0 && <TurnSteps turn={turn} refs={refs} />}
+            {steps > 0 && <TurnSteps turn={turn} refs={refs} onCopy={(text) => bridge.copyText(text)} />}
           </TaskList>
         </div>
       ) : (
@@ -281,7 +281,7 @@ export const Message = memo(function Message({
                 <path d="M2.5 1.5 5.5 4l-3 2.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </button>
-            {unfolded && turn && <TurnSteps turn={turn} refs={refs} />}
+            {unfolded && turn && <TurnSteps turn={turn} refs={refs} onCopy={(text) => bridge.copyText(text)} />}
           </div>
         ) : (
           // Rare UI's AI status, inline: how long the mate took on this reply, and where that went.
@@ -472,6 +472,7 @@ export const LiveTurn = memo(function LiveTurn({
   busy,
   onAnswer,
   onRetry,
+  onCopy,
 }: {
   mate?: MateView
   turn: TurnView
@@ -482,6 +483,7 @@ export const LiveTurn = memo(function LiveTurn({
   ctx?: TurnContext
   /** The tool call ttyld says the mate runs, for the step in flight's timer. */
   busy?: BusyView
+  onCopy?(text: string): Promise<void>
   onAnswer?(): void
   onRetry?(): void
 }) {
@@ -492,7 +494,7 @@ export const LiveTurn = memo(function LiveTurn({
         {!!turn.plan?.length && (
           <TaskList tasks={tasksOf(turn.plan, phase, { ...ctx, started: turn.started_at })} onAnswer={onAnswer} onRetry={onRetry} />
         )}
-        {phase !== 'failed' && <TurnSteps turn={turn} live busy={busy} refs={refs} />}
+        {phase !== 'failed' && <TurnSteps turn={turn} live busy={busy} refs={refs} onCopy={onCopy} />}
       </div>
       {mate && <PanelStatus mate={mate} turn={turn} at="foot" />}
       {writing && (
@@ -1451,6 +1453,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               refs={liveRefs}
               ctx={footCtx.current.ctx}
               busy={mate.busy}
+              onCopy={(text) => bridge.copyText(text)}
               onAnswer={stable.onAnswer}
               onRetry={footRetry && stable.onFootRetry}
             />

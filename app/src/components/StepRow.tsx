@@ -9,7 +9,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import type { SubagentEntry } from '../lib/types.ts'
-import { title } from '../lib/steps.ts'
+import { kindOf, title } from '../lib/steps.ts'
 import { t } from '../lib/i18n/index.ts'
 
 /** How a step ended badly: its exit code, else that it failed. */
@@ -18,7 +18,7 @@ function failure(e: SubagentEntry): string | null {
   return e.status === 'failed' ? t('Failed') : null
 }
 
-function CopyButton({ text, label }: { text: string; label: string }) {
+function CopyButton({ text, label, onCopy }: { text: string; label: string; onCopy?: (text: string) => Promise<void> }) {
   const [copied, setCopied] = useState(false)
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(timer.current), [])
@@ -30,10 +30,10 @@ function CopyButton({ text, label }: { text: string; label: string }) {
       aria-label={shown}
       title={shown}
       onClick={() => {
-        // "Copied" only once the clipboard took it.
-        navigator.clipboard
-          ?.writeText(text)
-          .then(() => {
+        // "Copied" only once the clipboard took it; in Tauri, bridge.copyText uses pbcopy.
+        const write = onCopy ? onCopy(text) : navigator.clipboard?.writeText(text)
+        write
+          ?.then(() => {
             setCopied(true)
             window.clearTimeout(timer.current)
             timer.current = window.setTimeout(() => setCopied(false), 1600)
@@ -69,21 +69,24 @@ function Output({ text }: { text: string }) {
   )
 }
 
-export function StepRow({ e }: { e: SubagentEntry }) {
+export function StepRow({ e, live, onCopy }: { e: SubagentEntry; live?: boolean; onCopy?: (text: string) => Promise<void> }) {
   const [open, setOpen] = useState(false)
   const failed = failure(e)
+  const running = !!live && e.status === 'running'
   const line = (
     <>
       <span className="turn-row-title">{title(e)}</span>
       {failed && <span className="turn-row-failed">· {failed}</span>}
     </>
   )
-  if (!e.input && !e.output)
+  const isCommand = e.kind === 'tool' && (!!e.input || !!e.output || kindOf(e) === 'run')
+  if (!isCommand)
     return (
       <div className={`turn-row${e.kind === 'error' ? ' error' : ''}`} title={e.text}>
         {line}
       </div>
     )
+  const cmd = e.input ?? (kindOf(e) === 'run' ? title(e) : undefined)
   return (
     <div className="turn-cmd">
       <button type="button" className={`turn-row-toggle${open ? ' open' : ''}`} aria-expanded={open} title={e.text} onClick={() => setOpen(!open)}>
@@ -94,22 +97,22 @@ export function StepRow({ e }: { e: SubagentEntry }) {
       </button>
       {open && (
         <div className="turn-cmd-body">
-          {e.input && (
+          {cmd && (
             <div className="turn-cmd-part">
               <span className="turn-cmd-prompt" aria-hidden>
                 $
               </span>
-              <pre className="turn-cmd-text">{e.input}</pre>
-              <CopyButton text={e.input} label={t('Copy command')} />
+              <pre className="turn-cmd-text">{cmd}</pre>
+              <CopyButton text={cmd} label={t('Copy command')} onCopy={onCopy} />
             </div>
           )}
           {e.output ? (
             <div className="turn-cmd-part out">
               <Output text={e.output} />
-              <CopyButton text={e.output} label={t('Copy output')} />
+              <CopyButton text={e.output} label={t('Copy output')} onCopy={onCopy} />
             </div>
           ) : (
-            e.status === 'running' && <div className="turn-cmd-part running">{t('Running…')}</div>
+            running && <div className="turn-cmd-part running">{t('Running…')}</div>
           )}
         </div>
       )}

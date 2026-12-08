@@ -776,6 +776,7 @@ fn host_allowlist() {
         (Method::POST, "/v1/mates/m1/reopen"),
         (Method::POST, "/v1/mates/m1/branch"),
         (Method::POST, "/v1/mates/m1/helpers"),
+        (Method::POST, "/v1/mates/m1/wake"),
         (Method::GET, "/v1/mates/m1/set"),
         (Method::GET, "/v1/mates/m1/memory"),
         (Method::GET, "/v1/mates/m1/subagents"),

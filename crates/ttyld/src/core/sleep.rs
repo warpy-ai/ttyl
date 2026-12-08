@@ -180,6 +180,20 @@ impl Core {
         self.start_later(spec, "could not wake the session");
     }
 
+    /// Wakes a sleeping mate on demand (e.g., when the owner opens or focuses
+    /// its box so the worker is warm by the time they finish typing). No-op
+    /// when the mate is already awake.
+    pub fn wake_mate(&self, id: &str) -> Result<()> {
+        let mut inner = self.lock();
+        open_live(&inner, id)?;
+        if inner.live.get(id).is_some_and(|l| l.asleep.is_some()) {
+            tracing::info!("waking mate {id} on demand");
+            self.wake(&mut inner, id);
+            self.refresh(&mut inner, id, true);
+        }
+        Ok(())
+    }
+
     /// Wakes sleeping mates that have messages due (a held message whose
     /// limit reset, a reconnect's resend).
     pub(super) fn wake_due(&self) {

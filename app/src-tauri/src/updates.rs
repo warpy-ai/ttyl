@@ -4,9 +4,15 @@
 //! puts the updater's public key in tauri.conf.json there is nothing to
 //! check against, and the app says so instead of pretending.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
 use serde::Serialize;
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_updater::UpdaterExt;
+
+const RECHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// tauri.conf.json's `plugins.updater.pubkey` until the owner sets it.
 const UNSET: &str = "TTYL_UPDATER_PUBLIC_KEY_UNSET";
@@ -23,6 +29,66 @@ pub enum UpdateCheck {
         version: String,
         notes: Option<String>,
     },
+}
+
+/// What the main window's title-bar update pill shows.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum UpdateBanner {
+    /// A newer version is available to download and install.
+    Available { version: String },
+    /// Downloaded and installed in the background; a restart switches to it.
+    Ready { version: String },
+}
+
+#[derive(Default)]
+pub struct BannerState(Mutex<Option<UpdateBanner>>);
+
+impl BannerState {
+    fn get(&self) -> Option<UpdateBanner> {
+        self.0.lock().ok().and_then(|g| g.clone())
+    }
+
+    fn set(&self, app: &AppHandle, next: Option<UpdateBanner>) {
+        if let Ok(mut g) = self.0.lock() {
+            if *g == next {
+                return;
+            }
+            *g = next.clone();
+        }
+        let _ = app.emit("ttyl://update-banner", &next);
+    }
+}
+
+/// Set while a download-and-install runs, so the background loop and a click
+/// on the pill or About's row never install at the same time.
+static INSTALLING: AtomicBool = AtomicBool::new(false);
+
+struct InstallGuard;
+
+impl InstallGuard {
+    fn take() -> Option<Self> {
+        INSTALLING
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .map(|_| Self)
+    }
+}
+
+impl Drop for InstallGuard {
+    fn drop(&mut self) {
+        INSTALLING.store(false, Ordering::Release);
+    }
+}
+
+/// The feed has nothing newer: drop an `Available` pill, keep a `Ready` one
+/// (that update is already installed and only needs a restart).
+fn clear_stale(app: &AppHandle) {
+    if let Some(state) = app.try_state::<BannerState>() {
+        if !matches!(state.get(), Some(UpdateBanner::Ready { .. })) {
+            state.set(app, None);
+        }
+    }
 }
 
 fn signed(app: &AppHandle) -> bool {
@@ -52,31 +118,61 @@ pub async fn update_check(app: AppHandle) -> Result<UpdateCheck, String> {
         .await
         .map_err(|e| e.to_string())?;
     Ok(match found {
-        Some(u) => UpdateCheck::Available {
-            version: u.version,
-            notes: u.body,
-        },
-        None => UpdateCheck::Current {
-            version: app.package_info().version.to_string(),
-        },
+        Some(u) => {
+            if let Some(state) = app.try_state::<BannerState>() {
+                if !matches!(state.get(), Some(UpdateBanner::Ready { .. })) {
+                    state.set(
+                        &app,
+                        Some(UpdateBanner::Available {
+                            version: u.version.clone(),
+                        }),
+                    );
+                }
+            }
+            UpdateCheck::Available {
+                version: u.version,
+                notes: u.body,
+            }
+        }
+        None => {
+            clear_stale(&app);
+            UpdateCheck::Current {
+                version: app.package_info().version.to_string(),
+            }
+        }
     })
 }
 
 /// Downloads and installs the newer version, then restarts into it.
 #[tauri::command]
 pub async fn update_install(app: AppHandle) -> Result<(), String> {
-    if install(&app).await? {
+    if install(&app).await?.is_some() {
         app.restart()
     }
     // Nothing newer after all: keep running.
     Ok(())
 }
 
-/// Installs a newer version if there is one; it runs from the next launch.
-async fn install(app: &AppHandle) -> Result<bool, String> {
+/// Current title-bar update pill state (if an update is available or ready).
+#[tauri::command]
+pub fn update_banner(state: State<'_, BannerState>) -> Option<UpdateBanner> {
+    state.get()
+}
+
+/// Restarts into an update already installed in the background.
+#[tauri::command]
+pub fn update_restart(app: AppHandle) {
+    app.restart()
+}
+
+/// Installs a newer version if there is one; returns its version when installed.
+async fn install(app: &AppHandle) -> Result<Option<String>, String> {
     if !signed(app) {
         return Err("this build has no updater key".into());
     }
+    let Some(_guard) = InstallGuard::take() else {
+        return Err("an update is already installing".into());
+    };
     let Some(update) = app
         .updater()
         .map_err(|e| e.to_string())?
@@ -84,13 +180,15 @@ async fn install(app: &AppHandle) -> Result<bool, String> {
         .await
         .map_err(|e| e.to_string())?
     else {
-        return Ok(false);
+        clear_stale(app);
+        return Ok(None);
     };
+    let version = update.version.clone();
     update
         .download_and_install(|_, _| {}, || {})
         .await
         .map_err(|e| e.to_string())?;
-    Ok(true)
+    Ok(Some(version))
 }
 
 /// Present while "Install updates automatically" is off.
@@ -135,14 +233,43 @@ pub fn update_set_auto(on: bool) -> Result<(), String> {
     done.map_err(|e| e.to_string())
 }
 
-/// At launch, with automatic updates on: install a newer version quietly.
+/// At launch and periodically: with automatic updates on, install a newer
+/// version quietly and show a restart button; with automatic updates off,
+/// check the feed and show an update button when a newer version is out.
 pub fn spawn_auto(app: AppHandle) {
-    if !auto_on() || !signed(&app) {
+    if !signed(&app) {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = install(&app).await {
-            eprintln!("ttyl: automatic update failed: {e}");
+        loop {
+            if auto_on() {
+                match install(&app).await {
+                    Ok(Some(version)) => {
+                        if let Some(state) = app.try_state::<BannerState>() {
+                            state.set(&app, Some(UpdateBanner::Ready { version }));
+                        }
+                        break;
+                    }
+                    Ok(None) => {}
+                    Err(e) => eprintln!("ttyl: automatic update failed: {e}"),
+                }
+            } else if let Ok(updater) = app.updater() {
+                match updater.check().await {
+                    Ok(Some(update)) => {
+                        if let Some(state) = app.try_state::<BannerState>() {
+                            state.set(
+                                &app,
+                                Some(UpdateBanner::Available {
+                                    version: update.version,
+                                }),
+                            );
+                        }
+                    }
+                    Ok(None) => clear_stale(&app),
+                    Err(_) => {}
+                }
+            }
+            tokio::time::sleep(RECHECK_INTERVAL).await;
         }
     });
 }
@@ -174,6 +301,13 @@ mod tests {
                 notes: None
             }),
             serde_json::json!({ "state": "available", "version": "0.2.0", "notes": null })
+        );
+        assert_eq!(
+            serde_json::to_value(UpdateBanner::Ready {
+                version: "0.2.0".into(),
+            })
+            .unwrap(),
+            serde_json::json!({ "state": "ready", "version": "0.2.0" })
         );
     }
 

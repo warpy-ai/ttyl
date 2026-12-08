@@ -313,7 +313,7 @@ pub fn allowed_host(method: &Method, path: &str) -> bool {
             // Starting, closing and reopening mates.
             | ("POST", ["v1", "mates"])
             | ("GET", ["v1", "archived"])
-            | ("POST", ["v1", "mates", _, "archive" | "reopen" | "branch" | "helpers"])
+            | ("POST", ["v1", "mates", _, "archive" | "reopen" | "branch" | "helpers" | "wake"])
             | ("GET", ["v1", "mates", _, "set" | "memory" | "subagents" | "attach"])
             | ("POST", ["v1", "mates", _, "queue", _, "steer"])
             | ("POST", ["v1", "mates", _, "subagents", _, "stop" | "note"])

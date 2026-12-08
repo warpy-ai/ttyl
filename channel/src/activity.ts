@@ -110,7 +110,7 @@ export function partialJsonString(json: string, key: string): string | null {
 }
 
 /** How long the steps pause after a ttyld that never took one fails one. */
-export const STEPS_RETRY_MS = 60_000
+export const STEPS_RETRY_MS = 5_000
 
 /**
  * Sends activity frames to ttyld, never awaited. ttyld's acks are also how
@@ -326,7 +326,13 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
       if (!timer) timer = setTimeout(() => flush(), throttleMs)
     },
     toolStart(id: string, line: string) {
-      if (!turn || tools.has(id)) return
+      if (!turn) return
+      const clipped = clip(line.trim() || 'a tool', 200)
+      const existing = tools.get(id)
+      if (existing) {
+        existing.line = clipped
+        return
+      }
       if (!tools.size) {
         work ??= workSampler()
         // The baseline the first beat measures from.
@@ -334,7 +340,7 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
         beat = setInterval(beatNow, busy.everyMs ?? BUSY_EVERY_MS)
         ;(beat as { unref?: () => void }).unref?.()
       }
-      tools.set(id, { line: clip(line.trim() || 'a tool', 200), since: now() })
+      tools.set(id, { line: clipped, since: now() })
     },
     /**
      * With `end`, the call's step goes out done or failed (a command that
@@ -521,6 +527,7 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
         if (ev.type === 'content_block_start') {
           settleLast()
           const b = isRecord(ev.content_block) ? ev.content_block : {}
+          const wasThinking = block?.kind === 'thinking'
           block =
             b.type === 'text'
               ? { kind: 'text', text: '' }
@@ -530,6 +537,18 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
                   ? { kind: 'reply', id: typeof b.id === 'string' ? b.id : null, json: '' }
                   : null
           lazy = block && readDraft(block)
+          if (!block && wasThinking) live.draft(null)
+          if (
+            !block &&
+            b.type === 'tool_use' &&
+            typeof b.id === 'string' &&
+            typeof b.name === 'string' &&
+            !QUIET_TOOLS.test(b.name) &&
+            b.name !== 'TodoWrite' &&
+            b.name !== 'ToolSearch'
+          ) {
+            live.toolStart(b.id, AGENT_TOOLS.has(b.name) ? 'Subagent' : b.name)
+          }
         } else if (ev.type === 'content_block_delta' && isRecord(ev.delta) && block) {
           const d = ev.delta
           if (block.kind === 'reply') {

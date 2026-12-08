@@ -11,8 +11,11 @@
 //! those files. Agents with neither say "unknown", and a mate that can't
 //! start says how to sign in.
 
+use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -241,9 +244,62 @@ pub fn agent_install_command(
     }
 }
 
+/// How long a positive (`State::Ok`) CLI sign-in probe stays cached.
+/// Missing/unknown results are never cached so signing in flips immediately.
+const SIGN_IN_CACHE_TTL: Duration = Duration::from_secs(60);
+
+type SignInOutcome = (State, Option<String>, Option<String>);
+/// Agent, binary, home, and the config-dir override the agent reads (so two
+/// `CLAUDE_CONFIG_DIR`/`CODEX_HOME` accounts never share a verdict).
+type SignInCacheKey = (&'static str, PathBuf, PathBuf, Option<OsString>);
+
+fn sign_in_key(env: &Env, a: &CodingAgent, bin: &Path) -> SignInCacheKey {
+    sign_in_key_with(env, a, bin, |k| std::env::var_os(k))
+}
+
+fn sign_in_key_with(
+    env: &Env,
+    a: &CodingAgent,
+    bin: &Path,
+    get: impl Fn(&str) -> Option<OsString>,
+) -> SignInCacheKey {
+    let var = match a.id {
+        "claude" => Some("CLAUDE_CONFIG_DIR"),
+        "codex" => Some("CODEX_HOME"),
+        _ => None,
+    };
+    (a.id, bin.to_path_buf(), env.home.clone(), var.and_then(get))
+}
+
+fn sign_in_cache() -> &'static Mutex<HashMap<SignInCacheKey, (Instant, SignInOutcome)>> {
+    static CACHE: OnceLock<Mutex<HashMap<SignInCacheKey, (Instant, SignInOutcome)>>> =
+        OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
 /// Whether the agent is signed in, from its own status command or whether
 /// its sign-in file exists. Never opens the file.
-fn sign_in(env: &Env, a: &CodingAgent, bin: &Path) -> (State, Option<String>, Option<String>) {
+fn sign_in(env: &Env, a: &CodingAgent, bin: &Path) -> SignInOutcome {
+    let key = sign_in_key(env, a, bin);
+    if matches!(a.id, "claude" | "codex" | "cursor") {
+        if let Ok(cache) = sign_in_cache().lock() {
+            if let Some((at, outcome)) = cache.get(&key) {
+                if at.elapsed() < SIGN_IN_CACHE_TTL {
+                    return outcome.clone();
+                }
+            }
+        }
+    }
+    let outcome = sign_in_uncached(env, a, bin);
+    if matches!(a.id, "claude" | "codex" | "cursor") && outcome.0 == State::Ok {
+        if let Ok(mut cache) = sign_in_cache().lock() {
+            cache.insert(key, (Instant::now(), outcome.clone()));
+        }
+    }
+    outcome
+}
+
+fn sign_in_uncached(env: &Env, a: &CodingAgent, bin: &Path) -> SignInOutcome {
     let exists = |rel: &str| env.home.join(rel).exists();
     let limit = Duration::from_secs(8);
     match a.id {
@@ -597,6 +653,44 @@ fn first_line(s: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sign_in_cache_keys_split_on_config_dir_overrides() {
+        let env = Env::current();
+        let claude = coding_agent("claude").unwrap();
+        let codex = coding_agent("codex").unwrap();
+        let bin = Path::new("/bin/x");
+        let with = |name: &'static str, dir: &'static str| {
+            move |k: &str| (k == name).then(|| OsString::from(dir))
+        };
+        let a = sign_in_key_with(&env, claude, bin, with("CLAUDE_CONFIG_DIR", "/a"));
+        let b = sign_in_key_with(&env, claude, bin, with("CLAUDE_CONFIG_DIR", "/b"));
+        let none = sign_in_key_with(&env, claude, bin, |_| None);
+        assert_ne!(a, b);
+        assert_ne!(a, none);
+        let c = sign_in_key_with(&env, codex, bin, with("CODEX_HOME", "/a"));
+        let d = sign_in_key_with(&env, codex, bin, with("CODEX_HOME", "/b"));
+        assert_ne!(c, d);
+        // A variable the agent doesn't read never splits its key.
+        let e = sign_in_key_with(&env, codex, bin, with("CLAUDE_CONFIG_DIR", "/a"));
+        assert_eq!(e, sign_in_key_with(&env, codex, bin, |_| None));
+    }
+
+    #[test]
+    fn a_positive_sign_in_is_served_from_the_cache() {
+        let env = Env::current();
+        let a = coding_agent("codex").unwrap();
+        let key = sign_in_key_with(&env, a, Path::new("/cache/test/bin"), |_| None);
+        sign_in_cache()
+            .lock()
+            .unwrap()
+            .insert(key.clone(), (Instant::now(), (State::Ok, None, None)));
+        let hit = sign_in_cache().lock().unwrap().get(&key).cloned().unwrap();
+        assert!(hit.0.elapsed() < SIGN_IN_CACHE_TTL);
+        // An entry older than the TTL is not served.
+        let old = Instant::now() - SIGN_IN_CACHE_TTL - Duration::from_secs(1);
+        assert!(old.elapsed() >= SIGN_IN_CACHE_TTL);
+    }
 
     #[test]
     fn install_prefers_brew_then_script_then_npm() {
