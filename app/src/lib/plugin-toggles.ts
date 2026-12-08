@@ -9,7 +9,7 @@ import type { IntegrationView, PluginView } from './types.ts'
 
 export interface ToggleRow {
   kind: 'app' | 'plugin'
-  /** Unique across both kinds: `app:linear`, `plugin:pstack`. */
+  /** Unique across both kinds: `app:linear`, `plugin:huddle`. */
   key: string
   /** The app's id or the plugin's name. */
   id: string

@@ -23,7 +23,7 @@ A line that starts with `/` is a command, not a message, as in Claude Code. Typi
 | `/plugin add <source> [plugin]` | Add a Claude Code plugin for every mate. |
 | `/plugin remove <name>` | Remove it. |
 
-![The slash menu: /plugin, pstack commands, /goal, /compact, /clear, /context, /btw, /review](/shots/guide/commands-slash.webp)
+![The slash menu: /plugin, huddle commands, /goal, /compact, /clear, /context, /btw, /review](/shots/guide/commands-slash.webp)
 
 To send a line that starts with `/` as plain text, start it with `\`:
 
@@ -54,7 +54,7 @@ Terminal-only commands (`/login`, `/config`) and ones ttyl has its own of (`/mod
 [Plugins](/docs/plugins/) add their commands and skills as `/<plugin>:<name>`, listed under the built-ins with their argument hints:
 
 ```text
-/pstack:unslop src/app.ts
+/huddle:unslop src/app.ts
 ```
 
 They go to the addressed mate as typed, and Claude Code runs them.

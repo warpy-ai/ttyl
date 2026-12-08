@@ -37,7 +37,7 @@ ttyl plugin rm my-plugin
 
 Adicionar um nome que já existe substitui o antigo, e é assim que você atualiza um plugin.
 
-![O menu de barra listando comandos do plugin pstack ao lado de /goal e /compact](/shots/guide/commands-slash.webp "Os comandos dos plugins entram no menu de barra como /plugin:nome.")
+![O menu de barra listando comandos do plugin huddle ao lado de /goal e /compact](/shots/guide/commands-slash.webp "Os comandos dos plugins entram no menu de barra como /plugin:nome.")
 
 ## Skills avulsas {#single-skills}
 

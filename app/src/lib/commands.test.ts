@@ -32,26 +32,26 @@ describe('slash commands', () => {
 
   test('a line splits into name and arguments', () => {
     expect(parseCommand('/workspace create Heater app')).toEqual({ name: 'workspace', args: 'create Heater app' })
-    expect(parseCommand('/pstack:unslop')).toEqual({ name: 'pstack:unslop', args: '' })
+    expect(parseCommand('/huddle:unslop')).toEqual({ name: 'huddle:unslop', args: '' })
     expect(parseCommand('hello /there')).toBeNull()
     expect(parseCommand('/ nope')).toBeNull()
   })
 
   test('built-ins come first and keep their name', () => {
     // Its own source: dropping it must leave the real plugins source registered.
-    const off = registerSource('test-plugins', () => [passthrough('workspace', 'shadow', 'plugins'), passthrough('pstack:unslop', 'Unslop', 'plugins')])
+    const off = registerSource('test-plugins', () => [passthrough('workspace', 'shadow', 'plugins'), passthrough('huddle:unslop', 'Unslop', 'plugins')])
     const names = allCommands().map((c) => `${c.source}:${c.name}`)
     expect(names[0]).toBe('builtin:workspace')
-    expect(names).toContain('plugins:pstack:unslop')
+    expect(names).toContain('plugins:huddle:unslop')
     expect(names).not.toContain('plugins:workspace')
-    expect(matchCommands('uns').map((c) => c.name)).toEqual(['pstack:unslop'])
+    expect(matchCommands('uns').map((c) => c.name)).toEqual(['huddle:unslop'])
     off()
   })
 
   test('a plugin command goes to the addressed mate as typed', async () => {
     const c = ctx()
-    await passthrough('pstack:unslop', '', 'plugins').run('the readme', c)
-    expect(c.sent).toEqual(['/pstack:unslop the readme'])
+    await passthrough('huddle:unslop', '', 'plugins').run('the readme', c)
+    expect(c.sent).toEqual(['/huddle:unslop the readme'])
     expect(await passthrough('x', '', 'p').run('', ctx({ targets: [] }))).toEqual({ error: expect.stringContaining('Pick a mate') })
   })
 

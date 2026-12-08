@@ -4543,7 +4543,7 @@ async fn sessions_report_their_slash_commands() {
             names: vec![
                 "goal".into(),
                 "compact".into(),
-                "pstack:unslop".into(),
+                "huddle:unslop".into(),
                 "bad name".into(),
                 "compact".into(),
             ],
@@ -4551,7 +4551,7 @@ async fn sessions_report_their_slash_commands() {
     );
     assert_eq!(
         f.core.get(&m.id).unwrap().commands,
-        vec!["compact", "goal", "pstack:unslop"]
+        vec!["compact", "goal", "huddle:unslop"]
     );
 }
 

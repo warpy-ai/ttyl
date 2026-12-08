@@ -48,7 +48,7 @@ export interface MateView {
   /** For a helper: the mate that started it. Helpers live in their
    * parent's box, not in the workspace row. */
   parent?: string
-  /** For a helper: the Claude Code agent it runs as, e.g. `pstack:reviewer`. */
+  /** For a helper: the Claude Code agent it runs as, e.g. `huddle:reviewer`. */
   agent_type?: string
   /** Its inbox group (ttyld works it out; lib/inbox.ts mirrors it). */
   attention?: Attention
@@ -930,7 +930,7 @@ export interface PluginView {
 }
 
 export interface PluginCommand {
-  /** Namespaced, without the slash: `pstack:unslop`. */
+  /** Namespaced, without the slash: `huddle:unslop`. */
   name: string
   description: string
   kind: 'command' | 'skill'

@@ -41,7 +41,7 @@ A voz usa as mesmas regras de [digitar](/docs/talking-to-mates/), mais três pra
 Antes de toda transcrição, o Whisper fica sabendo o que esperar: `ttyl`, os nomes dos seus parças abertos e a sua própria lista em **Ajustes › Voz e avisos › Palavras pra reconhecer** (separadas por vírgula, até 60):
 
 ```text
-Tauri, ttyld, LIN-42, pstack, Kubernetes, Priya
+Tauri, ttyld, LIN-42, huddle, Kubernetes, Priya
 ```
 
 É uma dica, não um filtro: qualquer outra coisa que você disser ainda passa.

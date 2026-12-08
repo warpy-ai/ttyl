@@ -682,7 +682,7 @@ mod tests {
 
     #[test]
     fn names() {
-        assert_eq!(clean_name("PStack").as_deref(), Some("pstack"));
+        assert_eq!(clean_name("Huddle").as_deref(), Some("huddle"));
         assert_eq!(clean_name("my plugin").as_deref(), Some("my-plugin"));
         assert!(clean_name("../etc").is_none());
         assert!(clean_name("-x").is_none());

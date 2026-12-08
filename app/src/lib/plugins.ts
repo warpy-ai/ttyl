@@ -53,27 +53,27 @@ export function pluginSummary(p: PluginView): string {
   )
 }
 
-const PSTACK: PluginView = {
-  name: 'pstack',
+const HUDDLE: PluginView = {
+  name: 'huddle',
   version: '0.15.48',
   description: 'If you want to go fast, go deep first. Rigorous agent workflows you can parallelize with confidence.',
-  source: '~/Downloads/pstack-claude-0.15.48.zip',
-  path: '~/Library/Application Support/ttyl/plugins/pstack',
+  source: '~/Downloads/huddle-0.1.0.zip',
+  path: '~/Library/Application Support/ttyl/plugins/huddle',
   installed_at: Date.now() - 3_600_000,
   commands: [
-    { name: 'pstack:poteto-mode', description: 'Go deep first: understand, design, build, verify', kind: 'skill' },
-    { name: 'pstack:recall', description: 'Pull what was learned before into this task', kind: 'skill' },
-    { name: 'pstack:reflect', description: 'Write down what this task taught you', kind: 'skill' },
-    { name: 'pstack:unslop', description: 'Strip filler and slop from prose and code comments', kind: 'skill' },
+    { name: 'huddle:huddle-mode', description: 'Go deep first: understand, design, build, verify', kind: 'skill' },
+    { name: 'huddle:fanout', description: 'Fan work out to parallel helpers', kind: 'skill' },
+    { name: 'huddle:panel', description: 'Get several reviewers to weigh in', kind: 'skill' },
+    { name: 'huddle:unslop', description: 'Strip filler and slop from prose and code comments', kind: 'skill' },
   ],
-  agents: ['comment-sicko', 'poteto-agent'],
+  agents: ['huddle-worker'],
   mcp_servers: [],
   hooks: false,
 }
 
 /** The plugin the demo daemon finds at a source. */
 export function demoPluginView(s: string, plugin?: string): PluginView {
-  if (/pstack/i.test(s)) return { ...PSTACK, source: s, installed_at: Date.now() }
+  if (/huddle/i.test(s)) return { ...HUDDLE, source: s, installed_at: Date.now() }
   const base = (plugin ?? s.split('/').filter(Boolean).pop() ?? 'plugin')
     .replace(/\.(zip|git)$/, '')
     .replace(/-claude.*$/, '')
@@ -94,7 +94,7 @@ export function demoPluginView(s: string, plugin?: string): PluginView {
 
 /** The demo daemon's `/v1/plugins`. */
 export function createDemoPlugins(emit: (plugins: PluginView[]) => void) {
-  const list: PluginView[] = [PSTACK]
+  const list: PluginView[] = [HUDDLE]
   return (method: string, name: string | undefined, body: unknown): unknown => {
     if (method === 'GET') return [...list]
     if (method === 'DELETE' && name) {

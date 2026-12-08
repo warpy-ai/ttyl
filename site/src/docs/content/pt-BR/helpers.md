@@ -44,7 +44,7 @@ Cada subagente é uma aba: o que pediram pra ele, a transcrição e as chamadas 
 /helper sonnet resume as issues abertas                  no Sonnet
 ```
 
-Digite com um parça chamado. Os parças também podem iniciar ajudantes sozinhos (`start_helper`), e uma chamada Agent em segundo plano num parça Claude (`run_in_background: true`, que plugins como o arena e o swarm do pstack usam) vira um ajudante que você pode redirecionar.
+Digite com um parça chamado. Os parças também podem iniciar ajudantes sozinhos (`start_helper`), e uma chamada Agent em segundo plano num parça Claude (`run_in_background: true`, que plugins como o fanout e o panel do huddle usam) vira um ajudante que você pode redirecionar.
 
 - Um ajudante herda o perfil, o workspace, o esforço e as permissões do pai.
 - A primeira mensagem dele é a tarefa, mostrada como `de #1 research`. Cada resposta também chega no pai.

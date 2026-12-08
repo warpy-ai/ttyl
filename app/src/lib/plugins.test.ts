@@ -41,24 +41,24 @@ describe('plugins', () => {
   test('the demo daemon switches a plugin off and keeps it off on update', () => {
     const seen: PluginView[][] = []
     const api = createDemoPlugins((p) => seen.push(p))
-    const off = api('PATCH', 'pstack', { enabled: false }) as PluginView
+    const off = api('PATCH', 'huddle', { enabled: false }) as PluginView
     expect(off.enabled).toBe(false)
     expect(seen.at(-1)![0]!.enabled).toBe(false)
-    const again = api('POST', undefined, { source: '~/pstack.zip' }) as PluginView
+    const again = api('POST', undefined, { source: '~/huddle.zip' }) as PluginView
     expect(again.enabled).toBe(false)
-    expect((api('PATCH', 'pstack', { enabled: true }) as PluginView).enabled).toBe(true)
+    expect((api('PATCH', 'huddle', { enabled: true }) as PluginView).enabled).toBe(true)
     expect(() => api('PATCH', 'nope', { enabled: false })).toThrow()
   })
 
   test('/plugin arguments', () => {
     expect(parsePluginArgs('')).toEqual({ action: 'list' })
-    expect(parsePluginArgs('add ~/Downloads/pstack.zip')).toEqual({ action: 'add', source: '~/Downloads/pstack.zip' })
-    expect(parsePluginArgs('install cursor/plugins pstack')).toEqual({
+    expect(parsePluginArgs('add ~/Downloads/huddle.zip')).toEqual({ action: 'add', source: '~/Downloads/huddle.zip' })
+    expect(parsePluginArgs('install cursor/plugins huddle')).toEqual({
       action: 'add',
       source: 'cursor/plugins',
-      plugin: 'pstack',
+      plugin: 'huddle',
     })
-    expect(parsePluginArgs('rm pstack')).toEqual({ action: 'remove', name: 'pstack' })
+    expect(parsePluginArgs('rm huddle')).toEqual({ action: 'remove', name: 'huddle' })
     expect(parsePluginArgs('add').action).toBe('error')
     expect(parsePluginArgs('remove').action).toBe('error')
     expect(parsePluginArgs('frobnicate').action).toBe('error')
@@ -81,10 +81,10 @@ describe('plugins', () => {
   test('the demo daemon adds, updates and removes', () => {
     const seen: number[] = []
     const api = createDemoPlugins((l) => seen.push(l.length))
-    expect((api('GET', undefined, null) as PluginView[]).map((p) => p.name)).toEqual(['pstack'])
+    expect((api('GET', undefined, null) as PluginView[]).map((p) => p.name)).toEqual(['huddle'])
     api('POST', undefined, { source: 'https://github.com/acme/kit.git' })
     api('POST', undefined, { source: '/tmp/kit' })
-    expect((api('GET', undefined, null) as PluginView[]).map((p) => p.name)).toEqual(['pstack', 'kit'])
+    expect((api('GET', undefined, null) as PluginView[]).map((p) => p.name)).toEqual(['huddle', 'kit'])
     api('DELETE', 'kit', null)
     expect(() => api('DELETE', 'kit', null)).toThrow()
     expect(seen).toEqual([2, 2, 1])

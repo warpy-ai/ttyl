@@ -120,7 +120,7 @@ function fakeSdk(script: Script, fold = true) {
           // Like Claude Code, the session lists its commands once it reads its first message.
           if (!started) {
             started = true
-            yield { type: 'system', subtype: 'init', session_id: `s${runs.length}`, slash_commands: ['compact', 'review', 'pstack:x', 'mine'] }
+            yield { type: 'system', subtype: 'init', session_id: `s${runs.length}`, slash_commands: ['compact', 'review', 'huddle:x', 'mine'] }
           }
           const emitted: unknown[] = []
           const stopped = new Promise<void>((r) => (interrupt = r))
@@ -283,7 +283,7 @@ describe('turns', () => {
     expect(hub.queues.at(-1)).toEqual({ type: 'queue', waiting: [] })
     expect(hub.requests).toEqual([{ type: 'reply', text: 'done m_4', msg_id: 'm_4' }])
     // The session's commands went to ttyld once, when it started.
-    expect(hub.commands).toEqual([['compact', 'review', 'pstack:x', 'mine']])
+    expect(hub.commands).toEqual([['compact', 'review', 'huddle:x', 'mine']])
   })
 
   test('a steered message joins the running turn', async () => {
@@ -910,7 +910,7 @@ describe('plugins', () => {
     worker.deliver('one', meta('m_1'))
     await worker.idle()
     expect(runs[0]!.plugins).toEqual([{ type: 'local', path: '/data/plugins/kit' }])
-    list = [...list, { name: 'pstack', path: '/data/plugins/pstack' }]
+    list = [...list, { name: 'huddle', path: '/data/plugins/huddle' }]
     worker.deliver('two', meta('m_2'))
     await worker.idle()
     expect(runs).toHaveLength(2)
@@ -937,12 +937,12 @@ describe('plugins', () => {
       seen.push(text)
       return 'done'
     })
-    worker.deliver('/pstack:unslop src/app.ts', meta('m_1'))
+    worker.deliver('/huddle:unslop src/app.ts', meta('m_1'))
     worker.deliver('/review', meta('m_2'))
     worker.deliver('/etc/hosts is odd', meta('m_3'))
-    worker.deliver('/pstack:unslop', meta('m_4', { sender: 'mate', kind: 'handoff' }))
+    worker.deliver('/huddle:unslop', meta('m_4', { sender: 'mate', kind: 'handoff' }))
     await worker.idle()
-    expect(seen[0]).toBe('/pstack:unslop src/app.ts')
+    expect(seen[0]).toBe('/huddle:unslop src/app.ts')
     // Known once the session has listed its commands.
     expect(seen[1]).toBe('/review')
     expect(seen[2]).toContain('<channel')

@@ -186,8 +186,8 @@ function usage(u: Record<string, unknown>) {
 
 /**
  * A background Agent call becomes a ttyl helper (docs/DESIGN.md, "Helpers
- * and side panels"): plugin skills that fan out workers, like pstack's
- * arena and swarm, then get workers the person can watch and steer. Only
+ * and side panels"): plugin skills that fan out workers, like huddle's
+ * fanout and panel, then get workers the person can watch and steer. Only
  * calls that ask for the background explicitly, from the mate itself (not
  * from inside a subagent), and only while the mate may start helpers.
  *
