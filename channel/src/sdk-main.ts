@@ -134,7 +134,14 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
   // Each thread or session id the agent gives this worker goes to ttyld
   // once, so an import never takes it for one of the owner's.
   const reported = new Set<string>()
+  let ready = false
   const nativeId = (id: string) => {
+    // The thread or session is up: tell ttyld, so it marks "session ready"
+    // (Claude does this when it lists its commands; these list none).
+    if (!ready) {
+      ready = true
+      hub.request({ type: 'commands', names: [] }).catch((e) => log(`ready report failed: ${e}`))
+    }
     if (reported.has(id)) return
     reported.add(id)
     hub.request({ type: 'native_id', agent: agent.id, id }).catch((e) => log(`session id report failed: ${e}`))

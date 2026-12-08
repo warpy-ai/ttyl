@@ -137,7 +137,6 @@ impl Core {
             return Err("turn id is missing or too long".into());
         }
         let now = now_ms();
-        self.mark_step(inner, mate_id, super::stats::Step::FirstOutput);
         let l = inner.live.get_mut(mate_id).unwrap();
         // A frame for a turn we don't know starts it; any turn still open
         // before it ended without saying so.
@@ -280,8 +279,10 @@ impl Core {
         if let Some(p) = &plan {
             a.plan = p.clone();
         }
+        let mut first_output = false;
         if a.marks.first_output_at.is_none() && (added > 0 || a.draft.is_some() || plan.is_some()) {
             a.marks.first_output_at = Some(now);
+            first_output = true;
         }
         if done {
             a.draft = None;
@@ -310,6 +311,11 @@ impl Core {
             },
         });
         l.turn_ended |= done;
+        if first_output {
+            // Content, not just activity: the same moment the turn's own
+            // `first_output_at` mark takes.
+            self.mark_step(inner, mate_id, super::stats::Step::FirstOutput);
+        }
         if replanned {
             self.helper_plan_to_parent(inner, mate_id);
         }
