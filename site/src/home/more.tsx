@@ -4,6 +4,7 @@
 import type { ReactNode } from 'react'
 import { Mark } from '@/components/brand.tsx'
 import { DOWNLOAD, REPO } from '@/components/chrome.tsx'
+import { downloadCtaLabel, useDetectedPlatform } from '@/download/platform.ts'
 import { THEMES } from '@/lib/app-theme/theme.ts'
 import { href, t, tx } from '@/i18n.ts'
 import { ICONS, tint } from './kit.tsx'
@@ -137,6 +138,7 @@ export function Questions() {
 }
 
 export function Cta() {
+  const { os } = useDetectedPlatform()
   return (
     <section className="sec cta" id="download" style={tint(0)}>
       <Mark size={64} className="icon" />
@@ -151,7 +153,7 @@ export function Cta() {
         </a>
         <a className="btn-a" href={href(DOWNLOAD)}>
           {ICONS.download}
-          {t('Download for Mac')}
+          {downloadCtaLabel(os)}
         </a>
       </div>
     </section>

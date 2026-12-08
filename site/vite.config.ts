@@ -14,6 +14,7 @@ function docsRoutes(): Plugin {
     const url = req.url ?? ''
     if (/^(\/pt-BR)?\/docs(\/[^.]*)?(\?.*)?$/.test(url) && !url.startsWith('/docs/index.html')) req.url = '/docs/index.html'
     else if (/^(\/pt-BR)?\/blog(\/[^.]*)?(\?.*)?$/.test(url) && !url.startsWith('/blog/index.html')) req.url = '/blog/index.html'
+    else if (/^(\/pt-BR)?\/download(\/[^.]*)?(\?.*)?$/.test(url) && !url.startsWith('/download/index.html')) req.url = '/download/index.html'
     // The home page in Portuguese is the same page; it reads the path.
     else if (/^\/pt-BR\/?(\?.*)?$/.test(url)) req.url = '/index.html'
     next()
@@ -145,6 +146,7 @@ export default defineConfig({
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         docs: fileURLToPath(new URL('./docs/index.html', import.meta.url)),
         blog: fileURLToPath(new URL('./blog/index.html', import.meta.url)),
+        download: fileURLToPath(new URL('./download/index.html', import.meta.url)),
       },
     },
   },

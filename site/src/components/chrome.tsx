@@ -4,8 +4,8 @@ import { Mark } from '@/components/brand.tsx'
 import { href, locale, LOCALES, switchTo, t } from '@/i18n.ts'
 
 export const REPO = 'https://github.com/warpy-ai/ttyl'
-/** Where Download leads: the docs' download section, which lists the release files. */
-export const DOWNLOAD = '/docs/installation/#download'
+/** Where Download leads: the dedicated download page with OS detection and latest release links. */
+export const DOWNLOAD = '/download/'
 
 export function GitHubIcon() {
   return (

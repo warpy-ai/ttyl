@@ -7,6 +7,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { AGENTS } from '@/components/agents.tsx'
 import { Mark } from '@/components/brand.tsx'
 import { DOWNLOAD } from '@/components/chrome.tsx'
+import { downloadCtaLabel, useDetectedPlatform } from '@/download/platform.ts'
 import { href, t, tx } from '@/i18n.ts'
 import { Ai, ICONS, useOnScreen } from './kit.tsx'
 import { REDUCED, useLook } from './look.ts'
@@ -24,6 +25,7 @@ export function Hero() {
   const orb = useRef<SVGCircleElement>(null)
   const win = useRef<HTMLDivElement>(null)
   const look = useLook()
+  const { os } = useDetectedPlatform()
   const live = useOnScreen(hero)
   const [streaming, setStreaming] = useState(REDUCED)
   const moonT = useRef(REDUCED ? FINAL : 0)
@@ -82,13 +84,13 @@ export function Hero() {
         <div className="ctas">
           <a className="btn-a" href={href(DOWNLOAD)}>
             {ICONS.download}
-            {t('Download for Mac')}
+            {downloadCtaLabel(os)}
           </a>
           <a className="btn-b" href={href('/docs/')}>
             {t('Read the docs')}
           </a>
         </div>
-        <p className="meta">{t('Beta · Apple silicon and Intel · Apache 2.0')}</p>
+        <p className="meta">{t('Beta · macOS, Linux and Windows · Apache 2.0')}</p>
         <div className="agentrow">
           {AGENTS.map((a) => (
             <Ai key={a.id} id={a.id} />
