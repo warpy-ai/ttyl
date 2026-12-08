@@ -1,0 +1,97 @@
+name: CodeQL
+
+# Replaces GitHub's "default setup" so we choose when each language is scanned.
+# The default scanned all seven on every pull-request push and every push to
+# main; Swift (macOS) and Rust took 9-10 minutes each of those runs.
+#
+#   pull request   only the languages whose files the PR touches
+#   weekly + manual  every language, on the default branch
+#
+# Pushes to main are not scanned: the PR already was, and the weekly run
+# covers anything that slipped past the path filters.
+#
+# Turn off "Code scanning > Default setup" (Settings > Advanced Security)
+# when this lands, or both run and alerts are reported twice.
+
+on:
+  pull_request:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: codeql-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: which languages
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
+        id: filter
+        if: github.event_name == 'pull_request'
+        with:
+          filters: |
+            actions:
+              - '.github/**'
+            javascript-typescript:
+              - '**/*.ts'
+              - '**/*.tsx'
+              - '**/*.js'
+              - '**/*.mjs'
+              - '**/*.cjs'
+              - '**/*.jsx'
+            python:
+              - '**/*.py'
+            rust:
+              - 'crates/**'
+              - 'app/src-tauri/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+            swift:
+              - 'ios/**'
+      - id: matrix
+        env:
+          EVENT: ${{ github.event_name }}
+          CHANGED: ${{ steps.filter.outputs.changes }}
+        run: |
+          all='["actions","javascript-typescript","python","rust","swift"]'
+          if [ "$EVENT" = "pull_request" ]; then
+            langs="${CHANGED:-[]}"
+          else
+            langs="$all"
+          fi
+          # swift builds on macOS; everything else is scanned from source.
+          matrix=$(jq -c '{include: [.[] | {language: ., os: (if . == "swift" then "macos-latest" else "ubuntu-latest" end), mode: (if . == "swift" then "autobuild" else "none" end)}]}' <<<"$langs")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "scanning: $langs"
+
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    needs: plan
+    if: fromJSON(needs.plan.outputs.matrix).include[0] != null
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: github/codeql-action/init@bf58c2ac1f8060aa73f1225f461c80391348076a # v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.mode }}
+      - uses: github/codeql-action/analyze@bf58c2ac1f8060aa73f1225f461c80391348076a # v4
+        with:
+          category: /language:${{ matrix.language }}
