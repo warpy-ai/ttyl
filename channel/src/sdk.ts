@@ -286,6 +286,10 @@ interface Turn {
   uuid?: string
   /** Messages the owner steered into this turn while it ran. */
   steered?: Turn[]
+  /** Timestamps for turn latency tracing (#476 / #474). */
+  deliveredAt?: number
+  refreshMs?: number
+  firstEventAt?: number
   /** Uuids sent for this turn that no result has answered yet. */
   pending?: Set<string>
   /** A result that came while steered messages were still unanswered. */
@@ -590,7 +594,9 @@ export function createWorker(o: WorkerOptions): Worker {
       next.uuid = randomUUID()
       next.pending = new Set([next.uuid])
       reportQueue()
+      const refreshStart = Date.now()
       await refreshServers()
+      next.refreshMs = Date.now() - refreshStart
       fedAt = Date.now()
       const done = new Promise<void>((r) => (turnDone = r))
       // The owner's slash command goes to Claude Code as typed, so it runs
@@ -846,6 +852,14 @@ export function createWorker(o: WorkerOptions): Worker {
     current = null
     const done = turnDone
     turnDone = null
+    if (turn?.deliveredAt) {
+      const now = Date.now()
+      const queueMs = fedAt ? Math.max(0, fedAt - turn.deliveredAt - (turn.refreshMs ?? 0)) : 0
+      const firstMs = turn.firstEventAt ? Math.max(0, turn.firstEventAt - turn.deliveredAt) : null
+      log(
+        `turn ${turn.msgId}: queue=${queueMs}ms refresh=${turn.refreshMs ?? 0}ms${firstMs !== null ? ` first_event=${firstMs}ms` : ''} total=${now - turn.deliveredAt}ms`,
+      )
+    }
     // An answer the draft shows stays up until the reply is stored in its
     // place; the turn ends after it (#453).
     if (turn && !turn.replied && !turn.stopped && !error && text?.trim() && activity.handOver(text)) {
@@ -1006,6 +1020,9 @@ export function createWorker(o: WorkerOptions): Worker {
         }
         // Claude Code reports init at the start of every turn, its own too.
         if (m.type === 'system' && m.subtype === 'init' && !current) adoptTurn()
+        if (current && !current.firstEventAt && (m.type === 'stream_event' || m.type === 'assistant')) {
+          current.firstEventAt = Date.now()
+        }
         watchShells(m)
         activity.feed(m)
         // What it ran and changed, for a later switch to another agent.
@@ -1161,7 +1178,7 @@ export function createWorker(o: WorkerOptions): Worker {
       mateId = meta.mate_id
       // One of its own endings, sent again after a reconnect (src/background.ts).
       if (bg.mine(meta.msg_id)) return bg.redelivered(meta.msg_id)
-      inbox.push({ msgId: meta.msg_id, content, meta, replied: false, ...(attachments?.length ? { attachments } : {}) })
+      inbox.push({ msgId: meta.msg_id, content, meta, replied: false, deliveredAt: Date.now(), ...(attachments?.length ? { attachments } : {}) })
       // Behind a running turn it waits, and the app shows it queued.
       if (current || unheard.size) reportQueue()
       wake?.()

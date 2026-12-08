@@ -247,6 +247,11 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
         s.focusAsks++
         s.call = null
       }
+      // Pre-warm a sleeping mate as soon as its box opens so the session is
+      // booting while the owner reads and types.
+      if (mates().find((m) => m.id === id)?.asleep) {
+        void outer.api('POST', `/v1/mates/${id}/wake`).catch(() => {})
+      }
       publish()
     },
     hideBox: async (id) => {

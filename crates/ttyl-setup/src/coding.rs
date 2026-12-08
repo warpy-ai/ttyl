@@ -11,8 +11,10 @@
 //! those files. Agents with neither say "unknown", and a mate that can't
 //! start says how to sign in.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -241,9 +243,42 @@ pub fn agent_install_command(
     }
 }
 
+/// How long a positive (`State::Ok`) CLI sign-in probe stays cached.
+/// Missing/unknown results are never cached so signing in flips immediately.
+const SIGN_IN_CACHE_TTL: Duration = Duration::from_secs(60);
+
+type SignInOutcome = (State, Option<String>, Option<String>);
+type SignInCacheKey = (&'static str, PathBuf, PathBuf);
+
+fn sign_in_cache() -> &'static Mutex<HashMap<SignInCacheKey, (Instant, SignInOutcome)>> {
+    static CACHE: OnceLock<Mutex<HashMap<SignInCacheKey, (Instant, SignInOutcome)>>> =
+        OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
 /// Whether the agent is signed in, from its own status command or whether
 /// its sign-in file exists. Never opens the file.
-fn sign_in(env: &Env, a: &CodingAgent, bin: &Path) -> (State, Option<String>, Option<String>) {
+fn sign_in(env: &Env, a: &CodingAgent, bin: &Path) -> SignInOutcome {
+    let key = (a.id, bin.to_path_buf(), env.home.clone());
+    if matches!(a.id, "claude" | "codex" | "cursor") {
+        if let Ok(cache) = sign_in_cache().lock() {
+            if let Some((at, outcome)) = cache.get(&key) {
+                if at.elapsed() < SIGN_IN_CACHE_TTL {
+                    return outcome.clone();
+                }
+            }
+        }
+    }
+    let outcome = sign_in_uncached(env, a, bin);
+    if matches!(a.id, "claude" | "codex" | "cursor") && outcome.0 == State::Ok {
+        if let Ok(mut cache) = sign_in_cache().lock() {
+            cache.insert(key, (Instant::now(), outcome.clone()));
+        }
+    }
+    outcome
+}
+
+fn sign_in_uncached(env: &Env, a: &CodingAgent, bin: &Path) -> SignInOutcome {
     let exists = |rel: &str| env.home.join(rel).exists();
     let limit = Duration::from_secs(8);
     match a.id {
