@@ -2028,6 +2028,7 @@ dependencies = [
  "futures-util",
  "hyper",
  "keyring",
+ "libc",
  "memchr",
  "portable-pty",
  "qrcode",

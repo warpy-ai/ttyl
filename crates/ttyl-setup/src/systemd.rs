@@ -54,6 +54,7 @@ Description=ttyld, ttyl's background service
 {exec}
 {env}Restart=on-failure
 RestartSec=5
+LimitNOFILE={nofile}
 KillMode=process
 StandardOutput=append:{log}
 StandardError=append:{log}
@@ -62,6 +63,7 @@ StandardError=append:{log}
 WantedBy=default.target
 ",
         exec = exec_start(program),
+        nofile = crate::OPEN_FILES,
     )
 }
 
@@ -142,4 +144,22 @@ pub(crate) fn load(env: &Env, running: Option<u32>) -> Result<(), String> {
 pub(crate) fn start(env: &Env, restart: bool) -> bool {
     let verb = if restart { "restart" } else { "start" };
     systemctl(env, &[verb, UNIT]).is_some_and(|o| o.success)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_unit_raises_the_open_file_limit() {
+        let u = unit(
+            Path::new("/usr/bin/ttyld"),
+            "/usr/bin",
+            None,
+            Path::new("/tmp/l"),
+        );
+        assert!(u.contains("\nLimitNOFILE=65536\n"), "{u}");
+        // In the [Service] section, before [Install].
+        assert!(u.find("LimitNOFILE").unwrap() < u.find("[Install]").unwrap());
+    }
 }

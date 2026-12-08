@@ -1223,6 +1223,9 @@ impl Core {
         };
         std::thread::spawn(move || {
             if let Err(e) = me.start_session(&spec) {
+                // A start that fails for want of file descriptors says so
+                // only vaguely; the counts show whether that was it.
+                tracing::warn!("{failed}: {e:#} ({})", crate::limits::describe());
                 me.mark_dead(&spec.mate_id, format!("{failed}: {e:#}"));
             }
         });
