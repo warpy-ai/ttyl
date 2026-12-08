@@ -67,3 +67,16 @@ test("a turn keeps its marks until an event brings them, the new turn's first in
   const [replied] = mergeTurn([quiet], ev('m_2', { sent_at: 1, delivered_at: 2, first_output_at: 4, replied_at: 9 }))
   expect(replied.marks).toEqual({ sent_at: 1, delivered_at: 2, first_output_at: 4, replied_at: 9 })
 })
+
+test('a step that started as its tool name takes its line and command from an update, and stays running', () => {
+  const early: TurnView = { turn: 'm_1', started_at: 1, entries: [{ kind: 'tool', text: 'Bash', at: 2, id: 'toolu_9', status: 'running' }] }
+  const [next] = mergeTurn([early], {
+    type: 'turn',
+    mate_id: 'c_1',
+    turn: 'm_1',
+    started_at: 1,
+    updates: [{ id: 'toolu_9', text: 'Bash ls -la', input: 'ls -la' }],
+  })
+  expect(next.entries).toHaveLength(1)
+  expect(next.entries[0]).toMatchObject({ text: 'Bash ls -la', input: 'ls -la', status: 'running' })
+})

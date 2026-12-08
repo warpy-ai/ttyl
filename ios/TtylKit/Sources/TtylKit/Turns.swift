@@ -98,11 +98,15 @@ public struct StepUpdate: Codable, Equatable, Sendable {
     public var exitCode: Int?
     public var endedAt: Int64?
     public var output: String?
+    /// The step's line, once its call's input is known.
+    public var text: String?
+    /// A command step's whole command, with `text`.
+    public var input: String?
 
     public init(id: String, status: StepStatus? = nil, exitCode: Int? = nil,
-                endedAt: Int64? = nil, output: String? = nil) {
+                endedAt: Int64? = nil, output: String? = nil, text: String? = nil, input: String? = nil) {
         self.id = id; self.status = status; self.exitCode = exitCode
-        self.endedAt = endedAt; self.output = output
+        self.endedAt = endedAt; self.output = output; self.text = text; self.input = input
     }
 }
 
@@ -250,6 +254,8 @@ extension Turn {
         if let c = u.exitCode { entries[i].exitCode = c }
         if let e = u.endedAt { entries[i].endedAt = e }
         if let o = u.output { entries[i].output = o }
+        if let t = u.text { entries[i].text = t }
+        if let n = u.input { entries[i].input = n }
     }
 
     /// Whether `u` appends to a draft `turn` can't extend: an append was

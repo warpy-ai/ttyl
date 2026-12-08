@@ -317,6 +317,74 @@ describe('chunkedDraft', () => {
   })
 })
 
+describe('a tool step shows when its call starts (#474)', () => {
+  const toolStart = (id: string) => ({
+    type: 'stream_event',
+    parent_tool_use_id: null,
+    event: { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id, name: 'Bash', input: {} } },
+  })
+  test('it goes out running as its name, then takes its line and command when the call lands, with no second step', () => {
+    const out: Frame[] = []
+    const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
+    a.begin('m_1')
+    a.feed(toolStart('tu_1'))
+    const first = out.flatMap((f) => f.entries ?? [])
+    expect(first).toEqual([{ kind: 'tool', text: 'Bash', at: 1, id: 'tu_1', status: 'running' }])
+    a.feed({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: { content: [{ type: 'tool_use', id: 'tu_1', name: 'Bash', input: { command: 'ls -la' } }] },
+    })
+    expect(out.flatMap((f) => f.entries ?? [])).toHaveLength(1)
+    const [update] = out.flatMap((f) => f.updates ?? [])
+    expect(update!.id).toBe('tu_1')
+    expect(update!.text).toContain('ls -la')
+    expect(update!.input).toBe('ls -la')
+    // Its end still closes the same step.
+    a.feed({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'tu_1', content: 'ok' }] } })
+    expect(out.flatMap((f) => f.updates ?? []).at(-1)!.status).toBe('done')
+  })
+  const blockEv = (index: number, content_block: unknown) => ({
+    type: 'stream_event',
+    parent_tool_use_id: null,
+    event: { type: 'content_block_start', index, content_block },
+  })
+  const delta = (index: number, d: unknown) => ({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index, delta: d } })
+
+  test('text that came before the tool in the same message is stored first, and only once', () => {
+    const out: Frame[] = []
+    const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
+    a.begin('m_1')
+    a.feed(blockEv(0, { type: 'text', text: '' }))
+    a.feed(delta(0, { type: 'text_delta', text: 'Let me look' }))
+    a.feed(toolStart('tu_1'))
+    expect(out.flatMap((f) => f.entries ?? []).map((e) => `${e.kind}:${e.text}`)).toEqual(['text:Let me look', 'tool:Bash'])
+    a.feed({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: {
+        content: [
+          { type: 'text', text: 'Let me look' },
+          { type: 'tool_use', id: 'tu_1', name: 'Bash', input: { command: 'ls' } },
+        ],
+      },
+    })
+    expect(out.flatMap((f) => f.entries ?? [])).toHaveLength(2)
+  })
+
+  test('a turn that ends before the call lands closes its early step as failed', () => {
+    const out: Frame[] = []
+    const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
+    a.begin('m_1')
+    a.feed(toolStart('tu_1'))
+    a.end()
+    const last = out.flatMap((f) => f.updates ?? []).at(-1)!
+    expect(last.id).toBe('tu_1')
+    expect(last.status).toBe('failed')
+  })
+})
+
+
 describe('a recorded turn, replayed (#474, #469)', () => {
   test('thinking and text show while they stream, the tool step follows the reasoning, and no draft stalls', async () => {
     const out: { at: number; f: Frame }[] = []

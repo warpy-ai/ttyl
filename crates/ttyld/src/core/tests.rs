@@ -1022,6 +1022,8 @@ async fn a_step_is_updated_by_its_id() {
         exit_code: Some(101),
         ended_at: Some(9),
         output: None,
+        text: None,
+        input: None,
     };
     let stray = StepUpdate {
         id: "toolu_gone".into(),
@@ -1029,6 +1031,8 @@ async fn a_step_is_updated_by_its_id() {
         exit_code: None,
         ended_at: None,
         output: None,
+        text: None,
+        input: None,
     };
     f.core
         .channel_frame(&a.id, conn, frame(2, vec![], vec![done.clone(), stray]));
@@ -1092,6 +1096,8 @@ async fn a_command_step_keeps_the_start_of_its_command_and_the_end_of_its_output
         exit_code: Some(0),
         ended_at: Some(9),
         output: Some(output.into()),
+        text: None,
+        input: None,
     };
     let printed = format!("{}\nlast line\n", "ü".repeat(5000));
     f.core.channel_frame(
@@ -1153,6 +1159,8 @@ async fn a_step_and_its_update_in_one_frame_go_out_updated() {
         exit_code: Some(0),
         ended_at: Some(6),
         output: None,
+        text: None,
+        input: None,
     };
     let frame = |req, entries, updates, done| ChannelFrame::Activity {
         req,
@@ -8890,4 +8898,51 @@ fn the_hosts_audit_lists_host_changes_newest_first() {
     assert_eq!(log[0].mate_id.as_deref(), Some("linux-box:c_1"));
     assert_eq!(log[0].detail, "scout");
     assert_eq!(f.core.host_audit_log(1).len(), 1);
+}
+
+#[tokio::test]
+async fn a_step_that_started_as_a_tool_name_takes_its_line_and_command_later() {
+    use ttyl_api::api::{StepStatus, StepUpdate, SubagentEntry, SubagentEntryKind};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    while rx.try_recv().is_ok() {}
+    let frame = |req, entries, updates| ChannelFrame::Activity {
+        req,
+        turn: "m_1".into(),
+        entries,
+        updates,
+        draft: None,
+        plan: None,
+        done: false,
+    };
+    let step = SubagentEntry {
+        kind: SubagentEntryKind::Tool,
+        text: "Bash".into(),
+        at: 1,
+        id: Some("toolu_1".into()),
+        status: Some(StepStatus::Running),
+        exit_code: None,
+        ended_at: None,
+        tool_kind: None,
+        input: None,
+        output: None,
+    };
+    f.core
+        .channel_frame(&a.id, conn, frame(1, vec![step], vec![]));
+    let retext = StepUpdate {
+        id: "toolu_1".into(),
+        status: None,
+        exit_code: None,
+        ended_at: None,
+        output: None,
+        text: Some("Bash ls -la".into()),
+        input: Some("ls -la".into()),
+    };
+    f.core
+        .channel_frame(&a.id, conn, frame(2, vec![], vec![retext]));
+    let step = &f.core.turns(&a.id).unwrap()[0].entries[0];
+    assert_eq!(step.text, "Bash ls -la");
+    assert_eq!(step.input.as_deref(), Some("ls -la"));
+    assert_eq!(step.status, Some(StepStatus::Running));
 }
