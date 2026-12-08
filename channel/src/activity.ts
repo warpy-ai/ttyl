@@ -296,6 +296,11 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
       if (timer) clearTimeout(timer)
       timer = null
       toolsDone()
+      // A stop before a call's result: its step must not stay running.
+      if (running.size) {
+        const at = now()
+        flush([], [...running].map((id): StepUpdate => ({ id, status: 'failed', ended_at: at })))
+      }
       send({ type: 'activity', turn, done: true })
       turn = null
       running.clear()
@@ -493,6 +498,10 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
   let lazy: LazyDraft | null = null
   /** Tool steps already shown, from their first streamed event, awaiting their line. */
   const early = new Set<string>()
+  /** Finished text/thinking blocks of the streaming message, not yet landed. */
+  let finished: LiveStep[] = []
+  /** How many of them went out ahead of an early tool step. */
+  let sentEarly = 0
   /** Calls to ttyl's own tools, whose refusals the mate handles itself. */
   const quietIds = new Set<string>()
   /** Bash calls, whose results are what their command printed. */
@@ -510,6 +519,9 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
   return {
     begin(id: string) {
       block = null
+      early.clear()
+      finished = []
+      sentEarly = 0
       replying = null
       last = null
       quietIds.clear()
@@ -519,6 +531,9 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
 
     end() {
       block = null
+      early.clear()
+      finished = []
+      sentEarly = 0
       replying = null
       commands.clear()
       settleLast()
@@ -541,6 +556,7 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
           settleLast()
           const b = isRecord(ev.content_block) ? ev.content_block : {}
           const wasThinking = block?.kind === 'thinking'
+          if ((block?.kind === 'text' || block?.kind === 'thinking') && block.text.trim()) finished.push({ kind: block.kind, text: block.text })
           block =
             b.type === 'text'
               ? { kind: 'text', text: '' }
@@ -563,6 +579,12 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
             // The step shows now, as its tool's name; its input is still
             // streaming, and the landed message gives it its line.
             const label = AGENT_TOOLS.has(b.name) ? 'Subagent' : b.name
+            // What came before it in this message lands first: the
+            // store only appends.
+            if (finished.length) {
+              sentEarly += finished.length
+              live.land(finished.splice(0))
+            }
             live.step({ kind: 'tool', text: label, id: b.id })
             early.add(b.id)
             live.toolStart(b.id, label)
@@ -590,11 +612,18 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
         // never goes blank before the reply takes their place.
         settleLast()
         const entries: LiveStep[] = []
+        let skip = sentEarly
+        finished = []
+        sentEarly = 0
         for (const b of blocks(message)) {
-          if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
-            entries.push({ kind: 'text', text: b.text })
-          } else if (b.type === 'thinking' && typeof b.thinking === 'string' && b.thinking.trim()) {
-            entries.push({ kind: 'thinking', text: b.thinking })
+          const isText = b.type === 'text' && typeof b.text === 'string' && b.text.trim()
+          const isThinking = b.type === 'thinking' && typeof b.thinking === 'string' && b.thinking.trim()
+          if ((isText || isThinking) && skip > 0) {
+            skip--
+          } else if (isText) {
+            entries.push({ kind: 'text', text: b.text as string })
+          } else if (isThinking) {
+            entries.push({ kind: 'thinking', text: b.thinking as string })
           } else if (b.type === 'tool_use' && typeof b.name === 'string' && quietTool(b.name, b.input)) {
             if (typeof b.id === 'string') quietIds.add(b.id)
           } else if (b.type === 'tool_use' && b.name === 'TodoWrite') {
