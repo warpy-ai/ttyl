@@ -131,6 +131,8 @@ pub fn run() {
             set_open_at_login,
             updates::update_check,
             updates::update_install,
+            updates::update_banner,
+            updates::update_restart,
             updates::update_auto,
             updates::update_set_auto,
             reset::reset_ready,
@@ -160,6 +162,7 @@ pub fn run() {
             app.manage(voice::Voice::default());
             app.manage(speech::Speech::load());
             app.manage(alerts::Alerts::load());
+            app.manage(updates::BannerState::default());
             alerts::handle_clicks(app.handle());
 
             build_tray(app.handle())?;

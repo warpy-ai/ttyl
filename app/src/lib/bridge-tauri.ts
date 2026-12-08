@@ -8,6 +8,7 @@ import type { Forward, SettingsAsk, Shell, Show } from './bridge.ts'
 import type { SpeechEvent } from './speech.ts'
 import type { StreamEvent } from './types.ts'
 import type { Target } from './routing.ts'
+import type { UpdateBanner } from './updates.ts'
 import type { VoiceEvent } from './voice.ts'
 import { replayAccelerator } from './menuKey.ts'
 
@@ -98,6 +99,9 @@ export function createTauriBridge(): Shell {
     appVersion: () => getVersion(),
     updateCheck: () => invoke('update_check'),
     updateInstall: () => invoke('update_install'),
+    updateBanner: () => invoke('update_banner'),
+    updateRestart: () => invoke('update_restart'),
+    onUpdateBanner: (cb) => sub<UpdateBanner | null>('ttyl://update-banner', cb),
     updateAuto: () => invoke('update_auto'),
     updateSetAuto: (on) => invoke('update_set_auto', { on }),
     resetReady: () => invoke('reset_ready'),

@@ -2676,6 +2676,11 @@ body { background: var(--window-bg); }
 .style-switch button[aria-checked='true'] { background: var(--p-active); color: var(--text); }
 .needs-pill { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--p-raised); color: var(--ask); font: 500 13px var(--font); white-space: nowrap; cursor: pointer; }
 .needs-pill .dot { width: 6px; height: 6px; border-radius: 999px; background: var(--ask); }
+.update-pill { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--p-raised); color: var(--text); font: 500 13px var(--font); white-space: nowrap; cursor: pointer; }
+.update-pill:hover:not(:disabled) { background: var(--p-active); }
+.update-pill:disabled { opacity: 0.6; cursor: default; }
+.update-pill.ready { background: var(--text); color: var(--window-bg); }
+.update-pill.ready:hover:not(:disabled) { opacity: 0.88; background: var(--text); }
 .needs-none { font-size: 13px; color: var(--text-dim); white-space: nowrap; }
 
 /* The inbox column (Mod+B): what needs you, what works, what settled. */
@@ -2722,6 +2727,7 @@ body { background: var(--window-bg); }
 [data-style='seamless'] .style-switch button { width: 28px; height: 24px; border-radius: 4px; background: var(--p-deep); }
 [data-style='seamless'] .style-switch button[aria-checked='true'] { background: var(--p-active); }
 [data-style='seamless'] .needs-pill { height: auto; padding: 0; background: none; font-size: 12px; }
+[data-style='seamless'] .update-pill { height: 24px; padding: 0 8px; border-radius: 4px; font-size: 12px; }
 [data-style='seamless'] .needs-none { font-size: 12px; }
 [data-style='seamless'] .window .tile, [data-style='seamless'] .box.pane { border-radius: 0; }
 [data-style='seamless'] .box.pane { --under: var(--p-deep); background: var(--p-deep); box-shadow: none; font-size: 13px; }

@@ -2052,6 +2052,11 @@ const ptBR: Record<string, string> = {
   'Messages wait on the hub and go out when it is back.': 'As mensagens esperam no hub e saem quando ele volta.',
   'The new mate runs on {host}': 'O parça novo roda em {host}',
   'on {host}': 'em {host}',
+  'Update {version}': 'Atualizar {version}',
+  'Updating…': 'Atualizando…',
+  'Restart to update': 'Reiniciar para atualizar',
+  'Download, install and restart ttyl {version}': 'Baixar, instalar e reiniciar o ttyl {version}',
+  'Restart ttyl to finish updating to {version}': 'Reiniciar o ttyl para concluir a atualização para {version}',
 }
 
 export default ptBR
