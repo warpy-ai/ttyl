@@ -95,6 +95,19 @@ const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 type EffortLevel = (typeof EFFORTS)[number]
 
 /** ttyl's permission modes in Claude Code's words. Full access is never offered. */
+/**
+ * Claude's thinking as it streams. Newer models leave the text out of the
+ * stream unless asked ("omitted": the box said Thinking and showed the
+ * reasoning only at the end), and only they take the adaptive setting; an
+ * older or unknown model keeps its default.
+ */
+export function thinkingFor(model: string | undefined): { type: 'adaptive'; display: 'summarized' } | null {
+  const m = (model ?? '').toLowerCase()
+  const legacy = /claude-3|(opus|sonnet|haiku)-4(-[0-5])?(-\d{8})?(\[.*\])?$/.test(m)
+  const modern = !legacy
+  return modern ? { type: 'adaptive', display: 'summarized' } : null
+}
+
 export function sdkMode(m: PermissionMode): 'default' | 'acceptEdits' | 'plan' | 'auto' {
   return m === 'accept_edits' ? 'acceptEdits' : m === 'plan' ? 'plan' : m === 'auto' ? 'auto' : 'default'
 }
@@ -666,6 +679,7 @@ export function createWorker(o: WorkerOptions): Worker {
     // Always in the prompt, never behind tool search: every turn answers
     // with reply, and a deferred reply costs a ToolSearch round trip first.
     ttylServer = o.sdk.createSdkMcpServer({ name: 'ttyl', version: '0.1.0', tools, alwaysLoad: true })
+    const thinking = thinkingFor(o.model || cfg.model)
     const plugins = o.plugins?.() ?? []
     pluginsJson = JSON.stringify(plugins)
     const env = sdkEnv(o.baseEnv ?? process.env, auth, o.home)
@@ -693,6 +707,7 @@ export function createWorker(o: WorkerOptions): Worker {
       disallowedTools: ['AskUserQuestion'],
       permissionMode: sdkMode(mode),
       ...(effort ? { effort } : {}),
+      ...(thinking ? { thinking } : {}),
       canUseTool,
       // The box shows each subagent's transcript and a one-line summary.
       forwardSubagentText: true,
