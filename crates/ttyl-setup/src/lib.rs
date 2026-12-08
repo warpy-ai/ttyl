@@ -809,6 +809,28 @@ fn default_data_dir(env: &Env) -> PathBuf {
     }
 }
 
+/// Whether some process holds the lock at `lock` (ttyld takes it for as
+/// long as it runs). Without a lock to ask (Windows, where the named pipe
+/// already keeps a second ttyld out), nothing counts as held.
+#[cfg(unix)]
+fn lock_held(lock: &Path) -> bool {
+    use std::os::fd::AsRawFd;
+    let Ok(f) = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(lock)
+    else {
+        return false;
+    };
+    // SAFETY: flock on a descriptor we own; closing it drops the lock.
+    unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) != 0 }
+}
+
+#[cfg(not(unix))]
+fn lock_held(_lock: &Path) -> bool {
+    false
+}
+
 /// Stops the ttyld its pid file names, unless that is `except` (the one on
 /// the socket, which the caller replaces itself). A ttyld the socket
 /// doesn't show (it was displaced by a reset, say) still holds workers, so
@@ -823,6 +845,11 @@ pub fn stop_recorded_ttyld(env: &Env, except: Option<u32>) -> bool {
         return false;
     };
     if Some(pid) == except || !process::alive(env, pid) {
+        return false;
+    }
+    // A stale pid file can name a pid some other program has since been
+    // given. Only a live ttyld holds the lock beside it.
+    if !lock_held(&file.with_file_name("ttyld.lock")) {
         return false;
     }
     stop_process(env, pid);
@@ -1160,6 +1187,16 @@ mod tests {
             .spawn()
             .unwrap();
         std::fs::write(dir.join("ttyld.pid"), child.id().to_string()).unwrap();
+        // A pid file with no ttyld behind it (no lock held) names a pid
+        // that may belong to anyone: leave it alone.
+        assert!(!stop_recorded_ttyld(&env, Some(1)));
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "unrelated process lives"
+        );
+        let lock = std::fs::File::create(dir.join("ttyld.lock")).unwrap();
+        // SAFETY: flock on a descriptor we own; held until `lock` drops.
+        unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&lock), libc::LOCK_EX) };
         // The pid the socket shows is left for the caller to replace.
         assert!(!stop_recorded_ttyld(&env, Some(child.id())));
         assert!(child.try_wait().unwrap().is_none(), "still running");

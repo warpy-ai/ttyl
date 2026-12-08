@@ -214,7 +214,7 @@ async fn main() -> anyhow::Result<()> {
     ttyld::terms::set_socket(&socket);
     // Before anything else: a ttyld that isn't the only one must not open
     // the database or start a worker.
-    let (listener, guard) = ttyld::claim_socket(&socket).await?;
+    let (listener, guard) = ttyld::claim_socket(&socket, &data_dir).await?;
     let guard = Arc::new(guard);
     let profiles_dir = args.profiles_dir.unwrap_or_else(paths::profiles_dir);
     let exe_dir = std::env::current_exe()
