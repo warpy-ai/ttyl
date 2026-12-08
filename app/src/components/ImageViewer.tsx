@@ -34,6 +34,21 @@ const SWIPE = 60
 type View = { s: number; x: number; y: number }
 const FIT: View = { s: 1, x: 0, y: 0 }
 
+/** Whether a point is on the picture itself: an `object-fit: contain` image draws inside its box, leaving margins that belong to the backdrop. */
+export function onPicture(box: { left: number; top: number; width: number; height: number }, natural: { w: number; h: number }, p: { x: number; y: number }): boolean {
+  let { left, top, width, height } = box
+  if (natural.w > 0 && natural.h > 0 && width > 0 && height > 0) {
+    const k = Math.min(width / natural.w, height / natural.h)
+    const w = natural.w * k
+    const h = natural.h * k
+    left += (width - w) / 2
+    top += (height - h) / 2
+    width = w
+    height = h
+  }
+  return p.x >= left && p.x <= left + width && p.y >= top && p.y <= top + height
+}
+
 /** `v` zoomed to `s`, keeping the point `p` (from the stage's centre) where it is. */
 export function zoomAt(v: View, s: number, p: { x: number; y: number }): View {
   const next = Math.min(MAX, Math.max(MIN, s))
@@ -60,6 +75,9 @@ export function ImageViewer({
   const [error, setError] = useState<string | null>(null)
   const stage = useRef<HTMLDivElement>(null)
   const root = useRef<HTMLDivElement>(null)
+  // The latest close handler, so a parent that passes a new one each render doesn't re-attach the key listener.
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
   const drag = useRef<{ id: number; x: number; y: number; from: View; moved: boolean; onImage: boolean } | null>(null)
 
   const go = useCallback(
@@ -72,19 +90,22 @@ export function ImageViewer({
     [n],
   )
 
-  // This image and its neighbours, so stepping through doesn't wait.
+  // An image given by url shows that url as it is now, so a new version of an artifact replaces the old one.
+  // Only fetched images are kept in state, and a fetch survives re-renders: it is asked for once per image.
+  const asked = useRef(new Set<number>())
+  const imagesRef = useRef(images)
+  imagesRef.current = images
   useEffect(() => {
-    let live = true
     for (const j of new Set([i, (i + 1) % n, (i - 1 + n) % n])) {
-      const img = images[j]
-      if (!img || j in urls) continue
-      if (img.url !== undefined) setUrls((u) => ({ ...u, [j]: img.url ?? null }))
-      else if (img.load) void img.load().then((u) => live && setUrls((x) => ({ ...x, [j]: u })), () => live && setUrls((x) => ({ ...x, [j]: null })))
+      const img = imagesRef.current[j]
+      if (!img || img.url !== undefined || !img.load || asked.current.has(j)) continue
+      asked.current.add(j)
+      void img.load().then(
+        (u) => setUrls((x) => ({ ...x, [j]: u })),
+        () => setUrls((x) => ({ ...x, [j]: null })),
+      )
     }
-    return () => {
-      live = false
-    }
-  }, [i, n, images, urls])
+  }, [i, n])
 
   const centre = () => {
     const r = stage.current?.getBoundingClientRect()
@@ -97,7 +118,7 @@ export function ImageViewer({
     const onKey = (e: KeyboardEvent) => {
       const k = e.key
       const handled =
-        k === 'Escape' ? (onClose(), true)
+        k === 'Escape' ? (closeRef.current(), true)
         : k === 'ArrowRight' ? (go(1), true)
         : k === 'ArrowLeft' ? (go(-1), true)
         : k === '+' || k === '=' ? (zoomBy(STEP), true)
@@ -111,7 +132,7 @@ export function ImageViewer({
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [go, onClose])
+  }, [go])
 
   useLayoutEffect(() => {
     const was = document.activeElement as HTMLElement | null
@@ -133,10 +154,17 @@ export function ImageViewer({
     return () => el.removeEventListener('wheel', onWheel)
   }, [])
 
+  /** On the picture, not the stage around it or the margin an image leaves inside its box. */
+  const onImage = (e: ReactPointerEvent) => {
+    const el = e.target as Element
+    if (el.tagName !== 'IMG') return false
+    const im = el as HTMLImageElement
+    return onPicture(im.getBoundingClientRect(), { w: im.naturalWidth, h: im.naturalHeight }, { x: e.clientX, y: e.clientY })
+  }
   const down = (e: ReactPointerEvent) => {
     if (e.button !== 0) return
     // Captured, the pointer's later events all land on the stage, so where it went down is kept now.
-    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from: view, moved: false, onImage: (e.target as Element).tagName === 'IMG' }
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from: view, moved: false, onImage: onImage(e) }
     ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
   }
   const move = (e: ReactPointerEvent) => {
@@ -154,7 +182,7 @@ export function ImageViewer({
     const dx = e.clientX - d.x
     if (!d.moved) {
       // A click on the image zooms in there, or back out; on the backdrop, closes.
-      if (!d.onImage) return onClose()
+      if (!d.onImage) return closeRef.current()
       const c = centre()
       setView((v) => (v.s > 1 ? FIT : zoomAt(v, 2.5, { x: e.clientX - c.x, y: e.clientY - c.y })))
     } else if (d.from.s === 1 && Math.abs(dx) > SWIPE && Math.abs(dx) > Math.abs(e.clientY - d.y)) {
@@ -164,7 +192,7 @@ export function ImageViewer({
 
   const img = images[i]
   if (!img) return null
-  const url = urls[i]
+  const url = img.url !== undefined ? img.url : urls[i]
   const run = async (a: ViewerAction) => {
     setError(null)
     try {

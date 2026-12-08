@@ -7,7 +7,7 @@
 // the grants you gave it (docs/ARTIFACTS-PHASE-3.md, C8). A doc you can
 // edit and comment on, which wakes the mate (C7, components/DocEditor.tsx).
 
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type SetStateAction } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type SetStateAction } from 'react'
 import { AppWindow, FileCode, FileText, ImageIcon, Network, Table } from 'lucide-react'
 import type { Bridge } from '../lib/bridge.ts'
 import type { ArtifactChanges, ArtifactComment, ArtifactGrant, ArtifactKind, ArtifactView } from '../lib/types.ts'
@@ -35,7 +35,7 @@ import { diffRows, type DiffRow } from '../lib/pulls.ts'
 import { prismLanguage } from '../lib/markdown.ts'
 import { ago } from '../lib/store.ts'
 import { CodeBlock, GLASS } from './Reply.tsx'
-import { ImageViewer, type ViewerAction } from './ImageViewer.tsx'
+import { ImageViewer, type ViewerAction, type ViewerImage } from './ImageViewer.tsx'
 import { t } from '../lib/i18n/index.ts'
 
 const GLYPHS = { doc: FileText, code: FileCode, table: Table, image: ImageIcon, page: AppWindow, diagram: Network }
@@ -133,6 +133,10 @@ export function ArtifactTab({
   const [actError, setActError] = useState<string | null>(null)
   /** The image, up close over the whole window. */
   const [closeup, setCloseup] = useState<string | null>(null)
+  const closeCloseup = useCallback(() => setCloseup(null), [])
+  // Another artifact or version is another picture: the viewer doesn't stay open on the old one.
+  useEffect(() => setCloseup(null), [id, tab.version])
+  const closeupImages = useMemo<ViewerImage[]>(() => (closeup && a ? [{ name: a.name, title: a.title, url: closeup }] : []), [closeup, a?.name, a?.title])
 
   if (!a) {
     return (
@@ -294,9 +298,9 @@ export function ArtifactTab({
       </div>
       {closeup && (
         <ImageViewer
-          images={[{ name: a.name, title: a.title, url: closeup }]}
+          images={closeupImages}
           actions={closeupActions}
-          onClose={() => setCloseup(null)}
+          onClose={closeCloseup}
         />
       )}
     </>

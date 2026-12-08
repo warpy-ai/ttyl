@@ -2,7 +2,7 @@
 // side, three or more two by two, and past four the last tile says how many
 // more. Any tile opens them all in the viewer, at that image.
 
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { preview } from '../lib/attach.ts'
 import type { Bridge } from '../lib/bridge.ts'
 import type { Attachment } from '../lib/types.ts'
@@ -18,8 +18,9 @@ export function gridOf(n: number): { shown: number; more: number; cols: 1 | 2 } 
 
 export function ImageGrid({ bridge, images }: { bridge: Bridge; images: Attachment[] }) {
   const [open, setOpen] = useState<number | null>(null)
+  const close = useCallback(() => setOpen(null), [])
   const { shown, more, cols } = gridOf(images.length)
-  const items: ViewerImage[] = images.map((a) => ({ name: a.name, title: a.path, load: () => preview(bridge, a.path) }))
+  const items = useMemo<ViewerImage[]>(() => images.map((a) => ({ name: a.name, title: a.path, load: () => preview(bridge, a.path) })), [bridge, images])
   return (
     <>
       <div className={`image-grid cols-${cols} n-${shown}`}>
@@ -27,7 +28,7 @@ export function ImageGrid({ bridge, images }: { bridge: Bridge; images: Attachme
           const rest = i === shown - 1 && more > 0
           return (
             <button
-              key={a.path}
+              key={`${a.path}-${i}`}
               type="button"
               className="image-tile"
               title={a.path}
@@ -40,7 +41,7 @@ export function ImageGrid({ bridge, images }: { bridge: Bridge; images: Attachme
           )
         })}
       </div>
-      {open !== null && <ImageViewer images={items} start={open} onClose={() => setOpen(null)} />}
+      {open !== null && <ImageViewer images={items} start={open} onClose={close} />}
     </>
   )
 }

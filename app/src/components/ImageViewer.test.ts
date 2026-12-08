@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { zoomAt } from './ImageViewer.tsx'
+import { onPicture, zoomAt } from './ImageViewer.tsx'
 import { gridOf } from './ImageGrid.tsx'
 
 describe('zoomAt', () => {
@@ -26,5 +26,18 @@ describe('gridOf', () => {
   })
   test('past four the last tile counts the rest', () => {
     expect(gridOf(7)).toEqual({ shown: 4, more: 3, cols: 2 })
+  })
+})
+
+describe('onPicture', () => {
+  const box = { left: 0, top: 0, width: 400, height: 200 }
+  test('the margin a wide image leaves in a tall-ish box is the backdrop', () => {
+    // 100x100 drawn in 400x200: a 200x200 square centred, so x 100..300.
+    expect(onPicture(box, { w: 100, h: 100 }, { x: 50, y: 100 })).toBe(false)
+    expect(onPicture(box, { w: 100, h: 100 }, { x: 200, y: 100 })).toBe(true)
+  })
+  test('an image with no natural size counts its whole box', () => {
+    expect(onPicture(box, { w: 0, h: 0 }, { x: 5, y: 5 })).toBe(true)
+    expect(onPicture(box, { w: 0, h: 0 }, { x: 500, y: 5 })).toBe(false)
   })
 })
