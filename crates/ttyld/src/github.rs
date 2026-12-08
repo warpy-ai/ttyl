@@ -151,17 +151,6 @@ fn split_full_name(full: &str) -> Option<(&str, &str)> {
     (ok(owner) && ok(name)).then_some((owner, name))
 }
 
-/// The client for GitHub's API; built off the startup path (see `http.rs`).
-fn client() -> reqwest::Client {
-    let mut http = reqwest::Client::builder()
-        .user_agent("ttyl")
-        .timeout(Duration::from_secs(20));
-    if cfg!(test) {
-        http = http.no_proxy();
-    }
-    http.build().expect("http client")
-}
-
 impl Github {
     pub fn new(
         cfg: GithubConfig,
@@ -171,7 +160,7 @@ impl Github {
         Arc::new(Self {
             cfg,
             store,
-            http: crate::http::Http::warming(client),
+            http: crate::http::Http::shared(),
             events,
             pending: Mutex::new(None),
             learned_slug: Mutex::new(None),

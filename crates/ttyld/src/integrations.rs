@@ -596,17 +596,6 @@ fn valid_profile_name(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-/// The client for provider APIs; built off the startup path (see `http.rs`).
-fn client() -> reqwest::Client {
-    let mut http = reqwest::Client::builder()
-        .user_agent("ttyl")
-        .timeout(Duration::from_secs(20));
-    if cfg!(test) {
-        http = http.no_proxy();
-    }
-    http.build().expect("http client")
-}
-
 impl Integrations {
     pub fn new(
         cfg: IntegrationsConfig,
@@ -623,7 +612,7 @@ impl Integrations {
             providers: Mutex::new(providers),
             cfg,
             store,
-            http: crate::http::Http::warming(client),
+            http: crate::http::Http::shared(),
             events,
             state: Mutex::new(state),
             pending: Mutex::new(None),
