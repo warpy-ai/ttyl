@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { AgentPool, connectPool, poolKey, servePool, type PoolOpenRequest } from '../src/pool.ts'
+import { AgentPool, connectPool, poolKey, PoolAlreadyRunning, servePool, sharedEnv, type PoolOpenRequest } from '../src/pool.ts'
 import { Rpc, type Transport } from '../src/rpc.ts'
 
 /** Fake child process transport for deterministic pool tests. */
@@ -61,10 +61,20 @@ function attachRpc(pool: AgentPool, req: PoolOpenRequest, jsonrpc: boolean) {
 }
 
 describe('AgentPool', () => {
-  test('poolKey ignores per-mate TTYL_TOOLS_SOCKET', () => {
-    const a = poolKey({ protocol: 'acp', command: 'agy', args: ['acp'], env: { PATH: '/usr/bin', TTYL_TOOLS_SOCKET: '/tmp/a.sock' } })
-    const b = poolKey({ protocol: 'acp', command: 'agy', args: ['acp'], env: { PATH: '/usr/bin', TTYL_TOOLS_SOCKET: '/tmp/b.sock' } })
-    expect(a).toBe(b)
+  test('Codex mates share one child across their own tool socket and folders; ACP mates do not', () => {
+    const mate = (n: string) => ({
+      PATH: '/usr/bin',
+      TTYL_TOOLS_SOCKET: `/tmp/${n}.sock`,
+      TTYL_ARTIFACTS: `/mates/${n}/artifacts`,
+      TTYL_PROJECT_MEMORY: `/projects/${n}`,
+      TTYL_MATE_MEMORY: `/memory/mates/${n}`,
+    })
+    const key = (protocol: 'codex' | 'acp', n: string) => poolKey({ protocol, command: 'x', args: [], env: mate(n) })
+    expect(key('codex', 'a')).toBe(key('codex', 'b'))
+    // An ACP agent only has its process env, so its child keeps every mate's own.
+    expect(key('acp', 'a')).not.toBe(key('acp', 'b'))
+    expect(sharedEnv(mate('a'), 'acp')).toEqual(mate('a'))
+    expect(sharedEnv(mate('a'), 'codex')).toEqual({ PATH: '/usr/bin' })
   })
 
   test('multiplexes two ACP mates on one warm child, caches initialize, and isolates sessions & permissions', async () => {
@@ -217,6 +227,127 @@ describe('AgentPool', () => {
       child.emit({ jsonrpc: '2.0', id: child.received[0].id, result: { ok: true } })
       expect(await p).toEqual({ ok: true })
       rpc.close()
+    } finally {
+      broker.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('Codex gets `initialized` before any lease follow-up, even when two mates initialize together', async () => {
+    const children: ReturnType<typeof fakeChild>[] = []
+    const pool = new AgentPool({
+      idleMs: 60_000,
+      spawnTransport: () => {
+        const c = fakeChild()
+        children.push(c)
+        return c.transport
+      },
+    })
+    const req: PoolOpenRequest = { type: 'open', protocol: 'codex', command: 'codex', args: ['app-server'], cwd: '/r', env: {} }
+    const rpc1 = attachRpc(pool, req, false)
+    const rpc2 = attachRpc(pool, req, false)
+    const child = children[0]!
+    const i1 = rpc1.request('initialize', {})
+    const i2 = rpc2.request('initialize', {})
+    child.emit({ id: child.received[0].id, result: { userAgent: 'c' } })
+    // Mate 2 follows up at once, before mate 1 sent its own `initialized`.
+    await i2
+    rpc2.request('thread/start', {}).catch(() => {})
+    await i1
+    const order = child.received.map((m) => m.method)
+    expect(order).toEqual(['initialize', 'initialized', 'thread/start'])
+    rpc1.close()
+    rpc2.close()
+    pool.closeAll()
+  })
+
+  test('a child that dies mid-initialize fails the waiting mates instead of hanging them', async () => {
+    const children: ReturnType<typeof fakeChild>[] = []
+    const pool = new AgentPool({
+      idleMs: 60_000,
+      spawnTransport: () => {
+        const c = fakeChild()
+        children.push(c)
+        return c.transport
+      },
+    })
+    const req: PoolOpenRequest = { type: 'open', protocol: 'codex', command: 'codex', args: ['app-server'], cwd: '/r', env: {} }
+    const rpc = attachRpc(pool, req, false)
+    const init = rpc.request('initialize', {}).then(
+      () => 'resolved',
+      () => 'rejected',
+    )
+    children[0]!.crash()
+    expect(await init).toBe('rejected')
+    pool.closeAll()
+  })
+
+  test('a late notice for a session that left is dropped, not handed to the mate that is left', async () => {
+    const children: ReturnType<typeof fakeChild>[] = []
+    const pool = new AgentPool({
+      idleMs: 60_000,
+      spawnTransport: () => {
+        const c = fakeChild()
+        children.push(c)
+        return c.transport
+      },
+    })
+    const req: PoolOpenRequest = { type: 'open', protocol: 'acp', command: 'agy', args: ['acp'], cwd: '/r', env: {} }
+    const rpc1 = attachRpc(pool, req, true)
+    const rpc2 = attachRpc(pool, req, true)
+    const child = children[0]!
+    const s1 = rpc1.request('session/new', {})
+    child.emit({ jsonrpc: '2.0', id: child.received[0].id, result: { sessionId: 'gone' } })
+    await s1
+    rpc1.close()
+    const seen: string[] = []
+    rpc2.on('session/update', (p) => seen.push(p.update.text))
+    child.emit({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'gone', update: { text: 'leak' } } })
+    await Bun.sleep(1)
+    expect(seen).toEqual([])
+    // A request about the gone session is refused so the child doesn't stall.
+    child.emit({ jsonrpc: '2.0', id: 'p1', method: 'session/request_permission', params: { sessionId: 'gone' } })
+    expect(child.received.at(-1)).toMatchObject({ id: 'p1', error: { code: -32000 } })
+    rpc2.close()
+    pool.closeAll()
+  })
+
+  test('a second broker on a live socket backs off and leaves the first one serving', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-pool-'))
+    const sock = join(dir, 'pool.sock')
+    const child = fakeChild()
+    const first = await servePool(sock, { idleMs: 60_000, spawnTransport: () => child.transport })
+    try {
+      await expect(servePool(sock, { idleMs: 60_000 })).rejects.toBeInstanceOf(PoolAlreadyRunning)
+      const t = await connectPool(sock, { protocol: 'acp', command: 'agy', args: ['acp'], cwd: '/r', env: {} })
+      t.close()
+    } finally {
+      first.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('a lock left by a dead broker does not block a new one', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-pool-'))
+    const sock = join(dir, 'pool.sock')
+    writeFileSync(`${sock}.lock`, '2147483646')
+    const broker = await servePool(sock, { idleMs: 60_000 })
+    broker.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('a pooled agent that closes right after the ack still reports its close', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-pool-'))
+    const sock = join(dir, 'pool.sock')
+    const child = fakeChild()
+    const broker = await servePool(sock, { idleMs: 60_000, spawnTransport: () => child.transport })
+    try {
+      const t = await connectPool(sock, { protocol: 'acp', command: 'agy', args: ['acp'], cwd: '/r', env: {} })
+      // The child dies before the caller has registered anything.
+      child.crash('boom')
+      await Bun.sleep(30)
+      const why = await new Promise<string>((resolve) => t.onClose(resolve))
+      expect(why.length).toBeGreaterThan(0)
     } finally {
       broker.close()
       rmSync(dir, { recursive: true, force: true })

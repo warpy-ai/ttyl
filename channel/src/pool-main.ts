@@ -4,7 +4,7 @@
 // Auto-started on demand by `pooledTransport` and exits automatically once all
 // pooled servers have been idle.
 
-import { DEFAULT_POOL_IDLE_MS, servePool } from './pool.ts'
+import { DEFAULT_POOL_IDLE_MS, PoolAlreadyRunning, servePool } from './pool.ts'
 
 const socketPath = process.argv[2]
 if (!socketPath) {
@@ -24,9 +24,33 @@ const broker = await servePool(socketPath, {
     process.exit(0)
   },
   log,
+}).catch((e) => {
+  // Another broker won the cold-boot race and is serving: nothing to do.
+  if (e instanceof PoolAlreadyRunning) {
+    log('another broker is already serving; exiting')
+    process.exit(0)
+  }
+  throw e
 })
 
 log(`listening on ${socketPath} (idle ttl ${Math.round(idleMs / 1000)}s)`)
+
+// Pooled children must not outlive the ttyld that owns them: when it is gone,
+// stop them (its restart starts a fresh broker on demand).
+const owner = Number(process.env.TTYL_DAEMON_PID)
+if (Number.isInteger(owner) && owner > 0) {
+  const watch = setInterval(() => {
+    try {
+      process.kill(owner, 0)
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EPERM') return
+      log(`ttyld (${owner}) is gone; exiting`)
+      broker.close()
+      process.exit(0)
+    }
+  }, 5_000)
+  watch.unref?.()
+}
 
 const shutdown = () => {
   broker.close()

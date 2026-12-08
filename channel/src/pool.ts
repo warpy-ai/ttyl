@@ -13,7 +13,7 @@
 
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, unlinkSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs'
 import { createConnection, createServer, type Server, type Socket } from 'node:net'
 import { dirname, join } from 'node:path'
 import { processTransport, type Transport } from './rpc.ts'
@@ -44,24 +44,32 @@ export interface PoolOptions {
 export const DEFAULT_POOL_IDLE_MS = 15 * 60_000
 const DEFAULT_BROKER_IDLE_MS = 60_000
 
+/** Variables that differ per mate: its tool socket and the folders ttyld gave it. */
+const PER_MATE_VARS = new Set(['TTYL_TOOLS_SOCKET', 'TTYL_ARTIFACTS', 'TTYL_PROJECT_MEMORY', 'TTYL_MATE_MEMORY'])
+
+/**
+ * The environment one shared child runs with. Codex gets each mate's own
+ * variables per thread (`shell_environment_policy.set`, see sdk-main), so its
+ * child carries none of them and every mate can share it. An ACP agent only
+ * has its process environment, so its child keeps them all: it is shared by
+ * the same mate across hibernate/wake, never between mates.
+ */
+export function sharedEnv(env: Record<string, string>, protocol: PoolProtocol): Record<string, string> {
+  if (protocol === 'acp') return { ...env }
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(env)) {
+    if (!PER_MATE_VARS.has(k)) out[k] = v
+  }
+  return out
+}
+
 /** Computes a deterministic key for sharing one warm child process. */
 export function poolKey(req: Pick<PoolOpenRequest, 'protocol' | 'command' | 'args' | 'env'>): string {
-  // Exclude per-mate TTYL_TOOLS_SOCKET so mates on the same agent/env share one server.
-  const entries = Object.entries(req.env)
-    .filter(([k]) => k !== 'TTYL_TOOLS_SOCKET')
+  const entries = Object.entries(sharedEnv(req.env, req.protocol))
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
   const h = createHash('sha256')
   h.update(JSON.stringify([req.protocol, req.command, req.args, entries]))
   return h.digest('hex').slice(0, 24)
-}
-
-/** Strips per-mate socket vars before spawning a shared server process. */
-export function sharedEnv(env: Record<string, string>): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const [k, v] of Object.entries(env)) {
-    if (k !== 'TTYL_TOOLS_SOCKET') out[k] = v
-  }
-  return out
 }
 
 interface Lease {
@@ -147,6 +155,8 @@ export class SharedServer {
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.idleTimer = null
     this.transport.close()
+    this.failInternal('pooled server closed')
+    this.initPromise = null
     for (const lease of [...this.leases]) lease.close('pooled server closed')
     this.leases.clear()
     this.routes.clear()
@@ -200,11 +210,19 @@ export class SharedServer {
     }
   }
 
+  /** Fails what the pool itself is waiting on (the shared `initialize`). */
+  private failInternal(why: string) {
+    for (const p of this.pending.values()) {
+      if (p.lease.id === 0) p.lease.close(why)
+    }
+  }
+
   private handleChildClose(why: string) {
     if (this.dead) return
     this.dead = true
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.idleTimer = null
+    this.failInternal(why)
     this.initPromise = null
     for (const lease of [...this.leases]) lease.close(why)
     this.leases.clear()
@@ -279,9 +297,20 @@ export class SharedServer {
         this.pending.set(wireId, { lease: fakeLease, clientId: wireId, method: 'initialize' })
         this.transport.write(this.frame({ id: wireId, method: 'initialize', ...(params === undefined ? {} : { params }) }))
       })
-      this.initPromise.catch(() => {
-        this.initPromise = null
-      })
+      // Codex wants `initialized` before anything else. The pool sends it the
+      // moment `initialize` answers, ahead of every lease's follow-up request,
+      // so a second mate can never start a thread before it.
+      this.initPromise.then(
+        () => {
+          if (this.protocol === 'codex' && !this.initializedSent && !this.dead) {
+            this.initializedSent = true
+            this.transport.write(JSON.stringify({ method: 'initialized' }))
+          }
+        },
+        () => {
+          this.initPromise = null
+        },
+      )
     }
     this.initPromise.then(
       (result) => {
@@ -343,8 +372,10 @@ export class SharedServer {
   private pickTarget(params: any): Lease | undefined {
     const key = this.routeKeyOf(params)
     if (key) {
+      // A route we no longer hold (a late notice from a mate that left) goes
+      // nowhere; it must not land on whichever mate happens to be left.
       const hit = this.routes.get(key)
-      if (hit && this.leases.has(hit)) return hit
+      return hit && this.leases.has(hit) ? hit : undefined
     }
     if (this.leases.size === 1) return this.leases.values().next().value
     return undefined
@@ -382,7 +413,7 @@ export class AgentPool {
       this.log(`pool: starting warm ${req.protocol} server (${req.command}) [${key}]`)
       const t = this.spawnTransport(req.command, req.args, {
         cwd: req.cwd,
-        env: sharedEnv(req.env),
+        env: sharedEnv(req.env, req.protocol),
         log: (m) => this.log(`[${req.command}] ${m}`),
       })
       server = new SharedServer(
@@ -420,15 +451,92 @@ export class AgentPool {
   }
 }
 
+/** Thrown when another broker already serves this socket. */
+export class PoolAlreadyRunning extends Error {
+  constructor(socketPath: string) {
+    super(`a pool broker already serves ${socketPath}`)
+  }
+}
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+/**
+ * Takes `<socket>.lock` (exclusive create, holding our pid) so two brokers
+ * started at once on a cold boot cannot both unlink and rebind the socket.
+ * A lock whose owner is gone is taken over. Returns the release function.
+ */
+function acquireLock(socketPath: string): () => void {
+  const lock = `${socketPath}.lock`
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const fd = openSync(lock, 'wx', 0o600)
+      writeSync(fd, String(process.pid))
+      closeSync(fd)
+      return () => {
+        try {
+          unlinkSync(lock)
+        } catch {
+          // already gone
+        }
+      }
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+      let owner = 0
+      try {
+        owner = Number(readFileSync(lock, 'utf8'))
+      } catch {
+        // unreadable: treat as stale
+      }
+      if (owner > 0 && owner !== process.pid && pidAlive(owner)) throw new PoolAlreadyRunning(socketPath)
+      try {
+        unlinkSync(lock)
+      } catch {
+        // someone else took it over first; the retry sorts it out
+      }
+    }
+  }
+  throw new PoolAlreadyRunning(socketPath)
+}
+
+/** Whether a live broker answers on the socket. */
+function socketAlive(socketPath: string, timeoutMs = 300): Promise<boolean> {
+  return new Promise((resolve) => {
+    const sock = createConnection(socketPath)
+    const done = (alive: boolean) => {
+      clearTimeout(timer)
+      sock.destroy()
+      resolve(alive)
+    }
+    const timer = setTimeout(() => done(false), timeoutMs)
+    sock.once('connect', () => done(true))
+    sock.once('error', () => done(false))
+  })
+}
+
 /** Serves an `AgentPool` over a Unix domain socket. */
 export async function servePool(socketPath: string, opts: PoolOptions = {}): Promise<{ server: Server; pool: AgentPool; close(): void }> {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 })
-  if (existsSync(socketPath)) {
-    try {
-      unlinkSync(socketPath)
-    } catch {
-      // ignore
+  const release = acquireLock(socketPath)
+  try {
+    // Only a socket nobody answers on is stale; never delete a live broker's.
+    if (existsSync(socketPath)) {
+      if (await socketAlive(socketPath)) throw new PoolAlreadyRunning(socketPath)
+      try {
+        unlinkSync(socketPath)
+      } catch {
+        // ignore
+      }
     }
+  } catch (e) {
+    release()
+    throw e
   }
   const pool = new AgentPool(opts)
   const server = createServer((sock: Socket) => {
@@ -476,7 +584,10 @@ export async function servePool(socketPath: string, opts: PoolOptions = {}): Pro
   })
 
   await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
+    server.once('error', (e) => {
+      release()
+      reject(e)
+    })
     server.listen(socketPath, () => {
       try {
         chmodSync(socketPath, 0o600)
@@ -498,6 +609,7 @@ export async function servePool(socketPath: string, opts: PoolOptions = {}): Pro
       } catch {
         // ignore
       }
+      release()
     },
   }
 }
@@ -508,8 +620,12 @@ export function connectPool(socketPath: string, req: Omit<PoolOpenRequest, 'type
     const sock = createConnection(socketPath)
     let settled = false
     let closed = false
-    let lineCb: (l: string) => void = () => {}
-    let closeCb: (why: string) => void = () => {}
+    let lineCb: ((l: string) => void) | null = null
+    let closeCb: ((why: string) => void) | null = null
+    // Lines, or a close, that land before the caller has registered its
+    // callbacks (it does so a microtask after this resolves) are kept, not lost.
+    const early: string[] = []
+    let closedWhy: string | null = null
     let buf = ''
     const timer = setTimeout(() => {
       if (settled) return
@@ -527,7 +643,8 @@ export function connectPool(socketPath: string, req: Omit<PoolOpenRequest, 'type
         reject(new Error(why))
         return
       }
-      closeCb(why)
+      if (closeCb) closeCb(why)
+      else closedWhy = why
     }
 
     sock.setEncoding('utf8')
@@ -556,8 +673,18 @@ export function connectPool(socketPath: string, req: Omit<PoolOpenRequest, 'type
               write: (l) => {
                 if (!closed && !sock.destroyed) sock.write(`${l}\n`)
               },
-              onLine: (cb) => (lineCb = cb),
-              onClose: (cb) => (closeCb = cb),
+              onLine: (cb) => {
+                lineCb = cb
+                for (const l of early.splice(0)) cb(l)
+              },
+              onClose: (cb) => {
+                closeCb = cb
+                if (closedWhy !== null) {
+                  const why = closedWhy
+                  closedWhy = null
+                  queueMicrotask(() => cb(why))
+                }
+              },
               close: () => {
                 closed = true
                 sock.end()
@@ -569,7 +696,8 @@ export function connectPool(socketPath: string, req: Omit<PoolOpenRequest, 'type
           }
           continue
         }
-        lineCb(line)
+        if (lineCb) lineCb(line)
+        else early.push(line)
       }
     })
     sock.on('error', (e) => end(`pool socket error: ${e.message}`))
@@ -590,7 +718,9 @@ export function pooledTransport(
     log?: (m: string) => void
   } = {},
 ): Transport {
-  if (process.env.TTYL_POOL_IDLE_MS === '0') {
+  // The broker listens on a Unix socket; Windows would pay the connect retries
+  // for nothing before falling back, so it goes straight to a direct process.
+  if (process.env.TTYL_POOL_IDLE_MS === '0' || process.platform === 'win32') {
     return processTransport(req.command, req.args, { cwd: req.cwd, env: req.env, log: opts.log })
   }
   let inner: Transport | null = null
@@ -657,6 +787,7 @@ export function pooledTransport(
 
 /** Spawns a detached `ttyl-worker pool <socketPath>` broker process. */
 export function spawnPoolBroker(socketPath: string): void {
+  if (process.platform === 'win32') return
   const execPath = process.execPath
   // Compiled `ttyl-worker` runs `<exe> pool <socketPath>`; dev Bun runs `bun <pool-main.ts> <socketPath>`.
   const mainEntry = process.argv[1]
