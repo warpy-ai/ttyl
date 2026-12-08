@@ -2761,6 +2761,9 @@ export function createDemoBridge(): Shell {
     appVersion: async () => version,
     updateCheck: async () => ({ state: 'current', version }),
     updateInstall: async () => {},
+    updateBanner: async () => null,
+    updateRestart: async () => {},
+    onUpdateBanner: () => () => {},
     updateAuto: async () => ({ on: autoUpdate, signed: true }),
     updateSetAuto: async (on) => {
       autoUpdate = on

@@ -35,6 +35,7 @@ import { Workspaces } from './Workspaces.tsx'
 import { Tile } from '../components/Tile.tsx'
 import { hostTag, offlineLine, useHosts, type Hosts } from '../lib/hosts.ts'
 import { moveLocalRatings } from '../lib/ratings.ts'
+import { useUpdateBanner } from '../lib/updates.ts'
 
 /** The title bar's height (styles.css, .window-title; src-tauri windows.rs centres the traffic lights in it). */
 const TITLE_H = 48
@@ -80,6 +81,7 @@ export function Window({ shell, sheet }: Props) {
   const [target, setTarget] = useTarget(bridge)
   const huddle = useHuddle(bridge, s.workspace)
   const hosts = useHosts(shell)
+  const update = useUpdateBanner(shell)
   useWindowShortcuts(bridge)
 
   // Mod+1–9 in the bar picks mate N; show its box here too.
@@ -253,7 +255,7 @@ export function Window({ shell, sheet }: Props) {
   // The project tabs leave 80px of title bar to drag the window by, left of
   // its end buttons. Settings takes 40px on a Mac. Settings with minimize,
   // maximize and close takes 120px elsewhere (both measured).
-  const titleEnd = (platform === 'mac' ? 40 : 120) + 80
+  const titleEnd = (platform === 'mac' ? 40 : 120) + 80 + (update.banner ? 130 : 0)
   return (
     <div className={`window${s.focused && !s.sheet ? ' has-focus' : ''}`} style={{ ['--bar-rest' as string]: `${BAR_REST}px` }}>
       <div className={`window-title${platform === 'mac' ? '' : ' own-controls'}`} data-tauri-drag-region>
@@ -294,6 +296,37 @@ export function Window({ shell, sheet }: Props) {
               </button>
             ))}
           </div>
+          {update.banner && (
+            <button
+              type="button"
+              className={`update-pill${update.banner.state === 'ready' ? ' ready' : ''}`}
+              disabled={update.installing}
+              title={
+                update.banner.state === 'ready'
+                  ? t('Restart ttyl to finish updating to {version}', { version: update.banner.version })
+                  : t('Download, install and restart ttyl {version}', { version: update.banner.version })
+              }
+              onClick={update.apply}
+            >
+              <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                {update.banner.state === 'ready' ? (
+                  <>
+                    <path d="M9.8 6a3.8 3.8 0 1 1-1.1-2.7" />
+                    <path d="M9.8 2v2.2H7.6" />
+                  </>
+                ) : (
+                  <path d="M6 2v6.5M3.2 5.8 6 8.6l2.8-2.8M2.5 10.5h7" />
+                )}
+              </svg>
+              <span>
+                {update.installing
+                  ? t('Updating…')
+                  : update.banner.state === 'ready'
+                    ? t('Restart to update')
+                    : t('Update {version}', { version: update.banner.version })}
+              </span>
+            </button>
+          )}
           {needing > 0 ? (
             <button className="needs-pill" title={t('Inbox ({key})', { key: keyLabel('Mod+B') })} onClick={() => void (inbox || bridge.toggleInboxColumn())}>
               <span className="dot" aria-hidden />
