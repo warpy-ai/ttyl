@@ -219,7 +219,8 @@ async fn main() -> anyhow::Result<()> {
     ttyld::terms::set_socket(&socket);
     // Before anything else: a ttyld that isn't the only one must not open
     // the database or start a worker.
-    let listener = ttyld::claim_socket(&socket).await?;
+    let (listener, guard) = ttyld::claim_socket(&socket, &data_dir).await?;
+    let guard = Arc::new(guard);
     let profiles_dir = args.profiles_dir.unwrap_or_else(paths::profiles_dir);
     let exe_dir = std::env::current_exe()
         .and_then(|e| e.canonicalize())
@@ -361,8 +362,19 @@ async fn main() -> anyhow::Result<()> {
         r = ttyld::serve_listener(core, listener) => r?,
         _ = stop_signal() => {
             stopping.browsers().stop_all().await;
-            let _ = std::fs::remove_file(&socket);
+            // Only what is still this ttyld's: a displaced one must not
+            // take the live ttyld's socket with it.
+            guard.release();
             // Now, rather than after the runtime waits on blocking tasks.
+            std::process::exit(0);
+        }
+        _ = guard.retired() => {
+            // Its socket was replaced by another ttyld's, or its data
+            // directory was removed: nothing reaches it, so it retires
+            // instead of running orphaned.
+            tracing::warn!("{} is gone or another ttyld's; retiring", socket.display());
+            stopping.browsers().stop_all().await;
+            guard.release();
             std::process::exit(0);
         }
     }
