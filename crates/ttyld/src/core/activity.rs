@@ -206,6 +206,12 @@ impl Core {
             .take(MAX_ENTRIES)
             .map(|u| StepUpdate {
                 output: u.output.as_deref().and_then(printed),
+                text: u
+                    .text
+                    .as_deref()
+                    .map(|t| truncate(t.trim(), MAX_TEXT))
+                    .filter(|t| !t.is_empty()),
+                input: u.input.as_deref().and_then(command_line),
                 ..u
             })
             .filter(|u| {
@@ -221,6 +227,10 @@ impl Core {
                 step.exit_code = u.exit_code.or(step.exit_code);
                 step.ended_at = u.ended_at.or(step.ended_at);
                 step.output = u.output.clone().or(step.output.take());
+                if let Some(t) = &u.text {
+                    step.text = t.clone();
+                }
+                step.input = u.input.clone().or(step.input.take());
                 true
             })
             .collect();
