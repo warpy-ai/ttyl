@@ -7,13 +7,13 @@
 # src-tauri/target/**/permissions/._default.toml as a permission file and fails.
 #
 # Runs before `bun run dev`, `bun run build` and `bun tauri ...` in app/, and
-# from the pre-commit hook in .githooks/. Safe to run by hand at any time.
+# (the pre-commit hook only unstages staged ones). Safe to run by hand at any time.
 set -eu
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null || (cd "$(dirname "$0")/.." && pwd))
 
 # -type f: never touch a real directory that happens to start with "._".
-count=$(find "$root" -name '._*' -type f -print -delete 2>/dev/null | wc -l | tr -d ' ')
+count=$(find "$root" \( -name .git -o -name node_modules \) -prune -o -name '._*' -type f -print -delete 2>/dev/null | wc -l | tr -d ' ')
 if [ "$count" != "0" ]; then
   echo "ttyl: removed $count macOS ._ file(s)"
 fi
