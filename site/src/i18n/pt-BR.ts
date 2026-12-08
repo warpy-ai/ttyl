@@ -13,6 +13,22 @@ const ptBR: Record<string, string> = {
   'Download': 'Baixar',
   'ttyl runs Claude Code, Codex, Gemini CLI and other coding agents, unmodified and signed in by you. It is not affiliated with Anthropic, OpenAI, Google or any other agent maker. Agent marks from LobeHub Icons (MIT).': 'O ttyl roda Claude Code, Codex, Gemini CLI e outros agentes de código, sem modificações e com o login feito por você. Ele não tem vínculo com a Anthropic, a OpenAI, o Google nem nenhuma outra criadora de agentes. Marcas dos agentes do LobeHub Icons (MIT).',
 
+  // download/DownloadApp.tsx
+  'Download ttyl for macOS, Windows and Linux': 'Baixe o ttyl para macOS, Windows e Linux',
+  'Download ttyl': 'Baixe o ttyl',
+  'Latest release': 'Última versão',
+  'New here? The {guide} covers setup, requirements and first run.': 'Primeira vez? O {guide} cobre a instalação, os requisitos e o primeiro uso.',
+  'installation guide': 'guia de instalação',
+  'Apple Silicon (arm64)': 'Apple Silicon (arm64)',
+  'macOS 13 or later. Beta builds are not notarized yet: the first time, right-click ttyl in Applications and choose Open. {details}': 'macOS 13 ou mais novo. Os builds beta ainda não são notarizados: na primeira vez, clique com o botão direito no ttyl em Aplicativos e escolha Abrir. {details}',
+  'Installs for your user only, no administrator. The installer is not signed yet, so SmartScreen warns the first time: choose More info, then Run anyway.': 'Instala só pro seu usuário, sem administrador. O instalador ainda não é assinado, então o SmartScreen avisa na primeira vez: escolha Mais informações e depois Executar assim mesmo.',
+  'On ARM? Download the {deb} or the {appimage}.': 'Em ARM? Baixe o {deb} ou o {appimage}.',
+  'Command line': 'Linha de comando',
+  'The ttyl and ttyld tools on their own, for scripts, other agents and Linux machines without the desktop app.': 'As ferramentas ttyl e ttyld sozinhas, para scripts, outros agentes e máquinas Linux sem o app de desktop.',
+  'After installing, run {cmd} to check your setup.': 'Depois de instalar, rode {cmd} para conferir a configuração.',
+  'All builds and checksums are on the {page}.': 'Todos os builds e checksums estão na {page}.',
+  'GitHub releases page': 'página de releases do GitHub',
+
   // home/crew.tsx
   '{lead} One crew can mix Claude Code, Codex and the agents that speak the Agent Client Protocol, and {all} reaches every mate, whatever it runs on.': '{lead} Uma turma pode misturar Claude Code, Codex e os agentes que falam o Agent Client Protocol, e o {all} chega em todos os parças, seja qual for o agente de cada um.',
   'Every agent you already pay for.': 'Todos os agentes que você já paga.',
