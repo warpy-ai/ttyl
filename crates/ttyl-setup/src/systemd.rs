@@ -54,7 +54,7 @@ Description=ttyld, ttyl's background service
 {exec}
 {env}Restart=on-failure
 RestartSec=5
-LimitNOFILE={nofile}
+LimitNOFILE={nofile}:{hard}
 KillMode=process
 StandardOutput=append:{log}
 StandardError=append:{log}
@@ -64,6 +64,8 @@ WantedBy=default.target
 ",
         exec = exec_start(program),
         nofile = crate::OPEN_FILES,
+        // A hard limit above it, so a worker that wants more can ask.
+        hard = crate::OPEN_FILES * 8,
     )
 }
 
@@ -158,7 +160,7 @@ mod tests {
             None,
             Path::new("/tmp/l"),
         );
-        assert!(u.contains("\nLimitNOFILE=65536\n"), "{u}");
+        assert!(u.contains("\nLimitNOFILE=65536:524288\n"), "{u}");
         // In the [Service] section, before [Install].
         assert!(u.find("LimitNOFILE").unwrap() < u.find("[Install]").unwrap());
     }

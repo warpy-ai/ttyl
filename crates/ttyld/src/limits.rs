@@ -24,7 +24,9 @@ pub fn raise_open_files() -> Option<(u64, u64)> {
     // unlimited on some versions: fall back to that.
     for want in [target, target.min(10_240)] {
         if want > soft && set(want, hard) {
-            return Some((soft, want));
+            // What the kernel now says, not what was asked: it may clamp.
+            let now = get().map_or(want, |(s, _)| s);
+            return Some((soft, now));
         }
     }
     None
