@@ -12,6 +12,7 @@ pub mod engine;
 pub mod federation;
 pub mod github;
 pub mod host;
+pub mod http;
 pub mod hub;
 pub mod integrations;
 #[cfg(windows)]
@@ -25,6 +26,7 @@ pub mod preview;
 pub mod quote;
 pub mod remote;
 pub mod secrets;
+pub mod startup;
 pub mod status;
 pub mod step_output;
 pub mod stream;

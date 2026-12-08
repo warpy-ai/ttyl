@@ -118,7 +118,7 @@ pub enum PullCheck {
 pub struct Github {
     cfg: GithubConfig,
     store: Arc<dyn SecretStore>,
-    http: reqwest::Client,
+    http: crate::http::Http,
     events: broadcast::Sender<StreamEvent>,
     pending: Mutex<Option<Pending>>,
     /// The app's slug as GitHub reports it on an installation.
@@ -151,22 +151,27 @@ fn split_full_name(full: &str) -> Option<(&str, &str)> {
     (ok(owner) && ok(name)).then_some((owner, name))
 }
 
+/// The client for GitHub's API; built off the startup path (see `http.rs`).
+fn client() -> reqwest::Client {
+    let mut http = reqwest::Client::builder()
+        .user_agent("ttyl")
+        .timeout(Duration::from_secs(20));
+    if cfg!(test) {
+        http = http.no_proxy();
+    }
+    http.build().expect("http client")
+}
+
 impl Github {
     pub fn new(
         cfg: GithubConfig,
         store: Arc<dyn SecretStore>,
         events: broadcast::Sender<StreamEvent>,
     ) -> Arc<Self> {
-        let mut http = reqwest::Client::builder()
-            .user_agent("ttyl")
-            .timeout(Duration::from_secs(20));
-        if cfg!(test) {
-            http = http.no_proxy();
-        }
         Arc::new(Self {
             cfg,
             store,
-            http: http.build().expect("http client"),
+            http: crate::http::Http::warming(client),
             events,
             pending: Mutex::new(None),
             learned_slug: Mutex::new(None),
