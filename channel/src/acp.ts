@@ -6,7 +6,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentSpec } from './agents.ts'
 import type { QuickAsk } from './ask.ts'
-import { chunkedDraft, planItems, type LiveSink } from './activity.ts'
+import { chunkedDraft, planItems, type LiveSink, type ToolEnd } from './activity.ts'
 import { acpToolLine, record } from './journal.ts'
 import type { McpServer } from './mcp-config.ts'
 import { memoryAccess, NO_MEMORY, type FileCall, type MemoryRoots } from './memory-access.ts'
@@ -146,6 +146,38 @@ const TOOL_KINDS = new Map<string, ToolKind>([
 ])
 
 /**
+ * A shell call's command line. Cursor and OpenCode name it
+ * `rawInput.command` (OpenCode only once the call runs, after its step
+ * went out), Antigravity `rawInput.CommandLine`. Gemini CLI sends no raw
+ * input: its title is the command.
+ */
+function acpCommand(u: any): string | undefined {
+  const raw = u?.rawInput
+  if (raw == null) return typeof u?.title === 'string' ? u.title : undefined
+  const c = raw.command ?? raw.CommandLine
+  return typeof c === 'string' ? c : undefined
+}
+
+/**
+ * How an ACP call ended. A shell call printed the text it shows (Gemini
+ * CLI, OpenCode), else its raw stdout and stderr (Cursor, which shows
+ * none); its exit code is `rawOutput.exitCode` (Cursor) or
+ * `rawOutput.metadata.exit` (OpenCode). Gemini CLI gives none.
+ */
+function acpEnd(u: any, command: boolean): ToolEnd {
+  const failed = u.status === 'failed'
+  if (!command) return { failed }
+  const raw = u.rawOutput
+  const exit = raw?.exitCode ?? raw?.metadata?.exit
+  const shown: string[] = (Array.isArray(u.content) ? u.content : []).flatMap((c: any) =>
+    c?.type === 'content' && c.content?.type === 'text' && typeof c.content.text === 'string' ? [c.content.text] : [],
+  )
+  const streams = [raw?.stdout, raw?.stderr].filter((s): s is string => typeof s === 'string' && s !== '')
+  const output = shown.length ? shown.join('\n') : streams.length ? streams.map((s) => s.replace(/\n$/, '')).join('\n') : undefined
+  return { failed, ...(Number.isInteger(exit) ? { exit_code: exit } : {}), ...(output !== undefined ? { output } : {}) }
+}
+
+/**
  * The model id to pass `session/set_model` for the one a mate asked for,
  * among those its session offers: the same id, or one with that name or
  * that base before Cursor's `[options]`.
@@ -275,6 +307,8 @@ export function createAcp(o: AcpOptions): Backend {
   const chunks = chunkedDraft(live)
   /** Tool calls already shown, by id. */
   const shown = new Set<string>()
+  /** Shell calls, by id: their kind may come only with the call itself. */
+  const commands = new Set<string>()
   const searches = acpSearchTracker()
   /** The MCP server of each tool call Cursor named one for, by id. */
   const servers = new Map<string, string>()
@@ -285,6 +319,9 @@ export function createAcp(o: AcpOptions): Backend {
     if (!turn || !u) return
     if (typeof u.rawInput?.providerIdentifier === 'string') servers.set(u.toolCallId, u.rawInput.providerIdentifier)
     for (const frame of searches.update(u)) live.search?.(frame)
+    const id = typeof u.toolCallId === 'string' ? u.toolCallId : undefined
+    if (id && u.kind === 'execute') commands.add(id)
+    const ended = u.status === 'completed' || u.status === 'failed'
     if (u.sessionUpdate === 'tool_call') {
       turn.acted = true
       const line = acpToolLine(u)
@@ -292,16 +329,18 @@ export function createAcp(o: AcpOptions): Backend {
       chunks.settle()
       if (line && !shown.has(u.toolCallId)) {
         shown.add(u.toolCallId)
-        live.step({ kind: 'tool', text: line, tool_kind: TOOL_KINDS.get(u.kind) })
+        live.step({ kind: 'tool', text: line, tool_kind: TOOL_KINDS.get(u.kind), id, input: u.kind === 'execute' ? acpCommand(u) : undefined })
       }
-      if (typeof u.toolCallId === 'string' && u.status !== 'completed' && u.status !== 'failed') live.toolStart?.(u.toolCallId, line ?? 'a tool')
+      if (id && !ended) live.toolStart?.(id, line ?? 'a tool')
+      // An agent may report a call that already ended.
+      if (id && ended) live.toolEnd?.(id, acpEnd(u, commands.has(id)))
     } else if (u.sessionUpdate === 'tool_call_update' && u.status === 'failed') {
       const title = acpToolLine(u)
       chunks.flush()
+      if (id) live.toolEnd?.(id, acpEnd(u, commands.has(id)))
       live.step({ kind: 'error', text: title ? `${title} failed` : 'Tool failed' })
-      live.toolEnd?.(u.toolCallId)
     } else if (u.sessionUpdate === 'tool_call_update' && u.status === 'completed') {
-      live.toolEnd?.(u.toolCallId)
+      if (id) live.toolEnd?.(id, acpEnd(u, commands.has(id)))
     } else if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') {
       chunks.add('text', u.content.text)
     } else if (u.sessionUpdate === 'agent_thought_chunk' && u.content?.type === 'text') {
@@ -423,6 +462,7 @@ export function createAcp(o: AcpOptions): Backend {
       await applyMode(sessionId)
       turn = { texts: [], acted: false, stopped: false }
       shown.clear()
+      commands.clear()
       servers.clear()
       const t = turn
       try {

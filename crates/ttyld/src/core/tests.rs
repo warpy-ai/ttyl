@@ -595,6 +595,8 @@ async fn a_turn_streams_live_and_is_kept_after_it_ends() {
         exit_code: None,
         ended_at: None,
         tool_kind: Some(ToolKind::Run),
+        input: None,
+        output: None,
     };
     f.core
         .channel_frame(&a.id, conn, frame(3, vec![step], Some(None), false));
@@ -1008,6 +1010,8 @@ async fn a_step_is_updated_by_its_id() {
         exit_code: None,
         ended_at: None,
         tool_kind: None,
+        input: None,
+        output: None,
     };
     f.core
         .channel_frame(&a.id, conn, frame(1, vec![step], vec![]));
@@ -1017,12 +1021,14 @@ async fn a_step_is_updated_by_its_id() {
         status: Some(StepStatus::Failed),
         exit_code: Some(101),
         ended_at: Some(9),
+        output: None,
     };
     let stray = StepUpdate {
         id: "toolu_gone".into(),
         status: Some(StepStatus::Done),
         exit_code: None,
         ended_at: None,
+        output: None,
     };
     f.core
         .channel_frame(&a.id, conn, frame(2, vec![], vec![done.clone(), stray]));
@@ -1038,6 +1044,87 @@ async fn a_step_is_updated_by_its_id() {
         }
     }
     assert_eq!(sent, Some(vec![done]));
+}
+
+#[tokio::test]
+async fn a_command_step_keeps_the_start_of_its_command_and_the_end_of_its_output() {
+    use ttyl_api::api::{StepStatus, StepUpdate, SubagentEntry, SubagentEntryKind};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    while rx.try_recv().is_ok() {}
+    let frame = |req, entries, updates| ChannelFrame::Activity {
+        req,
+        turn: "m_1".into(),
+        entries,
+        updates,
+        draft: None,
+        plan: None,
+        done: false,
+    };
+    let step = |id: &str, input: &str| SubagentEntry {
+        kind: SubagentEntryKind::Tool,
+        text: "Bash echo".into(),
+        at: 5,
+        id: Some(id.into()),
+        status: Some(StepStatus::Running),
+        exit_code: None,
+        ended_at: None,
+        tool_kind: None,
+        input: Some(input.into()),
+        output: None,
+    };
+    // Two-byte characters, so a cut on a byte rather than a char would panic.
+    let command = format!("echo {}", "é".repeat(2495));
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        frame(
+            1,
+            vec![step("toolu_1", &command), step("toolu_2", "  ")],
+            vec![],
+        ),
+    );
+    let (_, mut stream) = f.core.subscribe();
+    let done = |id: &str, output: &str| StepUpdate {
+        id: id.into(),
+        status: Some(StepStatus::Done),
+        exit_code: Some(0),
+        ended_at: Some(9),
+        output: Some(output.into()),
+    };
+    let printed = format!("{}\nlast line\n", "ü".repeat(5000));
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        frame(
+            2,
+            vec![],
+            vec![done("toolu_1", &printed), done("toolu_2", "\n")],
+        ),
+    );
+    let entries = f.core.turns(&a.id).unwrap()[0].entries.clone();
+    // The command keeps its first 2000 characters, the output its last
+    // 4000, each marked where it was cut.
+    let input = entries[0].input.as_deref().unwrap();
+    assert_eq!(input.chars().count(), 2001);
+    assert!(input.starts_with("echo é") && input.ends_with("é…"));
+    let output = entries[0].output.as_deref().unwrap();
+    assert_eq!(output.chars().count(), 4001);
+    assert!(output.starts_with("…ü") && output.ends_with("ü\nlast line"));
+    assert_eq!(entries[0].status, Some(StepStatus::Done));
+    // Blank ones are left out.
+    assert_eq!((&entries[1].input, &entries[1].output), (&None, &None));
+    // Clients get the output as ttyld keeps it.
+    let mut sent = Vec::new();
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::Turn { updates, .. } = ev {
+            sent.extend(updates);
+        }
+    }
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].output, entries[0].output);
+    assert_eq!(sent[1].output, None);
 }
 
 #[tokio::test]
@@ -1057,12 +1144,15 @@ async fn a_step_and_its_update_in_one_frame_go_out_updated() {
         exit_code: None,
         ended_at: None,
         tool_kind: None,
+        input: None,
+        output: None,
     };
     let done = |id: &str| StepUpdate {
         id: id.into(),
         status: Some(StepStatus::Done),
         exit_code: Some(0),
         ended_at: Some(6),
+        output: None,
     };
     let frame = |req, entries, updates, done| ChannelFrame::Activity {
         req,
@@ -1267,6 +1357,8 @@ async fn subagents_are_tracked_stopped_and_sent_notes() {
                     exit_code: None,
                     ended_at: None,
                     tool_kind: None,
+                    input: None,
+                    output: None,
                 }],
                 ..Default::default()
             },

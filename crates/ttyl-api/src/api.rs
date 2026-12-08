@@ -3121,6 +3121,13 @@ pub struct SubagentEntry {
     /// `kind`). Without it the app reads the kind off the step's line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_kind: Option<ToolKind>,
+    /// A command step's whole command line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
+    /// What a command step printed, stdout and stderr as its agent gives
+    /// them, once the call ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
 }
 
 /// What a tool step does, in ttyl's words.
@@ -3161,6 +3168,9 @@ pub struct StepUpdate {
     pub exit_code: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<i64>,
+    /// What a command step printed, sent when its call ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -11,7 +11,7 @@ import { agentEnv, agentInstructions, findCommand, folderEnv } from '../src/agen
 import { agentById, parseModel, searchDirs } from '../src/agents.ts'
 import { codexPolicy, createCodex } from '../src/codex.ts'
 import type { McpServer } from '../src/mcp-config.ts'
-import type { ChannelFrame, EventMeta, PlanItem, Request } from '../src/protocol.ts'
+import type { ChannelFrame, EventMeta, PlanItem, Request, StepUpdate } from '../src/protocol.ts'
 import { toolsSocket } from '../src/relay.ts'
 import { Rpc, type Transport } from '../src/rpc.ts'
 import type { Hub } from '../src/tools.ts'
@@ -468,6 +468,201 @@ describe("every agent's plan reaches ttyld as the same items", () => {
     await w.idle()
     expect(plans(hub.requests)).toEqual([ITEMS])
   })
+})
+
+describe("every agent's tool steps reach ttyld with their call id, and commands whole", () => {
+  // Each agent's messages in the shape it sends them: Claude Code's
+  // tool_use and tool_result blocks (a failed Bash result starts `Exit code
+  // N`), Codex's ThreadItem::CommandExecution (codex-rs app-server-protocol
+  // v2), and each ACP agent's own tool calls, as read from its code.
+  const steps = (frames: Request[]) =>
+    frames.flatMap((r) => (r.type === 'activity' ? (r.entries ?? []) : [])).flatMap((e) => (e.kind === 'tool' ? [{ id: e.id, status: e.status, input: e.input }] : []))
+  const updates = (frames: Request[]) => frames.flatMap((r) => (r.type === 'activity' ? (r.updates ?? []) : []))
+  const errors = (frames: Request[]) => frames.flatMap((r) => (r.type === 'activity' ? (r.entries ?? []) : [])).flatMap((e) => (e.kind === 'error' ? [e.text] : []))
+
+  test('Claude: a Bash call carries its command, and its result ends it with the exit code and what it printed', () => {
+    const out: Request[] = []
+    const t = activityTracker((f) => out.push(f), () => 7, 1)
+    t.begin('m_1')
+    t.feed({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: {
+        content: [
+          { type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'cargo test -p ttyld', description: 'Run the tests' } },
+          { type: 'tool_use', id: 'toolu_2', name: 'Bash', input: { command: 'git status --short' } },
+          { type: 'tool_use', id: 'toolu_3', name: 'Read', input: { file_path: '/w/a.ts' } },
+          { type: 'tool_use', id: 'toolu_4', name: 'mcp__ttyl__set_status', input: { state: 'working' } },
+        ],
+      },
+    })
+    t.feed({
+      type: 'user',
+      parent_tool_use_id: null,
+      message: {
+        content: [
+          { type: 'tool_result', tool_use_id: 'toolu_1', is_error: true, content: 'Exit code 101\nrunning 3 tests\ntest parse ... FAILED' },
+          { type: 'tool_result', tool_use_id: 'toolu_2', content: [{ type: 'text', text: ' M src/a.ts\n' }] },
+          { type: 'tool_result', tool_use_id: 'toolu_3', content: '1\tconst a = 1' },
+          { type: 'tool_result', tool_use_id: 'toolu_4', content: 'ok' },
+        ],
+      },
+    })
+    expect(steps(out)).toEqual([
+      { id: 'toolu_1', status: 'running', input: 'cargo test -p ttyld' },
+      { id: 'toolu_2', status: 'running', input: 'git status --short' },
+      { id: 'toolu_3', status: 'running', input: undefined },
+    ])
+    expect(updates(out)).toEqual([
+      { id: 'toolu_1', status: 'failed', exit_code: 101, ended_at: 7, output: 'running 3 tests\ntest parse ... FAILED' },
+      { id: 'toolu_2', status: 'done', ended_at: 7, output: ' M src/a.ts' },
+      { id: 'toolu_3', status: 'done', ended_at: 7 },
+    ])
+    expect(errors(out)).toEqual(['Exit code 101\nrunning 3 tests\ntest parse ... FAILED'])
+  })
+
+  test('Codex: a command execution carries its command, and item/completed ends it with its exit code and aggregated output', async () => {
+    const hub = new FakeHub()
+    const command = (status: string, done: object = {}) => ({
+      type: 'commandExecution',
+      id: 'call_1',
+      command: "/bin/zsh -lc 'bun test'",
+      cwd: '/w',
+      processId: null,
+      status,
+      commandActions: [],
+      aggregatedOutput: null,
+      exitCode: null,
+      durationMs: null,
+      ...done,
+    })
+    const edit = (status: string) => ({ type: 'fileChange', id: 'fc_1', changes: [{ path: '/w/a.ts', kind: { type: 'update', move_path: null }, diff: '' }], status })
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { userAgent: 'codex' } })
+      if (m.method === 'thread/start') return out.send({ id: m.id, result: { thread: { id: 'th1' } } })
+      if (m.method === 'turn/start') {
+        out.send({ id: m.id, result: { turn: { id: 't1', items: [], status: 'inProgress', error: null } } })
+        const n = (method: string, item: object) => out.send({ method, params: { threadId: 'th1', turnId: 't1', item } })
+        n('item/started', command('inProgress'))
+        n('item/completed', command('failed', { aggregatedOutput: 'bun test v1.3.4\n2 pass\n1 fail\n', exitCode: 1, durationMs: 812 }))
+        n('item/started', edit('inProgress'))
+        n('item/completed', edit('completed'))
+        n('item/completed', { type: 'agentMessage', id: 'a1', text: 'One test fails.' })
+        out.send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id: 't1', items: [], status: 'completed', error: null } } })
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: '/w', writableRoots: [], instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('test it', meta('1'))
+    await w.idle()
+    expect(steps(hub.requests)).toEqual([
+      { id: 'call_1', status: 'running', input: "/bin/zsh -lc 'bun test'" },
+      { id: 'fc_1', status: 'running', input: undefined },
+    ])
+    expect(updates(hub.requests)).toEqual([
+      { id: 'call_1', status: 'failed', exit_code: 1, ended_at: expect.any(Number), output: 'bun test v1.3.4\n2 pass\n1 fail' },
+      { id: 'fc_1', status: 'done', ended_at: expect.any(Number) },
+    ])
+    expect(errors(hub.requests)).toEqual(["Bash /bin/zsh -lc 'bun test' failed"])
+  })
+
+  // What each ACP agent sends for a shell call (and Gemini for a read), from
+  // its own code: Cursor 2026.11.22 puts the command in rawInput and stdout,
+  // stderr and the exit code in rawOutput, and calls a non-zero exit
+  // `completed`; Gemini CLI 0.71 sends no raw input or output, its title is
+  // the command and its content the output; OpenCode 1.1 sends the command
+  // only once the call runs, and its output as content.
+  const ACP: { agent: string; updates: object[]; steps: ReturnType<typeof steps>; ends: StepUpdate[] }[] = [
+    {
+      agent: 'cursor',
+      updates: [
+        { sessionUpdate: 'tool_call', toolCallId: 'call-7fd2-4\nfc_c53a_0', title: '`ls nope`', kind: 'execute', status: 'pending', rawInput: { command: 'ls nope' } },
+        { sessionUpdate: 'tool_call_update', toolCallId: 'call-7fd2-4\nfc_c53a_0', status: 'in_progress' },
+        { sessionUpdate: 'tool_call_update', toolCallId: 'call-7fd2-4\nfc_c53a_0', status: 'completed', rawOutput: { exitCode: 1, stdout: '', stderr: 'ls: nope: No such file or directory\n' } },
+      ],
+      steps: [{ id: 'call-7fd2-4\nfc_c53a_0', status: 'running', input: 'ls nope' }],
+      ends: [{ id: 'call-7fd2-4\nfc_c53a_0', status: 'failed', exit_code: 1, ended_at: expect.any(Number), output: 'ls: nope: No such file or directory' }],
+    },
+    {
+      agent: 'gemini',
+      updates: [
+        { sessionUpdate: 'tool_call', toolCallId: 'run_shell_command-1796550280135-1', status: 'in_progress', title: 'bun test', content: [], locations: [], kind: 'execute' },
+        {
+          sessionUpdate: 'tool_call_update',
+          toolCallId: 'run_shell_command-1796550280135-1',
+          status: 'completed',
+          title: 'bun test',
+          content: [{ type: 'content', content: { type: 'text', text: '3 pass\n0 fail' } }],
+          locations: [],
+          kind: 'execute',
+        },
+        { sessionUpdate: 'tool_call', toolCallId: 'read_file-1796550280140-2', status: 'in_progress', title: 'a.ts', content: [], locations: [{ path: '/w/a.ts' }], kind: 'read' },
+        {
+          sessionUpdate: 'tool_call_update',
+          toolCallId: 'read_file-1796550280140-2',
+          status: 'completed',
+          title: 'a.ts',
+          content: [{ type: 'content', content: { type: 'text', text: 'const a = 1' } }],
+          locations: [{ path: '/w/a.ts' }],
+          kind: 'read',
+        },
+      ],
+      steps: [
+        { id: 'run_shell_command-1796550280135-1', status: 'running', input: 'bun test' },
+        { id: 'read_file-1796550280140-2', status: 'running', input: undefined },
+      ],
+      ends: [
+        { id: 'run_shell_command-1796550280135-1', status: 'done', ended_at: expect.any(Number), output: '3 pass\n0 fail' },
+        { id: 'read_file-1796550280140-2', status: 'done', ended_at: expect.any(Number) },
+      ],
+    },
+    {
+      agent: 'opencode',
+      updates: [
+        { sessionUpdate: 'tool_call', toolCallId: 'call_1', title: 'bash', kind: 'execute', status: 'pending', locations: [], rawInput: {} },
+        { sessionUpdate: 'tool_call_update', toolCallId: 'call_1', status: 'in_progress', kind: 'execute', title: 'bash', locations: [], rawInput: { command: 'echo hi', description: 'Say hi' } },
+        {
+          sessionUpdate: 'tool_call_update',
+          toolCallId: 'call_1',
+          status: 'completed',
+          kind: 'execute',
+          content: [{ type: 'content', content: { type: 'text', text: 'hi\n' } }],
+          title: 'Say hi',
+          rawInput: { command: 'echo hi', description: 'Say hi' },
+          rawOutput: { output: 'hi\n', metadata: { output: 'hi\n', exit: 0, description: 'Say hi' } },
+        },
+      ],
+      // Its command comes after the step went out: the step has none.
+      steps: [{ id: 'call_1', status: 'running', input: undefined }],
+      ends: [{ id: 'call_1', status: 'done', exit_code: 0, ended_at: expect.any(Number), output: 'hi' }],
+    },
+  ]
+
+  for (const c of ACP) {
+    test(`ACP, ${c.agent}: a shell call carries its command, and its end what it printed`, async () => {
+      const hub = new FakeHub()
+      const a = fakeAgent((m, out) => {
+        if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+        if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: 's1' } })
+        if (m.method === 'session/prompt') {
+          for (const update of [...c.updates, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done.' } }]) {
+            out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update } })
+          }
+          out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+        }
+      })
+      const w = createTurnWorker({
+        hub,
+        backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById(c.agent)!, ask, live, cwd: '/w', instructions: '', home: home(), version: '0' }),
+      })
+      w.deliver('run it', meta('1'))
+      await w.idle()
+      expect(steps(hub.requests)).toEqual(c.steps)
+      expect(updates(hub.requests)).toEqual(c.ends)
+    })
+  }
 })
 
 describe('acp', () => {

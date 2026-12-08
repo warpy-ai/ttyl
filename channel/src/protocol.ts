@@ -341,6 +341,10 @@ export interface SubagentEntry {
   ended_at?: number
   /** What a tool step does, when its agent says so. Without it the app reads the kind off `text`. */
   tool_kind?: ToolKind
+  /** A command step's whole command line. */
+  input?: string
+  /** What a command step printed, stdout and stderr as its agent gives them, once the call ended. */
+  output?: string
 }
 
 /** What a tool step does, in ttyl's words. */
@@ -355,6 +359,8 @@ export interface StepUpdate {
   status?: StepStatus
   exit_code?: number
   ended_at?: number
+  /** What a command step printed, sent when its call ends. */
+  output?: string
 }
 
 /** One item of the plan an agent keeps for its turn: a Claude todo, a Codex plan step, an ACP plan entry. */

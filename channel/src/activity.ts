@@ -17,7 +17,7 @@
 // src/acp.ts). Only the mate's own thread: subagents have their
 // transcripts already (src/subagents.ts).
 
-import type { ActivityDraft, PlanItem, PlanState, Request, SubagentEntry } from './protocol.ts'
+import type { ActivityDraft, PlanItem, PlanState, Request, StepUpdate, SubagentEntry } from './protocol.ts'
 import type { SearchRequest } from './search.ts'
 import { AGENT_TOOLS, toolLine } from './subagents.ts'
 import { BUSY_EVERY_MS, workSampler } from './busy.ts'
@@ -29,6 +29,9 @@ type LiveRequest = ActivityRequest | BusyRequest
 
 /** Characters kept per entry. The draft goes whole: the app only ever appends to it. */
 const MAX_TEXT = 4000
+/** Characters of a command line sent, from its start, and of its output, from its end: what ttyld keeps. */
+const MAX_INPUT = 2000
+const MAX_OUTPUT = 4000
 export const THROTTLE_MS = 120
 
 /** ttyl's own tools: the reply lands as a message, the rest are bookkeeping. */
@@ -38,6 +41,10 @@ const REPLY_TOOLS = /^mcp__ttyl__reply$/
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
+/** The first `n` UTF-16 units, `…` after them when cut; a cut never splits a surrogate pair, which ttyld can't parse. */
+const head = (s: string, n: number) => (s.length > n ? `${s.slice(0, /[\uD800-\uDBFF]/.test(s[n - 1]) ? n - 1 : n)}…` : s)
+/** The last `n` UTF-16 units, `…` before them when cut, never splitting a surrogate pair. */
+const tail = (s: string, n: number) => (s.length > n ? `…${s.slice(/[\uDC00-\uDFFF]/.test(s[s.length - n]) ? 1 - n : -n)}` : s)
 
 function blocks(message: Record<string, unknown>): Record<string, unknown>[] {
   const content = isRecord(message.message) ? message.message.content : undefined
@@ -159,8 +166,19 @@ export function activitySender(hub: { request(r: LiveRequest): Promise<unknown> 
  */
 export type LazyDraft = () => ActivityDraft | null
 
-/** A finished step as a worker hands it over; `liveTurn` stamps its time. */
-export type LiveStep = Pick<SubagentEntry, 'kind' | 'text' | 'tool_kind'>
+/**
+ * A step as a worker hands it over; `liveTurn` stamps its time. A tool
+ * step carries its call's `id` (it goes out running) and, for a command,
+ * the whole command line as `input`.
+ */
+export type LiveStep = Pick<SubagentEntry, 'kind' | 'text' | 'tool_kind' | 'id' | 'input'>
+
+/** How a tool call ended, as its agent says: `output` only for a command. */
+export interface ToolEnd {
+  failed: boolean
+  exit_code?: number
+  output?: string
+}
 
 /** What an agent's worker reports while a turn runs. */
 export interface LiveSink {
@@ -172,8 +190,8 @@ export interface LiveSink {
   plan?(items: PlanItem[]): void
   /** A tool call started (`line` says what it runs), for ttyld's watchdog. */
   toolStart?(id: string, line: string): void
-  /** That tool call ended. */
-  toolEnd?(id: string): void
+  /** That tool call ended; `end` closes its step, when the turn sent one with that id. */
+  toolEnd?(id: string, end?: ToolEnd): void
   /** A web search started or ended (src/search.ts). */
   search?(frame: SearchRequest): void
 }
@@ -218,10 +236,12 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
   /** The plan the app last saw, as JSON ('' for none yet). */
   let sentPlan = ''
   let timer: ReturnType<typeof setTimeout> | null = null
+  /** The turn's tool steps still running, by call id. */
+  const running = new Set<string>()
 
   const draftKey = (d: ActivityDraft | null) => (d && d.text.trim() ? `${d.kind}:${d.text}` : '')
 
-  function flush(entries: SubagentEntry[] = []) {
+  function flush(entries: SubagentEntry[] = [], updates: StepUpdate[] = []) {
     if (timer) clearTimeout(timer)
     timer = null
     if (!turn) return
@@ -229,12 +249,33 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
     // A lazy draft with nothing yet leaves the one shown.
     const key = typeof draft === 'function' && !d ? sentDraft : draftKey(d)
     const changed = key !== sentDraft
-    if (!entries.length && !changed) return
+    if (!entries.length && !updates.length && !changed) return
     const frame: ActivityRequest = { type: 'activity', turn }
     if (entries.length) frame.entries = entries
+    if (updates.length) frame.updates = updates
     if (changed) frame.draft = key ? { kind: d!.kind, text: d!.text } : null
     sentDraft = key
     send(frame)
+  }
+
+  /** Steps as ttyld takes them, stamped `at`; a tool step with an id goes out running. */
+  function entries(steps: LiveStep[], at: number): SubagentEntry[] {
+    const out: SubagentEntry[] = []
+    for (const e of steps) {
+      const text = clip(e.text.trim(), MAX_TEXT)
+      if (!text) continue
+      const input = e.input?.trim()
+      out.push({
+        kind: e.kind,
+        text,
+        at,
+        ...(e.id ? { id: e.id, status: 'running' as const } : {}),
+        ...(e.tool_kind ? { tool_kind: e.tool_kind } : {}),
+        ...(input ? { input: head(input, MAX_INPUT) } : {}),
+      })
+      if (e.id) running.add(e.id)
+    }
+    return out
   }
 
   return {
@@ -247,6 +288,7 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
       draft = null
       sentDraft = ''
       sentPlan = ''
+      running.clear()
       send({ type: 'activity', turn: id })
     },
     end() {
@@ -256,16 +298,14 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
       toolsDone()
       send({ type: 'activity', turn, done: true })
       turn = null
+      running.clear()
       draft = null
       sentDraft = ''
     },
     /** Steps land at once, with the draft as it stands. */
-    step(...entries: LiveStep[]) {
+    step(...steps: LiveStep[]) {
       if (!turn) return
-      const at = now()
-      const kept = entries
-        .map((e) => ({ kind: e.kind, text: clip(e.text.trim(), MAX_TEXT), at, ...(e.tool_kind && { tool_kind: e.tool_kind }) }))
-        .filter((e) => e.text)
+      const kept = entries(steps, now())
       if (kept.length) flush(kept)
     },
     /** The plan goes out whole, at once, when it changed. */
@@ -296,16 +336,33 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
       }
       tools.set(id, { line: clip(line.trim() || 'a tool', 200), since: now() })
     },
-    toolEnd(id: string) {
+    /**
+     * With `end`, the call's step goes out done or failed (a command that
+     * exited non-zero failed, whatever its agent calls it), once.
+     */
+    toolEnd(id: string, end?: ToolEnd) {
+      if (end && turn && running.delete(id)) {
+        const output = end.output?.trimEnd()
+        const exited = end.exit_code !== undefined
+        // ttyld reads it as an i32: one out of range would cost the whole frame.
+        const code = exited && (end.exit_code! | 0) === end.exit_code ? end.exit_code : undefined
+        const update: StepUpdate = {
+          id,
+          status: end.failed || (exited && end.exit_code !== 0) ? 'failed' : 'done',
+          ...(code !== undefined ? { exit_code: code } : {}),
+          ended_at: now(),
+          ...(output ? { output: tail(output, MAX_OUTPUT) } : {}),
+        }
+        flush([], [update])
+      }
       if (!tools.delete(id) || tools.size) return
       toolsDone()
     },
     /** Steps and a cleared draft in one frame, as a whole message lands; with `keep`, the draft as it stands instead. */
-    land(entries: { kind: SubagentEntry['kind']; text: string }[], keep = false) {
+    land(steps: LiveStep[], keep = false) {
       if (!turn) return
       if (!keep) draft = null
-      const at = now()
-      flush(entries.map((e) => ({ kind: e.kind, text: clip(e.text.trim(), MAX_TEXT), at })).filter((e) => e.text))
+      flush(entries(steps, now()))
     },
     /**
      * Whether the draft shows `text`, the reply about to be stored in its
@@ -389,6 +446,22 @@ function readDraft(b: StreamBlock): LazyDraft {
   }
 }
 
+/** A tool result's text: a string, or its text blocks joined by `sep`. */
+function resultText(c: unknown, sep: string): string {
+  if (typeof c === 'string') return c
+  return Array.isArray(c) ? c.map((x) => (isRecord(x) && typeof x.text === 'string' ? x.text : '')).join(sep) : ''
+}
+
+/**
+ * How a Claude Code call ended. A Bash command that exits non-zero is an
+ * error whose text starts `Exit code N`: that line is its exit code, the
+ * rest what it printed.
+ */
+function claudeEnd(failed: boolean, printed: string | undefined): ToolEnd {
+  const exit = failed && printed !== undefined ? /^Exit code (-?\d+)(?:\n|$)/.exec(printed) : null
+  return exit ? { failed, exit_code: Number(exit[1]), output: printed?.slice(exit[0].length) } : { failed, output: printed }
+}
+
 /**
  * Follows the mate's Claude Code stream for one turn at a time. `begin`
  * starts a turn, `feed` takes every SDK message, `end` closes the turn.
@@ -403,6 +476,8 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
   let lazy: LazyDraft | null = null
   /** Calls to ttyl's own tools, whose refusals the mate handles itself. */
   const quietIds = new Set<string>()
+  /** Bash calls, whose results are what their command printed. */
+  const commands = new Set<string>()
   /** The reply tool's call whose words the draft still shows, until it has run. */
   let replying: string | null = null
   /** The text a landed message ended on, still the draft: the answer, unless more follows. */
@@ -419,12 +494,14 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
       replying = null
       last = null
       quietIds.clear()
+      commands.clear()
       live.begin(id)
     },
 
     end() {
       block = null
       replying = null
+      commands.clear()
       settleLast()
       live.end()
     },
@@ -475,7 +552,7 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
         // so it is no step, and its words stay up until then: the box
         // never goes blank before the reply takes their place.
         settleLast()
-        const entries: { kind: SubagentEntry['kind']; text: string }[] = []
+        const entries: LiveStep[] = []
         for (const b of blocks(message)) {
           if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
             entries.push({ kind: 'text', text: b.text })
@@ -490,8 +567,11 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
           } else if (b.type === 'tool_use' && typeof b.name === 'string') {
             // A subagent shows as its own chip; here it is one line.
             const line = toolLine(b.name, b.input)
-            if (typeof b.id === 'string') pending.push([b.id, line])
-            entries.push({ kind: 'tool', text: AGENT_TOOLS.has(b.name) ? line.replace(/^(Agent|Task)\b/, 'Subagent') : line })
+            const id = typeof b.id === 'string' ? b.id : undefined
+            const command = b.name === 'Bash' && isRecord(b.input) && typeof b.input.command === 'string' ? b.input.command : undefined
+            if (id) pending.push([id, line])
+            if (id && command) commands.add(id)
+            entries.push({ kind: 'tool', text: AGENT_TOOLS.has(b.name) ? line.replace(/^(Agent|Task)\b/, 'Subagent') : line, id, input: command })
           }
         }
         // The text it ends on may be the answer, sent as the reply when the
@@ -505,23 +585,18 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
       }
 
       if (message.type === 'user') {
-        const entries: { kind: SubagentEntry['kind']; text: string }[] = []
+        const entries: LiveStep[] = []
         for (const b of blocks(message)) {
-          if (b.type === 'tool_result' && typeof b.tool_use_id === 'string') live.toolEnd(b.tool_use_id)
-          if (b.type === 'tool_result' && replying !== null && b.tool_use_id === replying) {
+          if (b.type !== 'tool_result') continue
+          const id = typeof b.tool_use_id === 'string' ? b.tool_use_id : undefined
+          const failed = b.is_error === true
+          if (id) live.toolEnd(id, claudeEnd(failed, commands.has(id) ? resultText(b.content, '\n') : undefined))
+          if (id && replying !== null && id === replying) {
             replying = null
             live.draft(null)
           }
-          if (b.type !== 'tool_result' || b.is_error !== true) continue
-          if (typeof b.tool_use_id === 'string' && quietIds.has(b.tool_use_id)) continue
-          const c = b.content
-          const text =
-            typeof c === 'string'
-              ? c
-              : Array.isArray(c)
-                ? c.map((x) => (isRecord(x) && typeof x.text === 'string' ? x.text : '')).join(' ')
-                : ''
-          entries.push({ kind: 'error', text: clip(text.trim() || 'Tool failed', 300) })
+          if (!failed || (id && quietIds.has(id))) continue
+          entries.push({ kind: 'error', text: clip(resultText(b.content, ' ').trim() || 'Tool failed', 300) })
         }
         if (entries.length) live.step(...entries)
       }

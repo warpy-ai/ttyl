@@ -81,9 +81,20 @@ const PHRASE: Record<Kind, (n: number, live: boolean) => string> = {
 export function summary(steps: SubagentEntry[], live = false): string {
   const counts = new Map<Kind, number>()
   let failed = 0
+  // A failed step and the error line that reports it are one failure, even
+  // when other calls ran between them: each failed step covers one error.
+  let unreported = 0
   for (const e of steps) {
-    if (e.kind === 'error') failed++
-    else if (e.kind === 'tool') counts.set(kindOf(e), (counts.get(kindOf(e)) ?? 0) + 1)
+    if (e.kind === 'error') {
+      if (unreported) unreported--
+      else failed++
+    } else if (e.kind === 'tool') {
+      counts.set(kindOf(e), (counts.get(kindOf(e)) ?? 0) + 1)
+      if (broke(e)) {
+        failed++
+        unreported++
+      }
+    }
   }
   // Map keeps first-seen order, and the sort is stable, so ties go to the earlier kind.
   const kinds = [...counts].sort((a, b) => b[1] - a[1])
@@ -95,6 +106,9 @@ export function summary(steps: SubagentEntry[], live = false): string {
   if (failed) line += `, ${tn(failed, '1 failed', '{n} failed')}`
   return line
 }
+
+/** A tool step that ended badly: its status says so, or a nonzero exit code. */
+const broke = (e: SubagentEntry) => e.kind === 'tool' && (e.status === 'failed' || !!e.exit_code)
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
 

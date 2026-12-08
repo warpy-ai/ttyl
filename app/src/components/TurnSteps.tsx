@@ -20,6 +20,7 @@ import type { Refs } from '../lib/refs.ts'
 import type { BusyView, SubagentEntry, TurnView } from '../lib/types.ts'
 import { segments, summary, title } from '../lib/steps.ts'
 import { t } from '../lib/i18n/index.ts'
+import { StepRow } from './StepRow.tsx'
 
 /**
  * Where a finished turn's time went, from ttyld's marks: "waited 2s · first
@@ -73,11 +74,7 @@ function ThinkingStep({ text, live }: { text: string; live?: boolean }) {
 
 function Row({ e }: { e: SubagentEntry }) {
   if (e.kind === 'thinking') return <ThinkingStep text={e.text} />
-  return (
-    <div className={`turn-row${e.kind === 'error' ? ' error' : ''}`} title={e.text}>
-      {title(e)}
-    </div>
-  )
+  return <StepRow e={e} />
 }
 
 /** A run of steps, folded to its summary. `current` while the turn is still in it; `timer` follows its latest step while that is the turn's newest. */

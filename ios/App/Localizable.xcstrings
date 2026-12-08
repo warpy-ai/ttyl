@@ -31,12 +31,12 @@
         }
       }
     },
-    "1 earlier step": {
+    "1 failed": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 passo anterior"
+            "value": "1 falhou"
           }
         }
       }
@@ -117,6 +117,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 travado"
+          }
+        }
+      }
+    },
+    "1 step": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 passo"
           }
         }
       }
@@ -571,6 +581,16 @@
         }
       }
     },
+    "Command": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comando"
+          }
+        }
+      }
+    },
     "Comment": {
       "localizations": {
         "pt-BR": {
@@ -667,6 +687,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Copiar código"
+          }
+        }
+      }
+    },
+    "Copy the command": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar o comando"
+          }
+        }
+      }
+    },
+    "Copy the output": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar a saída"
           }
         }
       }
@@ -891,12 +931,52 @@
         }
       }
     },
+    "Edited 1 file": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editou 1 arquivo"
+          }
+        }
+      }
+    },
+    "Edited {n} files": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editou {n} arquivos"
+          }
+        }
+      }
+    },
+    "Editing 1 file": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editando 1 arquivo"
+          }
+        }
+      }
+    },
     "Editing v{n}": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Editando a v{n}"
+          }
+        }
+      }
+    },
+    "Editing {n} files": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editando {n} arquivos"
           }
         }
       }
@@ -921,6 +1001,16 @@
         }
       }
     },
+    "Exited with code {n}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saiu com código {n}"
+          }
+        }
+      }
+    },
     "Explain first": {
       "localizations": {
         "pt-BR": {
@@ -941,12 +1031,62 @@
         }
       }
     },
+    "Failed": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falhou"
+          }
+        }
+      }
+    },
     "Fetch the comments on a pull request": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Buscar os comentários de um pull request"
+          }
+        }
+      }
+    },
+    "Fetched 1 page": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abriu 1 página"
+          }
+        }
+      }
+    },
+    "Fetched {n} pages": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abriu {n} páginas"
+          }
+        }
+      }
+    },
+    "Fetching 1 page": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrindo 1 página"
+          }
+        }
+      }
+    },
+    "Fetching {n} pages": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrindo {n} páginas"
           }
         }
       }
@@ -967,6 +1107,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Arquivos"
+          }
+        }
+      }
+    },
+    "Folds the step": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recolhe o passo"
           }
         }
       }
@@ -1621,6 +1771,16 @@
         }
       }
     },
+    "Output": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saída"
+          }
+        }
+      }
+    },
     "Pair": {
       "localizations": {
         "pt-BR": {
@@ -1811,12 +1971,92 @@
         }
       }
     },
+    "Ran 1 agent": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rodou 1 agente"
+          }
+        }
+      }
+    },
+    "Ran 1 command": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rodou 1 comando"
+          }
+        }
+      }
+    },
+    "Ran {n} agents": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rodou {n} agentes"
+          }
+        }
+      }
+    },
+    "Ran {n} commands": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rodou {n} comandos"
+          }
+        }
+      }
+    },
+    "Read 1 file": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leu 1 arquivo"
+          }
+        }
+      }
+    },
+    "Read {n} files": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leu {n} arquivos"
+          }
+        }
+      }
+    },
+    "Reading 1 file": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lendo 1 arquivo"
+          }
+        }
+      }
+    },
     "Reading the text in the images…": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Lendo o texto das imagens…"
+          }
+        }
+      }
+    },
+    "Reading {n} files": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lendo {n} arquivos"
           }
         }
       }
@@ -2051,6 +2291,76 @@
         }
       }
     },
+    "Running 1 agent": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rodando 1 agente"
+          }
+        }
+      }
+    },
+    "Running 1 command": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rodando 1 comando"
+          }
+        }
+      }
+    },
+    "Running 1 search": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazendo 1 busca"
+          }
+        }
+      }
+    },
+    "Running {n} agents": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rodando {n} agentes"
+          }
+        }
+      }
+    },
+    "Running {n} commands": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rodando {n} comandos"
+          }
+        }
+      }
+    },
+    "Running {n} searches": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazendo {n} buscas"
+          }
+        }
+      }
+    },
+    "Running…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rodando…"
+          }
+        }
+      }
+    },
     "Runs": {
       "localizations": {
         "pt-BR": {
@@ -2107,6 +2417,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Escanear o QR code"
+          }
+        }
+      }
+    },
+    "Searched once": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscou uma vez"
+          }
+        }
+      }
+    },
+    "Searched {n} times": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscou {n} vezes"
           }
         }
       }
@@ -2337,6 +2667,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostrar o uso do seu plano"
+          }
+        }
+      }
+    },
+    "Shows each step": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra cada passo"
+          }
+        }
+      }
+    },
+    "Shows the whole step": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra o passo inteiro"
           }
         }
       }
@@ -2721,6 +3071,16 @@
         }
       }
     },
+    "Thinking": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pensando"
+          }
+        }
+      }
+    },
     "This mate closed.": {
       "localizations": {
         "pt-BR": {
@@ -2757,6 +3117,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Este celular foi removido no Mac. Pareie de novo."
+          }
+        }
+      }
+    },
+    "Thought": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pensou"
           }
         }
       }
@@ -3247,6 +3617,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "permite ações seguras, pergunta sobre o resto"
+          }
+        }
+      }
+    },
+    "and 1 more": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e mais 1"
+          }
+        }
+      }
+    },
+    "and {n} more": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e mais {n}"
           }
         }
       }
@@ -4171,12 +4561,12 @@
         }
       }
     },
-    "{n} earlier steps": {
+    "{n} failed": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "{n} passos anteriores"
+            "value": "{n} falharam"
           }
         }
       }
@@ -4267,6 +4657,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "{n} travados"
+          }
+        }
+      }
+    },
+    "{n} steps": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} passos"
           }
         }
       }

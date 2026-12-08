@@ -1190,6 +1190,10 @@ export interface SubagentEntry {
   ended_at?: number
   /** What a tool step does, when its agent says so (an ACP tool call's kind). `unknown` is one this build doesn't know. */
   tool_kind?: ToolKind | 'unknown'
+  /** A command step's whole command line (its first 2000 characters, `…` after them when cut). */
+  input?: string
+  /** What a command step printed, stdout and stderr together (its last 4000 characters, `…` before them when cut), once the call ended. */
+  output?: string
 }
 
 /** What a tool step does, in ttyl's words. */
@@ -1204,6 +1208,8 @@ export interface StepUpdate {
   status?: StepStatus
   exit_code?: number
   ended_at?: number
+  /** What a command step printed, sent when its call ends. */
+  output?: string
 }
 
 /** The text or thinking a mate is writing right now. */

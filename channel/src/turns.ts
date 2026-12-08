@@ -137,7 +137,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
     draft: (d) => live.draft(d),
     plan: (items) => live.plan(items),
     toolStart: (id, line) => live.toolStart(id, line),
-    toolEnd: (id) => live.toolEnd(id),
+    toolEnd: (id, end) => live.toolEnd(id, end),
     // Not gated: ttyld never takes a search note as an answer to an approval.
     search: (f) => void o.hub.request(f).catch((e) => log(`search note failed: ${e}`)),
   }
