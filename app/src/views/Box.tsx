@@ -2,7 +2,7 @@
 // window (docs/DESIGN.md, "Chat box" and "Ask moments").
 
 import { glyph } from '../lib/attach.ts'
-import { Thumb } from '../components/Thumb.tsx'
+import { ImageGrid } from '../components/ImageGrid.tsx'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Bridge } from '../lib/bridge.ts'
@@ -374,18 +374,17 @@ export const Message = memo(function Message({
             {m.withdrawn ? <s>{m.text}</s> : m.text}
             {!!m.attachments?.length && (
               <div className="attachments">
-                {m.attachments.map((a) =>
-                  // Images as a small preview; the rest by name. The full path shows on hover.
-                  a.kind === 'image' ? (
-                    <span key={a.path} className="image" title={a.path}>
-                      <Thumb bridge={bridge} a={a} />
-                    </span>
-                  ) : (
+                {/* Images as a grid that opens up close; the rest by name. The full path shows on hover. */}
+                {m.attachments.some((a) => a.kind === 'image') && (
+                  <ImageGrid bridge={bridge} images={m.attachments.filter((a) => a.kind === 'image')} />
+                )}
+                {m.attachments
+                  .filter((a) => a.kind !== 'image')
+                  .map((a) => (
                     <span key={a.path} title={a.path}>
                       {glyph(a.kind)} {a.name}
                     </span>
-                  ),
-                )}
+                  ))}
               </div>
             )}
           </>

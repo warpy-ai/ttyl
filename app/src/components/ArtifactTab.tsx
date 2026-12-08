@@ -35,6 +35,7 @@ import { diffRows, type DiffRow } from '../lib/pulls.ts'
 import { prismLanguage } from '../lib/markdown.ts'
 import { ago } from '../lib/store.ts'
 import { CodeBlock, GLASS } from './Reply.tsx'
+import { ImageViewer, type ViewerAction } from './ImageViewer.tsx'
 import { t } from '../lib/i18n/index.ts'
 
 const GLYPHS = { doc: FileText, code: FileCode, table: Table, image: ImageIcon, page: AppWindow, diagram: Network }
@@ -130,6 +131,8 @@ export function ArtifactTab({
   const [picked, setPicked] = useState<ArtifactPane>('preview')
   const [done, setDone] = useState<string | null>(null)
   const [actError, setActError] = useState<string | null>(null)
+  /** The image, up close over the whole window. */
+  const [closeup, setCloseup] = useState<string | null>(null)
 
   if (!a) {
     return (
@@ -157,6 +160,11 @@ export function ArtifactTab({
       setActError(String((e as Error).message ?? e))
     }
   }
+  const closeupActions: ViewerAction[] = [
+    { label: t('Save as…'), run: () => bridge.artifactFile(id, tab.version, a.name, 'save') },
+    { label: t('Open in app'), title: t('Open in the default app'), run: () => bridge.artifactFile(id, tab.version, a.name, 'open') },
+    { label: t('Show in Finder'), run: () => bridge.artifactFile(id, tab.version, a.name, 'reveal') },
+  ]
   const restore = async () => {
     setActError(null)
     try {
@@ -281,9 +289,16 @@ export function ArtifactTab({
         ) : a.kind === 'doc' && pane === 'preview' ? (
           <DocView bridge={bridge} id={id} version={tab.version} text={loadedText} comments={comments} onEdit={canEdit ? startEdit : undefined} />
         ) : (
-          <Version a={a} bytes={loaded.bytes} source={toggles && pane === 'source'} />
+          <Version a={a} bytes={loaded.bytes} source={toggles && pane === 'source'} onExpand={setCloseup} />
         )}
       </div>
+      {closeup && (
+        <ImageViewer
+          images={[{ name: a.name, title: a.title, url: closeup }]}
+          actions={closeupActions}
+          onClose={() => setCloseup(null)}
+        />
+      )}
     </>
   )
 }
@@ -441,12 +456,19 @@ function Changes({ bridge, id, from, to }: { bridge: Bridge; id: string; from: n
 }
 
 /** One version's content, rendered or as its source. */
-function Version({ a, bytes, source }: { a: ArtifactView; bytes: Uint8Array; source: boolean }) {
+function Version({ a, bytes, source, onExpand }: { a: ArtifactView; bytes: Uint8Array; source: boolean; onExpand?: (url: string) => void }) {
   const image = a.kind === 'image' && !source
   const url = useMemo(() => (image ? dataUrl(bytes, imageType(a.name)) : null), [image, bytes, a.name])
   const text = useMemo(() => (image ? '' : new TextDecoder().decode(bytes)), [image, bytes])
 
-  if (url) return <img className="art-image" src={url} alt={a.title} />
+  if (url)
+    return onExpand ? (
+      <button type="button" className="art-image-open" title={t('Open up close')} onClick={() => onExpand(url)}>
+        <img className="art-image" src={url} alt={a.title} />
+      </button>
+    ) : (
+      <img className="art-image" src={url} alt={a.title} />
+    )
   if (a.kind === 'table' && !source) {
     const [head = [], ...rows] = parseTable(text, extOf(a.name) === 'tsv' ? '\t' : ',')
     return (
