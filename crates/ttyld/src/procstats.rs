@@ -25,11 +25,6 @@ pub fn usage(pid: u32) -> Option<Usage> {
     imp::usage(pid)
 }
 
-/// ttyld's own open files, for the log line when a worker fails to start.
-pub fn own_open_files() -> Option<u32> {
-    usage(std::process::id()).map(|u| u.open_files)
-}
-
 /// One row of the process table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Proc {
@@ -91,17 +86,40 @@ mod imp {
             if rc != 0 {
                 return None;
             }
-            // With no buffer, the call says how many bytes the list takes.
-            let bytes = libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0);
-            let open_files = if bytes > 0 {
-                bytes as usize / std::mem::size_of::<libc::proc_fdinfo>()
-            } else {
-                0
-            };
+            let open_files = open_files(pid);
             Some(Usage {
                 footprint: info.ri_phys_footprint,
                 open_files: open_files as u32,
             })
+        }
+    }
+
+    /// With no buffer the call only estimates the list's size (it can be far
+    /// above the real count), so ask for the size, fill a buffer, and count
+    /// the bytes the second call really wrote.
+    fn open_files(pid: libc::c_int) -> usize {
+        let size = std::mem::size_of::<libc::proc_fdinfo>();
+        // SAFETY: the buffer is ours and its length is passed.
+        unsafe {
+            let est = libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0);
+            if est <= 0 {
+                return 0;
+            }
+            // Room for a few fds opened between the two calls.
+            let cap = est as usize / size + 16;
+            let mut buf: Vec<libc::proc_fdinfo> = Vec::with_capacity(cap);
+            let got = libc::proc_pidinfo(
+                pid,
+                libc::PROC_PIDLISTFDS,
+                0,
+                buf.as_mut_ptr() as *mut libc::c_void,
+                (cap * size) as libc::c_int,
+            );
+            if got <= 0 {
+                0
+            } else {
+                got as usize / size
+            }
         }
     }
 
@@ -225,6 +243,27 @@ mod tests {
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn open_files_counts_the_real_descriptors_not_an_estimate() {
+        // Other tests open and close files in this process meanwhile, so
+        // try a few times; an estimate is off by tens every time.
+        let mut seen = Vec::new();
+        for _ in 0..10 {
+            let before = usage(std::process::id()).unwrap().open_files as i64;
+            let held: Vec<_> = (0..20)
+                .map(|_| std::fs::File::open("/dev/null").unwrap())
+                .collect();
+            let after = usage(std::process::id()).unwrap().open_files as i64;
+            drop(held);
+            if (after - before - 20).abs() <= 2 {
+                return;
+            }
+            seen.push((before, after));
+        }
+        panic!("never saw +20: {seen:?}");
+    }
+
     #[test]
     fn this_process_has_a_footprint_and_open_files() {
         let u = usage(std::process::id()).expect("our own usage");

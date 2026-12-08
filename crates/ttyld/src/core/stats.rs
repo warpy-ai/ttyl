@@ -16,6 +16,9 @@ use crate::procstats::{self, Usage};
 #[derive(Debug, Clone, Default)]
 pub(super) struct Timing {
     began: Option<Instant>,
+    /// When the first message reached the session. A pre-warmed session
+    /// idles before it, so first output counts from here, not from launch.
+    asked: Option<Instant>,
     pub connected_ms: Option<u64>,
     pub ready_ms: Option<u64>,
     pub first_output_ms: Option<u64>,
@@ -40,10 +43,25 @@ impl Timing {
         };
     }
 
+    /// A message arrived: the first one in a session starts the clock that
+    /// first output is measured on.
+    pub fn asked(&mut self) {
+        if self.began.is_some() && self.asked.is_none() {
+            self.asked = Some(Instant::now());
+        }
+    }
+
     /// Records `step` unless it already has been; the milliseconds since
     /// launch when it is the first time.
     pub fn mark(&mut self, step: Step) -> Option<u64> {
-        let ms = self.began?.elapsed().as_millis() as u64;
+        let began = self.began?;
+        // First output answers a message, so it counts from the message
+        // when there was one after launch (not the pre-warm idle time).
+        let from = match (&step, self.asked) {
+            (Step::FirstOutput, Some(a)) => a,
+            _ => began,
+        };
+        let ms = from.elapsed().as_millis() as u64;
         let slot = match step {
             Step::Connected => &mut self.connected_ms,
             Step::Ready => &mut self.ready_ms,
@@ -232,5 +250,15 @@ mod tests {
         assert_eq!(t.starts, 1);
         t.begin();
         assert_eq!((t.connected_ms, t.ready_ms, t.starts), (None, None, 2));
+    }
+
+    #[test]
+    fn first_output_counts_from_the_message_not_from_the_launch() {
+        let mut t = Timing::default();
+        t.begin();
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        t.asked();
+        let ms = t.mark(Step::FirstOutput).unwrap();
+        assert!(ms < 50, "{ms}");
     }
 }

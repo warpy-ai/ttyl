@@ -2062,6 +2062,9 @@ impl Core {
         now: i64,
     ) -> Result<MessageView> {
         let mut msg = insert_message(inner, id, Role::User, kind, text, group, recipients, None)?;
+        if let Some(l) = inner.live.get_mut(id) {
+            l.timing.asked();
+        }
         let elsewhere = match &into {
             IntoSession::Current => None,
             // A session the owner has since given another mate

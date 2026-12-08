@@ -4568,7 +4568,8 @@ async fn stats_list_each_open_mate_with_its_state() {
         .expect("the mate is listed");
     assert_eq!(mine.state, "loaded");
     assert_eq!(mine.number, m.number);
-    // ttyld itself is always measurable here.
+    // ttyld itself is measurable wherever there is a reader.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     assert!(stats.ttyld_footprint_bytes.is_some());
     // The JSON a client reads leaves out what it has no number for.
     let json = serde_json::to_value(&stats).unwrap();
