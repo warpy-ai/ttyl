@@ -187,6 +187,10 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
     ttyld::api::note_build();
+    // Before any worker starts, so each inherits the raised limit.
+    if let Some((before, after)) = ttyld::limits::raise_open_files() {
+        tracing::info!("open-file limit raised from {before} to {after}");
+    }
     let args = Args::parse();
     if let Some(cmd) = &args.cmd {
         let socket = args.socket.clone().unwrap_or_else(|| {
@@ -210,6 +214,7 @@ async fn main() -> anyhow::Result<()> {
     #[cfg(windows)]
     ttyld::job::take_children_along();
     let data_dir = args.data_dir.unwrap_or_else(paths::data_dir);
+    let mut laps = ttyld::startup::Laps::new();
     let socket = args.socket.unwrap_or_else(|| data_dir.join("ttyld.sock"));
     ttyld::terms::set_socket(&socket);
     // Before anything else: a ttyld that isn't the only one must not open
@@ -261,10 +266,10 @@ async fn main() -> anyhow::Result<()> {
 
     // Each startup step logs at debug, so a start that stalls (as the
     // channel's end-to-end test once saw on CI) shows where.
-    tracing::debug!("opening the database");
+    laps.step("opening the database");
     std::fs::create_dir_all(&data_dir)?;
     let conn = db::open(&data_dir.join(DB_FILE))?;
-    tracing::debug!("loading the core");
+    laps.step("loading the core");
     let core = Core::new(
         Config {
             data_dir: data_dir.clone(),
@@ -276,7 +281,7 @@ async fn main() -> anyhow::Result<()> {
         conn,
     )?;
     let exe = std::env::current_exe()?;
-    tracing::debug!("setting up integrations");
+    laps.step("setting up integrations");
     let store: Arc<dyn secrets::SecretStore> = Arc::from(secrets::platform_store(&data_dir));
     core.set_secrets(Arc::clone(&store));
     core.set_integrations(Integrations::new(
@@ -319,13 +324,13 @@ async fn main() -> anyhow::Result<()> {
         integrations.set_github(Arc::clone(&github));
     }
     core.set_github(github);
-    tracing::debug!("starting the journal");
+    laps.step("starting the journal");
     // Number events, decide alerts and keep the Mac awake from the start.
     core.journal();
-    tracing::debug!("asking agents for models");
+    laps.step("asking agents for models");
     // Ask the installed agents for their models before a picker opens.
     core.agents().refresh();
-    tracing::debug!("setting up phone access");
+    laps.step("setting up phone access");
     // Phone access over Tailscale; listens only once the owner turns it on.
     let remote = ttyld::remote::Remote::new(
         &data_dir,
@@ -344,11 +349,13 @@ async fn main() -> anyhow::Result<()> {
     core.set_hosts(Arc::clone(&hosts));
     hosts.start();
     remote.start(ttyld::api::router(Arc::clone(&core)));
-    tracing::debug!("starting the channel hub");
+    laps.step("starting the channel hub");
     let hub_url = hub::serve(Arc::clone(&core), args.hub_port).await?;
     core.set_hub_url(hub_url.clone())?;
     tracing::info!("channel hub at {hub_url}");
     tracing::info!("app API at {}", socket.display());
+    // One line saying where the start went, so it can be watched across releases.
+    tracing::info!("{}", laps.finish());
 
     let stopping = Arc::clone(&core);
     tokio::select! {
