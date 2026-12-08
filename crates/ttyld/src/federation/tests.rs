@@ -1338,6 +1338,7 @@ fn paired_git_repos(root: &Path) -> (PathBuf, PathBuf, PathBuf) {
     git(&mine, &["init", "-b", "main"]);
     git(&mine, &["config", "user.name", "test"]);
     git(&mine, &["config", "user.email", "test@local"]);
+    git(&mine, &["config", "core.autocrlf", "false"]);
     git(&mine, &["remote", "add", "origin", fake_origin]);
     git(
         &mine,
@@ -1353,6 +1354,7 @@ fn paired_git_repos(root: &Path) -> (PathBuf, PathBuf, PathBuf) {
     git(root, &["clone", &bare_url, &theirs.display().to_string()]);
     git(&theirs, &["config", "user.name", "test"]);
     git(&theirs, &["config", "user.email", "test@local"]);
+    git(&theirs, &["config", "core.autocrlf", "false"]);
     git(&theirs, &["remote", "set-url", "origin", fake_origin]);
     git(
         &theirs,
