@@ -364,6 +364,17 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
       if (!tools.delete(id) || tools.size) return
       toolsDone()
     },
+    /**
+     * A step that went out running, as only its tool's name, gets its line
+     * and command once the call's whole input has streamed.
+     */
+    retext(id: string, text: string, input?: string) {
+      if (!turn || !running.has(id)) return
+      const line = clip(text.trim(), MAX_TEXT)
+      const command = input?.trim()
+      if (!line) return
+      flush([], [{ id, text: line, ...(command ? { input: head(command, MAX_INPUT) } : {}) }])
+    },
     /** Steps and a cleared draft in one frame, as a whole message lands; with `keep`, the draft as it stands instead. */
     land(steps: LiveStep[], keep = false) {
       if (!turn) return
@@ -480,6 +491,8 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
   let block: StreamBlock | null = null
   /** The block's draft, read at the flush rather than on every token. */
   let lazy: LazyDraft | null = null
+  /** Tool steps already shown, from their first streamed event, awaiting their line. */
+  const early = new Set<string>()
   /** Calls to ttyl's own tools, whose refusals the mate handles itself. */
   const quietIds = new Set<string>()
   /** Bash calls, whose results are what their command printed. */
@@ -547,7 +560,12 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
             b.name !== 'TodoWrite' &&
             b.name !== 'ToolSearch'
           ) {
-            live.toolStart(b.id, AGENT_TOOLS.has(b.name) ? 'Subagent' : b.name)
+            // The step shows now, as its tool's name; its input is still
+            // streaming, and the landed message gives it its line.
+            const label = AGENT_TOOLS.has(b.name) ? 'Subagent' : b.name
+            live.step({ kind: 'tool', text: label, id: b.id })
+            early.add(b.id)
+            live.toolStart(b.id, label)
           }
         } else if (ev.type === 'content_block_delta' && isRecord(ev.delta) && block) {
           const d = ev.delta
@@ -590,7 +608,9 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
             const command = b.name === 'Bash' && isRecord(b.input) && typeof b.input.command === 'string' ? b.input.command : undefined
             if (id) pending.push([id, line])
             if (id && command) commands.add(id)
-            entries.push({ kind: 'tool', text: AGENT_TOOLS.has(b.name) ? line.replace(/^(Agent|Task)\b/, 'Subagent') : line, id, input: command })
+            const text = AGENT_TOOLS.has(b.name) ? line.replace(/^(Agent|Task)\b/, 'Subagent') : line
+            if (id && early.delete(id)) live.retext(id, text, command)
+            else entries.push({ kind: 'tool', text, id, input: command })
           }
         }
         // The text it ends on may be the answer, sent as the reply when the

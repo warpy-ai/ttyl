@@ -316,3 +316,32 @@ describe('chunkedDraft', () => {
     expect(calls.slice(-2)).toEqual(['step text:Running it now', 'draft null'])
   })
 })
+
+describe('a tool step shows when its call starts (#474)', () => {
+  const toolStart = (id: string) => ({
+    type: 'stream_event',
+    parent_tool_use_id: null,
+    event: { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id, name: 'Bash', input: {} } },
+  })
+  test('it goes out running as its name, then takes its line and command when the call lands, with no second step', () => {
+    const out: Frame[] = []
+    const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
+    a.begin('m_1')
+    a.feed(toolStart('tu_1'))
+    const first = out.flatMap((f) => f.entries ?? [])
+    expect(first).toEqual([{ kind: 'tool', text: 'Bash', at: 1, id: 'tu_1', status: 'running' }])
+    a.feed({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: { content: [{ type: 'tool_use', id: 'tu_1', name: 'Bash', input: { command: 'ls -la' } }] },
+    })
+    expect(out.flatMap((f) => f.entries ?? [])).toHaveLength(1)
+    const [update] = out.flatMap((f) => f.updates ?? [])
+    expect(update!.id).toBe('tu_1')
+    expect(update!.text).toContain('ls -la')
+    expect(update!.input).toBe('ls -la')
+    // Its end still closes the same step.
+    a.feed({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'tu_1', content: 'ok' }] } })
+    expect(out.flatMap((f) => f.updates ?? []).at(-1)!.status).toBe('done')
+  })
+})

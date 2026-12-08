@@ -1210,6 +1210,10 @@ export interface StepUpdate {
   ended_at?: number
   /** What a command step printed, sent when its call ends. */
   output?: string
+  /** The step's line, once its call's input is known. */
+  text?: string
+  /** A command step's whole command, with `text`. */
+  input?: string
 }
 
 /** The text or thinking a mate is writing right now. */

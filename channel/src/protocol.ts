@@ -361,6 +361,10 @@ export interface StepUpdate {
   ended_at?: number
   /** What a command step printed, sent when its call ends. */
   output?: string
+  /** The step's line, once the call's whole input is known (it went out as the tool's name). */
+  text?: string
+  /** A command step's whole command, with `text`. */
+  input?: string
 }
 
 /** One item of the plan an agent keeps for its turn: a Claude todo, a Codex plan step, an ACP plan entry. */
