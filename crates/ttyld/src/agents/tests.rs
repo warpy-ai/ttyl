@@ -432,40 +432,47 @@ async fn asking_off_starts_no_agent() {
     assert_eq!(ids, [Some("antigravity".to_owned())]);
 }
 
+/// An absolute path on this OS. A leading slash is absolute on Unix and
+/// not on Windows, so the fixture has to use a drive prefix there.
+fn rooted(suffix: &str) -> PathBuf {
+    let suffix = suffix.trim_start_matches('/');
+    if cfg!(windows) {
+        PathBuf::from(r"C:\").join(suffix)
+    } else {
+        Path::new("/").join(suffix)
+    }
+}
+
 #[test]
 fn family_home_uses_the_override_then_xdg_then_the_directory() {
-    let home = Path::new("/Users/o");
+    let home = rooted("Users/o");
+    let xdg = rooted("xdg");
+    let custom = rooted("custom");
+    let grok_home = rooted("g");
     let cursor = super::family_source("cursor").unwrap();
     let grok = super::family_source("grok").unwrap();
-    let at = |source, key: &str, value: &str| {
-        super::family_home(source, home, |k| (k == key).then(|| value.into()))
+    let at = |source, key: &str, value: &Path| {
+        super::family_home(source, &home, |k| {
+            (k == key).then(|| value.to_owned().into())
+        })
     };
     assert_eq!(
-        super::family_home(cursor, home, |_| None),
-        PathBuf::from("/Users/o/.cursor")
+        super::family_home(cursor, &home, |_| None),
+        home.join(".cursor")
     );
-    assert_eq!(
-        at(cursor, "XDG_CONFIG_HOME", "/xdg"),
-        PathBuf::from("/xdg/cursor")
-    );
-    assert_eq!(
-        at(cursor, "CURSOR_CONFIG_DIR", "/custom"),
-        PathBuf::from("/custom")
-    );
+    assert_eq!(at(cursor, "XDG_CONFIG_HOME", &xdg), xdg.join("cursor"));
+    assert_eq!(at(cursor, "CURSOR_CONFIG_DIR", &custom), custom);
     // A relative override is not a home.
     assert_eq!(
-        at(cursor, "CURSOR_CONFIG_DIR", "rel"),
-        PathBuf::from("/Users/o/.cursor")
+        at(cursor, "CURSOR_CONFIG_DIR", Path::new("rel")),
+        home.join(".cursor")
     );
     assert_eq!(
-        super::family_home(grok, home, |_| None),
-        PathBuf::from("/Users/o/.grok")
+        super::family_home(grok, &home, |_| None),
+        home.join(".grok")
     );
-    assert_eq!(
-        at(grok, "XDG_CONFIG_HOME", "/xdg"),
-        PathBuf::from("/Users/o/.grok")
-    );
-    assert_eq!(at(grok, "GROK_HOME", "/g"), PathBuf::from("/g"));
+    assert_eq!(at(grok, "XDG_CONFIG_HOME", &xdg), home.join(".grok"));
+    assert_eq!(at(grok, "GROK_HOME", &grok_home), grok_home);
     assert_eq!(
         super::CURSOR_FAMILY[0].session_roots,
         ["acp-sessions", "chats"]

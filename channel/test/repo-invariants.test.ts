@@ -90,11 +90,25 @@ describe('coding-agent catalog parity', () => {
   const setupAgents = read('crates/ttyl-setup/src/coding.rs')
 
   function parseRustAgents(src: string, structName: string): Array<{ id: string; command: string }> {
+    // Cursor and Grok Bot share one family table. Their Agent rows point at
+    // CURSOR_FAMILY[n] instead of repeating the id and command strings.
+    const family = [...src.matchAll(
+      /FamilySource\s*\{[\s\S]*?id:\s*"([^"]+)"[\s\S]*?command:\s*"([^"]+)"/g,
+    )].map((m) => ({ id: m[1]!, command: m[2]! }))
+
+    const constName = structName === 'Agent' ? 'AGENTS' : 'CODING_AGENTS'
+    const at = src.indexOf(`pub const ${constName}:`)
+    if (at < 0) throw new Error(`pub const ${constName} not found`)
     const re = new RegExp(
-      `${structName}\\s*\\{[\\s\\S]*?id:\\s*"([^"]+)"[\\s\\S]*?command:\\s*"([^"]+)"`,
+      `${structName}\\s*\\{[\\s\\S]*?id:\\s*(?:"([^"]+)"|CURSOR_FAMILY\\[(\\d+)\\]\\.id)[\\s\\S]*?command:\\s*(?:"([^"]+)"|CURSOR_FAMILY\\[(\\d+)\\]\\.command)`,
       'g',
     )
-    return [...src.matchAll(re)].map((m) => ({ id: m[1]!, command: m[2]! }))
+    return [...src.slice(at).matchAll(re)].map((m) => {
+      const id = m[1] ?? family[Number(m[2])]?.id
+      const command = m[3] ?? family[Number(m[4])]?.command
+      if (!id || !command) throw new Error(`unresolved ${structName} id or command`)
+      return { id, command }
+    })
   }
 
   test('ttyld, ttyl-setup, and channel agree on agent ids and commands', () => {
