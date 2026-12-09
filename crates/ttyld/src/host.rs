@@ -116,6 +116,21 @@ pub fn sample() -> Sys {
     sys
 }
 
+/// Whether the machine can spare an idle worker (issue #491): not on
+/// battery, and memory not under pressure (less than a tenth of it, or
+/// 1 GiB, left for the kernel to hand out). What the OS can't say counts
+/// as fine.
+pub fn spare_ok(sys: &Sys) -> bool {
+    if sys.on_battery == Some(true) {
+        return false;
+    }
+    match (sys.mem_free, sys.mem_total) {
+        (Some(free), Some(total)) => free >= (1 << 30) && free >= total / 10,
+        (Some(free), None) => free >= (1 << 30),
+        _ => true,
+    }
+}
+
 fn run(cmd: &str, args: &[&str]) -> Option<String> {
     let out = Command::new(cmd).args(args).output().ok()?;
     out.status
