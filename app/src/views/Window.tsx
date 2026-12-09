@@ -42,6 +42,8 @@ const TITLE_H = 48
 /** The input bar's distance from the bottom, and the gap above it (styles.css, .window-bar). */
 const BAR_BOTTOM = 16
 const BAR_GAP = 6
+/** The input bar's width (styles.css, --bar-w). Focus mode's box uses the same width. */
+const BAR_W = 720
 /**
  * The input bar at rest (styles.css, .window-bar): the 56px pill and the
  * 34px rail under it. The boxes end above this and never move for the bar:
@@ -182,9 +184,16 @@ export function Window({ shell, sheet }: Props) {
     w: Math.max(MIN_W, view.w - left - margin),
     h: Math.max(200, view.h - top - (seamless ? SEAMLESS_BAR : BAR_BOTTOM + BAR_REST + BAR_GAP)),
   }
-  // Focus mode: the box attached above the bar, bar-wide.
-  const panelW = Math.min(760, area.w)
-  const panel: Rect = { x: (view.w - panelW) / 2, y: area.y, w: panelW, h: area.h }
+  // Focus mode: the box is the bar's width and ends on the bar. The extra
+  // pixel covers the seam so the card and the field read as one piece.
+  const barW = Math.min(BAR_W, Math.max(0, view.w - 16))
+  const barBottom = seamless ? 0 : BAR_BOTTOM
+  const panel: Rect = {
+    x: (view.w - barW) / 2,
+    y: area.y,
+    w: barW,
+    h: Math.max(200, view.h - area.y - barBottom - barH + 1),
+  }
 
   // One tiling for every open box, whatever its workspace.
   const tilings = useRef(new Map<number, Tiling>()).current
@@ -257,7 +266,7 @@ export function Window({ shell, sheet }: Props) {
   // maximize and close takes 120px elsewhere (both measured).
   const titleEnd = (platform === 'mac' ? 40 : 120) + 80 + (update.banner ? 200 : 0)
   return (
-    <div className={`window${s.focused && !s.sheet ? ' has-focus' : ''}`} style={{ ['--bar-rest' as string]: `${BAR_REST}px` }}>
+    <div className={`window${s.focused && !s.sheet ? ' has-focus' : ''}${focus ? ' focus-mode' : ''}`} style={{ ['--bar-rest' as string]: `${BAR_REST}px` }}>
       <div className={`window-title${platform === 'mac' ? '' : ' own-controls'}`} data-tauri-drag-region>
         {platform === 'mac' && <div className="window-lights" data-tauri-drag-region />}
         {/* The sidebar opens on the left, so its switch sits there, after the traffic lights (as in Rex). */}
