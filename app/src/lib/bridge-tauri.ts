@@ -44,6 +44,7 @@ export function createTauriBridge(): Shell {
     api: (method, path, body) => invoke('api', { method, path, body: body ?? null }),
     onEvent: (cb) => sub<StreamEvent>('ttyl://event', cb),
     onConnection: (cb) => sub<boolean>('ttyl://connection', cb),
+    launchMark: (label) => void invoke('launch_mark', { label }).catch(() => {}),
     setTarget: (targets) => void emit('ttyl://target', targets),
     onTarget: (cb) => sub<Target[]>('ttyl://target', cb),
     onShow: (cb) => sub<Show>('ttyl://show', cb, true),
