@@ -7,20 +7,22 @@ name: CodeQL
 #   pull request   only the languages whose files the PR touches
 #   weekly + manual  every language, on the default branch
 #
-# Pushes to main are not scanned: the PR already was, and the weekly run
-# covers anything that slipped past the path filters.
+#   push to main   same path filter, so main's baseline stays current and PR
+#                  alert diffs are not run against a base up to a week old
 #
 # Turn off "Code scanning > Default setup" (Settings > Advanced Security)
-# when this lands, or both run and alerts are reported twice.
+# BEFORE this merges: GitHub rejects advanced-setup uploads while it is on.
 
 on:
   pull_request:
+  push:
+    branches: [main]
   schedule:
     - cron: '17 4 * * 1'
   workflow_dispatch:
 
 concurrency:
-  group: codeql-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: codeql-${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -34,10 +36,10 @@ jobs:
       matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: filter
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         with:
           filters: |
             actions:
@@ -64,7 +66,7 @@ jobs:
           CHANGED: ${{ steps.filter.outputs.changes }}
         run: |
           all='["actions","javascript-typescript","python","rust","swift"]'
-          if [ "$EVENT" = "pull_request" ]; then
+          if [ "$EVENT" = "pull_request" ] || [ "$EVENT" = "push" ]; then
             langs="${CHANGED:-[]}"
           else
             langs="$all"
