@@ -2957,10 +2957,11 @@ impl Core {
                     draft,
                     plan,
                     done,
+                    queued_at,
                 } => (
                     req,
                     self.on_activity(
-                        &mut inner, mate_id, turn, entries, updates, draft, plan, done,
+                        &mut inner, mate_id, turn, entries, updates, draft, plan, done, queued_at,
                     ),
                 ),
                 ChannelFrame::SuggestName { req, name } => {

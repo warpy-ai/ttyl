@@ -256,7 +256,7 @@ export type Request =
    * `entries` add steps, `updates` change earlier ones by id, `draft` replaces the text being written
    * (null clears it), `plan` replaces the turn's plan, and `done` ends the turn.
    */
-  | { type: 'activity'; turn: string; entries?: SubagentEntry[]; updates?: StepUpdate[]; draft?: ActivityDraft | null; plan?: PlanItem[]; done?: boolean }
+  | { type: 'activity'; turn: string; entries?: SubagentEntry[]; updates?: StepUpdate[]; draft?: ActivityDraft | null; plan?: PlanItem[]; done?: boolean; queued_at?: number }
   /**
    * What a running step (a tool call, by its id) printed since the last
    * frame. ttyld keeps a tail per step for whoever opens it; it never goes on

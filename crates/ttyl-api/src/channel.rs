@@ -234,6 +234,11 @@ pub enum ChannelFrame {
         plan: Option<Vec<crate::api::PlanItem>>,
         #[serde(default)]
         done: bool,
+        /// When the change first happened in the worker (Unix ms), so the
+        /// app can measure worker-to-screen latency (#474). Same machine,
+        /// same clock.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        queued_at: Option<i64>,
     },
     /// What a running step (a tool call, by its id) printed since the last
     /// frame. ttyld keeps a tail per step for whoever opens it

@@ -2321,6 +2321,10 @@ pub enum StreamEvent {
         ended_at: Option<i64>,
         #[serde(default, skip_serializing_if = "TurnMarks::is_empty")]
         marks: TurnMarks,
+        /// When the worker first had this change (Unix ms): the app takes
+        /// `now - queued_at` as the event's worker-to-screen latency.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        queued_at: Option<i64>,
     },
     /// The first frame on `/v1/stream`: which protocol this ttyld speaks
     /// and where its event numbering stands. Clients that resume pass

@@ -131,6 +131,7 @@ impl Core {
         draft: Option<Option<TurnDraft>>,
         plan: Option<Vec<PlanItem>>,
         done: bool,
+        queued_at: Option<i64>,
     ) -> std::result::Result<(), String> {
         let turn = turn.trim().to_owned();
         if turn.is_empty() || turn.len() > 128 {
@@ -309,6 +310,7 @@ impl Core {
             } else {
                 TurnMarks::default()
             },
+            queued_at,
         });
         l.turn_ended |= done;
         if first_output {
@@ -391,6 +393,7 @@ impl Core {
             plan: Some(a.plan.clone()),
             ended_at: a.ended_at,
             marks: TurnMarks::default(),
+            queued_at: None,
         });
     }
 
@@ -424,6 +427,7 @@ impl Core {
             plan: None,
             ended_at: a.ended_at,
             marks: a.marks,
+            queued_at: None,
         });
     }
 
@@ -448,6 +452,7 @@ impl Core {
             plan: None,
             ended_at: Some(now),
             marks: TurnMarks::default(),
+            queued_at: None,
         });
         l.turn_ended = true;
     }

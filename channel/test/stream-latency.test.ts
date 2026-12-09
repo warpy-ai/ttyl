@@ -144,3 +144,21 @@ describe('latency budget', () => {
     }
   })
 })
+
+describe('the wire stamp (#474)', () => {
+  test('every live frame says when its change first happened, so the app can time it to the screen', () => {
+    const out: Frame[] = []
+    let t = 1000
+    const live = liveTurn((f) => out.push(f as Frame), () => t, 1)
+    live.begin('m_1')
+    live.draft({ kind: 'text', text: 'Hel' })
+    t = 1040
+    live.draft({ kind: 'text', text: 'Hello' })
+    live.end()
+    const stamped = out.filter((f) => f.draft !== undefined)
+    expect(stamped.length).toBeGreaterThan(0)
+    for (const f of stamped) expect(f.queued_at).toBeGreaterThanOrEqual(1000)
+    // The stamp is what the worker measures its own leg from.
+    for (const f of out) expect(f.queued_at).toBe(queuedAt.get(f))
+  })
+})

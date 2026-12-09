@@ -561,6 +561,7 @@ async fn a_turn_streams_live_and_is_kept_after_it_ends() {
     while rx.try_recv().is_ok() {}
     let (_, mut stream) = f.core.subscribe();
     let frame = |req, entries: Vec<SubagentEntry>, draft, done| ChannelFrame::Activity {
+        queued_at: None,
         req,
         turn: "m_1".into(),
         entries,
@@ -634,6 +635,7 @@ async fn a_turn_keeps_the_plan_its_worker_last_sent() {
             .collect::<Vec<_>>()
     };
     let frame = |req, plan| ChannelFrame::Activity {
+        queued_at: None,
         req,
         turn: "m_1".into(),
         entries: vec![],
@@ -800,6 +802,7 @@ async fn a_step_a_mate_hands_a_helper_carries_the_helper_and_its_plan() {
     let (conn, mut rx) = connect(&f.core, &a.id);
     while rx.try_recv().is_ok() {}
     let frame = |req, plan| ChannelFrame::Activity {
+        queued_at: None,
         req,
         turn: "m_1".into(),
         entries: vec![],
@@ -920,6 +923,7 @@ async fn a_plan_item_keeps_the_time_it_entered_its_state() {
             &a.id,
             conn,
             ChannelFrame::Activity {
+                queued_at: None,
                 req,
                 turn: "m_1".into(),
                 entries: vec![],
@@ -993,6 +997,7 @@ async fn a_step_is_updated_by_its_id() {
     let (conn, mut rx) = connect(&f.core, &a.id);
     while rx.try_recv().is_ok() {}
     let frame = |req, entries, updates| ChannelFrame::Activity {
+        queued_at: None,
         req,
         turn: "m_1".into(),
         entries,
@@ -1058,6 +1063,7 @@ async fn a_command_step_keeps_the_start_of_its_command_and_the_end_of_its_output
     let (conn, mut rx) = connect(&f.core, &a.id);
     while rx.try_recv().is_ok() {}
     let frame = |req, entries, updates| ChannelFrame::Activity {
+        queued_at: None,
         req,
         turn: "m_1".into(),
         entries,
@@ -1163,6 +1169,7 @@ async fn a_step_and_its_update_in_one_frame_go_out_updated() {
         input: None,
     };
     let frame = |req, entries, updates, done| ChannelFrame::Activity {
+        queued_at: None,
         req,
         turn: "m_1".into(),
         entries,
@@ -1229,6 +1236,7 @@ async fn a_growing_draft_goes_out_as_appends_and_whole_when_it_doubles() {
             &a.id,
             conn,
             ChannelFrame::Activity {
+                queued_at: None,
                 req,
                 turn: "m_1".into(),
                 entries: vec![],
@@ -1295,6 +1303,7 @@ async fn a_long_draft_costs_the_stream_a_few_times_its_size_not_its_square() {
             &a.id,
             conn,
             ChannelFrame::Activity {
+                queued_at: None,
                 req: req as u64 + 1,
                 turn: "m_1".into(),
                 entries: vec![],
@@ -7039,6 +7048,7 @@ fn run_turn(core: &Arc<Core>, id: &str, conn: u64, turn: &str) {
             id,
             conn,
             ChannelFrame::Activity {
+                queued_at: None,
                 req: 1,
                 turn: turn.into(),
                 entries: vec![],
@@ -7128,6 +7138,7 @@ async fn the_artifacts_folder_is_published_when_a_turn_ends() {
         &a.id,
         conn,
         ChannelFrame::Activity {
+            queued_at: None,
             req: 1,
             turn: "m_4".into(),
             entries: vec![],
@@ -7244,6 +7255,7 @@ async fn a_clear_announces_the_last_turns_file_in_the_session_that_wrote_it() {
         &a.id,
         conn,
         ChannelFrame::Activity {
+            queued_at: None,
             req: 1,
             turn: "m_1".into(),
             entries: vec![],
@@ -8061,6 +8073,7 @@ async fn a_handoff_waits_for_a_busy_receivers_turn_and_arrives_once() {
     f.core.send(to(&[&eng.id], "Draft the notes")).unwrap();
     assert_eq!(events(&mut erx).len(), 1);
     let turn = |done| ChannelFrame::Activity {
+        queued_at: None,
         req: 1,
         turn: "t1".into(),
         entries: vec![],
@@ -8487,6 +8500,7 @@ async fn a_turn_still_open_when_its_mate_falls_asleep_ends() {
         &a.id,
         conn,
         ChannelFrame::Activity {
+            queued_at: None,
             req: 1,
             turn: "wrap".into(),
             entries: vec![],
@@ -8515,6 +8529,7 @@ async fn a_turn_still_open_when_its_mate_switches_sessions_ends() {
         &a.id,
         conn,
         ChannelFrame::Activity {
+            queued_at: None,
             req: 1,
             turn: "wrap".into(),
             entries: vec![],
@@ -8966,6 +8981,7 @@ async fn a_step_that_started_as_a_tool_name_takes_its_line_and_command_later() {
     let (conn, mut rx) = connect(&f.core, &a.id);
     while rx.try_recv().is_ok() {}
     let frame = |req, entries, updates| ChannelFrame::Activity {
+        queued_at: None,
         req,
         turn: "m_1".into(),
         entries,

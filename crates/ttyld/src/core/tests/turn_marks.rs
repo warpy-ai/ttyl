@@ -32,6 +32,7 @@ fn activity(
     done: bool,
 ) -> ChannelFrame {
     ChannelFrame::Activity {
+        queued_at: None,
         req,
         turn: turn.into(),
         entries,
@@ -234,4 +235,33 @@ async fn stats_first_output_waits_for_content_not_the_first_frame() {
         activity(2, &msg, vec![step("Bash ls")], None, false),
     );
     assert!(first(&f).is_some());
+}
+
+#[tokio::test]
+async fn the_workers_stamp_rides_on_the_turn_event_so_the_app_can_time_it() {
+    let f = fixture();
+    let (mate, conn, msg) = asked(&f);
+    let (_, mut stream) = f.core.subscribe();
+    let frame = ChannelFrame::Activity {
+        queued_at: Some(1_234),
+        req: 1,
+        turn: msg,
+        entries: vec![],
+        updates: vec![],
+        draft: Some(Some(TurnDraft {
+            kind: TurnDraftKind::Text,
+            text: "Hel".into(),
+            rev: 0,
+        })),
+        plan: None,
+        done: false,
+    };
+    f.core.channel_frame(&mate, conn, frame);
+    let stamps: Vec<Option<i64>> = std::iter::from_fn(|| stream.try_recv().ok())
+        .filter_map(|ev| match ev {
+            StreamEvent::Turn { queued_at, .. } => Some(queued_at),
+            _ => None,
+        })
+        .collect();
+    assert!(stamps.contains(&Some(1_234)), "{stamps:?}");
 }

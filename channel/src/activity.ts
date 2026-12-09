@@ -267,7 +267,9 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
     if (entries.length) frame.entries = entries
     if (updates.length) frame.updates = updates
     if (changed) frame.draft = key ? { kind: d!.kind, text: d!.text } : null
-    queuedAt.set(frame, changed && changedAt !== null ? changedAt : now())
+    const queued = changed && changedAt !== null ? changedAt : now()
+    queuedAt.set(frame, queued)
+    frame.queued_at = queued
     changedAt = null
     sentDraft = key
     send(frame)
