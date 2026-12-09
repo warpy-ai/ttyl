@@ -11,11 +11,9 @@ use std::time::Instant;
 static START: OnceLock<Instant> = OnceLock::new();
 static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Starts the clock and the log; call first thing in `run`.
+/// Starts the clock; call first thing in `run`.
 pub fn begin() {
     START.get_or_init(Instant::now);
-    let _ = std::fs::create_dir_all(crate::daemon::data_dir());
-    let _ = std::fs::write(crate::daemon::data_dir().join("launch.log"), "");
 }
 
 /// Records `label`, the first time only (a reconnect isn't a launch step).
@@ -27,6 +25,12 @@ pub fn mark(label: &str) {
             return;
         }
         seen.push(label.to_string());
+    }
+    if label == "setup" {
+        // Only the copy that stays open (not one the single-instance guard
+        // turns away) starts a fresh log.
+        let _ = std::fs::create_dir_all(crate::daemon::data_dir());
+        let _ = std::fs::write(crate::daemon::data_dir().join("launch.log"), "");
     }
     let line = format!("launch +{} ms {label}", start.elapsed().as_millis());
     eprintln!("ttyl: {line}");

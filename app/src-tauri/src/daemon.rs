@@ -559,7 +559,14 @@ pub fn spawn_stream(app: AppHandle, daemon: Arc<Daemon>) {
         let mut cursor = StreamCursor::default();
         loop {
             ensure_running(&daemon.client).await;
-            crate::launch::mark("ttyld answered");
+            if daemon
+                .client
+                .raw(Method::GET, "/v1/health", None::<&()>)
+                .await
+                .is_ok()
+            {
+                crate::launch::mark("ttyld answered");
+            }
             match daemon.client.stream_from(&cursor).await {
                 Ok(mut frames) => {
                     crate::language::tell_daemon(&daemon).await;
