@@ -271,6 +271,8 @@ pub struct Core {
     me: std::sync::OnceLock<std::sync::Weak<Core>>,
     /// Plan usage as the sessions last reported it (core/usage.rs).
     usage: Mutex<HashMap<String, ttyl_api::api::UsageWindow>>,
+    /// How long recent sessions took to be ready (core/stats.rs).
+    wakes: Mutex<std::collections::VecDeque<stats::Wake>>,
     /// The agents' sign-in checks for `GET /v1/host`, and when they ran
     /// (core/host.rs).
     host_agents: Mutex<Option<(std::time::Instant, Vec<ttyl_setup::AgentCheck>)>>,
@@ -420,6 +422,7 @@ impl Core {
             hosts: std::sync::OnceLock::new(),
             me: std::sync::OnceLock::new(),
             usage: Mutex::new(HashMap::new()),
+            wakes: Mutex::new(std::collections::VecDeque::new()),
             host_agents: Mutex::new(None),
             terms: crate::terms::Terms::default(),
             step_outputs: crate::step_output::StepOutputs::default(),
@@ -1214,9 +1217,13 @@ impl Core {
             l.timing.begin();
         }
         let started = self.engine.start(spec);
+        let spare = started.is_ok() && self.engine.used_spare(&spec.mate_id);
         if let Some(l) = self.lock().live.get_mut(&spec.mate_id) {
             l.starting = false;
+            l.timing.spare = spare;
         }
+        // The next Claude mate to wake finds a new spare waiting.
+        self.engine.tend_spare(self.spare_wanted());
         self.started.notify_all();
         started
     }
@@ -3707,6 +3714,7 @@ impl Core {
         // Before sleeping: a finished helper closes rather than sleeps.
         self.close_finished_helpers(now);
         self.hibernate_idle(now);
+        self.engine.tend_spare(self.spare_wanted());
         self.settle_long_idle(now);
         self.snapshot_profiles_if_due(now);
         let ids: Vec<String> = {

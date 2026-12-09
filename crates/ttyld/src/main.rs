@@ -234,9 +234,23 @@ async fn main() -> anyhow::Result<()> {
         Some(cmd) => words(cmd),
         None => default_worker(exe_dir.as_deref(), "sdk", "sdk-main.ts"),
     };
+    // One spare SDK worker for the next Claude mate that wakes, shared by
+    // both modes (issue #491).
+    let spare = ttyld::engine::SparePool::enabled().then(|| {
+        let (program, rest) = split(sdk_command.clone());
+        Arc::new(ttyld::engine::SparePool::new(
+            program,
+            rest,
+            vec![("TTYL_CLAUDE".into(), args.claude.clone())],
+        ))
+    });
     let sdk_engine = || -> Box<dyn Engine> {
         let (program, rest) = split(sdk_command.clone());
-        Box::new(CommandEngine::new(program, rest).with_env("TTYL_CLAUDE", &args.claude))
+        let e = CommandEngine::new(program, rest).with_env("TTYL_CLAUDE", &args.claude);
+        Box::new(match &spare {
+            Some(p) => e.with_spare(Arc::clone(p)),
+            None => e,
+        })
     };
     let subscription: Box<dyn Engine> = match args.engine {
         EngineKind::Sdk => sdk_engine(),

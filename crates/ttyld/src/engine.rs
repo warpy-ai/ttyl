@@ -86,6 +86,19 @@ pub trait Engine: Send + Sync {
     fn pid(&self, _mate_id: &str) -> Option<u32> {
         None
     }
+    /// Whether the mate's last session took the warm spare worker (issue
+    /// #491) instead of starting one.
+    fn used_spare(&self, _mate_id: &str) -> bool {
+        false
+    }
+    /// Keeps the spare worker in step with what the machine allows: starts
+    /// one when `want` and the machine can spare it, drops it when not.
+    /// Cheap and not blocking; called often.
+    fn tend_spare(&self, _want: bool) {}
+    /// The spare's process id, for what it costs.
+    fn spare_pid(&self) -> Option<u32> {
+        None
+    }
 }
 
 /// Starts nothing. The channel is run by hand (or by a test).
@@ -214,6 +227,10 @@ pub struct CommandEngine {
     /// Extra environment for every child.
     pub env: Vec<(String, String)>,
     children: Mutex<HashMap<String, std::process::Child>>,
+    /// Warm spare for Claude mates, when this engine runs the SDK worker.
+    spare: Option<std::sync::Arc<SparePool>>,
+    /// Mates whose current worker came from the spare.
+    spared: Mutex<std::collections::HashSet<String>>,
 }
 
 impl CommandEngine {
@@ -223,12 +240,270 @@ impl CommandEngine {
             args,
             env: Vec::new(),
             children: Mutex::new(HashMap::new()),
+            spare: None,
+            spared: Mutex::new(Default::default()),
         }
+    }
+
+    /// Takes workers for Claude mates from `pool` when it has one.
+    pub fn with_spare(mut self, pool: std::sync::Arc<SparePool>) -> Self {
+        self.spare = Some(pool);
+        self
+    }
+
+    /// Everything a worker for `spec` is told through its environment.
+    fn env_for(&self, spec: &LaunchSpec) -> Vec<(String, std::ffi::OsString)> {
+        let mut env: Vec<(String, std::ffi::OsString)> = Vec::new();
+        let mut set = |k: &str, v: std::ffi::OsString| {
+            env.retain(|(have, _)| have != k);
+            env.push((k.to_string(), v));
+        };
+        for (k, v) in self.env.iter().chain(spec.env.iter()) {
+            set(k, v.into());
+        }
+        set("TTYL_ENV_FILE", spec.env_file.clone().into());
+        set("TTYL_PROFILE_DIR", spec.profile_dir.clone().into());
+        set("TTYL_SDK_HOME", spec.sdk_home.clone().into());
+        set("TTYL_MCP_CONFIG", spec.mcp_config.clone().into());
+        set("TTYL_PLUGINS", spec.plugins_file.clone().into());
+        set("TTYL_MODEL", spec.model.as_deref().unwrap_or("").into());
+        if let Some(d) = cli_dir() {
+            set("TTYL_CLI_DIR", d.into());
+        }
+        set(
+            "TTYL_ADD_DIRS",
+            std::env::join_paths(&spec.add_dirs).unwrap_or_default(),
+        );
+        // The warm agent pool's broker exits when this ttyld does.
+        set("TTYL_DAEMON_PID", std::process::id().to_string().into());
+        set("TTYL_ARTIFACTS", spec.artifacts.clone().into());
+        set("TTYL_PROJECT_MEMORY", spec.project_memory.clone().into());
+        if let Some(d) = &spec.mate_memory {
+            set("TTYL_MATE_MEMORY", d.clone().into());
+        }
+        set(
+            "TTYL_TEAM_MEMORY",
+            std::env::join_paths(&spec.team_memory).unwrap_or_default(),
+        );
+        env
     }
 
     pub fn with_env(mut self, key: &str, value: &str) -> Self {
         self.env.push((key.into(), value.into()));
         self
+    }
+}
+
+/// How long after a spare is used (or the machine allows one again) before
+/// the next one starts, so it doesn't compete with the session that is
+/// starting for the CPU.
+const SPARE_REFILL_DELAY: std::time::Duration = std::time::Duration::from_secs(10);
+/// How often the machine is asked whether it can spare a worker.
+const SPARE_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// A started SDK worker that belongs to no mate yet (issue #491): Bun has
+/// booted and the Agent SDK is loaded, and it waits on stdin for the mate it
+/// is handed (channel/src/spare.ts). Claude binds its folder, resume id, MCP
+/// config and plugins at spawn, so only the worker's own boot is saved.
+struct Spare {
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+}
+
+impl Spare {
+    /// Gives the worker its mate: the folder and environment it would have
+    /// been started with. Returns the child, now that mate's worker.
+    fn hand_over(
+        mut self,
+        cwd: &std::path::Path,
+        env: &[(String, std::ffi::OsString)],
+    ) -> anyhow::Result<std::process::Child> {
+        use std::io::Write;
+        if !matches!(self.child.try_wait(), Ok(None)) {
+            bail!("it had exited");
+        }
+        let env: serde_json::Map<String, serde_json::Value> = env
+            .iter()
+            .map(|(k, v)| (k.clone(), v.to_string_lossy().into_owned().into()))
+            .collect();
+        let line = serde_json::json!({ "cwd": cwd, "env": env });
+        let sent = writeln!(self.stdin, "{line}").and_then(|()| self.stdin.flush());
+        if let Err(e) = sent {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+            return Err(e).context("couldn't tell it its mate");
+        }
+        // Closing stdin is harmless now: the worker has read its line.
+        Ok(self.child)
+    }
+
+    fn discard(mut self) {
+        // EOF on stdin ends a worker that is waiting; make sure anyway.
+        drop(self.stdin);
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// The one spare SDK worker ttyld keeps for the next Claude mate that wakes.
+pub struct SparePool {
+    program: String,
+    args: Vec<String>,
+    env: Vec<(String, String)>,
+    /// Decides whether the machine can spare a worker now. Replaced in
+    /// tests; the real one reads memory and power (host.rs).
+    allow: Box<dyn Fn() -> bool + Send + Sync>,
+    delay: std::time::Duration,
+    state: Mutex<SpareState>,
+}
+
+#[derive(Default)]
+struct SpareState {
+    spare: Option<Spare>,
+    /// A Claude mate has started, so a next one is likely.
+    armed: bool,
+    /// A thread is starting one.
+    filling: bool,
+    checked: Option<std::time::Instant>,
+    /// Spares handed out.
+    given: u32,
+}
+
+impl SparePool {
+    pub fn new(program: String, args: Vec<String>, env: Vec<(String, String)>) -> Self {
+        Self {
+            program,
+            args,
+            env,
+            allow: Box::new(|| crate::host::spare_ok(&crate::host::sample())),
+            delay: SPARE_REFILL_DELAY,
+            state: Mutex::new(SpareState::default()),
+        }
+    }
+
+    /// `TTYL_SPARE=0` turns the spare off.
+    pub fn enabled() -> bool {
+        std::env::var("TTYL_SPARE").map_or(true, |v| v.trim() != "0")
+    }
+
+    fn arm(&self) {
+        self.state.lock().unwrap().armed = true;
+    }
+
+    /// The spare, if one is up and still running. The next check refills
+    /// at once.
+    fn take(&self) -> Option<Spare> {
+        let mut st = self.state.lock().unwrap();
+        let mut spare = st.spare.take()?;
+        if !matches!(spare.child.try_wait(), Ok(None)) {
+            return None;
+        }
+        st.checked = None;
+        st.given += 1;
+        Some(spare)
+    }
+
+    pub fn pid(&self) -> Option<u32> {
+        self.state
+            .lock()
+            .unwrap()
+            .spare
+            .as_ref()
+            .map(|s| s.child.id())
+    }
+
+    /// Whether a spare is up now.
+    pub fn ready(&self) -> bool {
+        self.pid().is_some()
+    }
+
+    /// Without blocking: drops the spare when `want` is false or the
+    /// machine can't spare it, and (after a Claude mate has started) fills
+    /// the slot in the background when it can.
+    pub fn tend(self: &std::sync::Arc<Self>, want: bool) {
+        let mut st = self.state.lock().unwrap();
+        if !want {
+            if let Some(s) = st.spare.take() {
+                drop(st);
+                s.discard();
+            }
+            return;
+        }
+        if !st.armed || st.filling {
+            return;
+        }
+        if st
+            .checked
+            .is_some_and(|at| at.elapsed() < SPARE_CHECK_EVERY)
+        {
+            return;
+        }
+        st.checked = Some(std::time::Instant::now());
+        // A spare that died is as good as none.
+        if st
+            .spare
+            .as_mut()
+            .is_some_and(|s| !matches!(s.child.try_wait(), Ok(None)))
+        {
+            st.spare = None;
+        }
+        st.filling = true;
+        drop(st);
+        let me = std::sync::Arc::clone(self);
+        std::thread::spawn(move || me.fill());
+    }
+
+    /// Runs off the caller's thread: reads the machine's state (which
+    /// runs commands) and starts or drops the spare accordingly.
+    fn fill(&self) {
+        let allowed = (self.allow)();
+        let mut st = self.state.lock().unwrap();
+        if !allowed {
+            let old = st.spare.take();
+            st.filling = false;
+            drop(st);
+            if let Some(s) = old {
+                tracing::info!("dropping the spare worker: the machine can't spare it now");
+                s.discard();
+            }
+            return;
+        }
+        if st.spare.is_some() {
+            st.filling = false;
+            return;
+        }
+        drop(st);
+        std::thread::sleep(self.delay);
+        let spare = self.spawn();
+        let mut st = self.state.lock().unwrap();
+        st.filling = false;
+        match spare {
+            Ok(s) => {
+                tracing::info!("spare worker up (pid {})", s.child.id());
+                st.spare = Some(s);
+            }
+            Err(e) => tracing::warn!("couldn't start a spare worker: {e:#}"),
+        }
+    }
+
+    fn spawn(&self) -> anyhow::Result<Spare> {
+        let mut child = Command::new(&self.program)
+            .args(&self.args)
+            .envs(self.env.iter().map(|(k, v)| (k, v)))
+            .env("TTYL_SPARE_WORKER", "1")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .with_context(|| format!("could not start {}", self.program))?;
+        let stdin = child.stdin.take().context("no stdin")?;
+        Ok(Spare { child, stdin })
+    }
+}
+
+impl Drop for SparePool {
+    fn drop(&mut self) {
+        if let Some(s) = self.state.lock().unwrap().spare.take() {
+            s.discard();
+        }
     }
 }
 
@@ -243,34 +518,47 @@ fn cli_dir() -> Option<std::path::PathBuf> {
 impl Engine for CommandEngine {
     fn start(&self, spec: &LaunchSpec) -> anyhow::Result<()> {
         std::fs::create_dir_all(&spec.workspace)?;
-        let child = Command::new(&self.program)
-            .args(&self.args)
-            .envs(self.env.iter().map(|(k, v)| (k, v)))
-            .envs(spec.env.iter().map(|(k, v)| (k, v)))
-            .current_dir(&spec.cwd)
-            .env("TTYL_ENV_FILE", &spec.env_file)
-            .env("TTYL_PROFILE_DIR", &spec.profile_dir)
-            .env("TTYL_SDK_HOME", &spec.sdk_home)
-            .env("TTYL_MCP_CONFIG", &spec.mcp_config)
-            .env("TTYL_PLUGINS", &spec.plugins_file)
-            .env("TTYL_MODEL", spec.model.as_deref().unwrap_or(""))
-            .envs(cli_dir().map(|d| ("TTYL_CLI_DIR", d)))
-            .env(
-                "TTYL_ADD_DIRS",
-                std::env::join_paths(&spec.add_dirs).unwrap_or_default(),
-            )
-            // The warm agent pool's broker exits when this ttyld does.
-            .env("TTYL_DAEMON_PID", std::process::id().to_string())
-            .env("TTYL_ARTIFACTS", &spec.artifacts)
-            .env("TTYL_PROJECT_MEMORY", &spec.project_memory)
-            .envs(spec.mate_memory.iter().map(|d| ("TTYL_MATE_MEMORY", d)))
-            .env(
-                "TTYL_TEAM_MEMORY",
-                std::env::join_paths(&spec.team_memory).unwrap_or_default(),
-            )
-            .stdin(std::process::Stdio::null())
-            .spawn()
-            .with_context(|| format!("could not start {}", self.program))?;
+        let env = self.env_for(spec);
+        // A Claude mate takes the spare when there is one: its worker has
+        // booted already. Other agents run in the worker too, but they
+        // have their own warm pool (#480).
+        let claude = !crate::agents::other_agent(spec.model.as_deref());
+        let mut from_spare = false;
+        let mut child = None;
+        if let (Some(pool), true) = (&self.spare, claude) {
+            pool.arm();
+            if let Some(spare) = pool.take() {
+                match spare.hand_over(&spec.cwd, &env) {
+                    Ok(c) => {
+                        child = Some(c);
+                        from_spare = true;
+                    }
+                    Err(e) => {
+                        tracing::warn!("the spare worker wouldn't take {}: {e:#}", spec.mate_id)
+                    }
+                }
+            }
+        }
+        let child = match child {
+            Some(c) => c,
+            None => Command::new(&self.program)
+                .args(&self.args)
+                .envs(env.iter().map(|(k, v)| (k, v)))
+                // Never a spare: it would wait for a mate that is this one.
+                .env_remove("TTYL_SPARE_WORKER")
+                .current_dir(&spec.cwd)
+                .stdin(std::process::Stdio::null())
+                .spawn()
+                .with_context(|| format!("could not start {}", self.program))?,
+        };
+        {
+            let mut spared = self.spared.lock().unwrap();
+            if from_spare {
+                spared.insert(spec.mate_id.clone());
+            } else {
+                spared.remove(&spec.mate_id);
+            }
+        }
         self.children
             .lock()
             .unwrap()
@@ -313,6 +601,20 @@ impl Engine for CommandEngine {
 
     fn pid(&self, mate_id: &str) -> Option<u32> {
         self.children.lock().unwrap().get(mate_id).map(|c| c.id())
+    }
+
+    fn used_spare(&self, mate_id: &str) -> bool {
+        self.spared.lock().unwrap().contains(mate_id)
+    }
+
+    fn tend_spare(&self, want: bool) {
+        if let Some(p) = &self.spare {
+            p.tend(want);
+        }
+    }
+
+    fn spare_pid(&self) -> Option<u32> {
+        self.spare.as_ref()?.pid()
     }
 
     fn quick_command(&self) -> Option<Command> {
@@ -402,6 +704,23 @@ impl Engine for ModeEngine {
 
     fn pid(&self, mate_id: &str) -> Option<u32> {
         self.pick(self.of(mate_id)?).pid(mate_id)
+    }
+
+    fn used_spare(&self, mate_id: &str) -> bool {
+        self.of(mate_id)
+            .is_some_and(|m| self.pick(m).used_spare(mate_id))
+    }
+
+    // The two SDK engines share one pool, so asking either is enough.
+    fn tend_spare(&self, want: bool) {
+        self.api_key.tend_spare(want);
+        self.subscription.tend_spare(want);
+    }
+
+    fn spare_pid(&self) -> Option<u32> {
+        self.api_key
+            .spare_pid()
+            .or_else(|| self.subscription.spare_pid())
     }
 
     /// The Agent SDK worker, whatever runs subscription mates: tmux only
@@ -618,5 +937,159 @@ mod tests {
     fn a_worker_this_ttyld_never_started_is_not_alive() {
         let e = CommandEngine::new("true".into(), vec![]);
         assert_eq!(e.alive("c_from_last_run"), Some(false));
+    }
+
+    fn spec(d: &std::path::Path, id: &str, model: Option<&str>) -> LaunchSpec {
+        LaunchSpec {
+            mate_id: id.into(),
+            profile_dir: d.into(),
+            workspace: d.join("w"),
+            cwd: d.into(),
+            env: vec![],
+            model: model.map(Into::into),
+            env_file: d.join("env"),
+            mcp_config: d.join("mcp.json"),
+            mode: ProfileMode::ApiKey,
+            sdk_home: d.join("sdk"),
+            repos: vec![],
+            shared: vec![],
+            owner_dir: None,
+            plugins: vec![],
+            plugins_file: d.join("plugins.json"),
+            add_dirs: vec![],
+            artifacts: d.join("art"),
+            project_memory: d.join("pm"),
+            mate_memory: None,
+            team_memory: vec![],
+        }
+    }
+
+    /// A stand-in worker: writes the claim line it is handed to a file, or
+    /// (not a spare) what its environment says.
+    fn fake_pool(out: &std::path::Path, allow: bool) -> std::sync::Arc<SparePool> {
+        let script = format!(
+            "if [ \"$TTYL_SPARE_WORKER\" = 1 ]; then read line; printf '%s' \"$line\" > '{}'; else printf 'cold' > '{}'; fi; sleep 30",
+            out.display(),
+            out.display()
+        );
+        let mut p = SparePool::new("/bin/sh".into(), vec!["-c".into(), script], vec![]);
+        p.allow = Box::new(move || allow);
+        p.delay = std::time::Duration::ZERO;
+        std::sync::Arc::new(p)
+    }
+
+    fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
+        for _ in 0..200 {
+            if f() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("timed out waiting for {what}");
+    }
+
+    #[test]
+    fn a_claude_mate_takes_the_spare_and_it_is_refilled() {
+        let tmp = tempfile::tempdir().unwrap();
+        let out = tmp.path().join("out");
+        let pool = fake_pool(&out, true);
+        let e = CommandEngine::new("/bin/sh".into(), vec!["-c".into(), "sleep 30".into()])
+            .with_spare(pool.clone());
+        // Nothing yet: no Claude mate has started, so none is expected.
+        e.tend_spare(true);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(e.spare_pid(), None);
+        // The first one starts cold and arms the pool.
+        e.start(&spec(tmp.path(), "c_1", None)).unwrap();
+        assert!(!e.used_spare("c_1"));
+        e.tend_spare(true);
+        wait_for("the spare", || pool.ready());
+        let spare_pid = e.spare_pid().unwrap();
+        // The second takes it: same process, told its folder and environment.
+        e.start(&spec(tmp.path(), "c_2", Some("opus"))).unwrap();
+        assert!(e.used_spare("c_2"));
+        assert_eq!(e.pid("c_2"), Some(spare_pid));
+        wait_for("the claim", || {
+            out.exists() && std::fs::metadata(&out).unwrap().len() > 0
+        });
+        let claim: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+        assert_eq!(claim["cwd"], tmp.path().to_str().unwrap());
+        assert_eq!(claim["env"]["TTYL_MODEL"], "opus");
+        assert_eq!(
+            claim["env"]["TTYL_ENV_FILE"],
+            tmp.path().join("env").to_str().unwrap()
+        );
+        assert!(claim["env"].get("TTYL_SPARE_WORKER").is_none());
+        // Taking it refills at once, a new process.
+        e.tend_spare(true);
+        wait_for("the refill", || {
+            e.spare_pid().is_some_and(|p| p != spare_pid)
+        });
+        e.stop("c_1");
+        e.stop("c_2");
+    }
+
+    #[test]
+    fn codex_and_acp_mates_leave_the_spare_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let out = tmp.path().join("out");
+        let pool = fake_pool(&out, true);
+        let e = CommandEngine::new("/bin/sh".into(), vec!["-c".into(), "sleep 30".into()])
+            .with_spare(pool.clone());
+        e.start(&spec(tmp.path(), "c_1", None)).unwrap();
+        e.tend_spare(true);
+        wait_for("the spare", || pool.ready());
+        e.start(&spec(tmp.path(), "c_2", Some("codex/gpt-5.5")))
+            .unwrap();
+        assert!(!e.used_spare("c_2"));
+        assert!(pool.ready());
+        e.stop("c_1");
+        e.stop("c_2");
+    }
+
+    #[test]
+    fn no_spare_when_the_machine_cannot_spare_one_and_it_is_dropped_when_it_stops_being_able() {
+        let tmp = tempfile::tempdir().unwrap();
+        let out = tmp.path().join("out");
+        // Under pressure or on battery: never started.
+        let pool = fake_pool(&out, false);
+        let e = CommandEngine::new("/bin/sh".into(), vec!["-c".into(), "sleep 30".into()])
+            .with_spare(pool.clone());
+        e.start(&spec(tmp.path(), "c_1", None)).unwrap();
+        e.tend_spare(true);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!pool.ready());
+        e.stop("c_1");
+        // A spare that is up goes when the owner keeps no mate loaded.
+        let pool = fake_pool(&out, true);
+        let e = CommandEngine::new("/bin/sh".into(), vec!["-c".into(), "sleep 30".into()])
+            .with_spare(pool.clone());
+        e.start(&spec(tmp.path(), "c_1", None)).unwrap();
+        e.tend_spare(true);
+        wait_for("the spare", || pool.ready());
+        e.tend_spare(false);
+        assert!(!pool.ready());
+        e.stop("c_1");
+    }
+
+    #[test]
+    fn a_spare_that_died_is_not_handed_out() {
+        let tmp = tempfile::tempdir().unwrap();
+        let out = tmp.path().join("out");
+        let mut p = SparePool::new("/bin/sh".into(), vec!["-c".into(), "exit 0".into()], vec![]);
+        p.allow = Box::new(|| true);
+        p.delay = std::time::Duration::ZERO;
+        let pool = std::sync::Arc::new(p);
+        let e = CommandEngine::new("/bin/sh".into(), vec!["-c".into(), "sleep 30".into()])
+            .with_spare(pool.clone());
+        e.start(&spec(tmp.path(), "c_1", None)).unwrap();
+        e.tend_spare(true);
+        wait_for("the spare to be up", || pool.ready());
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        e.start(&spec(tmp.path(), "c_2", None)).unwrap();
+        assert!(!e.used_spare("c_2"), "{out:?}");
+        e.stop("c_1");
+        e.stop("c_2");
     }
 }

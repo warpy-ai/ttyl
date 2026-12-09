@@ -24,6 +24,8 @@ pub(super) struct Timing {
     pub first_output_ms: Option<u64>,
     /// How many sessions this mate has started since ttyld did.
     pub starts: u32,
+    /// This session's worker came from the warm spare (issue #491).
+    pub spare: bool,
 }
 
 /// What a step marked: the first time it happens in a session logs one line.
@@ -102,6 +104,65 @@ pub struct MateStats {
     /// ... to the first output of a turn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_output_ms: Option<u64>,
+    /// The last session's worker was the warm spare, not a fresh start.
+    pub spare: bool,
+}
+
+/// How long sessions took to be ready, since ttyld started: the last
+/// [`WAKES_KEPT`] of each kind.
+#[derive(Debug, Clone, Serialize, Default, PartialEq, Eq)]
+pub struct WakeGroup {
+    pub count: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub median_ready_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_ready_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Default, PartialEq, Eq)]
+pub struct Wakes {
+    /// Claude sessions whose worker was the warm spare.
+    pub claude_with_spare: WakeGroup,
+    /// Claude sessions that started their worker.
+    pub claude_cold: WakeGroup,
+    /// Codex and ACP sessions (their agents have the warm pool).
+    pub other: WakeGroup,
+}
+
+/// Launch to session ready, for one session.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Wake {
+    pub spare: bool,
+    pub other_agent: bool,
+    pub ready_ms: u64,
+}
+
+const WAKES_KEPT: usize = 200;
+
+pub(super) fn keep_wake(wakes: &mut std::collections::VecDeque<Wake>, w: Wake) {
+    if wakes.len() >= WAKES_KEPT {
+        wakes.pop_front();
+    }
+    wakes.push_back(w);
+}
+
+fn group<'a>(it: impl Iterator<Item = &'a Wake>) -> WakeGroup {
+    let mut v: Vec<u64> = it.map(|w| w.ready_ms).collect();
+    v.sort_unstable();
+    WakeGroup {
+        count: v.len() as u32,
+        // Even counts take the upper middle, which never flatters.
+        median_ready_ms: v.get(v.len() / 2).copied(),
+        max_ready_ms: v.last().copied(),
+    }
+}
+
+pub(super) fn summarize(wakes: &std::collections::VecDeque<Wake>) -> Wakes {
+    Wakes {
+        claude_with_spare: group(wakes.iter().filter(|w| !w.other_agent && w.spare)),
+        claude_cold: group(wakes.iter().filter(|w| !w.other_agent && !w.spare)),
+        other: group(wakes.iter().filter(|w| w.other_agent)),
+    }
 }
 
 /// Processes shared by every mate, so no one mate owns them.
@@ -112,6 +173,9 @@ pub struct SharedStats {
     pub pool_footprint_bytes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pool_open_files: Option<u32>,
+    /// The warm spare worker waiting for the next Claude mate, when one is up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spare_footprint_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -120,6 +184,7 @@ pub struct Stats {
     pub ttyld_footprint_bytes: Option<u64>,
     pub ttyld_open_files: Option<u32>,
     pub shared: SharedStats,
+    pub wakes: Wakes,
     pub mates: Vec<MateStats>,
     /// What every mate's worker costs together, plus the pool and ttyld.
     pub total_footprint_bytes: u64,
@@ -194,12 +259,18 @@ impl Core {
                     connected_ms: t.connected_ms,
                     ready_ms: t.ready_ms,
                     first_output_ms: t.first_output_ms,
+                    spare: t.spare,
                 }
             })
             .collect();
         let own = procstats::usage(std::process::id());
+        let spare = self
+            .engine
+            .spare_pid()
+            .and_then(|p| procstats::tree_usage(p, &table, &[]));
         let total = own.map_or(0, |u| u.footprint)
             + pool.map_or(0, |u| u.footprint)
+            + spare.map_or(0, |u| u.footprint)
             + mates.iter().filter_map(|m| m.footprint_bytes).sum::<u64>();
         Stats {
             ttyld_footprint_bytes: own.map(|u| u.footprint),
@@ -207,7 +278,9 @@ impl Core {
             shared: SharedStats {
                 pool_footprint_bytes: pool.map(|u| u.footprint),
                 pool_open_files: pool.map(|u| u.open_files),
+                spare_footprint_bytes: spare.map(|u| u.footprint),
             },
+            wakes: summarize(&self.wakes.lock().unwrap()),
             mates,
             total_footprint_bytes: total,
         }
@@ -224,12 +297,24 @@ impl Core {
             Step::Ready => "session ready",
             Step::FirstOutput => "first output",
         };
+        let ready = matches!(step, Step::Ready);
         if let Some(ms) = l.timing.mark(step) {
             tracing::info!(
-                "mate {} wake: {which} after {ms} ms (start #{})",
+                "mate {} wake: {which} after {ms} ms (start #{}{})",
                 l.label(),
-                l.timing.starts
+                l.timing.starts,
+                if l.timing.spare { ", spare worker" } else { "" }
             );
+            if ready {
+                keep_wake(
+                    &mut self.wakes.lock().unwrap(),
+                    Wake {
+                        spare: l.timing.spare,
+                        other_agent: crate::agents::other_agent(l.rec.model.as_deref()),
+                        ready_ms: ms,
+                    },
+                );
+            }
         }
     }
 }
@@ -237,6 +322,51 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wakes_are_summed_up_apart_by_spare_and_agent() {
+        let mut w = std::collections::VecDeque::new();
+        for (spare, other_agent, ready_ms) in [
+            (true, false, 2400),
+            (true, false, 2700),
+            (true, false, 2500),
+            (false, false, 3500),
+            (false, true, 900),
+        ] {
+            keep_wake(
+                &mut w,
+                Wake {
+                    spare,
+                    other_agent,
+                    ready_ms,
+                },
+            );
+        }
+        let s = summarize(&w);
+        assert_eq!(s.claude_with_spare.count, 3);
+        assert_eq!(s.claude_with_spare.median_ready_ms, Some(2500));
+        assert_eq!(s.claude_with_spare.max_ready_ms, Some(2700));
+        assert_eq!(s.claude_cold.median_ready_ms, Some(3500));
+        assert_eq!(s.other.count, 1);
+        assert_eq!(summarize(&Default::default()), Wakes::default());
+    }
+
+    #[test]
+    fn only_the_latest_wakes_are_kept() {
+        let mut w = std::collections::VecDeque::new();
+        for i in 0..(WAKES_KEPT as u64 + 5) {
+            keep_wake(
+                &mut w,
+                Wake {
+                    spare: false,
+                    other_agent: false,
+                    ready_ms: i,
+                },
+            );
+        }
+        assert_eq!(w.len(), WAKES_KEPT);
+        assert_eq!(w.front().unwrap().ready_ms, 5);
+    }
 
     #[test]
     fn each_step_of_a_start_is_recorded_once_and_a_new_start_clears_them() {

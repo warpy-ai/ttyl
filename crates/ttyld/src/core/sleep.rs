@@ -54,6 +54,15 @@ fn pending(inner: &Inner, id: &str, now: i64) -> bool {
 }
 
 impl Core {
+    /// Whether a spare worker may be kept for the next mate to wake. Not
+    /// when the owner keeps no mate loaded (`TTYL_KEEP_LOADED=0`: they want
+    /// nothing idle in memory) or hibernation is off, which leaves no
+    /// wakes to speed up; the machine's own say (battery, memory) is the
+    /// engine's.
+    pub(super) fn spare_wanted(&self) -> bool {
+        keep_loaded() > 0 && idle_after().is_some()
+    }
+
     /// Puts to sleep every mate idle for long enough, from the watchdog.
     pub(super) fn hibernate_idle(&self, now: i64) {
         let Some((mate_ms, helper_ms)) = idle_after() else {
