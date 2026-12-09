@@ -114,6 +114,108 @@ const fn model(id: &'static str, label: &'static str, hint: &'static str) -> Mod
 const DEFAULT: &str = "its default model";
 const CONFIGURED: &str = "its configured model";
 
+/// One install of the Cursor agent. Grok Bot is that agent under its new
+/// name. The scan reads every row's session home, and a mate starts the
+/// row whose program is on the machine.
+pub struct FamilySource {
+    pub id: &'static str,
+    pub label: &'static str,
+    /// The program, found on PATH or in the usual install folders.
+    pub command: &'static str,
+    /// What the owner runs to sign in.
+    pub login: &'static str,
+    /// An absolute path in this variable replaces the home directory.
+    pub home_env: &'static str,
+    /// Directory under the user home when `home_env` is unset.
+    pub home_dir: &'static str,
+    /// When `XDG_CONFIG_HOME` is an absolute path, sessions live in
+    /// `$XDG_CONFIG_HOME/<this>` ahead of `home_dir`. Cursor's CLI does
+    /// this. Grok Bot does not.
+    pub xdg_dir: Option<&'static str>,
+    /// Directories under the home whose `meta.json` files are sessions.
+    /// `acp-sessions/<id>/meta.json` and `chats/<hash>/<id>/meta.json`.
+    pub session_roots: &'static [&'static str],
+}
+
+/// Cursor, then Grok Bot. Cursor stays so a machine that has not switched
+/// still connects and its sessions still import.
+pub const CURSOR_FAMILY: &[FamilySource] = &[
+    FamilySource {
+        id: "cursor",
+        label: "Cursor",
+        command: "cursor-agent",
+        login: "cursor-agent login",
+        home_env: "CURSOR_CONFIG_DIR",
+        home_dir: ".cursor",
+        xdg_dir: Some("cursor"),
+        session_roots: &["acp-sessions", "chats"],
+    },
+    FamilySource {
+        id: "grok",
+        label: "Grok Bot",
+        command: "grok",
+        login: "grok login",
+        home_env: "GROK_HOME",
+        home_dir: ".grok",
+        xdg_dir: None,
+        session_roots: &["acp-sessions", "chats"],
+    },
+];
+
+pub fn family_source(id: &str) -> Option<&'static FamilySource> {
+    CURSOR_FAMILY.iter().find(|s| s.id == id)
+}
+
+/// Where `source` keeps sessions. `var` reads the environment. An absolute
+/// `home_env` wins, then `$XDG_CONFIG_HOME/<xdg_dir>` when that row has
+/// one, then `<user_home>/<home_dir>`.
+pub fn family_home(
+    source: &FamilySource,
+    user_home: &Path,
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> PathBuf {
+    if let Some(path) = absolute(var(source.home_env)) {
+        return path;
+    }
+    if let Some(dir) = source.xdg_dir {
+        if let Some(path) = absolute(var("XDG_CONFIG_HOME")) {
+            return path.join(dir);
+        }
+    }
+    user_home.join(source.home_dir)
+}
+
+fn absolute(raw: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let path = PathBuf::from(raw?);
+    path.is_absolute().then_some(path)
+}
+
+/// A session home the scan can read, one per [`CURSOR_FAMILY`] row.
+pub struct FamilyHome {
+    pub id: &'static str,
+    pub root: PathBuf,
+}
+
+/// The family's homes for `user_home`, honoring each row's environment.
+pub fn family_homes(user_home: &Path) -> Vec<FamilyHome> {
+    family_homes_with(user_home, |key| std::env::var_os(key))
+}
+
+/// [`family_homes`] with the environment supplied by the caller, so a
+/// fixture does not read the machine's homes.
+pub fn family_homes_with(
+    user_home: &Path,
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Vec<FamilyHome> {
+    CURSOR_FAMILY
+        .iter()
+        .map(|source| FamilyHome {
+            id: source.id,
+            root: family_home(source, user_home, &var),
+        })
+        .collect()
+}
+
 /// The picker's meters for the models ttyl knows, by a mate's whole model:
 /// speed, then intelligence, each 1 to 5. They reach a model whether the
 /// table or the agent offered it. An agent's default and the models only
@@ -193,13 +295,24 @@ pub const AGENTS: &[Agent] = &[
         sessions: Sessions::Acp,
     },
     Agent {
-        id: "cursor",
-        label: "Cursor",
+        id: CURSOR_FAMILY[0].id,
+        label: CURSOR_FAMILY[0].label,
         maker: "Anysphere",
-        command: "cursor-agent",
+        command: CURSOR_FAMILY[0].command,
         effort: false,
         models: &[model("cursor", "Cursor", DEFAULT)],
         // `--list-models` names variants its ACP server refuses.
+        ask: Ask::Acp(&["acp"]),
+        keeps_history: true,
+        sessions: Sessions::Acp,
+    },
+    Agent {
+        id: CURSOR_FAMILY[1].id,
+        label: CURSOR_FAMILY[1].label,
+        maker: "Anysphere",
+        command: CURSOR_FAMILY[1].command,
+        effort: false,
+        models: &[model("grok", "Grok Bot", DEFAULT)],
         ask: Ask::Acp(&["acp"]),
         keeps_history: true,
         sessions: Sessions::Acp,

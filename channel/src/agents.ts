@@ -31,6 +31,10 @@ export const AGENTS: AgentSpec[] = [
   { id: 'gemini', label: 'Gemini CLI', maker: 'Google', protocol: 'acp', command: 'gemini', args: ['--experimental-acp'], login: 'gemini (then pick a sign-in)' },
   { id: 'opencode', label: 'OpenCode', maker: 'SST', protocol: 'acp', command: 'opencode', args: ['acp'], login: 'opencode auth login' },
   { id: 'cursor', label: 'Cursor', maker: 'Anysphere', protocol: 'acp', command: 'cursor-agent', args: ['acp'], login: 'cursor-agent login' },
+  // Grok Bot is the renamed Cursor agent. Keep cursor-agent: machines that
+  // have not switched still start it. Session homes live in ttyld's
+  // CURSOR_FAMILY (crates/ttyld/src/agents.rs).
+  { id: 'grok', label: 'Grok Bot', maker: 'Anysphere', protocol: 'acp', command: 'grok', args: ['acp'], login: 'grok login' },
   { id: 'copilot', label: 'GitHub Copilot', maker: 'GitHub', protocol: 'acp', command: 'copilot', args: ['--acp'], login: 'copilot (then /login)' },
   { id: 'goose', label: 'Goose', maker: 'Block', protocol: 'acp', command: 'goose', args: ['acp'], login: 'goose configure' },
   { id: 'qwen', label: 'Qwen Code', maker: 'Alibaba', protocol: 'acp', command: 'qwen', args: ['--acp'], login: 'qwen (then pick a sign-in)' },

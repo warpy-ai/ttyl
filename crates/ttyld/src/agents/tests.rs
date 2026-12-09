@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use super::*;
 
 #[test]
@@ -62,6 +64,7 @@ fn an_agent_this_mac_lacks_offers_the_table() {
             "gemini",
             "opencode",
             "cursor",
+            "grok",
             "copilot",
             "goose",
             "qwen",
@@ -427,4 +430,78 @@ async fn asking_off_starts_no_agent() {
     assert!(agy.installed);
     let ids: Vec<_> = agy.models.into_iter().map(|m| m.id).collect();
     assert_eq!(ids, [Some("antigravity".to_owned())]);
+}
+
+#[test]
+fn family_home_uses_the_override_then_xdg_then_the_directory() {
+    let home = Path::new("/Users/o");
+    let cursor = super::family_source("cursor").unwrap();
+    let grok = super::family_source("grok").unwrap();
+    let at = |source, key: &str, value: &str| {
+        super::family_home(source, home, |k| (k == key).then(|| value.into()))
+    };
+    assert_eq!(
+        super::family_home(cursor, home, |_| None),
+        PathBuf::from("/Users/o/.cursor")
+    );
+    assert_eq!(
+        at(cursor, "XDG_CONFIG_HOME", "/xdg"),
+        PathBuf::from("/xdg/cursor")
+    );
+    assert_eq!(
+        at(cursor, "CURSOR_CONFIG_DIR", "/custom"),
+        PathBuf::from("/custom")
+    );
+    // A relative override is not a home.
+    assert_eq!(
+        at(cursor, "CURSOR_CONFIG_DIR", "rel"),
+        PathBuf::from("/Users/o/.cursor")
+    );
+    assert_eq!(
+        super::family_home(grok, home, |_| None),
+        PathBuf::from("/Users/o/.grok")
+    );
+    assert_eq!(
+        at(grok, "XDG_CONFIG_HOME", "/xdg"),
+        PathBuf::from("/Users/o/.grok")
+    );
+    assert_eq!(at(grok, "GROK_HOME", "/g"), PathBuf::from("/g"));
+    let roots = super::CURSOR_FAMILY[0].session_roots;
+    assert!(super::CURSOR_FAMILY
+        .iter()
+        .all(|s| s.session_roots == roots));
+    for source in super::CURSOR_FAMILY {
+        let agent = super::by_id(source.id).unwrap();
+        assert_eq!(agent.command, source.command);
+        assert_eq!(agent.label, source.label);
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn cursor_or_grok_connects_to_whichever_binary_is_present() {
+    let installed = |names: &[&str]| {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for name in names {
+            script(&bin, name, "exit 0");
+        }
+        let catalog = Catalog::new(
+            dir.path(),
+            vec![bin],
+            "/nonexistent/claude".into(),
+            false,
+            Vec::new(),
+        );
+        catalog
+            .list()
+            .into_iter()
+            .filter(|a| a.installed)
+            .map(|a| a.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(installed(&["cursor-agent"]), ["cursor"]);
+    assert_eq!(installed(&["grok"]), ["grok"]);
+    assert_eq!(installed(&["cursor-agent", "grok"]), ["cursor", "grok"]);
 }
