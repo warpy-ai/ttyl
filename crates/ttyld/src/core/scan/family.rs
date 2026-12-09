@@ -1,7 +1,9 @@
-//! Cursor and Grok Bot sessions. Both keep the same files: `meta.json`
-//! names the folder, and `store.db` holds the transcript when it is
-//! readable. `initialize` often offers no session list, so the import
-//! reads the files. Each home is a row of [`crate::agents::CURSOR_FAMILY`].
+//! Cursor and Grok Bot sessions. `meta.json` names the folder.
+//! Cursor's transcript is `store.db`. Grok Bot's, under
+//! `agent-host-daemon/sessions`, is `session.sqlite`. `initialize` often
+//! offers no session list, so the import reads the files. Each home is a
+//! row of [`crate::agents::CURSOR_FAMILY`], and that row names its
+//! directories.
 
 use std::path::{Path, PathBuf};
 
@@ -9,16 +11,17 @@ use rusqlite::OpenFlags;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::agents::CURSOR_FAMILY;
 use crate::core::backlog::{History, HistoryState};
 
 use super::{said, text_of, Budget, Conversation, Read, Said, Skip};
 
-/// Every `meta.json` under `root`'s session directories. Every family row
-/// names the same directories.
-pub(super) fn files(root: &Path) -> Vec<PathBuf> {
+/// Every `meta.json` under the session directories of family row `id`.
+pub(super) fn files(root: &Path, id: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    for dir in CURSOR_FAMILY[0].session_roots {
+    let Some(source) = crate::agents::family_source(id) else {
+        return out;
+    };
+    for dir in source.session_roots {
         collect(&root.join(dir), &mut out);
     }
     out
@@ -48,9 +51,20 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
 #[derive(Deserialize)]
 struct Meta {
     cwd: Option<String>,
+    /// Grok Bot names the workspace here. The first path is the folder.
+    #[serde(rename = "workspacePaths")]
+    workspace_paths: Option<Vec<String>>,
     title: Option<String>,
     #[serde(rename = "hasConversation")]
     has_conversation: Option<bool>,
+}
+
+fn folder_of(meta: &Meta) -> Option<String> {
+    meta.cwd
+        .iter()
+        .chain(meta.workspace_paths.iter().flatten())
+        .find(|path| !path.is_empty())
+        .cloned()
 }
 
 pub(super) fn read(path: &Path, budget: &mut Budget) -> Read {
@@ -75,7 +89,7 @@ pub(super) fn read(path: &Path, budget: &mut Budget) -> Read {
     else {
         return Read::Skip(Skip::NotResumable);
     };
-    let Some(cwd) = meta.cwd.filter(|c| !c.is_empty()) else {
+    let Some(cwd) = folder_of(&meta) else {
         return Read::Skip(Skip::NoFolder);
     };
     Read::Session {
@@ -89,12 +103,12 @@ pub(super) fn conversation(path: &Path, folder: &Path) -> std::io::Result<Conver
     let bytes = std::fs::read(path)?;
     let meta: Meta = serde_json::from_slice(&bytes).unwrap_or(Meta {
         cwd: None,
+        workspace_paths: None,
         title: None,
         has_conversation: None,
     });
     let title = meta.title.filter(|t| !t.trim().is_empty());
-    let db = path.with_file_name("store.db");
-    let (messages, from_db) = blobs(&db).unwrap_or((Vec::new(), 0));
+    let (messages, from_db) = transcript(path).unwrap_or((Vec::new(), 0));
     let history = if messages.iter().any(|m| m.owner) {
         History {
             messages,
@@ -115,12 +129,25 @@ pub(super) fn conversation(path: &Path, folder: &Path) -> std::io::Result<Conver
     })
 }
 
-/// User and assistant text in blob order. `None` when the file cannot be
-/// read. Encrypted blobs are skipped.
-fn blobs(path: &Path) -> Option<(Vec<Said>, u64)> {
+/// Cursor's `store.db`, then Grok Bot's `session.sqlite`. `None` only when
+/// neither file can be read. Encrypted and non-JSON blobs are skipped.
+fn transcript(meta: &Path) -> Option<(Vec<Said>, u64)> {
+    let store = meta.with_file_name("store.db");
+    if let Some(read) = blobs(&store, "SELECT data FROM blobs ORDER BY rowid") {
+        return Some(read);
+    }
+    let session = meta.with_file_name("session.sqlite");
+    blobs(
+        &session,
+        "SELECT value FROM cursorDiskKV WHERE key LIKE 'agentKv:blob:%' ORDER BY rowid",
+    )
+}
+
+/// User and assistant text in blob order.
+fn blobs(path: &Path, sql: &str) -> Option<(Vec<Said>, u64)> {
     let conn =
         rusqlite::Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-    let mut stmt = conn.prepare("SELECT data FROM blobs ORDER BY rowid").ok()?;
+    let mut stmt = conn.prepare(sql).ok()?;
     let rows = stmt.query_map([], |row| row.get::<_, Vec<u8>>(0)).ok()?;
     let mut messages = Vec::new();
     let mut read = 0u64;

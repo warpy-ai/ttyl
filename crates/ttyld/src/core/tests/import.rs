@@ -1006,6 +1006,57 @@ async fn imported(homes: &[(&str, &str)]) -> Vec<(String, String, Vec<String>)> 
     got
 }
 
+/// Grok Bot on a machine that has switched keeps sessions under the agent
+/// host, with `workspacePaths` and `session.sqlite` instead of `cwd` and
+/// `store.db`.
+#[tokio::test]
+async fn grok_bot_agent_host_sessions_import() {
+    let fx = Fx::new();
+    let shop = fx.repo("shop");
+    let id = fx.uuid();
+    let dir = fx.home.join(".grok/agent-host-daemon/sessions").join(&id);
+    write(
+        &dir.join("meta.json"),
+        &json!({
+            "schemaVersion": 1,
+            "title": "Grok host",
+            "workspacePaths": [shop],
+        })
+        .to_string(),
+    );
+    let db = rusqlite::Connection::open(dir.join("session.sqlite")).unwrap();
+    db.execute_batch("CREATE TABLE cursorDiskKV (key TEXT PRIMARY KEY, value BLOB)")
+        .unwrap();
+    let user = json!({"role": "user", "content": "From grok"}).to_string();
+    let reply =
+        json!({"role": "assistant", "content": [{"type": "text", "text": "Heard."}]}).to_string();
+    db.execute(
+        "INSERT INTO cursorDiskKV (key, value) VALUES ('agentKv:blob:u', ?1)",
+        rusqlite::params![user.into_bytes()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO cursorDiskKV (key, value) VALUES ('agentKv:blob:a', ?1)",
+        rusqlite::params![reply.into_bytes()],
+    )
+    .unwrap();
+
+    let end = fx.import_one(&shop).await;
+    let got: Vec<_> = fx
+        .sessions(end.workspace.unwrap())
+        .into_iter()
+        .map(|s| (s.agent, s.title, fx.history(&s.id)))
+        .collect();
+    assert_eq!(
+        got,
+        vec![(
+            "grok".into(),
+            "Grok host".into(),
+            vec!["From grok".into(), "Heard.".into()]
+        )]
+    );
+}
+
 #[tokio::test]
 async fn cursor_only_grok_only_and_both_homes_import() {
     assert_eq!(

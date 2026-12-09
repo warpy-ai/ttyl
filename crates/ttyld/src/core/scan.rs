@@ -643,7 +643,7 @@ impl Scan {
         // A home with no sessions gets no row, so a Cursor that could not
         // list still looks the way it did before these files were read.
         for home in &cfg.family {
-            let paths = family::files(&home.root);
+            let paths = family::files(&home.root, home.id);
             if paths.is_empty() {
                 continue;
             }

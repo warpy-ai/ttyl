@@ -158,7 +158,9 @@ pub const CURSOR_FAMILY: &[FamilySource] = &[
         home_env: "GROK_HOME",
         home_dir: ".grok",
         xdg_dir: None,
-        session_roots: &["acp-sessions", "chats"],
+        // The Grok build keeps sessions beside the host daemon. The older
+        // Cursor directories stay, for a home that was copied across.
+        session_roots: &["agent-host-daemon/sessions", "acp-sessions", "chats"],
     },
 ];
 

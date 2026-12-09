@@ -466,10 +466,14 @@ fn family_home_uses_the_override_then_xdg_then_the_directory() {
         PathBuf::from("/Users/o/.grok")
     );
     assert_eq!(at(grok, "GROK_HOME", "/g"), PathBuf::from("/g"));
-    let roots = super::CURSOR_FAMILY[0].session_roots;
-    assert!(super::CURSOR_FAMILY
-        .iter()
-        .all(|s| s.session_roots == roots));
+    assert_eq!(
+        super::CURSOR_FAMILY[0].session_roots,
+        ["acp-sessions", "chats"]
+    );
+    assert_eq!(
+        super::CURSOR_FAMILY[1].session_roots,
+        ["agent-host-daemon/sessions", "acp-sessions", "chats"]
+    );
     for source in super::CURSOR_FAMILY {
         let agent = super::by_id(source.id).unwrap();
         assert_eq!(agent.command, source.command);
