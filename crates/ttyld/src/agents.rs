@@ -114,51 +114,48 @@ const fn model(id: &'static str, label: &'static str, hint: &'static str) -> Mod
 const DEFAULT: &str = "its default model";
 const CONFIGURED: &str = "its configured model";
 
-/// One install of the Cursor agent. Grok Bot is that agent under its new
-/// name. The scan reads every row's session home, and a mate starts the
-/// row whose program is on the machine.
+/// A folder where the Cursor agent keeps sessions. Cursor's own CLI uses
+/// `~/.cursor`; Grok Build, a Cursor build whose `grok-build agent` runs
+/// the same `cursor-agent`, keeps its agent host's sessions in `~/.grok`.
+/// The scan reads every row's home, and every session it finds there is a
+/// Cursor session: there is one agent to start, `cursor-agent`.
 pub struct FamilySource {
+    /// Names the home, not an agent: sessions all go to [`FAMILY_AGENT`].
     pub id: &'static str,
     pub label: &'static str,
-    /// The program, found on PATH or in the usual install folders.
-    pub command: &'static str,
-    /// What the owner runs to sign in.
-    pub login: &'static str,
     /// An absolute path in this variable replaces the home directory.
     pub home_env: &'static str,
     /// Directory under the user home when `home_env` is unset.
     pub home_dir: &'static str,
     /// When `XDG_CONFIG_HOME` is an absolute path, sessions live in
     /// `$XDG_CONFIG_HOME/<this>` ahead of `home_dir`. Cursor's CLI does
-    /// this. Grok Bot does not.
+    /// this. Grok Build does not.
     pub xdg_dir: Option<&'static str>,
     /// Directories under the home whose `meta.json` files are sessions.
     /// `acp-sessions/<id>/meta.json` and `chats/<hash>/<id>/meta.json`.
     pub session_roots: &'static [&'static str],
 }
 
-/// Cursor, then Grok Bot. Cursor stays so a machine that has not switched
-/// still connects and its sessions still import.
+/// The catalog agent every [`CURSOR_FAMILY`] session belongs to.
+pub const FAMILY_AGENT: &str = "cursor";
+
+/// Cursor's CLI home, then Grok Build's.
 pub const CURSOR_FAMILY: &[FamilySource] = &[
     FamilySource {
         id: "cursor",
         label: "Cursor",
-        command: "cursor-agent",
-        login: "cursor-agent login",
         home_env: "CURSOR_CONFIG_DIR",
         home_dir: ".cursor",
         xdg_dir: Some("cursor"),
         session_roots: &["acp-sessions", "chats"],
     },
     FamilySource {
-        id: "grok",
-        label: "Grok Bot",
-        command: "grok",
-        login: "grok login",
+        id: "grok-build",
+        label: "Grok Build",
         home_env: "GROK_HOME",
         home_dir: ".grok",
         xdg_dir: None,
-        // The Grok build keeps sessions beside the host daemon. The older
+        // Grok Build keeps sessions beside its agent host daemon. The
         // Cursor directories stay, for a home that was copied across.
         session_roots: &["agent-host-daemon/sessions", "acp-sessions", "chats"],
     },
@@ -297,24 +294,13 @@ pub const AGENTS: &[Agent] = &[
         sessions: Sessions::Acp,
     },
     Agent {
-        id: CURSOR_FAMILY[0].id,
-        label: CURSOR_FAMILY[0].label,
+        id: "cursor",
+        label: "Cursor",
         maker: "Anysphere",
-        command: CURSOR_FAMILY[0].command,
+        command: "cursor-agent",
         effort: false,
         models: &[model("cursor", "Cursor", DEFAULT)],
         // `--list-models` names variants its ACP server refuses.
-        ask: Ask::Acp(&["acp"]),
-        keeps_history: true,
-        sessions: Sessions::Acp,
-    },
-    Agent {
-        id: CURSOR_FAMILY[1].id,
-        label: CURSOR_FAMILY[1].label,
-        maker: "Anysphere",
-        command: CURSOR_FAMILY[1].command,
-        effort: false,
-        models: &[model("grok", "Grok Bot", DEFAULT)],
         ask: Ask::Acp(&["acp"]),
         keeps_history: true,
         sessions: Sessions::Acp,

@@ -1,5 +1,5 @@
-//! Cursor and Grok Bot sessions. `meta.json` names the folder.
-//! Cursor's transcript is `store.db`. Grok Bot's, under
+//! Cursor and Grok Build sessions. `meta.json` names the folder.
+//! Cursor's transcript is `store.db`. Grok Build's, under
 //! `agent-host-daemon/sessions`, is `session.sqlite`. `initialize` often
 //! offers no session list, so the import reads the files. Each home is a
 //! row of [`crate::agents::CURSOR_FAMILY`], and that row names its
@@ -51,7 +51,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
 #[derive(Deserialize)]
 struct Meta {
     cwd: Option<String>,
-    /// Grok Bot names the workspace here. The first path is the folder.
+    /// Grok Build names the workspace here. The first path is the folder.
     #[serde(rename = "workspacePaths")]
     workspace_paths: Option<Vec<String>>,
     title: Option<String>,
@@ -129,7 +129,7 @@ pub(super) fn conversation(path: &Path, folder: &Path) -> std::io::Result<Conver
     })
 }
 
-/// Cursor's `store.db`, then Grok Bot's `session.sqlite`. `None` only when
+/// Cursor's `store.db`, then Grok Build's `session.sqlite`. `None` only when
 /// neither file can be read. Encrypted and non-JSON blobs are skipped.
 fn transcript(meta: &Path) -> Option<(Vec<Said>, u64)> {
     let store = meta.with_file_name("store.db");

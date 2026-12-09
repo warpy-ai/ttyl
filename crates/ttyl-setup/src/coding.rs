@@ -99,18 +99,6 @@ pub const CODING_AGENTS: &[CodingAgent] = &[
         script: Some("curl https://cursor.com/install -fsS | bash"),
         npm: None,
     },
-    // The renamed Cursor agent. No installer of its own: the binary is
-    // `grok` once that channel is on the machine. Keep the Cursor row.
-    CodingAgent {
-        id: "grok",
-        label: "Grok Bot",
-        maker: "Anysphere",
-        command: "grok",
-        login: "grok login",
-        brew: "",
-        script: None,
-        npm: None,
-    },
     CodingAgent {
         id: "copilot",
         label: "GitHub Copilot",
@@ -248,7 +236,7 @@ pub fn agent_install_command(
     match (a.npm, npm) {
         (Some(pkg), Npm::User) => Some(format!("npm install -g {pkg}")),
         (Some(pkg), Npm::System) => Some(format!("sudo npm install -g {pkg}")),
-        _ if mac && !a.brew.is_empty() => Some(format!("{HOMEBREW} && brew install {}", a.brew)),
+        _ if mac => Some(format!("{HOMEBREW} && brew install {}", a.brew)),
         (Some(pkg), Npm::Missing) => packages
             .install("npm", false)
             .map(|npm| format!("{npm} && sudo npm install -g {pkg}")),
@@ -324,7 +312,7 @@ fn sign_in_uncached(env: &Env, a: &CodingAgent, bin: &Path) -> SignInOutcome {
             Some(_) => (State::Missing, None, None),
             None => (State::Unknown, None, None),
         },
-        "cursor" | "grok" => match env.run(bin, &["status"], limit) {
+        "cursor" => match env.run(bin, &["status"], limit) {
             Some(o) => parse_cursor_status(&format!("{}\n{}", o.stdout, o.stderr)),
             None => (State::Unknown, None, None),
         },

@@ -1006,11 +1006,11 @@ async fn imported(homes: &[(&str, &str)]) -> Vec<(String, String, Vec<String>)> 
     got
 }
 
-/// Grok Bot on a machine that has switched keeps sessions under the agent
-/// host, with `workspacePaths` and `session.sqlite` instead of `cwd` and
-/// `store.db`.
+/// Grok Build keeps sessions under its agent host, with `workspacePaths`
+/// and `session.sqlite` instead of `cwd` and `store.db`. They come in as
+/// Cursor sessions: Grok Build's agent is cursor-agent.
 #[tokio::test]
-async fn grok_bot_agent_host_sessions_import() {
+async fn grok_build_agent_host_sessions_import_as_cursor() {
     let fx = Fx::new();
     let shop = fx.repo("shop");
     let id = fx.uuid();
@@ -1050,7 +1050,7 @@ async fn grok_bot_agent_host_sessions_import() {
     assert_eq!(
         got,
         vec![(
-            "grok".into(),
+            "cursor".into(),
             "Grok host".into(),
             vec!["From grok".into(), "Heard.".into()]
         )]
@@ -1058,7 +1058,7 @@ async fn grok_bot_agent_host_sessions_import() {
 }
 
 #[tokio::test]
-async fn cursor_only_grok_only_and_both_homes_import() {
+async fn cursor_only_grok_build_only_and_both_homes_import_as_cursor() {
     assert_eq!(
         imported(&[(".cursor", "Cursor chat")]).await,
         vec![(
@@ -1070,7 +1070,7 @@ async fn cursor_only_grok_only_and_both_homes_import() {
     assert_eq!(
         imported(&[(".grok", "Grok chat")]).await,
         vec![(
-            "grok".into(),
+            "cursor".into(),
             "Grok chat".into(),
             vec!["Grok chat".into(), "Done.".into()]
         )]
@@ -1084,7 +1084,7 @@ async fn cursor_only_grok_only_and_both_homes_import() {
                 vec!["Cursor chat".into(), "Done.".into()]
             ),
             (
-                "grok".into(),
+                "cursor".into(),
                 "Grok chat".into(),
                 vec!["Grok chat".into(), "Done.".into()]
             ),

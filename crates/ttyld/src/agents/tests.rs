@@ -64,7 +64,6 @@ fn an_agent_this_mac_lacks_offers_the_table() {
             "gemini",
             "opencode",
             "cursor",
-            "grok",
             "copilot",
             "goose",
             "qwen",
@@ -450,7 +449,7 @@ fn family_home_uses_the_override_then_xdg_then_the_directory() {
     let custom = rooted("custom");
     let grok_home = rooted("g");
     let cursor = super::family_source("cursor").unwrap();
-    let grok = super::family_source("grok").unwrap();
+    let grok = super::family_source("grok-build").unwrap();
     let at = |source, key: &str, value: &Path| {
         super::family_home(source, &home, |k| {
             (k == key).then(|| value.to_owned().into())
@@ -481,38 +480,12 @@ fn family_home_uses_the_override_then_xdg_then_the_directory() {
         super::CURSOR_FAMILY[1].session_roots,
         ["agent-host-daemon/sessions", "acp-sessions", "chats"]
     );
-    for source in super::CURSOR_FAMILY {
-        let agent = super::by_id(source.id).unwrap();
-        assert_eq!(agent.command, source.command);
-        assert_eq!(agent.label, source.label);
-    }
-}
-
-#[test]
-#[cfg(unix)]
-fn cursor_or_grok_connects_to_whichever_binary_is_present() {
-    let installed = |names: &[&str]| {
-        let dir = tempfile::tempdir().unwrap();
-        let bin = dir.path().join("bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        for name in names {
-            script(&bin, name, "exit 0");
-        }
-        let catalog = Catalog::new(
-            dir.path(),
-            vec![bin],
-            "/nonexistent/claude".into(),
-            false,
-            Vec::new(),
-        );
-        catalog
-            .list()
-            .into_iter()
-            .filter(|a| a.installed)
-            .map(|a| a.id)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(installed(&["cursor-agent"]), ["cursor"]);
-    assert_eq!(installed(&["grok"]), ["grok"]);
-    assert_eq!(installed(&["cursor-agent", "grok"]), ["cursor", "grok"]);
+    // Every home's sessions belong to the one Cursor agent; Grok Build is
+    // no agent of its own.
+    assert_eq!(
+        super::by_id(super::FAMILY_AGENT).unwrap().command,
+        "cursor-agent"
+    );
+    assert!(super::by_id("grok").is_none());
+    assert!(super::by_id("grok-build").is_none());
 }

@@ -1,6 +1,6 @@
 //! The scan (docs/PROJECTS-PHASE-5.md, 5.1 and 5.2): the projects the owner
 //! works on with other agents, from Claude Code's, Codex's and Gemini CLI's
-//! session files, from Cursor's and Grok Bot's session homes (family.rs),
+//! session files, from Cursor's and Grok Build's session homes (family.rs),
 //! and from the ACP agents that list their sessions (acp.rs). Each
 //! transcript is read in place from the top until its
 //! folder turns up, and the folder resolves to a project (resolve.rs).
@@ -90,7 +90,7 @@ pub(crate) struct ScanConfig {
     pub claude_home: PathBuf,
     pub codex_home: PathBuf,
     pub gemini_home: PathBuf,
-    /// Cursor and Grok Bot session homes ([`crate::agents::CURSOR_FAMILY`]).
+    /// Cursor and Grok Build session homes ([`crate::agents::CURSOR_FAMILY`]).
     /// An empty home contributes no sessions.
     pub family: Vec<crate::agents::FamilyHome>,
     /// ttyld's data folder: the cache, and the copy of Codex's database.
@@ -376,9 +376,7 @@ pub(crate) fn conversation(
         Agent::Claude => claude::conversation(path, first),
         Agent::Codex => codex::conversation(path, first, codex_titles),
         Agent::Gemini => gemini::conversation(path, first),
-        Agent::Acp(id) if crate::agents::family_source(id).is_some() => {
-            family::conversation(path, first)
-        }
+        Agent::Acp(id) if id == crate::agents::FAMILY_AGENT => family::conversation(path, first),
         Agent::Acp(id) => Err(std::io::Error::other(format!(
             "{id} keeps no transcript ttyl reads"
         ))),
@@ -640,14 +638,17 @@ impl Scan {
         for (agent, files_of, read) in FILE_AGENTS {
             consume(agent, files_of(cfg), read);
         }
-        // A home with no sessions gets no row, so a Cursor that could not
-        // list still looks the way it did before these files were read.
-        for home in &cfg.family {
-            let paths = family::files(&home.root, home.id);
-            if paths.is_empty() {
-                continue;
-            }
-            consume(Agent::Acp(home.id), paths, family::read);
+        // Every family home's sessions are Cursor's (Grok Build runs
+        // cursor-agent), so they make one row. No sessions, no row, so a
+        // Cursor that could not list still looks the way it did before
+        // these files were read.
+        let paths: Vec<PathBuf> = cfg
+            .family
+            .iter()
+            .flat_map(|home| family::files(&home.root, home.id))
+            .collect();
+        if !paths.is_empty() {
+            consume(Agent::Acp(crate::agents::FAMILY_AGENT), paths, family::read);
         }
         new.codex_roots = codex::place_chats(&mut found, cfg, old.codex_roots.as_ref());
         if new != old {

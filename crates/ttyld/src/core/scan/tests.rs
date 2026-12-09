@@ -967,9 +967,10 @@ fn family_meta(home: &Path, rel: &str, cwd: &Path, title: &str, conversation: bo
     );
 }
 
-/// Cursor only, Grok Bot only, and both. An empty chat is not a session.
+/// Cursor only, Grok Build only, and both: all of them Cursor sessions,
+/// in one row. An empty chat is not a session.
 #[test]
-fn cursor_and_grok_sessions_come_from_whichever_homes_exist() {
+fn cursor_and_grok_build_sessions_come_from_whichever_homes_exist() {
     let id = "11111111-1111-4111-8111-111111111111";
     let other = "22222222-2222-4222-8222-222222222222";
     let empty = "33333333-3333-4333-8333-333333333333";
@@ -997,8 +998,8 @@ fn cursor_and_grok_sessions_come_from_whichever_homes_exist() {
         true,
     );
     let view = run(&grok_only.cfg()).view;
-    assert_eq!(counts(at(&view, &shop)), [("grok", 1)]);
-    assert!(view.agents.iter().all(|a| a.agent != "cursor"));
+    assert_eq!(counts(at(&view, &shop)), [("cursor", 1)]);
+    assert!(view.agents.iter().all(|a| a.agent != "grok"));
 
     let both = Fx::new();
     let shop = both.repo(&both.home.join("shop"));
@@ -1024,5 +1025,6 @@ fn cursor_and_grok_sessions_come_from_whichever_homes_exist() {
         true,
     );
     let view = run(&both.cfg()).view;
-    assert_eq!(counts(at(&view, &shop)), [("cursor", 1), ("grok", 1)]);
+    assert_eq!(counts(at(&view, &shop)), [("cursor", 2)]);
+    assert!(view.agents.iter().all(|a| a.agent != "grok"));
 }
