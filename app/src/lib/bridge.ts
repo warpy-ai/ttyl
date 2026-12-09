@@ -85,6 +85,8 @@ export interface Shell {
   /** ttyld stream events, plus `null` when the connection drops. */
   onEvent(cb: (ev: StreamEvent) => void): () => void
   onConnection(cb: (connected: boolean) => void): () => void
+  /** Notes a launch step in the shell's timeline (`launch.log`); the demo has none. */
+  launchMark?(label: string): void
 
   setTarget(targets: Target[]): void
   onTarget(cb: (targets: Target[]) => void): () => void

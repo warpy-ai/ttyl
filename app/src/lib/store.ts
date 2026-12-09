@@ -33,15 +33,18 @@ export function useDaemon(bridge: Shell): DaemonState {
 
   const reload = useCallback(async () => {
     try {
-      const [cs, as] = await Promise.all([
-        bridge.api<MateView[]>('GET', '/v1/mates'),
+      // The roster first: the sidebar paints from /v1/mates alone, rather than
+      // waiting on the approvals and the agents' names (#476).
+      const cs = await bridge.api<MateView[]>('GET', '/v1/mates')
+      setMates(new Map(cs.map((c) => [c.id, c])))
+      setConnected(true)
+      bridge.launchMark?.('roster loaded')
+      const [as] = await Promise.all([
         bridge.api<ApprovalView[]>('GET', '/v1/approvals'),
         // The agents' names and models, before any mate's mark or model shows.
         loadAgents(bridge),
       ])
-      setMates(new Map(cs.map((c) => [c.id, c])))
       setApprovals(new Map(as.map((a) => [a.id, a])))
-      setConnected(true)
       // Older daemons have no merges; that's not a lost connection.
       const ms = await bridge.api<MergeView[]>('GET', '/v1/merges').catch(() => [])
       setMerges(new Map(ms.map((m) => [m.id, m])))
