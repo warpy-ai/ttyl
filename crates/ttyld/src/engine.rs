@@ -939,6 +939,7 @@ mod tests {
         assert_eq!(e.alive("c_from_last_run"), Some(false));
     }
 
+    #[cfg(unix)]
     fn spec(d: &std::path::Path, id: &str, model: Option<&str>) -> LaunchSpec {
         LaunchSpec {
             mate_id: id.into(),
@@ -964,6 +965,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     /// A stand-in worker: writes the claim line it is handed to a file, or
     /// (not a spare) what its environment says.
     fn fake_pool(out: &std::path::Path, allow: bool) -> std::sync::Arc<SparePool> {
@@ -978,6 +980,7 @@ mod tests {
         std::sync::Arc::new(p)
     }
 
+    #[cfg(unix)]
     fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
         for _ in 0..200 {
             if f() {
@@ -989,6 +992,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_claude_mate_takes_the_spare_and_it_is_refilled() {
         let tmp = tempfile::tempdir().unwrap();
         let out = tmp.path().join("out");
@@ -1031,6 +1035,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn codex_and_acp_mates_leave_the_spare_alone() {
         let tmp = tempfile::tempdir().unwrap();
         let out = tmp.path().join("out");
@@ -1049,6 +1054,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn no_spare_when_the_machine_cannot_spare_one_and_it_is_dropped_when_it_stops_being_able() {
         let tmp = tempfile::tempdir().unwrap();
         let out = tmp.path().join("out");
@@ -1074,6 +1080,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_spare_that_died_is_not_handed_out() {
         let tmp = tempfile::tempdir().unwrap();
         let out = tmp.path().join("out");
