@@ -114,107 +114,6 @@ const fn model(id: &'static str, label: &'static str, hint: &'static str) -> Mod
 const DEFAULT: &str = "its default model";
 const CONFIGURED: &str = "its configured model";
 
-/// A folder where the Cursor agent keeps sessions. Cursor's own CLI uses
-/// `~/.cursor`; Grok Build, a Cursor build whose `grok-build agent` runs
-/// the same `cursor-agent`, keeps its agent host's sessions in `~/.grok`.
-/// The scan reads every row's home, and every session it finds there is a
-/// Cursor session: there is one agent to start, `cursor-agent`.
-pub struct FamilySource {
-    /// Names the home, not an agent: sessions all go to [`FAMILY_AGENT`].
-    pub id: &'static str,
-    pub label: &'static str,
-    /// An absolute path in this variable replaces the home directory.
-    pub home_env: &'static str,
-    /// Directory under the user home when `home_env` is unset.
-    pub home_dir: &'static str,
-    /// When `XDG_CONFIG_HOME` is an absolute path, sessions live in
-    /// `$XDG_CONFIG_HOME/<this>` ahead of `home_dir`. Cursor's CLI does
-    /// this. Grok Build does not.
-    pub xdg_dir: Option<&'static str>,
-    /// Directories under the home whose `meta.json` files are sessions.
-    /// `acp-sessions/<id>/meta.json` and `chats/<hash>/<id>/meta.json`.
-    pub session_roots: &'static [&'static str],
-}
-
-/// The catalog agent every [`CURSOR_FAMILY`] session belongs to.
-pub const FAMILY_AGENT: &str = "cursor";
-
-/// Cursor's CLI home, then Grok Build's.
-pub const CURSOR_FAMILY: &[FamilySource] = &[
-    FamilySource {
-        id: "cursor",
-        label: "Cursor",
-        home_env: "CURSOR_CONFIG_DIR",
-        home_dir: ".cursor",
-        xdg_dir: Some("cursor"),
-        session_roots: &["acp-sessions", "chats"],
-    },
-    FamilySource {
-        id: "grok-build",
-        label: "Grok Build",
-        home_env: "GROK_HOME",
-        home_dir: ".grok",
-        xdg_dir: None,
-        // Grok Build keeps sessions beside its agent host daemon. The
-        // Cursor directories stay, for a home that was copied across.
-        session_roots: &["agent-host-daemon/sessions", "acp-sessions", "chats"],
-    },
-];
-
-pub fn family_source(id: &str) -> Option<&'static FamilySource> {
-    CURSOR_FAMILY.iter().find(|s| s.id == id)
-}
-
-/// Where `source` keeps sessions. `var` reads the environment. An absolute
-/// `home_env` wins, then `$XDG_CONFIG_HOME/<xdg_dir>` when that row has
-/// one, then `<user_home>/<home_dir>`.
-pub fn family_home(
-    source: &FamilySource,
-    user_home: &Path,
-    var: impl Fn(&str) -> Option<std::ffi::OsString>,
-) -> PathBuf {
-    if let Some(path) = absolute(var(source.home_env)) {
-        return path;
-    }
-    if let Some(dir) = source.xdg_dir {
-        if let Some(path) = absolute(var("XDG_CONFIG_HOME")) {
-            return path.join(dir);
-        }
-    }
-    user_home.join(source.home_dir)
-}
-
-fn absolute(raw: Option<std::ffi::OsString>) -> Option<PathBuf> {
-    let path = PathBuf::from(raw?);
-    path.is_absolute().then_some(path)
-}
-
-/// A session home the scan can read, one per [`CURSOR_FAMILY`] row.
-pub struct FamilyHome {
-    pub id: &'static str,
-    pub root: PathBuf,
-}
-
-/// The family's homes for `user_home`, honoring each row's environment.
-pub fn family_homes(user_home: &Path) -> Vec<FamilyHome> {
-    family_homes_with(user_home, |key| std::env::var_os(key))
-}
-
-/// [`family_homes`] with the environment supplied by the caller, so a
-/// fixture does not read the machine's homes.
-pub fn family_homes_with(
-    user_home: &Path,
-    var: impl Fn(&str) -> Option<std::ffi::OsString>,
-) -> Vec<FamilyHome> {
-    CURSOR_FAMILY
-        .iter()
-        .map(|source| FamilyHome {
-            id: source.id,
-            root: family_home(source, user_home, &var),
-        })
-        .collect()
-}
-
 /// The picker's meters for the models ttyl knows, by a mate's whole model:
 /// speed, then intelligence, each 1 to 5. They reach a model whether the
 /// table or the agent offered it. An agent's default and the models only
@@ -350,6 +249,107 @@ pub const AGENTS: &[Agent] = &[
         sessions: Sessions::Acp,
     },
 ];
+
+/// A folder where the Cursor agent keeps sessions. Cursor's own CLI uses
+/// `~/.cursor`; Grok Build, a Cursor build whose `grok-build agent` runs
+/// the same `cursor-agent`, keeps its agent host's sessions in `~/.grok`.
+/// The scan reads every row's home, and every session it finds there is a
+/// Cursor session: there is one agent to start, `cursor-agent`.
+pub struct FamilySource {
+    /// Names the home, not an agent: sessions all go to [`FAMILY_AGENT`].
+    pub id: &'static str,
+    pub label: &'static str,
+    /// An absolute path in this variable replaces the home directory.
+    pub home_env: &'static str,
+    /// Directory under the user home when `home_env` is unset.
+    pub home_dir: &'static str,
+    /// When `XDG_CONFIG_HOME` is an absolute path, sessions live in
+    /// `$XDG_CONFIG_HOME/<this>` ahead of `home_dir`. Cursor's CLI does
+    /// this. Grok Build does not.
+    pub xdg_dir: Option<&'static str>,
+    /// Directories under the home whose `meta.json` files are sessions.
+    /// `acp-sessions/<id>/meta.json` and `chats/<hash>/<id>/meta.json`.
+    pub session_roots: &'static [&'static str],
+}
+
+/// The catalog agent every [`CURSOR_FAMILY`] session belongs to.
+pub const FAMILY_AGENT: &str = "cursor";
+
+/// Cursor's CLI home, then Grok Build's.
+pub const CURSOR_FAMILY: &[FamilySource] = &[
+    FamilySource {
+        id: "cursor",
+        label: "Cursor",
+        home_env: "CURSOR_CONFIG_DIR",
+        home_dir: ".cursor",
+        xdg_dir: Some("cursor"),
+        session_roots: &["acp-sessions", "chats"],
+    },
+    FamilySource {
+        id: "grok-build",
+        label: "Grok Build",
+        home_env: "GROK_HOME",
+        home_dir: ".grok",
+        xdg_dir: None,
+        // Grok Build keeps sessions beside its agent host daemon. The
+        // Cursor directories stay, for a home that was copied across.
+        session_roots: &["agent-host-daemon/sessions", "acp-sessions", "chats"],
+    },
+];
+
+pub fn family_source(id: &str) -> Option<&'static FamilySource> {
+    CURSOR_FAMILY.iter().find(|s| s.id == id)
+}
+
+/// Where `source` keeps sessions. `var` reads the environment. An absolute
+/// `home_env` wins, then `$XDG_CONFIG_HOME/<xdg_dir>` when that row has
+/// one, then `<user_home>/<home_dir>`.
+pub fn family_home(
+    source: &FamilySource,
+    user_home: &Path,
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> PathBuf {
+    if let Some(path) = absolute(var(source.home_env)) {
+        return path;
+    }
+    if let Some(dir) = source.xdg_dir {
+        if let Some(path) = absolute(var("XDG_CONFIG_HOME")) {
+            return path.join(dir);
+        }
+    }
+    user_home.join(source.home_dir)
+}
+
+fn absolute(raw: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let path = PathBuf::from(raw?);
+    path.is_absolute().then_some(path)
+}
+
+/// A session home the scan can read, one per [`CURSOR_FAMILY`] row.
+pub struct FamilyHome {
+    pub id: &'static str,
+    pub root: PathBuf,
+}
+
+/// The family's homes for `user_home`, honoring each row's environment.
+pub fn family_homes(user_home: &Path) -> Vec<FamilyHome> {
+    family_homes_with(user_home, |key| std::env::var_os(key))
+}
+
+/// [`family_homes`] with the environment supplied by the caller, so a
+/// fixture does not read the machine's homes.
+pub fn family_homes_with(
+    user_home: &Path,
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Vec<FamilyHome> {
+    CURSOR_FAMILY
+        .iter()
+        .map(|source| FamilyHome {
+            id: source.id,
+            root: family_home(source, user_home, &var),
+        })
+        .collect()
+}
 
 pub fn by_id(id: &str) -> Option<&'static Agent> {
     AGENTS.iter().find(|a| a.id == id)
