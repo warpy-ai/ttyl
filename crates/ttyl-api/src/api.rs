@@ -3249,6 +3249,12 @@ pub struct StepUpdate {
     /// What a command step printed, sent when its call ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
+    /// The step's line, once its call's input is known (it started as the tool's name).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// A command step's whole command, sent with `text`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

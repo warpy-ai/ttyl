@@ -21,17 +21,19 @@ describe('activity', () => {
     const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
     a.begin('m_1')
     a.feed(start('text'))
+    // The first words go out at once; the rest waits for its slot.
     a.feed(delta('Hel'))
+    expect(out[1]).toEqual({ type: 'activity', turn: 'm_1', draft: { kind: 'text', text: 'Hel' } })
     a.feed(delta('lo'))
-    expect(out).toEqual([{ type: 'activity', turn: 'm_1' }])
+    expect(out).toHaveLength(2)
     await Bun.sleep(15)
-    expect(out[1]).toEqual({ type: 'activity', turn: 'm_1', draft: { kind: 'text', text: 'Hello' } })
+    expect(out[2]).toEqual({ type: 'activity', turn: 'm_1', draft: { kind: 'text', text: 'Hello' } })
     // Landed, it may be the answer (#453): the draft stays up.
     a.feed({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text: 'Hello' }] } })
-    expect(out).toHaveLength(2)
+    expect(out).toHaveLength(3)
     // More follows, so it was no answer.
     a.feed(start('thinking'))
-    expect(out[2]).toEqual({ type: 'activity', turn: 'm_1', entries: [{ kind: 'text', text: 'Hello', at: 1 }], draft: null })
+    expect(out[3]).toEqual({ type: 'activity', turn: 'm_1', entries: [{ kind: 'text', text: 'Hello', at: 1 }], draft: null })
     // A last text no reply took is a step too, once the turn ends.
     a.feed(start('text'))
     a.feed(delta('Done.'))
@@ -237,7 +239,8 @@ describe('coalescing', () => {
     } finally {
       RegExp.prototype.exec = realExec
     }
-    expect(reads).toBe(0)
+    // The first token's slot reads it once (nothing to show yet); the rest wait.
+    expect(reads).toBeLessThanOrEqual(1)
     await Bun.sleep(15)
     const drafts = out.flatMap((f) => (f.draft ? [f.draft.text] : []))
     expect(drafts).toEqual(['Done: 3 files, "quoted", a tab\there and é.'])
@@ -265,11 +268,13 @@ describe('coalescing', () => {
     const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
     a.begin('m_6')
     a.feed(start('text'))
-    a.feed(delta('half a tho'))
+    a.feed(delta('half'))
+    a.feed(delta(' a tho'))
     a.end()
     await Bun.sleep(15)
     expect(out).toEqual([
       { type: 'activity', turn: 'm_6' },
+      { type: 'activity', turn: 'm_6', draft: { kind: 'text', text: 'half' } },
       { type: 'activity', turn: 'm_6', done: true },
     ])
   })
@@ -314,5 +319,106 @@ describe('chunkedDraft', () => {
     await Promise.resolve()
     // Neither a settle nor a drop lets a stale draft out afterwards.
     expect(calls.slice(-2)).toEqual(['step text:Running it now', 'draft null'])
+  })
+})
+
+describe('a tool step shows when its call starts (#474)', () => {
+  const toolStart = (id: string) => ({
+    type: 'stream_event',
+    parent_tool_use_id: null,
+    event: { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id, name: 'Bash', input: {} } },
+  })
+  test('it goes out running as its name, then takes its line and command when the call lands, with no second step', () => {
+    const out: Frame[] = []
+    const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
+    a.begin('m_1')
+    a.feed(toolStart('tu_1'))
+    const first = out.flatMap((f) => f.entries ?? [])
+    expect(first).toEqual([{ kind: 'tool', text: 'Bash', at: 1, id: 'tu_1', status: 'running' }])
+    a.feed({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: { content: [{ type: 'tool_use', id: 'tu_1', name: 'Bash', input: { command: 'ls -la' } }] },
+    })
+    expect(out.flatMap((f) => f.entries ?? [])).toHaveLength(1)
+    const [update] = out.flatMap((f) => f.updates ?? [])
+    expect(update!.id).toBe('tu_1')
+    expect(update!.text).toContain('ls -la')
+    expect(update!.input).toBe('ls -la')
+    // Its end still closes the same step.
+    a.feed({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'tu_1', content: 'ok' }] } })
+    expect(out.flatMap((f) => f.updates ?? []).at(-1)!.status).toBe('done')
+  })
+  const blockEv = (index: number, content_block: unknown) => ({
+    type: 'stream_event',
+    parent_tool_use_id: null,
+    event: { type: 'content_block_start', index, content_block },
+  })
+  const delta = (index: number, d: unknown) => ({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index, delta: d } })
+
+  test('text that came before the tool in the same message is stored first, and only once', () => {
+    const out: Frame[] = []
+    const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
+    a.begin('m_1')
+    a.feed(blockEv(0, { type: 'text', text: '' }))
+    a.feed(delta(0, { type: 'text_delta', text: 'Let me look' }))
+    a.feed(toolStart('tu_1'))
+    expect(out.flatMap((f) => f.entries ?? []).map((e) => `${e.kind}:${e.text}`)).toEqual(['text:Let me look', 'tool:Bash'])
+    a.feed({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: {
+        content: [
+          { type: 'text', text: 'Let me look' },
+          { type: 'tool_use', id: 'tu_1', name: 'Bash', input: { command: 'ls' } },
+        ],
+      },
+    })
+    expect(out.flatMap((f) => f.entries ?? [])).toHaveLength(2)
+  })
+
+  test('a turn that ends before the call lands closes its early step as failed', () => {
+    const out: Frame[] = []
+    const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
+    a.begin('m_1')
+    a.feed(toolStart('tu_1'))
+    a.end()
+    const last = out.flatMap((f) => f.updates ?? []).at(-1)!
+    expect(last.id).toBe('tu_1')
+    expect(last.status).toBe('failed')
+  })
+})
+
+
+describe('a recorded turn, replayed (#474, #469)', () => {
+  test('thinking and text show while they stream, the tool step follows the reasoning, and no draft stalls', async () => {
+    const out: { at: number; f: Frame }[] = []
+    const t0 = Date.now()
+    const a = activityTracker((f) => out.push({ at: Date.now() - t0, f: f as Frame }), Date.now, 10)
+    a.begin('m_1')
+    a.feed(start('thinking'))
+    for (let i = 0; i < 12; i++) {
+      a.feed(delta(`t${i} `, 'thinking_delta'))
+      await Bun.sleep(4)
+    }
+    a.feed({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: {
+        content: [
+          { type: 'thinking', thinking: 'done thinking' },
+          { type: 'tool_use', id: 'tu_1', name: 'Bash', input: { command: 'ls' } },
+        ],
+      },
+    })
+    const toolAt = out.findIndex((o) => o.f.entries?.some((e) => e.kind === 'tool'))
+    expect(toolAt).toBeGreaterThan(-1)
+    // The reasoning was on screen before the tool, not after.
+    const thoughts = out.slice(0, toolAt).filter((o) => o.f.draft?.kind === 'thinking')
+    expect(thoughts.length).toBeGreaterThan(1)
+    expect(thoughts.at(-1)!.f.draft!.text.startsWith('t0 t1')).toBe(true)
+    // Steady: draft frames come at the throttle, never a long stall in between.
+    const gaps = thoughts.slice(1).map((o, i) => o.at - thoughts[i]!.at)
+    expect(Math.max(...gaps)).toBeLessThan(150)
   })
 })

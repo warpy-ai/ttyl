@@ -206,6 +206,12 @@ impl Core {
             .take(MAX_ENTRIES)
             .map(|u| StepUpdate {
                 output: u.output.as_deref().and_then(printed),
+                text: u
+                    .text
+                    .as_deref()
+                    .map(|t| truncate(t.trim(), MAX_TEXT))
+                    .filter(|t| !t.is_empty()),
+                input: u.input.as_deref().and_then(command_line),
                 ..u
             })
             .filter(|u| {
@@ -221,6 +227,10 @@ impl Core {
                 step.exit_code = u.exit_code.or(step.exit_code);
                 step.ended_at = u.ended_at.or(step.ended_at);
                 step.output = u.output.clone().or(step.output.take());
+                if let Some(t) = &u.text {
+                    step.text = t.clone();
+                }
+                step.input = u.input.clone().or(step.input.take());
                 true
             })
             .collect();
@@ -269,8 +279,10 @@ impl Core {
         if let Some(p) = &plan {
             a.plan = p.clone();
         }
+        let mut first_output = false;
         if a.marks.first_output_at.is_none() && (added > 0 || a.draft.is_some() || plan.is_some()) {
             a.marks.first_output_at = Some(now);
+            first_output = true;
         }
         if done {
             a.draft = None;
@@ -299,6 +311,11 @@ impl Core {
             },
         });
         l.turn_ended |= done;
+        if first_output {
+            // Content, not just activity: the same moment the turn's own
+            // `first_output_at` mark takes.
+            self.mark_step(inner, mate_id, super::stats::Step::FirstOutput);
+        }
         if replanned {
             self.helper_plan_to_parent(inner, mate_id);
         }

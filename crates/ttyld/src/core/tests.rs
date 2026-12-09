@@ -1022,6 +1022,8 @@ async fn a_step_is_updated_by_its_id() {
         exit_code: Some(101),
         ended_at: Some(9),
         output: None,
+        text: None,
+        input: None,
     };
     let stray = StepUpdate {
         id: "toolu_gone".into(),
@@ -1029,6 +1031,8 @@ async fn a_step_is_updated_by_its_id() {
         exit_code: None,
         ended_at: None,
         output: None,
+        text: None,
+        input: None,
     };
     f.core
         .channel_frame(&a.id, conn, frame(2, vec![], vec![done.clone(), stray]));
@@ -1092,6 +1096,8 @@ async fn a_command_step_keeps_the_start_of_its_command_and_the_end_of_its_output
         exit_code: Some(0),
         ended_at: Some(9),
         output: Some(output.into()),
+        text: None,
+        input: None,
     };
     let printed = format!("{}\nlast line\n", "ü".repeat(5000));
     f.core.channel_frame(
@@ -1153,6 +1159,8 @@ async fn a_step_and_its_update_in_one_frame_go_out_updated() {
         exit_code: Some(0),
         ended_at: Some(6),
         output: None,
+        text: None,
+        input: None,
     };
     let frame = |req, entries, updates, done| ChannelFrame::Activity {
         req,
@@ -2190,6 +2198,64 @@ async fn reopened_core_keeps_open_mates() {
     assert_eq!(list[0].id, id);
     assert_eq!(list[0].name.as_deref(), Some("keeper"));
     assert_eq!(core.messages(&id, None, 10).unwrap()[0].text, "remember me");
+}
+
+/// An engine whose sessions are gone and whose start waits to be let go.
+struct SlowRestart {
+    release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+    started: std::sync::Mutex<Vec<String>>,
+}
+
+impl crate::engine::Engine for SlowRestart {
+    fn start(&self, spec: &crate::engine::LaunchSpec) -> anyhow::Result<()> {
+        let _ = self.release.lock().unwrap().recv();
+        self.started.lock().unwrap().push(spec.mate_id.clone());
+        Ok(())
+    }
+    fn stop(&self, _mate_id: &str) {}
+    fn alive(&self, _mate_id: &str) -> Option<bool> {
+        Some(false)
+    }
+}
+
+#[tokio::test]
+async fn a_slow_session_restart_does_not_hold_up_the_hub() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = Config {
+        data_dir: dir.path().join("data"),
+        profiles_dir: dir.path().join("profiles"),
+        memory_dir: dir.path().join("memory"),
+        channel_command: vec!["bun".into(), "x.ts".into()],
+    };
+    std::fs::create_dir_all(&cfg.data_dir).unwrap();
+    let db_path = cfg.data_dir.join("mate.db");
+    let id = {
+        let core = Core::new(
+            cfg.clone(),
+            Arc::new(ManualEngine),
+            crate::db::open(&db_path).unwrap(),
+        )
+        .unwrap();
+        core.create(CreateMate {
+            name: Some("keeper".into()),
+            ..Default::default()
+        })
+        .unwrap()
+        .id
+    };
+    let (go, release) = std::sync::mpsc::channel();
+    let engine = Arc::new(SlowRestart {
+        release: std::sync::Mutex::new(release),
+        started: Default::default(),
+    });
+    let core = Core::new(cfg, engine.clone(), crate::db::open(&db_path).unwrap()).unwrap();
+    // Returns while the start is still blocked: the roster is not held up.
+    core.set_hub_url("ws://127.0.0.1:1/channel".into()).unwrap();
+    assert!(engine.started.lock().unwrap().is_empty());
+    assert_eq!(core.list()[0].id, id);
+    go.send(()).unwrap();
+    core.wait_started(&id, std::time::Duration::from_secs(10));
+    assert_eq!(*engine.started.lock().unwrap(), vec![id]);
 }
 
 #[tokio::test]
@@ -4556,6 +4622,27 @@ async fn sessions_report_their_slash_commands() {
 }
 
 #[tokio::test]
+async fn stats_list_each_open_mate_with_its_state() {
+    let f = fixture();
+    let m = new(&f.core);
+    let (_conn, _rx) = connect(&f.core, &m.id);
+    let stats = f.core.stats();
+    let mine = stats
+        .mates
+        .iter()
+        .find(|x| x.id == m.id)
+        .expect("the mate is listed");
+    assert_eq!(mine.state, "loaded");
+    assert_eq!(mine.number, m.number);
+    // ttyld itself is measurable wherever there is a reader.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    assert!(stats.ttyld_footprint_bytes.is_some());
+    // The JSON a client reads leaves out what it has no number for.
+    let json = serde_json::to_value(&stats).unwrap();
+    assert!(json["mates"][0].get("state").is_some());
+}
+
+#[tokio::test]
 async fn attachments_reach_the_session_by_path() {
     let f = fixture();
     let m = new(&f.core);
@@ -5167,7 +5254,7 @@ async fn a_sleeping_mate_waits_for_room_to_wake() {
     reply(&f.core, &a.id, conn, "Done.");
     read(&f.core, &a.id);
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Said hi.");
     assert!(f.core.get(&a.id).unwrap().asleep);
     // Nine others start and stay busy.
@@ -5591,11 +5678,11 @@ async fn an_idle_mate_sleeps_and_wakes_on_its_next_message() {
     let starts = engine.starts.lock().unwrap().len();
 
     // Not idle long enough yet.
-    core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     assert!(!core.get(&a.id).unwrap().asleep);
 
     core.age(&a.id, 120_000);
-    core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     // It wraps up first, then sleeps.
     assert!(!core.get(&a.id).unwrap().asleep);
     answer_wrap_up(&core, &a.id, conn, &mut rx, "Said hello.");
@@ -5686,7 +5773,7 @@ async fn a_busy_mate_never_sleeps() {
     let (_conn, _rx) = connect(&f.core, &a.id);
     f.core.send(to(&[&a.id], "long job")).unwrap();
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     assert!(!f.core.get(&a.id).unwrap().asleep);
 }
 
@@ -8233,7 +8320,7 @@ async fn a_clear_with_nothing_new_since_the_last_wrap_up_switches_at_once() {
     f.core.send(to(&[&a.id], "fix the login redirect")).unwrap();
     reply(&f.core, &a.id, conn, "Fixed.");
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Fixed the redirect loop.");
     assert!(f.core.get(&a.id).unwrap().asleep);
     let (_c, mut rx) = connect(&f.core, &a.id);
@@ -8361,7 +8448,7 @@ async fn hibernation_wraps_up_once_then_sleeps() {
     read(&f.core, &a.id);
     let first = f.core.get(&a.id).unwrap().session.unwrap();
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     assert!(!f.core.get(&a.id).unwrap().asleep);
     answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Fixed the redirect loop.");
     let v = f.core.get(&a.id).unwrap();
@@ -8377,7 +8464,7 @@ async fn hibernation_wraps_up_once_then_sleeps() {
     // sleeps with no turn.
     let (_c, mut rx) = connect(&f.core, &a.id);
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     assert!(f.core.get(&a.id).unwrap().asleep);
     assert!(events(&mut rx).is_empty());
     assert_eq!(
@@ -8392,7 +8479,7 @@ async fn a_turn_still_open_when_its_mate_falls_asleep_ends() {
     let (a, conn, mut rx) = worked(&f, "fix the login redirect", "Fixed.");
     read(&f.core, &a.id);
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     // The worker answers the wrap-up before it says its turn is over
     // (the reply tool, or a reply stored ahead of the turn's end): the
     // mate sleeps on that reply, and the turn's end comes too late.
@@ -8542,7 +8629,7 @@ async fn the_journal_keeps_one_line_per_session_across_its_wrap_ups() {
     };
     // It falls asleep: the first wrap-up.
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     answer_wrap_up(
         &f.core,
         &a.id,
@@ -8869,4 +8956,77 @@ fn the_hosts_audit_lists_host_changes_newest_first() {
     assert_eq!(log[0].mate_id.as_deref(), Some("linux-box:c_1"));
     assert_eq!(log[0].detail, "scout");
     assert_eq!(f.core.host_audit_log(1).len(), 1);
+}
+
+#[tokio::test]
+async fn a_step_that_started_as_a_tool_name_takes_its_line_and_command_later() {
+    use ttyl_api::api::{StepStatus, StepUpdate, SubagentEntry, SubagentEntryKind};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    while rx.try_recv().is_ok() {}
+    let frame = |req, entries, updates| ChannelFrame::Activity {
+        req,
+        turn: "m_1".into(),
+        entries,
+        updates,
+        draft: None,
+        plan: None,
+        done: false,
+    };
+    let step = SubagentEntry {
+        kind: SubagentEntryKind::Tool,
+        text: "Bash".into(),
+        at: 1,
+        id: Some("toolu_1".into()),
+        status: Some(StepStatus::Running),
+        exit_code: None,
+        ended_at: None,
+        tool_kind: None,
+        input: None,
+        output: None,
+    };
+    f.core
+        .channel_frame(&a.id, conn, frame(1, vec![step], vec![]));
+    let retext = StepUpdate {
+        id: "toolu_1".into(),
+        status: None,
+        exit_code: None,
+        ended_at: None,
+        output: None,
+        text: Some("Bash ls -la".into()),
+        input: Some("ls -la".into()),
+    };
+    f.core
+        .channel_frame(&a.id, conn, frame(2, vec![], vec![retext]));
+    let step = &f.core.turns(&a.id).unwrap()[0].entries[0];
+    assert_eq!(step.text, "Bash ls -la");
+    assert_eq!(step.input.as_deref(), Some("ls -la"));
+    assert_eq!(step.status, Some(StepStatus::Running));
+}
+
+#[tokio::test]
+async fn the_most_recently_used_mates_stay_loaded_when_the_rest_sleep() {
+    let f = fixture();
+    let mut rxs = Vec::new();
+    let ids: Vec<String> = (0..4)
+        .map(|_| {
+            let m = new(&f.core);
+            let (conn, rx) = connect(&f.core, &m.id);
+            rxs.push(rx);
+            f.core.send(to(&[&m.id], "hi")).unwrap();
+            reply(&f.core, &m.id, conn, "hello");
+            m.id
+        })
+        .collect();
+    // Idle for 10, 9, 8 and 7 minutes: the last two were used most recently.
+    for (i, id) in ids.iter().enumerate() {
+        f.core.age(id, 600_000 - 60_000 * i as i64);
+    }
+    f.core.hibernate_older_than(now_ms(), 300_000, 300_000, 2);
+    let wrapping: Vec<bool> = ids
+        .iter()
+        .map(|id| f.core.lock().live[id].wrap_up.is_some())
+        .collect();
+    assert_eq!(wrapping, vec![true, true, false, false]);
 }

@@ -207,3 +207,31 @@ async fn a_turn_for_no_known_message_has_no_message_marks() {
     assert_eq!((t.marks.sent_at, t.marks.delivered_at), (None, None));
     assert!(t.marks.first_output_at.is_some());
 }
+
+#[tokio::test]
+async fn stats_first_output_waits_for_content_not_the_first_frame() {
+    let f = fixture();
+    let (mate, conn, msg) = asked(&f);
+    f.core.lock().live.get_mut(&mate).unwrap().timing.begin();
+
+    // A frame with nothing in it opens the turn but isn't output.
+    f.core
+        .channel_frame(&mate, conn, activity(1, &msg, vec![], None, false));
+    let first = |f: &Fixture| {
+        let stats = f.core.stats();
+        stats
+            .mates
+            .iter()
+            .find(|m| m.id == mate)
+            .unwrap()
+            .first_output_ms
+    };
+    assert_eq!(first(&f), None);
+
+    f.core.channel_frame(
+        &mate,
+        conn,
+        activity(2, &msg, vec![step("Bash ls")], None, false),
+    );
+    assert!(first(&f).is_some());
+}

@@ -180,6 +180,8 @@ struct Live {
     /// Its session is being started (worktrees, then the engine), so the
     /// watchdog doesn't take the engine's silence for a dead session.
     starting: bool,
+    /// How long its last session took to come up (core/stats.rs).
+    timing: stats::Timing,
 }
 
 impl Live {
@@ -219,6 +221,7 @@ impl Live {
             asleep: None,
             wrap_up: None,
             starting: false,
+            timing: stats::Timing::default(),
             closing: false,
             notified: Vec::new(),
             sent_context: None,
@@ -268,6 +271,8 @@ pub struct Core {
     me: std::sync::OnceLock<std::sync::Weak<Core>>,
     /// Plan usage as the sessions last reported it (core/usage.rs).
     usage: Mutex<HashMap<String, ttyl_api::api::UsageWindow>>,
+    /// How long recent sessions took to be ready (core/stats.rs).
+    wakes: Mutex<std::collections::VecDeque<stats::Wake>>,
     /// The agents' sign-in checks for `GET /v1/host`, and when they ran
     /// (core/host.rs).
     host_agents: Mutex<Option<(std::time::Instant, Vec<ttyl_setup::AgentCheck>)>>,
@@ -419,6 +424,7 @@ impl Core {
             hosts: std::sync::OnceLock::new(),
             me: std::sync::OnceLock::new(),
             usage: Mutex::new(HashMap::new()),
+            wakes: Mutex::new(std::collections::VecDeque::new()),
             host_agents: Mutex::new(None),
             terms: crate::terms::Terms::default(),
             step_outputs: crate::step_output::StepOutputs::default(),
@@ -519,11 +525,15 @@ impl Core {
             }
             out
         };
+        // Each on its own thread (git and the spawn included): ttyld
+        // accepts the app as soon as this returns, so one slow mate must
+        // not hold up the roster or the mates after it (#476).
         for (id, spec) in specs {
             if self.engine.alive(&id) == Some(false) {
-                if let Err(e) = self.start_session(&spec) {
-                    self.mark_dead(&id, format!("could not restart: {e:#}"));
+                if let Some(l) = self.lock().live.get_mut(&id) {
+                    l.starting = true;
                 }
+                self.start_later(spec, "could not restart");
             }
         }
         Ok(())
@@ -1210,10 +1220,17 @@ impl Core {
                 spec.owner_dir.as_deref(),
             );
         }
+        if let Some(l) = self.lock().live.get_mut(&spec.mate_id) {
+            l.timing.begin();
+        }
         let started = self.engine.start(spec);
+        let spare = started.is_ok() && self.engine.used_spare(&spec.mate_id);
         if let Some(l) = self.lock().live.get_mut(&spec.mate_id) {
             l.starting = false;
+            l.timing.spare = spare;
         }
+        // The next Claude mate to wake finds a new spare waiting.
+        self.engine.tend_spare(self.spare_wanted());
         self.started.notify_all();
         started
     }
@@ -1226,6 +1243,9 @@ impl Core {
         };
         std::thread::spawn(move || {
             if let Err(e) = me.start_session(&spec) {
+                // A start that fails for want of file descriptors says so
+                // only vaguely; the counts show whether that was it.
+                tracing::warn!("{failed}: {e:#} ({})", crate::limits::describe());
                 me.mark_dead(&spec.mate_id, format!("{failed}: {e:#}"));
             }
         });
@@ -2059,6 +2079,9 @@ impl Core {
         now: i64,
     ) -> Result<MessageView> {
         let mut msg = insert_message(inner, id, Role::User, kind, text, group, recipients, None)?;
+        if let Some(l) = inner.live.get_mut(id) {
+            l.timing.asked();
+        }
         let elsewhere = match &into {
             IntoSession::Current => None,
             // A session the owner has since given another mate
@@ -2519,6 +2542,7 @@ impl Core {
         l.last_activity_at = now_ms();
         inner.next_conn += 1;
         Self::audit(&inner, "channel_connect", Some(mate_id), "");
+        self.mark_step(&mut inner, mate_id, stats::Step::Connected);
         // The workspace's context goes first, before any queued message.
         workspaces::push_context(&mut inner, mate_id);
         let _ = flush(&mut inner, mate_id);
@@ -2995,6 +3019,8 @@ impl Core {
                     names.sort();
                     names.dedup();
                     inner.live.get_mut(mate_id).unwrap().commands = names;
+                    // The session lists its commands once it is up.
+                    self.mark_step(&mut inner, mate_id, stats::Step::Ready);
                     self.refresh(&mut inner, mate_id, true);
                     (req, Ok(()))
                 }
@@ -3695,6 +3721,7 @@ impl Core {
         // Before sleeping: a finished helper closes rather than sleeps.
         self.close_finished_helpers(now);
         self.hibernate_idle(now);
+        self.engine.tend_spare(self.spare_wanted());
         self.settle_long_idle(now);
         self.snapshot_profiles_if_due(now);
         let ids: Vec<String> = {
@@ -4776,6 +4803,7 @@ mod set;
 mod skills;
 mod sleep;
 mod sources;
+mod stats;
 mod subagents;
 mod switch;
 mod team;

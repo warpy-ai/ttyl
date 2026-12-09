@@ -59,13 +59,16 @@ gone() {
 [ $yes = 1 ] || echo "Dry run. Nothing is changed until you pass --yes."
 
 echo "== Processes"
+# The service goes first, so launchd can't start a fresh ttyld between the kill
+# and the wipe; then every ttyld, by name, which also finds one the socket no
+# longer shows (a second ttyld for this data dir, issue #487).
+[ $files_only = 1 ] || for l in $labels; do
+  launchctl print "gui/$uid/$l" >/dev/null 2>&1 && run launchctl bootout "gui/$uid/$l"
+done
 [ $files_only = 1 ] || for n in ttyl-app ttyld; do
   pgrep -x "$n" >/dev/null && { echo "  running: $n"; run pkill -x "$n"; }
 done
 [ $files_only = 1 ] || { pgrep -f '/ttyl.app/Contents/MacOS/' >/dev/null && run pkill -f '/ttyl.app/Contents/MacOS/'; }
-[ $files_only = 1 ] || for l in $labels; do
-  launchctl print "gui/$uid/$l" >/dev/null 2>&1 && run launchctl bootout "gui/$uid/$l"
-done
 [ $yes = 1 ] && [ $files_only = 0 ] && sleep 1
 
 echo "== Launch agents"

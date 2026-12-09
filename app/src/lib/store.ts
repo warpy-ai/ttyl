@@ -323,7 +323,7 @@ export function mergeTurn(list: TurnView[], ev: Extract<StreamEvent, { type: 'tu
     while (j >= 0 && entries[j].id !== u.id) j--
     if (j < 0) continue
     const e = entries[j]
-    entries[j] = { ...e, status: u.status ?? e.status, exit_code: u.exit_code ?? e.exit_code, ended_at: u.ended_at ?? e.ended_at, output: u.output ?? e.output }
+    entries[j] = { ...e, status: u.status ?? e.status, exit_code: u.exit_code ?? e.exit_code, ended_at: u.ended_at ?? e.ended_at, output: u.output ?? e.output, text: u.text ?? e.text, input: u.input ?? e.input }
   }
   const next: TurnView = {
     ...prev,

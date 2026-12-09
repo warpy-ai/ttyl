@@ -13,12 +13,14 @@
 // publishes from when a turn ends; TTYL_PROJECT_MEMORY and TTYL_MATE_MEMORY
 // are the project's and the mate's memory (a helper has no mate memory),
 // and TTYL_TEAM_MEMORY its teammates', which it only reads;
+// TTYL_SPARE_WORKER=1 starts it before any mate needs it: it waits for the mate's
+// environment and folder on stdin (src/spare.ts), then runs as below.
 // TTYL_CLAUDE is the owner's installed `claude`. The working directory is
 // the workspace. With TTYL_ASK=1 it answers one question instead and exits
 // (src/ask.ts), and with TTYL_SESSIONS=1 it lists an ACP agent's sessions or
 // loads one (src/sessions.ts).
 
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
 import type { Server } from 'node:net'
 import { readEnvFile } from './env.ts'
@@ -37,6 +39,7 @@ import { memoryRoots } from './memory-access.ts'
 import { removeStaleSockets, serveShellTools } from './shell-tools.ts'
 import { runAsk } from './ask.ts'
 import { runSessions } from './sessions.ts'
+import { claimSpare } from './spare.ts'
 
 // A quick call and the import's ACP helper need no hub, no mate and no session.
 if (process.env.TTYL_ASK === '1') {
@@ -44,6 +47,14 @@ if (process.env.TTYL_ASK === '1') {
   process.exit(await runAsk(await Bun.stdin.text(), process.env, { query }, claudePath()))
 }
 if (process.env.TTYL_SESSIONS === '1') process.exit(await runSessions(await Bun.stdin.text(), process.env))
+
+// A spare worker (TTYL_SPARE_WORKER=1) has booted and loaded the Agent SDK but
+// belongs to no mate yet: it waits for ttyld to hand it one (src/spare.ts)
+// and then carries on as that mate's worker.
+if (process.env.TTYL_SPARE_WORKER === '1') {
+  await import('@anthropic-ai/claude-agent-sdk')
+  claimSpare((buf) => readSync(0, buf), process.env, (dir) => process.chdir(dir), (msg) => console.error(`ttyl-sdk +${Math.round(performance.now())}ms: ${msg}`))
+}
 
 const need = (name: string): string => {
   const v = process.env[name]
@@ -134,7 +145,14 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
   // Each thread or session id the agent gives this worker goes to ttyld
   // once, so an import never takes it for one of the owner's.
   const reported = new Set<string>()
+  let ready = false
   const nativeId = (id: string) => {
+    // The thread or session is up: tell ttyld, so it marks "session ready"
+    // (Claude does this when it lists its commands; these list none).
+    if (!ready) {
+      ready = true
+      hub.request({ type: 'commands', names: [] }).catch((e) => log(`ready report failed: ${e}`))
+    }
     if (reported.has(id)) return
     reported.add(id)
     hub.request({ type: 'native_id', agent: agent.id, id }).catch((e) => log(`session id report failed: ${e}`))

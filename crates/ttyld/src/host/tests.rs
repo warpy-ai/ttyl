@@ -181,3 +181,22 @@ fn sampling_this_machine_gives_cores() {
         assert!(f <= t, "{f} free of {t}");
     }
 }
+
+#[test]
+fn a_spare_worker_waits_for_power_and_memory() {
+    const GIB: u64 = 1 << 30;
+    let sys = |free, total, battery| Sys {
+        mem_free: free,
+        mem_total: total,
+        on_battery: battery,
+        ..Sys::default()
+    };
+    assert!(spare_ok(&sys(Some(6 * GIB), Some(16 * GIB), Some(false))));
+    // On battery.
+    assert!(!spare_ok(&sys(Some(6 * GIB), Some(16 * GIB), Some(true))));
+    // Under a tenth free, or under a gibibyte.
+    assert!(!spare_ok(&sys(Some(GIB + 1), Some(32 * GIB), Some(false))));
+    assert!(!spare_ok(&sys(Some(GIB / 2), Some(4 * GIB), Some(false))));
+    // What the OS can't say is no reason to refuse.
+    assert!(spare_ok(&sys(None, None, None)));
+}

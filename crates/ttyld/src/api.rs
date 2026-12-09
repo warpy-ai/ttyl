@@ -29,6 +29,7 @@ pub fn router(core: Arc<Core>) -> Router {
     Router::new()
         .route("/v1/health", get(|| async { "ok" }))
         .route("/v1/version", get(version))
+        .route("/v1/stats", get(stats))
         .route("/v1/host", get(host).patch(patch_host))
         .route("/v1/hosts", get(hosts).post(add_host))
         .route("/v1/hosts/audit", get(hosts_audit))
@@ -1125,6 +1126,18 @@ async fn version() -> impl IntoResponse {
         "exe": exe,
         "built": built,
     }))
+}
+
+/// What each mate costs: memory footprint, open files, state and how long
+/// its last wake took (issue #485). Local only: the remote allowlist
+/// doesn't list it.
+async fn stats(State(core): State<Arc<Core>>) -> impl IntoResponse {
+    // Reads the process table, which blocks.
+    let stats = tokio::task::spawn_blocking(move || core.stats()).await;
+    match stats {
+        Ok(s) => Json(s).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
 }
 
 /// The coding team in a workspace.

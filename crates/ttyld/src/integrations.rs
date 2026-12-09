@@ -539,7 +539,7 @@ pub struct Integrations {
     /// The catalog, then the apps the owner added (`custom.json`).
     providers: Mutex<Vec<Provider>>,
     store: Arc<dyn SecretStore>,
-    http: reqwest::Client,
+    http: crate::http::Http,
     events: broadcast::Sender<StreamEvent>,
     state: Mutex<StateFile>,
     /// One browser sign-in at a time.
@@ -602,12 +602,6 @@ impl Integrations {
         store: Arc<dyn SecretStore>,
         events: broadcast::Sender<StreamEvent>,
     ) -> Arc<Self> {
-        let mut http = reqwest::Client::builder()
-            .user_agent("ttyl")
-            .timeout(Duration::from_secs(20));
-        if cfg!(test) {
-            http = http.no_proxy();
-        }
         let state = std::fs::read_to_string(cfg.data_dir.join("integrations/state.json"))
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
@@ -618,7 +612,7 @@ impl Integrations {
             providers: Mutex::new(providers),
             cfg,
             store,
-            http: http.build().expect("http client"),
+            http: crate::http::Http::shared(),
             events,
             state: Mutex::new(state),
             pending: Mutex::new(None),

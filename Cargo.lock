@@ -2010,6 +2010,7 @@ dependencies = [
 name = "ttyl-setup"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "serde",
  "serde_json",
  "tempfile",
@@ -2028,6 +2029,7 @@ dependencies = [
  "futures-util",
  "hyper",
  "keyring",
+ "libc",
  "memchr",
  "portable-pty",
  "qrcode",
