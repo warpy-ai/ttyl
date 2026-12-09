@@ -26,6 +26,7 @@ same things.
 
 ## Security
 
-Never report a vulnerability in a public issue. Follow [SECURITY.md](SECURITY.md)
-and report it privately:
+Never report a vulnerability in a public issue. We don't accept generated
+reports; submitting one is a ban. Follow [SECURITY.md](SECURITY.md) and
+report a real finding privately:
 **[Report a vulnerability](https://github.com/warpy-ai/ttyl/security/advisories/new)**
