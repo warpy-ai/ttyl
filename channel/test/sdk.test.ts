@@ -36,7 +36,8 @@ class FakeHub implements Hub {
   turn: Request[] = []
   sent: ChannelFrame[] = []
   async request(req: Request) {
-    if (req.type === 'activity' || req.type === 'reply') this.turn.push(req)
+    // The `queued_at` stamp is the wall clock; stream-latency.test.ts reads it.
+    if (req.type === 'activity' || req.type === 'reply') this.turn.push(req.type === 'activity' ? Object.fromEntries(Object.entries(req).filter(([k]) => k !== 'queued_at')) as Request : req)
     if (req.type === 'queue') this.queues.push(req)
     else if (req.type === 'activity') this.activity.push(req)
     else if (req.type === 'commands') this.commands.push(req.names)

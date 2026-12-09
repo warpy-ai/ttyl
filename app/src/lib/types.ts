@@ -697,6 +697,8 @@ export type StreamEvent =
       ended_at?: number | null
       /** All the turn's marks, when one of them changed. */
       marks?: TurnMarks
+      /** When the worker first had this change (Unix ms): `now - queued_at` is its worker-to-screen latency. */
+      queued_at?: number
     }
   /** First frame on the stream: protocol, and where event numbering stands. */
   | { type: 'hello'; protocol: number; epoch: string; seq: number; caps: string[]; host: string }

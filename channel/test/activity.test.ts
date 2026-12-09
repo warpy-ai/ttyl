@@ -4,6 +4,12 @@ import type { Request } from '../src/protocol.ts'
 
 type Frame = Extract<Request, { type: 'activity' }>
 
+// The `queued_at` stamp is the wall clock; its own test reads it.
+const bare = (f: unknown): Frame => {
+  const { queued_at: _, ...rest } = f as Frame & { queued_at?: number }
+  return rest as Frame
+}
+
 const delta = (text: string, kind: 'text_delta' | 'thinking_delta' = 'text_delta') => ({
   type: 'stream_event',
   parent_tool_use_id: null,
@@ -18,7 +24,7 @@ const start = (type: string) => ({
 describe('activity', () => {
   test('streamed text goes out as a throttled draft, then as a step once more follows it', async () => {
     const out: Frame[] = []
-    const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
+    const a = activityTracker((f) => out.push(bare(f)), () => 1, 5)
     a.begin('m_1')
     a.feed(start('text'))
     // The first words go out at once; the rest waits for its slot.
@@ -47,7 +53,7 @@ describe('activity', () => {
 
   test('a long draft goes out whole, so the app only ever appends to it', async () => {
     const out: Frame[] = []
-    const a = activityTracker((f) => out.push(f as Frame), () => 1, 1)
+    const a = activityTracker((f) => out.push(bare(f)), () => 1, 1)
     a.begin('m_9')
     a.feed(start('text'))
     const first = 'a'.repeat(5000)
@@ -61,7 +67,7 @@ describe('activity', () => {
 
   test('thinking streams too; subagent messages and quiet tools stay out', async () => {
     const out: Frame[] = []
-    const a = activityTracker((f) => out.push(f as Frame), () => 1, 1)
+    const a = activityTracker((f) => out.push(bare(f)), () => 1, 1)
     a.begin('m_2')
     a.feed(start('thinking'))
     a.feed(delta('hmm', 'thinking_delta'))
@@ -86,7 +92,7 @@ describe('activity', () => {
 
   test('nothing goes out between turns', () => {
     const out: Frame[] = []
-    const a = activityTracker((f) => out.push(f as Frame))
+    const a = activityTracker((f) => out.push(bare(f)))
     a.feed({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text: 'x' }] } })
     a.end()
     expect(out).toEqual([])
@@ -94,7 +100,7 @@ describe('activity', () => {
 
   test('the reply streams as the draft while the mate writes it through the reply tool', async () => {
     const out: Frame[] = []
-    const a = activityTracker((f) => out.push(f as Frame), () => 1, 1)
+    const a = activityTracker((f) => out.push(bare(f)), () => 1, 1)
     a.begin('m_3')
     a.feed({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 't1', name: 'mcp__ttyl__reply', input: {} } } })
     const json = (partial_json: string) => ({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } } })
@@ -109,7 +115,7 @@ describe('activity', () => {
 
   test("the reply tool's draft stays up, whole, until ttyld has the reply (#453)", async () => {
     const out: Frame[] = []
-    const a = activityTracker((f) => out.push(f as Frame), () => 1, 50)
+    const a = activityTracker((f) => out.push(bare(f)), () => 1, 50)
     a.begin('m_3')
     a.feed({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 't1', name: 'mcp__ttyl__reply', input: {} } } })
     const json = (partial_json: string) => ({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } } })
@@ -132,7 +138,7 @@ describe('activity', () => {
 
   test("looking up ttyl's own tools, and their refusals, are no steps", () => {
     const out: Frame[] = []
-    const a = activityTracker((f) => out.push(f as Frame), () => 1, 1)
+    const a = activityTracker((f) => out.push(bare(f)), () => 1, 1)
     a.begin('m_4')
     a.feed({
       type: 'assistant',
@@ -153,7 +159,7 @@ describe('activity', () => {
 describe('a tool step and its end', () => {
   test('a step goes out running; its end goes out once, a non-zero exit failed, and only for a step the turn sent', () => {
     const out: Frame[] = []
-    const live = liveTurn((f) => out.push(f as Frame), () => 3, 1)
+    const live = liveTurn((f) => out.push(bare(f)), () => 3, 1)
     live.begin('m_1')
     live.step({ kind: 'tool', text: 'Bash make', id: 'c1', input: ' make all ' })
     live.toolEnd('c1', { failed: false, exit_code: 2, output: 'make: *** [all] Error 2\n\n' })
@@ -167,7 +173,7 @@ describe('a tool step and its end', () => {
 
   test('an exit code ttyld cannot hold as an i32 still fails the step but goes unsaid', () => {
     const out: Frame[] = []
-    const live = liveTurn((f) => out.push(f as Frame), () => 3, 1)
+    const live = liveTurn((f) => out.push(bare(f)), () => 3, 1)
     live.begin('m_1')
     live.step({ kind: 'tool', text: 'Bash x', id: 'c1', input: 'x' })
     live.toolEnd('c1', { failed: true, exit_code: 99999999999 })
@@ -176,7 +182,7 @@ describe('a tool step and its end', () => {
 
   test('a step still running when its turn ends sends no end into the next turn', () => {
     const out: Frame[] = []
-    const live = liveTurn((f) => out.push(f as Frame), () => 3, 1)
+    const live = liveTurn((f) => out.push(bare(f)), () => 3, 1)
     live.begin('m_1')
     live.step({ kind: 'tool', text: 'Bash x', id: 'c1', input: 'x' })
     live.end()
@@ -188,7 +194,7 @@ describe('a tool step and its end', () => {
 
   test('a long command keeps its start and a long output its end, and neither cut splits a character', () => {
     const out: Frame[] = []
-    const live = liveTurn((f) => out.push(f as Frame), () => 3, 1)
+    const live = liveTurn((f) => out.push(bare(f)), () => 3, 1)
     live.begin('m_1')
     // Each emoji is two UTF-16 units; the cuts fall in the middle of one.
     const command = `echo ${'😀'.repeat(1500)}`
@@ -221,7 +227,7 @@ describe('partialJsonString', () => {
 describe('coalescing', () => {
   test("the reply's text is parsed once per flush, not once per token, and comes out exact", async () => {
     const out: Frame[] = []
-    const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
+    const a = activityTracker((f) => out.push(bare(f)), () => 1, 5)
     a.begin('m_4')
     a.feed({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 't1', name: 'mcp__ttyl__reply', input: {} } } })
     const json = (partial_json: string) => ({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } } })
@@ -252,7 +258,7 @@ describe('coalescing', () => {
 
   test('a reply that has not reached its text yet leaves the draft shown', async () => {
     const out: Frame[] = []
-    const a = activityTracker((f) => out.push(f as Frame), () => 1, 1)
+    const a = activityTracker((f) => out.push(bare(f)), () => 1, 1)
     a.begin('m_5')
     a.feed(start('text'))
     a.feed(delta('Let me answer.'))
@@ -265,7 +271,7 @@ describe('coalescing', () => {
 
   test('the draft never outlives the turn: end drops a pending flush', async () => {
     const out: Frame[] = []
-    const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
+    const a = activityTracker((f) => out.push(bare(f)), () => 1, 5)
     a.begin('m_6')
     a.feed(start('text'))
     a.feed(delta('half'))
@@ -330,7 +336,7 @@ describe('a tool step shows when its call starts (#474)', () => {
   })
   test('it goes out running as its name, then takes its line and command when the call lands, with no second step', () => {
     const out: Frame[] = []
-    const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
+    const a = activityTracker((f) => out.push(bare(f)), () => 1, 5)
     a.begin('m_1')
     a.feed(toolStart('tu_1'))
     const first = out.flatMap((f) => f.entries ?? [])
@@ -358,7 +364,7 @@ describe('a tool step shows when its call starts (#474)', () => {
 
   test('text that came before the tool in the same message is stored first, and only once', () => {
     const out: Frame[] = []
-    const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
+    const a = activityTracker((f) => out.push(bare(f)), () => 1, 5)
     a.begin('m_1')
     a.feed(blockEv(0, { type: 'text', text: '' }))
     a.feed(delta(0, { type: 'text_delta', text: 'Let me look' }))
@@ -379,7 +385,7 @@ describe('a tool step shows when its call starts (#474)', () => {
 
   test('a turn that ends before the call lands closes its early step as failed', () => {
     const out: Frame[] = []
-    const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
+    const a = activityTracker((f) => out.push(bare(f)), () => 1, 5)
     a.begin('m_1')
     a.feed(toolStart('tu_1'))
     a.end()
