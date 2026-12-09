@@ -2200,6 +2200,64 @@ async fn reopened_core_keeps_open_mates() {
     assert_eq!(core.messages(&id, None, 10).unwrap()[0].text, "remember me");
 }
 
+/// An engine whose sessions are gone and whose start waits to be let go.
+struct SlowRestart {
+    release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+    started: std::sync::Mutex<Vec<String>>,
+}
+
+impl crate::engine::Engine for SlowRestart {
+    fn start(&self, spec: &crate::engine::LaunchSpec) -> anyhow::Result<()> {
+        let _ = self.release.lock().unwrap().recv();
+        self.started.lock().unwrap().push(spec.mate_id.clone());
+        Ok(())
+    }
+    fn stop(&self, _mate_id: &str) {}
+    fn alive(&self, _mate_id: &str) -> Option<bool> {
+        Some(false)
+    }
+}
+
+#[tokio::test]
+async fn a_slow_session_restart_does_not_hold_up_the_hub() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = Config {
+        data_dir: dir.path().join("data"),
+        profiles_dir: dir.path().join("profiles"),
+        memory_dir: dir.path().join("memory"),
+        channel_command: vec!["bun".into(), "x.ts".into()],
+    };
+    std::fs::create_dir_all(&cfg.data_dir).unwrap();
+    let db_path = cfg.data_dir.join("mate.db");
+    let id = {
+        let core = Core::new(
+            cfg.clone(),
+            Arc::new(ManualEngine),
+            crate::db::open(&db_path).unwrap(),
+        )
+        .unwrap();
+        core.create(CreateMate {
+            name: Some("keeper".into()),
+            ..Default::default()
+        })
+        .unwrap()
+        .id
+    };
+    let (go, release) = std::sync::mpsc::channel();
+    let engine = Arc::new(SlowRestart {
+        release: std::sync::Mutex::new(release),
+        started: Default::default(),
+    });
+    let core = Core::new(cfg, engine.clone(), crate::db::open(&db_path).unwrap()).unwrap();
+    // Returns while the start is still blocked: the roster is not held up.
+    core.set_hub_url("ws://127.0.0.1:1/channel".into()).unwrap();
+    assert!(engine.started.lock().unwrap().is_empty());
+    assert_eq!(core.list()[0].id, id);
+    go.send(()).unwrap();
+    core.wait_started(&id, std::time::Duration::from_secs(10));
+    assert_eq!(*engine.started.lock().unwrap(), vec![id]);
+}
+
 #[tokio::test]
 #[cfg(unix)]
 async fn env_file_and_mcp_config_are_private() {

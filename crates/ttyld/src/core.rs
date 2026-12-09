@@ -522,11 +522,15 @@ impl Core {
             }
             out
         };
+        // Each on its own thread (git and the spawn included): ttyld
+        // accepts the app as soon as this returns, so one slow mate must
+        // not hold up the roster or the mates after it (#476).
         for (id, spec) in specs {
             if self.engine.alive(&id) == Some(false) {
-                if let Err(e) = self.start_session(&spec) {
-                    self.mark_dead(&id, format!("could not restart: {e:#}"));
+                if let Some(l) = self.lock().live.get_mut(&id) {
+                    l.starting = true;
                 }
+                self.start_later(spec, "could not restart");
             }
         }
         Ok(())
