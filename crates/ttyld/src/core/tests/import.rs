@@ -965,6 +965,82 @@ async fn an_import_names_each_project_once_and_only_projects_that_exist() {
     ));
 }
 
+fn family_chat(fx: &Fx, home: &str, cwd: &Path, title: &str, user: &str) {
+    let id = fx.uuid();
+    let dir = fx.home.join(home).join("acp-sessions").join(id);
+    write(
+        &dir.join("meta.json"),
+        &json!({"schemaVersion": 1, "cwd": cwd, "title": title}).to_string(),
+    );
+    let db = rusqlite::Connection::open(dir.join("store.db")).unwrap();
+    db.execute_batch("CREATE TABLE blobs (id TEXT PRIMARY KEY, data BLOB NOT NULL)")
+        .unwrap();
+    let user = json!({"role": "user", "content": user}).to_string();
+    let reply =
+        json!({"role": "assistant", "content": [{"type": "text", "text": "Done."}]}).to_string();
+    db.execute(
+        "INSERT INTO blobs (id, data) VALUES ('u', ?1)",
+        rusqlite::params![user.into_bytes()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO blobs (id, data) VALUES ('a', ?1)",
+        rusqlite::params![reply.into_bytes()],
+    )
+    .unwrap();
+}
+
+async fn imported(homes: &[(&str, &str)]) -> Vec<(String, String, Vec<String>)> {
+    let fx = Fx::new();
+    let shop = fx.repo("shop");
+    for (home, title) in homes {
+        family_chat(&fx, home, &shop, title, title);
+    }
+    let end = fx.import_one(&shop).await;
+    let mut got: Vec<(String, String, Vec<String>)> = fx
+        .sessions(end.workspace.unwrap())
+        .into_iter()
+        .map(|s| (s.agent, s.title, fx.history(&s.id)))
+        .collect();
+    got.sort();
+    got
+}
+
+#[tokio::test]
+async fn cursor_only_grok_only_and_both_homes_import() {
+    assert_eq!(
+        imported(&[(".cursor", "Cursor chat")]).await,
+        vec![(
+            "cursor".into(),
+            "Cursor chat".into(),
+            vec!["Cursor chat".into(), "Done.".into()]
+        )]
+    );
+    assert_eq!(
+        imported(&[(".grok", "Grok chat")]).await,
+        vec![(
+            "grok".into(),
+            "Grok chat".into(),
+            vec!["Grok chat".into(), "Done.".into()]
+        )]
+    );
+    assert_eq!(
+        imported(&[(".cursor", "Cursor chat"), (".grok", "Grok chat")]).await,
+        vec![
+            (
+                "cursor".into(),
+                "Cursor chat".into(),
+                vec!["Cursor chat".into(), "Done.".into()]
+            ),
+            (
+                "grok".into(),
+                "Grok chat".into(),
+                vec!["Grok chat".into(), "Done.".into()]
+            ),
+        ]
+    );
+}
+
 /// The live check's recall (docs/PROJECTS-PHASE-5.md, 5.3): on a copy of a
 /// throwaway ttyld's database after an import, a new mate in project
 /// `TTYL_LIVE_PROJECT` asks recall at `project` scope. Prints the answer.
