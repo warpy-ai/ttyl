@@ -11,7 +11,18 @@ use super::*;
 
 /// Idle this long before sleeping. `TTYL_HIBERNATE_MINUTES` changes it;
 /// 0 turns hibernation off.
-const MATE_IDLE_MS: i64 = 30 * 60_000;
+const MATE_IDLE_MS: i64 = 5 * 60_000;
+/// The most recently used mates stay loaded however long they idle, so
+/// the ones being switched between answer at once.
+/// `TTYL_KEEP_LOADED` changes it; 0 keeps none.
+const KEEP_LOADED: usize = 3;
+
+fn keep_loaded() -> usize {
+    std::env::var("TTYL_KEEP_LOADED")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(KEEP_LOADED)
+}
 /// Helpers finish a piece of work and wait to be told more; they sleep
 /// sooner.
 const HELPER_IDLE_MS: i64 = 10 * 60_000;
@@ -48,15 +59,33 @@ impl Core {
         let Some((mate_ms, helper_ms)) = idle_after() else {
             return;
         };
-        self.hibernate_older_than(now, mate_ms, helper_ms);
+        self.hibernate_older_than(now, mate_ms, helper_ms, keep_loaded());
     }
 
-    pub(super) fn hibernate_older_than(&self, now: i64, mate_ms: i64, helper_ms: i64) {
+    /// Sleeps every idle mate except the `keep` most recently used awake
+    /// ones (helpers don't count: they wait to be told more and go
+    /// sooner).
+    pub(super) fn hibernate_older_than(&self, now: i64, mate_ms: i64, helper_ms: i64, keep: usize) {
         let ids: Vec<String> = {
             let inner = self.lock();
+            let mut recent: Vec<(i64, &str)> = inner
+                .live
+                .values()
+                .filter(|l| {
+                    !l.closing
+                        && l.asleep.is_none()
+                        && l.channel.is_some()
+                        && l.rec.parent.is_none()
+                })
+                .map(|l| (l.last_activity_at, l.rec.id.as_str()))
+                .collect();
+            recent.sort_by(|a, b| b.cmp(a));
+            let kept: std::collections::HashSet<&str> =
+                recent.iter().take(keep).map(|(_, id)| *id).collect();
             inner
                 .live
                 .values()
+                .filter(|l| !kept.contains(l.rec.id.as_str()))
                 .filter(|l| {
                     let idle = if l.rec.parent.is_some() {
                         helper_ms

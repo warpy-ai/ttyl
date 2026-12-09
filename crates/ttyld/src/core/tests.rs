@@ -5196,7 +5196,7 @@ async fn a_sleeping_mate_waits_for_room_to_wake() {
     reply(&f.core, &a.id, conn, "Done.");
     read(&f.core, &a.id);
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Said hi.");
     assert!(f.core.get(&a.id).unwrap().asleep);
     // Nine others start and stay busy.
@@ -5620,11 +5620,11 @@ async fn an_idle_mate_sleeps_and_wakes_on_its_next_message() {
     let starts = engine.starts.lock().unwrap().len();
 
     // Not idle long enough yet.
-    core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     assert!(!core.get(&a.id).unwrap().asleep);
 
     core.age(&a.id, 120_000);
-    core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     // It wraps up first, then sleeps.
     assert!(!core.get(&a.id).unwrap().asleep);
     answer_wrap_up(&core, &a.id, conn, &mut rx, "Said hello.");
@@ -5715,7 +5715,7 @@ async fn a_busy_mate_never_sleeps() {
     let (_conn, _rx) = connect(&f.core, &a.id);
     f.core.send(to(&[&a.id], "long job")).unwrap();
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     assert!(!f.core.get(&a.id).unwrap().asleep);
 }
 
@@ -8262,7 +8262,7 @@ async fn a_clear_with_nothing_new_since_the_last_wrap_up_switches_at_once() {
     f.core.send(to(&[&a.id], "fix the login redirect")).unwrap();
     reply(&f.core, &a.id, conn, "Fixed.");
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Fixed the redirect loop.");
     assert!(f.core.get(&a.id).unwrap().asleep);
     let (_c, mut rx) = connect(&f.core, &a.id);
@@ -8390,7 +8390,7 @@ async fn hibernation_wraps_up_once_then_sleeps() {
     read(&f.core, &a.id);
     let first = f.core.get(&a.id).unwrap().session.unwrap();
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     assert!(!f.core.get(&a.id).unwrap().asleep);
     answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Fixed the redirect loop.");
     let v = f.core.get(&a.id).unwrap();
@@ -8406,7 +8406,7 @@ async fn hibernation_wraps_up_once_then_sleeps() {
     // sleeps with no turn.
     let (_c, mut rx) = connect(&f.core, &a.id);
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     assert!(f.core.get(&a.id).unwrap().asleep);
     assert!(events(&mut rx).is_empty());
     assert_eq!(
@@ -8421,7 +8421,7 @@ async fn a_turn_still_open_when_its_mate_falls_asleep_ends() {
     let (a, conn, mut rx) = worked(&f, "fix the login redirect", "Fixed.");
     read(&f.core, &a.id);
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     // The worker answers the wrap-up before it says its turn is over
     // (the reply tool, or a reply stored ahead of the turn's end): the
     // mate sleeps on that reply, and the turn's end comes too late.
@@ -8571,7 +8571,7 @@ async fn the_journal_keeps_one_line_per_session_across_its_wrap_ups() {
     };
     // It falls asleep: the first wrap-up.
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     answer_wrap_up(
         &f.core,
         &a.id,
@@ -8945,4 +8945,30 @@ async fn a_step_that_started_as_a_tool_name_takes_its_line_and_command_later() {
     assert_eq!(step.text, "Bash ls -la");
     assert_eq!(step.input.as_deref(), Some("ls -la"));
     assert_eq!(step.status, Some(StepStatus::Running));
+}
+
+#[tokio::test]
+async fn the_most_recently_used_mates_stay_loaded_when_the_rest_sleep() {
+    let f = fixture();
+    let mut rxs = Vec::new();
+    let ids: Vec<String> = (0..4)
+        .map(|_| {
+            let m = new(&f.core);
+            let (conn, rx) = connect(&f.core, &m.id);
+            rxs.push(rx);
+            f.core.send(to(&[&m.id], "hi")).unwrap();
+            reply(&f.core, &m.id, conn, "hello");
+            m.id
+        })
+        .collect();
+    // Idle for 10, 9, 8 and 7 minutes: the last two were used most recently.
+    for (i, id) in ids.iter().enumerate() {
+        f.core.age(id, 600_000 - 60_000 * i as i64);
+    }
+    f.core.hibernate_older_than(now_ms(), 300_000, 300_000, 2);
+    let wrapping: Vec<bool> = ids
+        .iter()
+        .map(|id| f.core.lock().live[id].wrap_up.is_some())
+        .collect();
+    assert_eq!(wrapping, vec![true, true, false, false]);
 }

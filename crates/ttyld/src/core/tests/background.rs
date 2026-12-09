@@ -106,7 +106,7 @@ async fn a_command_left_running_shows_and_keeps_the_mate_from_sleeping() {
 
     // Idle for long, but a command runs: no wrap-up, no sleep.
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     assert!(events(&mut rx).is_empty(), "no wrap-up while it runs");
     assert!(!f.core.get(&a.id).unwrap().asleep);
 
@@ -147,13 +147,13 @@ async fn a_command_left_running_shows_and_keeps_the_mate_from_sleeping() {
     // Unanswered, it still keeps the mate up; the turn that took it up
     // answers it, and then the mate may sleep.
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     assert!(events(&mut rx).is_empty());
     assert!(answered_at(&f, "bg_1").is_none());
     left_running(&f.core, &a.id, conn, &[], &["bg_1"]);
     assert!(answered_at(&f, "bg_1").is_some());
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Ran the tests.");
     assert!(f.core.get(&a.id).unwrap().asleep);
 }
