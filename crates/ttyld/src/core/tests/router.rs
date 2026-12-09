@@ -1325,7 +1325,7 @@ async fn a_clear_for_a_sleeping_mate_wakes_it_into_the_new_session() {
     let old = current_session(&f, &eng.id);
     f.core.wait_started(&eng.id, Duration::from_secs(10));
     f.core.age(&eng.id, 120_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     wrap_up_with(&f, &eng.id, &mut (conn, rx), "iOS reconnect fixed").await;
     assert!(f.core.get(&eng.id).unwrap().asleep);
     f.core.channel_closed(&eng.id, conn);
