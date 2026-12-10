@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use super::*;
 
 #[test]
@@ -427,4 +429,63 @@ async fn asking_off_starts_no_agent() {
     assert!(agy.installed);
     let ids: Vec<_> = agy.models.into_iter().map(|m| m.id).collect();
     assert_eq!(ids, [Some("antigravity".to_owned())]);
+}
+
+/// An absolute path on this OS. A leading slash is absolute on Unix and
+/// not on Windows, so the fixture has to use a drive prefix there.
+fn rooted(suffix: &str) -> PathBuf {
+    let suffix = suffix.trim_start_matches('/');
+    if cfg!(windows) {
+        PathBuf::from(r"C:\").join(suffix)
+    } else {
+        Path::new("/").join(suffix)
+    }
+}
+
+#[test]
+fn family_home_uses_the_override_then_xdg_then_the_directory() {
+    let home = rooted("Users/o");
+    let xdg = rooted("xdg");
+    let custom = rooted("custom");
+    let grok_home = rooted("g");
+    let cursor = super::family_source("cursor").unwrap();
+    let grok = super::family_source("grok-build").unwrap();
+    let at = |source, key: &str, value: &Path| {
+        super::family_home(source, &home, |k| {
+            (k == key).then(|| value.to_owned().into())
+        })
+    };
+    assert_eq!(
+        super::family_home(cursor, &home, |_| None),
+        home.join(".cursor")
+    );
+    assert_eq!(at(cursor, "XDG_CONFIG_HOME", &xdg), xdg.join("cursor"));
+    assert_eq!(at(cursor, "CURSOR_CONFIG_DIR", &custom), custom);
+    // A relative override is not a home.
+    assert_eq!(
+        at(cursor, "CURSOR_CONFIG_DIR", Path::new("rel")),
+        home.join(".cursor")
+    );
+    assert_eq!(
+        super::family_home(grok, &home, |_| None),
+        home.join(".grok")
+    );
+    assert_eq!(at(grok, "XDG_CONFIG_HOME", &xdg), home.join(".grok"));
+    assert_eq!(at(grok, "GROK_HOME", &grok_home), grok_home);
+    assert_eq!(
+        super::CURSOR_FAMILY[0].session_roots,
+        ["acp-sessions", "chats"]
+    );
+    assert_eq!(
+        super::CURSOR_FAMILY[1].session_roots,
+        ["agent-host-daemon/sessions", "acp-sessions", "chats"]
+    );
+    // Every home's sessions belong to the one Cursor agent; Grok Build is
+    // no agent of its own.
+    assert_eq!(
+        super::by_id(super::FAMILY_AGENT).unwrap().command,
+        "cursor-agent"
+    );
+    assert!(super::by_id("grok").is_none());
+    assert!(super::by_id("grok-build").is_none());
 }
