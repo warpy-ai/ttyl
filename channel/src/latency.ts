@@ -17,17 +17,31 @@ export function percentile(sorted: number[], p: number): number {
   return sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)]!
 }
 
+/** What a sampled frame carried, so a slow sample can be traced to its frame. */
+export type FrameKind = 'draft' | 'entries' | 'updates' | 'done'
+
+/** A frame's kind: done wins, then entries, then updates, then the draft. */
+export function frameKind(f: { done?: boolean; entries?: unknown; updates?: unknown }): FrameKind {
+  return f.done ? 'done' : f.entries ? 'entries' : f.updates ? 'updates' : 'draft'
+}
+
 export function latencyMeter() {
-  let samples: number[] = []
+  let samples: { ms: number; kind?: FrameKind }[] = []
   return {
-    add(ms: number) {
-      samples.push(Math.max(0, ms))
+    add(ms: number, kind?: FrameKind) {
+      samples.push({ ms: Math.max(0, ms), kind })
     },
-    /** The turn's numbers; resets the meter. */
+    /** The turn's numbers (and each frame kind's); resets the meter. */
     take() {
-      const s = samples.sort((a, b) => a - b)
+      const all = samples
       samples = []
-      return { n: s.length, p50: percentile(s, 0.5), p95: percentile(s, 0.95), max: s.at(-1) ?? 0 }
+      const stat = (xs: number[]) => {
+        const s = xs.sort((a, b) => a - b)
+        return { n: s.length, p50: percentile(s, 0.5), p95: percentile(s, 0.95), max: s.at(-1) ?? 0 }
+      }
+      const kinds: Partial<Record<FrameKind, ReturnType<typeof stat>>> = {}
+      for (const k of new Set(all.map((x) => x.kind))) if (k) kinds[k] = stat(all.filter((x) => x.kind === k).map((x) => x.ms))
+      return { ...stat(all.map((x) => x.ms)), kinds }
     },
   }
 }
@@ -35,4 +49,7 @@ export function latencyMeter() {
 export type LatencySummary = ReturnType<ReturnType<typeof latencyMeter>['take']>
 
 export const latencyLine = (s: LatencySummary) =>
-  `activity latency: n=${s.n} p50=${s.p50}ms p95=${s.p95}ms max=${s.max}ms budget=${LATENCY_BUDGET_MS}ms${s.p95 > LATENCY_BUDGET_MS ? ' OVER BUDGET' : ''}`
+  `activity latency: n=${s.n} p50=${s.p50}ms p95=${s.p95}ms max=${s.max}ms budget=${LATENCY_BUDGET_MS}ms${s.p95 > LATENCY_BUDGET_MS ? ' OVER BUDGET' : ''}` +
+  Object.entries(s.kinds)
+    .map(([k, v]) => ` ${k}[n=${v.n} p95=${v.p95}ms max=${v.max}ms]`)
+    .join('')

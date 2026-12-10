@@ -4,7 +4,7 @@
 // into liveTurn, the path src/codex.ts and src/acp.ts take).
 import { describe, expect, test } from 'bun:test'
 import { activitySender, activityTracker, chunkedDraft, liveTurn, THROTTLE_MS } from '../src/activity.ts'
-import { LATENCY_BUDGET_MS, queuedAt } from '../src/latency.ts'
+import { frameKind, LATENCY_BUDGET_MS, latencyLine, latencyMeter, queuedAt } from '../src/latency.ts'
 import type { Request } from '../src/protocol.ts'
 
 type Frame = Extract<Request, { type: 'activity' }>
@@ -142,6 +142,29 @@ describe('latency budget', () => {
       if (over) expect(p95).toBeGreaterThan(LATENCY_BUDGET_MS)
       else expect(p95).toBeLessThan(LATENCY_BUDGET_MS)
     }
+  })
+})
+
+describe('frame kind tag (#474)', () => {
+  test('frameKind: done wins, then entries, updates, draft', () => {
+    expect(frameKind({ done: true, entries: [] })).toBe('done')
+    expect(frameKind({ entries: [] })).toBe('entries')
+    expect(frameKind({ updates: [] })).toBe('updates')
+    expect(frameKind({})).toBe('draft')
+  })
+
+  test('the turn line names the slow frame kind; the totals are unchanged', () => {
+    const m = latencyMeter()
+    for (const ms of [10, 12, 15]) m.add(ms, 'draft')
+    m.add(300, 'updates')
+    const s = m.take()
+    expect(s).toMatchObject({ n: 4, max: 300 })
+    expect(s.kinds.draft).toMatchObject({ n: 3, max: 15 })
+    expect(s.kinds.updates).toMatchObject({ n: 1, p95: 300, max: 300 })
+    const line = latencyLine(s)
+    expect(line).toContain('updates[n=1 p95=300ms max=300ms]')
+    expect(line).toContain('OVER BUDGET')
+    expect(m.take().n).toBe(0)
   })
 })
 
