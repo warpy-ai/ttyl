@@ -190,6 +190,7 @@ describe('agents', () => {
 
   test("each ACP agent's modes, as they list them, map to one that can do the work", () => {
     // From session/new of each agent (cursor-agent, opencode, gemini, agy), 2026-11-30.
+    // agy 1.5.26 still took `auto` from ttyl on 2026-12-08 (its log: "mode set to auto").
     const cursor = [{ id: 'agent', name: 'Agent' }, { id: 'plan', name: 'Plan' }, { id: 'ask', name: 'Ask' }]
     const opencode = [{ id: 'build', name: 'build' }, { id: 'plan', name: 'plan' }]
     const gemini = [{ id: 'default', name: 'Default' }, { id: 'autoEdit', name: 'Auto Edit' }, { id: 'yolo', name: 'YOLO' }, { id: 'plan', name: 'Plan' }]
@@ -877,6 +878,45 @@ describe('acp', () => {
     expect(created.params._meta).toEqual({ antigravity: { systemPrompt: { append: 'be witty' } } })
     expect(a.seen.find((m) => m.method === 'session/prompt').params.prompt[0].text).toBe('is pm blocked?')
     expect(hub.replies()).toEqual(['Something went wrong: Antigravity is out of quota for now; it resets on its own'])
+  })
+
+  test('antigravity: Auto picked mid-turn reaches the running session, not the next turn (#470)', async () => {
+    const hub = new FakeHub()
+    const agy = [{ id: 'default', name: 'Default' }, { id: 'accept-edits', name: 'Accept edits' }, { id: 'auto', name: 'Auto' }, { id: 'plan', name: 'Plan' }]
+    let prompting = false
+    const midTurn: string[] = []
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1', modes: { currentModeId: 'default', availableModes: agy } } })
+      if (m.method === 'session/set_mode') {
+        if (prompting) midTurn.push(m.params.modeId)
+        return out.send({ jsonrpc: '2.0', id: m.id, result: {} })
+      }
+      if (m.method === 'session/prompt') {
+        prompting = true
+        void (async () => {
+          // Works until the session is switched, or gives up.
+          for (let i = 0; i < 100 && !midTurn.length; i++) await Bun.sleep(2)
+          prompting = false
+          out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'done' } } } })
+          out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+        })()
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('antigravity')!, ask, live, cwd: '/w', instructions: '', home: home(), version: '0' }),
+    })
+    w.control({ type: 'settings', permission_mode: 'ask' })
+    w.deliver('look around', meta('1'))
+    while (!prompting) await Bun.sleep(1)
+    w.control({ type: 'settings', permission_mode: 'auto' })
+    await w.idle()
+    expect(midTurn).toEqual(['auto'])
+    // Settings sent again on a reconnect switch nothing.
+    w.control({ type: 'settings', permission_mode: 'auto' })
+    await Bun.sleep(5)
+    expect(a.seen.filter((m) => m.method === 'session/set_mode').length).toBe(1)
   })
 
   test('an agent that is not signed in says how to sign in', async () => {
