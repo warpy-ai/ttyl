@@ -415,6 +415,7 @@ export function createAcp(o: AcpOptions): Backend {
     try {
       await o.rpc.request('session/set_mode', { sessionId, modeId: want })
       currentMode = want
+      log(`mode ${want}`)
     } catch (e) {
       log(`couldn't switch to ${want}: ${(e as Error).message}`)
     }
@@ -492,6 +493,9 @@ export function createAcp(o: AcpOptions): Backend {
     },
     settings(_effort, m) {
       mode = m
+      // A pick mid-turn reaches the running session now, not at the next
+      // turn: ACP lets a client switch modes while the agent works.
+      session?.then(applyMode, () => {})
     },
     close() {
       o.rpc.close()
