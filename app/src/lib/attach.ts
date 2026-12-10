@@ -27,6 +27,11 @@ export function fromPath(path: string): Pending {
   return { name, path: trimmed, kind, size: 0 }
 }
 
+/** Dropped or picked paths: `ready` attach now, `copying` once saved. */
+export function fromPaths(_bridge: Bridge, paths: string[]): { ready: Pending[]; copying: Promise<Pending>[] } {
+  return { ready: paths.map(fromPath), copying: [] }
+}
+
 /** Adds to the list, skipping paths already there and anything past the limit. */
 export function addAll(list: Pending[], more: Pending[]): Pending[] {
   const out = [...list]
