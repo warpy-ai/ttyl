@@ -99,7 +99,7 @@ export function ApprovalCard({
   bridge: Bridge
   approval: ApprovalView
   name: string
-  /** Starts as one line, the command and "Review the ask", that opens to the full card. */
+  /** Starts as one line, the command with Deny and Allow; details opens the full card. */
   brief?: boolean
   /** Whether Mod+Enter and Mod+Backspace answer it. */
   keys?: boolean
@@ -108,7 +108,6 @@ export function ApprovalCard({
 }) {
   const [details, setDetails] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [review, setReview] = useState(!brief)
   const answer = async (behavior: 'allow' | 'deny') => {
     if (busy) return
     setBusy(true)
@@ -133,14 +132,29 @@ export function ApprovalCard({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
-  if (!review)
+  const deny = (
+    <button className="btn" disabled={busy} onClick={() => answer('deny')}>
+      {t('Deny')}<kbd>{keyLabel('Mod+Backspace')}</kbd>
+    </button>
+  )
+  const more = (
+    <button className="link" onClick={() => setDetails(!details)}>
+      {details ? t('hide details') : t('details')}
+    </button>
+  )
+  const allow = (
+    <button className="btn primary" disabled={busy} onClick={() => answer('allow')}>
+      {t('Allow')}<kbd>{keyLabel('Mod+Enter')}</kbd>
+    </button>
+  )
+  if (brief && !details)
     return (
       <div className="card ask-block" role="alertdialog" aria-label={`${name} ${askLine(approval.tool_name)}`}>
         {/* Plain text only: these fields come from the session and are untrusted. */}
         <span className="ask-cmd mono">{approval.tool_name.toLowerCase() === 'bash' ? `$ ${approval.input_preview}` : `${approval.tool_name} ${approval.input_preview}`}</span>
-        <button className="ask-review" onClick={() => setReview(true)}>
-          {t('Review the ask')}
-        </button>
+        {more}
+        {deny}
+        {allow}
       </div>
     )
   return (
@@ -156,15 +170,9 @@ export function ApprovalCard({
       {approval.description && <div className="why">{t('The mate says: {text}', { text: approval.description })}</div>}
       {details && <div className="details mono">{approval.input_preview}</div>}
       <div className="actions">
-        <button className="btn" disabled={busy} onClick={() => answer('deny')}>
-          {t('Deny')}<kbd>{keyLabel('Mod+Backspace')}</kbd>
-        </button>
-        <button className="link" onClick={() => setDetails(!details)}>
-          {details ? t('hide details') : t('details')}
-        </button>
-        <button className="btn primary" disabled={busy} onClick={() => answer('allow')}>
-          {t('Allow')}<kbd>{keyLabel('Mod+Enter')}</kbd>
-        </button>
+        {deny}
+        {more}
+        {allow}
       </div>
     </div>
   )

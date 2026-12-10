@@ -2622,10 +2622,11 @@ body { background: var(--window-bg); }
 .session-switch .view-cmd { margin-left: auto; font: 11px var(--mono); color: var(--text-dim); }
 /* A terminal or nvim sits inset on the deep ground. */
 .box.pane .session-body { margin: 0 6px 6px; border-radius: 10px; overflow: hidden; background: var(--p-deep); }
-/* An ask waiting on you: the command and one button that opens the full card. */
+/* An ask waiting on you: the command, then details, Deny and Allow. Details opens the full card. */
 .card.ask-block { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 var(--pane-x) 16px; padding: 12px 14px; border-radius: 14px; background: var(--p-deep); box-shadow: none; }
 .ask-cmd { flex: 1 1 240px; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; -webkit-user-select: text; }
-.ask-review { flex: none; height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--ask); color: #1a1200; font: 600 13px var(--font); cursor: pointer; }
+.ask-block .btn { flex: none; height: 32px; padding: 0 14px; border-radius: 999px; font: 600 13px var(--font); cursor: pointer; }
+.ask-block .btn.primary { background: var(--ask); color: #1a1200; }
 /* The side panel: inside the panel, under its header, on the deep ground. */
 .box.pane .box-row:has(> .sub-panel) { gap: 0; padding: 0 6px 6px; }
 .box.pane .box-row:has(> .sub-panel) .messages { padding-left: calc(var(--pane-x) - 6px); }
@@ -2769,7 +2770,7 @@ body { background: var(--window-bg); }
 [data-style='seamless'] .window .box.pane.idle:not(.focused) :is(.box-main > :not(.box-stream), .box-stream > :not(.card)) { opacity: 0.5; }
 [data-style='seamless'] .card.ask-block { margin-top: 0; padding: 0; border-radius: 0; background: none; }
 [data-style='seamless'] .ask-cmd { flex-basis: 200px; font-size: 12px; color: var(--ask); }
-[data-style='seamless'] .ask-review { height: 28px; padding: 0 12px; border-radius: 4px; font-size: 12px; }
+[data-style='seamless'] .ask-block .btn { height: 28px; padding: 0 12px; border-radius: 4px; font-size: 12px; }
 [data-style='seamless'] .tile-split { background: transparent; }
 [data-style='seamless'] .tile-split::after { content: ''; position: absolute; inset: 0 -3px; }
 [data-style='seamless'] .tile-split.row::after { inset: -3px 0; }
