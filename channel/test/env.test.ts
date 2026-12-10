@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readEnvFile } from '../src/env.ts'
+import { readEnvFile, splitPaths } from '../src/env.ts'
 
 const ENV = { mateId: 'c_1', secret: 's', hubUrl: 'ws://127.0.0.1:7777' }
 
@@ -21,5 +21,16 @@ describe('readEnvFile', () => {
 
   test('reads the file on Windows, whose stat reports mode 666 for every file', () => {
     expect(readEnvFile(envFile(0o666), 'win32')).toEqual(ENV)
+  })
+})
+
+describe('splitPaths', () => {
+  test('splits on ; on Windows, whose folders start with a drive letter', () => {
+    expect(splitPaths('C:\\a;D:\\b', 'win32')).toEqual(['C:\\a', 'D:\\b'])
+  })
+
+  test('splits on : elsewhere and drops empty entries', () => {
+    expect(splitPaths('/a::/b', 'darwin')).toEqual(['/a', '/b'])
+    expect(splitPaths(undefined, 'linux')).toEqual([])
   })
 })
