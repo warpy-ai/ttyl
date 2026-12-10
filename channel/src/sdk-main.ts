@@ -23,7 +23,7 @@
 import { mkdirSync, readSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
 import type { Server } from 'node:net'
-import { readEnvFile } from './env.ts'
+import { readEnvFile, splitPaths } from './env.ts'
 import { HubClient } from './hub.ts'
 import { loadMcpServers, ttylCommand, type McpServer } from './mcp-config.ts'
 import { toolsSocket } from './relay.ts'
@@ -103,7 +103,7 @@ const hub = new HubClient(() => readEnvFile(envFile), {
 })
 // The mate's model says which agent it runs on (src/agents.ts).
 const picked = parseModel(process.env.TTYL_MODEL)
-const addDirs = (process.env.TTYL_ADD_DIRS ?? '').split(':').filter(Boolean)
+const addDirs = splitPaths(process.env.TTYL_ADD_DIRS)
 // The folders its memory rule allows, resolved once (src/memory-access.ts).
 const memory = memoryRoots(process.env)
 worker = picked.agent.protocol === 'claude' ? createWorker({

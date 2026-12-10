@@ -1,6 +1,7 @@
-// Reads the mate's 0600 env file written by ttyld.
+// Reads the mate's 0600 env file and the folder lists that ttyld passes the worker.
 
 import { readFileSync, statSync } from 'node:fs'
+import { posix, win32 } from 'node:path'
 
 export interface ChannelEnv {
   mateId: string
@@ -20,6 +21,14 @@ export function parseEnv(text: string): Record<string, string> {
     out[line.slice(0, eq).trim()] = line.slice(eq + 1).trim()
   }
   return out
+}
+
+/**
+ * Splits a folder list that ttyld joined with `std::env::join_paths`, which
+ * puts `;` between folders on Windows and `:` elsewhere.
+ */
+export function splitPaths(list: string | undefined, platform: NodeJS.Platform = process.platform): string[] {
+  return (list ?? '').split(platform === 'win32' ? win32.delimiter : posix.delimiter).filter(Boolean)
 }
 
 /**
