@@ -817,6 +817,41 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn reads_antigravity_sign_in() {
+        let signed_in = |agy: &str, token_file: bool| {
+            let t = tempfile::tempdir().unwrap();
+            let bin = t.path().join("bin");
+            crate::tests::exe(&bin, "agy", agy);
+            if token_file {
+                let dir = t.path().join(".gemini/antigravity-cli");
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(dir.join("antigravity-oauth-token"), "").unwrap();
+            }
+            let env = Env {
+                home: t.path().into(),
+                path: Some(bin.into()),
+                manager: Manager::Launchd,
+                packages: Packages::Homebrew,
+            };
+            let a = coding_agent("antigravity").unwrap();
+            check_coding_agent(&env, a, false, Npm::Missing).signed_in
+        };
+        let signed_out = "echo 'Error: not signed in; run `agy` to sign in first' >&2; exit 1";
+        // The token file agy writes when the keychain won't take it.
+        assert_eq!(signed_in("exit 1", true), State::Ok);
+        // The token in the keychain: agy answers for itself.
+        let usage = r#"[ "$1" = usage ] || exit 2; echo 'Weekly Limit Remaining 100%'"#;
+        assert_eq!(signed_in(usage, false), State::Ok);
+        assert_eq!(signed_in(signed_out, false), State::Missing);
+        // Offline, or anything else: can't tell.
+        assert_eq!(
+            signed_in("echo 'dial tcp: lookup failed' >&2; exit 1", false),
+            State::Unknown
+        );
+    }
+
+    #[test]
     fn reads_cursor_status() {
         assert_eq!(parse_cursor_status("✓ Logged in as a@b.c").0, State::Ok);
         assert_eq!(parse_cursor_status("Not logged in").0, State::Missing);
