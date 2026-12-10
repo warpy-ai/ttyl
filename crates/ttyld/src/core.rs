@@ -287,6 +287,8 @@ pub struct Core {
     agents: Arc<crate::agents::Catalog>,
     /// Free places for quick calls (core/quick.rs).
     quick_slots: tokio::sync::Semaphore,
+    /// Quick-call workers started ahead for the router (core/quick.rs).
+    warm: quick::Warm,
     /// How long the router waits for its answer (core/router.rs), in ms.
     router_deadline_ms: std::sync::atomic::AtomicU64,
     /// Held by the import that is running (core/import.rs): one at a time.
@@ -429,6 +431,7 @@ impl Core {
             artifact_files: Mutex::new(HashMap::new()),
             agents,
             quick_slots: tokio::sync::Semaphore::new(quick::SLOTS),
+            warm: quick::Warm::default(),
             router_deadline_ms: router::deadline_from_env().into(),
             importing: tokio::sync::Mutex::new(()),
             placing: tokio::sync::Mutex::new(()),
@@ -3720,6 +3723,7 @@ impl Core {
         self.close_finished_helpers(now);
         self.hibernate_idle(now);
         self.engine.tend_spare(self.spare_wanted());
+        self.tend_warm();
         self.settle_long_idle(now);
         self.snapshot_profiles_if_due(now);
         let ids: Vec<String> = {

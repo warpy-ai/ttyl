@@ -183,6 +183,8 @@ impl Core {
             system,
             model: Some(router::model_of(&pick)),
             deadline: DEADLINE,
+            // Once per import.
+            warm: false,
         };
         let began = Instant::now();
         let answer = self.quick_ask(PROFILE, n, ask).await;
