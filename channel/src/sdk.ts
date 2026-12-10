@@ -24,7 +24,7 @@ import type {
   SDKMessage,
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk'
-import { parseEnv } from './env.ts'
+import { looseMode, parseEnv } from './env.ts'
 import {
   TRUSTED_SENDERS,
   type Attachment,
@@ -162,13 +162,16 @@ export const KEY_VAR = 'TTYL_ANTHROPIC_API_KEY'
  * ANTHROPIC_API_KEY from the profile's `.env`. The file must be readable
  * only by its owner, like every secret ttyl keeps.
  */
-export function readApiKey(profileDir: string, env: Record<string, string | undefined> = process.env): KeyLookup {
+export function readApiKey(
+  profileDir: string,
+  env: Record<string, string | undefined> = process.env,
+  platform: NodeJS.Platform = process.platform,
+): KeyLookup {
   const saved = env[KEY_VAR]?.trim()
   if (saved) return { ok: true, key: saved }
   const path = join(profileDir, KEY_FILE)
   if (!existsSync(path)) return { ok: false, why: `add ANTHROPIC_API_KEY to ${path}` }
-  const mode = statSync(path).mode & 0o777
-  if (mode & 0o077) return { ok: false, why: `${path} must be readable only by you (chmod 600)` }
+  if (looseMode(path, platform) !== null) return { ok: false, why: `${path} must be readable only by you (chmod 600)` }
   const key = parseEnv(readFileSync(path, 'utf8')).ANTHROPIC_API_KEY
   if (!key) return { ok: false, why: `add ANTHROPIC_API_KEY to ${path}` }
   return { ok: true, key }
