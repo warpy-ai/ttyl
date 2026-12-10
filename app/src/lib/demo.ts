@@ -2754,6 +2754,8 @@ export function createDemoBridge(): Shell {
     windowControl: async () => {},
     onFileDrop: () => () => {},
     onSnapshot: () => () => {},
+    // Never called: the demo gets no path drops.
+    uploadPath: async (path) => fromPath(path),
     openUrl: async (url) => {
       // The demo has no browser sign-in; the connect call simulates one.
       if (!url.startsWith('https://example.com/')) window.open(url, '_blank', 'noopener')

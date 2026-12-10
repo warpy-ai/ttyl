@@ -84,6 +84,7 @@ export function createTauriBridge(): Shell {
       }
     },
     onSnapshot: (cb) => sub<string>('ttyl://snapshot', cb),
+    uploadPath: (path) => invoke('upload_path', { path }),
     onFocusChange: (cb) => {
       let off: (() => void) | null = null
       getCurrentWindow()

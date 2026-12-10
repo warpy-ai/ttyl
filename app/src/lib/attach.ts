@@ -27,9 +27,24 @@ export function fromPath(path: string): Pending {
   return { name, path: trimmed, kind, size: 0 }
 }
 
-/** Dropped or picked paths: `ready` attach now, `copying` once saved. */
-export function fromPaths(_bridge: Bridge, paths: string[]): { ready: Pending[]; copying: Promise<Pending>[] } {
-  return { ready: paths.map(fromPath), copying: [] }
+/**
+ * A file a sandboxed app hands over by drag (the screenshot thumbnail) sits
+ * in a `TemporaryItems` folder that macOS lets only this app read: ttyld and
+ * the mates get EPERM there.
+ */
+function handedOver(path: string): boolean {
+  return path.split('/').includes('TemporaryItems')
+}
+
+/**
+ * Dropped or picked paths: `ready` attach by path now; a handed-over file is
+ * copied into ttyld's uploads by the app first (`copying`), like a paste.
+ */
+export function fromPaths(bridge: Bridge, paths: string[]): { ready: Pending[]; copying: Promise<Pending>[] } {
+  return {
+    ready: paths.filter((p) => !handedOver(p)).map(fromPath),
+    copying: paths.filter(handedOver).map((p) => bridge.uploadPath(p)),
+  }
 }
 
 /** Adds to the list, skipping paths already there and anything past the limit. */

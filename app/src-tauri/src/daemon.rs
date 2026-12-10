@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use base64::Engine;
 use futures_util::StreamExt;
 use tauri::{AppHandle, Emitter, Manager};
 use ttyl_api::api::{MateView, MergeState, MessageView, Role, StreamEvent};
@@ -198,6 +199,47 @@ fn open_copy(bytes: &[u8], name: &str, fallback: &str, reveal: bool) -> Result<(
         Open::Reveal(&path)
     } else {
         Open::Item(path.as_os_str())
+    })
+}
+
+/// Copies a dropped file into ttyld's uploads and returns the attachment. For
+/// a file a sandboxed app handed over (the screenshot thumbnail): macOS lets
+/// only this app read it, so ttyld and the mates get EPERM on its own path.
+#[tauri::command]
+pub async fn upload_path(
+    daemon: tauri::State<'_, Arc<Daemon>>,
+    path: String,
+) -> Result<ttyl_api::api::Attachment, String> {
+    let upload = upload_of(std::path::Path::new(&path))?;
+    daemon
+        .client
+        .post("/v1/uploads", &upload)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// ttyld's limit on one upload (core.rs `MAX_UPLOAD_BYTES`).
+const MAX_UPLOAD: u64 = 25 * 1024 * 1024;
+
+fn upload_of(path: &std::path::Path) -> Result<ttyl_api::api::Upload, String> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .ok_or_else(|| format!("can't attach {}", path.display()))?;
+    let meta = std::fs::metadata(path).map_err(|e| format!("can't read {name}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("{name} isn't a file"));
+    }
+    if meta.len() > MAX_UPLOAD {
+        return Err(format!(
+            "{name} is over 25 MB. Save it, then drop it from Finder."
+        ));
+    }
+    let data = std::fs::read(path).map_err(|e| format!("can't read {name}: {e}"))?;
+    Ok(ttyl_api::api::Upload {
+        name,
+        data_b64: base64::engine::general_purpose::STANDARD.encode(data),
+        idempotency_key: None,
     })
 }
 
@@ -823,6 +865,29 @@ fn paint_title(app: &AppHandle) {
 mod tests {
     use super::*;
     use std::ffi::OsString;
+
+    #[test]
+    fn a_dropped_file_goes_to_ttyld_as_its_bytes_up_to_the_limit() {
+        let dir = std::env::temp_dir().join(format!("ttyl-upload-of-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let shot = dir.join("Screenshot 2026-12-08 at 05.58.19.png");
+        std::fs::write(&shot, b"\x89PNG pixels").unwrap();
+        let up = upload_of(&shot).unwrap();
+        assert_eq!(up.name, "Screenshot 2026-12-08 at 05.58.19.png");
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(&up.data_b64)
+            .unwrap();
+        assert_eq!(data, b"\x89PNG pixels");
+
+        let big = dir.join("recording.mov");
+        std::fs::File::create(&big)
+            .unwrap()
+            .set_len(MAX_UPLOAD + 1)
+            .unwrap();
+        assert!(upload_of(&big).is_err());
+        assert!(upload_of(&dir).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn data_dir_follows_the_override() {
