@@ -43,8 +43,8 @@ import { claimSpare } from './spare.ts'
 
 // A quick call and the import's ACP helper need no hub, no mate and no session.
 if (process.env.TTYL_ASK === '1') {
-  const { query } = await import('@anthropic-ai/claude-agent-sdk')
-  process.exit(await runAsk(await Bun.stdin.text(), process.env, { query }, claudePath()))
+  const { query, startup } = await import('@anthropic-ai/claude-agent-sdk')
+  process.exit(await runAsk(() => Bun.stdin.text(), process.env, { query, startup }, claudePath()))
 }
 if (process.env.TTYL_SESSIONS === '1') process.exit(await runSessions(await Bun.stdin.text(), process.env))
 

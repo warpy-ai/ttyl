@@ -188,6 +188,18 @@ function codexEnd(item: any): ToolEnd {
  * approval. A request that comes anyway is declined.
  */
 export async function askCodex(rpc: Rpc, o: QuickAsk & { cwd: string; version: string; log?(m: string): void }): Promise<string> {
+  return (await startCodex(rpc, o))(o.prompt)
+}
+
+/**
+ * The part of {@link askCodex} that needs no prompt: Codex initialized and
+ * its thread started. A warm quick call (src/ask.ts) does it ahead.
+ * Returns the asker, for one prompt.
+ */
+export async function startCodex(
+  rpc: Rpc,
+  o: Omit<QuickAsk, 'prompt'> & { cwd: string; version: string; log?(m: string): void },
+): Promise<(prompt: string) => Promise<string>> {
   const log = (m: string) => o.log?.(m)
   const decline = (what: string) => (p: any) => {
     log(`declined: ${p?.command ?? p?.reason ?? what}`)
@@ -227,21 +239,23 @@ export async function askCodex(rpc: Rpc, o: QuickAsk & { cwd: string; version: s
     ...(o.system ? { developerInstructions: o.system } : {}),
     ...model,
   })
-  const turn = await rpc.request('turn/start', {
-    threadId: r.thread.id,
-    input: inputs({ text: o.prompt, images: [] }),
-    approvalPolicy: 'never',
-    sandboxPolicy: { type: 'readOnly', networkAccess: false },
-    ...model,
-  })
-  turnId = turn.turn.id as string
-  const t = early.get(turnId)
-  if (t) finish(t)
-  const done = await finished
-  if (done.status === 'failed') throw new Error(done.error?.message ?? 'Codex failed')
-  const answer = texts.at(-1)?.trim()
-  if (!answer) throw new Error('Codex ended its turn without replying')
-  return answer
+  return async (prompt) => {
+    const turn = await rpc.request('turn/start', {
+      threadId: r.thread.id,
+      input: inputs({ text: prompt, images: [] }),
+      approvalPolicy: 'never',
+      sandboxPolicy: { type: 'readOnly', networkAccess: false },
+      ...model,
+    })
+    turnId = turn.turn.id as string
+    const t = early.get(turnId)
+    if (t) finish(t)
+    const done = await finished
+    if (done.status === 'failed') throw new Error(done.error?.message ?? 'Codex failed')
+    const answer = texts.at(-1)?.trim()
+    if (!answer) throw new Error('Codex ended its turn without replying')
+    return answer
+  }
 }
 
 export function createCodex(o: CodexOptions): Backend {
