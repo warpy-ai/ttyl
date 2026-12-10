@@ -1204,7 +1204,7 @@ describe("ttyl's own tools on ACP agents", () => {
   // Each agent's permission requests for a ttyl tool, a third-party MCP
   // tool and a shell command, with the updates sent before each.
   const fixtures = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures/acp-permissions.json'), 'utf8'))
-  const agents: Record<string, string> = { cursor: 'cursor', antigravity: 'antigravity', gemini: 'gemini', opencode: 'opencode' }
+  const agents: Record<string, string> = { cursor: 'cursor', antigravity: 'antigravity', 'antigravity-1.5.26': 'antigravity', gemini: 'gemini', opencode: 'opencode' }
 
   /** Plays `call` in a turn and says whether the person was asked, and what the agent got back. */
   async function play(agent: string, call: { updates: any[]; request: any }, mcpServers: Record<string, McpServer> = { ttyl: servers.ttyl!, weather: { type: 'stdio', command: 'bun', args: ['weather.ts'] } }) {
@@ -1253,9 +1253,20 @@ describe("ttyl's own tools on ACP agents", () => {
     const look = { ttyl: servers.ttyl!, ttyl_set: { type: 'stdio' as const, command: 'bun', args: ['x.ts'] } }
     expect((await play('antigravity', fixtures.antigravity.ttyl, look)).asked).toBe(true)
     expect((await play('opencode', fixtures.opencode.ttyl, look)).asked).toBe(true)
-    // Cursor and Gemini name the server itself, so they still pass.
+    // Cursor, Gemini and Antigravity from 1.5.26 name the server itself, so they still pass.
     expect((await play('cursor', fixtures.cursor.ttyl, look)).asked).toBe(false)
     expect((await play('gemini', fixtures.gemini.ttyl, look)).asked).toBe(false)
+    expect((await play('antigravity-1.5.26', fixtures['antigravity-1.5.26'].ttyl, look)).asked).toBe(false)
+  })
+
+  test("antigravity: another server's tool named like a ttyl one still asks", async () => {
+    const call = structuredClone(fixtures['antigravity-1.5.26'].ttyl)
+    call.request.toolCall.rawInput.ServerName = 'weather'
+    expect((await play('antigravity', call)).asked).toBe(true)
+    // A command that also carries a ttyl server and tool is still a command.
+    const shell = structuredClone(fixtures['antigravity-1.5.26'].shell)
+    Object.assign(shell.request.toolCall.rawInput, { ServerName: 'ttyl', ToolName: 'set_status' })
+    expect((await play('antigravity', shell)).asked).toBe(true)
   })
 })
 
