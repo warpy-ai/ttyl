@@ -1453,3 +1453,343 @@ async fn a_switch_back_while_busy_lands_in_the_route_log_with_who_got_it() {
     let older = f.core.route_log(1, Some(log[0].created_at), 10).unwrap();
     assert!(older.iter().all(|e| e.created_at < log[0].created_at));
 }
+
+// ---- live timings (issue #494) -----------------------------------------
+
+/// Starts no mate, and runs the real worker for quick calls.
+struct RealWorker(crate::engine::CommandEngine);
+
+impl Engine for RealWorker {
+    fn start(&self, _spec: &LaunchSpec) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn stop(&self, _mate_id: &str) {}
+    fn alive(&self, _mate_id: &str) -> Option<bool> {
+        None
+    }
+    fn quick_command(&self) -> Option<std::process::Command> {
+        self.0.quick_command()
+    }
+}
+
+/// A live-check mate: its name, its role, and its sessions newest first, as
+/// title and outcome; the first is its current one.
+type LiveMate = (
+    &'static str,
+    &'static str,
+    [(&'static str, &'static str); 5],
+);
+
+/// Each mate of the live check's project.
+const LIVE_TEAM: &[LiveMate] = &[
+    (
+        "lead",
+        "plans the sprint, reviews pull requests and triages new issues",
+        [
+            ("Sprint 2 plan", "-"),
+            (
+                "Triage Monday issues",
+                "6 issues filed, 2 closed as duplicates",
+            ),
+            (
+                "Review the projects design doc",
+                "approved with notes on the backlog",
+            ),
+            ("Release 0.9 checklist", "shipped on Tuesday"),
+            ("Sprint 1 retro", "notes in the project's memory"),
+        ],
+    ),
+    (
+        "desktop-ui",
+        "the desktop app's React UI and its Tauri shell",
+        [
+            ("Session picker polish", "-"),
+            ("Restore inline AI status", "status line moved inline, #466"),
+            ("Composer focus ring", "fixed the ring on dark themes"),
+            (
+                "Dithered loading in the switcher",
+                "waiting on the artboard",
+            ),
+            ("Keyboard shortcuts sheet", "added the sheet, #402"),
+        ],
+    ),
+    (
+        "agents-runtime",
+        "ttyld, the SDK worker and the Claude, Codex and ACP agents",
+        [
+            ("Warm spare worker for wakes", "-"),
+            ("Share one Codex app-server", "pooled across mates, #480"),
+            (
+                "Sleep idle mates after 5 minutes",
+                "LRU of 3 loaded mates, #490",
+            ),
+            ("Raise the open-file limit", "launchd limit raised, #486"),
+            ("ACP session close", "closes when the agent can"),
+        ],
+    ),
+    (
+        "release-ci",
+        "release builds, notarization, the updater and CI",
+        [
+            ("Fix PR 467 check errors", "-"),
+            ("Notarize the worker binary", "notarized, stapled"),
+            ("Path-filtered CI jobs", "skips jobs a change can't touch"),
+            ("Windows build in CI", "builds; tests still flaky"),
+            ("Updater manifest", "signed manifest on each tag"),
+        ],
+    ),
+    (
+        "docs",
+        "the docs site, guides and release notes",
+        [
+            ("Routing guide", "-"),
+            ("Release notes for 0.9", "published"),
+            (
+                "Translate the onboarding pages",
+                "Portuguese and Spanish done",
+            ),
+            ("Mate CLI reference", "documented ttyl handoff and friends"),
+            ("Landing page refresh", "new hero and screenshots"),
+        ],
+    ),
+    (
+        "ios",
+        "the iPhone app and TtylKit",
+        [
+            ("Approval cards on the lock screen", "-"),
+            ("Dithered honeycomb background", "kept the motion set, #158"),
+            ("Pairing with a QR code", "pairs in under 5 s"),
+            (
+                "Offline queue for replies",
+                "queues and resends on reconnect",
+            ),
+            ("TestFlight build 42", "sent to testers"),
+        ],
+    ),
+    (
+        "design",
+        "artboards, icons and the look of every screen",
+        [
+            ("Faces on call seats", "-"),
+            ("Dark theme contrast pass", "raised contrast on muted text"),
+            ("App icon variants", "light, dark and tinted done"),
+            ("Onboarding look and feel step", "artboards approved"),
+            ("Empty states", "drawn for projects and backlog"),
+        ],
+    ),
+    (
+        "qa",
+        "regression checks across Claude, Codex and ACP mates",
+        [
+            ("Wake and sleep cycles on ACP", "-"),
+            ("Codex wake regression", "4 clean cycles"),
+            ("Windows mates never answer", "bugs 1 and 3 reproduced"),
+            ("Approval asked twice", "reproduced on desktop only"),
+            ("Pasted screenshot EPERM", "reproduced, see #488"),
+        ],
+    ),
+];
+
+/// What the live check routes, in turn: work for one mate's current
+/// session, an earlier one, or new work.
+const LIVE_MESSAGES: &[&str] = &[
+    "The router timed out again when I sent a message to the project. Can we keep a warm worker for it?",
+    "The release build failed notarization on the last tag, can someone look?",
+    "In the session picker the selected row loses its highlight after a rename.",
+    "Write a guide page for the new routing settings, with a screenshot of the picker.",
+    "Codex mates stop answering after they finish a turn. Dig into why.",
+    "What's left on the memory epic? Put it in the sprint plan.",
+];
+
+/// The live check's project 1: [`LIVE_TEAM`] and a few subjects in its
+/// memory. Its router prompts run about 4.5 KB, near the middle of the
+/// owner's 2.4 to 8.3 KB on 2026-12-08.
+fn live_project(core: &Core) {
+    for (i, (name, role, sessions)) in LIVE_TEAM.iter().enumerate() {
+        let m = in_ws(core, name, None, 1);
+        core.patch(
+            &m.id,
+            PatchMate {
+                role: Some((*role).into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let current = core.get(&m.id).unwrap().session.unwrap();
+        let inner = core.lock();
+        let db = &inner.db;
+        db.execute(
+            "UPDATE sessions SET title = ?2 WHERE id = ?1",
+            params![current, sessions[0].0],
+        )
+        .unwrap();
+        for (j, (title, outcome)) in sessions.iter().enumerate().skip(1) {
+            let at = now_ms() - (j as i64) * 86_400_000;
+            db.execute(
+                "INSERT INTO sessions (id, workspace, mate_id, title, state, agent, outcome,
+                     created_at, updated_at)
+                 VALUES (?1, 1, ?2, ?3, 'done', 'claude', ?4, ?5, ?5)",
+                params![format!("se_{i}{j}"), m.id, title, outcome, at],
+            )
+            .unwrap();
+        }
+    }
+    let memory = core.config().memory_dir.join("projects/1/memory");
+    std::fs::create_dir_all(&memory).unwrap();
+    for (file, text) in [
+        (
+            "routing.md",
+            "# Routing\nThe router picks a mate for each message sent to the project. \
+             It runs one quick call on the fastest model and falls back to the lead.",
+        ),
+        (
+            "releases.md",
+            "# Releases\nTags build, notarize and publish the updater manifest. \
+             Notarization needs the worker binary signed first.",
+        ),
+        (
+            "memory-epic.md",
+            "# Memory epic\nMore than 9 mates on one Mac: cap by memory, sleep idle \
+             mates, share agent processes, react to memory pressure.",
+        ),
+    ] {
+        std::fs::write(memory.join(file), text).unwrap();
+    }
+}
+
+/// The live check and timings (issue #494): `TTYL_ROUTER_RUNS` routed
+/// messages (10 by default) to [`live_project`], each decided by the router
+/// on the real worker and agent, in a throwaway folder. The pick is
+/// `TTYL_ROUTER_PICK` (`claude haiku`, `codex`, `gemini`), else Auto. The
+/// worker is `TTYL_WORKER` (the release app's `ttyl-worker sdk`), else this
+/// checkout's `bun channel/src/sdk-main.ts`. Each call gets 120 s; one past
+/// the router's own 10 s counts as late. One line per call (label, agent,
+/// model, run, ms, bytes in, warm, state, why, answer), then a summary:
+///
+/// ```text
+/// TTYL_ROUTER_PICK="claude haiku" TTYL_ROUTER_RUNS=10 \
+/// cargo test --release -p ttyld --lib router::live -- --ignored --nocapture
+/// ```
+///
+/// To compare two builds call by call, run each with its own
+/// `TTYL_ROUTER_LOCKSTEP` folder and `TTYL_ROUTER_LABEL`: call `i` waits for
+/// `go.<i>` there and writes `done.<i>` once decided. Without it,
+/// `TTYL_ROUTER_GAP_MS` pauses between calls.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn live() {
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+    let worker: Vec<String> = match var("TTYL_WORKER") {
+        Some(w) => w.split_whitespace().map(str::to_owned).collect(),
+        None => {
+            let main = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../channel/src/sdk-main.ts");
+            vec![
+                "bun".into(),
+                main.canonicalize().unwrap().display().to_string(),
+            ]
+        }
+    };
+    let engine = crate::engine::CommandEngine::new(worker[0].clone(), worker[1..].to_vec())
+        .with_env(
+            "TTYL_CLAUDE",
+            &var("TTYL_CLAUDE").unwrap_or_else(|| "claude".into()),
+        );
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(
+        Config {
+            data_dir: dir.path().join("data"),
+            profiles_dir: dir.path().join("profiles"),
+            memory_dir: dir.path().join("memory"),
+            channel_command: vec!["bun".into(), "channel.ts".into()],
+        },
+        Arc::new(RealWorker(engine)),
+        crate::db::open_memory().unwrap(),
+    )
+    .unwrap();
+    core.set_hub_url("ws://127.0.0.1:1/channel".into()).unwrap();
+    core.router_deadline_ms
+        .store(120_000, std::sync::atomic::Ordering::Relaxed);
+    live_project(&core);
+    if let Some(pick) = var("TTYL_ROUTER_PICK") {
+        let mut words = pick.split_whitespace();
+        let pick = RouterPick {
+            agent: words.next().unwrap().into(),
+            model: words.next().map(Into::into),
+        };
+        core.set_router(PatchRouter {
+            pick: Some(Some(pick)),
+            ask: None,
+        })
+        .unwrap();
+    }
+    let runs: usize = var("TTYL_ROUTER_RUNS").map_or(10, |r| r.parse().unwrap());
+    let gap = Duration::from_millis(var("TTYL_ROUTER_GAP_MS").map_or(0, |g| g.parse().unwrap()));
+    let lockstep = var("TTYL_ROUTER_LOCKSTEP").map(PathBuf::from);
+    let label = var("TTYL_ROUTER_LABEL").unwrap_or_else(|| "router".into());
+    let f = Fixture { core, _dir: dir };
+    let last = |kind: &str| -> serde_json::Value {
+        let detail: String = f
+            .core
+            .lock()
+            .db
+            .query_row(
+                "SELECT detail FROM audit_log WHERE kind = ?1 ORDER BY id DESC LIMIT 1",
+                [kind],
+                |r| r.get(0),
+            )
+            .unwrap();
+        serde_json::from_str(&detail).unwrap()
+    };
+    let mut times = Vec::new();
+    let (mut failed, mut late) = (0, 0);
+    for i in 0..runs {
+        if let Some(ls) = &lockstep {
+            while !ls.join(format!("go.{i}")).exists() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+        let sent = routed(&f, 1, LIVE_MESSAGES[i % LIVE_MESSAGES.len()]);
+        let id = sent.route.expect("no router call").id;
+        let until = std::time::Instant::now() + Duration::from_secs(180);
+        let route = loop {
+            let r = crate::core::routes::view(&f.core.lock().db, &id).unwrap();
+            if r.state != RouteState::Deciding {
+                break r;
+            }
+            assert!(std::time::Instant::now() < until, "{id} never decided");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        let (call, quick) = (last("router"), last("quick_call"));
+        let ms = call["ms"].as_u64().unwrap();
+        let why = call["why"].as_str().unwrap_or("-");
+        failed += usize::from(call["why"].is_string());
+        late += usize::from(ms > router::DEADLINE.as_millis() as u64);
+        times.push(ms);
+        // Whether the call found a worker started ahead (issue #494).
+        println!(
+            "{label}\t{}\t{}\t{i}\t{ms}\t{}\t{}\t{:?}\t{why}\t{}",
+            call["agent"].as_str().unwrap_or("-"),
+            call["model"].as_str().unwrap_or("-"),
+            quick["bytes_in"],
+            quick["warm"],
+            route.state,
+            call["answer"]
+                .as_str()
+                .unwrap_or("-")
+                .replace(['\t', '\n'], " "),
+        );
+        match &lockstep {
+            Some(ls) => std::fs::write(ls.join(format!("done.{i}")), ms.to_string()).unwrap(),
+            None => tokio::time::sleep(gap).await,
+        }
+    }
+    times.sort_unstable();
+    let rank = |p: f64| times[((p * times.len() as f64).ceil() as usize).max(1) - 1];
+    println!(
+        "{label}: n={runs} p50={} p95={} min={} max={} ms, failed {failed}, over 10 s {late}",
+        rank(0.5),
+        rank(0.95),
+        times[0],
+        times[times.len() - 1],
+    );
+}
