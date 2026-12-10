@@ -21,7 +21,7 @@ import type { ActivityDraft, PlanItem, PlanState, Request, StepUpdate, SubagentE
 import type { SearchRequest } from './search.ts'
 import { AGENT_TOOLS, toolLine } from './subagents.ts'
 import { BUSY_EVERY_MS, workSampler } from './busy.ts'
-import { latencyLine, latencyMeter, queuedAt } from './latency.ts'
+import { frameKind, latencyLine, latencyMeter, queuedAt } from './latency.ts'
 
 type ActivityRequest = Extract<Request, { type: 'activity' }>
 type BusyRequest = Extract<Request, { type: 'busy' }>
@@ -144,7 +144,7 @@ export function activitySender(hub: { request(r: LiveRequest): Promise<unknown> 
       () => {
         known = true
         // From the change reaching the worker to ttyld taking the frame.
-        if (f.type === 'activity' && (f.draft !== undefined || f.entries || f.updates)) meter.add(now() - (queuedAt.get(f) ?? sentAt))
+        if (f.type === 'activity' && (f.draft !== undefined || f.entries || f.updates)) meter.add(now() - (queuedAt.get(f) ?? sentAt), frameKind(f))
         if (f.type === 'activity' && f.done) {
           const s = meter.take()
           if (s.n) log(latencyLine(s))
