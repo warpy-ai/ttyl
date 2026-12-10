@@ -8746,6 +8746,7 @@ mod routes;
 mod team;
 mod turn_marks;
 mod undo;
+mod worker_exit;
 
 #[tokio::test]
 async fn a_mates_browser_call_is_answered_on_its_channel_only() {

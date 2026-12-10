@@ -3738,7 +3738,11 @@ impl Core {
                     // Not started yet, not dead.
                     if l.session_dead.is_none() && !l.starting {
                         l.session_dead = Some("session ended unexpectedly".into());
-                        Self::audit(&inner, "session_error", Some(id), "exited");
+                        let how = self
+                            .engine
+                            .exit(id)
+                            .map_or_else(|| "exited".into(), |e| e.to_string());
+                        Self::audit(&inner, "session_error", Some(id), &how);
                     }
                 }
             }
