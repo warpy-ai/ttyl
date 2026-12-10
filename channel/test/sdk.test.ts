@@ -830,6 +830,15 @@ describe('profile files', () => {
     expect(readProfileConfig(dir)).toEqual({ mode: 'subscription' })
   })
 
+  test('readApiKey reads the file on Windows, whose stat reports mode 666 for every file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-key-'))
+    const f = join(dir, '.env')
+    writeFileSync(f, 'ANTHROPIC_API_KEY=sk-ant-x\n')
+    chmodSync(f, 0o666)
+    expect(readApiKey(dir, {}, 'win32')).toEqual({ ok: true, key: 'sk-ant-x' })
+    expect(readApiKey(dir, {}, 'linux')).toMatchObject({ ok: false, why: expect.stringContaining('chmod 600') })
+  })
+
   test('readApiKey takes the key ttyld passes from the Keychain over the file', () => {
     const dir = mkdtempSync(join(tmpdir(), 'ttyl-key-'))
     expect(readApiKey(dir, { TTYL_ANTHROPIC_API_KEY: ' sk-ant-saved ' })).toEqual({ ok: true, key: 'sk-ant-saved' })
