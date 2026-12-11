@@ -34,6 +34,8 @@ export function ruleLabel(rule: RouteRule): string {
       return t('router')
     case 'lead':
       return t('lead')
+    case 'last_used':
+      return t('last used')
     case 'owner':
       return t('you reassigned')
     case 'handoff':
