@@ -95,7 +95,9 @@ const TTYL_TOOLS = new Set<string>(TOOLS.map((t) => t.name))
  * - Gemini CLI: `_meta["gemini-cli"].mcp.server_name` on the request.
  * - Cursor: `rawInput.providerIdentifier` on the tool_call_update it sends
  *   for the same call just before the request (`servers` holds those).
- * - Antigravity: `name` is `mcp_<server>_<tool>`.
+ * - Antigravity from 1.5.26: `title` is `MCP Tool <tool>`, with
+ *   `rawInput.ServerName` and `rawInput.ToolName`.
+ * - Antigravity before: `name` is `mcp_<server>_<tool>`.
  * - OpenCode: `title` is `<server>_<tool>`.
  * The last two are only names, so they count only for a tool ttyl serves,
  * and not at all while another server's name starts with `ttyl_` and could
@@ -106,6 +108,8 @@ function isTtylTool(call: any, servers: Map<string, string>, otherServers: strin
   if (gemini) return gemini.server_name === 'ttyl' && TTYL_TOOLS.has(gemini.tool_name)
   const cursor = servers.get(call?.toolCallId)
   if (cursor) return cursor === 'ttyl'
+  const agy = call?.rawInput
+  if (typeof agy?.ServerName === 'string') return agy.ServerName === 'ttyl' && TTYL_TOOLS.has(agy.ToolName) && call.title === `MCP Tool ${agy.ToolName}`
   if (otherServers.some((s) => /^ttyl[^a-z0-9-]/i.test(s))) return false
   const named = (v: unknown, prefix: string) => typeof v === 'string' && v.startsWith(prefix) && TTYL_TOOLS.has(v.slice(prefix.length))
   return named(call?.name, 'mcp_ttyl_') || (call?.kind === 'other' && named(call?.title, 'ttyl_'))
@@ -409,12 +413,21 @@ export function createAcp(o: AcpOptions): Backend {
     return r.sessionId
   }
 
-  async function applyMode(sessionId: string) {
+  // One switch at a time: `currentMode` only moves once the agent answers,
+  // so a quick A then B must wait for A or B would see nothing to change.
+  let modeQueue: Promise<void> = Promise.resolve()
+  function applyMode(sessionId: string) {
+    modeQueue = modeQueue.then(() => switchMode(sessionId))
+    return modeQueue
+  }
+
+  async function switchMode(sessionId: string) {
     const want = pickMode(mode, modes, startedMode)
     if (!want || want === currentMode) return
     try {
       await o.rpc.request('session/set_mode', { sessionId, modeId: want })
       currentMode = want
+      log(`mode ${want}`)
     } catch (e) {
       log(`couldn't switch to ${want}: ${(e as Error).message}`)
     }
@@ -492,6 +505,9 @@ export function createAcp(o: AcpOptions): Backend {
     },
     settings(_effort, m) {
       mode = m
+      // A pick mid-turn reaches the running session now, not at the next
+      // turn: ACP lets a client switch modes while the agent works.
+      session?.then(applyMode, () => {})
     },
     close() {
       o.rpc.close()
