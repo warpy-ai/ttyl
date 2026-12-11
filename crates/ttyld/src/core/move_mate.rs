@@ -297,14 +297,15 @@ impl Core {
                     session
                 ],
             )?;
-            if let Some(role) = exp.role.as_deref() {
-                let _ = Self::set_role(&mut inner, &rec.id, role);
-            }
             self.publish_session(&inner, &rec.id)?;
             let spec = self.prepare_launch(&inner, &rec)?;
             let mut live = Live::new(rec.clone(), now);
             live.starting = true;
             inner.live.insert(rec.id.clone(), live);
+            // set_role looks the mate up in `live`, so it runs after the insert.
+            if let Some(role) = exp.role.as_deref() {
+                let _ = Self::set_role(&mut inner, &rec.id, role);
+            }
             (rec, spec, settled)
         };
 
@@ -572,6 +573,7 @@ fn export_repos(
                     "-c",
                     "user.email=ttyl@local",
                     "commit",
+                    "--no-verify",
                     "-m",
                     &msg,
                 ],
@@ -617,6 +619,14 @@ fn checkout_exported_repos(
             .and_then(|u| sources::repo_key(&u));
         if let Some(k) = key {
             by_key.push((k, wt));
+        }
+    }
+    for er in exported {
+        if !valid_branch_name(&er.branch) {
+            return Err(CoreError::BadRequest(format!(
+                "invalid branch name {:?}",
+                er.branch
+            )));
         }
     }
     for er in exported {
@@ -776,6 +786,22 @@ pub(crate) fn build_summary(title: Option<&str>, recent: &str) -> Option<String>
     }
 }
 
+/// A branch name safe to hand to git as a ref: no leading `-`, no whitespace,
+/// control characters or ref-syntax characters, and none of git's reserved shapes.
+fn valid_branch_name(b: &str) -> bool {
+    !b.is_empty()
+        && !b.starts_with(['-', '/'])
+        && !b.ends_with(['/', '.'])
+        && !b.ends_with(".lock")
+        && !b.contains("..")
+        && !b.contains("//")
+        && !b.contains("@{")
+        && b != "@"
+        && !b
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || "~^:?*[\\".contains(c))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -862,5 +888,18 @@ mod tests {
             std::fs::read_to_string(dst_sdk.join("session")).unwrap(),
             uuid
         );
+    }
+
+    #[test]
+    fn branch_names_that_git_would_read_as_options_or_refs_are_refused() {
+        for ok in ["main", "feat/move-mate", "release-1.2"] {
+            assert!(valid_branch_name(ok), "{ok}");
+        }
+        for bad in [
+            "", "-D", "/x", "x/", "x.", "a.lock", "a..b", "a//b", "a@{1}", "@", "a b", "a\tb",
+            "a~1", "a^", "a:b", "a?", "a*", "a[", "a\\b",
+        ] {
+            assert!(!valid_branch_name(bad), "{bad:?}");
+        }
     }
 }
