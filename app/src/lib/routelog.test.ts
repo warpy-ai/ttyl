@@ -25,6 +25,6 @@ test('a route the log has changes in place; a new one asks for a reload', () => 
 })
 
 test('every rule has a label', () => {
-  for (const r of ['mention', 'leading', 'sticky', 'box', 'new', 'only_mate', 'router', 'lead', 'owner', 'handoff', 'import', 'unknown'] as const)
+  for (const r of ['mention', 'leading', 'sticky', 'box', 'new', 'only_mate', 'router', 'lead', 'last_used', 'owner', 'handoff', 'import', 'unknown'] as const)
     expect(ruleLabel(r)).not.toBe('')
 })

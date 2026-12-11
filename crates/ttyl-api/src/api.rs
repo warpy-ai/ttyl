@@ -623,7 +623,8 @@ pub enum RouteRule {
     OnlyMate,
     /// The router call picked it.
     Router,
-    /// The router call failed, so it went to the project's lead.
+    /// The router couldn't decide, and the project had no mate the owner
+    /// had messaged, so it went to the project's lead.
     Lead,
     /// The owner reassigned it.
     Owner,
@@ -635,6 +636,9 @@ pub enum RouteRule {
     /// An import into a project with no mate proposed it, with no message
     /// (docs/PROJECTS-PHASE-5.md, 5.7).
     Import,
+    /// The router couldn't decide (a timeout, an error, an answer naming no
+    /// one), so it went to the project's mate the owner messaged last.
+    LastUsed,
 }
 
 impl RouteRule {
@@ -652,6 +656,7 @@ impl RouteRule {
             Self::Unknown => "unknown",
             Self::Handoff => "handoff",
             Self::Import => "import",
+            Self::LastUsed => "last_used",
         }
     }
     pub fn parse(s: &str) -> Self {
@@ -667,6 +672,7 @@ impl RouteRule {
             "owner" => Self::Owner,
             "handoff" => Self::Handoff,
             "import" => Self::Import,
+            "last_used" => Self::LastUsed,
             _ => Self::Unknown,
         }
     }
@@ -779,7 +785,8 @@ pub struct RouteView {
     /// `None` while deciding.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decision: Option<RouteDecision>,
-    /// Why it went to the lead: `timeout`, `no such mate`, ….
+    /// Why the router couldn't decide, on a [`RouteRule::LastUsed`] or
+    /// [`RouteRule::Lead`] route: `timeout`, `no such mate`, ….
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
     /// The title of the session the message went into, after a switch
