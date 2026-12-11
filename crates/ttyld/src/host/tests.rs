@@ -16,18 +16,23 @@ fn reads_load_on_linux_and_macos() {
 }
 
 #[test]
-fn reads_free_memory_from_vm_stat() {
-    let out = "Mach Virtual Memory Statistics: (page size of 16384 bytes)
-Pages free:                               10.
-Pages active:                            999.
-Pages inactive:                           20.
-Pages speculative:                         3.
-Pages throttled:                           0.
-Pages wired down:                        500.
-Pages purgeable:                           7.
-";
-    assert_eq!(parse_vm_stat(out), Some((10 + 20 + 3 + 7) * 16384));
-    assert_eq!(parse_vm_stat("garbage"), None);
+fn reads_this_machines_memory() {
+    let m = memory();
+    if cfg!(any(target_os = "macos", target_os = "linux")) {
+        let (free, total) = (m.free.unwrap(), m.total.unwrap());
+        assert!(0 < free && free <= total, "{free} free of {total}");
+    }
+    if cfg!(target_os = "macos") {
+        assert!(m.pressure.is_some());
+    }
+}
+
+#[test]
+fn reads_macos_pressure_levels() {
+    assert_eq!(parse_pressure(1), Some(Pressure::Normal));
+    assert_eq!(parse_pressure(2), Some(Pressure::Warning));
+    assert_eq!(parse_pressure(4), Some(Pressure::Critical));
+    assert_eq!(parse_pressure(0), None);
 }
 
 #[test]
