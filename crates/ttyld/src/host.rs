@@ -174,8 +174,8 @@ pub enum Room {
     Free,
     /// Up to the floor only.
     Floor,
-    /// None.
-    Shut,
+    /// Up to one: you can always reach a mate, and nothing more starts.
+    One,
 }
 
 /// The [`Reaction`] to `pressure`. An OS that can't say gets the normal one.
@@ -195,7 +195,7 @@ pub fn react(pressure: Option<Pressure>) -> Reaction {
             warm: false,
         },
         Some(Pressure::Critical) => Reaction {
-            room: Room::Shut,
+            room: Room::One,
             sleep: Some(Sweep {
                 at_once: 2,
                 keep_recent: false,

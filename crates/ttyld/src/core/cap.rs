@@ -14,7 +14,7 @@ use crate::host::{react, Memory, Room};
 /// the shared pool by about 300 MB after its first turn (#485).
 pub const MATE_BYTES: u64 = 300 << 20;
 /// Sessions that may run however little memory is free, until the OS calls
-/// its pressure critical.
+/// its pressure critical; then one.
 pub const FLOOR: u32 = 3;
 /// Sessions that never run at once however much is free: a guard against
 /// a wrong reading, not a memory limit.
@@ -83,7 +83,7 @@ pub fn cap(mem: &Memory, running: u32, loading: u32, setting: Option<u32>) -> Ca
             (fit, FLOOR)
         }
         Room::Floor => (0, FLOOR),
-        Room::Shut => (0, 0),
+        Room::One => (0, 1),
     };
     if u64::from(running) + more >= u64::from(CEILING) {
         return Cap {
@@ -95,7 +95,7 @@ pub fn cap(mem: &Memory, running: u32, loading: u32, setting: Option<u32>) -> Ca
         n: (running + more as u32).max(floor),
         limit: match room {
             Room::Free => Limit::Memory,
-            Room::Floor | Room::Shut => Limit::Pressure,
+            Room::Floor | Room::One => Limit::Pressure,
         },
     }
 }
@@ -221,11 +221,12 @@ mod tests {
     }
 
     #[test]
-    fn critical_pressure_starts_none_beyond_those_running() {
+    fn critical_pressure_starts_none_beyond_those_running_or_one() {
         let m = mem(6, 16, Pressure::Critical);
         assert_eq!(n(&m, 5, 0), (5, Limit::Pressure));
         assert_eq!(n(&m, 1, 0), (1, Limit::Pressure));
-        assert_eq!(n(&m, 0, 0), (0, Limit::Pressure));
+        // With nothing running, one may start, so a message is answered.
+        assert_eq!(n(&m, 0, 0), (1, Limit::Pressure));
     }
 
     #[test]

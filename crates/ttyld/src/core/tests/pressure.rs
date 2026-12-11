@@ -299,16 +299,13 @@ async fn critical_pressure_starts_nothing_beyond_those_running() {
     let (conn, mut rx) = connect(&f.core, &sleeper);
     assert_eq!(events(&mut rx).last().unwrap().0, "hello again");
 
-    // It answers and sleeps too. With nothing running, nothing will
-    // finish: a message waits for memory alone.
+    // It answers and sleeps too. With nothing running, one mate may
+    // still start, so a message is answered rather than waiting.
     reply(&f.core, &sleeper, conn, "Hi again.");
     f.core.tick();
     answer_wrap_up(&f.core, &sleeper, conn, &mut rx, "Said hi again.");
     f.core.send(to(&[&worker], "and the tests")).unwrap();
-    assert_eq!(
-        note(&f, &worker),
-        (true, Status::Running, "memory is under pressure".into())
-    );
+    assert!(!f.core.get(&worker).unwrap().asleep);
 }
 
 #[tokio::test]

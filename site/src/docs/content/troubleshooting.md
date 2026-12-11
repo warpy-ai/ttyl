@@ -41,7 +41,7 @@ A hollow ring means no progress for a while. [[⌘.]] stops the turn; `ttyl rest
 
 ### I can't start another mate
 
-Sessions run up to what your Mac's free memory holds, at least three and at most 32. Under macOS memory pressure no more start, and at critical pressure not even three. ttyl settles the mate that has been idle longest to make room; when all are busy, a message to a sleeping mate waits until one finishes, and its status says so. To make room now, archive one ([[⌘⇧W]]) or settle one in the inbox ([[⌘E]]).
+Sessions run up to what your Mac's free memory holds, at least three and at most 32. Under macOS memory pressure no more start, and at critical pressure only one runs. ttyl settles the mate that has been idle longest to make room; when all are busy, a message to a sleeping mate waits until one finishes, and its status says so. To make room now, archive one ([[⌘⇧W]]) or settle one in the inbox ([[⌘E]]).
 
 ### Voice doesn't hear me
 
