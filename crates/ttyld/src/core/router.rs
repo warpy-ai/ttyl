@@ -636,6 +636,8 @@ impl Core {
                     system: call.system,
                     model: Some(model_of(&pick)),
                     deadline,
+                    // Its model and rules are the same each call.
+                    warm: true,
                 },
             )
             .await;

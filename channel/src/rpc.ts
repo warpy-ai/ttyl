@@ -91,6 +91,11 @@ export class Rpc {
     t.onClose((why) => this.end(why))
   }
 
+  /** Whether the other side has gone away, or the session was closed. */
+  get closed(): boolean {
+    return this.gone !== null
+  }
+
   /** Fails every request still waiting, once, whichever side hung up. */
   private end(why: string) {
     if (this.gone) return

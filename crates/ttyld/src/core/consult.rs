@@ -262,6 +262,8 @@ impl Core {
                 system,
                 model: None,
                 deadline: DEADLINE,
+                // Its rules name the two mates: rarely the same twice.
+                warm: false,
             },
         })
     }

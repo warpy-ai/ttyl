@@ -250,6 +250,24 @@ async function setModel(rpc: Rpc, agent: AgentSpec, sessionId: string, model: st
  * history.
  */
 export async function askAcp(rpc: Rpc, o: QuickAsk & { agent: AgentSpec; cwd: string; version: string; log?(m: string): void }): Promise<string> {
+  const session = await startAcp(rpc, o)
+  try {
+    return await session.ask(o.prompt)
+  } finally {
+    await session.close()
+  }
+}
+
+/**
+ * The part of {@link askAcp} that needs no prompt: the agent initialized
+ * and its session made, on the model asked for. A warm quick call
+ * (src/ask.ts) does it ahead. `ask` takes one prompt; `close` closes the
+ * session when the agent can close one, asked or not.
+ */
+export async function startAcp(
+  rpc: Rpc,
+  o: Omit<QuickAsk, 'prompt'> & { agent: AgentSpec; cwd: string; version: string; log?(m: string): void },
+): Promise<{ ask(prompt: string): Promise<string>; close(): Promise<void> }> {
   const log = (m: string) => o.log?.(m)
   let prompting = false
   const texts: string[] = []
@@ -277,20 +295,33 @@ export async function askAcp(rpc: Rpc, o: QuickAsk & { agent: AgentSpec; cwd: st
     ...(append ? { _meta: { antigravity: { systemPrompt: { append: o.system } } } } : {}),
   })
   const sessionId: string = r.sessionId
+  const closes = !!init?.agentCapabilities?.sessionCapabilities?.close
+  let closing: Promise<void> | null = null
+  const close = () =>
+    (closing ??= closes
+      ? rpc.request('session/close', { sessionId }).then(
+          () => {},
+          (e) => log(`couldn't close ${sessionId}: ${(e as Error).message}`),
+        )
+      : Promise.resolve())
   try {
     await setModel(rpc, o.agent, sessionId, o.model, r?.models, log)
-    const text = append || !o.system ? o.prompt : `${o.system}\n\n${o.prompt}`
-    prompting = true
-    const done = await rpc.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] })
-    prompting = false
-    if (done?.stopReason === 'refusal') throw new Error(`${o.agent.label} refused this`)
-    const answer = texts.filter((x) => x.trim()).at(-1)?.trim()
-    if (!answer) throw new Error(`${o.agent.label} ended its turn without replying (stop reason: ${done?.stopReason ?? 'none'})`)
-    return answer
-  } finally {
-    if (init?.agentCapabilities?.sessionCapabilities?.close) {
-      await rpc.request('session/close', { sessionId }).catch((e) => log(`couldn't close ${sessionId}: ${(e as Error).message}`))
-    }
+  } catch (e) {
+    await close()
+    throw e
+  }
+  return {
+    async ask(prompt) {
+      const text = append || !o.system ? prompt : `${o.system}\n\n${prompt}`
+      prompting = true
+      const done = await rpc.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] })
+      prompting = false
+      if (done?.stopReason === 'refusal') throw new Error(`${o.agent.label} refused this`)
+      const answer = texts.filter((x) => x.trim()).at(-1)?.trim()
+      if (!answer) throw new Error(`${o.agent.label} ended its turn without replying (stop reason: ${done?.stopReason ?? 'none'})`)
+      return answer
+    },
+    close,
   }
 }
 
