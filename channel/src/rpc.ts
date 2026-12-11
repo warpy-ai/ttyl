@@ -15,13 +15,22 @@ export interface Transport {
 /** How long a closed agent gets to exit on SIGTERM before SIGKILL. */
 const KILL_GRACE_MS = 3_000
 
+/**
+ * Windows runs `.cmd` and `.bat` shims (how npm installs an agent) only
+ * through a shell, and Node refuses to spawn them without one.
+ */
+export function needsShell(command: string, platform: NodeJS.Platform = process.platform): boolean {
+  return platform === 'win32' && /\.(cmd|bat)$/i.test(command)
+}
+
 /** Starts `command args` and talks to it over stdin and stdout. */
 export function processTransport(
   command: string,
   args: string[],
   opts: { cwd: string; env: Record<string, string>; log?: (m: string) => void },
 ): Transport {
-  const child = spawn(command, args, { cwd: opts.cwd, env: opts.env, stdio: ['pipe', 'pipe', 'pipe'] })
+  const shell = needsShell(command)
+  const child = spawn(shell ? `"${command}"` : command, args, { cwd: opts.cwd, env: opts.env, stdio: ['pipe', 'pipe', 'pipe'], shell })
   let lineCb: (l: string) => void = () => {}
   let closeCb: (why: string) => void = () => {}
   let closed = false

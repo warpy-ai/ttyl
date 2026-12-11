@@ -2,23 +2,48 @@
 // environment and the persona it gets in place of Claude Code's CLAUDE.md.
 
 import { accessSync, constants, existsSync, readFileSync } from 'node:fs'
-import { delimiter, join } from 'node:path'
+import { delimiter, join, posix, win32 } from 'node:path'
 import { searchDirs } from './agents.ts'
 import { languageRule, memoryRules, TOOL_RULES } from './tools.ts'
 
 export const VERSION = '0.1.0'
 
-/** The agent's program: on PATH, or where its installer usually puts it. */
-export function findCommand(command: string, env: Record<string, string | undefined>): string | null {
-  if (command.includes('/')) return existsSync(command) ? command : null
-  const dirs = [...(env.PATH ?? '').split(delimiter), ...searchDirs(env.HOME ?? '')]
+/** Extensions Windows runs as programs when a command has none, in PATHEXT's order. */
+const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD'
+
+/**
+ * The agent's program: on PATH, or where its installer usually puts it.
+ * On Windows a program has an extension from PATHEXT (`codex.cmd`) and the
+ * home folder is USERPROFILE. `exists` and `platform` are injectable for tests.
+ */
+export function findCommand(
+  command: string,
+  env: Record<string, string | undefined>,
+  platform: NodeJS.Platform = process.platform,
+  exists: (path: string) => boolean = existsSync,
+): string | null {
+  const win = platform === 'win32'
+  const p = win ? win32 : posix
+  if (command.includes('/') || (win && command.includes('\\'))) return exists(command) ? command : null
+  const dirs = [...(env.PATH ?? env.Path ?? '').split(p.delimiter), ...searchDirs((win ? (env.USERPROFILE ?? env.HOME) : env.HOME) ?? '', platform)]
+  const exts = win
+    ? (env.PATHEXT ?? DEFAULT_PATHEXT).toLowerCase().split(';').filter(Boolean)
+    : ['']
+  // `codex` on Windows is the extensionless POSIX shim, which can't run; only `codex.cmd` can.
+  const names = win && exts.some((e) => command.toLowerCase().endsWith(e)) ? [command] : exts.map((e) => command + e)
   for (const d of dirs) {
     if (!d) continue
-    const p = join(d, command)
-    try {
-      accessSync(p, constants.X_OK)
-      return p
-    } catch {}
+    for (const name of names) {
+      const path = p.join(d, name)
+      if (win) {
+        if (exists(path)) return path
+        continue
+      }
+      try {
+        accessSync(path, constants.X_OK)
+        return path
+      } catch {}
+    }
   }
   return null
 }
