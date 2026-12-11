@@ -210,12 +210,34 @@ pub async fn upload_path(
     daemon: tauri::State<'_, Arc<Daemon>>,
     path: String,
 ) -> Result<ttyl_api::api::Attachment, String> {
-    let upload = upload_of(std::path::Path::new(&path))?;
+    let upload = tokio::task::spawn_blocking(move || {
+        let path = handed_over_path(std::path::Path::new(&path))?;
+        upload_of(&path)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     daemon
         .client
         .post("/v1/uploads", &upload)
         .await
         .map_err(|e| e.to_string())
+}
+
+/// Only a file macOS handed this app (the screenshot thumbnail) may be copied:
+/// after resolving symlinks it must sit under `/private/var/folders/` in a
+/// `TemporaryItems` folder. Anything else would let the webview read any file.
+fn handed_over_path(path: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let real =
+        std::fs::canonicalize(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    let in_temp_items = real.starts_with("/private/var/folders/")
+        && real
+            .parent()
+            .is_some_and(|d| d.components().any(|c| c.as_os_str() == "TemporaryItems"));
+    if in_temp_items {
+        Ok(real)
+    } else {
+        Err(format!("can't attach {}", path.display()))
+    }
 }
 
 /// ttyld's limit on one upload (core.rs `MAX_UPLOAD_BYTES`).
@@ -865,6 +887,30 @@ fn paint_title(app: &AppHandle) {
 mod tests {
     use super::*;
     use std::ffi::OsString;
+
+    #[test]
+    fn only_a_handed_over_temporary_item_may_be_copied() {
+        let dir = std::env::temp_dir().join(format!("ttyl-handed-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("TemporaryItems")).unwrap();
+        let shot = dir.join("TemporaryItems").join("shot.png");
+        let other = dir.join("secret.txt");
+        std::fs::write(&shot, b"x").unwrap();
+        std::fs::write(&other, b"x").unwrap();
+        // Outside TemporaryItems, and a symlink out of it, are refused.
+        assert!(handed_over_path(&other).is_err());
+        assert!(handed_over_path(std::path::Path::new("/etc/hosts")).is_err());
+        let link = dir.join("TemporaryItems").join("link.txt");
+        std::os::unix::fs::symlink(&other, &link).unwrap();
+        assert!(handed_over_path(&link).is_err());
+        // temp_dir is under /var/folders on macOS only.
+        if std::fs::canonicalize(&shot)
+            .unwrap()
+            .starts_with("/private/var/folders/")
+        {
+            assert!(handed_over_path(&shot).is_ok());
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn a_dropped_file_goes_to_ttyld_as_its_bytes_up_to_the_limit() {

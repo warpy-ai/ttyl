@@ -43,7 +43,7 @@ function handedOver(path: string): boolean {
 export function fromPaths(bridge: Bridge, paths: string[]): { ready: Pending[]; copying: Promise<Pending>[] } {
   return {
     ready: paths.filter((p) => !handedOver(p)).map(fromPath),
-    copying: paths.filter(handedOver).map((p) => bridge.uploadPath(p)),
+    copying: [...new Set(paths.filter(handedOver))].map((p) => bridge.uploadPath(p)),
   }
 }
 
