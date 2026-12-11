@@ -41,7 +41,8 @@ export interface PoolOptions {
   log?: (msg: string) => void
 }
 
-export const DEFAULT_POOL_IDLE_MS = 15 * 60_000
+/** How long a shared agent outlives its last session: a mate that wakes within it finds it warm. */
+export const DEFAULT_POOL_IDLE_MS = 60_000
 const DEFAULT_BROKER_IDLE_MS = 60_000
 
 /** Variables that differ per mate: its tool socket and the folders ttyld gave it. */
