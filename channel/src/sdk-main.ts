@@ -161,7 +161,7 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
     hub,
     log,
     tools: { socket, workspace: cwd },
-    backend(ask, live, background) {
+    backend(ask, live, background, gone) {
       const command = findCommand(agent.command, process.env)
       if (!command) throw new Error(`${agent.label} isn't installed: ttyl couldn't find \`${agent.command}\`.`)
       const env: Record<string, string> = { ...agentEnv(process.env), TTYL_TOOLS_SOCKET: shellSocket }
@@ -183,7 +183,7 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
       const rpc = new Rpc(transport, { jsonrpc: agent.protocol === 'acp', log })
       // Read at each start, like the Claude worker, so a new connector is there.
       const mcpServers = { ...loadMcpServers(process.env.TTYL_MCP_CONFIG, undefined, log), ...ttylServer }
-      const common = { rpc, ask, live, cwd, instructions, home, version: VERSION, log, mcpServers, memory, nativeId }
+      const common = { rpc, ask, live, cwd, instructions, home, version: VERSION, log, mcpServers, memory, nativeId, gone }
       return agent.protocol === 'codex'
         ? createCodex({
             ...common,
