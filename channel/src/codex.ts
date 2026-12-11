@@ -42,6 +42,8 @@ export interface CodexOptions {
   nativeId?(id: string): void
   /** Hears of commands that outlive their turn, and of their end (src/background.ts). */
   background?: BackgroundSink
+  /** Hears that Codex went away after its thread was up (src/turns.ts). */
+  gone?(): void
   version: string
   log?(m: string): void
 }
@@ -264,6 +266,7 @@ export function createCodex(o: CodexOptions): Backend {
   let effort: string | null = null
   let mode: PermissionMode = 'ask'
   let thread: Promise<string> | null = null
+  let up = false
   /** The tools socket, once this Codex is known to proxy it (hasSocketProxy). */
   let socket: string | undefined
   /** The running turn: its id once Codex gives it, and how it ends. */
@@ -362,6 +365,7 @@ export function createCodex(o: CodexOptions): Backend {
     outlived.clear()
     commands.clear()
     turn?.done({ text: null, error: why })
+    if (up) o.gone?.()
   }
 
   function finish(t: any) {
@@ -457,7 +461,10 @@ export function createCodex(o: CodexOptions): Backend {
       const p = start()
       thread = p
       p.then(
-        () => log(`thread ready in ${Date.now() - began} ms`),
+        () => {
+          up = true
+          log(`thread ready in ${Date.now() - began} ms`)
+        },
         () => {
           if (thread === p) thread = null
         },

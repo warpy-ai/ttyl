@@ -4,8 +4,8 @@
 // one back. Each request goes through callTool on the worker's own hub
 // connection, so ttyld sees it exactly like a Claude mate's tool call.
 
-import { chmodSync, readdirSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, readdirSync, renameSync, rmSync, symlinkSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { createServer, type Server } from 'node:net'
 import { z } from 'zod'
 import { answerText, callTool, type Hub } from './tools.ts'
@@ -94,6 +94,23 @@ export async function serveShellTools(
   return server
 }
 
+/**
+ * Points `name` (a symlink beside it) at the socket at `path`, swapped in
+ * whole. A mate's instructions name it, and they outlive any one worker:
+ * each new worker points it at its own socket.
+ */
+export function nameSocket(name: string, path: string, log: (msg: string) => void): void {
+  const tmp = `${name}.${process.pid}`
+  try {
+    rmSync(tmp, { force: true })
+    symlinkSync(basename(path), tmp)
+    renameSync(tmp, name)
+  } catch (e) {
+    rmSync(tmp, { force: true })
+    log(`shell tools socket name off: ${(e as Error).message}`)
+  }
+}
+
 const SHELLS = new Set(['sh', 'bash', 'zsh', '/bin/sh', '/bin/bash', '/bin/zsh'])
 
 /**
@@ -155,10 +172,13 @@ function readOnlyTail(cmd: string): string {
  * `ttyl read-box` or `ttyl show-box` and nothing else, so the worker can
  * allow it the way a Claude mate's ttyl tools need no card. `command` is
  * the agent's command: a string, an argv, or either wrapped in `sh -c`.
+ * With `socket`, the command may start `TTYL_TOOLS_SOCKET=<socket>`, that
+ * socket and no other (agentInstructions).
  */
-export function isShellToolCommand(command: unknown): boolean {
+export function isShellToolCommand(command: unknown, socket?: string): boolean {
   let argv: string[] | null =
     typeof command === 'string' ? shellWords(readOnlyTail(command)) : Array.isArray(command) && command.every((w) => typeof w === 'string') ? command : null
   if (argv && argv.length === 3 && SHELLS.has(argv[0]!) && (argv[1] === '-c' || argv[1] === '-lc')) argv = shellWords(readOnlyTail(argv[2]!))
+  if (argv && socket && argv[0] === `TTYL_TOOLS_SOCKET=${socket}`) argv = argv.slice(1)
   return !!argv && argv[0] === 'ttyl' && COMMANDS.has(argv[1] ?? '')
 }
