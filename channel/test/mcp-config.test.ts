@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { loadMcpServers } from '../src/mcp-config.ts'
+import { helperRunner, loadMcpServers, runHelper } from '../src/mcp-config.ts'
 
 function config(servers: unknown): string {
   const dir = mkdtempSync(join(tmpdir(), 'ttyl-mcp-'))
@@ -10,6 +10,19 @@ function config(servers: unknown): string {
   writeFileSync(path, JSON.stringify({ mcpServers: servers }))
   return path
 }
+
+describe('helperRunner', () => {
+  test('runs a headers helper through cmd.exe on Windows and /bin/sh elsewhere', () => {
+    const sh = (c: string) => `sh:${c}`
+    const cmd = (c: string) => `cmd:${c}`
+    expect(helperRunner('win32', sh, cmd)('ttyld header linear')).toBe('cmd:ttyld header linear')
+    expect(helperRunner('darwin', sh, cmd)('ttyld header linear')).toBe('sh:ttyld header linear')
+  })
+
+  test('the default runner runs a real command', () => {
+    expect(runHelper('echo hi').trim()).toBe('hi')
+  })
+})
 
 describe('loadMcpServers', () => {
   test('runs headers helpers, keeps stdio servers and drops the channel', () => {

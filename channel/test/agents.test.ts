@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { symlinkSync } from 'node:fs'
 import { acpUsage, createAcp, permissionOutcome, pickMode, pickModel } from '../src/acp.ts'
 import { activityTracker } from '../src/activity.ts'
+import { needsShell } from '../src/rpc.ts'
 import { agentEnv, agentInstructions, findCommand, folderEnv } from '../src/agent-env.ts'
 import { agentById, parseModel, searchDirs } from '../src/agents.ts'
 import { addCodexUsage, codexPolicy, createCodex } from '../src/codex.ts'
@@ -108,6 +109,22 @@ describe('agents', () => {
     mkdirSync(shims, { recursive: true })
     writeFileSync(join(shims, 'ttyl-fake-agent'), '#!/bin/sh\n', { mode: 0o755 })
     expect(findCommand('ttyl-fake-agent', { PATH: '/nonexistent', HOME: home })).toBe(process.platform === 'linux' ? join(shims, 'ttyl-fake-agent') : null)
+  })
+
+  test('on Windows an agent is found by its PATHEXT extension and USERPROFILE', () => {
+    const files = new Set(['c:\\npm\\codex.cmd', 'c:\\npm\\codex', 'c:\\users\\me\\.bun\\bin\\gemini.exe'])
+    const has = (p: string) => files.has(p.toLowerCase()) // Windows paths ignore case
+    const env = { PATH: 'C:\\bin;C:\\npm', PATHEXT: '.EXE;.CMD', USERPROFILE: 'C:\\Users\\me' }
+    expect(findCommand('codex', env, 'win32', has)).toBe('C:\\npm\\codex.cmd')
+    expect(findCommand('codex.cmd', env, 'win32', has)).toBe('C:\\npm\\codex.cmd')
+    expect(findCommand('gemini', env, 'win32', has)).toBe('C:\\Users\\me\\.bun\\bin\\gemini.exe')
+    expect(findCommand('nope', env, 'win32', has)).toBeNull()
+  })
+
+  test('only Windows runs a .cmd shim through a shell', () => {
+    expect(needsShell('C:\\npm\\codex.cmd', 'win32')).toBe(true)
+    expect(needsShell('C:\\bin\\gemini.exe', 'win32')).toBe(false)
+    expect(needsShell('/usr/bin/codex.cmd', 'linux')).toBe(false)
   })
 
   test('another agent never sees ttyl secrets or a Claude credential', () => {

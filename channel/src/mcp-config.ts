@@ -5,7 +5,7 @@
 // Claude takes this shape as it is; codex.ts and acp.ts each turn it into
 // their protocol's own.
 
-import { execFileSync } from 'node:child_process'
+import { execFileSync, execSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 
 export type StdioServer = { type: 'stdio'; command: string; args?: string[]; env?: Record<string, string> }
@@ -14,8 +14,22 @@ export type McpServer = StdioServer | { type: 'http' | 'sse'; url: string; heade
 
 export type HelperRunner = (command: string) => string
 
-export const runHelper: HelperRunner = (command) =>
-  execFileSync('/bin/sh', ['-c', command], { encoding: 'utf8', timeout: 15_000 })
+const HELPER_OPTS = { encoding: 'utf8', timeout: 15_000 } as const
+
+/**
+ * Runs a headers helper's command line: through `/bin/sh -c`, or on Windows
+ * (which has no /bin/sh) through the default shell, `cmd.exe /d /s /c`.
+ * The runners are injectable for tests.
+ */
+export function helperRunner(
+  platform: NodeJS.Platform = process.platform,
+  sh: (command: string) => string = (c) => execFileSync('/bin/sh', ['-c', c], HELPER_OPTS),
+  cmd: (command: string) => string = (c) => execSync(c, HELPER_OPTS),
+): HelperRunner {
+  return platform === 'win32' ? cmd : sh
+}
+
+export const runHelper: HelperRunner = (command) => helperRunner()(command)
 
 type Raw = Record<string, unknown>
 

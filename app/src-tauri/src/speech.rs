@@ -475,7 +475,16 @@ fn key_service(p: Provider) -> String {
     format!("ttyl speech ({})", p.id())
 }
 
+/// Only macOS has the `security` command these keys are stored with; on
+/// other systems saving a key says so, and reading one finds none.
+fn keychain_supported(os: &str) -> bool {
+    os == "macos"
+}
+
 fn key_get(p: Provider) -> Option<String> {
+    if !keychain_supported(std::env::consts::OS) {
+        return None;
+    }
     keychain_read("ttyl", &key_service(p))
 }
 
@@ -492,6 +501,9 @@ fn keychain_read(account: &str, service: &str) -> Option<String> {
 /// Saves (or with an empty key, removes) a provider key. The key is passed
 /// on stdin to `security -i`, so it never shows up in a process list.
 fn key_set(p: Provider, key: &str) -> Result<(), String> {
+    if !keychain_supported(std::env::consts::OS) {
+        return Err("saving voice keys isn't available on this system yet".into());
+    }
     let key = key.trim();
     let service = key_service(p);
     let line = if key.is_empty() {
@@ -673,4 +685,16 @@ fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod keychain_tests {
+    use super::keychain_supported;
+
+    #[test]
+    fn only_macos_has_the_keychain_command() {
+        assert!(keychain_supported("macos"));
+        assert!(!keychain_supported("windows"));
+        assert!(!keychain_supported("linux"));
+    }
 }
