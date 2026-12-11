@@ -204,4 +204,12 @@ fn a_spare_worker_waits_for_power_and_memory() {
     assert!(!spare_ok(&sys(Some(GIB / 2), Some(4 * GIB), Some(false))));
     // What the OS can't say is no reason to refuse.
     assert!(spare_ok(&sys(None, None, None)));
+    // Plenty free, but macOS says memory is pressed.
+    for pressure in [Pressure::Warning, Pressure::Critical] {
+        let pressed = Sys {
+            mem_pressure: Some(pressure),
+            ..sys(Some(6 * GIB), Some(16 * GIB), Some(false))
+        };
+        assert!(!spare_ok(&pressed), "{pressure:?}");
+    }
 }

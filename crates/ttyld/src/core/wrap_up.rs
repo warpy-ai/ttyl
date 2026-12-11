@@ -37,6 +37,13 @@ pub(super) struct WrapUp {
     until: i64,
 }
 
+impl WrapUp {
+    /// Whether the mate falls asleep once it is over.
+    pub(super) fn sleeps(&self) -> bool {
+        self.after == After::Sleep
+    }
+}
+
 impl Core {
     /// Wraps up the mate's current session, then runs `after`. The mate
     /// gets a turn when the session has a message since its last wrap-up

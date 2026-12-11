@@ -71,6 +71,12 @@ test('a running mate with no steps yet is thinking, or reads its note', () => {
   expect(panelStatus(mate({ status_note: 'reading auth.ts' }), undefined, undefined, NOW + 60_000)).toEqual({ tone: 'working', text: 'Researching', time: '1m' })
 })
 
+test('a sleeping mate whose message waits for memory says so, not that it thinks', () => {
+  const note = 'memory is under pressure; 1 mate finishing first'
+  expect(panelStatus(mate({ asleep: true, status_note: note }), undefined, undefined, NOW)).toEqual({ tone: 'idle', text: note })
+  expect(panelStatus(mate({ asleep: true, status_note: note }), undefined, { ...turn('Bash x'), ended_at: 5 }, NOW)).toEqual({ tone: 'idle', text: note })
+})
+
 test("an ended turn's last step no longer names the work", () => {
   expect(panelStatus(mate({}), undefined, { ...turn('WebSearch x'), ended_at: 5 }, NOW)).toMatchObject({ text: 'Thinking' })
 })

@@ -308,6 +308,9 @@ pub struct Core {
     idempotency: Mutex<Idempotency>,
     /// Each workspace's call (core/call.rs).
     calls: call::Calls,
+    /// The memory reading a test put in place of the machine's (core/cap.rs).
+    #[cfg(test)]
+    simulated_memory: Mutex<Option<crate::host::Memory>>,
 }
 
 const MAX_IDEMPOTENCY_KEY_BYTES: usize = 128;
@@ -443,6 +446,8 @@ impl Core {
             browsers,
             idempotency: Mutex::new(Idempotency::default()),
             calls: call::Calls::default(),
+            #[cfg(test)]
+            simulated_memory: Mutex::new(None),
         });
         let _ = core.me.set(Arc::downgrade(&core));
         let me = Arc::downgrade(&core);
@@ -840,8 +845,16 @@ impl Core {
             )
             .unwrap_or(0);
         // Its place among the mates waiting for room, first written to
-        // first.
+        // first. With none running, none will finish: it waits for memory
+        // alone (core/cap.rs).
         let held = l.held.as_ref().map(|(since, why)| {
+            let running = inner
+                .live
+                .values()
+                .any(|o| o.rec.parent.is_none() && !o.closing && o.asleep.is_none());
+            if !running {
+                return why.clone();
+            }
             let k = 1 + inner
                 .live
                 .values()
