@@ -77,7 +77,7 @@ struct MatePager: View {
             .simultaneousGesture(pinch)
             if overview {
                 CombOverview(from: current, centerId: $centered, onOpen: zoomIn(to:),
-                             onClose: { model.path.removeAll() })
+                             onClose: { model.path.removeAll() }, onAdd: addIn(_:))
                     .transition(.opacity)
             }
         }
@@ -135,6 +135,13 @@ struct MatePager: View {
                 }
                 withAnimation(reduceMotion ? nil : Motion.comb) { zoom = 1 }
             }
+    }
+
+    /// The comb's add cell: home's field opens on a new mate in that project.
+    private func addIn(_ n: Int) {
+        model.starting = n
+        model.story = nil
+        model.path.removeAll()
     }
 
     private func zoomIn(to m: Mate) {
@@ -216,10 +223,12 @@ struct MateSwitcher: View {
     }
 }
 
-/// Zoomed out: every mate in the honeycomb, laid out around the one you
-/// came from. It sits in the middle, its project's mates ring it, and the
-/// other projects' come after, a project's together. Under the comb, the
-/// name and project of the bubble in the middle. × goes home.
+/// Zoomed out: one hive per project, as pages that slide sideways. The
+/// project you came from is first on screen, the mate you came from in its
+/// middle with a white ring and its project's other mates around it, then an
+/// add cell. The computer's name sits on top and the page dots under the
+/// comb; under them, the name and project of the mate in the middle. Tap a
+/// mate to open it in the pager; × goes home.
 struct CombOverview: View {
     @EnvironmentObject var model: AppModel
     /// The mate the pinch zoomed out of.
@@ -227,53 +236,124 @@ struct CombOverview: View {
     @Binding var centerId: String?
     var onOpen: (Mate) -> Void
     var onClose: () -> Void
+    var onAdd: (Int) -> Void = { _ in }
+    /// The project on screen.
+    @State private var page: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var mates: [Mate] {
+    /// Every project with mates, the one you came from first.
+    private var projects: [Int] {
         let board = model.board
         let home = board.mates[from]?.workspace
-        let ns = board.workspaceGroups.map(\.workspace.n)
-        let projects = ns.filter { $0 == home } + ns.filter { $0 != home }
-        let all = projects.flatMap { n in board.roster(of: n).filter { $0.workspace == n } }
+        let ns = board.workspaceGroups.filter { !$0.mates.isEmpty }.map(\.workspace.n)
+        return ns.filter { $0 == home } + ns.filter { $0 != home }
+    }
+
+    /// A project's mates, the one you came from first on its own page.
+    private func mates(of n: Int) -> [Mate] {
+        let all = model.board.roster(of: n).filter { $0.workspace == n }
         return all.filter { $0.id == from } + all.filter { $0.id != from }
     }
 
+    /// The mate in the middle of the page on screen.
+    private func middle(_ n: Int) -> Mate? {
+        let list = mates(of: n)
+        return list.first { $0.id == centerId } ?? list.first
+    }
+
     var body: some View {
-        let mates = self.mates
-        let middle = mates.first { $0.id == centerId } ?? mates.first
+        let projects = self.projects
+        let shown = page ?? projects.first ?? 1
         VStack(spacing: 0) {
-            HStack {
-                Button(action: onClose) {
-                    Image(systemName: "xmark").font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                        .frame(width: 40, height: 40)
-                        .glass(Circle())
-                        .frame(width: 44, height: 44)
+            ZStack {
+                HStack {
+                    Button(action: onClose) {
+                        Image(systemName: "xmark").font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                            .frame(width: 40, height: 40)
+                            .glass(Circle())
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Home")
+                    Spacer()
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Home")
-                Spacer()
+                computer
             }
             .padding(.horizontal, 12)
             .padding(.top, 4)
-            HoneycombView(mates: mates, centerId: $centerId, onOpen: onOpen,
-                          onSpread: { if let middle { onOpen(middle) } },
-                          spacing: 100, base: 72, falloff: 260)
-                .frame(maxHeight: .infinity)
-            caption(middle)
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 0) {
+                    ForEach(projects, id: \.self) { n in
+                        HoneycombView(mates: mates(of: n), centerId: hive(n), onOpen: onOpen,
+                                      onSpread: { if let m = middle(n) { onOpen(m) } },
+                                      spacing: 100, base: 72, falloff: 260,
+                                      pans: false, onAdd: { onAdd(n) })
+                            .containerRelativeFrame(.horizontal)
+                            .id(n)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $page)
+            .scrollIndicators(.hidden)
+            .scrollDisabled(projects.count < 2)
+            .frame(maxHeight: .infinity)
+            dots(projects, shown)
+                .padding(.bottom, 10)
+            caption(middle(shown), project: shown)
                 .padding(.bottom, 28)
         }
         .background(Theme.deep.ignoresSafeArea())
+        .onAppear { page = model.board.mates[from]?.workspace ?? projects.first }
+        .onChange(of: page) { _, _ in centerId = middle(page ?? shown)?.id }
+        .sensoryFeedback(.selection, trigger: page)
     }
 
-    private func caption(_ m: Mate?) -> some View {
+    /// The pill with the computer's name, on top.
+    private var computer: some View {
+        let name = model.board.host.isEmpty ? (model.pairing?.macName ?? "Mac") : model.board.host
+        return HStack(spacing: 7) {
+            Circle().fill(model.connection == .live ? Theme.ok : Theme.faint).frame(width: 7, height: 7)
+            Text(verbatim: name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+        }
+        .foregroundStyle(Theme.text)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 32)
+        .background(Theme.surface, in: Capsule())
+        .overlay(Capsule().stroke(Theme.edge))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Each hive keeps its own middle; the one you came from starts on the
+    /// mate you came from.
+    private func hive(_ n: Int) -> Binding<String?> {
+        Binding(get: { centerId.flatMap { id in mates(of: n).contains { $0.id == id } ? id : nil } },
+                set: { centerId = $0 })
+    }
+
+    private func dots(_ projects: [Int], _ shown: Int) -> some View {
+        HStack(spacing: 7) {
+            ForEach(projects, id: \.self) { n in
+                Circle().fill(n == shown ? Theme.text : Theme.faint.opacity(0.6))
+                    .frame(width: 7, height: 7)
+            }
+        }
+        .opacity(projects.count > 1 ? 1 : 0)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(t("Project {n} of {total}", ["n": (projects.firstIndex(of: shown) ?? 0) + 1, "total": projects.count]))
+    }
+
+    private func caption(_ m: Mate?, project n: Int) -> some View {
         VStack(spacing: 4) {
             if let m {
                 Text(verbatim: m.label).font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                Text(verbatim: model.board.workspaces[m.workspace]?.name ?? t("workspace {n}", ["n": m.workspace]))
-                    .font(.system(size: Theme.Size.callout))
-                    .foregroundStyle(Theme.dim)
             }
+            Text(verbatim: model.board.workspaces[n]?.name ?? t("workspace {n}", ["n": n]))
+                .font(.system(size: Theme.Size.callout))
+                .foregroundStyle(Theme.dim)
         }
         .lineLimit(1)
         .frame(height: 48)

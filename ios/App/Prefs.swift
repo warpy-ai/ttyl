@@ -12,6 +12,10 @@ enum Prefs {
     static let quietFrom = "quietFrom" // minutes after midnight
     static let quietTo = "quietTo"
     static let floating = "floatingBubbles"
+    /// Home lists only the mates that need you.
+    static let homeNeedsOnly = "homeNeedsOnly"
+    /// The projects folded on Home, as their numbers with commas between.
+    static let homeFolded = "homeFolded"
     /// The phone's own appearance, as `Appearance.json`.
     static let appearance = "appearance"
     /// Whether the phone shows the Mac's theme and accent. On until turned off.

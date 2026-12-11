@@ -18,6 +18,11 @@ struct HoneycombView: View {
     var spacing: Double = 64
     var base: CGFloat = 46
     var falloff: Double = 172
+    /// Dragging looks around. Off where the comb sits in a pager that slides
+    /// sideways to the next project's.
+    var pans = true
+    /// The first empty cell becomes a `+` that starts a mate.
+    var onAdd: (() -> Void)?
 
     @State private var drag: CGSize = .zero
     /// Off while another screen covers home, so the halos stop drawing.
@@ -66,13 +71,13 @@ struct HoneycombView: View {
                     halos(placed, time: time, shown: shown)
                     ForEach(placed) { p in
                         Bubble(p: p, centered: p.index == centerIndex, spin: spin(p, time),
-                               appeared: shown, reduce: reduceMotion, onOpen: onOpen)
+                               appeared: shown, reduce: reduceMotion, ring: !pans && p.index == centerIndex, onOpen: onOpen)
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
             }
             .contentShape(Rectangle())
-            .gesture(dragGesture(cells))
+            .gesture(dragGesture(cells), isEnabled: pans)
             .simultaneousGesture(MagnifyGesture().onEnded { v in
                 if v.magnification > 1.2 { onSpread() }
             })
@@ -125,12 +130,25 @@ struct HoneycombView: View {
             let at = offset(i, cells)
             let lens = Honeycomb.lens(distance: Double(hypot(at.x, at.y)), falloff: falloff)
             let d = base * CGFloat(lens.scale) * 0.82
-            Circle()
+            let ghost = Circle()
                 .stroke(Theme.edge, style: StrokeStyle(lineWidth: 1.2, dash: [3, 4]))
                 .frame(width: d, height: d)
+            if i == mates.count, let onAdd {
+                Button(action: onAdd) {
+                    ghost.overlay(Image(systemName: "plus").font(.system(size: max(10, d * 0.32), weight: .medium))
+                        .foregroundStyle(Theme.dim))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
                 .opacity(lens.opacity)
                 .position(x: size.width / 2 + at.x, y: size.height / 2 + at.y)
-                .accessibilityHidden(true)
+                .accessibilityLabel(t("Start a mate"))
+            } else {
+                ghost
+                    .opacity(lens.opacity)
+                    .position(x: size.width / 2 + at.x, y: size.height / 2 + at.y)
+                    .accessibilityHidden(true)
+            }
         }
     }
 
@@ -204,6 +222,8 @@ struct HoneycombView: View {
         let spin: Double
         let appeared: Bool
         let reduce: Bool
+        /// The mate you came from, in a paged comb, wears a white ring.
+        var ring = false
         var onOpen: (Mate) -> Void
         @State private var shakes = 0
 
@@ -224,6 +244,9 @@ struct HoneycombView: View {
                 .opacity(p.opacity)
             }
             .frame(width: p.diameter, height: p.diameter)
+            .overlay {
+                if ring { Circle().stroke(Color.white, lineWidth: 2).padding(-4) }
+            }
             .overlay(alignment: .top) {
                 if p.scale > 0.6 {
                     // On a plate of the background, so it reads over the dither.

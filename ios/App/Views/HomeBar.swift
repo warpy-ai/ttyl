@@ -1,33 +1,15 @@
 import SwiftUI
 import TtylKit
 
-enum HomeTab: CaseIterable {
-    case home, workspaces
-
-    var icon: String {
-        switch self {
-        case .home: return "house"
-        case .workspaces: return "square.grid.2x2"
-        }
-    }
-
-    var label: String {
-        switch self {
-        case .home: return t("Home")
-        case .workspaces: return t("Workspaces")
-        }
-    }
-}
-
 /// What the field sends: an ask of the project, where ttyld picks the mate,
 /// or a new mate (docs/PROJECTS-PHASE-4.md, 4.9).
 enum StartMode: Equatable {
     case ask, newMate
 }
 
-/// The dock at the bottom of the screen: the field over the Home and
-/// Workspaces tabs, in one card. Typing puts the tabs away for the field's
-/// tools and opens the Send to row above it: each workspace, where ttyld
+/// The bar at the bottom of Home: Settings, a search pill with the
+/// needs-you filter, and a button that opens the composer. The composer is
+/// one card: typing opens the field's tools and the Send to row above it: each workspace, where ttyld
 /// routes the message to a mate, or a new mate, with a line that says
 /// where it will go. The agents and their models are the ones the Mac has
 /// (`GET /v1/agents`). After an ask, a strip above the dock says where it
@@ -37,8 +19,10 @@ struct HomeBar: View {
     static let clearance: CGFloat = 140
 
     @EnvironmentObject var model: AppModel
-    @Binding var tab: HomeTab
     var composing: FocusState<Bool>.Binding
+    @Binding var search: String
+    @Binding var needsOnly: Bool
+    var onSettings: () -> Void
     @State private var task = ""
     @State private var workspace: Int?
     /// The new mate's model; `nil` is Claude on the profile's model.
@@ -49,7 +33,7 @@ struct HomeBar: View {
     @State private var voice = VoiceRecorder()
     @State private var files = Attachments()
     @State private var panel: ComposerPanel?
-    @Namespace private var selection
+    @FocusState private var searching: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var open: Bool { composing.wrappedValue }
@@ -88,27 +72,25 @@ struct HomeBar: View {
             VStack(alignment: .leading, spacing: 0) {
                 AttachTray(files: files)
                 if voice.isIdle {
-                    field
+                    if open { field } else { dock }
                 } else {
                     VoiceRow(voice: voice, lead: mode == .ask ? model.board.roster(of: project).first : nil,
                              sendLabel: sendLabel, send: send(voice:))
                 }
-                if open {
-                    toolbar.transition(.opacity)
-                } else {
-                    Rectangle().fill(Theme.line).frame(height: 1).padding(.horizontal, 16)
-                    tabs.transition(.opacity)
-                }
+                if open { toolbar.transition(.opacity) }
             }
             .padding(open ? EdgeInsets(top: 10, leading: 8, bottom: 8, trailing: 8) : EdgeInsets())
-            .glass(RoundedRectangle(cornerRadius: open ? 24 : 28, style: .continuous))
+            .background {
+                // The docked bar is its own pieces; only the composer is a card.
+                if open || !voice.isIdle { Color.clear.glass(RoundedRectangle(cornerRadius: 24, style: .continuous)) }
+            }
         }
         .padding(.horizontal, open ? 12 : 16)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: open)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: asked?.id)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: voice.isIdle)
         .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
-        .sensoryFeedback(.selection, trigger: tab)
+        .sensoryFeedback(.selection, trigger: needsOnly)
         .sensoryFeedback(.selection, trigger: picked)
         .sensoryFeedback(.selection, trigger: workspace)
         .sensoryFeedback(.success, trigger: started)
@@ -122,7 +104,6 @@ struct HomeBar: View {
             model.starting = nil
             workspace = n
             picked = .newMate
-            tab = .home
             Task {
                 // After the roster has slid away.
                 try? await Task.sleep(for: .milliseconds(800))
@@ -136,7 +117,6 @@ struct HomeBar: View {
             task = task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? back.text : back.text + "\n" + task
             workspace = back.project
             picked = .ask
-            tab = .home
             Task {
                 // After the conversation it came from has slid away.
                 try? await Task.sleep(for: .milliseconds(450))
@@ -145,50 +125,71 @@ struct HomeBar: View {
         }
     }
 
-    /// Home and Workspaces, each its icon over its name.
-    private var tabs: some View {
-        HStack(spacing: 4) {
-            ForEach(HomeTab.allCases, id: \.self) { page in
-                Button { tab = page } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: page.icon).font(.system(size: 17, weight: .medium))
-                        Text(verbatim: page.label).font(.system(size: 11, weight: .medium))
+    /// Settings, the search pill (with the needs-you filter) and the
+    /// composer's button.
+    private var dock: some View {
+        HStack(spacing: 8) {
+            roundButton("gearshape", label: t("Settings"), action: onSettings)
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Theme.dim)
+                TextField(t("Search mates"), text: $search)
+                    .font(.system(size: 15))
+                    .focused($searching)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                if !search.isEmpty {
+                    Button { search = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.faint)
+                            .frame(width: 28, height: 36)
+                            .contentShape(Rectangle())
                     }
-                    .foregroundStyle(tab == page ? Theme.text : Theme.dim)
-                    .frame(maxWidth: .infinity, minHeight: 46)
-                    .background {
-                        if tab == page {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.raised)
-                                .matchedGeometryEffect(id: "selected", in: selection)
-                        }
-                    }
-                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(t("Clear search"))
+                }
+                Button { needsOnly.toggle() } label: {
+                    Text("needs you")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(needsOnly ? Theme.bg : Theme.text)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(needsOnly ? Theme.ask : Theme.raised, in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(page.label)
-                .accessibilityAddTraits(tab == page ? .isSelected : [])
+                .accessibilityAddTraits(needsOnly ? .isSelected : [])
             }
+            .padding(.leading, 14)
+            .padding(.trailing, 6)
+            .frame(minHeight: 48)
+            .glass(Capsule())
+            roundButton("square.and.pencil", label: t("Compose"), action: { searching = false; composing.wrappedValue = true })
         }
-        .padding(6)
-        .animation(reduceMotion ? nil : Motion.settle, value: tab)
     }
 
-    /// One text field for both: docked it keeps your draft on one line,
-    /// with send once there is one; typing, it grows over the tools.
+    private func roundButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 17, weight: .medium))
+                .foregroundStyle(Theme.text)
+                .frame(width: 48, height: 48)
+                .glass(Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    /// The composer's text, over its tools.
     private var field: some View {
         HStack(spacing: 8) {
-            TextField(open ? (mode == .ask ? t("Message {project}…", ["project": projectName]) : t("Start a mate…"))
-                           : t("Message {project} or start a mate…", ["project": projectName]),
+            TextField(mode == .ask ? t("Message {project}…", ["project": projectName]) : t("Start a mate…"),
                       text: $task, axis: .vertical)
-                .lineLimit(open ? 1...6 : 1...1)
+                .lineLimit(1...6)
                 .font(.system(size: 16))
                 .focused(composing)
-                .padding(.leading, open ? 8 : 20)
-                .frame(minHeight: open ? 32 : 56)
-            if !open {
-                mic
-                if !empty { send(size: 40).transition(.opacity) }
-            }
+                .padding(.leading, 8)
+                .frame(minHeight: 32)
         }
         .padding(.trailing, 8)
         .animation(Motion.fade, value: empty)
