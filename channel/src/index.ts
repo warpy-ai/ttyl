@@ -1,4 +1,3 @@
-#!/usr/bin/env bun
 // ttyl-channel: started over stdio for one mate. Started by Claude Code,
 // it is the mate's channel and reads its id, secret and hub address from
 // the file in TTYL_ENV_FILE. Started by Codex or an ACP agent, it gets

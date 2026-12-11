@@ -4,7 +4,7 @@
 // probes for warpy-ai/ttyl#455.
 
 import { describe, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createAcp } from '../src/acp.ts'
@@ -643,14 +643,14 @@ function backgroundAcp(command: string[], wait = false) {
 }
 
 describe('the ACP worker', () => {
-  function setupAcp(command: string[], wait = false) {
+  function setupAcp(command: string[], wait = false, env?: Record<string, string>) {
     const hub = new FakeHub()
     const a = backgroundAcp(command, wait)
     const home = mkdtempSync(join(tmpdir(), 'ttyl-acp-'))
     const w = createTurnWorker({
       hub,
       backend: (ask, live, background) =>
-        createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('gemini')!, ask, live, cwd: tmpdir(), instructions: '', home, version: '0', background }),
+        createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('gemini')!, ask, live, cwd: tmpdir(), ...(env ? { env } : {}), instructions: '', home, version: '0', background }),
     })
     return { hub, a, w }
   }
@@ -680,6 +680,21 @@ describe('the ACP worker', () => {
     expect(a.seen.filter((m) => m.method === 'session/prompt')).toHaveLength(2)
     expect(a.seen.filter((m) => m.method === 'session/prompt')[1].params.prompt[0].text).toContain('exited with code 3')
     expect(hub.of('reply').at(-1)?.text).toBe('The tests failed.')
+  })
+
+  test('a terminal runs with the agent env, not ttyl\'s own', async () => {
+    const out = join(mkdtempSync(join(tmpdir(), 'ttyl-acp-env-')), 'env.txt')
+    process.env.ANTHROPIC_API_KEY = 'leak'
+    process.env.TTYL_ENV_FILE = '/leak'
+    try {
+      const { w } = setupAcp(['sh', '-c', `echo "$ANTHROPIC_API_KEY|$TTYL_ENV_FILE|$KEPT" > ${out}`], true, { KEPT: 'yes', PATH: process.env.PATH ?? '' })
+      w.deliver('run it', owner('m_a'))
+      await w.idle()
+      expect(readFileSync(out, 'utf8').trim()).toBe('||yes')
+    } finally {
+      delete process.env.ANTHROPIC_API_KEY
+      delete process.env.TTYL_ENV_FILE
+    }
   })
 
   test('a terminal that ended inside its turn wakes nobody', async () => {

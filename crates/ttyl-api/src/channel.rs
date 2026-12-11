@@ -285,6 +285,28 @@ pub enum ChannelFrame {
         id: String,
         text: String,
     },
+    /// What a turn's model requests read and wrote, sent when the turn
+    /// ends, so ttyld knows how big the conversation is and how long its
+    /// prompt cache lives (ttyld's core/compact.rs). Never resolves an
+    /// approval.
+    TurnUsage {
+        req: u64,
+        #[serde(flatten)]
+        tokens: TurnTokens,
+        /// Tokens the next request reads: the conversation as the turn
+        /// left it. Absent when the agent didn't say.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        context: Option<u64>,
+        /// How long the agent's prompt cache keeps what the turn read or
+        /// wrote (ms), when the agent said.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cache_ttl_ms: Option<u64>,
+        /// The turn was a compaction asked for (ttyld's, or the owner's
+        /// `/compact`), not one the agent made mid-turn on its own;
+        /// `context` is then what is left of the conversation.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        compaction: Option<CompactionEnd>,
+    },
     /// Start a helper: a mate of its own that takes part of this mate's
     /// work. Answered with [`DaemonFrame::Answer`].
     StartHelper {
@@ -396,6 +418,11 @@ pub enum DaemonFrame {
     StopSubagent {
         task_id: String,
     },
+    /// Compact the conversation now, while its prompt cache is warm: a
+    /// turn of its own, behind any running one, with no reply. Answered by
+    /// the [`ChannelFrame::TurnUsage`] whose `compaction` says how it
+    /// ended. Engines that can't compact ignore it.
+    Compact,
     Ack {
         req: u64,
         ok: bool,
@@ -623,6 +650,38 @@ pub struct ArtifactAck {
     pub id: String,
     pub version: u32,
     pub title: String,
+}
+
+/// What one turn's model requests read and wrote, in tokens.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnTokens {
+    /// Input read fresh: neither from the prompt cache nor written to it.
+    #[serde(default)]
+    pub input: u64,
+    /// Input read from the prompt cache.
+    #[serde(default)]
+    pub cache_read: u64,
+    /// Input written to the prompt cache: fresh too, and Claude bills it
+    /// above plain input.
+    #[serde(default)]
+    pub cache_write: u64,
+    #[serde(default)]
+    pub output: u64,
+}
+
+impl TurnTokens {
+    /// Input that didn't come from the cache.
+    pub fn fresh(&self) -> u64 {
+        self.input + self.cache_write
+    }
+}
+
+/// How a compaction ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompactionEnd {
+    Done,
+    Failed,
 }
 
 /// A command the mate's agent runs in the background, which outlived the
@@ -1066,6 +1125,50 @@ mod tests {
                 agent: "codex".into(),
                 id: "th_1".into()
             }
+        );
+    }
+
+    #[test]
+    fn turn_usage_and_compact_frames_match_wire_format() {
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "turn_usage", "req": 3, "input": 120, "cache_read": 180000,
+            "cache_write": 900, "output": 400, "context": 181420,
+            "cache_ttl_ms": 3600000, "compaction": "done"
+        }))
+        .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::TurnUsage {
+                req: 3,
+                tokens: TurnTokens {
+                    input: 120,
+                    cache_read: 180_000,
+                    cache_write: 900,
+                    output: 400,
+                },
+                context: Some(181_420),
+                cache_ttl_ms: Some(3_600_000),
+                compaction: Some(CompactionEnd::Done),
+            }
+        );
+        // What an agent doesn't say is left out.
+        let f: ChannelFrame =
+            serde_json::from_value(json!({"type": "turn_usage", "req": 4, "input": 5})).unwrap();
+        let ChannelFrame::TurnUsage {
+            tokens,
+            context,
+            cache_ttl_ms,
+            compaction,
+            ..
+        } = f
+        else {
+            panic!("not a turn_usage frame")
+        };
+        assert_eq!((tokens.fresh(), tokens.cache_read), (5, 0));
+        assert_eq!((context, cache_ttl_ms, compaction), (None, None, None));
+        assert_eq!(
+            serde_json::to_value(DaemonFrame::Compact).unwrap(),
+            json!({"type": "compact"})
         );
     }
 

@@ -3,6 +3,7 @@
 // that outlives the turn that started it and when it ends, which an agent
 // running its own shells never tells it (warpy-ai/ttyl#526, #455 item 3).
 
+import { agentEnv } from './agent-env.ts'
 import { spawn, type ChildProcess } from 'node:child_process'
 import type { BackgroundSink } from './background.ts'
 import type { Rpc } from './rpc.ts'
@@ -25,6 +26,16 @@ interface Term {
   released: boolean
 }
 
+/** Ends the command and what it started: each terminal leads its own process group. */
+function stop(proc: ChildProcess) {
+  try {
+    if (process.platform !== 'win32' && proc.pid) process.kill(-proc.pid)
+    else proc.kill()
+  } catch {
+    proc.kill()
+  }
+}
+
 export function acpTerminals(o: { rpc: Rpc; cwd: string; env?: Record<string, string | undefined>; background?: BackgroundSink; log?(m: string): void }) {
   const terms = new Map<string, Term>()
   let next = 1
@@ -38,9 +49,9 @@ export function acpTerminals(o: { rpc: Rpc; cwd: string; env?: Record<string, st
 
   o.rpc.handle('terminal/create', (p: any) => {
     const args: string[] = Array.isArray(p?.args) ? p.args.map(String) : []
-    const env = { ...(o.env ?? process.env) }
+    const env = { ...(o.env ?? agentEnv(process.env)) }
     for (const e of Array.isArray(p?.env) ? p.env : []) if (typeof e?.name === 'string') env[e.name] = String(e.value ?? '')
-    const proc = spawn(String(p.command), args, { cwd: typeof p?.cwd === 'string' ? p.cwd : o.cwd, env: env as NodeJS.ProcessEnv })
+    const proc = spawn(String(p.command), args, { cwd: typeof p?.cwd === 'string' ? p.cwd : o.cwd, env: env as NodeJS.ProcessEnv, detached: process.platform !== 'win32' })
     const id = `term_${next++}`
     const t: Term = {
       proc,
@@ -93,7 +104,7 @@ export function acpTerminals(o: { rpc: Rpc; cwd: string; env?: Record<string, st
     return status(t)
   })
   o.rpc.handle('terminal/kill', (p: any) => {
-    get(p).proc.kill()
+    stop(get(p).proc)
     return {}
   })
   o.rpc.handle('terminal/release', (p: any) => {
@@ -101,7 +112,7 @@ export function acpTerminals(o: { rpc: Rpc; cwd: string; env?: Record<string, st
     t.released = true
     terms.delete(p.terminalId)
     // Released while it ran: the agent is done with it, so it stops, and no ending follows.
-    if (!t.exit) t.proc.kill()
+    if (!t.exit) stop(t.proc)
     if (t.outlived) {
       t.outlived = false
       o.background?.ended(p.terminalId, { status: 'stopped', tail: '' })
@@ -127,7 +138,7 @@ export function acpTerminals(o: { rpc: Rpc; cwd: string; env?: Record<string, st
       for (const [id, t] of terms) {
         if (t.outlived) o.background?.ended(id, { status: 'stopped', tail: '' })
         t.outlived = false
-        if (!t.exit) t.proc.kill()
+        if (!t.exit) stop(t.proc)
       }
       terms.clear()
     },

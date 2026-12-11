@@ -6,7 +6,7 @@
 
 import { activitySender, liveTurn, type LiveSink } from './activity.ts'
 import { backgroundSet, type BackgroundSink } from './background.ts'
-import type { Attachment, Behavior, Control, EventMeta, PermissionMode } from './protocol.ts'
+import type { Attachment, Behavior, Control, EventMeta, PermissionMode, TurnTokens } from './protocol.ts'
 import { TRUSTED_SENDERS } from './protocol.ts'
 import { serveTools } from './relay.ts'
 import { channelTag, describeTool, preview, type Worker } from './sdk.ts'
@@ -29,7 +29,12 @@ export interface TurnInput {
 export interface TurnResult {
   text: string | null
   error: string | null
+  /** What the turn's requests read and wrote, when the agent said. */
+  usage?: TurnUsage
 }
+
+/** A turn's tokens, and the conversation's size after it when the agent said. */
+export type TurnUsage = TurnTokens & { context?: number }
 
 /** One agent session; turns are run one at a time. */
 export interface Backend {
@@ -43,6 +48,8 @@ export interface Backend {
   settings(effort: string | null, mode: PermissionMode): void
   /** Starts the agent's session ahead of the first turn. */
   warm(): void
+  /** Compacts the conversation, as a turn of its own; absent when the agent can't. */
+  compact?(): Promise<TurnResult>
   close(): void
 }
 
@@ -50,16 +57,20 @@ export interface TurnWorkerOptions {
   hub: Hub
   /**
    * Starts the agent session; `ask` puts a tool call in front of the owner,
-   * `live` shows the running turn in the mate's box (src/activity.ts), and
+   * `live` shows the running turn in the mate's box (src/activity.ts),
    * `background` hears of commands that outlive their turn
-   * (src/background.ts), from an agent that tells.
+   * (src/background.ts), from an agent that tells, and `gone` is called
+   * when the agent goes away after its session was up (a shared agent
+   * that crashed, src/pool.ts).
    */
-  backend(ask: (a: Ask) => Promise<Behavior>, live: LiveSink, background: BackgroundSink): Backend
+  backend(ask: (a: Ask) => Promise<Behavior>, live: LiveSink, background: BackgroundSink, gone: () => void): Backend
   /**
    * Where to serve the mate tools to the agent's ttyl MCP server
    * (src/relay.ts), and the workspace their paths are in.
    */
   tools?: { socket: string; workspace: string }
+  /** The tools socket the agent's shell commands name, when its shell doesn't have it (agentInstructions). */
+  shellSocket?: string
   log?(msg: string): void
   /** How often the draft may go out; for tests. */
   throttleMs?: number
@@ -72,6 +83,12 @@ export interface TurnWorkerOptions {
 
 /** How long a stopped turn gets to wind down before its agent is killed. */
 export const STOP_GRACE_MS = 10_000
+
+/**
+ * An agent that goes away again this soon after being started again is
+ * left for the next message to start, so a crash loop doesn't spin.
+ */
+const RESTART_GAP_MS = 30_000
 
 interface Turn {
   msgId: string
@@ -88,6 +105,8 @@ interface Turn {
   grace?: ReturnType<typeof setTimeout>
   /** When the message arrived, for turn latency tracing (#476 / #474). */
   deliveredAt?: number
+  /** ttyld asked to compact the conversation: no message, no reply. */
+  compaction?: boolean
 }
 
 const ID_LETTERS = 'abcdefghijkmnopqrstuvwxyz'
@@ -175,7 +194,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
   const ask = (a: Ask): Promise<Behavior> => {
     if (closed || current?.stopped) return Promise.resolve('deny')
     // ttyl's own tools need no card, as they don't for a Claude mate.
-    if (a.tool === 'Bash' && isShellToolCommand(a.input.command)) return Promise.resolve('allow')
+    if (a.tool === 'Bash' && isShellToolCommand(a.input.command, o.shellSocket)) return Promise.resolve('allow')
     const id = requestId()
     const answer = new Promise<Behavior>((resolve) => approvals.set(id, resolve))
     if (approvals.size === 1) gate = new Promise((r) => (openGate = r))
@@ -191,14 +210,49 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
 
   function session(): Backend {
     if (!backend) {
-      backend = o.backend(ask, sink, background)
-      backend.settings(effort, mode)
+      const b: Backend = o.backend(ask, sink, background, () => gone(b))
+      backend = b
+      b.settings(effort, mode)
     }
     return backend
   }
 
+  /** Ends `b`, and if it is the session, the next turn starts a fresh one. */
+  function drop(b: Backend | null) {
+    if (backend === b) backend = null
+    b?.close()
+  }
+
+  /** When an agent that went away was last started again. */
+  let restartedAt = -Infinity
+
+  /**
+   * The agent went away on its own: start it again now and resume the
+   * session, so the next message doesn't find it gone. A turn it was
+   * running fails, with why.
+   */
+  function gone(b: Backend) {
+    if (backend !== b) return
+    drop(b)
+    if (closed || Date.now() - restartedAt < RESTART_GAP_MS) return
+    restartedAt = Date.now()
+    log('the agent went away; starting it again')
+    warm()
+  }
+
+  function warm() {
+    if (closed || backend) return
+    try {
+      session().warm()
+    } catch (e) {
+      // Not installed and the like: the first message says so.
+      log(`couldn't start the agent early: ${(e as Error).message}`)
+    }
+  }
+
   function reportQueue(dropped: string[] = []) {
-    const waiting = inbox.map((t) => t.msgId)
+    // A compaction ttyld asked for waits too, but it is no message.
+    const waiting = inbox.filter((t) => !t.compaction).map((t) => t.msgId)
     const json = JSON.stringify(waiting)
     if (json === reported && !dropped.length) return
     reported = json
@@ -226,9 +280,11 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
         current = turn
         reportQueue()
         let result: TurnResult
-        live.begin(turn.msgId)
+        if (!turn.compaction) live.begin(turn.msgId)
+        let b: Backend | null = null
         try {
-          const asked = session().turn(turnInput(turn))
+          b = session()
+          const asked = turn.compaction && b.compact ? b.compact() : b.turn(turnInput(turn))
           // A turn given up on may still fail later; nobody waits for it.
           asked.catch(() => {})
           const abandoned = new Promise<TurnResult>((resolve) => (turn.abandon = () => resolve({ text: null, error: null })))
@@ -236,12 +292,16 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
         } catch (e) {
           result = { text: null, error: (e as Error).message }
           // A session that failed starts afresh for the next message.
-          backend?.close()
-          backend = null
+          drop(b)
         }
         clearTimeout(turn.grace)
         turn.abandon = undefined
         current = null
+        reportUsage(result, turn.compaction)
+        if (turn.compaction) {
+          if (result.error) log(`compaction failed: ${result.error}`)
+          continue
+        }
         if (turn.deliveredAt) {
           const now = Date.now()
           log(`turn ${turn.msgId}: queue=${Math.max(0, startedAt - turn.deliveredAt)}ms total=${now - turn.deliveredAt}ms`)
@@ -271,6 +331,20 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
     }
   }
 
+  /** Tells ttyld what the turn read and wrote (ttyld's core/compact.rs). Not gated: it answers no approval. */
+  function reportUsage(result: TurnResult, compaction?: boolean) {
+    if (!result.usage && !compaction) return
+    const { context, ...tokens } = result.usage ?? { input: 0, cache_read: 0, cache_write: 0, output: 0 }
+    o.hub
+      .request({
+        type: 'turn_usage',
+        ...tokens,
+        ...(context !== undefined ? { context } : {}),
+        ...(compaction ? { compaction: result.error ? 'failed' : 'done' } : {}),
+      })
+      .catch((e) => log(`usage report failed: ${e}`))
+  }
+
   /**
    * Ends the running turn. Unless `keepBackground` (send now, a wrap-up out
    * of time), the worker also stops waiting on what the agent left running,
@@ -295,23 +369,13 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
     turn.grace = setTimeout(() => {
       if (current !== turn) return
       log(`the agent didn't stop within ${grace} ms; restarting it`)
-      const b = backend
-      backend = null
-      b?.close()
+      drop(backend)
       turn.abandon?.()
     }, grace)
   }
 
   return {
-    warm() {
-      if (closed || backend) return
-      try {
-        session().warm()
-      } catch (e) {
-        // Not installed and the like: the first message says so.
-        log(`couldn't start the agent early: ${(e as Error).message}`)
-      }
-    },
+    warm,
     deliver(content, meta, attachments) {
       if (closed || !TRUSTED_SENDERS.has(meta.sender)) return
       mateId = meta.mate_id
@@ -334,6 +398,12 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
       if (frame.type === 'stop') return stop(!!frame.keep_background)
       // Other agents have no Claude Code subagents to stop.
       if (frame.type === 'stop_subagent') return
+      if (frame.type === 'compact') {
+        if (!session().compact) return log("this agent can't compact a conversation")
+        inbox.push({ msgId: '', content: '', meta: { mate_id: mateId, msg_id: '', kind: 'system', sender: 'ttyld' }, compaction: true })
+        void loop()
+        return
+      }
       const i = inbox.findIndex((t) => t.msgId === frame.msg_id)
       if (frame.type === 'unqueue') {
         if (i >= 0) inbox.splice(i, 1)
@@ -383,8 +453,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
     close() {
       closed = true
       denyAll()
-      backend?.close()
-      backend = null
+      drop(backend)
       tools?.close()
     },
   }

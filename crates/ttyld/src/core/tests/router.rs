@@ -918,27 +918,28 @@ async fn a_switch_back_and_a_clear_wait_in_their_session_and_the_mate_moves_ther
     assert_eq!((s.title.as_str(), s.workspace), ("CSV export", 1));
 }
 
+/// Where a route the router couldn't decide went: its rule, its mate and
+/// why.
+fn fell_back(f: &Fixture, route: &RouteView) -> (RouteRule, String, String) {
+    let mate = message_of(f, &route.id).0;
+    assert_eq!(
+        route.decision,
+        Some(RouteDecision::Continue {
+            mate_id: mate.clone()
+        })
+    );
+    (route.rule, mate, route.why.clone().unwrap_or_default())
+}
+
 #[tokio::test]
 #[cfg(unix)]
-async fn every_failure_goes_to_the_lead_with_why() {
+async fn every_failure_goes_to_the_mate_the_owner_messaged_last_with_why() {
     let f = routed_fixture();
-    let (pm, eng, _review) = team(&f);
-    let lead = |route: &RouteView| {
-        (
-            route.rule,
-            route.decision.clone(),
-            route.why.clone().unwrap_or_default(),
-        )
-    };
-    let to_pm = |why: &str| {
-        (
-            RouteRule::Lead,
-            Some(RouteDecision::Continue {
-                mate_id: pm.id.clone(),
-            }),
-            why.to_owned(),
-        )
-    };
+    let (_pm, eng, _review) = team(&f);
+    f.core
+        .send(to(&[&eng.id], "the CSV totals are off"))
+        .unwrap();
+    let to_eng = |why: &str| (RouteRule::LastUsed, eng.id.clone(), why.to_owned());
     for (answer, why) in [
         ("I think eng should take this one.", "no JSON in the answer"),
         (r#"{"mate": "ops"}"#, "no such mate"),
@@ -949,8 +950,7 @@ async fn every_failure_goes_to_the_lead_with_why() {
     ] {
         answering(&f, answer);
         let route = decided(&f, &routed(&f, 1, "set up Stripe webhooks")).await;
-        assert_eq!(lead(&route), to_pm(why), "{answer}");
-        assert_eq!(message_of(&f, &route.id).0, pm.id);
+        assert_eq!(fell_back(&f, &route), to_eng(why), "{answer}");
     }
     // The call fails.
     script(
@@ -958,7 +958,7 @@ async fn every_failure_goes_to_the_lead_with_why() {
         "cat > /dev/null; echo 'ttyl-sdk ask: out of quota' >&2; exit 1",
     );
     let route = decided(&f, &routed(&f, 1, "ship it")).await;
-    assert_eq!(lead(&route), to_pm("error: out of quota"));
+    assert_eq!(fell_back(&f, &route), to_eng("error: out of quota"));
     // No answer by the deadline.
     f.core
         .router_deadline_ms
@@ -968,7 +968,14 @@ async fn every_failure_goes_to_the_lead_with_why() {
     let began = std::time::Instant::now();
     let route = decided(&f, &r).await;
     assert!(began.elapsed() < Duration::from_secs(3));
-    assert_eq!(lead(&route), to_pm("timeout"));
+    assert_eq!(fell_back(&f, &route), to_eng("timeout"));
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn with_no_mate_messaged_a_failure_goes_to_the_lead_and_then_stays_there() {
+    let f = routed_fixture();
+    let (_pm, eng, _review) = team(&f);
     // The owner's pick of a lead is the lead.
     f.core
         .patch_workspace(
@@ -978,9 +985,83 @@ async fn every_failure_goes_to_the_lead_with_why() {
             },
         )
         .unwrap();
-    let route = decided(&f, &routed(&f, 1, "ship it once more")).await;
-    assert_eq!(message_of(&f, &route.id).0, eng.id);
-    assert_eq!(route.why.as_deref(), Some("timeout"));
+    answering(&f, r#"{"mate": "ops"}"#);
+    let route = decided(&f, &routed(&f, 1, "set up Stripe webhooks")).await;
+    assert_eq!(
+        fell_back(&f, &route),
+        (RouteRule::Lead, eng.id.clone(), "no such mate".into())
+    );
+    // That message was the owner's last: the next failure follows it.
+    let route = decided(&f, &routed(&f, 1, "and the refunds")).await;
+    assert_eq!(
+        fell_back(&f, &route),
+        (RouteRule::LastUsed, eng.id.clone(), "no such mate".into())
+    );
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn a_failure_skips_a_last_messaged_mate_that_moved_or_closed() {
+    let f = routed_fixture();
+    let (pm, eng, review) = team(&f);
+    with_role(&f, "docs", "writes the docs");
+    f.core.send(to(&[&review.id], "review #12")).unwrap();
+    f.core.send(to(&[&eng.id], "fix #12")).unwrap();
+    answering(&f, r#"{"mate": "ops"}"#);
+    // eng moved to another project: review was messaged last of the rest.
+    f.core
+        .patch(
+            &eng.id,
+            PatchMate {
+                workspace: Some(2),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let route = decided(&f, &routed(&f, 1, "who broke the build?")).await;
+    assert_eq!(
+        fell_back(&f, &route),
+        (
+            RouteRule::LastUsed,
+            review.id.clone(),
+            "no such mate".into()
+        )
+    );
+    // review closed, and the owner never messaged pm or docs: the lead
+    // takes it.
+    f.core.archive(&review.id).unwrap();
+    let route = decided(&f, &routed(&f, 1, "who broke the build now?")).await;
+    assert_eq!(
+        fell_back(&f, &route),
+        (RouteRule::Lead, pm.id.clone(), "no such mate".into())
+    );
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn a_pick_that_closed_while_the_router_decided_goes_to_the_last_messaged_mate() {
+    let f = routed_fixture();
+    let (_pm, eng, review) = team(&f);
+    f.core.send(to(&[&review.id], "review #12")).unwrap();
+    answering(&f, r#"{"mate": "eng"}"#);
+    script(
+        &f,
+        "cat > question.json; echo called >> calls; sleep 0.4; cat answer.json",
+    );
+    let r = routed(&f, 1, "fix the flaky test");
+    while calls(&f) < 1 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    f.core.archive(&eng.id).unwrap();
+    let route = decided(&f, &r).await;
+    assert_eq!(
+        fell_back(&f, &route),
+        (
+            RouteRule::LastUsed,
+            review.id.clone(),
+            "eng closed while the router decided".into()
+        )
+    );
 }
 
 #[tokio::test]
@@ -1016,7 +1097,7 @@ async fn routed_messages_keep_their_order() {
 #[cfg(unix)]
 async fn with_ask_on_an_undecided_route_waits_for_the_owner() {
     let f = routed_fixture();
-    let (pm, eng, _review) = team(&f);
+    let (_pm, eng, _review) = team(&f);
     let view = f
         .core
         .set_router(PatchRouter {
@@ -1055,7 +1136,7 @@ async fn with_ask_on_an_undecided_route_waits_for_the_owner() {
     assert_eq!(message_of(&f, &to_eng.id).0, eng.id);
     assert!(f.core.asking().unwrap().is_empty());
 
-    // Off again, a failure goes to the lead.
+    // Off again, a failure goes to the mate the owner gave that one to.
     f.core
         .set_router(PatchRouter {
             ask: Some(false),
@@ -1064,8 +1145,8 @@ async fn with_ask_on_an_undecided_route_waits_for_the_owner() {
         .unwrap();
     answering(&f, r#"{"mate": "ops"}"#);
     let route = decided(&f, &routed(&f, 1, "ship it")).await;
-    assert_eq!(route.rule, RouteRule::Lead);
-    assert_eq!(message_of(&f, &route.id).0, pm.id);
+    assert_eq!(route.rule, RouteRule::LastUsed);
+    assert_eq!(message_of(&f, &route.id).0, eng.id);
 }
 
 #[tokio::test]
@@ -1294,10 +1375,11 @@ async fn a_backlog_id_it_didnt_list_or_one_a_mate_took_meanwhile_goes_to_the_lea
     }
     f.core.pick_up(&login, &review.id).unwrap();
     let route = decided(&f, &r).await;
+    // The first one went to pm, so pm was messaged last.
     assert_eq!(
         lead(&route),
         (
-            RouteRule::Lead,
+            RouteRule::LastUsed,
             "that session left the backlog while the router decided".into(),
             pm.id.clone()
         )
@@ -1325,7 +1407,8 @@ async fn a_clear_for_a_sleeping_mate_wakes_it_into_the_new_session() {
     let old = current_session(&f, &eng.id);
     f.core.wait_started(&eng.id, Duration::from_secs(10));
     f.core.age(&eng.id, 120_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
+    f.core
+        .hibernate_older_than(now_ms(), 60_000, 60_000, 0, usize::MAX);
     wrap_up_with(&f, &eng.id, &mut (conn, rx), "iOS reconnect fixed").await;
     assert!(f.core.get(&eng.id).unwrap().asleep);
     f.core.channel_closed(&eng.id, conn);

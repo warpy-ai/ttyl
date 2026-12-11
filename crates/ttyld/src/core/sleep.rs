@@ -40,7 +40,7 @@ fn idle_after() -> Option<(i64, i64)> {
 
 /// Whether an owner message is on its way to the mate, or delivered and
 /// not answered yet.
-fn pending(inner: &Inner, id: &str, now: i64) -> bool {
+pub(super) fn pending(inner: &Inner, id: &str, now: i64) -> bool {
     inner
         .db
         .query_row(
@@ -63,19 +63,38 @@ impl Core {
         keep_loaded() > 0 && idle_after().is_some()
     }
 
-    /// Puts to sleep every mate idle for long enough, from the watchdog.
+    /// Puts mates to sleep, from the watchdog: every one idle for long
+    /// enough, or under memory pressure the least recently used however
+    /// recently, a few at a time (`react`, host.rs). The next ones wait
+    /// until those are asleep, so each tick reads the memory they gave back
+    /// and the sleeping stops once the pressure eases. With hibernation off,
+    /// none sleeps.
     pub(super) fn hibernate_idle(&self, now: i64) {
         let Some((mate_ms, helper_ms)) = idle_after() else {
             return;
         };
-        self.hibernate_older_than(now, mate_ms, helper_ms, keep_loaded());
+        match crate::host::react(self.memory().pressure).sleep {
+            None => self.hibernate_older_than(now, mate_ms, helper_ms, keep_loaded(), usize::MAX),
+            Some(sweep) => {
+                let keep = if sweep.keep_recent { keep_loaded() } else { 0 };
+                self.hibernate_older_than(now, 0, 0, keep, sweep.at_once)
+            }
+        }
     }
 
-    /// Sleeps every idle mate except the `keep` most recently used awake
-    /// ones (helpers don't count: they wait to be told more and go
-    /// sooner).
-    pub(super) fn hibernate_older_than(&self, now: i64, mate_ms: i64, helper_ms: i64, keep: usize) {
-        let ids: Vec<String> = {
+    /// Sleeps idle mates, least recently used first, except the `keep` most
+    /// recently used awake ones (helpers don't count: they wait to be told
+    /// more and go sooner), with no more than `at_once` wrapping up to
+    /// sleep at a time.
+    pub(super) fn hibernate_older_than(
+        &self,
+        now: i64,
+        mate_ms: i64,
+        helper_ms: i64,
+        keep: usize,
+        at_once: usize,
+    ) {
+        let (ids, going) = {
             let inner = self.lock();
             let mut recent: Vec<(i64, &str)> = inner
                 .live
@@ -91,7 +110,12 @@ impl Core {
             recent.sort_by(|a, b| b.cmp(a));
             let kept: std::collections::HashSet<&str> =
                 recent.iter().take(keep).map(|(_, id)| *id).collect();
-            inner
+            let going = inner
+                .live
+                .values()
+                .filter(|l| l.wrap_up.as_ref().is_some_and(|w| w.sleeps()))
+                .count();
+            let mut due: Vec<&Live> = inner
                 .live
                 .values()
                 .filter(|l| !kept.contains(l.rec.id.as_str()))
@@ -114,10 +138,16 @@ impl Core {
                             .iter()
                             .any(|s| s.agent.status == ttyl_api::api::SubagentStatus::Running)
                 })
-                .map(|l| l.rec.id.clone())
-                .collect()
+                .collect();
+            due.sort_by_key(|l| (l.last_activity_at, l.rec.number));
+            let ids: Vec<String> = due.iter().map(|l| l.rec.id.clone()).collect();
+            (ids, going)
         };
+        let mut left = at_once.saturating_sub(going);
         for id in ids {
+            if left == 0 {
+                break;
+            }
             // A mate in a terminal might be on screen; leave it.
             if self.engine.attach_command(&id).is_some() {
                 continue;
@@ -129,6 +159,7 @@ impl Core {
             if let Err(e) = self.wrap_up(&id, wrap_up::After::Sleep) {
                 tracing::warn!("couldn't put {id} to sleep: {e}");
             }
+            left -= 1;
         }
     }
 
@@ -231,11 +262,13 @@ impl Core {
 
     /// Wakes a sleeping mate on demand (e.g., when the owner opens or focuses
     /// its box so the worker is warm by the time they finish typing). No-op
-    /// when the mate is already awake.
+    /// when the mate is already awake, and under memory pressure (`react`,
+    /// host.rs): then its next message wakes it, once there is room.
     pub fn wake_mate(&self, id: &str) -> Result<()> {
+        let warm = crate::host::react(self.memory().pressure).warm;
         let mut inner = self.lock();
         open_live(&inner, id)?;
-        if inner.live.get(id).is_some_and(|l| l.asleep.is_some()) {
+        if warm && inner.live.get(id).is_some_and(|l| l.asleep.is_some()) {
             tracing::info!("waking mate {id} on demand");
             self.wake(&mut inner, id);
             self.refresh(&mut inner, id, true);

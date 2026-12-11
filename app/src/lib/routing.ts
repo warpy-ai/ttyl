@@ -356,7 +356,9 @@ export function routeLine(r: RouteView, nameOf: (id: string) => string): string 
   const name = nameOf(to)
   if (r.rule === 'owner')
     return r.reassigned_from ? t('→ {name} · reassigned from {from}', { name, from: nameOf(r.reassigned_from) }) : t('→ {name} · reassigned', { name })
-  if (r.rule === 'lead') return t('→ {name} · lead: {why}', { name, why: r.why === 'timeout' ? t('the router timed out') : (r.why ?? '') })
+  const why = r.why === 'timeout' ? t('the router timed out') : (r.why ?? '')
+  if (r.rule === 'last_used') return t('→ {name} · last used: {why}', { name, why })
+  if (r.rule === 'lead') return t('→ {name} · lead: {why}', { name, why })
   const d = r.decision!
   if ('switch_back' in d) return t('→ {name} · ↩ resumed “{title}”', { name, title: r.session_title ?? '' })
   if ('clear' in d) return t('→ {name} · new session “{title}”', { name, title: r.session_title ?? d.clear.title ?? '' })
@@ -370,7 +372,7 @@ export function routeLine(r: RouteView, nameOf: (id: string) => string): string 
 
 /** Routes shown as a chip: the ones ttyld decided, and your reassigns. A proposal has its card instead. */
 export function chipped(r: RouteView): boolean {
-  return (r.rule === 'router' || r.rule === 'lead' || r.rule === 'owner') && !waits(r)
+  return (r.rule === 'router' || r.rule === 'last_used' || r.rule === 'lead' || r.rule === 'owner') && !waits(r)
 }
 
 /** A route waiting for you on the card: a proposed mate, or the router asking which mate. */

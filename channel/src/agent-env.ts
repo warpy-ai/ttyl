@@ -23,7 +23,7 @@ export function findCommand(command: string, env: Record<string, string | undefi
   return null
 }
 
-/** ttyl's variables an agent keeps: the folders it writes in. */
+/** ttyl's variables naming the folders a mate writes in. */
 const FOLDER_VARS = ['TTYL_ARTIFACTS', 'TTYL_PROJECT_MEMORY', 'TTYL_MATE_MEMORY']
 
 /** The folder variables set in `base`, for a shell that inherits only core variables. */
@@ -32,38 +32,51 @@ export function folderEnv(base: Record<string, string | undefined>): Record<stri
 }
 
 /**
- * The environment the agent runs with: the owner's, plus the workspace's
- * variables (an agent's own API key can live there), without ttyl's own
- * keys, except the folders it writes in, or any Claude credential.
+ * The environment the agent's process runs with: the owner's, plus the
+ * workspace's variables (an agent's own API key can live there), without
+ * ttyl's own keys or any Claude credential. Other mates on the same agent
+ * and login share that process (src/pool.ts), so nothing of one mate's
+ * goes in: each thread or session gets its folder, tools and settings.
+ * TTYL_TOOLS_SOCKET is set but empty, so `ttyl` in its shell still refuses
+ * the owner's commands; a command that needs a mate's tools names that
+ * mate's socket (docs/MATE-CLI.md).
  */
 export function agentEnv(base: Record<string, string | undefined>): Record<string, string> {
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(base)) {
     if (v === undefined) continue
-    if (k.startsWith('TTYL_') && !FOLDER_VARS.includes(k)) continue
-    if (k.startsWith('ANTHROPIC_') || k.startsWith('CLAUDE_')) continue
+    if (k.startsWith('TTYL_') || k.startsWith('ANTHROPIC_') || k.startsWith('CLAUDE_')) continue
     env[k] = v
   }
   const home = env.HOME ?? ''
   env.PATH = [...(env.PATH ?? '').split(delimiter), ...searchDirs(home)].filter(Boolean).join(delimiter)
+  env.TTYL_TOOLS_SOCKET = ''
   return env
 }
 
-/** The same ttyl tools from the agent's shell, for when its MCP server is down (docs/MATE-CLI.md). */
-const SHELL_TOOLS_RULE = [
-  'If the ttyl MCP server is not available, handoff, read_box and show_box also work from your shell:',
-  '`ttyl handoff <name> "<one-line task>" --context "<details>"`, `ttyl read-box <name>` and `ttyl show-box <name>`.',
-  'Run each as a single command on its own, with no pipes or `&&`, so it needs no approval.',
-].join(' ')
+/**
+ * The same ttyl tools from the agent's shell, for when its MCP server is
+ * down (docs/MATE-CLI.md). `socket` starts each command line when the
+ * shell doesn't have the mate's own.
+ */
+function shellToolsRule(socket?: string): string {
+  const ttyl = socket ? `TTYL_TOOLS_SOCKET='${socket}' ttyl` : 'ttyl'
+  return [
+    `If the ttyl MCP server is not available, handoff, read_box and show_box also work from your shell${socket ? ', each started with your own tools socket' : ''}:`,
+    `\`${ttyl} handoff <name> "<one-line task>" --context "<details>"\`, \`${ttyl} read-box <name>\` and \`${ttyl} show-box <name>\`.`,
+    'Run each as a single command on its own, with no pipes or `&&`, so it needs no approval.',
+  ].join(' ')
+}
 
 /**
  * How a mate publishes with no tool at all: ttyld publishes what it writes
- * in its own folder, TTYL_ARTIFACTS, when its turn ends.
+ * in its own folder, TTYL_ARTIFACTS, when its turn ends. `named` says the
+ * agent's shell has the variable.
  */
-export function artifactsRule(dir: string | undefined): string[] {
+export function artifactsRule(dir: string | undefined, named = true): string[] {
   if (!dir) return []
   return [
-    `To make something the person will open again (a doc, table, diagram or page, as the artifact tool says), you can write it into the folder in $TTYL_ARTIFACTS (${dir}) instead of calling artifact; each file there is published as an artifact when your turn ends, and writing the same file again makes the next version.`,
+    `To make something the person will open again (a doc, table, diagram or page, as the artifact tool says), you can write it into ${named ? `the folder in $TTYL_ARTIFACTS (${dir})` : dir} instead of calling artifact; each file there is published as an artifact when your turn ends, and writing the same file again makes the next version.`,
   ]
 }
 
@@ -93,11 +106,15 @@ function memoryFiles(env: Record<string, string | undefined>): string[] {
  * The profile's persona and memory index, then the project's and the mate's
  * memory, with how ttyl shows replies and the mate tools. `env` names the
  * folders ttyld gave the mate (`TTYL_ARTIFACTS`, `TTYL_PROJECT_MEMORY`,
- * `TTYL_MATE_MEMORY`).
+ * `TTYL_MATE_MEMORY`). `shellSocket` is for an agent whose shell has none of
+ * ttyl's variables (an ACP agent, whose one environment serves every mate
+ * on it): the folders go by their paths, and the mate's tools socket starts
+ * each `ttyl` command.
  */
-export function agentInstructions(profileDir: string, locale?: string, env: Record<string, string | undefined> = {}): string {
+export function agentInstructions(profileDir: string, locale?: string, env: Record<string, string | undefined> = {}, shellSocket?: string): string {
   const path = join(profileDir, 'CLAUDE.md')
   const persona = existsSync(path) ? readFileSync(path, 'utf8').trim() : ''
+  const named = !shellSocket
   return [
     'You are a mate in ttyl, a desktop app where the person talks to several agents from one input bar.',
     'Your last message in each turn is shown to the person as your reply, in a small box, so keep it short and plain.',
@@ -105,10 +122,10 @@ export function agentInstructions(profileDir: string, locale?: string, env: Reco
     'Messages that come from ttyl itself, a routine or another mate arrive wrapped in <channel source="ttyl" ...> tags.',
     `The ttyl MCP server's tools are how you act in the app. ${TOOL_RULES}`,
     `Your profile folder is ${profileDir}: memory files the persona below mentions are there.`,
-    ...artifactsRule(env.TTYL_ARTIFACTS),
-    ...memoryRules(env, profileDir),
+    ...artifactsRule(env.TTYL_ARTIFACTS, named),
+    ...memoryRules(env, profileDir, named),
     languageRule(locale),
-    SHELL_TOOLS_RULE,
+    shellToolsRule(shellSocket),
     ...(persona ? ['', persona] : []),
     ...memoryFiles(env),
   ].join('\n')

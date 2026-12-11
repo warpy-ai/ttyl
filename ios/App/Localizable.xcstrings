@@ -4701,6 +4701,16 @@
         }
       }
     },
+    "→ {name} · last used: {why}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "→ {name} · último usado: {why}"
+          }
+        }
+      }
+    },
     "→ {name} · lead: {why}": {
       "localizations": {
         "pt-BR": {

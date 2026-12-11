@@ -156,6 +156,7 @@ struct MateScreen: View {
     private func statusLine(_ m: Mate) -> String {
         var parts: [String] = []
         switch m.status {
+        case .running where m.waitsForRoom: parts.append(m.statusNote ?? t("waiting"))
         case .running: parts.append(t("running · {ago}", ["ago": Theme.ago(m.statusSince)]))
         case .ask: parts.append(t("needs you"))
         case .error: parts.append(m.statusNote ?? t("error"))

@@ -78,12 +78,14 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
     public var commands: [String]
     /// The peer it runs on, by host id; `nil` for the hub's own mates.
     public var host: String?
+    /// Its session is stopped to give memory back; a message wakes it.
+    public var asleep: Bool
 
     enum CodingKeys: String, CodingKey {
         case id, number, name, profile, slot, status, statusNote, statusEmoji, unread
         case workspace, model, createdAt, statusSince, queued, parent, attention
         case laterUntil, back, lastReply, settledSince, helperAsk, role, invited, session
-        case effort, permissionMode, commands, host
+        case effort, permissionMode, commands, host, asleep
     }
 
     public init(
@@ -95,7 +97,7 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         back: Bool = false, lastReply: String? = nil, settledSince: Int64? = nil,
         helperAsk: String? = nil, role: String? = nil, invited: [Int] = [], session: String? = nil,
         effort: String? = nil, permissionMode: PermissionMode = .ask, commands: [String] = [],
-        host: String? = nil
+        host: String? = nil, asleep: Bool = false
     ) {
         self.id = id; self.number = number; self.name = name; self.profile = profile
         self.slot = slot; self.status = status; self.statusNote = statusNote
@@ -106,7 +108,7 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         self.settledSince = settledSince; self.helperAsk = helperAsk
         self.role = role; self.invited = invited; self.session = session
         self.effort = effort; self.permissionMode = permissionMode; self.commands = commands
-        self.host = host
+        self.host = host; self.asleep = asleep
     }
 
     public init(from decoder: Decoder) throws {
@@ -139,6 +141,7 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         permissionMode = (try? c.decodeIfPresent(PermissionMode.self, forKey: .permissionMode)) ?? .ask
         commands = (try? c.decodeIfPresent([String].self, forKey: .commands)) ?? []
         host = try? c.decodeIfPresent(String.self, forKey: .host)
+        asleep = (try? c.decodeIfPresent(Bool.self, forKey: .asleep)) ?? false
     }
 
     /// `#3 inbox`, or `#3` for a mate without a name.
@@ -150,6 +153,9 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
     public func inRoster(_ n: Int) -> Bool { !isHelper && (workspace == n || invited.contains(n)) }
     /// Waiting on a message held until the usage limit resets.
     public var isHeld: Bool { queued.contains { $0.holdUntil != nil } }
+    /// Asleep with a message that waits for room to wake it (memory, or the
+    /// running cap): `statusNote` says why.
+    public var waitsForRoom: Bool { asleep && status == .running }
 }
 
 public enum Role: String, Codable, Sendable {
@@ -714,8 +720,11 @@ public enum RouteRule: String, Codable, Sendable {
     case onlyMate = "only_mate"
     /// The router call picked it.
     case router
-    /// The router call failed, so it went to the project's lead.
+    /// The router couldn't decide, and you had messaged no mate there, so
+    /// it went to the project's lead.
     case lead
+    /// The router couldn't decide, so it went to the mate you messaged last.
+    case lastUsed = "last_used"
     /// You reassigned it.
     case owner
     /// A mate handed work to a name nobody has: a proposal from that mate.
@@ -858,7 +867,8 @@ public struct RouteView: Codable, Equatable, Sendable, Identifiable {
     public var workspace: Int
     /// `nil` while deciding (or a decision this phone doesn't know).
     public var decision: RouteDecision?
-    /// Why it went to the lead: `timeout`, `no such mate`, ….
+    /// Why the router couldn't decide, on a `lastUsed` or `lead` route:
+    /// `timeout`, `no such mate`, ….
     public var why: String?
     /// The session it went into, after a switch back, a clear or a pickup.
     public var sessionTitle: String?
@@ -910,7 +920,7 @@ public struct RouteView: Codable, Equatable, Sendable, Identifiable {
     /// Shown as a chip: what ttyld decided, and your reassigns. A proposal
     /// has its card instead, and a mention or a box needs no chip.
     public var chipped: Bool {
-        (rule == .router || rule == .lead || rule == .owner) && state != .proposed
+        (rule == .router || rule == .lastUsed || rule == .lead || rule == .owner) && state != .proposed
     }
 
     /// Whether an undo or a reassign may still apply. ttyld refuses the
@@ -940,6 +950,7 @@ public struct RouteView: Codable, Equatable, Sendable, Identifiable {
         }
         guard state == .delivered, let to = mateId, let decision else { return .routing }
         if rule == .owner { return .reassigned(to: to, from: reassignedFrom) }
+        if rule == .lastUsed { return .lastUsed(to: to, why: why) }
         if rule == .lead { return .lead(to: to, why: why) }
         switch decision {
         case .switchBack: return .resumed(to: to, title: sessionTitle ?? "")
@@ -963,7 +974,9 @@ public enum RouteChip: Equatable, Sendable {
     case pickedUp(to: String, title: String, agent: String)
     /// The mate your accept of a proposal started.
     case newMate(to: String)
-    /// The router failed, so the lead got it.
+    /// The router failed, so the mate you messaged last got it.
+    case lastUsed(to: String, why: String?)
+    /// The router failed and you had messaged no mate, so the lead got it.
     case lead(to: String, why: String?)
     /// You gave it to `to`, from `from` when the router had picked one.
     case reassigned(to: String, from: String?)
