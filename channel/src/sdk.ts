@@ -270,9 +270,19 @@ export function describeTool(toolName: string, input: Record<string, unknown>, t
   }
 }
 
+/** The most of a call's input an approval card carries. */
+const PREVIEW_MAX = 20_000
+
+/**
+ * The approval card's text: the command, or the input as JSON. Allow runs
+ * all of it, so past PREVIEW_MAX the card says how much it leaves out.
+ */
 export function preview(input: Record<string, unknown>): string {
   const text = typeof input.command === 'string' ? input.command : JSON.stringify(input)
-  return text.length > 200 ? `${text.slice(0, 199)}…` : text
+  if (text.length <= PREVIEW_MAX) return text
+  // Half an emoji is text ttyld can't read, and it would drop the card.
+  const end = /[\uD800-\uDBFF]/.test(text[PREVIEW_MAX - 1]!) ? PREVIEW_MAX - 1 : PREVIEW_MAX
+  return `${text.slice(0, end)}\n… ${(text.length - end).toLocaleString('en-US')} more characters not shown`
 }
 
 /** Letters that are easy to tell apart, like the channel's request ids. */

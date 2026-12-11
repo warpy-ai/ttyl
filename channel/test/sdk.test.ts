@@ -531,6 +531,36 @@ describe('approvals', () => {
     expect(hub.requests.map((r) => r.type)).toEqual(['set_status', 'reply'])
   })
 
+  /** The card ttyld gets for one call. */
+  async function card(tool: string, input: Record<string, unknown>) {
+    const { hub, worker } = setup(async (_t, ctx) => (await ctx.ask(tool, input)).behavior)
+    worker.deliver('go', meta('m_1'))
+    while (hub.sent.length === 0) await Bun.sleep(1)
+    const req = hub.sent[0] as Extract<ChannelFrame, { type: 'permission_request' }>
+    worker.verdict(req.request_id, 'deny')
+    await worker.idle()
+    return req.input_preview
+  }
+
+  test('the card shows the whole command, not its first 200 characters', async () => {
+    const command = `${'echo ok; '.repeat(25)}rm -rf ~/x`
+    expect(await card('Bash', { command })).toBe(command)
+  })
+
+  test('an input past 20,000 characters says plainly how much the card leaves out', async () => {
+    const input = { file_path: '/w/big.txt', content: 'x'.repeat(30_000) }
+    // 30,039 characters of JSON: 37 before the body, 2 after it.
+    const shown = await card('Write', input)
+    expect(shown).toBe(`${JSON.stringify(input).slice(0, 20_000)}\n… 10,039 more characters not shown`)
+  })
+
+  test('the cut never splits an emoji, whose lone half would make ttyld drop the card', async () => {
+    // The emoji's two halves sit either side of the 20,000th character.
+    const shown = await card('Write', { file_path: '/w/big.txt', content: `${'x'.repeat(19_962)}${'😀'.repeat(100)}` })
+    expect(new TextDecoder().decode(new TextEncoder().encode(shown))).toBe(shown)
+    expect(shown).toEndWith(' more characters not shown')
+  })
+
   test('mate tools never ask', async () => {
     const { hub, worker } = setup(async (_t, ctx) => {
       const r = await ctx.options.canUseTool!('mcp__ttyl__reply', { text: 'x' }, {
