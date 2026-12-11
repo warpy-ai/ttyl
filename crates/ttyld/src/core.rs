@@ -308,6 +308,9 @@ pub struct Core {
     idempotency: Mutex<Idempotency>,
     /// Each workspace's call (core/call.rs).
     calls: call::Calls,
+    /// The memory reading a test put in place of the machine's (core/cap.rs).
+    #[cfg(test)]
+    simulated_memory: Mutex<Option<crate::host::Memory>>,
 }
 
 const MAX_IDEMPOTENCY_KEY_BYTES: usize = 128;
@@ -443,6 +446,8 @@ impl Core {
             browsers,
             idempotency: Mutex::new(Idempotency::default()),
             calls: call::Calls::default(),
+            #[cfg(test)]
+            simulated_memory: Mutex::new(None),
         });
         let _ = core.me.set(Arc::downgrade(&core));
         let me = Arc::downgrade(&core);

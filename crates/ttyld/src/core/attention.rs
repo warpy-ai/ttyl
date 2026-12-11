@@ -241,7 +241,12 @@ impl Core {
             .iter()
             .filter(|l| now - l.started_at < cap::LOADING_MS)
             .count();
-        let cap = cap::now(running.len() as u32, loading as u32);
+        let cap = cap::cap(
+            &self.memory(),
+            running.len() as u32,
+            loading as u32,
+            cap::setting(),
+        );
         if (running.len() as u32) < cap.n {
             return Ok(None);
         }

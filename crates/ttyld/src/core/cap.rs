@@ -111,7 +111,7 @@ pub fn setting() -> Option<u32> {
 }
 
 /// This machine's memory. Tests run on machines of every size, so they
-/// read none and get [`BLIND`].
+/// read none and get [`BLIND`], unless they simulate a reading.
 fn reading() -> Memory {
     if cfg!(test) {
         Memory::default()
@@ -120,9 +120,22 @@ fn reading() -> Memory {
     }
 }
 
-/// The cap now, on this machine.
-pub fn now(running: u32, loading: u32) -> Cap {
-    cap(&reading(), running, loading, setting())
+impl super::Core {
+    /// The machine's memory now, or what a test said it is
+    /// ([`super::Core::simulate_memory`]).
+    pub(super) fn memory(&self) -> Memory {
+        #[cfg(test)]
+        if let Some(m) = *self.simulated_memory.lock().unwrap() {
+            return m;
+        }
+        reading()
+    }
+
+    /// Has the cap and the watchdog read `mem` in place of the machine's.
+    #[cfg(test)]
+    pub(crate) fn simulate_memory(&self, mem: Memory) {
+        *self.simulated_memory.lock().unwrap() = Some(mem);
+    }
 }
 
 /// The cap when ttyld starts, with nothing running yet. Logged with what
