@@ -23,6 +23,17 @@ final class WireTests: XCTestCase {
         XCTAssertFalse(m.isHelper)
     }
 
+    func testASleepingMateWhoseMessageWaitsForRoomSaysWhy() throws {
+        let json = #"{"id":"m","number":1,"status":"running","asleep":true,"status_note":"memory is under pressure; 1 mate finishing first"}"#
+        let m = try Wire.decoder().decode(Mate.self, from: Data(json.utf8))
+        XCTAssertTrue(m.waitsForRoom)
+        // Awake and working, or asleep with nothing to do, it doesn't wait.
+        let awake = try Wire.decoder().decode(Mate.self, from: Data(#"{"id":"m","number":1,"status":"running"}"#.utf8))
+        XCTAssertFalse(awake.waitsForRoom)
+        let idle = try Wire.decoder().decode(Mate.self, from: Data(#"{"id":"m","number":1,"status":"waiting","asleep":true}"#.utf8))
+        XCTAssertFalse(idle.waitsForRoom)
+    }
+
     func testUnknownValuesFallBack() throws {
         let json = #"{"id":"m","number":1,"status":"dreaming","attention":"elsewhere"}"#
         let m = try Wire.decoder().decode(Mate.self, from: Data(json.utf8))
@@ -462,6 +473,22 @@ final class TurnTests: XCTestCase {
         XCTAssertNil(b.approvals["old"])
         XCTAssertEqual(b.approvals["cur"], fresh)
         XCTAssertEqual(b.mates["m1"]?.status, .ask)
+    }
+
+    func testAllowOnANotificationOpensTheAskInsteadOfApproving() {
+        var b = Board()
+        let ask = Approval(id: "a1", mateId: "m1", toolName: "Bash", description: "",
+                           inputPreview: "git push\n--force", createdAt: 1)
+        b.apply(StreamFrame(seq: nil, event: .snapshot(
+            mates: [Mate(id: "m1", number: 1, status: .ask, attention: .needsYou)], approvals: [ask])))
+
+        XCTAssertEqual(b.response(to: .allow, mate: "m1", about: "a1"), .review(mateId: "m1"))
+        XCTAssertEqual(b.response(to: nil, mate: "m1", about: "a1"), .review(mateId: "m1"))
+        XCTAssertEqual(b.response(to: .deny, mate: "m1", about: "a1"), .deny(ask))
+
+        // Answered elsewhere already: Allow opens the conversation, Deny does nothing.
+        XCTAssertEqual(b.response(to: .allow, mate: "m1", about: "gone"), .conversation(mateId: "m1"))
+        XCTAssertNil(b.response(to: .deny, mate: "m1", about: "gone"))
     }
 
     func testBoardKeepsTheNewestArtifact() {

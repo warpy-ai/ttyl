@@ -17,6 +17,7 @@ import { mkdtempSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk'
+import { splitPaths } from '../src/env.ts'
 import { loadMcpServers } from '../src/mcp-config.ts'
 import { createWorker, readPlugins } from '../src/sdk.ts'
 import type { Request } from '../src/protocol.ts'
@@ -54,7 +55,7 @@ async function once(i: number, start: Start): Promise<Mark> {
     sdk: { query, createSdkMcpServer, tool },
     profileDir,
     workspace,
-    addDirs: (process.env.TTYL_ADD_DIRS ?? '').split(':').filter(Boolean),
+    addDirs: splitPaths(process.env.TTYL_ADD_DIRS),
     home,
     claudePath: claude,
     // As ttyld starts a mate: the profile's connectors and the shared plugins.

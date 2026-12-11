@@ -322,6 +322,17 @@ public struct Board: Equatable, Sendable {
         return approvals.values.filter { ids.contains($0.mateId) }.min { $0.createdAt < $1.createdAt }
     }
 
+    /// What a response to an alert's notification does. `button` is nil for
+    /// a tap on the notification itself. Allow opens the ask like a tap: the
+    /// notification shows only the command's first line, and Allow never
+    /// approves text you could not see. Deny answers right there.
+    public func response(to button: NotificationButton?, mate: String?, about: String?) -> NotificationResponse? {
+        let pending = about.flatMap { approvals[$0] }
+        if button == .deny { return pending.map { .deny($0) } }
+        guard let mate else { return nil }
+        return pending == nil ? .conversation(mateId: mate) : .review(mateId: mate)
+    }
+
     public var needsYouCount: Int { byPriority.filter { priority(of: $0) <= 2 }.count }
 
     /// Workspaces with their open top-level mates, in order. Includes
@@ -362,6 +373,19 @@ public enum BubbleState: Equatable, Sendable {
 
     public var floats: Bool { self != .held && self != .offline }
     public var dim: Bool { self == .settled || self == .later || self == .held || self == .offline }
+}
+
+/// The buttons on an ask's notification; the raw value is the action's identifier.
+public enum NotificationButton: String, Sendable {
+    case allow, deny
+}
+
+/// What answering a notification does: deny the ask, or open the app on it.
+public enum NotificationResponse: Equatable, Sendable {
+    case deny(Approval)
+    /// The ask's review screen, with the whole command.
+    case review(mateId: String)
+    case conversation(mateId: String)
 }
 
 /// A workspace and its open top-level mates.

@@ -55,7 +55,7 @@ Type it with one mate addressed. Mates can also start helpers themselves (`start
 
 Helpers stay with their parent so they don't crowd the window.
 
-- They take the first free number from `10` and don't count against the nine running sessions. They aren't in the workspace row, the palette or `@all`.
+- They take the first free number from `10` and don't count against the cap on running sessions. They aren't in the workspace row, the palette or `@all`.
 - Up to four open helpers per mate, and a helper can't start its own.
 - Anything that would open a helper's box opens its parent's. Archiving a mate closes its helpers.
 - A helper that asks for something shows on its parent's row in the [inbox](/docs/inbox/).

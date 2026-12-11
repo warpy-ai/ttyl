@@ -39,6 +39,7 @@ impl Fx {
             claude_home: self.home.join(".claude"),
             codex_home: self.home.join(".codex"),
             gemini_home: self.home.join(".gemini"),
+            family: crate::agents::family_homes_with(&self.home, |_| None),
             data_dir: self.root.join("data"),
             rules: Rules::new(&self.home, self.excluded(), None),
             own: HashSet::new(),
@@ -951,4 +952,79 @@ fn the_scan_never_reads_agent_credential_files() {
     assert!(!view.truncated);
     assert_eq!(paths(&view), [shop.to_string_lossy()]);
     assert_eq!(counts(at(&view, &shop)), [("claude", 1)]);
+}
+
+fn family_meta(home: &Path, rel: &str, cwd: &Path, title: &str, conversation: bool) {
+    write(
+        &home.join(rel),
+        &json!({
+            "schemaVersion": 1,
+            "cwd": cwd,
+            "title": title,
+            "hasConversation": conversation,
+        })
+        .to_string(),
+    );
+}
+
+/// Cursor only, Grok Build only, and both: all of them Cursor sessions,
+/// in one row. An empty chat is not a session.
+#[test]
+fn cursor_and_grok_build_sessions_come_from_whichever_homes_exist() {
+    let id = "11111111-1111-4111-8111-111111111111";
+    let other = "22222222-2222-4222-8222-222222222222";
+    let empty = "33333333-3333-4333-8333-333333333333";
+
+    let cursor_only = Fx::new();
+    let shop = cursor_only.repo(&cursor_only.home.join("shop"));
+    family_meta(
+        &cursor_only.home,
+        &format!(".cursor/acp-sessions/{id}/meta.json"),
+        &shop,
+        "Cursor chat",
+        true,
+    );
+    let view = run(&cursor_only.cfg()).view;
+    assert_eq!(counts(at(&view, &shop)), [("cursor", 1)]);
+    assert!(view.agents.iter().all(|a| a.agent != "grok"));
+
+    let grok_only = Fx::new();
+    let shop = grok_only.repo(&grok_only.home.join("shop"));
+    family_meta(
+        &grok_only.home,
+        &format!(".grok/acp-sessions/{id}/meta.json"),
+        &shop,
+        "Grok chat",
+        true,
+    );
+    let view = run(&grok_only.cfg()).view;
+    assert_eq!(counts(at(&view, &shop)), [("cursor", 1)]);
+    assert!(view.agents.iter().all(|a| a.agent != "grok"));
+
+    let both = Fx::new();
+    let shop = both.repo(&both.home.join("shop"));
+    family_meta(
+        &both.home,
+        &format!(".cursor/acp-sessions/{id}/meta.json"),
+        &shop,
+        "Cursor chat",
+        true,
+    );
+    family_meta(
+        &both.home,
+        &format!(".cursor/acp-sessions/{empty}/meta.json"),
+        &shop,
+        "empty",
+        false,
+    );
+    family_meta(
+        &both.home,
+        &format!(".grok/chats/ab/{other}/meta.json"),
+        &shop,
+        "Grok chat",
+        true,
+    );
+    let view = run(&both.cfg()).view;
+    assert_eq!(counts(at(&view, &shop)), [("cursor", 2)]);
+    assert!(view.agents.iter().all(|a| a.agent != "grok"));
 }

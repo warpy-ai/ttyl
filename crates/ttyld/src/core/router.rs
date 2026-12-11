@@ -10,7 +10,8 @@
 //! switches back to an earlier one or clears into a new one, or a new mate,
 //! which waits for the owner as a proposal (core/routes.rs). An answer
 //! that doesn't parse or names nothing in the roster, an error and a
-//! missed deadline send the message to the project's lead, with a [`Why`].
+//! missed deadline send the message to the project's mate the owner
+//! messaged last ([`last_used`]), else its lead, with a [`Why`].
 //!
 //! While its call runs a route is `deciding`, and the project's later
 //! routed messages queue behind it as `deciding` rows: `routes` is the
@@ -106,7 +107,7 @@ pub(super) struct Hint {
     pub what: String,
 }
 
-/// Why a routed message went to the lead.
+/// Why the router couldn't place a message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Why {
     NoJson,
@@ -460,8 +461,7 @@ struct Call {
     seats: Vec<Seat>,
     /// The backlog sessions it lists.
     backlog: Vec<BacklogHit>,
-    /// The lead: the call runs with its profile and project, and a failure
-    /// goes to it.
+    /// The lead: the call runs with its profile and project.
     lead: String,
     lead_model: Option<String>,
     system: String,
@@ -493,11 +493,32 @@ fn fixed(inner: &Inner, n: u32) -> Option<Fixed> {
     }
 }
 
-/// Who takes a failure in project `n`: its lead, else its first mate.
+/// Project `n`'s lead, else its first mate: the router's call runs as it.
 fn fallback(inner: &Inner, n: u32) -> Option<String> {
     roster::lead(inner, n)
         .or_else(|| seated(inner, n).into_iter().next())
         .map(|l| l.rec.id.clone())
+}
+
+/// The mate in project `n` the owner messaged last, among those still
+/// there. A message counts when the owner's side put it in the mate's box
+/// as chat: a send, a routed message, an artifact edit, a reassign.
+fn last_used(inner: &Inner, n: u32) -> rusqlite::Result<Option<String>> {
+    let mut newest = inner.db.prepare_cached(
+        "SELECT created_at, seq FROM messages
+         WHERE mate_id = ?1 AND role = 'user' AND kind = 'chat'
+         ORDER BY created_at DESC, seq DESC LIMIT 1",
+    )?;
+    let mut best: Option<((i64, i64), &str)> = None;
+    for l in seated(inner, n) {
+        let at: Option<(i64, i64)> = newest
+            .query_row([&l.rec.id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        if let Some(at) = at.filter(|&at| best.is_none_or(|(b, _)| at > b)) {
+            best = Some((at, &l.rec.id));
+        }
+    }
+    Ok(best.map(|(_, id)| id.to_owned()))
 }
 
 impl Core {
@@ -636,6 +657,8 @@ impl Core {
                     system: call.system,
                     model: Some(model_of(&pick)),
                     deadline,
+                    // Its model and rules are the same each call.
+                    warm: true,
                 },
             )
             .await;
@@ -670,8 +693,8 @@ impl Core {
         });
         Self::audit(&inner, "router", Some(&call.lead), &detail.to_string());
         // Placed by the router while the mate it named is still in the
-        // project; otherwise with the lead, as it stands now. A new mate
-        // waits for the owner.
+        // project; otherwise with the mate the owner messaged last, else the
+        // lead, as they stand now. A new mate waits for the owner.
         let placed = decided.and_then(|d| match d.mate_id() {
             None => Ok(d),
             Some(m) if seated(&inner, n).iter().any(|l| l.rec.id == m) => Ok(d),
@@ -700,14 +723,17 @@ impl Core {
             Err(why) if Self::router_asks(&inner) && !seated(&inner, n).is_empty() => {
                 self.ask_owner(&inner, route, why, &called)
             }
-            Err(why) => match fallback(&inner, n) {
-                Some(lead) => {
-                    let decision = RouteDecision::Continue { mate_id: lead };
+            Err(why) => match last_used(&inner, n)?
+                .map(|m| (RouteRule::LastUsed, m))
+                .or_else(|| fallback(&inner, n).map(|m| (RouteRule::Lead, m)))
+            {
+                Some((rule, mate)) => {
+                    let decision = RouteDecision::Continue { mate_id: mate };
                     self.land(
                         &mut inner,
                         n,
                         route,
-                        RouteRule::Lead,
+                        rule,
                         decision,
                         Some(why),
                         Some(&called),

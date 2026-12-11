@@ -350,8 +350,11 @@ export type Tone = 'unhinged'
 /** The fixed rule that addressed a message (docs/PROJECTS-PHASE-4.md). */
 export type Via = 'mention' | 'leading' | 'sticky' | 'box' | 'new'
 
-/** How a message found its mate: a `Via`, or a rule ttyld ran. */
-export type RouteRule = Via | 'only_mate' | 'router' | 'lead' | 'owner' | 'unknown' | 'handoff' | 'import'
+/**
+ * How a message found its mate: a `Via`, or a rule ttyld ran. `last_used` and `lead`: the router couldn't decide, so it
+ * went to the mate you messaged last, else the lead.
+ */
+export type RouteRule = Via | 'only_mate' | 'router' | 'lead' | 'last_used' | 'owner' | 'unknown' | 'handoff' | 'import'
 
 /** Where a route sent its message (docs/PROJECTS-PHASE-4.md, "The data shape"). */
 export type RouteDecision =
@@ -375,7 +378,7 @@ export interface RouteView {
   workspace?: number
   /** Absent while deciding. */
   decision?: RouteDecision
-  /** Why it went to the lead: `timeout`, `no such mate`, …. */
+  /** Why the router couldn't decide, on a `last_used` or `lead` route: `timeout`, `no such mate`, …. */
   why?: string
   /** The session the message went into, after a switch back, a clear or a pickup. */
   session_title?: string
@@ -697,6 +700,8 @@ export type StreamEvent =
       ended_at?: number | null
       /** All the turn's marks, when one of them changed. */
       marks?: TurnMarks
+      /** When the worker first had this change (Unix ms): `now - queued_at` is its worker-to-screen latency. */
+      queued_at?: number
     }
   /** First frame on the stream: protocol, and where event numbering stands. */
   | { type: 'hello'; protocol: number; epoch: string; seq: number; caps: string[]; host: string }

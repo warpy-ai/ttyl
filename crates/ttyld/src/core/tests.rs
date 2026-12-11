@@ -561,6 +561,7 @@ async fn a_turn_streams_live_and_is_kept_after_it_ends() {
     while rx.try_recv().is_ok() {}
     let (_, mut stream) = f.core.subscribe();
     let frame = |req, entries: Vec<SubagentEntry>, draft, done| ChannelFrame::Activity {
+        queued_at: None,
         req,
         turn: "m_1".into(),
         entries,
@@ -634,6 +635,7 @@ async fn a_turn_keeps_the_plan_its_worker_last_sent() {
             .collect::<Vec<_>>()
     };
     let frame = |req, plan| ChannelFrame::Activity {
+        queued_at: None,
         req,
         turn: "m_1".into(),
         entries: vec![],
@@ -800,6 +802,7 @@ async fn a_step_a_mate_hands_a_helper_carries_the_helper_and_its_plan() {
     let (conn, mut rx) = connect(&f.core, &a.id);
     while rx.try_recv().is_ok() {}
     let frame = |req, plan| ChannelFrame::Activity {
+        queued_at: None,
         req,
         turn: "m_1".into(),
         entries: vec![],
@@ -920,6 +923,7 @@ async fn a_plan_item_keeps_the_time_it_entered_its_state() {
             &a.id,
             conn,
             ChannelFrame::Activity {
+                queued_at: None,
                 req,
                 turn: "m_1".into(),
                 entries: vec![],
@@ -993,6 +997,7 @@ async fn a_step_is_updated_by_its_id() {
     let (conn, mut rx) = connect(&f.core, &a.id);
     while rx.try_recv().is_ok() {}
     let frame = |req, entries, updates| ChannelFrame::Activity {
+        queued_at: None,
         req,
         turn: "m_1".into(),
         entries,
@@ -1058,6 +1063,7 @@ async fn a_command_step_keeps_the_start_of_its_command_and_the_end_of_its_output
     let (conn, mut rx) = connect(&f.core, &a.id);
     while rx.try_recv().is_ok() {}
     let frame = |req, entries, updates| ChannelFrame::Activity {
+        queued_at: None,
         req,
         turn: "m_1".into(),
         entries,
@@ -1163,6 +1169,7 @@ async fn a_step_and_its_update_in_one_frame_go_out_updated() {
         input: None,
     };
     let frame = |req, entries, updates, done| ChannelFrame::Activity {
+        queued_at: None,
         req,
         turn: "m_1".into(),
         entries,
@@ -1229,6 +1236,7 @@ async fn a_growing_draft_goes_out_as_appends_and_whole_when_it_doubles() {
             &a.id,
             conn,
             ChannelFrame::Activity {
+                queued_at: None,
                 req,
                 turn: "m_1".into(),
                 entries: vec![],
@@ -1295,6 +1303,7 @@ async fn a_long_draft_costs_the_stream_a_few_times_its_size_not_its_square() {
             &a.id,
             conn,
             ChannelFrame::Activity {
+                queued_at: None,
                 req: req as u64 + 1,
                 turn: "m_1".into(),
                 entries: vec![],
@@ -5213,12 +5222,11 @@ async fn a_tenth_running_session_settles_the_oldest_idle_one() {
         f.core
             .wait_started(&v.id, std::time::Duration::from_secs(10));
     }
-    // All nine are busy: a tenth is refused, and nothing changes.
-    assert!(matches!(
-        f.core.create(CreateMate::default()),
-        Err(CoreError::Conflict(_))
-    ));
-    assert_eq!(f.core.list().len(), 9);
+    // All nine are busy: a tenth opens asleep, and none of them settles.
+    let tenth = new(&f.core);
+    assert_eq!(tenth.number, 10);
+    assert!(tenth.asleep);
+    assert_eq!(running(&f.core, &views), 9);
 
     // Two finish; #1 has been quiet longer.
     for v in &views[..2] {
@@ -5227,8 +5235,9 @@ async fn a_tenth_running_session_settles_the_oldest_idle_one() {
         read(&f.core, &v.id);
     }
     f.core.age(&views[0].id, 60_000);
-    let tenth = f.core.create(CreateMate::default()).unwrap();
-    assert_eq!(tenth.number, 10);
+    let eleventh = new(&f.core);
+    assert_eq!(eleventh.number, 11);
+    assert!(!eleventh.asleep);
 
     // #1 sleeps with its session settled, but stays in the roster with its
     // number. #2 runs on.
@@ -5237,9 +5246,9 @@ async fn a_tenth_running_session_settles_the_oldest_idle_one() {
     assert_eq!(first.number, 1);
     assert_eq!(session_state(&f.core, &views[0].id).1, SessionState::Done);
     assert!(!f.core.get(&views[1].id).unwrap().asleep);
-    assert_eq!(f.core.list().len(), 10);
+    assert_eq!(f.core.list().len(), 11);
     let mut all = views.clone();
-    all.push(tenth);
+    all.extend([tenth, eleventh]);
     assert_eq!(running(&f.core, &all), 9);
 }
 
@@ -5254,21 +5263,64 @@ async fn a_sleeping_mate_waits_for_room_to_wake() {
     reply(&f.core, &a.id, conn, "Done.");
     read(&f.core, &a.id);
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
+    f.core
+        .hibernate_older_than(now_ms(), 60_000, 60_000, 0, usize::MAX);
     answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Said hi.");
     assert!(f.core.get(&a.id).unwrap().asleep);
+    let b = new(&f.core);
+    {
+        let mut inner = f.core.lock();
+        f.core.fall_asleep(&mut inner, &b.id, now_ms(), "test");
+    }
     // Nine others start and stay busy.
     let busy: Vec<_> = (0..9).map(|_| new(&f.core)).collect();
     for v in &busy {
         f.core.send(to(&[&v.id], "work")).unwrap();
     }
-    // Waking `a` would make ten: the owner hears so, and it sleeps on.
-    assert!(matches!(
-        f.core.send(to(&[&a.id], "one more thing")),
-        Err(CoreError::Conflict(_))
-    ));
-    assert!(f.core.get(&a.id).unwrap().asleep);
+    // Waking `a` or `b` would make ten: their messages wait, in the order
+    // they were written, and say why.
+    f.core.send(to(&[&a.id], "one more thing")).unwrap();
+    f.core.send(to(&[&b.id], "you too")).unwrap();
+    let note = |id: &str| {
+        let v = f.core.get(id).unwrap();
+        assert!(v.asleep);
+        (v.status, v.status_note.unwrap_or_default())
+    };
+    assert_eq!(
+        note(&a.id),
+        (
+            Status::Running,
+            "9 running is the most; 1 mate finishing first".into()
+        )
+    );
+    assert_eq!(
+        note(&b.id).1,
+        "9 running is the most; 2 mates finishing first"
+    );
+    f.core.wake_due();
+    assert_eq!(
+        note(&a.id).1,
+        "9 running is the most; 1 mate finishing first"
+    );
     assert_eq!(running(&f.core, &busy), 9);
+
+    // One busy mate finishes: it makes room for `a`, written to first,
+    // which gets its message. `b` is next in line.
+    f.core
+        .wait_started(&busy[0].id, std::time::Duration::from_secs(10));
+    let (conn, _rx) = connect(&f.core, &busy[0].id);
+    reply(&f.core, &busy[0].id, conn, "Done.");
+    f.core.wake_due();
+    assert!(f.core.get(&busy[0].id).unwrap().asleep);
+    assert!(!f.core.get(&a.id).unwrap().asleep);
+    assert_eq!(
+        note(&b.id).1,
+        "9 running is the most; 1 mate finishing first"
+    );
+    f.core
+        .wait_started(&a.id, std::time::Duration::from_secs(10));
+    let (_conn, mut rx) = connect(&f.core, &a.id);
+    assert_eq!(events(&mut rx).last().unwrap().0, "one more thing");
 }
 
 #[tokio::test]
@@ -5293,7 +5345,7 @@ async fn a_mate_asleep_from_start_is_not_working() {
     // One mate more than may run, none with anything to do.
     {
         let core = open(cfg.clone());
-        for _ in 0..=ttyl_api::MAX_RUNNING {
+        for _ in 0..=super::cap::BLIND {
             let v = new(&core);
             core.wait_started(&v.id, std::time::Duration::from_secs(10));
         }
@@ -5678,11 +5730,11 @@ async fn an_idle_mate_sleeps_and_wakes_on_its_next_message() {
     let starts = engine.starts.lock().unwrap().len();
 
     // Not idle long enough yet.
-    core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
+    core.hibernate_older_than(now_ms(), 60_000, 60_000, 0, usize::MAX);
     assert!(!core.get(&a.id).unwrap().asleep);
 
     core.age(&a.id, 120_000);
-    core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
+    core.hibernate_older_than(now_ms(), 60_000, 60_000, 0, usize::MAX);
     // It wraps up first, then sleeps.
     assert!(!core.get(&a.id).unwrap().asleep);
     answer_wrap_up(&core, &a.id, conn, &mut rx, "Said hello.");
@@ -5773,7 +5825,8 @@ async fn a_busy_mate_never_sleeps() {
     let (_conn, _rx) = connect(&f.core, &a.id);
     f.core.send(to(&[&a.id], "long job")).unwrap();
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
+    f.core
+        .hibernate_older_than(now_ms(), 60_000, 60_000, 0, usize::MAX);
     assert!(!f.core.get(&a.id).unwrap().asleep);
 }
 
@@ -7039,6 +7092,7 @@ fn run_turn(core: &Arc<Core>, id: &str, conn: u64, turn: &str) {
             id,
             conn,
             ChannelFrame::Activity {
+                queued_at: None,
                 req: 1,
                 turn: turn.into(),
                 entries: vec![],
@@ -7128,6 +7182,7 @@ async fn the_artifacts_folder_is_published_when_a_turn_ends() {
         &a.id,
         conn,
         ChannelFrame::Activity {
+            queued_at: None,
             req: 1,
             turn: "m_4".into(),
             entries: vec![],
@@ -7244,6 +7299,7 @@ async fn a_clear_announces_the_last_turns_file_in_the_session_that_wrote_it() {
         &a.id,
         conn,
         ChannelFrame::Activity {
+            queued_at: None,
             req: 1,
             turn: "m_1".into(),
             entries: vec![],
@@ -8061,6 +8117,7 @@ async fn a_handoff_waits_for_a_busy_receivers_turn_and_arrives_once() {
     f.core.send(to(&[&eng.id], "Draft the notes")).unwrap();
     assert_eq!(events(&mut erx).len(), 1);
     let turn = |done| ChannelFrame::Activity {
+        queued_at: None,
         req: 1,
         turn: "t1".into(),
         entries: vec![],
@@ -8320,7 +8377,8 @@ async fn a_clear_with_nothing_new_since_the_last_wrap_up_switches_at_once() {
     f.core.send(to(&[&a.id], "fix the login redirect")).unwrap();
     reply(&f.core, &a.id, conn, "Fixed.");
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
+    f.core
+        .hibernate_older_than(now_ms(), 60_000, 60_000, 0, usize::MAX);
     answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Fixed the redirect loop.");
     assert!(f.core.get(&a.id).unwrap().asleep);
     let (_c, mut rx) = connect(&f.core, &a.id);
@@ -8448,7 +8506,8 @@ async fn hibernation_wraps_up_once_then_sleeps() {
     read(&f.core, &a.id);
     let first = f.core.get(&a.id).unwrap().session.unwrap();
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
+    f.core
+        .hibernate_older_than(now_ms(), 60_000, 60_000, 0, usize::MAX);
     assert!(!f.core.get(&a.id).unwrap().asleep);
     answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Fixed the redirect loop.");
     let v = f.core.get(&a.id).unwrap();
@@ -8464,7 +8523,8 @@ async fn hibernation_wraps_up_once_then_sleeps() {
     // sleeps with no turn.
     let (_c, mut rx) = connect(&f.core, &a.id);
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
+    f.core
+        .hibernate_older_than(now_ms(), 60_000, 60_000, 0, usize::MAX);
     assert!(f.core.get(&a.id).unwrap().asleep);
     assert!(events(&mut rx).is_empty());
     assert_eq!(
@@ -8479,7 +8539,8 @@ async fn a_turn_still_open_when_its_mate_falls_asleep_ends() {
     let (a, conn, mut rx) = worked(&f, "fix the login redirect", "Fixed.");
     read(&f.core, &a.id);
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
+    f.core
+        .hibernate_older_than(now_ms(), 60_000, 60_000, 0, usize::MAX);
     // The worker answers the wrap-up before it says its turn is over
     // (the reply tool, or a reply stored ahead of the turn's end): the
     // mate sleeps on that reply, and the turn's end comes too late.
@@ -8487,6 +8548,7 @@ async fn a_turn_still_open_when_its_mate_falls_asleep_ends() {
         &a.id,
         conn,
         ChannelFrame::Activity {
+            queued_at: None,
             req: 1,
             turn: "wrap".into(),
             entries: vec![],
@@ -8515,6 +8577,7 @@ async fn a_turn_still_open_when_its_mate_switches_sessions_ends() {
         &a.id,
         conn,
         ChannelFrame::Activity {
+            queued_at: None,
             req: 1,
             turn: "wrap".into(),
             entries: vec![],
@@ -8629,7 +8692,8 @@ async fn the_journal_keeps_one_line_per_session_across_its_wrap_ups() {
     };
     // It falls asleep: the first wrap-up.
     f.core.age(&a.id, 3_600_000);
-    f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
+    f.core
+        .hibernate_older_than(now_ms(), 60_000, 60_000, 0, usize::MAX);
     answer_wrap_up(
         &f.core,
         &a.id,
@@ -8712,6 +8776,7 @@ fn artifact_folder_lives_under_data_dir_not_workspace() {
 mod background;
 mod backlog;
 mod call;
+mod compact;
 mod consolidate;
 mod defaults;
 mod finished_helpers;
@@ -8722,6 +8787,7 @@ mod lead;
 mod mate_busy;
 mod pickup;
 mod placed;
+mod pressure;
 mod proposals;
 mod reassign;
 mod recall;
@@ -8731,6 +8797,8 @@ mod routes;
 mod team;
 mod turn_marks;
 mod undo;
+#[cfg(unix)]
+mod worker_exit;
 
 #[tokio::test]
 async fn a_mates_browser_call_is_answered_on_its_channel_only() {
@@ -8966,6 +9034,7 @@ async fn a_step_that_started_as_a_tool_name_takes_its_line_and_command_later() {
     let (conn, mut rx) = connect(&f.core, &a.id);
     while rx.try_recv().is_ok() {}
     let frame = |req, entries, updates| ChannelFrame::Activity {
+        queued_at: None,
         req,
         turn: "m_1".into(),
         entries,
@@ -9023,7 +9092,8 @@ async fn the_most_recently_used_mates_stay_loaded_when_the_rest_sleep() {
     for (i, id) in ids.iter().enumerate() {
         f.core.age(id, 600_000 - 60_000 * i as i64);
     }
-    f.core.hibernate_older_than(now_ms(), 300_000, 300_000, 2);
+    f.core
+        .hibernate_older_than(now_ms(), 300_000, 300_000, 2, usize::MAX);
     let wrapping: Vec<bool> = ids
         .iter()
         .map(|id| f.core.lock().live[id].wrap_up.is_some())

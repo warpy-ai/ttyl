@@ -42,6 +42,9 @@ pub struct Busy {
 pub struct Facts {
     pub now: i64,
     pub started_at: i64,
+    /// Asleep with a message due, waiting for room to wake: why, and its
+    /// place in line.
+    pub held: Option<String>,
     /// The session process has exited (or could not start).
     pub session_dead: Option<String>,
     /// The channel has connected at least once since the session started.
@@ -130,6 +133,10 @@ pub fn derive(f: &Facts) -> Derived {
 
     let working = matches!(f.reported, Some((ChannelState::Working, _)));
     if f.unanswered > 0 || working {
+        // Quiet because it waits its turn, not stuck.
+        if let Some(why) = &f.held {
+            return d(Status::Running, Some(why));
+        }
         // A tool call that's open says how long the silence may last: none
         // while its processes work (up to BUSY_CAP_MS), IDLE_TOOL_STALL_MS
         // while they don't. Without one, a quiet agent is stuck itself.

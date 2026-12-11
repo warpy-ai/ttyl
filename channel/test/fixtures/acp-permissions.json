@@ -532,6 +532,130 @@
       }
     }
   },
+  "antigravity-1.5.26": {
+    "source": "rebuilt from the approval cards (title, kind, rawInput) agy acp 1.5.26 sent ttyl on 2026-12-08; the cards keep no toolCallId",
+    "ttyl": {
+      "updates": [],
+      "request": {
+        "sessionId": "19549e5e-ec24-4be4-b31d-000a1cc68f7b",
+        "toolCall": {
+          "toolCallId": "call_1",
+          "status": "pending",
+          "kind": "execute",
+          "title": "MCP Tool set_status",
+          "rawInput": {
+            "Arguments": {
+              "state": "done"
+            },
+            "ServerName": "ttyl",
+            "ToolName": "set_status"
+          }
+        },
+        "options": [
+          {
+            "optionId": "allow",
+            "name": "Allow",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "deny",
+            "name": "Deny",
+            "kind": "reject_once"
+          }
+        ]
+      }
+    },
+    "ttylReply": {
+      "updates": [],
+      "request": {
+        "sessionId": "19549e5e-ec24-4be4-b31d-000a1cc68f7b",
+        "toolCall": {
+          "toolCallId": "call_2",
+          "status": "pending",
+          "kind": "execute",
+          "title": "MCP Tool reply",
+          "rawInput": {
+            "Arguments": {
+              "msg_id": "m_7qoe6cghn9",
+              "speak": "Fixed issue 7."
+            },
+            "ServerName": "ttyl",
+            "ToolName": "reply"
+          }
+        },
+        "options": [
+          {
+            "optionId": "allow",
+            "name": "Allow",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "deny",
+            "name": "Deny",
+            "kind": "reject_once"
+          }
+        ]
+      }
+    },
+    "thirdParty": {
+      "updates": [],
+      "request": {
+        "sessionId": "19549e5e-ec24-4be4-b31d-000a1cc68f7b",
+        "toolCall": {
+          "toolCallId": "call_3",
+          "status": "pending",
+          "kind": "execute",
+          "title": "MCP Tool forecast",
+          "rawInput": {
+            "Arguments": {
+              "city": "Lisbon"
+            },
+            "ServerName": "weather",
+            "ToolName": "forecast"
+          }
+        },
+        "options": [
+          {
+            "optionId": "allow",
+            "name": "Allow",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "deny",
+            "name": "Deny",
+            "kind": "reject_once"
+          }
+        ]
+      }
+    },
+    "shell": {
+      "updates": [],
+      "request": {
+        "sessionId": "19549e5e-ec24-4be4-b31d-000a1cc68f7b",
+        "toolCall": {
+          "toolCallId": "call_4",
+          "status": "pending",
+          "kind": "execute",
+          "title": "git log -n 15 --oneline",
+          "rawInput": {
+            "CommandLine": "git log -n 15 --oneline"
+          }
+        },
+        "options": [
+          {
+            "optionId": "allow",
+            "name": "Allow",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "deny",
+            "name": "Deny",
+            "kind": "reject_once"
+          }
+        ]
+      }
+    }
+  },
   "gemini": {
     "source": "built from gemini-cli 0.71.1 (bundle: requestPermission params in Session.runTool); a live run got only HTTP 503s on 2026-11-30",
     "ttyl": {

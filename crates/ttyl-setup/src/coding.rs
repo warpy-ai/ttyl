@@ -6,10 +6,10 @@
 //!
 //! Like Claude Code (rule 2), ttyl never handles an agent's credentials.
 //! Sign-in state comes from the agent's own status command where it has one
-//! (`claude auth status`, `codex login status`, `cursor-agent status`), or
-//! from whether the agent's sign-in file exists. Nothing here opens or reads
-//! those files. Agents with neither say "unknown", and a mate that can't
-//! start says how to sign in.
+//! (`claude auth status`, `codex login status`, `cursor-agent status`,
+//! `agy usage`), or from whether the agent's sign-in file exists. Nothing
+//! here opens or reads those files. Agents with neither say "unknown", and
+//! a mate that can't start says how to sign in.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -281,7 +281,8 @@ fn sign_in_cache() -> &'static Mutex<HashMap<SignInCacheKey, (Instant, SignInOut
 /// its sign-in file exists. Never opens the file.
 fn sign_in(env: &Env, a: &CodingAgent, bin: &Path) -> SignInOutcome {
     let key = sign_in_key(env, a, bin);
-    if matches!(a.id, "claude" | "codex" | "cursor") {
+    let cached = matches!(a.id, "claude" | "codex" | "cursor" | "antigravity");
+    if cached {
         if let Ok(cache) = sign_in_cache().lock() {
             if let Some((at, outcome)) = cache.get(&key) {
                 if at.elapsed() < SIGN_IN_CACHE_TTL {
@@ -291,7 +292,7 @@ fn sign_in(env: &Env, a: &CodingAgent, bin: &Path) -> SignInOutcome {
         }
     }
     let outcome = sign_in_uncached(env, a, bin);
-    if matches!(a.id, "claude" | "codex" | "cursor") && outcome.0 == State::Ok {
+    if cached && outcome.0 == State::Ok {
         if let Ok(mut cache) = sign_in_cache().lock() {
             cache.insert(key, (Instant::now(), outcome.clone()));
         }
@@ -314,6 +315,15 @@ fn sign_in_uncached(env: &Env, a: &CodingAgent, bin: &Path) -> SignInOutcome {
         },
         "cursor" => match env.run(bin, &["status"], limit) {
             Some(o) => parse_cursor_status(&format!("{}\n{}", o.stdout, o.stderr)),
+            None => (State::Unknown, None, None),
+        },
+        // agy keeps its token in the keychain, and in this file only when the
+        // keychain won't take it. Asking agy costs a network round trip.
+        "antigravity" if exists(".gemini/antigravity-cli/antigravity-oauth-token") => {
+            (State::Ok, None, None)
+        }
+        "antigravity" => match env.run(bin, &["usage"], limit) {
+            Some(o) => parse_agy_usage(o.success, &format!("{}\n{}", o.stdout, o.stderr)),
             None => (State::Unknown, None, None),
         },
         "gemini" if exists(".gemini/oauth_creds.json") => (State::Ok, None, None),
@@ -339,6 +349,20 @@ fn parse_cursor_status(out: &str) -> (State, Option<String>, Option<String>) {
     if lower.contains("not logged in") || lower.contains("not authenticated") {
         (State::Missing, None, None)
     } else if lower.contains("logged in") || lower.contains("authenticated") {
+        (State::Ok, None, None)
+    } else {
+        (State::Unknown, None, None)
+    }
+}
+
+/// `agy usage` works only signed in. Its signed-out message wins over the
+/// exit code, and any other failure (offline, say) can't tell.
+fn parse_agy_usage(success: bool, out: &str) -> SignInOutcome {
+    let lower = out.to_lowercase();
+    let signed_out = ["not signed in", "not logged in", "not authenticated"];
+    if signed_out.iter().any(|s| lower.contains(s)) {
+        (State::Missing, None, None)
+    } else if success {
         (State::Ok, None, None)
     } else {
         (State::Unknown, None, None)
@@ -814,6 +838,41 @@ mod tests {
         assert!(list
             .iter()
             .all(|c| c.installed == State::Missing && c.signed_in == State::Missing));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn reads_antigravity_sign_in() {
+        let signed_in = |agy: &str, token_file: bool| {
+            let t = tempfile::tempdir().unwrap();
+            let bin = t.path().join("bin");
+            crate::tests::exe(&bin, "agy", agy);
+            if token_file {
+                let dir = t.path().join(".gemini/antigravity-cli");
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(dir.join("antigravity-oauth-token"), "").unwrap();
+            }
+            let env = Env {
+                home: t.path().into(),
+                path: Some(bin.into()),
+                manager: Manager::Launchd,
+                packages: Packages::Homebrew,
+            };
+            let a = coding_agent("antigravity").unwrap();
+            check_coding_agent(&env, a, false, Npm::Missing).signed_in
+        };
+        let signed_out = "echo 'Error: not signed in; run `agy` to sign in first' >&2; exit 1";
+        // The token file agy writes when the keychain won't take it.
+        assert_eq!(signed_in("exit 1", true), State::Ok);
+        // The token in the keychain: agy answers for itself.
+        let usage = r#"[ "$1" = usage ] || exit 2; echo 'Weekly Limit Remaining 100%'"#;
+        assert_eq!(signed_in(usage, false), State::Ok);
+        assert_eq!(signed_in(signed_out, false), State::Missing);
+        // Offline, or anything else: can't tell.
+        assert_eq!(
+            signed_in("echo 'dial tcp: lookup failed' >&2; exit 1", false),
+            State::Unknown
+        );
     }
 
     #[test]

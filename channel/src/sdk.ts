@@ -24,7 +24,7 @@ import type {
   SDKMessage,
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk'
-import { parseEnv } from './env.ts'
+import { looseMode, parseEnv } from './env.ts'
 import {
   TRUSTED_SENDERS,
   type Attachment,
@@ -162,13 +162,16 @@ export const KEY_VAR = 'TTYL_ANTHROPIC_API_KEY'
  * ANTHROPIC_API_KEY from the profile's `.env`. The file must be readable
  * only by its owner, like every secret ttyl keeps.
  */
-export function readApiKey(profileDir: string, env: Record<string, string | undefined> = process.env): KeyLookup {
+export function readApiKey(
+  profileDir: string,
+  env: Record<string, string | undefined> = process.env,
+  platform: NodeJS.Platform = process.platform,
+): KeyLookup {
   const saved = env[KEY_VAR]?.trim()
   if (saved) return { ok: true, key: saved }
   const path = join(profileDir, KEY_FILE)
   if (!existsSync(path)) return { ok: false, why: `add ANTHROPIC_API_KEY to ${path}` }
-  const mode = statSync(path).mode & 0o777
-  if (mode & 0o077) return { ok: false, why: `${path} must be readable only by you (chmod 600)` }
+  if (looseMode(path, platform) !== null) return { ok: false, why: `${path} must be readable only by you (chmod 600)` }
   const key = parseEnv(readFileSync(path, 'utf8')).ANTHROPIC_API_KEY
   if (!key) return { ok: false, why: `add ANTHROPIC_API_KEY to ${path}` }
   return { ok: true, key }
@@ -270,9 +273,19 @@ export function describeTool(toolName: string, input: Record<string, unknown>, t
   }
 }
 
+/** The most of a call's input an approval card carries. */
+const PREVIEW_MAX = 20_000
+
+/**
+ * The approval card's text: the command, or the input as JSON. Allow runs
+ * all of it, so past PREVIEW_MAX the card says how much it leaves out.
+ */
 export function preview(input: Record<string, unknown>): string {
   const text = typeof input.command === 'string' ? input.command : JSON.stringify(input)
-  return text.length > 200 ? `${text.slice(0, 199)}…` : text
+  if (text.length <= PREVIEW_MAX) return text
+  // Half an emoji is text ttyld can't read, and it would drop the card.
+  const end = /[\uD800-\uDBFF]/.test(text[PREVIEW_MAX - 1]!) ? PREVIEW_MAX - 1 : PREVIEW_MAX
+  return `${text.slice(0, end)}\n… ${(text.length - end).toLocaleString('en-US')} more characters not shown`
 }
 
 /** Letters that are easy to tell apart, like the channel's request ids. */
@@ -313,6 +326,8 @@ interface Turn {
   events?: string[]
   /** Claude Code started it itself, for background work that ended. */
   selfStarted?: boolean
+  /** ttyld asked for it: a `/compact` of its own, with no reply. */
+  compaction?: boolean
 }
 
 /** What to say when a command finished without output of its own. */
@@ -483,6 +498,10 @@ export function createWorker(o: WorkerOptions): Worker {
   let reportedCommands = false
   /** The session ids ttyld has heard of from this worker. */
   const reportedIds = new Set<string>()
+  /** The conversation's size after the main session's latest request this turn. */
+  let context: number | null = null
+  /** What a compaction this turn left of the conversation, in tokens. */
+  let compactedTo: number | null = null
 
   // Background commands (src/background.ts). Claude Code reports each shell
   // it runs as a task; one in the background that is still running when its
@@ -605,7 +624,7 @@ export function createWorker(o: WorkerOptions): Worker {
         return
       }
       current = next
-      activity.begin(next.msgId)
+      if (!next.compaction) activity.begin(next.msgId)
       next.uuid = randomUUID()
       next.pending = new Set([next.uuid])
       reportQueue()
@@ -618,7 +637,7 @@ export function createWorker(o: WorkerOptions): Worker {
       // The owner's slash command goes to Claude Code as typed, so it runs
       // the command; an unanswered turn still gets its reply (finishTurn).
       const m = next.meta
-      const raw = m.sender === 'owner' && m.kind === 'chat' && slashCommand(next.content, commands)
+      const raw = next.command || (m.sender === 'owner' && m.kind === 'chat' && slashCommand(next.content, commands))
       if (raw) next.command = raw
       const text = raw ? next.content.trim() : channelTag(next.content, m)
       // Attached images reach the model as images; their paths are in the text too.
@@ -791,7 +810,8 @@ export function createWorker(o: WorkerOptions): Worker {
    * dropped on its request. Not gated: it is no answer to an approval.
    */
   function reportQueue(dropped: string[] = []) {
-    const waiting = inbox.map((t) => t.msgId)
+    // A compaction ttyld asked for waits too, but it is no message.
+    const waiting = inbox.filter((t) => !t.compaction).map((t) => t.msgId)
     const json = JSON.stringify(waiting)
     if (json === reportedQueue && !dropped.length) return
     reportedQueue = json
@@ -972,6 +992,49 @@ export function createWorker(o: WorkerOptions): Worker {
     }
   }
 
+  /** Follows the main session's size: each request's usage, and what a compaction leaves. */
+  function watchTokens(m: SDKMessage) {
+    if (m.type === 'assistant' && m.parent_tool_use_id === null) {
+      const size = contextOf(m.message.usage)
+      if (size !== null) context = size
+    } else if (m.type === 'system' && m.subtype === 'compact_boundary') {
+      const meta = m.compact_metadata
+      compactedTo = meta.post_tokens ?? 0
+      context = null
+      log(`compacted (${meta.trigger}): ${meta.pre_tokens} tokens to ${meta.post_tokens ?? 'unknown'}`)
+    }
+  }
+
+  /**
+   * Tells ttyld what the turn read and wrote, and what is left of the
+   * conversation (core/compact.rs). Not gated: it is no answer to an approval.
+   */
+  function reportUsage(usage: unknown) {
+    // Only a compaction asked for counts as one: Claude Code's own, mid-turn,
+    // leaves an owner's turn an owner's turn.
+    const asked = current?.compaction || current?.command === 'compact'
+    const compaction = asked ? (compactedTo !== null ? 'done' : 'failed') : undefined
+    const size = current?.command === 'clear' ? 0 : (context ?? compactedTo)
+    const frame = turnUsageFrame(usage, size, compaction)
+    context = null
+    compactedTo = null
+    if (frame) o.hub.request(frame).catch((e) => log(`usage report failed: ${e}`))
+  }
+
+  /** A compaction ttyld asked for: behind whatever runs, with no reply. */
+  function compact() {
+    inbox.push({
+      msgId: '',
+      content: '/compact',
+      meta: { mate_id: mateId, msg_id: '', kind: 'system', sender: 'ttyld' },
+      replied: false,
+      command: 'compact',
+      compaction: true,
+    })
+    wake?.()
+    start()
+  }
+
   /**
    * Claude Code started a turn with none of ours running: for background
    * work that ended. It runs like one of ours, live in the box under the
@@ -1042,6 +1105,7 @@ export function createWorker(o: WorkerOptions): Worker {
           current.firstEventAt = Date.now()
         }
         watchShells(m)
+        watchTokens(m)
         activity.feed(m)
         // What it ran and changed, for a later switch to another agent.
         record(o.home, sdkToolLines(m))
@@ -1084,6 +1148,7 @@ export function createWorker(o: WorkerOptions): Worker {
             log('a turn of its own for background work ended inside ours')
             continue
           }
+          reportUsage(m.usage)
           const answered = m.user_message_uuids ?? (m.user_message_uuid ? [m.user_message_uuid] : undefined)
           if (m.subtype === 'success') await onResult(m.is_error ? null : m.result, m.is_error ? m.result : null, answered)
           else await onResult(null, m.errors?.join('; ') || m.subtype.replace(/_/g, ' '), answered)
@@ -1210,6 +1275,7 @@ export function createWorker(o: WorkerOptions): Worker {
         return applySettings(frame.effort ?? null, frame.permission_mode)
       }
       if (frame.type === 'stop') return stop(!!frame.keep_background)
+      if (frame.type === 'compact') return compact()
       if (frame.type === 'stop_subagent') {
         const q = activeQuery
         if (q && typeof q.stopTask === 'function') {
@@ -1284,6 +1350,44 @@ export function rateLimitFrame(info: unknown): Extract<Request, { type: 'rate_li
   const r = num(i.resetsAt)
   if (r !== undefined) frame.resets_at = r
   return frame
+}
+
+/** Tokens a request's prompt and answer hold: what the next request reads again. Null without usage. */
+export function contextOf(usage: unknown): number | null {
+  if (!usage || typeof usage !== 'object') return null
+  const u = usage as Record<string, unknown>
+  const n = (k: string) => (typeof u[k] === 'number' && Number.isFinite(u[k]) ? (u[k] as number) : 0)
+  if (typeof u.input_tokens !== 'number') return null
+  return n('input_tokens') + n('cache_read_input_tokens') + n('cache_creation_input_tokens') + n('output_tokens')
+}
+
+/**
+ * The worker's `turn_usage` frame for a result's `usage` (the main
+ * session's requests that turn), or null without one. The cache's life is
+ * what this turn's writes were given: an hour on a Claude plan, 5 minutes on
+ * an API key, unless set otherwise.
+ */
+export function turnUsageFrame(
+  usage: unknown,
+  context: number | null,
+  compaction?: 'done' | 'failed',
+): Extract<Request, { type: 'turn_usage' }> | null {
+  // A compaction's end is news with no usage too: ttyld waits for it.
+  if ((!usage || typeof usage !== 'object') && !compaction) return null
+  const u = (usage ?? {}) as Record<string, unknown>
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : 0)
+  const writes = (u.cache_creation ?? {}) as Record<string, unknown>
+  const ttl = n(writes.ephemeral_1h_input_tokens) ? 3_600_000 : n(writes.ephemeral_5m_input_tokens) ? 300_000 : undefined
+  return {
+    type: 'turn_usage',
+    input: n(u.input_tokens),
+    cache_read: n(u.cache_read_input_tokens),
+    cache_write: n(u.cache_creation_input_tokens),
+    output: n(u.output_tokens),
+    ...(context !== null ? { context } : {}),
+    ...(ttl ? { cache_ttl_ms: ttl } : {}),
+    ...(compaction ? { compaction } : {}),
+  }
 }
 
 /**

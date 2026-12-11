@@ -9,13 +9,16 @@
 // - ACP: a session of its own, permissions denied, closed when it can be.
 // TTYL_PROFILE_DIR is the mate's profile, TTYL_SDK_HOME a folder for an
 // API-key profile's Claude Code config, TTYL_CLAUDE the owner's `claude`.
-// The working directory is ttyld's quick folder.
+// The working directory is ttyld's quick folder. TTYL_ASK_WARM makes it a
+// warm worker (issue #494): it holds {system, model}, and the agent starts
+// on those before the question comes; a question on other terms starts
+// its own.
 
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import { askAcp } from './acp.ts'
+import { startAcp } from './acp.ts'
 import { agentEnv, findCommand, VERSION } from './agent-env.ts'
 import { parseModel, type AgentSpec } from './agents.ts'
-import { askCodex } from './codex.ts'
+import { startCodex } from './codex.ts'
 import { Rpc, processTransport } from './rpc.ts'
 import { hasBundledCli, readApiKey, readProfileConfig, sdkEnv, type Auth, type KeyLookup } from './sdk.ts'
 
@@ -49,6 +52,8 @@ export function parseAsk(text: string): AskRequest {
 /** The bit of the Agent SDK a quick call uses; a fake in tests. */
 export interface ClaudeQuery {
   query(params: { prompt: string; options: Options }): AsyncIterable<SDKMessage>
+  /** Starts Claude Code before the prompt is known, for a warm call. */
+  startup?(params: { options: Options }): Promise<{ query(prompt: string): AsyncIterable<SDKMessage>; close(): void }>
 }
 
 export interface ClaudeAskOptions {
@@ -74,9 +79,34 @@ function profileAuth(o: ClaudeAskOptions): Auth {
 
 /** One turn on Claude Code with no tools, no settings and nothing saved. */
 export async function askClaude(sdk: ClaudeQuery, q: QuickAsk, o: ClaudeAskOptions): Promise<string> {
+  return answerOf(sdk.query({ prompt: q.prompt, options: claudeOptions(q, o) }), o.log)
+}
+
+/** {@link askClaude}'s Claude Code, started before the prompt is known. */
+export async function startClaude(sdk: ClaudeQuery, q: Omit<QuickAsk, 'prompt'>, o: ClaudeAskOptions): Promise<Started> {
+  if (!sdk.startup) throw new Error("this Agent SDK can't start Claude Code ahead")
+  const profile = () => JSON.stringify(readProfileConfig(o.profileDir))
+  const was = profile()
+  const warm = await sdk.startup({ options: claudeOptions(q, o) })
+  let asked = false
+  return {
+    ask: (prompt) => {
+      asked = true
+      return answerOf(warm.query(prompt), o.log)
+    },
+    // Its login and model were the profile's when it started.
+    stale: () => (profile() === was ? null : 'the profile changed'),
+    // Asked, it ends with its query.
+    close: async () => {
+      if (!asked) warm.close()
+    },
+  }
+}
+
+function claudeOptions(q: Omit<QuickAsk, 'prompt'>, o: ClaudeAskOptions): Options {
   const auth = profileAuth(o)
   const model = q.model ?? readProfileConfig(o.profileDir).model
-  const options: Options = {
+  return {
     cwd: o.cwd,
     systemPrompt: q.system,
     tools: [],
@@ -94,9 +124,12 @@ export async function askClaude(sdk: ClaudeQuery, q: QuickAsk, o: ClaudeAskOptio
     ...(model ? { model } : {}),
     stderr: (d) => o.log(d.trimEnd()),
   }
-  for await (const m of sdk.query({ prompt: q.prompt, options })) {
+}
+
+async function answerOf(messages: AsyncIterable<SDKMessage>, log: (m: string) => void): Promise<string> {
+  for await (const m of messages) {
     if (m.type === 'assistant') {
-      for (const b of m.message.content) if (b.type === 'tool_use') o.log(`tool call: ${b.name}`)
+      for (const b of m.message.content) if (b.type === 'tool_use') log(`tool call: ${b.name}`)
     }
     if (m.type !== 'result') continue
     if (m.subtype !== 'success') throw new Error(m.errors?.join('; ') || m.subtype.replace(/_/g, ' '))
@@ -108,17 +141,58 @@ export async function askClaude(sdk: ClaudeQuery, q: QuickAsk, o: ClaudeAskOptio
   throw new Error('Claude Code ended without an answer')
 }
 
+type AgentAskOptions = { cwd: string; env: Record<string, string | undefined>; log(m: string): void }
+
 /** Starts Codex or an ACP agent, asks it, and stops it. */
-export async function askAgent(agent: AgentSpec, q: QuickAsk, o: { cwd: string; env: Record<string, string | undefined>; log(m: string): void }): Promise<string> {
+export async function askAgent(agent: AgentSpec, q: QuickAsk, o: AgentAskOptions): Promise<string> {
+  const started = await startAgent(agent, q, o)
+  try {
+    return await started.ask(q.prompt)
+  } finally {
+    await started.close()
+  }
+}
+
+/** {@link askAgent}'s agent, started before the prompt is known. */
+export async function startAgent(agent: AgentSpec, q: Omit<QuickAsk, 'prompt'>, o: AgentAskOptions): Promise<Started> {
   const command = findCommand(agent.command, o.env)
   if (!command) throw new Error(`${agent.label} isn't installed: ttyl couldn't find \`${agent.command}\`.`)
   const transport = processTransport(command, agent.args, { cwd: o.cwd, env: agentEnv(o.env), log: o.log })
   const rpc = new Rpc(transport, { jsonrpc: agent.protocol === 'acp', log: o.log })
   const common = { ...q, cwd: o.cwd, version: VERSION, log: o.log }
+  const stale = () => (rpc.closed ? `${agent.label} has exited` : null)
   try {
-    return agent.protocol === 'codex' ? await askCodex(rpc, common) : await askAcp(rpc, { ...common, agent })
-  } finally {
+    if (agent.protocol === 'codex') return { ask: await startCodex(rpc, common), stale, close: async () => rpc.close() }
+    const session = await startAcp(rpc, { ...common, agent })
+    const close = async () => {
+      await session.close()
+      rpc.close()
+    }
+    return { ask: session.ask, stale, close }
+  } catch (e) {
     rpc.close()
+    throw e
+  }
+}
+
+/** An agent started before its question comes (a warm call): asked once, or dropped. */
+export interface Started {
+  ask(prompt: string): Promise<string>
+  /** Why it can no longer take the question; null when it can. */
+  stale(): string | null
+  close(): Promise<void>
+}
+
+/**
+ * What a warm worker starts its agent for (TTYL_ASK_WARM, issue #494): the
+ * question's rules and model, as in {@link AskRequest}. Only the prompt is
+ * still to come.
+ */
+export function parseWarm(text: string): Omit<AskRequest, 'prompt'> {
+  const v = JSON.parse(text)
+  return {
+    system: typeof v?.system === 'string' ? v.system : '',
+    model: typeof v?.model === 'string' && v.model ? v.model : null,
   }
 }
 
@@ -128,27 +202,82 @@ function need(env: Record<string, string | undefined>, name: string): string {
   return v
 }
 
-/** Reads the question, asks the agent its model runs on, and prints the answer. Returns the exit code. */
-export async function runAsk(input: string, env: Record<string, string | undefined>, sdk: ClaudeQuery, claudePath?: string): Promise<number> {
+const pause = (ms: number) => new Promise<null>((resolve) => setTimeout(resolve, ms, null))
+
+/**
+ * Reads the question, asks the agent its model runs on, and prints the
+ * answer. Returns the exit code. A warm worker (TTYL_ASK_WARM) starts the
+ * agent first and then waits for the question; one that gets no question
+ * (ttyld dropped it) stops the agent and exits 0.
+ */
+export async function runAsk(
+  read: () => Promise<string>,
+  env: Record<string, string | undefined>,
+  sdk: ClaudeQuery,
+  claudePath?: string,
+): Promise<number> {
   const began = performance.now()
   const log = (m: string) => console.error(`ttyl-sdk ask +${Math.round(performance.now() - began)}ms: ${m}`)
+  const cwd = process.cwd()
+  const claudeOptions = (): ClaudeAskOptions => ({
+    cwd,
+    profileDir: need(env, 'TTYL_PROFILE_DIR'),
+    home: need(env, 'TTYL_SDK_HOME'),
+    ...(claudePath ? { claudePath } : {}),
+    baseEnv: env,
+    log,
+  })
+  const terms = (r: Omit<AskRequest, 'prompt'>) => {
+    const picked = parseModel(r.model)
+    return { agent: picked.agent, q: { system: r.system, ...(picked.model ? { model: picked.model } : {}) } }
+  }
+  let warm: { spec: Omit<AskRequest, 'prompt'>; started: Promise<Started | null> } | null = null
   try {
+    if (env.TTYL_ASK_WARM) {
+      const spec = parseWarm(env.TTYL_ASK_WARM)
+      const { agent, q } = terms(spec)
+      const started = Promise.resolve()
+        .then(() => (agent.protocol === 'claude' ? startClaude(sdk, q, claudeOptions()) : startAgent(agent, q, { cwd, env, log })))
+        .then(
+          (s) => {
+            log(`${agent.id} started ahead`)
+            return s
+          },
+          (e) => {
+            log(`couldn't start ${agent.id} ahead: ${(e as Error).message}`)
+            return null
+          },
+        )
+      warm = { spec, started }
+    }
+  } catch (e) {
+    log(`no warm start: ${(e as Error).message}`)
+  }
+  /** Stops the warm agent, giving an ACP session a moment to close. */
+  const drop = async () => {
+    const s = warm && (await Promise.race([warm.started, pause(1_000)]))
+    warm = null
+    if (s) await Promise.race([s.close(), pause(1_000)])
+  }
+  try {
+    const input = await read()
+    if (warm && !input.trim()) {
+      await drop()
+      return 0
+    }
     const req = parseAsk(input)
-    const picked = parseModel(req.model)
-    const q: QuickAsk = { prompt: req.prompt, system: req.system, ...(picked.model ? { model: picked.model } : {}) }
-    const cwd = process.cwd()
-    const text =
-      picked.agent.protocol === 'claude'
-        ? await askClaude(sdk, q, {
-            cwd,
-            profileDir: need(env, 'TTYL_PROFILE_DIR'),
-            home: need(env, 'TTYL_SDK_HOME'),
-            ...(claudePath ? { claudePath } : {}),
-            baseEnv: env,
-            log,
-          })
-        : await askAgent(picked.agent, q, { cwd, env, log })
-    log(`${picked.agent.id} answered`)
+    const { agent, q } = terms(req)
+    const started = warm && warm.spec.system === req.system && warm.spec.model === req.model ? await warm.started : null
+    const why = started?.stale()
+    if (why) log(`starting ${agent.id} again: ${why}`)
+    const ready = why ? null : started
+    if (!ready) await drop()
+    const text = ready
+      ? await ready.ask(req.prompt).finally(() => ready.close())
+      : agent.protocol === 'claude'
+        ? await askClaude(sdk, { ...q, prompt: req.prompt }, claudeOptions())
+        : await askAgent(agent, { ...q, prompt: req.prompt }, { cwd, env, log })
+    log(`${agent.id} answered`)
     const line = `${JSON.stringify({ text })}\n`
     await new Promise<void>((resolve, reject) => process.stdout.write(line, (e) => (e ? reject(e) : resolve())))
     return 0

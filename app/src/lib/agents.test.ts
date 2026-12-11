@@ -41,7 +41,8 @@ test('a helper takes a model an agent offers, or any under an agent', () => {
 })
 
 test("every agent in ttyld's table has its mark", () => {
-  const table = readFileSync(join(import.meta.dir, '../../../crates/ttyld/src/agents.rs'), 'utf8')
+  const source = readFileSync(join(import.meta.dir, '../../../crates/ttyld/src/agents.rs'), 'utf8')
+  const table = source.slice(source.indexOf('pub const AGENTS: &[Agent] = &['), source.indexOf('\n];', source.indexOf('pub const AGENTS')))
   const ids = [...table.matchAll(/^ {8}id: "([a-z]+)",$/gm)].map((m) => m[1]!)
   expect(ids).toEqual(DEMO_AGENTS.map((a) => a.id))
   for (const id of ids) expect(AGENT_ICONS[id]).toContain('<svg')

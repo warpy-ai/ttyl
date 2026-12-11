@@ -168,7 +168,7 @@ describe('compliance and env boundary invariants', () => {
     expect(env.TTYL_SECRET).toBeUndefined()
     expect(env.ANTHROPIC_API_KEY).toBeUndefined()
     expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined()
-    expect(env.TTYL_ARTIFACTS).toBe('/tmp/art')
+    expect(env.TTYL_ARTIFACTS).toBeUndefined()
     expect(env.MY_APP_KEY).toBe('ok')
   })
 

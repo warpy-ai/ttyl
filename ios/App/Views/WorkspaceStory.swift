@@ -329,7 +329,9 @@ struct MateLook {
             words = m.statusNote ?? t("Stopped unexpectedly")
         case .working:
             (tag, color, orb) = (t("working"), Theme.running, .thinking)
-            words = board.turns[m.id]?.entries.last { $0.kind == .text }?.text ?? m.statusNote ?? t("Working…")
+            words = m.waitsForRoom
+                ? m.statusNote ?? t("Working…")
+                : board.turns[m.id]?.entries.last { $0.kind == .text }?.text ?? m.statusNote ?? t("Working…")
         case .reply:
             (tag, color, orb) = (t("replied"), Theme.text, .breathing)
             words = m.lastReply ?? m.statusNote ?? t("Waiting for you")

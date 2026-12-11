@@ -83,7 +83,7 @@ final class RouteWireTests: XCTestCase {
         }
         let rules: [(String, RouteRule)] = [
             ("mention", .mention), ("leading", .leading), ("sticky", .sticky), ("box", .box), ("new", .new),
-            ("only_mate", .onlyMate), ("router", .router), ("lead", .lead), ("owner", .owner),
+            ("only_mate", .onlyMate), ("router", .router), ("lead", .lead), ("last_used", .lastUsed), ("owner", .owner),
             ("handoff", .handoff), ("unknown", .unknown), ("psychic", .unknown),
         ]
         for (raw, want) in rules {
@@ -234,6 +234,7 @@ final class RouteWireTests: XCTestCase {
         XCTAssertEqual(r(.router, .delivered, .clear(mateId: "m2", title: "raw"), title: "CSV export").chip,
                        .newSession(to: "m2", title: "CSV export"))
         XCTAssertEqual(r(.lead, .delivered, .continue(mateId: "m1"), why: "timeout").chip, .lead(to: "m1", why: "timeout"))
+        XCTAssertEqual(r(.lastUsed, .delivered, .continue(mateId: "m2"), why: "timeout").chip, .lastUsed(to: "m2", why: "timeout"))
         XCTAssertEqual(r(.owner, .delivered, .continue(mateId: "m3"), from: "m2").chip, .reassigned(to: "m3", from: "m2"))
         XCTAssertEqual(r(.router, .delivered, .propose(name: "billing", role: "", mateId: "m6")).chip, .newMate(to: "m6"))
         XCTAssertEqual(r(.router, .undone, .continue(mateId: "m2")).chip, .undone)
@@ -242,6 +243,7 @@ final class RouteWireTests: XCTestCase {
         // Chipped: what ttyld decided and your reassigns, never a fixed rule.
         XCTAssertTrue(r(.router, .delivered, .continue(mateId: "m2")).chipped)
         XCTAssertTrue(r(.lead, .delivered, .continue(mateId: "m1")).chipped)
+        XCTAssertTrue(r(.lastUsed, .delivered, .continue(mateId: "m2")).chipped)
         XCTAssertTrue(r(.owner, .delivered, .continue(mateId: "m3")).chipped)
         XCTAssertFalse(r(.onlyMate, .delivered, .continue(mateId: "m1")).chipped)
         XCTAssertFalse(r(.box, .delivered, .continue(mateId: "m1")).chipped)

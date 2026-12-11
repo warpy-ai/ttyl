@@ -2,13 +2,13 @@
 // worker, with no tools, no MCP servers and nothing kept.
 
 import { describe, expect, test } from 'bun:test'
-import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import { askAcp } from '../src/acp.ts'
 import { agentById } from '../src/agents.ts'
-import { askClaude, type ClaudeQuery } from '../src/ask.ts'
+import { askClaude, startClaude, type ClaudeQuery } from '../src/ask.ts'
 import { askCodex } from '../src/codex.ts'
 import { Rpc, type Transport } from '../src/rpc.ts'
 
@@ -242,6 +242,42 @@ describe('claude', () => {
     expect(runs).toHaveLength(1)
   })
 
+  test('a warm call starts Claude Code on the same terms as a cold one, before the prompt comes', async () => {
+    const { sdk, runs } = fakeSdk('lantern')
+    let started: Options | undefined
+    let closed = 0
+    const warm: ClaudeQuery = {
+      ...sdk,
+      startup: async ({ options }) => {
+        started = options
+        return { query: (prompt) => sdk.query({ prompt, options }), close: () => void closed++ }
+      },
+    }
+    const o = claudeOptions(profile())
+    const ready = await startClaude(warm, { system: QUESTION.system, model: 'haiku' }, o)
+    expect(runs).toHaveLength(0)
+    expect(await ready.ask(QUESTION.prompt)).toBe('lantern')
+    expect(runs[0]!.prompt).toBe(QUESTION.prompt)
+    await ready.close()
+    expect(closed).toBe(0)
+    await askClaude(sdk, { ...QUESTION, model: 'haiku' }, o)
+    const terms = ({ stderr: _, ...rest }: Options) => rest
+    expect(terms(started!)).toEqual(terms(runs[1]!.options))
+  })
+
+  test('a warm Claude Code is stale once its profile changes, and dropped unasked it closes', async () => {
+    const { sdk } = fakeSdk('lantern')
+    let closed = 0
+    const warm: ClaudeQuery = { ...sdk, startup: async ({ options }) => ({ query: (prompt) => sdk.query({ prompt, options }), close: () => void closed++ }) }
+    const dir = profile({ mode: 'subscription', model: 'sonnet' })
+    const ready = await startClaude(warm, QUESTION, claudeOptions(dir))
+    expect(ready.stale()).toBeNull()
+    writeFileSync(join(dir, 'ttyl.json'), JSON.stringify({ mode: 'subscription', model: 'opus' }))
+    expect(ready.stale()).toBe('the profile changed')
+    await ready.close()
+    expect(closed).toBe(1)
+  })
+
   test('a turn that ends in an error is an error', async () => {
     const sdk: ClaudeQuery = {
       query: () =>
@@ -285,6 +321,94 @@ for await (const line of console) {
     })
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
     expect({ code, out, err: code ? err : '' }).toEqual({ code: 0, out: '{"text":"lantern"}\n', err: '' })
+  })
+
+  /** Gemini CLI as above, that notes each method it gets in `seen.log` and can close a session. */
+  function notingGemini() {
+    const bin = mkdtempSync(join(tmpdir(), 'ttyl-ask-bin-'))
+    writeFileSync(
+      join(bin, 'gemini'),
+      `#!${process.execPath}
+import { appendFileSync } from 'node:fs'
+for await (const line of console) {
+  const m = JSON.parse(line)
+  if (m.method) appendFileSync('seen.log', m.method + '\\n')
+  const reply = (result) => console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }))
+  if (m.method === 'initialize') reply({ protocolVersion: 1, agentCapabilities: { sessionCapabilities: { close: {} } } })
+  else if (m.method === 'session/new') reply({ sessionId: 's1' })
+  else if (m.method === 'session/close') reply({})
+  else if (m.method === 'session/prompt') {
+    const text = m.params.prompt[0].text.includes('lantern') ? 'lantern' : 'what?'
+    console.log(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } }))
+    reply({ stopReason: 'end_turn' })
+  }
+}
+`,
+    )
+    chmodSync(join(bin, 'gemini'), 0o755)
+    const cwd = mkdtempSync(join(tmpdir(), 'ttyl-quick-'))
+    const seen = () => {
+      try {
+        return readFileSync(join(cwd, 'seen.log'), 'utf8').trim().split('\n')
+      } catch {
+        return []
+      }
+    }
+    /** A warm worker started for `warm`, its question still to come. */
+    const start = (warm: object) =>
+      Bun.spawn([process.execPath, resolve(import.meta.dir, '../src/sdk-main.ts')], {
+        cwd,
+        env: { PATH: [bin, dirname(process.execPath), '/usr/bin', '/bin'].join(':'), HOME: cwd, TTYL_ASK: '1', TTYL_ASK_WARM: JSON.stringify(warm) },
+        stdin: 'pipe',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      })
+    return { seen, start }
+  }
+
+  async function until(what: () => boolean) {
+    const end = Date.now() + 10_000
+    while (!what() && Date.now() < end) await Bun.sleep(20)
+    expect(what()).toBe(true)
+  }
+
+  const ended = async (p: ReturnType<ReturnType<typeof notingGemini>['start']>) => {
+    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
+    return { code, out, err: code ? err : '' }
+  }
+
+  test('a warm worker has its agent in a session before the question comes', async () => {
+    const g = notingGemini()
+    const p = g.start({ system: QUESTION.system, model: 'gemini' })
+    await until(() => g.seen().includes('session/new'))
+    expect(g.seen()).toEqual(['initialize', 'session/new'])
+    p.stdin.write(JSON.stringify({ ...QUESTION, model: 'gemini' }))
+    p.stdin.end()
+    expect(await ended(p)).toEqual({ code: 0, out: '{"text":"lantern"}\n', err: '' })
+    expect(g.seen()).toEqual(['initialize', 'session/new', 'session/prompt', 'session/close'])
+  })
+
+  test('a warm worker that gets no question closes its session and exits quietly', async () => {
+    const g = notingGemini()
+    const p = g.start({ system: QUESTION.system, model: 'gemini' })
+    await until(() => g.seen().includes('session/new'))
+    p.stdin.end()
+    expect(await ended(p)).toEqual({ code: 0, out: '', err: '' })
+    expect(g.seen()).toEqual(['initialize', 'session/new', 'session/close'])
+  })
+
+  test('a question on other terms than the warm start gets an agent of its own', async () => {
+    const g = notingGemini()
+    const p = g.start({ system: 'Other rules.', model: 'gemini' })
+    await until(() => g.seen().includes('session/new'))
+    p.stdin.write(JSON.stringify({ ...QUESTION, model: 'gemini' }))
+    p.stdin.end()
+    expect(await ended(p)).toEqual({ code: 0, out: '{"text":"lantern"}\n', err: '' })
+    const seen = g.seen()
+    expect(seen.filter((m) => m === 'initialize')).toHaveLength(2)
+    // The warm one closed unasked; the new one asked once.
+    expect(seen.slice(0, 3)).toEqual(['initialize', 'session/new', 'session/close'])
+    expect(seen.filter((m) => m === 'session/prompt')).toHaveLength(1)
   })
 
   test('a question it cannot ask exits 1 with why', async () => {

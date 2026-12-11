@@ -16,8 +16,19 @@
 //! runs of either kind go at once; the
 //! rest wait for a slot. A run that misses its deadline is killed with
 //! every process it started.
+//!
+//! A call that asks for it ([`Ask::warm`], the router's) leaves a warm
+//! worker for the next one (issue #494): started on the call's terms (its
+//! worker, folder, environment, model and rules) with `TTYL_ASK_WARM`, its
+//! agent comes up and waits for the question. The next call on the same
+//! terms takes it and skips the start; any other starts its own. One is kept
+//! per agent kind, as the spare worker for mates is (engine.rs): only while
+//! mates are kept loaded, `TTYL_SPARE` isn't 0 and the machine can spare
+//! it, and for [`WARM_IDLE`] at most.
 
+use std::collections::HashMap;
 use std::process::Stdio;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context as _};
@@ -76,6 +87,9 @@ pub struct Ask {
     /// The answer comes within this, a wait for a slot included, or the
     /// call fails.
     pub deadline: Duration,
+    /// Leave a warm worker for the next call on these terms: for a caller
+    /// whose model and rules repeat, the router.
+    pub warm: bool,
 }
 
 /// What the worker reads on stdin.
@@ -152,9 +166,15 @@ impl Core {
             model: model.as_deref(),
         })
         .map_err(anyhow::Error::from)?;
+        let agent = crate::agents::agent_of(model.as_deref()).id;
+        let parked = self
+            .warm
+            .take(agent, terms(&cmd, model.as_deref(), &ask.system));
+        let warm = parked.is_some();
+        let start = parked.map_or(Start::Cold(cmd), Start::Warm);
         let began = Instant::now();
         let result = self
-            .run_worker(Mode::Ask, cmd, &input, ask.deadline)
+            .run_on(Mode::Ask, start, &input, ask.deadline)
             .await
             .and_then(|(line, bytes)| {
                 let answer = serde_json::from_str::<Answer>(&line)
@@ -162,15 +182,88 @@ impl Core {
                 Ok((answer.text, bytes))
             });
         let detail = serde_json::json!({
-            "agent": crate::agents::agent_of(model.as_deref()).id,
+            "agent": agent,
             "model": model,
             "ms": began.elapsed().as_millis() as u64,
             "bytes_in": input.len(),
             "bytes_out": result.as_ref().map_or(0, |(_, n)| *n),
+            "warm": warm,
             "error": result.as_ref().err().map(|e| format!("{e:#}")),
         });
         Self::audit(&self.lock(), "quick_call", mate_id, &detail.to_string());
+        if ask.warm {
+            self.warm_later(profile, n, model, ask.system);
+        }
         result.map(|(text, _)| text)
+    }
+
+    /// After a warm call: in [`WARM_DELAY`], a worker for the next call on
+    /// the same terms, unless one waits already or the machine or the
+    /// owner's settings don't allow it.
+    fn warm_later(&self, profile: &str, n: u32, model: Option<String>, system: String) {
+        let me = self.me.get().and_then(std::sync::Weak::upgrade);
+        let (Some(me), Ok(rt)) = (me, tokio::runtime::Handle::try_current()) else {
+            return;
+        };
+        let profile = profile.to_owned();
+        rt.spawn(async move {
+            tokio::time::sleep(me.warm.delay()).await;
+            if !me.warm_wanted() {
+                return;
+            }
+            let allow = me.warm.allow();
+            if !tokio::task::spawn_blocking(allow).await.unwrap_or(false) {
+                tracing::info!("no warm quick-call worker: the machine can't spare it now");
+                return;
+            }
+            let started = (|| {
+                let mut cmd = me.worker(Mode::Ask, &profile, Some(n))?;
+                let terms = terms(&cmd, model.as_deref(), &system);
+                let agent = crate::agents::agent_of(model.as_deref()).id;
+                if me.warm.has(agent, terms) {
+                    return Ok(None);
+                }
+                let spec = serde_json::json!({ "system": system, "model": model });
+                cmd.env("TTYL_ASK_WARM", spec.to_string());
+                let run = Running::spawn(cmd)?;
+                Ok::<_, anyhow::Error>(Some((agent, terms, run)))
+            })();
+            match started {
+                Ok(Some((agent, terms, run))) => {
+                    tracing::info!("warm {agent} quick-call worker up (pid {:?})", run.pid());
+                    me.warm.park(agent, terms, run);
+                }
+                Ok(None) => {}
+                Err(e) => tracing::warn!("couldn't start a warm quick-call worker: {e:#}"),
+            }
+        });
+    }
+
+    /// Whether warm workers may be kept: as the spare worker for mates,
+    /// not when the owner keeps no mate loaded or turned the spare off.
+    fn warm_wanted(&self) -> bool {
+        self.spare_wanted() && crate::engine::SparePool::enabled()
+    }
+
+    /// From the watchdog: stops the warm workers no call took for
+    /// [`WARM_IDLE`], those that died, and every one when they aren't
+    /// wanted or, asked every [`WARM_CHECK_EVERY`], the machine can't spare
+    /// them.
+    pub(super) fn tend_warm(&self) {
+        if !self.warm.tend(self.warm_wanted()) {
+            return;
+        }
+        let Some(me) = self.me.get().and_then(std::sync::Weak::upgrade) else {
+            return;
+        };
+        std::thread::spawn(move || {
+            if !(me.warm.allow())() {
+                tracing::info!(
+                    "dropping the warm quick-call workers: the machine can't spare them now"
+                );
+                me.warm.dismiss_all();
+            }
+        });
     }
 
     /// The worker for one run in `mode` with no mate: in its folder, with
@@ -216,7 +309,18 @@ impl Core {
         input: &[u8],
         deadline: Duration,
     ) -> Result<(String, usize)> {
-        tokio::time::timeout(deadline, self.run_once(mode, cmd, input))
+        self.run_on(mode, Start::Cold(cmd), input, deadline).await
+    }
+
+    /// [`Core::run_worker`] on a worker started for it or ahead.
+    async fn run_on(
+        &self,
+        mode: Mode,
+        start: Start,
+        input: &[u8],
+        deadline: Duration,
+    ) -> Result<(String, usize)> {
+        tokio::time::timeout(deadline, self.run_once(mode, start, input))
             .await
             .unwrap_or_else(|_| Err(Timeout(deadline).into()))
             .map_err(CoreError::Internal)
@@ -225,10 +329,39 @@ impl Core {
     async fn run_once(
         &self,
         mode: Mode,
-        cmd: std::process::Command,
+        start: Start,
         input: &[u8],
     ) -> anyhow::Result<(String, usize)> {
         let _slot = self.quick_slots.acquire().await?;
+        let run = match start {
+            Start::Cold(cmd) => Running::spawn(cmd)?,
+            Start::Warm(run) => run,
+        };
+        run.finish(mode, input).await
+    }
+}
+
+/// How a call gets its worker.
+enum Start {
+    /// Started for it.
+    Cold(std::process::Command),
+    /// Taken from those started ahead.
+    Warm(Running),
+}
+
+/// A worker started outside any mate, in its own process group, its output
+/// read as it comes. Killed with everything it started when dropped: a
+/// missed deadline drops it.
+struct Running {
+    child: tokio::process::Child,
+    group: Group,
+    out: tokio::task::JoinHandle<Vec<u8>>,
+    err: tokio::task::JoinHandle<Vec<u8>>,
+}
+
+impl Running {
+    /// Starts `cmd`. Needs the tokio runtime.
+    fn spawn(cmd: std::process::Command) -> anyhow::Result<Self> {
         let mut cmd = tokio::process::Command::from(cmd);
         // Its own group, so `Group` can kill what it leaves running. Windows
         // has no process groups; there only the worker itself is killed.
@@ -239,17 +372,35 @@ impl Core {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
         let mut child = cmd.spawn().context("couldn't start the worker")?;
-        // Killed at once if the call ends early: a missed deadline drops it.
         let group = Group(child.id());
         let out = tokio::spawn(read_all(child.stdout.take()));
         let err = tokio::spawn(read_all(child.stderr.take()));
-        if let Some(mut stdin) = child.stdin.take() {
+        Ok(Self {
+            child,
+            group,
+            out,
+            err,
+        })
+    }
+
+    fn pid(&self) -> Option<u32> {
+        self.child.id()
+    }
+
+    fn alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    /// Gives it `input` on stdin and waits for it to end: the last line it
+    /// printed, and how much it printed.
+    async fn finish(mut self, mode: Mode, input: &[u8]) -> anyhow::Result<(String, usize)> {
+        if let Some(mut stdin) = self.child.stdin.take() {
             // A worker that fails before reading it says why on stderr.
             let _ = stdin.write_all(input).await;
         }
-        let status = child.wait().await?;
-        group.release();
-        let (out, err) = (out.await?, err.await?);
+        let status = self.child.wait().await?;
+        self.group.release();
+        let (out, err) = (self.out.await?, self.err.await?);
         let err = String::from_utf8_lossy(&err);
         for line in err.lines() {
             tracing::debug!("{}: {line}", mode.var());
@@ -265,6 +416,151 @@ impl Core {
             .ok_or_else(|| anyhow!("the worker printed no answer"))?
             .to_owned();
         Ok((line, out.len()))
+    }
+
+    /// Lets a warm worker go unasked: its stdin closes, so it stops its
+    /// agent and exits; what is left gets [`GRACE`], then is killed.
+    fn dismiss(mut self) {
+        drop(self.child.stdin.take());
+        self.group.release_holding(self.child);
+    }
+}
+
+/// What a warm worker must have been started on to take a call: the call's
+/// worker command, folder and environment, and its question's model and
+/// rules.
+fn terms(cmd: &std::process::Command, model: Option<&str>, system: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    cmd.get_program().hash(&mut h);
+    cmd.get_args().for_each(|a| a.hash(&mut h));
+    cmd.get_current_dir().hash(&mut h);
+    cmd.get_envs().for_each(|e| e.hash(&mut h));
+    (model, system).hash(&mut h);
+    h.finish()
+}
+
+/// How long after a warm call its successor starts, so it doesn't compete
+/// for the CPU with the mate the call woke, as the spare worker waits
+/// (engine.rs).
+const WARM_DELAY: Duration = Duration::from_secs(10);
+/// A warm worker no call took for this long is stopped. The owner's router
+/// calls on 2026-12-08 came 74 to 179 minutes apart through the day: this
+/// keeps a working day's calls warm and gives the memory back overnight.
+const WARM_IDLE: Duration = Duration::from_secs(3 * 60 * 60);
+/// How often the machine is asked whether it can still spare them.
+const WARM_CHECK_EVERY: Duration = Duration::from_secs(30);
+
+/// Quick-call workers started ahead (issue #494): one per agent kind.
+pub(crate) struct Warm(Mutex<WarmState>);
+
+struct WarmState {
+    parked: HashMap<&'static str, Parked>,
+    checked: Option<Instant>,
+    /// Whether the machine can spare a worker now: memory and power
+    /// (host.rs). Replaced in tests, as the two below.
+    allow: fn() -> bool,
+    delay: Duration,
+    idle: Duration,
+}
+
+struct Parked {
+    /// The [`terms`] it was started on.
+    terms: u64,
+    run: Running,
+    since: Instant,
+}
+
+impl Default for Warm {
+    fn default() -> Self {
+        Self(Mutex::new(WarmState {
+            parked: HashMap::new(),
+            checked: None,
+            allow: || crate::host::spare_ok(&crate::host::sample()),
+            delay: WARM_DELAY,
+            idle: WARM_IDLE,
+        }))
+    }
+}
+
+impl Warm {
+    fn state(&self) -> std::sync::MutexGuard<'_, WarmState> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn allow(&self) -> fn() -> bool {
+        self.state().allow
+    }
+
+    fn delay(&self) -> Duration {
+        self.state().delay
+    }
+
+    /// Agent kind `agent`'s worker if it was started on `terms` and still
+    /// runs. One on other terms stays for its own calls.
+    fn take(&self, agent: &str, terms: u64) -> Option<Running> {
+        let mut st = self.state();
+        if st.parked.get(agent)?.terms != terms {
+            return None;
+        }
+        let mut p = st.parked.remove(agent)?;
+        drop(st);
+        p.run.alive().then_some(p.run)
+    }
+
+    /// Whether `agent` has a running worker started on `terms`.
+    fn has(&self, agent: &str, terms: u64) -> bool {
+        self.state()
+            .parked
+            .get_mut(agent)
+            .is_some_and(|p| p.terms == terms && p.run.alive())
+    }
+
+    /// Keeps `run` as `agent`'s worker, in place of the one before.
+    fn park(&self, agent: &'static str, terms: u64, run: Running) {
+        let since = Instant::now();
+        let old = self
+            .state()
+            .parked
+            .insert(agent, Parked { terms, run, since });
+        if let Some(old) = old {
+            old.run.dismiss();
+        }
+    }
+
+    fn dismiss_all(&self) {
+        let all: Vec<Parked> = self.state().parked.drain().map(|(_, p)| p).collect();
+        all.into_iter().for_each(|p| p.run.dismiss());
+    }
+
+    /// Stops every worker when not `wanted`, else those idle too long or
+    /// dead. True when the machine is due to be asked whether it can still
+    /// spare those left.
+    fn tend(&self, wanted: bool) -> bool {
+        if !wanted {
+            self.dismiss_all();
+            return false;
+        }
+        let mut st = self.state();
+        let idle = st.idle;
+        let gone: Vec<&'static str> = st
+            .parked
+            .iter_mut()
+            .filter_map(|(agent, p)| {
+                (p.since.elapsed() >= idle || !p.run.alive()).then_some(*agent)
+            })
+            .collect();
+        let gone: Vec<Parked> = gone.iter().filter_map(|a| st.parked.remove(a)).collect();
+        let due =
+            !st.parked.is_empty() && st.checked.is_none_or(|at| at.elapsed() >= WARM_CHECK_EVERY);
+        if due {
+            st.checked = Some(Instant::now());
+        }
+        drop(st);
+        gone.into_iter().for_each(|p| p.run.dismiss());
+        due
     }
 }
 
@@ -294,7 +590,13 @@ impl Group {
     /// After the worker ended by itself: what it left running gets
     /// [`GRACE`] to exit, then is killed. In the background, so the answer
     /// doesn't wait.
-    fn release(mut self) {
+    fn release(self) {
+        self.release_holding(());
+    }
+
+    /// [`Group::release`], holding `keep` (a worker told to stop, which
+    /// would be killed when dropped) until the group is gone.
+    fn release_holding<T: Send + 'static>(mut self, keep: T) {
         let Some(pgid) = self.0.take() else { return };
         std::thread::spawn(move || {
             let until = Instant::now() + GRACE;
@@ -302,6 +604,7 @@ impl Group {
                 std::thread::sleep(Duration::from_millis(50));
             }
             signal("-KILL", pgid);
+            drop(keep);
         });
     }
 }
@@ -390,6 +693,7 @@ mod tests {
             system: "Answer directly.".into(),
             model: None,
             deadline,
+            warm: false,
         }
     }
 
@@ -621,6 +925,195 @@ mod tests {
             assert_eq!(call.await.unwrap().unwrap(), "ok");
         }
         assert_eq!(started(), 3);
+    }
+
+    /// A worker that says whether it was started ahead: one with
+    /// `TTYL_ASK_WARM` writes it to `warm.<pid>` before it reads its
+    /// question, and each writes `done.<pid>` once stdin closes.
+    const WARM_WORKER: &str = r#"[ -n "$TTYL_ASK_WARM" ] && printf '%s' "$TTYL_ASK_WARM" > "warm.$$"
+cat > "question.$$"; touch "done.$$"
+if [ -n "$TTYL_ASK_WARM" ]; then printf '{"text":"warm"}\n'; else printf '{"text":"cold"}\n'; fi"#;
+
+    /// A Core whose quick calls run [`WARM_WORKER`], with warm workers
+    /// that start 50 ms after their call on any machine.
+    fn warm_fixture(dir: &Path) -> (Arc<Core>, String) {
+        let (core, id) = fixture(dir, WARM_WORKER);
+        let mut st = core.warm.state();
+        st.delay = Duration::from_millis(50);
+        st.allow = || true;
+        drop(st);
+        (core, id)
+    }
+
+    fn routed(deadline: Duration) -> Ask {
+        Ask {
+            warm: true,
+            ..lantern(deadline)
+        }
+    }
+
+    /// The pids of the warm workers started in `quick`, oldest first.
+    fn warm_pids(quick: &Path) -> Vec<String> {
+        let mut found: Vec<(std::time::SystemTime, String)> = std::fs::read_dir(quick)
+            .map(|d| {
+                d.filter_map(|e| {
+                    let e = e.ok()?;
+                    let pid = e.file_name().to_str()?.strip_prefix("warm.")?.to_owned();
+                    Some((e.metadata().ok()?.modified().ok()?, pid))
+                })
+                .collect()
+            })
+            .unwrap_or_default();
+        found.sort();
+        found.into_iter().map(|(_, pid)| pid).collect()
+    }
+
+    async fn until(what: impl Fn() -> bool) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !what() && Instant::now() < end {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(what());
+    }
+
+    /// Whether `pid` runs, and isn't a zombie waiting to be reaped.
+    fn running(pid: &str) -> bool {
+        let out = std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", pid])
+            .output()
+            .unwrap();
+        let stat = String::from_utf8_lossy(&out.stdout);
+        !stat.trim().is_empty() && !stat.trim().starts_with('Z')
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn a_router_call_leaves_a_warm_worker_that_the_next_one_takes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (core, id) = warm_fixture(tmp.path());
+        let quick = tmp.path().join("data/quick");
+        let call = || core.quick_call(&id, routed(Duration::from_secs(10)));
+        assert_eq!(call().await.unwrap(), "cold");
+        // Up on the call's terms before any question comes.
+        until(|| warm_pids(&quick).len() == 1).await;
+        let pid = &warm_pids(&quick)[0];
+        let spec: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(quick.join(format!("warm.{pid}"))).unwrap())
+                .unwrap();
+        assert_eq!(
+            spec,
+            serde_json::json!({ "system": "Answer directly.", "model": "haiku" })
+        );
+        assert!(!quick.join(format!("done.{pid}")).exists());
+        assert_eq!(call().await.unwrap(), "warm");
+        let question = std::fs::read_to_string(quick.join(format!("question.{pid}"))).unwrap();
+        assert!(question.contains("lantern"), "{question}");
+        let warm: Vec<_> = audited(&core, &id)
+            .iter()
+            .map(|a| a["warm"].clone())
+            .collect();
+        assert_eq!(warm, [false, true]);
+        // And it leaves the next.
+        until(|| warm_pids(&quick).len() == 2).await;
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn a_call_on_other_terms_starts_its_own_and_leaves_the_warm_worker() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (core, id) = warm_fixture(tmp.path());
+        let quick = tmp.path().join("data/quick");
+        core.quick_call(&id, routed(Duration::from_secs(10)))
+            .await
+            .unwrap();
+        until(|| warm_pids(&quick).len() == 1).await;
+        let consult = Ask {
+            system: "Other rules.".into(),
+            ..lantern(Duration::from_secs(10))
+        };
+        assert_eq!(core.quick_call(&id, consult).await.unwrap(), "cold");
+        let codex = Ask {
+            model: Some("codex".into()),
+            ..routed(Duration::from_secs(10))
+        };
+        assert_eq!(core.quick_call(&id, codex).await.unwrap(), "cold");
+        assert_eq!(
+            core.quick_call(&id, routed(Duration::from_secs(10)))
+                .await
+                .unwrap(),
+            "warm"
+        );
+        // A call that doesn't ask for one leaves none: the router's and
+        // the Codex call's successors only.
+        until(|| warm_pids(&quick).len() == 3).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(warm_pids(&quick).len(), 3);
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn warm_workers_go_when_unwanted_idle_dead_or_the_machine_cant_spare_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (core, id) = warm_fixture(tmp.path());
+        let quick = tmp.path().join("data/quick");
+        // One is up: the last of those started so far.
+        let fresh = |n: usize| {
+            let (core, id, quick) = (core.clone(), id.clone(), quick.clone());
+            async move {
+                core.quick_call(&id, routed(Duration::from_secs(10)))
+                    .await
+                    .unwrap();
+                until(|| warm_pids(&quick).len() == n).await;
+                warm_pids(&quick).pop().unwrap()
+            }
+        };
+        // Told to stop, it closes its agent and exits; no question came.
+        let stopped = |pid: String| {
+            let quick = quick.clone();
+            async move {
+                until(|| quick.join(format!("done.{pid}")).exists()).await;
+                let q = std::fs::read_to_string(quick.join(format!("question.{pid}"))).unwrap();
+                assert_eq!(q, "");
+                until(|| !running(&pid)).await;
+            }
+        };
+
+        let pid = fresh(1).await;
+        core.warm.tend(false);
+        stopped(pid).await;
+
+        let pid = fresh(2).await;
+        core.warm.state().idle = Duration::ZERO;
+        core.tend_warm();
+        stopped(pid).await;
+        core.warm.state().idle = WARM_IDLE;
+
+        let pid = fresh(3).await;
+        core.warm.state().allow = || false;
+        core.tend_warm();
+        stopped(pid).await;
+        core.warm.state().allow = || true;
+
+        // One that died is passed over.
+        let pid = fresh(4).await;
+        std::process::Command::new("kill")
+            .args(["-KILL", &pid])
+            .status()
+            .unwrap();
+        until(|| !running(&pid)).await;
+        assert_eq!(
+            core.quick_call(&id, lantern(Duration::from_secs(10)))
+                .await
+                .unwrap(),
+            "cold"
+        );
+        // Wanted no more, none starts.
+        core.warm.state().allow = || false;
+        core.quick_call(&id, routed(Duration::from_secs(10)))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(warm_pids(&quick).len(), 4);
     }
 
     /// Starts no mate, and runs the real worker for quick calls.

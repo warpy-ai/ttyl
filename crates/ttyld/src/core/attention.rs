@@ -7,13 +7,30 @@
 //!   0 for "until it changes"). Its alerts wait (alerts.rs) and it comes
 //!   back to Needs you marked `back`.
 //! - **Settled** mates stay in the roster. After [`SETTLE_AFTER_MS`] their
-//!   session settles (`done`) and they sleep, and when a tenth session
-//!   would run, the oldest idle mate does the same to make room
-//!   (docs/BEHAVIOR.md, "How many mates").
+//!   session settles (`done`) and they sleep, and when a session would
+//!   start past the running cap (core/cap.rs), the oldest idle mate does
+//!   the same to make room.
 
 use super::*;
 use ttyl_api::api::{attention_of, Attention, Later, SessionState, SETTLE_AFTER_MS};
-use ttyl_api::MAX_RUNNING;
+
+/// No room for another session: as many run as the cap allows, and none
+/// is idle.
+pub(super) struct Full {
+    pub running: u32,
+    pub cap: cap::Cap,
+}
+
+impl From<Full> for CoreError {
+    fn from(f: Full) -> Self {
+        CoreError::Conflict(format!(
+            "{} sessions are running and none is idle ({}); \
+             wait for one to finish, or archive a mate",
+            f.running,
+            f.cap.why()
+        ))
+    }
+}
 
 /// A mate's inbox state, beside its status.
 #[derive(Debug, Default)]
@@ -205,9 +222,14 @@ impl Core {
     }
 
     /// Room for one more running session beside `except`, the mate about
-    /// to start or wake: `None` when fewer than nine run, else the idle
-    /// mate that has been quiet longest, which settles to make room.
-    pub(super) fn room(&self, inner: &Inner, except: Option<&str>) -> Result<Option<String>> {
+    /// to start or wake: `None` when fewer run than the cap (core/cap.rs),
+    /// else the idle mate that has been quiet longest, which settles to
+    /// make room.
+    pub(super) fn room(
+        &self,
+        inner: &Inner,
+        except: Option<&str>,
+    ) -> std::result::Result<Option<String>, Full> {
         let now = now_ms();
         let running: Vec<&Live> = inner
             .live
@@ -215,20 +237,26 @@ impl Core {
             .filter(|l| l.rec.parent.is_none() && !l.closing && l.asleep.is_none())
             .filter(|l| Some(l.rec.id.as_str()) != except)
             .collect();
-        if (running.len() as u32) < MAX_RUNNING {
+        let loading = running
+            .iter()
+            .filter(|l| now - l.started_at < cap::LOADING_MS)
+            .count();
+        let cap = cap::cap(
+            &self.memory(),
+            running.len() as u32,
+            loading as u32,
+            cap::setting(),
+        );
+        if (running.len() as u32) < cap.n {
             return Ok(None);
         }
+        let n = running.len() as u32;
         running
             .into_iter()
             .filter(|l| self.idle(inner, l, now))
             .min_by_key(|l| (l.last_activity_at, l.rec.number))
             .map(|l| Some(l.rec.id.clone()))
-            .ok_or_else(|| {
-                CoreError::Conflict(format!(
-                    "{MAX_RUNNING} sessions are running and none is idle; \
-                     wait for one to finish, or archive a mate"
-                ))
-            })
+            .ok_or(Full { running: n, cap })
     }
 
     /// [`Core::room`], settling the mate it picks. Returns that mate; the
@@ -239,7 +267,7 @@ impl Core {
         &self,
         inner: &mut Inner,
         except: Option<&str>,
-    ) -> Result<Option<String>> {
+    ) -> std::result::Result<Option<String>, Full> {
         let settled = self.room(inner, except)?;
         if let Some(id) = &settled {
             self.settle_session(inner, id, "made room for another session");

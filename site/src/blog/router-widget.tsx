@@ -2,7 +2,7 @@
 // through the router. Fixed rules go first and cost nothing; when they can't
 // decide, one quick call reads the roster, recall hits and the message and
 // answers with one JSON object. Five messages show the five things it can do,
-// plus the failure that falls back to the lead. The project, mates and
+// plus the failure that falls back to the last mate or the lead. The project, mates and
 // messages are a made-up sample; the rules, the answer's shape, the 10 s
 // deadline and the fallback are the real ones from ttyld's router.
 
@@ -64,7 +64,7 @@ const CASES = (): Case[] => [
     recall: [t('docs: routines page')],
     answer: t('no answer within 10 s'),
     outcome: 'lead',
-    note: t('a missed deadline never loses the message: it goes to the project’s lead'),
+    note: t('a missed deadline never loses the message: it goes to the mate you messaged last in that project, or to the lead if you haven’t messaged one'),
     secs: 10,
   },
 ]
@@ -72,7 +72,7 @@ const CASES = (): Case[] => [
 const RULES = () => [t('an @mention'), t('a name at the start'), t('a sticky target'), t('only one mate open')]
 
 const OUTCOME_LABEL = (o: Outcome) =>
-  ({ continue: t('continue'), switch: t('switch back'), pickup: t('pick up from the backlog'), propose: t('propose a new mate'), lead: t('fall back to the lead') })[o]
+  ({ continue: t('continue'), switch: t('switch back'), pickup: t('pick up from the backlog'), propose: t('propose a new mate'), lead: t('fall back to the last mate or the lead') })[o]
 
 export function RouterFlow() {
   const tl = useTimeline(11000)
@@ -102,7 +102,7 @@ export function RouterFlow() {
       button={tl.phase === 'done' ? t('▶ next message') : tl.phase === 'idle' ? t('▶ play') : t('↺ restart')}
       onButton={tl.phase === 'done' ? next : tl.play}
       caption={t(
-        'A made-up project, replayed. The rules, the shape of the answer, the 10 s deadline and the fall back to the lead are the real ones.',
+        'A made-up project, replayed. The rules, the shape of the answer, the 10 s deadline and the fall back to the last mate or the lead are the real ones.',
       )}
     >
       <div className="px-4 pt-4">

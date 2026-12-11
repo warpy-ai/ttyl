@@ -174,6 +174,9 @@ struct Live {
     inbox: attention::Inbox,
     /// Since when its session has been stopped for being idle (core/sleep.rs).
     asleep: Option<i64>,
+    /// Asleep with a message due and no room to wake (core/cap.rs): since
+    /// when, and why.
+    held: Option<(i64, String)>,
     /// Its current session's wrap-up, while it waits for the mate's answer
     /// (core/wrap_up.rs).
     wrap_up: Option<wrap_up::WrapUp>,
@@ -182,6 +185,8 @@ struct Live {
     starting: bool,
     /// How long its last session took to come up (core/stats.rs).
     timing: stats::Timing,
+    /// Its prompt cache's clock and compactions (core/compact.rs).
+    cache: compact::Cache,
 }
 
 impl Live {
@@ -219,9 +224,11 @@ impl Live {
             draft_whole: 0,
             inbox: attention::Inbox::default(),
             asleep: None,
+            held: None,
             wrap_up: None,
             starting: false,
             timing: stats::Timing::default(),
+            cache: compact::Cache::default(),
             closing: false,
             notified: Vec::new(),
             sent_context: None,
@@ -287,6 +294,8 @@ pub struct Core {
     agents: Arc<crate::agents::Catalog>,
     /// Free places for quick calls (core/quick.rs).
     quick_slots: tokio::sync::Semaphore,
+    /// Quick-call workers started ahead for the router (core/quick.rs).
+    warm: quick::Warm,
     /// How long the router waits for its answer (core/router.rs), in ms.
     router_deadline_ms: std::sync::atomic::AtomicU64,
     /// Held by the import that is running (core/import.rs): one at a time.
@@ -304,6 +313,9 @@ pub struct Core {
     idempotency: Mutex<Idempotency>,
     /// Each workspace's call (core/call.rs).
     calls: call::Calls,
+    /// The memory reading a test put in place of the machine's (core/cap.rs).
+    #[cfg(test)]
+    simulated_memory: Mutex<Option<crate::host::Memory>>,
 }
 
 const MAX_IDEMPOTENCY_KEY_BYTES: usize = 128;
@@ -386,7 +398,7 @@ impl Core {
             }
         }
         roster::load_invites(&db, &mut live)?;
-        sleep_past_nine(&db, &mut live, now)?;
+        sleep_past_cap(&db, &mut live, now, cap::at_start().n)?;
         // A wrap-up doesn't outlive ttyld: one cut short is over.
         db.execute(
             "UPDATE messages SET answered_at = ?1
@@ -431,6 +443,7 @@ impl Core {
             artifact_files: Mutex::new(HashMap::new()),
             agents,
             quick_slots: tokio::sync::Semaphore::new(quick::SLOTS),
+            warm: quick::Warm::default(),
             router_deadline_ms: router::deadline_from_env().into(),
             importing: tokio::sync::Mutex::new(()),
             placing: tokio::sync::Mutex::new(()),
@@ -439,6 +452,8 @@ impl Core {
             browsers,
             idempotency: Mutex::new(Idempotency::default()),
             calls: call::Calls::default(),
+            #[cfg(test)]
+            simulated_memory: Mutex::new(None),
         });
         let _ = core.me.set(Arc::downgrade(&core));
         let me = Arc::downgrade(&core);
@@ -835,9 +850,33 @@ impl Core {
                 |r| r.get(0),
             )
             .unwrap_or(0);
+        // Its place among the mates waiting for room, first written to
+        // first. With none running, none will finish: it waits for memory
+        // alone (core/cap.rs).
+        let held = l.held.as_ref().map(|(since, why)| {
+            let running = inner
+                .live
+                .values()
+                .any(|o| o.rec.parent.is_none() && !o.closing && o.asleep.is_none());
+            if !running {
+                return why.clone();
+            }
+            let k = 1 + inner
+                .live
+                .values()
+                .filter(|o| {
+                    o.held
+                        .as_ref()
+                        .is_some_and(|(s, _)| (*s, o.rec.number) < (*since, l.rec.number))
+                })
+                .count();
+            let mates = if k == 1 { "mate" } else { "mates" };
+            format!("{why}; {k} {mates} finishing first")
+        });
         let facts = Facts {
             now,
             started_at: l.started_at,
+            held,
             session_dead: l.session_dead.clone(),
             ever_connected: l.ever_connected,
             in_terminal: self.engine.attach_command(id).is_some(),
@@ -906,9 +945,6 @@ impl Core {
             == ttyl_api::api::ProfileMode::Codex;
         let (rec, spec, settled) = {
             let mut inner = self.lock();
-            if helper.is_none() {
-                self.room(&inner, None)?;
-            }
             let workspace = match req.workspace {
                 Some(n) => {
                     workspaces::check_n(n)?;
@@ -973,9 +1009,14 @@ impl Core {
             if rec.workspace != 1 {
                 workspaces::ensure(&inner.db, rec.workspace)?;
             }
-            let settled = match &helper {
-                Some(_) => None,
-                None => self.make_room(&mut inner, None)?,
+            // With every running mate busy, it starts asleep: open mates
+            // aren't capped, and its first message waits for room.
+            let (settled, asleep) = match &helper {
+                Some(_) => (None, false),
+                None => match self.make_room(&mut inner, None) {
+                    Ok(settled) => (settled, false),
+                    Err(_) => (None, true),
+                },
             };
             let session = sessions::start(
                 &inner.db,
@@ -1008,9 +1049,14 @@ impl Core {
             )?;
             self.publish_session(&inner, &rec.id)?;
             Self::audit(&inner, "mate_start", Some(&rec.id), &rec.profile);
-            let spec = self.prepare_launch(&inner, &rec)?;
             let mut live = Live::new(rec.clone(), now);
-            live.starting = true;
+            let spec = if asleep {
+                live.asleep = Some(now);
+                None
+            } else {
+                live.starting = true;
+                Some(self.prepare_launch(&inner, &rec)?)
+            };
             inner.live.insert(rec.id.clone(), live);
             (rec, spec, settled)
         };
@@ -1018,7 +1064,9 @@ impl Core {
             self.engine.stop(&id);
         }
         // The mate shows and takes messages now; they wait for its channel.
-        self.start_later(spec, "could not start the session");
+        if let Some(spec) = spec {
+            self.start_later(spec, "could not start the session");
+        }
         let mut inner = self.lock();
         self.refresh(&mut inner, &rec.id, true);
         let l = open_live(&inner, &rec.id)?;
@@ -1220,8 +1268,15 @@ impl Core {
                 spec.owner_dir.as_deref(),
             );
         }
-        if let Some(l) = self.lock().live.get_mut(&spec.mate_id) {
-            l.timing.begin();
+        {
+            let mut inner = self.lock();
+            let session = wrap_up::current_session(&inner.db, &spec.mate_id)
+                .ok()
+                .flatten();
+            if let Some(l) = inner.live.get_mut(&spec.mate_id) {
+                l.timing.begin();
+                l.cache.started(session.as_deref());
+            }
         }
         let started = self.engine.start(spec);
         let spare = started.is_ok() && self.engine.used_spare(&spec.mate_id);
@@ -2007,15 +2062,6 @@ impl Core {
         } else {
             None
         };
-        // A sleeping mate wakes for this, so with nine running and none
-        // idle, say so now rather than leave the message waiting.
-        if hold_until.is_none() {
-            for id in &targets {
-                if inner.live.get(id).is_some_and(|l| l.asleep.is_some()) {
-                    self.room(&inner, Some(id))?;
-                }
-            }
-        }
         for id in &targets {
             let msg = self.deliver(
                 &mut inner,
@@ -2864,6 +2910,7 @@ impl Core {
                     | ChannelFrame::Queue { .. }
                     | ChannelFrame::Commands { .. }
                     | ChannelFrame::RateLimit { .. }
+                    | ChannelFrame::TurnUsage { .. }
                     | ChannelFrame::NativeId { .. }
                     | ChannelFrame::Background { .. }
                     | ChannelFrame::BackgroundDone { .. }
@@ -2960,10 +3007,11 @@ impl Core {
                     draft,
                     plan,
                     done,
+                    queued_at,
                 } => (
                     req,
                     self.on_activity(
-                        &mut inner, mate_id, turn, entries, updates, draft, plan, done,
+                        &mut inner, mate_id, turn, entries, updates, draft, plan, done, queued_at,
                     ),
                 ),
                 ChannelFrame::SuggestName { req, name } => {
@@ -2986,6 +3034,22 @@ impl Core {
                 }
                 ChannelFrame::NativeId { req, agent, id } => {
                     (req, backlog::note_native_id(&inner.db, &agent, &id))
+                }
+                ChannelFrame::TurnUsage {
+                    req,
+                    tokens,
+                    context,
+                    cache_ttl_ms,
+                    compaction,
+                } => {
+                    let u = compact::Usage {
+                        tokens,
+                        context,
+                        cache_ttl_ms,
+                        compaction,
+                    };
+                    self.on_turn_usage(&mut inner, mate_id, now, u);
+                    (req, Ok(()))
                 }
                 ChannelFrame::Background {
                     req,
@@ -3721,7 +3785,10 @@ impl Core {
         // Before sleeping: a finished helper closes rather than sleeps.
         self.close_finished_helpers(now);
         self.hibernate_idle(now);
+        // After sleeping: a mate it woke for a compaction goes back.
+        self.compact_due(now);
         self.engine.tend_spare(self.spare_wanted());
+        self.tend_warm();
         self.settle_long_idle(now);
         self.snapshot_profiles_if_due(now);
         let ids: Vec<String> = {
@@ -3733,17 +3800,30 @@ impl Core {
                 .map(|l| l.rec.id.clone())
                 .collect()
         };
+        // Not started yet, not dead.
+        let unnoticed = |inner: &Inner, id: &str| {
+            inner
+                .live
+                .get(id)
+                .is_some_and(|l| l.session_dead.is_none() && !l.starting)
+        };
         for id in &ids {
-            if self.engine.alive(id) == Some(false) {
-                let mut inner = self.lock();
-                if let Some(l) = inner.live.get_mut(id) {
-                    // Not started yet, not dead.
-                    if l.session_dead.is_none() && !l.starting {
-                        l.session_dead = Some("session ended unexpectedly".into());
-                        Self::audit(&inner, "session_error", Some(id), "exited");
-                    }
-                }
+            if self.engine.alive(id) != Some(false) || !unnoticed(&self.lock(), id) {
+                continue;
             }
+            // Waits for the worker's last stderr lines, so not under the lock.
+            let how = self
+                .engine
+                .exit(id)
+                .map_or_else(|| "exited".into(), |e| e.to_string());
+            let mut inner = self.lock();
+            if !unnoticed(&inner, id) {
+                continue;
+            }
+            if let Some(l) = inner.live.get_mut(id) {
+                l.session_dead = Some("session ended unexpectedly".into());
+            }
+            Self::audit(&inner, "session_error", Some(id), &how);
         }
         let mut recover = Vec::new();
         let mut inner = self.lock();
@@ -3818,6 +3898,9 @@ impl Core {
         }
         if let Some(d) = l.disconnected_since.as_mut() {
             *d -= by_ms;
+        }
+        if let Some(c) = l.cache.clock.as_mut() {
+            c.last_turn_end -= by_ms;
         }
     }
 }
@@ -3922,9 +4005,14 @@ fn open_live<'a>(inner: &'a Inner, id: &str) -> Result<&'a Live> {
 }
 
 /// At startup, mates whose session settled stay asleep, and so does every
-/// mate past the nine whose sessions changed last. Their next message wakes
-/// them.
-fn sleep_past_nine(db: &Connection, live: &mut HashMap<String, Live>, now: i64) -> Result<()> {
+/// mate past the `cap` whose sessions changed last. Their next message
+/// wakes them.
+fn sleep_past_cap(
+    db: &Connection,
+    live: &mut HashMap<String, Live>,
+    now: i64,
+    cap: u32,
+) -> Result<()> {
     let mut stmt = db.prepare(
         "SELECT m.id FROM mates m JOIN sessions s ON s.id = m.session_id
          WHERE m.closed_at IS NULL AND m.parent_id IS NULL AND s.state != ?1
@@ -3932,10 +4020,7 @@ fn sleep_past_nine(db: &Connection, live: &mut HashMap<String, Live>, now: i64) 
          LIMIT ?2",
     )?;
     let awake: HashSet<String> = stmt
-        .query_map(
-            params![SessionState::Done.as_str(), ttyl_api::MAX_RUNNING],
-            |r| r.get(0),
-        )?
+        .query_map(params![SessionState::Done.as_str(), cap], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for l in live.values_mut() {
         if l.rec.parent.is_none() && !awake.contains(&l.rec.id) {
@@ -4773,7 +4858,9 @@ mod background;
 pub mod backlog;
 mod browse;
 mod call;
+mod cap;
 mod cleanup;
+mod compact;
 mod consolidate;
 mod consult;
 mod defaults;

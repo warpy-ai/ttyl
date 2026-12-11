@@ -277,6 +277,12 @@ describe('routeLine', () => {
     )
     expect(routeLine({ ...decided, rule: 'lead', decision: { continue: { mate_id: 'c1' } }, why: 'timeout' }, nameOf)).toBe('→ #1 pm · lead: the router timed out')
     expect(routeLine({ ...decided, rule: 'lead', decision: { continue: { mate_id: 'c1' } }, why: 'no such mate' }, nameOf)).toBe('→ #1 pm · lead: no such mate')
+    expect(routeLine({ ...decided, rule: 'last_used', decision: { continue: { mate_id: 'c2' } }, why: 'timeout' }, nameOf)).toBe('→ #2 eng · last used: the router timed out')
+    expect(routeLine({ ...decided, rule: 'last_used', decision: { continue: { mate_id: 'c2' } }, why: 'error: out of quota' }, nameOf)).toBe(
+      '→ #2 eng · last used: error: out of quota',
+    )
+    // Shown as a chip, like the router's own pick.
+    expect(chipped({ ...decided, rule: 'last_used', decision: { continue: { mate_id: 'c2' } }, why: 'timeout' })).toBe(true)
   })
 
   test('a session it picked up from the backlog, and the agent it ran on', () => {

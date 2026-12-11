@@ -6,7 +6,10 @@ import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import type { ChannelFrame, EventMeta, Request } from '../src/protocol.ts'
 import {
   channelTag,
+  commandDone,
+  contextOf,
   rateLimitFrame,
+  turnUsageFrame,
   createWorker,
   readApiKey,
   readPlugins,
@@ -36,7 +39,8 @@ class FakeHub implements Hub {
   turn: Request[] = []
   sent: ChannelFrame[] = []
   async request(req: Request) {
-    if (req.type === 'activity' || req.type === 'reply') this.turn.push(req)
+    // The `queued_at` stamp is the wall clock; stream-latency.test.ts reads it.
+    if (req.type === 'activity' || req.type === 'reply') this.turn.push(req.type === 'activity' ? Object.fromEntries(Object.entries(req).filter(([k]) => k !== 'queued_at')) as Request : req)
     if (req.type === 'queue') this.queues.push(req)
     else if (req.type === 'activity') this.activity.push(req)
     else if (req.type === 'commands') this.commands.push(req.names)
@@ -72,6 +76,8 @@ interface Ctx {
   stopped: Promise<void>
   /** The next message steered into this turn. */
   steered(): Promise<string>
+  /** What the turn's result says its requests used. */
+  usage(u: unknown): void
 }
 type Script = (text: string, ctx: Ctx) => Promise<string | void>
 
@@ -124,6 +130,7 @@ function fakeSdk(script: Script, fold = true) {
             yield { type: 'system', subtype: 'init', session_id: `s${runs.length}`, slash_commands: ['compact', 'review', 'huddle:x', 'mine'] }
           }
           const emitted: unknown[] = []
+          let used: unknown
           const stopped = new Promise<void>((r) => (interrupt = r))
           const answered: string[] = [m.uuid]
           const folded: string[] = []
@@ -155,6 +162,7 @@ function fakeSdk(script: Script, fold = true) {
               return r.behavior
             },
             steered: () => (folded.length ? Promise.resolve(folded.shift()!) : new Promise((r) => (onFold = r))),
+            usage: (u) => (used = u),
           }
           const STOP = Symbol('stop')
           inputs.push(m.message.content)
@@ -163,7 +171,7 @@ function fakeSdk(script: Script, fold = true) {
           const r = await Promise.race([script(text, ctx), stopped.then(() => STOP)])
           folding = null
           yield* emitted
-          const echo = { user_message_uuid: answered.at(-1), user_message_uuids: answered }
+          const echo = { user_message_uuid: answered.at(-1), user_message_uuids: answered, ...(used ? { usage: used } : {}) }
           if (r === STOP) yield { type: 'result', subtype: 'error_during_execution', errors: ['interrupted'], ...echo }
           else yield { type: 'result', subtype: 'success', is_error: false, result: r ?? '', ...echo }
         }
@@ -530,6 +538,36 @@ describe('approvals', () => {
     expect(hub.requests.map((r) => r.type)).toEqual(['set_status', 'reply'])
   })
 
+  /** The card ttyld gets for one call. */
+  async function card(tool: string, input: Record<string, unknown>) {
+    const { hub, worker } = setup(async (_t, ctx) => (await ctx.ask(tool, input)).behavior)
+    worker.deliver('go', meta('m_1'))
+    while (hub.sent.length === 0) await Bun.sleep(1)
+    const req = hub.sent[0] as Extract<ChannelFrame, { type: 'permission_request' }>
+    worker.verdict(req.request_id, 'deny')
+    await worker.idle()
+    return req.input_preview
+  }
+
+  test('the card shows the whole command, not its first 200 characters', async () => {
+    const command = `${'echo ok; '.repeat(25)}rm -rf ~/x`
+    expect(await card('Bash', { command })).toBe(command)
+  })
+
+  test('an input past 20,000 characters says plainly how much the card leaves out', async () => {
+    const input = { file_path: '/w/big.txt', content: 'x'.repeat(30_000) }
+    // 30,039 characters of JSON: 37 before the body, 2 after it.
+    const shown = await card('Write', input)
+    expect(shown).toBe(`${JSON.stringify(input).slice(0, 20_000)}\n… 10,039 more characters not shown`)
+  })
+
+  test('the cut never splits an emoji, whose lone half would make ttyld drop the card', async () => {
+    // The emoji's two halves sit either side of the 20,000th character.
+    const shown = await card('Write', { file_path: '/w/big.txt', content: `${'x'.repeat(19_962)}${'😀'.repeat(100)}` })
+    expect(new TextDecoder().decode(new TextEncoder().encode(shown))).toBe(shown)
+    expect(shown).toEndWith(' more characters not shown')
+  })
+
   test('mate tools never ask', async () => {
     const { hub, worker } = setup(async (_t, ctx) => {
       const r = await ctx.options.canUseTool!('mcp__ttyl__reply', { text: 'x' }, {
@@ -829,6 +867,15 @@ describe('profile files', () => {
     expect(readProfileConfig(dir)).toEqual({ mode: 'subscription' })
   })
 
+  test('readApiKey reads the file on Windows, whose stat reports mode 666 for every file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-key-'))
+    const f = join(dir, '.env')
+    writeFileSync(f, 'ANTHROPIC_API_KEY=sk-ant-x\n')
+    chmodSync(f, 0o666)
+    expect(readApiKey(dir, {}, 'win32')).toEqual({ ok: true, key: 'sk-ant-x' })
+    expect(readApiKey(dir, {}, 'linux')).toMatchObject({ ok: false, why: expect.stringContaining('chmod 600') })
+  })
+
   test('readApiKey takes the key ttyld passes from the Keychain over the file', () => {
     const dir = mkdtempSync(join(tmpdir(), 'ttyl-key-'))
     expect(readApiKey(dir, { TTYL_ANTHROPIC_API_KEY: ' sk-ant-saved ' })).toEqual({ ok: true, key: 'sk-ant-saved' })
@@ -1077,6 +1124,107 @@ describe('rateLimitFrame', () => {
     expect(rateLimitFrame({ status: 'allowed' })).toEqual({ type: 'rate_limit', status: 'allowed' })
     expect(rateLimitFrame({ rateLimitType: 'five_hour' })).toBeNull()
     expect(rateLimitFrame(null)).toBeNull()
+  })
+})
+
+describe('turn usage and compaction', () => {
+  const request = (input: number, read: number, write: number, output: number) => ({
+    input_tokens: input,
+    cache_read_input_tokens: read,
+    cache_creation_input_tokens: write,
+    output_tokens: output,
+  })
+  const usages = (hub: FakeHub) => hub.requests.filter((r): r is Extract<Request, { type: 'turn_usage' }> => r.type === 'turn_usage')
+
+  test("a turn reports what it read, the conversation's size after it and how long the cache keeps it", async () => {
+    const { worker, hub } = setup(async (_text, ctx) => {
+      // Two requests: the conversation is the last one's prompt and answer.
+      ctx.emit({ type: 'assistant', parent_tool_use_id: null, message: { content: [], usage: request(3, 179_000, 400, 120) } })
+      ctx.emit({ type: 'assistant', parent_tool_use_id: null, message: { content: [], usage: request(10, 180_000, 500, 300) } })
+      ctx.usage({ ...request(13, 359_000, 900, 420), cache_creation: { ephemeral_1h_input_tokens: 900, ephemeral_5m_input_tokens: 0 } })
+      return 'done'
+    })
+    worker.deliver('go on', meta('m_1'))
+    await worker.idle()
+    expect(usages(hub)).toEqual([
+      { type: 'turn_usage', input: 13, cache_read: 359_000, cache_write: 900, output: 420, context: 180_810, cache_ttl_ms: 3_600_000 },
+    ])
+    expect(hub.requests.at(-1)).toEqual({ type: 'reply', text: 'done', msg_id: 'm_1' })
+  })
+
+  test('a compaction ttyld asks for runs /compact in line, says nothing in the box and reports what is left', async () => {
+    const seen: string[] = []
+    const { worker, hub, inputs } = setup(async (text, ctx) => {
+      seen.push(text)
+      if (text === '/compact') {
+        ctx.emit({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 180_810, post_tokens: 12_000 } })
+        ctx.usage(request(0, 0, 0, 0))
+        return 'Compacted.'
+      }
+      ctx.usage(request(10, 180_000, 500, 300))
+      return 'ok'
+    })
+    worker.deliver('first', meta('m_1'))
+    worker.control({ type: 'compact' })
+    await worker.idle()
+    // The owner's message first, then the bare command, with no channel tag.
+    expect(seen.length).toBe(2)
+    expect(seen[0]).toContain('first')
+    expect(seen[1]).toBe('/compact')
+    expect(inputs.at(-1)).toBe('/compact')
+    expect(usages(hub).at(-1)).toEqual({ type: 'turn_usage', input: 0, cache_read: 0, cache_write: 0, output: 0, context: 12_000, compaction: 'done' })
+    // Only the owner's message was answered, and only its turn showed.
+    expect(hub.requests.filter((r) => r.type === 'reply')).toEqual([{ type: 'reply', text: 'ok', msg_id: 'm_1' }])
+    expect(new Set(hub.activity.map((a) => a.turn))).toEqual(new Set(['m_1']))
+    // It never stood in the owner's queue.
+    expect(hub.queues.every((q) => q.waiting.every((id) => id))).toBe(true)
+  })
+
+  test("Claude Code's own compaction mid-turn leaves the owner's turn a turn, at its new size", async () => {
+    const { worker, hub } = setup(async (_text, ctx) => {
+      ctx.emit({ type: 'assistant', parent_tool_use_id: null, message: { content: [], usage: request(5, 190_000, 0, 50) } })
+      ctx.emit({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: 190_055 } })
+      ctx.emit({ type: 'assistant', parent_tool_use_id: null, message: { content: [], usage: request(900, 0, 20_000, 70) } })
+      // A subagent's request is not the conversation.
+      ctx.emit({ type: 'assistant', parent_tool_use_id: 'tool_1', message: { content: [], usage: request(1, 2, 3, 4) } })
+      ctx.usage(request(905, 190_000, 20_000, 120))
+      return 'done'
+    })
+    worker.deliver('keep going', meta('m_1'))
+    await worker.idle()
+    expect(usages(hub)).toEqual([{ type: 'turn_usage', input: 905, cache_read: 190_000, cache_write: 20_000, output: 120, context: 20_970 }])
+  })
+
+  test("a compaction Claude Code doesn't make is reported as failed, and a cleared conversation is empty", async () => {
+    const { worker, hub } = setup(async (text, ctx) => {
+      ctx.usage(request(0, 0, 0, 0))
+      return text === '/compact' ? 'Not enough messages to compact.' : ''
+    })
+    worker.control({ type: 'compact' })
+    worker.deliver('/clear', meta('m_1'))
+    await worker.idle()
+    expect(usages(hub).map((u) => [u.compaction, u.context])).toEqual([
+      ['failed', undefined],
+      [undefined, 0],
+    ])
+    expect(hub.requests.filter((r) => r.type === 'reply')).toEqual([{ type: 'reply', text: commandDone('clear'), msg_id: 'm_1' }])
+  })
+
+  test('the frame reads the cache life off the writes, and needs usage', () => {
+    expect(turnUsageFrame({ ...request(1, 2, 3, 4), cache_creation: { ephemeral_5m_input_tokens: 3 } }, null)).toEqual({
+      type: 'turn_usage',
+      input: 1,
+      cache_read: 2,
+      cache_write: 3,
+      output: 4,
+      cache_ttl_ms: 300_000,
+    })
+    // Nothing written: the cache's life is whatever it was.
+    expect(turnUsageFrame(request(1, 2, 0, 4), 7)).toEqual({ type: 'turn_usage', input: 1, cache_read: 2, cache_write: 0, output: 4, context: 7 })
+    expect(turnUsageFrame(undefined, 7)).toBeNull()
+    expect(turnUsageFrame(undefined, null, 'failed')).toEqual({ type: 'turn_usage', input: 0, cache_read: 0, cache_write: 0, output: 0, compaction: 'failed' })
+    expect(contextOf(request(1, 2, 3, 4))).toBe(10)
+    expect(contextOf({})).toBeNull()
   })
 })
 

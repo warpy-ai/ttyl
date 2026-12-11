@@ -14,7 +14,7 @@ import type { Behavior, PermissionMode, ToolKind } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
 import { acpSearchTracker } from './search.ts'
 import { TOOLS } from './tools.ts'
-import type { Ask, Backend, TurnInput, TurnResult } from './turns.ts'
+import type { Ask, Backend, TurnInput, TurnResult, TurnUsage } from './turns.ts'
 
 export interface AcpOptions {
   rpc: Rpc
@@ -31,6 +31,8 @@ export interface AcpOptions {
   home: string
   /** Hears each session id it starts or loads, for ttyld's ledger of ttyl's own. */
   nativeId?(id: string): void
+  /** Hears that the agent went away after its session was up (src/turns.ts). */
+  gone?(): void
   version: string
   /** The memory folders it reads or writes without asking (memory-access.ts). */
   memory?: MemoryRoots
@@ -95,7 +97,9 @@ const TTYL_TOOLS = new Set<string>(TOOLS.map((t) => t.name))
  * - Gemini CLI: `_meta["gemini-cli"].mcp.server_name` on the request.
  * - Cursor: `rawInput.providerIdentifier` on the tool_call_update it sends
  *   for the same call just before the request (`servers` holds those).
- * - Antigravity: `name` is `mcp_<server>_<tool>`.
+ * - Antigravity from 1.5.26: `title` is `MCP Tool <tool>`, with
+ *   `rawInput.ServerName` and `rawInput.ToolName`.
+ * - Antigravity before: `name` is `mcp_<server>_<tool>`.
  * - OpenCode: `title` is `<server>_<tool>`.
  * The last two are only names, so they count only for a tool ttyl serves,
  * and not at all while another server's name starts with `ttyl_` and could
@@ -106,6 +110,8 @@ function isTtylTool(call: any, servers: Map<string, string>, otherServers: strin
   if (gemini) return gemini.server_name === 'ttyl' && TTYL_TOOLS.has(gemini.tool_name)
   const cursor = servers.get(call?.toolCallId)
   if (cursor) return cursor === 'ttyl'
+  const agy = call?.rawInput
+  if (typeof agy?.ServerName === 'string') return agy.ServerName === 'ttyl' && TTYL_TOOLS.has(agy.ToolName) && call.title === `MCP Tool ${agy.ToolName}`
   if (otherServers.some((s) => /^ttyl[^a-z0-9-]/i.test(s))) return false
   const named = (v: unknown, prefix: string) => typeof v === 'string' && v.startsWith(prefix) && TTYL_TOOLS.has(v.slice(prefix.length))
   return named(call?.name, 'mcp_ttyl_') || (call?.kind === 'other' && named(call?.title, 'ttyl_'))
@@ -246,6 +252,24 @@ async function setModel(rpc: Rpc, agent: AgentSpec, sessionId: string, model: st
  * history.
  */
 export async function askAcp(rpc: Rpc, o: QuickAsk & { agent: AgentSpec; cwd: string; version: string; log?(m: string): void }): Promise<string> {
+  const session = await startAcp(rpc, o)
+  try {
+    return await session.ask(o.prompt)
+  } finally {
+    await session.close()
+  }
+}
+
+/**
+ * The part of {@link askAcp} that needs no prompt: the agent initialized
+ * and its session made, on the model asked for. A warm quick call
+ * (src/ask.ts) does it ahead. `ask` takes one prompt; `close` closes the
+ * session when the agent can close one, asked or not.
+ */
+export async function startAcp(
+  rpc: Rpc,
+  o: Omit<QuickAsk, 'prompt'> & { agent: AgentSpec; cwd: string; version: string; log?(m: string): void },
+): Promise<{ ask(prompt: string): Promise<string>; close(): Promise<void> }> {
   const log = (m: string) => o.log?.(m)
   let prompting = false
   const texts: string[] = []
@@ -273,21 +297,51 @@ export async function askAcp(rpc: Rpc, o: QuickAsk & { agent: AgentSpec; cwd: st
     ...(append ? { _meta: { antigravity: { systemPrompt: { append: o.system } } } } : {}),
   })
   const sessionId: string = r.sessionId
+  const closes = !!init?.agentCapabilities?.sessionCapabilities?.close
+  let closing: Promise<void> | null = null
+  const close = () =>
+    (closing ??= closes
+      ? rpc.request('session/close', { sessionId }).then(
+          () => {},
+          (e) => log(`couldn't close ${sessionId}: ${(e as Error).message}`),
+        )
+      : Promise.resolve())
   try {
     await setModel(rpc, o.agent, sessionId, o.model, r?.models, log)
-    const text = append || !o.system ? o.prompt : `${o.system}\n\n${o.prompt}`
-    prompting = true
-    const done = await rpc.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] })
-    prompting = false
-    if (done?.stopReason === 'refusal') throw new Error(`${o.agent.label} refused this`)
-    const answer = texts.filter((x) => x.trim()).at(-1)?.trim()
-    if (!answer) throw new Error(`${o.agent.label} ended its turn without replying (stop reason: ${done?.stopReason ?? 'none'})`)
-    return answer
-  } finally {
-    if (init?.agentCapabilities?.sessionCapabilities?.close) {
-      await rpc.request('session/close', { sessionId }).catch((e) => log(`couldn't close ${sessionId}: ${(e as Error).message}`))
-    }
+  } catch (e) {
+    await close()
+    throw e
   }
+  return {
+    async ask(prompt) {
+      const text = append || !o.system ? prompt : `${o.system}\n\n${prompt}`
+      prompting = true
+      const done = await rpc.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] })
+      prompting = false
+      if (done?.stopReason === 'refusal') throw new Error(`${o.agent.label} refused this`)
+      const answer = texts.filter((x) => x.trim()).at(-1)?.trim()
+      if (!answer) throw new Error(`${o.agent.label} ended its turn without replying (stop reason: ${done?.stopReason ?? 'none'})`)
+      return answer
+    },
+    close,
+  }
+}
+
+/**
+ * A turn's tokens from a prompt's `usage` (unstable in ACP), with the
+ * session's size from its last `usage_update`. Agents differ on whether
+ * input counts the cached part: when the total leaves no room for it, it
+ * does, and comes off.
+ */
+export function acpUsage(usage: any, context?: number): TurnUsage | null {
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
+  if (typeof usage?.inputTokens !== 'number') return null
+  const read = n(usage.cachedReadTokens)
+  const write = n(usage.cachedWriteTokens)
+  const output = n(usage.outputTokens)
+  let input = n(usage.inputTokens)
+  if (n(usage.totalTokens) < input + output + read + write) input = Math.max(0, input - read - write)
+  return { input, cache_read: read, cache_write: write, output, ...(context !== undefined ? { context } : {}) }
 }
 
 export function createAcp(o: AcpOptions): Backend {
@@ -295,6 +349,7 @@ export function createAcp(o: AcpOptions): Backend {
   const sessionFile = join(o.home, `acp-${o.agent.id}-session`)
   let mode: PermissionMode = 'ask'
   let session: Promise<string> | null = null
+  let up = false
   let images = false
   let modes: { id: string; name?: string }[] = []
   let currentMode: string | null = null
@@ -312,10 +367,14 @@ export function createAcp(o: AcpOptions): Backend {
   const searches = acpSearchTracker()
   /** The MCP server of each tool call Cursor named one for, by id. */
   const servers = new Map<string, string>()
+  /** Tokens in the session's context, from its last usage_update. */
+  let used: number | undefined
   const otherServers = Object.keys(o.mcpServers ?? {}).filter((n) => n !== 'ttyl')
 
   o.rpc.on('session/update', (p: any) => {
     const u = p?.update
+    // The session's size, whenever the agent says (usage_update).
+    if (u?.sessionUpdate === 'usage_update' && typeof u.used === 'number') used = u.used
     if (!turn || !u) return
     if (typeof u.rawInput?.providerIdentifier === 'string') servers.set(u.toolCallId, u.rawInput.providerIdentifier)
     for (const frame of searches.update(u)) live.search?.(frame)
@@ -373,6 +432,9 @@ export function createAcp(o: AcpOptions): Backend {
     const b = turn?.stopped ? 'deny' : free ? 'allow' : await o.ask({ tool, description: call.title ?? '', input })
     return permissionOutcome(b, Array.isArray(p?.options) ? p.options : [])
   })
+  o.rpc.onClose = () => {
+    if (up) o.gone?.()
+  }
 
   async function start(): Promise<string> {
     const init = await o.rpc.request('initialize', initParams(o.version))
@@ -409,12 +471,21 @@ export function createAcp(o: AcpOptions): Backend {
     return r.sessionId
   }
 
-  async function applyMode(sessionId: string) {
+  // One switch at a time: `currentMode` only moves once the agent answers,
+  // so a quick A then B must wait for A or B would see nothing to change.
+  let modeQueue: Promise<void> = Promise.resolve()
+  function applyMode(sessionId: string) {
+    modeQueue = modeQueue.then(() => switchMode(sessionId))
+    return modeQueue
+  }
+
+  async function switchMode(sessionId: string) {
     const want = pickMode(mode, modes, startedMode)
     if (!want || want === currentMode) return
     try {
       await o.rpc.request('session/set_mode', { sessionId, modeId: want })
       currentMode = want
+      log(`mode ${want}`)
     } catch (e) {
       log(`couldn't switch to ${want}: ${(e as Error).message}`)
     }
@@ -444,7 +515,10 @@ export function createAcp(o: AcpOptions): Backend {
       const p = start()
       session = p
       p.then(
-        () => log(`session ready in ${Date.now() - began} ms`),
+        () => {
+          up = true
+          log(`session ready in ${Date.now() - began} ms`)
+        },
         () => {
           if (session === p) session = null
         },
@@ -468,14 +542,16 @@ export function createAcp(o: AcpOptions): Backend {
       try {
         const r = await o.rpc.request('session/prompt', { sessionId, prompt: prompt(input) })
         const text = t.texts.filter((x) => x.trim()).at(-1) ?? null
+        const usage = acpUsage(r?.usage, used)
+        const tokens = usage ? { usage } : {}
         // Antigravity ends a turn with `refusal` only when its quota ran out.
         if (r?.stopReason === 'refusal')
-          return { text: null, error: o.agent.id === 'antigravity' ? 'Antigravity is out of quota for now; it resets on its own' : `${o.agent.label} refused this` }
+          return { text: null, error: o.agent.id === 'antigravity' ? 'Antigravity is out of quota for now; it resets on its own' : `${o.agent.label} refused this`, ...tokens }
         // Some agents (opencode with an expired key) end the turn with no output and no error.
         if (!text && !t.acted && !t.stopped && r?.stopReason === 'end_turn') {
-          return { text: null, error: `${o.agent.label} ended its turn without replying. Its sign-in or API key may have expired: run \`${o.agent.login}\` in Terminal, then send this again.` }
+          return { text: null, error: `${o.agent.label} ended its turn without replying. Its sign-in or API key may have expired: run \`${o.agent.login}\` in Terminal, then send this again.`, ...tokens }
         }
-        return { text, error: null }
+        return { text, error: null, ...tokens }
       } finally {
         // The last text is the reply, which lands as a message of its own,
         // in the draft's place (src/turns.ts). A stopped turn has none.
@@ -492,6 +568,9 @@ export function createAcp(o: AcpOptions): Backend {
     },
     settings(_effort, m) {
       mode = m
+      // A pick mid-turn reaches the running session now, not at the next
+      // turn: ACP lets a client switch modes while the agent works.
+      session?.then(applyMode, () => {})
     },
     close() {
       o.rpc.close()

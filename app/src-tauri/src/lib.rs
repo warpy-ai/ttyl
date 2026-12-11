@@ -10,6 +10,7 @@ mod daemon;
 mod folders;
 mod hotkeys;
 mod language;
+mod launch;
 mod menus;
 mod platform;
 mod reset;
@@ -36,6 +37,7 @@ pub const TRAY_ID: &str = "ttyl";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    launch::begin();
     let builder = tauri::Builder::default();
     // Opening ttyl again brings this copy forward instead of starting a
     // second one. A debug build or a copy on its own ttyld runs beside the
@@ -76,8 +78,10 @@ pub fn run() {
         .menu(|app| menus::app_menu(app, &[]))
         .on_menu_event(|app, event| menus::handle(app, event.id().as_ref()))
         .invoke_handler(tauri::generate_handler![
+            launch::launch_mark,
             daemon::api,
             daemon::open_file,
+            daemon::upload_path,
             daemon::artifact_bytes,
             daemon::artifact_file,
             artifact_scheme::artifact_frame_url,
@@ -152,6 +156,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Regular);
 
+            launch::mark("setup");
             language::load();
             let daemon = Arc::new(Daemon::new(daemon::socket_path()));
             app.manage(terms::Attached::default());
@@ -177,6 +182,7 @@ pub fn run() {
             daemon::spawn_stream(app.handle().clone(), daemon);
             // The window opens at launch (on Setup the first time).
             windows::open(app.handle());
+            launch::mark("window opened");
             windows::watch_activation(app.handle());
             if installed {
                 snapshot::spawn_watch(app.handle().clone());

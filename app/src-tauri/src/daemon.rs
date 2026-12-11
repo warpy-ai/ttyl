@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use base64::Engine;
 use futures_util::StreamExt;
 use tauri::{AppHandle, Emitter, Manager};
 use ttyl_api::api::{MateView, MergeState, MessageView, Role, StreamEvent};
@@ -198,6 +199,74 @@ fn open_copy(bytes: &[u8], name: &str, fallback: &str, reveal: bool) -> Result<(
         Open::Reveal(&path)
     } else {
         Open::Item(path.as_os_str())
+    })
+}
+
+/// Copies a dropped file into ttyld's uploads and returns the attachment. For
+/// a file a sandboxed app handed over (the screenshot thumbnail): macOS lets
+/// only this app read it, so ttyld and the mates get EPERM on its own path.
+#[tauri::command]
+pub async fn upload_path(
+    daemon: tauri::State<'_, Arc<Daemon>>,
+    path: String,
+) -> Result<ttyl_api::api::Attachment, String> {
+    let upload = tokio::task::spawn_blocking(move || {
+        let path = handed_over_path(std::path::Path::new(&path), &std::env::temp_dir())?;
+        upload_of(&path)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    daemon
+        .client
+        .post("/v1/uploads", &upload)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Only a file macOS handed this app (the screenshot thumbnail) may be copied:
+/// after resolving symlinks it must sit in a `TemporaryItems` folder inside
+/// the user's temp dir. Anything else would let the webview read any file.
+fn handed_over_path(
+    path: &std::path::Path,
+    temp: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    let refused = || format!("can't attach {}", path.display());
+    let real =
+        std::fs::canonicalize(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    let temp = std::fs::canonicalize(temp).map_err(|_| refused())?;
+    let inner = real.strip_prefix(&temp).map_err(|_| refused())?;
+    let in_temp_items = inner
+        .parent()
+        .is_some_and(|d| d.components().any(|c| c.as_os_str() == "TemporaryItems"));
+    if in_temp_items {
+        Ok(real)
+    } else {
+        Err(refused())
+    }
+}
+
+/// ttyld's limit on one upload (core.rs `MAX_UPLOAD_BYTES`).
+const MAX_UPLOAD: u64 = 25 * 1024 * 1024;
+
+fn upload_of(path: &std::path::Path) -> Result<ttyl_api::api::Upload, String> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .ok_or_else(|| format!("can't attach {}", path.display()))?;
+    let meta = std::fs::metadata(path).map_err(|e| format!("can't read {name}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("{name} isn't a file"));
+    }
+    if meta.len() > MAX_UPLOAD {
+        return Err(format!(
+            "{name} is over 25 MB. Save it, then drop it from Finder."
+        ));
+    }
+    let data = std::fs::read(path).map_err(|e| format!("can't read {name}: {e}"))?;
+    Ok(ttyl_api::api::Upload {
+        name,
+        data_b64: base64::engine::general_purpose::STANDARD.encode(data),
+        idempotency_key: None,
     })
 }
 
@@ -559,9 +628,18 @@ pub fn spawn_stream(app: AppHandle, daemon: Arc<Daemon>) {
         let mut cursor = StreamCursor::default();
         loop {
             ensure_running(&daemon.client).await;
+            if daemon
+                .client
+                .raw(Method::GET, "/v1/health", None::<&()>)
+                .await
+                .is_ok()
+            {
+                crate::launch::mark("ttyld answered");
+            }
             match daemon.client.stream_from(&cursor).await {
                 Ok(mut frames) => {
                     crate::language::tell_daemon(&daemon).await;
+                    crate::launch::mark("stream connected");
                     let _ = app.emit("ttyl://connection", true);
                     while let Some(item) = frames.next().await {
                         match item {
@@ -814,6 +892,61 @@ fn paint_title(app: &AppHandle) {
 mod tests {
     use super::*;
     use std::ffi::OsString;
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_temporary_item_in_the_temp_dir_may_be_copied() {
+        let root = std::env::temp_dir().join(format!("ttyl-handed-{}", std::process::id()));
+        let temp = root.join("T");
+        let items = temp.join("TemporaryItems").join("NSIRD_screencaptureui_1");
+        std::fs::create_dir_all(&items).unwrap();
+        // A TemporaryItems folder outside the temp dir.
+        let elsewhere = root.join("TemporaryItems");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let shot = items.join("shot.png");
+        let secret = temp.join("secret.txt");
+        let outside = elsewhere.join("shot.png");
+        for f in [&shot, &secret, &outside] {
+            std::fs::write(f, b"x").unwrap();
+        }
+        let ok = |p: &std::path::Path| handed_over_path(p, &temp);
+
+        assert_eq!(ok(&shot).unwrap(), std::fs::canonicalize(&shot).unwrap());
+        assert!(ok(&secret).is_err(), "in the temp dir, not TemporaryItems");
+        assert!(ok(&outside).is_err(), "TemporaryItems outside the temp dir");
+        assert!(ok(std::path::Path::new("/etc/hosts")).is_err());
+        assert!(ok(&items.join("missing.png")).is_err());
+        // A symlink in TemporaryItems resolves to where it points.
+        let link = items.join("link.png");
+        std::os::unix::fs::symlink(&secret, &link).unwrap();
+        assert!(ok(&link).is_err(), "symlink out of TemporaryItems");
+        // `..` can't climb out either.
+        assert!(ok(&items.join("..").join("..").join("secret.txt")).is_err());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_dropped_file_goes_to_ttyld_as_its_bytes_up_to_the_limit() {
+        let dir = std::env::temp_dir().join(format!("ttyl-upload-of-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let shot = dir.join("Screenshot 2026-12-08 at 05.58.19.png");
+        std::fs::write(&shot, b"\x89PNG pixels").unwrap();
+        let up = upload_of(&shot).unwrap();
+        assert_eq!(up.name, "Screenshot 2026-12-08 at 05.58.19.png");
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(&up.data_b64)
+            .unwrap();
+        assert_eq!(data, b"\x89PNG pixels");
+
+        let big = dir.join("recording.mov");
+        std::fs::File::create(&big)
+            .unwrap()
+            .set_len(MAX_UPLOAD + 1)
+            .unwrap();
+        assert!(upload_of(&big).is_err());
+        assert!(upload_of(&dir).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn data_dir_follows_the_override() {

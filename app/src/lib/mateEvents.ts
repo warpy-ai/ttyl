@@ -5,6 +5,7 @@
 // stream and hands each per-mate event to that mate's subscribers only.
 
 import type { Shell } from './bridge.ts'
+import { screenMeter } from './screenLatency.ts'
 import type { StreamEvent } from './types.ts'
 
 type Listener = (ev: StreamEvent) => void
@@ -72,7 +73,11 @@ export function onMateEvent(
   let hub = hubs.get(bridge)
   if (!hub) {
     const h: Hub = { byMate: new Map(), claimers: new Set(), off: () => {} }
-    h.off = bridge.onEvent((ev) => dispatch(h, ev))
+    const note = screenMeter()
+    h.off = bridge.onEvent((ev) => {
+      note(ev)
+      dispatch(h, ev)
+    })
     hubs.set(bridge, h)
     hub = h
   }

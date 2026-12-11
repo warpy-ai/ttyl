@@ -5,7 +5,7 @@
 import type { UpdateBanner, UpdateCheck } from './updates.ts'
 import type { BrowserIn, BrowserOut } from './browser.ts'
 import type { CallMode } from './call.ts'
-import type { ArtifactRef, RouteView, SessionView, StreamEvent } from './types.ts'
+import type { ArtifactRef, Attachment, RouteView, SessionView, StreamEvent } from './types.ts'
 import type { MemoryOf } from './roster.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
@@ -85,6 +85,8 @@ export interface Shell {
   /** ttyld stream events, plus `null` when the connection drops. */
   onEvent(cb: (ev: StreamEvent) => void): () => void
   onConnection(cb: (connected: boolean) => void): () => void
+  /** Notes a launch step in the shell's timeline (`launch.log`); the demo has none. */
+  launchMark?(label: string): void
 
   setTarget(targets: Target[]): void
   onTarget(cb: (targets: Target[]) => void): () => void
@@ -142,6 +144,8 @@ export interface Shell {
   onFileDrop(cb: (ev: { kind: 'over' | 'drop' | 'leave'; paths: string[] }) => void): () => void
   /** A snapshot taken with both ⇧ keys (or the menu): the saved PNG's path. */
   onSnapshot(cb: (path: string) => void): () => void
+  /** Copies a file only the app can read into ttyld's uploads (`POST /v1/uploads`). */
+  uploadPath(path: string): Promise<Attachment>
 
   /** Opens an https URL in the default browser (sign-ins, consoles). */
   openUrl(url: string): Promise<void>

@@ -457,6 +457,7 @@ async fn a_pass_with_no_change_ends_empty_and_one_stuck_ends_after_a_day() {
     f.core.consolidate_now(2).unwrap();
     let (_, msg) = prompt(&mut rx);
     let turn = |done| ChannelFrame::Activity {
+        queued_at: None,
         req: 1,
         turn: "t1".into(),
         entries: vec![],
@@ -484,6 +485,7 @@ async fn a_pass_with_no_change_ends_empty_and_one_stuck_ends_after_a_day() {
         &lead.id,
         conn,
         ChannelFrame::Activity {
+            queued_at: None,
             req: 2,
             turn: "t2".into(),
             entries: vec![],

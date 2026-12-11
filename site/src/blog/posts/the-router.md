@@ -59,7 +59,7 @@ Every route is stored: the rule that placed it, the router's decision, its reaso
 
 - **Undo** takes the message back, as long as the mate hasn't answered. Once it has, undo is refused: the reply already exists.
 - **Reassign** gives the message to another mate. If the router had picked up a backlog session for it, that session goes along with it. An undo, on the other hand, puts the session back in the backlog.
-- **Failure** never loses the message. An answer that isn't JSON, a mate or session that doesn't exist, an error, a missed deadline: the message goes to the project's **lead**, with the reason shown next to it.
+- **Failure** never loses the message. An answer that isn't JSON, a mate or session that doesn't exist, an error, a missed deadline: the message goes to the mate you messaged last in that project, or to the **lead** if you haven't messaged one, with the reason shown next to it.
 
 The lead is the mate you picked, or the project's first mate.
 

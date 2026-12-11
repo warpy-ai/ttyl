@@ -61,9 +61,10 @@ export function typingIn(target: EventTarget | null): boolean {
 /**
  * What a card's window-wide keys mean: Mod+Enter yes, Mod+Backspace no. A key going into a
  * text field is the field's: there Mod+Backspace deletes the line, and the input bar
- * answers the card itself on an empty field.
+ * answers the card itself on an empty field. A held key answers nothing: the bar's
+ * Mod+Enter opens an approval's card, and its repeats must not allow it unseen.
  */
-export function cardKey(e: KeyPress & Pick<KeyboardEvent, 'defaultPrevented' | 'target'>): 'yes' | 'no' | null {
-  if (e.defaultPrevented || typingIn(e.target)) return null
+export function cardKey(e: KeyPress & Pick<KeyboardEvent, 'defaultPrevented' | 'target' | 'repeat'>): 'yes' | 'no' | null {
+  if (e.defaultPrevented || e.repeat || typingIn(e.target)) return null
   return matches(e, 'card-yes') ? 'yes' : matches(e, 'card-no') ? 'no' : null
 }

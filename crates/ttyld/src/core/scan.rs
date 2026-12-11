@@ -1,7 +1,8 @@
 //! The scan (docs/PROJECTS-PHASE-5.md, 5.1 and 5.2): the projects the owner
 //! works on with other agents, from Claude Code's, Codex's and Gemini CLI's
-//! session files, and from the ACP agents that list their sessions
-//! (acp.rs). Each transcript is read in place from the top until its
+//! session files, from Cursor's and Grok Build's session homes (family.rs),
+//! and from the ACP agents that list their sessions (acp.rs). Each
+//! transcript is read in place from the top until its
 //! folder turns up, and the folder resolves to a project (resolve.rs).
 //! `<data>/scan-cache.json` keeps what each file said under the file's
 //! stamp, so an unchanged file costs a stat.
@@ -12,6 +13,7 @@
 mod acp;
 pub(crate) mod claude;
 mod codex;
+mod family;
 mod gemini;
 mod resolve;
 #[cfg(test)]
@@ -88,6 +90,9 @@ pub(crate) struct ScanConfig {
     pub claude_home: PathBuf,
     pub codex_home: PathBuf,
     pub gemini_home: PathBuf,
+    /// Cursor and Grok Build session homes ([`crate::agents::CURSOR_FAMILY`]).
+    /// An empty home contributes no sessions.
+    pub family: Vec<crate::agents::FamilyHome>,
     /// ttyld's data folder: the cache, and the copy of Codex's database.
     pub data_dir: PathBuf,
     pub rules: Rules,
@@ -112,6 +117,7 @@ impl ScanConfig {
             claude_home: home.join(".claude"),
             codex_home: home.join(".codex"),
             gemini_home: home.join(".gemini"),
+            family: crate::agents::family_homes_with(home, |_| None),
             rules: Rules::new(home, excluded, None),
             ..self
         }
@@ -370,6 +376,7 @@ pub(crate) fn conversation(
         Agent::Claude => claude::conversation(path, first),
         Agent::Codex => codex::conversation(path, first, codex_titles),
         Agent::Gemini => gemini::conversation(path, first),
+        Agent::Acp(id) if id == crate::agents::FAMILY_AGENT => family::conversation(path, first),
         Agent::Acp(id) => Err(std::io::Error::other(format!(
             "{id} keeps no transcript ttyl reads"
         ))),
@@ -578,13 +585,12 @@ impl Scan {
         let mut rows: BTreeMap<Agent, AgentScan> = BTreeMap::new();
         let mut found = Vec::new();
         let gemini_folders = gemini::folders(&cfg.gemini_home);
-        for (agent, files_of, read) in FILE_AGENTS {
+        let mut consume = |agent: Agent, paths: Vec<PathBuf>, read: Reader| {
             let row = rows.entry(agent).or_insert_with(|| AgentScan {
                 agent: agent.id().into(),
                 ..Default::default()
             });
-            let mut files: Vec<Transcript> =
-                files_of(cfg).into_iter().filter_map(transcript).collect();
+            let mut files: Vec<Transcript> = paths.into_iter().filter_map(transcript).collect();
             row.sessions = files.len() as u32;
             files.sort_by_key(|t| std::cmp::Reverse(t.last));
             if files.len() > MAX_FILES {
@@ -628,6 +634,21 @@ impl Scan {
                     },
                 );
             }
+        };
+        for (agent, files_of, read) in FILE_AGENTS {
+            consume(agent, files_of(cfg), read);
+        }
+        // Every family home's sessions are Cursor's (Grok Build runs
+        // cursor-agent), so they make one row. No sessions, no row, so a
+        // Cursor that could not list still looks the way it did before
+        // these files were read.
+        let paths: Vec<PathBuf> = cfg
+            .family
+            .iter()
+            .flat_map(|home| family::files(&home.root, home.id))
+            .collect();
+        if !paths.is_empty() {
+            consume(Agent::Acp(crate::agents::FAMILY_AGENT), paths, family::read);
         }
         new.codex_roots = codex::place_chats(&mut found, cfg, old.codex_roots.as_ref());
         if new != old {
@@ -663,16 +684,32 @@ impl Scan {
                 return;
             }
         };
-        self.rows.insert(
-            agent,
-            AgentScan {
-                agent: agent.id().into(),
-                sessions: sessions.len() as u32,
-                ..Default::default()
-            },
-        );
+        // Sessions already read from this agent's files stay. A list that
+        // names them again must not replace the row or count them twice.
+        let known: HashSet<&str> = self
+            .found
+            .iter()
+            .filter(|f| f.agent == agent)
+            .map(|f| f.native_id.as_str())
+            .collect();
+        let added: Vec<&acp::Listed> = sessions
+            .iter()
+            .filter(|s| !known.contains(s.id.as_str()))
+            .collect();
+        if known.is_empty() {
+            self.rows.insert(
+                agent,
+                AgentScan {
+                    agent: agent.id().into(),
+                    sessions: sessions.len() as u32,
+                    ..Default::default()
+                },
+            );
+        } else if let Some(row) = self.rows.get_mut(&agent) {
+            row.sessions += added.len() as u32;
+        }
         let at = self.found.len();
-        self.found.extend(sessions.iter().map(|s| Found {
+        self.found.extend(added.iter().map(|s| Found {
             agent,
             native_id: s.id.clone(),
             folder: s.cwd.as_deref().map(PathBuf::from),
@@ -1053,6 +1090,7 @@ impl Core {
             claude_home: crate::paths::claude_home(),
             codex_home: crate::paths::codex_home(),
             gemini_home: crate::paths::gemini_home(),
+            family: crate::agents::family_homes(&home),
             data_dir: self.cfg.data_dir.clone(),
             own,
             workspaces: projects,
