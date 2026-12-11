@@ -211,7 +211,7 @@ pub async fn upload_path(
     path: String,
 ) -> Result<ttyl_api::api::Attachment, String> {
     let upload = tokio::task::spawn_blocking(move || {
-        let path = handed_over_path(std::path::Path::new(&path))?;
+        let path = handed_over_path(std::path::Path::new(&path), &std::env::temp_dir())?;
         upload_of(&path)
     })
     .await
@@ -224,19 +224,24 @@ pub async fn upload_path(
 }
 
 /// Only a file macOS handed this app (the screenshot thumbnail) may be copied:
-/// after resolving symlinks it must sit under `/private/var/folders/` in a
-/// `TemporaryItems` folder. Anything else would let the webview read any file.
-fn handed_over_path(path: &std::path::Path) -> Result<std::path::PathBuf, String> {
+/// after resolving symlinks it must sit in a `TemporaryItems` folder inside
+/// the user's temp dir. Anything else would let the webview read any file.
+fn handed_over_path(
+    path: &std::path::Path,
+    temp: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    let refused = || format!("can't attach {}", path.display());
     let real =
         std::fs::canonicalize(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
-    let in_temp_items = real.starts_with("/private/var/folders/")
-        && real
-            .parent()
-            .is_some_and(|d| d.components().any(|c| c.as_os_str() == "TemporaryItems"));
+    let temp = std::fs::canonicalize(temp).map_err(|_| refused())?;
+    let inner = real.strip_prefix(&temp).map_err(|_| refused())?;
+    let in_temp_items = inner
+        .parent()
+        .is_some_and(|d| d.components().any(|c| c.as_os_str() == "TemporaryItems"));
     if in_temp_items {
         Ok(real)
     } else {
-        Err(format!("can't attach {}", path.display()))
+        Err(refused())
     }
 }
 
@@ -888,28 +893,36 @@ mod tests {
     use super::*;
     use std::ffi::OsString;
 
+    #[cfg(unix)]
     #[test]
-    fn only_a_handed_over_temporary_item_may_be_copied() {
-        let dir = std::env::temp_dir().join(format!("ttyl-handed-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("TemporaryItems")).unwrap();
-        let shot = dir.join("TemporaryItems").join("shot.png");
-        let other = dir.join("secret.txt");
-        std::fs::write(&shot, b"x").unwrap();
-        std::fs::write(&other, b"x").unwrap();
-        // Outside TemporaryItems, and a symlink out of it, are refused.
-        assert!(handed_over_path(&other).is_err());
-        assert!(handed_over_path(std::path::Path::new("/etc/hosts")).is_err());
-        let link = dir.join("TemporaryItems").join("link.txt");
-        std::os::unix::fs::symlink(&other, &link).unwrap();
-        assert!(handed_over_path(&link).is_err());
-        // temp_dir is under /var/folders on macOS only.
-        if std::fs::canonicalize(&shot)
-            .unwrap()
-            .starts_with("/private/var/folders/")
-        {
-            assert!(handed_over_path(&shot).is_ok());
+    fn only_a_temporary_item_in_the_temp_dir_may_be_copied() {
+        let root = std::env::temp_dir().join(format!("ttyl-handed-{}", std::process::id()));
+        let temp = root.join("T");
+        let items = temp.join("TemporaryItems").join("NSIRD_screencaptureui_1");
+        std::fs::create_dir_all(&items).unwrap();
+        // A TemporaryItems folder outside the temp dir.
+        let elsewhere = root.join("TemporaryItems");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let shot = items.join("shot.png");
+        let secret = temp.join("secret.txt");
+        let outside = elsewhere.join("shot.png");
+        for f in [&shot, &secret, &outside] {
+            std::fs::write(f, b"x").unwrap();
         }
-        std::fs::remove_dir_all(&dir).ok();
+        let ok = |p: &std::path::Path| handed_over_path(p, &temp);
+
+        assert_eq!(ok(&shot).unwrap(), std::fs::canonicalize(&shot).unwrap());
+        assert!(ok(&secret).is_err(), "in the temp dir, not TemporaryItems");
+        assert!(ok(&outside).is_err(), "TemporaryItems outside the temp dir");
+        assert!(ok(std::path::Path::new("/etc/hosts")).is_err());
+        assert!(ok(&items.join("missing.png")).is_err());
+        // A symlink in TemporaryItems resolves to where it points.
+        let link = items.join("link.png");
+        std::os::unix::fs::symlink(&secret, &link).unwrap();
+        assert!(ok(&link).is_err(), "symlink out of TemporaryItems");
+        // `..` can't climb out either.
+        assert!(ok(&items.join("..").join("..").join("secret.txt")).is_err());
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]
