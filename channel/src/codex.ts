@@ -13,7 +13,7 @@ import { memoryAccess, NO_MEMORY, type MemoryRoots } from './memory-access.ts'
 import type { Behavior, PermissionMode } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
 import { codexSearch } from './search.ts'
-import type { Ask, Backend, TurnInput, TurnResult } from './turns.ts'
+import type { Ask, Backend, TurnInput, TurnResult, TurnUsage } from './turns.ts'
 
 export interface CodexOptions {
   rpc: Rpc
@@ -150,6 +150,26 @@ export function codexCommand(item: any): string {
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 
+/**
+ * Adds one of Codex's requests (a TokenUsageBreakdown) to a turn's tokens.
+ * Its input counts the cached part, as OpenAI's does; the request's whole
+ * size is the conversation's.
+ */
+export function addCodexUsage(sum: TurnUsage | null, last: any): TurnUsage | null {
+  const input = num(last?.inputTokens)
+  if (input === undefined) return sum
+  const read = num(last?.cachedInputTokens) ?? 0
+  const write = num(last?.cacheWriteInputTokens) ?? 0
+  const output = num(last?.outputTokens) ?? 0
+  return {
+    input: (sum?.input ?? 0) + Math.max(0, input - read - write),
+    cache_read: (sum?.cache_read ?? 0) + read,
+    cache_write: (sum?.cache_write ?? 0) + write,
+    output: (sum?.output ?? 0) + output,
+    context: num(last?.totalTokens) ?? input + output,
+  }
+}
+
 /** A Codex item that is a step of its own, as one line. */
 export function codexStepLine(item: any): string | null {
   const str = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '')
@@ -270,7 +290,11 @@ export function createCodex(o: CodexOptions): Backend {
   /** The tools socket, once this Codex is known to proxy it (hasSocketProxy). */
   let socket: string | undefined
   /** The running turn: its id once Codex gives it, and how it ends. */
-  let turn: { id: string | null; texts: string[]; done(r: TurnResult): void } | null = null
+  let turn: { id: string | null; texts: string[]; done(r: TurnResult): void; compaction?: boolean } | null = null
+  /** What the running turn's requests read and wrote (thread/tokenUsage/updated). */
+  let usage: TurnUsage | null = null
+  /** The thread's running total last heard, so a repeat of the same count isn't added twice. */
+  let total = -1
   /** turn/completed can come before turn/start answers. */
   const early = new Map<string, any>()
   const live: LiveSink = o.live ?? { step() {}, draft() {} }
@@ -357,6 +381,22 @@ export function createCodex(o: CodexOptions): Backend {
     if (!turn.id) return void early.set(t.id, t)
     finish(t)
   })
+  // A compaction's turn is known only from its start: thread/compact/start answers nothing.
+  o.rpc.on('turn/started', (p: any) => {
+    const id = p?.turn?.id
+    if (!turn?.compaction || turn.id || typeof id !== 'string') return
+    turn.id = id
+    const t = early.get(id)
+    early.clear()
+    if (t) finish(t)
+  })
+  // Sent after each of a turn's requests: `last` is that request's.
+  o.rpc.on('thread/tokenUsage/updated', (p: any) => {
+    const u = p?.tokenUsage
+    if (!ours(p) || num(u?.total?.totalTokens) === total) return
+    total = num(u?.total?.totalTokens) ?? total
+    usage = addCodexUsage(usage, u?.last)
+  })
   o.rpc.on('error', (p: any) => log(`codex: ${p?.error?.message ?? JSON.stringify(p)}`))
   o.rpc.onClose = (why) => {
     chunks.drop()
@@ -386,8 +426,12 @@ export function createCodex(o: CodexOptions): Backend {
     }
     commands.clear()
     const text = cur.texts.at(-1) ?? null
-    if (t.status === 'failed') cur.done({ text: null, error: t.error?.message ?? 'Codex failed' })
-    else cur.done({ text, error: null })
+    // What a compaction read is the old conversation, not what it left.
+    const used = usage && cur.compaction ? { ...usage, context: undefined } : usage
+    usage = null
+    const tokens = used ? { usage: used } : {}
+    if (t.status === 'failed') cur.done({ text: null, error: t.error?.message ?? 'Codex failed', ...tokens })
+    else cur.done({ text, error: null, ...tokens })
   }
 
   const approval = (accept: string) => async (p: any, tool: string, description: string, input: Record<string, unknown>) => {
@@ -495,6 +539,18 @@ export function createCodex(o: CodexOptions): Backend {
         const t = early.get(id)
         early.clear()
         if (t) finish(t)
+      }
+      return done
+    },
+    async compact() {
+      const threadId = await begin()
+      const done = new Promise<TurnResult>((resolve) => (turn = { id: null, texts: [], done: resolve, compaction: true }))
+      try {
+        await o.rpc.request('thread/compact/start', { threadId })
+      } catch (e) {
+        // A Codex without it: the turn fails, and the next one starts clean.
+        turn = null
+        throw e
       }
       return done
     },

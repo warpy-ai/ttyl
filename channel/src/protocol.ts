@@ -183,6 +183,12 @@ export type DaemonFrame =
   | { type: 'steer'; msg_id: string }
   /** Stop one of the mate's subagents (its task id). */
   | { type: 'stop_subagent'; task_id: string }
+  /**
+   * Compact the conversation now, while its prompt cache is warm: a turn of
+   * its own, behind any running one, with no reply. A `turn_usage` with
+   * `compaction` answers it. An agent that can't compact ignores it.
+   */
+  | { type: 'compact' }
   /** `artifact` is set on the ack of an artifact publish. */
   | { type: 'ack'; req: number; ok: boolean; error?: string; artifact?: ArtifactAck }
   /** A successful ack carrying text back to the tool (read_box, recall, consult). */
@@ -201,7 +207,7 @@ export type RecallScope = 'mine' | 'project' | 'team'
 export type PermissionMode = 'ask' | 'accept_edits' | 'plan' | 'auto'
 
 /** The owner's controls over the running turn, its queue and its settings. */
-export type Control = Extract<DaemonFrame, { type: 'stop' | 'unqueue' | 'send_now' | 'steer' | 'settings' | 'stop_subagent' }>
+export type Control = Extract<DaemonFrame, { type: 'stop' | 'unqueue' | 'send_now' | 'steer' | 'settings' | 'stop_subagent' | 'compact' }>
 
 /** Frames that get an ack, without the `req` the hub client adds. */
 export type Request =
@@ -248,6 +254,13 @@ export type Request =
   | { type: 'native_id'; agent: string; id: string }
   /** Claude Code's plan usage changed (the SDK's `rate_limit_event`), as it came. */
   | { type: 'rate_limit'; kind?: string; status: string; utilization?: number; resets_at?: number }
+  /**
+   * What a turn's model requests read and wrote, when the turn ends: the
+   * conversation's size after it (`context`) and how long the agent's
+   * prompt cache keeps it (`cache_ttl_ms`), when the agent says. ttyld
+   * compacts a long idle conversation before that cache lapses.
+   */
+  | ({ type: 'turn_usage'; context?: number; cache_ttl_ms?: number; compaction?: 'done' | 'failed' } & TurnTokens)
   /** A web search the mate ran; sent again with the same id when it ends. */
   | { type: 'search'; id: string; query: string; status: 'searching' | 'done'; sources?: { title: string; url: string }[] }
   /**
@@ -315,6 +328,16 @@ export type Request =
     }
 
 export type SubagentStatus = 'running' | 'completed' | 'failed' | 'stopped'
+
+/** What one turn's model requests read and wrote, in tokens. */
+export interface TurnTokens {
+  /** Input read fresh: neither from the prompt cache nor written to it. */
+  input: number
+  cache_read: number
+  /** Input written to the prompt cache: fresh too, and Claude bills it above plain input. */
+  cache_write: number
+  output: number
+}
 
 /** A command the agent runs in the background, which outlived the turn that started it. */
 export interface BackgroundCommand {

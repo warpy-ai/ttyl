@@ -258,6 +258,7 @@ export class HubClient {
       case 'send_now':
       case 'steer':
       case 'stop_subagent':
+      case 'compact':
         if (!this.ready) return
         this.handlers.onControl?.(frame)
         return

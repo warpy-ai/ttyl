@@ -14,7 +14,7 @@ import type { Behavior, PermissionMode, ToolKind } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
 import { acpSearchTracker } from './search.ts'
 import { TOOLS } from './tools.ts'
-import type { Ask, Backend, TurnInput, TurnResult } from './turns.ts'
+import type { Ask, Backend, TurnInput, TurnResult, TurnUsage } from './turns.ts'
 
 export interface AcpOptions {
   rpc: Rpc
@@ -327,6 +327,23 @@ export async function startAcp(
   }
 }
 
+/**
+ * A turn's tokens from a prompt's `usage` (unstable in ACP), with the
+ * session's size from its last `usage_update`. Agents differ on whether
+ * input counts the cached part: when the total leaves no room for it, it
+ * does, and comes off.
+ */
+export function acpUsage(usage: any, context?: number): TurnUsage | null {
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
+  if (typeof usage?.inputTokens !== 'number') return null
+  const read = n(usage.cachedReadTokens)
+  const write = n(usage.cachedWriteTokens)
+  const output = n(usage.outputTokens)
+  let input = n(usage.inputTokens)
+  if (n(usage.totalTokens) < input + output + read + write) input = Math.max(0, input - read - write)
+  return { input, cache_read: read, cache_write: write, output, ...(context !== undefined ? { context } : {}) }
+}
+
 export function createAcp(o: AcpOptions): Backend {
   const log = (m: string) => o.log?.(m)
   const sessionFile = join(o.home, `acp-${o.agent.id}-session`)
@@ -350,10 +367,14 @@ export function createAcp(o: AcpOptions): Backend {
   const searches = acpSearchTracker()
   /** The MCP server of each tool call Cursor named one for, by id. */
   const servers = new Map<string, string>()
+  /** Tokens in the session's context, from its last usage_update. */
+  let used: number | undefined
   const otherServers = Object.keys(o.mcpServers ?? {}).filter((n) => n !== 'ttyl')
 
   o.rpc.on('session/update', (p: any) => {
     const u = p?.update
+    // The session's size, whenever the agent says (usage_update).
+    if (u?.sessionUpdate === 'usage_update' && typeof u.used === 'number') used = u.used
     if (!turn || !u) return
     if (typeof u.rawInput?.providerIdentifier === 'string') servers.set(u.toolCallId, u.rawInput.providerIdentifier)
     for (const frame of searches.update(u)) live.search?.(frame)
@@ -521,14 +542,16 @@ export function createAcp(o: AcpOptions): Backend {
       try {
         const r = await o.rpc.request('session/prompt', { sessionId, prompt: prompt(input) })
         const text = t.texts.filter((x) => x.trim()).at(-1) ?? null
+        const usage = acpUsage(r?.usage, used)
+        const tokens = usage ? { usage } : {}
         // Antigravity ends a turn with `refusal` only when its quota ran out.
         if (r?.stopReason === 'refusal')
-          return { text: null, error: o.agent.id === 'antigravity' ? 'Antigravity is out of quota for now; it resets on its own' : `${o.agent.label} refused this` }
+          return { text: null, error: o.agent.id === 'antigravity' ? 'Antigravity is out of quota for now; it resets on its own' : `${o.agent.label} refused this`, ...tokens }
         // Some agents (opencode with an expired key) end the turn with no output and no error.
         if (!text && !t.acted && !t.stopped && r?.stopReason === 'end_turn') {
-          return { text: null, error: `${o.agent.label} ended its turn without replying. Its sign-in or API key may have expired: run \`${o.agent.login}\` in Terminal, then send this again.` }
+          return { text: null, error: `${o.agent.label} ended its turn without replying. Its sign-in or API key may have expired: run \`${o.agent.login}\` in Terminal, then send this again.`, ...tokens }
         }
-        return { text, error: null }
+        return { text, error: null, ...tokens }
       } finally {
         // The last text is the reply, which lands as a message of its own,
         // in the draft's place (src/turns.ts). A stopped turn has none.

@@ -40,7 +40,7 @@ fn idle_after() -> Option<(i64, i64)> {
 
 /// Whether an owner message is on its way to the mate, or delivered and
 /// not answered yet.
-fn pending(inner: &Inner, id: &str, now: i64) -> bool {
+pub(super) fn pending(inner: &Inner, id: &str, now: i64) -> bool {
     inner
         .db
         .query_row(
