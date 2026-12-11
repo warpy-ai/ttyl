@@ -147,11 +147,12 @@ export function ApprovalCard({
       {t('Allow')}<kbd>{keyLabel('Mod+Enter')}</kbd>
     </button>
   )
+  const fullCmd = approval.tool_name.toLowerCase() === 'bash' ? `$ ${approval.input_preview}` : `${approval.tool_name} ${approval.input_preview}`
   if (brief && !details)
     return (
       <div className="card ask-block" role="alertdialog" aria-label={`${name} ${askLine(approval.tool_name)}`}>
         {/* Plain text only: these fields come from the session and are untrusted. */}
-        <span className="ask-cmd mono">{approval.tool_name.toLowerCase() === 'bash' ? `$ ${approval.input_preview}` : `${approval.tool_name} ${approval.input_preview}`}</span>
+        <span className="ask-cmd mono" title={fullCmd}>{fullCmd}</span>
         {more}
         {deny}
         {allow}
@@ -165,7 +166,7 @@ export function ApprovalCard({
       </div>
       {/* Plain text only: these fields come from the session and are untrusted. */}
       <div className="call">
-        <span className="mono">{approval.tool_name}</span> <span className="mono">{approval.input_preview}</span>
+        <span className="mono">{approval.tool_name}</span>{!details && <> <span className="mono">{approval.input_preview}</span></>}
       </div>
       {approval.description && <div className="why">{t('The mate says: {text}', { text: approval.description })}</div>}
       {details && <div className="details mono">{approval.input_preview}</div>}

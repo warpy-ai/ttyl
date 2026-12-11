@@ -2624,7 +2624,7 @@ body { background: var(--window-bg); }
 .box.pane .session-body { margin: 0 6px 6px; border-radius: 10px; overflow: hidden; background: var(--p-deep); }
 /* An ask waiting on you: the command, then details, Deny and Allow. Details opens the full card. */
 .card.ask-block { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 var(--pane-x) 16px; padding: 12px 14px; border-radius: 14px; background: var(--p-deep); box-shadow: none; }
-.ask-cmd { flex: 1 1 240px; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; -webkit-user-select: text; }
+.ask-cmd { flex: 1 1 240px; min-width: 0; font-size: 13px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .ask-block .btn { flex: none; height: 32px; padding: 0 14px; border-radius: 999px; font: 600 13px var(--font); cursor: pointer; }
 .ask-block .btn.primary { background: var(--ask); color: #1a1200; }
 /* The side panel: inside the panel, under its header, on the deep ground. */
