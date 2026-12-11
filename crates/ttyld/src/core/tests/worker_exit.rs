@@ -60,7 +60,6 @@ fn death(f: &Fixture, id: &str) -> String {
 }
 
 #[tokio::test]
-#[cfg(unix)]
 async fn a_crashed_worker_leaves_its_exit_code_and_last_stderr_for_every_agent() {
     let f = running(r#"echo "${TTYL_MODEL:-claude} up" >&2; echo "Error: boom" >&2; exit 3"#);
     for model in [None, Some("codex"), Some("gemini/gemini-3.5-flash-lite")] {
@@ -76,7 +75,6 @@ async fn a_crashed_worker_leaves_its_exit_code_and_last_stderr_for_every_agent()
 }
 
 #[tokio::test]
-#[cfg(unix)]
 async fn a_killed_worker_leaves_the_signal_and_what_it_said_before() {
     let tmp = tempfile::tempdir().unwrap();
     let ready = tmp.path().join("ready");

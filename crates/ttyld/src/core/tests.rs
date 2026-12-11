@@ -8746,6 +8746,7 @@ mod routes;
 mod team;
 mod turn_marks;
 mod undo;
+#[cfg(unix)]
 mod worker_exit;
 
 #[tokio::test]
