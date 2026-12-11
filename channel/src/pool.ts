@@ -69,12 +69,16 @@ interface Lease {
   routes: Set<string>
   /** Pending server-initiated requests forwarded to this lease (leaseSrvId -> original server id). */
   serverPending: Map<number, unknown>
+  /** Codex: the running turn of each thread of this lease (threadId -> turnId), so a detach can interrupt it. */
+  turns: Map<string, string>
 }
 
 interface PendingClientReq {
   lease: Lease
   clientId: unknown
   method: string
+  /** The thread a `turn/start` was for. */
+  threadId?: string
 }
 
 /**
@@ -130,6 +134,7 @@ export class SharedServer {
       close,
       routes: new Set(),
       serverPending: new Map(),
+      turns: new Map(),
     }
     this.leases.add(lease)
     return {
@@ -174,14 +179,32 @@ export class SharedServer {
 
   private detachLease(lease: Lease) {
     if (!this.leases.delete(lease)) return
+    // End this lease's work in the shared agent first: the process outlives
+    // the mate, so a prompt left running would keep using its folder.
+    if (!this.dead) {
+      if (this.protocol === 'acp') {
+        for (const sessionId of lease.routes) this.transport.write(this.frame({ method: 'session/cancel', params: { sessionId } }))
+      } else {
+        for (const [threadId, turnId] of lease.turns) {
+          this.transport.write(this.frame({ id: this.nextWireId++, method: 'turn/interrupt', params: { threadId, turnId } }))
+        }
+      }
+    }
+    lease.turns.clear()
     for (const r of lease.routes) {
       if (this.routes.get(r) === lease) this.routes.delete(r)
     }
     lease.routes.clear()
-    // Cancel any in-flight server requests waiting on this lease so the shared child doesn't stall.
+    // Answer any in-flight server requests waiting on this lease so the shared child doesn't stall.
     for (const [, origId] of lease.serverPending) {
       if (!this.dead) {
-        this.transport.write(this.frame({ id: origId, error: { code: -32000, message: 'session closed' } }))
+        this.transport.write(
+          this.frame(
+            this.protocol === 'acp'
+              ? { id: origId, result: { outcome: { outcome: 'cancelled' } } }
+              : { id: origId, error: { code: -32000, message: 'session closed' } },
+          ),
+        )
       }
     }
     lease.serverPending.clear()
@@ -259,7 +282,8 @@ export class SharedServer {
         this.bindRoute(m.params.threadId, lease)
       }
       const wireId = this.nextWireId++
-      this.pending.set(wireId, { lease, clientId: m.id, method: m.method })
+      const threadId = m.method === 'turn/start' && typeof m.params?.threadId === 'string' ? m.params.threadId : undefined
+      this.pending.set(wireId, { lease, clientId: m.id, method: m.method, threadId })
       this.transport.write(JSON.stringify({ ...m, id: wireId }))
     }
   }
@@ -282,6 +306,7 @@ export class SharedServer {
           close: () => reject({ code: -32000, message: 'server closed during initialize' }),
           routes: new Set(),
           serverPending: new Map(),
+          turns: new Map(),
         }
         this.pending.set(wireId, { lease: fakeLease, clientId: wireId, method: 'initialize' })
         this.transport.write(this.frame({ id: wireId, method: 'initialize', ...(params === undefined ? {} : { params }) }))
@@ -332,6 +357,8 @@ export class SharedServer {
           this.bindRoute(m.result.sessionId, p.lease)
         } else if ((p.method === 'thread/start' || p.method === 'thread/resume') && typeof m.result?.thread?.id === 'string') {
           this.bindRoute(m.result.thread.id, p.lease)
+        } else if (p.method === 'turn/start' && p.threadId && typeof m.result?.turn?.id === 'string') {
+          p.lease.turns.set(p.threadId, m.result.turn.id)
         }
       }
       if (p.lease.id === 0 || this.leases.has(p.lease)) {
@@ -354,6 +381,14 @@ export class SharedServer {
     // 3. Server notification.
     if (m.method) {
       const target = this.pickTarget(m.params)
+      if (target && this.protocol === 'codex') {
+        const threadId = this.routeKeyOf(m.params)
+        const turnId = m.params?.turn?.id ?? m.params?.turnId
+        if (threadId && typeof turnId === 'string') {
+          if (m.method === 'turn/started') target.turns.set(threadId, turnId)
+          else if (m.method === 'turn/completed' && target.turns.get(threadId) === turnId) target.turns.delete(threadId)
+        }
+      }
       if (target) target.write(line)
     }
   }

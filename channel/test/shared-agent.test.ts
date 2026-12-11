@@ -374,3 +374,55 @@ describe('mates on one shared agent', () => {
     pool.closeAll()
   })
 })
+
+describe('a mate that leaves a shared agent', () => {
+  test('ACP: its prompt is cancelled and its permission request answered cancelled; the other mate keeps running', async () => {
+    const { pool, started } = poolOf(() => fakeAcp({ hold: true }))
+    const a = antigravityMate(pool, 'a', 'ask')
+    const b = antigravityMate(pool, 'b', 'ask')
+    a.worker.deliver('long job', owner('m1'))
+    b.worker.deliver('other job', owner('m2'))
+    await tick()
+    const agy = started[0]!
+    const id = (cwd: string) => `ses_${agy.of('session/new').findIndex((m) => m.params.cwd === cwd) + 1}`
+    const options = [{ optionId: 'yes', kind: 'allow_once' }]
+    agy.send({ id: 'p1', method: 'session/request_permission', params: { sessionId: id('/work/a'), toolCall: { kind: 'execute', title: 'rm x', rawInput: { command: 'rm x' } }, options } })
+    await tick()
+
+    a.worker.close()
+    await tick()
+
+    expect(agy.of('session/cancel').map((m) => m.params.sessionId)).toEqual([id('/work/a')])
+    expect(agy.seen.find((m) => m.id === 'p1' && !m.method)?.result?.outcome).toEqual({ outcome: 'cancelled' })
+    // b's prompt is still running, and its session keeps getting its updates.
+    agy.send({ method: 'session/update', params: { sessionId: id('/work/b'), update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'still here' } } } })
+    agy.send({ id: 'x', method: 'session/request_permission', params: { sessionId: id('/work/b'), toolCall: { kind: 'execute', title: 'ls', rawInput: { command: 'ls' } }, options } })
+    await tick()
+    expect(agy.of('session/cancel')).toHaveLength(1)
+    expect(b.hub.sent.some((f) => f.type === 'permission_request')).toBe(true)
+    b.worker.close()
+    pool.closeAll()
+  })
+
+  test('Codex: its running turn is interrupted on its thread; the other mate keeps running', async () => {
+    const { pool, started } = poolOf(() => fakeCodex({ hold: true }))
+    const a = codexMate(pool, '/work/a')
+    const b = codexMate(pool, '/work/b')
+    a.worker.deliver('long job', owner('m1'))
+    b.worker.deliver('other job', owner('m2'))
+    await tick()
+    const codex = started[0]!
+    expect(codex.of('turn/start')).toHaveLength(2)
+    const threadOf = (cwd: string) => codex.of('thread/start').findIndex((m) => m.params.cwd === cwd) + 1
+
+    a.worker.close()
+    await tick()
+
+    const aThread = `thr_${threadOf('/work/a')}`
+    expect(codex.of('turn/interrupt').map((m) => m.params)).toEqual([{ threadId: aThread, turnId: `turn_${aThread}` }])
+    b.worker.close()
+    await tick()
+    expect(codex.of('turn/interrupt')).toHaveLength(2)
+    pool.closeAll()
+  })
+})
