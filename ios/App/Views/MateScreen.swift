@@ -393,9 +393,18 @@ struct MessageRow: View {
 /// An ask at the end of the conversation: short, with the full review a tap away.
 struct ApprovalInline: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let approval: Approval
     var onDenyNote: () -> Void
     var onReview: () -> Void
+    @State private var expanded = false
+    /// The command's height on the card, and uncut.
+    @State private var shown: CGFloat = 0
+    @State private var full: CGFloat = 0
+
+    /// The card cuts the command at four lines. Allow never approves text
+    /// you could not see, so on a cut command it shows the rest first.
+    private var cut: Bool { full > shown + 1 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -410,8 +419,15 @@ struct ApprovalInline: View {
                     .frame(minHeight: 32)
             }
             if !approval.inputPreview.isEmpty {
-                Text(verbatim: approval.inputPreview).font(Theme.mono(13)).lineLimit(4)
+                Text(verbatim: approval.inputPreview).font(Theme.mono(13)).lineLimit(expanded ? nil : 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown = $0 }
+                    .background(alignment: .topLeading) {
+                        Text(verbatim: approval.inputPreview).font(Theme.mono(13))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .hidden()
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { full = $0 }
+                    }
                     .padding(10)
                     .background(Theme.deep, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
             }
@@ -423,7 +439,14 @@ struct ApprovalInline: View {
                 .frame(width: 50)
                 .accessibilityLabel("Deny with a note")
                 Button("Deny") { model.answer(approval, .deny) }.buttonStyle(PillButtonStyle(destructive: true, height: 42))
-                Button("Allow") { model.answer(approval, .allow) }.buttonStyle(PillButtonStyle(primary: true, height: 42))
+                Button("Allow") {
+                    if cut {
+                        withAnimation(reduceMotion ? nil : Motion.settle) { expanded = true }
+                    } else {
+                        model.answer(approval, .allow)
+                    }
+                }
+                .buttonStyle(PillButtonStyle(primary: true, height: 42))
             }
         }
         .padding(14)

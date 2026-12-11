@@ -10,7 +10,8 @@ import TtylKit
 /// after the board shows, `-demoOpen m4` to start in #4's conversation,
 /// `-demoSettings` to start in Settings, `-demoOffers` for an import's
 /// offered mates on home, `-demoSettings appearance` in its
-/// Appearance page).
+/// Appearance page, `-demoLongAsk` for #3 to ask with a command longer
+/// than its card shows).
 /// You can edit and comment on the release notes, and #4 answers with a
 /// version of its own. Debug builds only; nothing here talks to a Mac.
 enum Demo {
@@ -19,6 +20,7 @@ enum Demo {
     static var opensSettings: Bool { ProcessInfo.processInfo.arguments.contains("-demoSettings") }
     /// `-demoOffers`: an import's team waits on home as offers (5.7).
     static var offers: Bool { ProcessInfo.processInfo.arguments.contains("-demoOffers") }
+    static var longAsk: Bool { ProcessInfo.processInfo.arguments.contains("-demoLongAsk") }
 
     static let pairing = Pairing(address: "studio-mac.example.ts.net", port: 37130,
                                  token: "demo", deviceId: "demo", macName: "studio-mac")
@@ -61,7 +63,13 @@ enum Demo {
         b.approvals = [
             "a1": Approval(id: "a1", mateId: "m3", toolName: "Bash",
                            description: "Run the ttyld test suite",
-                           inputPreview: "cargo test -p ttyld --all-features", createdAt: now - 2 * min),
+                           inputPreview: longAsk ? """
+                           cd crates/ttyld
+                           cargo test -p ttyld --all-features -- --test-threads=1
+                           git add -A
+                           git commit -m "Move token refresh into the session store"
+                           git push --force origin feat/token-refresh
+                           """ : "cargo test -p ttyld --all-features", createdAt: now - 2 * min),
             "a2": Approval(id: "a2", mateId: "h1", toolName: "WebFetch",
                            description: "Read the changelog",
                            inputPreview: "https://github.com/tokio-rs/axum/blob/main/CHANGELOG.md",

@@ -3,7 +3,7 @@ import UserNotifications
 import TtylKit
 
 /// Shows ttyld's alerts as notifications while the app is running, with
-/// Allow and Deny right on an approval. Pushes that reach a closed app need
+/// Allow and Deny on an approval. Pushes that reach a closed app need
 /// the APNs relay (session server phase 4).
 final class Notifications: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Notifications()
@@ -14,8 +14,9 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
     static func install() {
         let c = UNUserNotificationCenter.current()
         c.delegate = shared
-        let allow = UNNotificationAction(identifier: "allow", title: t("Allow"), options: [.authenticationRequired])
-        let deny = UNNotificationAction(identifier: "deny", title: t("Deny"), options: [.destructive])
+        // Allow opens the app on the ask (Board.response(to:)); Deny answers here.
+        let allow = UNNotificationAction(identifier: NotificationButton.allow.rawValue, title: t("Allow"), options: [.foreground])
+        let deny = UNNotificationAction(identifier: NotificationButton.deny.rawValue, title: t("Deny"), options: [.destructive])
         c.setNotificationCategories([
             UNNotificationCategory(identifier: approvalCategory, actions: [allow, deny], intentIdentifiers: []),
         ])
@@ -73,23 +74,15 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         let info = response.notification.request.content.userInfo
         let mate = info["mate"] as? String
         let about = info["about"] as? String
-        let action = response.actionIdentifier
+        let button = NotificationButton(rawValue: response.actionIdentifier)
         Task { @MainActor in
             defer { completionHandler() }
             guard let model = self.model else { return }
-            switch action {
-            case "allow", "deny":
-                if let about, let a = model.board.approvals[about] {
-                    model.answer(a, action == "allow" ? .allow : .deny)
-                }
-            default:
-                guard let mate else { break }
-                // An ask opens on its review screen; everything else on the conversation.
-                if let about, model.board.approvals[about] != nil {
-                    model.path = [.review(mate)]
-                } else {
-                    model.path = [.mate(mate)]
-                }
+            switch model.board.response(to: button, mate: mate, about: about) {
+            case .deny(let a): model.answer(a, .deny)
+            case .review(let id): model.path = [.review(id)]
+            case .conversation(let id): model.path = [.mate(id)]
+            case nil: break
             }
         }
     }
