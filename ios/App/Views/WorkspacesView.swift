@@ -3,7 +3,7 @@ import TtylKit
 
 /// The Workspaces tab: each workspace as a card of its mates, most urgent
 /// first, under its name and what it needs from you. A row opens the mate;
-/// the name opens the workspace's roster and backlog; the ring plays its
+/// the name opens the project on its most recent mate; the ring plays its
 /// story. Hold a row and drag it onto another card to move the mate there,
 /// as on the Mac.
 struct WorkspacesView: View {
@@ -74,8 +74,9 @@ struct WorkspacesView: View {
 
     // ---- a workspace --------------------------------------------------------------
 
-    /// The ring plays the workspace's story; the name opens its roster and
-    /// backlog; what it needs from you sits at the far end.
+    /// The ring plays the workspace's story; the name opens the project on
+    /// its most recent mate (an empty one on its roster); what it needs from
+    /// you sits at the far end.
     private func heading(_ g: WorkspaceGroup) -> some View {
         let n = g.workspace.n, title = WorkspaceStory.title(n, model.board)
         return HStack(spacing: 4) {
@@ -90,7 +91,7 @@ struct WorkspacesView: View {
                     ? t("{name}: {n} new, play", ["name": title, "n": fresh])
                     : t("{name}: nothing new, play", ["name": title]))
             }
-            Button { model.path.append(.project(n)) } label: {
+            Button { model.path.append(model.recentMate(in: n).map(Route.mate) ?? .project(n)) } label: {
                 HStack(spacing: 5) {
                     Text(verbatim: title).font(.system(size: Theme.Size.body, weight: .semibold)).lineLimit(1)
                     Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.faint)

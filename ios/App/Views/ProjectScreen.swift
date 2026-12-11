@@ -195,7 +195,14 @@ struct ProjectScreen: View {
     }
 
     private func go(_ route: Route) {
-        if let open { open(route) } else { model.path.append(route) }
+        if let open { return open(route) }
+        // Reached from a mate's header: the mate picked takes that pager's
+        // place, so back doesn't walk through every mate you looked at.
+        if case .mate = route, model.path.count >= 2, case .mate = model.path[model.path.count - 2] {
+            model.path = model.path.dropLast(2) + [route]
+        } else {
+            model.path.append(route)
+        }
     }
 
     @ViewBuilder

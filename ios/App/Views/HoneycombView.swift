@@ -1,20 +1,24 @@
 import SwiftUI
 import TtylKit
 
-/// The overview at the top of home: every mate in a honeycomb, the most
-/// urgent in the middle. Each bubble carries its number, and how it's doing
-/// shows as a dithered halo (Dither.metal): amber and breathing for an ask,
-/// a turning blue arc while it works, red for a crash, a soft glow for a
-/// reply. Drag to look around (the nearest bubble snaps to the middle), tap
-/// a bubble to open it, pinch out for workspaces. The list below it does the
-/// ranking, so nothing here has to be found by dragging.
+/// Every mate in a honeycomb, as a watch lays out its apps: the bubble in
+/// the middle is full size and the rest shrink and fade toward the edges.
+/// Each bubble carries its number, and how it's doing shows as a dithered
+/// halo (Dither.metal): amber and breathing for an ask, a turning blue arc
+/// while it works, red for a crash, a soft glow for a reply. Drag to look
+/// around (the nearest bubble snaps to the middle), tap a bubble to open it,
+/// spread two fingers to open the one in the middle.
 struct HoneycombView: View {
     @EnvironmentObject var model: AppModel
     let mates: [Mate]
+    /// The bubble in the middle; `nil` is the first.
+    @Binding var centerId: String?
     var onOpen: (Mate) -> Void
-    var onPinchOut: () -> Void = {}
+    var onSpread: () -> Void = {}
+    var spacing: Double = 64
+    var base: CGFloat = 46
+    var falloff: Double = 172
 
-    @State private var centerId: String?
     @State private var drag: CGSize = .zero
     /// Off while another screen covers home, so the halos stop drawing.
     @State private var onScreen = true
@@ -24,10 +28,6 @@ struct HoneycombView: View {
     @Environment(\.launchCovered) private var launchCovered
     @AppStorage(Prefs.floating) private var animated = true
 
-    static let height: CGFloat = 220
-    private let spacing: Double = 64
-    private let base: CGFloat = 46
-    private let falloff: Double = 172
     /// The dither cell, in points.
     private let cell = Theme.ditherCell
 
@@ -74,10 +74,9 @@ struct HoneycombView: View {
             .contentShape(Rectangle())
             .gesture(dragGesture(cells))
             .simultaneousGesture(MagnifyGesture().onEnded { v in
-                if v.magnification < 0.8 { onPinchOut() }
+                if v.magnification > 1.2 { onSpread() }
             })
         }
-        .frame(height: Self.height)
         .clipped()
         .sensoryFeedback(.selection, trigger: centerIndex)
         .onAppear {
@@ -85,10 +84,6 @@ struct HoneycombView: View {
             appeared = true
         }
         .onDisappear { onScreen = false }
-        .onChange(of: mates.first?.id) { _, _ in
-            // Something new is most urgent: bring it to the middle.
-            withAnimation(reduceMotion ? nil : Motion.comb) { centerId = nil }
-        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Your mates")
     }

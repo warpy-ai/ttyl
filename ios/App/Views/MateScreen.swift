@@ -4,10 +4,16 @@ import TtylKit
 /// One mate's conversation, with its helpers as tabs under the header. While
 /// it works, each run of its steps is one quiet row that opens them in a
 /// sheet; when the turn ends they fold into one line you can open again.
+/// The status line opens the mate's project.
 struct MateScreen: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let mateId: String
+    /// The page on screen, in a pager: only it loads and marks read, and
+    /// holds the artifact viewer.
+    var isCurrent = true
+    /// The keyboard went up or down.
+    var onTyping: (Bool) -> Void = { _ in }
     /// The mate or helper whose conversation is showing.
     @State private var tab: String?
     @State private var denying: Approval?
@@ -36,12 +42,16 @@ struct MateScreen: View {
             }
             .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
-            .onAppear { model.open(shownId) }
+            .onAppear { if isCurrent { model.open(shownId) } }
+            .onChange(of: isCurrent) { _, now in now ? model.open(shownId) : model.close(shownId) }
             .onChange(of: shownId) { old, new in
+                guard isCurrent else { return }
                 model.close(old)
                 model.open(new)
             }
+            .onChange(of: typing) { _, on in onTyping(on) }
             .onDisappear {
+                guard isCurrent else { return }
                 model.close(shownId)
                 model.artifactOpen = nil
             }
@@ -50,7 +60,9 @@ struct MateScreen: View {
             .sheet(item: $steps) { tapped in stepsSheet(tapped) }
             .background {
                 // The artifact viewer hangs here, not on its card, which can scroll out of the list.
-                Color.clear.sheet(item: $model.artifactOpen) { o in ArtifactSheet(ref: o.ref, latest: o.latest) }
+                if isCurrent {
+                    Color.clear.sheet(item: $model.artifactOpen) { o in ArtifactSheet(ref: o.ref, latest: o.latest) }
+                }
             }
         } else {
             VStack(spacing: 12) {
@@ -74,18 +86,31 @@ struct MateScreen: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
-            GlyphTile(slot: mate.slot, size: 32)
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 5) {
-                    Text(verbatim: "#\(mate.number)").font(Theme.mono(13, .medium)).foregroundStyle(Theme.dim)
-                    if let name = mate.name {
-                        Text(verbatim: name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+            Button { model.path.append(.project(mate.workspace)) } label: {
+                HStack(spacing: 10) {
+                    GlyphTile(slot: mate.slot, size: 32)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 5) {
+                            Text(verbatim: "#\(mate.number)").font(Theme.mono(13, .medium)).foregroundStyle(Theme.dim)
+                            if let name = mate.name {
+                                Text(verbatim: name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                            }
+                        }
+                        HStack(spacing: 4) {
+                            (Text(statusLine(mate)).foregroundStyle(statusColor(mate))
+                                + Text(verbatim: place(mate)).foregroundStyle(Theme.dim))
+                                .lineLimit(1)
+                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(Theme.faint)
+                        }
+                        .font(.system(size: 12.5))
                     }
                 }
-                (Text(statusLine(mate)).foregroundStyle(statusColor(mate))
-                    + Text(verbatim: place(mate)).foregroundStyle(Theme.dim))
-                    .font(.system(size: 12.5)).lineLimit(1)
+                .foregroundStyle(Theme.text)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityHint(Text("Opens the project"))
             Spacer()
             if mate.status == .running {
                 Button { model.stop(mate.id) } label: {

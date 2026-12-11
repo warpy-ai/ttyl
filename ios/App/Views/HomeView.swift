@@ -58,7 +58,9 @@ struct HomeView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Route.self) { route in
                 switch route {
-                case .mate(let id): MateScreen(mateId: id)
+                // Keyed by the mate, so a route swapped in place (a tap on a
+                // notification, a pick from the roster) opens on that mate.
+                case .mate(let id): MatePager(start: id).id(id)
                 case .review(let id): ReviewView(mateId: id)
                 case .project(let n): ProjectScreen(n: n)
                 }
@@ -262,7 +264,7 @@ struct TopBar: View {
 /// The workspaces as chips, by name only. Each has a story ring with one
 /// arc for each of its mates with news (it needs you, works, or has unread
 /// messages), in the workspace's colour, or a thin grey ring when nothing
-/// is new. A chip opens the project's roster, backlog and sessions.
+/// is new. A chip opens the project on its most recent mate.
 struct WorkspaceChips: View {
     @EnvironmentObject var model: AppModel
 
@@ -281,7 +283,7 @@ struct WorkspaceChips: View {
         let w = g.workspace
         let name = w.name ?? t("workspace {n}", ["n": w.n])
         let news = news(g)
-        // The ring plays the workspace's story; the name opens its roster.
+        // The ring plays the workspace's story; the name opens the project.
         return HStack(spacing: 0) {
             Button { model.story = w.n } label: {
                 ChipRing(arcs: news, color: color(w.n))
@@ -294,7 +296,7 @@ struct WorkspaceChips: View {
             .accessibilityLabel(news > 0
                 ? t("{name}: {n} new, play", ["name": name, "n": news])
                 : t("{name}: nothing new, play", ["name": name]))
-            Button { model.path.append(.project(w.n)) } label: {
+            Button { model.path.append(model.recentMate(in: w.n).map(Route.mate) ?? .project(w.n)) } label: {
                 HStack(spacing: 6) {
                     Text(verbatim: name).font(.system(size: Theme.Size.body))
                     Image(systemName: "chevron.right")

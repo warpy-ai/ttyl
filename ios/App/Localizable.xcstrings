@@ -1751,6 +1751,16 @@
         }
       }
     },
+    "Opens the project": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre o projeto"
+          }
+        }
+      }
+    },
     "Opens this version": {
       "localizations": {
         "pt-BR": {
