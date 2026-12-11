@@ -136,7 +136,7 @@ export const KEYS = [
   { id: 'addressed-archive', scope: 'bar', keys: ['Mod+Shift+W'], label: 'Archive the addressed mate, with the keyboard on the confirmation in its box' },
   { id: 'addressed-sessions', scope: 'bar', keys: ['Mod+Shift+S'], label: 'The addressed mate’s session switcher, in its box: `Mod+1` then `Mod+Shift+S` switches the lead’s session' },
   { id: 'ask-option', scope: 'ask', keys: digits('Alt+'), label: 'Answer the addressed mate’s question with that option' },
-  { id: 'ask-yes', scope: 'ask', keys: ['Mod+Enter'], shadows: 'background', label: 'On an empty field: allow the approval or merge' },
+  { id: 'ask-yes', scope: 'ask', keys: ['Mod+Enter'], shadows: 'background', label: 'On an empty field: open the approval’s card to allow it, or merge' },
   { id: 'ask-no', scope: 'ask', keys: ['Mod+Backspace'], label: 'On an empty field: deny the approval, or send the merge back' },
   { id: 'proposal-accept', scope: 'proposal', keys: ['Enter'], shadows: 'send', label: 'On an empty field: start the proposed mate' },
   { id: 'proposal-give', scope: 'proposal', keys: DIGITS, label: 'On an empty field: give the message to mate 1 to 9 instead' },
