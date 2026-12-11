@@ -197,20 +197,23 @@ run('ttyld + ttyl-channel', () => {
   })
 
   test('an approval answered in the app unblocks the session', async () => {
+    // ttyld keeps and serves the whole command the card shows.
+    const command = `${'git status; '.repeat(1_600)}git push origin main`
     await client.notification({
       method: 'notifications/claude/channel/permission_request',
       params: {
         request_id: 'kqzmx',
         tool_name: 'Bash',
         description: 'Run a command',
-        input_preview: 'git push origin main',
+        input_preview: command,
       },
     })
     const pending = await until(async () => {
-      const list = await api<{ id: string; tool_name: string }[]>('GET', '/v1/approvals')
+      const list = await api<{ id: string; tool_name: string; input_preview: string }[]>('GET', '/v1/approvals')
       return list.length ? list : undefined
     })
     expect(pending[0]!.tool_name).toBe('Bash')
+    expect(pending[0]!.input_preview).toBe(command)
     expect((await api<MateView>('GET', `/v1/mates/${mateId}`)).status).toBe('ask')
 
     await api('POST', `/v1/approvals/${pending[0]!.id}`, { behavior: 'allow' })
