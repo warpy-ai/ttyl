@@ -4,6 +4,7 @@
 // Auto-started on demand by `pooledTransport` and exits automatically once all
 // pooled servers have been idle.
 
+import { dirname } from 'node:path'
 import { DEFAULT_POOL_IDLE_MS, PoolAlreadyRunning, servePool } from './pool.ts'
 
 const socketPath = process.argv[2]
@@ -18,6 +19,8 @@ const log = (msg: string) => console.error(`ttyl-pool: ${msg}`)
 
 const broker = await servePool(socketPath, {
   idleMs,
+  // Shared agents run in the data folder: each session names its own.
+  cwd: dirname(socketPath),
   onEmpty: () => {
     log('all warm servers idle; exiting')
     broker.close()

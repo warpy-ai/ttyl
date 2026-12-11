@@ -102,22 +102,25 @@ export function languageRule(locale?: string): string {
  * the person in the profile, the project and its own role in the folders
  * ttyld passes, and to recall what mates know before asking the person. A
  * helper gets only the project's folder. Codex gets these as instructions
- * within 3.0's 8 KB budget, so every word here costs.
+ * within 3.0's 8 KB budget, so every word here costs. `named` says the
+ * agent's shell has the folders' variables; without them, only the paths.
  */
-export function memoryRules(env: Record<string, string | undefined>, profileDir?: string): string[] {
+export function memoryRules(env: Record<string, string | undefined>, profileDir?: string, named = true): string[] {
   const project = env.TTYL_PROJECT_MEMORY
   if (!project) return []
   const mate = env.TTYL_MATE_MEMORY
+  const folder = (v: string, dir: string) => (named ? `$${v}/memory/ (${dir}/memory/)` : `${dir}/memory/`)
+  const saving = named ? (mate ? '$TTYL_PROJECT_MEMORY or $TTYL_MATE_MEMORY' : '$TTYL_PROJECT_MEMORY') : mate ? 'those memory folders' : 'that memory folder'
   return [
     [
       'Save each lasting fact in the memory layer it belongs to.',
       `About the person: your profile's memory/${profileDir ? ` (${profileDir}/memory/)` : ''}.`,
-      `About this project, for every mate on it: $TTYL_PROJECT_MEMORY/memory/ (${project}/memory/).`,
-      ...(mate ? [`About your own role, for you alone: $TTYL_MATE_MEMORY/memory/ (${mate}/memory/).`] : []),
+      `About this project, for every mate on it: ${folder('TTYL_PROJECT_MEMORY', project)}.`,
+      ...(mate ? [`About your own role, for you alone: ${folder('TTYL_MATE_MEMORY', mate)}.`] : []),
       'One file per subject, its first line a summary; update a file before adding another.',
       'ttyl writes the CLAUDE.md and JOURNAL.md in those folders: never edit them.',
       // Plan mode tells Claude never to edit; these folders aren't the project.
-      `Saving to ${mate ? '$TTYL_PROJECT_MEMORY or $TTYL_MATE_MEMORY' : '$TTYL_PROJECT_MEMORY'} needs no approval in any mode, plan mode too.`,
+      `Saving to ${saving} needs no approval in any mode, plan mode too.`,
       'Before asking the person something a mate may know, call recall.',
     ].join(' '),
   ]

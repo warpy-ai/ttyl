@@ -62,6 +62,8 @@ export interface TurnWorkerOptions {
    * (src/relay.ts), and the workspace their paths are in.
    */
   tools?: { socket: string; workspace: string }
+  /** The tools socket the agent's shell commands name, when its shell doesn't have it (agentInstructions). */
+  shellSocket?: string
   log?(msg: string): void
   /** How often the draft may go out; for tests. */
   throttleMs?: number
@@ -183,7 +185,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
   const ask = (a: Ask): Promise<Behavior> => {
     if (closed || current?.stopped) return Promise.resolve('deny')
     // ttyl's own tools need no card, as they don't for a Claude mate.
-    if (a.tool === 'Bash' && isShellToolCommand(a.input.command)) return Promise.resolve('allow')
+    if (a.tool === 'Bash' && isShellToolCommand(a.input.command, o.shellSocket)) return Promise.resolve('allow')
     const id = requestId()
     const answer = new Promise<Behavior>((resolve) => approvals.set(id, resolve))
     if (approvals.size === 1) gate = new Promise((r) => (openGate = r))

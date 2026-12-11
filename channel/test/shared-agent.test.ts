@@ -7,6 +7,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createAcp } from '../src/acp.ts'
+import { agentEnv } from '../src/agent-env.ts'
 import { AGENTS } from '../src/agents.ts'
 import { createCodex } from '../src/codex.ts'
 import { AgentPool, type PoolOpenRequest } from '../src/pool.ts'
@@ -60,7 +61,7 @@ function fakeAgent(jsonrpc: boolean, answer: (m: any, send: (o: object) => void)
     onClose: (cb) => (close = cb),
     close: () => {},
   }
-  return { transport, seen, crash: (why = 'the agent crashed') => close(why), of: (method: string) => seen.filter((m) => m.method === method) }
+  return { transport, seen, send, crash: (why = 'the agent crashed') => close(why), of: (method: string) => seen.filter((m) => m.method === method) }
 }
 
 /** A worker's transport: a lease on the pool, as connectPool gives over the socket. */
@@ -270,6 +271,106 @@ describe('a crashed shared agent', () => {
     expect(started).toHaveLength(3)
     expect(a.hub.replies()).toEqual(['hi from thr_1'])
     a.worker.close()
+    pool.closeAll()
+  })
+})
+
+/** The env mate `n`'s worker gives its agent, from the one ttyld gives the worker (sdk-main). */
+const workerEnv = (n: string) =>
+  agentEnv({
+    PATH: '/usr/bin',
+    HOME: '/h',
+    TTYL_ENV_FILE: `/data/mates/${n}/env`,
+    TTYL_TOOLS_SOCKET: `/data/mates/${n}/tools-1.sock`,
+    TTYL_ARTIFACTS: `/data/mates/${n}/artifacts`,
+    TTYL_PROJECT_MEMORY: '/data/projects/p_1/memory',
+    TTYL_MATE_MEMORY: `/data/memory/mates/${n}`,
+  })
+
+/** Antigravity mate `n` as sdk-main starts it: its folder, env, ttyl MCP server and tools socket. */
+function antigravityMate(pool: AgentPool, n: string, mode: PermissionMode) {
+  const hub = new FakeHub()
+  const home = mkdtempSync(join(tmpdir(), 'ttyl-shared-'))
+  const cwd = `/work/${n}`
+  const worker = createTurnWorker({
+    hub,
+    shellSocket: `/data/mates/${n}/tools.sock`,
+    backend: (ask, live, _background, gone) =>
+      createAcp({
+        rpc: new Rpc(lease(pool, { ...AGY, cwd, env: workerEnv(n) }), { jsonrpc: true }),
+        agent: antigravity,
+        ask,
+        live,
+        cwd,
+        instructions: '',
+        home,
+        version: '0',
+        gone,
+        mcpServers: { ttyl: { type: 'stdio', command: 'ttyl-channel', args: [], env: { TTYL_TOOLS: `/data/mates/${n}/mcp.sock` } } },
+      }),
+  })
+  worker.control({ type: 'settings', permission_mode: mode })
+  return { hub, worker, cwd }
+}
+
+describe('mates on one shared agent', () => {
+  test('five Antigravity mates run on one agy, each session in its own folder with its own tools and mode', async () => {
+    const { pool, started } = poolOf(() => fakeAcp())
+    const names = ['a', 'b', 'c', 'd', 'e']
+    const mates = names.map((n, i) => antigravityMate(pool, n, i % 2 ? 'plan' : 'auto'))
+    for (const m of mates) m.worker.deliver('hello', owner('m1'))
+    for (const m of mates) await m.worker.idle()
+    expect(started).toHaveLength(1)
+
+    const agy = started[0]!
+    // The fake numbers sessions in the order it opens them.
+    const sessions = new Map(agy.of('session/new').map((m, i) => [m.params.cwd, { id: `ses_${i + 1}`, mcp: m.params.mcpServers }]))
+    const modes = new Map(agy.of('session/set_mode').map((m) => [m.params.sessionId, m.params.modeId]))
+    names.forEach((n, i) => {
+      const s = sessions.get(`/work/${n}`)!
+      expect(s.mcp).toEqual([{ name: 'ttyl', command: 'ttyl-channel', args: [], env: [{ name: 'TTYL_TOOLS', value: `/data/mates/${n}/mcp.sock` }] }])
+      expect(modes.get(s.id)).toBe(i % 2 ? 'plan' : 'autoEdit')
+      expect(mates[i]!.hub.replies()).toEqual([`hi from ${s.id}`])
+    })
+    for (const m of mates) m.worker.close()
+    pool.closeAll()
+  })
+
+  test('a permission request reaches only the mate whose session asked; its own ttyl command needs no card', async () => {
+    const { pool, started } = poolOf(() => fakeAcp({ hold: true }))
+    const a = antigravityMate(pool, 'a', 'ask')
+    const b = antigravityMate(pool, 'b', 'ask')
+    a.worker.deliver('clean up', owner('m1'))
+    b.worker.deliver('look around', owner('m2'))
+    await tick()
+    expect(started).toHaveLength(1)
+    const agy = started[0]!
+    const aSession = `ses_${agy.of('session/new').findIndex((m) => m.params.cwd === '/work/a') + 1}`
+    const options = [
+      { optionId: 'yes', kind: 'allow_once' },
+      { optionId: 'no', kind: 'reject_once' },
+    ]
+    const shell = (id: string, command: string) =>
+      agy.send({ id, method: 'session/request_permission', params: { sessionId: aSession, toolCall: { kind: 'execute', title: command, rawInput: { command } }, options } })
+    const answer = (id: string) => agy.seen.find((m) => m.id === id && !m.method)?.result?.outcome
+    const cards = (h: FakeHub) => h.sent.filter((f) => f.type === 'permission_request') as { request_id: string }[]
+
+    shell('p1', `TTYL_TOOLS_SOCKET='/data/mates/a/tools.sock' ttyl handoff eng "fix the login"`)
+    await tick()
+    expect(answer('p1')).toEqual({ outcome: 'selected', optionId: 'yes' })
+    expect(cards(a.hub)).toEqual([])
+
+    // Another mate's socket is a card like any other command, on a's box alone.
+    shell('p2', `TTYL_TOOLS_SOCKET='/data/mates/b/tools.sock' ttyl handoff eng "fix the login"`)
+    await tick()
+    expect(cards(a.hub)).toHaveLength(1)
+    expect(cards(b.hub)).toEqual([])
+    expect(answer('p2')).toBeUndefined()
+    a.worker.verdict(cards(a.hub)[0]!.request_id, 'deny')
+    await tick()
+    expect(answer('p2')).toEqual({ outcome: 'selected', optionId: 'no' })
+    a.worker.close()
+    b.worker.close()
     pool.closeAll()
   })
 })

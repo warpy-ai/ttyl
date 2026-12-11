@@ -20,11 +20,17 @@ import { processTransport, type Transport } from './rpc.ts'
 
 export type PoolProtocol = 'codex' | 'acp'
 
+/**
+ * A mate asking for its agent. Mates whose protocol, command, args and env
+ * match share one process, so the env holds nothing of one mate's
+ * (agentEnv): each thread or session carries the mate's folder and settings.
+ */
 export interface PoolOpenRequest {
   type: 'open'
   protocol: PoolProtocol
   command: string
   args: string[]
+  /** The mate's folder, for a process of its own when there is no pool; a shared one runs in the pool's. */
   cwd: string
   env: Record<string, string>
 }
@@ -38,6 +44,8 @@ export interface PoolOptions {
   spawnTransport?: (command: string, args: string[], opts: { cwd: string; env: Record<string, string>; log?: (m: string) => void }) => Transport
   /** Called when the broker has no servers left and its idle timer fires. */
   onEmpty?: () => void
+  /** Where shared processes run: no one mate's folder. Defaults to the broker's own. */
+  cwd?: string
   log?: (msg: string) => void
 }
 
@@ -45,29 +53,9 @@ export interface PoolOptions {
 export const DEFAULT_POOL_IDLE_MS = 60_000
 const DEFAULT_BROKER_IDLE_MS = 60_000
 
-/** Variables that differ per mate: its tool socket and the folders ttyld gave it. */
-const PER_MATE_VARS = new Set(['TTYL_TOOLS_SOCKET', 'TTYL_ARTIFACTS', 'TTYL_PROJECT_MEMORY', 'TTYL_MATE_MEMORY'])
-
-/**
- * The environment one shared child runs with. Codex gets each mate's own
- * variables per thread (`shell_environment_policy.set`, see sdk-main), so its
- * child carries none of them and every mate can share it. An ACP agent only
- * has its process environment, so its child keeps them all: it is shared by
- * the same mate across hibernate/wake, never between mates.
- */
-export function sharedEnv(env: Record<string, string>, protocol: PoolProtocol): Record<string, string> {
-  if (protocol === 'acp') return { ...env }
-  const out: Record<string, string> = {}
-  for (const [k, v] of Object.entries(env)) {
-    if (!PER_MATE_VARS.has(k)) out[k] = v
-  }
-  return out
-}
-
 /** Computes a deterministic key for sharing one warm child process. */
 export function poolKey(req: Pick<PoolOpenRequest, 'protocol' | 'command' | 'args' | 'env'>): string {
-  const entries = Object.entries(sharedEnv(req.env, req.protocol))
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  const entries = Object.entries(req.env).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
   const h = createHash('sha256')
   h.update(JSON.stringify([req.protocol, req.command, req.args, entries]))
   return h.digest('hex').slice(0, 24)
@@ -413,8 +401,8 @@ export class AgentPool {
     if (!server || server.closed) {
       this.log(`pool: starting warm ${req.protocol} server (${req.command}) [${key}]`)
       const t = this.spawnTransport(req.command, req.args, {
-        cwd: req.cwd,
-        env: sharedEnv(req.env, req.protocol),
+        cwd: this.opts.cwd ?? process.cwd(),
+        env: req.env,
         log: (m) => this.log(`[${req.command}] ${m}`),
       })
       server = new SharedServer(
@@ -795,7 +783,9 @@ export function spawnPoolBroker(socketPath: string): void {
   const isSource = !!mainEntry && /\.(ts|js|mjs)$/.test(mainEntry)
   const poolEntry = isSource ? join(dirname(mainEntry), 'pool-main.ts') : ''
   const args = isSource && existsSync(poolEntry) ? [poolEntry, socketPath] : isSource ? [mainEntry, 'pool', socketPath] : ['pool', socketPath]
+  // It runs in the data folder, which outlives any mate's worktree.
   const child = spawn(execPath, args, {
+    cwd: dirname(socketPath),
     detached: true,
     stdio: 'ignore',
     env: process.env,

@@ -36,7 +36,7 @@ import { Rpc } from './rpc.ts'
 import { createWorker, readPlugins, type Worker } from './sdk.ts'
 import { createTurnWorker } from './turns.ts'
 import { memoryRoots } from './memory-access.ts'
-import { removeStaleSockets, serveShellTools } from './shell-tools.ts'
+import { nameSocket, removeStaleSockets, serveShellTools } from './shell-tools.ts'
 import { runAsk } from './ask.ts'
 import { runSessions } from './sessions.ts'
 import { claimSpare } from './spare.ts'
@@ -127,14 +127,22 @@ hub.start()
 /** A mate on Codex or an Agent Client Protocol agent, signed in with its own login. */
 function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
   const cwd = process.cwd()
-  const instructions = agentInstructions(profileDir, locale, process.env)
   // `ttyl handoff` and friends from the agent's shell (docs/MATE-CLI.md).
   // One socket per worker: during a restart two workers for one mate can
   // overlap, and closing a server deletes its socket file.
   const shellSocket = join(dirname(envFile), `tools-${process.pid}.sock`)
+  // Codex sets each thread's shell variables. An ACP agent's one shell
+  // serves every mate on it, so its commands name the mate's socket, by a
+  // name that each worker points at its own, since a session's
+  // instructions outlive the worker that wrote them.
+  const namedSocket = agent.protocol === 'codex' ? undefined : join(dirname(envFile), 'tools.sock')
+  const instructions = agentInstructions(profileDir, locale, process.env, namedSocket)
   removeStaleSockets(dirname(envFile))
   serveShellTools(shellSocket, hub, cwd, log)
-    .then((s) => (shellTools = s))
+    .then((s) => {
+      shellTools = s
+      if (s && namedSocket) nameSocket(namedSocket, shellSocket, log)
+    })
     .catch((e) => log(`shell tools off: ${e}`))
   // The agent starts ttyl's stdio server, which reaches the mate tools
   // this worker serves (src/relay.ts).
@@ -161,10 +169,12 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
     hub,
     log,
     tools: { socket, workspace: cwd },
+    ...(namedSocket ? { shellSocket: namedSocket } : {}),
     backend(ask, live, background, gone) {
       const command = findCommand(agent.command, process.env)
       if (!command) throw new Error(`${agent.label} isn't installed: ttyl couldn't find \`${agent.command}\`.`)
-      const env: Record<string, string> = { ...agentEnv(process.env), TTYL_TOOLS_SOCKET: shellSocket }
+      // Nothing of this mate's: other mates on the agent share its process (src/pool.ts).
+      const env = agentEnv(process.env)
       // The `ttyl` beside ttyld comes first, so `ttyl handoff` works without the CLI installed.
       if (process.env.TTYL_CLI_DIR) env.PATH = [process.env.TTYL_CLI_DIR, env.PATH].join(delimiter)
       // Retries and quota errors go to the box too, so a long wait isn't silent.
@@ -172,7 +182,8 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
         log(text)
         for (const notice of agentNotices(agent, text)) live.step({ kind: 'error', text: notice })
       }
-      // Share one warm codex app-server / ACP server across mates in this data dir.
+      // One warm Codex app-server or ACP agent for the mates in this data dir
+      // with the same agent and env, each on its own thread or session.
       // Falls back transparently to a direct process if the pool is unavailable.
       const poolSocket = join(dirname(dirname(dirname(envFile))), 'agent-pool.sock')
       const transport = pooledTransport(
