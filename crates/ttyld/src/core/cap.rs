@@ -1,17 +1,20 @@
 //! How many mates' sessions run at once (issue #489): as many as the
 //! memory the machine can still hand out holds, between a floor and a
-//! ceiling, the same for Claude, Codex and ACP mates. A start past it
-//! settles the idle mate quiet longest (`room`, core/attention.rs); with
-//! every running mate busy, a sleeping mate's message waits until one
-//! finishes (`wake_due`, core/sleep.rs).
+//! ceiling, the same for Claude, Codex and ACP mates. Under memory
+//! pressure it stops growing, and at critical pressure nothing starts past
+//! what runs (`react`, host.rs). A start past it settles the idle mate
+//! quiet longest (`room`, core/attention.rs); with every running mate busy,
+//! a sleeping mate's message waits until one finishes (`wake_due`,
+//! core/sleep.rs).
 
-use crate::host::{Memory, Pressure};
+use crate::host::{react, Memory, Room};
 
 /// What one more running session is taken to cost, whatever its agent: a
 /// loaded Claude mate measured 263–296 MB, and a Codex or ACP agent grows
 /// the shared pool by about 300 MB after its first turn (#485).
 pub const MATE_BYTES: u64 = 300 << 20;
-/// Sessions that may run however tight memory is.
+/// Sessions that may run however little memory is free, until the OS calls
+/// its pressure critical.
 pub const FLOOR: u32 = 3;
 /// Sessions that never run at once however much is free: a guard against
 /// a wrong reading, not a memory limit.
@@ -28,7 +31,8 @@ pub const LOADING_MS: i64 = 30_000;
 pub enum Limit {
     /// What's free holds no more.
     Memory,
-    /// The OS says memory is pressed: no more than run now.
+    /// The OS says memory is pressed: no more than run now, past the floor
+    /// unless it is critical (host.rs, `react`).
     Pressure,
     Ceiling,
     /// The owner's `TTYL_MAX_RUNNING`.
@@ -71,12 +75,15 @@ pub fn cap(mem: &Memory, running: u32, loading: u32, setting: Option<u32>) -> Ca
             limit: Limit::Blind,
         };
     };
-    let pressed = mem.pressure.is_some_and(|p| p >= Pressure::Warning);
-    let more = if pressed {
-        0
-    } else {
-        let owed = u64::from(loading) * MATE_BYTES;
-        free.saturating_sub(crate::host::reserve(mem.total) + owed) / MATE_BYTES
+    let room = react(mem.pressure).room;
+    let (more, floor) = match room {
+        Room::Free => {
+            let owed = u64::from(loading) * MATE_BYTES;
+            let fit = free.saturating_sub(crate::host::reserve(mem.total) + owed) / MATE_BYTES;
+            (fit, FLOOR)
+        }
+        Room::Floor => (0, FLOOR),
+        Room::Shut => (0, 0),
     };
     if u64::from(running) + more >= u64::from(CEILING) {
         return Cap {
@@ -85,11 +92,10 @@ pub fn cap(mem: &Memory, running: u32, loading: u32, setting: Option<u32>) -> Ca
         };
     }
     Cap {
-        n: (running + more as u32).max(FLOOR),
-        limit: if pressed {
-            Limit::Pressure
-        } else {
-            Limit::Memory
+        n: (running + more as u32).max(floor),
+        limit: match room {
+            Room::Free => Limit::Memory,
+            Room::Floor | Room::Shut => Limit::Pressure,
         },
     }
 }
@@ -143,6 +149,7 @@ pub fn at_start() -> Cap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::Pressure;
 
     const GIB: u64 = 1 << 30;
 
@@ -198,10 +205,14 @@ mod tests {
         let m = mem(6, 16, Pressure::Warning);
         assert_eq!(n(&m, 7, 0), (7, Limit::Pressure));
         assert_eq!(n(&m, 1, 0), (FLOOR, Limit::Pressure));
-        assert_eq!(
-            n(&mem(6, 16, Pressure::Critical), 5, 0),
-            (5, Limit::Pressure)
-        );
+    }
+
+    #[test]
+    fn critical_pressure_starts_none_beyond_those_running() {
+        let m = mem(6, 16, Pressure::Critical);
+        assert_eq!(n(&m, 5, 0), (5, Limit::Pressure));
+        assert_eq!(n(&m, 1, 0), (1, Limit::Pressure));
+        assert_eq!(n(&m, 0, 0), (0, Limit::Pressure));
     }
 
     #[test]

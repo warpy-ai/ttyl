@@ -70,6 +70,7 @@ pub struct Sys {
     pub load_avg: Option<[f64; 3]>,
     pub mem_free: Option<u64>,
     pub mem_total: Option<u64>,
+    pub mem_pressure: Option<Pressure>,
     pub on_battery: Option<bool>,
     pub idle_secs: Option<u64>,
 }
@@ -85,6 +86,7 @@ pub fn sample() -> Sys {
         cpu_cores,
         mem_free: mem.free,
         mem_total: mem.total,
+        mem_pressure: mem.pressure,
         ..Sys::default()
     };
     if cfg!(target_os = "macos") {
@@ -114,10 +116,10 @@ pub fn sample() -> Sys {
 }
 
 /// Whether the machine can spare an idle worker (issue #491): not on
-/// battery, and at least the [`reserve`] left for the kernel to hand out.
-/// What the OS can't say counts as fine.
+/// battery, not under memory pressure, and at least the [`reserve`] left
+/// for the kernel to hand out. What the OS can't say counts as fine.
 pub fn spare_ok(sys: &Sys) -> bool {
-    if sys.on_battery == Some(true) {
+    if sys.on_battery == Some(true) || !react(sys.mem_pressure).warm {
         return false;
     }
     sys.mem_free
@@ -136,6 +138,54 @@ pub enum Pressure {
     Normal,
     Warning,
     Critical,
+}
+
+/// What ttyld does about memory at each level of pressure (issue #493):
+/// one table that the running cap (core/cap.rs), the watchdog's sleep
+/// (core/sleep.rs) and the spare workers' check ([`spare_ok`]) all read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reaction {
+    /// How many sessions may start beyond those running.
+    pub room: Room,
+    /// Under pressure, how many idle mates may be on their way to sleep at
+    /// once, least recently used first, however recently used. `None`
+    /// leaves sleep to the idle timer.
+    pub sleep: Option<usize>,
+    /// Whether workers may start before they're needed: the spare worker,
+    /// the router's warm workers, a mate's session when its box opens.
+    pub warm: bool,
+}
+
+/// How many sessions may start beyond those running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Room {
+    /// As many as fit in free memory, and up to the cap's floor anyway.
+    Free,
+    /// Up to the floor only.
+    Floor,
+    /// None.
+    Shut,
+}
+
+/// The [`Reaction`] to `pressure`. An OS that can't say gets the normal one.
+pub fn react(pressure: Option<Pressure>) -> Reaction {
+    match pressure {
+        None | Some(Pressure::Normal) => Reaction {
+            room: Room::Free,
+            sleep: None,
+            warm: true,
+        },
+        Some(Pressure::Warning) => Reaction {
+            room: Room::Floor,
+            sleep: Some(1),
+            warm: false,
+        },
+        Some(Pressure::Critical) => Reaction {
+            room: Room::Shut,
+            sleep: Some(2),
+            warm: false,
+        },
+    }
 }
 
 /// The machine's memory right now. What the OS can't say is `None`.
