@@ -3,9 +3,10 @@
 //! native notifications.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path,PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH, SystemTime};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use futures_util::StreamExt;
 use tauri::{AppHandle, Emitter, Manager};
@@ -16,6 +17,87 @@ use ttyl_desk::alerts::AlertKind;
 
 use crate::platform::{self, Open};
 use crate::{alerts, speech, windows};
+
+
+static UPLOAD_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn next_upload_id() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let seq = UPLOAD_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("u_{nanos:x}_{seq:x}")
+}
+
+fn copy_attachment_blocking(raw_path: &str) -> Result<String, String> {
+    let src = Path::new(raw_path.trim());
+    if !src.is_absolute() {
+        return Ok(raw_path.to_owned());
+    }
+    
+    let uploads_root = data_dir().join("uploads");
+
+    if src.starts_with(&uploads_root){
+        return Ok(src.display().to_string());
+    }
+
+    let meta = std::fs::metadata(src).map_err(|e| format!("can't read {}: {e}", src.display()))?;
+
+    //Leave folders
+    if meta.is_dir(){
+        return Ok(src.display().to_string());
+    }
+
+    let name = src.file_name()
+        .map(|n| n.to_string_lossy()
+        .into_owned())
+        .filter(|n| !n.is_empty() && n != "." && n !="..")
+        .unwrap_or_else(|| "attachment".to_owned());
+
+    let dir = uploads_root.join(next_upload_id());
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("can't create uploads folder: {e}"))?;
+
+    let dest = dir.join(&name);
+    std::fs::copy(src, &dest)
+        .map_err(|e| format!("can't copy {}: {e}",src.display()))?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600));
+    }
+
+    Ok(dest.display().to_string())
+}
+
+/// Copies an attached file into `<data>/uploads/` so background workers can read it.
+#[tauri::command]
+pub async fn stage_attachment(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || copy_attachment_blocking(&path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+async fn rewrite_attachments(body: &mut Option<serde_json::Value>) -> Result<(), String> {
+    let Some(items) = body
+        .as_mut()
+        .and_then(|v| v.get_mut("attachments"))
+        .and_then(|v| v.as_array_mut())
+    else {
+        return Ok(());
+    };
+
+    for item in items {
+        let Some(raw) = item.get("path").and_then(|p| p.as_str()).map(str::to_owned) else {
+            continue;
+        };
+        let staged = stage_attachment(raw).await?;
+        item["path"] = serde_json::Value::String(staged);
+    }
+    Ok(())
+}
 
 /// The app's own data folder; `TTYL_APP_DATA_DIR` moves it, so a dev copy
 /// (scripts/sandbox-app.sh) leaves the installed app's folder alone.
@@ -138,7 +220,7 @@ pub async fn api(
     daemon: tauri::State<'_, Arc<Daemon>>,
     method: String,
     path: String,
-    body: Option<serde_json::Value>,
+    mut body: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
     if !path.starts_with("/v1/") {
         return Err("only /v1 paths".into());
@@ -149,9 +231,13 @@ pub async fn api(
     if bare.ends_with("/headers") || bare.ends_with("/launch") {
         return Err("not available to the app".into());
     }
+    let http_method = self::method(&method)?;
+    if http_method == Method::POST {
+        rewrite_attachments(&mut body).await?;
+    }
     let bytes = daemon
         .client
-        .raw(self::method(&method)?, &path, body.as_ref())
+        .raw(http_method, &path, body.as_ref())
         .await
         .map_err(|e| e.to_string())?;
     if bytes.is_empty() {

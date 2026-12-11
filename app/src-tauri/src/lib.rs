@@ -83,6 +83,7 @@ pub fn run() {
             daemon::open_file,
             daemon::artifact_bytes,
             daemon::artifact_file,
+            daemon::stage_attachment,
             artifact_scheme::artifact_frame_url,
             daemon::open_terminal,
             daemon::open_mate_folder,
