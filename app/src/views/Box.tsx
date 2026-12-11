@@ -152,7 +152,7 @@ export function ApprovalCard({
     return (
       <div className="card ask-block" role="alertdialog" aria-label={`${name} ${askLine(approval.tool_name)}`}>
         {/* Plain text only: these fields come from the session and are untrusted. */}
-        <span className="ask-cmd mono" title={fullCmd}>{fullCmd}</span>
+        <span className="ask-cmd mono">{fullCmd}</span>
         {more}
         {deny}
         {allow}

@@ -186,6 +186,26 @@ test('one key denies it from the same first view', () =>
     await b.close()
   }))
 
+// Allow answers for the whole command, so the first view shows all of it:
+// a long one wraps and scrolls, never cut short where Allow can't see.
+test('a long command shows in full before one click allows it', async () => {
+  const tail = '; rm -rf ~/x'
+  const command = `git status ${'--porcelain '.repeat(40)}${tail}`
+  const style = document.createElement('style')
+  style.textContent = await Bun.file(new URL('../styles.css', import.meta.url)).text()
+  document.head.append(style)
+  const b = await openBox({ approval: { ...ASK, tool_name: 'Bash', input_preview: command } })
+  const cmd = askIn(b.host).querySelector('.ask-cmd')!
+  expect(cmd.textContent).toBe(`$ ${command}`)
+  const css = getComputedStyle(cmd)
+  expect(css.whiteSpace).toBe('pre-wrap')
+  expect(css.textOverflow).not.toBe('ellipsis')
+  expect(css.overflowY).toBe('auto')
+  expect(css.getPropertyValue('-webkit-line-clamp') || 'none').toBe('none')
+  style.remove()
+  await b.close()
+})
+
 test('details opens what the mate says, and the decision stays in reach', () =>
   onMac(async () => {
     const b = await openBox({ approval: ASK })
