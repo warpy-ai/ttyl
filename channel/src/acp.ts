@@ -413,7 +413,15 @@ export function createAcp(o: AcpOptions): Backend {
     return r.sessionId
   }
 
-  async function applyMode(sessionId: string) {
+  // One switch at a time: `currentMode` only moves once the agent answers,
+  // so a quick A then B must wait for A or B would see nothing to change.
+  let modeQueue: Promise<void> = Promise.resolve()
+  function applyMode(sessionId: string) {
+    modeQueue = modeQueue.then(() => switchMode(sessionId))
+    return modeQueue
+  }
+
+  async function switchMode(sessionId: string) {
     const want = pickMode(mode, modes, startedMode)
     if (!want || want === currentMode) return
     try {

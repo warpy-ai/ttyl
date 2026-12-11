@@ -919,6 +919,47 @@ describe('acp', () => {
     expect(a.seen.filter((m) => m.method === 'session/set_mode').length).toBe(1)
   })
 
+  test('antigravity: Auto then Ask picked quickly ends in Ask (#470)', async () => {
+    const hub = new FakeHub()
+    const agy = [{ id: 'default', name: 'Default' }, { id: 'auto', name: 'Auto' }]
+    let prompting = false
+    let release = false
+    const set: string[] = []
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1', modes: { currentModeId: 'default', availableModes: agy } } })
+      if (m.method === 'session/set_mode') {
+        set.push(m.params.modeId)
+        // The first switch is slow to answer.
+        void Bun.sleep(set.length === 1 ? 20 : 0).then(() => out.send({ jsonrpc: '2.0', id: m.id, result: {} }))
+        return
+      }
+      if (m.method === 'session/prompt') {
+        prompting = true
+        void (async () => {
+          for (let i = 0; i < 200 && !release; i++) await Bun.sleep(2)
+          prompting = false
+          out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+        })()
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('antigravity')!, ask, live, cwd: '/w', instructions: '', home: home(), version: '0' }),
+    })
+    w.control({ type: 'settings', permission_mode: 'ask' })
+    w.deliver('look around', meta('1'))
+    while (!prompting) await Bun.sleep(1)
+    w.control({ type: 'settings', permission_mode: 'auto' })
+    // Auto is still being switched when Ask is picked.
+    while (!set.length) await Bun.sleep(1)
+    w.control({ type: 'settings', permission_mode: 'ask' })
+    await Bun.sleep(80)
+    release = true
+    await w.idle()
+    expect(set).toEqual(['auto', 'default'])
+  })
+
   test('an agent that is not signed in says how to sign in', async () => {
     const hub = new FakeHub()
     const a = fakeAgent((m, out) => {
