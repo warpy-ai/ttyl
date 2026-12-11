@@ -38,7 +38,7 @@ import type { Attention, ArchivedMate, MateView, QueuedMessage, RouteView, SendR
 import { statusLabel } from '../lib/status.ts'
 import { meterOf, resetLabel, windowLabel } from '../lib/usage.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
-import { addAll, fromPath, isLongPaste, pasteFile, quoteBlock, sizeLabel, upload, type Pending } from '../lib/attach.ts'
+import { addAll, fromPath, fromPaths, isLongPaste, pasteFile, quoteBlock, sizeLabel, upload, type Pending } from '../lib/attach.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
 import { runningOf } from '../lib/commands-builtin.ts'
 import { agentView, loadAgents, say, useAgents } from '../lib/agents.ts'
@@ -187,7 +187,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         if (ev.kind === 'over') return setDropOver(true)
         setDropOver(false)
         if (ev.kind === 'drop' && ev.paths.length) {
-          setAttached((a) => addAll(a, ev.paths.map(fromPath)))
+          attachPaths(ev.paths)
           input.current?.focus()
         }
       }),
@@ -229,8 +229,18 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   )
 
   function attachFiles(files: File[]) {
-    for (const file of files) {
-      const p = upload(bridge, file)
+    track(files.map((file) => upload(bridge, file)))
+  }
+
+  function attachPaths(paths: string[]) {
+    const { ready, copying } = fromPaths(bridge, paths)
+    setAttached((a) => addAll(a, ready))
+    track(copying)
+  }
+
+  function track(saves: Promise<Pending>[]) {
+    for (const save of saves) {
+      const p = save
         .then((a) => setAttached((list) => addAll(list, [a])))
         .catch((e) => setError(String((e as Error).message ?? e)))
         .finally(() => {
@@ -266,7 +276,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     if (!folders && bridge.demo) return fileInput.current?.click()
     try {
       const paths = await bridge.pickFiles(folders)
-      if (paths?.length) setAttached((a) => addAll(a, paths.map((p) => (folders ? { ...fromPath(p), kind: 'folder' } : fromPath(p)))))
+      if (paths?.length && folders) setAttached((a) => addAll(a, paths.map((p) => ({ ...fromPath(p), kind: 'folder' as const }))))
+      else if (paths?.length) attachPaths(paths)
     } catch (e) {
       setError(String((e as Error).message ?? e))
     }
