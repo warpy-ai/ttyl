@@ -1058,7 +1058,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         : undefined
   // Answering is the approval card when there is one, else a reply from the bar.
   const answer = () => {
-    const card = list.current?.parentElement?.querySelector<HTMLElement>('.card[role=alertdialog]')
+    const card = list.current?.closest('.box-stream')?.querySelector<HTMLElement>('.card[role=alertdialog]')
     if (card) {
       card.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
       card.querySelector<HTMLButtonElement>('.btn.primary')?.focus()

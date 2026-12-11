@@ -4,7 +4,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
 import type { DaemonState } from '../lib/store.ts'
-import type { ApprovalView, MateView, MessageView, StreamEvent, TurnDraft } from '../lib/types.ts'
+import type { ApprovalView, MateView, MessageView, PlanItem, StreamEvent, TurnDraft } from '../lib/types.ts'
 import { platform, setPlatformForTests } from '../lib/keys.ts'
 
 // A reply whose words streamed in the box as its turn's draft lands settled
@@ -78,6 +78,8 @@ async function openBox({ approval, focused = false }: { approval?: ApprovalView;
     draft: (turn: string, started_at: number, text: string | null) =>
       emit({ type: 'turn', mate_id: 'c1', turn, started_at, draft: text === null ? null : ({ kind: 'text', text } as TurnDraft) } as StreamEvent),
     end: (turn: string, started_at: number, ended_at: number) => emit({ type: 'turn', mate_id: 'c1', turn, started_at, draft: null, ended_at } as StreamEvent),
+    /** The live turn `turn`'s plan, as ttyld sends it. */
+    plan: (turn: string, started_at: number, plan: PlanItem[]) => emit({ type: 'turn', mate_id: 'c1', turn, started_at, plan } as StreamEvent),
     message: (m: MessageView) => emit({ type: 'message', message: m } as StreamEvent),
     /** The draft row at the box's foot. */
     writing: () => host.querySelector('.msg.mate.writing')?.textContent ?? null,
@@ -185,6 +187,17 @@ test('one key denies it from the same first view', () =>
     expect(b.calls).toEqual(['POST /v1/approvals/a1 {"behavior":"deny"}'])
     await b.close()
   }))
+
+// The step waiting on you says Answer: it takes you to the card's Allow, not the input bar.
+test("the plan's Answer focuses the card's Allow", async () => {
+  const b = await openBox({ approval: ASK })
+  await b.message(msg('u1', 'user', 'tidy the hosts file', b.at))
+  await b.plan('u1', b.at + 10, [{ text: 'Read the hosts file', state: 'running' }])
+  const answer = [...b.host.querySelectorAll('.task-act')].find((x) => x.textContent === 'Answer') as HTMLButtonElement
+  await act(async () => answer.click())
+  expect(document.activeElement?.textContent).toStartWith('Allow')
+  await b.close()
+})
 
 // The bar's Mod+Enter opens this card: held down, it must not allow here unseen.
 test('a held key never allows', () =>
