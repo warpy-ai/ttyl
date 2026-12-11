@@ -86,8 +86,9 @@ async fn pressure_sleeps_the_least_recently_used_mate_first_one_at_a_time() {
         f.core.tick();
         assert_eq!(states(&f, &ids), "....", "{model}");
 
-        // Neither protects them under pressure. The least recently used
-        // wraps up its session; the next waits until it is asleep.
+        // Under warning the timer no longer protects them, but the three
+        // most recently used stay loaded. The least recently used wraps up
+        // its session; nothing else goes while it does.
         f.core.simulate_memory(at(Pressure::Warning));
         f.core.tick();
         assert_eq!(states(&f, &ids), "w...", "{model}");
@@ -97,7 +98,12 @@ async fn pressure_sleeps_the_least_recently_used_mate_first_one_at_a_time() {
         answer_wrap_up(&f.core, id, *conn, rx, "Said hi.");
         assert_eq!(states(&f, &ids), "z...", "{model}");
         f.core.tick();
-        assert_eq!(states(&f, &ids), "zw..", "{model}");
+        assert_eq!(states(&f, &ids), "z...", "{model}");
+
+        // Under critical the recent ones go too, least recently used first.
+        f.core.simulate_memory(at(Pressure::Critical));
+        f.core.tick();
+        assert_eq!(states(&f, &ids), "zww.", "{model}");
         let (id, conn, rx) = &mut mates[1];
         answer_wrap_up(&f.core, id, *conn, rx, "Said hi.");
 
@@ -105,7 +111,7 @@ async fn pressure_sleeps_the_least_recently_used_mate_first_one_at_a_time() {
         f.core.simulate_memory(at(Pressure::Normal));
         f.core.tick();
         f.core.tick();
-        assert_eq!(states(&f, &ids), "zz..", "{model}");
+        assert_eq!(states(&f, &ids), "zzw.", "{model}");
     }
 }
 
@@ -177,12 +183,13 @@ async fn pressure_never_sleeps_a_mate_something_waits_on() {
 async fn the_sleeping_stops_where_the_pressure_eases() {
     let f = fixture();
     f.core.simulate_memory(at(Pressure::Normal));
-    let mut mates: Vec<_> = (0..5).map(|_| idle_mate(&f, "opus")).collect();
+    let mut mates: Vec<_> = (0..6).map(|_| idle_mate(&f, "opus")).collect();
     let ids: Vec<String> = mates.iter().map(|(id, _, _)| id.clone()).collect();
     for (i, id) in ids.iter().enumerate() {
-        f.core.age(id, 10_000 * (5 - i as i64));
+        f.core.age(id, 10_000 * (6 - i as i64));
     }
-    // The machine: pressed while more than two mates are loaded. A mate
+    // The machine: pressed while more than four mates are loaded, one
+    // more than the three kept loaded. A mate
     // takes two ticks to answer its wrap-up, so memory comes back late:
     // sleeping the next one before it does would overshoot.
     let mut asked: HashMap<String, usize> = HashMap::new();
@@ -197,7 +204,7 @@ async fn the_sleeping_stops_where_the_pressure_eases() {
             .iter()
             .filter(|id| !f.core.get(id).unwrap().asleep)
             .count();
-        f.core.simulate_memory(at(if loaded > 2 {
+        f.core.simulate_memory(at(if loaded > 4 {
             Pressure::Warning
         } else {
             Pressure::Normal
@@ -211,9 +218,9 @@ async fn the_sleeping_stops_where_the_pressure_eases() {
             }
         }
     }
-    // The three used longest ago sleep, one at a time; the two most
+    // The two used longest ago sleep, one at a time; the four most
     // recently used stay loaded.
-    assert_eq!(states(&f, &ids), "zzz..");
+    assert_eq!(states(&f, &ids), "zz....");
     assert_eq!(most_at_once, 1);
 }
 
@@ -310,10 +317,12 @@ async fn under_warning_pressure_only_a_message_wakes_a_mate_under_the_floor() {
     f.core.simulate_memory(at(Pressure::Normal));
     let (sleeper, conn, mut rx) = idle_mate(&f, "opus");
     let _busy = busy_mate(&f);
-    f.core.simulate_memory(at(Pressure::Warning));
+    // Warning keeps a recent mate loaded; critical puts it to sleep.
+    f.core.simulate_memory(at(Pressure::Critical));
     f.core.tick();
     answer_wrap_up(&f.core, &sleeper, conn, &mut rx, "Said hi.");
     assert!(f.core.get(&sleeper).unwrap().asleep);
+    f.core.simulate_memory(at(Pressure::Warning));
 
     // One runs, under the floor of three. Opening its box doesn't start it
     // ahead of need, as it would with memory to spare; a message does.

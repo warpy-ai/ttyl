@@ -75,7 +75,10 @@ impl Core {
         };
         match crate::host::react(self.memory().pressure).sleep {
             None => self.hibernate_older_than(now, mate_ms, helper_ms, keep_loaded(), usize::MAX),
-            Some(at_once) => self.hibernate_older_than(now, 0, 0, 0, at_once),
+            Some(sweep) => {
+                let keep = if sweep.keep_recent { keep_loaded() } else { 0 };
+                self.hibernate_older_than(now, 0, 0, keep, sweep.at_once)
+            }
         }
     }
 

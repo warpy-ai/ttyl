@@ -147,13 +147,24 @@ pub enum Pressure {
 pub struct Reaction {
     /// How many sessions may start beyond those running.
     pub room: Room,
-    /// Under pressure, how many idle mates may be on their way to sleep at
-    /// once, least recently used first, however recently used. `None`
-    /// leaves sleep to the idle timer.
-    pub sleep: Option<usize>,
+    /// Under pressure, which idle mates sleep however recently used.
+    /// `None` leaves sleep to the idle timer.
+    pub sleep: Option<Sweep>,
     /// Whether workers may start before they're needed: the spare worker,
     /// the router's warm workers, a mate's session when its box opens.
     pub warm: bool,
+}
+
+/// Idle mates put to sleep under pressure, least recently used first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sweep {
+    /// How many may be on their way to sleep at once.
+    pub at_once: usize,
+    /// Whether the most recently used ones the owner keeps loaded
+    /// (`TTYL_KEEP_LOADED`, core/sleep.rs) stay loaded. A Mac can sit at
+    /// warning through a long build; sleeping those would make every
+    /// message a cold wake until it ends.
+    pub keep_recent: bool,
 }
 
 /// How many sessions may start beyond those running.
@@ -177,12 +188,18 @@ pub fn react(pressure: Option<Pressure>) -> Reaction {
         },
         Some(Pressure::Warning) => Reaction {
             room: Room::Floor,
-            sleep: Some(1),
+            sleep: Some(Sweep {
+                at_once: 1,
+                keep_recent: true,
+            }),
             warm: false,
         },
         Some(Pressure::Critical) => Reaction {
             room: Room::Shut,
-            sleep: Some(2),
+            sleep: Some(Sweep {
+                at_once: 2,
+                keep_recent: false,
+            }),
             warm: false,
         },
     }
