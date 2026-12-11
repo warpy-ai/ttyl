@@ -174,6 +174,9 @@ struct Live {
     inbox: attention::Inbox,
     /// Since when its session has been stopped for being idle (core/sleep.rs).
     asleep: Option<i64>,
+    /// Asleep with a message due and no room to wake (core/cap.rs): since
+    /// when, and why.
+    held: Option<(i64, String)>,
     /// Its current session's wrap-up, while it waits for the mate's answer
     /// (core/wrap_up.rs).
     wrap_up: Option<wrap_up::WrapUp>,
@@ -219,6 +222,7 @@ impl Live {
             draft_whole: 0,
             inbox: attention::Inbox::default(),
             asleep: None,
+            held: None,
             wrap_up: None,
             starting: false,
             timing: stats::Timing::default(),
@@ -384,7 +388,7 @@ impl Core {
             }
         }
         roster::load_invites(&db, &mut live)?;
-        sleep_past_nine(&db, &mut live, now)?;
+        sleep_past_cap(&db, &mut live, now, cap::at_start().n)?;
         // A wrap-up doesn't outlive ttyld: one cut short is over.
         db.execute(
             "UPDATE messages SET answered_at = ?1
@@ -832,9 +836,25 @@ impl Core {
                 |r| r.get(0),
             )
             .unwrap_or(0);
+        // Its place among the mates waiting for room, first written to
+        // first.
+        let held = l.held.as_ref().map(|(since, why)| {
+            let k = 1 + inner
+                .live
+                .values()
+                .filter(|o| {
+                    o.held
+                        .as_ref()
+                        .is_some_and(|(s, _)| (*s, o.rec.number) < (*since, l.rec.number))
+                })
+                .count();
+            let mates = if k == 1 { "mate" } else { "mates" };
+            format!("{why}; {k} {mates} finishing first")
+        });
         let facts = Facts {
             now,
             started_at: l.started_at,
+            held,
             session_dead: l.session_dead.clone(),
             ever_connected: l.ever_connected,
             in_terminal: self.engine.attach_command(id).is_some(),
@@ -903,9 +923,6 @@ impl Core {
             == ttyl_api::api::ProfileMode::Codex;
         let (rec, spec, settled) = {
             let mut inner = self.lock();
-            if helper.is_none() {
-                self.room(&inner, None)?;
-            }
             let workspace = match req.workspace {
                 Some(n) => {
                     workspaces::check_n(n)?;
@@ -970,9 +987,14 @@ impl Core {
             if rec.workspace != 1 {
                 workspaces::ensure(&inner.db, rec.workspace)?;
             }
-            let settled = match &helper {
-                Some(_) => None,
-                None => self.make_room(&mut inner, None)?,
+            // With every running mate busy, it starts asleep: open mates
+            // aren't capped, and its first message waits for room.
+            let (settled, asleep) = match &helper {
+                Some(_) => (None, false),
+                None => match self.make_room(&mut inner, None) {
+                    Ok(settled) => (settled, false),
+                    Err(_) => (None, true),
+                },
             };
             let session = sessions::start(
                 &inner.db,
@@ -1005,9 +1027,14 @@ impl Core {
             )?;
             self.publish_session(&inner, &rec.id)?;
             Self::audit(&inner, "mate_start", Some(&rec.id), &rec.profile);
-            let spec = self.prepare_launch(&inner, &rec)?;
             let mut live = Live::new(rec.clone(), now);
-            live.starting = true;
+            let spec = if asleep {
+                live.asleep = Some(now);
+                None
+            } else {
+                live.starting = true;
+                Some(self.prepare_launch(&inner, &rec)?)
+            };
             inner.live.insert(rec.id.clone(), live);
             (rec, spec, settled)
         };
@@ -1015,7 +1042,9 @@ impl Core {
             self.engine.stop(&id);
         }
         // The mate shows and takes messages now; they wait for its channel.
-        self.start_later(spec, "could not start the session");
+        if let Some(spec) = spec {
+            self.start_later(spec, "could not start the session");
+        }
         let mut inner = self.lock();
         self.refresh(&mut inner, &rec.id, true);
         let l = open_live(&inner, &rec.id)?;
@@ -2004,15 +2033,6 @@ impl Core {
         } else {
             None
         };
-        // A sleeping mate wakes for this, so with nine running and none
-        // idle, say so now rather than leave the message waiting.
-        if hold_until.is_none() {
-            for id in &targets {
-                if inner.live.get(id).is_some_and(|l| l.asleep.is_some()) {
-                    self.room(&inner, Some(id))?;
-                }
-            }
-        }
         for id in &targets {
             let msg = self.deliver(
                 &mut inner,
@@ -3920,9 +3940,14 @@ fn open_live<'a>(inner: &'a Inner, id: &str) -> Result<&'a Live> {
 }
 
 /// At startup, mates whose session settled stay asleep, and so does every
-/// mate past the nine whose sessions changed last. Their next message wakes
-/// them.
-fn sleep_past_nine(db: &Connection, live: &mut HashMap<String, Live>, now: i64) -> Result<()> {
+/// mate past the `cap` whose sessions changed last. Their next message
+/// wakes them.
+fn sleep_past_cap(
+    db: &Connection,
+    live: &mut HashMap<String, Live>,
+    now: i64,
+    cap: u32,
+) -> Result<()> {
     let mut stmt = db.prepare(
         "SELECT m.id FROM mates m JOIN sessions s ON s.id = m.session_id
          WHERE m.closed_at IS NULL AND m.parent_id IS NULL AND s.state != ?1
@@ -3930,10 +3955,7 @@ fn sleep_past_nine(db: &Connection, live: &mut HashMap<String, Live>, now: i64) 
          LIMIT ?2",
     )?;
     let awake: HashSet<String> = stmt
-        .query_map(
-            params![SessionState::Done.as_str(), ttyl_api::MAX_RUNNING],
-            |r| r.get(0),
-        )?
+        .query_map(params![SessionState::Done.as_str(), cap], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for l in live.values_mut() {
         if l.rec.parent.is_none() && !awake.contains(&l.rec.id) {
@@ -4771,6 +4793,7 @@ mod background;
 pub mod backlog;
 mod browse;
 mod call;
+mod cap;
 mod cleanup;
 mod consolidate;
 mod consult;

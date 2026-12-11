@@ -173,16 +173,17 @@ impl Core {
 
     /// Starts a sleeping mate's session again, because something is on its
     /// way to it. Its messages wait in the database and go out when its
-    /// channel connects. With nine running and none idle it stays asleep,
-    /// and [`Core::wake_due`] tries again. Safe to call on a mate that is
-    /// awake.
-    pub(super) fn wake(&self, inner: &mut Inner, id: &str) {
+    /// channel connects. With the running cap reached and none idle it
+    /// stays asleep, held with why when a message waits for it, and
+    /// [`Core::wake_due`] tries again. Returns whether it woke. Safe to
+    /// call on a mate that is awake.
+    pub(super) fn wake(&self, inner: &mut Inner, id: &str) -> bool {
         if !inner
             .live
             .get(id)
             .is_some_and(|l| l.asleep.is_some() && !l.closing)
         {
-            return;
+            return false;
         }
         match self.make_room(inner, Some(id)) {
             Ok(Some(settled)) => {
@@ -190,10 +191,19 @@ impl Core {
                 std::thread::spawn(move || engine.stop(&settled));
             }
             Ok(None) => {}
-            Err(_) => return,
+            Err(full) => {
+                let now = now_ms();
+                if pending(inner, id, now) {
+                    let l = inner.live.get_mut(id).unwrap();
+                    let since = l.held.as_ref().map_or(now, |(s, _)| *s);
+                    l.held = Some((since, full.cap.why()));
+                }
+                return false;
+            }
         }
         let l = inner.live.get_mut(id).unwrap();
         l.asleep = None;
+        l.held = None;
         let now = now_ms();
         l.started_at = now;
         l.ever_connected = false;
@@ -208,7 +218,7 @@ impl Core {
                 if let Some(l) = inner.live.get_mut(id) {
                     l.session_dead = Some(format!("could not wake: {e}"));
                 }
-                return;
+                return true;
             }
         };
         // Starting can run git (worktrees), so not under the lock.
@@ -216,6 +226,7 @@ impl Core {
             l.starting = true;
         }
         self.start_later(spec, "could not wake the session");
+        true
     }
 
     /// Wakes a sleeping mate on demand (e.g., when the owner opens or focuses
@@ -233,7 +244,8 @@ impl Core {
     }
 
     /// Wakes sleeping mates that have messages due (a held message whose
-    /// limit reset, a reconnect's resend).
+    /// limit reset, a reconnect's resend, one that waited for room), the
+    /// one written to first first.
     pub(super) fn wake_due(&self) {
         let now = now_ms();
         let mut inner = self.lock();
@@ -243,20 +255,35 @@ impl Core {
             .filter(|l| l.asleep.is_some() && !l.closing)
             .map(|l| l.rec.id.clone())
             .collect();
+        let mut due: Vec<(i64, String)> = Vec::new();
         for id in asleep {
-            let due: i64 = inner
+            let first: Option<i64> = inner
                 .db
                 .query_row(
-                    "SELECT COUNT(*) FROM messages WHERE mate_id = ?1 AND role = 'user'
+                    "SELECT MIN(seq) FROM messages WHERE mate_id = ?1 AND role = 'user'
                        AND delivered_at IS NULL AND (hold_until IS NULL OR hold_until <= ?2)",
                     params![id, now],
                     |r| r.get(0),
                 )
-                .unwrap_or(0);
-            if due > 0 {
-                self.wake(&mut inner, &id);
-                self.refresh(&mut inner, &id, true);
+                .unwrap_or(None);
+            match first {
+                Some(seq) => due.push((seq, id)),
+                // Its message went: it waits for room no more.
+                None => {
+                    if inner
+                        .live
+                        .get_mut(&id)
+                        .is_some_and(|l| l.held.take().is_some())
+                    {
+                        self.refresh(&mut inner, &id, false);
+                    }
+                }
             }
+        }
+        due.sort();
+        for (_, id) in due {
+            let woke = self.wake(&mut inner, &id);
+            self.refresh(&mut inner, &id, woke);
         }
     }
 }

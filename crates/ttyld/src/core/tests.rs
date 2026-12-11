@@ -5222,12 +5222,11 @@ async fn a_tenth_running_session_settles_the_oldest_idle_one() {
         f.core
             .wait_started(&v.id, std::time::Duration::from_secs(10));
     }
-    // All nine are busy: a tenth is refused, and nothing changes.
-    assert!(matches!(
-        f.core.create(CreateMate::default()),
-        Err(CoreError::Conflict(_))
-    ));
-    assert_eq!(f.core.list().len(), 9);
+    // All nine are busy: a tenth opens asleep, and none of them settles.
+    let tenth = new(&f.core);
+    assert_eq!(tenth.number, 10);
+    assert!(tenth.asleep);
+    assert_eq!(running(&f.core, &views), 9);
 
     // Two finish; #1 has been quiet longer.
     for v in &views[..2] {
@@ -5236,8 +5235,9 @@ async fn a_tenth_running_session_settles_the_oldest_idle_one() {
         read(&f.core, &v.id);
     }
     f.core.age(&views[0].id, 60_000);
-    let tenth = f.core.create(CreateMate::default()).unwrap();
-    assert_eq!(tenth.number, 10);
+    let eleventh = new(&f.core);
+    assert_eq!(eleventh.number, 11);
+    assert!(!eleventh.asleep);
 
     // #1 sleeps with its session settled, but stays in the roster with its
     // number. #2 runs on.
@@ -5246,9 +5246,9 @@ async fn a_tenth_running_session_settles_the_oldest_idle_one() {
     assert_eq!(first.number, 1);
     assert_eq!(session_state(&f.core, &views[0].id).1, SessionState::Done);
     assert!(!f.core.get(&views[1].id).unwrap().asleep);
-    assert_eq!(f.core.list().len(), 10);
+    assert_eq!(f.core.list().len(), 11);
     let mut all = views.clone();
-    all.push(tenth);
+    all.extend([tenth, eleventh]);
     assert_eq!(running(&f.core, &all), 9);
 }
 
@@ -5266,18 +5266,60 @@ async fn a_sleeping_mate_waits_for_room_to_wake() {
     f.core.hibernate_older_than(now_ms(), 60_000, 60_000, 0);
     answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Said hi.");
     assert!(f.core.get(&a.id).unwrap().asleep);
+    let b = new(&f.core);
+    {
+        let mut inner = f.core.lock();
+        f.core.fall_asleep(&mut inner, &b.id, now_ms(), "test");
+    }
     // Nine others start and stay busy.
     let busy: Vec<_> = (0..9).map(|_| new(&f.core)).collect();
     for v in &busy {
         f.core.send(to(&[&v.id], "work")).unwrap();
     }
-    // Waking `a` would make ten: the owner hears so, and it sleeps on.
-    assert!(matches!(
-        f.core.send(to(&[&a.id], "one more thing")),
-        Err(CoreError::Conflict(_))
-    ));
-    assert!(f.core.get(&a.id).unwrap().asleep);
+    // Waking `a` or `b` would make ten: their messages wait, in the order
+    // they were written, and say why.
+    f.core.send(to(&[&a.id], "one more thing")).unwrap();
+    f.core.send(to(&[&b.id], "you too")).unwrap();
+    let note = |id: &str| {
+        let v = f.core.get(id).unwrap();
+        assert!(v.asleep);
+        (v.status, v.status_note.unwrap_or_default())
+    };
+    assert_eq!(
+        note(&a.id),
+        (
+            Status::Running,
+            "9 running is the most; 1 mate finishing first".into()
+        )
+    );
+    assert_eq!(
+        note(&b.id).1,
+        "9 running is the most; 2 mates finishing first"
+    );
+    f.core.wake_due();
+    assert_eq!(
+        note(&a.id).1,
+        "9 running is the most; 1 mate finishing first"
+    );
     assert_eq!(running(&f.core, &busy), 9);
+
+    // One busy mate finishes: it makes room for `a`, written to first,
+    // which gets its message. `b` is next in line.
+    f.core
+        .wait_started(&busy[0].id, std::time::Duration::from_secs(10));
+    let (conn, _rx) = connect(&f.core, &busy[0].id);
+    reply(&f.core, &busy[0].id, conn, "Done.");
+    f.core.wake_due();
+    assert!(f.core.get(&busy[0].id).unwrap().asleep);
+    assert!(!f.core.get(&a.id).unwrap().asleep);
+    assert_eq!(
+        note(&b.id).1,
+        "9 running is the most; 1 mate finishing first"
+    );
+    f.core
+        .wait_started(&a.id, std::time::Duration::from_secs(10));
+    let (_conn, mut rx) = connect(&f.core, &a.id);
+    assert_eq!(events(&mut rx).last().unwrap().0, "one more thing");
 }
 
 #[tokio::test]
@@ -5302,7 +5344,7 @@ async fn a_mate_asleep_from_start_is_not_working() {
     // One mate more than may run, none with anything to do.
     {
         let core = open(cfg.clone());
-        for _ in 0..=ttyl_api::MAX_RUNNING {
+        for _ in 0..=super::cap::BLIND {
             let v = new(&core);
             core.wait_started(&v.id, std::time::Duration::from_secs(10));
         }

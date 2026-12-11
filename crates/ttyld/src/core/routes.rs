@@ -682,11 +682,6 @@ impl Core {
             }
             _ => None,
         };
-        // A sleeping mate wakes for it: with nine running and none idle,
-        // say so before anything moves.
-        if target.asleep.is_some() {
-            self.room(&inner, Some(to))?;
-        }
         let kept = self.apply(&mut inner, &r, effect)?;
         let (route, moves) = match passed {
             Some(s) => (self.pass_on(&mut inner, id, &r, &s, to)?, true),
