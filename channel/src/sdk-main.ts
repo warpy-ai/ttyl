@@ -200,12 +200,12 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
             writableRoots: [profileDir, ...addDirs],
             toolsSocket: shellSocket,
             ...(model ? { model } : {}),
-            // Commands it leaves running wake it when they end; ACP agents don't say.
+            // Commands it leaves running wake it when they end.
             background,
             // A Codex config that inherits only core variables would hide these from the shell.
             shellEnv: { TTYL_TOOLS_SOCKET: shellSocket, ...folderEnv(process.env) },
           })
-        : createAcp({ ...common, agent, ...(model ? { model } : {}) })
+        : createAcp({ ...common, env, agent, background, ...(model ? { model } : {}) })
     },
   })
 }
