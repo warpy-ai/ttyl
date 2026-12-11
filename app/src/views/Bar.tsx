@@ -1027,8 +1027,12 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     if (!ask || !askMate) return
     setError(null)
     try {
-      if (ask.kind === 'approval' && typeof how === 'string') {
-        await bridge.api('POST', `/v1/approvals/${ask.approval.id}`, { behavior: how === 'yes' ? 'allow' : 'deny' })
+      // Allow answers for the whole command, and the strip names only the
+      // tool: it opens the mate's box, where the card shows all of it (#472).
+      if (ask.kind === 'approval' && how === 'yes') {
+        await bridge.openBox(askMate.id, { focus: true })
+      } else if (ask.kind === 'approval' && how === 'no') {
+        await bridge.api('POST', `/v1/approvals/${ask.approval.id}`, { behavior: 'deny' })
       } else if (ask.kind === 'merge' && typeof how === 'string') {
         await bridge.api('POST', `/v1/merges/${ask.merge.id}`, how === 'yes' ? { action: 'merge' } : { action: 'decline', note: null })
       } else if (ask.kind === 'memory_pass' && typeof how === 'string') {
@@ -1605,7 +1609,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     }
     if (inbox && inboxKey(e)) return e.preventDefault()
     if (ask) {
-      // ⌥1–9 picks an option; Mod+Enter allows or merges; Mod+Backspace (on an empty field)
+      // ⌥1–9 picks an option; Mod+Enter opens an approval's card or merges; Mod+Backspace (on an empty field)
       // denies or sends a merge back. Plain keys always type.
       if (ask.kind === 'options' && matches(e, 'ask-option')) {
         const i = optionIndex(e.nativeEvent.code, ask.options.length)

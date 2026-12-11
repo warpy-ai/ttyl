@@ -186,6 +186,15 @@ test('one key denies it from the same first view', () =>
     await b.close()
   }))
 
+// The bar's Mod+Enter opens this card: held down, it must not allow here unseen.
+test('a held key never allows', () =>
+  onMac(async () => {
+    const b = await openBox({ approval: ASK, focused: true })
+    await act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, repeat: true, bubbles: true, cancelable: true })))
+    expect(b.calls).toEqual([])
+    await b.close()
+  }))
+
 // Allow answers for the whole command, so the first view shows all of it:
 // a long one wraps and scrolls, never cut short where Allow can't see.
 test('a long command shows in full before one click allows it', async () => {
