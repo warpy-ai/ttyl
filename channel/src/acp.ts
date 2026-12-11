@@ -11,7 +11,7 @@ import type { BackgroundSink } from './background.ts'
 import { chunkedDraft, planItems, type LiveSink, type ToolEnd } from './activity.ts'
 import { acpToolLine, record } from './journal.ts'
 import type { McpServer } from './mcp-config.ts'
-import { memoryAccess, NO_MEMORY, type FileCall, type MemoryRoots } from './memory-access.ts'
+import { memoryAccess, NO_MEMORY, realPath, type FileCall, type MemoryRoots } from './memory-access.ts'
 import type { Behavior, PermissionMode, ToolKind } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
 import { acpSearchTracker } from './search.ts'
@@ -140,6 +140,18 @@ export function acpFileCall(call: any): FileCall | null {
   const raw = call?.rawInput && typeof call.rawInput === 'object' ? call.rawInput : {}
   const named = PATH_FIELDS.flatMap((k) => (typeof raw[k] === 'string' && raw[k] ? [raw[k] as string] : []))
   return { op, paths: [...(locations as string[]), ...named] }
+}
+
+/**
+ * Auto's own policy for an agent that asks anyway: a read or a search that
+ * stays inside the mate's working folder runs without a card. Antigravity's
+ * Auto still asks "#1 wants to use read" for these. Anything outside the
+ * folder, a write, a command or a fetch goes to the owner as before.
+ */
+export function autoAllows(mode: PermissionMode, call: any, cwd: string): boolean {
+  if (mode !== 'auto') return false
+  const root = realPath(cwd)
+  return !!root && memoryAccess({ write: [], read: [root] }, acpFileCall(call), cwd) === 'allow' && acpFileCall(call)?.op === 'read'
 }
 
 /**
@@ -438,7 +450,7 @@ export function createAcp(o: AcpOptions): Backend {
     const input = typeof raw.command !== 'string' && typeof raw.CommandLine === 'string' ? { ...raw, command: raw.CommandLine } : raw
     const tool = call.kind === 'execute' ? 'Bash' : call.kind === 'edit' ? 'Edit' : call.kind === 'fetch' ? 'WebFetch' : (call.kind ?? 'tool')
     // ttyl's own tools and the mate's memory (memory-access.ts) need no card.
-    const free = isTtylTool(call, servers, otherServers) || memoryAccess(o.memory ?? NO_MEMORY, acpFileCall(call), o.cwd) === 'allow'
+    const free = isTtylTool(call, servers, otherServers) || memoryAccess(o.memory ?? NO_MEMORY, acpFileCall(call), o.cwd) === 'allow' || autoAllows(mode, call, o.cwd)
     // What it wrote before asking shows while the question waits.
     chunks.flush()
     const b = turn?.stopped ? 'deny' : free ? 'allow' : await o.ask({ tool, description: call.title ?? '', input })
