@@ -41,7 +41,7 @@ Um anel vazado quer dizer sem progresso faz um tempo. [[⌘.]] para o turno; `tt
 
 ### Não consigo iniciar outro parça {#i-cant-start-another-mate}
 
-As sessões rodam até onde a memória livre do seu Mac comporta, no mínimo três e no máximo 32. O ttyl resolve o parça parado há mais tempo pra abrir espaço; quando todos estão ocupados, a mensagem pra um parça dormindo espera até um terminar, e o status dele avisa. Pra abrir espaço agora, arquive um ([[⌘⇧W]]) ou resolva um na caixa de entrada ([[⌘E]]).
+As sessões rodam até onde a memória livre do seu Mac comporta, no mínimo três e no máximo 32. Com pressão de memória no macOS não começam mais, e com pressão crítica nem as três. O ttyl resolve o parça parado há mais tempo pra abrir espaço; quando todos estão ocupados, a mensagem pra um parça dormindo espera até um terminar, e o status dele avisa. Pra abrir espaço agora, arquive um ([[⌘⇧W]]) ou resolva um na caixa de entrada ([[⌘E]]).
 
 ### A voz não me escuta {#voice-doesnt-hear-me}
 
