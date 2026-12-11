@@ -1,6 +1,7 @@
-// Reads the mate's 0600 env file written by ttyld.
+// Reads the mate's 0600 env file and the folder lists that ttyld passes the worker.
 
 import { readFileSync, statSync } from 'node:fs'
+import { posix, win32 } from 'node:path'
 
 export interface ChannelEnv {
   mateId: string
@@ -22,9 +23,29 @@ export function parseEnv(text: string): Record<string, string> {
   return out
 }
 
-export function readEnvFile(path: string): ChannelEnv {
+/**
+ * Splits a folder list that ttyld joined with `std::env::join_paths`, which
+ * puts `;` between folders on Windows and `:` elsewhere.
+ */
+export function splitPaths(list: string | undefined, platform: NodeJS.Platform = process.platform): string[] {
+  return (list ?? '').split(platform === 'win32' ? win32.delimiter : posix.delimiter).filter(Boolean)
+}
+
+/**
+ * The file's mode when more than its owner may read it, else null. Windows
+ * has no POSIX mode bits: stat reports 0o666 for every file the user can
+ * write. There ttyld's files sit in the user's profile, whose ACL keeps
+ * other users out (`private_file` in crates/ttyld/src/util.rs).
+ */
+export function looseMode(path: string, platform: NodeJS.Platform = process.platform): number | null {
+  if (platform === 'win32') return null
   const mode = statSync(path).mode & 0o777
-  if (mode & 0o077) {
+  return mode & 0o077 ? mode : null
+}
+
+export function readEnvFile(path: string, platform: NodeJS.Platform = process.platform): ChannelEnv {
+  const mode = looseMode(path, platform)
+  if (mode !== null) {
     throw new Error(`${path} must be readable only by its owner (mode ${mode.toString(8)})`)
   }
   const vars = parseEnv(readFileSync(path, 'utf8'))
