@@ -327,3 +327,46 @@ async fn a_compaction_that_never_ends_is_given_up_and_not_tried_again() {
         assert_eq!(said(&f, &a.id), None, "{model}: it lapsed quietly");
     }
 }
+
+#[tokio::test]
+async fn a_compaction_then_a_sleep_and_wake_still_counts_as_the_first_turn_after_it() {
+    for model in ["opus", "codex"] {
+        let f = fixture();
+        let (a, conn, mut rx) = mate(&f, model);
+        used(&f.core, &a.id, conn, 248_000, 250_000, None);
+        f.core.age(&a.id, 10 * MIN);
+        f.core.hibernate_older_than(now_ms(), MIN, MIN, 0);
+        answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Read the repo.");
+        f.core.age(&a.id, 46 * MIN);
+        f.core.compact_due(now_ms());
+        f.core
+            .wait_started(&a.id, std::time::Duration::from_secs(10));
+        let (conn, mut rx) = connect(&f.core, &a.id);
+        f.core.compact_due(now_ms());
+        assert_eq!(asked(&mut rx), 1, "{model}");
+        used(
+            &f.core,
+            &a.id,
+            conn,
+            250_000,
+            12_000,
+            Some(CompactionEnd::Done),
+        );
+        f.core.compact_due(now_ms());
+        assert!(f.core.get(&a.id).unwrap().asleep, "{model}");
+
+        // The owner comes back: the mate wakes and takes a real turn.
+        f.core.send(to(&[&a.id], "and now?")).unwrap();
+        f.core
+            .wait_started(&a.id, std::time::Duration::from_secs(10));
+        let (conn, _rx) = connect(&f.core, &a.id);
+        reply(&f.core, &a.id, conn, "Now this.");
+        used(&f.core, &a.id, conn, 0, 12_600, None);
+        let s = stats_of(&f, &a.id);
+        let after = s.first_turn_after_compaction.unwrap_or_else(|| {
+            panic!("{model}: the wake hid the compaction");
+        });
+        assert_eq!((after.cache_read_tokens, after.fresh_tokens), (0, 1_040));
+        assert_eq!(s.first_turn_after_wake, s.first_turn_after_compaction);
+    }
+}

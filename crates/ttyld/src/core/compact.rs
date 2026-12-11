@@ -196,11 +196,34 @@ pub(super) struct Running {
     pub sent: bool,
 }
 
-/// What the next turn comes after, when its usage is worth keeping.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum After {
-    Wake,
-    Compaction,
+/// What the next turn comes after, when its usage is worth keeping. Both
+/// can hold at once: a mate that compacted, slept and woke again. Each is
+/// kept until a real turn consumes it, so neither can hide the other.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct After {
+    pub wake: bool,
+    pub compaction: bool,
+}
+
+impl After {
+    #[cfg(test)]
+    pub const WAKE: After = After {
+        wake: true,
+        compaction: false,
+    };
+    #[cfg(test)]
+    pub const COMPACTION: After = After {
+        wake: false,
+        compaction: true,
+    };
+
+    fn label(self) -> &'static str {
+        match (self.wake, self.compaction) {
+            (true, true) => "wake and compaction",
+            (true, false) => "wake",
+            _ => "compaction",
+        }
+    }
 }
 
 /// What the first turn after a wake or a compaction read (issue #490).
@@ -245,7 +268,7 @@ pub(super) struct Cache {
     pub clock: Option<Clock>,
     pub running: Option<Running>,
     /// The next turn's usage is the first after this.
-    pub next: Option<After>,
+    pub next: After,
     pub after_wake: Option<FirstTurn>,
     pub after_compaction: Option<FirstTurn>,
     /// Compactions that ended since ttyld started.
@@ -261,7 +284,7 @@ impl Cache {
     /// A session starts: its first turn is the first after a wake. A
     /// different session is a different conversation, with no clock yet.
     pub fn started(&mut self, session: Option<&str>) {
-        self.next = Some(After::Wake);
+        self.next.wake = true;
         if self
             .clock
             .as_ref()
@@ -291,7 +314,7 @@ impl Cache {
         match u.compaction {
             Some(CompactionEnd::Done) => {
                 self.compactions += 1;
-                self.next = Some(After::Compaction);
+                self.next.compaction = true;
                 self.clock = Some(Clock {
                     last_turn_end: now,
                     ttl_ms,
@@ -311,7 +334,8 @@ impl Cache {
                 None
             }
             None => {
-                let first = self.next.take().map(|after| {
+                let after = std::mem::take(&mut self.next);
+                let first = (after != After::default()).then(|| {
                     let t = FirstTurn {
                         cache_read_tokens: u.tokens.cache_read,
                         fresh_tokens: u.tokens.fresh(),
@@ -319,9 +343,11 @@ impl Cache {
                             .as_ref()
                             .map(|c| (now - c.last_turn_end).max(0) as u64),
                     };
-                    match after {
-                        After::Wake => self.after_wake = Some(t),
-                        After::Compaction => self.after_compaction = Some(t),
+                    if after.wake {
+                        self.after_wake = Some(t);
+                    }
+                    if after.compaction {
+                        self.after_compaction = Some(t);
                     }
                     (after, t)
                 });
@@ -500,11 +526,12 @@ impl Core {
         let agent = crate::agents::agent_of(l.rec.model.as_deref()).id;
         let before = l.cache.clock.as_ref().map(|c| c.context);
         if let Some((after, t)) = l.cache.turn_ended(now, agent, session, &u) {
-            let after = match after {
-                After::Wake => "wake",
-                After::Compaction => "compaction",
-            };
-            tracing::info!("mate {} first turn after {after}: {}", l.label(), t.line());
+            tracing::info!(
+                "mate {} first turn after {}: {}",
+                l.label(),
+                after.label(),
+                t.line()
+            );
         }
         let Some(end) = u.compaction else {
             return;
@@ -684,7 +711,7 @@ mod tests {
             fresh_tokens: 1_200,
             since_last_turn_ms: Some(40 * MIN as u64),
         };
-        assert_eq!(first, Some((After::Wake, wake)));
+        assert_eq!(first, Some((After::WAKE, wake)));
         assert_eq!(c.after_wake, Some(wake));
         // Only the first.
         assert_eq!(
@@ -708,7 +735,7 @@ mod tests {
         );
         assert_eq!(
             first.map(|(a, t)| (a, t.fresh_tokens)),
-            Some((After::Compaction, 12_500))
+            Some((After::COMPACTION, 12_500))
         );
         assert!(!c.clock.as_ref().unwrap().compacted);
     }
@@ -742,6 +769,38 @@ mod tests {
         assert!(c.clock.is_some());
         c.started(Some("s2"));
         assert!(c.clock.is_none());
-        assert_eq!(c.next, Some(After::Wake));
+        assert_eq!(c.next, After::WAKE);
+    }
+
+    #[test]
+    fn a_wake_after_a_compaction_keeps_the_compaction() {
+        let mut c = Cache::default();
+        c.turn_ended(
+            0,
+            "claude",
+            Some("s1".into()),
+            &usage(0, 300_000, Some(300_000)),
+        );
+        let mut done = usage(300_000, 0, Some(12_000));
+        done.compaction = Some(CompactionEnd::Done);
+        c.turn_ended(55 * MIN, "claude", Some("s1".into()), &done);
+        // The mate slept and wakes for the owner's message.
+        c.started(Some("s1"));
+        let both = After {
+            wake: true,
+            compaction: true,
+        };
+        assert_eq!(c.next, both);
+        let (after, t) = c
+            .turn_ended(
+                3 * HOUR,
+                "claude",
+                Some("s1".into()),
+                &usage(0, 12_500, Some(13_000)),
+            )
+            .unwrap();
+        assert_eq!(after, both);
+        assert_eq!((c.after_wake, c.after_compaction), (Some(t), Some(t)));
+        assert_eq!(c.next, After::default());
     }
 }
