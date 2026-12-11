@@ -1,4 +1,3 @@
-#!/usr/bin/env bun
 // ttyl-worker pool <socketPath>: long-lived warm process broker for Codex
 // (`codex app-server`) and ACP agents (`agy acp`, `gemini`, `opencode`, etc.).
 // Auto-started on demand by `pooledTransport` and exits automatically once all
