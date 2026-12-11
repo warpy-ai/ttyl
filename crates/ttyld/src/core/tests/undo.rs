@@ -139,6 +139,7 @@ async fn a_reassign_while_the_router_decides_sends_it_now() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn an_undo_before_the_worker_takes_it_removes_it_and_the_session_a_clear_made() {
     let f = routed_fixture();
