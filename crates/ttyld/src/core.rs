@@ -185,6 +185,8 @@ struct Live {
     starting: bool,
     /// How long its last session took to come up (core/stats.rs).
     timing: stats::Timing,
+    /// Its prompt cache's clock and compactions (core/compact.rs).
+    cache: compact::Cache,
 }
 
 impl Live {
@@ -226,6 +228,7 @@ impl Live {
             wrap_up: None,
             starting: false,
             timing: stats::Timing::default(),
+            cache: compact::Cache::default(),
             closing: false,
             notified: Vec::new(),
             sent_context: None,
@@ -1249,8 +1252,15 @@ impl Core {
                 spec.owner_dir.as_deref(),
             );
         }
-        if let Some(l) = self.lock().live.get_mut(&spec.mate_id) {
-            l.timing.begin();
+        {
+            let mut inner = self.lock();
+            let session = wrap_up::current_session(&inner.db, &spec.mate_id)
+                .ok()
+                .flatten();
+            if let Some(l) = inner.live.get_mut(&spec.mate_id) {
+                l.timing.begin();
+                l.cache.started(session.as_deref());
+            }
         }
         let started = self.engine.start(spec);
         let spare = started.is_ok() && self.engine.used_spare(&spec.mate_id);
@@ -2884,6 +2894,7 @@ impl Core {
                     | ChannelFrame::Queue { .. }
                     | ChannelFrame::Commands { .. }
                     | ChannelFrame::RateLimit { .. }
+                    | ChannelFrame::TurnUsage { .. }
                     | ChannelFrame::NativeId { .. }
                     | ChannelFrame::Background { .. }
                     | ChannelFrame::BackgroundDone { .. }
@@ -3007,6 +3018,22 @@ impl Core {
                 }
                 ChannelFrame::NativeId { req, agent, id } => {
                     (req, backlog::note_native_id(&inner.db, &agent, &id))
+                }
+                ChannelFrame::TurnUsage {
+                    req,
+                    tokens,
+                    context,
+                    cache_ttl_ms,
+                    compaction,
+                } => {
+                    let u = compact::Usage {
+                        tokens,
+                        context,
+                        cache_ttl_ms,
+                        compaction,
+                    };
+                    self.on_turn_usage(&mut inner, mate_id, now, u);
+                    (req, Ok(()))
                 }
                 ChannelFrame::Background {
                     req,
@@ -3742,6 +3769,8 @@ impl Core {
         // Before sleeping: a finished helper closes rather than sleeps.
         self.close_finished_helpers(now);
         self.hibernate_idle(now);
+        // After sleeping: a mate it woke for a compaction goes back.
+        self.compact_due(now);
         self.engine.tend_spare(self.spare_wanted());
         self.tend_warm();
         self.settle_long_idle(now);
@@ -3853,6 +3882,9 @@ impl Core {
         }
         if let Some(d) = l.disconnected_since.as_mut() {
             *d -= by_ms;
+        }
+        if let Some(c) = l.cache.clock.as_mut() {
+            c.last_turn_end -= by_ms;
         }
     }
 }
@@ -4812,6 +4844,7 @@ mod browse;
 mod call;
 mod cap;
 mod cleanup;
+mod compact;
 mod consolidate;
 mod consult;
 mod defaults;

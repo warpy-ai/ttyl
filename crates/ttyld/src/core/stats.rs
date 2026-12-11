@@ -2,12 +2,15 @@
 //! agent's memory footprint and open files, its state, and how long its
 //! last wake took: worker started → channel connected → session ready →
 //! first output. Every number that a change to how mates run has to be
-//! checked against comes from here.
+//! checked against comes from here. Each mate's prompt cache too: the
+//! conversation's size, and what the first turn after a wake or a
+//! compaction read from the cache (core/compact.rs).
 
 use std::time::Instant;
 
 use serde::Serialize;
 
+use super::compact::{Cache, FirstTurn};
 use super::{Core, Inner};
 use crate::procstats::{self, Usage};
 
@@ -106,6 +109,21 @@ pub struct MateStats {
     pub first_output_ms: Option<u64>,
     /// The last session's worker was the warm spare, not a fresh start.
     pub spare: bool,
+    /// Tokens in its conversation after its last turn, when its agent said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_tokens: Option<u64>,
+    /// How long its agent's prompt cache keeps the conversation: what its
+    /// turns reported, else the agent's default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_ttl_ms: Option<u64>,
+    /// What the first turn after its last wake read (issue #490).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_turn_after_wake: Option<FirstTurn>,
+    /// ... and after its last compaction (issue #495).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_turn_after_compaction: Option<FirstTurn>,
+    /// Compactions ttyld ran since it started.
+    pub compactions: u32,
 }
 
 /// How long sessions took to be ready, since ttyld started: the last
@@ -206,7 +224,8 @@ impl Core {
     pub fn stats(&self) -> Stats {
         // Under the lock: who is live and which pid is each one's. The
         // process reads come after it, so a slow `ps` holds nothing up.
-        let rows: Vec<(String, u32, &'static str, Option<u32>, Timing)> = {
+        type Row = (String, u32, &'static str, Option<u32>, Timing, Cache);
+        let rows: Vec<Row> = {
             let inner = self.lock();
             let mut v: Vec<_> = inner
                 .live
@@ -219,6 +238,7 @@ impl Core {
                         state_of(l),
                         self.engine.pid(&l.rec.id),
                         l.timing.clone(),
+                        l.cache.clone(),
                     )
                 })
                 .collect();
@@ -246,7 +266,7 @@ impl Core {
             });
         let mates: Vec<MateStats> = rows
             .into_iter()
-            .map(|(id, number, state, pid, t)| {
+            .map(|(id, number, state, pid, t, cache)| {
                 let usage = pid.and_then(|p| procstats::tree_usage(p, &table, &broker));
                 MateStats {
                     id,
@@ -260,6 +280,11 @@ impl Core {
                     ready_ms: t.ready_ms,
                     first_output_ms: t.first_output_ms,
                     spare: t.spare,
+                    context_tokens: cache.clock.as_ref().map(|c| c.context),
+                    cache_ttl_ms: cache.clock.as_ref().map(|c| c.ttl_ms.max(0) as u64),
+                    first_turn_after_wake: cache.after_wake,
+                    first_turn_after_compaction: cache.after_compaction,
+                    compactions: cache.compactions,
                 }
             })
             .collect();
