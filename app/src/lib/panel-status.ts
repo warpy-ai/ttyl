@@ -4,7 +4,8 @@
 // 6m · idle"), a silent model ("Waiting on model · 14s"), a reply already in
 // ("Finishing up"), else a word ("Researching · 14s"). An ask says what it
 // asks in amber, a finished turn says when it ended, and a mate whose
-// session went to sleep is idle, which dims its whole panel.
+// session went to sleep is idle, which dims its whole panel. A sleeping mate
+// whose message waits for room to wake reads ttyld's reason.
 
 import { liveness, type Activity } from './activity.ts'
 import { t } from './i18n/index.ts'
@@ -79,6 +80,9 @@ function working(m: MateView, turn: TurnView | undefined, now: number): PanelSta
 export function panelStatus(m: MateView, approval: ApprovalView | undefined, turn: TurnView | undefined, now: number): PanelStatus {
   switch (m.status) {
     case 'running':
+      // Asleep with a message that waits for room to wake (memory, or the
+      // running cap): ttyld's note says why.
+      if (m.asleep && m.status_note) return { tone: 'idle', text: m.status_note }
       return working(m, turn, now)
     case 'stalled':
       return { tone: 'stalled', text: t('Stalled · {time}', { time: since(now - m.status_since) }) }
