@@ -7,13 +7,102 @@
 //! never types into it, and the owner accepts the development-channel
 //! dialog by hand.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::io::{BufRead, Read, Write};
 use std::path::PathBuf;
-use std::process::Command;
-use std::sync::Mutex;
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::Duration;
 
 use anyhow::{bail, Context};
 use ttyl_api::api::ProfileMode;
+
+/// How many of a worker's last stderr lines are kept, and how long each may
+/// be, for the audit log when it dies (issue #468).
+const STDERR_TAIL_LINES: usize = 10;
+const STDERR_LINE_CHARS: usize = 300;
+/// How long a dead worker's stderr gets to drain into its tail.
+const STDERR_DRAIN: Duration = Duration::from_millis(100);
+
+/// How a mate's worker ended, for the audit log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkerExit {
+    /// Its exit code or the signal that ended it.
+    pub status: ExitStatus,
+    /// Its last lines on stderr, oldest first.
+    pub stderr: Vec<String>,
+}
+
+impl std::fmt::Display for WorkerExit {
+    /// `exit status: 3` or `signal: 9 (SIGKILL)`, then the stderr lines.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.status)?;
+        for line in &self.stderr {
+            write!(f, "\n{line}")?;
+        }
+        Ok(())
+    }
+}
+
+/// A worker process. Its stderr still reaches ttyld's own (ttyld.log); the
+/// last lines are also kept, so [`Worker::exit`] can say why it died.
+struct Worker {
+    child: std::process::Child,
+    stderr: Arc<Mutex<VecDeque<String>>>,
+    /// Disconnects once all of its stderr has been read.
+    drained: mpsc::Receiver<()>,
+}
+
+impl Worker {
+    fn spawn(cmd: &mut Command) -> std::io::Result<Self> {
+        let mut child = cmd.stderr(Stdio::piped()).spawn()?;
+        let stderr = Arc::new(Mutex::new(VecDeque::new()));
+        let (done, drained) = mpsc::channel::<()>();
+        if let Some(pipe) = child.stderr.take() {
+            let tail = Arc::clone(&stderr);
+            std::thread::spawn(move || {
+                let _done = done;
+                keep_tail(pipe, &tail);
+            });
+        }
+        Ok(Self {
+            child,
+            stderr,
+            drained,
+        })
+    }
+
+    /// How it ended; `None` while it runs.
+    fn exit(&mut self) -> Option<WorkerExit> {
+        let Ok(Some(status)) = self.child.try_wait() else {
+            return None;
+        };
+        // Its stderr closes as it exits: let the last lines in.
+        let _ = self.drained.recv_timeout(STDERR_DRAIN);
+        let stderr = self.stderr.lock().unwrap().iter().cloned().collect();
+        Some(WorkerExit { status, stderr })
+    }
+}
+
+/// Copies a worker's stderr to ttyld's, keeping its last non-blank lines in
+/// `tail`. A line with no end in sight is taken in pieces.
+fn keep_tail(pipe: impl Read, tail: &Mutex<VecDeque<String>>) {
+    let mut pipe = std::io::BufReader::new(pipe);
+    let mut line = Vec::new();
+    while matches!(pipe.by_ref().take(8192).read_until(b'\n', &mut line), Ok(n) if n > 0) {
+        let _ = std::io::stderr().write_all(&line);
+        let text = String::from_utf8_lossy(&line);
+        let text = text.trim_end();
+        if !text.is_empty() {
+            let mut tail = tail.lock().unwrap();
+            if tail.len() == STDERR_TAIL_LINES {
+                tail.pop_front();
+            }
+            tail.push_back(text.chars().take(STDERR_LINE_CHARS).collect());
+        }
+        line.clear();
+    }
+}
 
 /// Everything an engine needs to start one mate's session.
 #[derive(Debug, Clone)]
@@ -72,6 +161,11 @@ pub trait Engine: Send + Sync {
     /// `Some(false)` when the session is known to be gone, `None` when this
     /// engine can't tell.
     fn alive(&self, mate_id: &str) -> Option<bool>;
+    /// How the mate's worker ended, once it has; `None` when this engine
+    /// can't tell.
+    fn exit(&self, _mate_id: &str) -> Option<WorkerExit> {
+        None
+    }
     /// A shell command that attaches the owner to the session, if any.
     fn attach_command(&self, _mate_id: &str) -> Option<String> {
         None
@@ -226,7 +320,7 @@ pub struct CommandEngine {
     pub args: Vec<String>,
     /// Extra environment for every child.
     pub env: Vec<(String, String)>,
-    children: Mutex<HashMap<String, std::process::Child>>,
+    children: Mutex<HashMap<String, Worker>>,
     /// Warm spare for Claude mates, when this engine runs the SDK worker.
     spare: Option<std::sync::Arc<SparePool>>,
     /// Mates whose current worker came from the spare.
@@ -306,20 +400,19 @@ const SPARE_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(30
 /// is handed (channel/src/spare.ts). Claude binds its folder, resume id, MCP
 /// config and plugins at spawn, so only the worker's own boot is saved.
 struct Spare {
-    child: std::process::Child,
+    worker: Worker,
     stdin: std::process::ChildStdin,
 }
 
 impl Spare {
     /// Gives the worker its mate: the folder and environment it would have
-    /// been started with. Returns the child, now that mate's worker.
+    /// been started with. Returns it, now that mate's worker.
     fn hand_over(
         mut self,
         cwd: &std::path::Path,
         env: &[(String, std::ffi::OsString)],
-    ) -> anyhow::Result<std::process::Child> {
-        use std::io::Write;
-        if !matches!(self.child.try_wait(), Ok(None)) {
+    ) -> anyhow::Result<Worker> {
+        if !matches!(self.worker.child.try_wait(), Ok(None)) {
             bail!("it had exited");
         }
         let env: serde_json::Map<String, serde_json::Value> = env
@@ -329,19 +422,19 @@ impl Spare {
         let line = serde_json::json!({ "cwd": cwd, "env": env });
         let sent = writeln!(self.stdin, "{line}").and_then(|()| self.stdin.flush());
         if let Err(e) = sent {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
+            let _ = self.worker.child.kill();
+            let _ = self.worker.child.wait();
             return Err(e).context("couldn't tell it its mate");
         }
         // Closing stdin is harmless now: the worker has read its line.
-        Ok(self.child)
+        Ok(self.worker)
     }
 
     fn discard(mut self) {
         // EOF on stdin ends a worker that is waiting; make sure anyway.
         drop(self.stdin);
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let _ = self.worker.child.kill();
+        let _ = self.worker.child.wait();
     }
 }
 
@@ -395,7 +488,7 @@ impl SparePool {
     fn take(&self) -> Option<Spare> {
         let mut st = self.state.lock().unwrap();
         let mut spare = st.spare.take()?;
-        if !matches!(spare.child.try_wait(), Ok(None)) {
+        if !matches!(spare.worker.child.try_wait(), Ok(None)) {
             return None;
         }
         st.checked = None;
@@ -409,7 +502,7 @@ impl SparePool {
             .unwrap()
             .spare
             .as_ref()
-            .map(|s| s.child.id())
+            .map(|s| s.worker.child.id())
     }
 
     /// Whether a spare is up now.
@@ -443,7 +536,7 @@ impl SparePool {
         if st
             .spare
             .as_mut()
-            .is_some_and(|s| !matches!(s.child.try_wait(), Ok(None)))
+            .is_some_and(|s| !matches!(s.worker.child.try_wait(), Ok(None)))
         {
             st.spare = None;
         }
@@ -479,7 +572,7 @@ impl SparePool {
         st.filling = false;
         match spare {
             Ok(s) => {
-                tracing::info!("spare worker up (pid {})", s.child.id());
+                tracing::info!("spare worker up (pid {})", s.worker.child.id());
                 st.spare = Some(s);
             }
             Err(e) => tracing::warn!("couldn't start a spare worker: {e:#}"),
@@ -487,15 +580,16 @@ impl SparePool {
     }
 
     fn spawn(&self) -> anyhow::Result<Spare> {
-        let mut child = Command::new(&self.program)
-            .args(&self.args)
-            .envs(self.env.iter().map(|(k, v)| (k, v)))
-            .env("TTYL_SPARE_WORKER", "1")
-            .stdin(std::process::Stdio::piped())
-            .spawn()
-            .with_context(|| format!("could not start {}", self.program))?;
-        let stdin = child.stdin.take().context("no stdin")?;
-        Ok(Spare { child, stdin })
+        let mut worker = Worker::spawn(
+            Command::new(&self.program)
+                .args(&self.args)
+                .envs(self.env.iter().map(|(k, v)| (k, v)))
+                .env("TTYL_SPARE_WORKER", "1")
+                .stdin(Stdio::piped()),
+        )
+        .with_context(|| format!("could not start {}", self.program))?;
+        let stdin = worker.child.stdin.take().context("no stdin")?;
+        Ok(Spare { worker, stdin })
     }
 }
 
@@ -524,13 +618,13 @@ impl Engine for CommandEngine {
         // have their own warm pool (#480).
         let claude = !crate::agents::other_agent(spec.model.as_deref());
         let mut from_spare = false;
-        let mut child = None;
+        let mut worker = None;
         if let (Some(pool), true) = (&self.spare, claude) {
             pool.arm();
             if let Some(spare) = pool.take() {
                 match spare.hand_over(&spec.cwd, &env) {
-                    Ok(c) => {
-                        child = Some(c);
+                    Ok(w) => {
+                        worker = Some(w);
                         from_spare = true;
                     }
                     Err(e) => {
@@ -539,17 +633,18 @@ impl Engine for CommandEngine {
                 }
             }
         }
-        let child = match child {
-            Some(c) => c,
-            None => Command::new(&self.program)
-                .args(&self.args)
-                .envs(env.iter().map(|(k, v)| (k, v)))
-                // Never a spare: it would wait for a mate that is this one.
-                .env_remove("TTYL_SPARE_WORKER")
-                .current_dir(&spec.cwd)
-                .stdin(std::process::Stdio::null())
-                .spawn()
-                .with_context(|| format!("could not start {}", self.program))?,
+        let worker = match worker {
+            Some(w) => w,
+            None => Worker::spawn(
+                Command::new(&self.program)
+                    .args(&self.args)
+                    .envs(env.iter().map(|(k, v)| (k, v)))
+                    // Never a spare: it would wait for a mate that is this one.
+                    .env_remove("TTYL_SPARE_WORKER")
+                    .current_dir(&spec.cwd)
+                    .stdin(Stdio::null()),
+            )
+            .with_context(|| format!("could not start {}", self.program))?,
         };
         {
             let mut spared = self.spared.lock().unwrap();
@@ -562,12 +657,12 @@ impl Engine for CommandEngine {
         self.children
             .lock()
             .unwrap()
-            .insert(spec.mate_id.clone(), child);
+            .insert(spec.mate_id.clone(), worker);
         Ok(())
     }
 
     fn stop(&self, mate_id: &str) {
-        let Some(mut child) = self.children.lock().unwrap().remove(mate_id) else {
+        let Some(Worker { mut child, .. }) = self.children.lock().unwrap().remove(mate_id) else {
             return;
         };
         // Ask first so the SDK worker can stop its own Claude Code process,
@@ -593,14 +688,22 @@ impl Engine for CommandEngine {
         // mate this ttyld never started isn't running: say so, and it gets
         // started (after a daemon restart, for example).
         let mut children = self.children.lock().unwrap();
-        let Some(child) = children.get_mut(mate_id) else {
+        let Some(w) = children.get_mut(mate_id) else {
             return Some(false);
         };
-        Some(matches!(child.try_wait(), Ok(None)))
+        Some(matches!(w.child.try_wait(), Ok(None)))
+    }
+
+    fn exit(&self, mate_id: &str) -> Option<WorkerExit> {
+        self.children.lock().unwrap().get_mut(mate_id)?.exit()
     }
 
     fn pid(&self, mate_id: &str) -> Option<u32> {
-        self.children.lock().unwrap().get(mate_id).map(|c| c.id())
+        self.children
+            .lock()
+            .unwrap()
+            .get(mate_id)
+            .map(|w| w.child.id())
     }
 
     fn used_spare(&self, mate_id: &str) -> bool {
@@ -693,6 +796,10 @@ impl Engine for ModeEngine {
             Some(mode) => self.pick(mode).alive(mate_id),
             None => self.subscription.alive(mate_id),
         }
+    }
+
+    fn exit(&self, mate_id: &str) -> Option<WorkerExit> {
+        self.pick(self.of(mate_id)?).exit(mate_id)
     }
 
     fn attach_command(&self, mate_id: &str) -> Option<String> {
@@ -1077,6 +1184,23 @@ mod tests {
         e.tend_spare(false);
         assert!(!pool.ready());
         e.stop("c_1");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_dead_worker_keeps_only_its_last_stderr_lines_and_cuts_long_ones() {
+        let tmp = tempfile::tempdir().unwrap();
+        let script = "i=0; while [ $i -lt 50 ]; do i=$((i+1)); echo \"line $i\" >&2; done; \
+                      printf '%0500d\\n' 0 >&2; exit 1";
+        let e = CommandEngine::new("/bin/sh".into(), vec!["-c".into(), script.into()]);
+        e.start(&spec(tmp.path(), "c_1", None)).unwrap();
+        assert_eq!(e.exit("c_never_started"), None);
+        wait_for("the worker to end", || e.alive("c_1") == Some(false));
+        let exit = e.exit("c_1").unwrap();
+        assert_eq!(exit.status.code(), Some(1));
+        let mut last: Vec<String> = (42..=50).map(|i| format!("line {i}")).collect();
+        last.push("0".repeat(300));
+        assert_eq!(exit.stderr, last);
     }
 
     #[test]

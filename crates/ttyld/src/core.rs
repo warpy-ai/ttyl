@@ -3731,17 +3731,30 @@ impl Core {
                 .map(|l| l.rec.id.clone())
                 .collect()
         };
+        // Not started yet, not dead.
+        let unnoticed = |inner: &Inner, id: &str| {
+            inner
+                .live
+                .get(id)
+                .is_some_and(|l| l.session_dead.is_none() && !l.starting)
+        };
         for id in &ids {
-            if self.engine.alive(id) == Some(false) {
-                let mut inner = self.lock();
-                if let Some(l) = inner.live.get_mut(id) {
-                    // Not started yet, not dead.
-                    if l.session_dead.is_none() && !l.starting {
-                        l.session_dead = Some("session ended unexpectedly".into());
-                        Self::audit(&inner, "session_error", Some(id), "exited");
-                    }
-                }
+            if self.engine.alive(id) != Some(false) || !unnoticed(&self.lock(), id) {
+                continue;
             }
+            // Waits for the worker's last stderr lines, so not under the lock.
+            let how = self
+                .engine
+                .exit(id)
+                .map_or_else(|| "exited".into(), |e| e.to_string());
+            let mut inner = self.lock();
+            if !unnoticed(&inner, id) {
+                continue;
+            }
+            if let Some(l) = inner.live.get_mut(id) {
+                l.session_dead = Some("session ended unexpectedly".into());
+            }
+            Self::audit(&inner, "session_error", Some(id), &how);
         }
         let mut recover = Vec::new();
         let mut inner = self.lock();
