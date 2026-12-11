@@ -23,6 +23,17 @@ final class WireTests: XCTestCase {
         XCTAssertFalse(m.isHelper)
     }
 
+    func testASleepingMateWhoseMessageWaitsForRoomSaysWhy() throws {
+        let json = #"{"id":"m","number":1,"status":"running","asleep":true,"status_note":"memory is under pressure; 1 mate finishing first"}"#
+        let m = try Wire.decoder().decode(Mate.self, from: Data(json.utf8))
+        XCTAssertTrue(m.waitsForRoom)
+        // Awake and working, or asleep with nothing to do, it doesn't wait.
+        let awake = try Wire.decoder().decode(Mate.self, from: Data(#"{"id":"m","number":1,"status":"running"}"#.utf8))
+        XCTAssertFalse(awake.waitsForRoom)
+        let idle = try Wire.decoder().decode(Mate.self, from: Data(#"{"id":"m","number":1,"status":"waiting","asleep":true}"#.utf8))
+        XCTAssertFalse(idle.waitsForRoom)
+    }
+
     func testUnknownValuesFallBack() throws {
         let json = #"{"id":"m","number":1,"status":"dreaming","attention":"elsewhere"}"#
         let m = try Wire.decoder().decode(Mate.self, from: Data(json.utf8))

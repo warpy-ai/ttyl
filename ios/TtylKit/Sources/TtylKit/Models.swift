@@ -78,12 +78,14 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
     public var commands: [String]
     /// The peer it runs on, by host id; `nil` for the hub's own mates.
     public var host: String?
+    /// Its session is stopped to give memory back; a message wakes it.
+    public var asleep: Bool
 
     enum CodingKeys: String, CodingKey {
         case id, number, name, profile, slot, status, statusNote, statusEmoji, unread
         case workspace, model, createdAt, statusSince, queued, parent, attention
         case laterUntil, back, lastReply, settledSince, helperAsk, role, invited, session
-        case effort, permissionMode, commands, host
+        case effort, permissionMode, commands, host, asleep
     }
 
     public init(
@@ -95,7 +97,7 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         back: Bool = false, lastReply: String? = nil, settledSince: Int64? = nil,
         helperAsk: String? = nil, role: String? = nil, invited: [Int] = [], session: String? = nil,
         effort: String? = nil, permissionMode: PermissionMode = .ask, commands: [String] = [],
-        host: String? = nil
+        host: String? = nil, asleep: Bool = false
     ) {
         self.id = id; self.number = number; self.name = name; self.profile = profile
         self.slot = slot; self.status = status; self.statusNote = statusNote
@@ -106,7 +108,7 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         self.settledSince = settledSince; self.helperAsk = helperAsk
         self.role = role; self.invited = invited; self.session = session
         self.effort = effort; self.permissionMode = permissionMode; self.commands = commands
-        self.host = host
+        self.host = host; self.asleep = asleep
     }
 
     public init(from decoder: Decoder) throws {
@@ -139,6 +141,7 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         permissionMode = (try? c.decodeIfPresent(PermissionMode.self, forKey: .permissionMode)) ?? .ask
         commands = (try? c.decodeIfPresent([String].self, forKey: .commands)) ?? []
         host = try? c.decodeIfPresent(String.self, forKey: .host)
+        asleep = (try? c.decodeIfPresent(Bool.self, forKey: .asleep)) ?? false
     }
 
     /// `#3 inbox`, or `#3` for a mate without a name.
@@ -150,6 +153,9 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
     public func inRoster(_ n: Int) -> Bool { !isHelper && (workspace == n || invited.contains(n)) }
     /// Waiting on a message held until the usage limit resets.
     public var isHeld: Bool { queued.contains { $0.holdUntil != nil } }
+    /// Asleep with a message that waits for room to wake it (memory, or the
+    /// running cap): `statusNote` says why.
+    public var waitsForRoom: Bool { asleep && status == .running }
 }
 
 public enum Role: String, Codable, Sendable {
