@@ -845,8 +845,16 @@ impl Core {
             )
             .unwrap_or(0);
         // Its place among the mates waiting for room, first written to
-        // first.
+        // first. With none running, none will finish: it waits for memory
+        // alone (core/cap.rs).
         let held = l.held.as_ref().map(|(since, why)| {
+            let running = inner
+                .live
+                .values()
+                .any(|o| o.rec.parent.is_none() && !o.closing && o.asleep.is_none());
+            if !running {
+                return why.clone();
+            }
             let k = 1 + inner
                 .live
                 .values()

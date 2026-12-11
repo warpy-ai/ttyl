@@ -259,11 +259,13 @@ impl Core {
 
     /// Wakes a sleeping mate on demand (e.g., when the owner opens or focuses
     /// its box so the worker is warm by the time they finish typing). No-op
-    /// when the mate is already awake.
+    /// when the mate is already awake, and under memory pressure (`react`,
+    /// host.rs): then its next message wakes it, once there is room.
     pub fn wake_mate(&self, id: &str) -> Result<()> {
+        let warm = crate::host::react(self.memory().pressure).warm;
         let mut inner = self.lock();
         open_live(&inner, id)?;
-        if inner.live.get(id).is_some_and(|l| l.asleep.is_some()) {
+        if warm && inner.live.get(id).is_some_and(|l| l.asleep.is_some()) {
             tracing::info!("waking mate {id} on demand");
             self.wake(&mut inner, id);
             self.refresh(&mut inner, id, true);

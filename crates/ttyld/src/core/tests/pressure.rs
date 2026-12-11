@@ -1,6 +1,7 @@
 //! Memory pressure (issue #493): the watchdog puts the least recently used
-//! mates to sleep a few at a time, never one something waits on (`react`,
-//! host.rs).
+//! mates to sleep a few at a time, never one something waits on; a wake
+//! waits and says why; at critical pressure nothing starts beyond what
+//! runs (`react`, host.rs).
 
 use super::*;
 use crate::host::{Memory, Pressure};
@@ -38,6 +39,16 @@ fn idle_mate(f: &Fixture, model: &str) -> (String, u64, mpsc::UnboundedReceiver<
     (m.id, conn, rx)
 }
 
+/// A mate busy with a message it hasn't answered, with its connection and
+/// channel.
+fn busy_mate(f: &Fixture) -> (String, u64, mpsc::UnboundedReceiver<DaemonFrame>) {
+    let m = new(&f.core);
+    f.core.wait_started(&m.id, Duration::from_secs(10));
+    let (conn, rx) = connect(&f.core, &m.id);
+    f.core.send(to(&[&m.id], "run the build")).unwrap();
+    (m.id, conn, rx)
+}
+
 /// Each mate as a letter: `z` asleep, `w` wrapping up to sleep, `.` loaded.
 fn states<'a>(f: &Fixture, ids: impl IntoIterator<Item = &'a String>) -> String {
     let inner = f.core.lock();
@@ -53,6 +64,11 @@ fn states<'a>(f: &Fixture, ids: impl IntoIterator<Item = &'a String>) -> String 
             }
         })
         .collect()
+}
+
+fn note(f: &Fixture, id: &str) -> (bool, Status, String) {
+    let v = f.core.get(id).unwrap();
+    (v.asleep, v.status, v.status_note.unwrap_or_default())
 }
 
 #[tokio::test]
@@ -201,3 +217,108 @@ async fn the_sleeping_stops_where_the_pressure_eases() {
     assert_eq!(most_at_once, 1);
 }
 
+#[tokio::test]
+async fn under_pressure_a_wake_waits_and_says_why() {
+    let f = fixture();
+    f.core.simulate_memory(at(Pressure::Normal));
+    let (sleeper, conn, mut rx) = idle_mate(&f, "opus");
+    // Three mates busy: the floor that runs under pressure.
+    let busy: Vec<_> = (0..3).map(|_| busy_mate(&f)).collect();
+    f.core.simulate_memory(at(Pressure::Warning));
+    f.core.tick();
+    answer_wrap_up(&f.core, &sleeper, conn, &mut rx, "Said hi.");
+    assert!(f.core.get(&sleeper).unwrap().asleep);
+
+    // A message waits, and its status says why.
+    f.core.send(to(&[&sleeper], "one more thing")).unwrap();
+    f.core.tick();
+    assert_eq!(
+        note(&f, &sleeper),
+        (
+            true,
+            Status::Running,
+            "memory is under pressure; 1 mate finishing first".into()
+        )
+    );
+    assert!(busy
+        .iter()
+        .all(|(id, _, _)| !f.core.get(id).unwrap().asleep));
+
+    // The pressure eases: it wakes and gets the message.
+    f.core.simulate_memory(at(Pressure::Normal));
+    f.core.tick();
+    assert!(!f.core.get(&sleeper).unwrap().asleep);
+    f.core.wait_started(&sleeper, Duration::from_secs(10));
+    let (_conn, mut rx) = connect(&f.core, &sleeper);
+    assert_eq!(events(&mut rx).last().unwrap().0, "one more thing");
+}
+
+#[tokio::test]
+async fn critical_pressure_starts_nothing_beyond_those_running() {
+    let f = fixture();
+    f.core.simulate_memory(at(Pressure::Normal));
+    let (sleeper, conn, mut rx) = idle_mate(&f, "opus");
+    let (worker, worker_conn, _worker_rx) = busy_mate(&f);
+    f.core.simulate_memory(at(Pressure::Critical));
+    f.core.tick();
+    answer_wrap_up(&f.core, &sleeper, conn, &mut rx, "Said hi.");
+    assert!(f.core.get(&sleeper).unwrap().asleep);
+
+    // One mate runs, under the floor of three that warning pressure keeps,
+    // and still the message waits.
+    f.core.send(to(&[&sleeper], "hello again")).unwrap();
+    assert_eq!(
+        note(&f, &sleeper),
+        (
+            true,
+            Status::Running,
+            "memory is under pressure; 1 mate finishing first".into()
+        )
+    );
+    // A new mate opens asleep, and a sleeping one can't restart.
+    assert!(new(&f.core).asleep);
+    assert!(matches!(
+        f.core.restart(&sleeper),
+        Err(CoreError::Conflict(_))
+    ));
+
+    // The busy mate finishes: the sleeper takes its place, so one still
+    // runs.
+    reply(&f.core, &worker, worker_conn, "Built.");
+    f.core.tick();
+    assert!(f.core.get(&worker).unwrap().asleep);
+    assert!(!f.core.get(&sleeper).unwrap().asleep);
+    f.core.wait_started(&sleeper, Duration::from_secs(10));
+    let (conn, mut rx) = connect(&f.core, &sleeper);
+    assert_eq!(events(&mut rx).last().unwrap().0, "hello again");
+
+    // It answers and sleeps too. With nothing running, nothing will
+    // finish: a message waits for memory alone.
+    reply(&f.core, &sleeper, conn, "Hi again.");
+    f.core.tick();
+    answer_wrap_up(&f.core, &sleeper, conn, &mut rx, "Said hi again.");
+    f.core.send(to(&[&worker], "and the tests")).unwrap();
+    assert_eq!(
+        note(&f, &worker),
+        (true, Status::Running, "memory is under pressure".into())
+    );
+}
+
+#[tokio::test]
+async fn under_warning_pressure_only_a_message_wakes_a_mate_under_the_floor() {
+    let f = fixture();
+    f.core.simulate_memory(at(Pressure::Normal));
+    let (sleeper, conn, mut rx) = idle_mate(&f, "opus");
+    let _busy = busy_mate(&f);
+    f.core.simulate_memory(at(Pressure::Warning));
+    f.core.tick();
+    answer_wrap_up(&f.core, &sleeper, conn, &mut rx, "Said hi.");
+    assert!(f.core.get(&sleeper).unwrap().asleep);
+
+    // One runs, under the floor of three. Opening its box doesn't start it
+    // ahead of need, as it would with memory to spare; a message does.
+    f.core.wake_mate(&sleeper).unwrap();
+    assert!(f.core.get(&sleeper).unwrap().asleep);
+    f.core.send(to(&[&sleeper], "hello again")).unwrap();
+    assert!(!f.core.get(&sleeper).unwrap().asleep);
+}
