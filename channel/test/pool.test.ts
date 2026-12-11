@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { AgentPool, connectPool, poolKey, PoolAlreadyRunning, servePool, sharedEnv, type PoolOpenRequest } from '../src/pool.ts'
+import { agentEnv } from '../src/agent-env.ts'
+import { AgentPool, connectPool, poolKey, PoolAlreadyRunning, servePool, type PoolOpenRequest } from '../src/pool.ts'
 import { Rpc, type Transport } from '../src/rpc.ts'
 
 /** Fake child process transport for deterministic pool tests. */
@@ -61,20 +62,43 @@ function attachRpc(pool: AgentPool, req: PoolOpenRequest, jsonrpc: boolean) {
 }
 
 describe('AgentPool', () => {
-  test('Codex mates share one child across their own tool socket and folders; ACP mates do not', () => {
-    const mate = (n: string) => ({
-      PATH: '/usr/bin',
-      TTYL_TOOLS_SOCKET: `/tmp/${n}.sock`,
-      TTYL_ARTIFACTS: `/mates/${n}/artifacts`,
-      TTYL_PROJECT_MEMORY: `/projects/${n}`,
-      TTYL_MATE_MEMORY: `/memory/mates/${n}`,
+  test("mates on one agent and login share one child, Codex or ACP; nothing of one mate's goes in it", () => {
+    // The env a worker gives its agent, from the env ttyld gave the worker.
+    const mate = (n: string, extra: Record<string, string> = {}) =>
+      agentEnv({
+        PATH: '/usr/bin',
+        HOME: '/h',
+        TTYL_ENV_FILE: `/mates/${n}/env`,
+        TTYL_TOOLS_SOCKET: `/tmp/${n}.sock`,
+        TTYL_ARTIFACTS: `/mates/${n}/artifacts`,
+        TTYL_PROJECT_MEMORY: `/projects/${n}`,
+        TTYL_MATE_MEMORY: `/memory/mates/${n}`,
+        ...extra,
+      })
+    const key = (protocol: 'codex' | 'acp', env: Record<string, string>) => poolKey({ protocol, command: 'x', args: [], env })
+    for (const protocol of ['codex', 'acp'] as const) {
+      expect(key(protocol, mate('a'))).toBe(key(protocol, mate('b')))
+      // A workspace's own variables (an agent's API key can live there) only a process can carry.
+      expect(key(protocol, mate('a', { OPENAI_API_KEY: '1' }))).not.toBe(key(protocol, mate('b', { OPENAI_API_KEY: '2' })))
+    }
+    expect(key('codex', mate('a'))).not.toBe(key('acp', mate('a')))
+    // Set but empty: `ttyl` in the shared shell still refuses the owner's commands.
+    expect(Object.entries(mate('a')).filter(([k]) => k.startsWith('TTYL_'))).toEqual([['TTYL_TOOLS_SOCKET', '']])
+  })
+
+  test("a shared child runs in the pool's folder, never in the first mate's", () => {
+    const cwds: string[] = []
+    const pool = new AgentPool({
+      cwd: '/data',
+      spawnTransport: (_command, _args, o) => {
+        cwds.push(o.cwd)
+        return fakeChild().transport
+      },
     })
-    const key = (protocol: 'codex' | 'acp', n: string) => poolKey({ protocol, command: 'x', args: [], env: mate(n) })
-    expect(key('codex', 'a')).toBe(key('codex', 'b'))
-    // An ACP agent only has its process env, so its child keeps every mate's own.
-    expect(key('acp', 'a')).not.toBe(key('acp', 'b'))
-    expect(sharedEnv(mate('a'), 'acp')).toEqual(mate('a'))
-    expect(sharedEnv(mate('a'), 'codex')).toEqual({ PATH: '/usr/bin' })
+    const req: PoolOpenRequest = { type: 'open', protocol: 'acp', command: 'agy', args: ['acp'], cwd: '/repo/a', env: { PATH: '/usr/bin' } }
+    attachRpc(pool, req, true)
+    attachRpc(pool, { ...req, cwd: '/repo/b' }, true)
+    expect(cwds).toEqual(['/data'])
   })
 
   test('multiplexes two ACP mates on one warm child, caches initialize, and isolates sessions & permissions', async () => {

@@ -1,4 +1,3 @@
-#!/usr/bin/env bun
 // ttyl-worker: the channel and the Agent SDK worker in one program, so the
 // release app ships a single executable (`bun run build`) and its owner
 // needs no Bun. `ttyl-worker channel` runs src/index.ts and `ttyl-worker

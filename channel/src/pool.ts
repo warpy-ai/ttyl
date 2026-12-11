@@ -20,11 +20,17 @@ import { processTransport, type Transport } from './rpc.ts'
 
 export type PoolProtocol = 'codex' | 'acp'
 
+/**
+ * A mate asking for its agent. Mates whose protocol, command, args and env
+ * match share one process, so the env holds nothing of one mate's
+ * (agentEnv): each thread or session carries the mate's folder and settings.
+ */
 export interface PoolOpenRequest {
   type: 'open'
   protocol: PoolProtocol
   command: string
   args: string[]
+  /** The mate's folder, for a process of its own when there is no pool; a shared one runs in the pool's. */
   cwd: string
   env: Record<string, string>
 }
@@ -38,35 +44,18 @@ export interface PoolOptions {
   spawnTransport?: (command: string, args: string[], opts: { cwd: string; env: Record<string, string>; log?: (m: string) => void }) => Transport
   /** Called when the broker has no servers left and its idle timer fires. */
   onEmpty?: () => void
+  /** Where shared processes run: no one mate's folder. Defaults to the broker's own. */
+  cwd?: string
   log?: (msg: string) => void
 }
 
-export const DEFAULT_POOL_IDLE_MS = 15 * 60_000
+/** How long a shared agent outlives its last session: a mate that wakes within it finds it warm. */
+export const DEFAULT_POOL_IDLE_MS = 60_000
 const DEFAULT_BROKER_IDLE_MS = 60_000
-
-/** Variables that differ per mate: its tool socket and the folders ttyld gave it. */
-const PER_MATE_VARS = new Set(['TTYL_TOOLS_SOCKET', 'TTYL_ARTIFACTS', 'TTYL_PROJECT_MEMORY', 'TTYL_MATE_MEMORY'])
-
-/**
- * The environment one shared child runs with. Codex gets each mate's own
- * variables per thread (`shell_environment_policy.set`, see sdk-main), so its
- * child carries none of them and every mate can share it. An ACP agent only
- * has its process environment, so its child keeps them all: it is shared by
- * the same mate across hibernate/wake, never between mates.
- */
-export function sharedEnv(env: Record<string, string>, protocol: PoolProtocol): Record<string, string> {
-  if (protocol === 'acp') return { ...env }
-  const out: Record<string, string> = {}
-  for (const [k, v] of Object.entries(env)) {
-    if (!PER_MATE_VARS.has(k)) out[k] = v
-  }
-  return out
-}
 
 /** Computes a deterministic key for sharing one warm child process. */
 export function poolKey(req: Pick<PoolOpenRequest, 'protocol' | 'command' | 'args' | 'env'>): string {
-  const entries = Object.entries(sharedEnv(req.env, req.protocol))
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  const entries = Object.entries(req.env).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
   const h = createHash('sha256')
   h.update(JSON.stringify([req.protocol, req.command, req.args, entries]))
   return h.digest('hex').slice(0, 24)
@@ -80,12 +69,16 @@ interface Lease {
   routes: Set<string>
   /** Pending server-initiated requests forwarded to this lease (leaseSrvId -> original server id). */
   serverPending: Map<number, unknown>
+  /** Codex: the running turn of each thread of this lease (threadId -> turnId), so a detach can interrupt it. */
+  turns: Map<string, string>
 }
 
 interface PendingClientReq {
   lease: Lease
   clientId: unknown
   method: string
+  /** The thread a `turn/start` was for. */
+  threadId?: string
 }
 
 /**
@@ -141,6 +134,7 @@ export class SharedServer {
       close,
       routes: new Set(),
       serverPending: new Map(),
+      turns: new Map(),
     }
     this.leases.add(lease)
     return {
@@ -185,14 +179,32 @@ export class SharedServer {
 
   private detachLease(lease: Lease) {
     if (!this.leases.delete(lease)) return
+    // End this lease's work in the shared agent first: the process outlives
+    // the mate, so a prompt left running would keep using its folder.
+    if (!this.dead) {
+      if (this.protocol === 'acp') {
+        for (const sessionId of lease.routes) this.transport.write(this.frame({ method: 'session/cancel', params: { sessionId } }))
+      } else {
+        for (const [threadId, turnId] of lease.turns) {
+          this.transport.write(this.frame({ id: this.nextWireId++, method: 'turn/interrupt', params: { threadId, turnId } }))
+        }
+      }
+    }
+    lease.turns.clear()
     for (const r of lease.routes) {
       if (this.routes.get(r) === lease) this.routes.delete(r)
     }
     lease.routes.clear()
-    // Cancel any in-flight server requests waiting on this lease so the shared child doesn't stall.
+    // Answer any in-flight server requests waiting on this lease so the shared child doesn't stall.
     for (const [, origId] of lease.serverPending) {
       if (!this.dead) {
-        this.transport.write(this.frame({ id: origId, error: { code: -32000, message: 'session closed' } }))
+        this.transport.write(
+          this.frame(
+            this.protocol === 'acp'
+              ? { id: origId, result: { outcome: { outcome: 'cancelled' } } }
+              : { id: origId, error: { code: -32000, message: 'session closed' } },
+          ),
+        )
       }
     }
     lease.serverPending.clear()
@@ -270,7 +282,8 @@ export class SharedServer {
         this.bindRoute(m.params.threadId, lease)
       }
       const wireId = this.nextWireId++
-      this.pending.set(wireId, { lease, clientId: m.id, method: m.method })
+      const threadId = m.method === 'turn/start' && typeof m.params?.threadId === 'string' ? m.params.threadId : undefined
+      this.pending.set(wireId, { lease, clientId: m.id, method: m.method, threadId })
       this.transport.write(JSON.stringify({ ...m, id: wireId }))
     }
   }
@@ -293,6 +306,7 @@ export class SharedServer {
           close: () => reject({ code: -32000, message: 'server closed during initialize' }),
           routes: new Set(),
           serverPending: new Map(),
+          turns: new Map(),
         }
         this.pending.set(wireId, { lease: fakeLease, clientId: wireId, method: 'initialize' })
         this.transport.write(this.frame({ id: wireId, method: 'initialize', ...(params === undefined ? {} : { params }) }))
@@ -343,6 +357,8 @@ export class SharedServer {
           this.bindRoute(m.result.sessionId, p.lease)
         } else if ((p.method === 'thread/start' || p.method === 'thread/resume') && typeof m.result?.thread?.id === 'string') {
           this.bindRoute(m.result.thread.id, p.lease)
+        } else if (p.method === 'turn/start' && p.threadId && typeof m.result?.turn?.id === 'string') {
+          p.lease.turns.set(p.threadId, m.result.turn.id)
         }
       }
       if (p.lease.id === 0 || this.leases.has(p.lease)) {
@@ -365,6 +381,14 @@ export class SharedServer {
     // 3. Server notification.
     if (m.method) {
       const target = this.pickTarget(m.params)
+      if (target && this.protocol === 'codex') {
+        const threadId = this.routeKeyOf(m.params)
+        const turnId = m.params?.turn?.id ?? m.params?.turnId
+        if (threadId && typeof turnId === 'string') {
+          if (m.method === 'turn/started') target.turns.set(threadId, turnId)
+          else if (m.method === 'turn/completed' && target.turns.get(threadId) === turnId) target.turns.delete(threadId)
+        }
+      }
       if (target) target.write(line)
     }
   }
@@ -412,8 +436,8 @@ export class AgentPool {
     if (!server || server.closed) {
       this.log(`pool: starting warm ${req.protocol} server (${req.command}) [${key}]`)
       const t = this.spawnTransport(req.command, req.args, {
-        cwd: req.cwd,
-        env: sharedEnv(req.env, req.protocol),
+        cwd: this.opts.cwd ?? process.cwd(),
+        env: req.env,
         log: (m) => this.log(`[${req.command}] ${m}`),
       })
       server = new SharedServer(
@@ -794,7 +818,9 @@ export function spawnPoolBroker(socketPath: string): void {
   const isSource = !!mainEntry && /\.(ts|js|mjs)$/.test(mainEntry)
   const poolEntry = isSource ? join(dirname(mainEntry), 'pool-main.ts') : ''
   const args = isSource && existsSync(poolEntry) ? [poolEntry, socketPath] : isSource ? [mainEntry, 'pool', socketPath] : ['pool', socketPath]
+  // It runs in the data folder, which outlives any mate's worktree.
   const child = spawn(execPath, args, {
+    cwd: dirname(socketPath),
     detached: true,
     stdio: 'ignore',
     env: process.env,

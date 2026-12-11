@@ -31,6 +31,8 @@ export interface AcpOptions {
   home: string
   /** Hears each session id it starts or loads, for ttyld's ledger of ttyl's own. */
   nativeId?(id: string): void
+  /** Hears that the agent went away after its session was up (src/turns.ts). */
+  gone?(): void
   version: string
   /** The memory folders it reads or writes without asking (memory-access.ts). */
   memory?: MemoryRoots
@@ -347,6 +349,7 @@ export function createAcp(o: AcpOptions): Backend {
   const sessionFile = join(o.home, `acp-${o.agent.id}-session`)
   let mode: PermissionMode = 'ask'
   let session: Promise<string> | null = null
+  let up = false
   let images = false
   let modes: { id: string; name?: string }[] = []
   let currentMode: string | null = null
@@ -429,6 +432,9 @@ export function createAcp(o: AcpOptions): Backend {
     const b = turn?.stopped ? 'deny' : free ? 'allow' : await o.ask({ tool, description: call.title ?? '', input })
     return permissionOutcome(b, Array.isArray(p?.options) ? p.options : [])
   })
+  o.rpc.onClose = () => {
+    if (up) o.gone?.()
+  }
 
   async function start(): Promise<string> {
     const init = await o.rpc.request('initialize', initParams(o.version))
@@ -509,7 +515,10 @@ export function createAcp(o: AcpOptions): Backend {
       const p = start()
       session = p
       p.then(
-        () => log(`session ready in ${Date.now() - began} ms`),
+        () => {
+          up = true
+          log(`session ready in ${Date.now() - began} ms`)
+        },
         () => {
           if (session === p) session = null
         },

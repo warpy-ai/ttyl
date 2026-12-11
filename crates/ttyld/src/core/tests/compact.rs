@@ -279,7 +279,8 @@ async fn a_sleeping_mate_wakes_to_compact_and_sleeps_again() {
         let (a, conn, mut rx) = mate(&f, model);
         used(&f.core, &a.id, conn, 248_000, 250_000, None);
         f.core.age(&a.id, 10 * MIN);
-        f.core.hibernate_older_than(now_ms(), MIN, MIN, 0);
+        f.core
+            .hibernate_older_than(now_ms(), MIN, MIN, 0, usize::MAX);
         answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Read the repo.");
         assert!(f.core.get(&a.id).unwrap().asleep, "{model}");
 
@@ -335,7 +336,8 @@ async fn a_compaction_then_a_sleep_and_wake_still_counts_as_the_first_turn_after
         let (a, conn, mut rx) = mate(&f, model);
         used(&f.core, &a.id, conn, 248_000, 250_000, None);
         f.core.age(&a.id, 10 * MIN);
-        f.core.hibernate_older_than(now_ms(), MIN, MIN, 0);
+        f.core
+            .hibernate_older_than(now_ms(), MIN, MIN, 0, usize::MAX);
         answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Read the repo.");
         f.core.age(&a.id, 46 * MIN);
         f.core.compact_due(now_ms());

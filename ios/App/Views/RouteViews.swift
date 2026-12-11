@@ -23,8 +23,10 @@ extension RouteChip {
                      ["name": name(to), "title": title, "agent": agents.label(of: agent)])
         case .newMate(let to):
             return t("→ {name} · new mate", ["name": name(to)])
+        case .lastUsed(let to, let why):
+            return t("→ {name} · last used: {why}", ["name": name(to), "why": Self.reason(why)])
         case .lead(let to, let why):
-            return t("→ {name} · lead: {why}", ["name": name(to), "why": why == "timeout" ? t("the router timed out") : (why ?? "")])
+            return t("→ {name} · lead: {why}", ["name": name(to), "why": Self.reason(why)])
         case .reassigned(let to, let from?):
             return t("→ {name} · reassigned from {from}", ["name": name(to), "from": name(from)])
         case .reassigned(let to, nil):
@@ -42,6 +44,11 @@ extension RouteChip {
         case .proposal:
             return t("new mate")
         }
+    }
+
+    /// Why the router couldn't decide, in words.
+    private static func reason(_ why: String?) -> String {
+        why == "timeout" ? t("the router timed out") : (why ?? "")
     }
 }
 

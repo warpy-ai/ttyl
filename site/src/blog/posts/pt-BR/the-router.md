@@ -59,7 +59,7 @@ Toda rota fica guardada: a regra que a colocou, a decisão do roteador, o motivo
 
 - **Desfazer** pega a mensagem de volta, desde que o parça não tenha respondido. Depois que respondeu, desfazer é recusado: a resposta já existe.
 - **Reatribuir** passa a mensagem pra outro parça. Se o roteador tinha pegado uma sessão do backlog pra ela, essa sessão vai junto. Já o desfazer devolve a sessão pro backlog.
-- **Falha** nunca perde a mensagem. Uma resposta que não é JSON, um parça ou uma sessão que não existe, um erro, um prazo estourado: a mensagem vai pro **líder** do projeto, com o motivo ao lado.
+- **Falha** nunca perde a mensagem. Uma resposta que não é JSON, um parça ou uma sessão que não existe, um erro, um prazo estourado: a mensagem vai pro parça que você mandou mensagem por último nesse projeto, ou pro **líder** se você ainda não mandou mensagem pra nenhum, com o motivo ao lado.
 
 O líder é o parça que você escolheu, ou o primeiro parça do projeto.
 

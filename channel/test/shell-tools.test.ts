@@ -4,7 +4,7 @@ import type { Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { agentInstructions, agentNotices } from '../src/agent-env.ts'
-import { isShellToolCommand, removeStaleSockets, serveShellTools } from '../src/shell-tools.ts'
+import { isShellToolCommand, nameSocket, removeStaleSockets, serveShellTools } from '../src/shell-tools.ts'
 import type { Hub } from '../src/tools.ts'
 
 const TTYL = resolve(import.meta.dir, '../../target/debug/ttyl')
@@ -109,6 +109,30 @@ describe.skipIf(!existsSync(TTYL))('ttyl handoff from a mate shell', () => {
     expect(r.err).toContain('ttyl send')
   })
 
+  test("an ACP mate's shell reaches its worker by the socket's name, after a restart too", async () => {
+    const { hub, sent } = fakeHub()
+    dir = mkdtempSync(join(tmpdir(), 'ttyl-st-'))
+    const name = join(dir, 'tools.sock')
+    const first = join(dir, 'tools-1.sock')
+    server = await serveShellTools(first, hub, dir, () => {})
+    nameSocket(name, first, () => {})
+    expect((await ttyl(['show-box'], { TTYL_TOOLS_SOCKET: name })).code).toBe(0)
+    // The next worker serves its own socket and takes the name; the first one's close removes only its own.
+    const next = await serveShellTools(join(dir, 'tools-2.sock'), hub, dir, () => {})
+    nameSocket(name, join(dir, 'tools-2.sock'), () => {})
+    server!.close()
+    server = next
+    expect((await ttyl(['read-box', 'eng'], { TTYL_TOOLS_SOCKET: name })).out).toBe('owner: fix it\n#2 eng: on it')
+    expect(sent).toEqual([{ type: 'show_box' }, { type: 'read_box', mate: 'eng' }])
+    expect(readdirSync(dir).sort()).toEqual(['tools-2.sock', 'tools.sock'])
+  })
+
+  test("a shared agent's shell, with no mate's socket in it, still can't run the owner's commands", async () => {
+    const r = await ttyl(['ls'], { TTYL_TOOLS_SOCKET: '' })
+    expect(r.code).toBe(2)
+    expect(r.err).toContain('owner commands are blocked inside a mate')
+  })
+
   test('a stale socket from an earlier worker is replaced', async () => {
     dir = mkdtempSync(join(tmpdir(), 'ttyl-st-'))
     const path = join(dir, 'tools.sock')
@@ -169,10 +193,25 @@ describe('which commands need no approval card', () => {
     expect(isShellToolCommand(undefined)).toBe(false)
   })
 
+  test("an ACP mate's command may name its own tools socket, and no other", () => {
+    const own = '/Users/me/Library/Application Support/ttyl/mates/c_1/tools.sock'
+    const named = (sock: string) => `TTYL_TOOLS_SOCKET='${sock}' ttyl handoff eng "fix it"`
+    expect(isShellToolCommand(named(own), own)).toBe(true)
+    expect(isShellToolCommand(['/bin/zsh', '-lc', named(own)], own)).toBe(true)
+    expect(isShellToolCommand(named('/Users/me/Library/Application Support/ttyl/mates/c_2/tools.sock'), own)).toBe(false)
+    expect(isShellToolCommand(named(own))).toBe(false)
+    expect(isShellToolCommand(`TTYL_TOOLS_SOCKET='${own}' ttyl send eng hi`, own)).toBe(false)
+    expect(isShellToolCommand(`TTYL_TOOLS_SOCKET='${own}' rm -rf /`, own)).toBe(false)
+  })
+
   test('mates on other agents are told how to hand off', () => {
     const text = agentInstructions('/nonexistent-profile')
     expect(text).toContain('ttyl handoff <name>')
     expect(text).toContain('ttyl read-box <name>')
+    const own = '/d/mates/c_1/tools.sock'
+    const acp = agentInstructions('/nonexistent-profile', undefined, {}, own)
+    expect(acp).toContain(`TTYL_TOOLS_SOCKET='${own}' ttyl handoff <name>`)
+    expect(acp).toContain(`TTYL_TOOLS_SOCKET='${own}' ttyl read-box <name>`)
   })
 })
 
