@@ -207,7 +207,7 @@ describe('agents', () => {
 })
 
 /** A Codex app server that answers each turn with "done: <text>", asking first when told to, and sending `plans` first. */
-function fakeCodex(opts: { askFirst?: boolean; stream?: boolean; plans?: object[][] } = {}) {
+function fakeCodex(opts: { askFirst?: boolean; command?: string; stream?: boolean; plans?: object[][] } = {}) {
   let turn = 0
   return fakeAgent((m, out) => {
     if (m.method === 'initialize') return out.send({ id: m.id, result: { userAgent: 'codex' } })
@@ -219,7 +219,7 @@ function fakeCodex(opts: { askFirst?: boolean; stream?: boolean; plans?: object[
         let text = `done: ${m.params.input[0].text}`
         for (const plan of opts.plans ?? []) out.send({ method: 'turn/plan/updated', params: { threadId: 'th1', turnId: id, explanation: null, plan } })
         if (opts.askFirst) {
-          const r = await out.ask('item/commandExecution/requestApproval', { threadId: 'th1', turnId: id, itemId: 'i1', command: 'rm -rf build', reason: 'Clean the build' })
+          const r = await out.ask('item/commandExecution/requestApproval', { threadId: 'th1', turnId: id, itemId: 'i1', command: opts.command ?? 'rm -rf build', reason: 'Clean the build' })
           text += ` (${r.decision})`
         }
         if (opts.stream) {
@@ -276,6 +276,22 @@ describe('codex', () => {
     w.verdict(req.request_id, 'deny')
     await w.idle()
     expect(hub.replies()).toEqual(['done: clean (decline)'])
+  })
+
+  test('the card shows the whole command, not its first 200 characters', async () => {
+    const command = `${'echo ok; '.repeat(25)}rm -rf ~/x`
+    const hub = new FakeHub()
+    const a = fakeCodex({ askFirst: true, command })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: '/w', writableRoots: [], instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('clean', meta('1'))
+    while (!hub.sent.length) await Bun.sleep(1)
+    const req = hub.sent[0] as Extract<ChannelFrame, { type: 'permission_request' }>
+    expect(req.input_preview).toBe(command)
+    w.verdict(req.request_id, 'deny')
+    await w.idle()
   })
 })
 
@@ -712,6 +728,31 @@ describe('acp', () => {
     const prompt = a.seen.find((m) => m.method === 'session/prompt')
     expect(prompt.jsonrpc).toBe('2.0')
     expect(prompt.params.prompt[0].text).toBe('be witty\n\ncheck it')
+  })
+
+  test('the card shows the whole command, not its first 200 characters', async () => {
+    const command = `${'echo ok; '.repeat(25)}rm -rf ~/x`
+    const hub = new FakeHub()
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: 's1' } })
+      if (m.method === 'session/prompt') {
+        void (async () => {
+          await out.ask('session/request_permission', { sessionId: 's1', toolCall: { toolCallId: 'x', title: 'Run it', kind: 'execute', rawInput: { command } }, options: [{ optionId: 'no', kind: 'reject_once' }] })
+          out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+        })()
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('cursor')!, ask, live, cwd: '/w', instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('run it', meta('1'))
+    while (!hub.sent.length) await Bun.sleep(1)
+    const req = hub.sent[0] as Extract<ChannelFrame, { type: 'permission_request' }>
+    expect(req.input_preview).toBe(command)
+    w.verdict(req.request_id, 'deny')
+    await w.idle()
   })
 
   test('the last words of an answer that ends at once reach the draft before its reply (#453)', async () => {
