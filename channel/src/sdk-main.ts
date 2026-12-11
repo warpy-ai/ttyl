@@ -1,4 +1,3 @@
-#!/usr/bin/env bun
 // ttyl-sdk: started by ttyld for one mate. Runs Claude Code headless through
 // the Agent SDK, on the owner's own login or the profile's Console key. A
 // mate whose model names another agent (`codex`, `gemini/...`, see

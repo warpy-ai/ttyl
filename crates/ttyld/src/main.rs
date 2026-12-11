@@ -146,8 +146,7 @@ async fn print_headers(socket: PathBuf, id: &str, profile: &str) -> anyhow::Resu
 
 /// How ttyld starts a worker role, `channel` or `sdk`: the compiled
 /// `ttyl-worker` beside ttyld (the app's Contents/MacOS, or the CLI
-/// tarball), else the repo's source on Bun in development, else
-/// `bun ttyl-<role>`.
+/// tarball), else the repo's source on Bun in development.
 fn default_worker(exe_dir: Option<&Path>, role: &str, source: &str) -> Vec<String> {
     if let Some(worker) = exe_dir
         .map(|d| d.join(format!("ttyl-worker{}", std::env::consts::EXE_SUFFIX)))
@@ -158,11 +157,8 @@ fn default_worker(exe_dir: Option<&Path>, role: &str, source: &str) -> Vec<Strin
     let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../channel/src")
         .join(source);
-    if source.exists() {
-        let source = source.canonicalize().unwrap_or(source);
-        return vec!["bun".into(), source.display().to_string()];
-    }
-    vec!["bun".into(), format!("ttyl-{role}")]
+    let source = source.canonicalize().unwrap_or(source);
+    vec!["bun".into(), source.display().to_string()]
 }
 
 /// A command from the command line, split on whitespace.
