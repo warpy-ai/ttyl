@@ -152,6 +152,10 @@ async fn an_undo_before_the_worker_takes_it_removes_it_and_the_session_a_clear_m
         r#"{"mate": "eng", "session": "new", "title": "CSV export"}"#,
     );
     let route = decided(&f, &routed(&f, 1, "add a CSV export")).await;
+    assert_eq!(
+        (route.rule, route.why.as_deref()),
+        (RouteRule::Router, None)
+    );
     let msg = f.core.lock().db.query_row(
         "SELECT msg_id FROM routes WHERE id = ?1",
         [&route.id],
