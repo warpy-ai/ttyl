@@ -1450,9 +1450,9 @@ export function createDemoBridge(): Shell {
         return void events.emit({ type: 'route', route: { ...kept.route } })
       }
       const fresh = picked && !earlier && /^(add|start|new)\b/i.test(req.text.trim()) ? newSession(to, req.text.trim().replace(/^(add|start|new)\s+(an?\s+|the\s+)?/i, '')) : null
-      // A message no keyword places goes to the lead, as a router that timed out would.
+      // A message no keyword places goes to the last mate messaged, else the lead, as a router that timed out would.
       const decided: RouteView = !picked
-        ? { ...deciding, state: 'delivered', rule: 'lead', why: 'timeout', decision: { continue: { mate_id: to.id } } }
+        ? { ...deciding, state: 'delivered', rule: 'last_used', why: 'timeout', decision: { continue: { mate_id: to.id } } }
         : {
             ...deciding,
             state: 'delivered',
