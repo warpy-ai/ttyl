@@ -55,7 +55,7 @@ Digite com um parça chamado. Os parças também podem iniciar ajudantes sozinho
 
 Os ajudantes ficam com o pai pra não lotar a janela.
 
-- Eles pegam o primeiro número livre a partir de `10` e não contam nas nove sessões rodando. Não aparecem na fileira do workspace, na paleta nem no `@all`.
+- Eles pegam o primeiro número livre a partir de `10` e não contam no limite de sessões rodando. Não aparecem na fileira do workspace, na paleta nem no `@all`.
 - Até quatro ajudantes abertos por parça, e um ajudante não pode iniciar outro.
 - Qualquer coisa que abriria a janela de um ajudante abre a do pai. Arquivar um parça fecha os ajudantes dele.
 - Um ajudante que pede algo aparece na linha do pai na [caixa de entrada](/docs/inbox/).
