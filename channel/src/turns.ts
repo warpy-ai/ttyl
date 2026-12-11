@@ -6,7 +6,7 @@
 
 import { activitySender, liveTurn, type LiveSink } from './activity.ts'
 import { backgroundSet, type BackgroundSink } from './background.ts'
-import type { Attachment, Behavior, Control, EventMeta, PermissionMode } from './protocol.ts'
+import type { Attachment, Behavior, Control, EventMeta, PermissionMode, TurnTokens } from './protocol.ts'
 import { TRUSTED_SENDERS } from './protocol.ts'
 import { serveTools } from './relay.ts'
 import { channelTag, describeTool, preview, type Worker } from './sdk.ts'
@@ -29,7 +29,12 @@ export interface TurnInput {
 export interface TurnResult {
   text: string | null
   error: string | null
+  /** What the turn's requests read and wrote, when the agent said. */
+  usage?: TurnUsage
 }
+
+/** A turn's tokens, and the conversation's size after it when the agent said. */
+export type TurnUsage = TurnTokens & { context?: number }
 
 /** One agent session; turns are run one at a time. */
 export interface Backend {
@@ -43,6 +48,8 @@ export interface Backend {
   settings(effort: string | null, mode: PermissionMode): void
   /** Starts the agent's session ahead of the first turn. */
   warm(): void
+  /** Compacts the conversation, as a turn of its own; absent when the agent can't. */
+  compact?(): Promise<TurnResult>
   close(): void
 }
 
@@ -88,6 +95,8 @@ interface Turn {
   grace?: ReturnType<typeof setTimeout>
   /** When the message arrived, for turn latency tracing (#476 / #474). */
   deliveredAt?: number
+  /** ttyld asked to compact the conversation: no message, no reply. */
+  compaction?: boolean
 }
 
 const ID_LETTERS = 'abcdefghijkmnopqrstuvwxyz'
@@ -198,7 +207,8 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
   }
 
   function reportQueue(dropped: string[] = []) {
-    const waiting = inbox.map((t) => t.msgId)
+    // A compaction ttyld asked for waits too, but it is no message.
+    const waiting = inbox.filter((t) => !t.compaction).map((t) => t.msgId)
     const json = JSON.stringify(waiting)
     if (json === reported && !dropped.length) return
     reported = json
@@ -226,9 +236,10 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
         current = turn
         reportQueue()
         let result: TurnResult
-        live.begin(turn.msgId)
+        if (!turn.compaction) live.begin(turn.msgId)
         try {
-          const asked = session().turn(turnInput(turn))
+          const b = session()
+          const asked = turn.compaction && b.compact ? b.compact() : b.turn(turnInput(turn))
           // A turn given up on may still fail later; nobody waits for it.
           asked.catch(() => {})
           const abandoned = new Promise<TurnResult>((resolve) => (turn.abandon = () => resolve({ text: null, error: null })))
@@ -242,6 +253,11 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
         clearTimeout(turn.grace)
         turn.abandon = undefined
         current = null
+        reportUsage(result, turn.compaction)
+        if (turn.compaction) {
+          if (result.error) log(`compaction failed: ${result.error}`)
+          continue
+        }
         if (turn.deliveredAt) {
           const now = Date.now()
           log(`turn ${turn.msgId}: queue=${Math.max(0, startedAt - turn.deliveredAt)}ms total=${now - turn.deliveredAt}ms`)
@@ -269,6 +285,20 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
       running = false
       settle()
     }
+  }
+
+  /** Tells ttyld what the turn read and wrote (ttyld's core/compact.rs). Not gated: it answers no approval. */
+  function reportUsage(result: TurnResult, compaction?: boolean) {
+    if (!result.usage && !compaction) return
+    const { context, ...tokens } = result.usage ?? { input: 0, cache_read: 0, cache_write: 0, output: 0 }
+    o.hub
+      .request({
+        type: 'turn_usage',
+        ...tokens,
+        ...(context !== undefined ? { context } : {}),
+        ...(compaction ? { compaction: result.error ? 'failed' : 'done' } : {}),
+      })
+      .catch((e) => log(`usage report failed: ${e}`))
   }
 
   /**
@@ -334,6 +364,12 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
       if (frame.type === 'stop') return stop(!!frame.keep_background)
       // Other agents have no Claude Code subagents to stop.
       if (frame.type === 'stop_subagent') return
+      if (frame.type === 'compact') {
+        if (!session().compact) return log("this agent can't compact a conversation")
+        inbox.push({ msgId: '', content: '', meta: { mate_id: mateId, msg_id: '', kind: 'system', sender: 'ttyld' }, compaction: true })
+        void loop()
+        return
+      }
       const i = inbox.findIndex((t) => t.msgId === frame.msg_id)
       if (frame.type === 'unqueue') {
         if (i >= 0) inbox.splice(i, 1)

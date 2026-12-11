@@ -5,11 +5,11 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { symlinkSync } from 'node:fs'
-import { createAcp, permissionOutcome, pickMode, pickModel } from '../src/acp.ts'
+import { acpUsage, createAcp, permissionOutcome, pickMode, pickModel } from '../src/acp.ts'
 import { activityTracker } from '../src/activity.ts'
 import { agentEnv, agentInstructions, findCommand, folderEnv } from '../src/agent-env.ts'
 import { agentById, parseModel, searchDirs } from '../src/agents.ts'
-import { codexPolicy, createCodex } from '../src/codex.ts'
+import { addCodexUsage, codexPolicy, createCodex } from '../src/codex.ts'
 import type { McpServer } from '../src/mcp-config.ts'
 import type { ChannelFrame, EventMeta, PlanItem, Request, StepUpdate } from '../src/protocol.ts'
 import { toolsSocket } from '../src/relay.ts'
@@ -1585,6 +1585,142 @@ describe('a wedged turn', () => {
     await Bun.sleep(50)
     expect(made).toBe(1)
     expect(hub.replies()).toEqual(['ok'])
+  })
+})
+
+describe("every agent's turn usage reaches ttyld, and a compaction where the agent has one", () => {
+  const usages = (hub: FakeHub) => hub.requests.filter((r): r is Extract<Request, { type: 'turn_usage' }> => r.type === 'turn_usage')
+  const breakdown = (input: number, cached: number, output: number) => ({
+    totalTokens: input + output,
+    inputTokens: input,
+    cachedInputTokens: cached,
+    cacheWriteInputTokens: 0,
+    outputTokens: output,
+    reasoningOutputTokens: 0,
+  })
+
+  /** A Codex that sends usage after each request, twice for the last, and compacts as a turn of its own. */
+  function usageCodex() {
+    let turn = 0
+    let total = 0
+    return fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { userAgent: 'codex' } })
+      if (m.method === 'thread/start') return out.send({ id: m.id, result: { thread: { id: 'th1' }, model: 'gpt' } })
+      const usage = (turnId: string, last: ReturnType<typeof breakdown>) => {
+        total += last.totalTokens
+        const tokenUsage = { total: { ...last, totalTokens: total }, last, modelContextWindow: 400_000 }
+        out.send({ method: 'thread/tokenUsage/updated', params: { threadId: 'th1', turnId, tokenUsage } })
+      }
+      if (m.method === 'turn/start') {
+        const id = `t${++turn}`
+        out.send({ id: m.id, result: { turn: { id, items: [], status: 'inProgress', error: null } } })
+        usage(id, breakdown(150_000, 149_000, 200))
+        usage(id, breakdown(151_000, 150_000, 300))
+        // A rate-limit update sends the same totals again.
+        out.send({ method: 'thread/tokenUsage/updated', params: { threadId: 'th1', turnId: id, tokenUsage: { total: { totalTokens: total }, last: breakdown(151_000, 150_000, 300) } } })
+        out.send({ method: 'item/completed', params: { threadId: 'th1', turnId: id, item: { type: 'agentMessage', id: 'a1', text: 'ok' } } })
+        out.send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id, items: [], status: 'completed', error: null } } })
+      }
+      if (m.method === 'thread/compact/start') {
+        const id = `t${++turn}`
+        out.send({ id: m.id, result: {} })
+        out.send({ method: 'turn/started', params: { threadId: 'th1', turn: { id, items: [], status: 'inProgress', error: null } } })
+        out.send({ method: 'item/started', params: { threadId: 'th1', turnId: id, item: { type: 'contextCompaction', id: 'k1' } } })
+        usage(id, breakdown(151_300, 151_000, 9_000))
+        out.send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id, items: [], status: 'completed', error: null } } })
+      }
+    })
+  }
+
+  test('codex: each request once, input without its cached part, and a compaction through thread/compact/start', async () => {
+    const hub = new FakeHub()
+    const a = usageCodex()
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: '/w', writableRoots: [], instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('go on', meta('1'))
+    w.control({ type: 'compact' })
+    await w.idle()
+    expect(usages(hub)).toEqual([
+      { type: 'turn_usage', input: 2_000, cache_read: 299_000, cache_write: 0, output: 500, context: 151_300 },
+      // What the compaction read is the old conversation: no size from it.
+      { type: 'turn_usage', input: 300, cache_read: 151_000, cache_write: 0, output: 9_000, compaction: 'done' },
+    ])
+    expect(a.seen.find((m) => m.method === 'thread/compact/start').params).toEqual({ threadId: 'th1' })
+    // Only the owner's message got a reply; the compaction said nothing.
+    expect(hub.replies()).toEqual(['ok'])
+    const turns = hub.requests.flatMap((r) => (r.type === 'activity' ? [r.turn] : []))
+    expect(turns.length).toBeGreaterThan(0)
+    expect(new Set(turns)).toEqual(new Set(['1']))
+  })
+
+  test('codex: one without thread/compact/start fails the compaction, and the next message runs', async () => {
+    const hub = new FakeHub()
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { userAgent: 'codex' } })
+      if (m.method === 'thread/start') return out.send({ id: m.id, result: { thread: { id: 'th1' }, model: 'gpt' } })
+      if (m.method === 'thread/compact/start') return out.send({ id: m.id, error: { code: -32601, message: 'method not found' } })
+      if (m.method === 'turn/start') {
+        out.send({ id: m.id, result: { turn: { id: 't1', items: [], status: 'inProgress', error: null } } })
+        out.send({ method: 'item/completed', params: { threadId: 'th1', turnId: 't1', item: { type: 'agentMessage', id: 'a1', text: 'ok' } } })
+        out.send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id: 't1', items: [], status: 'completed', error: null } } })
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: '/w', writableRoots: [], instructions: '', home: home(), version: '0' }),
+    })
+    w.control({ type: 'compact' })
+    w.deliver('next', meta('1'))
+    await w.idle()
+    expect(usages(hub).map((u) => u.compaction)).toEqual(['failed'])
+    expect(hub.replies()).toEqual(['ok'])
+  })
+
+  test("acp: usage from the prompt's answer and the session's size, and no compaction", async () => {
+    const hub = new FakeHub()
+    let prompts = 0
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: 's1' } })
+      if (m.method === 'session/prompt') {
+        prompts++
+        const up = (update: unknown) => out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update } })
+        up({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } })
+        up({ sessionUpdate: 'usage_update', used: 52_000, size: 200_000 })
+        // Input counts the cached part here: the total leaves no room for it twice.
+        const usage = { inputTokens: 52_000, outputTokens: 100, totalTokens: 52_100, cachedReadTokens: 50_000, cachedWriteTokens: 1_000 }
+        out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn', usage } })
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('opencode')!, ask, live, cwd: '/w', instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('go on', meta('1'))
+    await w.idle()
+    w.control({ type: 'compact' })
+    await w.idle()
+    expect(prompts).toBe(1)
+    expect(usages(hub)).toEqual([{ type: 'turn_usage', input: 1_000, cache_read: 50_000, cache_write: 1_000, output: 100, context: 52_000 }])
+    expect(hub.replies()).toEqual(['ok'])
+  })
+
+  test("acp usage counts input once, whether or not the agent's input counts the cache", () => {
+    // Separate: the total is every part added up.
+    expect(acpUsage({ inputTokens: 10, outputTokens: 5, totalTokens: 1_015, cachedReadTokens: 1_000 })).toEqual({ input: 10, cache_read: 1_000, cache_write: 0, output: 5 })
+    // Inclusive: the total holds the cached part once.
+    expect(acpUsage({ inputTokens: 1_010, outputTokens: 5, totalTokens: 1_015, cachedReadTokens: 1_000 }, 9)).toEqual({ input: 10, cache_read: 1_000, cache_write: 0, output: 5, context: 9 })
+    expect(acpUsage({ outputTokens: 5 })).toBeNull()
+    expect(acpUsage(undefined)).toBeNull()
+  })
+
+  test('a codex request without input tokens adds nothing', () => {
+    expect(addCodexUsage(null, {})).toBeNull()
+    const one = addCodexUsage(null, breakdown(100, 90, 5))
+    expect(one).toEqual({ input: 10, cache_read: 90, cache_write: 0, output: 5, context: 105 })
+    expect(addCodexUsage(one, undefined)).toBe(one)
   })
 })
 
