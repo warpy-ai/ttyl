@@ -464,6 +464,22 @@ final class TurnTests: XCTestCase {
         XCTAssertEqual(b.mates["m1"]?.status, .ask)
     }
 
+    func testAllowOnANotificationOpensTheAskInsteadOfApproving() {
+        var b = Board()
+        let ask = Approval(id: "a1", mateId: "m1", toolName: "Bash", description: "",
+                           inputPreview: "git push\n--force", createdAt: 1)
+        b.apply(StreamFrame(seq: nil, event: .snapshot(
+            mates: [Mate(id: "m1", number: 1, status: .ask, attention: .needsYou)], approvals: [ask])))
+
+        XCTAssertEqual(b.response(to: .allow, mate: "m1", about: "a1"), .review(mateId: "m1"))
+        XCTAssertEqual(b.response(to: nil, mate: "m1", about: "a1"), .review(mateId: "m1"))
+        XCTAssertEqual(b.response(to: .deny, mate: "m1", about: "a1"), .deny(ask))
+
+        // Answered elsewhere already: Allow opens the conversation, Deny does nothing.
+        XCTAssertEqual(b.response(to: .allow, mate: "m1", about: "gone"), .conversation(mateId: "m1"))
+        XCTAssertNil(b.response(to: .deny, mate: "m1", about: "gone"))
+    }
+
     func testBoardKeepsTheNewestArtifact() {
         func view(_ latest: Int, title: String = "Meal plan", mate: String = "m1") -> ArtifactView {
             ArtifactView(id: "a1", mateId: mate, workspaceId: 1, title: title, kind: .doc, name: "meal-plan.md",
