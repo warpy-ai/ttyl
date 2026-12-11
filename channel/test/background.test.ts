@@ -7,6 +7,8 @@ import { describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createAcp } from '../src/acp.ts'
+import { agentById } from '../src/agents.ts'
 import { backgroundSet, endingText, fileTail, tailOf } from '../src/background.ts'
 import { createCodex } from '../src/codex.ts'
 import type { ChannelFrame, EventMeta, Request } from '../src/protocol.ts'
@@ -599,5 +601,92 @@ describe('the Codex worker', () => {
     expect(outlived).toEqual([{ id: 'exec-1', command: 'npm test', started_at: 1000 }])
     codex.close()
     expect(ended).toEqual([['exec-1', { status: 'stopped', tail: '' }]])
+  })
+})
+
+/**
+ * An ACP agent that starts `command` in the client's terminal and ends its
+ * turn without waiting, as Gemini CLI or OpenCode do for a build left
+ * running, or, with `wait`, waits for it to exit first. A later turn only answers.
+ */
+function backgroundAcp(command: string[], wait = false) {
+  const seen: any[] = []
+  let line: (l: string) => void = () => {}
+  const send = (o: unknown) => queueMicrotask(() => line(JSON.stringify({ jsonrpc: '2.0', ...(o as object) })))
+  let turns = 0
+  let prompt = 0
+  const reply = (text: string) => {
+    send({ method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } })
+    send({ id: prompt, result: { stopReason: 'end_turn' } })
+  }
+  const t: Transport = {
+    write(l) {
+      const m = JSON.parse(l)
+      seen.push(m)
+      if (m.id === 900 && wait) send({ id: 901, method: 'terminal/wait_for_exit', params: { sessionId: 's1', terminalId: m.result.terminalId } })
+      if (m.id === 901) reply('Ran it.')
+      if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') send({ id: m.id, result: { sessionId: 's1' } })
+      if (m.method === 'session/prompt') {
+        const first = ++turns === 1
+        prompt = m.id
+        if (!first) return reply('The tests failed.')
+        send({ id: 900, method: 'terminal/create', params: { sessionId: 's1', command: command[0], args: command.slice(1) } })
+        if (!wait) queueMicrotask(() => queueMicrotask(() => reply('Started the tests.')))
+      }
+    },
+    onLine: (cb) => (line = cb),
+    onClose: () => {},
+    close: () => {},
+  }
+  return { t, seen, send }
+}
+
+describe('the ACP worker', () => {
+  function setupAcp(command: string[], wait = false) {
+    const hub = new FakeHub()
+    const a = backgroundAcp(command, wait)
+    const home = mkdtempSync(join(tmpdir(), 'ttyl-acp-'))
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live, background) =>
+        createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('gemini')!, ask, live, cwd: tmpdir(), instructions: '', home, version: '0', background }),
+    })
+    return { hub, a, w }
+  }
+
+  test('offers the client terminal to the agent', async () => {
+    const { a, w } = setupAcp(['true'])
+    w.warm()
+    while (!a.seen.some((m) => m.method === 'session/new')) await tick(1)
+    expect(a.seen.find((m) => m.method === 'initialize').params.clientCapabilities.terminal).toBe(true)
+  })
+
+  test('a terminal still running when the turn ends wakes the mate when it exits, once', async () => {
+    const { hub, a, w } = setupAcp(['sh', '-c', 'sleep 0.2; echo building; echo 1 failing; exit 3'])
+    w.deliver('run the tests in the background', owner('m_a'))
+    await w.idle()
+    expect(a.seen.find((m) => m.id === 900).result.terminalId).toBeTruthy()
+    expect(hub.of('reply')).toEqual([{ type: 'reply', text: 'Started the tests.', msg_id: 'm_a' }])
+    const [running] = hub.of('background').at(-1)!.running
+    expect(running.command).toBe("sh -c sleep 0.2; echo building; echo 1 failing; exit 3")
+    for (let i = 0; i < 100 && !hub.of('background_done').length; i++) await tick(20)
+    await w.idle()
+    const endings = hub.of('background_done')
+    expect(endings).toHaveLength(1)
+    expect(endings[0].text).toContain('exited with code 3')
+    expect(endings[0].text).toContain('1 failing')
+    // The ending ran as a turn of its own, which answered it.
+    expect(a.seen.filter((m) => m.method === 'session/prompt')).toHaveLength(2)
+    expect(a.seen.filter((m) => m.method === 'session/prompt')[1].params.prompt[0].text).toContain('exited with code 3')
+    expect(hub.of('reply').at(-1)?.text).toBe('The tests failed.')
+  })
+
+  test('a terminal that ended inside its turn wakes nobody', async () => {
+    const { hub, w } = setupAcp(['true'], true)
+    w.deliver('run it', owner('m_a'))
+    await w.idle()
+    await tick(100)
+    expect(hub.of('background_done')).toEqual([])
   })
 })

@@ -6,8 +6,9 @@
 // (`background_done`) that a turn takes up, once per command.
 //
 // Claude Code starts that turn itself and src/sdk.ts adopts it; for Codex
-// the worker starts it (src/turns.ts). An ACP agent tells its client nothing
-// about a command that outlives a turn, so ACP mates have no such set.
+// the worker starts it (src/turns.ts). An ACP agent runs its shells itself
+// unless asked for the client's terminal (src/acp-terminal.ts), which ttyl
+// offers, so those it starts it can tell of.
 
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'

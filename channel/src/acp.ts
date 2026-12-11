@@ -4,8 +4,10 @@
 
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { acpTerminals } from './acp-terminal.ts'
 import type { AgentSpec } from './agents.ts'
 import type { QuickAsk } from './ask.ts'
+import type { BackgroundSink } from './background.ts'
 import { chunkedDraft, planItems, type LiveSink, type ToolEnd } from './activity.ts'
 import { acpToolLine, record } from './journal.ts'
 import type { McpServer } from './mcp-config.ts'
@@ -36,6 +38,8 @@ export interface AcpOptions {
   memory?: MemoryRoots
   /** The mate's model on this agent (`gemini/gemini-2.5-pro` gives `gemini-2.5-pro`); its own default when absent. */
   model?: string
+  /** Hears of commands that outlive their turn, and of their end (src/background.ts). */
+  background?: BackgroundSink
   log?(m: string): void
 }
 
@@ -202,9 +206,14 @@ export function permissionOutcome(b: Behavior, options: { optionId: string; kind
   return o ? { outcome: { outcome: 'selected', optionId: o.optionId } } : { outcome: { outcome: 'cancelled' } }
 }
 
-export const initParams = (version: string) => ({
+/**
+ * `terminal`: a mate's session runs the agent's shells through ttyl
+ * (src/acp-terminal.ts), so it hears when one that outlived a turn ends. A
+ * quick call has no turn to wake, and its agent runs its own.
+ */
+export const initParams = (version: string, terminal = false) => ({
   protocolVersion: 1,
-  clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+  clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal },
   clientInfo: { name: 'ttyl', title: 'ttyl', version },
 })
 
@@ -348,6 +357,7 @@ export function createAcp(o: AcpOptions): Backend {
   /** The MCP server of each tool call Cursor named one for, by id. */
   const servers = new Map<string, string>()
   const otherServers = Object.keys(o.mcpServers ?? {}).filter((n) => n !== 'ttyl')
+  const terminals = acpTerminals({ rpc: o.rpc, cwd: o.cwd, background: o.background, log })
 
   o.rpc.on('session/update', (p: any) => {
     const u = p?.update
@@ -410,7 +420,7 @@ export function createAcp(o: AcpOptions): Backend {
   })
 
   async function start(): Promise<string> {
-    const init = await o.rpc.request('initialize', initParams(o.version))
+    const init = await o.rpc.request('initialize', initParams(o.version, true))
     images = !!init?.agentCapabilities?.promptCapabilities?.image
     const mcpServers = acpMcpServers(o.mcpServers ?? {}, init?.agentCapabilities?.mcpCapabilities, log)
     const saved = existsSync(sessionFile) ? readFileSync(sessionFile, 'utf8').trim() : ''
@@ -505,6 +515,7 @@ export function createAcp(o: AcpOptions): Backend {
       const sessionId = await begin()
       await applyMode(sessionId)
       turn = { texts: [], acted: false, stopped: false }
+      terminals.begin()
       shown.clear()
       commands.clear()
       servers.clear()
@@ -519,6 +530,8 @@ export function createAcp(o: AcpOptions): Backend {
         if (!text && !t.acted && !t.stopped && r?.stopReason === 'end_turn') {
           return { text: null, error: `${o.agent.label} ended its turn without replying. Its sign-in or API key may have expired: run \`${o.agent.login}\` in Terminal, then send this again.` }
         }
+        // What it left running wakes it when it ends; a stopped turn's is no work to go on with.
+        if (!t.stopped) terminals.outlived()
         return { text, error: null }
       } finally {
         // The last text is the reply, which lands as a message of its own,
@@ -541,6 +554,7 @@ export function createAcp(o: AcpOptions): Backend {
       session?.then(applyMode, () => {})
     },
     close() {
+      terminals.close()
       o.rpc.close()
     },
   }
