@@ -2604,7 +2604,7 @@ function VoiceOrb({ state, level }: { state: 'listening' | 'thinking'; level?: n
   )
 }
 
-/** When nine sessions run and none is idle, offer the mates that have waited longest. */
+/** When the running cap is reached and none is idle, offer the mates that have waited longest. */
 function ArchiveSuggestions({ bridge, open, onArchived }: { bridge: Bridge; open: MateView[]; onArchived(): void }) {
   const idle = open
     .filter((c) => c.status === 'waiting')

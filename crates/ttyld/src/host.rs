@@ -80,24 +80,21 @@ pub fn sample() -> Sys {
     let cpu_cores = std::thread::available_parallelism()
         .map(|n| n.get() as u32)
         .unwrap_or(1);
+    let mem = memory();
     let mut sys = Sys {
         cpu_cores,
+        mem_free: mem.free,
+        mem_total: mem.total,
         ..Sys::default()
     };
     if cfg!(target_os = "macos") {
         sys.load_avg =
             run("/usr/sbin/sysctl", &["-n", "vm.loadavg"]).and_then(|s| parse_loadavg(&s));
-        sys.mem_total =
-            run("/usr/sbin/sysctl", &["-n", "hw.memsize"]).and_then(|s| s.trim().parse().ok());
-        sys.mem_free = run("/usr/bin/vm_stat", &[]).and_then(|s| parse_vm_stat(&s));
         sys.on_battery = run("/usr/bin/pmset", &["-g", "batt"]).and_then(|s| parse_pmset(&s));
         sys.idle_secs = run("/usr/sbin/ioreg", &["-c", "IOHIDSystem", "-d", "4"])
             .and_then(|s| parse_hid_idle(&s));
     } else if cfg!(target_os = "linux") {
         sys.load_avg = read("/proc/loadavg").and_then(|s| parse_loadavg(&s));
-        if let Some(m) = read("/proc/meminfo") {
-            (sys.mem_free, sys.mem_total) = parse_meminfo(&m);
-        }
         sys.on_battery = linux_on_battery(Path::new("/sys/class/power_supply"));
         // With no user named, `show-user` describes logind itself.
         sys.idle_secs = std::env::var("USER").ok().and_then(|user| {
@@ -117,17 +114,142 @@ pub fn sample() -> Sys {
 }
 
 /// Whether the machine can spare an idle worker (issue #491): not on
-/// battery, and memory not under pressure (less than a tenth of it, or
-/// 1 GiB, left for the kernel to hand out). What the OS can't say counts
-/// as fine.
+/// battery, and at least the [`reserve`] left for the kernel to hand out.
+/// What the OS can't say counts as fine.
 pub fn spare_ok(sys: &Sys) -> bool {
     if sys.on_battery == Some(true) {
         return false;
     }
-    match (sys.mem_free, sys.mem_total) {
-        (Some(free), Some(total)) => free >= (1 << 30) && free >= total / 10,
-        (Some(free), None) => free >= (1 << 30),
-        _ => true,
+    sys.mem_free
+        .is_none_or(|free| free >= reserve(sys.mem_total))
+}
+
+/// What the machine keeps for itself before ttyl adds a worker: a tenth
+/// of its memory, and at least 1 GiB.
+pub fn reserve(total: Option<u64>) -> u64 {
+    (1 << 30).max(total.unwrap_or(0) / 10)
+}
+
+/// How hard the OS says memory is pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Pressure {
+    Normal,
+    Warning,
+    Critical,
+}
+
+/// The machine's memory right now. What the OS can't say is `None`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Memory {
+    /// Bytes the kernel hands out before it swaps: free, inactive,
+    /// speculative and purgeable pages on macOS, `MemAvailable` on Linux.
+    pub free: Option<u64>,
+    pub total: Option<u64>,
+    /// macOS's own verdict (`kern.memorystatus_vm_pressure_level`).
+    /// Linux's (PSI) isn't read yet.
+    pub pressure: Option<Pressure>,
+}
+
+/// Reads [`Memory`] from the kernel's counters, with no command run, so
+/// it is cheap enough to ask before every session start.
+pub fn memory() -> Memory {
+    mem::read()
+}
+
+/// `kern.memorystatus_vm_pressure_level`: 1, 2 or 4.
+pub fn parse_pressure(level: i32) -> Option<Pressure> {
+    match level {
+        1 => Some(Pressure::Normal),
+        2 => Some(Pressure::Warning),
+        4 => Some(Pressure::Critical),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod mem {
+    use super::Memory;
+
+    pub fn read() -> Memory {
+        Memory {
+            free: free(),
+            total: sysctl::<u64>(c"hw.memsize"),
+            pressure: sysctl::<i32>(c"kern.memorystatus_vm_pressure_level")
+                .and_then(super::parse_pressure),
+        }
+    }
+
+    fn sysctl<T: Default + Copy>(name: &std::ffi::CStr) -> Option<T> {
+        let mut out = T::default();
+        let mut len = std::mem::size_of::<T>();
+        // SAFETY: the kernel writes at most `len` bytes into `out`.
+        let rc = unsafe {
+            libc::sysctlbyname(
+                name.as_ptr(),
+                &mut out as *mut T as *mut libc::c_void,
+                &mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        (rc == 0 && len == std::mem::size_of::<T>()).then_some(out)
+    }
+
+    /// What `vm_stat` adds up: pages free, inactive, speculative and
+    /// purgeable, times the page size. The kernel's free count already
+    /// holds the speculative pages (`vm_stat` takes them out to show them
+    /// apart), so they aren't added again.
+    fn free() -> Option<u64> {
+        // One send right to the host port, kept: asking for it again on
+        // every call would add a reference each time.
+        static HOST: std::sync::OnceLock<libc::mach_port_t> = std::sync::OnceLock::new();
+        #[allow(deprecated)] // libc points at the mach2 crate; this one call is all we need.
+        let host = *HOST.get_or_init(|| unsafe { libc::mach_host_self() });
+        // SAFETY: the kernel fills at most `count` integers of `stats`.
+        unsafe {
+            let mut stats: libc::vm_statistics64 = std::mem::zeroed();
+            let mut count = libc::HOST_VM_INFO64_COUNT;
+            let rc = libc::host_statistics64(
+                host,
+                libc::HOST_VM_INFO64,
+                &mut stats as *mut _ as libc::host_info64_t,
+                &mut count,
+            );
+            if rc != libc::KERN_SUCCESS {
+                return None;
+            }
+            let page = libc::sysconf(libc::_SC_PAGESIZE);
+            if page <= 0 {
+                return None;
+            }
+            let pages = stats.free_count as u64
+                + stats.inactive_count as u64
+                + stats.purgeable_count as u64;
+            Some(pages * page as u64)
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod mem {
+    use super::Memory;
+
+    pub fn read() -> Memory {
+        let (free, total) = std::fs::read_to_string("/proc/meminfo")
+            .map(|m| super::parse_meminfo(&m))
+            .unwrap_or_default();
+        Memory {
+            free,
+            total,
+            pressure: None,
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+mod mem {
+    pub fn read() -> super::Memory {
+        super::Memory::default()
     }
 }
 
@@ -150,32 +272,6 @@ pub fn parse_loadavg(s: &str) -> Option<[f64; 3]> {
         .filter(|w| *w != "{" && *w != "}")
         .map(|w| w.parse::<f64>().ok());
     Some([nums.next()??, nums.next()??, nums.next()??])
-}
-
-/// macOS `vm_stat`: pages free, inactive, speculative and purgeable, which
-/// the kernel hands out before it swaps, times the page size.
-pub fn parse_vm_stat(s: &str) -> Option<u64> {
-    let page: u64 = s
-        .lines()
-        .next()?
-        .split("page size of ")
-        .nth(1)?
-        .split_whitespace()
-        .next()?
-        .parse()
-        .ok()?;
-    let pages = |name: &str| -> u64 {
-        s.lines()
-            .find(|l| l.starts_with(name))
-            .and_then(|l| l.rsplit(':').next())
-            .and_then(|v| v.trim().trim_end_matches('.').parse().ok())
-            .unwrap_or(0)
-    };
-    let free = pages("Pages free")
-        + pages("Pages inactive")
-        + pages("Pages speculative")
-        + pages("Pages purgeable");
-    Some(free * page)
 }
 
 /// `/proc/meminfo`: `MemAvailable` and `MemTotal`, in bytes.

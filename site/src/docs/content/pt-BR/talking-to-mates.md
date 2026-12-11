@@ -65,7 +65,7 @@ Um parça novo só tem o número. Depois da primeira resposta ele sugere um nome
 
 Quantos você quiser. Um parça fica na lista, com o número dele, até você arquivar. Números acima de `9` também funcionam: [[⌘1]]–[[⌘9]] chegam de `1` a `9`, e os maiores vão pelo nome, [[⌘K]] ou `@nome`.
 
-O limite é de sessões rodando: nove ao mesmo tempo ([ajudantes](/docs/helpers/) não contam). Quando um parça precisa iniciar ou acordar com nove rodando, o que está parado há mais tempo resolve a sessão dele e vai dormir. Ele mantém o número e o lugar, e sua próxima mensagem acorda ele na mesma sessão. Se nenhum dos nove está parado, o início é recusado: deixe um terminar ou arquive um.
+O limite é de sessões rodando: quantas a memória livre do seu Mac comporta, uns 300 MB cada, no mínimo três e no máximo 32 ([ajudantes](/docs/helpers/) não contam). Enquanto o macOS aponta pressão de memória, não começam mais do que as que já rodam. Quando um parça precisa iniciar ou acordar no limite, o que está parado há mais tempo resolve a sessão dele e vai dormir. Ele mantém o número e o lugar, e sua próxima mensagem acorda ele na mesma sessão. Se nenhum está parado, um parça novo abre dormindo, e a mensagem pra um parça dormindo espera a vez: o status diz por quê (`memory is tight; 2 mates finishing first`), e ele acorda quando um dos que rodam terminar.
 
 Um parça parado há um dia resolve do mesmo jeito. A sessão dele vai pro [grupo Resolvidos](/docs/inbox/), e o parça dorme até você escrever pra ele.
 

@@ -11,7 +11,7 @@
 //! - Its first message is the task, shown as from its parent. Each reply
 //!   it makes also goes to the parent, as a message from the helper.
 //! - Helpers take the lowest free number from 10 and don't count against
-//!   the nine running sessions ([`ttyl_api::MAX_RUNNING`]). A mate has at
+//!   the running cap (core/cap.rs). A mate has at
 //!   most [`MAX_HELPERS`] open; a helper can't start one. Archiving a mate
 //!   archives its helpers.
 //! - A helper closes when its parent calls `close_helper`, when the owner
