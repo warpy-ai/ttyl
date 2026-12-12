@@ -11,6 +11,7 @@ import TtylKit
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @FocusState private var composing: Bool
+    @State private var expanded = false
     @State private var showSettings = Self.startsInSettings
     @State private var search = ""
     @AppStorage(Prefs.homeNeedsOnly) private var needsOnly = false
@@ -32,7 +33,7 @@ struct HomeView: View {
                                 if model.connection == .connecting && model.board.host.isEmpty {
                                     Connecting(name: model.pairing?.macName ?? "Mac")
                                 } else {
-                                    EmptyHome(onStart: { composing = true })
+                                    EmptyHome(onStart: { expanded = true; composing = true })
                                 }
                             }
                             .launchArrival(1)
@@ -50,7 +51,7 @@ struct HomeView: View {
                         .onTapGesture { composing = false }
                         .transition(.opacity)
                 }
-                HomeBar(composing: $composing, search: $search, needsOnly: $needsOnly,
+                HomeBar(composing: $composing, expanded: $expanded, search: $search, needsOnly: $needsOnly,
                         onSettings: { showSettings = true })
                     .padding(.bottom, 8)
             }

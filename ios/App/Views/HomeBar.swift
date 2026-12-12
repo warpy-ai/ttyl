@@ -20,6 +20,8 @@ struct HomeBar: View {
 
     @EnvironmentObject var model: AppModel
     var composing: FocusState<Bool>.Binding
+    /// The card is open. Focus alone can't say so: the field only exists once it's open.
+    @Binding var expanded: Bool
     @Binding var search: String
     @Binding var needsOnly: Bool
     var onSettings: () -> Void
@@ -36,7 +38,7 @@ struct HomeBar: View {
     @FocusState private var searching: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var open: Bool { composing.wrappedValue }
+    private var open: Bool { expanded || composing.wrappedValue }
     /// Nothing to send yet: no words and no files, or a file still uploading.
     private var empty: Bool { (task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty) || files.uploading }
     /// No words and no files.
@@ -94,7 +96,11 @@ struct HomeBar: View {
         .sensoryFeedback(.selection, trigger: picked)
         .sensoryFeedback(.selection, trigger: workspace)
         .sensoryFeedback(.success, trigger: started)
-        .attachPickers(files) { composing.wrappedValue = true }
+        .attachPickers(files) { expand() }
+        .onChange(of: composing.wrappedValue) { _, focused in
+            // Losing focus puts the dock back and keeps the draft, as before.
+            if !focused { expanded = false }
+        }
         .onChange(of: open) { _, isOpen in
             if isOpen { Task { await model.loadAgents() } }
         }
@@ -107,7 +113,7 @@ struct HomeBar: View {
             Task {
                 // After the roster has slid away.
                 try? await Task.sleep(for: .milliseconds(800))
-                composing.wrappedValue = true
+                expand()
             }
         }
         .onChange(of: model.putBack, initial: true) { _, back in
@@ -120,7 +126,7 @@ struct HomeBar: View {
             Task {
                 // After the conversation it came from has slid away.
                 try? await Task.sleep(for: .milliseconds(450))
-                composing.wrappedValue = true
+                expand()
             }
         }
     }
@@ -164,7 +170,7 @@ struct HomeBar: View {
             .padding(.trailing, 6)
             .frame(minHeight: 48)
             .glass(Capsule())
-            roundButton("square.and.pencil", label: t("Compose"), action: { searching = false; composing.wrappedValue = true })
+            roundButton("square.and.pencil", label: t("Compose"), action: { searching = false; expand() })
         }
     }
 
@@ -221,7 +227,7 @@ struct HomeBar: View {
             .buttonStyle(.plain)
             .accessibilityLabel(t("Watch"))
             .accessibilityAddTraits(watch ? .isSelected : [])
-            Button(t("Cancel")) { composing.wrappedValue = false }
+            Button(t("Cancel")) { collapse() }
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Theme.dim)
                 .padding(.horizontal, 12)
@@ -351,6 +357,17 @@ struct HomeBar: View {
         task = ""
         files.clear()
         started += 1
+        collapse()
+    }
+
+    /// Opens the card and asks for the keyboard.
+    private func expand() {
+        expanded = true
+        composing.wrappedValue = true
+    }
+
+    private func collapse() {
+        expanded = false
         composing.wrappedValue = false
     }
 
