@@ -1767,6 +1767,7 @@ const ptBR: Record<string, string> = {
   'Docked': 'Fixa',
   'Ask {name} a follow-up': 'Pergunte mais a {name}',
   '{key} actions': '{key} ações',
+  '{key} the workspace': '{key} o workspace',
   'esc closes': 'esc fecha',
   'Click a mate above, press {key}–9, or {palette} to start one.': 'Clique num parça acima, aperte {key}–9, ou {palette} para chamar um.',
   'Inline': 'No painel',

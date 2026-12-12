@@ -34,10 +34,17 @@
 .bar-wrap.away { visibility: hidden; pointer-events: none; }
 .bar-scrim { position: fixed; inset: 0; z-index: -1; background: rgba(8, 8, 10, 0.6); }
 :root.light .bar-scrim { background: rgba(0, 0, 0, 0.18); }
-.window .window-bar.floating .bar-wrap .bar {
-  min-height: 0; border-radius: 12px; background: var(--card);
+/* One card holds the field and its rail, as a box holds its line. */
+.window .window-bar.floating .bar-wrap .bar-line {
+  max-width: min(680px, calc(100vw - 32px)); padding: 4px 8px 10px; box-sizing: border-box; border-radius: 12px; background: var(--card);
   box-shadow: inset 0 0 0 1px var(--edge), 0 24px 60px rgba(0, 0, 0, 0.6);
 }
+.window .window-bar.floating .bar-wrap .bar { min-height: 0; border-radius: 0; background: none; box-shadow: none; }
 .window .window-bar.floating .bar-wrap .bar textarea { font-size: 15px; line-height: 1.6; padding: 9px 0; }
-.window .window-bar.floating .bar-wrap .bar-rail { height: 30px; padding: 6px 4px 0; }
+.window .window-bar.floating .bar-wrap .bar-rail { height: 26px; padding: 2px 4px 0; }
 .bar-keys { font-size: 11.5px; white-space: nowrap; }
+
+/* Look & feel's preview with Inline: the pane's own line, and Mod+K below. */
+.look-preview-line { display: flex; align-items: center; gap: 2px; padding-top: 2px; font-size: 13px; color: var(--text-dim); }
+.look-preview-line .caret { width: 1.5px; height: 15px; background: var(--accent); }
+.look-preview-k { align-self: flex-end; padding: 2px 8px 4px; font-size: 12px; color: var(--text-dim); }

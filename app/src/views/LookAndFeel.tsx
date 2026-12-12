@@ -30,6 +30,7 @@ import {
 import { t } from '../lib/i18n/index.ts'
 import { keyLabel } from '../lib/keys.ts'
 import { Card, Page, Row, Section, Seg, Switch } from '../components/SettingsKit.tsx'
+import './inline.css'
 
 /** An accent swatch's name, for VoiceOver and the tooltip. */
 export function accentName(accent: string): string {
@@ -172,7 +173,7 @@ export function refusalText(r: Refusal): string {
 }
 
 /** The painted theme on a small window: tabs, two panes and the input bar, spaced as the panel style spaces them. */
-function Preview({ seamless }: { seamless: boolean }) {
+function Preview({ seamless, inline }: { seamless: boolean; inline: boolean }) {
   return (
     <div className={`look-preview${seamless ? ' seamless' : ''}`} aria-hidden>
       <div className="look-preview-tabs">
@@ -191,6 +192,12 @@ function Preview({ seamless }: { seamless: boolean }) {
           <p className="mono">
             bun test src <span className="accent">558/558</span>
           </p>
+          {inline && (
+            <p className="look-preview-line">
+              <span className="caret" />
+              {t('Ask {name} a follow-up', { name: 'eng' })}
+            </p>
+          )}
         </div>
         <div>
           <p>
@@ -201,10 +208,14 @@ function Preview({ seamless }: { seamless: boolean }) {
           <p className="mono">$ git push origin ios-swipe-back</p>
         </div>
       </div>
-      <div className="look-preview-bar">
-        <span>{t('Message {name}…', { name: 'eng' })}</span>
-        <span className="caret" />
-      </div>
+      {inline ? (
+        <p className="look-preview-k">{t('{key} the workspace', { key: keyLabel('Mod+K') })}</p>
+      ) : (
+        <div className="look-preview-bar">
+          <span>{t('Message {name}…', { name: 'eng' })}</span>
+          <span className="caret" />
+        </div>
+      )}
     </div>
   )
 }
@@ -369,7 +380,7 @@ export function LookAndFeel({ bridge }: { bridge: Bridge }) {
           </>
         }
       >
-        <Preview seamless={a.style === 'seamless'} />
+        <Preview seamless={a.style === 'seamless'} inline={a.input === 'inline'} />
         <p className="set-note">{t('A theme sets the ground, surfaces, text and accent. Status colours stay the same in every theme: asks amber, errors red, working blue.')}</p>
       </Section>
       <ThemeGroup look={look} s="dark" />
