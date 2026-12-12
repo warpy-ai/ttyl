@@ -184,4 +184,20 @@ describe('the wire stamp (#474)', () => {
     // The stamp is what the worker measures its own leg from.
     for (const f of out) expect(f.queued_at).toBe(queuedAt.get(f))
   })
+
+  test('a draft that showed nothing leaves no wait behind for the first words that do (#549)', () => {
+    let t = 1000
+    const out: (Extract<Request, { type: 'activity' }> & { queued_at?: number })[] = []
+    const live = liveTurn((f) => out.push(f as never), () => t, 120)
+    live.begin('t1')
+    // A thinking block opens with nothing to show; the model takes 2 s to say anything.
+    live.draft({ kind: 'thinking', text: ' ' })
+    t = 3000
+    live.draft({ kind: 'text', text: 'hello' })
+    const first = out.find((f) => f.draft !== undefined)!
+    // The frame's change is the words arriving, not the empty block before them.
+    expect(first.draft).toEqual({ kind: 'text', text: 'hello' })
+    expect(first.queued_at).toBe(3000)
+    expect(queuedAt.get(first)).toBe(3000)
+  })
 })

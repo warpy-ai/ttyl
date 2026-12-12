@@ -262,7 +262,14 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
     // A lazy draft with nothing yet leaves the one shown.
     const key = typeof draft === 'function' && !d ? sentDraft : draftKey(d)
     const changed = key !== sentDraft
-    if (!entries.length && !updates.length && !changed) return
+    if (!entries.length && !updates.length && !changed) {
+      // Nothing went out, so nothing is waiting: a draft that changed but
+      // shows nothing (a thinking block that has only opened) must not hand
+      // its time to the first words that do, which would read as the
+      // model's wait for them being the frame's latency (#549).
+      changedAt = null
+      return
+    }
     const frame: ActivityRequest = { type: 'activity', turn }
     if (entries.length) frame.entries = entries
     if (updates.length) frame.updates = updates
