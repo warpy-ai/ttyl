@@ -2100,6 +2100,22 @@ const ptBR: Record<string, string> = {
   'Restart to update': 'Reiniciar para atualizar',
   'Download, install and restart ttyl {version}': 'Baixar, instalar e reiniciar o ttyl {version}',
   'Restart ttyl to finish updating to {version}': 'Reiniciar o ttyl para concluir a atualização para {version}',
+  // components/Crew.tsx, lib/crew.ts
+  'Crew': 'Crew',
+  'How the team is working: its events as they happen': 'Como o time está trabalhando: os eventos conforme acontecem',
+  'Stream': 'Fluxo',
+  'Crew views': 'Visões do Crew',
+  'Filter by mate': 'Filtrar por parça',
+  'Filter by kind': 'Filtrar por tipo',
+  'All mates': 'Todos os parças',
+  'All kinds': 'Todos os tipos',
+  'Crew is off for this project.': 'O Crew está desligado neste projeto.',
+  "Can't reach ttyld.": 'Não consegui falar com o ttyld.',
+  'Handoff': 'Repasse',
+  'Claim': 'Pegou',
+  'Reply': 'Resposta',
+  'CI': 'CI',
+  'Ask': 'Pergunta',
 }
 
 export default ptBR
