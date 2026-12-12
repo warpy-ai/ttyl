@@ -50,6 +50,9 @@ if you're working, update your status.";
 /// session (once), or, if it stalled again after that, marks it `error`.
 pub const STALL_RECOVER_AFTER_MS: i64 = 2 * 60_000;
 
+/// Why a mate is dead when its worker exited on its own (see `tick`).
+pub const SESSION_ENDED: &str = "session ended unexpectedly";
+
 /// Why a mate that stalled again after its automatic restart is in `error`.
 pub const STALLED_AGAIN: &str = "stalled again after an automatic restart";
 
@@ -1314,6 +1317,40 @@ impl Core {
         });
     }
 
+    /// A message for a mate whose worker went away on its own starts the
+    /// session again, resuming its conversation, instead of waiting for an
+    /// owner's restart (#468). The message stays queued and goes out when
+    /// the new channel connects. Only for that kind of ending: a mate that
+    /// failed to start or stalled again keeps saying so.
+    fn revive(&self, inner: &mut Inner, id: &str) -> bool {
+        let Some(l) = inner.live.get_mut(id) else {
+            return false;
+        };
+        if l.session_dead.as_deref() != Some(SESSION_ENDED)
+            || l.starting
+            || l.closing
+            || l.asleep.is_some()
+            || l.channel.is_some()
+        {
+            return false;
+        }
+        let rec = l.rec.clone();
+        let Ok(spec) = self.prepare_launch(inner, &rec) else {
+            return false;
+        };
+        let now = now_ms();
+        let l = inner.live.get_mut(id).unwrap();
+        l.session_dead = None;
+        l.starting = true;
+        l.started_at = now;
+        l.ever_connected = false;
+        l.disconnected_since = None;
+        l.last_activity_at = now;
+        Self::audit(inner, "mate_revive", Some(id), "");
+        self.start_later(spec, "could not restart");
+        true
+    }
+
     fn mark_dead(&self, id: &str, why: String) {
         let mut inner = self.lock();
         if let Some(l) = inner.live.get_mut(id) {
@@ -2234,6 +2271,7 @@ impl Core {
         self.unsettle(inner, id)?;
         if hold_until.is_none() {
             self.wake(inner, id);
+            self.revive(inner, id);
         }
         flush(inner, id)?;
         self.refresh(inner, id, false);
@@ -3820,7 +3858,7 @@ impl Core {
                 continue;
             }
             if let Some(l) = inner.live.get_mut(id) {
-                l.session_dead = Some("session ended unexpectedly".into());
+                l.session_dead = Some(SESSION_ENDED.into());
             }
             Self::audit(&inner, "session_error", Some(id), &how);
         }
