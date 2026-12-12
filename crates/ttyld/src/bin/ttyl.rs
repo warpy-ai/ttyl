@@ -840,10 +840,23 @@ async fn crew_baseline(
 
 /// `1h 05m ago`-style age of a ms timestamp.
 fn age(at: i64) -> String {
-    let now = std::time::SystemTime::now()
+    format!("{} ago", human_secs((now_ms() - at).max(0) as f64 / 1000.0))
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64);
-    format!("{} ago", human_secs(((now - at).max(0) / 1000) as f64))
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+/// What is left until `at` (ms), or `expired`.
+fn time_left(at: i64) -> String {
+    let left = at - now_ms();
+    if left <= 0 {
+        "expired".into()
+    } else {
+        format!("{} left", human_secs(left as f64 / 1000.0))
+    }
 }
 
 /// The text of `ttyl crew debug`.
@@ -896,7 +909,7 @@ fn debug_text(d: &CrewDebug) -> String {
             q.task.lines().next().unwrap_or("")
         );
         if let (Some(p), Some(u)) = (&q.prefer, q.prefer_until) {
-            let _ = write!(out, " [prefers {p} until {}]", age(u).replace(" ago", ""));
+            let _ = write!(out, " [prefers {p}, {}]", time_left(u));
         }
         let _ = writeln!(out);
     }
