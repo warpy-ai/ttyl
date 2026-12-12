@@ -39,6 +39,7 @@ import { nameSocket, removeStaleSockets, serveShellTools } from './shell-tools.t
 import { runAsk } from './ask.ts'
 import { runSessions } from './sessions.ts'
 import { claimSpare } from './spare.ts'
+import type { PermissionMode } from './protocol.ts'
 
 // A quick call and the import's ACP helper need no hub, no mate and no session.
 if (process.env.TTYL_ASK === '1') {
@@ -164,6 +165,9 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
     reported.add(id)
     hub.request({ type: 'native_id', agent: agent.id, id }).catch((e) => log(`session id report failed: ${e}`))
   }
+  const modeApplied = (mode: PermissionMode | null) => {
+    hub.request({ type: 'mode_applied', mode }).catch((e) => log(`mode report failed: ${e}`))
+  }
   return createTurnWorker({
     hub,
     log,
@@ -193,7 +197,7 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
       const rpc = new Rpc(transport, { jsonrpc: agent.protocol === 'acp', log })
       // Read at each start, like the Claude worker, so a new connector is there.
       const mcpServers = { ...loadMcpServers(process.env.TTYL_MCP_CONFIG, undefined, log), ...ttylServer }
-      const common = { rpc, ask, live, cwd, instructions, home, version: VERSION, log, mcpServers, memory, nativeId, gone }
+      const common = { rpc, ask, live, cwd, instructions, home, version: VERSION, log, mcpServers, memory, nativeId, modeApplied, gone }
       return agent.protocol === 'codex'
         ? createCodex({
             ...common,

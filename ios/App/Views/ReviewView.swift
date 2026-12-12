@@ -152,6 +152,10 @@ struct ReviewView: View {
                     let ws = model.board.workspaces[mate.workspace]?.name
                     fact(t("Workspace"), ws.map { "\(mate.workspace) · \($0)" } ?? "\(mate.workspace)", mono: false)
                 }
+                if let folder = a.folder {
+                    Rectangle().fill(Theme.line).frame(height: 1)
+                    fact(t("Folder"), folder, mono: true)
+                }
             }
             .card(16)
             Button {

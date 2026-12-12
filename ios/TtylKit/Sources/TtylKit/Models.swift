@@ -590,12 +590,15 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
     public var description: String
     public var inputPreview: String
     public var createdAt: Int64
+    /// The workspace directory the tool would run in, for the ask's
+    /// Folder row.
+    public var folder: String?
 
     public init(id: String, mateId: String, toolName: String, description: String,
-                inputPreview: String, createdAt: Int64) {
+                inputPreview: String, createdAt: Int64, folder: String? = nil) {
         self.id = id; self.mateId = mateId; self.toolName = toolName
         self.description = description; self.inputPreview = inputPreview
-        self.createdAt = createdAt
+        self.createdAt = createdAt; self.folder = folder
     }
 }
 

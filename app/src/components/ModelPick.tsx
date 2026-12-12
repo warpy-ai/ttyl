@@ -60,8 +60,14 @@ export function rowsOf(agents: AgentView[], current: string | null): Row[] {
 }
 
 /** The chip's quieter words: the mate's effort, when set, and its permissions. */
-export function settingsDetail(effort: string | null, mode: PermissionMode): string {
-  return [EFFORTS.find((e) => e.id === effort && e.id !== null)?.label, MODES.find((m) => m.id === mode)?.label].filter(Boolean).join(' · ')
+export function settingsDetail(effort: string | null, mode: PermissionMode, applied?: PermissionMode | null): string {
+  return [EFFORTS.find((e) => e.id === effort && e.id !== null)?.label, modeLabel(mode, applied)].filter(Boolean).join(' · ')
+}
+
+/** The permissions word: the mode the agent is really in when it isn't the chosen one, so the chip never claims more. */
+export function modeLabel(mode: PermissionMode, applied?: PermissionMode | null): string | undefined {
+  const label = (m: PermissionMode) => MODES.find((x) => x.id === m)?.label
+  return applied && applied !== mode ? t('{running} (not {chosen})', { running: label(applied) ?? applied, chosen: label(mode) ?? mode }) : label(mode)
 }
 
 const SHORT: Record<string, string> = { medium: t('Med'), xhigh: 'XHigh' }
@@ -155,7 +161,7 @@ export function ModelPick({
     else if (e.key === 'End') go(found.length - 1)
     else if (e.key === 'Enter' && shown) (e.preventDefault(), pick(shown.id))
   }
-  const detail = mate ? settingsDetail(effortReaches ? effort : null, mode) : ''
+  const detail = mate ? settingsDetail(effortReaches ? effort : null, mode, mate.mode_applied) : ''
   const nextMode = MODES[(MODES.findIndex((m) => m.id === mode) + 1) % MODES.length]!
   return (
     <div className="model-pick" ref={root} data-family={familyOf(on)}>
@@ -255,11 +261,19 @@ export function ModelPick({
                   <button
                     type="button"
                     className="mp-mode"
-                    aria-label={t('Permissions: {mode}', { mode: MODES.find((m) => m.id === mode)?.label ?? mode })}
-                    title={t('{hint}. Click for {next}.', { hint: MODES.find((m) => m.id === mode)?.hint ?? '', next: nextMode.label })}
+                    aria-label={t('Permissions: {mode}', { mode: modeLabel(mode, mate?.mode_applied) ?? mode })}
+                    title={
+                      mate?.mode_applied && mate.mode_applied !== mode
+                        ? t("This agent has no {chosen} mode of its own: it runs in {running}. Click for {next}.", {
+                            chosen: MODES.find((m) => m.id === mode)?.label ?? mode,
+                            running: MODES.find((m) => m.id === mate.mode_applied)?.label ?? mate.mode_applied,
+                            next: nextMode.label,
+                          })
+                        : t('{hint}. Click for {next}.', { hint: MODES.find((m) => m.id === mode)?.hint ?? '', next: nextMode.label })
+                    }
                     onClick={() => onSettings({ permission_mode: nextMode.id })}
                   >
-                    {MODES.find((m) => m.id === mode)?.label}
+                    {modeLabel(mode, mate?.mode_applied)}
                   </button>
                 </span>
               )}

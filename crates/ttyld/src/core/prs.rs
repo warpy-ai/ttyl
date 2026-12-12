@@ -296,6 +296,22 @@ impl Core {
     pub(super) fn record_watch(&self, mate_id: &str, pr: &PullDetail, prev: Option<&Watch>) {
         let (next, news) = watch_news(prev, pr);
         let mut inner = self.lock();
+        if prev.is_some_and(|p| p.failing != next.failing || p.pending != next.pending) {
+            let state = if !next.failing.is_empty() {
+                format!("failing: {}", next.failing.join(", "))
+            } else if next.pending {
+                "running".to_string()
+            } else {
+                "passing".to_string()
+            };
+            crew_events::record_for(
+                &inner.db,
+                mate_id,
+                "ci",
+                None,
+                &format!("{}#{} {state}", pr.repo, pr.number),
+            );
+        }
         let _ = inner.db.execute(
             "UPDATE mate_prs SET watch = ?4, watched_at = ?5
              WHERE mate_id = ?1 AND repo = ?2 AND number = ?3",

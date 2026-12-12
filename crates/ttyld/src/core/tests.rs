@@ -1795,12 +1795,14 @@ async fn permission_relay_round_trip() {
             tool_name: "Bash".into(),
             description: "Push the branch".into(),
             input_preview: "git push origin feat".into(),
+            folder: Some("/repo".into()),
         },
     );
     assert_eq!(f.core.get(&a.id).unwrap().status, Status::Ask);
     let pending = f.core.approvals().unwrap();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].tool_name, "Bash");
+    assert_eq!(pending[0].folder.as_deref(), Some("/repo"));
 
     f.core.answer(&pending[0].id, Behavior::Allow).unwrap();
     match rx.try_recv().unwrap() {
@@ -1834,6 +1836,7 @@ async fn approval_answered_in_terminal_clears() {
             tool_name: "Write".into(),
             description: "d".into(),
             input_preview: "p".into(),
+            folder: None,
         },
     );
     assert_eq!(f.core.approvals().unwrap().len(), 1);
@@ -4802,6 +4805,38 @@ async fn effort_and_permission_mode_reach_the_session() {
         ),
         Err(CoreError::BadRequest(_))
     ));
+}
+
+#[tokio::test]
+async fn a_new_pick_clears_the_mode_the_agent_reported() {
+    let f = fixture();
+    let m = new(&f.core);
+    assert_eq!(m.permission_mode, PermissionMode::Auto);
+    let (conn, _rx) = connect(&f.core, &m.id);
+    f.core.channel_frame(
+        &m.id,
+        conn,
+        ChannelFrame::ModeApplied {
+            req: 1,
+            mode: Some(PermissionMode::AcceptEdits),
+        },
+    );
+    assert_eq!(
+        f.core.get(&m.id).unwrap().mode_applied,
+        Some(PermissionMode::AcceptEdits)
+    );
+    // What it reported was for the old pick: until it says again, nothing.
+    let v = f
+        .core
+        .patch(
+            &m.id,
+            PatchMate {
+                permission_mode: Some(PermissionMode::Ask),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(v.mode_applied, None);
 }
 
 #[tokio::test]
@@ -8411,6 +8446,7 @@ async fn a_wrap_up_with_no_answer_ends_after_45_seconds_with_the_last_reply() {
             tool_name: "Write".into(),
             description: "memory/redirects.md".into(),
             input_preview: "Redirects loop when the cookie is stale.".into(),
+            folder: None,
         },
     );
     assert_eq!(f.core.approvals().unwrap().len(), 1);
@@ -8778,6 +8814,7 @@ mod backlog;
 mod call;
 mod compact;
 mod consolidate;
+mod crew_events;
 mod defaults;
 mod finished_helpers;
 mod grants;

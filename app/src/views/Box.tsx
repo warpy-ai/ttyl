@@ -16,7 +16,7 @@ import { projectName } from '../lib/roster.ts'
 import { JOURNAL_TAB, JournalTab } from '../components/Journal.tsx'
 import { PanelStatus } from '../components/PanelStatus.tsx'
 import { SIM_TAB, Simulator } from '../components/Simulator.tsx'
-import { useSimulator } from '../lib/simulator.ts'
+import { useSimulator, usesSimulator } from '../lib/simulator.ts'
 import { isIdle } from '../lib/panel-status.ts'
 import { sessionDividers, splitWaiting, useSessions, type SessionDivider } from '../lib/sessions.ts'
 import { Switcher } from './Switcher.tsx'
@@ -789,7 +789,9 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     setSubTabs((t) => (t.includes(helperAsk.mate_id) ? t : [...t, helperAsk.mate_id]))
     setSubActive(helperAsk.mate_id)
   }, [helperAsk?.id])
-  const sim = useSimulator(bridge)
+  // The booted Simulator is the Mac's: this box shows it only if its mate has used it.
+  const booted = useSimulator(bridge)
+  const sim = booted && usesSimulator(turns) ? booted : null
   const panelOpen = subActive != null
   // The header's side panel button: shut, it opens on the tab you left, else the mate's artifacts.
   const toggleSide = () => {

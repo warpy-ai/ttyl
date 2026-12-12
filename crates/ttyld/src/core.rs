@@ -158,6 +158,8 @@ struct Live {
     waiting: Vec<String>,
     /// Slash commands the session reported it can run.
     commands: Vec<String>,
+    /// The mode the agent reported it runs in (`ModeApplied`).
+    reported_mode: Option<ttyl_api::api::PermissionMode>,
     /// Subagents its turns started, oldest first (core/agents.rs).
     subagents: Vec<ttyl_api::api::SubagentDetail>,
     /// Commands its agent left running in the background when a turn
@@ -219,6 +221,7 @@ impl Live {
             searches: HashMap::new(),
             waiting: Vec::new(),
             commands: Vec::new(),
+            reported_mode: None,
             subagents: Vec::new(),
             background: Vec::new(),
             background_shown: Vec::new(),
@@ -643,6 +646,7 @@ impl Core {
             last_activity_at: l.last_activity_at,
             queued: Self::queued_of(inner, l),
             commands: l.commands.clone(),
+            mode_applied: l.reported_mode.filter(|m| *m != l.rec.permission_mode),
             parent: l.rec.parent.clone(),
             agent_type: l.rec.agent_type.clone(),
             attention: l.inbox.attention,
@@ -925,6 +929,9 @@ impl Core {
             "INSERT INTO audit_log (at, kind, mate_id, detail) VALUES (?1, ?2, ?3, ?4)",
             params![now_ms(), kind, mate_id, detail],
         );
+        if let (Some(k), Some(m)) = (crew_events::kind_of_audit(kind), mate_id) {
+            crew_events::record_for(&inner.db, m, k, None, &format!("{kind}: {detail}"));
+        }
     }
 
     // ---- mate lifecycle -----------------------------------------------
@@ -1515,6 +1522,8 @@ impl Core {
             }
             if let Some(mode) = req.permission_mode {
                 l.rec.permission_mode = mode;
+                // What the worker reported was for the old pick; it says again.
+                l.reported_mode = None;
             }
             let frame = settings_frame(&l.rec);
             if let Some((_, tx)) = &l.channel {
@@ -2343,7 +2352,8 @@ impl Core {
     pub fn approvals(&self) -> Result<Vec<ApprovalView>> {
         let inner = self.lock();
         let mut stmt = inner.db.prepare(
-            "SELECT a.id, a.mate_id, a.tool_name, a.description, a.input_preview, a.created_at
+            "SELECT a.id, a.mate_id, a.tool_name, a.description, a.input_preview, a.created_at,
+                    a.folder
              FROM approvals a JOIN mates c ON c.id = a.mate_id
              WHERE a.resolved_at IS NULL AND c.closed_at IS NULL ORDER BY a.created_at",
         )?;
@@ -2975,6 +2985,7 @@ impl Core {
                     | ChannelFrame::RateLimit { .. }
                     | ChannelFrame::TurnUsage { .. }
                     | ChannelFrame::NativeId { .. }
+                    | ChannelFrame::ModeApplied { .. }
                     | ChannelFrame::Background { .. }
                     | ChannelFrame::BackgroundDone { .. }
             ) {
@@ -3043,6 +3054,8 @@ impl Core {
                     // Anything but a single emoji is dropped; the channel
                     // already told the mate why.
                     l.reported_emoji = emoji.as_deref().and_then(sanitize_emoji);
+                    let said = format!("{state:?}: {}", l.reported_note.as_deref().unwrap_or(""));
+                    crew_events::record_for(&inner.db, mate_id, "status", None, &said);
                     (req, Ok(()))
                 }
                 ChannelFrame::Pass {
@@ -3094,6 +3107,11 @@ impl Core {
                     resets_at,
                 } => {
                     self.on_rate_limit(kind, &status, utilization, resets_at);
+                    (req, Ok(()))
+                }
+                ChannelFrame::ModeApplied { req, mode } => {
+                    inner.live.get_mut(mate_id).unwrap().reported_mode = mode;
+                    self.refresh(&mut inner, mate_id, true);
                     (req, Ok(()))
                 }
                 ChannelFrame::NativeId { req, agent, id } => {
@@ -3162,6 +3180,7 @@ impl Core {
                     tool_name,
                     description,
                     input_preview,
+                    folder,
                 } => {
                     let a = ApprovalView {
                         id: new_id("a"),
@@ -3170,11 +3189,12 @@ impl Core {
                         description,
                         input_preview,
                         created_at: now,
+                        folder,
                     };
                     let _ = inner.db.execute(
                         "INSERT INTO approvals (id, mate_id, request_id, tool_name, description,
-                                                input_preview, created_at)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                                                input_preview, created_at, folder)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                         params![
                             a.id,
                             a.mate_id,
@@ -3182,7 +3202,8 @@ impl Core {
                             a.tool_name,
                             a.description,
                             a.input_preview,
-                            a.created_at
+                            a.created_at,
+                            a.folder
                         ],
                     );
                     Self::audit(&inner, "approval_request", Some(mate_id), &a.tool_name);
@@ -4223,6 +4244,9 @@ fn insert_message(
         ],
     )?;
     sessions::touch(&inner.db, mate_id, msg.created_at)?;
+    if role == Role::Mate {
+        crew_events::record_for(&inner.db, mate_id, "reply", None, &msg.text);
+    }
     Ok(msg)
 }
 
@@ -4922,6 +4946,7 @@ fn row_to_approval(r: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalView> {
         description: r.get(3)?,
         input_preview: r.get(4)?,
         created_at: r.get(5)?,
+        folder: r.get(6)?,
     })
 }
 
@@ -4941,6 +4966,7 @@ mod consolidate;
 mod consult;
 pub mod crew;
 mod crew_baseline;
+mod crew_events;
 mod defaults;
 mod factory;
 mod gh_routines;

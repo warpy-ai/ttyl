@@ -197,6 +197,16 @@ pub enum ChannelFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resets_at: Option<f64>,
     },
+    /// The permission mode the agent really runs in, in ttyl's terms, once
+    /// its session is up and after each switch: `null` when none of its
+    /// modes is one of ttyl's. The app's chip shows it beside the mode the
+    /// owner chose when the two differ. Like a search note, it never
+    /// resolves an open approval.
+    ModeApplied {
+        req: u64,
+        #[serde(default)]
+        mode: Option<crate::api::PermissionMode>,
+    },
     /// The worker made or took up one of its agent's own ids: Claude's
     /// session (at init and after a `/clear`), Codex's thread or an ACP
     /// agent's session. ttyld keeps each in `native_ids`, so an import never
@@ -360,6 +370,9 @@ pub enum ChannelFrame {
         tool_name: String,
         description: String,
         input_preview: String,
+        /// The workspace directory the tool would run in.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        folder: Option<String>,
     },
 }
 
@@ -1117,6 +1130,26 @@ mod tests {
         assert_eq!(entries[0].status, Some(crate::api::StepStatus::Unknown));
         assert_eq!(updates[0].status, Some(crate::api::StepStatus::Unknown));
         assert!(done);
+    }
+
+    #[test]
+    fn mode_applied_names_the_mode_or_none() {
+        use crate::api::PermissionMode;
+        let f: ChannelFrame = serde_json::from_value(
+            json!({ "type": "mode_applied", "req": 5, "mode": "accept_edits" }),
+        )
+        .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::ModeApplied {
+                req: 5,
+                mode: Some(PermissionMode::AcceptEdits)
+            }
+        );
+        let f: ChannelFrame =
+            serde_json::from_value(json!({ "type": "mode_applied", "req": 6, "mode": null }))
+                .unwrap();
+        assert_eq!(f, ChannelFrame::ModeApplied { req: 6, mode: None });
     }
 
     #[test]

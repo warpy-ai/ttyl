@@ -553,6 +553,7 @@ describe('approvals', () => {
     await worker.idle()
     expect(answer).toBe('allow')
     expect(hub.requests.map((r) => r.type)).toEqual(['set_status', 'reply'])
+    expect(req.folder).toBeTruthy()
   })
 
   /** The card ttyld gets for one call. */
