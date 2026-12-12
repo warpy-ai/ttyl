@@ -59,7 +59,7 @@ describe('the side panel', () => {
     await focus(false)
     expect(document.querySelector('.sub-split')).toBeNull()
     await press('Mod+]')
-    expect(tabs()).toEqual(['Simulator *', 'Artifacts'])
+    expect(tabs()).toEqual(['Simulator *', 'Artifacts', 'Details'])
     await press('Mod+[')
     expect(document.querySelector('.sub-split')).toBeNull()
   })
@@ -72,7 +72,7 @@ describe('the side panel', () => {
     expect(tabs()).toEqual(['Simulator *', sub])
     booted = false
     await settle(5200)
-    expect(tabs()).toEqual(['Artifacts *', sub])
+    expect(tabs()).toEqual(['Artifacts *', 'Details', sub])
   }, 10_000)
 })
 
