@@ -17,6 +17,7 @@ struct MateScreen: View {
     /// The mate or helper whose conversation is showing.
     @State private var tab: String?
     @State private var denying: Approval?
+    @State private var declining: MergeView?
     @State private var showSessions = false
     /// The run of steps open in a sheet, as it was when tapped.
     @State private var steps: StepGroup?
@@ -56,6 +57,7 @@ struct MateScreen: View {
                 model.artifactOpen = nil
             }
             .sheet(item: $denying) { a in AskSheet(approval: a).presentationDetents([.medium, .large]) }
+            .sheet(item: $declining) { m in MergeNoteSheet(merge: m).presentationDetents([.medium, .large]) }
             .sheet(isPresented: $showSessions) { SessionsSheet(mateId: mateId).presentationDetents([.medium, .large]) }
             .sheet(item: $steps) { tapped in stepsSheet(tapped) }
             .background {
@@ -206,6 +208,7 @@ struct MateScreen: View {
     private func conversation(_ m: Mate) -> some View {
         let messages = model.board.messages[m.id] ?? []
         let approval = model.board.approval(for: m.id)
+        let merge = model.board.merge(for: m.id)
         let turn = model.board.turns[m.id]
         // A finished turn folds in just above the reply it led to.
         let anchor = turn.flatMap { t in
@@ -245,6 +248,8 @@ struct MateScreen: View {
                     if let a = approval {
                         ApprovalInline(approval: a, onDenyNote: { denying = a },
                                        onReview: { model.path.append(.review(m.parent ?? m.id)) })
+                    } else if let mg = merge {
+                        MergeInline(merge: mg, onSendNote: { declining = mg })
                     } else if let pr = m.finishedPr {
                         FinishedCard(pr: pr)
                             .transition(Motion.slide(.bottom, reduce: reduceMotion))
@@ -272,6 +277,9 @@ struct MateScreen: View {
                 withAnimation { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: approval?.id) { _, _ in
+                withAnimation { proxy.scrollTo("end", anchor: .bottom) }
+            }
+            .onChange(of: merge?.id) { _, _ in
                 withAnimation { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onAppear { jumpToEnd(proxy) }
@@ -481,6 +489,119 @@ struct ApprovalInline: View {
         .padding(14)
         .background(Theme.ask.opacity(0.07), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.ask.opacity(0.35)))
+    }
+}
+
+/// An ask to merge a reviewed pull request, or a set of them across
+/// repositories from the same branch. Mirrors `ApprovalInline`, and
+/// `MergeCard.tsx` on desktop.
+struct MergeInline: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.openURL) private var openURL
+    let merge: MergeView
+    var onSendNote: () -> Void
+
+    private var choice: SetChoice { merge.setChoice }
+    private var open: Int { merge.set.filter(merge.liveSet).count }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Circle().fill(Theme.ask).frame(width: 8, height: 8)
+                Text(t("Asks you to merge")).font(.system(size: Theme.Size.body, weight: .semibold))
+                Spacer()
+                Button(merge.pr) { if let url = URL(string: merge.url) { openURL(url) } }
+                    .font(Theme.mono(13))
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.dim)
+            }
+            if !merge.summary.isEmpty {
+                Text(verbatim: merge.summary).font(.system(size: 14)).foregroundStyle(Theme.dim)
+            }
+            if !merge.set.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(merge.set) { p in
+                        HStack(spacing: 8) {
+                            let mark = p.mark
+                            Text(verbatim: mark.glyph)
+                                .foregroundStyle(mark.ok == true ? Theme.ok : (mark.ok == false ? Theme.errorText : Theme.faint))
+                            Button(p.id) { if let url = URL(string: p.url) { openURL(url) } }
+                                .font(Theme.mono(12.5))
+                                .buttonStyle(.plain)
+                            if let title = p.title {
+                                Text(verbatim: title).font(.system(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1)
+                            }
+                        }
+                    }
+                }
+            }
+            if choice == .waiting {
+                Text(t("Waiting until every one is green. ttyl merges them all then."))
+                    .font(.system(size: 13)).foregroundStyle(Theme.faint)
+            } else if choice == .mixed || choice == .none {
+                Text(choice == .mixed ? t("Only some of these are green.") : t("None of these is green yet."))
+                    .font(.system(size: 13)).foregroundStyle(Theme.faint)
+            }
+            if let note = merge.note {
+                Text(verbatim: merge.set.isEmpty ? t("Couldn't merge: {note}", ["note": note]) : note)
+                    .font(.system(size: 13)).foregroundStyle(Theme.errorText)
+            }
+            if merge.state == .merging {
+                Text(t("Merging…")).font(.system(size: 13)).foregroundStyle(Theme.faint)
+            }
+            HStack(spacing: 8) {
+                Button(action: onSendNote) {
+                    Image(systemName: "square.and.pencil").font(.system(size: 15, weight: .medium))
+                }
+                .buttonStyle(PillButtonStyle(height: 42))
+                .frame(width: 50)
+                .accessibilityLabel("Send back with a note")
+                .disabled(merging)
+                Button(t("Not yet")) { model.answerMerge(merge, .decline) }
+                    .buttonStyle(PillButtonStyle(destructive: true, height: 42))
+                    .disabled(merging)
+                mergeButton
+            }
+        }
+        .padding(14)
+        .background(Theme.ask.opacity(0.07), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.ask.opacity(0.35)))
+    }
+
+    private var merging: Bool { merge.state == .merging }
+
+    @ViewBuilder private var mergeButton: some View {
+        switch choice {
+        case .lone:
+            Button(t("Merge")) { model.answerMerge(merge, .merge) }
+                .buttonStyle(PillButtonStyle(primary: true, height: 42))
+                .disabled(merging)
+        case .ready:
+            Button(t("Merge all {n}", ["n": open])) { model.answerMerge(merge, .merge, scope: .all) }
+                .buttonStyle(PillButtonStyle(primary: true, height: 42))
+                .disabled(merging)
+        case .mixed:
+            VStack(spacing: 6) {
+                Button(t("Merge the green ones now")) { model.answerMerge(merge, .merge, scope: .green) }
+                    .buttonStyle(PillButtonStyle(height: 42))
+                    .disabled(merging)
+                Button(t("Wait until all are green")) { model.answerMerge(merge, .merge, scope: .wait) }
+                    .buttonStyle(PillButtonStyle(primary: true, height: 42))
+                    .disabled(merging)
+                Button(t("Merge all anyway")) { model.answerMerge(merge, .merge, scope: .all) }
+                    .buttonStyle(PillButtonStyle(height: 42))
+                    .disabled(merging)
+            }
+        case .none, .waiting:
+            VStack(spacing: 6) {
+                Button(t("Wait until all are green")) { model.answerMerge(merge, .merge, scope: .wait) }
+                    .buttonStyle(PillButtonStyle(primary: true, height: 42))
+                    .disabled(choice == .waiting || merging)
+                Button(t("Merge all anyway")) { model.answerMerge(merge, .merge, scope: .all) }
+                    .buttonStyle(PillButtonStyle(height: 42))
+                    .disabled(merging)
+            }
+        }
     }
 }
 

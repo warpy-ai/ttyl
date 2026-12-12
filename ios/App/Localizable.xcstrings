@@ -401,6 +401,16 @@
         }
       }
     },
+    "Asks you to merge": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pede para você fazer o merge"
+          }
+        }
+      }
+    },
     "Attach photos or files": {
       "localizations": {
         "pt-BR": {
@@ -717,6 +727,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Copiar a saída"
+          }
+        }
+      }
+    },
+    "Couldn't merge: {note}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível fazer o merge: {note}"
           }
         }
       }
@@ -1441,6 +1461,36 @@
         }
       }
     },
+    "Merge": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merge"
+          }
+        }
+      }
+    },
+    "Merge all {n}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer merge de todos os {n}"
+          }
+        }
+      }
+    },
+    "Merge the green ones now": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer merge dos verdes agora"
+          }
+        }
+      }
+    },
     "Message {name}…": {
       "localizations": {
         "pt-BR": {
@@ -1621,6 +1671,16 @@
         }
       }
     },
+    "None of these is green yet.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum deles está verde ainda."
+          }
+        }
+      }
+    },
     "Not connected to your Mac.": {
       "localizations": {
         "pt-BR": {
@@ -1637,6 +1697,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Não nessa branch"
+          }
+        }
+      }
+    },
+    "Not yet": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não"
           }
         }
       }
@@ -1747,6 +1817,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "No Mac, abra Ajustes › Celular"
+          }
+        }
+      }
+    },
+    "Only some of these are green.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só alguns deles estão verdes."
           }
         }
       }
@@ -2571,6 +2651,16 @@
         }
       }
     },
+    "Send back with a note": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar de volta com uma nota"
+          }
+        }
+      }
+    },
     "Send now": {
       "localizations": {
         "pt-BR": {
@@ -2647,6 +2737,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Manda o texto encontrado nas imagens, pra agentes que não leem imagens."
+          }
+        }
+      }
+    },
+    "Sent back to {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviado de volta para {name}"
           }
         }
       }
@@ -2887,6 +2987,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "O reconhecimento de fala não está disponível agora."
+          }
+        }
+      }
+    },
+    "Split the migration into its own pull request": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Separar a migração em seu próprio pull request"
           }
         }
       }
@@ -3501,6 +3611,16 @@
         }
       }
     },
+    "Wait until all are green": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperar até todos ficarem verdes"
+          }
+        }
+      }
+    },
     "Waiting": {
       "localizations": {
         "pt-BR": {
@@ -3527,6 +3647,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Esperando você"
+          }
+        }
+      }
+    },
+    "Waiting until every one is green. ttyl merges them all then.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperando até todos ficarem verdes. O ttyl faz o merge de todos então."
           }
         }
       }
@@ -3577,6 +3707,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Acompanhar"
+          }
+        }
+      }
+    },
+    "What should change? (optional)": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que deveria mudar? (opcional)"
           }
         }
       }
@@ -4867,6 +5007,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "→ {name} · ↩ retomou “{title}”"
+          }
+        }
+      }
+    },
+    "Merging…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazendo merge…"
+          }
+        }
+      }
+    },
+    "Merge all anyway": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer merge de todos assim mesmo"
           }
         }
       }

@@ -387,6 +387,9 @@ final class AppModel: ObservableObject {
             if let u = try? await client.usage() { board.usage = u }
             // An older ttyld has none.
             if let p = try? await client.proposals() { board.proposals = p }
+            if let ms = try? await client.merges() {
+                board.merges = Dictionary(ms.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+            }
             if let a = try? await client.appearance() { heard(a, from: client) }
             await loadAgents()
         }
@@ -655,6 +658,36 @@ final class AppModel: ObservableObject {
             }
         }
         UINotificationFeedbackGenerator().notificationOccurred(behavior == .allow ? .success : .warning)
+    }
+
+    /// `method` is a merge commit unless the mate's card picked another.
+    /// `scope` matters only for a set with mixed green state; left out, every
+    /// open one merges once all are green.
+    func answerMerge(_ merge: MergeView, _ action: MergeAction, note: String? = nil,
+                     scope: MergeScope? = nil, method: MergeMethod = .merge, onSent: (() -> Void)? = nil) {
+        #if DEBUG
+        if Demo.isOn {
+            board = Demo.answered(board, merge, action)
+            UINotificationFeedbackGenerator().notificationOccurred(action == .merge ? .success : .warning)
+            onSent?()
+            return
+        }
+        #endif
+        act { client in
+            do {
+                let updated = try await client.answer(
+                    merge: merge.id,
+                    AnswerMerge(action: action, note: note, scope: scope, method: action == .merge ? method : nil))
+                self.board.merges[merge.id] = updated
+                onSent?()
+            } catch let e as ClientError where e.status == 404 || e.status == 409 {
+                // 404: unknown id. 409: already merged, declined, or merging — either way, here or on the Mac.
+                self.board.merges[merge.id] = nil
+                self.show(t("That ask was already answered."))
+                return
+            }
+        }
+        UINotificationFeedbackGenerator().notificationOccurred(action == .merge ? .success : .warning)
     }
 
     func send(_ text: String, to mateId: String, atReset: Bool = false, attachments: [Attachment] = []) {

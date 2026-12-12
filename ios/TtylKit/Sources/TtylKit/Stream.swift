@@ -65,6 +65,8 @@ public enum StreamEvent: Equatable, Sendable {
     case artifactComment(ArtifactComment)
     case approval(Approval)
     case approvalResolved(id: String, mateId: String)
+    /// A mate asked to merge a pull request, or its card's state moved on.
+    case merge(MergeView)
     case usage(Usage)
     case messageDeleted(id: String, mateId: String)
     /// A reply was rated, or its rating cleared (`nil`), on any device.
@@ -95,7 +97,7 @@ public struct StreamFrame: Equatable, Sendable {
 
 extension StreamFrame: Decodable {
     enum Key: String, CodingKey {
-        case type, seq, mates, approvals, mate, id, mateId, message, approval
+        case type, seq, mates, approvals, mate, id, mateId, message, approval, merge
         case usage, workspace, n, alert, artifact, comment, route, session, appearance, rating
     }
 
@@ -126,6 +128,8 @@ extension StreamFrame: Decodable {
             event = .approvalResolved(
                 id: try c.decode(String.self, forKey: .id),
                 mateId: try c.decodeIfPresent(String.self, forKey: .mateId) ?? "")
+        case "merge":
+            event = .merge(try c.decode(MergeView.self, forKey: .merge))
         case "usage":
             event = .usage(try c.decode(Usage.self, forKey: .usage))
         case "message_deleted":
