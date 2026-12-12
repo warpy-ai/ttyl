@@ -913,17 +913,32 @@ fn debug_text(d: &CrewDebug) -> String {
         }
         let _ = writeln!(out);
     }
-    let _ = writeln!(out, "\nLeases and epochs: none yet (#561).");
-    let _ = writeln!(out, "\nLatest claims:");
+    let _ = writeln!(out, "\nClaims held (lease, epoch):");
+    if d.leases.is_empty() {
+        let _ = writeln!(out, "  none");
+    }
+    for l in &d.leases {
+        let _ = writeln!(
+            out,
+            "  {} run {}: {} epoch {}, lease {}",
+            l.stage,
+            l.run,
+            l.mate_id,
+            l.epoch,
+            time_left(l.lease_until)
+        );
+    }
+    let _ = writeln!(out, "\nLatest claim events:");
     if d.claims.is_empty() {
         let _ = writeln!(out, "  none");
     }
     for e in &d.claims {
         let _ = writeln!(
             out,
-            "  #{} {} {} run {}: {}",
+            "  #{} {} {} {} run {}: {}",
             e.seq,
             age(e.at),
+            e.kind,
             e.mate_id.as_deref().unwrap_or("-"),
             e.run.as_deref().unwrap_or("-"),
             e.detail
