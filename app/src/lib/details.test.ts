@@ -8,11 +8,11 @@ const pick = { artifact: (id: string) => `art:${id}`, ref: (r: string) => `pr:${
 describe('workedOn', () => {
   test('finds github links in steps and merges them with the mate\'s own PRs, once each', () => {
     const turns = turn(
-      { kind: 'tool', text: 'Bash gh pr view', output: 'https://github.com/warpy-ai/ttyl/pull/612 and https://github.com/warpy-ai/ttyl/issues/610', at: 1 },
+      { kind: 'tool', text: 'Bash gh pr view', input: 'gh view https://github.com/warpy-ai/ttyl/issues/610', output: 'https://github.com/other/repo/pull/5', at: 1 },
       { kind: 'text', text: 'https://github.com/warpy-ai/ttyl/issues/999', at: 2 },
     )
     const refs = workedOn(turns, [{ repo: 'warpy-ai/ttyl', number: 612, url: 'https://github.com/warpy-ai/ttyl/pull/612', state: 'merged', title: 'Sim tab' }])
-    expect(refs.map((r) => `${r.kind}:${r.n}`)).toEqual(['pull:612', 'issue:610'])
+    expect(refs.map((r) => `${r.kind}:${r.n}`)).toEqual(['issue:610', 'pull:612'])
     expect(refs[0]).toMatchObject({ title: 'Sim tab', state: 'merged' })
   })
 })
@@ -42,9 +42,15 @@ describe('newTab', () => {
 })
 
 describe('typing', () => {
-  test('a field is typing, a button is not', () => {
-    expect(typing({ tagName: 'TEXTAREA' } as Element)).toBe(true)
-    expect(typing({ tagName: 'BUTTON' } as Element)).toBe(false)
+  const field = (value: string) => ({ tagName: 'TEXTAREA', value }) as unknown as Element
+  test('an empty field that merely has focus is not typing', () => {
+    expect(typing(field(''), 0, 100_000)).toBe(false)
+    expect(typing({ tagName: 'BUTTON' } as Element, 0, 100_000)).toBe(false)
     expect(typing(null)).toBe(false)
+  })
+  test('a half-written message or a key a moment ago is', () => {
+    expect(typing(field('hel'), 0, 100_000)).toBe(true)
+    expect(typing(null, 99_000, 100_000)).toBe(true)
+    expect(typing(null, 90_000, 100_000)).toBe(false)
   })
 })

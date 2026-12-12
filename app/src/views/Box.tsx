@@ -810,12 +810,22 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   // a background task or boots the simulator, an open panel moves to that tab.
   // Only while the mate works (so history loading in never counts), and never while the owner types.
   const seen = useRef<Seen | null>(null)
-  const nowSeen = snapshot(artifacts, workedOn(turns, mate?.prs), backgroundTasks(turns, subagents), sim != null)
+  const lastKey = useRef(0)
+  useEffect(() => {
+    const down = () => (lastKey.current = Date.now())
+    window.addEventListener('keydown', down, true)
+    return () => window.removeEventListener('keydown', down, true)
+  }, [])
+  const worked = useMemo(() => workedOn(turns, mate?.prs), [turns, mate?.prs])
+  const bgTasks = useMemo(() => backgroundTasks(turns, subagents), [turns, subagents])
+  // Only pull requests the mate linked itself open a tab; what a step merely names doesn't.
+  const linked = useMemo(() => new Set((mate?.prs ?? []).map((p) => `${p.repo}#${p.number}`)), [mate?.prs])
+  const nowSeen = useMemo(() => snapshot(artifacts, worked.filter((r) => linked.has(`${r.repo}#${r.n}`)), bgTasks, sim != null), [artifacts, worked, linked, bgTasks, sim])
   const seenKey = [...nowSeen.artifacts].join() + [...nowSeen.refs].join() + [...nowSeen.tasks].join() + nowSeen.sim
   useEffect(() => {
     const prev = seen.current
     seen.current = nowSeen
-    if (!prev || subActive == null || mate?.status !== 'running' || typing(document.activeElement)) return
+    if (!prev || subActive == null || mate?.status !== 'running' || typing(document.activeElement, lastKey.current)) return
     const tab = newTab(prev, nowSeen, {
       artifact: (id) => artifactTabId(id),
       ref: (r) => pullTabId(r.slice(0, r.lastIndexOf('#')), Number(r.slice(r.lastIndexOf('#') + 1))),

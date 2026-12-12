@@ -18,6 +18,7 @@ export interface WorkedRef {
   state?: PrLink['state']
 }
 
+const MAX_REFS = 10
 const URL_RE = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)\/\d+/g
 
 /** Issues and pull requests the mate linked or its steps named, oldest first, each once. */
@@ -31,14 +32,16 @@ export function workedOn(turns: TurnView[], prs: PrLink[] = []): WorkedRef[] {
   for (const turn of turns) {
     for (const e of turn.entries) {
       if (e.kind !== 'tool') continue
-      for (const url of `${e.input ?? ''}\n${e.text}\n${e.output ?? ''}`.match(URL_RE) ?? []) {
+      // Its own command and words, not what a command printed: `gh pr list` names everyone's.
+      for (const url of `${e.input ?? ''}\n${e.text}`.match(URL_RE) ?? []) {
         const g = githubRef(url)
         if (g) add({ ...g, url })
       }
     }
   }
   for (const p of prs) add({ repo: p.repo, n: p.number, kind: 'pull', url: p.url, title: p.title, state: p.state })
-  return [...seen.values()]
+  // The newest few: each pull request row reads GitHub once.
+  return [...seen.values()].slice(-MAX_REFS)
 }
 
 export interface BackgroundTask {
@@ -51,7 +54,8 @@ export interface BackgroundTask {
 }
 
 const MONITOR = /^Monitor\b/
-const BG_CMD = /\brun_in_background\b|(?:^|\s)nohup\s|\s&\s*$/
+// ttyld hands the app only a command's text, not its `run_in_background` flag.
+const BG_CMD = /(?:^|\s)nohup\s|\s&\s*$/
 
 /** Running background commands, Monitors and background subagents, newest last. */
 export function backgroundTasks(turns: TurnView[], agents: SubagentDetail[]): BackgroundTask[] {
@@ -108,9 +112,16 @@ export function newTab(prev: Seen, next: Seen, pick: { artifact(id: string): str
   return null
 }
 
-/** Whether the owner is typing in something: a focused field or editable area. */
-export function typing(el: Element | null): boolean {
+/** How long after a key the owner still counts as typing. */
+export const TYPING_MS = 3000
+
+/** Whether the owner is typing: a key went down a moment ago, or the focused
+ * field holds text (a half-written message). A field that merely has focus
+ * doesn't count: the bar keeps it all day. */
+export function typing(el: Element | null, lastKey = 0, now = Date.now()): boolean {
+  if (now - lastKey < TYPING_MS) return true
   if (!el) return false
   const tag = el.tagName
-  return tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT' || (el as HTMLElement).isContentEditable === true
+  if (tag === 'TEXTAREA' || tag === 'INPUT') return ((el as HTMLInputElement).value ?? '') !== ''
+  return (el as HTMLElement).isContentEditable === true && (el.textContent ?? '') !== ''
 }
