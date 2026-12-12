@@ -203,6 +203,7 @@ pub fn router(core: Arc<Core>) -> Router {
             post(github_issue_state),
         )
         .route("/v1/runs", get(runs))
+        .route("/v1/crew/baseline", get(crew_baseline))
         .route("/v1/runs/{id}/reassign", post(reassign_run))
         .route("/v1/sessions/{id}/reassign", post(reassign_session))
         .route("/v1/sessions/{id}/pickup", post(pick_up))
@@ -1183,6 +1184,25 @@ struct RunsQuery {
     team: bool,
     /// Only the runs of the team in this workspace.
     workspace: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct BaselineQuery {
+    workspace: Option<u32>,
+    /// How far back the "before" period reaches; 30 by default.
+    days: Option<u32>,
+}
+
+/// The team-flow baseline of a workspace and, once Crew is on, the same
+/// numbers for the time with it on (#603).
+async fn crew_baseline(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<BaselineQuery>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.crew_baseline(
+        q.workspace.unwrap_or(1),
+        q.days.unwrap_or(30),
+    )?))
 }
 
 async fn runs(

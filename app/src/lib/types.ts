@@ -950,6 +950,8 @@ export interface WorkspaceView {
   dirs?: string[]
   /** Each mate gets its own git worktree of every repository instead. */
   worktrees?: boolean
+  /** Crew is on: the crew map drives its mates' context and the `crew` tool. */
+  crew?: boolean
   /** The first of `dirs`, for older daemons. */
   dir: string | null
   /** The git checkouts among `dirs`. */
@@ -1013,6 +1015,8 @@ export interface PutWorkspace {
   /** Replaces the directories, in order. */
   dirs?: string[]
   worktrees?: boolean
+  /** Turns Crew on or off for the workspace. */
+  crew?: boolean
   /** Older form: the first directory. */
   dir?: string | null
   /** Older form: the directories after the first. */

@@ -9130,6 +9130,171 @@ fn default_crew_map_leaves_the_stand_up_output_unchanged() {
     );
 }
 
+/// Acceptance for #603: with the flag off a coding team's context is the
+/// fixed text whatever map file is there, the map shows up when it is on,
+/// and the next context read sees the change with no restart.
+#[test]
+fn the_crew_flag_gates_the_map_in_a_teams_context() {
+    let f = fixture();
+    let db = &f.core.lock().db;
+    db.execute(
+        "INSERT INTO workspaces (n, context, updated_at, team) VALUES (1, '', 0, 1)",
+        [],
+    )
+    .unwrap();
+    let path = crew::map_path(&f.core.cfg.data_dir, 1);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        "stages:\n  a:\n    role: nobody\n    to:\n      - stage: end\n",
+    )
+    .unwrap();
+    let text = |db: &rusqlite::Connection| {
+        let loaded = factory::crew_map(db, &f.core.cfg.data_dir, 1);
+        workspaces::context_text(
+            1,
+            &workspaces::load(db, 1),
+            &loaded.map,
+            loaded.error.as_deref(),
+            "eng",
+        )
+        .unwrap()
+    };
+    let off = text(db);
+    assert_eq!(
+        off,
+        format!(
+            "You are in workspace 1. {}",
+            factory::issues_line("linear", &crew::CrewMap::default_map().roles())
+        )
+    );
+    assert!(!workspaces::load(db, 1).crew);
+    db.execute("UPDATE workspaces SET crew = 1 WHERE n = 1", [])
+        .unwrap();
+    let on = text(db);
+    assert!(on.contains("The crew map file has a problem"), "{on}");
+    assert!(
+        on.contains("- implement (eng)") || on.contains("implement"),
+        "{on}"
+    );
+    db.execute("UPDATE workspaces SET crew = 0 WHERE n = 1", [])
+        .unwrap();
+    assert_eq!(text(db), off);
+    // A workspace with no team has no crew even when the flag is set.
+    db.execute("UPDATE workspaces SET team = 0, crew = 1 WHERE n = 1", [])
+        .unwrap();
+    assert!(!factory::crew_on(db, 1));
+}
+
+/// #603: the baseline reads handoffs, replies, delivery, audit events and
+/// merge cards of one workspace's mates, and splits at the switch-on.
+#[test]
+fn the_crew_baseline_measures_the_flow_before_and_with_the_flag() {
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let t0 = now_ms() - 10 * 86_400_000;
+    {
+        let inner = f.core.lock();
+        let db = &inner.db;
+        let msg = |id: &str, mate: &str, role: &str, at: i64, delivered: Option<i64>| {
+            db.execute(
+                "INSERT INTO messages (id, seq, mate_id, role, kind, text, created_at, delivered_at)
+                 VALUES (?1, ?2, ?3, ?4, 'chat', '', ?5, ?6)",
+                params![id, at, mate, role, at, delivered],
+            )
+            .unwrap();
+        };
+        // Run r1: pm hands to eng at t0, delivered 20 s later, eng replies at 60 s;
+        // a merge card at 600 s, merged at 900 s.
+        db.execute(
+            "INSERT INTO handoffs (id, run, from_id, from_label, to_id, to_label, task, msg_id, created_at)
+             VALUES ('h1', 'r1', ?1, 'pm', ?2, 'eng', 't', 'in1', ?3)",
+            params![pm.id, eng.id, t0],
+        )
+        .unwrap();
+        msg("in1", &eng.id, "system", t0, Some(t0 + 20_000));
+        msg("out1", &eng.id, "mate", t0 + 60_000, None);
+        db.execute(
+            "INSERT INTO merges (id, mate_id, run, repo, number, summary, state, created_at, resolved_at)
+             VALUES ('g1', ?1, 'r1', 'o/r', 1, 's', 'merged', ?2, ?3)",
+            params![eng.id, t0 + 600_000, t0 + 900_000],
+        )
+        .unwrap();
+        // Run r2: handed over, never answered, no card.
+        db.execute(
+            "INSERT INTO handoffs (id, run, from_id, from_label, to_id, to_label, task, msg_id, created_at)
+             VALUES ('h2', 'r2', ?1, 'pm', ?2, 'eng', 't', 'none', ?3)",
+            params![pm.id, eng.id, t0 + 3_600_000],
+        )
+        .unwrap();
+        for (kind, at) in [
+            ("stall_restart", t0 + 5),
+            ("session_error", t0 + 6),
+            ("session_error", t0 + 7),
+        ] {
+            db.execute(
+                "INSERT INTO audit_log (at, kind, mate_id, detail) VALUES (?1, ?2, ?3, '')",
+                params![at, kind, eng.id],
+            )
+            .unwrap();
+        }
+    }
+    // Never switched on: the last 30 days are the baseline, no `on` period.
+    let b = f.core.crew_baseline(1, 30).unwrap();
+    assert!(!b.crew && b.on.is_none());
+    let w = &b.before;
+    assert_eq!((w.handoffs, w.runs), (2, 2));
+    assert_eq!(w.handoffs_per_run, Some(1.0));
+    assert_eq!(w.reply_median_s, Some(60.0));
+    assert_eq!(w.unanswered, 1);
+    assert_eq!(w.wait_median_s, Some(20.0));
+    assert_eq!((w.runs_with_card, w.cards_merged), (1, 1));
+    assert_eq!(w.to_card_median_s, Some(600.0));
+    assert_eq!(w.to_merged_median_s, Some(900.0));
+    assert!((w.stall_restarts_per_day - 1.0 / 30.0).abs() < 1e-9);
+    assert!((w.session_errors_per_day - 2.0 / 30.0).abs() < 1e-9);
+    // Another workspace sees none of it.
+    assert_eq!(f.core.crew_baseline(2, 30).unwrap().before.handoffs, 0);
+
+    // Switching the flag on splits the time; the flip is audited.
+    f.core
+        .put_workspace(
+            1,
+            PutWorkspace {
+                crew: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let b = f.core.crew_baseline(1, 30).unwrap();
+    assert!(b.crew && b.crew_on_at.is_some() && b.crew_off_at.is_none());
+    assert_eq!(
+        b.before.handoffs, 2,
+        "everything happened before the switch"
+    );
+    assert_eq!(b.on.as_ref().unwrap().handoffs, 0);
+    assert_eq!(
+        f.core
+            .workspaces()
+            .iter()
+            .find(|w| w.n == 1)
+            .map(|w| w.crew),
+        Some(true)
+    );
+    f.core
+        .put_workspace(
+            1,
+            PutWorkspace {
+                crew: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let b = f.core.crew_baseline(1, 30).unwrap();
+    assert!(!b.crew && b.crew_off_at.is_some());
+}
+
 #[test]
 fn a_custom_crew_map_changes_which_runs_count_as_the_team() {
     let roles = vec!["pm".to_string(), "qa".to_string(), "it's".to_string()];
@@ -9156,6 +9321,13 @@ async fn crew_tool_shows_the_map_and_who_is_busy() {
              ON CONFLICT(n) DO UPDATE SET team = 1",
             [],
         )
+        .unwrap();
+    // A coding team with the flag off (the default) has no crew either (#603).
+    assert_eq!(crew(1), "");
+    f.core
+        .lock()
+        .db
+        .execute("UPDATE workspaces SET crew = 1 WHERE n = 1", [])
         .unwrap();
 
     let text = crew(1);

@@ -469,6 +469,12 @@ const MIGRATIONS: &[&str] = &[
     // until saved: on for a coding team).
     "ALTER TABLE workspaces ADD COLUMN dirs TEXT",
     "ALTER TABLE workspaces ADD COLUMN worktrees INTEGER",
+    // Crew rollout flag (#603): off (NULL or 0) until the owner turns it on.
+    "ALTER TABLE workspaces ADD COLUMN crew INTEGER",
+    // When the flag last went on and, if it did, off again (ms): the baseline
+    // compares the time before with the time on.
+    "ALTER TABLE workspaces ADD COLUMN crew_on_at INTEGER",
+    "ALTER TABLE workspaces ADD COLUMN crew_off_at INTEGER",
     // The artifact version a mate's message announced (core/artifacts.rs).
     "ALTER TABLE messages ADD COLUMN artifact_id TEXT",
     "ALTER TABLE messages ADD COLUMN artifact_version INTEGER",

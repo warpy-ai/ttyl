@@ -46,6 +46,11 @@ pub(crate) struct Settings {
     /// Each mate gets its own worktree of every repository instead of
     /// working in the directories themselves.
     pub worktrees: bool,
+    /// Crew rollout flag (#603), off by default: the workspace's crew map
+    /// drives its mates' context and the `crew` tool, and later Crew
+    /// features switch on with it. Off, a coding team gets today's fixed
+    /// pm / eng / review text.
+    pub crew: bool,
 }
 
 /// Where a mate's session runs and what else it may use, worked out from
@@ -213,7 +218,7 @@ pub(crate) fn load(db: &Connection, n: u32) -> Settings {
             .collect()
     };
     db.query_row(
-        "SELECT name, dir, repos, context, sources, team, team_issues, dirs, worktrees
+        "SELECT name, dir, repos, context, sources, team, team_issues, dirs, worktrees, crew
          FROM workspaces WHERE n = ?1",
         [n],
         |r| {
@@ -252,6 +257,7 @@ pub(crate) fn load(db: &Connection, n: u32) -> Settings {
                 // Unset until saved with the toggle: a coding team kept
                 // its worktrees, everyone else works in the directories.
                 worktrees: r.get::<_, Option<i64>>(8)?.map_or(team, |w| w != 0),
+                crew: r.get::<_, Option<i64>>(9)?.is_some_and(|c| c != 0),
             })
         },
     )
@@ -349,8 +355,8 @@ pub(crate) fn title(db: &Connection, n: u32) -> String {
 }
 
 /// The context message a mate gets when it joins a workspace with one.
-/// A coding team's workspace also gets the crew map and the stages `role`
-/// serves; other workspaces get no map.
+/// A coding team's workspace with `crew` on also gets the crew map and the
+/// stages `role` serves; other workspaces get no map.
 pub(crate) fn context_text(
     n: u32,
     s: &Settings,
@@ -361,6 +367,10 @@ pub(crate) fn context_text(
     let title = title_of(n, s);
     let note = s.context.trim();
     let team = s.team_issues.as_deref().map(|i| {
+        // Crew off: today's fixed text, whatever map file is there (#603).
+        if !s.crew {
+            return factory::issues_line(i, &crew::CrewMap::default_map().roles());
+        }
         let problem = map_error
             .map(|e| format!("\n\nThe crew map file has a problem: {e}"))
             .unwrap_or_default();
@@ -415,6 +425,7 @@ impl Core {
                 .collect(),
             dirs: s.dirs.iter().map(|d| d.display().to_string()).collect(),
             worktrees: s.worktrees,
+            crew: s.crew,
             sources: s.sources,
             resolved,
             folders: folders.iter().map(|f| f.display().to_string()).collect(),
@@ -639,6 +650,9 @@ impl Core {
             if let Some(w) = req.worktrees {
                 s.worktrees = w;
             }
+            if let Some(c) = req.crew {
+                s.crew = c;
+            }
             if let Some(list) = &req.sources {
                 if list.len() > MAX_SOURCES {
                     return Err(CoreError::BadRequest(format!(
@@ -684,10 +698,10 @@ impl Core {
             let srcs = serde_json::to_string(&s.sources).unwrap();
             // `dir` and `repos` are from before directories: left empty.
             inner.db.execute(
-                "INSERT INTO workspaces (n, name, dir, repos, dirs, worktrees, context, sources, updated_at)
-                 VALUES (?1, ?2, NULL, NULL, ?3, ?4, ?5, ?6, ?7)
+                "INSERT INTO workspaces (n, name, dir, repos, dirs, worktrees, context, sources, updated_at, crew)
+                 VALUES (?1, ?2, NULL, NULL, ?3, ?4, ?5, ?6, ?7, ?8)
                  ON CONFLICT(n) DO UPDATE SET name = ?2, dir = NULL, repos = NULL, dirs = ?3,
-                     worktrees = ?4, context = ?5, sources = ?6, updated_at = ?7",
+                     worktrees = ?4, context = ?5, sources = ?6, updated_at = ?7, crew = ?8",
                 params![
                     n,
                     s.name,
@@ -695,9 +709,25 @@ impl Core {
                     s.worktrees as i64,
                     s.context,
                     srcs,
-                    now_ms()
+                    now_ms(),
+                    s.crew as i64
                 ],
             )?;
+            if s.crew != before.crew {
+                // Remember when it flipped, for the baseline (#603).
+                let sql = if s.crew {
+                    "UPDATE workspaces SET crew_on_at = ?2, crew_off_at = NULL WHERE n = ?1"
+                } else {
+                    "UPDATE workspaces SET crew_off_at = ?2 WHERE n = ?1"
+                };
+                inner.db.execute(sql, params![n, now_ms()])?;
+                Self::audit(
+                    &inner,
+                    if s.crew { "crew_on" } else { "crew_off" },
+                    None,
+                    &n.to_string(),
+                );
+            }
             note_number(&inner.db, n)?;
             Self::audit(&inner, "workspace", None, &n.to_string());
             // The mates running here: those whose current session is here.
@@ -1041,6 +1071,17 @@ mod tests {
         let t = context_text(3, &team, &crew::CrewMap::default_map(), None, "eng").unwrap();
         assert!(t.contains("Jira"), "{t}");
         assert!(!t.contains("problem"), "{t}");
+        // With Crew off the map file's problem stays out of it (#603).
+        let off = context_text(
+            3,
+            &team,
+            &crew::CrewMap::default_map(),
+            Some("unknown role `qa`"),
+            "eng",
+        )
+        .unwrap();
+        assert!(!off.contains("problem"), "{off}");
+        let team = Settings { crew: true, ..team };
         let t = context_text(
             3,
             &team,

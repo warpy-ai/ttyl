@@ -83,6 +83,13 @@ pub(super) fn crew_map(db: &Connection, data_dir: &Path, n: u32) -> crew::Loaded
     crew::load(data_dir, n, &known)
 }
 
+/// Whether workspace `n` is a coding team with the `crew` flag on (#603).
+/// Every Crew feature checks this, so each ships dark.
+pub(super) fn crew_on(db: &Connection, n: u32) -> bool {
+    let s = workspaces::load(db, n);
+    s.crew && s.team_issues.is_some()
+}
+
 /// The role a mate fills in `map`: its name when that is one of the map's
 /// roles (a mate called `eng` on the default profile), else its profile.
 pub(super) fn mate_role(map: &crew::CrewMap, rec: &Record) -> String {
@@ -97,8 +104,9 @@ pub(super) fn mate_role(map: &crew::CrewMap, rec: &Record) -> String {
 pub(super) fn crew_status(inner: &Inner, mate_id: &str) -> Result<String, String> {
     let me = inner.live.get(mate_id).ok_or("you are not a live mate")?;
     let n = sessions::runs_in(&inner.db, &me.rec);
-    // Only a coding team has a crew; elsewhere the tool says there is none.
-    if workspaces::load(&inner.db, n).team_issues.is_none() {
+    // Only a coding team with Crew switched on has a crew; elsewhere the
+    // tool says there is none.
+    if !crew_on(&inner.db, n) {
         return Ok(String::new());
     }
     let loaded = crew_map(&inner.db, &inner.data_dir, n);
@@ -161,7 +169,8 @@ pub(super) fn crew_status(inner: &Inner, mate_id: &str) -> Result<String, String
 fn team_roles(db: &Connection, data_dir: &Path, workspace: Option<u32>) -> Vec<String> {
     let mut maps = vec![];
     match workspace {
-        Some(n) => maps.push(crew_map(db, data_dir, n).map),
+        Some(n) if crew_on(db, n) => maps.push(crew_map(db, data_dir, n).map),
+        Some(_) => maps.push(crew::CrewMap::default_map()),
         None => {
             maps.push(crew::CrewMap::default_map());
             if let Ok(mut stmt) = db.prepare("SELECT n FROM workspaces") {
@@ -171,7 +180,11 @@ fn team_roles(db: &Connection, data_dir: &Path, workspace: Option<u32>) -> Vec<S
                     .flatten()
                     .flatten()
                     .collect();
-                maps.extend(ns.into_iter().map(|n| crew_map(db, data_dir, n).map));
+                maps.extend(
+                    ns.into_iter()
+                        .filter(|n| crew_on(db, *n))
+                        .map(|n| crew_map(db, data_dir, n).map),
+                );
             }
         }
     }
