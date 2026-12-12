@@ -72,7 +72,7 @@ describe('the side panel', () => {
     expect(tabs()).toEqual(['Simulator *', sub])
     booted = false
     await settle(5200)
-    expect(tabs()).toEqual(['Artifacts *', sub])
+    expect(tabs()).toEqual(['Artifacts *', 'Details', sub])
   }, 10_000)
 })
 
