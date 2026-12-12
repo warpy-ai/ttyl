@@ -330,6 +330,21 @@ fn sign_in_uncached(env: &Env, a: &CodingAgent, bin: &Path) -> SignInOutcome {
         "gemini" => (State::Missing, None, None),
         "qwen" if exists(".qwen/oauth_creds.json") => (State::Ok, None, None),
         "qwen" => (State::Missing, None, None),
+        // `goose configure` writes the provider choice here; keys go to the
+        // keychain. No file means it was never configured.
+        "goose" if exists(".config/goose/config.yaml") => (State::Ok, None, None),
+        "goose" => (State::Missing, None, None),
+        // `/login` in kimi leaves its OAuth credentials in this folder.
+        "kimi" if exists(".kimi/credentials/kimi-code.json") => (State::Ok, None, None),
+        "kimi" => (State::Missing, None, None),
+        // Copilot has no status command, and ~/.copilot/config.json exists
+        // before sign-in, so nothing here tells the two apart without
+        // reading it. The card lets the owner carry on.
+        "copilot" => (
+            State::Unknown,
+            None,
+            Some("ttyl can't tell if Copilot is signed in. Sign in once, then carry on.".into()),
+        ),
         "opencode" if exists(".local/share/opencode/auth.json") => (State::Ok, None, None),
         "opencode" => (
             State::Unknown,
@@ -873,6 +888,54 @@ mod tests {
             signed_in("echo 'dial tcp: lookup failed' >&2; exit 1", false),
             State::Unknown
         );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn reads_goose_and_kimi_sign_in_from_their_files() {
+        let signed_in = |id: &str, file: Option<&str>| {
+            let t = tempfile::tempdir().unwrap();
+            let bin = t.path().join("bin");
+            let a = coding_agent(id).unwrap();
+            crate::tests::exe(&bin, a.command, "exit 0");
+            if let Some(rel) = file {
+                let f = t.path().join(rel);
+                std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+                std::fs::write(f, "").unwrap();
+            }
+            let env = Env {
+                home: t.path().into(),
+                path: Some(bin.into()),
+                manager: Manager::Launchd,
+                packages: Packages::Homebrew,
+            };
+            check_coding_agent(&env, a, false, Npm::Missing).signed_in
+        };
+        assert_eq!(
+            signed_in("goose", Some(".config/goose/config.yaml")),
+            State::Ok
+        );
+        assert_eq!(signed_in("goose", None), State::Missing);
+        assert_eq!(
+            signed_in("kimi", Some(".kimi/credentials/kimi-code.json")),
+            State::Ok
+        );
+        assert_eq!(signed_in("kimi", None), State::Missing);
+        // Copilot can't be told either way, and says so.
+        let t = tempfile::tempdir().unwrap();
+        let env = Env {
+            home: t.path().into(),
+            path: None,
+            manager: Manager::Launchd,
+            packages: Packages::Homebrew,
+        };
+        let (state, _, detail) = sign_in_uncached(
+            &env,
+            coding_agent("copilot").unwrap(),
+            Path::new("/bin/copilot"),
+        );
+        assert_eq!(state, State::Unknown);
+        assert!(detail.unwrap().contains("Copilot"));
     }
 
     #[test]

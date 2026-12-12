@@ -408,7 +408,8 @@ function Agents({ bridge, state: { status }, refresh, agent, setAgent }: PagePro
     const done = [...waiting].filter((w) => {
       const [kind, id] = w.split(':')
       const a = status.agents.find((x) => x.id === id)
-      return a && (kind === 'install' ? a.installed === 'ok' : a.signed_in === 'ok')
+      // A sign-in the agent can't report never flips to ok: stop waiting and let the owner carry on.
+      return a && (kind === 'install' ? a.installed === 'ok' : a.signed_in === 'ok' || a.signed_in === 'unknown')
     })
     if (done.length) setWaiting((s) => new Set([...s].filter((w) => !done.includes(w))))
   }, [status, waiting])
@@ -455,7 +456,7 @@ function Agents({ bridge, state: { status }, refresh, agent, setAgent }: PagePro
     }
   }
   const sub = (a: AgentCheck) =>
-    waiting.has(`install:${a.id}`) ? t('Installing in Terminal…') : waiting.has(`login:${a.id}`) ? t('Finish signing in, in Terminal…') : a.maker
+    waiting.has(`install:${a.id}`) ? t('Installing in Terminal…') : waiting.has(`login:${a.id}`) ? t('Finish signing in, in Terminal…') : agentStep(a) === 'installed' && a.detail ? a.detail : a.maker
   const hint = (a: AgentCheck) => (a.id === 'claude' && agentStep(a) === 'connected' ? signInLine({ state: 'ok', method: a.method }) : a.detail)
 
   return (
