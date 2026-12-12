@@ -1,0 +1,306 @@
+//! Crew stage queues, priority and affinity (#560).
+
+use super::*;
+use crate::core::crew_queue::{StageTarget, AFFINITY_MS};
+use crate::core::factory::Handing;
+
+fn team_on(f: &Fixture) {
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO workspaces (n, context, updated_at, team, crew) VALUES (1, '', 0, 1, 1)
+             ON CONFLICT(n) DO UPDATE SET team = 1, crew = 1",
+            [],
+        )
+        .unwrap();
+}
+
+fn busy(f: &Fixture, id: &str) {
+    f.core.send(to(&[id], "busy")).unwrap();
+}
+
+fn free(f: &Fixture, id: &str, conn: u64) {
+    // Answers everything the mate was asked, each as its own reply.
+    let open: Vec<String> = {
+        let inner = f.core.lock();
+        let mut stmt = inner
+            .db
+            .prepare(
+                "SELECT id FROM messages WHERE mate_id = ?1 AND role = 'user'
+                   AND answered_at IS NULL ORDER BY seq",
+            )
+            .unwrap();
+        stmt.query_map([id], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    for (i, msg_id) in open.into_iter().enumerate() {
+        f.core.channel_frame(
+            id,
+            conn,
+            ChannelFrame::Reply {
+                req: 100 + i as u64,
+                text: "done".into(),
+                msg_id: Some(msg_id),
+                options: vec![],
+                speak: None,
+            },
+        );
+    }
+    assert_eq!(f.core.get(id).unwrap().status, Status::Waiting);
+}
+
+/// Who the handoff of `task` was delivered to, once it was.
+fn taken_by(f: &Fixture, task: &str) -> Option<String> {
+    f.core
+        .lock()
+        .db
+        .query_row("SELECT to_id FROM handoffs WHERE task = ?1", [task], |r| {
+            r.get(0)
+        })
+        .optional()
+        .unwrap()
+}
+
+/// The tool's answer to a handoff, or `ok` when it had no special one.
+fn said(f: &Fixture, id: &str, conn: u64, to: &str, task: &str) -> String {
+    match f.core.channel_frame(
+        id,
+        conn,
+        ChannelFrame::Handoff {
+            req: 9,
+            to: to.into(),
+            task: task.into(),
+            context: None,
+        },
+    ) {
+        Some(DaemonFrame::Answer { text, .. }) => text,
+        Some(DaemonFrame::Ack { ok: true, .. }) => "ok".into(),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+fn review_profile(f: &Fixture) {
+    f.core
+        .create_profile(ttyl_api::api::CreateProfile {
+            name: "review".into(),
+            from: None,
+        })
+        .unwrap();
+}
+
+fn queued(f: &Fixture) -> Vec<String> {
+    let inner = f.core.lock();
+    let mut stmt = inner
+        .db
+        .prepare("SELECT task FROM crew_queue ORDER BY priority DESC, enqueued_at, rowid")
+        .unwrap();
+    stmt.query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+/// Hands `task` in `run` from `from` to stage `review` as if the tool had.
+fn stage_handoff(f: &Fixture, from: &str, run: &str, task: &str, at: i64) {
+    let mut inner = f.core.lock();
+    let h = Handing {
+        from: from.into(),
+        from_label: "#2 eng".into(),
+        workspace: 1,
+        run: run.into(),
+        task: task.into(),
+        context: None,
+        at,
+    };
+    let st = StageTarget {
+        stage: "review".into(),
+        role: "review".into(),
+    };
+    f.core.hand_to_stage(&mut inner, &h, &st).unwrap();
+}
+
+fn claims(f: &Fixture) -> Vec<String> {
+    f.core
+        .crew_events(1, None, None, 100)
+        .unwrap()
+        .events
+        .into_iter()
+        .filter(|e| e.kind == "claim")
+        .map(|e| e.mate_id.unwrap_or_default())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_stage_goes_to_a_free_mate_and_waits_in_the_queue_when_none_is() {
+    let f = fixture();
+    team_on(&f);
+    let eng = named(&f.core, "eng", None);
+    let r1 = named(&f.core, "review", None);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (r1c, _r1rx) = connect(&f.core, &r1.id);
+
+    // Free: straight to the mate, and a claim is logged.
+    handoff(&f.core, &eng.id, ec, "review", "PR 1").unwrap();
+    assert_eq!(taken_by(&f, "PR 1"), Some(r1.id.clone()));
+    assert!(queued(&f).is_empty());
+    assert_eq!(claims(&f), std::slice::from_ref(&r1.id));
+
+    // Busy: it waits, and the sender is done with it.
+    assert!(said(&f, &eng.id, ec, "review", "PR 2").contains("queued in stage `review`"));
+    assert_eq!(taken_by(&f, "PR 2"), None);
+    assert_eq!(queued(&f), ["PR 2"]);
+    assert_eq!(f.core.get(&eng.id).unwrap().status, Status::Waiting);
+    let crew = helper_frame(&f.core, &eng.id, ec, ChannelFrame::Crew { req: 3 }).unwrap();
+    assert!(
+        crew.contains("Waiting in a stage queue") && crew.contains("PR 2"),
+        "{crew}"
+    );
+
+    // A free mate pulls it.
+    free(&f, &r1.id, r1c);
+    f.core.drain_queues();
+    assert_eq!(taken_by(&f, "PR 2"), Some(r1.id.clone()));
+    assert!(queued(&f).is_empty());
+    assert_eq!(claims(&f).len(), 2);
+}
+
+#[tokio::test]
+async fn rework_goes_first_then_the_oldest() {
+    let f = fixture();
+    team_on(&f);
+    review_profile(&f);
+    let eng = named(&f.core, "eng", None);
+    let (_ec, _erx) = connect(&f.core, &eng.id);
+    let mut rs = Vec::new();
+    for name in ["review", "rev2", "rev3"] {
+        let r = named(&f.core, name, Some("review"));
+        let (c, _rx) = connect(&f.core, &r.id);
+        busy(&f, &r.id);
+        rs.push((r, c, _rx));
+    }
+
+    stage_handoff(&f, &eng.id, "r_a", "new, older", 1_000);
+    stage_handoff(&f, &eng.id, "r_b", "new, newer", 2_000);
+    // r_old went through a review mate before: this is a bounce.
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO handoffs (id, run, from_id, from_label, to_id, to_label, task, msg_id,
+                                   created_at)
+             VALUES ('h1', 'r_old', 'x', 'x', ?1, '#3 review', 't', 'm', 0)",
+            [&rs[0].0.id],
+        )
+        .unwrap();
+    stage_handoff(&f, &eng.id, "r_old", "rework", 3_000);
+    assert_eq!(queued(&f), ["rework", "new, older", "new, newer"]);
+
+    // Its holder is open, but the lease has run out: anyone may take it.
+    f.core
+        .lock()
+        .db
+        .execute("UPDATE crew_queue SET prefer_until = 0", [])
+        .unwrap();
+    for (want, (r, c, _)) in ["rework", "new, older", "new, newer"].into_iter().zip(&rs) {
+        free(&f, &r.id, *c);
+        f.core.drain_queues();
+        assert_eq!(taken_by(&f, want), Some(r.id.clone()), "{want}");
+    }
+}
+
+#[tokio::test]
+async fn a_bounced_run_waits_for_the_mate_that_held_it_then_any_mate() {
+    let f = fixture();
+    team_on(&f);
+    review_profile(&f);
+    let eng = named(&f.core, "eng", None);
+    let (_ec, _erx) = connect(&f.core, &eng.id);
+    let mut rs = Vec::new();
+    for name in ["review", "rev2", "rev3"] {
+        let r = named(&f.core, name, Some("review"));
+        let (c, rx) = connect(&f.core, &r.id);
+        busy(&f, &r.id);
+        rs.push((r, c, rx));
+    }
+    let (r1, r2, r3) = (&rs[0], &rs[1], &rs[2]);
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO handoffs (id, run, from_id, from_label, to_id, to_label, task, msg_id,
+                                   created_at)
+             VALUES ('h1', 'r_old', 'x', 'x', ?1, '#3 review', 't', 'm', 0)",
+            [&r1.0.id],
+        )
+        .unwrap();
+    let now = now_ms();
+    stage_handoff(&f, &eng.id, "r_old", "bounced", now);
+    stage_handoff(&f, &eng.id, "r_new", "fresh", now + 1);
+
+    // r2 is free, but the bounce is r1's for now: r2 takes the fresh one.
+    free(&f, &r2.0.id, r2.1);
+    f.core.drain_queues();
+    assert_eq!(taken_by(&f, "fresh"), Some(r2.0.id.clone()));
+    assert_eq!(taken_by(&f, "bounced"), None);
+
+    // r3 free, r1 still busy: still r1's.
+    free(&f, &r3.0.id, r3.1);
+    f.core.drain_queues();
+    assert_eq!(taken_by(&f, "bounced"), None);
+
+    // r1 frees up: it gets it.
+    free(&f, &r1.0.id, r1.1);
+    f.core.drain_queues();
+    assert_eq!(taken_by(&f, "bounced"), Some(r1.0.id.clone()));
+
+    // A bounce r1 holds, with r1 busy again, goes to idle r3 once the ten
+    // minutes are up, and not before.
+    f.core
+        .lock()
+        .db
+        .execute("UPDATE handoffs SET to_id = ?1 WHERE id = 'h1'", [&r1.0.id])
+        .unwrap();
+    stage_handoff(&f, &eng.id, "r_old", "bounced again", now);
+    f.core.drain_queues();
+    assert_eq!(taken_by(&f, "bounced again"), None);
+    f.core
+        .lock()
+        .db
+        .execute(
+            "UPDATE crew_queue SET prefer_until = ?1",
+            [now + AFFINITY_MS - AFFINITY_MS - 1],
+        )
+        .unwrap();
+    f.core.drain_queues();
+    assert_eq!(taken_by(&f, "bounced again"), Some(r3.0.id.clone()));
+}
+
+#[tokio::test]
+async fn a_stage_with_no_mate_starts_one_and_crew_off_changes_nothing() {
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let _eng = named(&f.core, "eng", None);
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    // Off: `implement` is no mate's name.
+    let said = helper_frame(
+        &f.core,
+        &pm.id,
+        pc,
+        ChannelFrame::Handoff {
+            req: 8,
+            to: "implement".into(),
+            task: "x".into(),
+            context: None,
+        },
+    )
+    .unwrap();
+    assert!(said.contains("proposed a new mate `implement`"), "{said}");
+    // On: it reaches the eng mate.
+    team_on(&f);
+    handoff(&f.core, &pm.id, pc, "implement", "LIN-9").unwrap();
+    assert!(queued(&f).is_empty());
+    assert_eq!(claims(&f).len(), 1);
+}

@@ -155,6 +155,7 @@ pub(super) fn crew_status(inner: &Inner, mate_id: &str) -> Result<String, String
             out.push('\n');
         }
     }
+    out.push_str(&crew_queue::queue_lines(inner, n));
     for w in &loaded.warnings {
         out.push_str(&format!("\nWarning: {w}"));
     }
@@ -735,7 +736,8 @@ impl Core {
                 &[&run],
             )
         });
-        (sent, hops)
+        let (qs, qh) = crew_queue::queued_count(&inner.db, from, run, hour);
+        (sent + qs, hops + qh)
     }
 
     /// The `handoff` tool. `None` when the frame came on a stale connection;
@@ -781,9 +783,36 @@ impl Core {
                 )));
             }
         }
-        let receiver = match self.handoff_target(from, to) {
-            Ok(r) => r,
-            Err(e) => return Some(Err(e)),
+        // A stage of the crew map goes to its queue or a free mate of its
+        // role; a role with no mate at all starts one as a name would.
+        let (stage, to) = {
+            let inner = self.lock();
+            match crew_queue::stage_target(&inner, from, to) {
+                Some(st) => {
+                    let n = inner
+                        .live
+                        .get(from)
+                        .map_or(1, |l| sessions::runs_in(&inner.db, &l.rec));
+                    if crew_queue::role_mates(&inner, n, &st.role)
+                        .iter()
+                        .any(|l| l.rec.id != from)
+                    {
+                        (Some(st), to.to_owned())
+                    } else {
+                        let role = st.role.clone();
+                        (None, role)
+                    }
+                }
+                None => (None, to.to_owned()),
+            }
+        };
+        let receiver = if stage.is_some() {
+            None
+        } else {
+            match self.handoff_target(from, &to) {
+                Ok(r) => Some(r),
+                Err(e) => return Some(Err(e)),
+            }
         };
         let mut inner = self.lock();
         if !live(&inner) {
@@ -804,7 +833,27 @@ impl Core {
                 .map(|c| truncate(c, MAX_TASK_CHARS)),
             at: now,
         };
-        let to_id = match receiver {
+        if let Some(st) = stage {
+            let routed = self.hand_to_stage(&mut inner, &h, &st);
+            return Some(match routed {
+                Ok(crew_queue::Routed::Taken(to)) => {
+                    drop(inner);
+                    self.switch_due(Some(&to));
+                    Ok(None)
+                }
+                Ok(crew_queue::Routed::Queued(place)) => {
+                    drop(inner);
+                    self.drain_queues();
+                    Ok(Some(format!(
+                        "No {} mate is free: queued in stage `{}` at place {place}. A free \
+                         one pulls it; you're done with this.",
+                        st.role, st.stage
+                    )))
+                }
+                Err(e) => Err(e.to_string()),
+            });
+        }
+        let to_id = match receiver.expect("a mate target when no stage") {
             Receiver::Mate(id) => id,
             Receiver::Proposed(name) => {
                 return Some(self.propose_handoff(&mut inner, &h, &name).map(Some));
@@ -837,7 +886,7 @@ impl Core {
 
     /// The sender's side of handoff `h`: its work is answered and waits in
     /// the run, and its box notes `what` (`Handed to #2 eng`) with the task.
-    fn hand_over_from(&self, inner: &mut Inner, h: &Handing, what: &str) -> Result<()> {
+    pub(super) fn hand_over_from(&self, inner: &mut Inner, h: &Handing, what: &str) -> Result<()> {
         sessions::note_run(&inner.db, &h.run, h.workspace, &h.task, h.at)?;
         sessions::hand_over(&inner.db, &h.from, &h.run)?;
         // Handing off answers what the sender was working on.
@@ -1703,7 +1752,7 @@ fn role_needs(role: &TeamRole, issues: &str) -> Vec<String> {
     out
 }
 
-fn first_line(s: &str) -> String {
+pub(super) fn first_line(s: &str) -> String {
     truncate(s.lines().next().unwrap_or(""), 120)
 }
 

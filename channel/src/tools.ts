@@ -357,7 +357,7 @@ export const TOOLS = [
   {
     name: 'handoff',
     description:
-      "Hand the next step to another mate in this workspace, by name (pm, eng, review, or a global mate invited in) or by number. ttyl starts that mate if it isn't open. A name no mate has becomes a new mate the person is asked to start; it gets the task once they accept. The person sees the handoff in both boxes and in the team stand-up. Handing off finishes your part, so reply with one line afterwards.",
+      "Hand the next step to another mate in this workspace, by name (pm, eng, review, or a global mate invited in), by number, or, when the workspace has a crew, by stage name (implement, review): a free mate of that stage's role takes it, or it waits in the stage's queue. ttyl starts that mate if it isn't open. A name no mate has becomes a new mate the person is asked to start; it gets the task once they accept. The person sees the handoff in both boxes and in the team stand-up. Handing off finishes your part, so reply with one line afterwards.",
     inputSchema: {
       type: 'object',
       properties: {

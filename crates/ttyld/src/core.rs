@@ -3865,6 +3865,7 @@ impl Core {
         // starts there, not in the session it slept in. A reassigned
         // session moves first, so its new mate goes there in this tick.
         self.reassign_due();
+        self.drain_queues();
         self.switch_due(None);
         self.wake_due();
         // Before sleeping: a finished helper closes rather than sleeps.
@@ -4967,6 +4968,7 @@ mod consult;
 pub mod crew;
 mod crew_baseline;
 mod crew_events;
+mod crew_queue;
 mod defaults;
 mod factory;
 mod gh_routines;
