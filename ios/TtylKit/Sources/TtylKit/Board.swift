@@ -6,6 +6,8 @@ public struct Board: Equatable, Sendable {
     public var host: String = ""
     public var mates: [String: Mate] = [:]
     public var approvals: [String: Approval] = [:]
+    /// Merge cards (`GET /v1/merges`): open ones, and those answered recently.
+    public var merges: [String: MergeView] = [:]
     /// Conversations the phone has opened, oldest message first.
     public var messages: [String: [Message]] = [:]
     public var usage = Usage()
@@ -84,6 +86,7 @@ public struct Board: Equatable, Sendable {
             artifacts = artifacts.filter { $0.value.mateId != id }
             comments = comments.filter { artifacts[$0.key] != nil }
             approvals = approvals.filter { $0.value.mateId != id }
+            merges = merges.filter { $0.value.mateId != id }
         case .message(let m):
             if let r = m.route { follow(moved: r) }
             // A reassigned session's messages come again with their new
@@ -108,6 +111,8 @@ public struct Board: Equatable, Sendable {
             approvals[a.id] = a
         case .approvalResolved(let id, _):
             approvals[id] = nil
+        case .merge(let m):
+            merges[m.id] = m
         case .usage(let u):
             usage = u
         case .messageDeleted(let id, let mateId):
@@ -284,7 +289,7 @@ public struct Board: Equatable, Sendable {
     /// working, 4 settled, 5 later.
     public func priority(of m: Mate) -> Int {
         if m.attention == .later { return 5 }
-        if m.status == .ask || m.helperAsk != nil || approval(for: m.id) != nil { return 0 }
+        if m.status == .ask || m.helperAsk != nil || approval(for: m.id) != nil || merge(for: m.id) != nil { return 0 }
         if m.status == .error { return 1 }
         switch m.attention {
         case .needsYou: return 2
@@ -320,6 +325,13 @@ public struct Board: Equatable, Sendable {
     public func approvalIncludingHelpers(for mateId: String) -> Approval? {
         let ids = Set([mateId] + helpers(of: mateId).map(\.id))
         return approvals.values.filter { ids.contains($0.mateId) }.min { $0.createdAt < $1.createdAt }
+    }
+
+    /// The oldest open merge card still waiting on this mate.
+    public func merge(for mateId: String) -> MergeView? {
+        merges.values
+            .filter { $0.mateId == mateId && ($0.state == .open || $0.state == .merging) }
+            .min { $0.createdAt < $1.createdAt }
     }
 
     /// What a response to an alert's notification does. `button` is nil for
