@@ -166,6 +166,9 @@ EOF
   export PATH
 fi
 # shellcheck disable=SC2086
+# The app compares updates against the full version, prerelease included
+# (updates.rs); the bundle only carries the numbers.
+export TTYL_APP_VERSION="$version"
 sh "$here/tauri.sh" build --target "$target" --bundles "$bundles" --config "$overlay" $verbose
 
 cli_tarball() {
