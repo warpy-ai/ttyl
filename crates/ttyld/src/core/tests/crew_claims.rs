@@ -1,6 +1,6 @@
 //! Leased claims and epoch fencing (#561).
 
-use super::crew_queue::{busy, free, queued, review_profile, taken_by, team_on};
+use super::crew_queue::{busy, free, queued, review_profile, said, taken_by, team_on};
 use super::*;
 use crate::core::crew_claims::{self, IDLE_GRACE_MS, LEASE_MS};
 use crate::core::factory::Handing;
@@ -393,4 +393,76 @@ async fn nothing_is_claimed_or_fenced_while_crew_is_off() {
     assert_eq!(n, 0);
     // A worker with no claim is not fenced, whatever it sends.
     assert!(crew_claims::fence(&f.core.lock().db, &rev.id, None, "handoff").is_ok());
+}
+
+/// The claim is written before the work is delivered, so the event that
+/// carries it holds the epoch (without one the worker is never fenced).
+#[tokio::test]
+async fn the_delivered_event_carries_the_epoch_direct_and_from_the_queue() {
+    let f = fixture();
+    team_on(&f);
+    review_profile(&f);
+    let eng = named(&f.core, "eng", None);
+    let rev = named(&f.core, "review", None);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (rc, mut rrx) = connect(&f.core, &rev.id);
+
+    // Direct: a free mate takes it at once.
+    handoff(&f.core, &eng.id, ec, "review", "PR 1").unwrap();
+    let got = events(&mut rrx);
+    let e = got
+        .iter()
+        .find(|(c, _)| c.contains("PR 1"))
+        .expect("delivered");
+    assert_eq!(e.1.epoch.as_deref(), Some("1"), "{got:?}");
+    free(&f, &rev.id, rc);
+    let _ = events(&mut rrx);
+
+    // Queued: the only mate is busy when it comes; a fresh one that joins
+    // pulls it, and what it is delivered carries its epoch (per run, so 1).
+    busy(&f, &rev.id);
+    let said = said(&f, &eng.id, ec, "review", "PR 2");
+    assert!(said.contains("queued"), "{said}");
+    assert_eq!(queued(&f), ["PR 2"]);
+    let rev2 = named(&f.core, "rev2", Some("review"));
+    let (_r2c, mut r2rx) = connect(&f.core, &rev2.id);
+    f.core.drain_queues();
+    assert_eq!(taken_by(&f, "PR 2"), Some(rev2.id.clone()));
+    assert!(queued(&f).is_empty());
+    let got = events(&mut r2rx);
+    let e = got
+        .iter()
+        .find(|(c, _)| c.contains("PR 2"))
+        .unwrap_or_else(|| panic!("drained: {got:?}"));
+    assert_eq!(e.1.epoch.as_deref(), Some("1"), "{got:?}");
+}
+
+/// An idle holder sleeps before its claim lapses, so on wake its worker has
+/// no epoch: ttyld fences it by the claim of the session it is in.
+#[tokio::test]
+async fn a_worker_without_an_epoch_is_fenced_once_its_claim_lapsed() {
+    let h = held();
+    // Still holding it: not fenced, as a restarted worker should work on.
+    assert!(crew_claims::fence(&h.f.core.lock().db, &h.rev.id, None, "complete").is_ok());
+    let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + IDLE_GRACE_MS + 2 * MIN);
+    assert_eq!(rows(&h.f, &h.rev.id), [("canceled".to_string(), 1)]);
+    for fr in [
+        ChannelFrame::Complete {
+            req: 3,
+            epoch: None,
+            note: None,
+        },
+        ChannelFrame::Handoff {
+            req: 4,
+            to: "eng".into(),
+            task: "done".into(),
+            context: None,
+            epoch: None,
+        },
+    ] {
+        let e = refused(frame(&h, &h.rev.id, h.rc, fr));
+        assert!(e.contains("claim is lost"), "{e}");
+    }
+    assert!(kinds(&h.f).contains(&"claim_refused".to_string()));
 }

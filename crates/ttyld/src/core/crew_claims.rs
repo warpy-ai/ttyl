@@ -56,6 +56,40 @@ pub(super) fn epoch_for(db: &Connection, mate_id: &str, run: &str) -> Option<i64
     .flatten()
 }
 
+/// The newest claim of the session `mate_id` is in, when it was canceled
+/// (expired or superseded): `(run, epoch)`.
+fn lost_in_session(db: &Connection, mate_id: &str) -> Option<(String, i64)> {
+    let session = super::wrap_up::current_session(db, mate_id)
+        .ok()
+        .flatten()?;
+    let (state, run, epoch): (String, String, i64) = db
+        .query_row(
+            "SELECT state, run, epoch FROM crew_claims WHERE session_id = ?1
+             ORDER BY claimed_at DESC, rowid DESC LIMIT 1",
+            [&session],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .ok()
+        .flatten()?;
+    (state == "canceled").then_some((run, epoch))
+}
+
+/// The claim's session, once the work is delivered (the session of the run
+/// exists then, not when the claim is written).
+pub(super) fn bind_session(db: &Connection, mate_id: &str, run: &str) {
+    let _ = db.execute(
+        "UPDATE crew_claims SET session_id = (SELECT id FROM sessions WHERE mate_id = ?1 AND run_id = ?2)
+         WHERE mate_id = ?1 AND run = ?2 AND state = 'claimed'",
+        params![mate_id, run],
+    );
+}
+
+/// A claim whose work was never delivered is called off.
+pub(super) fn cancel(db: &Connection, mate_id: &str, run: &str, reason: &str) {
+    end(db, mate_id, Some(run), "failed", reason);
+}
+
 /// Ends the claims `mate_id` holds (all of them, or those on `run`).
 fn end(db: &Connection, mate_id: &str, run: Option<&str>, state: &str, reason: &str) -> usize {
     db.execute(
@@ -157,6 +191,24 @@ pub(super) fn fence(
 ) -> Result<(), String> {
     let now_held = held(db, mate_id);
     let Some(mine) = epoch else {
+        // A worker without an epoch (restarted: an idle mate sleeps before
+        // its claim lapses) is fenced here: the claim of the session it is
+        // in was lost.
+        if now_held.is_none() {
+            if let Some((run, epoch)) = lost_in_session(db, mate_id) {
+                crew_events::record_for(
+                    db,
+                    mate_id,
+                    "claim_refused",
+                    Some(&run),
+                    &format!("{what} without an epoch, its claim (epoch {epoch}) was lost"),
+                );
+                return Err(format!(
+                    "{what} refused: your claim is lost (epoch {epoch} on this run was \
+                     taken from you). Stop, don't push or merge, and tell the owner"
+                ));
+            }
+        }
         return Ok(());
     };
     if now_held.as_ref().is_some_and(|(e, _, _)| *e == mine) {

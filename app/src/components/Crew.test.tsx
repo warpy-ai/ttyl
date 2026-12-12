@@ -1,0 +1,112 @@
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import type { Bridge } from '../lib/bridge.ts'
+import type { DaemonState } from '../lib/store.ts'
+
+// The Crew tab: the Graph of the crew map with live stages and queues, the
+// Stream of the log's tail newest first, narrowed by mate; dark when Crew is off.
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: 'http://localhost:5173/' })
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+})
+afterAll(() => GlobalRegistrator.unregister())
+
+const state = {
+  mates: [
+    { id: 'c_1', number: 1, name: 'lead' },
+    { id: 'c_2', number: 2, name: 'desktop-ui' },
+  ],
+  helpers: [],
+} as unknown as DaemonState
+
+const e = (seq: number, mate_id: string, kind: string, detail: string) => ({ seq, at: Date.now(), kind, mate_id, run: null, detail })
+
+function bridgeWith(debug: unknown, paths: string[] = []) {
+  return {
+    api: async (_m: string, path: string) => {
+      paths.push(path)
+      return path.startsWith('/v1/crew/debug') ? debug : { events: [], cursor: 3, more: false }
+    },
+    onEvent: () => () => {},
+  } as unknown as Bridge
+}
+
+async function tab(el: HTMLElement, name: string) {
+  const b = [...el.querySelectorAll<HTMLButtonElement>('.crew-seg button')].find((x) => x.textContent === name)!
+  await act(async () => {
+    b.click()
+    await new Promise((r) => setTimeout(r, 10))
+  })
+}
+
+async function mount(bridge: Bridge) {
+  const { CrewTab } = await import('./Crew.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  await act(async () => root.render(createElement(CrewTab, { bridge, state, workspace: 1 })))
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 10))
+  })
+  return { el, done: () => act(async () => (root.unmount(), el.remove())) }
+}
+
+test('Stream lists the tail newest first and the mate filter narrows it', async () => {
+  const paths: string[] = []
+  const events = [e(1, 'c_1', 'handoff', 'to desktop-ui'), e(2, 'c_2', 'ci', 'CI red'), e(3, 'c_1', 'merge', 'merged')]
+  const { el, done } = await mount(bridgeWith({ crew: true, events, last_seq: 3, stages: [], queue: [], warnings: [] }, paths))
+  expect(paths).toContain('/v1/crew/debug?workspace=1&tail=200')
+  await tab(el, 'Stream')
+  const rows = () => [...el.querySelectorAll('.crew-ev')].map((r) => r.querySelector('.crew-text')!.textContent)
+  expect(rows()).toEqual(['#1 lead merged', '#2 desktop-ui CI red', '#1 lead to desktop-ui'])
+  const mate = el.querySelector<HTMLSelectElement>('select[aria-label="Filter by mate"]')!
+  await act(async () => {
+    mate.value = 'c_2'
+    mate.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(rows()).toEqual(['#2 desktop-ui CI red'])
+  await done()
+})
+
+test('says Crew is off, and polls nothing more, when ttyld says so', async () => {
+  const paths: string[] = []
+  const { el, done } = await mount(bridgeWith({ crew: false, events: [], last_seq: 0 }, paths))
+  expect(el.textContent).toContain('Crew is off for this project.')
+  expect(paths.filter((p) => p.startsWith('/v1/crew/events'))).toEqual([])
+  await done()
+})
+
+test('Graph draws the stages with their counts, run dots, and opens a stage', async () => {
+  const debug = {
+    crew: true,
+    events: [],
+    last_seq: 0,
+    warnings: [],
+    stages: [
+      { stage: 'implement', role: 'eng', mates: [{ mate_id: 'c_2', label: '#2 desktop-ui', busy: true, run: 'r_a' }], queued: 0, to: [{ stage: 'review', when: 'PR open' }] },
+      { stage: 'review', role: 'review', mates: [], queued: 2, to: [{ stage: 'implement', when: 'changes' }, { stage: 'end' }] },
+    ],
+    queue: [
+      { stage: 'review', role: 'review', kind: 'rework', run: 'r_b', from: '#1 lead', task: 'fix it', enqueued_at: 1 },
+      { stage: 'review', role: 'review', kind: 'new', run: 'r_c', from: '#1 lead', task: 'look', enqueued_at: 2 },
+    ],
+  }
+  const paths: string[] = []
+  const { el, done } = await mount(bridgeWith(debug, paths))
+  expect(paths).toContain('/v1/crew/debug?workspace=1&tail=1')
+  const nodes = [...el.querySelectorAll('.crew-node[role="button"]')].map((n) => n.getAttribute('aria-label'))
+  expect(nodes).toEqual(['implement: 1 mate busy · 0 queued', 'review: idle · 2 queued · 1 rework'])
+  expect(el.querySelector('.crew-node.end')!.textContent).toBe('Done')
+  expect(el.querySelectorAll('.crew-run')).toHaveLength(3)
+  expect(el.querySelectorAll('.crew-run.queued.rework')).toHaveLength(1)
+  expect(el.querySelectorAll('.crew-edge.back')).toHaveLength(1)
+  await act(async () => {
+    el.querySelectorAll<SVGGElement>('.crew-node[role="button"]')[1].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  const items = [...el.querySelectorAll('.crew-queue li')].map((li) => li.textContent)
+  expect(items).toEqual(['Rework fix it r_b from #1 lead', 'New look r_c from #1 lead'])
+  await done()
+})

@@ -4084,6 +4084,17 @@ pub struct CrewStageMate {
     pub run: Option<String>,
 }
 
+/// Where a stage's work goes next: a `to` rule of the crew map, `end` for
+/// done. `guard` is a check ttyld runs before the handoff goes through.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewStageEdge {
+    pub stage: String,
+    #[serde(default)]
+    pub when: Option<String>,
+    #[serde(default)]
+    pub guard: Option<String>,
+}
+
 /// A stage of the crew map and who works it now.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CrewStageView {
@@ -4091,6 +4102,9 @@ pub struct CrewStageView {
     pub role: String,
     pub mates: Vec<CrewStageMate>,
     pub queued: u32,
+    /// The stage's `to` rules, first match first (#588's graph).
+    #[serde(default)]
+    pub to: Vec<CrewStageEdge>,
 }
 
 /// A claim a mate holds now (#561), for `ttyl crew debug`.

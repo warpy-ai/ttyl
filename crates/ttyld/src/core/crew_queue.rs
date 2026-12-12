@@ -15,7 +15,9 @@ use std::collections::HashSet;
 
 use rusqlite::{params, OptionalExtension};
 
-use ttyl_api::api::{CrewDebug, CrewEvent, CrewLease, CrewQueued, CrewStageMate, CrewStageView};
+use ttyl_api::api::{
+    CrewDebug, CrewEvent, CrewLease, CrewQueued, CrewStageEdge, CrewStageMate, CrewStageView,
+};
 
 use super::crew_claims;
 use super::factory::{self, first_line, Handing};
@@ -232,8 +234,14 @@ impl Core {
         if let Some(to) = free {
             let label = inner.live.get(&to).map(Live::label).unwrap_or_default();
             self.hand_over_from(inner, h, &format!("Handed to {label} ({})", st.stage))?;
-            self.receive_handoff(inner, h, &to, None)?;
+            // The claim comes first: the event that delivers the work carries
+            // its epoch, so the worker can be fenced by it.
             claim(inner, &to, h, &st.stage, &st.role);
+            if let Err(e) = self.receive_handoff(inner, h, &to, None) {
+                crew_claims::cancel(&inner.db, &to, &h.run, "the handoff was not delivered");
+                return Err(e);
+            }
+            crew_claims::bind_session(&inner.db, &to, &h.run);
             return Ok(Routed::Taken(to));
         }
         self.hand_over_from(inner, h, &format!("Queued for {}", st.stage))?;
@@ -354,14 +362,16 @@ impl Core {
                 ) else {
                     continue;
                 };
+                claim(&inner, &to, &h, &stage, &role);
                 if let Err(e) = self.receive_handoff(&mut inner, &h, &to, None) {
                     tracing::warn!("queued handoff {id} for {to}: {e}");
+                    crew_claims::cancel(&inner.db, &to, &h.run, "the handoff was not delivered");
                     continue;
                 }
+                crew_claims::bind_session(&inner.db, &to, &h.run);
                 let _ = inner
                     .db
                     .execute("DELETE FROM crew_queue WHERE id = ?1", [&id]);
-                claim(&inner, &to, &h, &stage, &role);
                 taken.insert(to.clone());
                 delivered.push(to);
             }
@@ -449,6 +459,15 @@ impl Core {
                 role: s.role.clone(),
                 mates,
                 queued: out.queue.iter().filter(|q| q.stage == s.name).count() as u32,
+                to: s
+                    .to
+                    .iter()
+                    .map(|e| CrewStageEdge {
+                        stage: e.stage.clone(),
+                        when: e.when.clone(),
+                        guard: e.guard.clone(),
+                    })
+                    .collect(),
             });
         }
         out.leases = inner
