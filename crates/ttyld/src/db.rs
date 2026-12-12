@@ -643,6 +643,15 @@ const MIGRATIONS: &[&str] = &[
     // its folder, for the Changes and Reaches rows (iPhone issue #433).
     "ALTER TABLE approvals ADD COLUMN changes TEXT",
     "ALTER TABLE approvals ADD COLUMN reaches TEXT",
+    // "Always allow" rules a mate's ask wrote (core.rs, `answer`): an ask
+    // for this mate and tool resolves as allow with no card, for every
+    // backend (issue #608).
+    "CREATE TABLE IF NOT EXISTS permission_rules (
+        mate_id     TEXT NOT NULL,
+        tool_name   TEXT NOT NULL,
+        created_at  INTEGER NOT NULL,
+        PRIMARY KEY (mate_id, tool_name)
+    )",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

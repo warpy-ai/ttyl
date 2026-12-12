@@ -234,8 +234,9 @@ export function pickModel(want: string, available: { modelId: string; name?: str
 
 /** The option to pick for an allow or a deny: once, never "always". */
 export function permissionOutcome(b: Behavior, options: { optionId: string; kind: string }[]) {
-  const want = b === 'allow' ? 'allow_once' : 'reject_once'
-  const o = options.find((x) => x.kind === want) ?? options.find((x) => x.kind.startsWith(b === 'allow' ? 'allow' : 'reject'))
+  const allowed = b !== 'deny'
+  const want = allowed ? 'allow_once' : 'reject_once'
+  const o = options.find((x) => x.kind === want) ?? options.find((x) => x.kind.startsWith(allowed ? 'allow' : 'reject'))
   return o ? { outcome: { outcome: 'selected', optionId: o.optionId } } : { outcome: { outcome: 'cancelled' } }
 }
 

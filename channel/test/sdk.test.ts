@@ -580,6 +580,21 @@ describe('approvals', () => {
     await worker.idle()
   })
 
+  test('an "always" verdict allows and tells the SDK to remember it for the session', async () => {
+    let result: any
+    const { hub, worker } = setup(async (_t, ctx) => {
+      result = await ctx.ask('Bash', { command: 'git push' })
+      return 'pushed'
+    })
+    worker.deliver('push it', meta('m_1'))
+    while (hub.sent.length === 0) await Bun.sleep(1)
+    const req = hub.sent[0] as Extract<ChannelFrame, { type: 'permission_request' }>
+    worker.verdict(req.request_id, 'always')
+    await worker.idle()
+    expect(result.behavior).toBe('allow')
+    expect(result.updatedPermissions).toEqual([{ type: 'addRules', rules: [{ toolName: 'Bash' }], behavior: 'allow', destination: 'session' }])
+  })
+
   /** The card ttyld gets for one call. */
   async function card(tool: string, input: Record<string, unknown>) {
     const { hub, worker } = setup(async (_t, ctx) => (await ctx.ask(tool, input)).behavior)

@@ -1826,6 +1826,80 @@ async fn permission_relay_round_trip() {
 }
 
 #[tokio::test]
+async fn always_allow_writes_rule_and_skips_the_card() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "push it")).unwrap();
+    events(&mut rx);
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "first".into(),
+            tool_name: "Bash".into(),
+            description: "Push the branch".into(),
+            input_preview: "git push origin feat".into(),
+            folder: Some("/repo".into()),
+        },
+    );
+    let pending = f.core.approvals().unwrap();
+    assert_eq!(pending.len(), 1);
+
+    f.core.answer(&pending[0].id, Behavior::Always).unwrap();
+    match rx.try_recv().unwrap() {
+        DaemonFrame::PermissionVerdict {
+            request_id,
+            behavior,
+        } => {
+            assert_eq!(request_id, "first");
+            assert_eq!(behavior, Behavior::Always);
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+    assert!(f.core.approvals().unwrap().is_empty());
+
+    // A later ask for the same mate and tool resolves as allow with no card.
+    let out = f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "second".into(),
+            tool_name: "Bash".into(),
+            description: "Push again".into(),
+            input_preview: "git push origin feat".into(),
+            folder: Some("/repo".into()),
+        },
+    );
+    assert!(out.is_none());
+    assert!(f.core.approvals().unwrap().is_empty());
+    match rx.try_recv().unwrap() {
+        DaemonFrame::PermissionVerdict {
+            request_id,
+            behavior,
+        } => {
+            assert_eq!(request_id, "second");
+            assert_eq!(behavior, Behavior::Allow);
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+
+    // A different tool for the same mate still asks.
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "third".into(),
+            tool_name: "Edit".into(),
+            description: "Edit a file".into(),
+            input_preview: "diff".into(),
+            folder: Some("/repo".into()),
+        },
+    );
+    assert_eq!(f.core.approvals().unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn approval_answered_in_terminal_clears() {
     let f = fixture();
     let a = new(&f.core);

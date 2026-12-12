@@ -2363,15 +2363,15 @@ impl Core {
 
     pub fn answer(&self, approval_id: &str, behavior: Behavior) -> Result<()> {
         let mut inner = self.lock();
-        let row: Option<(String, String)> = inner
+        let row: Option<(String, String, String)> = inner
             .db
             .query_row(
-                "SELECT mate_id, request_id FROM approvals WHERE id = ?1 AND resolved_at IS NULL",
+                "SELECT mate_id, request_id, tool_name FROM approvals WHERE id = ?1 AND resolved_at IS NULL",
                 [approval_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        let (mate_id, request_id) =
+        let (mate_id, request_id, tool_name) =
             row.ok_or_else(|| CoreError::NotFound("that approval is no longer pending".into()))?;
         let l = open_live(&inner, &mate_id)?;
         if !l.send(DaemonFrame::PermissionVerdict {
@@ -2385,7 +2385,15 @@ impl Core {
         let b = match behavior {
             Behavior::Allow => "allow",
             Behavior::Deny => "deny",
+            Behavior::Always => "always",
         };
+        if behavior == Behavior::Always {
+            inner.db.execute(
+                "INSERT OR REPLACE INTO permission_rules (mate_id, tool_name, created_at)
+                 VALUES (?1, ?2, ?3)",
+                params![mate_id, tool_name, now_ms()],
+            )?;
+        }
         inner.db.execute(
             "UPDATE approvals SET resolved_at = ?2, behavior = ?3 WHERE id = ?1",
             params![approval_id, now_ms(), b],
@@ -3184,6 +3192,31 @@ impl Core {
                     changes,
                     reaches,
                 } => {
+                    // An earlier "Always allow" for this mate and tool: skip
+                    // the card and resolve the ask as allow right away, the
+                    // same for every backend since ttyld decides here, not
+                    // any one SDK (issue #608).
+                    let has_rule = inner
+                        .db
+                        .query_row(
+                            "SELECT 1 FROM permission_rules WHERE mate_id = ?1 AND tool_name = ?2",
+                            params![mate_id, tool_name],
+                            |_| Ok(()),
+                        )
+                        .optional()
+                        .ok()
+                        .flatten()
+                        .is_some();
+                    if has_rule {
+                        if let Ok(l) = open_live(&inner, mate_id) {
+                            l.send(DaemonFrame::PermissionVerdict {
+                                request_id,
+                                behavior: Behavior::Allow,
+                            });
+                        }
+                        self.refresh(&mut inner, mate_id, false);
+                        return None;
+                    }
                     let a = ApprovalView {
                         id: new_id("a"),
                         mate_id: mate_id.into(),

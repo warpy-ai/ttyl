@@ -616,9 +616,24 @@ export function createWorker(o: WorkerOptions): Worker {
     const behavior = await answer
     opts.signal.removeEventListener('abort', onAbort)
     const result: PermissionResult =
-      behavior === 'allow'
-        ? { behavior: 'allow', updatedInput: input }
-        : { behavior: 'deny', message: 'The person declined this in the ttyl app.' }
+      behavior === 'deny'
+        ? { behavior: 'deny', message: 'The person declined this in the ttyl app.' }
+        : {
+            behavior: 'allow',
+            updatedInput: input,
+            ...(behavior === 'always'
+              ? {
+                  updatedPermissions: [
+                    {
+                      type: 'addRules',
+                      rules: [{ toolName }],
+                      behavior: 'allow',
+                      destination: 'session',
+                    },
+                  ],
+                }
+              : {}),
+          }
     return result
   }
 

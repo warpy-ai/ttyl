@@ -4,7 +4,7 @@
 export const PROTOCOL_VERSION = 1
 
 export type ChannelState = 'working' | 'blocked' | 'done'
-export type Behavior = 'allow' | 'deny'
+export type Behavior = 'allow' | 'deny' | 'always'
 export type EventKind = 'chat' | 'routine' | 'system' | 'handoff'
 
 export type ChannelFrame =

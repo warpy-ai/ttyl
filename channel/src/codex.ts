@@ -438,7 +438,7 @@ export function createCodex(o: CodexOptions): Backend {
     // What it wrote before asking shows while the question waits.
     chunks.flush()
     const b = await o.ask({ tool, description, input })
-    return { decision: b === 'allow' ? accept : 'decline' }
+    return { decision: b !== 'deny' ? accept : 'decline' }
   }
   const command = approval('accept')
   o.rpc.handle('item/commandExecution/requestApproval', (p: any) =>
@@ -463,7 +463,7 @@ export function createCodex(o: CodexOptions): Backend {
     const input = meta.tool_params && typeof meta.tool_params === 'object' ? meta.tool_params : {}
     chunks.flush()
     const b = await o.ask({ tool, description: p?.message ?? '', input })
-    return b === 'allow' ? { action: 'accept', content: {}, _meta: null } : { action: 'decline', content: null, _meta: null }
+    return b !== 'deny' ? { action: 'accept', content: {}, _meta: null } : { action: 'decline', content: null, _meta: null }
   })
 
   async function start(): Promise<string> {
