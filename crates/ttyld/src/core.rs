@@ -50,9 +50,10 @@ if you're working, update your status.";
 /// session (once), or, if it stalled again after that, marks it `error`.
 pub const STALL_RECOVER_AFTER_MS: i64 = 2 * 60_000;
 
-/// Why a mate that stalled again after its automatic restart is in `error`.
 /// Why a mate is dead when its worker exited on its own (see `tick`).
 pub const SESSION_ENDED: &str = "session ended unexpectedly";
+
+/// Why a mate that stalled again after its automatic restart is in `error`.
 pub const STALLED_AGAIN: &str = "stalled again after an automatic restart";
 
 #[derive(Debug, Clone)]
