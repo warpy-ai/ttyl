@@ -15,6 +15,8 @@ use std::collections::HashSet;
 
 use rusqlite::{params, OptionalExtension};
 
+use ttyl_api::api::{CrewDebug, CrewEvent, CrewQueued, CrewStageMate, CrewStageView};
+
 use super::factory::{self, first_line, Handing};
 use super::*;
 
@@ -353,5 +355,121 @@ impl Core {
         for to in delivered {
             self.switch_due(Some(&to));
         }
+    }
+
+    /// What `ttyl crew debug` shows for workspace `n` (#565): the queues in
+    /// drain order, who works each stage, the latest claims and the log's
+    /// tail (`tail` events, newest last).
+    pub fn crew_debug(&self, n: u32, tail: u32) -> Result<CrewDebug> {
+        let inner = self.lock();
+        let mut out = CrewDebug {
+            workspace: n,
+            crew: factory::crew_on(&inner.db, n),
+            ..Default::default()
+        };
+        if !out.crew {
+            return Ok(out);
+        }
+        let loaded = factory::crew_map(&inner.db, &inner.data_dir, n);
+        out.warnings = loaded.warnings.clone();
+        out.warnings.extend(loaded.error.clone());
+        out.queue = inner
+            .db
+            .prepare(
+                "SELECT stage, role, priority, run, from_label, task, enqueued_at, prefer_id,
+                        prefer_until FROM crew_queue WHERE workspace = ?1
+                 ORDER BY priority DESC, enqueued_at, rowid",
+            )?
+            .query_map([n], |r| {
+                let prio: i64 = r.get(2)?;
+                let prefer: Option<String> = r.get(7)?;
+                let until: i64 = r.get(8)?;
+                Ok(CrewQueued {
+                    stage: r.get(0)?,
+                    role: r.get(1)?,
+                    kind: match prio {
+                        REWORK => "rework",
+                        NEEDS => "needs",
+                        _ => "new",
+                    }
+                    .into(),
+                    run: r.get(3)?,
+                    from: r.get(4)?,
+                    task: r.get(5)?,
+                    enqueued_at: r.get(6)?,
+                    prefer_until: prefer.as_ref().map(|_| until),
+                    prefer,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        for s in &loaded.map.stages {
+            let mates = role_mates(&inner, n, &s.role)
+                .into_iter()
+                .map(|l| {
+                    let busy = l.derived.status != Status::Waiting;
+                    let run = busy
+                        .then(|| {
+                            inner
+                                .db
+                                .query_row(
+                                    "SELECT run FROM handoffs WHERE to_id = ?1
+                                     ORDER BY created_at DESC LIMIT 1",
+                                    [&l.rec.id],
+                                    |r| r.get(0),
+                                )
+                                .optional()
+                                .ok()
+                                .flatten()
+                        })
+                        .flatten();
+                    CrewStageMate {
+                        mate_id: l.rec.id.clone(),
+                        label: l.label(),
+                        busy,
+                        run,
+                    }
+                })
+                .collect();
+            out.stages.push(CrewStageView {
+                stage: s.name.clone(),
+                role: s.role.clone(),
+                mates,
+                queued: out.queue.iter().filter(|q| q.stage == s.name).count() as u32,
+            });
+        }
+        let events = |kind: Option<&str>, take: u32| -> Result<Vec<CrewEvent>> {
+            let mut v: Vec<CrewEvent> = inner
+                .db
+                .prepare(
+                    "SELECT seq, at, kind, mate_id, run, detail FROM crew_events
+                     WHERE workspace = ?1 AND (?2 IS NULL OR kind = ?2)
+                     ORDER BY seq DESC LIMIT ?3",
+                )?
+                .query_map(params![n, kind, take.clamp(1, 200)], |r| {
+                    Ok(CrewEvent {
+                        seq: r.get(0)?,
+                        at: r.get(1)?,
+                        kind: r.get(2)?,
+                        mate_id: r.get(3)?,
+                        run: r.get(4)?,
+                        detail: r.get(5)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            v.reverse();
+            Ok(v)
+        };
+        out.claims = events(Some("claim"), 10)?;
+        out.events = events(None, tail)?;
+        out.last_seq = inner
+            .db
+            .query_row(
+                "SELECT last FROM crew_event_seq WHERE workspace = ?1",
+                [n],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+        Ok(out)
     }
 }

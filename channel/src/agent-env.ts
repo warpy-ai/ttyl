@@ -87,8 +87,8 @@ export function agentEnv(base: Record<string, string | undefined>): Record<strin
 function shellToolsRule(socket?: string): string {
   const ttyl = socket ? `TTYL_TOOLS_SOCKET='${socket}' ttyl` : 'ttyl'
   return [
-    `If the ttyl MCP server is not available, handoff, read_box and show_box also work from your shell${socket ? ', each started with your own tools socket' : ''}:`,
-    `\`${ttyl} handoff <name> "<one-line task>" --context "<details>"\`, \`${ttyl} read-box <name>\` and \`${ttyl} show-box <name>\`.`,
+    `If the ttyl MCP server is not available, handoff, read_box, show_box and crew also work from your shell${socket ? ', each started with your own tools socket' : ''}:`,
+    `\`${ttyl} handoff <name> "<one-line task>" --context "<details>"\`, \`${ttyl} read-box <name>\`, \`${ttyl} show-box <name>\` and \`${ttyl} crew\` (the crew map, when this workspace has one).`,
     'Run each as a single command on its own, with no pipes or `&&`, so it needs no approval.',
   ].join(' ')
 }

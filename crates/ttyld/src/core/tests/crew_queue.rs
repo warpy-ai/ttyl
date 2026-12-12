@@ -304,3 +304,36 @@ async fn a_stage_with_no_mate_starts_one_and_crew_off_changes_nothing() {
     assert!(queued(&f).is_empty());
     assert_eq!(claims(&f).len(), 1);
 }
+
+#[tokio::test]
+async fn crew_debug_shows_queue_stages_claims_and_the_log_tail() {
+    let f = fixture();
+    // Off: nothing to show.
+    assert!(!f.core.crew_debug(1, 20).unwrap().crew);
+    team_on(&f);
+    let eng = named(&f.core, "eng", None);
+    let r1 = named(&f.core, "review", None);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (_r1c, _r1rx) = connect(&f.core, &r1.id);
+
+    handoff(&f.core, &eng.id, ec, "review", "PR 1").unwrap();
+    said(&f, &eng.id, ec, "review", "PR 2");
+
+    let d = f.core.crew_debug(1, 20).unwrap();
+    assert!(d.crew);
+    assert_eq!(d.queue.len(), 1);
+    assert_eq!(d.queue[0].task, "PR 2");
+    assert_eq!(d.queue[0].kind, "new");
+    assert_eq!(d.queue[0].stage, "review");
+    let review = d.stages.iter().find(|s| s.stage == "review").unwrap();
+    assert_eq!(review.queued, 1);
+    assert!(review.mates.iter().any(|m| m.mate_id == r1.id && m.busy));
+    assert_eq!(d.claims.len(), 1);
+    assert_eq!(d.claims[0].mate_id.as_deref(), Some(r1.id.as_str()));
+    assert!(d.events.iter().any(|e| e.kind == "handoff"));
+    assert!(d.last_seq >= d.events.last().unwrap().seq);
+    // The tail is the newest events, oldest of them first.
+    let one = f.core.crew_debug(1, 1).unwrap();
+    assert_eq!(one.events.len(), 1);
+    assert_eq!(one.events[0].seq, d.last_seq);
+}

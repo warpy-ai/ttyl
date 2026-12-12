@@ -42,6 +42,19 @@ Everything comes from data ttyld already keeps:
 "Idle with work waiting" is the delivery wait above: ttyld keeps no history
 of a mate's derived status, so a mate's idle time is not measured directly.
 
+## Looking inside
+
+`ttyl crew debug [--workspace N] [--tail K] [--json]` (owner's shell, also
+`GET /v1/crew/debug`) prints each stage with its mates (busy or idle, and the
+run), the queues in the order they drain (rework, then needs, then new, then
+age, with the mate a bounced run waits for), the latest claims and the last
+`K` events of the log (20 by default). Leases, epochs and blocked tasks join
+it when claims carry them (#561).
+
+Inside a mate, `ttyl crew` with no subcommand does what the `crew` tool does
+(the map and who works each stage), for when the MCP server is down. The
+other `crew` subcommands are the owner's and stay blocked in a mate.
+
 ## Where it lives
 
 `<ttyld data dir>/crew/<workspace>.yml`. Edit it as a file; Crew 1 has no

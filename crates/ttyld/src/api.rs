@@ -205,6 +205,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/runs", get(runs))
         .route("/v1/crew/baseline", get(crew_baseline))
         .route("/v1/crew/events", get(crew_events))
+        .route("/v1/crew/debug", get(crew_debug))
         .route("/v1/runs/{id}/reassign", post(reassign_run))
         .route("/v1/sessions/{id}/reassign", post(reassign_session))
         .route("/v1/sessions/{id}/pickup", post(pick_up))
@@ -1226,6 +1227,24 @@ async fn crew_events(
         q.mate.as_deref(),
         q.after,
         q.limit.unwrap_or(100),
+    )?))
+}
+
+#[derive(Deserialize)]
+struct DebugQuery {
+    workspace: Option<u32>,
+    /// How many events the tail shows; 20 by default.
+    tail: Option<u32>,
+}
+
+/// Queues, stages, claims and the event log tail of a workspace (#565).
+async fn crew_debug(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<DebugQuery>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.crew_debug(
+        q.workspace.unwrap_or(1),
+        q.tail.unwrap_or(20),
     )?))
 }
 
