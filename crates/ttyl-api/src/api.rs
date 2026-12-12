@@ -4023,6 +4023,28 @@ mod workspace_tests {
     }
 }
 
+/// One entry of a workspace's Crew event log (#559). `kind` is `handoff`,
+/// `claim`, `reply`, `status`, `pr`, `ci`, `merge` or `ask`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CrewEvent {
+    pub seq: i64,
+    pub at: i64,
+    pub kind: String,
+    pub mate_id: Option<String>,
+    pub run: Option<String>,
+    pub detail: String,
+}
+
+/// `GET /v1/crew/events`: events after a cursor, oldest first. `cursor` is
+/// the seq to read after next time; `more` says the limit cut the page.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewEvents {
+    pub workspace: u32,
+    pub events: Vec<CrewEvent>,
+    pub cursor: i64,
+    pub more: bool,
+}
+
 /// One stretch of time of a workspace's team flow, measured from what ttyld
 /// already keeps (`ttyl crew baseline`, #603). Seconds are medians and
 /// 90th percentiles over the handoffs or runs in the window; `None` when

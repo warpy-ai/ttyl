@@ -925,6 +925,9 @@ impl Core {
             "INSERT INTO audit_log (at, kind, mate_id, detail) VALUES (?1, ?2, ?3, ?4)",
             params![now_ms(), kind, mate_id, detail],
         );
+        if let (Some(k), Some(m)) = (crew_events::kind_of_audit(kind), mate_id) {
+            crew_events::record_for(&inner.db, m, k, None, &format!("{kind}: {detail}"));
+        }
     }
 
     // ---- mate lifecycle -----------------------------------------------
@@ -3043,6 +3046,8 @@ impl Core {
                     // Anything but a single emoji is dropped; the channel
                     // already told the mate why.
                     l.reported_emoji = emoji.as_deref().and_then(sanitize_emoji);
+                    let said = format!("{state:?}: {}", l.reported_note.as_deref().unwrap_or(""));
+                    crew_events::record_for(&inner.db, mate_id, "status", None, &said);
                     (req, Ok(()))
                 }
                 ChannelFrame::Pass {
@@ -4223,6 +4228,9 @@ fn insert_message(
         ],
     )?;
     sessions::touch(&inner.db, mate_id, msg.created_at)?;
+    if role == Role::Mate {
+        crew_events::record_for(&inner.db, mate_id, "reply", None, &msg.text);
+    }
     Ok(msg)
 }
 
@@ -4941,6 +4949,7 @@ mod consolidate;
 mod consult;
 pub mod crew;
 mod crew_baseline;
+mod crew_events;
 mod defaults;
 mod factory;
 mod gh_routines;

@@ -8778,6 +8778,7 @@ mod backlog;
 mod call;
 mod compact;
 mod consolidate;
+mod crew_events;
 mod defaults;
 mod finished_helpers;
 mod grants;
