@@ -21,6 +21,8 @@ import { useSimulator, usesSimulator } from '../lib/simulator.ts'
 import { isIdle } from '../lib/panel-status.ts'
 import { sessionDividers, splitWaiting, useSessions, type SessionDivider } from '../lib/sessions.ts'
 import { Switcher } from './Switcher.tsx'
+import { editedFiles, Prompt, ReplyActions, StepsRow, WorkingRow, WorkingStatus } from './Reading.tsx'
+import { TurnRail, turnRail } from './TurnRail.tsx'
 import { artifactTabId, onLatest, parseArtifactTab, reopen, type ArtifactTab } from '../lib/artifacts.ts'
 import { isOpen } from '../lib/docEdit.ts'
 import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
@@ -46,8 +48,6 @@ import { CREW_TAB } from '../lib/crew.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { renameMate } from '../lib/names.ts'
 import { hostTag, moveMate, moveTargets, multiHost, offlineLine, useHosts } from '../lib/hosts.ts'
-import { editedFiles, Prompt, ReplyActions, StepsRow, WorkingRow, WorkingStatus } from './Reading.tsx'
-import { TurnRail, turnRail } from './TurnRail.tsx'
 
 const TEN_MIN = 10 * 60_000
 
