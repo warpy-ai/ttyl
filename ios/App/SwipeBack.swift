@@ -36,5 +36,13 @@ struct SwipeBack: UIViewControllerRepresentable {
             guard let nav = navigationController else { return false }
             return nav.viewControllers.count > 1 && nav.transitionCoordinator == nil
         }
+
+        /// A sideways scroll view (the mate pager) waits for this to fail, so
+        /// a swipe from the edge goes back and one from inside turns the page.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            guard let scroll = other.view as? UIScrollView, other == scroll.panGestureRecognizer else { return false }
+            return scroll.contentSize.width > scroll.bounds.width
+        }
     }
 }

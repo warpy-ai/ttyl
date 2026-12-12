@@ -1,64 +1,158 @@
 import SwiftUI
 import TtylKit
 
-/// A mate's input bar, as the Mac's (app/src/views/Bar.tsx): `+` for photos,
-/// files and slash commands, what goes with the message docked on top of the
-/// field, and a quiet rail under it with the mate's model, effort and
-/// permissions, the plan's limit, Later and Settle.
+/// A mate's input, as the project pager shows it: a pill above the switcher
+/// bar with `+`, "Message {name}…", the mic and send. Tapping it opens
+/// it into a card, the text on top and `+`, the model chip, the mic and send
+/// below. Typing `/` lists the mate's commands above the card, filtered as
+/// you type. `+` also holds photos, files, Later and Settle.
 struct MateComposer: View {
     @EnvironmentObject var model: AppModel
     let mate: Mate
     @State private var draft = ""
     @State private var atReset = false
     @State private var files = Attachments()
+    @State private var voice = VoiceRecorder()
     /// Owned by the screen, so its conversation can put the keyboard down.
     var focused: FocusState<Bool>.Binding
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var blank: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty }
+    private var empty: Bool { blank || files.uploading }
+    /// The pill opens into the card while you type, or hold a draft.
+    private var open: Bool { focused.wrappedValue || !draft.isEmpty || !files.isEmpty }
 
     var body: some View {
         let limited = model.board.usage.limitedUntil
-        let uploading = files.uploading
-        let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty
         VStack(spacing: 8) {
             ForEach(mate.queued) { q in queuedRow(q) }
+            if let until = limited { limitChip(until) }
+            if open, !matches.isEmpty { slashList }
             VStack(spacing: 0) {
                 AttachTray(files: files)
-                HStack(alignment: .bottom, spacing: 4) {
-                    plusMenu
-                    TextField(mate.isHelper ? t("Note for {name}", ["name": mate.statusNote ?? mate.label]) : t("Message {name}…", ["name": mate.label]),
-                              text: $draft, axis: .vertical)
-                        .lineLimit(1...6)
-                        .font(.system(size: Theme.Size.body))
-                        .focused(focused)
-                        .padding(.vertical, 11)
-                    Button {
-                        model.send(draft, to: mate.id, atReset: atReset && limited != nil, attachments: files.sent)
-                        draft = ""
-                        files.clear()
-                    } label: {
-                        Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(empty || uploading ? Theme.faint : Theme.bg)
-                            .frame(width: 36, height: 36)
-                            .background(empty || uploading ? Theme.raised : Theme.text, in: Circle())
-                            .frame(width: 44, height: 44)
+                if !voice.isIdle {
+                    VoiceRow(voice: voice, lead: mate, sendLabel: t("Send")) { words in
+                        draft = blank ? words : draft + " " + words
+                        send(limited)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(empty || uploading)
-                    .accessibilityLabel("Send")
+                } else {
+                    composer(limited)
                 }
-                .padding(.horizontal, 4)
             }
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.edge))
-            rail(limited)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: open ? 24 : 28, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: open ? 24 : 28, style: .continuous).stroke(Theme.edge))
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)
         .padding(.bottom, 8)
-        .background(Theme.bg)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+        .animation(reduceMotion ? Motion.fade : Motion.settle, value: open)
+        .animation(reduceMotion ? Motion.fade : Motion.settle, value: voice.isIdle)
+        .animation(Motion.fade, value: matches)
         .attachPickers(files)
         // The models the Mac has now, for the picker.
         .task(id: mate.id) { await model.loadAgents() }
+    }
+
+    // ---- the pill and the card -------------------------------------------------
+
+    /// One field for both shapes, so focus survives the pill opening into the
+    /// card. Docked, `+` and the mic sit on its ends; open, the tools drop below.
+    private func composer(_ limited: Int64?) -> some View {
+        VStack(spacing: 0) {
+            TextField(placeholder, text: $draft, axis: .vertical)
+                .lineLimit(1...(open ? 6 : 1))
+                .font(.system(size: Theme.Size.body))
+                .focused(focused)
+                .accessibilityLabel(t("Message {name}…", ["name": mate.label]))
+                .padding(.leading, open ? 16 : 50)
+                .padding(.trailing, open ? 16 : 54)
+                .padding(.top, open ? 14 : 0)
+                .padding(.bottom, open ? 6 : 0)
+                .frame(minHeight: open ? 0 : 52)
+            if open {
+                HStack(spacing: 4) {
+                    plusMenu
+                    ModelChip(mate: mate)
+                    Spacer(minLength: 0)
+                    if blank {
+                        MicButton { startVoice() }
+                    } else {
+                        sendButton(limited)
+                    }
+                }
+                .padding(.horizontal, 4)
+                .padding(.bottom, 4)
+            }
+        }
+        .overlay(alignment: .leading) { if !open { plusMenu.padding(.leading, 4) } }
+        .overlay(alignment: .trailing) { if !open { MicButton { startVoice() }.padding(.trailing, 8) } }
+    }
+
+    private var placeholder: String {
+        if mate.isHelper { return t("Note for {name}", ["name": mate.statusNote ?? mate.label]) }
+        return t("Message {name}…", ["name": mate.label])
+    }
+
+    private func sendButton(_ limited: Int64?) -> some View {
+        Button { send(limited) } label: {
+            Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold))
+                .foregroundStyle(empty ? Theme.faint : Theme.bg)
+                .frame(width: 36, height: 36)
+                .background(empty ? Theme.raised : Theme.text, in: Circle())
+                .frame(width: 44, height: 44)
+        }
+        .buttonStyle(.plain)
+        .disabled(empty)
+        .accessibilityLabel("Send")
+    }
+
+    private func send(_ limited: Int64?) {
+        model.send(draft, to: mate.id, atReset: atReset && limited != nil, attachments: files.sent)
+        draft = ""
+        files.clear()
+    }
+
+    private func startVoice() {
+        focused.wrappedValue = false
+        voice.record()
+    }
+
+    // ---- slash commands ---------------------------------------------------------
+
+    /// The commands that fit what is typed after `/`.
+    private var matches: [String] {
+        guard offersCommands, let typed = SlashCommands.typed(draft) else { return [] }
+        let all = SlashCommands.offered(mate.commands)
+        // Once the whole name is typed, the list has done its job.
+        if all.contains(typed) { return [] }
+        return typed.isEmpty ? all : all.filter { $0.contains(typed.lowercased()) }
+    }
+
+    private var slashList: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(matches, id: \.self) { c in
+                    Button {
+                        draft = SlashCommands.insert(c, into: draft)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Text(verbatim: "/\(c)").font(Theme.mono(14, .medium)).foregroundStyle(Theme.text)
+                            Text(verbatim: commandHint(c)).font(.system(size: 13)).foregroundStyle(Theme.dim).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .frame(maxHeight: 220)
+        .fixedSize(horizontal: false, vertical: true)
+        .glass(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .transition(.opacity)
+        .accessibilityLabel(t("Slash commands"))
     }
 
     private func queuedRow(_ q: QueuedMessage) -> some View {
@@ -79,30 +173,40 @@ struct MateComposer: View {
         .card(14)
     }
 
-    // ---- `+`: photos, files, slash commands ----------------------------------
+    private func limitChip(_ until: Int64) -> some View {
+        Button { atReset.toggle() } label: {
+            HStack(spacing: 6) {
+                Circle().fill(Theme.error).frame(width: 7, height: 7)
+                Text(atReset ? t("Sends at {time}", ["time": Theme.clock(until)]) : t("Limit until {time}", ["time": Theme.clock(until)]))
+                    .lineLimit(1)
+            }
+            .font(.system(size: 12.5, weight: .medium))
+            .foregroundStyle(Theme.errorText)
+            .padding(.horizontal, 10).frame(height: 32)
+            .background(Theme.error.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // ---- `+`: photos, files, Later and Settle -----------------------------------
 
     private var plusMenu: some View {
-        let commands = offersCommands ? SlashCommands.offered(mate.commands) : []
-        return Menu {
+        Menu {
             Button(t("Photos"), systemImage: "photo.on.rectangle") { files.pickingPhotos = true }.disabled(files.full)
             if Camera.available {
                 Button(t("Camera"), systemImage: "camera") { files.takingPhoto = true }.disabled(files.full)
             }
             Button(t("Files"), systemImage: "doc") { files.pickingFiles = true }.disabled(files.full)
-            if !commands.isEmpty {
-                Menu {
-                    ForEach(commands, id: \.self) { c in
-                        Button {
-                            draft = SlashCommands.insert(c, into: draft)
-                            focused.wrappedValue = true
-                        } label: {
-                            Text(verbatim: "/\(c)")
-                            Text(verbatim: commandHint(c))
-                        }
-                    }
-                } label: {
-                    Label(t("Slash commands"), systemImage: "slash.circle")
+            if offersCommands, draft.isEmpty {
+                Button(t("Slash commands"), systemImage: "slash.circle") {
+                    draft = "/"
+                    focused.wrappedValue = true
                 }
+            }
+            if !mate.isHelper {
+                Button(t("Later"), systemImage: "moon") { model.later(mate.id) }
+                Button(t("Settle"), systemImage: "checkmark") { model.settle(mate.id) }
             }
         } label: {
             Image(systemName: "plus").font(.system(size: 16, weight: .semibold))
@@ -115,33 +219,6 @@ struct MateComposer: View {
     /// Claude Code runs slash commands; another agent would take one as text.
     private var offersCommands: Bool {
         !mate.commands.isEmpty || model.agents.agent(of: mate.model)?.id == "claude"
-    }
-
-    // ---- the rail: model, limit, Later and Settle -------------------------------
-
-    private func rail(_ limited: Int64?) -> some View {
-        HStack(spacing: 8) {
-            ModelChip(mate: mate)
-            if let until = limited {
-                Button { atReset.toggle() } label: {
-                    HStack(spacing: 6) {
-                        Circle().fill(Theme.error).frame(width: 7, height: 7)
-                        Text(atReset ? t("Sends at {time}", ["time": Theme.clock(until)]) : t("Limit until {time}", ["time": Theme.clock(until)]))
-                            .lineLimit(1)
-                    }
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(Theme.errorText)
-                    .padding(.horizontal, 10).frame(height: 32)
-                    .background(Theme.error.opacity(0.12), in: Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-            Spacer(minLength: 0)
-            if !mate.isHelper {
-                Button("Later") { model.later(mate.id) }.buttonStyle(ChipStyle())
-                Button("Settle") { model.settle(mate.id) }.buttonStyle(ChipStyle())
-            }
-        }
     }
 }
 
