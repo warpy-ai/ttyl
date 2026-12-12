@@ -250,6 +250,12 @@ export type Request =
   /** The slash commands the session can run, without the slash. */
   | { type: 'commands'; names: string[] }
   /**
+   * The permission mode the agent really runs in, in ttyl's terms (`null`
+   * when none of its modes is one of ttyl's): sent once its session is up
+   * and after each switch, so the chip never claims one the agent isn't in.
+   */
+  | { type: 'mode_applied'; mode: PermissionMode | null }
+  /**
    * An id of the agent's own the worker made or took up: Claude's session,
    * Codex's thread or an ACP session. ttyld keeps it, so an import never
    * takes ttyl's own sessions for the owner's (docs/PROJECTS-PHASE-5.md, 5.0).

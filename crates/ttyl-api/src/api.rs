@@ -60,6 +60,11 @@ pub struct MateView {
     /// What it may do without asking (see [`PermissionMode`]).
     #[serde(default)]
     pub permission_mode: PermissionMode,
+    /// The mode its agent really runs in, as the worker reported it, when
+    /// that is not the chosen one (an agent with no Auto mode stays in
+    /// ask). `None` while they agree or the worker has not said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode_applied: Option<PermissionMode>,
     /// Unix milliseconds.
     pub created_at: i64,
     /// Unix milliseconds of the last status change.

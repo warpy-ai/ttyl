@@ -35,6 +35,8 @@ export interface AcpOptions {
   home: string
   /** Hears each session id it starts or loads, for ttyld's ledger of ttyl's own. */
   nativeId?(id: string): void
+  /** Hears the mode the agent really runs in, in ttyl's terms (see `appliedMode`). */
+  modeApplied?(mode: PermissionMode | null): void
   /** Hears that the agent went away after its session was up (src/turns.ts). */
   gone?(): void
   version: string
@@ -70,6 +72,20 @@ export function pickMode(mode: PermissionMode, available: { id: string; name?: s
   if (mode === 'accept_edits') return find(/accept|auto.?edit/i) ?? working
   if (mode === 'auto') return find(/^auto$|auto.?(mode|approve)/i) ?? find(/accept|auto.?edit/i) ?? working
   return working
+}
+
+const MODE_ORDER: PermissionMode[] = ['ask', 'accept_edits', 'plan', 'auto']
+
+/**
+ * The ttyl mode the agent's current session mode stands for: the wanted one
+ * when `pickMode` lands on it, else the first of ttyl's modes that does
+ * (Auto falling back to accept-edits or ask), or null when it is a mode ttyl
+ * has no name for.
+ */
+export function appliedMode(want: PermissionMode, current: string | null, available: { id: string; name?: string }[], started?: string | null): PermissionMode | null {
+  if (!current) return null
+  const lands = (m: PermissionMode) => pickMode(m, available, started) === current
+  return [want, ...MODE_ORDER].find(lands) ?? null
 }
 
 type Pair = { name: string; value: string }
@@ -440,6 +456,7 @@ export function createAcp(o: AcpOptions): Backend {
       turn.texts.push('')
     } else if (u.sessionUpdate === 'current_mode_update' && typeof u.currentModeId === 'string') {
       currentMode = u.currentModeId
+      reportMode()
     }
   })
   o.rpc.handle('session/request_permission', async (p: any) => {
@@ -505,14 +522,25 @@ export function createAcp(o: AcpOptions): Backend {
 
   async function switchMode(sessionId: string) {
     const want = pickMode(mode, modes, startedMode)
-    if (!want || want === currentMode) return
-    try {
-      await o.rpc.request('session/set_mode', { sessionId, modeId: want })
-      currentMode = want
-      log(`mode ${want}`)
-    } catch (e) {
-      log(`couldn't switch to ${want}: ${(e as Error).message}`)
+    if (want && want !== currentMode) {
+      try {
+        await o.rpc.request('session/set_mode', { sessionId, modeId: want })
+        currentMode = want
+        log(`mode ${want}`)
+      } catch (e) {
+        log(`couldn't switch to ${want}: ${(e as Error).message}`)
+      }
     }
+    reportMode()
+  }
+
+  /** Tells ttyld the mode the agent is really in, once per change. */
+  let reported: PermissionMode | null | undefined
+  function reportMode() {
+    const now = appliedMode(mode, currentMode, modes, startedMode)
+    if (now === reported) return
+    reported = now
+    o.modeApplied?.(now)
   }
 
   function prompt(t: TurnInput) {

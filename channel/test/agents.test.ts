@@ -5,7 +5,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { symlinkSync } from 'node:fs'
-import { acpUsage, autoAllows, createAcp, permissionOutcome, pickMode, pickModel } from '../src/acp.ts'
+import { acpUsage, appliedMode, autoAllows, createAcp, permissionOutcome, pickMode, pickModel } from '../src/acp.ts'
 import { activityTracker } from '../src/activity.ts'
 import { needsShell } from '../src/rpc.ts'
 import { agentEnv, agentInstructions, findCommand, folderEnv } from '../src/agent-env.ts'
@@ -246,6 +246,23 @@ describe('agents', () => {
     // A session loaded while in plan or Q&A still finds the working mode.
     expect(pickMode('ask', cursor, 'ask')).toBe('agent')
     expect(pickMode('ask', opencode, 'plan')).toBe('build')
+  })
+
+  test('the mode the chip may claim is the one the agent is really in', () => {
+    const agy = [{ id: 'default', name: 'Default' }, { id: 'accept-edits', name: 'Accept edits' }, { id: 'auto', name: 'Auto' }, { id: 'plan', name: 'Plan' }]
+    const gemini = [{ id: 'default', name: 'Default' }, { id: 'autoEdit', name: 'Auto Edit' }, { id: 'yolo', name: 'YOLO' }, { id: 'plan', name: 'Plan' }]
+    const cursor = [{ id: 'agent', name: 'Agent' }, { id: 'plan', name: 'Plan' }, { id: 'ask', name: 'Ask' }]
+    // Antigravity has Auto: it claims it once there, and not while the switch has not landed.
+    expect(appliedMode('auto', 'auto', agy, 'default')).toBe('auto')
+    expect(appliedMode('auto', 'default', agy, 'default')).toBe('ask')
+    // Gemini has no Auto of its own: Auto lands on Auto Edit, which is accept-edits.
+    expect(appliedMode('auto', 'autoEdit', gemini, 'default')).toBe('accept_edits')
+    // Cursor has one working mode: asked for Auto, it is in Ask.
+    expect(appliedMode('auto', 'agent', cursor, 'agent')).toBe('ask')
+    expect(appliedMode('plan', 'plan', cursor, 'agent')).toBe('plan')
+    // A mode ttyl has no name for, or none at all.
+    expect(appliedMode('auto', 'yolo', gemini, 'default')).toBeNull()
+    expect(appliedMode('ask', null, [], null)).toBeNull()
   })
 })
 
