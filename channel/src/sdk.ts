@@ -615,13 +615,15 @@ export function createWorker(o: WorkerOptions): Worker {
     opts.signal.addEventListener('abort', onAbort, { once: true })
     const behavior = await answer
     opts.signal.removeEventListener('abort', onAbort)
+    // Never remember "always" for Bash: a bare tool name would allow every
+    // shell command for the rest of the session, not just this one.
     const result: PermissionResult =
       behavior === 'deny'
         ? { behavior: 'deny', message: 'The person declined this in the ttyl app.' }
         : {
             behavior: 'allow',
             updatedInput: input,
-            ...(behavior === 'always'
+            ...(behavior === 'always' && toolName !== 'Bash'
               ? {
                   updatedPermissions: [
                     {

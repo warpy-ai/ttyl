@@ -2363,15 +2363,16 @@ impl Core {
 
     pub fn answer(&self, approval_id: &str, behavior: Behavior) -> Result<()> {
         let mut inner = self.lock();
-        let row: Option<(String, String, String)> = inner
+        let row: Option<(String, String, String, Option<String>, Option<String>)> = inner
             .db
             .query_row(
-                "SELECT mate_id, request_id, tool_name FROM approvals WHERE id = ?1 AND resolved_at IS NULL",
+                "SELECT mate_id, request_id, tool_name, folder, reaches
+                 FROM approvals WHERE id = ?1 AND resolved_at IS NULL",
                 [approval_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .optional()?;
-        let (mate_id, request_id, tool_name) =
+        let (mate_id, request_id, tool_name, folder, reaches) =
             row.ok_or_else(|| CoreError::NotFound("that approval is no longer pending".into()))?;
         let l = open_live(&inner, &mate_id)?;
         if !l.send(DaemonFrame::PermissionVerdict {
@@ -2387,11 +2388,14 @@ impl Core {
             Behavior::Deny => "deny",
             Behavior::Always => "always",
         };
-        if behavior == Behavior::Always {
+        // A rule is scoped to this folder, never written for a call that
+        // reached past it, and never for `Bash`: a tool name that coarse
+        // would auto-allow every shell command in the folder forever.
+        if behavior == Behavior::Always && reaches.is_none() && tool_name != "Bash" {
             inner.db.execute(
-                "INSERT OR REPLACE INTO permission_rules (mate_id, tool_name, created_at)
-                 VALUES (?1, ?2, ?3)",
-                params![mate_id, tool_name, now_ms()],
+                "INSERT OR REPLACE INTO permission_rules (mate_id, tool_name, folder, created_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![mate_id, tool_name, folder.unwrap_or_default(), now_ms()],
             )?;
         }
         inner.db.execute(
@@ -3192,21 +3196,26 @@ impl Core {
                     changes,
                     reaches,
                 } => {
-                    // An earlier "Always allow" for this mate and tool: skip
-                    // the card and resolve the ask as allow right away, the
-                    // same for every backend since ttyld decides here, not
-                    // any one SDK (issue #608).
-                    let has_rule = inner
-                        .db
-                        .query_row(
-                            "SELECT 1 FROM permission_rules WHERE mate_id = ?1 AND tool_name = ?2",
-                            params![mate_id, tool_name],
-                            |_| Ok(()),
-                        )
-                        .optional()
-                        .ok()
-                        .flatten()
-                        .is_some();
+                    // An earlier "Always allow" for this mate, tool and
+                    // folder: skip the card and resolve the ask as allow
+                    // right away, the same for every backend since ttyld
+                    // decides here, not any one SDK (issue #608). A call
+                    // that reaches past its folder always asks, even with a
+                    // matching rule, since that's exactly the case the rule
+                    // wasn't scoped to allow.
+                    let has_rule = reaches.is_none()
+                        && inner
+                            .db
+                            .query_row(
+                                "SELECT 1 FROM permission_rules
+                                 WHERE mate_id = ?1 AND tool_name = ?2 AND folder = ?3",
+                                params![mate_id, tool_name, folder.clone().unwrap_or_default()],
+                                |_| Ok(()),
+                            )
+                            .optional()
+                            .ok()
+                            .flatten()
+                            .is_some();
                     if has_rule {
                         if let Ok(l) = open_live(&inner, mate_id) {
                             l.send(DaemonFrame::PermissionVerdict {
@@ -3214,6 +3223,7 @@ impl Core {
                                 behavior: Behavior::Allow,
                             });
                         }
+                        Self::audit(&inner, "approval_auto_allow", Some(mate_id), &tool_name);
                         self.refresh(&mut inner, mate_id, false);
                         return None;
                     }

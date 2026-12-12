@@ -643,14 +643,18 @@ const MIGRATIONS: &[&str] = &[
     // its folder, for the Changes and Reaches rows (iPhone issue #433).
     "ALTER TABLE approvals ADD COLUMN changes TEXT",
     "ALTER TABLE approvals ADD COLUMN reaches TEXT",
-    // "Always allow" rules a mate's ask wrote (core.rs, `answer`): an ask
-    // for this mate and tool resolves as allow with no card, for every
-    // backend (issue #608).
+    // "Always allow" rules a mate's ask wrote (core.rs, `answer`): a later
+    // ask for the same mate, tool and folder resolves as allow with no
+    // card, for every backend (issue #608). `folder` is '' for an ask with
+    // none, so the primary key stays usable with SQLite's NOT NULL columns.
+    // Never written for an ask that reached past its folder, and never for
+    // `Bash` (an ask's tool name is too coarse to scope a shell command).
     "CREATE TABLE IF NOT EXISTS permission_rules (
         mate_id     TEXT NOT NULL,
         tool_name   TEXT NOT NULL,
+        folder      TEXT NOT NULL,
         created_at  INTEGER NOT NULL,
-        PRIMARY KEY (mate_id, tool_name)
+        PRIMARY KEY (mate_id, tool_name, folder)
     )",
 ];
 

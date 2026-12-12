@@ -1837,9 +1837,9 @@ async fn always_allow_writes_rule_and_skips_the_card() {
         conn,
         ChannelFrame::PermissionRequest {
             request_id: "first".into(),
-            tool_name: "Bash".into(),
-            description: "Push the branch".into(),
-            input_preview: "git push origin feat".into(),
+            tool_name: "Edit".into(),
+            description: "Edit a file".into(),
+            input_preview: "diff".into(),
             folder: Some("/repo".into()),
             changes: None,
             reaches: None,
@@ -1861,15 +1861,16 @@ async fn always_allow_writes_rule_and_skips_the_card() {
     }
     assert!(f.core.approvals().unwrap().is_empty());
 
-    // A later ask for the same mate and tool resolves as allow with no card.
+    // A later ask for the same mate, tool and folder resolves as allow with
+    // no card.
     let out = f.core.channel_frame(
         &a.id,
         conn,
         ChannelFrame::PermissionRequest {
             request_id: "second".into(),
-            tool_name: "Bash".into(),
-            description: "Push again".into(),
-            input_preview: "git push origin feat".into(),
+            tool_name: "Edit".into(),
+            description: "Edit again".into(),
+            input_preview: "diff".into(),
             folder: Some("/repo".into()),
             changes: None,
             reaches: None,
@@ -1894,9 +1895,134 @@ async fn always_allow_writes_rule_and_skips_the_card() {
         conn,
         ChannelFrame::PermissionRequest {
             request_id: "third".into(),
+            tool_name: "Bash".into(),
+            description: "Run a command".into(),
+            input_preview: "ls".into(),
+            folder: Some("/repo".into()),
+            changes: None,
+            reaches: None,
+        },
+    );
+    assert_eq!(f.core.approvals().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn always_allow_does_not_cross_folders() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "edit it")).unwrap();
+    events(&mut rx);
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "first".into(),
             tool_name: "Edit".into(),
             description: "Edit a file".into(),
             input_preview: "diff".into(),
+            folder: Some("/repo".into()),
+            changes: None,
+            reaches: None,
+        },
+    );
+    let pending = f.core.approvals().unwrap();
+    f.core.answer(&pending[0].id, Behavior::Always).unwrap();
+    rx.try_recv().unwrap();
+
+    // Same mate and tool, a different folder: still asks.
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "second".into(),
+            tool_name: "Edit".into(),
+            description: "Edit a file elsewhere".into(),
+            input_preview: "diff".into(),
+            folder: Some("/other".into()),
+            changes: None,
+            reaches: None,
+        },
+    );
+    assert_eq!(f.core.approvals().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn always_allow_never_skips_the_card_for_a_reach_past_the_folder() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "edit it")).unwrap();
+    events(&mut rx);
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "first".into(),
+            tool_name: "Edit".into(),
+            description: "Edit a file".into(),
+            input_preview: "diff".into(),
+            folder: Some("/repo".into()),
+            changes: None,
+            reaches: None,
+        },
+    );
+    let pending = f.core.approvals().unwrap();
+    f.core.answer(&pending[0].id, Behavior::Always).unwrap();
+    rx.try_recv().unwrap();
+
+    // Same mate, tool and folder, but this call reaches past the folder:
+    // the rule never auto-allows it.
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "second".into(),
+            tool_name: "Edit".into(),
+            description: "Edit a file outside the folder".into(),
+            input_preview: "diff".into(),
+            folder: Some("/repo".into()),
+            changes: None,
+            reaches: Some("/etc/passwd".into()),
+        },
+    );
+    assert_eq!(f.core.approvals().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn always_allow_never_writes_a_rule_for_bash() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "push it")).unwrap();
+    events(&mut rx);
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "first".into(),
+            tool_name: "Bash".into(),
+            description: "Push the branch".into(),
+            input_preview: "git push origin feat".into(),
+            folder: Some("/repo".into()),
+            changes: None,
+            reaches: None,
+        },
+    );
+    let pending = f.core.approvals().unwrap();
+    f.core.answer(&pending[0].id, Behavior::Always).unwrap();
+    rx.try_recv().unwrap();
+
+    // A later Bash ask for the same mate and folder still asks: "always"
+    // is never persisted for a tool this coarse.
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "second".into(),
+            tool_name: "Bash".into(),
+            description: "Push again".into(),
+            input_preview: "git push origin feat".into(),
             folder: Some("/repo".into()),
             changes: None,
             reaches: None,

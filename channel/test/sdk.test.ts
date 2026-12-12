@@ -583,6 +583,21 @@ describe('approvals', () => {
   test('an "always" verdict allows and tells the SDK to remember it for the session', async () => {
     let result: any
     const { hub, worker } = setup(async (_t, ctx) => {
+      result = await ctx.ask('Write', { file_path: 'notes.md', content: 'hi' })
+      return 'wrote'
+    })
+    worker.deliver('write it', meta('m_1'))
+    while (hub.sent.length === 0) await Bun.sleep(1)
+    const req = hub.sent[0] as Extract<ChannelFrame, { type: 'permission_request' }>
+    worker.verdict(req.request_id, 'always')
+    await worker.idle()
+    expect(result.behavior).toBe('allow')
+    expect(result.updatedPermissions).toEqual([{ type: 'addRules', rules: [{ toolName: 'Write' }], behavior: 'allow', destination: 'session' }])
+  })
+
+  test('an "always" verdict for Bash allows but never asks the SDK to remember it', async () => {
+    let result: any
+    const { hub, worker } = setup(async (_t, ctx) => {
       result = await ctx.ask('Bash', { command: 'git push' })
       return 'pushed'
     })
@@ -592,7 +607,7 @@ describe('approvals', () => {
     worker.verdict(req.request_id, 'always')
     await worker.idle()
     expect(result.behavior).toBe('allow')
-    expect(result.updatedPermissions).toEqual([{ type: 'addRules', rules: [{ toolName: 'Bash' }], behavior: 'allow', destination: 'session' }])
+    expect(result.updatedPermissions).toBeUndefined()
   })
 
   /** The card ttyld gets for one call. */
