@@ -106,6 +106,12 @@ interface Props {
   ringed?: string | null
   /** The workspace's call, when on: what you send with no name goes to everyone in it, in its tone. */
   call?: CallMode | null
+  /**
+   * Input › Inline: the bar is away until Mod+K brings it up for the
+   * workspace (a second Mod+K is the palette), or a prompt (Mod+0, a
+   * reassign) needs it. Esc or a click outside sends it away.
+   */
+  floating?: boolean
 }
 
 interface Option {
@@ -150,7 +156,7 @@ function Chip({ t: to, open, followUp }: { t: Target; open: MateView[]; followUp
   )
 }
 
-export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorkspace = () => {}, shows = () => false, ringed = null, call = null }: Props) {
+export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorkspace = () => {}, shows = () => false, ringed = null, call = null, floating = false }: Props) {
   // ---- drafts: one per mate, kept across restarts (docs/DESIGN.md, "Drafts") ----
   const key = draftKey(target)
   const lastKey = useRef(key)
@@ -502,14 +508,45 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const [palette, setPalette] = useState(false)
   const paletteOpen = useRef(palette)
   paletteOpen.current = palette
+  // Floating (Input › Inline): whether Mod+K brought the bar up.
+  const [summoned, setSummoned] = useState(false)
+  const summonedRef = useRef(summoned)
+  summonedRef.current = summoned
+  const floatingRef = useRef(floating)
+  floatingRef.current = floating
   useEffect(
     () =>
       bridge.onPalette(() => {
+        if (floatingRef.current && !summonedRef.current) {
+          // Up for the workspace: the router, not the box you were in.
+          setSlot(closePrompt)
+          setTarget([])
+          return setSummoned(true)
+        }
         if (!paletteOpen.current) setSlot(closePrompt)
         setPalette(!paletteOpen.current)
       }),
     [bridge],
   )
+  useEffect(() => {
+    if (!floating) setSummoned(false)
+  }, [floating])
+  /** Floating and nothing asked for the bar: it is out of sight. */
+  const away = floating && !summoned && !palette && !prompt
+  const wrap = useRef<HTMLDivElement>(null)
+  // Coming up it takes the keyboard (unless a prompt's own field did);
+  // going away it hands it back to the focused box's line.
+  useEffect(() => {
+    if (!floating) return
+    const inBar = !!wrap.current?.contains(document.activeElement)
+    if (!away && !inBar) input.current?.focus()
+    if (away && inBar) void bridge.focusBar()
+  }, [away, floating])
+  function sendAway() {
+    setSummoned(false)
+    setPalette(false)
+    setSlot(closePrompt)
+  }
 
   // ---- the inbox stack (Mod+0, docs/DESIGN.md "Inbox") ----
   const inbox = prompt?.kind === 'inbox'
@@ -1443,6 +1480,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
 
   function targetMate(c: MateView) {
     setTarget([{ kind: 'mate', id: c.id }])
+    // Floating and away: the keyboard goes to the mate's own box.
+    if (away) return void bridge.openBox(c.id, { focus: true }).then(() => bridge.focusBar())
     // The caret stays in the field: keep typing to the mate at once.
     input.current?.focus()
     void bridge.openBox(c.id, { focus: false }).then(() => input.current?.focus())
@@ -1728,6 +1767,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     }
     if (matches(e, 'clear')) {
       e.preventDefault()
+      // Floating, Esc sends the bar away; the draft stays for next time.
+      if (floating) return sendAway()
       if (text) setText('')
       else if (target.length) setTarget([])
       else void bridge.hideHuddle().then(() => bridge.hideCall())
@@ -1795,13 +1836,16 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
 
   return (
     <div
-      className="bar-wrap"
+      ref={wrap}
+      className={`bar-wrap${floating ? ' floating' : ''}${away ? ' away' : ''}`}
+      aria-hidden={away || undefined}
       // A click on the bar while another app is in front brings ttyl
       // forward and gives the bar the keyboard, so you can type at once.
       onMouseDownCapture={() => {
         if (!document.hasFocus()) void bridge.focusBar()
       }}
     >
+      {floating && !away && <div className="bar-scrim" aria-hidden onMouseDown={(e) => (e.preventDefault(), sendAway())} />}
       {/* Menus float above the bar and everything on it: they cover the
           cards for a moment instead of pushing them up. */}
       <div className="bar-float">
@@ -2118,7 +2162,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             <textarea
               ref={input}
               rows={1}
-              autoFocus
+              autoFocus={!floating}
               value={text}
               placeholder={placeholder}
               // The hint never wraps: an empty bar stays one line tall.
@@ -2250,7 +2294,12 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
               {archivedSticky && <span className="chip closed">{t('archived')}</span>}
             </div>
           )}
-          {needsYou > 0 && !inbox && (
+          {floating && (
+            <span className="bar-keys dim">
+              {t('{key} actions', { key: keyLabel('Mod+K') })} · {t('esc closes')}
+            </span>
+          )}
+          {needsYou > 0 && !inbox && !floating && (
             <button className="ib-count mono" title={t('What needs you ({key})', { key: keyLabel('Mod+0') })} onMouseDown={(e) => (e.preventDefault(), openInbox())}>
               {tn(needsYou, '{n} needs you', '{n} need you')} <kbd>{keyLabel('Mod+0')}</kbd>
             </button>

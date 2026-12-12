@@ -164,7 +164,7 @@ export const KEYS = [
   { id: 'box-expand', scope: 'box', keys: ['Mod+Shift+E'], label: 'Expand or shrink the box' },
   { id: 'box-focus', scope: 'box', keys: ['Mod+Shift+F'], label: 'Focus mode' },
   { id: 'box-archive', scope: 'box', keys: ['Mod+Shift+W'], label: 'Archive the mate: it leaves the roster after a confirmation in the box (the box shows its conversation tab for it), and its sessions are kept. Also ⌥-click the box’s ×, right-click its dock icon → Archive mate…, or Mod+K “Archive {name}…”' },
-  { id: 'box-archive-cancel', scope: 'box', keys: ['Esc'], label: 'While the archive confirmation shows: keep the mate' },
+  { id: 'box-archive-cancel', scope: 'box', keys: ['Esc'], label: 'While the archive confirmation shows: keep the mate. With Input › Inline, while the mate works: stop it' },
   { id: 'box-sessions', scope: 'box', keys: ['Mod+Shift+S'], label: 'The session switcher: New session, this mate’s sessions and the project’s backlog, typed to filter; again to close it' },
   { id: 'box-option', scope: 'box', keys: [...DIGITS, ...digits('Alt+')], label: 'Answer the mate’s question with that option' },
   { id: 'box-side-next', scope: 'box', keys: ['Mod+]'], label: 'Open the side panel, or move to the next subagent' },

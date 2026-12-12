@@ -1,0 +1,166 @@
+// Input › Inline: each box ends with its own line to its mate, and Mod+K
+// floats the workspace's bar up, the browser demo standing in for ttyld.
+
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import type { Bridge, Shell } from '../lib/bridge.ts'
+import * as stageModule from '../lib/stage.ts'
+import { DEFAULT_APPEARANCE, type Appearance } from '../lib/theme.ts'
+import type { MateView } from '../lib/types.ts'
+
+type Call = { method: string; path: string; body: any }
+
+describe('the composer line', () => {
+  let root: Root
+  const calls: Call[] = []
+  const bridge = { api: async (method: string, path: string, body?: unknown) => void calls.push({ method, path, body }) } as unknown as Bridge
+  const mate = { id: 'c_1', name: 'eng', number: 1, slot: 0, status: 'idle' } as unknown as MateView
+  const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 10))))
+
+  beforeAll(() => {
+    GlobalRegistrator.register()
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    root = createRoot(document.body.appendChild(document.createElement('div')))
+  })
+  afterAll(() => (act(() => root.unmount()), GlobalRegistrator.unregister()))
+
+  async function show(working: boolean) {
+    const { InlineComposer } = await import('./InlineComposer.tsx')
+    calls.length = 0
+    act(() => root.render(createElement(InlineComposer, { bridge, mate, working })))
+  }
+
+  test('while the mate works it shows Stop instead, which stops it', async () => {
+    await show(true)
+    expect(document.querySelector('.inline-composer textarea')).toBeNull()
+    const stop = document.querySelector<HTMLButtonElement>('.inline-stop')!
+    expect(stop.textContent).toBe('Stop · esc')
+    await act(async () => stop.click())
+    expect(calls).toEqual([{ method: 'POST', path: '/v1/mates/c_1/stop', body: undefined }])
+  })
+})
+
+describe('the window with Input › Inline', () => {
+  let root: Root
+  let shell: Shell
+  let bridge: Bridge
+  let stageSpy: ReturnType<typeof spyOn<typeof stageModule, 'createStage'>>
+  const sent: Call[] = []
+  const settle = (ms = 30) => act(async () => void (await new Promise((r) => setTimeout(r, ms))))
+  const $ = <E extends Element = HTMLElement>(sel: string) => document.querySelector<E>(sel)
+  async function until(ok: () => unknown) {
+    for (const end = Date.now() + 3000; !ok(); await settle()) if (Date.now() > end) throw new Error(`waited 3 s for ${ok.toString()}`)
+  }
+  const esc = (el: Element) => act(async () => void el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })))
+  const look = async (a: Partial<Appearance>) => {
+    const { setAppearance } = await import('../lib/appearance.ts')
+    await act(async () => setAppearance({ api: async (_m: string, _p: string, body?: unknown) => body } as never, { ...DEFAULT_APPEARANCE, ...a }))
+  }
+
+  beforeAll(async () => {
+    GlobalRegistrator.register({ url: 'http://localhost:5173/' })
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    Object.assign(globalThis, { alert: () => {}, confirm: () => false, prompt: () => null })
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (...a: Parameters<typeof animate>) {
+      const run = animate.apply(this, a)
+      run.finished.catch(() => {})
+      return run
+    }
+    const { startAppearance } = await import('../lib/appearance.ts')
+    startAppearance()
+    await look({ input: 'inline' })
+    const { createDemoBridge } = await import('../lib/demo.ts')
+    const { Window } = await import('./Window.tsx')
+    shell = createDemoBridge()
+    const api = shell.api.bind(shell)
+    shell.api = ((method: string, path: string, body?: unknown) => {
+      if (method === 'POST' && path === '/v1/messages') sent.push({ method, path, body })
+      return api(method, path, body as never)
+    }) as Shell['api']
+    const createStage = stageModule.createStage
+    stageSpy = spyOn(stageModule, 'createStage').mockImplementation((...a: Parameters<typeof createStage>) => {
+      const stage = createStage(...a)
+      bridge = stage.bridge
+      return stage
+    })
+    root = createRoot(document.body.appendChild(document.createElement('div')))
+    await act(async () => root.render(createElement(Window, { shell, sheet: null })))
+    await settle(300)
+  }, 30_000)
+
+  afterAll(async () => {
+    await act(async () => root.unmount())
+    await look({})
+    stageSpy.mockRestore()
+    GlobalRegistrator.unregister()
+  })
+
+  test('the docked bar is away, and each box ends with a line to its mate and its model in the corner', async () => {
+    expect(document.documentElement.dataset.input).toBe('inline')
+    expect($('.window-bar .bar-wrap.away')).not.toBeNull()
+    await act(async () => void (await bridge.openBox('c_demo1', { focus: true })))
+    await until(() => $('.box [data-composer="c_demo1"]'))
+    expect($('.box .box-meta .model-corner .model-pick')).not.toBeNull()
+    // The keyboard comes to the box's own line, not the bar that is away.
+    const line = $<HTMLTextAreaElement>('[data-composer="c_demo1"] textarea')!
+    expect(line.placeholder).toBe('Ask research a follow-up')
+    await act(async () => void (await bridge.focusBar()))
+    expect(document.activeElement).toBe(line)
+  })
+
+  test('Mod+K floats the bar up for the workspace, a second Mod+K is the palette, Esc closes each', async () => {
+    await act(async () => shell.setTarget([{ kind: 'mate', id: 'c_demo1' }]))
+    await act(async () => bridge.palette())
+    await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
+    const field = $<HTMLTextAreaElement>('.window-bar .bar-wrap textarea')!
+    expect(document.activeElement).toBe(field)
+    // To the router, not to the box you were in.
+    expect(field.placeholder).toContain('Ask this project')
+    await act(async () => bridge.palette())
+    await until(() => $('.palette-field'))
+    await esc($('.palette-field')!)
+    await until(() => !$('.palette-field'))
+    expect($('.window-bar .bar-wrap.away')).toBeNull()
+    await esc(field)
+    await until(() => $('.window-bar .bar-wrap.away'))
+    expect(document.activeElement?.closest('.bar-wrap')).toBeNull()
+  })
+
+  test("a box's line asks its own mate, as the box sends", async () => {
+    await act(async () => void (await bridge.openBox('c_demo1', { focus: true })))
+    const line = $<HTMLTextAreaElement>('[data-composer="c_demo1"] textarea')!
+    const props = Object.entries(line).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+    await act(async () => props.onChange({ target: { value: 'and the tests?' } }))
+    sent.length = 0
+    await act(async () => void line.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true })))
+    await until(() => sent.length)
+    expect(sent[0]!.body).toEqual({ targets: { ids: ['c_demo1'] }, text: 'and the tests?', via: 'box' })
+    expect(line.value).toBe('')
+  })
+
+  test('the floating bar sends through the router', async () => {
+    await act(async () => bridge.palette())
+    await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
+    const field = $<HTMLTextAreaElement>('.window-bar .bar-wrap textarea')!
+    const props = Object.entries(field).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+    await act(async () => props.onChange({ target: { value: 'why is CI red?' }, currentTarget: field }))
+    sent.length = 0
+    await act(async () => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true })))
+    await until(() => sent.length)
+    expect(sent[0]!.body).toMatchObject({ text: 'why is CI red?', targets: { ids: [] } })
+    expect(sent[0]!.body.via).not.toBe('box')
+    await esc($('.window-bar .bar-wrap textarea')!)
+  })
+
+  test('Docked brings the bar back under the boxes, and the boxes lose their line', async () => {
+    await look({ input: 'docked' })
+    await settle(60)
+    expect($('.window-bar.floating')).toBeNull()
+    expect($('.window-bar .bar-wrap.away')).toBeNull()
+    expect($('[data-composer]')).toBeNull()
+    expect($('.model-corner')).toBeNull()
+  })
+})
