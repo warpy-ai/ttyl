@@ -180,3 +180,50 @@ async fn a_codex_profile_starts_its_new_mates_on_codex() {
     // Other profiles follow the defaults.
     assert_eq!(new(&f.core).model, None);
 }
+
+/// Writes defaults as an older build stored them: no marker yet.
+fn store_old(f: &Fixture, mode: PermissionMode) {
+    let json = serde_json::to_string(&Defaults {
+        permission_mode: mode,
+        ..Default::default()
+    })
+    .unwrap();
+    let db = &f.core.lock().db;
+    db.execute("DELETE FROM meta WHERE key = 'defaults_auto_471'", [])
+        .unwrap();
+    db.execute(
+        "INSERT INTO meta (key, value) VALUES ('defaults', ?1)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        [json],
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_stored_ask_becomes_auto_once_and_a_later_ask_sticks() {
+    let f = fixture();
+    store_old(&f, PermissionMode::Ask);
+    assert_eq!(f.core.defaults().permission_mode, PermissionMode::Auto);
+    assert_eq!(new(&f.core).permission_mode, PermissionMode::Auto);
+    // An Ask the owner picks after the move is theirs.
+    set(&f, "claude", PermissionMode::Ask);
+    assert_eq!(f.core.defaults().permission_mode, PermissionMode::Ask);
+    assert_eq!(new(&f.core).permission_mode, PermissionMode::Ask);
+}
+
+#[tokio::test]
+async fn an_ask_saved_before_any_read_still_sticks() {
+    let f = fixture();
+    store_old(&f, PermissionMode::Plan);
+    set(&f, "claude", PermissionMode::Ask);
+    assert_eq!(f.core.defaults().permission_mode, PermissionMode::Ask);
+}
+
+#[tokio::test]
+async fn a_stored_plan_or_accept_edits_is_not_migrated() {
+    let f = fixture();
+    for mode in [PermissionMode::Plan, PermissionMode::AcceptEdits] {
+        store_old(&f, mode);
+        assert_eq!(f.core.defaults().permission_mode, mode);
+    }
+}
