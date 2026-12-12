@@ -645,10 +645,9 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE approvals ADD COLUMN reaches TEXT",
     // "Always allow" rules a mate's ask wrote (core.rs, `answer`): a later
     // ask for the same mate, tool and folder resolves as allow with no
-    // card, for every backend (issue #608). `folder` is '' for an ask with
-    // none, so the primary key stays usable with SQLite's NOT NULL columns.
-    // Never written for an ask that reached past its folder, and never for
-    // `Bash` (an ask's tool name is too coarse to scope a shell command).
+    // card, for every backend (issue #608). Only `Core::always_allow_folder`
+    // writes a row here, and only for a known, specific-enough tool name
+    // (Edit, Write, ...) with a real folder and no `reaches`.
     "CREATE TABLE IF NOT EXISTS permission_rules (
         mate_id     TEXT NOT NULL,
         tool_name   TEXT NOT NULL,

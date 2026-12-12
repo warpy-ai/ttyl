@@ -2032,6 +2032,100 @@ async fn always_allow_never_writes_a_rule_for_bash() {
 }
 
 #[tokio::test]
+async fn always_allow_never_writes_a_rule_for_a_coarse_or_unlisted_tool() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "do it")).unwrap();
+    events(&mut rx);
+    // ACP's bare tool/other kinds, and anything not on the file-editing
+    // allowlist (Read, an MCP tool name, ...), are as coarse as Bash.
+    for tool in ["tool", "other", "Read", "mcp__server__thing"] {
+        f.core.channel_frame(
+            &a.id,
+            conn,
+            ChannelFrame::PermissionRequest {
+                request_id: format!("{tool}-first"),
+                tool_name: tool.into(),
+                description: "Do a thing".into(),
+                input_preview: "thing".into(),
+                folder: Some("/repo".into()),
+                changes: None,
+                reaches: None,
+            },
+        );
+        let pending = f.core.approvals().unwrap();
+        f.core.answer(&pending[0].id, Behavior::Always).unwrap();
+        rx.try_recv().unwrap();
+
+        f.core.channel_frame(
+            &a.id,
+            conn,
+            ChannelFrame::PermissionRequest {
+                request_id: format!("{tool}-second"),
+                tool_name: tool.into(),
+                description: "Do it again".into(),
+                input_preview: "thing".into(),
+                folder: Some("/repo".into()),
+                changes: None,
+                reaches: None,
+            },
+        );
+        let pending = f.core.approvals().unwrap();
+        assert_eq!(pending.len(), 1, "{tool} still asks");
+        f.core.answer(&pending[0].id, Behavior::Deny).unwrap();
+        rx.try_recv().unwrap();
+    }
+}
+
+#[tokio::test]
+async fn always_allow_requires_a_real_folder() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "edit it")).unwrap();
+    events(&mut rx);
+    // Codex and ACP asks that name no folder (`turns.ts`'s `ask`, before
+    // the caller fills it in) never get a rule, not even keyed on ''.
+    for folder in [None, Some(String::new())] {
+        f.core.channel_frame(
+            &a.id,
+            conn,
+            ChannelFrame::PermissionRequest {
+                request_id: "first".into(),
+                tool_name: "Edit".into(),
+                description: "Edit a file".into(),
+                input_preview: "diff".into(),
+                folder: folder.clone(),
+                changes: None,
+                reaches: None,
+            },
+        );
+        let pending = f.core.approvals().unwrap();
+        f.core.answer(&pending[0].id, Behavior::Always).unwrap();
+        rx.try_recv().unwrap();
+
+        f.core.channel_frame(
+            &a.id,
+            conn,
+            ChannelFrame::PermissionRequest {
+                request_id: "second".into(),
+                tool_name: "Edit".into(),
+                description: "Edit again".into(),
+                input_preview: "diff".into(),
+                folder,
+                changes: None,
+                reaches: None,
+            },
+        );
+        let pending = f.core.approvals().unwrap();
+        assert_eq!(pending.len(), 1);
+        f.core.answer(&pending[0].id, Behavior::Deny).unwrap();
+        rx.try_recv().unwrap();
+    }
+}
+
+#[tokio::test]
 async fn approval_answered_in_terminal_clears() {
     let f = fixture();
     let a = new(&f.core);

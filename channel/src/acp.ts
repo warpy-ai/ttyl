@@ -15,6 +15,7 @@ import { memoryAccess, NO_MEMORY, realPath, type FileCall, type MemoryRoots } fr
 import type { Behavior, PermissionMode, ToolKind } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
 import { acpSearchTracker } from './search.ts'
+import { reachesOf } from './sdk.ts'
 import { TOOLS } from './tools.ts'
 import type { Ask, Backend, TurnInput, TurnResult, TurnUsage } from './turns.ts'
 
@@ -472,7 +473,11 @@ export function createAcp(o: AcpOptions): Backend {
     const free = isTtylTool(call, servers, otherServers) || memoryAccess(o.memory ?? NO_MEMORY, acpFileCall(call), o.cwd) === 'allow' || autoAllows(mode, call, o.cwd)
     // What it wrote before asking shows while the question waits.
     chunks.flush()
-    const b = turn?.stopped ? 'deny' : free ? 'allow' : await o.ask({ tool, description: call.title ?? '', input })
+    const b = turn?.stopped
+      ? 'deny'
+      : free
+        ? 'allow'
+        : await o.ask({ tool, description: call.title ?? '', input, folder: o.cwd, reaches: reachesOf(acpFileCall(call), o.cwd) })
     return permissionOutcome(b, Array.isArray(p?.options) ? p.options : [])
   })
   o.rpc.onClose = () => {

@@ -580,28 +580,16 @@ describe('approvals', () => {
     await worker.idle()
   })
 
-  test('an "always" verdict allows and tells the SDK to remember it for the session', async () => {
+  test('an "always" verdict allows, and never asks the SDK to remember it itself', async () => {
+    // ttyld's own rule (core.rs) already covers every backend; the SDK's
+    // own session rule would apply ahead of `canUseTool` and so skip the
+    // `reaches` check ttyld's rule makes on the next call (#608 review).
     let result: any
     const { hub, worker } = setup(async (_t, ctx) => {
       result = await ctx.ask('Write', { file_path: 'notes.md', content: 'hi' })
       return 'wrote'
     })
     worker.deliver('write it', meta('m_1'))
-    while (hub.sent.length === 0) await Bun.sleep(1)
-    const req = hub.sent[0] as Extract<ChannelFrame, { type: 'permission_request' }>
-    worker.verdict(req.request_id, 'always')
-    await worker.idle()
-    expect(result.behavior).toBe('allow')
-    expect(result.updatedPermissions).toEqual([{ type: 'addRules', rules: [{ toolName: 'Write' }], behavior: 'allow', destination: 'session' }])
-  })
-
-  test('an "always" verdict for Bash allows but never asks the SDK to remember it', async () => {
-    let result: any
-    const { hub, worker } = setup(async (_t, ctx) => {
-      result = await ctx.ask('Bash', { command: 'git push' })
-      return 'pushed'
-    })
-    worker.deliver('push it', meta('m_1'))
     while (hub.sent.length === 0) await Bun.sleep(1)
     const req = hub.sent[0] as Extract<ChannelFrame, { type: 'permission_request' }>
     worker.verdict(req.request_id, 'always')

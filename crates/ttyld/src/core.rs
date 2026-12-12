@@ -2361,6 +2361,29 @@ impl Core {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The folder an "always allow" rule for this ask would key on, or
+    /// `None` when the ask isn't eligible for one: it reached past its
+    /// folder, it has no folder, or its tool name is too coarse to scope a
+    /// rule by (issue #608 review). Only Claude Code's own file-editing
+    /// tools pass; Codex and ACP map their edit calls onto `Edit`, the one
+    /// name they share with it. `Bash`, ACP's bare `tool`/`other` kinds and
+    /// MCP tool calls never do: "always" on one of those would allow the
+    /// wrong amount for how little the name says.
+    fn always_allow_folder(
+        tool_name: &str,
+        folder: &Option<String>,
+        reaches: &Option<String>,
+    ) -> Option<String> {
+        const ALWAYS_ALLOW_TOOLS: &[&str] = &["Edit", "Write", "MultiEdit", "NotebookEdit"];
+        if reaches.is_some() || !ALWAYS_ALLOW_TOOLS.contains(&tool_name) {
+            return None;
+        }
+        match folder {
+            Some(f) if !f.is_empty() => Some(f.clone()),
+            _ => None,
+        }
+    }
+
     pub fn answer(&self, approval_id: &str, behavior: Behavior) -> Result<()> {
         let mut inner = self.lock();
         let row: Option<(String, String, String, Option<String>, Option<String>)> = inner
@@ -2388,15 +2411,14 @@ impl Core {
             Behavior::Deny => "deny",
             Behavior::Always => "always",
         };
-        // A rule is scoped to this folder, never written for a call that
-        // reached past it, and never for `Bash`: a tool name that coarse
-        // would auto-allow every shell command in the folder forever.
-        if behavior == Behavior::Always && reaches.is_none() && tool_name != "Bash" {
-            inner.db.execute(
-                "INSERT OR REPLACE INTO permission_rules (mate_id, tool_name, folder, created_at)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![mate_id, tool_name, folder.unwrap_or_default(), now_ms()],
-            )?;
+        if behavior == Behavior::Always {
+            if let Some(rule_folder) = Self::always_allow_folder(&tool_name, &folder, &reaches) {
+                inner.db.execute(
+                    "INSERT OR REPLACE INTO permission_rules (mate_id, tool_name, folder, created_at)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![mate_id, tool_name, rule_folder, now_ms()],
+                )?;
+            }
         }
         inner.db.execute(
             "UPDATE approvals SET resolved_at = ?2, behavior = ?3 WHERE id = ?1",
@@ -3200,22 +3222,24 @@ impl Core {
                     // folder: skip the card and resolve the ask as allow
                     // right away, the same for every backend since ttyld
                     // decides here, not any one SDK (issue #608). A call
-                    // that reaches past its folder always asks, even with a
-                    // matching rule, since that's exactly the case the rule
-                    // wasn't scoped to allow.
-                    let has_rule = reaches.is_none()
-                        && inner
-                            .db
-                            .query_row(
-                                "SELECT 1 FROM permission_rules
-                                 WHERE mate_id = ?1 AND tool_name = ?2 AND folder = ?3",
-                                params![mate_id, tool_name, folder.clone().unwrap_or_default()],
-                                |_| Ok(()),
-                            )
-                            .optional()
-                            .ok()
-                            .flatten()
-                            .is_some();
+                    // ineligible for a rule — it reached past its folder,
+                    // has none, or its tool is too coarse — always asks,
+                    // even with a rule on file for the same mate and tool.
+                    let has_rule = Self::always_allow_folder(&tool_name, &folder, &reaches)
+                        .is_some_and(|rule_folder| {
+                            inner
+                                .db
+                                .query_row(
+                                    "SELECT 1 FROM permission_rules
+                                     WHERE mate_id = ?1 AND tool_name = ?2 AND folder = ?3",
+                                    params![mate_id, tool_name, rule_folder],
+                                    |_| Ok(()),
+                                )
+                                .optional()
+                                .ok()
+                                .flatten()
+                                .is_some()
+                        });
                     if has_rule {
                         if let Ok(l) = open_live(&inner, mate_id) {
                             l.send(DaemonFrame::PermissionVerdict {

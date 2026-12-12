@@ -615,27 +615,14 @@ export function createWorker(o: WorkerOptions): Worker {
     opts.signal.addEventListener('abort', onAbort, { once: true })
     const behavior = await answer
     opts.signal.removeEventListener('abort', onAbort)
-    // Never remember "always" for Bash: a bare tool name would allow every
-    // shell command for the rest of the session, not just this one.
+    // Never ask the SDK to remember "always" itself: its own rule would
+    // apply ahead of `canUseTool` on the next call, so it would skip the
+    // `reaches` check ttyld's own rule (core.rs) already makes. ttyld's
+    // rule covers every backend; this one only ever says allow or deny.
     const result: PermissionResult =
       behavior === 'deny'
         ? { behavior: 'deny', message: 'The person declined this in the ttyl app.' }
-        : {
-            behavior: 'allow',
-            updatedInput: input,
-            ...(behavior === 'always' && toolName !== 'Bash'
-              ? {
-                  updatedPermissions: [
-                    {
-                      type: 'addRules',
-                      rules: [{ toolName }],
-                      behavior: 'allow',
-                      destination: 'session',
-                    },
-                  ],
-                }
-              : {}),
-          }
+        : { behavior: 'allow', updatedInput: input }
     return result
   }
 
