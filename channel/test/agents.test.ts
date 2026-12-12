@@ -365,6 +365,51 @@ describe('warm', () => {
   })
 })
 
+describe('a message after the turn is done gets its own answer (#468)', () => {
+  test('codex: the thread stays open and the next message runs on it', async () => {
+    const hub = new FakeHub()
+    const a = fakeCodex()
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: '/w', writableRoots: ['/p'], instructions: 'be witty', home: home(), version: '0' }),
+    })
+    w.deliver('one', meta('1'))
+    await w.idle()
+    await Bun.sleep(30)
+    w.deliver('two', meta('2'))
+    await w.idle()
+    expect(hub.replies()).toEqual(['done: one', 'done: two'])
+    expect(a.seen.filter((m) => m.method === 'thread/start').length).toBe(1)
+    expect(a.seen.filter((m) => m.method === 'turn/start').length).toBe(2)
+  })
+
+  test('acp: the session stays open and the next message runs on it', async () => {
+    const hub = new FakeHub()
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: 's1' } })
+      if (m.method === 'session/prompt') {
+        const text = m.params.prompt.at(-1).text
+        out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `done: ${text.split('\n').at(-1)}` } } } })
+        out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      throttleMs: 1,
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('gemini')!, ask, live, cwd: '/w', instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('one', meta('1'))
+    await w.idle()
+    await Bun.sleep(30)
+    w.deliver('two', meta('2'))
+    await w.idle()
+    expect(hub.replies()).toEqual(['done: one', 'done: two'])
+    expect(a.seen.filter((m) => m.method === 'session/new').length).toBe(1)
+    expect(a.seen.filter((m) => m.method === 'session/prompt').length).toBe(2)
+  })
+})
+
 describe('codex streaming', () => {
   test('thinking, tools and the answer show live in the box', async () => {
     const hub = new FakeHub()

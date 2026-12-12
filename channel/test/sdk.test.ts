@@ -494,6 +494,23 @@ describe('turns', () => {
     expect(hub.requests).toEqual([])
   })
 
+  test('a message after the turn is done gets its own answer (#468)', async () => {
+    let calls = 0
+    const { hub, runs, worker } = setup(async () => `answer ${++calls}`)
+    worker.deliver('one', meta('m_1'))
+    await worker.idle()
+    // The turn is over and the worker has been quiet a while.
+    await Bun.sleep(30)
+    worker.deliver('two', meta('m_2'))
+    await worker.idle()
+    // One Claude Code session takes both, so the second needs no restart.
+    expect(runs.length).toBe(1)
+    expect(hub.requests.filter((r) => r.type === 'reply')).toEqual([
+      { type: 'reply', text: 'answer 1', msg_id: 'm_1' },
+      { type: 'reply', text: 'answer 2', msg_id: 'm_2' },
+    ])
+  })
+
   test('a failed query reports the error and the next message starts again', async () => {
     let calls = 0
     const { hub, runs, worker } = setup(async () => {

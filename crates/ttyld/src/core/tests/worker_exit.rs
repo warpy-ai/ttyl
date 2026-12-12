@@ -97,3 +97,61 @@ async fn a_killed_worker_leaves_the_signal_and_what_it_said_before() {
     assert!(killed.success());
     assert_eq!(death(&f, &id), "signal: 9 (SIGKILL)\nlistening");
 }
+
+fn say(f: &Fixture, id: &str, text: &str) {
+    f.core
+        .send(SendMessage {
+            targets: Targets {
+                ids: vec![id.into()],
+                ..Default::default()
+            },
+            text: text.into(),
+            new_name: None,
+            new_workspace: None,
+            new_model: None,
+            attachments: Vec::new(),
+            steer: false,
+            at_reset: false,
+            via: None,
+            route: None,
+            idempotency_key: None,
+            tone: None,
+        })
+        .unwrap();
+}
+
+/// A message to a mate whose worker went away starts it again, for every
+/// agent, instead of waiting in the queue for an owner's restart.
+#[tokio::test]
+async fn a_message_to_a_mate_whose_worker_died_starts_it_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let starts = tmp.path().join("starts");
+    let f = running(&format!("echo up >> '{}'; exit 3", starts.display()));
+    let count = || {
+        std::fs::read_to_string(&starts)
+            .map(|s| s.lines().count())
+            .unwrap_or(0)
+    };
+    for model in [None, Some("codex"), Some("gemini/gemini-3.5-flash-lite")] {
+        let id = started(&f, model);
+        death(&f, &id);
+        let before = count();
+        // Noticed dead: nothing runs until a message comes.
+        assert!(f.core.lock().live[&id].session_dead.is_some());
+        say(&f, &id, "are you there?");
+        for _ in 0..250 {
+            if count() > before {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(count() > before, "no new worker for {model:?}");
+        let revived = table(
+            &f.core.lock().db,
+            &format!(
+                "SELECT detail FROM audit_log WHERE kind = 'mate_revive' AND mate_id = '{id}'"
+            ),
+        );
+        assert_eq!(revived.len(), 1, "{model:?}");
+    }
+}
