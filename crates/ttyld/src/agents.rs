@@ -361,6 +361,14 @@ pub fn agent_of(model: Option<&str>) -> &'static Agent {
     head.and_then(by_id).unwrap_or(&AGENTS[0])
 }
 
+/// Whether the agent really runs in Auto: Claude Code and Codex have the
+/// mode themselves, and `agy acp` lists `auto` (channel/src/acp.ts
+/// `pickMode`). The other ACP agents have no such mode, so a mate on one
+/// asks as it always has.
+pub fn supports_auto(a: &Agent) -> bool {
+    matches!(a.id, "claude" | "codex" | "antigravity")
+}
+
 /// Whether a mate's model runs on an agent other than Claude Code.
 pub fn other_agent(model: Option<&str>) -> bool {
     agent_of(model).id != "claude"
