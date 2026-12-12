@@ -1,6 +1,6 @@
 // The ttyl tools a mate's agent reaches from its shell (docs/MATE-CLI.md).
 // The worker listens on a Unix socket next to the mate's env file; `ttyl
-// handoff`, `ttyl read-box` and `ttyl show-box` send one JSON line and read
+// handoff`, `ttyl read-box`, `ttyl show-box` and `ttyl crew` send one JSON line and read
 // one back. Each request goes through callTool on the worker's own hub
 // connection, so ttyld sees it exactly like a Claude mate's tool call.
 
@@ -10,7 +10,7 @@ import { createServer, type Server } from 'node:net'
 import { z } from 'zod'
 import { answerText, callTool, type Hub } from './tools.ts'
 
-export const SHELL_TOOLS = ['handoff', 'read_box', 'show_box'] as const
+export const SHELL_TOOLS = ['handoff', 'read_box', 'show_box', 'crew'] as const
 
 const RequestSchema = z.object({ tool: z.enum(SHELL_TOOLS), args: z.unknown() })
 
@@ -180,5 +180,6 @@ export function isShellToolCommand(command: unknown, socket?: string): boolean {
     typeof command === 'string' ? shellWords(readOnlyTail(command)) : Array.isArray(command) && command.every((w) => typeof w === 'string') ? command : null
   if (argv && argv.length === 3 && SHELLS.has(argv[0]!) && (argv[1] === '-c' || argv[1] === '-lc')) argv = shellWords(readOnlyTail(argv[2]!))
   if (argv && socket && argv[0] === `TTYL_TOOLS_SOCKET=${socket}`) argv = argv.slice(1)
+  if (argv?.[0] === 'ttyl' && argv[1] === 'crew') return argv.length === 2 // `crew debug` and `baseline` are owner commands
   return !!argv && argv[0] === 'ttyl' && COMMANDS.has(argv[1] ?? '')
 }

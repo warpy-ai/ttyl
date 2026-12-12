@@ -4059,6 +4059,57 @@ pub struct CrewEvents {
     pub more: bool,
 }
 
+/// One piece of work waiting in a stage queue (`ttyl crew debug`, #565).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewQueued {
+    pub stage: String,
+    pub role: String,
+    /// `rework`, `needs` or `new`.
+    pub kind: String,
+    pub run: String,
+    pub from: String,
+    pub task: String,
+    pub enqueued_at: i64,
+    /// The mate offered the work first, and until when.
+    pub prefer: Option<String>,
+    pub prefer_until: Option<i64>,
+}
+
+/// A mate of a stage's role, with what it is on.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewStageMate {
+    pub mate_id: String,
+    pub label: String,
+    pub busy: bool,
+    pub run: Option<String>,
+}
+
+/// A stage of the crew map and who works it now.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewStageView {
+    pub stage: String,
+    pub role: String,
+    pub mates: Vec<CrewStageMate>,
+    pub queued: u32,
+}
+
+/// `GET /v1/crew/debug`: queues in the order they drain, who works each
+/// stage, the latest claims and the tail of the event log. Leases, epochs
+/// and blocked tasks join when claims carry them (#561).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewDebug {
+    pub workspace: u32,
+    pub crew: bool,
+    pub stages: Vec<CrewStageView>,
+    pub queue: Vec<CrewQueued>,
+    pub claims: Vec<CrewEvent>,
+    pub events: Vec<CrewEvent>,
+    /// The newest seq in the log.
+    pub last_seq: i64,
+    /// Problems with the crew map file, if any.
+    pub warnings: Vec<String>,
+}
+
 /// One stretch of time of a workspace's team flow, measured from what ttyld
 /// already keeps (`ttyl crew baseline`, #603). Seconds are medians and
 /// 90th percentiles over the handoffs or runs in the window; `None` when

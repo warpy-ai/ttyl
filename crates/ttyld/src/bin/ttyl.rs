@@ -16,7 +16,7 @@ use ttyl_api::api::{
     PatchMate, PatchProfile, PatchRoutine, PluginView, ProfileMode, ProfileView, Role, RoutineView,
     RunView, SendMessage, SendResult, StreamEvent, Targets, TeamCall, WorkspaceView,
 };
-use ttyl_api::api::{CrewBaseline, CrewWindow};
+use ttyl_api::api::{CrewBaseline, CrewDebug, CrewWindow};
 use ttyl_api::channel::Behavior;
 use ttyl_client::Client;
 use ttyld::paths;
@@ -43,6 +43,18 @@ enum CrewCmd {
         /// last days up to now when Crew never went on).
         #[arg(long, default_value_t = 30)]
         days: u32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print the workspace's stage queues, who works each stage, the latest
+    /// claims and the tail of the event log.
+    Debug {
+        /// The workspace (1 by default).
+        #[arg(long, short, default_value_t = 1)]
+        workspace: u32,
+        /// How many events of the log tail to show.
+        #[arg(long, default_value_t = 20)]
+        tail: u32,
         #[arg(long)]
         json: bool,
     },
@@ -221,10 +233,11 @@ enum Cmd {
         #[command(subcommand)]
         cmd: AppCmd,
     },
-    /// Crew: measure how a workspace's team works.
+    /// Crew: measure how a workspace's team works and look inside it. Inside
+    /// a mate, with no subcommand, prints the crew map and who works each stage.
     Crew {
         #[command(subcommand)]
-        cmd: CrewCmd,
+        cmd: Option<CrewCmd>,
     },
     /// Inside a mate: hand the next step to another mate on the team.
     Handoff {
@@ -825,6 +838,125 @@ async fn crew_baseline(
     Ok(())
 }
 
+/// `1h 05m ago`-style age of a ms timestamp.
+fn age(at: i64) -> String {
+    format!("{} ago", human_secs((now_ms() - at).max(0) as f64 / 1000.0))
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+/// What is left until `at` (ms), or `expired`.
+fn time_left(at: i64) -> String {
+    let left = at - now_ms();
+    if left <= 0 {
+        "expired".into()
+    } else {
+        format!("{} left", human_secs(left as f64 / 1000.0))
+    }
+}
+
+/// The text of `ttyl crew debug`.
+fn debug_text(d: &CrewDebug) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    if !d.crew {
+        let _ = writeln!(out, "Crew is off in workspace {}.", d.workspace);
+        return out;
+    }
+    let _ = writeln!(out, "Crew, workspace {}", d.workspace);
+    for w in &d.warnings {
+        let _ = writeln!(out, "warning: {w}");
+    }
+    let _ = writeln!(out, "\nStages:");
+    for s in &d.stages {
+        let _ = write!(out, "- {} ({}), {} queued", s.stage, s.role, s.queued);
+        if s.mates.is_empty() {
+            let _ = writeln!(out, ", no mate");
+            continue;
+        }
+        let _ = writeln!(out);
+        for m in &s.mates {
+            let _ = write!(
+                out,
+                "    {} {}",
+                m.label,
+                if m.busy { "busy" } else { "idle" }
+            );
+            if let Some(r) = &m.run {
+                let _ = write!(out, ", run {r}");
+            }
+            let _ = writeln!(out);
+        }
+    }
+    let _ = writeln!(out, "\nQueue (next first):");
+    if d.queue.is_empty() {
+        let _ = writeln!(out, "  empty");
+    }
+    for (i, q) in d.queue.iter().enumerate() {
+        let _ = write!(
+            out,
+            "{:>3}. {} {} run {} from {}, {}: {}",
+            i + 1,
+            q.stage,
+            q.kind,
+            q.run,
+            q.from,
+            age(q.enqueued_at),
+            q.task.lines().next().unwrap_or("")
+        );
+        if let (Some(p), Some(u)) = (&q.prefer, q.prefer_until) {
+            let _ = write!(out, " [prefers {p}, {}]", time_left(u));
+        }
+        let _ = writeln!(out);
+    }
+    let _ = writeln!(out, "\nLeases and epochs: none yet (#561).");
+    let _ = writeln!(out, "\nLatest claims:");
+    if d.claims.is_empty() {
+        let _ = writeln!(out, "  none");
+    }
+    for e in &d.claims {
+        let _ = writeln!(
+            out,
+            "  #{} {} {} run {}: {}",
+            e.seq,
+            age(e.at),
+            e.mate_id.as_deref().unwrap_or("-"),
+            e.run.as_deref().unwrap_or("-"),
+            e.detail
+        );
+    }
+    let _ = writeln!(out, "\nEvent log tail (last seq {}):", d.last_seq);
+    for e in &d.events {
+        let _ = writeln!(
+            out,
+            "  #{} {} {} {}: {}",
+            e.seq,
+            age(e.at),
+            e.kind,
+            e.mate_id.as_deref().unwrap_or("-"),
+            e.detail
+        );
+    }
+    out
+}
+
+/// `ttyl crew debug`.
+async fn crew_debug(client: &Client, workspace: u32, tail: u32, json: bool) -> anyhow::Result<()> {
+    let d: CrewDebug = client
+        .get(&format!("/v1/crew/debug?workspace={workspace}&tail={tail}"))
+        .await?;
+    if json {
+        println!("{}", serde_json::to_string(&d)?);
+    } else {
+        print!("{}", debug_text(&d));
+    }
+    Ok(())
+}
+
 async fn status(client: &Client, json: bool, one_line: bool) -> anyhow::Result<()> {
     let all: Vec<MateView> = client.get("/v1/mates").await?;
     if json {
@@ -1148,7 +1280,7 @@ fn parse_mentions(text: &str) -> (Vec<String>, String) {
 fn is_mate_shell_cmd(cmd: &Cmd) -> bool {
     matches!(
         cmd,
-        Cmd::Handoff { .. } | Cmd::ReadBox { .. } | Cmd::ShowBox { .. }
+        Cmd::Handoff { .. } | Cmd::ReadBox { .. } | Cmd::ShowBox { .. } | Cmd::Crew { cmd: None }
     )
 }
 
@@ -1157,7 +1289,7 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     if std::env::var_os("TTYL_TOOLS_SOCKET").is_some() && !is_mate_shell_cmd(&cli.cmd) {
         eprintln!(
-            "ttyl: owner commands are blocked inside a mate; use ttyl handoff, ttyl read-box, or ttyl show-box"
+            "ttyl: owner commands are blocked inside a mate; use ttyl handoff, ttyl read-box, ttyl show-box, or ttyl crew"
         );
         std::process::exit(2);
     }
@@ -1201,14 +1333,23 @@ async fn main() -> anyhow::Result<()> {
             };
             shell_tool("show_box", args).await
         }
+        Cmd::Crew { cmd: None } => shell_tool("crew", serde_json::json!({})).await,
         Cmd::Crew {
             cmd:
-                CrewCmd::Baseline {
+                Some(CrewCmd::Baseline {
                     workspace,
                     days,
                     json,
-                },
+                }),
         } => crew_baseline(&client, workspace, days, json).await?,
+        Cmd::Crew {
+            cmd:
+                Some(CrewCmd::Debug {
+                    workspace,
+                    tail,
+                    json,
+                }),
+        } => crew_debug(&client, workspace, tail, json).await?,
         Cmd::Doctor => doctor(&client).await,
         Cmd::Setup { headless } => {
             anyhow::ensure!(
