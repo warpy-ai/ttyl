@@ -42,6 +42,8 @@ export type ChannelFrame =
       description: string
       input_preview: string
       folder?: string
+      changes?: string
+      reaches?: string
     }
   | { type: 'rate_limit'; req: number; kind?: string; status: string; utilization?: number; resets_at?: number }
 

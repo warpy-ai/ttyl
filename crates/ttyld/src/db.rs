@@ -639,6 +639,10 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE workspaces ADD COLUMN placed_for TEXT",
     // The ask's working directory, for its Folder row (iPhone issue #433).
     "ALTER TABLE approvals ADD COLUMN folder TEXT",
+    // The file the ask's call would write, and the path it reaches past
+    // its folder, for the Changes and Reaches rows (iPhone issue #433).
+    "ALTER TABLE approvals ADD COLUMN changes TEXT",
+    "ALTER TABLE approvals ADD COLUMN reaches TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

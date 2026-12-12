@@ -2191,6 +2191,16 @@
         }
       }
     },
+    "Reaches": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alcança"
+          }
+        }
+      }
+    },
     "Read 1 file": {
       "localizations": {
         "pt-BR": {

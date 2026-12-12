@@ -1570,6 +1570,12 @@ pub struct ApprovalView {
     /// The workspace directory the tool would run in (the Folder row).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    /// The file the call would write (the Changes row).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changes: Option<String>,
+    /// The path, resolved, when the call reaches past `folder` (the Reaches row).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reaches: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

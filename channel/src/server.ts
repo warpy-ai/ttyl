@@ -19,6 +19,8 @@ const PermissionRequestSchema = z.object({
     description: z.string(),
     input_preview: z.string(),
     folder: z.string().optional(),
+    changes: z.string().optional(),
+    reaches: z.string().optional(),
   }),
 })
 

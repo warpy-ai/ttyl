@@ -193,6 +193,8 @@ async fn whatever_the_mate_is_doing_holds_its_compaction_off() {
                         description: "Run the tests".into(),
                         input_preview: "bun test".into(),
                         folder: None,
+                        changes: None,
+                        reaches: None,
                     },
                 );
             },
