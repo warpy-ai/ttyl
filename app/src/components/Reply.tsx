@@ -1,18 +1,50 @@
 // A mate's reply, a pull request's description or a comment: Rare UI's
-// streaming response over GitHub-flavoured markdown (lib/markdown.ts). A
-// reply that arrives while the box is open develops in word by word; history
-// shows at once. Fenced code hands off to Rare UI's code block once it has
-// landed, so it keeps highlighting and the copy button.
+// streaming response over GitHub-flavoured markdown (lib/markdown.ts), in
+// the quiet reply look (reply.css). A reply that arrives while the box is
+// open develops in word by word; history shows at once. Fenced code keeps
+// the same well once it has landed and gains greyscale highlighting.
 
 import { lazy, Suspense, useCallback, useEffect, useState, type CSSProperties } from 'react'
-import { StreamingResponse } from './rare/streaming-response.tsx'
+import type { PrismTheme } from 'prism-react-renderer'
+import { codeLabel, codeLine, CodeFrame, isDiff, StreamingResponse } from './rare/streaming-response.tsx'
 import type { Refs } from '../lib/refs.ts'
-import { guessLanguage, languageName, prismLanguage } from '../lib/markdown.ts'
+import { guessLanguage, prismLanguage } from '../lib/markdown.ts'
 import type { Rating } from '../lib/types.ts'
+import './reply.css'
 
 // Highlighting is the heaviest part of the UI, and most replies have no code,
 // so it and the extra grammars load the first time one does.
 export const CodeBlock = lazy(() => import('../lib/prism-langs.ts').then((m) => m.ready).then(() => import('./rare/code-block.tsx')))
+
+// Code reads in greys: keywords and names bright, comments muted, the rest body.
+const GREY: PrismTheme = {
+  plain: { color: 'inherit', backgroundColor: 'transparent' },
+  styles: [
+    { types: ['comment', 'prolog', 'doctype', 'cdata'], style: { color: 'var(--text-dim)' } },
+    { types: ['keyword', 'important', 'atrule', 'rule', 'module', 'control-flow', 'tag', 'selector'], style: { color: 'var(--text)', fontWeight: '500' } },
+    { types: ['function', 'function-variable', 'method', 'macro', 'class-name', 'maybe-class-name'], style: { color: 'var(--text)' } },
+  ],
+}
+
+const Highlighted = lazy(async () => {
+  const [{ Highlight }] = await Promise.all([import('prism-react-renderer'), import('../lib/prism-langs.ts').then((m) => m.ready)])
+  function Highlighted({ code, language }: { code: string; language: string }) {
+    return (
+      <Highlight code={code} language={language} theme={GREY}>
+        {({ tokens, getTokenProps }) =>
+          tokens.map((line, i) => (
+            <div key={i} className="md-cb-line">
+              {line.map((token, k) => (
+                <span key={k} {...getTokenProps({ token })} />
+              ))}
+            </div>
+          ))
+        }
+      </Highlight>
+    )
+  }
+  return { default: Highlighted }
+})
 
 // Smoked glass instead of the component's solid card (docs/DESIGN.md).
 export const GLASS = { '--cb-bg': 'var(--code-glass)' } as CSSProperties
@@ -61,27 +93,18 @@ export function Reply({
     return () => cancelAnimationFrame(f)
   }, [status])
   // The same function every render, so the finished pieces of a growing reply don't redraw.
-  const renderCode = useCallback(
-    (lang: string, code: string) => {
-      // The fence's language, or a guess for an unlabelled one; GitHub's colours for it.
-      const prism = lang ? prismLanguage(lang) : guessLanguage(code)
-      return (
-        <Suspense fallback={<pre className="mono">{code}</pre>}>
-          <CodeBlock
-            className="reply-code"
-            code={code}
-            language={prism}
-            filename={prism === 'text' ? lang || 'code' : languageName(prism)}
-            accent={accent}
-            palette="github"
-            showLineNumbers={code.split('\n').length > 4}
-            style={GLASS}
-          />
-        </Suspense>
-      )
-    },
-    [accent],
-  )
+  const renderCode = useCallback((lang: string, code: string, file: string | null) => {
+    // The fence's language, or a guess for an unlabelled one. Diffs and plain
+    // text show as they arrived; the plain lines stand in while grammars load.
+    const prism = lang ? prismLanguage(lang) : guessLanguage(code)
+    const diff = isDiff(lang, code)
+    const plain = code.split('\n').map((line, n) => codeLine(line, diff, n))
+    return (
+      <CodeFrame lang={codeLabel(lang, code)} file={file} text={code}>
+        {diff || prism === 'text' ? plain : <Suspense fallback={plain}><Highlighted code={code} language={prism} /></Suspense>}
+      </CodeFrame>
+    )
+  }, [])
   const classes = ['reply', 'md', className].filter(Boolean).join(' ')
   return (
     <StreamingResponse
