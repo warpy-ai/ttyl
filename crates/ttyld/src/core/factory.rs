@@ -41,22 +41,76 @@ pub struct TeamRole {
 }
 
 /// The runs the coding team worked on: a handoff from or to a mate named
-/// or set up as pm, eng or review, or a merge card. With a workspace, only
-/// the runs of the team in it. Keep the names in step with `ROLES`.
-fn team_runs(workspace: Option<u32>) -> String {
+/// or set up as one of the map's roles (pm, eng and review in the default
+/// map), or a merge card. With a workspace, only the runs of the team in it.
+pub(super) fn team_runs(workspace: Option<u32>, roles: &[String]) -> String {
+    let list = roles
+        .iter()
+        .map(|r| format!("'{}'", r.replace('\'', "''")))
+        .collect::<Vec<_>>()
+        .join(", ");
     match workspace {
         Some(n) => format!(
             "SELECT h.run FROM handoffs h JOIN mates m ON m.id IN (h.from_id, h.to_id)
              WHERE m.workspace = {n}
-               AND (m.name IN ('pm', 'eng', 'review') OR m.profile IN ('pm', 'eng', 'review'))
+               AND (m.name IN ({list}) OR m.profile IN ({list}))
              UNION SELECT g.run FROM merges g JOIN mates m ON m.id = g.mate_id
              WHERE g.run IS NOT NULL AND m.workspace = {n}"
         ),
-        None => "SELECT h.run FROM handoffs h JOIN mates m ON m.id IN (h.from_id, h.to_id)
-             WHERE m.name IN ('pm', 'eng', 'review') OR m.profile IN ('pm', 'eng', 'review')
+        None => format!(
+            "SELECT h.run FROM handoffs h JOIN mates m ON m.id IN (h.from_id, h.to_id)
+             WHERE m.name IN ({list}) OR m.profile IN ({list})
              UNION SELECT run FROM merges WHERE run IS NOT NULL"
-            .into(),
+        ),
     }
+}
+
+/// The crew map for workspace `n`: the stored one, or the default with the
+/// reason when the stored one is broken. Roles a map may use are the
+/// built-in ones plus the names and profiles of mates in the workspace.
+pub(super) fn crew_map(db: &Connection, data_dir: &Path, n: u32) -> crew::Loaded {
+    let mut known: Vec<String> = ROLES.iter().map(|r| r.name.to_string()).collect();
+    if let Ok(mut stmt) = db.prepare("SELECT name, profile FROM mates WHERE workspace = ?1") {
+        let rows = stmt.query_map([n], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        });
+        for (name, profile) in rows.into_iter().flatten().flatten() {
+            known.extend([name, profile]);
+        }
+    }
+    known.sort();
+    known.dedup();
+    crew::load(data_dir, n, &known)
+}
+
+/// Roles for `team_runs`: the workspace's map, or with no workspace the
+/// default's plus every workspace's stored map.
+fn team_roles(db: &Connection, data_dir: &Path, workspace: Option<u32>) -> Vec<String> {
+    let mut maps = vec![];
+    match workspace {
+        Some(n) => maps.push(crew_map(db, data_dir, n).map),
+        None => {
+            maps.push(crew::CrewMap::default_map());
+            if let Ok(mut stmt) = db.prepare("SELECT n FROM workspaces") {
+                let ns: Vec<u32> = stmt
+                    .query_map([], |r| r.get(0))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .collect();
+                maps.extend(ns.into_iter().map(|n| crew_map(db, data_dir, n).map));
+            }
+        }
+    }
+    let mut roles: Vec<String> = vec![];
+    for m in &maps {
+        for r in m.roles() {
+            if !roles.iter().any(|x| x == r) {
+                roles.push(r.to_string());
+            }
+        }
+    }
+    roles
 }
 
 pub const ROLES: &[TeamRole] = &[
@@ -116,10 +170,11 @@ pub fn triage_prompt(issues: &str) -> String {
 }
 
 /// What the workspace context tells its mates about the team's tracker.
-pub(super) fn issues_line(issues: &str) -> String {
+pub(super) fn issues_line(issues: &str, roles: &[&str]) -> String {
     let name = issues_name(issues);
+    let team = roles.join(", ");
     format!(
-        "This workspace's coding team (pm, eng, review) takes its issues from {name}: read, \
+        "This workspace's coding team ({team}) takes its issues from {name}: read, \
          comment on and move issues with the {name} tools, not another tracker's."
     )
 }
@@ -1003,7 +1058,10 @@ impl Core {
     pub fn activity(&self, days: u32, workspace: Option<u32>) -> Result<ActivityView> {
         let inner = self.lock();
         let since = now_ms() - i64::from(days.clamp(7, 400)) * 86_400_000;
-        let runs = team_runs(workspace);
+        let runs = team_runs(
+            workspace,
+            &team_roles(&inner.db, &inner.data_dir, workspace),
+        );
         let in_ws = match workspace {
             Some(n) => format!("AND mate_id IN (SELECT id FROM mates WHERE workspace = {n})"),
             None => String::new(),
@@ -1053,7 +1111,10 @@ impl Core {
     ) -> Result<Vec<RunView>> {
         let inner = self.lock();
         let filter = match (team_only, workspace) {
-            (true, w) => format!("WHERE run IN ({})", team_runs(w)),
+            (true, w) => format!(
+                "WHERE run IN ({})",
+                team_runs(w, &team_roles(&inner.db, &inner.data_dir, w))
+            ),
             // Any mate's runs in workspace `n`: where the run started, or a
             // merge card one of its mates filed.
             (false, Some(n)) => format!(

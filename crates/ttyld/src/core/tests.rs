@@ -9100,3 +9100,39 @@ async fn the_most_recently_used_mates_stay_loaded_when_the_rest_sleep() {
         .collect();
     assert_eq!(wrapping, vec![true, true, false, false]);
 }
+
+/// Acceptance for #555: with the default crew map, the team-run filter and
+/// the issues line are byte for byte what they were when pm, eng and review
+/// were hard-coded.
+#[test]
+fn default_crew_map_leaves_the_stand_up_output_unchanged() {
+    let roles: Vec<String> = crew::CrewMap::default_map()
+        .roles()
+        .iter()
+        .map(|r| r.to_string())
+        .collect();
+    let some = factory::team_runs(Some(7), &roles);
+    let want_some = "SELECT h.run FROM handoffs h JOIN mates m ON m.id IN (h.from_id, h.to_id)
+             WHERE m.workspace = 7
+               AND (m.name IN ('pm', 'eng', 'review') OR m.profile IN ('pm', 'eng', 'review'))
+             UNION SELECT g.run FROM merges g JOIN mates m ON m.id = g.mate_id
+             WHERE g.run IS NOT NULL AND m.workspace = 7";
+    assert_eq!(some, want_some);
+    let none = factory::team_runs(None, &roles);
+    let want_none = "SELECT h.run FROM handoffs h JOIN mates m ON m.id IN (h.from_id, h.to_id)
+             WHERE m.name IN ('pm', 'eng', 'review') OR m.profile IN ('pm', 'eng', 'review')
+             UNION SELECT run FROM merges WHERE run IS NOT NULL";
+    assert_eq!(none, want_none);
+    assert_eq!(
+        factory::issues_line("linear", &crew::CrewMap::default_map().roles()),
+        "This workspace's coding team (pm, eng, review) takes its issues from Linear: read, \
+         comment on and move issues with the Linear tools, not another tracker's."
+    );
+}
+
+#[test]
+fn a_custom_crew_map_changes_which_runs_count_as_the_team() {
+    let roles = vec!["pm".to_string(), "qa".to_string(), "it's".to_string()];
+    let sql = factory::team_runs(Some(1), &roles);
+    assert!(sql.contains("('pm', 'qa', 'it''s')"), "{sql}");
+}

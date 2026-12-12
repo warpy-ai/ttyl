@@ -113,6 +113,53 @@ impl CrewMap {
     }
 }
 
+impl CrewMap {
+    /// The map as prose for a mate's context: each stage with its role and
+    /// where it goes next, and which stages `role` serves.
+    pub fn render(&self, role: &str) -> String {
+        let mut out = String::from("Crew map (first matching `to` edge wins):\n");
+        for s in &self.stages {
+            out.push_str(&format!("- {} ({})", s.name, s.role));
+            if let Some(i) = &s.input {
+                out.push_str(&format!(", in: {i}"));
+            }
+            if let Some(o) = &s.output {
+                out.push_str(&format!(", out: {o}"));
+            }
+            out.push('\n');
+            for e in &s.to {
+                out.push_str(&format!("  -> {}", e.stage));
+                if let Some(w) = &e.when {
+                    out.push_str(&format!(" when {w}"));
+                }
+                if let Some(g) = &e.guard {
+                    out.push_str(&format!(" (guard: {g})"));
+                }
+                out.push('\n');
+            }
+            for (label, rule) in [
+                ("subagent", &s.split.subagent),
+                ("helper", &s.split.helper),
+                ("mate", &s.split.mate),
+            ] {
+                if let Some(r) = rule {
+                    out.push_str(&format!("  split {label}: {r}\n"));
+                }
+            }
+        }
+        let mine: Vec<&str> = self
+            .stages_for_role(role)
+            .map(|s| s.name.as_str())
+            .collect();
+        if mine.is_empty() {
+            out.push_str(&format!("Your role, {role}, serves no stage in this map."));
+        } else {
+            out.push_str(&format!("Your role, {role}, serves: {}.", mine.join(", ")));
+        }
+        out
+    }
+}
+
 pub const DEFAULT_MAP: &str = "\
 stages:
   triage:

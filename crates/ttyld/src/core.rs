@@ -257,6 +257,8 @@ struct Inner {
     seq: i64,
     /// Projects whose deciding routes are being decided (core/router.rs).
     routing: HashSet<u32>,
+    /// ttyld's data dir, where crew maps live (core/crew.rs).
+    data_dir: PathBuf,
 }
 
 pub struct Core {
@@ -420,6 +422,7 @@ impl Core {
                 next_conn: 1,
                 seq,
                 routing: HashSet::new(),
+                data_dir: cfg.data_dir.clone(),
             }),
             started: std::sync::Condvar::new(),
             events,
