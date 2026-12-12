@@ -4656,8 +4656,6 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
-/// A model alias, a Claude model id, or another agent and its model
-/// (crate::agents).
 /// The mode a new mate starts in: the owner's default, except that Auto
 /// becomes Ask on an agent that has no Auto, so the chip never claims it.
 fn start_mode(want: PermissionMode, model: Option<&str>) -> PermissionMode {
@@ -4669,6 +4667,8 @@ fn start_mode(want: PermissionMode, model: Option<&str>) -> PermissionMode {
     }
 }
 
+/// A model alias, a Claude model id, or another agent and its model
+/// (crate::agents).
 fn check_model(m: &str) -> Result<String> {
     crate::agents::check_model(m).map_err(CoreError::BadRequest)
 }
