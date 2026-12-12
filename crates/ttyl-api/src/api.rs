@@ -2963,8 +2963,8 @@ pub struct Appearance {
     pub density: Density,
     /// `#rrggbb`; `None` keeps the theme's own.
     pub accent: Option<String>,
-    /// The Mac window's ground lets the desktop through, faintly. On
-    /// unless switched off, so a look saved before it was there has it on.
+    /// The Mac window's ground lets the desktop through, faintly. Off
+    /// unless the owner turns it on: the window is flat by default.
     pub translucent: bool,
     /// The themes the owner imported (Look & feel › Import), so the phone
     /// can paint them too.
@@ -2981,7 +2981,7 @@ impl Default for Appearance {
             style: PanelStyle::default(),
             density: Density::default(),
             accent: None,
-            translucent: true,
+            translucent: false,
             themes: Vec::new(),
         }
     }
@@ -3056,7 +3056,7 @@ mod appearance_tests {
         };
         assert_eq!(
             serde_json::to_string(&ev).unwrap(),
-            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2","translucent":true,"themes":[]}}"##
+            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2","translucent":false,"themes":[]}}"##
         );
     }
 
