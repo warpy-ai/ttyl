@@ -13,7 +13,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import type {
   CanUseTool,
   SdkPluginConfig,
@@ -252,6 +252,20 @@ export function claudeFileCall(tool: string, input: unknown): FileCall | null {
   const pattern = i.pattern
   if (tool === 'Glob' && (typeof pattern !== 'string' || isAbsolute(pattern) || pattern.split('/').includes('..'))) return null
   return { op: spec[0], paths: [path] }
+}
+
+/** The file a call would write, for the ask's Changes row. */
+export function writePathOf(call: FileCall | null): string | undefined {
+  return call?.op === 'write' ? call.paths[0] : undefined
+}
+
+/** The call's path, resolved, when it reaches past `folder` (the ask's Reaches row). */
+export function reachesOf(call: FileCall | null, folder: string): string | undefined {
+  const path = call?.paths[0]
+  if (!path) return undefined
+  const resolved = isAbsolute(path) ? path : join(folder, path)
+  const rel = relative(folder, resolved)
+  return rel === '..' || rel.startsWith(`..${sep}`) ? resolved : undefined
 }
 
 /** Text for the app's approval card. Plain text only (rule 8). */
@@ -586,6 +600,7 @@ export function createWorker(o: WorkerOptions): Worker {
     const id = requestId()
     const answer = new Promise<Behavior>((resolve) => approvals.set(id, resolve))
     if (approvals.size === 1) gate = new Promise((r) => (openGate = r))
+    const call = claudeFileCall(toolName, input)
     o.hub.send({
       type: 'permission_request',
       request_id: id,
@@ -593,6 +608,8 @@ export function createWorker(o: WorkerOptions): Worker {
       description: describeTool(toolName, input, opts.title),
       input_preview: preview(input),
       folder: o.workspace,
+      changes: writePathOf(call),
+      reaches: reachesOf(call, o.workspace),
     })
     const onAbort = () => approvals.get(id)?.('deny')
     opts.signal.addEventListener('abort', onAbort, { once: true })

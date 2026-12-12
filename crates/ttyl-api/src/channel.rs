@@ -373,6 +373,12 @@ pub enum ChannelFrame {
         /// The workspace directory the tool would run in.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         folder: Option<String>,
+        /// The file the call would write.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        changes: Option<String>,
+        /// The path, resolved, when the call reaches past `folder`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reaches: Option<String>,
     },
 }
 

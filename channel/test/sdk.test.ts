@@ -554,6 +554,30 @@ describe('approvals', () => {
     expect(answer).toBe('allow')
     expect(hub.requests.map((r) => r.type)).toEqual(['set_status', 'reply'])
     expect(req.folder).toBeTruthy()
+    expect(req.changes).toBeUndefined()
+    expect(req.reaches).toBeUndefined()
+  })
+
+  test('a write names the file on the Changes row', async () => {
+    const { hub, worker } = setup(async (_t, ctx) => (await ctx.ask('Write', { file_path: 'notes.md', content: 'hi' })).behavior)
+    worker.deliver('write', meta('m_1'))
+    while (hub.sent.length === 0) await Bun.sleep(1)
+    const req = hub.sent[0] as Extract<ChannelFrame, { type: 'permission_request' }>
+    expect(req.changes).toBe('notes.md')
+    expect(req.reaches).toBeUndefined()
+    worker.verdict(req.request_id, 'deny')
+    await worker.idle()
+  })
+
+  test('a path climbing out of the workspace names it on the Reaches row', async () => {
+    const { hub, worker } = setup(async (_t, ctx) => (await ctx.ask('Read', { file_path: '../../etc/passwd' })).behavior)
+    worker.deliver('read', meta('m_1'))
+    while (hub.sent.length === 0) await Bun.sleep(1)
+    const req = hub.sent[0] as Extract<ChannelFrame, { type: 'permission_request' }>
+    expect(req.changes).toBeUndefined()
+    expect(req.reaches).toMatch(/etc\/passwd$/)
+    worker.verdict(req.request_id, 'deny')
+    await worker.idle()
   })
 
   /** The card ttyld gets for one call. */

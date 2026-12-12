@@ -156,6 +156,14 @@ struct ReviewView: View {
                     Rectangle().fill(Theme.line).frame(height: 1)
                     fact(t("Folder"), folder, mono: true)
                 }
+                if let changes = a.changes {
+                    Rectangle().fill(Theme.line).frame(height: 1)
+                    fact(t("Changes"), changes, mono: true)
+                }
+                if let reaches = a.reaches {
+                    Rectangle().fill(Theme.line).frame(height: 1)
+                    fact(t("Reaches"), reaches, mono: true)
+                }
             }
             .card(16)
             Button {
