@@ -10,9 +10,36 @@ use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_updater::UpdaterExt;
+use tauri_plugin_updater::{Updater, UpdaterExt};
 
 const RECHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// The app's full version, prerelease included, stamped by
+/// `scripts/release-build.sh`. The bundle itself carries only `major.minor.patch`
+/// (macOS bundle versions are numbers only), so `0.1.2-beta.3` would otherwise
+/// call itself `0.1.2`, which semver ranks above `0.1.2-beta.4`: a beta never
+/// saw the next beta.
+const FULL_VERSION: Option<&str> = option_env!("TTYL_APP_VERSION");
+
+/// The version this app is running: the stamped full one, else the bundle's.
+fn current_version(bundle: &semver::Version) -> semver::Version {
+    FULL_VERSION
+        .and_then(|v| semver::Version::parse(v).ok())
+        .unwrap_or_else(|| bundle.clone())
+}
+
+/// A release is an update when it is newer than the version really running.
+fn is_newer(current: &semver::Version, remote: &semver::Version) -> bool {
+    remote > current
+}
+
+/// The updater, comparing against the full version instead of the bundle's.
+fn updater(app: &AppHandle) -> Result<Updater, String> {
+    app.updater_builder()
+        .version_comparator(|bundle, remote| is_newer(&current_version(&bundle), &remote.version))
+        .build()
+        .map_err(|e| e.to_string())
+}
 
 /// tauri.conf.json's `plugins.updater.pubkey` until the owner sets it.
 const UNSET: &str = "TTYL_UPDATER_PUBLIC_KEY_UNSET";
@@ -111,9 +138,7 @@ pub async fn update_check(app: AppHandle) -> Result<UpdateCheck, String> {
     if !signed(&app) {
         return Ok(UpdateCheck::Unsigned);
     }
-    let found = app
-        .updater()
-        .map_err(|e| e.to_string())?
+    let found = updater(&app)?
         .check()
         .await
         .map_err(|e| e.to_string())?;
@@ -137,7 +162,7 @@ pub async fn update_check(app: AppHandle) -> Result<UpdateCheck, String> {
         None => {
             clear_stale(&app);
             UpdateCheck::Current {
-                version: app.package_info().version.to_string(),
+                version: current_version(&app.package_info().version).to_string(),
             }
         }
     })
@@ -173,9 +198,7 @@ async fn install(app: &AppHandle) -> Result<Option<String>, String> {
     let Some(_guard) = InstallGuard::take() else {
         return Err("an update is already installing".into());
     };
-    let Some(update) = app
-        .updater()
-        .map_err(|e| e.to_string())?
+    let Some(update) = updater(app)?
         .check()
         .await
         .map_err(|e| e.to_string())?
@@ -253,7 +276,7 @@ pub fn spawn_auto(app: AppHandle) {
                     Ok(None) => {}
                     Err(e) => eprintln!("ttyl: automatic update failed: {e}"),
                 }
-            } else if let Ok(updater) = app.updater() {
+            } else if let Ok(updater) = updater(&app) {
                 match updater.check().await {
                     Ok(Some(update)) => {
                         if let Some(state) = app.try_state::<BannerState>() {
@@ -277,6 +300,28 @@ pub fn spawn_auto(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn v(s: &str) -> semver::Version {
+        semver::Version::parse(s).unwrap()
+    }
+
+    #[test]
+    fn a_beta_sees_the_next_beta() {
+        // The bundle says 0.1.2 for every 0.1.2-beta.N; the stamped version is the truth.
+        assert!(is_newer(&v("0.1.2-beta.3"), &v("0.1.2-beta.4")));
+        assert!(is_newer(&v("0.1.2-beta.4"), &v("0.1.2")));
+        assert!(!is_newer(&v("0.1.2-beta.4"), &v("0.1.2-beta.4")));
+        assert!(!is_newer(&v("0.1.2-beta.4"), &v("0.1.2-beta.3")));
+        // What the bug did: the bare bundle version outranks the beta it came from.
+        assert!(!is_newer(&v("0.1.2"), &v("0.1.2-beta.4")));
+    }
+
+    #[test]
+    fn without_a_stamp_the_bundle_version_stands() {
+        if FULL_VERSION.is_none() {
+            assert_eq!(current_version(&v("0.1.0")), v("0.1.0"));
+        }
+    }
 
     #[test]
     fn the_placeholder_key_is_not_a_key() {

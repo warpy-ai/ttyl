@@ -32,6 +32,7 @@ tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-updater = "2"
+semver = "1"
 tokio = { version = "1", features = ["full"] }
 whisper-rs = "0.16"
 cpal = "0.18"
