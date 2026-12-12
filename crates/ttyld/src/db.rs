@@ -222,6 +222,33 @@ CREATE TABLE IF NOT EXISTS merges (
     resolved_at  INTEGER
 );
 
+-- The Crew event log (core/crew_events.rs, #559): one ordered log per
+-- workspace, written only while `crew` is on. `seq` counts per workspace and
+-- never goes back (`crew_event_seq` keeps the last one, so pruning can't
+-- reuse a number). A reader's place is a cursor per (workspace, mate).
+CREATE TABLE IF NOT EXISTS crew_events (
+    workspace  INTEGER NOT NULL,
+    seq        INTEGER NOT NULL,
+    at         INTEGER NOT NULL,
+    kind       TEXT NOT NULL,
+    mate_id    TEXT,
+    run        TEXT,
+    detail     TEXT NOT NULL,
+    PRIMARY KEY (workspace, seq)
+);
+CREATE INDEX IF NOT EXISTS crew_events_at ON crew_events(at);
+CREATE TABLE IF NOT EXISTS crew_event_seq (
+    workspace  INTEGER PRIMARY KEY,
+    last       INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS crew_cursors (
+    workspace   INTEGER NOT NULL,
+    mate_id     TEXT NOT NULL,
+    seq         INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    PRIMARY KEY (workspace, mate_id)
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     at         INTEGER NOT NULL,

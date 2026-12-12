@@ -204,6 +204,7 @@ pub fn router(core: Arc<Core>) -> Router {
         )
         .route("/v1/runs", get(runs))
         .route("/v1/crew/baseline", get(crew_baseline))
+        .route("/v1/crew/events", get(crew_events))
         .route("/v1/runs/{id}/reassign", post(reassign_run))
         .route("/v1/sessions/{id}/reassign", post(reassign_session))
         .route("/v1/sessions/{id}/pickup", post(pick_up))
@@ -1202,6 +1203,29 @@ async fn crew_baseline(
     Ok(Json(core.crew_baseline(
         q.workspace.unwrap_or(1),
         q.days.unwrap_or(30),
+    )?))
+}
+
+#[derive(Deserialize)]
+struct EventsQuery {
+    workspace: Option<u32>,
+    /// Read as this mate: from its cursor, moving it. Without `after`.
+    mate: Option<String>,
+    /// Read after this seq without moving any cursor.
+    after: Option<i64>,
+    limit: Option<u32>,
+}
+
+/// The Crew event log of a workspace after a cursor (#559).
+async fn crew_events(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<EventsQuery>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.crew_events(
+        q.workspace.unwrap_or(1),
+        q.mate.as_deref(),
+        q.after,
+        q.limit.unwrap_or(100),
     )?))
 }
 
