@@ -580,6 +580,15 @@ final class AppModel: ObservableObject {
         return try await client.changes(id, from: from, to: to)
     }
 
+    /// A mate's pull request, for the Finished card's diff viewer.
+    func pullDetail(repo: String, number: Int) async throws -> PullDetail {
+        #if DEBUG
+        if Demo.isOn { return Demo.pullDetail(repo: repo, number: number) }
+        #endif
+        guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
+        return try await client.pullDetail(repo: repo, number: number)
+    }
+
     // ---- a page that talks back (docs/ARTIFACTS-PHASE-3.md, C9) ------------
 
     /// Lets an artifact's page do `grant`, or takes it back; taking "state"

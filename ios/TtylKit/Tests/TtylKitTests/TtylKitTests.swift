@@ -42,6 +42,31 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(m.workspace, 1)
     }
 
+    func testFinishedPrOnlyShowsOnceMerged() throws {
+        func pr(_ state: PrState) -> PrLink { PrLink(repo: "o/r", number: 1, url: "https://x", state: state) }
+        var m = Mate(id: "m", number: 1, attention: .settled, prs: [pr(.merged)])
+        XCTAssertEqual(m.finishedPr?.state, .merged)
+
+        m.prs = [pr(.open)]
+        XCTAssertNil(m.finishedPr)
+
+        m.prs = [pr(.closed)]
+        XCTAssertNil(m.finishedPr)
+
+        m.prs = [pr(.draft)]
+        XCTAssertNil(m.finishedPr)
+
+        // Still working, even with a merged PR already linked: not finished yet.
+        m.prs = [pr(.merged)]
+        m.attention = .working
+        XCTAssertNil(m.finishedPr)
+
+        // No PR at all.
+        m.attention = .settled
+        m.prs = []
+        XCTAssertNil(m.finishedPr)
+    }
+
     func testDecodesFrames() {
         let hello = StreamFrame.parse(#"{"type":"hello","protocol":2,"epoch":"e1","seq":7,"caps":["resume","alerts"],"host":"Lucas's Mac"}"#)
         XCTAssertEqual(hello?.event, .hello(Hello(protocolVersion: 2, epoch: "e1", seq: 7, caps: ["resume", "alerts"], host: "Lucas's Mac")))

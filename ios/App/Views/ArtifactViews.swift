@@ -373,19 +373,30 @@ struct ArtifactChangesView: View {
     }
 
     private func diff(_ rows: [DiffRow]) -> some View {
-        let gutter = String(rows.compactMap { max($0.old ?? 0, $0.new ?? 0) }.max() ?? 0).count
-        return ScrollView {
+        ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 Text(t("Changes from v{from} to v{to}", ["from": from, "to": to]))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.dim)
                     .padding(.horizontal, 14)
                     .padding(.bottom, 8)
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, r in row(r, gutter: gutter) }
+                DiffRowsStack(rows: rows)
             }
             .textSelection(.enabled)
             .padding(.vertical, 12)
         }
+    }
+}
+
+/// A unified diff's rows, drawn like a pull request's diff: each line with
+/// its old and new numbers, removed lines red, added ones green. Shared by
+/// `ArtifactChangesView` and the Finished card's PR diff viewer.
+struct DiffRowsStack: View {
+    let rows: [DiffRow]
+
+    var body: some View {
+        let gutter = String(rows.compactMap { max($0.old ?? 0, $0.new ?? 0) }.max() ?? 0).count
+        ForEach(Array(rows.enumerated()), id: \.offset) { _, r in row(r, gutter: gutter) }
     }
 
     @ViewBuilder

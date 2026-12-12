@@ -144,6 +144,14 @@ public final class Client: @unchecked Sendable {
                       query: [URLQueryItem(name: "from", value: String(from)), URLQueryItem(name: "to", value: String(to))])
     }
 
+    /// A mate's pull request, for the Finished card's diff viewer. `repo`
+    /// is `owner/name`.
+    public func pullDetail(repo: String, number: Int) async throws -> PullDetail {
+        let parts = repo.split(separator: "/", maxSplits: 1)
+        guard parts.count == 2 else { throw URLError(.badURL) }
+        return try await get("/v1/github/pulls/\(parts[0])/\(parts[1])/\(number)")
+    }
+
     // ---- acting ------------------------------------------------------------
 
     @discardableResult

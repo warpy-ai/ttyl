@@ -245,6 +245,9 @@ struct MateScreen: View {
                     if let a = approval {
                         ApprovalInline(approval: a, onDenyNote: { denying = a },
                                        onReview: { model.path.append(.review(m.parent ?? m.id)) })
+                    } else if let pr = m.finishedPr {
+                        FinishedCard(pr: pr)
+                            .transition(Motion.slide(.bottom, reduce: reduceMotion))
                     }
                     Color.clear.frame(height: 1).id("end")
                         .onGeometryChange(for: Bool.self) { g in
@@ -478,6 +481,95 @@ struct ApprovalInline: View {
         .padding(14)
         .background(Theme.ask.opacity(0.07), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.ask.opacity(0.35)))
+    }
+}
+
+/// The card at the end of a mate's conversation once its PR is linked: the
+/// PR itself, and its diff reusing the diff viewer's rows (`DiffRowsStack`).
+struct FinishedCard: View {
+    let pr: PrLink
+    @Environment(\.openURL) private var openURL
+    @State private var diffing = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Circle().fill(Theme.ok).frame(width: 8, height: 8)
+                Text(t("Finished")).font(.system(size: Theme.Size.body, weight: .semibold))
+                Spacer()
+                Text(verbatim: "#\(pr.number)").font(Theme.mono(13)).foregroundStyle(Theme.dim)
+            }
+            if let title = pr.title {
+                Text(verbatim: title).font(.system(size: 14)).foregroundStyle(Theme.text)
+            }
+            HStack(spacing: 8) {
+                Button(t("Open PR")) {
+                    if let url = URL(string: pr.url) { openURL(url) }
+                }
+                .buttonStyle(PillButtonStyle(height: 42))
+                Button(t("Open diff")) { diffing = true }
+                    .buttonStyle(PillButtonStyle(primary: true, height: 42))
+            }
+        }
+        .padding(14)
+        .background(Theme.ok.opacity(0.07), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.ok.opacity(0.35)))
+        .sheet(isPresented: $diffing) { PullDiffView(pr: pr).presentationDetents([.large]) }
+    }
+}
+
+/// A pull request's diff, read-only, reusing `DiffRowsStack` (the same rows
+/// an artifact's "Changes" view draws).
+struct PullDiffView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let pr: PrLink
+    @State private var got: Result<PullDetail, Failure>?
+
+    struct Failure: Error { let message: String }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch got {
+                case nil:
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .failure(let f):
+                    Text(verbatim: f.message).font(.system(size: 15)).foregroundStyle(Theme.errorText)
+                        .multilineTextAlignment(.center).padding(24)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .success(let detail):
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(detail.files, id: \.path) { file in fileSection(file) }
+                        }
+                        .textSelection(.enabled)
+                        .padding(.vertical, 12)
+                    }
+                }
+            }
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationTitle(t("Diff"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(t("Close")) { dismiss() } }
+            }
+        }
+        .task {
+            do { got = .success(try await model.pullDetail(repo: pr.repo, number: pr.number)) }
+            catch { got = .failure(Failure(message: AppModel.describe(error))) }
+        }
+    }
+
+    private func fileSection(_ file: PullFile) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: file.path).font(Theme.mono(12.5)).foregroundStyle(Theme.text)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.raised)
+            if let patch = file.patch {
+                DiffRowsStack(rows: DiffRow.rows(of: patch))
+            }
+        }
     }
 }
 

@@ -241,6 +241,8 @@ pub fn allowed(method: &Method, path: &str) -> bool {
             | ("PATCH", ["v1", "mates", _])
             | ("GET", ["v1", "mates", _, "messages"])
             | ("GET", ["v1", "mates", _, "turns"])
+            // A mate's Finished card: the PR it opened, for the diff view.
+            | ("GET", ["v1", "github", "pulls", _, _, _])
             | ("GET", ["v1", "approvals"])
             | ("GET", ["v1", "merges"])
             | ("GET", ["v1", "workspaces"])
