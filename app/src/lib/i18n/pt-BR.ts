@@ -1282,6 +1282,8 @@ const ptBR: Record<string, string> = {
   'No model matches “{query}”.': 'Nenhum modelo bate com “{query}”.',
   "Click again for the model's own": 'Clique de novo pra usar o do modelo',
   'Permissions: {mode}': 'Permissões: {mode}',
+  '{running} (not {chosen})': '{running} (não {chosen})',
+  'This agent has no {chosen} mode of its own: it runs in {running}. Click for {next}.': 'Este agente não tem um modo {chosen} próprio: roda em {running}. Clique para {next}.',
   '{hint}. Click for {next}.': '{hint}. Clique pra {next}.',
   'Show less': 'Mostrar menos',
   'Show {n} more source': 'Mostrar mais {n} fonte',

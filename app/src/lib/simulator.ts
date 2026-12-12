@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react'
 import type { Bridge, SimDevice } from './bridge.ts'
+import type { TurnView } from './types.ts'
 
 const EVERY = 5000
 
@@ -37,4 +38,13 @@ export function useSimulator(bridge: Pick<Bridge, 'simulatorState'>): SimDevice 
     }
   }, [bridge])
   return d
+}
+
+const SIM_CMD = /\b(simctl|xcodebuild|xcrun)\b/
+
+/** Whether a mate has driven the Simulator: one of its recent steps ran
+ * `simctl`, `xcrun` or `xcodebuild`. The booted device is the Mac's, so only
+ * a mate that used it gets the Simulator tab. */
+export function usesSimulator(turns: TurnView[]): boolean {
+  return turns.some((t) => t.entries.some((e) => e.kind === 'tool' && SIM_CMD.test(e.input ?? e.text)))
 }

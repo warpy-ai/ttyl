@@ -134,6 +134,7 @@ async fn pressure_never_sleeps_a_mate_something_waits_on() {
                 tool_name: "Bash".into(),
                 description: "Push the branch".into(),
                 input_preview: "git push origin feat".into(),
+                folder: None,
             },
         );
         f.core.channel_frame(

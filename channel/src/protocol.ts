@@ -41,6 +41,7 @@ export type ChannelFrame =
       tool_name: string
       description: string
       input_preview: string
+      folder?: string
     }
   | { type: 'rate_limit'; req: number; kind?: string; status: string; utilization?: number; resets_at?: number }
 
@@ -249,6 +250,12 @@ export type Request =
   | { type: 'queue'; waiting: string[]; dropped?: string[] }
   /** The slash commands the session can run, without the slash. */
   | { type: 'commands'; names: string[] }
+  /**
+   * The permission mode the agent really runs in, in ttyl's terms (`null`
+   * when none of its modes is one of ttyl's): sent once its session is up
+   * and after each switch, so the chip never claims one the agent isn't in.
+   */
+  | { type: 'mode_applied'; mode: PermissionMode | null }
   /**
    * An id of the agent's own the worker made or took up: Claude's session,
    * Codex's thread or an ACP session. ttyld keeps it, so an import never

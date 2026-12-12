@@ -74,11 +74,12 @@ enum Demo {
                            git add -A
                            git commit -m "Move token refresh into the session store"
                            git push --force origin feat/token-refresh
-                           """ : "cargo test -p ttyld --all-features", createdAt: now - 2 * min),
+                           """ : "cargo test -p ttyld --all-features", createdAt: now - 2 * min,
+                           folder: "~/ttyl/crates/ttyld"),
             "a2": Approval(id: "a2", mateId: "h1", toolName: "WebFetch",
                            description: "Read the changelog",
                            inputPreview: "https://github.com/tokio-rs/axum/blob/main/CHANGELOG.md",
-                           createdAt: now - 3 * min),
+                           createdAt: now - 3 * min, folder: "~/ttyl"),
         ]
         // A merge set: two pull requests from the same branch, across
         // repositories, waiting on one yes.

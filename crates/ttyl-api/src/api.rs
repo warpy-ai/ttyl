@@ -60,6 +60,11 @@ pub struct MateView {
     /// What it may do without asking (see [`PermissionMode`]).
     #[serde(default)]
     pub permission_mode: PermissionMode,
+    /// The mode its agent really runs in, as the worker reported it, when
+    /// that is not the chosen one (an agent with no Auto mode stays in
+    /// ask). `None` while they agree or the worker has not said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode_applied: Option<PermissionMode>,
     /// Unix milliseconds.
     pub created_at: i64,
     /// Unix milliseconds of the last status change.
@@ -1562,6 +1567,9 @@ pub struct ApprovalView {
     pub description: String,
     pub input_preview: String,
     pub created_at: i64,
+    /// The workspace directory the tool would run in (the Folder row).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -4021,6 +4029,28 @@ mod workspace_tests {
             r#""asking""#
         );
     }
+}
+
+/// One entry of a workspace's Crew event log (#559). `kind` is `handoff`,
+/// `claim`, `reply`, `status`, `pr`, `ci`, `merge` or `ask`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CrewEvent {
+    pub seq: i64,
+    pub at: i64,
+    pub kind: String,
+    pub mate_id: Option<String>,
+    pub run: Option<String>,
+    pub detail: String,
+}
+
+/// `GET /v1/crew/events`: events after a cursor, oldest first. `cursor` is
+/// the seq to read after next time; `more` says the limit cut the page.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewEvents {
+    pub workspace: u32,
+    pub events: Vec<CrewEvent>,
+    pub cursor: i64,
+    pub more: bool,
 }
 
 /// One stretch of time of a workspace's team flow, measured from what ttyld

@@ -1151,6 +1151,16 @@
         }
       }
     },
+    "Folder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasta"
+          }
+        }
+      }
+    },
     "Folds the list": {
       "localizations": {
         "pt-BR": {

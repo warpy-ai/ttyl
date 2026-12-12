@@ -963,6 +963,13 @@ impl Core {
             l.last_activity_at = now;
             l.nudged_at = None;
         }
+        crew_events::record_for(
+            &inner.db,
+            &h.from,
+            "handoff",
+            Some(&h.run),
+            &format!("to {}: {}", handoff.to_label, truncate(&h.task, 200)),
+        );
         Self::audit(
             inner,
             "handoff",

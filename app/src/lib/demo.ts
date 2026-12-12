@@ -674,6 +674,7 @@ export function createDemoBridge(): Shell {
           { kind: 'tool', text: 'WebSearch tauri 2.12 release notes', at: at(890_000) },
           { kind: 'tool', text: 'WebFetch https://v2.tauri.app/blog/tauri-2-12/', at: at(880_000) },
           { kind: 'tool', text: 'Grep TrayIconBuilder src-tauri/src', at: at(860_000) },
+        { kind: 'tool', text: 'Bash xcrun simctl io booted screenshot tray.png', input: 'xcrun simctl io booted screenshot tray.png', at: at(855_000) },
           { kind: 'text', text: 'Our tray setup builds the icon from a PNG; 2.12 takes a template image directly.', at: at(850_000) },
         ],
         plan: [
@@ -688,6 +689,7 @@ export function createDemoBridge(): Shell {
       started_at: at(290_000),
       entries: [
         { kind: 'tool', text: 'Bash Run the app test suite', at: at(285_000) },
+        { kind: 'tool', text: 'Bash xcrun simctl launch booted app.ttyl', input: 'xcrun simctl launch booted app.ttyl', at: at(280_000) },
         { kind: 'text', text: '3 of 226 tests fail, all in `lib/routing.test.ts`: the `@workspace:N` target resolves before workspaces load.', at: at(250_000) },
         { kind: 'tool', text: 'Read app/src/lib/routing.ts', at: at(240_000) },
         { kind: 'tool', text: 'Grep resolveTargets app/src', at: at(230_000) },
@@ -737,6 +739,7 @@ export function createDemoBridge(): Shell {
       started_at: now() - 198_000,
       entries: [
         { kind: 'tool', text: 'Bash git rebase origin/main', at: now() - 190_000 },
+        { kind: 'tool', text: 'Bash xcodebuild test -scheme Receipts', input: 'xcodebuild test -scheme Receipts', at: now() - 180_000 },
         { kind: 'tool', text: 'Bash bun test', at: now() - 170_000 },
         { kind: 'tool', text: 'Bash git push origin feat/receipts', at: now() - 140_000 },
       ],
