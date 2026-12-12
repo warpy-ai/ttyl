@@ -259,13 +259,14 @@ export function writePathOf(call: FileCall | null): string | undefined {
   return call?.op === 'write' ? call.paths[0] : undefined
 }
 
-/** The call's path, resolved, when it reaches past `folder` (the ask's Reaches row). */
+/** The first of the call's paths, resolved, that reaches past `folder` (the ask's Reaches row). */
 export function reachesOf(call: FileCall | null, folder: string): string | undefined {
-  const path = call?.paths[0]
-  if (!path) return undefined
-  const resolved = isAbsolute(path) ? path : join(folder, path)
-  const rel = relative(folder, resolved)
-  return rel === '..' || rel.startsWith(`..${sep}`) ? resolved : undefined
+  for (const path of call?.paths ?? []) {
+    const resolved = isAbsolute(path) ? path : join(folder, path)
+    const rel = relative(folder, resolved)
+    if (rel === '..' || rel.startsWith(`..${sep}`)) return resolved
+  }
+  return undefined
 }
 
 /** Text for the app's approval card. Plain text only (rule 8). */

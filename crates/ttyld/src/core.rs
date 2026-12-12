@@ -2385,18 +2385,38 @@ impl Core {
     }
 
     pub fn answer(&self, approval_id: &str, behavior: Behavior) -> Result<()> {
+        struct PendingApproval {
+            mate_id: String,
+            request_id: String,
+            tool_name: String,
+            folder: Option<String>,
+            reaches: Option<String>,
+        }
         let mut inner = self.lock();
-        let row: Option<(String, String, String, Option<String>, Option<String>)> = inner
+        let row: Option<PendingApproval> = inner
             .db
             .query_row(
                 "SELECT mate_id, request_id, tool_name, folder, reaches
                  FROM approvals WHERE id = ?1 AND resolved_at IS NULL",
                 [approval_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                |r| {
+                    Ok(PendingApproval {
+                        mate_id: r.get(0)?,
+                        request_id: r.get(1)?,
+                        tool_name: r.get(2)?,
+                        folder: r.get(3)?,
+                        reaches: r.get(4)?,
+                    })
+                },
             )
             .optional()?;
-        let (mate_id, request_id, tool_name, folder, reaches) =
-            row.ok_or_else(|| CoreError::NotFound("that approval is no longer pending".into()))?;
+        let PendingApproval {
+            mate_id,
+            request_id,
+            tool_name,
+            folder,
+            reaches,
+        } = row.ok_or_else(|| CoreError::NotFound("that approval is no longer pending".into()))?;
         let l = open_live(&inner, &mate_id)?;
         if !l.send(DaemonFrame::PermissionVerdict {
             request_id,

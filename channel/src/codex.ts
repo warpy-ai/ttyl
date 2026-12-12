@@ -449,7 +449,14 @@ export function createCodex(o: CodexOptions): Backend {
     // Its memory needs no card; a change Codex named no paths for asks.
     const paths = changes.get(p?.itemId)
     if (memoryAccess(o.memory ?? NO_MEMORY, paths ? { op: 'write', paths } : null, o.cwd) === 'allow') return { decision: 'accept' }
-    const reaches = paths?.length ? reachesOf({ op: 'write', paths }, o.cwd) : undefined
+    // `grantRoot` asks to write outside the folder by definition; paths
+    // Codex named no tracked change for could be anywhere. Either one is a
+    // reach for the rule, not a path inside the folder.
+    const reaches = p?.grantRoot
+      ? String(p.grantRoot)
+      : paths?.length
+        ? reachesOf({ op: 'write', paths }, o.cwd)
+        : '(unknown paths)'
     return command(p, 'Edit', p?.reason || 'Change files', p?.grantRoot ? { folder: p.grantRoot } : {}, reaches)
   })
   // An MCP server's question. Codex asks this way before an MCP tool call;

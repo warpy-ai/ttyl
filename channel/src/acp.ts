@@ -473,11 +473,15 @@ export function createAcp(o: AcpOptions): Backend {
     const free = isTtylTool(call, servers, otherServers) || memoryAccess(o.memory ?? NO_MEMORY, acpFileCall(call), o.cwd) === 'allow' || autoAllows(mode, call, o.cwd)
     // What it wrote before asking shows while the question waits.
     chunks.flush()
+    // An edit naming no location could reach anywhere (acpFileCall's own
+    // comment); that's a reach for the rule, not a path inside the folder.
+    const fileCall = acpFileCall(call)
+    const reaches = call.kind === 'edit' && !fileCall ? '(unknown paths)' : reachesOf(fileCall, o.cwd)
     const b = turn?.stopped
       ? 'deny'
       : free
         ? 'allow'
-        : await o.ask({ tool, description: call.title ?? '', input, folder: o.cwd, reaches: reachesOf(acpFileCall(call), o.cwd) })
+        : await o.ask({ tool, description: call.title ?? '', input, folder: o.cwd, reaches })
     return permissionOutcome(b, Array.isArray(p?.options) ? p.options : [])
   })
   o.rpc.onClose = () => {

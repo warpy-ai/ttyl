@@ -11,6 +11,7 @@ import {
   rateLimitFrame,
   turnUsageFrame,
   createWorker,
+  reachesOf,
   readApiKey,
   readPlugins,
   readProfileConfig,
@@ -1296,6 +1297,20 @@ describe('language rule', () => {
     expect(languageRule('en')).toContain('reply in English')
     expect(languageRule()).toContain('Reply in the language the person writes to you in.')
     expect(instructionsFor('pt-BR')).toContain('Brazilian Portuguese')
+  })
+})
+
+describe('reachesOf', () => {
+  test('checks every path, not just the first', () => {
+    expect(reachesOf({ op: 'write', paths: ['a.ts', 'b.ts'] }, '/repo')).toBeUndefined()
+    expect(reachesOf({ op: 'write', paths: ['a.ts', '../../etc/passwd'] }, '/repo')).toBe('/etc/passwd')
+    // The first path outside the folder, even when it isn't the first path.
+    expect(reachesOf({ op: 'write', paths: ['../.zshrc', 'a.ts'] }, '/repo')).toMatch(/\.zshrc$/)
+  })
+
+  test('no paths at all is not a reach', () => {
+    expect(reachesOf({ op: 'write', paths: [] }, '/repo')).toBeUndefined()
+    expect(reachesOf(null, '/repo')).toBeUndefined()
   })
 })
 
