@@ -260,6 +260,8 @@ struct Inner {
     seq: i64,
     /// Projects whose deciding routes are being decided (core/router.rs).
     routing: HashSet<u32>,
+    /// ttyld's data dir, where crew maps live (core/crew.rs).
+    data_dir: PathBuf,
 }
 
 pub struct Core {
@@ -423,6 +425,7 @@ impl Core {
                 next_conn: 1,
                 seq,
                 routing: HashSet::new(),
+                data_dir: cfg.data_dir.clone(),
             }),
             started: std::sync::Condvar::new(),
             events,
@@ -2874,6 +2877,26 @@ impl Core {
                 artifact: None,
             });
         }
+        if let ChannelFrame::Crew { req } = frame {
+            let inner = self.lock();
+            let current = inner
+                .live
+                .get(mate_id)
+                .and_then(|l| l.channel.as_ref())
+                .map(|c| c.0);
+            if current != Some(conn) {
+                return None;
+            }
+            return Some(match factory::crew_status(&inner, mate_id) {
+                Ok(text) => DaemonFrame::Answer { req, text },
+                Err(e) => DaemonFrame::Ack {
+                    req,
+                    ok: false,
+                    error: Some(e),
+                    artifact: None,
+                },
+            });
+        }
         if let ChannelFrame::Recall { req, query, scope } = frame {
             let inner = self.lock();
             let current = inner
@@ -2967,6 +2990,7 @@ impl Core {
                 | ChannelFrame::Handoff { .. }
                 | ChannelFrame::ReadBox { .. }
                 | ChannelFrame::Recall { .. }
+                | ChannelFrame::Crew { .. }
                 | ChannelFrame::Consult { .. }
                 | ChannelFrame::StartHelper { .. }
                 | ChannelFrame::StartBranch { .. }
@@ -4911,6 +4935,7 @@ mod cleanup;
 mod compact;
 mod consolidate;
 mod consult;
+pub mod crew;
 mod defaults;
 mod factory;
 mod gh_routines;

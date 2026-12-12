@@ -1,6 +1,6 @@
 ---
 name: relay
-description: Run a change through the ttyl team pipeline, pm spec to eng build to review to request_merge, with clean handoffs and no lost context. Use for /huddle:relay, "send this through the team", or handing work between pm, eng and review mates.
+description: Run a change through the ttyl team pipeline, the stages of the crew map (by default pm spec to eng build to review to request_merge), with clean handoffs and no lost context. Use for /huddle:relay, "send this through the team", or handing work between pm, eng and review mates.
 ---
 
 # Relay
@@ -8,6 +8,8 @@ description: Run a change through the ttyl team pipeline, pm spec to eng build t
 Each leg has one owner. A handoff transfers ownership in writing. The person merges.
 
 ## Legs
+
+The legs are the stages of the crew map. Call `crew` to read them: each stage has a role, and its `to` edges say where work goes next (the first edge whose `when` holds wins). A map with a fourth stage (qa, design) just adds a leg. The table is the default map, used when there is no `crew` tool or no map.
 
 | Leg | Owner | Ends with |
 | --- | --- | --- |
@@ -22,7 +24,7 @@ Skip a leg only when it adds nothing (a one-line fix needs no spec). Say which l
 
 Call `handoff` with:
 
-- `to`: the next role's mate.
+- `to`: the mate that works the next stage, read from the map's edge.
 - `task`: one line, for example `Build <spec artifact>` or `Review <PR URL>`.
 - `context`: first line `Read <absolute path to huddle-mode>/worker.md before anything else.`, second line `Chain: <you>` (each relay leg starts a fresh chain), then what changed, the risk, the checks run and their result, and where the evidence lives.
 
@@ -32,7 +34,7 @@ Then reply to the person in one line with the link, and stop. Your leg is over.
 
 - Eng builds in its own worktree on `ttyl/<slug>` from `origin/main`. Fixes after review go on the same branch and PR. Never a second PR for the same task.
 - Review judges the diff against the spec, runs **checks** itself, and uses **panel** or **blast-radius** for risky diffs. Review comments go on the PR, then a `handoff` back to eng names each one.
-- Two rounds between the same two mates without agreement on one point: stop and ask the person with both positions in two lines.
+- Two rounds between the same two mates (the same bounce along one map edge) without agreement on one point: stop and ask the person with both positions in two lines.
 - A leg may fan out internally (**fanout**). The leg owner still hands on one result.
 - Spec ambiguity goes back to pm, not to the person, unless pm can't settle it.
 - Only the reviewing mate calls `request_merge`, and only on a green PR whose checks it ran. On a team with no review mate, the mate that owns the PR runs **panel** in review mode first and then calls it.

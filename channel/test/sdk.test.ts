@@ -694,6 +694,7 @@ describe('compliance', () => {
       'mcp__ttyl__notify',
       'mcp__ttyl__show_box',
       'mcp__ttyl__read_box',
+      'mcp__ttyl__crew',
       'mcp__ttyl__recall',
       'mcp__ttyl__consult',
       'mcp__ttyl__handoff',

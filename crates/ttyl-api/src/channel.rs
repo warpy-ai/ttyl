@@ -109,6 +109,11 @@ pub enum ChannelFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session: Option<String>,
     },
+    /// Reads the workspace's crew map and who works each stage right now
+    /// (docs/crew.md). `ttyld` answers with an [`DaemonFrame::Answer`].
+    Crew {
+        req: u64,
+    },
     /// Searches what mates know (docs/PROJECTS-PHASE-3.md, 3.5): memory
     /// and sessions in the mate's project. `ttyld` answers with an
     /// [`DaemonFrame::Answer`] listing the hits.
@@ -786,6 +791,8 @@ mod tests {
                 body: "deploy is live".into()
             }
         );
+        let f: ChannelFrame = serde_json::from_value(json!({ "type": "crew", "req": 4 })).unwrap();
+        assert_eq!(f, ChannelFrame::Crew { req: 4 });
         let f: ChannelFrame = serde_json::from_value(json!({
             "type": "recall", "req": 5, "query": "stripe refunds"
         }))

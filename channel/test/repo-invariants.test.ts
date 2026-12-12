@@ -240,6 +240,7 @@ describe('embedded profile settings and tool sync', () => {
       'notify',
       'show_box',
       'read_box',
+      'crew',
       'recall',
       'consult',
       'handoff',
