@@ -54,7 +54,9 @@ enum Demo {
                  workspace: 1, statusSince: now - 18 * min, attention: .settled,
                  lastReply: "Drafted the v0.9 notes in docs/RELEASE.md.", settledSince: now - 15 * min,
                  // Invited into the site project as a guest.
-                 invited: [2]),
+                 invited: [2],
+                 prs: [PrLink(repo: "warpy-ai/ttyl", number: 612, url: "https://github.com/warpy-ai/ttyl/pull/612",
+                              state: .merged, title: "docs: v0.9 release notes")]),
             Mate(id: "m6", number: 6, name: "deps-bump", slot: 5, status: .waiting,
                  workspace: 2, statusSince: now - 40 * min, attention: .later,
                  laterUntil: now + 3 * 60 * min),
@@ -340,6 +342,23 @@ enum Demo {
             }
         }
         return ArtifactChanges(from: from, to: to, diff: lines.joined(separator: "\n") + "\n")
+    }
+
+    /// A made-up PR diff for the Finished card.
+    static func pullDetail(repo: String, number: Int) -> PullDetail {
+        let patch = """
+        @@ -1,3 +1,6 @@
+         # v0.9
+        -Nothing yet.
+        +- Project pager and grouped Home (#504, #505).
+        +- Finished card with its PR and diff (#434).
+        +- Ask sheet shows the working folder (#433).
+        """
+        return PullDetail(repo: repo, number: number, url: "https://github.com/\(repo)/pull/\(number)",
+                           title: "docs: v0.9 release notes", state: .merged,
+                           additions: 4, deletions: 1, changedFiles: 1,
+                           files: [PullFile(path: "docs/RELEASE.md", status: "modified",
+                                             additions: 4, deletions: 1, patch: patch)])
     }
 
     static func crashed(_ board: Board) -> Board {

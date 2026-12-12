@@ -29,6 +29,68 @@ public enum Attention: String, Codable, Sendable {
     }
 }
 
+/// A pull request a mate opened or linked (`PrLink`, crates/ttyl-api).
+public enum PrState: String, Codable, Sendable {
+    case open, draft, merged, closed
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = PrState(rawValue: raw) ?? .open
+    }
+}
+
+public struct PrLink: Codable, Equatable, Sendable, Identifiable {
+    public var repo: String
+    public var number: Int
+    public var url: String
+    public var state: PrState
+    public var title: String?
+    public var id: String { "\(repo)#\(number)" }
+
+    public init(repo: String, number: Int, url: String, state: PrState, title: String? = nil) {
+        self.repo = repo; self.number = number; self.url = url; self.state = state; self.title = title
+    }
+}
+
+/// A file a pull request changes (`PullFile`, crates/ttyl-api).
+public struct PullFile: Codable, Equatable, Sendable {
+    public var path: String
+    public var status: String
+    public var additions: Int
+    public var deletions: Int
+    /// The unified diff's hunks; absent for binary and very large files.
+    public var patch: String?
+
+    public init(path: String, status: String, additions: Int, deletions: Int, patch: String? = nil) {
+        self.path = path; self.status = status; self.additions = additions
+        self.deletions = deletions; self.patch = patch
+    }
+}
+
+/// A pull request's diff, for the Finished card (`PullDetail`,
+/// crates/ttyl-api; `GET /v1/github/pulls/{owner}/{repo}/{number}`). Only
+/// the fields the phone's diff viewer needs.
+public struct PullDetail: Codable, Equatable, Sendable {
+    public var repo: String
+    public var number: Int
+    public var url: String
+    public var title: String
+    public var state: PrState
+    public var additions: Int
+    public var deletions: Int
+    public var changedFiles: Int
+    public var files: [PullFile]
+
+    public init(
+        repo: String, number: Int, url: String, title: String, state: PrState,
+        additions: Int, deletions: Int, changedFiles: Int, files: [PullFile]
+    ) {
+        self.repo = repo; self.number = number; self.url = url; self.title = title
+        self.state = state; self.additions = additions; self.deletions = deletions
+        self.changedFiles = changedFiles; self.files = files
+    }
+}
+
 public struct QueuedMessage: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var text: String
@@ -80,12 +142,16 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
     public var host: String?
     /// Its session is stopped to give memory back; a message wakes it.
     public var asleep: Bool
+    /// Pull requests it linked in its replies, with their state on GitHub.
+    public var prs: [PrLink]
+    /// The branch it last cut across its repositories.
+    public var branch: String?
 
     enum CodingKeys: String, CodingKey {
         case id, number, name, profile, slot, status, statusNote, statusEmoji, unread
         case workspace, model, createdAt, statusSince, queued, parent, attention
         case laterUntil, back, lastReply, settledSince, helperAsk, role, invited, session
-        case effort, permissionMode, commands, host, asleep
+        case effort, permissionMode, commands, host, asleep, prs, branch
     }
 
     public init(
@@ -97,7 +163,7 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         back: Bool = false, lastReply: String? = nil, settledSince: Int64? = nil,
         helperAsk: String? = nil, role: String? = nil, invited: [Int] = [], session: String? = nil,
         effort: String? = nil, permissionMode: PermissionMode = .ask, commands: [String] = [],
-        host: String? = nil, asleep: Bool = false
+        host: String? = nil, asleep: Bool = false, prs: [PrLink] = [], branch: String? = nil
     ) {
         self.id = id; self.number = number; self.name = name; self.profile = profile
         self.slot = slot; self.status = status; self.statusNote = statusNote
@@ -108,7 +174,7 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         self.settledSince = settledSince; self.helperAsk = helperAsk
         self.role = role; self.invited = invited; self.session = session
         self.effort = effort; self.permissionMode = permissionMode; self.commands = commands
-        self.host = host; self.asleep = asleep
+        self.host = host; self.asleep = asleep; self.prs = prs; self.branch = branch
     }
 
     public init(from decoder: Decoder) throws {
@@ -142,6 +208,8 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         commands = (try? c.decodeIfPresent([String].self, forKey: .commands)) ?? []
         host = try? c.decodeIfPresent(String.self, forKey: .host)
         asleep = (try? c.decodeIfPresent(Bool.self, forKey: .asleep)) ?? false
+        prs = (try? c.decodeIfPresent([PrLink].self, forKey: .prs)) ?? []
+        branch = try? c.decodeIfPresent(String.self, forKey: .branch)
     }
 
     /// `#3 inbox`, or `#3` for a mate without a name.

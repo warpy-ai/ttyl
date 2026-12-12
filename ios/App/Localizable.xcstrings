@@ -861,6 +861,16 @@
         }
       }
     },
+    "Diff": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diff"
+          }
+        }
+      }
+    },
     "Discard recording": {
       "localizations": {
         "pt-BR": {
@@ -1107,6 +1117,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Arquivos"
+          }
+        }
+      }
+    },
+    "Finished": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Concluído"
           }
         }
       }
@@ -1717,6 +1737,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "No Mac, abra Ajustes › Celular"
+          }
+        }
+      }
+    },
+    "Open PR": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir PR"
+          }
+        }
+      }
+    },
+    "Open diff": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir diff"
           }
         }
       }
