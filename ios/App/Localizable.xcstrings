@@ -5000,6 +5000,26 @@
           }
         }
       }
+    },
+    "Merging…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazendo merge…"
+          }
+        }
+      }
+    },
+    "Merge all anyway": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer merge de todos assim mesmo"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

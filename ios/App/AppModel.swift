@@ -664,11 +664,12 @@ final class AppModel: ObservableObject {
     /// `scope` matters only for a set with mixed green state; left out, every
     /// open one merges once all are green.
     func answerMerge(_ merge: MergeView, _ action: MergeAction, note: String? = nil,
-                     scope: MergeScope? = nil, method: MergeMethod = .merge) {
+                     scope: MergeScope? = nil, method: MergeMethod = .merge, onSent: (() -> Void)? = nil) {
         #if DEBUG
         if Demo.isOn {
             board = Demo.answered(board, merge, action)
             UINotificationFeedbackGenerator().notificationOccurred(action == .merge ? .success : .warning)
+            onSent?()
             return
         }
         #endif
@@ -678,8 +679,9 @@ final class AppModel: ObservableObject {
                     merge: merge.id,
                     AnswerMerge(action: action, note: note, scope: scope, method: action == .merge ? method : nil))
                 self.board.merges[merge.id] = updated
-            } catch let e as ClientError where e.status == 404 {
-                // Answered already, here or on the Mac.
+                onSent?()
+            } catch let e as ClientError where e.status == 404 || e.status == 409 {
+                // 404: unknown id. 409: already merged, declined, or merging — either way, here or on the Mac.
                 self.board.merges[merge.id] = nil
                 self.show(t("That ask was already answered."))
                 return

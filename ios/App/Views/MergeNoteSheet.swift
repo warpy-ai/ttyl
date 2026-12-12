@@ -54,9 +54,10 @@ struct MergeNoteSheet: View {
 
     private func send() {
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        model.answerMerge(merge, .decline, note: trimmed.isEmpty ? nil : trimmed)
         let who = model.board.mates[merge.mateId].map { "#\($0.number)" } ?? t("A mate")
-        model.show(t("Sent back to {name}", ["name": who]))
+        model.answerMerge(merge, .decline, note: trimmed.isEmpty ? nil : trimmed) {
+            model.show(t("Sent back to {name}", ["name": who]))
+        }
         dismiss()
     }
 }

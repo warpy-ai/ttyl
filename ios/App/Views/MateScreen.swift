@@ -546,6 +546,9 @@ struct MergeInline: View {
                 Text(verbatim: merge.set.isEmpty ? t("Couldn't merge: {note}", ["note": note]) : note)
                     .font(.system(size: 13)).foregroundStyle(Theme.errorText)
             }
+            if merge.state == .merging {
+                Text(t("Merging…")).font(.system(size: 13)).foregroundStyle(Theme.faint)
+            }
             HStack(spacing: 8) {
                 Button(action: onSendNote) {
                     Image(systemName: "square.and.pencil").font(.system(size: 15, weight: .medium))
@@ -553,8 +556,10 @@ struct MergeInline: View {
                 .buttonStyle(PillButtonStyle(height: 42))
                 .frame(width: 50)
                 .accessibilityLabel("Send back with a note")
+                .disabled(merging)
                 Button(t("Not yet")) { model.answerMerge(merge, .decline) }
                     .buttonStyle(PillButtonStyle(destructive: true, height: 42))
+                    .disabled(merging)
                 mergeButton
             }
         }
@@ -563,25 +568,39 @@ struct MergeInline: View {
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.ask.opacity(0.35)))
     }
 
+    private var merging: Bool { merge.state == .merging }
+
     @ViewBuilder private var mergeButton: some View {
         switch choice {
         case .lone:
             Button(t("Merge")) { model.answerMerge(merge, .merge) }
                 .buttonStyle(PillButtonStyle(primary: true, height: 42))
+                .disabled(merging)
         case .ready:
             Button(t("Merge all {n}", ["n": open])) { model.answerMerge(merge, .merge, scope: .all) }
                 .buttonStyle(PillButtonStyle(primary: true, height: 42))
+                .disabled(merging)
         case .mixed:
             VStack(spacing: 6) {
                 Button(t("Merge the green ones now")) { model.answerMerge(merge, .merge, scope: .green) }
                     .buttonStyle(PillButtonStyle(height: 42))
+                    .disabled(merging)
                 Button(t("Wait until all are green")) { model.answerMerge(merge, .merge, scope: .wait) }
                     .buttonStyle(PillButtonStyle(primary: true, height: 42))
+                    .disabled(merging)
+                Button(t("Merge all anyway")) { model.answerMerge(merge, .merge, scope: .all) }
+                    .buttonStyle(PillButtonStyle(height: 42))
+                    .disabled(merging)
             }
         case .none, .waiting:
-            Button(t("Wait until all are green")) { model.answerMerge(merge, .merge, scope: .wait) }
-                .buttonStyle(PillButtonStyle(primary: true, height: 42))
-                .disabled(choice == .waiting)
+            VStack(spacing: 6) {
+                Button(t("Wait until all are green")) { model.answerMerge(merge, .merge, scope: .wait) }
+                    .buttonStyle(PillButtonStyle(primary: true, height: 42))
+                    .disabled(choice == .waiting || merging)
+                Button(t("Merge all anyway")) { model.answerMerge(merge, .merge, scope: .all) }
+                    .buttonStyle(PillButtonStyle(height: 42))
+                    .disabled(merging)
+            }
         }
     }
 }
