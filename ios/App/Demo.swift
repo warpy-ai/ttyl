@@ -60,6 +60,9 @@ enum Demo {
             Mate(id: "m6", number: 6, name: "deps-bump", slot: 5, status: .waiting,
                  workspace: 2, statusSince: now - 40 * min, attention: .later,
                  laterUntil: now + 3 * 60 * min),
+            Mate(id: "m8", number: 9, name: "ship-pricing", slot: 0, status: .waiting,
+                 workspace: 2, statusSince: now - 7 * min, attention: .needsYou,
+                 lastReply: "Opened pull requests on both repositories. Merge them?"),
         ]
         b.mates = Dictionary(uniqueKeysWithValues: mates.map { ($0.id, $0) })
         b.approvals = [
@@ -77,6 +80,21 @@ enum Demo {
                            description: "Read the changelog",
                            inputPreview: "https://github.com/tokio-rs/axum/blob/main/CHANGELOG.md",
                            createdAt: now - 3 * min, folder: "~/ttyl"),
+        ]
+        // A merge set: two pull requests from the same branch, across
+        // repositories, waiting on one yes.
+        b.merges = [
+            "g1": MergeView(
+                id: "g1", mateId: "m8", repo: "warpy-ai/ttyl", number: 615,
+                url: "https://github.com/warpy-ai/ttyl/pull/615",
+                summary: "The pricing page matches the new tiers on both the app and the site.",
+                state: .open, createdAt: now - 7 * min,
+                set: [
+                    SetPr(repo: "warpy-ai/ttyl", number: 615, url: "https://github.com/warpy-ai/ttyl/pull/615",
+                          title: "pricing: new tiers", state: .open, green: true),
+                    SetPr(repo: "warpy-ai/site", number: 42, url: "https://github.com/warpy-ai/site/pull/42",
+                          title: "pricing: new tiers", state: .open, green: false),
+                ]),
         ]
         b.usage = Usage(windows: [
             UsageWindow(kind: "five_hour", status: .allowed, used: 62, resetsAt: now + 140 * min),
@@ -393,6 +411,23 @@ enum Demo {
                 parent.helperAsk = nil
                 b.mates[p] = parent
             }
+        }
+        return b
+    }
+
+    /// What answering does to the made-up board: the card settles into its
+    /// terminal state, the way ttyld's answer would.
+    static func answered(_ board: Board, _ m: MergeView, _ action: MergeAction) -> Board {
+        var b = board
+        var merge = m
+        merge.state = action == .merge ? .merged : .declined
+        merge.resolvedAt = now()
+        if action == .merge { merge.note = "a1b2c3d" } else { merge.note = nil }
+        b.merges[merge.id] = merge
+        if var mate = b.mates[m.mateId] {
+            mate.attention = .settled
+            mate.statusSince = now()
+            b.mates[mate.id] = mate
         }
         return b
     }

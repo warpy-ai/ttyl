@@ -1230,6 +1230,116 @@ public struct RunView: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+public enum MergeState: String, Codable, Sendable {
+    case open, merging, merged, declined
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = MergeState(rawValue: raw) ?? .open
+    }
+}
+
+/// How GitHub merges a pull request. A merge commit unless the owner picks another.
+public enum MergeMethod: String, Codable, Sendable {
+    case merge, squash, rebase
+}
+
+/// Which of a set's pull requests to merge, when not all are green.
+public enum MergeScope: String, Codable, Sendable {
+    case all, green, wait
+}
+
+public enum MergeAction: String, Codable, Sendable {
+    case merge, decline
+}
+
+/// One pull request of a merge card's set.
+public struct SetPr: Codable, Equatable, Sendable, Identifiable {
+    public var repo: String
+    public var number: Int
+    public var url: String
+    public var title: String?
+    public var state: PrState
+    /// No failing or running checks and no conflicts; `nil` until looked at.
+    public var green: Bool?
+    public var id: String { "\(repo)#\(number)" }
+
+    public init(repo: String, number: Int, url: String, title: String? = nil, state: PrState, green: Bool? = nil) {
+        self.repo = repo; self.number = number; self.url = url; self.title = title
+        self.state = state; self.green = green
+    }
+}
+
+/// A mate asking the owner to merge a pull request.
+public struct MergeView: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var mateId: String
+    public var run: String?
+    /// `owner/name`.
+    public var repo: String
+    public var number: Int
+    public var url: String
+    public var summary: String
+    public var state: MergeState
+    /// Why the last merge failed, the decline note, or the merge commit.
+    public var note: String?
+    public var createdAt: Int64
+    public var resolvedAt: Int64?
+    /// Every pull request the mate opened from the same branch across its
+    /// repositories, this one included, in merge order. Empty when alone.
+    public var set: [SetPr]
+    /// The owner chose to wait until every one is green.
+    public var waiting: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, mateId, run, repo, number, url, summary, state, note, createdAt, resolvedAt, set, waiting
+    }
+
+    public init(id: String, mateId: String, run: String? = nil, repo: String, number: Int, url: String,
+                summary: String, state: MergeState, note: String? = nil, createdAt: Int64,
+                resolvedAt: Int64? = nil, set: [SetPr] = [], waiting: Bool = false) {
+        self.id = id; self.mateId = mateId; self.run = run; self.repo = repo; self.number = number
+        self.url = url; self.summary = summary; self.state = state; self.note = note
+        self.createdAt = createdAt; self.resolvedAt = resolvedAt; self.set = set; self.waiting = waiting
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        mateId = try c.decode(String.self, forKey: .mateId)
+        run = try c.decodeIfPresent(String.self, forKey: .run)
+        repo = try c.decode(String.self, forKey: .repo)
+        number = try c.decode(Int.self, forKey: .number)
+        url = try c.decode(String.self, forKey: .url)
+        summary = try c.decode(String.self, forKey: .summary)
+        state = try c.decode(MergeState.self, forKey: .state)
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+        createdAt = try c.decode(Int64.self, forKey: .createdAt)
+        resolvedAt = try c.decodeIfPresent(Int64.self, forKey: .resolvedAt)
+        set = (try? c.decodeIfPresent([SetPr].self, forKey: .set)) ?? []
+        waiting = (try? c.decodeIfPresent(Bool.self, forKey: .waiting)) ?? false
+    }
+
+    /// Lone pull request: just this repo and number.
+    public var pr: String { "\(repo)#\(number)" }
+}
+
+/// `POST /v1/merges/:id`.
+public struct AnswerMerge: Encodable, Equatable, Sendable {
+    public var action: MergeAction
+    /// Passed on to the mate when declining.
+    public var note: String?
+    /// For a card with a set. Left out, every open one merges when all are
+    /// green, and the answer is refused when only some are.
+    public var scope: MergeScope?
+    /// A merge commit when left out.
+    public var method: MergeMethod?
+
+    public init(action: MergeAction, note: String? = nil, scope: MergeScope? = nil, method: MergeMethod? = nil) {
+        self.action = action; self.note = note; self.scope = scope; self.method = method
+    }
+}
+
 /// `PATCH /v1/mates/:id`, only the fields the phone changes.
 public struct PatchMate: Encodable, Equatable, Sendable {
     public var read: Bool?

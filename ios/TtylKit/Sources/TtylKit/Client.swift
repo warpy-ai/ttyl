@@ -109,6 +109,8 @@ public final class Client: @unchecked Sendable {
     }
 
     public func approvals() async throws -> [Approval] { try await get("/v1/approvals") }
+    /// Merge cards: open ones, and those answered recently. Older Macs have none.
+    public func merges() async throws -> [MergeView] { try await get("/v1/merges") }
     public func workspaces() async throws -> [Workspace] { try await get("/v1/workspaces") }
     public func usage() async throws -> Usage { try await get("/v1/usage") }
     /// The Mac's look (`GET /v1/appearance`), for Match the Mac.
@@ -165,6 +167,13 @@ public final class Client: @unchecked Sendable {
     public func answer(approval id: String, _ behavior: Behavior) async throws {
         let body = try JSONSerialization.data(withJSONObject: ["behavior": behavior.rawValue])
         _ = try await raw("POST", "/v1/approvals/\(id)", body: body)
+    }
+
+    /// The owner's answer to a merge card: merges it with the requesting
+    /// mate's GitHub sign-in, or declines it with an optional note.
+    public func answer(merge id: String, _ req: AnswerMerge) async throws -> MergeView {
+        try Wire.decoder().decode(MergeView.self,
+                                  from: try await raw("POST", "/v1/merges/\(id)", body: try Wire.encoder().encode(req)))
     }
 
     public func stop(_ mateId: String) async throws {

@@ -89,8 +89,39 @@ final class WireTests: XCTestCase {
             XCTAssertEqual(a.versions.map(\.n), [1, 3])
         } else { XCTFail("not an artifact") }
 
+        let merge = StreamFrame.parse(#"{"seq":12,"type":"merge","merge":{"id":"g1","mate_id":"m1","repo":"warpy-ai/ttyl","number":601,"url":"https://github.com/warpy-ai/ttyl/pull/601","summary":"Ready","state":"open","created_at":2}}"#)
+        XCTAssertEqual(merge?.seq, 12)
+        if case .merge(let m)? = merge?.event {
+            XCTAssertEqual(m.mateId, "m1")
+            XCTAssertEqual(m.pr, "warpy-ai/ttyl#601")
+            XCTAssertEqual(m.state, .open)
+            XCTAssertTrue(m.set.isEmpty)
+        } else { XCTFail("not a merge") }
+
         XCTAssertEqual(StreamFrame.parse(#"{"seq":10,"type":"plugins","plugins":[]}"#)?.event, .other("plugins"))
         XCTAssertNil(StreamFrame.parse("not json"))
+    }
+
+    func testDecodesAMergeWithASet() throws {
+        let json = #"""
+        {"id":"g1","mate_id":"m1","run":"r1","repo":"warpy-ai/ttyl","number":601,
+         "url":"https://github.com/warpy-ai/ttyl/pull/601","summary":"Ships both repos.",
+         "state":"open","created_at":2,
+         "set":[{"repo":"warpy-ai/ttyl","number":601,"url":"https://github.com/warpy-ai/ttyl/pull/601","state":"open","green":true},
+                {"repo":"warpy-ai/site","number":12,"url":"https://github.com/warpy-ai/site/pull/12","state":"open","green":false}]}
+        """#
+        let m = try Wire.decoder().decode(MergeView.self, from: Data(json.utf8))
+        XCTAssertEqual(m.run, "r1")
+        XCTAssertEqual(m.set.count, 2)
+        XCTAssertEqual(m.setChoice, .mixed)
+        XCTAssertFalse(m.waiting)
+
+        let allGreenJSON = json.replacingOccurrences(of: "\"green\":false", with: "\"green\":true")
+        let ready = try Wire.decoder().decode(MergeView.self, from: Data(allGreenJSON.utf8))
+        XCTAssertEqual(ready.setChoice, .ready)
+
+        let lone = try Wire.decoder().decode(MergeView.self, from: Data(#"{"id":"g2","mate_id":"m1","repo":"a/b","number":1,"url":"x","summary":"s","state":"open","created_at":1}"#.utf8))
+        XCTAssertEqual(lone.setChoice, .lone)
     }
 
     func testDecodesAMessageWithAnArtifact() throws {
@@ -151,6 +182,41 @@ final class BoardTests: XCTestCase {
         b.apply(StreamFrame(seq: 11, event: .mateClosed(id: "a")))
         XCTAssertNil(b.mates["a"])
         XCTAssertNil(b.messages["a"])
+    }
+
+    func testBoardKeepsAMergeCardFromTheStreamUntilAnsweredOrTheMateCloses() {
+        var b = Board()
+        b.mates["b"] = mate("b", 2, .waiting, .settled)
+        XCTAssertEqual(b.priority(of: b.mates["b"]!), 4)
+
+        let g = MergeView(id: "g1", mateId: "b", repo: "warpy-ai/ttyl", number: 601,
+                          url: "https://github.com/warpy-ai/ttyl/pull/601", summary: "Ready",
+                          state: .open, createdAt: 1)
+        b.apply(StreamFrame(seq: 1, event: .merge(g)))
+        XCTAssertEqual(b.merge(for: "b")?.id, "g1")
+        // A pending merge card asks for you, same as an approval.
+        XCTAssertEqual(b.priority(of: b.mates["b"]!), 0)
+
+        // Merging, still pending; merged, no longer shown.
+        var merging = g
+        merging.state = .merging
+        b.apply(StreamFrame(seq: 2, event: .merge(merging)))
+        XCTAssertEqual(b.merge(for: "b")?.state, .merging)
+
+        var merged = g
+        merged.state = .merged
+        b.apply(StreamFrame(seq: 3, event: .merge(merged)))
+        XCTAssertNil(b.merge(for: "b"))
+        XCTAssertEqual(b.priority(of: b.mates["b"]!), 4)
+
+        // Another card closes with the mate.
+        var open2 = g
+        open2.id = "g2"
+        open2.state = .open
+        b.apply(StreamFrame(seq: 4, event: .merge(open2)))
+        XCTAssertNotNil(b.merge(for: "b"))
+        b.apply(StreamFrame(seq: 5, event: .mateClosed(id: "b")))
+        XCTAssertNil(b.merges["g2"])
     }
 
     func msg(_ id: String, _ text: String, at t: Int64, seq: Int64? = nil, mate: String = "a") -> Message {
