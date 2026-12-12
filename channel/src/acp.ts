@@ -74,18 +74,19 @@ export function pickMode(mode: PermissionMode, available: { id: string; name?: s
   return working
 }
 
-const MODE_ORDER: PermissionMode[] = ['ask', 'accept_edits', 'plan', 'auto']
-
 /**
- * The ttyl mode the agent's current session mode stands for: the wanted one
- * when `pickMode` lands on it, else the first of ttyl's modes that does
- * (Auto falling back to accept-edits or ask), or null when it is a mode ttyl
- * has no name for.
+ * The ttyl mode the agent's current session mode stands for, or null when it
+ * is a mode ttyl has no name for. Only a mode of the agent's own counts for
+ * plan, accept-edits and auto (never `pickMode`'s fall back to another one);
+ * what is left is ask, the agent's working mode.
  */
-export function appliedMode(want: PermissionMode, current: string | null, available: { id: string; name?: string }[], started?: string | null): PermissionMode | null {
+export function appliedMode(current: string | null, available: { id: string; name?: string }[], started?: string | null): PermissionMode | null {
   if (!current) return null
-  const lands = (m: PermissionMode) => pickMode(m, available, started) === current
-  return [want, ...MODE_ORDER].find(lands) ?? null
+  const find = (re: RegExp) => available.find((m) => re.test(m.id) || re.test(m.name ?? ''))?.id ?? null
+  if (find(/plan/i) === current) return 'plan'
+  if (find(/^auto$|auto.?(mode|approve)/i) === current) return 'auto'
+  if (find(/accept|auto.?edit/i) === current) return 'accept_edits'
+  return pickMode('ask', available, started) === current ? 'ask' : null
 }
 
 type Pair = { name: string; value: string }
@@ -537,7 +538,7 @@ export function createAcp(o: AcpOptions): Backend {
   /** Tells ttyld the mode the agent is really in, once per change. */
   let reported: PermissionMode | null | undefined
   function reportMode() {
-    const now = appliedMode(mode, currentMode, modes, startedMode)
+    const now = appliedMode(currentMode, modes, startedMode)
     if (now === reported) return
     reported = now
     o.modeApplied?.(now)

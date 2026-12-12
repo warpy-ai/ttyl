@@ -253,16 +253,16 @@ describe('agents', () => {
     const gemini = [{ id: 'default', name: 'Default' }, { id: 'autoEdit', name: 'Auto Edit' }, { id: 'yolo', name: 'YOLO' }, { id: 'plan', name: 'Plan' }]
     const cursor = [{ id: 'agent', name: 'Agent' }, { id: 'plan', name: 'Plan' }, { id: 'ask', name: 'Ask' }]
     // Antigravity has Auto: it claims it once there, and not while the switch has not landed.
-    expect(appliedMode('auto', 'auto', agy, 'default')).toBe('auto')
-    expect(appliedMode('auto', 'default', agy, 'default')).toBe('ask')
+    expect(appliedMode('auto', agy, 'default')).toBe('auto')
+    expect(appliedMode('default', agy, 'default')).toBe('ask')
     // Gemini has no Auto of its own: Auto lands on Auto Edit, which is accept-edits.
-    expect(appliedMode('auto', 'autoEdit', gemini, 'default')).toBe('accept_edits')
+    expect(appliedMode('autoEdit', gemini, 'default')).toBe('accept_edits')
     // Cursor has one working mode: asked for Auto, it is in Ask.
-    expect(appliedMode('auto', 'agent', cursor, 'agent')).toBe('ask')
-    expect(appliedMode('plan', 'plan', cursor, 'agent')).toBe('plan')
+    expect(appliedMode('agent', cursor, 'agent')).toBe('ask')
+    expect(appliedMode('plan', cursor, 'agent')).toBe('plan')
     // A mode ttyl has no name for, or none at all.
-    expect(appliedMode('auto', 'yolo', gemini, 'default')).toBeNull()
-    expect(appliedMode('ask', null, [], null)).toBeNull()
+    expect(appliedMode('yolo', gemini, 'default')).toBeNull()
+    expect(appliedMode(null, [], null)).toBeNull()
   })
 })
 
