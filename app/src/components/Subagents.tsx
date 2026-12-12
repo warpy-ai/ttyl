@@ -19,6 +19,7 @@ import { ArtifactGlyph, ArtifactTab } from './ArtifactTab.tsx'
 import { imageType, parseArtifactTab, type ArtifactTab as ArtTab } from '../lib/artifacts.ts'
 import { JOURNAL_TAB, JournalGlyph } from './Journal.tsx'
 import { SIM_TAB } from './Simulator.tsx'
+import { DETAILS_TAB } from '../lib/details.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 import { keyLabel } from '../lib/keys.ts'
 
@@ -254,6 +255,7 @@ function tabOf(
 ): { name: string; title: string; icon: string; kind?: ArtifactKind; count?: number; dot: SubagentStatus | 'ask' | null } | null {
   if (id === SIM_TAB) return { name: t('Simulator'), title: t('The booted iOS Simulator'), icon: 'list', dot: null }
   if (id === ARTIFACTS_TAB) return { name: t('Artifacts'), title: t('Everything this mate has made'), icon: 'list', count: artifacts.size, dot: null }
+  if (id === DETAILS_TAB) return { name: t('Details'), title: t('Status, issues and pull requests, artifacts and background tasks'), icon: 'list', dot: null }
   if (id === JOURNAL_TAB) return { name: t('Journal'), title: t('One line per session it wrapped up'), icon: 'journal', dot: null }
   const art = parseArtifactTab(id)
   if (art) {
@@ -289,6 +291,7 @@ export function SubagentPanel({
   onArtTab,
   comments,
   journal,
+  details,
   onOpenArtifact,
   simulator,
 }: {
@@ -298,6 +301,8 @@ export function SubagentPanel({
   onOpenArtifact(a: ArtifactView): void
   /** The journal tab's content (components/Journal.tsx). */
   journal: ReactNode
+  /** The Details tab's content (components/Details.tsx). */
+  details?: ReactNode
   /** The mate's artifacts at their newest, and what each artifact tab shows. */
   artifacts: Map<string, ArtifactView>
   artTabs: Record<string, ArtTab>
@@ -333,9 +338,10 @@ export function SubagentPanel({
   const a = agents.find((x) => x.id === active)
   const journalOn = active === JOURNAL_TAB
   const listOn = active === ARTIFACTS_TAB
+  const detailsOn = active === DETAILS_TAB && details != null
   const simOn = active === SIM_TAB && simulator != null
-  if (!a && !helper && !pull && !artTab && !journalOn && !listOn && !simOn) return null
-  const running = pull || artTab || journalOn || listOn || simOn ? false : helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
+  if (!a && !helper && !pull && !artTab && !journalOn && !listOn && !simOn && !detailsOn) return null
+  const running = pull || artTab || journalOn || listOn || simOn || detailsOn ? false : helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
   const stop = () =>
     void bridge.api('POST', helper ? `/v1/mates/${helper.id}/stop` : `/v1/mates/${mateId}/subagents/${a!.id}/stop`).catch(() => {})
 
@@ -343,7 +349,7 @@ export function SubagentPanel({
     <aside
       className="sub-panel"
       style={{ width }}
-      aria-label={simOn ? t('Simulator') : listOn ? t('Artifacts') : journalOn ? t('Journal') : artTab ? t('Artifact {name}', { name: artifacts.get(art!)?.title ?? '' }) : pull ? t('Pull request {ref}', { ref: `${pull.repo}#${pull.n}` }) : helper ? t('Helper {name}', { name: label(helper) }) : t('Subagent {name}', { name: subagentName(a!) })}
+      aria-label={simOn ? t('Simulator') : detailsOn ? t('Details') : listOn ? t('Artifacts') : journalOn ? t('Journal') : artTab ? t('Artifact {name}', { name: artifacts.get(art!)?.title ?? '' }) : pull ? t('Pull request {ref}', { ref: `${pull.repo}#${pull.n}` }) : helper ? t('Helper {name}', { name: label(helper) }) : t('Subagent {name}', { name: subagentName(a!) })}
     >
       <div className="sub-tabs">
         {tabs.map((id) => {
@@ -357,7 +363,7 @@ export function SubagentPanel({
                 {tab.count != null && <span className="sub-count">{tab.count}</span>}
                 {tab.dot && <Dot status={tab.dot} />}
               </button>
-              {tabs.length > 1 && id !== SIM_TAB && id !== ARTIFACTS_TAB && (
+              {tabs.length > 1 && id !== SIM_TAB && id !== ARTIFACTS_TAB && id !== DETAILS_TAB && (
                 <button className="sub-tab-x" aria-label={t('Close {name}', { name: tab.name })} onClick={() => onCloseTab(id)}>
                   ×
                 </button>
@@ -381,6 +387,8 @@ export function SubagentPanel({
       </div>
       {simOn ? (
         simulator
+      ) : detailsOn ? (
+        details
       ) : listOn ? (
         <ArtifactsList bridge={bridge} artifacts={[...artifacts.values()]} mateName={mateName} onOpen={onOpenArtifact} />
       ) : journalOn ? (

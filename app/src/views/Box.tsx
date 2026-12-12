@@ -40,6 +40,8 @@ import { AiStatus } from '../components/rare/ai-status.tsx'
 import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
 import { githubUrl, pickRepo, repoOf, type Refs } from '../lib/refs.ts'
 import { githubRef, parsePullTab, pullTabId } from '../lib/pulls.ts'
+import { DETAILS_TAB, backgroundTasks, newTab, snapshot, typing, workedOn, type Seen } from '../lib/details.ts'
+import { DetailsTab } from '../components/Details.tsx'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { renameMate } from '../lib/names.ts'
 import { hostTag, moveMate, moveTargets, multiHost, offlineLine, useHosts } from '../lib/hosts.ts'
@@ -594,12 +596,15 @@ function savedPanelWidth(): number {
  * holds the ones still here): a tab for one that left closes, and if it was in
  * front, the last tab left takes its place. Every other tab stays. */
 export function keptTabs(tabs: string[], active: string | null, known: Set<string>): { tabs: string[]; active: string | null } {
-  const keep = (t: string) => known.has(t) || t === SIM_TAB || t === JOURNAL_TAB || t === ARTIFACTS_TAB || parsePullTab(t) != null || parseArtifactTab(t) != null
+  const keep = (t: string) => known.has(t) || t === SIM_TAB || t === JOURNAL_TAB || t === ARTIFACTS_TAB || t === DETAILS_TAB || parsePullTab(t) != null || parseArtifactTab(t) != null
   const rest = tabs.filter(keep)
   return { tabs: rest, active: active && !keep(active) ? (rest.at(-1) ?? null) : active }
 }
-/** The artifacts tab is always in an open side panel's strip, first. */
-const withArtifacts = (tabs: string[]) => (tabs.includes(ARTIFACTS_TAB) ? tabs : [ARTIFACTS_TAB, ...tabs])
+/** The artifacts and details tabs are always in an open side panel's strip, first. */
+const withArtifacts = (tabs: string[]) => {
+  const rest = tabs.filter((t) => t !== ARTIFACTS_TAB && t !== DETAILS_TAB)
+  return tabs.includes(ARTIFACTS_TAB) && tabs.includes(DETAILS_TAB) ? tabs : [ARTIFACTS_TAB, DETAILS_TAB, ...rest]
+}
 
 export function clampPanel(w: number, row: number): number {
   return Math.round(Math.max(PANEL_MIN, Math.min(w, row - MAIN_MIN)))
@@ -662,6 +667,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   // projects its sessions ran in.
   const wsList = useWorkspaceList(bridge)
   const github = wsList.get(mate?.workspace ?? 1)?.github ?? []
+  const folders = (wsList.get(mate?.workspace ?? 1)?.resolved ?? []).map((r) => r.label)
   const [subTabs, setSubTabs] = useState<string[]>([])
   const [subActive, setSubActive] = useState<string | null>(null)
   // The mate's artifacts at their newest, and what each open artifact tab shows.
@@ -800,6 +806,24 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     setSubTabs(withArtifacts)
     setSubActive(back)
   }
+  // When the mate publishes an artifact, links an issue or pull request, starts
+  // a background task or boots the simulator, an open panel moves to that tab.
+  // Only while the mate works (so history loading in never counts), and never while the owner types.
+  const seen = useRef<Seen | null>(null)
+  const nowSeen = snapshot(artifacts, workedOn(turns, mate?.prs), backgroundTasks(turns, subagents), sim != null)
+  const seenKey = [...nowSeen.artifacts].join() + [...nowSeen.refs].join() + [...nowSeen.tasks].join() + nowSeen.sim
+  useEffect(() => {
+    const prev = seen.current
+    seen.current = nowSeen
+    if (!prev || subActive == null || mate?.status !== 'running' || typing(document.activeElement)) return
+    const tab = newTab(prev, nowSeen, {
+      artifact: (id) => artifactTabId(id),
+      ref: (r) => pullTabId(r.slice(0, r.lastIndexOf('#')), Number(r.slice(r.lastIndexOf('#') + 1))),
+      task: DETAILS_TAB,
+      sim: SIM_TAB,
+    })
+    if (tab && tab !== subActive) showSub(tab)
+  }, [seenKey])
   // The simulator went away under its tab: the artifacts show instead.
   useEffect(() => {
     if (!sim && subActive === SIM_TAB) (setSubTabs(withArtifacts), setSubActive(ARTIFACTS_TAB))
@@ -1697,6 +1721,20 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           }
           comments={comments}
           journal={<JournalTab sessions={sessions} projectOf={projectOf} />}
+          details={
+            <DetailsTab
+              bridge={bridge}
+              mate={mate}
+              folders={folders}
+              turns={turns}
+              agents={subagents}
+              helpers={helpers}
+              artifacts={artifacts}
+              onOpenRef={(r) => openPull(r.repo, r.n, r.url)}
+              onOpenArtifact={(a) => openArtifact({ id: a.id, title: a.title, kind: a.kind, version: a.latest })}
+              onOpenTask={showSub}
+            />
+          }
           onOpenArtifact={(a) => openArtifact({ id: a.id, title: a.title, kind: a.kind, version: a.latest })}
           tabs={sim ? [SIM_TAB, ...subTabs] : subTabs}
           active={subActive}
