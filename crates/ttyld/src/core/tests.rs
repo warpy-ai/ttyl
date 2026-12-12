@@ -6302,7 +6302,7 @@ fn the_locale_is_validated_and_stored() {
 
 #[test]
 fn the_appearance_is_validated_and_kept() {
-    use ttyl_api::api::{Appearance, ColorScheme, Density, PanelStyle};
+    use ttyl_api::api::{Appearance, ColorScheme, Density, InputMode, PanelStyle};
     let f = fixture();
     assert_eq!(f.core.appearance(), Appearance::default());
 
@@ -6315,6 +6315,7 @@ fn the_appearance_is_validated_and_kept() {
         density: Density::Compact,
         accent: Some("#3D6EF5".into()),
         translucent: false,
+        input: InputMode::Inline,
         themes: Vec::new(),
     };
     let saved = f.core.set_appearance(moss.clone()).unwrap();

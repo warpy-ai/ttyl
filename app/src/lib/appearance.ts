@@ -3,7 +3,7 @@
 // localStorage lets the first paint use it before ttyld answers. Painting
 // sets the theme's tokens on <html>, its class to `dark` or `light` (and
 // `translucent` while the window lets the desktop through), and the style
-// and density as `data-style` and `data-density`.
+// density and input as `data-style`, `data-density` and `data-input`.
 
 import { useSyncExternalStore } from 'react'
 import type { Shell } from './bridge.ts'
@@ -46,6 +46,7 @@ function paint() {
   root.style.colorScheme = scheme
   root.dataset.style = current.style
   root.dataset.density = current.density
+  root.dataset.input = current.input
   for (const l of listeners) l()
 }
 
@@ -124,6 +125,9 @@ export const useAppearance = (): Appearance => useSyncExternalStore(onRepaint, (
 
 /** The panel style, re-rendering only when it changes. */
 export const usePanelStyle = (): Appearance['style'] => useSyncExternalStore(onRepaint, () => current.style)
+
+/** Where the owner types, re-rendering only when it changes. */
+export const useInputMode = (): Appearance['input'] => useSyncExternalStore(onRepaint, () => current.input)
 
 /** The painted scheme, re-rendering when it changes, the system's flips under Auto included. */
 export const usePaintedScheme = (): Scheme => useSyncExternalStore(onRepaint, paintedScheme)

@@ -12,6 +12,7 @@ import {
   ACCENTS,
   DEFAULT_APPEARANCE,
   DENSITIES,
+  INPUTS,
   MAX_THEME_FILE,
   MAX_THEME_NAME,
   pickOf,
@@ -27,6 +28,7 @@ import {
   type Theme,
 } from '../lib/theme.ts'
 import { t } from '../lib/i18n/index.ts'
+import { keyLabel } from '../lib/keys.ts'
 import { Card, Page, Row, Section, Seg, Switch } from '../components/SettingsKit.tsx'
 
 /** An accent swatch's name, for VoiceOver and the tooltip. */
@@ -42,9 +44,9 @@ export function accentName(accent: string): string {
   return names[accent] ?? accent
 }
 
-type Option = Appearance['scheme'] | Appearance['style'] | Appearance['density']
+type Option = Appearance['scheme'] | Appearance['style'] | Appearance['density'] | Appearance['input']
 
-/** A scheme, style or density option's label. */
+/** A scheme, style, density or input option's label. */
 export function optionLabel(o: Option): string {
   const labels: Record<Option, string> = {
     auto: t('Auto'),
@@ -54,6 +56,8 @@ export function optionLabel(o: Option): string {
     seamless: t('Seamless'),
     comfortable: t('Comfortable'),
     compact: t('Compact'),
+    docked: t('Docked'),
+    inline: t('Inline'),
   }
   return labels[o]
 }
@@ -342,6 +346,19 @@ export function LookAndFeel({ bridge }: { bridge: Bridge }) {
               ]}
               onChange={(style) => set({ style })}
             />
+          </Row>
+        </Card>
+      </Section>
+      <Section title={t('Input')}>
+        <Card className="look-input">
+          <Row
+            hint={
+              a.input === 'inline'
+                ? t('Panels run to the bottom edge. You type inline at the end of a panel, and {key} opens a bar for the workspace.', { key: keyLabel('Mod+K') })
+                : t('Where you type. Docked keeps the bar under your panels.')
+            }
+          >
+            <Seg value={a.input} label={t('Input')} options={INPUTS.map((i) => ({ value: i, label: optionLabel(i) }))} onChange={(input) => set({ input })} />
           </Row>
         </Card>
       </Section>

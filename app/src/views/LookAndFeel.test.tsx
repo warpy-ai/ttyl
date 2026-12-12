@@ -4,7 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { setAppearance, startAppearance } from '../lib/appearance.ts'
 import type { Bridge } from '../lib/bridge.ts'
-import { ACCENTS, DEFAULT_APPEARANCE, DENSITIES, SCHEMES, STYLES, ThemeRefused, parseThemeFile, type Appearance, type Theme } from '../lib/theme.ts'
+import { ACCENTS, DEFAULT_APPEARANCE, DENSITIES, INPUTS, SCHEMES, STYLES, ThemeRefused, parseThemeFile, type Appearance, type Theme } from '../lib/theme.ts'
 import { setLocaleForTests } from '../lib/i18n/index.ts'
 import { LookAndFeel, accentName, optionLabel, refusalText } from './LookAndFeel.tsx'
 
@@ -23,10 +23,10 @@ test('a refused theme file says what is wrong, naming the token', () => {
 })
 
 test('every option and accent swatch has a name in each language', () => {
-  const english = [...SCHEMES, ...STYLES, ...DENSITIES].map(optionLabel).concat(ACCENTS.map(accentName))
+  const english = [...SCHEMES, ...STYLES, ...DENSITIES, ...INPUTS].map(optionLabel).concat(ACCENTS.map(accentName))
   setLocaleForTests('pt-BR')
   try {
-    const portuguese = [...SCHEMES, ...STYLES, ...DENSITIES].map(optionLabel).concat(ACCENTS.map(accentName))
+    const portuguese = [...SCHEMES, ...STYLES, ...DENSITIES, ...INPUTS].map(optionLabel).concat(ACCENTS.map(accentName))
     expect(portuguese.filter((name, i) => name === english[i])).toEqual([])
   } finally {
     setLocaleForTests('en')
@@ -65,6 +65,16 @@ describe('imported themes in Look & feel', () => {
 
   const removeButton = (name: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="Remove ${name}"]`)!
   const tile = (group: string, name: string) => document.querySelector(`[role=radiogroup][aria-label="${group}"] [role=radio][aria-label="${name}"]`)
+
+  test('the input starts docked, and picking Inline saves it', async () => {
+    await open({})
+    const seg = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role=radiogroup][aria-label="Input"] [role=radio]')].find((b) => b.textContent === name)!
+    expect(seg('Docked').getAttribute('aria-checked')).toBe('true')
+    await act(async () => void seg('Inline').click())
+    expect(saves).toEqual([{ ...DEFAULT_APPEARANCE, input: 'inline' }])
+    expect(seg('Inline').getAttribute('aria-checked')).toBe('true')
+    expect(document.documentElement.dataset.input).toBe('inline')
+  })
 
   test('a theme file joins its group as a tile and is picked', async () => {
     await open({})
