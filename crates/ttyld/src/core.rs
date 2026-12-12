@@ -3934,6 +3934,7 @@ impl Core {
                     run: None,
                 },
             });
+            Self::audit(&inner, "stall_nudge", Some(id), "");
         }
         drop(inner);
         for id in recover {
@@ -4939,6 +4940,7 @@ mod compact;
 mod consolidate;
 mod consult;
 pub mod crew;
+mod crew_baseline;
 mod defaults;
 mod factory;
 mod gh_routines;

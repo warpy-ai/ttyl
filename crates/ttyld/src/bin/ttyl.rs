@@ -16,6 +16,7 @@ use ttyl_api::api::{
     PatchMate, PatchProfile, PatchRoutine, PluginView, ProfileMode, ProfileView, Role, RoutineView,
     RunView, SendMessage, SendResult, StreamEvent, Targets, TeamCall, WorkspaceView,
 };
+use ttyl_api::api::{CrewBaseline, CrewWindow};
 use ttyl_api::channel::Behavior;
 use ttyl_client::Client;
 use ttyld::paths;
@@ -27,6 +28,24 @@ struct Cli {
     socket: Option<PathBuf>,
     #[command(subcommand)]
     cmd: Cmd,
+}
+
+#[derive(Debug, Subcommand)]
+enum CrewCmd {
+    /// Print how the workspace's team flow went before Crew was switched on
+    /// and, once it has been, with it on, side by side: handoffs, replies,
+    /// waits, stalls, merge cards.
+    Baseline {
+        /// The workspace (1 by default).
+        #[arg(long, short, default_value_t = 1)]
+        workspace: u32,
+        /// How many days before the switch-on count as the baseline (the
+        /// last days up to now when Crew never went on).
+        #[arg(long, default_value_t = 30)]
+        days: u32,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -201,6 +220,11 @@ enum Cmd {
     App {
         #[command(subcommand)]
         cmd: AppCmd,
+    },
+    /// Crew: measure how a workspace's team works.
+    Crew {
+        #[command(subcommand)]
+        cmd: CrewCmd,
     },
     /// Inside a mate: hand the next step to another mate on the team.
     Handoff {
@@ -685,6 +709,122 @@ fn routine_line(r: &RoutineView) -> String {
 }
 
 /// `ttyl status`: one line per mate, one line for a statusline, or JSON.
+/// `1h 05m`, `42s`: a duration for the baseline table.
+fn human_secs(s: f64) -> String {
+    let t = s.round() as i64;
+    match t {
+        0..=89 => format!("{t}s"),
+        90..=5399 => format!("{}m {:02}s", t / 60, t % 60),
+        _ => format!("{}h {:02}m", t / 3600, t % 3600 / 60),
+    }
+}
+
+/// One table of the baseline: the numbers of the time before, of the time
+/// with Crew on, and the change.
+fn baseline_table(b: &CrewBaseline) -> String {
+    use std::fmt::Write;
+    fn row(
+        out: &mut String,
+        label: &str,
+        before: Option<f64>,
+        on: Option<Option<f64>>,
+        fmt: &dyn Fn(f64) -> String,
+    ) {
+        let cell = |v: Option<f64>| v.map_or("-".to_string(), fmt);
+        let _ = write!(out, "{label:<34}{:>12}", cell(before));
+        if let Some(on) = on {
+            let diff = match (before, on) {
+                (Some(a), Some(b)) => {
+                    let d = b - a;
+                    format!("{}{}", if d >= 0.0 { "+" } else { "-" }, fmt(d.abs()))
+                }
+                _ => "-".into(),
+            };
+            let _ = write!(out, "{:>12}{diff:>12}", cell(on));
+        }
+        out.push('\n');
+    }
+    let when = |ms: i64| {
+        chrono::DateTime::from_timestamp_millis(ms)
+            .map(|d| d.format("%Y-%m-%d %H:%M UTC").to_string())
+            .unwrap_or_default()
+    };
+    let mut out = format!(
+        "Workspace {}: Crew is {}.\n",
+        b.workspace,
+        if b.crew { "on" } else { "off" }
+    );
+    out += &format!("Before: {} to {}", when(b.before.from), when(b.before.to));
+    if let Some(on) = &b.on {
+        out += &format!("   On: {} to {}", when(on.from), when(on.to));
+    }
+    out += "\n\n";
+    let _ = write!(out, "{:<34}{:>12}", "", "before");
+    if b.on.is_some() {
+        let _ = write!(out, "{:>12}{:>12}", "on", "change");
+    }
+    out.push('\n');
+    let n = |v: f64| format!("{v:.0}");
+    let n1 = |v: f64| format!("{v:.1}");
+    let n2 = |v: f64| format!("{v:.2}");
+    let rows = |w: &CrewWindow| -> Vec<(&'static str, Option<f64>, u8)> {
+        vec![
+            ("handoffs", Some(f64::from(w.handoffs)), 0),
+            ("runs with a handoff", Some(f64::from(w.runs)), 0),
+            ("handoffs per run", w.handoffs_per_run, 1),
+            ("handoff to reply, median", w.reply_median_s, 3),
+            ("handoff to reply, p90", w.reply_p90_s, 3),
+            ("handoffs never answered", Some(f64::from(w.unanswered)), 0),
+            ("work waiting to be delivered, median", w.wait_median_s, 3),
+            ("work waiting to be delivered, p90", w.wait_p90_s, 3),
+            ("session errors per day", Some(w.session_errors_per_day), 2),
+            ("stall nudges per day", Some(w.stall_nudges_per_day), 2),
+            ("stall restarts per day", Some(w.stall_restarts_per_day), 2),
+            ("restarts per day", Some(w.restarts_per_day), 2),
+            (
+                "runs that reached a merge card",
+                Some(f64::from(w.runs_with_card)),
+                0,
+            ),
+            ("cards merged", Some(f64::from(w.cards_merged)), 0),
+            ("first handoff to card, median", w.to_card_median_s, 3),
+            ("first handoff to merge, median", w.to_merged_median_s, 3),
+        ]
+    };
+    let before = rows(&b.before);
+    let on = b.on.as_ref().map(rows);
+    for (i, (label, v, kind)) in before.iter().enumerate() {
+        let fmt: &dyn Fn(f64) -> String = match kind {
+            0 => &n,
+            1 => &n1,
+            2 => &n2,
+            _ => &human_secs,
+        };
+        row(&mut out, label, *v, on.as_ref().map(|o| o[i].1), fmt);
+    }
+    out
+}
+
+/// `ttyl crew baseline`.
+async fn crew_baseline(
+    client: &Client,
+    workspace: u32,
+    days: u32,
+    json: bool,
+) -> anyhow::Result<()> {
+    let b: CrewBaseline = client
+        .get(&format!(
+            "/v1/crew/baseline?workspace={workspace}&days={days}"
+        ))
+        .await?;
+    if json {
+        println!("{}", serde_json::to_string(&b)?);
+    } else {
+        print!("{}", baseline_table(&b));
+    }
+    Ok(())
+}
+
 async fn status(client: &Client, json: bool, one_line: bool) -> anyhow::Result<()> {
     let all: Vec<MateView> = client.get("/v1/mates").await?;
     if json {
@@ -1061,6 +1201,14 @@ async fn main() -> anyhow::Result<()> {
             };
             shell_tool("show_box", args).await
         }
+        Cmd::Crew {
+            cmd:
+                CrewCmd::Baseline {
+                    workspace,
+                    days,
+                    json,
+                },
+        } => crew_baseline(&client, workspace, days, json).await?,
         Cmd::Doctor => doctor(&client).await,
         Cmd::Setup { headless } => {
             anyhow::ensure!(

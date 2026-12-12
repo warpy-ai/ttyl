@@ -3870,6 +3870,10 @@ pub struct WorkspaceView {
     /// working in the directories (on for a coding team).
     #[serde(default)]
     pub worktrees: bool,
+    /// Crew is on here (#603): the crew map drives the mates' context and
+    /// the `crew` tool. Off by default.
+    #[serde(default)]
+    pub crew: bool,
     /// The first of `dirs`, for older clients.
     pub dir: Option<String>,
     /// The git checkouts among `dirs`, for older clients.
@@ -4019,6 +4023,57 @@ mod workspace_tests {
     }
 }
 
+/// One stretch of time of a workspace's team flow, measured from what ttyld
+/// already keeps (`ttyl crew baseline`, #603). Seconds are medians and
+/// 90th percentiles over the handoffs or runs in the window; `None` when
+/// there was nothing to measure.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewWindow {
+    /// The window, in ms since the epoch.
+    pub from: i64,
+    pub to: i64,
+    /// Handoffs made by the workspace's mates, and the runs they belong to.
+    pub handoffs: u32,
+    pub runs: u32,
+    pub handoffs_per_run: Option<f64>,
+    /// From a handoff to the receiver's first reply after it.
+    pub reply_median_s: Option<f64>,
+    pub reply_p90_s: Option<f64>,
+    /// Handoffs the receiver never answered in the window.
+    pub unanswered: u32,
+    /// From a handoff to its message reaching the receiver's session: the
+    /// time work waited while the mate was busy, asleep or stopped.
+    pub wait_median_s: Option<f64>,
+    pub wait_p90_s: Option<f64>,
+    /// Per day: `session_error`, `stall_restart` and `mate_restart` events
+    /// of the workspace's mates, and the stall nudges (counted since #603).
+    pub session_errors_per_day: f64,
+    pub stall_restarts_per_day: f64,
+    pub restarts_per_day: f64,
+    pub stall_nudges_per_day: f64,
+    /// Runs with a merge card, and how many of those cards were merged.
+    pub runs_with_card: u32,
+    pub cards_merged: u32,
+    /// From a run's first handoff to its first merge card.
+    pub to_card_median_s: Option<f64>,
+    pub to_merged_median_s: Option<f64>,
+}
+
+/// `GET /v1/crew/baseline`: the time before Crew was switched on and, once
+/// it has been, the time with it on. Without a switch-on, `before` is the
+/// last `days` days.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewBaseline {
+    pub workspace: u32,
+    /// The flag now.
+    pub crew: bool,
+    pub crew_on_at: Option<i64>,
+    pub crew_off_at: Option<i64>,
+    pub before: CrewWindow,
+    /// The Crew-on period; `None` while the flag never went on.
+    pub on: Option<CrewWindow>,
+}
+
 /// Changes a workspace's settings. Fields left out stay as they are.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PutWorkspace {
@@ -4030,6 +4085,9 @@ pub struct PutWorkspace {
     pub dirs: Option<Vec<String>>,
     #[serde(default)]
     pub worktrees: Option<bool>,
+    /// Turns Crew on or off for the workspace (#603).
+    #[serde(default)]
+    pub crew: Option<bool>,
     /// Older clients: sets the first directory; `Some("")` drops it.
     #[serde(default)]
     pub dir: Option<String>,

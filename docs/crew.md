@@ -7,6 +7,41 @@ review flow. A coding-team workspace sends it to its mates even before anyone wr
 Design background (feed, router chat, sessions) lives in the Crew design doc
 linked from #552 and #553. This file describes what has shipped.
 
+## Switching it on
+
+Crew is off in every workspace until the owner turns it on: `crew` in
+`PUT /v1/workspaces/{n}` (`{"crew": true}`), readable as `crew` on the
+workspace. Off, a coding team's mates get the fixed pm, eng and review text
+they always had, whatever map file exists, and the `crew` tool answers that
+there is no crew. On, the workspace's map drives that context and the tool.
+The flag is read each time a context is built, so it applies to new sessions
+and to a running mate's next context without restarting ttyld. Later Crew
+features (stage queues, leases, the owner feed) check the same flag so each
+ships dark. A workspace without a coding team has no crew, flag or not.
+
+## Baseline
+
+`ttyl crew baseline [--workspace N] [--days D] [--json]` prints how the
+team flow went before the flag was switched on, and with it on, side by
+side with the change. ttyld stores when the flag went on and off. Before
+the first switch-on, the last `D` days (30 by default) are the baseline.
+
+Everything comes from data ttyld already keeps:
+
+- handoffs and runs, and handoffs per run (`handoffs`);
+- handoff to the receiver's first reply, median and p90, and handoffs never
+  answered (`messages`);
+- how long a handoff waited before it reached the receiver's session, median
+  and p90: the work waiting while the mate was busy, asleep or stopped
+  (`messages.delivered_at`);
+- per day: session errors, stall restarts, restarts and stall nudges
+  (`audit_log`; nudges are only logged from #603 on);
+- runs that reached a merge card, cards merged, and the time from a run's
+  first handoff to its card and to its merge (`merges`).
+
+"Idle with work waiting" is the delivery wait above: ttyld keeps no history
+of a mate's derived status, so a mate's idle time is not measured directly.
+
 ## Where it lives
 
 `<ttyld data dir>/crew/<workspace>.yml`. Edit it as a file; Crew 1 has no
