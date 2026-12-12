@@ -21,7 +21,7 @@ const GREY: PrismTheme = {
   plain: { color: 'inherit', backgroundColor: 'transparent' },
   styles: [
     { types: ['comment', 'prolog', 'doctype', 'cdata'], style: { color: 'var(--text-dim)' } },
-    { types: ['keyword', 'important', 'atrule', 'rule', 'module', 'control-flow', 'tag', 'selector'], style: { color: 'var(--text)', fontWeight: '500' } },
+    { types: ['keyword', 'builtin', 'important', 'atrule', 'rule', 'module', 'control-flow', 'tag', 'selector'], style: { color: 'var(--text)', fontWeight: '500' } },
     { types: ['function', 'function-variable', 'method', 'macro', 'class-name', 'maybe-class-name'], style: { color: 'var(--text)' } },
   ],
 }
