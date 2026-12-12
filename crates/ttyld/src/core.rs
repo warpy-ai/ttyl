@@ -158,6 +158,8 @@ struct Live {
     waiting: Vec<String>,
     /// Slash commands the session reported it can run.
     commands: Vec<String>,
+    /// The mode the agent reported it runs in (`ModeApplied`).
+    reported_mode: Option<ttyl_api::api::PermissionMode>,
     /// Subagents its turns started, oldest first (core/agents.rs).
     subagents: Vec<ttyl_api::api::SubagentDetail>,
     /// Commands its agent left running in the background when a turn
@@ -219,6 +221,7 @@ impl Live {
             searches: HashMap::new(),
             waiting: Vec::new(),
             commands: Vec::new(),
+            reported_mode: None,
             subagents: Vec::new(),
             background: Vec::new(),
             background_shown: Vec::new(),
@@ -643,6 +646,7 @@ impl Core {
             last_activity_at: l.last_activity_at,
             queued: Self::queued_of(inner, l),
             commands: l.commands.clone(),
+            mode_applied: l.reported_mode.filter(|m| *m != l.rec.permission_mode),
             parent: l.rec.parent.clone(),
             agent_type: l.rec.agent_type.clone(),
             attention: l.inbox.attention,
@@ -1515,6 +1519,8 @@ impl Core {
             }
             if let Some(mode) = req.permission_mode {
                 l.rec.permission_mode = mode;
+                // What the worker reported was for the old pick; it says again.
+                l.reported_mode = None;
             }
             let frame = settings_frame(&l.rec);
             if let Some((_, tx)) = &l.channel {
@@ -2975,6 +2981,7 @@ impl Core {
                     | ChannelFrame::RateLimit { .. }
                     | ChannelFrame::TurnUsage { .. }
                     | ChannelFrame::NativeId { .. }
+                    | ChannelFrame::ModeApplied { .. }
                     | ChannelFrame::Background { .. }
                     | ChannelFrame::BackgroundDone { .. }
             ) {
@@ -3094,6 +3101,11 @@ impl Core {
                     resets_at,
                 } => {
                     self.on_rate_limit(kind, &status, utilization, resets_at);
+                    (req, Ok(()))
+                }
+                ChannelFrame::ModeApplied { req, mode } => {
+                    inner.live.get_mut(mate_id).unwrap().reported_mode = mode;
+                    self.refresh(&mut inner, mate_id, true);
                     (req, Ok(()))
                 }
                 ChannelFrame::NativeId { req, agent, id } => {

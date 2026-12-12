@@ -5,7 +5,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { symlinkSync } from 'node:fs'
-import { acpUsage, autoAllows, createAcp, permissionOutcome, pickMode, pickModel } from '../src/acp.ts'
+import { acpUsage, appliedMode, autoAllows, createAcp, permissionOutcome, pickMode, pickModel } from '../src/acp.ts'
 import { activityTracker } from '../src/activity.ts'
 import { needsShell } from '../src/rpc.ts'
 import { agentEnv, agentInstructions, findCommand, folderEnv } from '../src/agent-env.ts'
@@ -246,6 +246,23 @@ describe('agents', () => {
     // A session loaded while in plan or Q&A still finds the working mode.
     expect(pickMode('ask', cursor, 'ask')).toBe('agent')
     expect(pickMode('ask', opencode, 'plan')).toBe('build')
+  })
+
+  test('the mode the chip may claim is the one the agent is really in', () => {
+    const agy = [{ id: 'default', name: 'Default' }, { id: 'accept-edits', name: 'Accept edits' }, { id: 'auto', name: 'Auto' }, { id: 'plan', name: 'Plan' }]
+    const gemini = [{ id: 'default', name: 'Default' }, { id: 'autoEdit', name: 'Auto Edit' }, { id: 'yolo', name: 'YOLO' }, { id: 'plan', name: 'Plan' }]
+    const cursor = [{ id: 'agent', name: 'Agent' }, { id: 'plan', name: 'Plan' }, { id: 'ask', name: 'Ask' }]
+    // Antigravity has Auto: it claims it once there, and not while the switch has not landed.
+    expect(appliedMode('auto', agy, 'default')).toBe('auto')
+    expect(appliedMode('default', agy, 'default')).toBe('ask')
+    // Gemini has no Auto of its own: Auto lands on Auto Edit, which is accept-edits.
+    expect(appliedMode('autoEdit', gemini, 'default')).toBe('accept_edits')
+    // Cursor has one working mode: asked for Auto, it is in Ask.
+    expect(appliedMode('agent', cursor, 'agent')).toBe('ask')
+    expect(appliedMode('plan', cursor, 'agent')).toBe('plan')
+    // A mode ttyl has no name for, or none at all.
+    expect(appliedMode('yolo', gemini, 'default')).toBeNull()
+    expect(appliedMode(null, [], null)).toBeNull()
   })
 })
 
@@ -1045,6 +1062,25 @@ describe('acp', () => {
     w.control({ type: 'settings', permission_mode: 'auto' })
     await Bun.sleep(5)
     expect(a.seen.filter((m) => m.method === 'session/set_mode').length).toBe(1)
+  })
+
+  test('every pick is reported again, even to the mode already reported (#470)', async () => {
+    const reports: (string | null)[] = []
+    const cursor = [{ id: 'agent', name: 'Agent' }, { id: 'plan', name: 'Plan' }, { id: 'ask', name: 'Ask' }]
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1', modes: { currentModeId: 'agent', availableModes: cursor } } })
+      if (m.method === 'session/set_mode') return out.send({ jsonrpc: '2.0', id: m.id, result: {} })
+      if (m.method === 'session/prompt') return out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+    })
+    const acp = createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('cursor')!, ask: async () => 'deny' as const, cwd: '/w', instructions: '', home: home(), version: '0', modeApplied: (m) => reports.push(m) })
+    acp.settings(null, 'auto')
+    await acp.turn({ text: 'hi', images: [] })
+    expect(reports).toEqual(['ask'])
+    // ttyld forgets the report when the owner picks, so Cursor says "ask" again for Accept edits.
+    acp.settings(null, 'accept_edits')
+    await Bun.sleep(20)
+    expect(reports).toEqual(['ask', 'ask'])
   })
 
   test('antigravity: Auto then Ask picked quickly ends in Ask (#470)', async () => {

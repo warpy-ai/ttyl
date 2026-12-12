@@ -4805,6 +4805,38 @@ async fn effort_and_permission_mode_reach_the_session() {
 }
 
 #[tokio::test]
+async fn a_new_pick_clears_the_mode_the_agent_reported() {
+    let f = fixture();
+    let m = new(&f.core);
+    assert_eq!(m.permission_mode, PermissionMode::Auto);
+    let (conn, _rx) = connect(&f.core, &m.id);
+    f.core.channel_frame(
+        &m.id,
+        conn,
+        ChannelFrame::ModeApplied {
+            req: 1,
+            mode: Some(PermissionMode::AcceptEdits),
+        },
+    );
+    assert_eq!(
+        f.core.get(&m.id).unwrap().mode_applied,
+        Some(PermissionMode::AcceptEdits)
+    );
+    // What it reported was for the old pick: until it says again, nothing.
+    let v = f
+        .core
+        .patch(
+            &m.id,
+            PatchMate {
+                permission_mode: Some(PermissionMode::Ask),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(v.mode_applied, None);
+}
+
+#[tokio::test]
 async fn steer_a_queued_message_or_send_one_steered() {
     let f = fixture();
     let m = new(&f.core);
