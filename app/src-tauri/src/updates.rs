@@ -138,10 +138,7 @@ pub async fn update_check(app: AppHandle) -> Result<UpdateCheck, String> {
     if !signed(&app) {
         return Ok(UpdateCheck::Unsigned);
     }
-    let found = updater(&app)?
-        .check()
-        .await
-        .map_err(|e| e.to_string())?;
+    let found = updater(&app)?.check().await.map_err(|e| e.to_string())?;
     Ok(match found {
         Some(u) => {
             if let Some(state) = app.try_state::<BannerState>() {
@@ -198,11 +195,7 @@ async fn install(app: &AppHandle) -> Result<Option<String>, String> {
     let Some(_guard) = InstallGuard::take() else {
         return Err("an update is already installing".into());
     };
-    let Some(update) = updater(app)?
-        .check()
-        .await
-        .map_err(|e| e.to_string())?
-    else {
+    let Some(update) = updater(app)?.check().await.map_err(|e| e.to_string())? else {
         clear_stale(app);
         return Ok(None);
     };

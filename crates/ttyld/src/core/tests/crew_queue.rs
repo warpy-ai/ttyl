@@ -4,7 +4,7 @@ use super::*;
 use crate::core::crew_queue::{StageTarget, AFFINITY_MS};
 use crate::core::factory::Handing;
 
-fn team_on(f: &Fixture) {
+pub(super) fn team_on(f: &Fixture) {
     f.core
         .lock()
         .db
@@ -16,11 +16,11 @@ fn team_on(f: &Fixture) {
         .unwrap();
 }
 
-fn busy(f: &Fixture, id: &str) {
+pub(super) fn busy(f: &Fixture, id: &str) {
     f.core.send(to(&[id], "busy")).unwrap();
 }
 
-fn free(f: &Fixture, id: &str, conn: u64) {
+pub(super) fn free(f: &Fixture, id: &str, conn: u64) {
     // Answers everything the mate was asked, each as its own reply.
     let open: Vec<String> = {
         let inner = f.core.lock();
@@ -53,7 +53,7 @@ fn free(f: &Fixture, id: &str, conn: u64) {
 }
 
 /// Who the handoff of `task` was delivered to, once it was.
-fn taken_by(f: &Fixture, task: &str) -> Option<String> {
+pub(super) fn taken_by(f: &Fixture, task: &str) -> Option<String> {
     f.core
         .lock()
         .db
@@ -65,7 +65,7 @@ fn taken_by(f: &Fixture, task: &str) -> Option<String> {
 }
 
 /// The tool's answer to a handoff, or `ok` when it had no special one.
-fn said(f: &Fixture, id: &str, conn: u64, to: &str, task: &str) -> String {
+pub(super) fn said(f: &Fixture, id: &str, conn: u64, to: &str, task: &str) -> String {
     match f.core.channel_frame(
         id,
         conn,
@@ -74,6 +74,7 @@ fn said(f: &Fixture, id: &str, conn: u64, to: &str, task: &str) -> String {
             to: to.into(),
             task: task.into(),
             context: None,
+            epoch: None,
         },
     ) {
         Some(DaemonFrame::Answer { text, .. }) => text,
@@ -82,7 +83,7 @@ fn said(f: &Fixture, id: &str, conn: u64, to: &str, task: &str) -> String {
     }
 }
 
-fn review_profile(f: &Fixture) {
+pub(super) fn review_profile(f: &Fixture) {
     f.core
         .create_profile(ttyl_api::api::CreateProfile {
             name: "review".into(),
@@ -91,7 +92,7 @@ fn review_profile(f: &Fixture) {
         .unwrap();
 }
 
-fn queued(f: &Fixture) -> Vec<String> {
+pub(super) fn queued(f: &Fixture) -> Vec<String> {
     let inner = f.core.lock();
     let mut stmt = inner
         .db
@@ -294,6 +295,7 @@ async fn a_stage_with_no_mate_starts_one_and_crew_off_changes_nothing() {
             to: "implement".into(),
             task: "x".into(),
             context: None,
+            epoch: None,
         },
     )
     .unwrap();
@@ -303,4 +305,41 @@ async fn a_stage_with_no_mate_starts_one_and_crew_off_changes_nothing() {
     handoff(&f.core, &pm.id, pc, "implement", "LIN-9").unwrap();
     assert!(queued(&f).is_empty());
     assert_eq!(claims(&f).len(), 1);
+}
+
+#[tokio::test]
+async fn crew_debug_shows_queue_stages_claims_and_the_log_tail() {
+    let f = fixture();
+    // Off: nothing to show.
+    assert!(!f.core.crew_debug(1, 20).unwrap().crew);
+    team_on(&f);
+    let eng = named(&f.core, "eng", None);
+    let r1 = named(&f.core, "review", None);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (_r1c, _r1rx) = connect(&f.core, &r1.id);
+
+    handoff(&f.core, &eng.id, ec, "review", "PR 1").unwrap();
+    said(&f, &eng.id, ec, "review", "PR 2");
+
+    let d = f.core.crew_debug(1, 20).unwrap();
+    assert!(d.crew);
+    assert_eq!(d.queue.len(), 1);
+    assert_eq!(d.queue[0].task, "PR 2");
+    assert_eq!(d.queue[0].kind, "new");
+    assert_eq!(d.queue[0].stage, "review");
+    let review = d.stages.iter().find(|s| s.stage == "review").unwrap();
+    assert_eq!(review.queued, 1);
+    assert!(review.mates.iter().any(|m| m.mate_id == r1.id && m.busy));
+    // The map's `to` rules ride along for the app's graph (#588).
+    let to: Vec<_> = review.to.iter().map(|e| e.stage.as_str()).collect();
+    assert_eq!(to, ["implement", "end"]);
+    assert_eq!(review.to[0].when.as_deref(), Some("changes are needed"));
+    assert_eq!(d.claims.len(), 1);
+    assert_eq!(d.claims[0].mate_id.as_deref(), Some(r1.id.as_str()));
+    assert!(d.events.iter().any(|e| e.kind == "handoff"));
+    assert!(d.last_seq >= d.events.last().unwrap().seq);
+    // The tail is the newest events, oldest of them first.
+    let one = f.core.crew_debug(1, 1).unwrap();
+    assert_eq!(one.events.len(), 1);
+    assert_eq!(one.events[0].seq, d.last_seq);
 }

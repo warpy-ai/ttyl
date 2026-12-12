@@ -747,6 +747,7 @@ describe('compliance', () => {
       'mcp__ttyl__close_helper',
       'mcp__ttyl__start_branch',
       'mcp__ttyl__request_merge',
+      'mcp__ttyl__complete',
       'mcp__ttyl__call_look',
       'mcp__ttyl__call_draw',
       'mcp__ttyl__call_point',

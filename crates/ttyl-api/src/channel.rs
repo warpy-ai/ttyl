@@ -142,6 +142,9 @@ pub enum ChannelFrame {
         task: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         context: Option<String>,
+        /// The claim epoch the worker was given (#561); a stale one is refused.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        epoch: Option<i64>,
     },
     /// Asks the owner to merge a pull request. ttyld shows a merge card
     /// and merges it itself, with the profile's GitHub sign-in, only when
@@ -151,6 +154,17 @@ pub enum ChannelFrame {
         /// `https://github.com/o/r/pull/12` or `o/r#12`.
         pr: String,
         summary: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        epoch: Option<i64>,
+    },
+    /// The mate is done with the stage it claimed, without handing off
+    /// (#561). A stale `epoch` is refused.
+    Complete {
+        req: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        epoch: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
     },
     /// The mate ran a web search. Sent when it starts and again, with the
     /// same `id`, when results land; ttyld keeps one message per search.
@@ -740,6 +754,10 @@ pub struct EventMeta {
     /// The run (one chain of handoffs) the message belongs to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
+    /// The epoch of the claim the message hands over (#561), as a string
+    /// like every meta value. The worker sends it back with its tool calls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epoch: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -863,7 +881,8 @@ mod tests {
                 req: 4,
                 to: "eng".into(),
                 task: "fix LIN-12".into(),
-                context: None
+                context: None,
+                epoch: None,
             }
         );
         let f: ChannelFrame = serde_json::from_value(json!({
@@ -880,6 +899,7 @@ mod tests {
             recipients: None,
             from: Some("#1 pm".into()),
             run: Some("r1".into()),
+            epoch: None,
         };
         assert_eq!(
             serde_json::to_value(&m).unwrap(),
@@ -942,6 +962,7 @@ mod tests {
                 recipients: None,
                 from: None,
                 run: None,
+                epoch: None,
             },
         };
         assert_eq!(

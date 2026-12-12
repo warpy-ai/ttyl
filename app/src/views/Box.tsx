@@ -42,6 +42,8 @@ import { githubUrl, pickRepo, repoOf, type Refs } from '../lib/refs.ts'
 import { githubRef, parsePullTab, pullTabId } from '../lib/pulls.ts'
 import { DETAILS_TAB, backgroundTasks, newTab, snapshot, typing, workedOn, type Seen } from '../lib/details.ts'
 import { DetailsTab } from '../components/Details.tsx'
+import { CrewTab } from '../components/Crew.tsx'
+import { CREW_TAB } from '../lib/crew.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { renameMate } from '../lib/names.ts'
 import { hostTag, moveMate, moveTargets, multiHost, offlineLine, useHosts } from '../lib/hosts.ts'
@@ -596,14 +598,15 @@ function savedPanelWidth(): number {
  * holds the ones still here): a tab for one that left closes, and if it was in
  * front, the last tab left takes its place. Every other tab stays. */
 export function keptTabs(tabs: string[], active: string | null, known: Set<string>): { tabs: string[]; active: string | null } {
-  const keep = (t: string) => known.has(t) || t === SIM_TAB || t === JOURNAL_TAB || t === ARTIFACTS_TAB || t === DETAILS_TAB || parsePullTab(t) != null || parseArtifactTab(t) != null
+  const keep = (t: string) => known.has(t) || t === SIM_TAB || t === JOURNAL_TAB || t === ARTIFACTS_TAB || t === DETAILS_TAB || t === CREW_TAB || parsePullTab(t) != null || parseArtifactTab(t) != null
   const rest = tabs.filter(keep)
   return { tabs: rest, active: active && !keep(active) ? (rest.at(-1) ?? null) : active }
 }
-/** The artifacts and details tabs are always in an open side panel's strip, first. */
-const withArtifacts = (tabs: string[]) => {
-  const rest = tabs.filter((t) => t !== ARTIFACTS_TAB && t !== DETAILS_TAB)
-  return tabs.includes(ARTIFACTS_TAB) && tabs.includes(DETAILS_TAB) ? tabs : [ARTIFACTS_TAB, DETAILS_TAB, ...rest]
+/** The artifacts and details tabs (and Crew's, where Crew is on) are always in an open side panel's strip, first. */
+export const withArtifacts = (tabs: string[], crew = false) => {
+  const front = crew ? [ARTIFACTS_TAB, DETAILS_TAB, CREW_TAB] : [ARTIFACTS_TAB, DETAILS_TAB]
+  const want = [...front, ...tabs.filter((t) => !front.includes(t) && t !== CREW_TAB)]
+  return want.length === tabs.length && want.every((t, i) => t === tabs[i]) ? tabs : want
 }
 
 export function clampPanel(w: number, row: number): number {
@@ -668,6 +671,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const wsList = useWorkspaceList(bridge)
   const github = wsList.get(mate?.workspace ?? 1)?.github ?? []
   const folders = (wsList.get(mate?.workspace ?? 1)?.resolved ?? []).map((r) => r.label)
+  const crewOn = wsList.get(mate?.workspace ?? 1)?.crew === true
   const [subTabs, setSubTabs] = useState<string[]>([])
   const [subActive, setSubActive] = useState<string | null>(null)
   // The mate's artifacts at their newest, and what each open artifact tab shows.
@@ -803,7 +807,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const toggleSide = () => {
     if (panelOpen) return setSubActive(null)
     const back = subTabs.at(-1) ?? (sim ? SIM_TAB : ARTIFACTS_TAB)
-    setSubTabs(withArtifacts)
+    setSubTabs((t) => withArtifacts(t, crewOn))
     setSubActive(back)
   }
   // When the mate publishes an artifact, links an issue or pull request, starts
@@ -834,9 +838,15 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     })
     if (tab && tab !== subActive) showSub(tab)
   }, [seenKey])
+  // Crew turned on or off under an open panel: its tab comes or goes.
+  useEffect(() => {
+    if (subActive == null) return
+    setSubTabs((t) => withArtifacts(t, crewOn))
+    if (!crewOn && subActive === CREW_TAB) setSubActive(ARTIFACTS_TAB)
+  }, [crewOn])
   // The simulator went away under its tab: the artifacts show instead.
   useEffect(() => {
-    if (!sim && subActive === SIM_TAB) (setSubTabs(withArtifacts), setSubActive(ARTIFACTS_TAB))
+    if (!sim && subActive === SIM_TAB) (setSubTabs((t) => withArtifacts(t, crewOn)), setSubActive(ARTIFACTS_TAB))
   }, [sim, subActive])
   // Expanded over the other boxes (the app's shell says; the demo passes it).
   const zoomed = expanded
@@ -1731,6 +1741,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           }
           comments={comments}
           journal={<JournalTab sessions={sessions} projectOf={projectOf} />}
+          crew={crewOn ? <CrewTab bridge={bridge} state={state} workspace={mate?.workspace ?? 1} /> : undefined}
           details={
             <DetailsTab
               bridge={bridge}

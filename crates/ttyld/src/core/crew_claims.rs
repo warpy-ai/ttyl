@@ -1,0 +1,429 @@
+//! Leased claims (#561): who holds a run's stage in a Crew workspace.
+//!
+//! A take (direct or from the queue) writes a claim: the mate's session, a
+//! lease and an epoch. The epoch only goes up per run (`crew_epoch`), so a
+//! worker holding an older one is stale. ttyld renews the lease itself while
+//! the mate is in a turn or waiting on the owner; a mate that sits idle for
+//! [`IDLE_GRACE_MS`] without handing off or completing loses the claim, the
+//! work goes back to its queue as rework, and a turn still running is
+//! stopped.
+//!
+//! The worker carries the epoch it was given (in the event's meta) and sends
+//! it with `handoff`, `complete` and `request_merge`; [`fence`] refuses a
+//! stale one with an error the worker sees. `git push` never passes through
+//! ttyld, so a hook in the channel only blocks it on a best-effort basis.
+//!
+//! States: `ready`, `waiting` and `blocked` are the queue's side (`waiting`
+//! and `blocked` arrive with `needs`, #562); a claim is `claimed`,
+//! `completed`, `failed` or `canceled`. Only a workspace with Crew on gets
+//! claims, so this ships dark.
+
+use rusqlite::{params, Connection, OptionalExtension};
+
+use super::crew_queue::{AFFINITY_MS, REWORK};
+use super::factory::Handing;
+use super::{crew_events, now_ms, truncate, Core, Status};
+
+/// How long a lease runs past the last tick that saw its mate busy.
+pub(super) const LEASE_MS: i64 = 120_000;
+/// How long a mate may sit idle holding a claim before it is lost.
+pub(super) const IDLE_GRACE_MS: i64 = 10 * 60_000;
+const TICK_KEY: &str = "crew_claims_tick";
+
+/// The claim a mate holds now: `(epoch, run, stage)`.
+pub(super) fn held(db: &Connection, mate_id: &str) -> Option<(i64, String, String)> {
+    db.query_row(
+        "SELECT epoch, run, stage FROM crew_claims WHERE mate_id = ?1 AND state = 'claimed'
+         ORDER BY claimed_at DESC, rowid DESC LIMIT 1",
+        [mate_id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )
+    .optional()
+    .ok()
+    .flatten()
+}
+
+/// The epoch of the claim `mate_id` holds on `run`, for the event that
+/// delivers the work.
+pub(super) fn epoch_for(db: &Connection, mate_id: &str, run: &str) -> Option<i64> {
+    db.query_row(
+        "SELECT epoch FROM crew_claims WHERE mate_id = ?1 AND run = ?2 AND state = 'claimed'",
+        params![mate_id, run],
+        |r| r.get(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+}
+
+/// The newest claim of the session `mate_id` is in, when it was canceled
+/// (expired or superseded): `(run, epoch)`.
+fn lost_in_session(db: &Connection, mate_id: &str) -> Option<(String, i64)> {
+    let session = super::wrap_up::current_session(db, mate_id)
+        .ok()
+        .flatten()?;
+    let (state, run, epoch): (String, String, i64) = db
+        .query_row(
+            "SELECT state, run, epoch FROM crew_claims WHERE session_id = ?1
+             ORDER BY claimed_at DESC, rowid DESC LIMIT 1",
+            [&session],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .ok()
+        .flatten()?;
+    (state == "canceled").then_some((run, epoch))
+}
+
+/// The claim's session, once the work is delivered (the session of the run
+/// exists then, not when the claim is written).
+pub(super) fn bind_session(db: &Connection, mate_id: &str, run: &str) {
+    let _ = db.execute(
+        "UPDATE crew_claims SET session_id = (SELECT id FROM sessions WHERE mate_id = ?1 AND run_id = ?2)
+         WHERE mate_id = ?1 AND run = ?2 AND state = 'claimed'",
+        params![mate_id, run],
+    );
+}
+
+/// A claim whose work was never delivered is called off.
+pub(super) fn cancel(db: &Connection, mate_id: &str, run: &str, reason: &str) {
+    end(db, mate_id, Some(run), "failed", reason);
+}
+
+/// Ends the claims `mate_id` holds (all of them, or those on `run`).
+fn end(db: &Connection, mate_id: &str, run: Option<&str>, state: &str, reason: &str) -> usize {
+    db.execute(
+        "UPDATE crew_claims SET state = ?3, ended_at = ?4, reason = ?5
+         WHERE mate_id = ?1 AND state = 'claimed' AND (?2 IS NULL OR run = ?2)",
+        params![mate_id, run, state, now_ms(), reason],
+    )
+    .unwrap_or(0)
+}
+
+/// `h` was taken by `mate_id` at `stage`: a new claim with the next epoch of
+/// the run. A claim the mate held before is over (it is free to take work),
+/// and one still held on this stage by someone else is superseded. Returns
+/// the epoch, `None` when Crew is off.
+pub(super) fn take(
+    db: &Connection,
+    h: &Handing,
+    stage: &str,
+    role: &str,
+    mate_id: &str,
+) -> Option<i64> {
+    if !super::factory::crew_on(db, h.workspace) {
+        return None;
+    }
+    let now = now_ms();
+    if end(db, mate_id, None, "completed", "took new work") > 0 {
+        crew_events::record_for(db, mate_id, "claim_done", None, "moved on to new work");
+    }
+    let _ = db.execute(
+        "UPDATE crew_claims SET state = 'canceled', ended_at = ?4, reason = 'superseded'
+         WHERE workspace = ?1 AND run = ?2 AND stage = ?3 AND state = 'claimed'",
+        params![h.workspace, h.run, stage, now],
+    );
+    db.execute(
+        "INSERT INTO crew_epoch (workspace, run, last) VALUES (?1, ?2, 1)
+         ON CONFLICT(workspace, run) DO UPDATE SET last = last + 1",
+        params![h.workspace, h.run],
+    )
+    .ok()?;
+    let epoch: i64 = db
+        .query_row(
+            "SELECT last FROM crew_epoch WHERE workspace = ?1 AND run = ?2",
+            params![h.workspace, h.run],
+            |r| r.get(0),
+        )
+        .ok()?;
+    let session: Option<String> = db
+        .query_row(
+            "SELECT id FROM sessions WHERE mate_id = ?1 AND run_id = ?2",
+            params![mate_id, h.run],
+            |r| r.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    db.execute(
+        "INSERT INTO crew_claims (id, workspace, run, stage, role, session_id, mate_id, state,
+                                  epoch, lease_until, claimed_at, renewed_at, from_id,
+                                  from_label, task, context, handed_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'claimed', ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15)",
+        params![
+            super::new_id("cl"),
+            h.workspace,
+            h.run,
+            stage,
+            role,
+            session,
+            mate_id,
+            epoch,
+            now + LEASE_MS,
+            now,
+            h.from,
+            h.from_label,
+            h.task,
+            h.context,
+            h.at
+        ],
+    )
+    .ok()?;
+    crew_events::record_for(
+        db,
+        mate_id,
+        "claim",
+        Some(&h.run),
+        &format!("took stage {stage}, epoch {epoch}"),
+    );
+    Some(epoch)
+}
+
+/// Whether `mate_id` may act on its claim with `epoch` (`what` names the
+/// action in the refusal). A worker that never got an epoch, or a mate with
+/// no claim, is not fenced; one that carries an epoch must hold exactly that
+/// claim. The refusal is an error the worker sees, and is logged.
+pub(super) fn fence(
+    db: &Connection,
+    mate_id: &str,
+    epoch: Option<i64>,
+    what: &str,
+) -> Result<(), String> {
+    let now_held = held(db, mate_id);
+    let Some(mine) = epoch else {
+        // A worker without an epoch (restarted: an idle mate sleeps before
+        // its claim lapses) is fenced here: the claim of the session it is
+        // in was lost.
+        if now_held.is_none() {
+            if let Some((run, epoch)) = lost_in_session(db, mate_id) {
+                crew_events::record_for(
+                    db,
+                    mate_id,
+                    "claim_refused",
+                    Some(&run),
+                    &format!("{what} without an epoch, its claim (epoch {epoch}) was lost"),
+                );
+                return Err(format!(
+                    "{what} refused: your claim is lost (epoch {epoch} on this run was \
+                     taken from you). Stop, don't push or merge, and tell the owner"
+                ));
+            }
+        }
+        return Ok(());
+    };
+    if now_held.as_ref().is_some_and(|(e, _, _)| *e == mine) {
+        return Ok(());
+    }
+    let (current, run) = match &now_held {
+        Some((e, run, stage)) => (format!("epoch {e} on {stage}"), Some(run.clone())),
+        None => ("no claim".to_owned(), None),
+    };
+    crew_events::record_for(
+        db,
+        mate_id,
+        "claim_refused",
+        run.as_deref(),
+        &format!("{what} with epoch {mine}, now {current}"),
+    );
+    Err(format!(
+        "{what} refused: your claim is lost (yours is epoch {mine}, now {current}). \
+         Stop, don't push or merge, and tell the owner"
+    ))
+}
+
+/// The mate finished with its claim: `completed` by the `complete` tool or a
+/// handoff. Returns whether it held one.
+pub(super) fn complete(db: &Connection, mate_id: &str, reason: &str) -> bool {
+    let run = held(db, mate_id).map(|(_, run, _)| run);
+    let n = end(db, mate_id, None, "completed", reason);
+    if n > 0 {
+        crew_events::record_for(db, mate_id, "claim_done", run.as_deref(), reason);
+    }
+    n > 0
+}
+
+impl Core {
+    /// The `complete` tool: the mate's claim is done without a handoff.
+    pub(super) fn on_complete(
+        db: &Connection,
+        mate_id: &str,
+        epoch: Option<i64>,
+        note: Option<&str>,
+    ) -> Result<(), String> {
+        fence(db, mate_id, epoch, "complete")?;
+        let reason = note
+            .map(|n| truncate(n.trim(), 200))
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| "completed".into());
+        if complete(db, mate_id, &reason) {
+            Ok(())
+        } else {
+            Err("you hold no claim to complete".into())
+        }
+    }
+
+    /// Run from the tick: renews leases of mates that are busy, and puts
+    /// back in the queue the work of those that lost theirs. After the
+    /// machine slept or ttyld was down (a gap over the lease since the last
+    /// tick) every lease gets a fresh one instead, so one nap doesn't make
+    /// the whole team's work change hands.
+    pub(super) fn tick_claims(&self, now: i64) {
+        let mut inner = self.lock();
+        let last: Option<i64> = inner
+            .db
+            .query_row("SELECT value FROM meta WHERE key = ?1", [TICK_KEY], |r| {
+                r.get::<_, String>(0)
+            })
+            .ok()
+            .and_then(|v| v.parse().ok());
+        let _ = inner.db.execute(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![TICK_KEY, now.to_string()],
+        );
+        let live_claims: i64 = inner
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM crew_claims WHERE state = 'claimed'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        if live_claims == 0 {
+            return;
+        }
+        if !last.is_some_and(|l| now - l <= LEASE_MS) {
+            let _ = inner.db.execute(
+                "UPDATE crew_claims SET lease_until = MAX(lease_until, ?1), renewed_at = ?2
+                 WHERE state = 'claimed'",
+                params![now + LEASE_MS, now],
+            );
+            tracing::info!("crew claims: tick gap, leases extended");
+            return;
+        }
+        type Row = (String, u32, String, String, String, String, i64, i64, i64);
+        let rows: Vec<Row> = {
+            let Ok(mut stmt) = inner.db.prepare(
+                "SELECT id, workspace, run, stage, role, mate_id, epoch, lease_until, renewed_at
+                 FROM crew_claims WHERE state = 'claimed'",
+            ) else {
+                return;
+            };
+            stmt.query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                    r.get(8)?,
+                ))
+            })
+            .into_iter()
+            .flatten()
+            .flatten()
+            .collect()
+        };
+        for (id, ws, run, stage, role, mate, epoch, lease_until, renewed_at) in rows {
+            let live = inner.live.get(&mate).filter(|l| !l.closing);
+            let is_live = live.is_some();
+            // In a turn, or waiting on the owner (an ask, a merge card). A
+            // stalled or errored mate is not working, so its lease runs down.
+            let busy =
+                live.is_some_and(|l| matches!(l.derived.status, Status::Running | Status::Ask));
+            if busy {
+                let _ = inner.db.execute(
+                    "UPDATE crew_claims SET lease_until = ?2, renewed_at = ?3 WHERE id = ?1",
+                    params![id, now + LEASE_MS, now],
+                );
+                continue;
+            }
+            // Idle but open: it has until the grace runs out. Gone: until
+            // the lease does.
+            let until = if is_live {
+                renewed_at + IDLE_GRACE_MS
+            } else {
+                lease_until
+            };
+            if now < until {
+                if is_live && until != lease_until {
+                    let _ = inner.db.execute(
+                        "UPDATE crew_claims SET lease_until = ?2 WHERE id = ?1",
+                        params![id, until],
+                    );
+                }
+                continue;
+            }
+            let why = if is_live {
+                "idle past the grace without a handoff or complete"
+            } else {
+                "its session is gone and the lease ran out"
+            };
+            let _ = inner.db.execute(
+                "UPDATE crew_claims SET state = 'canceled', ended_at = ?2, reason = ?3
+                 WHERE id = ?1",
+                params![id, now, why],
+            );
+            let task: Option<(String, String, String, Option<String>, i64)> = inner
+                .db
+                .query_row(
+                    "SELECT from_id, from_label, task, context, handed_at FROM crew_claims
+                     WHERE id = ?1",
+                    [&id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                )
+                .ok();
+            crew_events::record(
+                &inner.db,
+                ws,
+                "claim_lost",
+                Some(&mate),
+                Some(&run),
+                &format!("{stage} epoch {epoch}: {why}"),
+            );
+            if let Some((from_id, from_label, task, context, handed_at)) = task {
+                let queued = inner.db.execute(
+                    "INSERT INTO crew_queue (id, workspace, stage, role, run, from_id, from_label,
+                                             task, context, priority, prefer_id, prefer_until,
+                                             enqueued_at, handed_at, avoid_id)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, 0, ?11, ?12, ?13)",
+                    params![
+                        super::new_id("q"),
+                        ws,
+                        stage,
+                        role,
+                        run,
+                        from_id,
+                        from_label,
+                        task,
+                        context,
+                        REWORK,
+                        now,
+                        handed_at,
+                        mate
+                    ],
+                );
+                if queued.is_ok() {
+                    crew_events::record(
+                        &inner.db,
+                        ws,
+                        "requeue",
+                        Some(&mate),
+                        Some(&run),
+                        &format!(
+                            "{stage} back in the queue as rework, not offered to {mate} for {} min",
+                            AFFINITY_MS / 60_000
+                        ),
+                    );
+                }
+            }
+            // A turn still running is the one that lost: stop it.
+            if is_live {
+                let _ = self.stop_turn(&mut inner, &mate, "its claim was lost", false);
+            }
+        }
+    }
+}

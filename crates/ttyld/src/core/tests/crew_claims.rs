@@ -1,0 +1,468 @@
+//! Leased claims and epoch fencing (#561).
+
+use super::crew_queue::{busy, free, queued, review_profile, said, taken_by, team_on};
+use super::*;
+use crate::core::crew_claims::{self, IDLE_GRACE_MS, LEASE_MS};
+use crate::core::factory::Handing;
+
+const MIN: i64 = 60_000;
+
+fn handing(from: &str, run: &str, task: &str) -> Handing {
+    Handing {
+        from: from.into(),
+        from_label: "#2 eng".into(),
+        workspace: 1,
+        run: run.into(),
+        task: task.into(),
+        context: None,
+        at: now_ms(),
+    }
+}
+
+/// The state and epoch of the claims of `mate`, oldest first.
+fn rows(f: &Fixture, mate: &str) -> Vec<(String, i64)> {
+    let inner = f.core.lock();
+    let mut stmt = inner
+        .db
+        .prepare("SELECT state, epoch FROM crew_claims WHERE mate_id = ?1 ORDER BY rowid")
+        .unwrap();
+    stmt.query_map([mate], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+fn kinds(f: &Fixture) -> Vec<String> {
+    f.core
+        .crew_events(1, None, None, 200)
+        .unwrap()
+        .events
+        .into_iter()
+        .map(|e| e.kind)
+        .collect()
+}
+
+/// `eng` hands `task` to stage `review`; the one free review mate takes it
+/// and then goes idle again, holding the claim.
+struct Held {
+    f: Fixture,
+    eng: MateView,
+    ec: u64,
+    rev: MateView,
+    rc: u64,
+}
+
+fn held() -> Held {
+    let f = fixture();
+    team_on(&f);
+    review_profile(&f);
+    let eng = named(&f.core, "eng", None);
+    let rev = named(&f.core, "review", None);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (rc, _rrx) = connect(&f.core, &rev.id);
+    std::mem::forget(_erx);
+    std::mem::forget(_rrx);
+    handoff(&f.core, &eng.id, ec, "review", "PR 1").unwrap();
+    assert_eq!(taken_by(&f, "PR 1"), Some(rev.id.clone()));
+    free(&f, &rev.id, rc);
+    Held {
+        f,
+        eng,
+        ec,
+        rev,
+        rc,
+    }
+}
+
+fn frame(h: &Held, id: &str, conn: u64, fr: ChannelFrame) -> Option<DaemonFrame> {
+    h.f.core.channel_frame(id, conn, fr)
+}
+
+fn refused(r: Option<DaemonFrame>) -> String {
+    match r {
+        Some(DaemonFrame::Ack {
+            ok: false,
+            error: Some(e),
+            ..
+        }) => e,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_take_is_a_claim_and_a_retake_bumps_the_epoch() {
+    let h = held();
+    assert_eq!(rows(&h.f, &h.rev.id), [("claimed".to_string(), 1)]);
+    let run: String =
+        h.f.core
+            .lock()
+            .db
+            .query_row("SELECT run FROM crew_claims", [], |r| r.get(0))
+            .unwrap();
+    assert_eq!(
+        crew_claims::epoch_for(&h.f.core.lock().db, &h.rev.id, &run),
+        Some(1)
+    );
+    // The same run taken again (a bounce) is a newer epoch.
+    let eng2 = named(&h.f.core, "rev2", Some("review"));
+    crew_claims::take(
+        &h.f.core.lock().db,
+        &handing(&h.eng.id, &run, "PR 1 again"),
+        "review",
+        "review",
+        &eng2.id,
+    );
+    assert_eq!(rows(&h.f, &eng2.id), [("claimed".to_string(), 2)]);
+    // The one it replaced no longer holds anything.
+    assert_eq!(rows(&h.f, &h.rev.id), [("canceled".to_string(), 1)]);
+    assert!(kinds(&h.f).contains(&"claim".to_string()));
+}
+
+#[tokio::test]
+async fn a_stale_epoch_is_refused_on_handoff_complete_request_merge_and_next() {
+    let h = held();
+    let run: String =
+        h.f.core
+            .lock()
+            .db
+            .query_row("SELECT run FROM crew_claims", [], |r| r.get(0))
+            .unwrap();
+    // Someone else takes the stage: the review mate's epoch 1 is stale.
+    let rev2 = named(&h.f.core, "rev2", Some("review"));
+    crew_claims::take(
+        &h.f.core.lock().db,
+        &handing(&h.eng.id, &run, "PR 1 again"),
+        "review",
+        "review",
+        &rev2.id,
+    );
+    let before: i64 =
+        h.f.core
+            .lock()
+            .db
+            .query_row("SELECT COUNT(*) FROM handoffs", [], |r| r.get(0))
+            .unwrap();
+
+    let e = refused(frame(
+        &h,
+        &h.rev.id,
+        h.rc,
+        ChannelFrame::Handoff {
+            req: 1,
+            to: "eng".into(),
+            task: "back to you".into(),
+            context: None,
+            epoch: Some(1),
+        },
+    ));
+    assert!(
+        e.contains("handoff refused") && e.contains("claim is lost"),
+        "{e}"
+    );
+    let after: i64 =
+        h.f.core
+            .lock()
+            .db
+            .query_row("SELECT COUNT(*) FROM handoffs", [], |r| r.get(0))
+            .unwrap();
+    assert_eq!(before, after, "a refused handoff must hand nothing off");
+
+    let e = refused(frame(
+        &h,
+        &h.rev.id,
+        h.rc,
+        ChannelFrame::Complete {
+            req: 2,
+            epoch: Some(1),
+            note: None,
+        },
+    ));
+    assert!(e.contains("complete refused"), "{e}");
+
+    let e = refused(frame(
+        &h,
+        &h.rev.id,
+        h.rc,
+        ChannelFrame::RequestMerge {
+            req: 3,
+            pr: "o/r#3".into(),
+            summary: "Adds CSV export; 212 tests pass.".into(),
+            epoch: Some(1),
+        },
+    ));
+    assert!(e.contains("request_merge refused"), "{e}");
+    let cards: i64 =
+        h.f.core
+            .lock()
+            .db
+            .query_row("SELECT COUNT(*) FROM merges", [], |r| r.get(0))
+            .unwrap();
+    assert_eq!(cards, 0, "a stale request_merge must not file a card");
+
+    // `next` (#563) fences with the same call.
+    let e = crew_claims::fence(&h.f.core.lock().db, &h.rev.id, Some(1), "next").unwrap_err();
+    assert!(e.contains("next refused") && e.contains("epoch 1"), "{e}");
+
+    // Each refusal is in the log for `ttyl crew debug`.
+    let refusals = kinds(&h.f).iter().filter(|k| *k == "claim_refused").count();
+    assert_eq!(refusals, 4);
+}
+
+#[tokio::test]
+async fn the_current_epoch_works_and_a_handoff_ends_the_claim() {
+    let h = held();
+    // Its own epoch is fine for a merge card, a complete-less handoff ends it.
+    assert!(matches!(
+        frame(
+            &h,
+            &h.rev.id,
+            h.rc,
+            ChannelFrame::RequestMerge {
+                req: 3,
+                pr: "o/r#3".into(),
+                summary: "Adds CSV export; 212 tests pass.".into(),
+                epoch: Some(1),
+            },
+        ),
+        Some(DaemonFrame::Ack { ok: true, .. })
+    ));
+    assert!(matches!(
+        frame(
+            &h,
+            &h.rev.id,
+            h.rc,
+            ChannelFrame::Handoff {
+                req: 4,
+                to: "eng".into(),
+                task: "approved".into(),
+                context: None,
+                epoch: Some(1),
+            },
+        ),
+        Some(DaemonFrame::Ack { ok: true, .. })
+    ));
+    assert_eq!(rows(&h.f, &h.rev.id), [("completed".to_string(), 1)]);
+    // And now a complete has nothing to complete.
+    let e = refused(frame(
+        &h,
+        &h.rev.id,
+        h.rc,
+        ChannelFrame::Complete {
+            req: 5,
+            epoch: None,
+            note: None,
+        },
+    ));
+    assert!(e.contains("no claim"), "{e}");
+    let _ = h.ec;
+}
+
+#[tokio::test]
+async fn complete_releases_the_claim() {
+    let h = held();
+    assert!(matches!(
+        frame(
+            &h,
+            &h.rev.id,
+            h.rc,
+            ChannelFrame::Complete {
+                req: 2,
+                epoch: Some(1),
+                note: Some("nothing to review".into()),
+            },
+        ),
+        Some(DaemonFrame::Ack { ok: true, .. })
+    ));
+    assert_eq!(rows(&h.f, &h.rev.id), [("completed".to_string(), 1)]);
+    assert!(kinds(&h.f).contains(&"claim_done".to_string()));
+}
+
+/// Ticks every minute (under the lease, so no gap) from `from` to `to`.
+fn tick_through(f: &Fixture, from: i64, to: i64) {
+    let mut t = from;
+    while t <= to {
+        f.core.tick_claims(t);
+        t += MIN;
+    }
+}
+
+#[tokio::test]
+async fn an_idle_claim_lapses_and_its_work_goes_back_as_rework() {
+    let h = held();
+    let t0 = now_ms();
+    // The first tick has no earlier one: a gap, so it only extends.
+    tick_through(&h.f, t0, t0 + IDLE_GRACE_MS - MIN);
+    assert_eq!(rows(&h.f, &h.rev.id), [("claimed".to_string(), 1)]);
+    assert!(queued(&h.f).is_empty());
+
+    tick_through(&h.f, t0 + IDLE_GRACE_MS, t0 + IDLE_GRACE_MS + 2 * MIN);
+    assert_eq!(rows(&h.f, &h.rev.id), [("canceled".to_string(), 1)]);
+    assert_eq!(queued(&h.f), ["PR 1"]);
+    let (prio, avoid): (i64, Option<String>) =
+        h.f.core
+            .lock()
+            .db
+            .query_row("SELECT priority, avoid_id FROM crew_queue", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+    assert_eq!(prio, 2, "rework");
+    assert_eq!(avoid.as_deref(), Some(h.rev.id.as_str()));
+    // Both the loss and the requeue are logged, for `ttyl crew debug`.
+    let k = kinds(&h.f);
+    assert!(k.contains(&"claim_lost".to_string()), "{k:?}");
+    assert!(k.contains(&"requeue".to_string()), "{k:?}");
+    let debug = h.f.core.crew_debug(1, 50).unwrap();
+    assert!(debug.claims.iter().any(|e| e.kind == "claim_lost"));
+    assert!(debug.claims.iter().any(|e| e.kind == "requeue"));
+
+    // The mate that lost it isn't handed it straight back.
+    h.f.core.drain_queues();
+    assert_eq!(queued(&h.f), ["PR 1"]);
+    // And it's fenced: its old epoch is refused.
+    let e = refused(frame(
+        &h,
+        &h.rev.id,
+        h.rc,
+        ChannelFrame::Complete {
+            req: 2,
+            epoch: Some(1),
+            note: None,
+        },
+    ));
+    assert!(e.contains("claim is lost") && e.contains("no claim"), "{e}");
+}
+
+#[tokio::test]
+async fn a_mate_in_a_turn_keeps_its_lease() {
+    let h = held();
+    busy(&h.f, &h.rev.id);
+    let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + 3 * IDLE_GRACE_MS);
+    assert_eq!(rows(&h.f, &h.rev.id), [("claimed".to_string(), 1)]);
+    let lease: i64 =
+        h.f.core
+            .lock()
+            .db
+            .query_row("SELECT lease_until FROM crew_claims", [], |r| r.get(0))
+            .unwrap();
+    assert_eq!(lease, t0 + 3 * IDLE_GRACE_MS + LEASE_MS);
+}
+
+#[tokio::test]
+async fn a_gap_between_ticks_extends_leases_instead_of_expiring_them() {
+    let h = held();
+    let t0 = now_ms();
+    h.f.core.tick_claims(t0);
+    h.f.core.tick_claims(t0 + MIN);
+    // The machine slept for an hour: every idle claim is long past its
+    // grace, and none may change hands because of it.
+    let wake = t0 + 60 * MIN;
+    h.f.core.tick_claims(wake);
+    assert_eq!(rows(&h.f, &h.rev.id), [("claimed".to_string(), 1)]);
+    let lease: i64 =
+        h.f.core
+            .lock()
+            .db
+            .query_row("SELECT lease_until FROM crew_claims", [], |r| r.get(0))
+            .unwrap();
+    assert!(lease >= wake + LEASE_MS, "{lease} vs {wake}");
+    // The next ordinary tick finds it fresh, still not expired.
+    h.f.core.tick_claims(wake + MIN);
+    assert_eq!(rows(&h.f, &h.rev.id), [("claimed".to_string(), 1)]);
+    assert!(queued(&h.f).is_empty());
+    // It then runs down the normal way.
+    tick_through(&h.f, wake + 2 * MIN, wake + IDLE_GRACE_MS + 2 * MIN);
+    assert_eq!(rows(&h.f, &h.rev.id), [("canceled".to_string(), 1)]);
+}
+
+#[tokio::test]
+async fn nothing_is_claimed_or_fenced_while_crew_is_off() {
+    let f = fixture();
+    let eng = named(&f.core, "eng", None);
+    let rev = named(&f.core, "review", None);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (_rc, _rrx) = connect(&f.core, &rev.id);
+    handoff(&f.core, &eng.id, ec, "review", "PR 1").unwrap();
+    let n: i64 = f
+        .core
+        .lock()
+        .db
+        .query_row("SELECT COUNT(*) FROM crew_claims", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(n, 0);
+    // A worker with no claim is not fenced, whatever it sends.
+    assert!(crew_claims::fence(&f.core.lock().db, &rev.id, None, "handoff").is_ok());
+}
+
+/// The claim is written before the work is delivered, so the event that
+/// carries it holds the epoch (without one the worker is never fenced).
+#[tokio::test]
+async fn the_delivered_event_carries_the_epoch_direct_and_from_the_queue() {
+    let f = fixture();
+    team_on(&f);
+    review_profile(&f);
+    let eng = named(&f.core, "eng", None);
+    let rev = named(&f.core, "review", None);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (rc, mut rrx) = connect(&f.core, &rev.id);
+
+    // Direct: a free mate takes it at once.
+    handoff(&f.core, &eng.id, ec, "review", "PR 1").unwrap();
+    let got = events(&mut rrx);
+    let e = got
+        .iter()
+        .find(|(c, _)| c.contains("PR 1"))
+        .expect("delivered");
+    assert_eq!(e.1.epoch.as_deref(), Some("1"), "{got:?}");
+    free(&f, &rev.id, rc);
+    let _ = events(&mut rrx);
+
+    // Queued: the only mate is busy when it comes; a fresh one that joins
+    // pulls it, and what it is delivered carries its epoch (per run, so 1).
+    busy(&f, &rev.id);
+    let said = said(&f, &eng.id, ec, "review", "PR 2");
+    assert!(said.contains("queued"), "{said}");
+    assert_eq!(queued(&f), ["PR 2"]);
+    let rev2 = named(&f.core, "rev2", Some("review"));
+    let (_r2c, mut r2rx) = connect(&f.core, &rev2.id);
+    f.core.drain_queues();
+    assert_eq!(taken_by(&f, "PR 2"), Some(rev2.id.clone()));
+    assert!(queued(&f).is_empty());
+    let got = events(&mut r2rx);
+    let e = got
+        .iter()
+        .find(|(c, _)| c.contains("PR 2"))
+        .unwrap_or_else(|| panic!("drained: {got:?}"));
+    assert_eq!(e.1.epoch.as_deref(), Some("1"), "{got:?}");
+}
+
+/// An idle holder sleeps before its claim lapses, so on wake its worker has
+/// no epoch: ttyld fences it by the claim of the session it is in.
+#[tokio::test]
+async fn a_worker_without_an_epoch_is_fenced_once_its_claim_lapsed() {
+    let h = held();
+    // Still holding it: not fenced, as a restarted worker should work on.
+    assert!(crew_claims::fence(&h.f.core.lock().db, &h.rev.id, None, "complete").is_ok());
+    let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + IDLE_GRACE_MS + 2 * MIN);
+    assert_eq!(rows(&h.f, &h.rev.id), [("canceled".to_string(), 1)]);
+    for fr in [
+        ChannelFrame::Complete {
+            req: 3,
+            epoch: None,
+            note: None,
+        },
+        ChannelFrame::Handoff {
+            req: 4,
+            to: "eng".into(),
+            task: "done".into(),
+            context: None,
+            epoch: None,
+        },
+    ] {
+        let e = refused(frame(&h, &h.rev.id, h.rc, fr));
+        assert!(e.contains("claim is lost"), "{e}");
+    }
+    assert!(kinds(&h.f).contains(&"claim_refused".to_string()));
+}

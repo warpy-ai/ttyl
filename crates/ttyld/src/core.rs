@@ -1587,6 +1587,7 @@ impl Core {
                     recipients: None,
                     from: None,
                     run: None,
+                    epoch: None,
                 },
             });
         }
@@ -2831,6 +2832,7 @@ impl Core {
             to,
             task,
             context,
+            epoch,
         } = frame
         {
             {
@@ -2848,7 +2850,7 @@ impl Core {
                     self.resolve_in_terminal(&mut inner, mate_id);
                 }
             }
-            let result = self.on_handoff(mate_id, conn, &to, &task, context.as_deref())?;
+            let result = self.on_handoff(mate_id, conn, &to, &task, context.as_deref(), epoch)?;
             return Some(match result {
                 // A proposal's answer: the task waits for the owner.
                 Ok(Some(text)) => DaemonFrame::Answer { req, text },
@@ -3079,9 +3081,19 @@ impl Core {
                     });
                     (req, out)
                 }
-                ChannelFrame::RequestMerge { req, pr, summary } => (
+                ChannelFrame::RequestMerge {
                     req,
-                    self.on_request_merge(&mut inner, mate_id, &pr, &summary),
+                    pr,
+                    summary,
+                    epoch,
+                } => (
+                    req,
+                    crew_claims::fence(&inner.db, mate_id, epoch, "request_merge")
+                        .and_then(|()| self.on_request_merge(&mut inner, mate_id, &pr, &summary)),
+                ),
+                ChannelFrame::Complete { req, epoch, note } => (
+                    req,
+                    Self::on_complete(&inner.db, mate_id, epoch, note.as_deref()),
                 ),
                 ChannelFrame::Reply {
                     req,
@@ -3958,6 +3970,7 @@ impl Core {
         // starts there, not in the session it slept in. A reassigned
         // session moves first, so its new mate goes there in this tick.
         self.reassign_due();
+        self.tick_claims(now);
         self.drain_queues();
         self.switch_due(None);
         self.wake_due();
@@ -4047,6 +4060,7 @@ impl Core {
                     recipients: None,
                     from: None,
                     run: None,
+                    epoch: None,
                 },
             });
             Self::audit(&inner, "stall_nudge", Some(id), "");
@@ -4416,6 +4430,10 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
             content = format!("{note}\n\n{content}");
         }
         let content = with_withdrawals(told, content);
+        let epoch = run
+            .as_deref()
+            .and_then(|r| crew_claims::epoch_for(&inner.db, mate_id, r))
+            .map(|e| e.to_string());
         let sent = l.send(DaemonFrame::Event {
             attachments,
             content,
@@ -4428,6 +4446,7 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
                 recipients,
                 from,
                 run,
+                epoch,
             },
         });
         if !sent {
@@ -5062,6 +5081,7 @@ mod consolidate;
 mod consult;
 pub mod crew;
 mod crew_baseline;
+mod crew_claims;
 mod crew_events;
 mod crew_queue;
 mod defaults;

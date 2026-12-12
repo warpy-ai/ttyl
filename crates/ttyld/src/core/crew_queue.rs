@@ -15,6 +15,11 @@ use std::collections::HashSet;
 
 use rusqlite::{params, OptionalExtension};
 
+use ttyl_api::api::{
+    CrewDebug, CrewEvent, CrewLease, CrewQueued, CrewStageEdge, CrewStageMate, CrewStageView,
+};
+
+use super::crew_claims;
 use super::factory::{self, first_line, Handing};
 use super::*;
 
@@ -147,14 +152,9 @@ fn pick_free(
     free.first().map(|l| l.rec.id.clone())
 }
 
-fn claim(inner: &Inner, mate_id: &str, run: &str, stage: &str) {
-    crew_events::record_for(
-        &inner.db,
-        mate_id,
-        "claim",
-        Some(run),
-        &format!("took stage {stage}"),
-    );
+/// `mate_id` took `h` at `stage`: a leased claim, which logs the take.
+fn claim(inner: &Inner, mate_id: &str, h: &Handing, stage: &str, role: &str) {
+    crew_claims::take(&inner.db, h, stage, role, mate_id);
 }
 
 /// Work waiting in the queues, counted for the limits.
@@ -234,8 +234,14 @@ impl Core {
         if let Some(to) = free {
             let label = inner.live.get(&to).map(Live::label).unwrap_or_default();
             self.hand_over_from(inner, h, &format!("Handed to {label} ({})", st.stage))?;
-            self.receive_handoff(inner, h, &to, None)?;
-            claim(inner, &to, &h.run, &st.stage);
+            // The claim comes first: the event that delivers the work carries
+            // its epoch, so the worker can be fenced by it.
+            claim(inner, &to, h, &st.stage, &st.role);
+            if let Err(e) = self.receive_handoff(inner, h, &to, None) {
+                crew_claims::cancel(&inner.db, &to, &h.run, "the handoff was not delivered");
+                return Err(e);
+            }
+            crew_claims::bind_session(&inner.db, &to, &h.run);
             return Ok(Routed::Taken(to));
         }
         self.hand_over_from(inner, h, &format!("Queued for {}", st.stage))?;
@@ -294,10 +300,20 @@ impl Core {
                 return;
             }
             let now = now_ms();
-            let rows: Vec<(String, Handing, String, String, Option<String>, i64)> = {
+            type Queued = (
+                String,
+                Handing,
+                String,
+                String,
+                Option<String>,
+                i64,
+                Option<String>,
+                i64,
+            );
+            let rows: Vec<Queued> = {
                 let Ok(mut stmt) = inner.db.prepare(
                     "SELECT id, workspace, stage, role, run, from_id, from_label, task, context,
-                            prefer_id, prefer_until, handed_at
+                            prefer_id, prefer_until, handed_at, avoid_id, enqueued_at
                      FROM crew_queue ORDER BY priority DESC, enqueued_at, rowid",
                 ) else {
                     return;
@@ -318,6 +334,8 @@ impl Core {
                         r.get::<_, String>(3)?,
                         r.get::<_, Option<String>>(9)?,
                         r.get::<_, i64>(10)?,
+                        r.get::<_, Option<String>>(12)?,
+                        r.get::<_, i64>(13)?,
                     ))
                 })
                 .into_iter()
@@ -325,7 +343,13 @@ impl Core {
                 .flatten()
                 .collect()
             };
-            for (id, h, stage, role, prefer, until) in rows {
+            for (id, h, stage, role, prefer, until, avoid, enqueued_at) in rows {
+                // The mate whose claim lapsed isn't offered the work again
+                // for a while.
+                let mut skip = taken.clone();
+                if let Some(a) = avoid.filter(|_| now < enqueued_at + AFFINITY_MS) {
+                    skip.insert(a);
+                }
                 let Some(to) = pick_free(
                     &inner,
                     h.workspace,
@@ -334,18 +358,20 @@ impl Core {
                     prefer.as_deref(),
                     until,
                     now,
-                    &taken,
+                    &skip,
                 ) else {
                     continue;
                 };
+                claim(&inner, &to, &h, &stage, &role);
                 if let Err(e) = self.receive_handoff(&mut inner, &h, &to, None) {
                     tracing::warn!("queued handoff {id} for {to}: {e}");
+                    crew_claims::cancel(&inner.db, &to, &h.run, "the handoff was not delivered");
                     continue;
                 }
+                crew_claims::bind_session(&inner.db, &to, &h.run);
                 let _ = inner
                     .db
                     .execute("DELETE FROM crew_queue WHERE id = ?1", [&id]);
-                claim(&inner, &to, &h.run, &stage);
                 taken.insert(to.clone());
                 delivered.push(to);
             }
@@ -353,5 +379,148 @@ impl Core {
         for to in delivered {
             self.switch_due(Some(&to));
         }
+    }
+
+    /// What `ttyl crew debug` shows for workspace `n` (#565): the queues in
+    /// drain order, who works each stage, the latest claims and the log's
+    /// tail (`tail` events, newest last).
+    pub fn crew_debug(&self, n: u32, tail: u32) -> Result<CrewDebug> {
+        let inner = self.lock();
+        let mut out = CrewDebug {
+            workspace: n,
+            crew: factory::crew_on(&inner.db, n),
+            ..Default::default()
+        };
+        if !out.crew {
+            return Ok(out);
+        }
+        let loaded = factory::crew_map(&inner.db, &inner.data_dir, n);
+        out.warnings = loaded.warnings.clone();
+        out.warnings.extend(loaded.error.clone());
+        out.queue = inner
+            .db
+            .prepare(
+                "SELECT stage, role, priority, run, from_label, task, enqueued_at, prefer_id,
+                        prefer_until FROM crew_queue WHERE workspace = ?1
+                 ORDER BY priority DESC, enqueued_at, rowid",
+            )?
+            .query_map([n], |r| {
+                let prio: i64 = r.get(2)?;
+                let prefer: Option<String> = r.get(7)?;
+                let until: i64 = r.get(8)?;
+                Ok(CrewQueued {
+                    stage: r.get(0)?,
+                    role: r.get(1)?,
+                    kind: match prio {
+                        REWORK => "rework",
+                        NEEDS => "needs",
+                        _ => "new",
+                    }
+                    .into(),
+                    run: r.get(3)?,
+                    from: r.get(4)?,
+                    task: r.get(5)?,
+                    enqueued_at: r.get(6)?,
+                    prefer_until: prefer.as_ref().map(|_| until),
+                    prefer,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        for s in &loaded.map.stages {
+            let mates = role_mates(&inner, n, &s.role)
+                .into_iter()
+                .map(|l| {
+                    let busy = l.derived.status != Status::Waiting;
+                    let run = busy
+                        .then(|| {
+                            inner
+                                .db
+                                .query_row(
+                                    "SELECT run FROM handoffs WHERE to_id = ?1
+                                     ORDER BY created_at DESC LIMIT 1",
+                                    [&l.rec.id],
+                                    |r| r.get(0),
+                                )
+                                .optional()
+                                .ok()
+                                .flatten()
+                        })
+                        .flatten();
+                    CrewStageMate {
+                        mate_id: l.rec.id.clone(),
+                        label: l.label(),
+                        busy,
+                        run,
+                    }
+                })
+                .collect();
+            out.stages.push(CrewStageView {
+                stage: s.name.clone(),
+                role: s.role.clone(),
+                mates,
+                queued: out.queue.iter().filter(|q| q.stage == s.name).count() as u32,
+                to: s
+                    .to
+                    .iter()
+                    .map(|e| CrewStageEdge {
+                        stage: e.stage.clone(),
+                        when: e.when.clone(),
+                        guard: e.guard.clone(),
+                    })
+                    .collect(),
+            });
+        }
+        out.leases = inner
+            .db
+            .prepare(
+                "SELECT stage, run, mate_id, epoch, lease_until FROM crew_claims
+                 WHERE workspace = ?1 AND state = 'claimed' ORDER BY claimed_at, rowid",
+            )?
+            .query_map([n], |r| {
+                Ok(CrewLease {
+                    stage: r.get(0)?,
+                    run: r.get(1)?,
+                    mate_id: r.get(2)?,
+                    epoch: r.get(3)?,
+                    lease_until: r.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let events = |claims_only: bool, take: u32| -> Result<Vec<CrewEvent>> {
+            let mut v: Vec<CrewEvent> = inner
+                .db
+                .prepare(
+                    "SELECT seq, at, kind, mate_id, run, detail FROM crew_events
+                     WHERE workspace = ?1
+                       AND (?2 = 0 OR kind IN ('claim', 'claim_done', 'claim_lost',
+                                               'claim_refused', 'requeue'))
+                     ORDER BY seq DESC LIMIT ?3",
+                )?
+                .query_map(params![n, claims_only, take.clamp(1, 200)], |r| {
+                    Ok(CrewEvent {
+                        seq: r.get(0)?,
+                        at: r.get(1)?,
+                        kind: r.get(2)?,
+                        mate_id: r.get(3)?,
+                        run: r.get(4)?,
+                        detail: r.get(5)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            v.reverse();
+            Ok(v)
+        };
+        out.claims = events(true, 10)?;
+        out.events = events(false, tail)?;
+        out.last_seq = inner
+            .db
+            .query_row(
+                "SELECT last FROM crew_event_seq WHERE workspace = ?1",
+                [n],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+        Ok(out)
     }
 }

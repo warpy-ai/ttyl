@@ -82,3 +82,13 @@ test('a subagent that leaves closes its own tab, and keeps the Simulator in fron
   expect(keptTabs(['artifacts', 'task_a', 'task_b'], SIM_TAB, new Set(['task_b']))).toEqual({ tabs: ['artifacts', 'task_b'], active: SIM_TAB })
   expect(keptTabs(['artifacts', 'task_a', 'task_b'], 'task_a', new Set(['task_b']))).toEqual({ tabs: ['artifacts', 'task_b'], active: 'task_b' })
 })
+
+test("the Crew tab sits after Details only where Crew is on, and isn't dropped by keptTabs", async () => {
+  const { withArtifacts, keptTabs } = await import('./Box.tsx')
+  expect(withArtifacts(['task_a'])).toEqual(['artifacts', 'details', 'task_a'])
+  expect(withArtifacts(['task_a'], true)).toEqual(['artifacts', 'details', 'crew', 'task_a'])
+  expect(withArtifacts(['artifacts', 'details', 'crew', 'task_a'], false)).toEqual(['artifacts', 'details', 'task_a'])
+  const on = ['artifacts', 'details', 'crew']
+  expect(withArtifacts(on, true)).toBe(on)
+  expect(keptTabs(on, 'crew', new Set()).tabs).toEqual(on)
+})

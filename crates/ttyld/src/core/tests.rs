@@ -2412,6 +2412,7 @@ async fn a_handoff_to_a_stalled_mate_restarts_it_now() {
             to: "@eng".into(),
             task: "LIN-42: CSV export".into(),
             context: None,
+            epoch: None,
         },
     );
     let Some(DaemonFrame::Answer { text, .. }) = answer else {
@@ -3614,6 +3615,7 @@ fn handoff(core: &Arc<Core>, id: &str, conn: u64, to: &str, task: &str) -> Resul
             to: to.into(),
             task: task.into(),
             context: Some("the spec".into()),
+            epoch: None,
         },
     ) {
         Some(DaemonFrame::Ack { ok: true, .. }) => Ok(()),
@@ -3773,6 +3775,7 @@ fn request_merge(core: &Arc<Core>, id: &str, conn: u64, pr: &str) -> Option<Daem
             req: 3,
             pr: pr.into(),
             summary: "Adds CSV export; 212 tests pass.".into(),
+            epoch: None,
         },
     )
 }
@@ -9124,6 +9127,7 @@ mod backlog;
 mod call;
 mod compact;
 mod consolidate;
+mod crew_claims;
 mod crew_events;
 mod crew_queue;
 mod defaults;

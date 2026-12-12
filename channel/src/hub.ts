@@ -52,6 +52,9 @@ export class HubClient {
   private pending = new Map<number, Pending>()
   /** Frames waiting for the connection, sent in order on welcome. */
   private outbox: ChannelFrame[] = []
+  /** The claim epoch ttyld last gave this worker (#561); sent with handoff, request_merge and complete. */
+  private epoch: number | undefined
+  private lost = false
 
   constructor(
     private loadEnv: () => ChannelEnv,
@@ -61,6 +64,11 @@ export class HubClient {
 
   get connected(): boolean {
     return this.ready
+  }
+
+  /** Whether ttyld refused this worker's claim as lost: `git push` waits for a new one. */
+  get claimLost(): boolean {
+    return this.lost
   }
 
   start(): void {
@@ -115,7 +123,8 @@ export class HubClient {
 
   private ask(req: Request, timeoutMs = this.ackTimeoutMs): Promise<Reply> {
     const n = this.nextReq++
-    const frame = { ...req, req: n } as ChannelFrame
+    const fenced = req.type === 'handoff' || req.type === 'request_merge' || req.type === 'complete'
+    const frame = { ...req, req: n, ...(fenced && this.epoch !== undefined ? { epoch: this.epoch } : {}) } as ChannelFrame
     return new Promise<Reply>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(n)
@@ -209,7 +218,10 @@ export class HubClient {
         this.pending.delete(frame.req)
         clearTimeout(p.timer)
         if (frame.ok) p.resolve({ artifact: frame.artifact })
-        else p.reject(new Error(frame.error ?? 'refused'))
+        else {
+          if (frame.error?.includes('your claim is lost')) this.lost = true
+          p.reject(new Error(frame.error ?? 'refused'))
+        }
         return
       }
       case 'answer': {
@@ -246,6 +258,13 @@ export class HubClient {
       }
       case 'event':
         if (!this.ready) return
+        if (frame.meta.epoch !== undefined) {
+          const e = Number(frame.meta.epoch)
+          if (Number.isFinite(e)) {
+            this.epoch = e
+            this.lost = false
+          }
+        }
         this.handlers.onEvent(frame.content, frame.meta, frame.attachments)
         return
       case 'permission_verdict':
