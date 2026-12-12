@@ -192,6 +192,7 @@ async fn whatever_the_mate_is_doing_holds_its_compaction_off() {
                         tool_name: "Bash".into(),
                         description: "Run the tests".into(),
                         input_preview: "bun test".into(),
+                        folder: None,
                     },
                 );
             },

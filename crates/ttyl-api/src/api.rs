@@ -1562,6 +1562,9 @@ pub struct ApprovalView {
     pub description: String,
     pub input_preview: String,
     pub created_at: i64,
+    /// The workspace directory the tool would run in (the Folder row).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

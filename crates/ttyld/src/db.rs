@@ -589,6 +589,8 @@ const MIGRATIONS: &[&str] = &[
     // On a peer, the hub's workspace this one stands for, `{hub}:{n}`
     // (core/placed.rs); NULL for the owner's own.
     "ALTER TABLE workspaces ADD COLUMN placed_for TEXT",
+    // The ask's working directory, for its Folder row (iPhone issue #433).
+    "ALTER TABLE approvals ADD COLUMN folder TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

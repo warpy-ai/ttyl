@@ -1795,12 +1795,14 @@ async fn permission_relay_round_trip() {
             tool_name: "Bash".into(),
             description: "Push the branch".into(),
             input_preview: "git push origin feat".into(),
+            folder: Some("/repo".into()),
         },
     );
     assert_eq!(f.core.get(&a.id).unwrap().status, Status::Ask);
     let pending = f.core.approvals().unwrap();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].tool_name, "Bash");
+    assert_eq!(pending[0].folder.as_deref(), Some("/repo"));
 
     f.core.answer(&pending[0].id, Behavior::Allow).unwrap();
     match rx.try_recv().unwrap() {
@@ -1834,6 +1836,7 @@ async fn approval_answered_in_terminal_clears() {
             tool_name: "Write".into(),
             description: "d".into(),
             input_preview: "p".into(),
+            folder: None,
         },
     );
     assert_eq!(f.core.approvals().unwrap().len(), 1);
@@ -8411,6 +8414,7 @@ async fn a_wrap_up_with_no_answer_ends_after_45_seconds_with_the_last_reply() {
             tool_name: "Write".into(),
             description: "memory/redirects.md".into(),
             input_preview: "Redirects loop when the cookie is stale.".into(),
+            folder: None,
         },
     );
     assert_eq!(f.core.approvals().unwrap().len(), 1);

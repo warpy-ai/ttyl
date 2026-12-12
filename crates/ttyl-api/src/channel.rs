@@ -360,6 +360,9 @@ pub enum ChannelFrame {
         tool_name: String,
         description: String,
         input_preview: String,
+        /// The workspace directory the tool would run in.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        folder: Option<String>,
     },
 }
 

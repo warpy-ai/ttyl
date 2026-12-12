@@ -592,6 +592,7 @@ export function createWorker(o: WorkerOptions): Worker {
       tool_name: toolName,
       description: describeTool(toolName, input, opts.title),
       input_preview: preview(input),
+      folder: o.workspace,
     })
     const onAbort = () => approvals.get(id)?.('deny')
     opts.signal.addEventListener('abort', onAbort, { once: true })
