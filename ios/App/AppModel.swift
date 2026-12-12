@@ -103,8 +103,6 @@ final class AppModel: ObservableObject {
     @Published var briefing: Briefing?
     /// The conversation on screen, so its alerts stay quiet.
     @Published var viewing: String?
-    /// The mate last opened in each project, for opening the project.
-    private var lastOpen: [Int: String] = [:]
     @Published var toast: String?
     /// A pairing link opened from the Camera app.
     @Published var pendingLink: PairLink?
@@ -434,17 +432,9 @@ final class AppModel: ObservableObject {
 
     // ---- actions -----------------------------------------------------------
 
-    /// Where opening project `n` lands: the mate last opened there, or else
-    /// its most urgent. `nil` when the project has no mates.
-    func recentMate(in n: Int) -> String? {
-        if let id = lastOpen[n], let m = board.mates[id], m.workspace == n { return id }
-        return board.workspaceGroups.first { $0.workspace.n == n }?.mates.first?.id
-    }
-
     /// Opens a conversation: loads it and marks it read.
     func open(_ mateId: String) {
         viewing = mateId
-        if let m = board.mates[mateId], !m.isHelper { lastOpen[m.workspace] = m.id }
         guard let client else { return }
         board.beginLoad(of: mateId)
         board.beginLoadTurns(of: mateId)

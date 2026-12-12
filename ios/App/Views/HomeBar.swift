@@ -188,6 +188,8 @@ struct HomeBar: View {
                 .lineLimit(1...6)
                 .font(.system(size: 16))
                 .focused(composing)
+                // The field is only in the tree once `composing` is set, so focus it as it arrives.
+                .onAppear { DispatchQueue.main.async { composing.wrappedValue = true } }
                 .padding(.leading, 8)
                 .frame(minHeight: 32)
         }

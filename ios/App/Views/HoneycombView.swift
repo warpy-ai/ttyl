@@ -60,7 +60,7 @@ struct HoneycombView: View {
     }
 
     var body: some View {
-        let cells = Honeycomb.cells(Self.filled(mates.count))
+        let cells = Honeycomb.cells(Self.filled(mates.count + (onAdd == nil ? 0 : 1)))
         let shown = appeared && !launchCovered
         GeometryReader { geo in
             TimelineView(.animation(minimumInterval: 1 / Theme.ditherFPS, paused: !animate)) { ctx in
@@ -94,7 +94,7 @@ struct HoneycombView: View {
     }
 
     /// Cells up to the end of the last ring, so the comb keeps its shape and
-    /// the empty places show as dashed outlines.
+    /// the empty places show as dashed outlines. `n` counts the `+` cell too.
     static func filled(_ n: Int) -> Int {
         var total = 1, ring = 0
         while total < n { ring += 1; total += 6 * ring }
@@ -222,7 +222,7 @@ struct HoneycombView: View {
         let spin: Double
         let appeared: Bool
         let reduce: Bool
-        /// The mate you came from, in a paged comb, wears a white ring.
+        /// The centred mate wears a white ring when the comb is fixed in place (`pans` off).
         var ring = false
         var onOpen: (Mate) -> Void
         @State private var shakes = 0

@@ -2,7 +2,7 @@ import SwiftUI
 import TtylKit
 
 /// A mate's input, as the project pager shows it: a pill above the switcher
-/// bar with `+`, "Type or hold to talk", the mic and send. Tapping it opens
+/// bar with `+`, "Message {name}…", the mic and send. Tapping it opens
 /// it into a card, the text on top and `+`, the model chip, the mic and send
 /// below. Typing `/` lists the mate's commands above the card, filtered as
 /// you type. `+` also holds photos, files, Later and Settle.
@@ -35,10 +35,8 @@ struct MateComposer: View {
                         draft = blank ? words : draft + " " + words
                         send(limited)
                     }
-                } else if open {
-                    card(limited)
                 } else {
-                    pill
+                    composer(limited)
                 }
             }
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: open ? 24 : 28, style: .continuous))
@@ -57,47 +55,42 @@ struct MateComposer: View {
 
     // ---- the pill and the card -------------------------------------------------
 
-    /// Docked: `+`, a field to tap or hold, the mic.
-    private var pill: some View {
-        HStack(spacing: 2) {
-            plusMenu
-            TextField(mate.isHelper ? t("Note for {name}", ["name": mate.statusNote ?? mate.label]) : t("Type or hold to talk"),
-                      text: $draft, axis: .vertical)
-                .lineLimit(1...1)
+    /// One field for both shapes, so focus survives the pill opening into the
+    /// card. Docked, `+` and the mic sit on its ends; open, the tools drop below.
+    private func composer(_ limited: Int64?) -> some View {
+        VStack(spacing: 0) {
+            TextField(placeholder, text: $draft, axis: .vertical)
+                .lineLimit(1...(open ? 6 : 1))
                 .font(.system(size: Theme.Size.body))
                 .focused(focused)
-                .frame(minHeight: 52)
                 .accessibilityLabel(t("Message {name}…", ["name": mate.label]))
-            MicButton { startVoice() }
+                .padding(.leading, open ? 16 : 50)
+                .padding(.trailing, open ? 16 : 54)
+                .padding(.top, open ? 14 : 0)
+                .padding(.bottom, open ? 6 : 0)
+                .frame(minHeight: open ? 0 : 52)
+            if open {
+                HStack(spacing: 4) {
+                    plusMenu
+                    ModelChip(mate: mate)
+                    Spacer(minLength: 0)
+                    if blank {
+                        MicButton { startVoice() }
+                    } else {
+                        sendButton(limited)
+                    }
+                }
+                .padding(.horizontal, 4)
+                .padding(.bottom, 4)
+            }
         }
-        .padding(.horizontal, 4)
-        .padding(.trailing, 4)
+        .overlay(alignment: .leading) { if !open { plusMenu.padding(.leading, 4) } }
+        .overlay(alignment: .trailing) { if !open { MicButton { startVoice() }.padding(.trailing, 8) } }
     }
 
-    /// Open: the text on top, the tools under it.
-    private func card(_ limited: Int64?) -> some View {
-        VStack(spacing: 0) {
-            TextField(mate.isHelper ? t("Note for {name}", ["name": mate.statusNote ?? mate.label]) : t("Message {name}…", ["name": mate.label]),
-                      text: $draft, axis: .vertical)
-                .lineLimit(1...6)
-                .font(.system(size: Theme.Size.body))
-                .focused(focused)
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 6)
-            HStack(spacing: 4) {
-                plusMenu
-                ModelChip(mate: mate)
-                Spacer(minLength: 0)
-                if blank {
-                    MicButton { startVoice() }
-                } else {
-                    sendButton(limited)
-                }
-            }
-            .padding(.horizontal, 4)
-            .padding(.bottom, 4)
-        }
+    private var placeholder: String {
+        if mate.isHelper { return t("Note for {name}", ["name": mate.statusNote ?? mate.label]) }
+        return t("Message {name}…", ["name": mate.label])
     }
 
     private func sendButton(_ limited: Int64?) -> some View {
@@ -132,7 +125,7 @@ struct MateComposer: View {
         let all = SlashCommands.offered(mate.commands)
         // Once the whole name is typed, the list has done its job.
         if all.contains(typed) { return [] }
-        return typed.isEmpty ? all : all.filter { $0.hasPrefix(typed.lowercased()) || $0.contains(typed.lowercased()) }
+        return typed.isEmpty ? all : all.filter { $0.contains(typed.lowercased()) }
     }
 
     private var slashList: some View {
@@ -205,9 +198,9 @@ struct MateComposer: View {
                 Button(t("Camera"), systemImage: "camera") { files.takingPhoto = true }.disabled(files.full)
             }
             Button(t("Files"), systemImage: "doc") { files.pickingFiles = true }.disabled(files.full)
-            if offersCommands {
+            if offersCommands, draft.isEmpty {
                 Button(t("Slash commands"), systemImage: "slash.circle") {
-                    draft = draft.isEmpty ? "/" : draft
+                    draft = "/"
                     focused.wrappedValue = true
                 }
             }

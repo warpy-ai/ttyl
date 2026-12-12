@@ -3311,16 +3311,6 @@
         }
       }
     },
-    "Type or hold to talk": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Digite ou segure para falar"
-          }
-        }
-      }
-    },
     "Type the code instead": {
       "localizations": {
         "pt-BR": {
