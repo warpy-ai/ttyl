@@ -245,7 +245,7 @@ struct MateScreen: View {
                     if let a = approval {
                         ApprovalInline(approval: a, onDenyNote: { denying = a },
                                        onReview: { model.path.append(.review(m.parent ?? m.id)) })
-                    } else if m.attention == .settled, let pr = m.prs.last {
+                    } else if let pr = m.finishedPr {
                         FinishedCard(pr: pr)
                             .transition(Motion.slide(.bottom, reduce: reduceMotion))
                     }

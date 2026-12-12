@@ -212,6 +212,13 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         branch = try? c.decodeIfPresent(String.self, forKey: .branch)
     }
 
+    /// The PR a settled Finished card should show: its last linked PR, but only once merged.
+    /// An open, closed or merely-mentioned PR (`link_prs` records any PR URL a mate writes) isn't done.
+    public var finishedPr: PrLink? {
+        guard attention == .settled, let pr = prs.last, pr.state == .merged else { return nil }
+        return pr
+    }
+
     /// `#3 inbox`, or `#3` for a mate without a name.
     public var label: String { name ?? "#\(number)" }
     /// `#3 inbox`, as the Mac names a mate in a route's chip.
