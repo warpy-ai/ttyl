@@ -4093,15 +4093,29 @@ pub struct CrewStageView {
     pub queued: u32,
 }
 
+/// A claim a mate holds now (#561), for `ttyl crew debug`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewLease {
+    pub stage: String,
+    pub run: String,
+    pub mate_id: String,
+    pub epoch: i64,
+    /// When the lease runs out (ms), if nothing renews it.
+    pub lease_until: i64,
+}
+
 /// `GET /v1/crew/debug`: queues in the order they drain, who works each
-/// stage, the latest claims and the tail of the event log. Leases, epochs
-/// and blocked tasks join when claims carry them (#561).
+/// stage, the claims held with their leases and epochs, the latest claim
+/// events (takes, losses, requeues, refusals) and the tail of the event log.
+/// Blocked tasks join with `needs` (#562).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CrewDebug {
     pub workspace: u32,
     pub crew: bool,
     pub stages: Vec<CrewStageView>,
     pub queue: Vec<CrewQueued>,
+    #[serde(default)]
+    pub leases: Vec<CrewLease>,
     pub claims: Vec<CrewEvent>,
     pub events: Vec<CrewEvent>,
     /// The newest seq in the log.

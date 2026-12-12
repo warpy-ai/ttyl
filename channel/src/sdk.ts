@@ -771,6 +771,27 @@ export function createWorker(o: WorkerOptions): Worker {
             ],
           },
           {
+            // Best effort (#561): a push never passes through ttyld, so only
+            // a worker that has been told its claim is lost is stopped here.
+            // request_merge and complete are the hard fence.
+            matcher: 'Bash',
+            hooks: [
+              async (input) => {
+                if (input.hook_event_name !== 'PreToolUse' || !o.hub.claimLost) return {}
+                const cmd = (input.tool_input as { command?: unknown } | undefined)?.command
+                if (typeof cmd !== 'string' || !/\bgit\s+(?:-\S+\s+)*push\b/.test(cmd)) return {}
+                return {
+                  hookSpecificOutput: {
+                    hookEventName: 'PreToolUse',
+                    permissionDecision: 'deny',
+                    permissionDecisionReason:
+                      'Your claim on this work is lost: someone else holds it now. Do not push; tell the person.',
+                  },
+                }
+              },
+            ],
+          },
+          {
             matcher: 'Agent|Task',
             hooks: [
               async (input) => {

@@ -15,8 +15,9 @@ use std::collections::HashSet;
 
 use rusqlite::{params, OptionalExtension};
 
-use ttyl_api::api::{CrewDebug, CrewEvent, CrewQueued, CrewStageMate, CrewStageView};
+use ttyl_api::api::{CrewDebug, CrewEvent, CrewLease, CrewQueued, CrewStageMate, CrewStageView};
 
+use super::crew_claims;
 use super::factory::{self, first_line, Handing};
 use super::*;
 
@@ -149,14 +150,9 @@ fn pick_free(
     free.first().map(|l| l.rec.id.clone())
 }
 
-fn claim(inner: &Inner, mate_id: &str, run: &str, stage: &str) {
-    crew_events::record_for(
-        &inner.db,
-        mate_id,
-        "claim",
-        Some(run),
-        &format!("took stage {stage}"),
-    );
+/// `mate_id` took `h` at `stage`: a leased claim, which logs the take.
+fn claim(inner: &Inner, mate_id: &str, h: &Handing, stage: &str, role: &str) {
+    crew_claims::take(&inner.db, h, stage, role, mate_id);
 }
 
 /// Work waiting in the queues, counted for the limits.
@@ -237,7 +233,7 @@ impl Core {
             let label = inner.live.get(&to).map(Live::label).unwrap_or_default();
             self.hand_over_from(inner, h, &format!("Handed to {label} ({})", st.stage))?;
             self.receive_handoff(inner, h, &to, None)?;
-            claim(inner, &to, &h.run, &st.stage);
+            claim(inner, &to, h, &st.stage, &st.role);
             return Ok(Routed::Taken(to));
         }
         self.hand_over_from(inner, h, &format!("Queued for {}", st.stage))?;
@@ -296,10 +292,20 @@ impl Core {
                 return;
             }
             let now = now_ms();
-            let rows: Vec<(String, Handing, String, String, Option<String>, i64)> = {
+            type Queued = (
+                String,
+                Handing,
+                String,
+                String,
+                Option<String>,
+                i64,
+                Option<String>,
+                i64,
+            );
+            let rows: Vec<Queued> = {
                 let Ok(mut stmt) = inner.db.prepare(
                     "SELECT id, workspace, stage, role, run, from_id, from_label, task, context,
-                            prefer_id, prefer_until, handed_at
+                            prefer_id, prefer_until, handed_at, avoid_id, enqueued_at
                      FROM crew_queue ORDER BY priority DESC, enqueued_at, rowid",
                 ) else {
                     return;
@@ -320,6 +326,8 @@ impl Core {
                         r.get::<_, String>(3)?,
                         r.get::<_, Option<String>>(9)?,
                         r.get::<_, i64>(10)?,
+                        r.get::<_, Option<String>>(12)?,
+                        r.get::<_, i64>(13)?,
                     ))
                 })
                 .into_iter()
@@ -327,7 +335,13 @@ impl Core {
                 .flatten()
                 .collect()
             };
-            for (id, h, stage, role, prefer, until) in rows {
+            for (id, h, stage, role, prefer, until, avoid, enqueued_at) in rows {
+                // The mate whose claim lapsed isn't offered the work again
+                // for a while.
+                let mut skip = taken.clone();
+                if let Some(a) = avoid.filter(|_| now < enqueued_at + AFFINITY_MS) {
+                    skip.insert(a);
+                }
                 let Some(to) = pick_free(
                     &inner,
                     h.workspace,
@@ -336,7 +350,7 @@ impl Core {
                     prefer.as_deref(),
                     until,
                     now,
-                    &taken,
+                    &skip,
                 ) else {
                     continue;
                 };
@@ -347,7 +361,7 @@ impl Core {
                 let _ = inner
                     .db
                     .execute("DELETE FROM crew_queue WHERE id = ?1", [&id]);
-                claim(&inner, &to, &h.run, &stage);
+                claim(&inner, &to, &h, &stage, &role);
                 taken.insert(to.clone());
                 delivered.push(to);
             }
@@ -437,15 +451,33 @@ impl Core {
                 queued: out.queue.iter().filter(|q| q.stage == s.name).count() as u32,
             });
         }
-        let events = |kind: Option<&str>, take: u32| -> Result<Vec<CrewEvent>> {
+        out.leases = inner
+            .db
+            .prepare(
+                "SELECT stage, run, mate_id, epoch, lease_until FROM crew_claims
+                 WHERE workspace = ?1 AND state = 'claimed' ORDER BY claimed_at, rowid",
+            )?
+            .query_map([n], |r| {
+                Ok(CrewLease {
+                    stage: r.get(0)?,
+                    run: r.get(1)?,
+                    mate_id: r.get(2)?,
+                    epoch: r.get(3)?,
+                    lease_until: r.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let events = |claims_only: bool, take: u32| -> Result<Vec<CrewEvent>> {
             let mut v: Vec<CrewEvent> = inner
                 .db
                 .prepare(
                     "SELECT seq, at, kind, mate_id, run, detail FROM crew_events
-                     WHERE workspace = ?1 AND (?2 IS NULL OR kind = ?2)
+                     WHERE workspace = ?1
+                       AND (?2 = 0 OR kind IN ('claim', 'claim_done', 'claim_lost',
+                                               'claim_refused', 'requeue'))
                      ORDER BY seq DESC LIMIT ?3",
                 )?
-                .query_map(params![n, kind, take.clamp(1, 200)], |r| {
+                .query_map(params![n, claims_only, take.clamp(1, 200)], |r| {
                     Ok(CrewEvent {
                         seq: r.get(0)?,
                         at: r.get(1)?,
@@ -459,8 +491,8 @@ impl Core {
             v.reverse();
             Ok(v)
         };
-        out.claims = events(Some("claim"), 10)?;
-        out.events = events(None, tail)?;
+        out.claims = events(true, 10)?;
+        out.events = events(false, tail)?;
         out.last_seq = inner
             .db
             .query_row(

@@ -917,6 +917,7 @@ pub(crate) fn push_context(inner: &mut Inner, id: &str) {
                 recipients: None,
                 from: None,
                 run: None,
+                epoch: None,
             },
         });
     }
