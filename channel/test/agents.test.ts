@@ -5,7 +5,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { symlinkSync } from 'node:fs'
-import { acpUsage, createAcp, permissionOutcome, pickMode, pickModel } from '../src/acp.ts'
+import { acpUsage, autoAllows, createAcp, permissionOutcome, pickMode, pickModel } from '../src/acp.ts'
 import { activityTracker } from '../src/activity.ts'
 import { needsShell } from '../src/rpc.ts'
 import { agentEnv, agentInstructions, findCommand, folderEnv } from '../src/agent-env.ts'
@@ -215,9 +215,24 @@ describe('agents', () => {
     expect(pickMode('accept_edits', [{ id: 'default' }, { id: 'acceptEdits' }])).toBe('acceptEdits')
   })
 
+  test('Auto runs a read inside the working folder without a card, and nothing else', () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'auto-'))
+    const read = (path: string, kind = 'read') => ({ kind, title: 'read', locations: [{ path }], rawInput: {} })
+    expect(autoAllows('auto', read(join(cwd, 'a.ts')), cwd)).toBe(true)
+    expect(autoAllows('auto', read(join(cwd, 'a.ts'), 'search'), cwd)).toBe(true)
+    // Ask, and every other mode, keep their cards.
+    for (const m of ['ask', 'accept_edits', 'plan'] as const) expect(autoAllows(m, read(join(cwd, 'a.ts')), cwd)).toBe(false)
+    // Outside the folder, through `..`, a write, a command, or no path at all.
+    expect(autoAllows('auto', read('/etc/hosts'), cwd)).toBe(false)
+    expect(autoAllows('auto', read(join(cwd, '..', 'x')), cwd)).toBe(false)
+    expect(autoAllows('auto', read(join(cwd, 'a.ts'), 'edit'), cwd)).toBe(false)
+    expect(autoAllows('auto', read(join(cwd, 'a.ts'), 'execute'), cwd)).toBe(false)
+    expect(autoAllows('auto', { kind: 'read', rawInput: {} }, cwd)).toBe(false)
+  })
+
   test("each ACP agent's modes, as they list them, map to one that can do the work", () => {
     // From session/new of each agent (cursor-agent, opencode, gemini, agy), 2026-11-30.
-    // agy 1.5.26 still took `auto` from ttyl on 2026-12-08 (its log: "mode set to auto").
+    // agy 1.5.26 took `auto` from ttyl on 2026-12-08 (its log: "mode set to auto"); 1.5.29 lists it and confirms session/set_mode with current_mode_update (2026-12-11).
     const cursor = [{ id: 'agent', name: 'Agent' }, { id: 'plan', name: 'Plan' }, { id: 'ask', name: 'Ask' }]
     const opencode = [{ id: 'build', name: 'build' }, { id: 'plan', name: 'plan' }]
     const gemini = [{ id: 'default', name: 'Default' }, { id: 'autoEdit', name: 'Auto Edit' }, { id: 'yolo', name: 'YOLO' }, { id: 'plan', name: 'Plan' }]
