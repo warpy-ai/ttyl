@@ -2,7 +2,7 @@
 
 One map per workspace names the stages of the pipeline, the role that works
 each stage, and where work goes next. The default map is today's pm, eng,
-review flow, so nothing changes until someone writes a map.
+review flow. A coding-team workspace sends it to its mates even before anyone writes a map; the flow it describes is the one they already follow.
 
 Design background (feed, router chat, sessions) lives in the Crew design doc
 linked from #552 and #553. This file describes what has shipped.
@@ -15,7 +15,7 @@ context, with the stages the mate's role serves.
 
 If the file is missing, the default map applies. If it is unreadable or
 invalid, the default map applies too, and the error is logged and kept with
-the loaded map so the app can show it. A broken map never blocks a run.
+the loaded map for the `crew` tool and the mate's context to show (there is no app UI in Crew 1). A broken map never blocks a run.
 
 ## Syntax
 
@@ -71,5 +71,5 @@ card) are separate from the map and still apply. In code they are "limits";
 
 ## The `crew` tool
 
-Read-only. Returns the map and, per stage, its mates with busy or idle and
+Read-only, and available to every mate; in a workspace without a coding team it answers that there is no crew map. Otherwise it returns the map and, per stage, its mates with busy or idle and
 the run they are on.

@@ -355,13 +355,17 @@ pub(crate) fn context_text(
     n: u32,
     s: &Settings,
     map: &crew::CrewMap,
+    map_error: Option<&str>,
     role: &str,
 ) -> Option<String> {
     let title = title_of(n, s);
     let note = s.context.trim();
     let team = s.team_issues.as_deref().map(|i| {
+        let problem = map_error
+            .map(|e| format!("\n\nThe crew map file has a problem: {e}"))
+            .unwrap_or_default();
         format!(
-            "{}\n\n{}",
+            "{}\n\n{}{problem}",
             factory::issues_line(i, &map.roles()),
             map.render(role)
         )
@@ -857,9 +861,15 @@ pub(crate) fn push_context(inner: &mut Inner, id: &str) {
         return;
     };
     let n = sessions::runs_in(&inner.db, &l.rec);
-    let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
-    let role = factory::mate_role(&map, &inner.live[id].rec);
-    let text = context_text(n, &load(&inner.db, n), &map, &role);
+    let loaded = factory::crew_map(&inner.db, &inner.data_dir, n);
+    let role = factory::mate_role(&loaded.map, &inner.live[id].rec);
+    let text = context_text(
+        n,
+        &load(&inner.db, n),
+        &loaded.map,
+        loaded.error.as_deref(),
+        &role,
+    );
     let l = inner.live.get_mut(id).unwrap();
     if l.sent_context == text || l.channel.is_none() {
         return;
@@ -1010,6 +1020,7 @@ mod tests {
                 1,
                 &Settings::default(),
                 &crew::CrewMap::default_map(),
+                None,
                 "eng"
             ),
             None
@@ -1019,7 +1030,7 @@ mod tests {
             context: "Use pnpm.".into(),
             ..Default::default()
         };
-        let t = context_text(2, &s, &crew::CrewMap::default_map(), "eng").unwrap();
+        let t = context_text(2, &s, &crew::CrewMap::default_map(), None, "eng").unwrap();
         assert!(t.contains("workspace 2 (api)"));
         assert!(t.ends_with("Use pnpm."));
         // A coding team says where its issues live, context or not.
@@ -1027,7 +1038,20 @@ mod tests {
             team_issues: Some("jira".into()),
             ..Default::default()
         };
-        let t = context_text(3, &team, &crew::CrewMap::default_map(), "eng").unwrap();
+        let t = context_text(3, &team, &crew::CrewMap::default_map(), None, "eng").unwrap();
         assert!(t.contains("Jira"), "{t}");
+        assert!(!t.contains("problem"), "{t}");
+        let t = context_text(
+            3,
+            &team,
+            &crew::CrewMap::default_map(),
+            Some("unknown role `qa`; using the default map"),
+            "eng",
+        )
+        .unwrap();
+        assert!(
+            t.contains("The crew map file has a problem: unknown role `qa`"),
+            "{t}"
+        );
     }
 }

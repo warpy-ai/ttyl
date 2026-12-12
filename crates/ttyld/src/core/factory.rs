@@ -97,6 +97,10 @@ pub(super) fn mate_role(map: &crew::CrewMap, rec: &Record) -> String {
 pub(super) fn crew_status(inner: &Inner, mate_id: &str) -> Result<String, String> {
     let me = inner.live.get(mate_id).ok_or("you are not a live mate")?;
     let n = sessions::runs_in(&inner.db, &me.rec);
+    // Only a coding team has a crew; elsewhere the tool says there is none.
+    if workspaces::load(&inner.db, n).team_issues.is_none() {
+        return Ok(String::new());
+    }
     let loaded = crew_map(&inner.db, &inner.data_dir, n);
     let mut out = loaded.map.render(&mate_role(&loaded.map, &me.rec));
     out.push_str("\n\nWho works each stage now:\n");

@@ -9146,6 +9146,18 @@ async fn crew_tool_shows_the_map_and_who_is_busy() {
     let (_ec, _erx) = connect(&f.core, &eng.id);
     let crew = |req| helper_frame(&f.core, &pm.id, pc, ChannelFrame::Crew { req }).unwrap();
 
+    // A workspace without a coding team has no crew: the answer is empty.
+    assert_eq!(crew(0), "");
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO workspaces (n, context, updated_at, team) VALUES (1, '', 0, 1)
+             ON CONFLICT(n) DO UPDATE SET team = 1",
+            [],
+        )
+        .unwrap();
+
     let text = crew(1);
     assert!(text.contains("- implement (eng)"), "{text}");
     assert!(
