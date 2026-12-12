@@ -4873,6 +4873,7 @@ mod cleanup;
 mod compact;
 mod consolidate;
 mod consult;
+pub mod crew;
 mod defaults;
 mod factory;
 mod gh_routines;
