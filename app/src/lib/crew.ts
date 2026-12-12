@@ -57,7 +57,8 @@ export function kindWord(kind: string): string {
     case 'ci':
       return t('CI')
     case 'merge':
-      return t('Merge')
+      // A noun on the tag: plain 'Merge' is the button's verb in pt-BR.
+      return t('Merged')
     case 'ask':
       return t('Ask')
     default:
@@ -111,20 +112,28 @@ export function useCrewEvents(bridge: Shell, workspace: number, on = true): { ev
   const [crew, setCrew] = useState<boolean | null>(null)
   const [error, setError] = useState(false)
   const last = useRef(0)
+  const tailed = useRef(false)
   useEffect(() => {
     if (!on) return
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
+    let nudge: ReturnType<typeof setTimeout> | undefined
     let busy = false
+    // Crew is off: stop polling until the hook is re-armed.
+    let stopped = false
     const poll = async () => {
       if (busy) return
       busy = true
       try {
-        if (last.current === 0) {
+        if (!tailed.current) {
           const tail = await bridge.api<CrewTail>('GET', `/v1/crew/debug?workspace=${workspace}&tail=${TAIL}`)
           if (!live) return
           setCrew(tail.crew)
-          if (!tail.crew) return
+          if (!tail.crew) {
+            stopped = true
+            return
+          }
+          tailed.current = true
           last.current = tail.last_seq
           setEvents((h) => mergeEvents(h, tail.events))
         } else {
@@ -142,22 +151,28 @@ export function useCrewEvents(bridge: Shell, workspace: number, on = true): { ev
         if (live) setError(true)
       } finally {
         busy = false
-        if (live) {
+        if (live && !stopped) {
           clearTimeout(timer)
           timer = setTimeout(() => void poll(), POLL_MS)
         }
       }
     }
     last.current = 0
+    tailed.current = false
     setEvents([])
     setCrew(null)
     void poll()
     const off = bridge.onEvent((ev) => {
-      if (ev.type === 'handoff' || ev.type === 'merge' || ev.type === 'message') void poll()
+      if (stopped) return
+      if (ev.type !== 'handoff' && ev.type !== 'merge' && ev.type !== 'message') return
+      // Messages come in bursts: one poll for the lot.
+      clearTimeout(nudge)
+      nudge = setTimeout(() => void poll(), 250)
     })
     return () => {
       live = false
       clearTimeout(timer)
+      clearTimeout(nudge)
       off()
     }
   }, [bridge, workspace, on])
