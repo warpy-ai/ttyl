@@ -8815,6 +8815,7 @@ mod call;
 mod compact;
 mod consolidate;
 mod crew_events;
+mod crew_queue;
 mod defaults;
 mod finished_helpers;
 mod grants;

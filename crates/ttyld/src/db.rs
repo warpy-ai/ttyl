@@ -249,6 +249,27 @@ CREATE TABLE IF NOT EXISTS crew_cursors (
     PRIMARY KEY (workspace, mate_id)
 );
 
+-- Work waiting in a Crew stage's queue (core/crew_queue.rs, #560) until a
+-- free mate of the stage's role pulls it. `priority` is 2 rework, 1 needs,
+-- 0 new; `prefer_id` is the mate that last held the run, offered it until
+-- `prefer_until`.
+CREATE TABLE IF NOT EXISTS crew_queue (
+    id           TEXT PRIMARY KEY,
+    workspace    INTEGER NOT NULL,
+    stage        TEXT NOT NULL,
+    role         TEXT NOT NULL,
+    run          TEXT NOT NULL,
+    from_id      TEXT NOT NULL,
+    from_label   TEXT NOT NULL,
+    task         TEXT NOT NULL,
+    context      TEXT,
+    priority     INTEGER NOT NULL,
+    prefer_id    TEXT,
+    prefer_until INTEGER NOT NULL,
+    enqueued_at  INTEGER NOT NULL,
+    handed_at    INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     at         INTEGER NOT NULL,

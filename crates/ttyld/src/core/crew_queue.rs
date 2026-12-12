@@ -1,0 +1,357 @@
+//! Crew stage queues (#560): `handoff(to: <stage>)` puts work in the stage's
+//! queue, or straight to a free mate of the stage's role. Any free mate of
+//! the role pulls from the queue, so a role may have several mates.
+//!
+//! Order is priority, then age: rework (a run that comes back to a role it
+//! already went through, e.g. bounced from review) beats work another task
+//! `needs` (reserved for #562) beats new work. A bounced run is offered
+//! first to the mate that last held it, for [`AFFINITY_MS`]; after that any
+//! free mate of the role may take it.
+//!
+//! Only a workspace with Crew on routes by stage, so this ships dark. Every
+//! take, direct or from the queue, writes a `claim` event to the log.
+
+use std::collections::HashSet;
+
+use rusqlite::{params, OptionalExtension};
+
+use super::factory::{self, first_line, Handing};
+use super::*;
+
+/// How long a bounced run waits for the mate that last held it.
+pub(super) const AFFINITY_MS: i64 = 10 * 60_000;
+pub(super) const REWORK: i64 = 2;
+/// Reserved for `needs` (#562).
+#[allow(dead_code)]
+pub(super) const NEEDS: i64 = 1;
+pub(super) const NEW: i64 = 0;
+
+/// A handoff aimed at a stage of the crew map.
+pub(super) struct StageTarget {
+    pub stage: String,
+    pub role: String,
+}
+
+/// What became of a handoff to a stage.
+pub(super) enum Routed {
+    /// A free mate took it now.
+    Taken(String),
+    /// Waiting in the queue, at this place (1 is next).
+    Queued(usize),
+}
+
+fn has_role(db: &rusqlite::Connection, live: Option<&Live>, mate_id: &str, role: &str) -> bool {
+    if let Some(l) = live {
+        return l.rec.name.as_deref() == Some(role) || l.rec.profile == role;
+    }
+    db.query_row(
+        "SELECT name, profile FROM mates WHERE id = ?1",
+        [mate_id],
+        |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?)),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .is_some_and(|(n, p)| n.as_deref() == Some(role) || p == role)
+}
+
+/// The stage `to` names in the sender's workspace, when Crew is on there.
+/// A stage name wins over a mate of the same name; a mate by number or any
+/// other name goes the usual way.
+pub(super) fn stage_target(inner: &Inner, from: &str, to: &str) -> Option<StageTarget> {
+    let n = inner
+        .live
+        .get(from)
+        .map_or(1, |l| sessions::runs_in(&inner.db, &l.rec));
+    if !factory::crew_on(&inner.db, n) {
+        return None;
+    }
+    let want = to
+        .trim()
+        .trim_start_matches(['@', '#'])
+        .to_ascii_lowercase();
+    let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
+    let s = map.stage(&want)?;
+    Some(StageTarget {
+        stage: s.name.clone(),
+        role: s.role.clone(),
+    })
+}
+
+/// Open mates of `role` in workspace `n`, by number.
+pub(super) fn role_mates<'a>(inner: &'a Inner, n: u32, role: &str) -> Vec<&'a Live> {
+    let mut v: Vec<&Live> = inner
+        .live
+        .values()
+        .filter(|l| {
+            !l.closing
+                && l.rec.workspace == n
+                && (l.rec.name.as_deref() == Some(role) || l.rec.profile == role)
+        })
+        .collect();
+    v.sort_by_key(|l| l.rec.number);
+    v
+}
+
+/// Rework when `run` already went to a mate of `role`; then that mate is who
+/// the run prefers. Otherwise new work.
+fn classify(inner: &Inner, run: &str, role: &str) -> (i64, Option<String>) {
+    let Ok(mut stmt) = inner
+        .db
+        .prepare("SELECT to_id FROM handoffs WHERE run = ?1 ORDER BY created_at DESC")
+    else {
+        return (NEW, None);
+    };
+    let ids: Vec<String> = stmt
+        .query_map([run], |r| r.get(0))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .collect();
+    for id in ids {
+        if has_role(&inner.db, inner.live.get(&id), &id, role) {
+            return (REWORK, Some(id));
+        }
+    }
+    (NEW, None)
+}
+
+/// The mate to take work of `role`: a free one, not `exclude` or in `taken`.
+/// Until `prefer_until` only `prefer` may, while it is open.
+#[allow(clippy::too_many_arguments)]
+fn pick_free(
+    inner: &Inner,
+    n: u32,
+    role: &str,
+    exclude: &str,
+    prefer: Option<&str>,
+    prefer_until: i64,
+    now: i64,
+    taken: &HashSet<String>,
+) -> Option<String> {
+    let free: Vec<&Live> = role_mates(inner, n, role)
+        .into_iter()
+        .filter(|l| {
+            l.rec.id != exclude && !taken.contains(&l.rec.id) && l.derived.status == Status::Waiting
+        })
+        .collect();
+    if let Some(p) = prefer.filter(|p| *p != exclude) {
+        let open = inner.live.get(p).is_some_and(|l| !l.closing);
+        if open && now < prefer_until {
+            return free
+                .iter()
+                .find(|l| l.rec.id == p)
+                .map(|l| l.rec.id.clone());
+        }
+    }
+    free.first().map(|l| l.rec.id.clone())
+}
+
+fn claim(inner: &Inner, mate_id: &str, run: &str, stage: &str) {
+    crew_events::record_for(
+        &inner.db,
+        mate_id,
+        "claim",
+        Some(run),
+        &format!("took stage {stage}"),
+    );
+}
+
+/// Work waiting in the queues, counted for the limits.
+pub(super) fn queued_count(
+    db: &rusqlite::Connection,
+    from: &str,
+    run: Option<&str>,
+    since: i64,
+) -> (u32, u32) {
+    let one = |sql: &str, p: &[&dyn rusqlite::ToSql]| -> u32 {
+        db.query_row(sql, p, |r| r.get(0)).unwrap_or(0)
+    };
+    let sent = one(
+        "SELECT COUNT(*) FROM crew_queue WHERE from_id = ?1 AND handed_at > ?2",
+        &[&from, &since],
+    );
+    let hops = run.map_or(0, |run| {
+        one("SELECT COUNT(*) FROM crew_queue WHERE run = ?1", &[&run])
+    });
+    (sent, hops)
+}
+
+/// The queues as lines for the `crew` tool.
+pub(super) fn queue_lines(inner: &Inner, n: u32) -> String {
+    let Ok(mut stmt) = inner.db.prepare(
+        "SELECT stage, priority, run, task FROM crew_queue WHERE workspace = ?1
+         ORDER BY priority DESC, enqueued_at, rowid",
+    ) else {
+        return String::new();
+    };
+    let rows: Vec<(String, i64, String, String)> = stmt
+        .query_map([n], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .collect();
+    if rows.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("\nWaiting in a stage queue (next first):\n");
+    for (stage, prio, run, task) in rows {
+        let kind = match prio {
+            REWORK => "rework",
+            NEEDS => "needs",
+            _ => "new",
+        };
+        out.push_str(&format!(
+            "- {stage}: {kind}, run {run}: {}\n",
+            truncate(&first_line(&task), 80)
+        ));
+    }
+    out
+}
+
+impl Core {
+    /// `h` goes to stage `st`: to a free mate of its role now, else into the
+    /// queue. The sender's side is done either way. The caller runs
+    /// `switch_due` for a mate that took it, without the lock.
+    pub(super) fn hand_to_stage(
+        &self,
+        inner: &mut Inner,
+        h: &Handing,
+        st: &StageTarget,
+    ) -> Result<Routed> {
+        let (priority, prefer) = classify(inner, &h.run, &st.role);
+        let until = h.at + AFFINITY_MS;
+        let free = pick_free(
+            inner,
+            h.workspace,
+            &st.role,
+            &h.from,
+            prefer.as_deref(),
+            until,
+            h.at,
+            &HashSet::new(),
+        );
+        if let Some(to) = free {
+            let label = inner.live.get(&to).map(Live::label).unwrap_or_default();
+            self.hand_over_from(inner, h, &format!("Handed to {label} ({})", st.stage))?;
+            self.receive_handoff(inner, h, &to, None)?;
+            claim(inner, &to, &h.run, &st.stage);
+            return Ok(Routed::Taken(to));
+        }
+        self.hand_over_from(inner, h, &format!("Queued for {}", st.stage))?;
+        inner.db.execute(
+            "INSERT INTO crew_queue (id, workspace, stage, role, run, from_id, from_label, task,
+                                     context, priority, prefer_id, prefer_until, enqueued_at,
+                                     handed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)",
+            params![
+                new_id("q"),
+                h.workspace,
+                st.stage,
+                st.role,
+                h.run,
+                h.from,
+                h.from_label,
+                h.task,
+                h.context,
+                priority,
+                prefer,
+                until,
+                h.at
+            ],
+        )?;
+        crew_events::record_for(
+            &inner.db,
+            &h.from,
+            "handoff",
+            Some(&h.run),
+            &format!("to stage {}, queued: {}", st.stage, truncate(&h.task, 200)),
+        );
+        let place: i64 = inner
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM crew_queue WHERE workspace = ?1 AND stage = ?2
+                   AND (priority > ?3 OR (priority = ?3 AND enqueued_at <= ?4))",
+                params![h.workspace, st.stage, priority, h.at],
+                |r| r.get(0),
+            )
+            .unwrap_or(1);
+        Ok(Routed::Queued(place.max(1) as usize))
+    }
+
+    /// Gives queued work to the free mates of its role: highest priority,
+    /// then oldest, first. Run from the tick and after each enqueue.
+    pub(super) fn drain_queues(&self) {
+        let mut taken = HashSet::new();
+        let mut delivered = Vec::new();
+        {
+            let mut inner = self.lock();
+            let none: i64 = inner
+                .db
+                .query_row("SELECT COUNT(*) FROM crew_queue", [], |r| r.get(0))
+                .unwrap_or(0);
+            if none == 0 {
+                return;
+            }
+            let now = now_ms();
+            let rows: Vec<(String, Handing, String, String, Option<String>, i64)> = {
+                let Ok(mut stmt) = inner.db.prepare(
+                    "SELECT id, workspace, stage, role, run, from_id, from_label, task, context,
+                            prefer_id, prefer_until, handed_at
+                     FROM crew_queue ORDER BY priority DESC, enqueued_at, rowid",
+                ) else {
+                    return;
+                };
+                stmt.query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        Handing {
+                            workspace: r.get(1)?,
+                            run: r.get(4)?,
+                            from: r.get(5)?,
+                            from_label: r.get(6)?,
+                            task: r.get(7)?,
+                            context: r.get(8)?,
+                            at: r.get(11)?,
+                        },
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, Option<String>>(9)?,
+                        r.get::<_, i64>(10)?,
+                    ))
+                })
+                .into_iter()
+                .flatten()
+                .flatten()
+                .collect()
+            };
+            for (id, h, stage, role, prefer, until) in rows {
+                let Some(to) = pick_free(
+                    &inner,
+                    h.workspace,
+                    &role,
+                    &h.from,
+                    prefer.as_deref(),
+                    until,
+                    now,
+                    &taken,
+                ) else {
+                    continue;
+                };
+                if let Err(e) = self.receive_handoff(&mut inner, &h, &to, None) {
+                    tracing::warn!("queued handoff {id} for {to}: {e}");
+                    continue;
+                }
+                let _ = inner
+                    .db
+                    .execute("DELETE FROM crew_queue WHERE id = ?1", [&id]);
+                claim(&inner, &to, &h.run, &stage);
+                taken.insert(to.clone());
+                delivered.push(to);
+            }
+        }
+        for to in delivered {
+            self.switch_due(Some(&to));
+        }
+    }
+}
