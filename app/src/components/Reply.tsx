@@ -34,7 +34,9 @@ const Highlighted = lazy(async () => {
         {({ tokens, getTokenProps }) =>
           tokens.map((line, i) => (
             <div key={i} className="md-cb-line">
-              {line.map((token, k) => (
+              {/* Prism draws an empty line as an inline-block "\n", which in a <pre> is a
+                  second line: leave the row empty so it keeps the height it had unlit. */}
+              {line.filter((token) => !token.empty).map((token, k) => (
                 <span key={k} {...getTokenProps({ token })} />
               ))}
             </div>
