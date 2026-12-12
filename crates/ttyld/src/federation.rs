@@ -37,9 +37,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::broadcast;
 use ttyl_api::api::{
-    AddHost, ApprovalView, CreateMate, Delivery, DeviceKind, ErrorBody, HostView, MateSet,
-    MateView, PairRequest, PairResponse, PatchHost, PatchHostSettings, PeerView, PlacedWorkspace,
-    QueuedMessage, SendMessage, SendResult, StreamEvent, LOCAL_HOST,
+    AddHost, ApprovalView, CreateMate, Delivery, DeviceKind, ErrorBody, ExportMate, ExportedMate,
+    HostView, MateSet, MateView, MoveMate, PairRequest, PairResponse, PatchHost, PatchHostSettings,
+    PeerView, PlacedWorkspace, QueuedMessage, ReceiveMate, SendMessage, SendResult, StreamEvent,
+    LOCAL_HOST,
 };
 use ttyl_api::Status;
 use ttyl_client::{Bytes, Client, StreamCursor, StreamError, WsMessage};
@@ -55,6 +56,9 @@ pub const SEP: char = ':';
 const MAX_BODY: usize = 64 * 1024 * 1024;
 /// How long a peer may take to place a workspace: it may clone.
 const PLACE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// How long an export or receive step may take during a mate move (waiting
+/// for an active turn, pushing WIP, or fetching branches).
+const MOVE_TIMEOUT: Duration = Duration::from_secs(6 * 60);
 
 /// How often the hub reads a peer's `GET /v1/host`, which also tells it
 /// the peer is still there; and the longest it waits between tries to
@@ -907,6 +911,218 @@ impl Hosts {
         Ok(view)
     }
 
+    /// `POST /v1/mates/{id}/move`: moves a mate from its current host (hub or
+    /// peer) to another host (`local` or a peer id).
+    pub async fn move_mate(
+        &self,
+        core: &Arc<Core>,
+        id: &str,
+        req: MoveMate,
+    ) -> Result<MateView, CoreError> {
+        let (src_host, raw_id) = match self.peer_of(id) {
+            Some(h) => (
+                Some(h.clone()),
+                unprefix_id(id, &h).unwrap_or(id).to_owned(),
+            ),
+            None => (None, id.to_owned()),
+        };
+        let raw_target = req.host.trim();
+        let dst_host: Option<String> = if raw_target.is_empty() || raw_target == LOCAL_HOST {
+            None
+        } else {
+            Some(raw_target.to_owned())
+        };
+        if src_host == dst_host {
+            return Err(CoreError::BadRequest("mate is already on that host".into()));
+        }
+
+        // Check peer existence and online status before touching anything.
+        let src_client = match src_host.as_deref() {
+            Some(h) => {
+                let c = self
+                    .client_of(h)
+                    .ok_or_else(|| CoreError::NotFound(format!("no host {h}")))?;
+                if !self.lock().live.get(h).is_some_and(|l| l.online) {
+                    return Err(CoreError::Conflict(format!(
+                        "{} is offline",
+                        self.name_of(h)
+                    )));
+                }
+                Some(c)
+            }
+            None => None,
+        };
+        let dst_client = match dst_host.as_deref() {
+            Some(h) => {
+                let c = self
+                    .client_of(h)
+                    .ok_or_else(|| CoreError::NotFound(format!("no host {h}")))?;
+                if !self.lock().live.get(h).is_some_and(|l| l.online) {
+                    return Err(CoreError::Conflict(format!(
+                        "{} is offline",
+                        self.name_of(h)
+                    )));
+                }
+                Some(c)
+            }
+            None => None,
+        };
+
+        let src_label = src_host
+            .as_deref()
+            .map(|h| self.name_of(h))
+            .unwrap_or_else(|| self.me.clone());
+        let dst_label = dst_host
+            .as_deref()
+            .map(|h| self.name_of(h))
+            .unwrap_or_else(|| self.me.clone());
+
+        // Resolve the hub's workspace number for the mate.
+        let hub_ws = match src_host.as_deref() {
+            None => core.get(&raw_id)?.workspace,
+            Some(_) => {
+                self.mate(id)
+                    .ok_or_else(|| CoreError::NotFound(format!("no open mate {id}")))?
+                    .workspace
+            }
+        };
+
+        // Place the workspace on the destination peer first (fail-fast before
+        // exporting or mutating git state on the source).
+        let target_ws = match (dst_host.as_deref(), dst_client.as_ref()) {
+            (Some(dst), Some(client)) => {
+                let place = core.placement(&self.me, hub_ws)?;
+                let body =
+                    serde_json::to_value(&place).map_err(|e| CoreError::Internal(e.into()))?;
+                let placed = self
+                    .call_within(
+                        PLACE_TIMEOUT,
+                        client,
+                        Method::POST,
+                        "/v1/workspaces/place",
+                        Some(&body),
+                    )
+                    .await
+                    .map_err(|f| self.fail(dst, f))?;
+                let placed: PlacedWorkspace =
+                    serde_json::from_value(placed).map_err(|e| CoreError::Internal(e.into()))?;
+                let theirs = placed.workspace.n;
+                {
+                    let mut st = self.lock();
+                    if let Some(p) = st.saved.peers.iter_mut().find(|p| p.id == dst) {
+                        p.workspaces.retain(|_, hub| *hub != hub_ws);
+                        p.workspaces.insert(theirs, hub_ws);
+                    }
+                    self.save(&st);
+                }
+                theirs
+            }
+            _ => hub_ws,
+        };
+
+        // 1 & 2. Wait for turn, push WIP, and export transcript/summary from source.
+        let export_req = ExportMate {
+            target_host: Some(dst_label.clone()),
+        };
+        let exported: ExportedMate = match (src_host.as_deref(), src_client.as_ref()) {
+            (None, _) => core.export_mate(&raw_id, export_req).await?,
+            (Some(src), Some(client)) => {
+                let body =
+                    serde_json::to_value(&export_req).map_err(|e| CoreError::Internal(e.into()))?;
+                let v = self
+                    .call_within(
+                        MOVE_TIMEOUT,
+                        client,
+                        Method::POST,
+                        &format!("/v1/mates/{raw_id}/export"),
+                        Some(&body),
+                    )
+                    .await
+                    .map_err(|f| self.fail(src, f))?;
+                serde_json::from_value(v).map_err(|e| CoreError::Internal(e.into()))?
+            }
+            _ => unreachable!(),
+        };
+
+        // 3 & 4. Create the mate on the destination, check out branch, resume or summarize.
+        let receive_req = ReceiveMate {
+            workspace: target_ws,
+            from_host: src_label.clone(),
+            exported,
+        };
+        let new_mate: MateView = match (dst_host.as_deref(), dst_client.as_ref()) {
+            (None, _) => core.receive_mate(receive_req).await?,
+            (Some(dst), Some(client)) => {
+                let body = serde_json::to_value(&receive_req)
+                    .map_err(|e| CoreError::Internal(e.into()))?;
+                let mut v = self
+                    .call_within(
+                        MOVE_TIMEOUT,
+                        client,
+                        Method::POST,
+                        "/v1/mates/receive",
+                        Some(&body),
+                    )
+                    .await
+                    .map_err(|f| self.fail(dst, f))?;
+                prefix_json(&mut v, dst);
+                let map = self.ws_map(dst);
+                map_workspaces(&mut v, &|w| map.get(&w).copied());
+                let mate: MateView =
+                    serde_json::from_value(v).map_err(|e| CoreError::Internal(e.into()))?;
+                let view = {
+                    let mut st = self.lock();
+                    if let Some(l) = st.live.get_mut(dst) {
+                        l.mates.insert(mate.id.clone(), mate.clone());
+                    }
+                    self.publish(&st);
+                    Self::mate_view(&st, dst, &mate)
+                };
+                self.emit(StreamEvent::Mate { mate: view.clone() });
+                view
+            }
+            _ => unreachable!(),
+        };
+
+        // 5. Close the old mate on the source host (without a wrap-up turn).
+        match (src_host.as_deref(), src_client.as_ref()) {
+            (None, _) => {
+                if let Err(e) = core.close_moved(&raw_id) {
+                    tracing::warn!(mate = %raw_id, "couldn't close moved local mate: {e}");
+                }
+            }
+            (Some(src), Some(client)) => {
+                if let Err(e) = self
+                    .call(
+                        client,
+                        Method::POST,
+                        &format!("/v1/mates/{raw_id}/archive?quiet=true"),
+                        None,
+                    )
+                    .await
+                {
+                    tracing::warn!(host = %src, mate = %raw_id, "couldn't close moved peer mate: {e:?}");
+                }
+            }
+            _ => {}
+        }
+
+        // Record the move in the hub's hosts audit log.
+        let mate_label = new_mate
+            .name
+            .clone()
+            .unwrap_or_else(|| format!("#{}", new_mate.number));
+        let audit_host = dst_host.as_deref().unwrap_or(LOCAL_HOST);
+        core.host_audit(
+            "host_mate_move",
+            audit_host,
+            Some(&new_mate.id),
+            &format!("{mate_label} ({src_label} → {dst_label})"),
+        );
+
+        Ok(new_mate)
+    }
+
     /// Whether a send names any peer's mate.
     pub fn names_peers(&self, req: &SendMessage) -> bool {
         req.targets.ids.iter().any(|id| self.peer_of(id).is_some())
@@ -1302,9 +1518,18 @@ pub async fn proxy(State(core): State<Arc<Core>>, mut req: Request, next: Next) 
         }
         return Arc::clone(hosts).forward(h, req).await;
     }
-    let host = segments(req.uri().path())
-        .iter()
-        .find_map(|s| hosts.peer_of(s));
+    let segs = segments(req.uri().path());
+    // `POST /v1/mates/{id}/move` is orchestrated by the hub even when `{id}`
+    // names a peer's mate (`{host}:{id}`).
+    if req.method() == Method::POST
+        && segs.len() == 4
+        && segs[0] == "v1"
+        && segs[1] == "mates"
+        && segs[3] == "move"
+    {
+        return next.run(req).await;
+    }
+    let host = segs.iter().find_map(|s| hosts.peer_of(s));
     match host {
         Some(h) => Arc::clone(hosts).forward(h, req).await,
         None => next.run(req).await,

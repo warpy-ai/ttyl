@@ -1307,3 +1307,406 @@ async fn a_mate_on_a_peer_works_in_its_copy_of_the_hubs_workspace() {
         .unwrap();
     assert!(changes.diff.contains("-one") && changes.diff.contains("+two"));
 }
+
+/// Sets up a bare git remote and two checkouts (hub and peer) whose `origin`
+/// URL is `https://github.com/acme/app` rewritten via `url.<bare>.insteadOf`
+/// so `git push` and `git fetch` work completely offline.
+fn paired_git_repos(root: &Path) -> (PathBuf, PathBuf, PathBuf) {
+    let git = |dir: &Path, args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {:?} in {}: {}",
+            args,
+            dir.display(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    let bare = root.join("remote.git");
+    std::fs::create_dir_all(&bare).unwrap();
+    git(&bare, &["init", "--bare", "-b", "main"]);
+    let bare_url = format!("file://{}", bare.display().to_string().replace('\\', "/"));
+    let fake_origin = "https://github.com/acme/app";
+
+    let mine = root.join("mac/app");
+    std::fs::create_dir_all(&mine).unwrap();
+    git(&mine, &["init", "-b", "main"]);
+    git(&mine, &["config", "user.name", "test"]);
+    git(&mine, &["config", "user.email", "test@local"]);
+    git(&mine, &["config", "core.autocrlf", "false"]);
+    git(&mine, &["remote", "add", "origin", fake_origin]);
+    git(
+        &mine,
+        &["config", &format!("url.{bare_url}.insteadOf"), fake_origin],
+    );
+    std::fs::write(mine.join("README.md"), "hello\n").unwrap();
+    git(&mine, &["add", "README.md"]);
+    git(&mine, &["commit", "-m", "init"]);
+    git(&mine, &["push", "-u", "origin", "main"]);
+
+    let theirs = root.join("box/app");
+    std::fs::create_dir_all(theirs.parent().unwrap()).unwrap();
+    git(root, &["clone", &bare_url, &theirs.display().to_string()]);
+    git(&theirs, &["config", "user.name", "test"]);
+    git(&theirs, &["config", "user.email", "test@local"]);
+    git(&theirs, &["config", "core.autocrlf", "false"]);
+    git(&theirs, &["remote", "set-url", "origin", fake_origin]);
+    git(
+        &theirs,
+        &["config", &format!("url.{bare_url}.insteadOf"), fake_origin],
+    );
+    git(&theirs, &["fetch", "origin"]);
+
+    (bare, mine, theirs)
+}
+
+fn send_one(id: &str, text: &str) -> SendMessage {
+    SendMessage {
+        targets: Targets {
+            ids: vec![id.to_owned()],
+            names: vec![],
+            all: false,
+        },
+        text: text.to_owned(),
+        new_name: None,
+        new_workspace: None,
+        new_model: None,
+        attachments: vec![],
+        steer: false,
+        at_reset: false,
+        via: None,
+        route: None,
+        idempotency_key: None,
+        tone: None,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn moving_a_claude_mate_pushes_wip_copies_transcript_resumes_and_audits() {
+    let peer = Peer::start().await;
+    let hub = Hub::start().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = real(tmp.path());
+
+    let hub_claude = root.join("claude-hub");
+    let peer_claude = root.join("claude-peer");
+    hub.core.set_claude_home(hub_claude.clone());
+    peer.core.set_claude_home(peer_claude.clone());
+
+    let (_bare, mine, theirs) = paired_git_repos(&root);
+    dirs(&peer.core, 1, &[&theirs], false);
+    dirs(&hub.core, 5, &[&mine], true);
+    hub.add(&peer).await;
+
+    // Create a Claude mate on the hub in workspace 5.
+    let orig: MateView = hub
+        .client
+        .post(
+            "/v1/mates",
+            &CreateMate {
+                name: Some("worker".into()),
+                workspace: Some(5),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(orig.host, None);
+    hub.core.wait_started(&orig.id, Duration::from_secs(10));
+
+    // Write an uncommitted WIP file in the mate's worktree.
+    let orig_cwd = hub.core.mate_cwd(&orig.id).unwrap();
+    std::fs::write(orig_cwd.join("wip.txt"), "work in progress\n").unwrap();
+
+    // Seed a Claude Code session UUID + JSONL transcript under hub's claude_home.
+    let uuid = "11111111-2222-3333-4444-555555555555";
+    let sdk_dir = hub.dir.path().join("data/mates").join(&orig.id).join("sdk");
+    std::fs::create_dir_all(&sdk_dir).unwrap();
+    std::fs::write(sdk_dir.join("session"), uuid).unwrap();
+    let slug = crate::core::scan::claude::slug(&orig_cwd);
+    let proj_dir = hub_claude.join("projects").join(&slug);
+    std::fs::create_dir_all(&proj_dir).unwrap();
+    let jsonl = format!(
+        "{}\n",
+        serde_json::json!({"type": "user", "cwd": orig_cwd.display().to_string(), "sessionId": uuid, "message": {"content": "fix it"}})
+    );
+    std::fs::write(proj_dir.join(format!("{uuid}.jsonl")), &jsonl).unwrap();
+
+    // Move the mate from hub -> linux-box.
+    let moved: MateView = hub
+        .client
+        .post(
+            &format!("/v1/mates/{}/move", orig.id),
+            &MoveMate {
+                host: "linux-box".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(moved.host.as_deref(), Some("linux-box"));
+    assert_eq!(moved.workspace, 5);
+    assert_eq!(moved.name.as_deref(), Some("worker"));
+
+    let peer_id = moved.id.strip_prefix("linux-box:").unwrap().to_owned();
+    peer.core.wait_started(&peer_id, Duration::from_secs(10));
+
+    // 1. Old mate on hub is closed.
+    assert!(
+        hub.core.list().iter().all(|m| m.id != orig.id),
+        "old mate should be closed on hub"
+    );
+
+    // 2. WIP file was committed, pushed, and checked out on peer's worktree.
+    let peer_cwd = peer.core.mate_cwd(&peer_id).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(peer_cwd.join("wip.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "work in progress\n"
+    );
+
+    // 3. Claude JSONL transcript was copied with rewritten cwd and sdk/session is set for --resume.
+    let peer_slug = crate::core::scan::claude::slug(&peer_cwd);
+    let peer_jsonl_path = peer_claude
+        .join("projects")
+        .join(&peer_slug)
+        .join(format!("{uuid}.jsonl"));
+    let peer_jsonl = std::fs::read_to_string(&peer_jsonl_path).expect("peer transcript copied");
+    assert!(
+        peer_jsonl.contains(&peer_cwd.display().to_string().replace('\\', "\\\\")),
+        "cwd should be rewritten to peer worktree: {peer_jsonl}"
+    );
+    let peer_resume = peer
+        ._dir
+        .path()
+        .join("data/mates")
+        .join(&peer_id)
+        .join("sdk/session");
+    assert_eq!(std::fs::read_to_string(&peer_resume).unwrap(), uuid);
+
+    // 4. Audit log recorded the move.
+    let audit: Vec<ttyl_api::api::HostAuditEntry> =
+        hub.client.get("/v1/hosts/audit").await.unwrap();
+    assert!(
+        audit
+            .iter()
+            .any(|e| e.kind == "host_mate_move" && e.host == "linux-box"),
+        "expected host_mate_move in audit: {audit:?}"
+    );
+
+    // 5. Move the mate BACK from linux-box -> local (hub).
+    std::fs::write(peer_cwd.join("peer-edit.txt"), "edited on peer\n").unwrap();
+    let back: MateView = hub
+        .client
+        .post(
+            &format!("/v1/mates/{}/move", moved.id),
+            &MoveMate {
+                host: LOCAL_HOST.into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(back.host, None);
+    assert_eq!(back.workspace, 5);
+    hub.core.wait_started(&back.id, Duration::from_secs(10));
+    let back_cwd = hub.core.mate_cwd(&back.id).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(back_cwd.join("peer-edit.txt")).unwrap(),
+        "edited on peer\n"
+    );
+    assert!(
+        peer.core.list().iter().all(|m| m.id != peer_id),
+        "peer mate should be closed after moving back to hub"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn moving_non_resumable_agent_starts_fresh_with_handoff_summary() {
+    let peer = Peer::start().await;
+    let hub = Hub::start().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = real(tmp.path());
+
+    let (_bare, mine, theirs) = paired_git_repos(&root);
+    dirs(&peer.core, 1, &[&theirs], false);
+    dirs(&hub.core, 5, &[&mine], true);
+    hub.add(&peer).await;
+
+    // Create a Codex mate (cannot resume via Claude JSONL).
+    let orig: MateView = hub
+        .client
+        .post(
+            "/v1/mates",
+            &CreateMate {
+                name: Some("codex-dev".into()),
+                model: Some("codex".into()),
+                workspace: Some(5),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    hub.core.wait_started(&orig.id, Duration::from_secs(10));
+
+    // Seed a user + mate exchange in the hub DB so summary has content.
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let conn = hub
+        .core
+        .channel_hello(&orig.id, &hub.core.test_secret(&orig.id), tx)
+        .unwrap();
+    let sent = hub
+        .core
+        .send(send_one(&orig.id, "refactor the parser"))
+        .unwrap();
+    let msg_id = sent.deliveries[0].msg_id.clone();
+    hub.core.channel_frame(
+        &orig.id,
+        conn,
+        ttyl_api::channel::ChannelFrame::Reply {
+            req: 1,
+            text: "Started splitting the lexer and AST.".into(),
+            msg_id: Some(msg_id),
+            options: vec![],
+            speak: None,
+        },
+    );
+
+    let moved: MateView = hub
+        .client
+        .post(
+            &format!("/v1/mates/{}/move", orig.id),
+            &MoveMate {
+                host: "linux-box".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let peer_id = moved.id.strip_prefix("linux-box:").unwrap().to_owned();
+    peer.core.wait_started(&peer_id, Duration::from_secs(10));
+
+    // No codex resume file written on target.
+    let peer_resume = peer
+        ._dir
+        .path()
+        .join("data/mates")
+        .join(&peer_id)
+        .join("sdk/codex-thread");
+    assert!(!peer_resume.exists(), "codex should start fresh");
+
+    // Target mate delivers the queued handoff summary when its worker connects.
+    let (ptx, mut prx) = tokio::sync::mpsc::unbounded_channel();
+    let _pconn = peer
+        .core
+        .channel_hello(&peer_id, &peer.core.test_secret(&peer_id), ptx)
+        .unwrap();
+    let mut delivered = Vec::new();
+    while let Ok(frame) = prx.try_recv() {
+        if let ttyl_api::channel::DaemonFrame::Event { content, .. } = frame {
+            delivered.push(content);
+        }
+    }
+    assert!(
+        delivered
+            .iter()
+            .any(|text| text.contains("refactor the parser")
+                && text.contains("could not be resumed natively")),
+        "expected handoff summary delivered to target worker: {delivered:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn moving_mate_rejects_same_host_and_unknown_host() {
+    let peer = Peer::start().await;
+    let hub = Hub::start().await;
+    hub.add(&peer).await;
+
+    let local: MateView = hub
+        .client
+        .post("/v1/mates", &CreateMate::default())
+        .await
+        .unwrap();
+
+    // Moving local mate to local is rejected.
+    let err = hub
+        .client
+        .post::<MateView>(
+            &format!("/v1/mates/{}/move", local.id),
+            &MoveMate {
+                host: LOCAL_HOST.into(),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("already on that host"), "{err}");
+
+    // Moving to unknown host is rejected.
+    let err = hub
+        .client
+        .post::<MateView>(
+            &format!("/v1/mates/{}/move", local.id),
+            &MoveMate {
+                host: "nonexistent".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("no host nonexistent"), "{err}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn export_waits_for_active_turn_to_finish() {
+    let hub = Hub::start().await;
+    let mate: MateView = hub
+        .client
+        .post("/v1/mates", &CreateMate::default())
+        .await
+        .unwrap();
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let conn = hub
+        .core
+        .channel_hello(&mate.id, &hub.core.test_secret(&mate.id), tx)
+        .unwrap();
+    let sent = hub.core.send(send_one(&mate.id, "do work")).unwrap();
+    let msg_id = sent.deliveries[0].msg_id.clone();
+    assert_eq!(hub.core.get(&mate.id).unwrap().status, Status::Running);
+
+    // Export times out if the turn stays active past the wait limit.
+    let err = hub
+        .core
+        .export_mate_with_timeout(&mate.id, ExportMate::default(), Duration::from_millis(150))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("still in a turn"), "{err}");
+
+    // Export succeeds once the active turn finishes.
+    let core = Arc::clone(&hub.core);
+    let mid = mate.id.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        core.channel_frame(
+            &mid,
+            conn,
+            ttyl_api::channel::ChannelFrame::Reply {
+                req: 1,
+                text: "done".into(),
+                msg_id: Some(msg_id),
+                options: vec![],
+                speak: None,
+            },
+        );
+    });
+    let exported = hub
+        .core
+        .export_mate_with_timeout(&mate.id, ExportMate::default(), Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert!(exported
+        .summary
+        .as_deref()
+        .is_some_and(|s| s.contains("do work") && s.contains("done")));
+}

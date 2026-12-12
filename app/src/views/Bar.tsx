@@ -46,7 +46,7 @@ import { defaultModel, loadDefaults, useDefaults } from '../lib/defaults.ts'
 import { ModelPick } from '../components/ModelPick.tsx'
 import { HostPick } from '../components/HostPick.tsx'
 import { HostsPanel } from './HostsPanel.tsx'
-import { hostName, multiHost, useHosts } from '../lib/hosts.ts'
+import { hostName, moveMate, multiHost, useHosts } from '../lib/hosts.ts'
 import { watchPlugins } from '../lib/commands-plugins.ts'
 import { PluginsSubmenu } from '../components/PluginsSubmenu.tsx'
 import { setClaudeMates } from '../lib/commands-claude.ts'
@@ -1827,6 +1827,11 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             mates={open}
             now={now}
             onPick={(m) => (dismiss(prompt), setTarget([{ kind: 'mate', id: m.id }]), bridge.openBox(m.id, { focus: false }), input.current?.focus())}
+            onMove={async (m, hostId) => {
+              const moved = await moveMate(bridge, m.id, hostId)
+              setTarget([{ kind: 'mate', id: moved.id }])
+              bridge.openBox(moved.id, { focus: false })
+            }}
             onClose={() => (dismiss(prompt), input.current?.focus())}
             onSettings={() => (dismiss(prompt), void bridge.showManage('hosts'))}
           />

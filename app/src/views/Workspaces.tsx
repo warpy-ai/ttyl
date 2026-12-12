@@ -12,7 +12,7 @@ import { attentionOf } from '../lib/inbox.ts'
 import { statusLabel } from '../lib/status.ts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { hostTag, useHosts } from '../lib/hosts.ts'
+import { hostTag, moveMate, moveTargets, multiHost, useHosts } from '../lib/hosts.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import type { Target } from '../lib/routing.ts'
 import { label, useWorkspaceList, type DaemonState } from '../lib/store.ts'
@@ -134,7 +134,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   // A mate's menu, from its tile in workspace `n`: Archive asks in place,
   // Invite lists the projects it can join, and a refusal from ttyld shows
   // at its foot.
-  const [menu, setMenu] = useState<{ c: MateView; n: number; x: number; y: number; confirm?: boolean; invite?: boolean; error?: string } | null>(null)
+  const [menu, setMenu] = useState<{ c: MateView; n: number; x: number; y: number; confirm?: boolean; invite?: boolean; moveHost?: boolean; moving?: boolean; error?: string } | null>(null)
   // The workspaces folded into "…", listed under it.
   const [overflow, setOverflow] = useState<{ x: number; y: number } | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -251,6 +251,20 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
     // inside the menu instead.
     if (what === 'archive') return setMenu((m) => (m ? { ...m, confirm: true } : m))
     if (what === 'invite') return setMenu((m) => (m ? { ...m, invite: true } : m))
+    if (what === 'move-host') return setMenu((m) => (m ? { ...m, moveHost: true, error: undefined } : m))
+    if (what.startsWith('move-host:')) {
+      const hostId = what.slice('move-host:'.length)
+      setMenu((m) => (m ? { ...m, moving: true, error: undefined } : m))
+      try {
+        const moved = await moveMate(bridge, c.id, hostId)
+        setMenu(null)
+        setTarget([{ kind: 'mate', id: moved.id }])
+        bridge.openBox(moved.id, { focus: true })
+      } catch (e) {
+        setMenu((m) => (m ? { ...m, moving: false, error: e instanceof Error ? e.message : String(e) } : m))
+      }
+      return
+    }
     const [verb = '', arg] = what.split(':')
     const roster: Record<string, () => Promise<string>> = {
       global: () => calls.makeGlobal(c),
@@ -581,6 +595,25 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
               </button>
               <button onClick={() => setMenu(null)}>{t('Cancel')}</button>
             </>
+          ) : menu.moveHost ? (
+            <>
+              <div className="menu-head">{t('Move {name} to host', { name: label(menu.c) })}</div>
+              {moveTargets(hosts, menu.c).map((h) => (
+                <button
+                  key={h.id || 'local'}
+                  className="menu-host-row"
+                  disabled={!h.online || menu.moving}
+                  onClick={() => void act(`move-host:${h.id}`, menu.c)}
+                >
+                  <span className={`host-dot${h.online ? ' on' : ''}`} aria-hidden />
+                  <span>{h.name}</span>
+                  {!h.online && <span className="dim">{t('offline')}</span>}
+                </button>
+              ))}
+              <button disabled={menu.moving} onClick={() => setMenu(null)}>
+                {t('Cancel')}
+              </button>
+            </>
           ) : menu.invite ? (
             <>
               <div className="menu-head">{t('Invite {name} to', { name: label(menu.c) })}</div>
@@ -643,6 +676,14 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                   </button>
                 ))}
               <button onClick={() => act('move:new', menu.c)}>{t('New workspace')}</button>
+              {multiHost(hosts) && !menu.c.parent && (
+                <>
+                  <hr />
+                  <button disabled={menu.c.status === 'unreachable'} onClick={() => act('move-host', menu.c)}>
+                    {t('Move to host…')}
+                  </button>
+                </>
+              )}
               <hr />
               <button onClick={() => act('archive', menu.c)}>{t('Archive mate…')}</button>
             </>

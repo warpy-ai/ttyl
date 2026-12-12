@@ -310,10 +310,14 @@ pub fn allowed_host(method: &Method, path: &str) -> bool {
         (m, segs.as_slice()),
         ("GET" | "PATCH", ["v1", "host"])
             | ("GET", ["v1", "version"])
-            // Starting, closing and reopening mates.
+            // Starting, closing, moving and reopening mates.
             | ("POST", ["v1", "mates"])
+            | ("POST", ["v1", "mates", "receive"])
             | ("GET", ["v1", "archived"])
-            | ("POST", ["v1", "mates", _, "archive" | "reopen" | "branch" | "helpers" | "wake"])
+            | (
+                "POST",
+                ["v1", "mates", _, "archive" | "reopen" | "branch" | "helpers" | "export" | "move" | "wake"]
+            )
             | ("GET", ["v1", "mates", _, "set" | "memory" | "subagents" | "attach"])
             | ("POST", ["v1", "mates", _, "queue", _, "steer"])
             | ("POST", ["v1", "mates", _, "subagents", _, "stop" | "note"])

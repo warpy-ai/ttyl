@@ -2736,22 +2736,100 @@ pub struct PatchHostSettings {
 }
 
 /// One line of the hub's hosts audit (`GET /v1/hosts/audit`, newest
-/// first): a host added, renamed, set or removed, or a mate started on it.
+/// first): a host added, renamed, set or removed, or a mate started or moved.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HostAuditEntry {
     /// Unix ms.
     pub at: i64,
-    /// `host_added`, `host_renamed`, `host_settings`, `host_removed` or
-    /// `host_mate_start`.
+    /// `host_added`, `host_renamed`, `host_settings`, `host_removed`,
+    /// `host_mate_start` or `host_mate_move`.
     pub kind: String,
-    /// The peer's id.
+    /// The peer's id, or `"local"` for the hub.
     pub host: String,
-    /// The mate it started, as the hub names it (`{host}:{id}`).
+    /// The mate it started or moved, as the hub names it (`{host}:{id}`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mate_id: Option<String>,
     /// A few words: the new name, the mode and maximum, the mate's name.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub detail: String,
+}
+
+/// `POST /v1/mates/{id}/move`: move a mate to another host (docs/HOSTS.md,
+/// "Moving a mate").
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MoveMate {
+    /// Target host id, or `"local"` for the hub itself.
+    pub host: String,
+}
+
+/// `POST /v1/mates/{id}/export`: prepare a mate on its current host for a
+/// move to another host (wait for active turn, commit & push WIP, bundle
+/// transcript or summary).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ExportMate {
+    /// Human-readable target host label for the WIP commit message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_host: Option<String>,
+}
+
+/// A git repository branch pushed by [`ExportMate`] so the target host can
+/// check it out in its worktree.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExportedRepo {
+    /// Normalized or raw origin URL (credentials stripped).
+    pub origin: String,
+    /// Branch name pushed to `origin`.
+    pub branch: String,
+    /// Whether a WIP commit was created before pushing.
+    #[serde(default)]
+    pub wip_commit: bool,
+}
+
+/// The snapshot of a mate returned by `POST /v1/mates/{id}/export` and
+/// accepted by `POST /v1/mates/receive`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExportedMate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub profile: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(default)]
+    pub permission_mode: PermissionMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    pub workspace: u32,
+    /// Agent id (`"claude"`, `"codex"`, or ACP id).
+    pub agent: String,
+    /// Agent's native session id when resumable (Claude Code UUID).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_id: Option<String>,
+    /// Raw Claude Code JSONL transcript when available and resumable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript: Option<String>,
+    /// Concise conversation summary for agents that cannot resume natively.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// Branches pushed per repository.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repos: Vec<ExportedRepo>,
+    /// Working directory on the source host (used to rewrite `cwd` in Claude JSONL).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_cwd: Option<String>,
+}
+
+/// `POST /v1/mates/receive`: create a mate on the target host from an
+/// [`ExportedMate`], checking out its branches and restoring its transcript
+/// or handoff summary.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReceiveMate {
+    /// Target host's workspace number.
+    pub workspace: u32,
+    /// Human-readable name of the host the mate came from.
+    pub from_host: String,
+    pub exported: ExportedMate,
 }
 
 /// When a host takes work (docs/HOSTS.md, "Lending idle machines").

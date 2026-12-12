@@ -127,7 +127,7 @@ export function hostByRef(h: Hosts, ref: string): string | undefined {
 
 /** A line of the hosts audit in words. */
 export function auditLine(h: Hosts, e: HostAuditEntry): string {
-  const host = h.peers.find((p) => p.id === e.host)?.name ?? e.host
+  const host = e.host === 'local' ? hostName(h, '') : (h.peers.find((p) => p.id === e.host)?.name ?? e.host)
   switch (e.kind) {
     case 'host_added':
       return t('Added {host}', { host })
@@ -139,9 +139,36 @@ export function auditLine(h: Hosts, e: HostAuditEntry): string {
       return t('Removed {host}', { host: e.detail || host })
     case 'host_mate_start':
       return t('Started {mate} on {host}', { mate: e.detail || (e.mate_id ?? ''), host })
+    case 'host_mate_move':
+      return t('Moved {mate} to {host}', { mate: e.detail || (e.mate_id ?? ''), host })
     default:
       return `${e.kind} ${host}`
   }
+}
+
+export interface MoveTarget {
+  /** Peer id, or `''` for the hub (`local`). */
+  id: string
+  name: string
+  online: boolean
+}
+
+/** Other hosts a mate can be moved to (excluding its current host). */
+export function moveTargets(h: Hosts, mate: Pick<MateView, 'host'>): MoveTarget[] {
+  if (!multiHost(h)) return []
+  const current = mate.host ?? ''
+  const all: MoveTarget[] = [
+    { id: '', name: hostName(h, ''), online: true },
+    ...h.peers.map((p) => ({ id: p.id, name: p.name, online: p.online })),
+  ]
+  return all.filter((x) => x.id !== current)
+}
+
+/** Moves a mate to another host (`''` or `'local'` means the hub). */
+export function moveMate(bridge: Shell, mateId: string, hostId: string): Promise<MateView> {
+  return bridge.api<MateView>('POST', `/v1/mates/${encodeURIComponent(mateId)}/move`, {
+    host: hostId || 'local',
+  })
 }
 
 interface Shared {
