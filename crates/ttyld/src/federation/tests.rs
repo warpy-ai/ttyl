@@ -860,6 +860,8 @@ async fn a_peers_asks_and_errors_go_through_the_hubs_alerts() {
             input_preview: "rm -rf build".into(),
             created_at: 0,
             folder: None,
+            changes: None,
+            reaches: None,
         },
     });
 

@@ -80,6 +80,11 @@ enum Demo {
                            description: "Read the changelog",
                            inputPreview: "https://github.com/tokio-rs/axum/blob/main/CHANGELOG.md",
                            createdAt: now - 3 * min, folder: "~/ttyl"),
+            "a3": Approval(id: "a3", mateId: "m3", toolName: "Write",
+                           description: "Write crates/ttyld/src/db.rs",
+                           inputPreview: "ALTER TABLE approvals ADD COLUMN changes TEXT",
+                           createdAt: now - 1 * min, folder: "~/ttyl/crates/ttyld",
+                           changes: "crates/ttyld/src/db.rs", reaches: "/etc/hosts"),
         ]
         // A merge set: two pull requests from the same branch, across
         // repositories, waiting on one yes.

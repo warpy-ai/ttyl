@@ -2353,7 +2353,7 @@ impl Core {
         let inner = self.lock();
         let mut stmt = inner.db.prepare(
             "SELECT a.id, a.mate_id, a.tool_name, a.description, a.input_preview, a.created_at,
-                    a.folder
+                    a.folder, a.changes, a.reaches
              FROM approvals a JOIN mates c ON c.id = a.mate_id
              WHERE a.resolved_at IS NULL AND c.closed_at IS NULL ORDER BY a.created_at",
         )?;
@@ -3181,6 +3181,8 @@ impl Core {
                     description,
                     input_preview,
                     folder,
+                    changes,
+                    reaches,
                 } => {
                     let a = ApprovalView {
                         id: new_id("a"),
@@ -3190,11 +3192,13 @@ impl Core {
                         input_preview,
                         created_at: now,
                         folder,
+                        changes,
+                        reaches,
                     };
                     let _ = inner.db.execute(
                         "INSERT INTO approvals (id, mate_id, request_id, tool_name, description,
-                                                input_preview, created_at, folder)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                                                input_preview, created_at, folder, changes, reaches)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                         params![
                             a.id,
                             a.mate_id,
@@ -3203,7 +3207,9 @@ impl Core {
                             a.description,
                             a.input_preview,
                             a.created_at,
-                            a.folder
+                            a.folder,
+                            a.changes,
+                            a.reaches
                         ],
                     );
                     Self::audit(&inner, "approval_request", Some(mate_id), &a.tool_name);
@@ -4947,6 +4953,8 @@ fn row_to_approval(r: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalView> {
         input_preview: r.get(4)?,
         created_at: r.get(5)?,
         folder: r.get(6)?,
+        changes: r.get(7)?,
+        reaches: r.get(8)?,
     })
 }
 

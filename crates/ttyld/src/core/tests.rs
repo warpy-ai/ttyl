@@ -1796,6 +1796,8 @@ async fn permission_relay_round_trip() {
             description: "Push the branch".into(),
             input_preview: "git push origin feat".into(),
             folder: Some("/repo".into()),
+            changes: None,
+            reaches: None,
         },
     );
     assert_eq!(f.core.get(&a.id).unwrap().status, Status::Ask);
@@ -1837,9 +1839,15 @@ async fn approval_answered_in_terminal_clears() {
             description: "d".into(),
             input_preview: "p".into(),
             folder: None,
+            changes: Some("/w/d".into()),
+            reaches: None,
         },
     );
     assert_eq!(f.core.approvals().unwrap().len(), 1);
+    assert_eq!(
+        f.core.approvals().unwrap()[0].changes.as_deref(),
+        Some("/w/d")
+    );
     f.core.channel_frame(
         &a.id,
         conn,
@@ -8447,6 +8455,8 @@ async fn a_wrap_up_with_no_answer_ends_after_45_seconds_with_the_last_reply() {
             description: "memory/redirects.md".into(),
             input_preview: "Redirects loop when the cookie is stale.".into(),
             folder: None,
+            changes: None,
+            reaches: None,
         },
     );
     assert_eq!(f.core.approvals().unwrap().len(), 1);

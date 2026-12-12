@@ -593,12 +593,19 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
     /// The workspace directory the tool would run in, for the ask's
     /// Folder row.
     public var folder: String?
+    /// The file the call would write, for the ask's Changes row.
+    public var changes: String?
+    /// The path, resolved, when the call reaches past `folder`, for the
+    /// ask's Reaches row.
+    public var reaches: String?
 
     public init(id: String, mateId: String, toolName: String, description: String,
-                inputPreview: String, createdAt: Int64, folder: String? = nil) {
+                inputPreview: String, createdAt: Int64, folder: String? = nil,
+                changes: String? = nil, reaches: String? = nil) {
         self.id = id; self.mateId = mateId; self.toolName = toolName
         self.description = description; self.inputPreview = inputPreview
         self.createdAt = createdAt; self.folder = folder
+        self.changes = changes; self.reaches = reaches
     }
 }
 

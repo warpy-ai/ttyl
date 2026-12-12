@@ -158,6 +158,8 @@ async fn a_helper_waiting_on_an_approval_stays_open() {
             description: "Push the branch".into(),
             input_preview: "git push origin e2e".into(),
             folder: None,
+            changes: None,
+            reaches: None,
         },
     );
     after_the_grace(&f);
