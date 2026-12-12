@@ -1841,6 +1841,8 @@ async fn always_allow_writes_rule_and_skips_the_card() {
             description: "Push the branch".into(),
             input_preview: "git push origin feat".into(),
             folder: Some("/repo".into()),
+            changes: None,
+            reaches: None,
         },
     );
     let pending = f.core.approvals().unwrap();
@@ -1869,6 +1871,8 @@ async fn always_allow_writes_rule_and_skips_the_card() {
             description: "Push again".into(),
             input_preview: "git push origin feat".into(),
             folder: Some("/repo".into()),
+            changes: None,
+            reaches: None,
         },
     );
     assert!(out.is_none());
@@ -1894,6 +1898,8 @@ async fn always_allow_writes_rule_and_skips_the_card() {
             description: "Edit a file".into(),
             input_preview: "diff".into(),
             folder: Some("/repo".into()),
+            changes: None,
+            reaches: None,
         },
     );
     assert_eq!(f.core.approvals().unwrap().len(), 1);
