@@ -2352,7 +2352,8 @@ impl Core {
     pub fn approvals(&self) -> Result<Vec<ApprovalView>> {
         let inner = self.lock();
         let mut stmt = inner.db.prepare(
-            "SELECT a.id, a.mate_id, a.tool_name, a.description, a.input_preview, a.created_at
+            "SELECT a.id, a.mate_id, a.tool_name, a.description, a.input_preview, a.created_at,
+                    a.folder
              FROM approvals a JOIN mates c ON c.id = a.mate_id
              WHERE a.resolved_at IS NULL AND c.closed_at IS NULL ORDER BY a.created_at",
         )?;
@@ -3179,6 +3180,7 @@ impl Core {
                     tool_name,
                     description,
                     input_preview,
+                    folder,
                 } => {
                     let a = ApprovalView {
                         id: new_id("a"),
@@ -3187,11 +3189,12 @@ impl Core {
                         description,
                         input_preview,
                         created_at: now,
+                        folder,
                     };
                     let _ = inner.db.execute(
                         "INSERT INTO approvals (id, mate_id, request_id, tool_name, description,
-                                                input_preview, created_at)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                                                input_preview, created_at, folder)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                         params![
                             a.id,
                             a.mate_id,
@@ -3199,7 +3202,8 @@ impl Core {
                             a.tool_name,
                             a.description,
                             a.input_preview,
-                            a.created_at
+                            a.created_at,
+                            a.folder
                         ],
                     );
                     Self::audit(&inner, "approval_request", Some(mate_id), &a.tool_name);
@@ -4942,6 +4946,7 @@ fn row_to_approval(r: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalView> {
         description: r.get(3)?,
         input_preview: r.get(4)?,
         created_at: r.get(5)?,
+        folder: r.get(6)?,
     })
 }
 

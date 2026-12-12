@@ -41,6 +41,7 @@ export type ChannelFrame =
       tool_name: string
       description: string
       input_preview: string
+      folder?: string
     }
   | { type: 'rate_limit'; req: number; kind?: string; status: string; utilization?: number; resets_at?: number }
 

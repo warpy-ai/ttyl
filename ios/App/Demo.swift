@@ -69,11 +69,12 @@ enum Demo {
                            git add -A
                            git commit -m "Move token refresh into the session store"
                            git push --force origin feat/token-refresh
-                           """ : "cargo test -p ttyld --all-features", createdAt: now - 2 * min),
+                           """ : "cargo test -p ttyld --all-features", createdAt: now - 2 * min,
+                           folder: "~/ttyl/crates/ttyld"),
             "a2": Approval(id: "a2", mateId: "h1", toolName: "WebFetch",
                            description: "Read the changelog",
                            inputPreview: "https://github.com/tokio-rs/axum/blob/main/CHANGELOG.md",
-                           createdAt: now - 3 * min),
+                           createdAt: now - 3 * min, folder: "~/ttyl"),
         ]
         b.usage = Usage(windows: [
             UsageWindow(kind: "five_hour", status: .allowed, used: 62, resetsAt: now + 140 * min),
