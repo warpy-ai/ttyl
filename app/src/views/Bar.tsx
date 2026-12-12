@@ -34,7 +34,7 @@ import { callFrames } from '../lib/useCall.ts'
 import { inRoster, projectName, rosterCalls } from '../lib/roster.ts'
 import { keyOf, mateOnKey, projectRoster } from '../lib/project.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
-import type { Attention, ArchivedMate, MateView, QueuedMessage, RouteView, SendResult, SessionView, SubagentView, UndoneRoute, UsageView } from '../lib/types.ts'
+import type { Attention, ArchivedMate, MateView, QueuedMessage, RouterView, RouteView, SendResult, SessionView, SubagentView, UndoneRoute, UsageView } from '../lib/types.ts'
 import { statusLabel } from '../lib/status.ts'
 import { meterOf, resetLabel, windowLabel } from '../lib/usage.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
@@ -547,6 +547,31 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     setPalette(false)
     setSlot(closePrompt)
   }
+  // A box's line hands `@…` here to re-aim it (views/InlineComposer.tsx):
+  // the bar comes up on the router with the text, so its @ menu opens.
+  useEffect(() => {
+    const onAim = (e: Event) => {
+      if (!floatingRef.current) return
+      const aimText = (e as CustomEvent<string>).detail ?? ''
+      setSlot(closePrompt)
+      setSummoned(true)
+      if (lastKey.current === draftKey([])) setText(aimText)
+      else (inject.current = { text: aimText, attached: [] }), setTarget([])
+      requestAnimationFrame(() => {
+        const el = input.current
+        if (el) (el.focus(), el.setSelectionRange(el.value.length, el.value.length))
+      })
+    }
+    window.addEventListener('ttyl:aim', onAim)
+    return () => window.removeEventListener('ttyl:aim', onAim)
+  }, [])
+  /** What the router runs on, for the floating bar's corner. */
+  const [routerOn, setRouterOn] = useState<RouterView | null>(null)
+  useEffect(() => {
+    if (!floating || away) return
+    void loadAgents(bridge)
+    bridge.api<RouterView>('GET', '/v1/router').then(setRouterOn, () => setRouterOn(null))
+  }, [floating, away, bridge])
 
   // ---- the inbox stack (Mod+0, docs/DESIGN.md "Inbox") ----
   const inbox = prompt?.kind === 'inbox'
@@ -1327,6 +1352,21 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     return true
   }
 
+  /** The floating bar has no + or mic: their actions lead Mod+K there. */
+  function floatActions(): PaletteAction[] {
+    if (!floating) return []
+    return [
+      ...plusItems.filter((i) => !i.sub).map((i) => ({ id: `plus-${i.id}`, group: 'Commands' as const, label: i.label, keys: i.key, run: i.run })),
+      {
+        id: 'open-mic',
+        group: 'Commands',
+        label: vmode === 'open_mic' ? t('Turn open mic off') : t('Turn open mic on'),
+        keys: keyLabel('Ctrl+Alt+Space'),
+        run: () => void bridge.voiceSetMode(vmode === 'open_mic' ? 'push_to_talk' : 'open_mic').catch((err) => setError(String(err))),
+      },
+    ]
+  }
+
   function paletteList() {
     const focus = () => requestAnimationFrame(() => input.current?.focus())
     const names = new Map([...wsList.values()].flatMap((w) => (w.name ? [[w.n, w.name] as const] : [])))
@@ -1455,6 +1495,14 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     } catch (e) {
       setError(String((e as Error).message ?? e))
     }
+    input.current?.focus()
+  }
+
+  /** The floating bar's tab: the router, every mate in the workspace, or the call in one of its tones. */
+  function pickFloatTab(tab: FloatTab) {
+    if (tab === 'call' || tab === 'unhinged') return void bridge.showCall(tab)
+    if (call) void bridge.hideCall()
+    setTarget(tab === 'all' ? [{ kind: 'workspace', n: workspace, ids: callers.map((c) => c.id) }] : [])
     input.current?.focus()
   }
 
@@ -1694,6 +1742,12 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         return pick(options[active]!)
       }
     }
+    // Floating, Tab walks the bar's targets: Router, All mates, @call, @unhinged. Docked, it stays the browser's.
+    if (matches(e, 'bar-target') && floating) {
+      e.preventDefault()
+      const at = FLOAT_TABS.indexOf(floatTab)
+      return pickFloatTab(FLOAT_TABS[(at + (e.shiftKey ? FLOAT_TABS.length - 1 : 1)) % FLOAT_TABS.length]!)
+    }
     // Mod+U: files or photos for the next message, as the `+` menu's first row.
     if (matches(e, 'attach-files')) return (e.preventDefault(), void pickAttachments(false))
     // Mod+S stashes the draft; on an empty field it brings the newest back.
@@ -1812,6 +1866,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const one = r.targets.length === 1 && r.targets[0]!.kind === 'mate' ? open.find((c) => c.id === (r.targets[0] as { id: string }).id) : undefined
   const first = r.targets[0]
   const wsOnly = r.targets.length === 1 && first?.kind === 'workspace' ? first : null
+  // The floating bar's tabs: which one the bar is on.
+  const floatTab: FloatTab = call ?? (target.some((x) => x.kind === 'all' || x.kind === 'workspace') ? 'all' : 'router')
   const placeholder = aimed
     ? 'thread' in aimed
       ? t('Reply on comment {n}…', { n: aimed.thread.n })
@@ -1882,7 +1938,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         )}
         {palette && (
           <Palette
-            actions={paletteList()}
+            actions={[...floatActions(), ...paletteList()]}
             onClose={(ran) => {
               setPalette(false)
               if (!ran) input.current?.focus()
@@ -2055,7 +2111,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           onBack={() => void putBack(proposal)}
         />
       )}
-      {routeChip && !palette && (
+      {routeChip && !palette && !floating && (
         <RouteStrip
           r={routeChip}
           line={routeLine(routeChip, nameOfMate)}
@@ -2064,6 +2120,17 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         />
       )}
       <div className="bar-line">
+      {floating && (
+        <FloatHead
+          project={projectName(workspace, wsNames)}
+          mates={callers.length}
+          tab={floatTab}
+          onPick={pickFloatTab}
+        />
+      )}
+      {floating && routeChip && !palette && (
+        <RouteStrip r={routeChip} line={routeLine(routeChip, nameOfMate)} keys={routeKeysLive(lastRoute, text, Date.now())} onMove={(move) => moveRef.current(routeChip, move)} />
+      )}
       {plus !== null && (
         <div ref={plusMenu} className="popover plus-menu glass" role="menu" aria-label={t('Add to the message')} tabIndex={-1} onKeyDown={plusKey}>
           {plusItems.map((item, i) => (
@@ -2132,6 +2199,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           </div>
         )}
         <div className="bar-row">
+          {!floating && (
           <button
             ref={plusRef}
             className={`plus-btn${plus !== null ? ' on' : ''}`}
@@ -2146,6 +2214,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
               <path d="M7 2.5v9M2.5 7h9" />
             </svg>
           </button>
+          )}
           {sent ? (
             <div className="sent-flash" style={{ flex: 1 }}>{sent}</div>
           ) : listening ? (
@@ -2198,6 +2267,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
               </svg>
             </button>
           )}
+          {!floating && (
           <button
             className={`mic${call ? ' in-call' : ''}${live && !call ? ' live' : ''}${vmode === 'open_mic' ? ' open' : ''}`}
             title={
@@ -2216,6 +2286,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
               <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
             </svg>
           </button>
+          )}
         </div>
         {pending && <div key={pending.id} className="sendbar" style={{ animationDuration: `${SEND_WINDOW_MS}ms` }} />}
         {bridge.demo && (
@@ -2232,7 +2303,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           />
         )}
       </div>
-      {/* The quiet rail under the pill: who it goes to, the plan's usage, the model. */}
+      {floating ? (
+        <FloatKeys router={routerOn} />
+      ) : (
+      /* The quiet rail under the pill: who it goes to, the plan's usage, the model. */
       <div className="bar-rail">
         <div className="rail-left">
           {aimed ? (
@@ -2294,12 +2368,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
               {archivedSticky && <span className="chip closed">{t('archived')}</span>}
             </div>
           )}
-          {floating && (
-            <span className="bar-keys dim">
-              {t('{key} actions', { key: keyLabel('Mod+K') })} · {t('esc closes')}
-            </span>
-          )}
-          {needsYou > 0 && !inbox && !floating && (
+          {needsYou > 0 && !inbox && (
             <button className="ib-count mono" title={t('What needs you ({key})', { key: keyLabel('Mod+0') })} onMouseDown={(e) => (e.preventDefault(), openInbox())}>
               {tn(needsYou, '{n} needs you', '{n} need you')} <kbd>{keyLabel('Mod+0')}</kbd>
             </button>
@@ -2364,6 +2433,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         </div>
         )}
       </div>
+      )}
       </div>
       {modelNote && <div className="voice-note dim">{modelNote}</div>}
       {!state.connected && <div className="dim" style={{ fontSize: 12, paddingTop: 4 }}>{t("Can't reach ttyld. Is it running?")}</div>}
@@ -2515,6 +2585,53 @@ function UsageMeter({ usage, atReset, onToggle }: { usage: UsageView | null; atR
  * The last routed message's chip, above the field for 30 seconds: where
  * ttyld sent it, and its undo and reassign. The keys show while they act.
  */
+const FLOAT_TABS = ['router', 'all', 'call', 'unhinged'] as const
+type FloatTab = (typeof FLOAT_TABS)[number]
+
+/** The floating bar's header: the workspace, and where the line goes as text tabs. */
+function FloatHead({ project, mates, tab, onPick }: { project: string; mates: number; tab: FloatTab; onPick(tab: FloatTab): void }) {
+  const labels: Record<FloatTab, string> = { router: t('Router'), all: t('All mates'), call: '@call', unhinged: '@unhinged' }
+  return (
+    <div className="float-head">
+      <span className="float-tile" aria-hidden>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5 12h4l3-6 3 12 3-6h1" />
+        </svg>
+      </span>
+      <span className="float-name">{t('Workspace')}</span>
+      <span className="float-sub">
+        {project} · {tn(mates, '{n} mate', '{n} mates')}
+      </span>
+      <span className="float-tabs" role="tablist" aria-label={t('Send to')}>
+        {FLOAT_TABS.map((x) => (
+          <button key={x} type="button" role="tab" aria-selected={x === tab} className={x === tab ? 'on' : ''} onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(x)}>
+            {labels[x]}
+          </button>
+        ))}
+      </span>
+    </div>
+  )
+}
+
+/** Under the floating bar's line: its keys, and the router's model on the right. */
+function FloatKeys({ router }: { router: RouterView | null }) {
+  const on = router ? (router.pick ?? router.auto) : null
+  const agent = on ? agentView(on.agent) : undefined
+  const model = on ? (agent?.models.find((m) => m.id === on.model)?.label ?? on.model ?? agent?.label ?? on.agent) : null
+  const k = (key: string) => <span className="key-chip">{key}</span>
+  return (
+    <p className="float-keys">
+      {k(hint('send')!)} {t('send')} {k('tab')} {t('target')} {k('@')} {t('one mate')} {k('esc')} {t('close')}
+      {model && on && (
+        <span className="float-router">
+          <span className="mp-dot" data-family={on.agent} aria-hidden />
+          {t('Router · {model}', { model: say(model) })}
+        </span>
+      )}
+    </p>
+  )
+}
+
 function RouteStrip({ r, line, keys, onMove }: { r: RouteView; line: string; keys: boolean; onMove(move: RouteMove): void }) {
   return (
     <div className="route-strip glass" aria-live="polite">

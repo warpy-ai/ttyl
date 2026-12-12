@@ -155,6 +155,50 @@ describe('the window with Input › Inline', () => {
     await esc($('.window-bar .bar-wrap textarea')!)
   })
 
+  test('the floating bar is the workspace card: its tabs, Tab walks them, no + or mic, and attach is in Mod+K', async () => {
+    await act(async () => shell.setTarget([]))
+    await act(async () => bridge.palette())
+    await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
+    const tabs = () => [...document.querySelectorAll<HTMLButtonElement>('.float-tabs [role=tab]')]
+    expect(tabs().map((b) => b.textContent)).toEqual(['Router', 'All mates', '@call', '@unhinged'])
+    expect(tabs()[0]!.getAttribute('aria-selected')).toBe('true')
+    expect($('.float-head .float-name')!.textContent).toBe('Workspace')
+    expect($('.window-bar .plus-btn')).toBeNull()
+    expect($('.window-bar .mic')).toBeNull()
+    expect($('.window-bar .bar-rail')).toBeNull()
+    expect($('.float-keys')!.textContent).toContain('tab target')
+    const field = $<HTMLTextAreaElement>('.window-bar .bar-wrap textarea')!
+    await act(async () => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true })))
+    await until(() => tabs()[1]!.getAttribute('aria-selected') === 'true')
+    expect(field.placeholder).toContain('every mate in workspace')
+    await act(async () => tabs()[0]!.click())
+    await until(() => tabs()[0]!.getAttribute('aria-selected') === 'true')
+    await act(async () => bridge.palette())
+    await until(() => $('.palette-field'))
+    expect(document.querySelector('.palette')!.textContent).toContain('Add files or photos')
+    await esc($('.palette-field')!)
+    await esc(field)
+    await until(() => $('.window-bar .bar-wrap.away'))
+  })
+
+  test("typing in a box's line shows its keys, and @ re-aims it in the workspace bar", async () => {
+    // A mate that isn't working (the router's send above may have woken research).
+    for (let i = 1; !$('[data-composer] textarea') && i <= 12; i++) await act(async () => void (await bridge.openBox(`c_demo${i}`, { focus: true })))
+    const line = $<HTMLTextAreaElement>('[data-composer] textarea')!
+    expect($('.inline-keys')).toBeNull()
+    const props = Object.entries(line).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+    await act(async () => props.onChange({ target: { value: 'hm' } }))
+    expect($('.inline-keys')!.textContent).toContain('re-aim')
+    await act(async () => props.onChange({ target: { value: '' } }))
+    await act(async () => void line.dispatchEvent(new KeyboardEvent('keydown', { key: '@', code: 'Digit2', shiftKey: true, bubbles: true, cancelable: true })))
+    await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
+    await until(() => $<HTMLTextAreaElement>('.window-bar .bar-wrap textarea')?.value === '@')
+    // The first Esc shuts the @ menu, the next sends the bar away.
+    await esc($('.window-bar .bar-wrap textarea')!)
+    await esc($('.window-bar .bar-wrap textarea')!)
+    await until(() => $('.window-bar .bar-wrap.away'))
+  })
+
   test('Docked brings the bar back under the boxes, and the boxes lose their line', async () => {
     await look({ input: 'docked' })
     await settle(60)

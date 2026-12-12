@@ -28,21 +28,48 @@
 .model-corner .mp-chip { height: 20px; padding: 0 6px; font-size: 11.5px; }
 .model-corner .mp-name { color: var(--text-dim); font-weight: 400; }
 
-/* The floating bar: away until Mod+K, then centred low over the boxes, as
-   flat as a box, over a dimmed window. */
-.window .window-bar.floating { bottom: 24px; padding: 0 16px; background: none; }
+/* A key as a chip, in the hint rows under a line. */
+.key-chip { display: inline-block; padding: 1px 6px; border-radius: 6px; background: var(--fill); color: var(--text); font: 11px var(--mono); }
+.inline-keys, .float-keys { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; font-size: 11.5px; color: var(--text-dim); }
+.inline-composer { flex-wrap: wrap; }
+.inline-keys { flex-basis: 100%; }
+
+/* The floating bar: away until Mod+K, then one card centred low over the
+   boxes, over a dimmed window under the title bar (E4). */
+.window .window-bar.floating { bottom: 14px; padding: 0 16px; background: none; pointer-events: none; }
+.window .window-bar.floating .bar-wrap:not(.away) { pointer-events: auto; }
 .bar-wrap.away { visibility: hidden; pointer-events: none; }
-.bar-scrim { position: fixed; inset: 0; z-index: -1; background: rgba(8, 8, 10, 0.6); }
+.bar-scrim { position: fixed; inset: 48px 0 0 0; z-index: -1; background: rgba(8, 8, 10, 0.6); }
 :root.light .bar-scrim { background: rgba(0, 0, 0, 0.18); }
-/* One card holds the field and its rail, as a box holds its line. */
 .window .window-bar.floating .bar-wrap .bar-line {
-  max-width: min(680px, calc(100vw - 32px)); padding: 4px 8px 10px; box-sizing: border-box; border-radius: 12px; background: var(--card);
-  box-shadow: inset 0 0 0 1px var(--edge), 0 24px 60px rgba(0, 0, 0, 0.6);
+  width: 680px; max-width: calc(100vw - 32px); box-sizing: border-box; border-radius: 12px; background: var(--card);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 24px 60px rgba(0, 0, 0, 0.6);
 }
-.window .window-bar.floating .bar-wrap .bar { min-height: 0; border-radius: 0; background: none; box-shadow: none; }
-.window .window-bar.floating .bar-wrap .bar textarea { font-size: 15px; line-height: 1.6; padding: 9px 0; }
-.window .window-bar.floating .bar-wrap .bar-rail { height: 26px; padding: 2px 4px 0; }
-.bar-keys { font-size: 11.5px; white-space: nowrap; }
+:root.light .window .window-bar.floating .bar-wrap .bar-line { box-shadow: inset 0 0 0 1px var(--edge-strong), var(--shadow); }
+.window .window-bar.floating .bar-wrap .bar { min-height: 0; border-radius: 0; background: none; box-shadow: none; padding: 6px 24px 0; }
+.window .window-bar.floating .bar-wrap .bar-row { padding: 0; gap: 8px; align-items: center; }
+.window .window-bar.floating .bar-wrap .bar textarea { font-size: 15px; line-height: 1.6; padding: 0; caret-color: var(--tint-1); }
+.window .window-bar.floating .bar-wrap .bar textarea::placeholder { color: var(--text-dim); }
+.float-head { height: 40px; display: flex; align-items: center; gap: 9px; padding: 0 16px; font-size: 13px; }
+.float-tile { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 30%; background: var(--fill); color: var(--tint-1); }
+.float-name { font-weight: 600; color: var(--text); }
+.float-sub { color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.float-tabs { margin-left: auto; display: flex; gap: 14px; font-size: 12.5px; }
+.float-tabs button { all: unset; cursor: pointer; height: 24px; padding: 0 2px; color: var(--text-dim); }
+.float-tabs button.on { color: var(--text); box-shadow: inset 0 -1.5px 0 var(--text); }
+.float-tabs button:focus-visible { outline: 1px solid var(--edge-strong); }
+.window .window-bar.floating .float-keys { padding: 8px 24px 18px; }
+.float-router { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.float-router .mp-dot { width: 6px; height: 6px; }
+/* The route's confirmation: a quiet line in the card, over the field. */
+.window .window-bar.floating .bar-line .route-strip { width: auto; margin: 0 24px; padding: 2px 0; background: none; box-shadow: none; border: 0; font-size: 12.5px; color: var(--text-dim); }
+.window .window-bar.floating .bar-line .route-strip .chip.answer { height: auto; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text-dim); font-size: 12.5px; }
+.window .window-bar.floating .bar-line .route-strip .chip.answer:hover { color: var(--text); }
+.window .window-bar.floating .bar-line .route-strip .key { background: var(--fill); }
+
+/* The title bar's "N needs you": amber, its Mod+0 only on hover. */
+[data-input='inline'] .needs-pill kbd { display: none; font: 11px var(--mono); opacity: 0.8; }
+[data-input='inline'] .needs-pill:hover kbd { display: inline; }
 
 /* Look & feel's preview with Inline: the pane's own line, and Mod+K below. */
 .look-preview-line { display: flex; align-items: center; gap: 2px; padding-top: 2px; font-size: 13px; color: var(--text-dim); }

@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import type { MateView } from '../lib/types.ts'
 import { label } from '../lib/store.ts'
-import { keyLabel, matches } from '../lib/keys.ts'
+import { hint, keyLabel, matches } from '../lib/keys.ts'
 import { loadAgents, useAgents } from '../lib/agents.ts'
 import { ModelPick } from '../components/ModelPick.tsx'
 import { t } from '../lib/i18n/index.ts'
@@ -68,10 +68,18 @@ export function InlineComposer({ bridge, mate, working }: { bridge: Bridge; mate
         spellCheck
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
+          // @ on an empty line re-aims it: the workspace bar takes it with its @ menu (views/Bar.tsx, `ttyl:aim`).
+          if (e.key === '@' && !text) return (e.preventDefault(), void window.dispatchEvent(new CustomEvent('ttyl:aim', { detail: '@' })))
           if (matches(e, 'newline')) return
           if (matches(e, 'send')) return (e.preventDefault(), send())
         }}
       />
+      {text && (
+        <p className="inline-keys">
+          <span className="key-chip">{hint('send')}</span> {t('send')} <span className="key-chip">{hint('newline')}</span> {t('new line')} <span className="key-chip">@</span> {t('re-aim')}{' '}
+          <span className="key-chip">{keyLabel('Mod+K')}</span> {t('workspace')}
+        </p>
+      )}
       {error && <span className="inline-error" role="alert">{error}</span>}
     </div>
   )
