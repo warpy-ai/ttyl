@@ -212,6 +212,9 @@ jobs:
       - name: Check translations
         working-directory: site
         run: bun run check:i18n
+      - name: Test the download routes
+        working-directory: site
+        run: bun test test
       - name: Typecheck and build
         working-directory: site
         run: bun run build

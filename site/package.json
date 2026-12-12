@@ -8,6 +8,7 @@
     "build": "bun scripts/sync-theme.ts --check && tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "test": "bun test test",
     "check:i18n": "bun scripts/check-i18n.ts",
     "sync:theme": "bun scripts/sync-theme.ts"
   },
