@@ -6,7 +6,8 @@ import type { AgentView } from '../lib/agents.ts'
 import type { MateView } from '../lib/types.ts'
 
 // The bar's model picker as ttyld lists the agents: a model ttyl knows shows
-// its speed and intelligence, any other shows the list alone.
+// its speed and intelligence, any other shows the same rows unrated, so the
+// card never changes height under the pointer.
 
 const AGENTS: AgentView[] = [
   {
@@ -86,16 +87,25 @@ test("a Claude model ttyl knows shows ttyld's speed and intelligence", async () 
   expect(meters()).toEqual(['Speed 3 of 5', 'Intelligence 4 of 5'])
 })
 
-test('a model only the agent knows shows no meters', async () => {
+test('a model only the agent knows shows its meters unrated', async () => {
   await open('claude-opus-4-8')
   expect(options()).toContain('claude-opus-4-8')
-  expect(meters()).toEqual([])
+  expect(meters()).toEqual(['Speed Not rated', 'Intelligence Not rated'])
+})
+
+test('moving the pointer from a rated model to an unrated one keeps the same rows', async () => {
+  await open('opus')
+  const rows = () => [...host.querySelector('.mp-detail-card')!.children].map((c) => c.className)
+  const rated = rows()
+  await act(async () => host.querySelector('[data-id="claude-opus-4-8"]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true })))
+  expect(meters()).toEqual(['Speed Not rated', 'Intelligence Not rated'])
+  expect(rows()).toEqual(rated)
 })
 
 test('an ACP model opens the list, without meters or effort', async () => {
   await open('gemini/gemini-2.5-pro')
   expect(options()).toEqual(['__ttyl_default__', 'opus', 'claude-opus-4-8', 'gemini', 'gemini/gemini-2.5-pro'])
-  expect(meters()).toEqual([])
+  expect(meters()).toEqual(['Speed Not rated', 'Intelligence Not rated'])
   expect(efforts()).toEqual([])
 })
 

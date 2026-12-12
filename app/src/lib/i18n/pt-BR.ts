@@ -864,6 +864,7 @@ const ptBR: Record<string, string> = {
   'Models': 'Modelos',
   'Intelligence': 'Inteligência',
   '{n} of {max}': '{n} de {max}',
+  'Not rated': 'Sem nota',
   'Med': 'Médio',
   'a mate': 'um parça',
   'Goes with your next message': 'Vai junto com sua próxima mensagem',

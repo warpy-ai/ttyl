@@ -72,16 +72,18 @@ export function modeLabel(mode: PermissionMode, applied?: PermissionMode | null)
 
 const SHORT: Record<string, string> = { medium: t('Med'), xhigh: 'XHigh' }
 
-function Meter({ label, value }: { label: string; value: number }) {
+/** Always drawn, rated or not, so the card keeps one height while the pointer moves down the list. */
+function Meter({ label, value }: { label: string; value: number | null | undefined }) {
+  const said = value == null ? t('Not rated') : t('{n} of {max}', { n: value, max: 5 })
   return (
     <span className="mp-meter">
       <span className="mp-meter-label">{label}</span>
-      <span className="mp-bars" role="img" aria-label={t('{n} of {max}', { n: value, max: 5 })}>
+      <span className="mp-bars" role="img" aria-label={said}>
         {[0, 1, 2, 3, 4].map((i) => (
-          <span key={i} className={i < value ? 'on' : ''} />
+          <span key={i} className={value != null && i < value ? 'on' : ''} />
         ))}
       </span>
-      <span className="mp-meter-value">{t('{n} of {max}', { n: value, max: 5 })}</span>
+      <span className="mp-meter-value">{value == null ? '–' : said}</span>
     </span>
   )
 }
@@ -236,9 +238,11 @@ export function ModelPick({
           </div>
           {(shown || mate) && (
             <div className="mp-detail-card" data-slot="model-picker-footer">
-              {shown && <span className="mp-about">{shown.description}</span>}
-              {shown?.speed != null && <Meter label={t('Speed')} value={shown.speed} />}
-              {shown?.intelligence != null && <Meter label={t('Intelligence')} value={shown.intelligence} />}
+              <span className="mp-about" title={shown?.description}>
+                {shown?.description ?? '\u00a0'}
+              </span>
+              <Meter label={t('Speed')} value={shown?.speed} />
+              <Meter label={t('Intelligence')} value={shown?.intelligence} />
               {mate && (
                 <span className="mp-settings">
                   {effortReaches && (

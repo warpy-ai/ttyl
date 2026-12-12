@@ -1819,7 +1819,7 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .mp-check { margin-left: auto; flex: none; }
 .mp-empty { padding: 8px 10px; font-size: 12px; color: var(--text-dim); }
 .mp-detail-card { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding: 10px; border-radius: 10px; background: var(--solid); }
-.mp-about { color: var(--text-dim); }
+.mp-about { color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mp-meter { display: flex; align-items: center; gap: 10px; }
 .mp-meter-label { flex: 0 0 84px; color: var(--text-dim); }
 .mp-bars { display: flex; gap: 3px; }
