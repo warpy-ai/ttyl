@@ -13,7 +13,7 @@ describe('workedOn', () => {
     )
     const refs = workedOn(turns, [{ repo: 'warpy-ai/ttyl', number: 612, url: 'https://github.com/warpy-ai/ttyl/pull/612', state: 'merged', title: 'Sim tab' }])
     expect(refs.map((r) => `${r.kind}:${r.n}`)).toEqual(['issue:610', 'pull:612'])
-    expect(refs[0]).toMatchObject({ title: 'Sim tab', state: 'merged' })
+    expect(refs[1]).toMatchObject({ title: 'Sim tab', state: 'merged' })
   })
 })
 
