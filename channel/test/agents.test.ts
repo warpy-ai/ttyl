@@ -1064,6 +1064,25 @@ describe('acp', () => {
     expect(a.seen.filter((m) => m.method === 'session/set_mode').length).toBe(1)
   })
 
+  test('every pick is reported again, even to the mode already reported (#470)', async () => {
+    const reports: (string | null)[] = []
+    const cursor = [{ id: 'agent', name: 'Agent' }, { id: 'plan', name: 'Plan' }, { id: 'ask', name: 'Ask' }]
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1', modes: { currentModeId: 'agent', availableModes: cursor } } })
+      if (m.method === 'session/set_mode') return out.send({ jsonrpc: '2.0', id: m.id, result: {} })
+      if (m.method === 'session/prompt') return out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+    })
+    const acp = createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('cursor')!, ask: async () => 'deny' as const, cwd: '/w', instructions: '', home: home(), version: '0', modeApplied: (m) => reports.push(m) })
+    acp.settings(null, 'auto')
+    await acp.turn({ text: 'hi', images: [] })
+    expect(reports).toEqual(['ask'])
+    // ttyld forgets the report when the owner picks, so Cursor says "ask" again for Accept edits.
+    acp.settings(null, 'accept_edits')
+    await Bun.sleep(20)
+    expect(reports).toEqual(['ask', 'ask'])
+  })
+
   test('antigravity: Auto then Ask picked quickly ends in Ask (#470)', async () => {
     const hub = new FakeHub()
     const agy = [{ id: 'default', name: 'Default' }, { id: 'auto', name: 'Auto' }]

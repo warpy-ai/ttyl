@@ -624,6 +624,8 @@ export function createAcp(o: AcpOptions): Backend {
     },
     settings(_effort, m) {
       mode = m
+      // Each pick is reported again, even to the same mode: ttyld forgot the last.
+      reported = undefined
       // A pick mid-turn reaches the running session now, not at the next
       // turn: ACP lets a client switch modes while the agent works.
       session?.then(applyMode, () => {})

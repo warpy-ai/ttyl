@@ -1519,6 +1519,8 @@ impl Core {
             }
             if let Some(mode) = req.permission_mode {
                 l.rec.permission_mode = mode;
+                // What the worker reported was for the old pick; it says again.
+                l.reported_mode = None;
             }
             let frame = settings_frame(&l.rec);
             if let Some((_, tx)) = &l.channel {
