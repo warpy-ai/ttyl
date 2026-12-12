@@ -328,6 +328,10 @@ async fn crew_debug_shows_queue_stages_claims_and_the_log_tail() {
     let review = d.stages.iter().find(|s| s.stage == "review").unwrap();
     assert_eq!(review.queued, 1);
     assert!(review.mates.iter().any(|m| m.mate_id == r1.id && m.busy));
+    // The map's `to` rules ride along for the app's graph (#588).
+    let to: Vec<_> = review.to.iter().map(|e| e.stage.as_str()).collect();
+    assert_eq!(to, ["implement", "end"]);
+    assert_eq!(review.to[0].when.as_deref(), Some("changes are needed"));
     assert_eq!(d.claims.len(), 1);
     assert_eq!(d.claims[0].mate_id.as_deref(), Some(r1.id.as_str()));
     assert!(d.events.iter().any(|e| e.kind == "handoff"));
