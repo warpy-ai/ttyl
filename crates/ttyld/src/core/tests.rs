@@ -9136,3 +9136,37 @@ fn a_custom_crew_map_changes_which_runs_count_as_the_team() {
     let sql = factory::team_runs(Some(1), &roles);
     assert!(sql.contains("('pm', 'qa', 'it''s')"), "{sql}");
 }
+
+#[tokio::test]
+async fn crew_tool_shows_the_map_and_who_is_busy() {
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (_ec, _erx) = connect(&f.core, &eng.id);
+    let crew = |req| helper_frame(&f.core, &pm.id, pc, ChannelFrame::Crew { req }).unwrap();
+
+    let text = crew(1);
+    assert!(text.contains("- implement (eng)"), "{text}");
+    assert!(
+        text.contains("-> review when PR open and tests pass"),
+        "{text}"
+    );
+    assert!(text.contains("Your role, pm, serves: triage."), "{text}");
+    // No review mate yet, and an idle eng.
+    assert!(text.contains("- review (review): no mate"), "{text}");
+    assert!(text.contains("eng idle"), "{text}");
+    assert!(!text.contains("problem"), "{text}");
+
+    // A broken map file never wedges the tool: the default stands in.
+    let path = crew::map_path(&f.core.cfg.data_dir, 1);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        "stages:\n  a:\n    role: nobody\n    to:\n      - stage: end\n",
+    )
+    .unwrap();
+    let text = crew(2);
+    assert!(text.contains("unknown role `nobody`"), "{text}");
+    assert!(text.contains("- implement (eng)"), "{text}");
+}

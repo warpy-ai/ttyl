@@ -83,6 +83,75 @@ pub(super) fn crew_map(db: &Connection, data_dir: &Path, n: u32) -> crew::Loaded
     crew::load(data_dir, n, &known)
 }
 
+/// The role a mate fills in `map`: its name when that is one of the map's
+/// roles (a mate called `eng` on the default profile), else its profile.
+pub(super) fn mate_role(map: &crew::CrewMap, rec: &Record) -> String {
+    match rec.name.as_deref() {
+        Some(n) if map.stages_for_role(n).next().is_some() => n.to_string(),
+        _ => rec.profile.clone(),
+    }
+}
+
+/// What the `crew` tool answers: the workspace's map, then per stage the
+/// mates that work it, busy or idle, and the run a busy one is on.
+pub(super) fn crew_status(inner: &Inner, mate_id: &str) -> Result<String, String> {
+    let me = inner.live.get(mate_id).ok_or("you are not a live mate")?;
+    let n = sessions::runs_in(&inner.db, &me.rec);
+    let loaded = crew_map(&inner.db, &inner.data_dir, n);
+    let mut out = loaded.map.render(&mate_role(&loaded.map, &me.rec));
+    out.push_str("\n\nWho works each stage now:\n");
+    for s in &loaded.map.stages {
+        let mut mates: Vec<&Live> = inner
+            .live
+            .values()
+            .filter(|l| {
+                !l.closing
+                    && l.rec.workspace == n
+                    && (l.rec.name.as_deref() == Some(s.role.as_str()) || l.rec.profile == s.role)
+            })
+            .collect();
+        mates.sort_by_key(|l| l.rec.number);
+        out.push_str(&format!("- {} ({}):", s.name, s.role));
+        if mates.is_empty() {
+            out.push_str(" no mate; the owner can start one\n");
+            continue;
+        }
+        out.push('\n');
+        for l in mates {
+            let busy = l.derived.status != Status::Waiting;
+            out.push_str(&format!(
+                "  {} {}",
+                l.label(),
+                if busy { "busy" } else { "idle" }
+            ));
+            if busy {
+                let run: Option<(String, String)> = inner
+                    .db
+                    .query_row(
+                        "SELECT run, task FROM handoffs WHERE to_id = ?1
+                         ORDER BY created_at DESC LIMIT 1",
+                        [&l.rec.id],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()
+                    .ok()
+                    .flatten();
+                if let Some((run, task)) = run {
+                    out.push_str(&format!(", run {run}: {}", truncate(&task, 80)));
+                }
+            }
+            out.push('\n');
+        }
+    }
+    for w in &loaded.warnings {
+        out.push_str(&format!("\nWarning: {w}"));
+    }
+    if let Some(e) = &loaded.error {
+        out.push_str(&format!("\nThe crew map file has a problem: {e}"));
+    }
+    Ok(out)
+}
+
 /// Roles for `team_runs`: the workspace's map, or with no workspace the
 /// default's plus every workspace's stored map.
 fn team_roles(db: &Connection, data_dir: &Path, workspace: Option<u32>) -> Vec<String> {

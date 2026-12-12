@@ -19,6 +19,7 @@ export type ChannelFrame =
   | { type: 'notify'; req: number; title?: string; body: string }
   | { type: 'show_box'; req: number; mate?: string }
   | { type: 'read_box'; req: number; mate: string; limit?: number; session?: string }
+  | { type: 'crew'; req: number }
   | { type: 'recall'; req: number; query: string; scope?: RecallScope }
   | { type: 'consult'; req: number; mate: string; question: string }
   | { type: 'handoff'; req: number; to: string; task: string; context?: string }
@@ -223,6 +224,8 @@ export type Request =
   | { type: 'notify'; title?: string; body: string }
   | { type: 'show_box'; mate?: string }
   | { type: 'read_box'; mate: string; limit?: number; session?: string }
+  /** Reads the crew map and who works each stage now (docs/crew.md). */
+  | { type: 'crew' }
   /** Searches what mates know, in the mate's project (docs/PROJECTS-PHASE-3.md, 3.5). */
   | { type: 'recall'; query: string; scope?: RecallScope }
   /**

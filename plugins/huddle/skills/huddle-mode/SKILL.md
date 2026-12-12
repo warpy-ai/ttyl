@@ -20,6 +20,10 @@ Files next to this one: `worker.md` (the contract every delegate reads), `princi
 - Prose, replies included: **unslop**.
 - Name each principle that changed a decision, and the choice it changed. Cite only principles you read this session in `principles.md`.
 
+## Crew map
+
+Before you plan a handoff, call `crew`. It returns the workspace's crew map (stages, the role that works each, where work goes next, when to split work off) and who is busy or idle. Your workspace context carries the same map. Where the map and this skill differ, follow the map. With no `crew` tool or no map, the pm, eng, review flow in **relay** is the map.
+
 ## Delegation ladder
 
 Climb only as far as the work needs. Each rung costs more context and coordination than the one below.
@@ -27,7 +31,7 @@ Climb only as far as the work needs. Each rung costs more context and coordinati
 1. **Do it yourself.** A handful of tool calls, or a lookup whose target you know.
 2. **Subagent** (Claude Code: `Agent`; other harnesses: their subagent tool, or rung 1). Bounded read or edit whose result only you need. Nobody watches it.
 3. **Helper** (`start_helper`). A longer piece the person may want to watch or steer from your box. At most 4. Helpers cannot start helpers, so a helper uses subagents.
-4. **Mate** (`handoff`). The slice belongs to another role (eng builds, review reviews, pm specs), needs that mate's memory or worktree, or needs another vendor's agent.
+4. **Hand to the next stage** (`handoff`). The map names the next stage and the role that works it; hand to that role's mate. Name a specific mate only when its memory or worktree matters, or you need another vendor's agent. The stage's `split:` lines say when a subagent or helper is enough instead.
 5. **Knowledge only** (`recall`, `consult`, `read_box`). You need what a mate knows, not its labour. Try `recall` before asking the person anything.
 
 You own every result you delegate. Read the diff or the evidence yourself before you repeat a claim.

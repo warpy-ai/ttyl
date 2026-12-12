@@ -857,8 +857,8 @@ pub(crate) fn push_context(inner: &mut Inner, id: &str) {
         return;
     };
     let n = sessions::runs_in(&inner.db, &l.rec);
-    let role = inner.live[id].rec.profile.clone();
     let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
+    let role = factory::mate_role(&map, &inner.live[id].rec);
     let text = context_text(n, &load(&inner.db, n), &map, &role);
     let l = inner.live.get_mut(id).unwrap();
     if l.sent_context == text || l.channel.is_none() {
