@@ -4,6 +4,7 @@
 import { glyph } from '../lib/attach.ts'
 import { ImageGrid } from '../components/ImageGrid.tsx'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Bridge } from '../lib/bridge.ts'
 import { estimateRow, followBottom, replyTurn, sentByYou, streamedLive, type Follow } from '../lib/follow.ts'
@@ -23,7 +24,7 @@ import { Switcher } from './Switcher.tsx'
 import { artifactTabId, onLatest, parseArtifactTab, reopen, type ArtifactTab } from '../lib/artifacts.ts'
 import { isOpen } from '../lib/docEdit.ts'
 import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
-import { timings, TurnSteps } from '../components/TurnSteps.tsx'
+import { TurnSteps } from '../components/TurnSteps.tsx'
 import { ctxFor, TaskList, tasksOf, type TurnContext, type TurnPhase } from '../components/TaskList.tsx'
 import { ARTIFACTS_TAB, SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
 import type { ApprovalView, ArtifactGrant, ArtifactRef, BusyView, MateView, MessageView, Rating, RouteView, SessionView, TurnView } from '../lib/types.ts'
@@ -36,8 +37,6 @@ import { MemoryPassCard, MemoryPassNote } from '../components/MemoryPass.tsx'
 import { openPass } from '../lib/memory-pass.ts'
 import { cardKey, latestOptions, MAX_KEYED, optionIndex, pendingAsk, typingIn } from '../lib/asks.ts'
 import { hint, keyIndex, keyLabel, matches, modDown } from '../lib/keys.ts'
-import { AiStatus } from '../components/rare/ai-status.tsx'
-import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
 import { githubUrl, pickRepo, repoOf, type Refs } from '../lib/refs.ts'
 import { githubRef, parsePullTab, pullTabId } from '../lib/pulls.ts'
 import { DETAILS_TAB, backgroundTasks, newTab, snapshot, typing, workedOn, type Seen } from '../lib/details.ts'
@@ -47,6 +46,8 @@ import { CREW_TAB } from '../lib/crew.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { renameMate } from '../lib/names.ts'
 import { hostTag, moveMate, moveTargets, multiHost, offlineLine, useHosts } from '../lib/hosts.ts'
+import { editedFiles, Prompt, ReplyActions, StepsRow, WorkingRow, WorkingStatus } from './Reading.tsx'
+import { TurnRail, turnRail } from './TurnRail.tsx'
 
 const TEN_MIN = 10 * 60_000
 
@@ -103,7 +104,7 @@ export function ApprovalCard({
   bridge: Bridge
   approval: ApprovalView
   name: string
-  /** Starts as one line, the command with Deny and Allow; details opens the full card. */
+  /** Starts as one compact row, the command and "Review the ask", which opens the full card. It never answers. */
   brief?: boolean
   /** Whether Mod+Enter and Mod+Backspace answer it. */
   keys?: boolean
@@ -131,7 +132,11 @@ export function ApprovalCard({
     if (!keys) return
     const onKey = (e: KeyboardEvent) => {
       const k = cardKey(e)
-      if (k) (e.preventDefault(), answer(k === 'yes' ? 'allow' : 'deny'))
+      if (!k) return
+      e.preventDefault()
+      // The compact row allows nothing: the key opens the card, which shows what it would allow.
+      if (k === 'yes' && brief && !details) return setDetails(true)
+      answer(k === 'yes' ? 'allow' : 'deny')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -157,9 +162,9 @@ export function ApprovalCard({
       <div className="card ask-block" role="alertdialog" aria-label={`${name} ${askLine(approval.tool_name)}`}>
         {/* Plain text only: these fields come from the session and are untrusted. */}
         <span className="ask-cmd mono">{fullCmd}</span>
-        {more}
-        {deny}
-        {allow}
+        <button className="btn primary ask-review" onClick={() => setDetails(true)}>
+          {t('Review the ask')}
+        </button>
       </div>
     )
   return (
@@ -259,7 +264,6 @@ export const Message = memo(function Message({
   const page = m.role === 'user' && !!m.artifact && !!m.from
   const worked = asked ? workedFor(m, asked) : null
   const steps = turn?.entries.length ?? 0
-  const [unfolded, setUnfolded] = useState(false)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void (fresh && onPlayed?.(m.id)), [])
   // `refs` keeps one identity; this one changes with what it resolves to,
@@ -277,31 +281,13 @@ export const Message = memo(function Message({
           </TaskList>
         </div>
       ) : (
-        worked !== null &&
-        (steps > 0 ? (
-          // How long the mate took, and the steps it took, one click away.
+        // Everything the turn did, folded to one muted row that opens in place.
+        turn &&
+        steps > 0 && (
           <div className="msg inline-status">
-            <button
-              type="button"
-              className={`worked-toggle${unfolded ? ' open' : ''}`}
-              aria-expanded={unfolded}
-              onClick={() => setUnfolded(!unfolded)}
-              title={unfolded ? t('Hide the steps') : t('Show what it did')}
-            >
-              <AiStatus state="done" elapsed={worked} className="mate-status" />
-              <span className="worked-steps">{steps === 1 ? t('1 step') : t('{n} steps', { n: steps })}</span>
-              <svg className="chev" width="8" height="8" viewBox="0 0 8 8" aria-hidden>
-                <path d="M2.5 1.5 5.5 4l-3 2.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-            {unfolded && turn && <TurnSteps turn={turn} refs={refs} onCopy={(text) => bridge.copyText(text)} />}
+            <StepsRow turn={turn} worked={worked} refs={refs} onCopy={(text) => bridge.copyText(text)} />
           </div>
-        ) : (
-          // Rare UI's AI status, inline: how long the mate took on this reply, and where that went.
-          <div className="msg inline-status" title={(turn && timings(turn)) ?? undefined}>
-            <AiStatus state="done" elapsed={worked} className="mate-status" />
-          </div>
-        ))
+        )
       )}
       {m.search ? (
         <div className="msg search-note" title={time}>
@@ -360,31 +346,25 @@ export const Message = memo(function Message({
           </button>
         ) : m.role === 'mate' ? (
           <>
-            <Reply
-              text={m.text}
-              accent={accent}
-              fresh={fresh}
-              copy
-              rating={m.rating ?? null}
+            <Reply text={m.text} accent={accent} fresh={fresh} refs={refs} />
+            <ReplyActions
+              m={m}
+              files={turn ? editedFiles(turn) : 0}
+              worked={worked}
+              speaking={speaking}
+              onSpeak={() => onSpeak(m)}
               onRate={onRate && ((r) => onRate(m.id, r))}
               onRetry={onRetry && asked?.role === 'user' && asked.text ? () => onRetry(asked) : undefined}
-              refs={refs}
             />
-            <button
-              className={`speak-btn ${speaking ? 'on' : ''}`}
-              aria-label={speaking ? t('Stop reading') : t('Read aloud')}
-              title={speaking ? t('Stop reading') : t('Read aloud')}
-              onClick={() => onSpeak(m)}
-            >
-              {speaking ? '■' : '▶'}
-            </button>
           </>
         ) : m.from && !page ? (
-          // Another mate's words (a helper's report, a handoff): markdown, like a reply.
-          <Reply text={fromText(m.text)} fresh={false} refs={refs} className="from-reply" />
+          // Another mate's words (a helper's report, a handoff): the turn's prompt, in markdown.
+          <Prompt>
+            <Reply text={fromText(m.text)} fresh={false} refs={refs} className="from-reply" />
+          </Prompt>
         ) : (
           <>
-            {m.withdrawn ? <s>{m.text}</s> : m.text}
+            {m.role === 'user' ? <Prompt heading>{m.withdrawn ? <s>{m.text}</s> : m.text}</Prompt> : m.text}
             {!!m.attachments?.length && (
               <div className="attachments">
                 {/* Images as a grid that opens up close; the rest by name. The full path shows on hover. */}
@@ -486,6 +466,7 @@ export const LiveTurn = memo(function LiveTurn({
   onAnswer,
   onRetry,
   onCopy,
+  onStop,
 }: {
   mate?: MateView
   turn: TurnView
@@ -499,6 +480,7 @@ export const LiveTurn = memo(function LiveTurn({
   onCopy?(text: string): Promise<void>
   onAnswer?(): void
   onRetry?(): void
+  onStop?(): void
 }) {
   const writing = !replied && phase !== 'failed' && turn.draft?.kind === 'text' && turn.draft.text.trim() ? turn.draft.text : null
   return (
@@ -507,14 +489,14 @@ export const LiveTurn = memo(function LiveTurn({
         {!!turn.plan?.length && (
           <TaskList tasks={tasksOf(turn.plan, phase, { ...ctx, started: turn.started_at })} onAnswer={onAnswer} onRetry={onRetry} />
         )}
-        {phase !== 'failed' && <TurnSteps turn={turn} live busy={busy} refs={refs} onCopy={onCopy} />}
+        {phase !== 'failed' && <StepsRow turn={turn} live busy={busy} refs={refs} onCopy={onCopy} />}
       </div>
-      {mate && <PanelStatus mate={mate} turn={turn} at="foot" />}
       {writing && (
         <div className="msg mate writing">
           <Reply text={writing} fresh={false} live refs={refs} />
         </div>
       )}
+      {mate && <WorkingRow mate={mate} turn={turn} onStop={() => onStop?.()} />}
     </>
   )
 })
@@ -624,18 +606,6 @@ export function workedFor(reply: MessageView, asked: MessageView): number | null
 /** Rows rendered past each edge of the view: room for a selection to reach
  * past it, and for a quick scroll not to show blank space. */
 const OVERSCAN = 6
-
-/** The box's rail: one dash per message, longer for yours. Newest last. */
-export function railSections(messages: MessageView[], max = 40) {
-  return messages
-    .filter((m) => (m.role === 'user' || m.role === 'mate') && !m.search && !((m.wrap_up || m.memory_pass) && m.role === 'user'))
-    .slice(-max)
-    .map((m) => ({
-      id: `m-${m.id}`,
-      label: (m.role === 'user' ? 'You: ' : '') + (m.file ? m.file.name : m.text.replace(/\s+/g, ' ').slice(0, 80)),
-      kind: m.role === 'user' ? ('subtitle' as const) : ('body' as const),
-    }))
-}
 
 export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey = null, expanded, focusMode, pane }: Props) {
   const mate = state.mates.find((c) => c.id === mateId)
@@ -888,6 +858,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       onSpeak: (m: MessageView) => latest.current!.onSpeak(m),
       onAnswer: () => latest.current!.answer(),
       onPlayed: (id: string) => void played.current.add(id),
+      onStop: () => void bridge.api('POST', `/v1/mates/${mateId}/stop`).catch(() => {}),
       onFootRetry: () => latest.current!.footRetry?.(),
       onArtifact: (a: ArtifactRef) => openArtifactRef.current(a),
       onFile: (id: string, name: string, reveal: boolean) => void bridge.openFile(id, name, reveal),
@@ -900,7 +871,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           throw e
         }),
     }),
-    [bridge],
+    [bridge, mateId],
   )
   // What a plan's rows resolve: the helper a step went to.
   const taskCtx = useMemo<TurnContext>(() => ({ mates: [...state.mates, ...state.helpers] }), [state.mates, state.helpers])
@@ -989,10 +960,12 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
 
   // A jump from the rail reads back, and its message may not be rendered yet.
   const rows = useRef<RowsHandle>(null)
-  const reveal = (id: string) => {
+  const jump = (turn: { id: string; index: number }) => {
     follow.current?.release()
-    const i = messages.findIndex((m) => `m-${m.id}` === id)
-    if (i >= 0 && !document.getElementById(id)) rows.current?.scrollToIndex(i, { align: 'start' })
+    const at = () => document.getElementById(turn.id)
+    if (at()) return at()!.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    rows.current?.scrollToIndex(turn.index, { align: 'start' })
+    requestAnimationFrame(() => at()?.scrollIntoView({ block: 'start' }))
   }
 
   // With the keyboard on this box, the messages take it, so arrows,
@@ -1048,6 +1021,11 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         openSub(side[at < 0 ? side.length - 1 : (at + 1) % side.length]!)
       } else if (matches(e, 'box-side-next') && !panelOpen) (e.preventDefault(), toggleSide())
       if (matches(e, 'box-side-close') && subActive) (e.preventDefault(), setSubActive(null))
+      // Esc stops the mate while it works, as the working row's Stop says.
+      if (e.key === 'Escape' && !e.defaultPrevented && !sessionsOpen && !typingIn(e.target) && mate?.status === 'running') {
+        e.preventDefault()
+        void bridge.api('POST', `/v1/mates/${mateId}/stop`).catch(() => {})
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -1109,8 +1087,11 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const answer = () => {
     const card = list.current?.closest('.box-stream')?.querySelector<HTMLElement>('.card[role=alertdialog]')
     if (card) {
-      card.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-      card.querySelector<HTMLButtonElement>('.btn.primary')?.focus()
+      const review = card.querySelector<HTMLButtonElement>('.ask-review')
+      if (review) flushSync(() => review.click())
+      const full = list.current?.closest('.box-stream')?.querySelector<HTMLElement>('.card[role=alertdialog]') ?? card
+      full.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      full.querySelector<HTMLButtonElement>('.btn.primary')?.focus()
       return
     }
     bridge.setTarget([{ kind: 'mate', id: mateId }])
@@ -1131,7 +1112,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   // The reply tool's words stay up as the draft until ttyld has the reply
   // (channel/src/activity.ts), which then takes their place.
   const replied = !!writing && messages.some((m) => m.role === 'mate' && m.created_at >= foot!.started_at && streamedLive(writing, m.text))
-  const rail = railSections(messages)
+  const rail = turnRail(messages)
   const dividers = new Map(sessionDividers(messages, mate.session, sessions).map((d) => [d.at, d]))
   const currentTitle = sessions.find((s) => s.id === mate.session)?.title
   // The header's dim line: what the current session is about, else the mate's role.
@@ -1329,7 +1310,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               {offlineLine(hosts, mate)}
             </span>
           ) : (
-            <PanelStatus mate={mate} approval={approval} turn={lastTurn} at="header" />
+            mate.status === 'running' && !mate.asleep ? <WorkingStatus mate={mate} /> : <PanelStatus mate={mate} approval={approval} turn={lastTurn} at={mate.status === 'running' ? undefined : 'header'} />
           )}
         </span>
         {/* Everything else a box can do, behind one button that shows under the pointer, so the header keeps to who, what and where. */}
@@ -1388,6 +1369,25 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
             </>
           ) : (
             <>
+              {(away || mate.branch || (mate.prs ?? []).length > 0) && (
+                <>
+                  {away && <div className="menu-note">{t('in {project}', { project: away })}</div>}
+                  {mate.branch && <div className="menu-note mono" title={t('On {branch} in every repository it has. /branch <name> cuts another.', { branch: mate.branch })}>{mate.branch}</div>}
+                  {(mate.prs ?? []).slice(-3).map((pr) => (
+                    <button
+                      key={`${pr.repo}#${pr.number}`}
+                      role="menuitem"
+                      className={`menu-pr ${pr.state}`}
+                      title={t('Click to open it in the side panel, {mod}-click for GitHub.', { mod: keyLabel('Mod') })}
+                      onClick={(e) => (setMoreOpen(false), openPull(pr.repo, pr.number, pr.url, { meta: modDown(e) }))}
+                    >
+                      <span className="dot" />#{pr.number}
+                      {pr.title && <span className="dim">{pr.title}</span>}
+                    </button>
+                  ))}
+                  <hr />
+                </>
+              )}
               {working && (
                 <button role="menuitem" onClick={more(() => void bridge.api('POST', `/v1/mates/${mateId}/stop`).catch(() => {}))}>
                   {t('Stop')} <kbd className="key">{keyLabel('Mod+.')}</kbd>
@@ -1436,6 +1436,18 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         </HeaderMenu>
         <span className="box-views">
           {pane.tabs}
+          {!attached && (
+            <span className="icon-btn focus-only drag-grip" role="img" aria-label={t('Drag')} title={t('Drag to swap places')}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <circle cx="9" cy="6" r="1" />
+                <circle cx="15" cy="6" r="1" />
+                <circle cx="9" cy="12" r="1" />
+                <circle cx="15" cy="12" r="1" />
+                <circle cx="9" cy="18" r="1" />
+                <circle cx="15" cy="18" r="1" />
+              </svg>
+            </span>
+          )}
           <button
             className={`icon-btn side-btn${panelOpen ? ' on' : ''}`}
             aria-label={t('Side panel')}
@@ -1445,7 +1457,24 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <rect x="3" y="4" width="18" height="16" rx="3" />
-              <path d="M15 4v16" />
+              <path d="M12 4v16" />
+            </svg>
+          </button>
+          {!attached && (
+            <button
+              className={`icon-btn focus-only${zoomed ? ' on' : ''}`}
+              aria-label={zoomed ? t('Back to its place') : t('Expand over the others')}
+              title={`${zoomed ? t('Back to its place') : t('Expand over the others')} (${keyLabel('Mod+Shift+E')})`}
+              onClick={() => bridge.toggleExpand(mateId)}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />
+              </svg>
+            </button>
+          )}
+          <button className="icon-btn focus-only" aria-label={t('Close')} title={`${t('Close')} (${keyLabel('Mod+M')})`} onClick={() => bridge.hideBox(mateId)}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M6 6l12 12M18 6 6 18" />
             </svg>
           </button>
         </span>
@@ -1461,7 +1490,10 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
 
       <div className="box-stream" style={{ display: pane.stream ? 'contents' : 'none' }}>
 
+      {/* Helpers and subagents: a quiet line above the conversation, so the panel's foot keeps to its corner. */}
+      <SubagentStrip bridge={bridge} agents={subagents} helpers={helpers} open={subActive} onOpen={openSub} />
       <div className="box-body">
+      <div className="reading-fade" aria-hidden />
       {quote && !noting && (
         <div className="quote-btns" style={{ left: quote.x, top: Math.max(quote.y - 34, 4) }}>
           <button
@@ -1562,10 +1594,11 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               onCopy={(text) => bridge.copyText(text)}
               onAnswer={stable.onAnswer}
               onRetry={footRetry && stable.onFootRetry}
+              onStop={stable.onStop}
             />
           )}
           {/* Running before its turn has started (the message just went out): the phrase alone. */}
-          {!foot && <PanelStatus mate={mate} turn={lastTurn} at="foot" />}
+          {!foot && <WorkingRow mate={mate} turn={lastTurn} onStop={stable.onStop} />}
           {waiting.map((m) => (
             // Sent for another of its sessions: it waits here, under what
             // the mate does now, and joins the conversation where it moves.
@@ -1615,11 +1648,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           })()}
         </div>
       </div>
-      {rail.length >= 3 && (
-        // Rare UI's proximity sidebar: one dash per message; hover to find
-        // one, click to jump to it.
-        <ProximitySidebar className="box-rail" side="right" dashScale={10 / 110} sections={rail} activeOffset={0.6} reveal={reveal} scroller={list} />
-      )}
+      {/* One dash per prompt on the left edge: hover to read it, click to go there. */}
+      <TurnRail turns={rail} scroller={list} onJump={jump} />
       </div>
 
       {archiving && (
@@ -1666,7 +1696,6 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         </div>
       )}
       {approval && <ApprovalCard key={approval.id} bridge={bridge} approval={approval} name={name} keys={focused} brief />}
-      <SubagentStrip bridge={bridge} agents={subagents} helpers={helpers} open={subActive} onOpen={openSub} />
       </div>
       {/* The session, branch and pull requests: a quiet line at the foot, so the header keeps to who and where. */}
       {(away || mate.branch || (mate.prs ?? []).length > 0) && (

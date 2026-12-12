@@ -1386,8 +1386,6 @@ const ptBR: Record<string, string> = {
   'and {n} more': 'e mais {n}',
   '1 failed': '1 falhou',
   '{n} failed': '{n} falharam',
-  'Hide the steps': 'Esconder os passos',
-  'Show what it did': 'Ver o que ele fez',
   '1 step': '1 passo',
   '{n} steps': '{n} passos',
   // Renaming a mate (lib/names.ts, /rename)
@@ -2132,6 +2130,14 @@ const ptBR: Record<string, string> = {
   'Reply': 'Resposta',
   'CI': 'CI',
   'Ask': 'Pergunta',
+  // The reading column (views/Reading.tsx, views/TurnRail.tsx).
+  'Drag': 'Arrastar',
+  'Drag to swap places': 'Arraste para trocar de lugar',
+  'Turns': 'Turnos',
+  'Working · {time}': 'Trabalhando · {time}',
+  '1 step ·': '1 passo ·',
+  '{n} steps ·': '{n} passos ·',
+  '1 file': '1 arquivo',
 }
 
 export default ptBR

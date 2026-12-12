@@ -1,0 +1,142 @@
+/* A panel as a reading column (the quiet E1 layout; views/Reading.tsx,
+   views/TurnRail.tsx). Tokens from the quiet palette fall back to its
+   values where this build does not define them yet. Applies in Docked and
+   Inline alike. */
+
+/* ---- header: 40px, who, what, status; the tools only on the focused panel ---- */
+.box.pane.glass .box-header { height: 40px; gap: 9px; padding: 0 12px 0 16px; font-size: 13px; }
+.box.pane.glass .box-header .mate-tile { --size: 18px; }
+.box.pane.glass .box-header .title { font-size: 13px; font-weight: 600; color: var(--text); }
+.box.pane.glass .box-header .task { color: var(--text-dim); }
+.box.pane.glass .box-header .panel-status { font-size: 12px; }
+.box.pane.glass .box-header .panel-status:is(.working, .ask, .error, .stalled) { font-weight: 400; }
+.box.pane.glass .box-header .panel-status.working { color: var(--working, #6cb4ff); }
+.box.pane.glass .box-header .panel-status:is(.done, .idle) { color: var(--text-dim); }
+.box.pane.glass .box-views { gap: 2px; }
+.box.pane.glass .box-views .icon-btn { width: 24px; height: 24px; border-radius: 6px; color: var(--text-dim); }
+.box.pane.glass .box-views .icon-btn:hover { background: var(--hover, var(--fill)); color: var(--text); }
+.box.pane.glass .box-views .drag-grip { cursor: grab; }
+.box.pane.glass .box-views .drag-grip:hover { background: none; }
+/* Drag, Expand, Split right and Close: the focused panel's. An open side panel keeps its button. */
+.box.pane.glass:not(.focused) .box-views > :not(.on) { display: none; }
+/* The mate's key: a hint on hover only. */
+.box.pane.glass:not(:hover) .box-header .box-key { display: none; }
+.menu .menu-pr { display: flex; align-items: center; gap: 6px; }
+.menu .menu-pr .dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: #3fb950; }
+.menu .menu-pr.draft .dot { background: var(--text-dim); }
+.menu .menu-pr.merged .dot { background: #a371f7; }
+.menu .menu-pr.closed .dot { background: #f85149; }
+.menu .menu-pr .dim { min-width: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- the column ---- */
+.box.pane.glass .box-main { position: relative; }
+.box.pane.glass .messages {
+  padding: 0 56px 52px; gap: 10px;
+  font-size: 14px; line-height: 22px; color: var(--body, #d4d4d8);
+}
+.box.pane.glass .messages-inner { width: min(100%, 580px); gap: 10px; }
+.box.pane.glass .msg-row { gap: 10px; padding-top: 10px; }
+/* A new prompt starts a new turn: 14px more above it. */
+.box.pane.glass .msg-row:has(> .msg.user) { padding-top: 24px; }
+.box.pane.glass .msg-row[data-index='0'] { padding-top: 0; }
+@container box (max-width: 480px) {
+  .box.pane.glass .messages { padding: 0 28px 52px; }
+}
+
+/* Under the header, the conversation fades in. */
+.box.pane.glass .reading-fade {
+  position: absolute; z-index: 2; left: 0; right: 0; top: 0; height: 56px; pointer-events: none;
+  background: linear-gradient(var(--under), color-mix(in srgb, var(--under) 0%, transparent));
+}
+
+/* ---- the prompt: the turn's heading ---- */
+.box.pane.glass .msg.user {
+  align-self: stretch; max-width: 100%; padding: 0; border-radius: 0; background: none; box-shadow: none; outline: 0;
+  white-space: normal; scroll-margin-top: 40px;
+}
+.box.pane.glass .msg .prompt {
+  margin: 0; font-size: 17px; line-height: 1.4; font-weight: 600; color: var(--text);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+.box.pane.glass .msg .prompt.from { display: block; max-height: calc(3 * 22px); font-size: 14px; font-weight: 400; color: var(--body, #d4d4d8); }
+.box.pane.glass .msg .prompt.open { display: block; -webkit-line-clamp: none; max-height: none; }
+.box.pane.glass .msg .prompt.long { cursor: pointer; }
+.box.pane.glass .msg.user .to { margin-bottom: 4px; font-size: 11.5px; line-height: 16px; color: var(--text-dim); }
+.box.pane.glass .msg.user.queued { opacity: 0.55; }
+.box.pane.glass .msg.user.withdrawn { opacity: 0.6; }
+
+/* ---- one steps row per turn ---- */
+.box.pane.glass .msg.inline-status { color: var(--text-dim); }
+.steps-row {
+  all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 8px; max-width: 100%;
+  font-size: 12.5px; line-height: 18px; color: var(--text-dim);
+}
+.steps-row .chev { flex: none; transition: transform 0.15s ease; }
+.steps-row.open .chev { transform: rotate(90deg); }
+.steps-row:hover, .steps-row:focus-visible { color: var(--text); }
+.steps-row.failed .steps-n { color: var(--error); }
+.steps-n { flex: none; }
+.steps-last { min-width: 0; font: 12px/18px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.steps-open { margin-top: 6px; }
+.steps-open .mate-status { color: var(--text-dim); height: 20px; }
+@media (prefers-reduced-motion: reduce) { .steps-row .chev { transition: none; } }
+
+/* ---- a finished reply's words ---- */
+.reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 10px; font-size: 11.5px; line-height: 16px; color: var(--text-dim); }
+.reply-actions button { all: unset; cursor: pointer; }
+.reply-actions button:is(:hover, :focus-visible), .reply-actions button[aria-pressed='true'] { color: var(--text); }
+.reply-files { margin-left: -12px; }
+/* More waits for the pointer; open, it stays. */
+.msg.mate:not(:hover) .reply-actions:not(.more-open):not(:focus-within) .reply-more { visibility: hidden; }
+.box.pane.glass .msg .reply [data-slot='streaming-response-actions'] { display: none; }
+
+/* ---- the end of a running turn ---- */
+.box.pane.glass .msg.working-row { display: flex; align-items: center; gap: 10px; font-size: 12.5px; line-height: 18px; color: var(--text-dim); white-space: nowrap; }
+.working-dot { flex: none; width: 7px; height: 7px; border-radius: 999px; background: var(--working, #6cb4ff); box-shadow: 0 0 0 4px color-mix(in srgb, var(--working, #6cb4ff) 18%, transparent); }
+.working-stop {
+  all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+  margin-left: 4px; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--chip, #1f1f22); color: var(--body, #d4d4d8);
+}
+.working-stop:hover { color: var(--text); }
+.working-stop:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 1px; }
+/* Inline input (views/InlineComposer.tsx) draws its own working line; the working row is the one. */
+.box.pane.glass .inline-composer.working { display: none; }
+
+/* ---- an ask: one compact row in the column; Review opens the full card ---- */
+.box.pane.glass .card.ask-block {
+  box-sizing: border-box; width: min(calc(100% - 112px), 580px); margin: 0 auto 16px; gap: 12px;
+  padding: 10px 12px; border-radius: 12px; background: var(--chip, #1f1f22); box-shadow: none;
+}
+.box.pane.glass .card.ask-block .ask-cmd { flex: 1 1 220px; font: 12.5px/18px var(--mono); color: var(--text); }
+.box.pane.glass .card.ask-block .ask-review { height: 30px; padding: 0 12px; border-radius: 999px; background: var(--ask); color: #1a1200; font: 600 12.5px var(--font); }
+.box-main:has(.model-corner) > .box-stream > .card { margin-bottom: 44px; }
+
+/* ---- the turn rail: one dash per prompt, on the left edge ---- */
+.turn-rail { position: absolute; z-index: 3; left: 18px; top: 34%; display: flex; flex-direction: column; gap: 1px; }
+.turn-dash { all: unset; box-sizing: content-box; cursor: pointer; display: block; width: 11px; height: 2px; padding: 4px 4px 4px 0; border-radius: 2px; background: var(--faint, #55555b); background-clip: content-box; }
+.turn-dash.on { width: 20px; background-color: var(--text-dim); }
+.turn-dash:hover, .turn-dash:focus-visible { background-color: var(--text); }
+.turn-card {
+  position: absolute; left: 30px; width: 280px; transform: translateY(-50%); box-sizing: border-box;
+  padding: 10px 12px; border-radius: 12px; background: var(--raised, #2a2a2e); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.turn-card-title { font-size: 12.5px; line-height: 18px; font-weight: 500; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.turn-card-summary { margin-top: 2px; font-size: 12px; line-height: 17px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container box (max-width: 480px) { .turn-rail { left: 4px; } }
+
+/* ---- helpers and subagents: a quiet line above the conversation ---- */
+.box.pane.glass .box-stream > .sub-strip { justify-content: center; padding: 2px 16px 6px; border-top: 0; }
+
+/* ---- the bottom-right corner: the model, nothing on the left ---- */
+.box.pane.glass .box-meta {
+  position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; height: 44px; box-sizing: border-box;
+  justify-content: flex-end; align-items: flex-end; padding: 0 12px 10px 16px; border-top: 0;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--under) 0%, transparent), var(--under) 62%);
+  font-size: 11.5px; color: var(--text-dim); pointer-events: none;
+}
+.box.pane.glass .box-meta > * { pointer-events: auto; }
+/* Its place, branch and pull requests live in the header's menu now. */
+.box.pane.glass .box-meta > :is(.away-chip, .branch-chip, .pr-chip) { display: none; }
+.box.pane.glass .box-meta:not(:has(.model-corner)) { display: none; }
