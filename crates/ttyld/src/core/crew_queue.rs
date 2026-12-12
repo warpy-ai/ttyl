@@ -15,7 +15,9 @@ use std::collections::HashSet;
 
 use rusqlite::{params, OptionalExtension};
 
-use ttyl_api::api::{CrewDebug, CrewEvent, CrewQueued, CrewStageMate, CrewStageView};
+use ttyl_api::api::{
+    CrewDebug, CrewEvent, CrewQueued, CrewStageEdge, CrewStageMate, CrewStageView,
+};
 
 use super::factory::{self, first_line, Handing};
 use super::*;
@@ -435,6 +437,15 @@ impl Core {
                 role: s.role.clone(),
                 mates,
                 queued: out.queue.iter().filter(|q| q.stage == s.name).count() as u32,
+                to: s
+                    .to
+                    .iter()
+                    .map(|e| CrewStageEdge {
+                        stage: e.stage.clone(),
+                        when: e.when.clone(),
+                        guard: e.guard.clone(),
+                    })
+                    .collect(),
             });
         }
         let events = |kind: Option<&str>, take: u32| -> Result<Vec<CrewEvent>> {
