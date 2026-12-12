@@ -2841,7 +2841,9 @@ impl Default for Defaults {
     fn default() -> Self {
         Self {
             agent: "claude".into(),
-            permission_mode: PermissionMode::default(),
+            // Auto where the agent has it (ttyld falls back to Ask where
+            // not). A mate's own mode is stored, so existing mates keep it.
+            permission_mode: PermissionMode::Auto,
             clone_folder: None,
             profile: "default".into(),
         }

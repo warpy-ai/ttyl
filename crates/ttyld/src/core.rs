@@ -977,6 +977,10 @@ impl Core {
                 Some(h) => h.slot,
                 None => (0..).find(|s| !used_slots.contains(s)).unwrap(),
             };
+            let permission_mode = helper.as_ref().map_or_else(
+                || start_mode(defaults.permission_mode, model.as_deref()),
+                |h| h.permission_mode,
+            );
             let rec = Record {
                 id: new_id("c"),
                 number,
@@ -991,9 +995,7 @@ impl Core {
                 workspace,
                 model,
                 effort: helper.as_ref().and_then(|h| h.effort.clone()),
-                permission_mode: helper
-                    .as_ref()
-                    .map_or(defaults.permission_mode, |h| h.permission_mode),
+                permission_mode,
                 parent: helper.as_ref().map(|h| h.parent.clone()),
                 agent_type: helper.as_ref().and_then(|h| h.agent_type.clone()),
                 global: false,
@@ -4656,6 +4658,17 @@ fn truncate(s: &str, max: usize) -> String {
 
 /// A model alias, a Claude model id, or another agent and its model
 /// (crate::agents).
+/// The mode a new mate starts in: the owner's default, except that Auto
+/// becomes Ask on an agent that has no Auto, so the chip never claims it.
+fn start_mode(want: PermissionMode, model: Option<&str>) -> PermissionMode {
+    if want == PermissionMode::Auto && !crate::agents::supports_auto(crate::agents::agent_of(model))
+    {
+        PermissionMode::Ask
+    } else {
+        want
+    }
+}
+
 fn check_model(m: &str) -> Result<String> {
     crate::agents::check_model(m).map_err(CoreError::BadRequest)
 }

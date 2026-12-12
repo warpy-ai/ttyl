@@ -4744,7 +4744,7 @@ async fn attachments_reach_the_session_by_path() {
 async fn effort_and_permission_mode_reach_the_session() {
     let f = fixture();
     let m = new(&f.core);
-    assert_eq!(m.permission_mode, PermissionMode::Ask);
+    assert_eq!(m.permission_mode, PermissionMode::Auto);
     assert_eq!(m.effort, None);
     let (_conn, mut rx) = connect(&f.core, &m.id);
     let v = f

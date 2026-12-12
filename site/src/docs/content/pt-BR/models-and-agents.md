@@ -11,13 +11,13 @@ O botãozinho em fonte mono à direita da barra mostra o modelo do parça chamad
 | --- | --- | --- |
 | **Modelo** | Padrão, Opus, Sonnet, Haiku, ou outro agente | O parça reinicia nele com a conversa recente: na hora se estiver parado, depois do turno se estiver ocupado. |
 | **Esforço** | Padrão, Baixo, Médio, Alto, Extra alto, Máximo | A partir do próximo passo do parça. Sem reiniciar. |
-| **Permissões** | Perguntar antes (padrão), Aceitar edições, Só planejar, Automático | A partir do próximo passo do parça. Sem reiniciar. |
+| **Permissões** | Automático (padrão onde o agente tem), Perguntar antes, Aceitar edições, Só planejar | A partir do próximo passo do parça. Sem reiniciar. |
 
 ![O menu de modelos com Modelo, Esforço (Alto escolhido) e Permissões (Só planejar escolhido)](/shots/guide/commands-effort.webp)
 
 - O botão mostra o que não for padrão: `Opus · alto · só planejar`.
 - Sem parça chamado, o menu define o modelo do próximo parça novo.
-- **Só planejar** lê e planeja mas não muda nada. **Automático** permite ações seguras e pergunta sobre o resto.
+- **Só planejar** lê e planeja mas não muda nada. **Automático** permite ações seguras e pergunta sobre o resto. Parças novos começam em Automático no Claude Code, no Codex e no Antigravity; nos outros agentes, que não têm Automático, começam em Perguntar antes. Os parças que você já tem mantêm o modo que têm, e Ajustes → Geral define o padrão.
 - Acesso total nunca é oferecido: a [faixa de pergunta](/docs/answering-asks/) é a rede de proteção do ttyl.
 
 Pela barra ou pela API:

@@ -11,13 +11,13 @@ The small mono button at the right of the bar shows the addressed mate's model. 
 | --- | --- | --- |
 | **Model** | Default, Opus, Sonnet, Haiku, or another agent | The mate restarts on it with its recent conversation: at once if idle, after its turn if busy. |
 | **Effort** | Default, Low, Med, High, XHigh, Max | From the mate's next step. No restart. |
-| **Permissions** | Ask first (default), Accept edits, Plan only, Auto | From the mate's next step. No restart. |
+| **Permissions** | Auto (default where the agent has it), Ask first, Accept edits, Plan only | From the mate's next step. No restart. |
 
 ![The model menu with Model, Effort (High picked) and Permissions (Plan only picked)](/shots/guide/commands-effort.webp)
 
 - The button shows whatever isn't default: `Opus · high · plan only`.
 - With no mate addressed, the menu sets the model of the next new mate.
-- **Plan only** reads and plans but changes nothing. **Auto** allows safe actions and asks about the rest.
+- **Plan only** reads and plans but changes nothing. **Auto** allows safe actions and asks about the rest. New mates start in Auto on Claude Code, Codex and Antigravity; on other agents, which have no Auto, they start in Ask first. Mates you already have keep the mode they have, and Settings → General sets the default.
 - Full access is never offered: the [ask strip](/docs/answering-asks/) is ttyl's safety net.
 
 From the bar or the API:

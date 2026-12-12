@@ -24,12 +24,40 @@ fn on(f: &Fixture, model: &str) -> MateView {
 }
 
 #[tokio::test]
-async fn unset_a_new_mate_runs_claude_on_its_profiles_model_and_asks_first() {
+async fn unset_a_new_mate_runs_claude_on_its_profiles_model_in_auto() {
     let f = fixture();
     assert_eq!(f.core.defaults(), Defaults::default());
     let m = new(&f.core);
     assert_eq!(m.model, None);
-    assert_eq!(m.permission_mode, PermissionMode::Ask);
+    assert_eq!(m.permission_mode, PermissionMode::Auto);
+}
+
+#[tokio::test]
+async fn auto_falls_back_to_ask_on_an_agent_with_no_auto() {
+    let f = fixture();
+    // Claude, Codex and Antigravity run in Auto; Cursor has no such mode.
+    for (model, want) in [
+        ("opus", PermissionMode::Auto),
+        ("codex", PermissionMode::Auto),
+        ("antigravity", PermissionMode::Auto),
+        ("cursor", PermissionMode::Ask),
+        ("gemini", PermissionMode::Ask),
+    ] {
+        assert_eq!(on(&f, model).permission_mode, want, "{model}");
+    }
+    // What the owner picked for the others isn't touched.
+    set(&f, "claude", PermissionMode::Plan);
+    assert_eq!(on(&f, "cursor").permission_mode, PermissionMode::Plan);
+    set(&f, "claude", PermissionMode::Ask);
+    assert_eq!(on(&f, "opus").permission_mode, PermissionMode::Ask);
+}
+
+#[tokio::test]
+async fn a_mate_stored_without_a_mode_still_asks() {
+    // Existing mates keep their mode: the column's missing value is Ask,
+    // not the new default for mates being made.
+    assert_eq!(PermissionMode::parse(""), PermissionMode::Ask);
+    assert_eq!(PermissionMode::default(), PermissionMode::Ask);
 }
 
 #[tokio::test]
@@ -59,11 +87,11 @@ async fn codex_as_the_default_starts_a_new_mate_on_codex() {
 #[tokio::test]
 async fn an_acp_agent_as_the_default_starts_a_messaged_mate_on_it() {
     let f = fixture();
-    set(&f, "cursor", PermissionMode::Auto);
+    set(&f, "cursor", PermissionMode::AcceptEdits);
     let sent = f.core.send(to(&[], "hi")).unwrap();
     let m = f.core.get(&sent.created[0]).unwrap();
     assert_eq!(m.model.as_deref(), Some("cursor"));
-    assert_eq!(m.permission_mode, PermissionMode::Auto);
+    assert_eq!(m.permission_mode, PermissionMode::AcceptEdits);
 }
 
 #[tokio::test]
