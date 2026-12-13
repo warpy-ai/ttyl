@@ -278,8 +278,11 @@ CREATE TABLE IF NOT EXISTS talks (
     to_label    TEXT,
     summary     TEXT NOT NULL,
     run         TEXT,
-    ok          INTEGER NOT NULL,
-    at          INTEGER NOT NULL
+    state       TEXT NOT NULL,
+    at          INTEGER NOT NULL,
+    ended_at    INTEGER,
+    hits        INTEGER,
+    sources     TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS talks_at ON talks(workspace, at);
 

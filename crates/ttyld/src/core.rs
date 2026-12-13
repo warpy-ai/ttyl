@@ -3019,6 +3019,9 @@ impl Core {
                 return None;
             }
             let found = self.recall(&inner, mate_id, &query, scope);
+            let (hits, sources) = found
+                .as_ref()
+                .map_or((None, Vec::new()), |f| (Some(f.1), f.2.clone()));
             self.note_talk(
                 &inner,
                 TalkKind::Recall,
@@ -3026,8 +3029,10 @@ impl Core {
                 None,
                 &query,
                 found.is_ok(),
+                hits,
+                sources,
             );
-            return Some(match found {
+            return Some(match found.map(|f| f.0) {
                 Ok(text) => DaemonFrame::Answer { req, text },
                 Err(e) => DaemonFrame::Ack {
                     req,
@@ -3066,6 +3071,8 @@ impl Core {
                     None => format!("latest {shown} messages"),
                 },
                 read.is_ok(),
+                None,
+                Vec::new(),
             );
             return Some(match read {
                 Ok(text) => DaemonFrame::Answer { req, text },

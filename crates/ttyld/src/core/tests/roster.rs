@@ -196,7 +196,7 @@ async fn by_name_finds_a_global_mate_in_a_workspace_once_invited() {
     assert_eq!(talks[0].from_id, pm2.id);
     assert_eq!(talks[0].to_id.as_deref(), Some(research.id.as_str()));
     assert_eq!(talks[0].summary, "latest 20 messages");
-    assert!(talks[0].ok);
+    assert_eq!(talks[0].state, ttyl_api::api::TalkState::Done);
     let _ = f.core.channel_frame(
         &pm2.id,
         c2,
@@ -209,7 +209,7 @@ async fn by_name_finds_a_global_mate_in_a_workspace_once_invited() {
     );
     let talks = f.core.talks(2, None, 10).unwrap().talks;
     assert_eq!(talks.len(), 2);
-    assert!(!talks[0].ok);
+    assert_eq!(talks[0].state, ttyl_api::api::TalkState::Failed);
     assert_eq!(talks[0].to_id, None);
     assert_eq!(talks[0].summary, "latest 5 messages");
 

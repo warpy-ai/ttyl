@@ -106,30 +106,31 @@ impl Core {
             Ok(call) => call,
             Err(e) => return Some(Err(e)),
         };
+        let talk = {
+            let inner = self.lock();
+            self.start_talk(
+                &inner,
+                TalkKind::Consult,
+                from,
+                Some(&call.to),
+                question,
+                None,
+            )
+        };
         let answer = match self.quick_call(&call.to, call.ask).await {
             Ok(answer) => answer,
             Err(e) => {
                 let inner = self.lock();
-                self.note_talk(
-                    &inner,
-                    TalkKind::Consult,
-                    from,
-                    Some(&call.to),
-                    question,
-                    false,
-                );
+                if let Some(id) = &talk {
+                    self.end_talk(&inner, id, false, None, Vec::new());
+                }
                 return Some(Err(format!("{} couldn't answer: {e}", call.to_label)));
             }
         };
         let mut inner = self.lock();
-        self.note_talk(
-            &inner,
-            TalkKind::Consult,
-            from,
-            Some(&call.to),
-            question,
-            true,
-        );
+        if let Some(id) = &talk {
+            self.end_talk(&inner, id, true, None, Vec::new());
+        }
         let line = truncate(first_line(question), LINE_CHARS);
         for (id, text) in [
             (from, format!("Consulted {}: {line}", call.to_label)),
@@ -628,6 +629,7 @@ mod tests {
         while research_rx.try_recv().is_ok() {}
         let before = turn_messages(&core, &research);
 
+        let mut events = core.event_sender().subscribe();
         let answer = ask(
             &core,
             &pm,
@@ -684,6 +686,22 @@ mod tests {
             (line.role, line.text.as_str()),
             (Role::System, "Consulted by #1 pm: How do refunds reach us?")
         );
+        // It went out live, then again done, as one talk.
+        let mut seen = Vec::new();
+        while let Ok(ev) = events.try_recv() {
+            if let ttyl_api::api::StreamEvent::Talk { talk } = ev {
+                seen.push((talk.id, talk.state));
+            }
+        }
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert_eq!(seen[0].0, seen[1].0);
+        assert_eq!(
+            (seen[0].1, seen[1].1),
+            (
+                ttyl_api::api::TalkState::Live,
+                ttyl_api::api::TalkState::Done
+            )
+        );
         // And the talk is typed, stored and listed.
         let talks = core.talks(1, None, 10).unwrap().talks;
         assert_eq!(talks.len(), 1, "{talks:?}");
@@ -693,7 +711,8 @@ mod tests {
         assert_eq!(t.to_id.as_deref(), Some(research.as_str()));
         assert_eq!(t.to_label.as_deref(), Some("#2 research"));
         assert_eq!(t.summary, "How do refunds reach us?");
-        assert!(t.ok);
+        assert_eq!(t.state, ttyl_api::api::TalkState::Done);
+        assert!(t.ended_at.is_some());
         assert_eq!(core.talks(1, Some("nobody"), 10).unwrap().talks.len(), 0);
     }
 

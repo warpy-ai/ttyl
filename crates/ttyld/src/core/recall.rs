@@ -66,7 +66,7 @@ impl Core {
         id: &str,
         query: &str,
         scope: RecallScope,
-    ) -> Result<String, String> {
+    ) -> Result<super::recall::Found, String> {
         let rec = &inner.live.get(id).ok_or("that mate just closed")?.rec;
         let workspace = sessions::runs_in(&inner.db, rec);
         let team = teammates(inner, rec, workspace);
@@ -79,7 +79,7 @@ impl Core {
                 team: &team,
             };
             sync(&inner.db, &self.cfg.memory_dir)?;
-            search(
+            search_found(
                 &inner.db,
                 &self.cfg.memory_dir,
                 &who,
@@ -381,11 +381,30 @@ pub(super) fn search(
     scope: RecallScope,
     now: i64,
 ) -> rusqlite::Result<String> {
+    search_found(db, root, who, query, scope, now).map(|f| f.0)
+}
+
+/// What [`search`] answered, how many hits it holds and the other mates
+/// they came from, by label.
+pub(super) type Found = (String, u32, Vec<String>);
+
+pub(super) fn search_found(
+    db: &Connection,
+    root: &Path,
+    who: &Asker,
+    query: &str,
+    scope: RecallScope,
+    now: i64,
+) -> rusqlite::Result<Found> {
     let asked = truncate(query.trim(), 80);
     let words = words(query);
     if words.is_empty() {
-        return Ok(format!(
-            "“{asked}” has no words to search for: name the subject, like `stripe refunds`."
+        return Ok((
+            format!(
+                "“{asked}” has no words to search for: name the subject, like `stripe refunds`."
+            ),
+            0,
+            Vec::new(),
         ));
     }
     let level = match scope {
@@ -445,10 +464,14 @@ pub(super) fn search(
             }
             RecallScope::Team => "this project's memory, its mates' memory or its sessions",
         };
-        return Ok(format!(
-            "Nothing in {place} matches “{asked}”. The search matches words, not meaning: \
-             try the words a note about it would use (the system, the vendor, the feature) \
-             before you ask the person."
+        return Ok((
+            format!(
+                "Nothing in {place} matches “{asked}”. The search matches words, not meaning: \
+                 try the words a note about it would use (the system, the vendor, the feature) \
+                 before you ask the person."
+            ),
+            0,
+            Vec::new(),
         ));
     }
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
@@ -457,6 +480,7 @@ pub(super) fn search(
     );
     let mut used =
         db.prepare("UPDATE recall_docs SET uses = uses + 1, last_used = ?2 WHERE id = ?1")?;
+    let (mut shown, mut sources) = (0, Vec::new());
     for hit in &hits {
         let text = hit.render(who.mate, &root);
         if out.len() + text.len() > MAX_BYTES {
@@ -464,8 +488,15 @@ pub(super) fn search(
         }
         out.push_str(&text);
         used.execute(params![hit.id, now])?;
+        shown += 1;
+        if let (Some(m), Some(name)) = (&hit.mate_id, &hit.who) {
+            let label = format!("{name}");
+            if m != who.mate && !sources.contains(&label) {
+                sources.push(label);
+            }
+        }
     }
-    Ok(out)
+    Ok((out, shown, sources))
 }
 
 /// What [`project_hits`] reads: every roster mate's memory (`?3`, a JSON

@@ -1904,7 +1904,20 @@ pub enum TalkKind {
     Recall,
 }
 
-/// One use of `consult`, `read_box` or `recall`.
+/// Where a talk stands. A consult is `live` from the ask to the answer;
+/// `read_box` and `recall` are instant, so they arrive already `done` or
+/// `failed`. `waiting` is for a talk held back (not sent by ttyld yet).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TalkState {
+    Waiting,
+    Live,
+    Done,
+    Failed,
+}
+
+/// One use of `consult`, `read_box` or `recall`. Sent when it starts and
+/// again, with the same `id`, when it ends: replace by id.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TalkView {
     pub id: String,
@@ -1915,6 +1928,7 @@ pub struct TalkView {
     pub from_id: String,
     pub from_label: String,
     /// The mate asked or read; `None` for a recall, which searches memory.
+    /// `from_id` is `"router"` (label `Router`) when the router asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1924,9 +1938,17 @@ pub struct TalkView {
     /// The asker's run, if it was in one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
-    /// False when the call failed or was refused.
-    pub ok: bool,
+    pub state: TalkState,
+    /// When it started.
     pub at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<i64>,
+    /// A recall: how many hits it returned, and the mates they came from
+    /// (labels; the project's own memory is not a mate).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hits: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<String>,
 }
 
 /// `GET /v1/talks`: newest first.

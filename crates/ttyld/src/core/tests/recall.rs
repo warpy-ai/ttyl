@@ -716,8 +716,8 @@ async fn a_recall_with_nothing_new_writes_nothing() {
     let before = written();
     let text = ask(&f, &a.id, conn, "giraffe", RecallScope::Team);
     assert!(text.starts_with("Nothing in"), "{text}");
-    // The index itself is untouched: the only write is the recall's talk row.
-    assert_eq!(written(), before + 1);
+    // The index itself is untouched: the only writes are the recall's talk row (inserted, then ended).
+    assert_eq!(written(), before + 2);
 }
 
 #[tokio::test]
@@ -975,5 +975,56 @@ async fn a_recall_leaves_a_typed_talk_without_a_target() {
     assert_eq!(t.kind, ttyl_api::api::TalkKind::Recall);
     assert_eq!((t.to_id.as_deref(), t.to_label.as_deref()), (None, None));
     assert_eq!(t.summary, "stripe refunds");
-    assert!(t.ok);
+    assert_eq!(t.state, ttyl_api::api::TalkState::Done);
+    assert_eq!(t.hits, Some(0));
+    assert!(t.ended_at.is_some());
+}
+
+#[tokio::test]
+async fn a_recall_counts_its_hits_and_names_the_mates_they_came_from() {
+    let f = fixture();
+    let a = in_ws(&f.core, "research", None, 2);
+    let b = in_ws(&f.core, "pm", None, 2);
+    subject(
+        &f,
+        &mate_folder(&b),
+        "giraffes.md",
+        "# Giraffes\n\nThe giraffe pen needs a taller gate.\n",
+    );
+    sync(&f);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    ask(&f, &a.id, conn, "giraffe", RecallScope::Team);
+    let t = f.core.talks(2, Some(&a.id), 5).unwrap().talks.remove(0);
+    assert_eq!(t.hits, Some(1), "{t:?}");
+    assert_eq!(t.sources, vec!["pm".to_owned()]);
+}
+
+#[tokio::test]
+async fn the_router_can_be_a_party_to_a_talk() {
+    let f = fixture();
+    let a = in_ws(&f.core, "review", None, 1);
+    let id = {
+        let inner = f.core.lock();
+        f.core
+            .start_talk(
+                &inner,
+                ttyl_api::api::TalkKind::Consult,
+                "router",
+                Some(&a.id),
+                "what is Friday's plan?",
+                Some(1),
+            )
+            .unwrap()
+    };
+    {
+        let inner = f.core.lock();
+        f.core.end_talk(&inner, &id, true, None, Vec::new());
+    }
+    let t = f.core.talks(1, Some(&a.id), 5).unwrap().talks.remove(0);
+    assert_eq!(
+        (t.from_id.as_str(), t.from_label.as_str()),
+        ("router", "Router")
+    );
+    assert_eq!(t.to_id.as_deref(), Some(a.id.as_str()));
+    assert_eq!(t.state, ttyl_api::api::TalkState::Done);
 }
