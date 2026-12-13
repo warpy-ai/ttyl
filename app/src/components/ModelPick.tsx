@@ -236,53 +236,59 @@ export function ModelPick({
               </span>
             )}
           </div>
-          {(shown || mate) && (
-            <div className="mp-detail-card" data-slot="model-picker-footer">
-              <span className="mp-about" title={shown?.description}>
-                {shown?.description ?? '\u00a0'}
-              </span>
-              <Meter label={t('Speed')} value={shown?.speed} />
-              <Meter label={t('Intelligence')} value={shown?.intelligence} />
-              {mate && (
-                <span className="mp-settings">
-                  {effortReaches && (
-                    <span className="mp-seg" role="radiogroup" aria-label={t('Effort')}>
-                      {EFFORTS.filter((e) => e.id !== null).map((e) => (
-                        <button
-                          key={e.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={e.id === effort}
-                          className={e.id === effort ? 'on' : ''}
-                          title={e.id === effort ? t("Click again for the model's own") : e.hint || e.label}
-                          onClick={() => onSettings({ effort: e.id === effort ? '' : e.id! })}
-                        >
-                          {SHORT[e.id!] ?? e.label}
-                        </button>
-                      ))}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    className="mp-mode"
-                    aria-label={t('Permissions: {mode}', { mode: modeLabel(mode, mate?.mode_applied) ?? mode })}
-                    title={
-                      mate?.mode_applied && mate.mode_applied !== mode
-                        ? t("This agent has no {chosen} mode of its own: it runs in {running}. Click for {next}.", {
-                            chosen: MODES.find((m) => m.id === mode)?.label ?? mode,
-                            running: MODES.find((m) => m.id === mate.mode_applied)?.label ?? mate.mode_applied,
-                            next: nextMode.label,
-                          })
-                        : t('{hint}. Click for {next}.', { hint: MODES.find((m) => m.id === mode)?.hint ?? '', next: nextMode.label })
-                    }
-                    onClick={() => onSettings({ permission_mode: nextMode.id })}
-                  >
-                    {modeLabel(mode, mate?.mode_applied)}
-                  </button>
+          {/* Every row always drawn, so the card keeps one height while the picker is open:
+              through a search that finds nothing, and when ttyld's agents arrive and the
+              effort row would come or go. */}
+          <div className="mp-detail-card" data-slot="model-picker-footer">
+            <span className="mp-about" title={shown?.description}>
+              {shown?.description ?? '\u00a0'}
+            </span>
+            <Meter label={t('Speed')} value={shown?.speed} />
+            <Meter label={t('Intelligence')} value={shown?.intelligence} />
+            {mate && (
+              <span className="mp-settings">
+                {/* An agent with no effort keeps the row's room, unseen, so the card holds its height. */}
+                <span
+                  className={`mp-seg${effortReaches ? '' : ' off'}`}
+                  role={effortReaches ? 'radiogroup' : undefined}
+                  aria-label={effortReaches ? t('Effort') : undefined}
+                  aria-hidden={!effortReaches || undefined}
+                >
+                  {EFFORTS.filter((e) => e.id !== null).map((e) => (
+                    <button
+                      key={e.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={e.id === effort}
+                      className={e.id === effort ? 'on' : ''}
+                      tabIndex={effortReaches ? undefined : -1}
+                      title={e.id === effort ? t("Click again for the model's own") : e.hint || e.label}
+                      onClick={() => onSettings({ effort: e.id === effort ? '' : e.id! })}
+                    >
+                      {SHORT[e.id!] ?? e.label}
+                    </button>
+                  ))}
                 </span>
-              )}
-            </div>
-          )}
+                <button
+                  type="button"
+                  className="mp-mode"
+                  aria-label={t('Permissions: {mode}', { mode: modeLabel(mode, mate?.mode_applied) ?? mode })}
+                  title={
+                    mate?.mode_applied && mate.mode_applied !== mode
+                      ? t("This agent has no {chosen} mode of its own: it runs in {running}. Click for {next}.", {
+                          chosen: MODES.find((m) => m.id === mode)?.label ?? mode,
+                          running: MODES.find((m) => m.id === mate.mode_applied)?.label ?? mate.mode_applied,
+                          next: nextMode.label,
+                        })
+                      : t('{hint}. Click for {next}.', { hint: MODES.find((m) => m.id === mode)?.hint ?? '', next: nextMode.label })
+                  }
+                  onClick={() => onSettings({ permission_mode: nextMode.id })}
+                >
+                  {modeLabel(mode, mate?.mode_applied)}
+                </button>
+              </span>
+            )}
+          </div>
         </div>
       )}
     </div>
