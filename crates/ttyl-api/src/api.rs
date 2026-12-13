@@ -2338,6 +2338,11 @@ pub enum StreamEvent {
     Talk {
         talk: TalkView,
     },
+    /// A mate's Crew Feed changed (#667): the feed as `GET /v1/crew/feed`
+    /// answers it, without the held items (`held.items` is empty).
+    CrewFeed {
+        feed: CrewFeed,
+    },
     /// A workspace's settings changed.
     Workspace {
         workspace: WorkspaceView,
@@ -4152,6 +4157,82 @@ pub struct CrewScores {
     pub workspace: u32,
     pub scores: Vec<CrewScore>,
     pub mean: Option<f64>,
+}
+
+/// One crew event as the Crew Feed scored it for one mate (#667).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FeedItem {
+    /// The event's `seq` in the crew log.
+    pub seq: i64,
+    pub at: i64,
+    pub kind: String,
+    /// The mate the event is about.
+    #[serde(default)]
+    pub mate_id: Option<String>,
+    #[serde(default)]
+    pub run: Option<String>,
+    pub detail: String,
+    /// 0 to 1. Held items keep theirs, 0 when the free filter dropped them.
+    pub score: f64,
+    /// One line: why it matters ("mentions you, on your run"), or for a
+    /// held item why it was held.
+    pub reason: String,
+    /// Reached the mate: an urgent as its next message, a digest item with
+    /// its next turn.
+    pub delivered: bool,
+    /// Held only: `filtered`, `low`, `folded` or `slots`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<String>,
+    /// Events folded into this one (a CI run's earlier updates).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub folded: u32,
+}
+
+fn is_zero_u32(n: &u32) -> bool {
+    *n == 0
+}
+
+/// The digest of a feed: `used` of `of` slots hold something.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FeedDigest {
+    pub of: u32,
+    pub used: u32,
+    pub items: Vec<FeedItem>,
+}
+
+/// What was held for one reason: `code` is `filtered`, `low`, `folded` or
+/// `slots`; `label` is the line the Feed shows ("dropped by the free
+/// filter: not your run, stage or files").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FeedHeldCount {
+    pub code: String,
+    pub count: u32,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FeedHeld {
+    pub total: u32,
+    pub by_reason: Vec<FeedHeldCount>,
+    /// Newest first, empty unless asked for (`held=1`) and on the stream.
+    pub items: Vec<FeedItem>,
+}
+
+/// `GET /v1/crew/feed`: what the crew's events mean to one mate. `urgent`
+/// (0.9 and up) reaches it as its next message, the `digest` goes out with
+/// its next turn, everything else is `held` and waits for the `feed` tool.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewFeed {
+    pub workspace: u32,
+    pub mate_id: String,
+    /// The run filter, when one was asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    pub urgent_from: f64,
+    pub digest_from: f64,
+    pub urgent: Vec<FeedItem>,
+    pub digest: FeedDigest,
+    pub held: FeedHeld,
 }
 
 /// One piece of work waiting in a stage queue (`ttyl crew debug`, #565).

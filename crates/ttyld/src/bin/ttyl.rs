@@ -2207,6 +2207,13 @@ async fn main() -> anyhow::Result<()> {
                         t.to_label.as_deref().unwrap_or("memory"),
                         t.summary
                     ),
+                    StreamEvent::CrewFeed { feed: f } => println!(
+                        "feed {}: {} urgent, {} digest, {} held",
+                        f.mate_id,
+                        f.urgent.len(),
+                        f.digest.used,
+                        f.held.total
+                    ),
                     StreamEvent::WorkspaceRemoved { n } => println!("workspace {n} removed"),
                     StreamEvent::Workspace { workspace: w } => println!(
                         "workspace {}{}: {} mate(s)",

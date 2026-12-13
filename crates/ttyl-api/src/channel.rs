@@ -172,6 +172,13 @@ pub enum ChannelFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         epoch: Option<i64>,
     },
+    /// The mate asks for what its Crew Feed held (#667); `why` adds the
+    /// reason each item was held.
+    Feed {
+        req: u64,
+        #[serde(default)]
+        why: bool,
+    },
     /// The mate is done with the stage it claimed, without handing off
     /// (#561). A stale `epoch` is refused.
     Complete {
@@ -917,6 +924,13 @@ mod tests {
                 epoch: None
             }
         );
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "feed", "req": 7, "why": true
+        }))
+        .unwrap();
+        assert_eq!(f, ChannelFrame::Feed { req: 7, why: true });
+        let f: ChannelFrame = serde_json::from_value(json!({ "type": "feed", "req": 8 })).unwrap();
+        assert_eq!(f, ChannelFrame::Feed { req: 8, why: false });
         let f: ChannelFrame = serde_json::from_value(json!({
             "type": "request_merge", "req": 5, "pr": "o/r#3", "summary": "ok"
         }))

@@ -1,0 +1,413 @@
+//! The Crew Feed engine (#667): scoring, tiers, folding and delivery.
+
+use super::*;
+use crate::core::crew_feed::{judge, Ctx, Ev, Verdict, DIGEST_SLOTS};
+
+fn ev(kind: &str, mate: Option<&str>, run: Option<&str>, detail: &str) -> Ev {
+    Ev {
+        seq: 1,
+        at: 0,
+        kind: kind.into(),
+        mate_id: mate.map(Into::into),
+        run: run.map(Into::into),
+        detail: detail.into(),
+    }
+}
+
+fn eng() -> Ctx {
+    let mut c = Ctx {
+        id: "m-eng".into(),
+        name: Some("eng".into()),
+        ..Ctx::default()
+    };
+    c.runs.insert("LIN-42".into());
+    c.stages.insert("implement".into());
+    c.files.insert("lib/bar.tsx".into());
+    c.refs.insert("LIN-42".into());
+    c.words.insert("previews".into());
+    c
+}
+
+fn scored(v: Verdict) -> (f64, String) {
+    match v {
+        Verdict::Scored(s, r) => (s, r),
+        other => panic!("not scored: {other:?}"),
+    }
+}
+
+#[test]
+fn a_file_clash_in_another_run_is_urgent() {
+    let (s, why) = scored(judge(
+        &ev(
+            "status",
+            Some("m-eng2"),
+            Some("LIN-9"),
+            "editing Bar.tsx for the paste handler",
+        ),
+        &eng(),
+    ));
+    assert!(s >= 0.9, "{s}");
+    assert!(why.starts_with("a file clash with your lane"), "{why}");
+}
+
+#[test]
+fn a_mention_on_your_run_is_urgent_and_elsewhere_is_not() {
+    let (s, why) = scored(judge(
+        &ev(
+            "reply",
+            Some("m-rev"),
+            Some("LIN-42"),
+            "eng, the preview needs a timeout",
+        ),
+        &eng(),
+    ));
+    assert!(s >= 0.9, "{s}");
+    assert_eq!(why, "mentions you, on your run");
+    let (s, why) = scored(judge(
+        &ev(
+            "reply",
+            Some("m-rev"),
+            Some("LIN-7"),
+            "eng, could you look at this",
+        ),
+        &eng(),
+    ));
+    assert!(s < 0.6, "{s}");
+    assert_eq!(why, "mentions you");
+}
+
+#[test]
+fn what_is_not_about_the_mate_is_dropped_by_the_free_filter() {
+    assert_eq!(
+        judge(
+            &ev(
+                "status",
+                Some("m-pm"),
+                Some("LIN-9"),
+                "writing the triage note"
+            ),
+            &eng()
+        ),
+        Verdict::Filtered
+    );
+}
+
+#[test]
+fn the_mates_own_doing_is_skipped_unless_it_went_wrong() {
+    let c = eng();
+    assert_eq!(
+        judge(&ev("status", Some("m-eng"), Some("LIN-42"), "on it"), &c),
+        Verdict::Skip
+    );
+    assert_eq!(
+        judge(&ev("ci", Some("m-eng"), None, "o/r#612 passing"), &c),
+        Verdict::Skip
+    );
+    let (s, _) = scored(judge(&ev("ci", Some("m-eng"), None, "o/r#612 failing"), &c));
+    assert!(s >= 0.9);
+    let (s, why) = scored(judge(
+        &ev("claim_lost", Some("m-eng"), Some("LIN-42"), "x"),
+        &c,
+    ));
+    assert!(s >= 0.9, "{s}");
+    assert!(why.contains("lost"));
+}
+
+#[test]
+fn a_ref_in_the_task_and_shared_words_score_between() {
+    let (s, why) = scored(judge(
+        &ev(
+            "handoff",
+            Some("m-pm"),
+            Some("LIN-9"),
+            "LIN-42 needs the schema",
+        ),
+        &eng(),
+    ));
+    assert!((0.6..0.9).contains(&s), "{s}");
+    assert_eq!(why, "LIN-42 is in your task");
+    let (s, why) = scored(judge(
+        &ev(
+            "status",
+            Some("m-pm"),
+            Some("LIN-9"),
+            "offline mode previews",
+        ),
+        &eng(),
+    ));
+    assert!(s < 0.6, "{s}");
+    assert_eq!(why, "keyword match on your task");
+}
+
+fn team_on(f: &Fixture) {
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO workspaces (n, context, updated_at, team, crew) VALUES (1, '', 0, 1, 1)
+             ON CONFLICT(n) DO UPDATE SET team = 1, crew = 1",
+            [],
+        )
+        .unwrap();
+}
+
+fn log(f: &Fixture, kind: &str, mate: Option<&str>, run: Option<&str>, detail: &str) {
+    let inner = f.core.lock();
+    crate::core::crew_events::record(&inner.db, 1, kind, mate, run, detail);
+}
+
+/// An `eng` that holds run `LIN-42` (a handoff by name) and a feed that
+/// already scored everything before this.
+fn eng_on_run(f: &Fixture) -> (MateView, MateView) {
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let (pc, _pm_rx) = connect(&f.core, &pm.id);
+    let _ = pc;
+    (pm, eng)
+}
+
+#[tokio::test]
+async fn the_feed_sorts_events_into_urgent_digest_and_held() {
+    let f = fixture();
+    team_on(&f);
+    let (pm, eng) = eng_on_run(&f);
+    // A first read sets the cursor.
+    f.core.crew_feed(1, &eng.id, None, 0).unwrap();
+    log(
+        &f,
+        "reply",
+        Some(&pm.id),
+        None,
+        "eng, the preview needs a timeout",
+    );
+    log(&f, "status", Some(&pm.id), None, "writing the triage note");
+    let feed = f.core.crew_feed(1, &eng.id, None, 10).unwrap();
+    // No run of its own: the mention alone is 0.5, so held as low.
+    assert!(feed.urgent.is_empty(), "{feed:?}");
+    assert_eq!(feed.held.total, 2);
+    let codes: Vec<_> = feed
+        .held
+        .by_reason
+        .iter()
+        .map(|c| c.code.as_str())
+        .collect();
+    assert_eq!(codes, ["filtered", "low"]);
+    assert_eq!(feed.held.items.len(), 2);
+    assert_eq!(feed.digest.of as usize, DIGEST_SLOTS);
+    // Counts only on the stream shape.
+    assert!(f
+        .core
+        .crew_feed(1, &eng.id, None, 0)
+        .unwrap()
+        .held
+        .items
+        .is_empty());
+}
+
+#[tokio::test]
+async fn updates_on_one_pull_request_fold_into_the_newest() {
+    let f = fixture();
+    team_on(&f);
+    let (_pm, eng) = eng_on_run(&f);
+    f.core.crew_feed(1, &eng.id, None, 0).unwrap();
+    // A pull request the mate names in its task is its own concern.
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                lease_until, claimed_at, renewed_at, from_id, from_label, task, handed_at)
+             VALUES ('c1', 1, 'LIN-42', 'implement', 'eng', ?1, 'claimed', 1, 0, 0, 0, 'x', 'x',
+                     'rework #614 for the previews', 0)",
+            [&eng.id],
+        )
+        .unwrap();
+    for i in 0..4 {
+        log(
+            &f,
+            "ci",
+            Some("other"),
+            Some("LIN-42"),
+            &format!("o/r#614 run {i} pending"),
+        );
+    }
+    let feed = f.core.crew_feed(1, &eng.id, None, 10).unwrap();
+    let folded = feed
+        .held
+        .by_reason
+        .iter()
+        .find(|c| c.code == "folded")
+        .expect("folded");
+    assert_eq!(folded.count, 3);
+    assert_eq!(folded.label, "folded: 4 CI updates on #614 became 1 line");
+    // The newest keeps its line, in the digest or as low.
+    let kept = feed
+        .digest
+        .items
+        .iter()
+        .chain(
+            feed.held
+                .items
+                .iter()
+                .filter(|i| i.held.as_deref() == Some("low")),
+        )
+        .find(|i| i.folded == 3)
+        .expect("kept item");
+    assert!(kept.detail.contains("run 3"));
+}
+
+#[tokio::test]
+async fn the_digest_keeps_five_slots_and_the_rest_waits() {
+    let f = fixture();
+    team_on(&f);
+    let (_pm, eng) = eng_on_run(&f);
+    f.core.crew_feed(1, &eng.id, None, 0).unwrap();
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                lease_until, claimed_at, renewed_at, from_id, from_label, task, handed_at)
+             VALUES ('c1', 1, 'LIN-42', 'implement', 'eng', ?1, 'claimed', 1, 0, 0, 0, 'x', 'x',
+                     'LIN-42 previews', 0)",
+            [&eng.id],
+        )
+        .unwrap();
+    for i in 0..8 {
+        log(
+            &f,
+            "handoff",
+            Some("other"),
+            Some("LIN-9"),
+            &format!("LIN-42 piece {i}"),
+        );
+    }
+    let feed = f.core.crew_feed(1, &eng.id, None, 10).unwrap();
+    assert_eq!(feed.digest.used as usize, DIGEST_SLOTS);
+    assert_eq!(feed.digest.items.len(), DIGEST_SLOTS);
+    let slots = feed
+        .held
+        .by_reason
+        .iter()
+        .find(|c| c.code == "slots")
+        .unwrap();
+    assert_eq!(slots.count, 3);
+}
+
+#[tokio::test]
+async fn an_urgent_reaches_the_mate_once_and_the_digest_rides_its_next_turn() {
+    let f = fixture();
+    team_on(&f);
+    let (pm, eng) = eng_on_run(&f);
+    let (_ec, mut rx) = connect(&f.core, &eng.id);
+    f.core.crew_feed(1, &eng.id, None, 0).unwrap();
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                lease_until, claimed_at, renewed_at, from_id, from_label, task, handed_at)
+             VALUES ('c1', 1, 'LIN-42', 'implement', 'eng', ?1, 'claimed', 1, 0, 0, 0, 'x', 'x',
+                     'LIN-42 previews', 0)",
+            [&eng.id],
+        )
+        .unwrap();
+    log(
+        &f,
+        "handoff",
+        Some(&pm.id),
+        Some("LIN-9"),
+        "LIN-42 needs the schema",
+    );
+    log(
+        &f,
+        "reply",
+        Some(&pm.id),
+        Some("LIN-42"),
+        "eng, the preview needs a timeout",
+    );
+    f.core.feed_tick();
+    f.core.feed_tick();
+    let mut urgent = 0;
+    let mut digest_seen = false;
+    while let Ok(frame) = rx.try_recv() {
+        if let DaemonFrame::Event { content, .. } = frame {
+            if content.contains("Crew feed, urgent") {
+                urgent += 1;
+                assert!(content.contains("mentions you, on your run"), "{content}");
+            }
+            if content.contains("Crew feed, urgent") {
+                digest_seen |= content.contains("Crew feed digest");
+            }
+        }
+    }
+    assert_eq!(urgent, 1, "an urgent goes once");
+    // It is the mate's next turn, so the digest rides with it, after the text.
+    assert!(digest_seen);
+    let feed = f.core.crew_feed(1, &eng.id, None, 0).unwrap();
+    assert_eq!(feed.urgent.len(), 1);
+    assert!(feed.urgent.iter().all(|i| i.delivered));
+    assert_eq!(feed.digest.used, 0, "the digest went out once");
+
+    // A new digest item waits for the next message, which carries it after its text.
+    log(
+        &f,
+        "handoff",
+        Some(&pm.id),
+        Some("LIN-9"),
+        "LIN-42 needs the copy",
+    );
+    assert_eq!(
+        f.core.crew_feed(1, &eng.id, None, 0).unwrap().digest.used,
+        1
+    );
+    f.core.send(to(&[&eng.id], "how is it going?")).unwrap();
+    let mut got = None;
+    while let Ok(frame) = rx.try_recv() {
+        if let DaemonFrame::Event { content, .. } = frame {
+            got = Some(content);
+        }
+    }
+    let got = got.expect("a message");
+    assert!(got.starts_with("how is it going?"), "{got}");
+    assert!(got.contains("Crew feed digest (1 of 5 slots"), "{got}");
+    assert!(got.contains("LIN-42 needs the copy"), "{got}");
+    assert_eq!(
+        f.core.crew_feed(1, &eng.id, None, 0).unwrap().digest.used,
+        0
+    );
+}
+
+#[tokio::test]
+async fn the_feed_tool_lists_what_was_held_with_why() {
+    let f = fixture();
+    team_on(&f);
+    let (pm, eng) = eng_on_run(&f);
+    f.core.crew_feed(1, &eng.id, None, 0).unwrap();
+    log(
+        &f,
+        "status",
+        Some(&pm.id),
+        Some("LIN-9"),
+        "writing the triage note",
+    );
+    let text = f.core.feed_text(&eng.id, true).unwrap();
+    assert!(text.contains("dropped by the free filter"), "{text}");
+    assert!(text.contains("[filtered]"), "{text}");
+    assert!(
+        text.contains("(why: not your run, stage or files)"),
+        "{text}"
+    );
+    let plain = f.core.feed_text(&eng.id, false).unwrap();
+    assert!(!plain.contains("(why:"), "{plain}");
+}
+
+#[tokio::test]
+async fn a_feed_is_empty_while_crew_is_off() {
+    let f = fixture();
+    let eng = named(&f.core, "eng", None);
+    let feed = f.core.crew_feed(1, &eng.id, None, 10).unwrap();
+    assert!(feed.urgent.is_empty() && feed.digest.items.is_empty());
+    assert_eq!(feed.held.total, 0);
+    assert!(f.core.feed_text(&eng.id, false).is_err());
+}
