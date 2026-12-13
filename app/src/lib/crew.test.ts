@@ -127,19 +127,22 @@ test('buildLanes turns statuses and claims into stretches, coloured by how they 
     [10, 20, 'done', '#610', null],
     [20, 30, 'waiting', 'ask owner', null],
     [40, 50, 'failed', 'r_x', 'r_x'],
+    // Nobody claimed r_x again: parked until the lane's next stretch.
+    [50, 55, 'parked', 'r_x', 'r_x'],
     [55, 60, 'running', '#588 lanes', null],
   ])
+  expect(one.segs[2].epoch).toBe(1)
   expect(one.marks).toEqual([{ at: 45 * 60_000, kind: 'ci', detail: 'warpy-ai/ttyl#1 failing: test', failed: true }])
   // A mate on the roster with no events still gets its lane; others follow.
   expect(idle).toEqual({ mate: 'c_3', segs: [], marks: [] })
   expect(two.mate).toBe('c_2')
   // Clipped to the window.
-  expect(buildLanes(events, [], 30 * 60_000, 60 * 60_000)[0].segs.map((s) => s.from / 60_000)).toEqual([30, 40, 55])
+  expect(buildLanes(events, [], 30 * 60_000, 60 * 60_000)[0].segs.map((s) => s.from / 60_000)).toEqual([30, 40, 50, 55])
 })
 
 test('buildLanes leaves a blocked stretch open as waiting', () => {
   const [l] = buildLanes([at(1, 10, 'status', 'Blocked: which DB?')], [], 0, 20 * 60_000)
-  expect(l.segs).toEqual([{ from: 10 * 60_000, to: 20 * 60_000, state: 'waiting', label: 'which DB?', run: null }])
+  expect(l.segs).toEqual([{ from: 10 * 60_000, to: 20 * 60_000, state: 'waiting', label: 'which DB?', run: null, epoch: null }])
 })
 
 test('buildLanes ends an open Working stretch when the mate went idle without Done', () => {
@@ -149,12 +152,33 @@ test('buildLanes ends an open Working stretch when the mate went idle without Do
     ['c_2', 18 * 60_000],
   ])
   const [one, two] = buildLanes(events, ['c_1', 'c_2'], 0, 60 * 60_000, idle)
-  expect(one.segs).toEqual([{ from: 10 * 60_000, to: 25 * 60_000, state: 'done', label: '#633', run: null }])
+  expect(one.segs).toEqual([{ from: 10 * 60_000, to: 25 * 60_000, state: 'done', label: '#633', run: null, epoch: null }])
   // A wait stays open: it ends with the next status, not the turn.
   expect(two.segs[0]).toMatchObject({ to: 60 * 60_000, state: 'waiting' })
   // Idle since before the stretch opened (a stale view): left running.
   const [late] = buildLanes(events, ['c_1'], 0, 60 * 60_000, new Map([['c_1', 5 * 60_000]]))
   expect(late.segs[0]).toMatchObject({ to: 60 * 60_000, state: 'running' })
+})
+
+test('buildLanes parks a run whose claim was lost until any mate claims it again', () => {
+  const events = [
+    at(1, 10, 'claim', 'took stage implement, epoch 1', 'c_1', 'LIN-42'),
+    at(2, 20, 'claim_lost', 'implement epoch 1: its session is gone', 'c_1', 'LIN-42'),
+    at(3, 20, 'requeue', 'implement back in the queue as rework', 'c_1', 'LIN-42'),
+    at(4, 32, 'claim', 'took stage implement, epoch 2', 'c_2', 'LIN-42'),
+    at(5, 40, 'claim', 'took stage implement, epoch 3', 'c_1', 'LIN-51'),
+  ]
+  const [one, two] = buildLanes(events, ['c_1', 'c_2'], 0, 60 * 60_000)
+  expect(one.segs.map((s) => [s.from / 60_000, s.to / 60_000, s.state, s.run, s.epoch])).toEqual([
+    [10, 20, 'failed', 'LIN-42', 1],
+    // eng-2 took it at 32: the parked stretch ends there, not at c_1's next claim.
+    [20, 32, 'parked', 'LIN-42', null],
+    [40, 60, 'running', 'LIN-51', 3],
+  ])
+  expect(two.segs.map((s) => [s.from / 60_000, s.state, s.epoch])).toEqual([[32, 'running', 2]])
+  // A refused claim (a stale epoch) isn't parked: the run is still held.
+  const [refused] = buildLanes([at(1, 10, 'claim', 'epoch 1', 'c_1', 'r'), at(2, 12, 'claim_refused', 'x', 'c_1', 'r')], [], 0, 20 * 60_000)
+  expect(refused.segs.map((s) => s.state)).toEqual(['failed'])
 })
 
 test('lanesCoverFrom says where held events start when older ones were not loaded', () => {
@@ -178,8 +202,16 @@ test('stageCounts counts runs per stage like the graph, rework marked, nothing w
     warnings: [],
   }
   const c = stageCounts(board)
-  expect(c.get('review')).toEqual({ running: ['r_a'], queued: [], rework: [] })
-  expect(c.get('implement')).toEqual({ running: [], queued: ['r_b', 'r_c'], rework: ['r_b'] })
+  expect(c.get('review')).toEqual({ running: ['r_a'], queued: [], rework: [], kinds: [] })
+  expect(c.get('implement')).toEqual({
+    running: [],
+    queued: ['r_b', 'r_c'],
+    rework: ['r_b'],
+    kinds: [
+      { run: 'r_b', kind: 'rework' },
+      { run: 'r_c', kind: 'new' },
+    ],
+  })
   expect(stageCounts({ ...board, crew: false }).size).toBe(0)
   expect(stageCounts(null).size).toBe(0)
 })

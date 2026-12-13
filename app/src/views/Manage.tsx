@@ -3,7 +3,7 @@
 // (views/SettingsWindow.tsx); the browser demo, as a sheet in the window.
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { isTauri, type Bridge, type ManageTab } from '../lib/bridge.ts'
+import { isTauri, type Bridge, type ManageTab, type WorkspaceSection } from '../lib/bridge.ts'
 import type { MateView } from '../lib/types.ts'
 import { Profiles } from './Profiles.tsx'
 import { RoutinesOverview } from './Routines.tsx'
@@ -20,6 +20,7 @@ import { HostsTab } from './Hosts.tsx'
 import { matches } from '../lib/keys.ts'
 import { ArtifactsTab } from './Artifacts.tsx'
 import { Mark } from '../components/Mark.tsx'
+import { ROUTER_PATH } from '../components/TalkIcon.tsx'
 import { t } from '../lib/i18n/index.ts'
 
 export type { ManageTab }
@@ -112,14 +113,8 @@ const TABS: { tab: ManageTab; label: string; icon: ReactNode; words: string[] }[
   {
     tab: 'router',
     label: t('Router'),
-    icon: line(
-      <>
-        <circle cx="6" cy="6" r="2" />
-        <circle cx="6" cy="18" r="2" />
-        <circle cx="18" cy="12" r="2" />
-        <path d="M8 6c5 0 4 6 8 6M8 18c5 0 4-6 8-6" />
-      </>,
-    ),
+    // The router's own mark everywhere it shows (components/TalkIcon.tsx).
+    icon: line(<path d={ROUTER_PATH} />),
     words: [t('Model')],
   },
   {
@@ -237,6 +232,7 @@ export function Manage({
   active = workspace,
   mates = [],
   schedule = null,
+  section = null,
   setWorkspace = () => {},
   connected,
 }: {
@@ -251,6 +247,8 @@ export function Manage({
   mates?: MateView[]
   /** "New routine…" from a mate's or a workspace's menu: open that workspace's routine form. */
   schedule?: { mate?: string; at: number } | null
+  /** A tab of the workspace's settings to open (the Crew tab's "Crew map" link). */
+  section?: { name: WorkspaceSection; at: number } | null
   setWorkspace?(n: number): void
   /** Whether ttyld answers (`useDaemon`). */
   connected: boolean
@@ -271,7 +269,7 @@ export function Manage({
         {tab === 'general' ? (
           <General bridge={bridge} />
         ) : tab === 'workspaces' ? (
-          <WorkspaceSettings bridge={bridge} workspace={workspace} setWorkspace={setWorkspace} schedule={schedule} />
+          <WorkspaceSettings bridge={bridge} workspace={workspace} setWorkspace={setWorkspace} schedule={schedule} section={section} />
         ) : tab === 'skills' ? (
           <SkillsTab bridge={bridge} />
         ) : tab === 'routines' ? (

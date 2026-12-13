@@ -5,7 +5,7 @@
 // (`toMain`); Mod+W and Esc close it (Manage.tsx).
 
 import { useEffect, useMemo, useState } from 'react'
-import type { Bridge, SettingsAsk, Shell } from '../lib/bridge.ts'
+import type { Bridge, SettingsAsk, Shell, WorkspaceSection } from '../lib/bridge.ts'
 import { settingsPage } from '../lib/stage.ts'
 import { useDaemon } from '../lib/store.ts'
 import { Manage } from './Manage.tsx'
@@ -14,6 +14,7 @@ interface Shown {
   tab: ReturnType<typeof settingsPage>['tab']
   workspace: number
   schedule: { mate?: string; at: number } | null
+  section: { name: WorkspaceSection; at: number } | null
 }
 
 /** An ask applied to what shows: an empty tab keeps the page. */
@@ -23,6 +24,7 @@ export function turn(prev: Shown | null, ask: SettingsAsk): Shown {
     tab: page.tab,
     workspace: page.workspace ?? ask.workspace ?? prev?.workspace ?? 1,
     schedule: ask.schedule ? { ...ask.schedule, at: Date.now() } : null,
+    section: 'section' in page && page.section ? { name: page.section, at: Date.now() } : null,
   }
 }
 
@@ -34,7 +36,8 @@ export function turn(prev: Shown | null, ask: SettingsAsk): Shown {
 export function settingsBridge(shell: Shell, go: (ask: SettingsAsk) => void): Bridge {
   const own: Partial<Bridge> = {
     ...shell,
-    showManage: async (tab, workspace, schedule) => go({ tab: workspace ? 'workspaces' : (tab ?? ''), workspace, schedule }),
+    showManage: async (tab, workspace, schedule, section) =>
+      go({ tab: workspace ? (section === 'crew' ? `crew-map:${workspace}` : 'workspaces') : (tab ?? ''), workspace, schedule }),
     hideManage: () => shell.windowControl('close'),
   }
   return new Proxy(own, {
@@ -63,6 +66,7 @@ export function SettingsWindow({ shell, first }: { shell: Shell; first: Settings
         active={shown.workspace}
         mates={state.mates}
         schedule={shown.schedule}
+        section={shown.section}
         setWorkspace={(n) => go({ tab: 'workspaces', workspace: n })}
         connected={state.connected}
       />

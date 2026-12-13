@@ -766,11 +766,14 @@ public struct SendMessage: Codable, Equatable, Sendable {
         self.idempotencyKey = idempotencyKey
     }
 
-    /// Asks project `n`: ttyld picks the mate.
-    public init(ask text: String, project n: Int,
+    /// Asks project `n`: ttyld picks the mate. `model` rides along for the
+    /// mate the route starts, if it starts one; one it lands on instead
+    /// keeps its own.
+    public init(ask text: String, project n: Int, model: String? = nil,
                 attachments: [AttachIn] = [], idempotencyKey: String? = UUID().uuidString) {
         self.targets = Targets(); self.text = text
         self.route = n
+        self.newModel = model
         self.attachments = attachments.isEmpty ? nil : attachments
         self.idempotencyKey = idempotencyKey
     }

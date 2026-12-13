@@ -75,6 +75,11 @@
 .set-sec { display: flex; flex-direction: column; gap: 10px; }
 .set-sec > h2 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
 .set-card { display: flex; flex-direction: column; background: var(--card); border-radius: 12px; overflow: hidden; }
+/* Settings › Workspaces: General · Crew map tabs (C8), and the Crew map tab's card. */
+.set-ws-tabs { align-self: flex-start; margin-bottom: 10px; }
+.crew-map-card { --p-card: var(--raised); --p-active: var(--hover); gap: 10px; padding: 14px 16px; }
+.crew-map-card .crew-map { padding: 0; }
+.crew-map-card .crew-map-stage { padding: 10px 0; border-radius: 0; background: none; box-shadow: inset 0 1px 0 var(--set-line); }
 .set-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; min-height: 44px; padding: 10px 16px; }
 .set-row + .set-row, .set-card > * + .set-row, .set-card > .set-row + * { box-shadow: inset 0 1px 0 var(--set-line); }
 .set-l { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }

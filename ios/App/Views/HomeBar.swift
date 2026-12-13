@@ -71,7 +71,7 @@ struct HomeBar: View {
         VStack(alignment: .leading, spacing: 8) {
             if open {
                 if panel != nil {
-                    HomePanel(panel: $panel, files: files, text: $task, mateModel: $mateModel)
+                    HomePanel(panel: $panel, files: files, text: $task, mateModel: $mateModel, certain: mode == .newMate)
                         .transition(Motion.slide(.bottom, reduce: reduceMotion))
                 }
                 if panel?.covers != true {
@@ -229,7 +229,7 @@ struct HomeBar: View {
     /// and send, or the mic while there is nothing to send.
     private var toolbar: some View {
         HStack(spacing: 6) {
-            HomeTools(panel: $panel, newMate: mode == .newMate, mateModel: mateModel, text: task)
+            HomeTools(panel: $panel, mode: mode, mateModel: mateModel, text: task)
             Spacer(minLength: 0)
             Button { watch.toggle() } label: {
                 Image(systemName: watch ? "eye.fill" : "eye").font(.system(size: 15, weight: .semibold))
@@ -379,7 +379,7 @@ struct HomeBar: View {
 
     private func start() {
         switch mode {
-        case .ask: model.ask(task, project: project, watch: watch, attachments: files.sent)
+        case .ask: model.ask(task, project: project, model: mateModel, watch: watch, attachments: files.sent)
         case .newMate: model.startMate(task, workspace: project, model: mateModel, watch: watch, attachments: files.sent)
         case .mate(let id): model.send(task, to: id, attachments: files.sent, watch: watch)
         }

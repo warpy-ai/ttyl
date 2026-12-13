@@ -1,15 +1,14 @@
 // The side panel's Crew tab (#588): how the team is working, as a segmented
 // control over views of what ttyld keeps: Graph (the crew map with its live
 // stages and queues, #580), Lanes (each mate's work over time), Stream
-// (the event log, #559) and Map (the map file, read and edited, #581, with
-// each stage's live counts, #580).
+// (the event log, #559). The map file, read and edited (#581), lives in
+// Settings › Workspaces › Crew map (C8); a link here opens it.
 // Chat comes first: the workspace's router chat (#578).
 // Feed joins them once evals scores are in ttyld.
 // The tab only shows where Crew is on.
 
 import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { CrewMap } from './CrewMap.tsx'
 import { RouterChat } from './RouterChat.tsx'
 import {
   END,
@@ -46,7 +45,6 @@ const VIEWS = [
   { id: 'graph', name: () => t('Graph') },
   { id: 'lanes', name: () => t('Lanes') },
   { id: 'stream', name: () => t('Stream') },
-  { id: 'map', name: () => t('Map') },
 ] as const
 type ViewId = (typeof VIEWS)[number]['id']
 
@@ -106,9 +104,25 @@ function segWord(s: LaneSeg['state']): string {
     case 'waiting':
       return t('waiting')
     case 'failed':
-      return t('failed')
+      return t('claim lost')
+    case 'parked':
+      return t('parked, no worker')
   }
 }
+
+/** What a stretch says on its bar: a claim's run and epoch (`LIN-42 · e2`), else its status words. */
+function segText(s: LaneSeg): string {
+  if (!s.run || s.label !== s.run) return s.label
+  return s.epoch === null ? s.run : `${s.run} · e${s.epoch}`
+}
+
+/** The tick kinds the legend explains, as C3 colours them. */
+const TICKS = [
+  { cls: 'handoff', name: () => t('handoff') },
+  { cls: 'ask', name: () => t('ask or sent back') },
+  { cls: 'merge', name: () => t('merge or CI green') },
+  { cls: 'failed', name: () => t('CI red') },
+] as const
 
 const mins = (ms: number) => Math.max(1, Math.round(ms / 60_000))
 
@@ -159,13 +173,13 @@ function Lanes({ events, mates, idle, who }: { events: CrewEvent[]; mates: strin
                     key={i}
                     className={`crew-seg-bar ${s.state}`}
                     style={{ left: pct(s.from), width: wide(s.from, s.to) }}
-                    title={`${s.label || segWord(s.state)}${s.run ? ` · ${s.run}` : ''} · ${segWord(s.state)} · ${t('{n} min', { n: mins(s.to - s.from) })}`}
+                    title={`${s.label || segWord(s.state)}${s.run && s.run !== s.label ? ` · ${s.run}` : ''}${s.epoch !== null ? ` · e${s.epoch}` : ''} · ${segWord(s.state)} · ${t('{n} min', { n: mins(s.to - s.from) })}`}
                   >
-                    {s.label}
+                    {s.state === 'parked' ? t('parked, waiting') : segText(s)}
                   </div>
                 ))}
                 {l.marks.map((m, i) => (
-                  <i key={i} className={`crew-mark ${m.kind}${m.failed ? ' failed' : ''}`} style={{ left: pct(m.at) }} title={`${when(m.at)} ${kindWord(m.kind)}: ${m.detail}`} />
+                  <i key={i} className={`crew-mark ${m.kind}${m.failed ? ' failed' : m.kind === 'ci' ? ' green' : ''}`} style={{ left: pct(m.at) }} title={`${when(m.at)} ${kindWord(m.kind)}: ${m.detail}`} />
                 ))}
               </div>
             </li>
@@ -173,9 +187,16 @@ function Lanes({ events, mates, idle, who }: { events: CrewEvent[]; mates: strin
         </ul>
       )}
       <p className="crew-legend dim">
-        {(['running', 'done', 'waiting', 'failed'] as const).map((s) => (
+        {(['running', 'done', 'waiting', 'parked', 'failed'] as const).map((s) => (
           <span key={s} className={s}>
             {segWord(s)}
+          </span>
+        ))}
+      </p>
+      <p className="crew-legend crew-ticks dim">
+        {TICKS.map((k) => (
+          <span key={k.cls} className={k.cls}>
+            {k.name()}
           </span>
         ))}
       </p>
@@ -311,7 +332,7 @@ function Graph({ board, who }: { board: CrewBoard; who: (id: string) => string }
 export function CrewTab({ bridge, state, workspace }: { bridge: Bridge; state: DaemonState; workspace: number }) {
   const { events, crew, error } = useCrewEvents(bridge, workspace)
   const [view, setView] = useState<ViewId>('chat')
-  const { board, error: boardError } = useCrewBoard(bridge, workspace, view === 'graph' || view === 'map')
+  const { board, error: boardError } = useCrewBoard(bridge, workspace, view === 'graph')
   const mates = new Map([...state.mates, ...state.helpers].map((m) => [m.id, m]))
   // This workspace's own mates, so an idle one still gets its (empty) lane.
   const roster = [...state.mates]
@@ -328,7 +349,7 @@ export function CrewTab({ bridge, state, workspace }: { bridge: Bridge; state: D
   }
   return (
     <div className="side-crew">
-      {VIEWS.length > 1 && (
+      <div className="crew-head">
         <div className="crew-seg" role="tablist" aria-label={t('Crew views')}>
           {VIEWS.map((v) => (
             <button key={v.id} role="tab" aria-selected={v.id === view} className={v.id === view ? 'on' : ''} onClick={() => setView(v.id)}>
@@ -336,19 +357,21 @@ export function CrewTab({ bridge, state, workspace }: { bridge: Bridge; state: D
             </button>
           ))}
         </div>
-      )}
+        <button type="button" className="link crew-map-link" title={t('Settings › Workspaces › Crew map')} onClick={() => void bridge.showManage('workspaces', workspace, undefined, 'crew').catch(() => {})}>
+          {t('Crew map')}
+        </button>
+      </div>
       {crew === false ? (
         <p className="dim crew-empty">{t('Crew is off for this project.')}</p>
       ) : crew === null ? (
         <p className="dim crew-empty">{error ? t("Can't reach ttyld.") : ''}</p>
       ) : (
         <>
-          {view !== 'map' && view !== 'chat' && (view === 'graph' ? boardError : error) && <p className="dim crew-empty">{t("Can't reach ttyld.")}</p>}
+          {view !== 'chat' && (view === 'graph' ? boardError : error) && <p className="dim crew-empty">{t("Can't reach ttyld.")}</p>}
           {view === 'chat' && <RouterChat key={workspace} bridge={bridge} workspace={workspace} />}
           {view === 'graph' && (board?.crew ? <Graph board={board} who={who} /> : null)}
           {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} />}
           {view === 'stream' && <Stream events={events} who={who} />}
-          {view === 'map' && <CrewMap bridge={bridge} workspace={workspace} board={board} />}
         </>
       )}
     </div>

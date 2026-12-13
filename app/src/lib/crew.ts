@@ -383,6 +383,8 @@ export interface StageCount {
   running: string[]
   queued: string[]
   rework: string[]
+  /** Each queued run's kind (`rework`, `needs`, `new`), in queue order. */
+  kinds: { run: string; kind: string }[]
 }
 
 /**
@@ -394,12 +396,14 @@ export function stageCounts(board: CrewBoard | null): Map<string, StageCount> {
   const out = new Map<string, StageCount>()
   if (!board?.crew) return out
   for (const s of board.stages) {
-    const c: StageCount = { running: [], queued: [], rework: [] }
+    const c: StageCount = { running: [], queued: [], rework: [], kinds: [] }
     for (const d of stageRuns(s, board.queue)) {
       if (!d.queued) c.running.push(d.run)
       else {
         c.queued.push(d.run)
         if (d.rework) c.rework.push(d.run)
+        const kind = board.queue.find((q) => q.stage === s.stage && q.run === d.run)?.kind ?? 'new'
+        c.kinds.push({ run: d.run, kind })
       }
     }
     out.set(s.stage, c)
@@ -460,8 +464,12 @@ export function useCrewBoard(bridge: Shell, workspace: number, on = true): { boa
 
 // ---- Lanes (#588): one row per mate, what it did over time. ----
 
-/** running: still going; done: finished; waiting: blocked on someone; failed: lost or refused its claim. */
-export type SegState = 'running' | 'done' | 'waiting' | 'failed'
+/**
+ * running: still going; done: finished; waiting: blocked on someone; failed:
+ * lost or refused its claim; parked: a run back in the queue after its claim
+ * was lost, with no worker until the next claim (C3's dashed stretch).
+ */
+export type SegState = 'running' | 'done' | 'waiting' | 'failed' | 'parked'
 
 /** A stretch of one mate's work: a turn from its statuses, or a claim on a run. */
 export interface LaneSeg {
@@ -470,6 +478,8 @@ export interface LaneSeg {
   state: SegState
   label: string
   run: string | null
+  /** The claim's epoch (`took stage X, epoch N`), when a claim is in it. */
+  epoch: number | null
 }
 
 /** A moment on a lane: a handoff, merge, ask or red CI. */
@@ -490,6 +500,7 @@ export interface Lane {
 export const LANE_WINDOWS = [30, 120, 480] as const
 
 const STATUS = /^(Working|Blocked|Done):\s?([\s\S]*)$/
+const EPOCH = /\bepoch (\d+)/
 const MARKED = new Set(['handoff', 'merge', 'ask', 'ci', 'pr'])
 
 /**
@@ -499,8 +510,10 @@ const MARKED = new Set(['handoff', 'merge', 'ask', 'ci', 'pr'])
  * claim end; a claim with nothing open opens one named by its run. What is
  * still open runs to `now`, unless `idleSince` says the mate's turn ended
  * (mates often stop without `set_status done`): an open running stretch then
- * ends, done, when the mate went idle. Stretches wholly before `since` are
- * dropped, the rest clipped to it.
+ * ends, done, when the mate went idle. A claim carries its epoch onto the
+ * stretch. A lost claim leaves the run parked on that lane, dashed, until any
+ * mate claims the run again (or the lane's next stretch starts). Stretches
+ * wholly before `since` are dropped, the rest clipped to it.
  */
 /**
  * When the loaded events stop short of a window that starts at `since`: the
@@ -514,6 +527,10 @@ export function lanesCoverFrom(events: CrewEvent[], since: number): number | nul
 
 export function buildLanes(events: CrewEvent[], mates: string[], since: number, now: number, idleSince?: Map<string, number>): Lane[] {
   const byMate = new Map<string, CrewEvent[]>()
+  // When each run was claimed, by anyone: a parked run waits for the next.
+  const claims = new Map<string, number[]>()
+  for (const e of events) if (e.kind === 'claim' && e.run) claims.set(e.run, [...(claims.get(e.run) ?? []), e.at])
+  const nextClaim = (run: string, after: number) => (claims.get(run) ?? []).filter((t) => t > after).reduce((a, b) => Math.min(a, b), Infinity)
   for (const m of mates) byMate.set(m, [])
   for (const e of events) {
     if (!e.mate_id) continue
@@ -527,6 +544,14 @@ export function buildLanes(events: CrewEvent[], mates: string[], since: number, 
     const segs: LaneSeg[] = []
     const marks: LaneMark[] = []
     let open: LaneSeg | null = null
+    let parked: (LaneSeg & { until: number }) | null = null
+    const unpark = (at: number) => {
+      if (!parked) return
+      const { until, ...p } = parked
+      p.to = Math.min(until, at)
+      if (p.to > p.from) segs.push(p)
+      parked = null
+    }
     const close = (at: number, state: SegState) => {
       if (!open) return
       open.to = at
@@ -540,14 +565,25 @@ export function buildLanes(events: CrewEvent[], mates: string[], since: number, 
         const m = STATUS.exec(e.detail)
         if (!m) continue
         close(e.at, 'done')
-        if (m[1] !== 'Done') open = { from: e.at, to: now, state: m[1] === 'Working' ? 'running' : 'waiting', label: m[2].trim(), run: null }
+        if (m[1] !== 'Done') {
+          unpark(e.at)
+          open = { from: e.at, to: now, state: m[1] === 'Working' ? 'running' : 'waiting', label: m[2].trim(), run: null, epoch: null }
+        }
       } else if (e.kind === 'claim') {
-        if (open) open.run ??= e.run
-        else open = { from: e.at, to: now, state: 'running', label: e.run ?? '', run: e.run }
+        const epoch = Number(EPOCH.exec(e.detail)?.[1] ?? NaN)
+        unpark(e.at)
+        if (open) {
+          open.run ??= e.run
+          open.epoch ??= Number.isFinite(epoch) ? epoch : null
+        } else open = { from: e.at, to: now, state: 'running', label: e.run ?? '', run: e.run, epoch: Number.isFinite(epoch) ? epoch : null }
       } else if (e.kind === 'claim_done') {
         close(e.at, 'done')
       } else if (e.kind === 'claim_lost' || e.kind === 'claim_refused') {
         close(e.at, 'failed')
+        if (e.kind === 'claim_lost' && e.run) {
+          unpark(e.at)
+          parked = { from: e.at, to: now, state: 'parked', label: e.run, run: e.run, epoch: null, until: nextClaim(e.run, e.at) }
+        }
       } else if (MARKED.has(e.kind) && e.at >= since && e.at <= now) {
         marks.push({ at: e.at, kind: e.kind, detail: e.detail, failed: e.kind === 'ci' && /\bfailing\b/.test(e.detail) })
       }
@@ -561,6 +597,8 @@ export function buildLanes(events: CrewEvent[], mates: string[], since: number, 
       }
       segs.push(o)
     }
+    unpark(now)
+    segs.sort((a, b) => a.from - b.from)
     lanes.push({
       mate,
       segs: segs.filter((s) => s.to >= since && s.from <= now).map((s) => ({ ...s, from: Math.max(s.from, since), to: Math.min(s.to, now) })),

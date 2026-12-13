@@ -62,6 +62,9 @@ export type Show =
   | { kind: 'merge'; mate_id: string }
   | { kind: 'arrange' }
 
+/** A tab of one workspace's settings: its form, or its crew map (C8). */
+export type WorkspaceSection = 'general' | 'crew'
+
 /** A settings page to open (windows.rs, `SettingsAsk`). */
 export interface SettingsAsk {
   /** A page (`general`, `voice`…; old names land on the page that took them over), or `workspace:N`. */
@@ -361,9 +364,10 @@ export interface Bridge extends Shell {
   /**
    * Settings, in its own window (a sheet in the browser demo). `schedule` opens workspace
    * `workspace`'s routine form: for `mate`, fixed (a mate's "New routine…"),
-   * or for any of its mates (the workspace's "New routine…").
+   * or for any of its mates (the workspace's "New routine…"). `section`
+   * `crew` opens that workspace's Crew map tab (C8).
    */
-  showManage(tab?: ManageTab, workspace?: number, schedule?: { mate?: string }): Promise<void>
+  showManage(tab?: ManageTab, workspace?: number, schedule?: { mate?: string }, section?: WorkspaceSection): Promise<void>
   hideManage(): Promise<void>
   /** Setup, as a sheet over the sessions (first run, "Setup…"). */
   showOnboarding(): Promise<void>

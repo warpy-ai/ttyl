@@ -117,16 +117,25 @@ test('Lanes gives each mate of the workspace a lane, with its stretches', async 
   const events = [
     { seq: 1, at: now - 30 * 60_000, kind: 'status', mate_id: 'c_2', run: null, detail: 'Working: #588 lanes' },
     { seq: 2, at: now - 10 * 60_000, kind: 'merge', mate_id: 'c_2', run: null, detail: 'merged: #626' },
+    { seq: 3, at: now - 100 * 60_000, kind: 'claim', mate_id: 'c_1', run: 'LIN-42', detail: 'took stage implement, epoch 2' },
+    { seq: 4, at: now - 90 * 60_000, kind: 'claim_lost', mate_id: 'c_1', run: 'LIN-42', detail: 'implement epoch 2: lapsed' },
+    { seq: 5, at: now - 5 * 60_000, kind: 'ci', mate_id: 'c_2', run: null, detail: 'warpy-ai/ttyl#9 passing' },
   ]
   const { el, done } = await mount(bridgeWith({ crew: true, events, last_seq: 2, stages: [], queue: [], warnings: [] }))
   await tab(el, 'Lanes')
   const lanes = [...el.querySelectorAll('.crew-lane')]
   expect(lanes.map((l) => l.querySelector('b')!.textContent)).toEqual(['#1 lead', '#2 desktop-ui'])
-  expect(lanes[0].querySelectorAll('.crew-seg-bar')).toHaveLength(0)
+  // A lost claim reads as its run and epoch, then the run sits parked.
+  expect([...lanes[0].querySelectorAll('.crew-seg-bar')].map((b) => [b.className, b.textContent])).toEqual([
+    ['crew-seg-bar failed', 'LIN-42 · e2'],
+    ['crew-seg-bar parked', 'parked, waiting'],
+  ])
   const bar = lanes[1].querySelector<HTMLElement>('.crew-seg-bar.running')!
   expect(bar.textContent).toBe('#588 lanes')
   expect(parseFloat(bar.style.left)).toBeCloseTo(75, 0)
   expect(lanes[1].querySelectorAll('.crew-mark.merge')).toHaveLength(1)
+  expect(lanes[1].querySelectorAll('.crew-mark.ci.green')).toHaveLength(1)
+  expect([...el.querySelectorAll('.crew-ticks span')].map((s) => s.textContent)).toEqual(['handoff', 'ask or sent back', 'merge or CI green', 'CI red'])
   await done()
 })
 
@@ -153,5 +162,16 @@ test('Chat is the first view: it loads the router chat and shows queued tasks', 
   const lines = [...el.querySelectorAll('.router-line .router-text')].map((p) => p.textContent)
   expect(lines).toEqual(['fix the dock', 'Queued it.'])
   expect(el.querySelector('.router-tasks li')!.textContent).toBe('Queued in triage Fix the dock r_x')
+  await done()
+})
+
+test('the views are Chat, Graph, Lanes and Stream; the map opens in Settings', async () => {
+  const asked: unknown[][] = []
+  const bridge = bridgeWith({ crew: true, events: [], last_seq: 0, stages: [], queue: [], warnings: [] })
+  ;(bridge as unknown as { showManage: (...a: unknown[]) => Promise<void> }).showManage = async (...a: unknown[]) => void asked.push(a)
+  const { el, done } = await mount(bridge)
+  expect([...el.querySelectorAll('.crew-seg button')].map((b) => b.textContent)).toEqual(['Chat', 'Graph', 'Lanes', 'Stream'])
+  await act(async () => el.querySelector<HTMLButtonElement>('.crew-map-link')!.click())
+  expect(asked).toEqual([['workspaces', 1, undefined, 'crew']])
   await done()
 })

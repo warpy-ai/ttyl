@@ -553,7 +553,9 @@ pub struct SendMessage {
     /// `@invoices:2`, or the workspace the owner is in).
     #[serde(default)]
     pub new_workspace: Option<u32>,
-    /// With no targets, the model the new mate runs on.
+    /// With no targets, the model the new mate runs on. With `route` and
+    /// no targets, the model for the mate the route starts, if it starts
+    /// one; a route that lands on a mate there is keeps its own model.
     #[serde(default)]
     pub new_model: Option<String>,
     /// Files, folders and images to send with the message, by absolute
@@ -4085,6 +4087,30 @@ pub struct CrewEvents {
     pub events: Vec<CrewEvent>,
     pub cursor: i64,
     pub more: bool,
+}
+
+/// One evals grade (`GET /v1/crew/scores`, `POST /v1/crew/scores`): `score`
+/// is 1 to 5, `subject` what was graded (`pr:643`, a run id), `scorer` who
+/// graded it (`evals` by default). A repeat of (subject, scorer) replaces.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewScore {
+    pub subject: String,
+    #[serde(default)]
+    pub scorer: String,
+    #[serde(default)]
+    pub mate_id: Option<String>,
+    pub score: u8,
+    pub reason: String,
+    #[serde(default)]
+    pub at: i64,
+}
+
+/// `GET /v1/crew/scores`: newest first, plus the mean of what matched.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewScores {
+    pub workspace: u32,
+    pub scores: Vec<CrewScore>,
+    pub mean: Option<f64>,
 }
 
 /// One piece of work waiting in a stage queue (`ttyl crew debug`, #565).
