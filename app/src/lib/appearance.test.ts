@@ -87,17 +87,17 @@ describe('the translucent window', () => {
   }
   const seeThrough = () => document.documentElement.classList.contains('translucent')
 
-  test('a Mac window lets the desktop through until it is switched off', async () => {
+  test('a Mac window is flat until the owner turns translucency on', async () => {
     setPlatformForTests('mac')
     await save(DEFAULT_APPEARANCE)
-    expect(seeThrough()).toBe(true)
-    await save({ ...DEFAULT_APPEARANCE, translucent: false })
     expect(seeThrough()).toBe(false)
+    await save({ ...DEFAULT_APPEARANCE, translucent: true })
+    expect(seeThrough()).toBe(true)
   })
 
   test('elsewhere the window stays solid', async () => {
     setPlatformForTests('windows')
-    await save(DEFAULT_APPEARANCE)
+    await save({ ...DEFAULT_APPEARANCE, translucent: true })
     expect(seeThrough()).toBe(false)
   })
 })
@@ -114,19 +114,19 @@ describe('a theme with one scheme', () => {
   }
 
   test('paints its own scheme whatever scheme is asked for', async () => {
-    expect(await paint({ dark_theme: 'sky', scheme: 'dark' })).toEqual(['light', 'light', 'light', '#dcebfa'])
+    expect(await paint({ dark_theme: 'sky', scheme: 'dark' })).toEqual(['light', 'light', 'light', '#e9f0f7'])
     expect(await paint({ light_theme: 'ink', scheme: 'light' })).toEqual(['dark', 'dark', 'dark', '#000000'])
   })
 
   test('hands the asked scheme back to a theme that has it', async () => {
     await paint({ dark_theme: 'sky', scheme: 'dark' })
-    expect(await paint({ dark_theme: 'default', scheme: 'dark' })).toEqual(['dark', 'dark', 'dark', '#16110f'])
+    expect(await paint({ dark_theme: 'default', scheme: 'dark' })).toEqual(['dark', 'dark', 'dark', '#100e0d'])
   })
 
   test('each scheme paints its own pick', async () => {
     const both = { dark_theme: 'ink', light_theme: 'sky' }
     expect(await paint({ ...both, scheme: 'dark' })).toEqual(['dark', 'dark', 'dark', '#000000'])
-    expect(await paint({ ...both, scheme: 'light' })).toEqual(['light', 'light', 'light', '#dcebfa'])
+    expect(await paint({ ...both, scheme: 'light' })).toEqual(['light', 'light', 'light', '#e9f0f7'])
   })
 })
 

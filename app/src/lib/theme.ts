@@ -1,9 +1,10 @@
 // The theme engine (docs/DESIGN.md, "Theming"). A theme is a background,
-// a text colour and an accent for each scheme it has, dark, light or both,
-// and every surface is mixed from them by one ratio table. The themes are
-// data in themes.json, which the iPhone app can read too. A theme may set a
-// token by hand (`tuned`): Warm ink does, so ttyl's look before themes
-// stays exact.
+// a text colour and an accent for each scheme it has, dark, light or both.
+// The window paints the quiet scale: a ground, flat cards on it, and grey
+// steps that lean only slightly toward the theme's hue, so the accent
+// carries its character. Each built-in theme writes its scale out
+// (`quiet`); an imported one has it mixed from its background and text.
+// The themes are data in themes.json, which the iPhone app reads too.
 
 import table from './themes.json'
 
@@ -13,9 +14,10 @@ export type Scheme = 'light' | 'dark'
 
 /**
  * The CSS variables the engine sets, without their `--`. Where styles.css
- * had a name before themes it keeps it: DESIGN.md's `bg` is `window-bg`,
- * `pane` is `solid` (with `glass` and `glass-idle` over it), `dim` is
- * `text-dim`, `hover` is `fill-soft` and `running` is `ring`.
+ * had a name before the quiet scale it keeps it: the scale's `ground` is
+ * `window-bg`, `card` is `solid` and `card` (with `glass` and `glass-idle`
+ * over it), `chip` is `raised`, `line` is `edge`, `ink` is `text` and
+ * `muted` is `text-dim`. A running mate's ring is `ring`.
  */
 export type Token =
   | 'window-bg'
@@ -25,7 +27,9 @@ export type Token =
   | 'sidebar'
   | 'card'
   | 'raised'
+  | 'hover'
   | 'text'
+  | 'body'
   | 'text-dim'
   | 'faint'
   | 'edge'
@@ -38,14 +42,26 @@ export type Token =
   | 'accent-soft'
   | 'accent-ring'
 
+/**
+ * The quiet scale, darkest to lightest in dark: the window's ground, the
+ * cards on it, a chip or selected row on a card, the pointer over one, and
+ * the 1 px line; then the text, headings in `ink`, reading in `body`, the
+ * rest in `muted`. `faint` marks rails and dashes, never text.
+ */
+export const QUIET_STEPS = ['ground', 'card', 'chip', 'hover', 'line', 'ink', 'body', 'muted', 'faint'] as const
+export type Quiet = Record<(typeof QUIET_STEPS)[number], Hex>
+
+/**
+ * One scheme of a theme. themes.json also carries `tuned` and `phone`
+ * for the iPhone (ios/TtylKit/Sources/TtylKit/Themes.swift), which the
+ * window doesn't read.
+ */
 export interface Palette {
   bg: Hex
   fg: Hex
   accent: Hex
-  /** Tokens set by hand instead of mixed. */
-  tuned?: Partial<Record<Token, string>>
-  /** The iPhone's tokens set by hand (ios/TtylKit/Sources/TtylKit/Themes.swift). */
-  phone?: Record<string, string>
+  /** The scale written out, on every built-in theme. */
+  quiet?: Quiet
 }
 
 /**
@@ -95,7 +111,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   style: 'cards',
   density: 'comfortable',
   accent: null,
-  translucent: true,
+  translucent: false,
   themes: [],
 }
 
@@ -238,19 +254,18 @@ export function shown(theme: Theme, asked: Scheme): { scheme: Scheme; palette: P
 }
 
 /**
- * Percentages of the text colour: `mix` over the background (an opaque
- * colour), `alpha` as its opacity over whatever is under it.
+ * Percentages of the text colour. `quiet` is mixed over the background (an
+ * opaque colour) for a theme that doesn't write its scale out, measured
+ * from ttyl Dark and ttyl Light; a light card is white. `alpha` is the
+ * text colour's opacity over whatever is under it.
  */
 const RATIO = {
-  mix: { pane: 2, sidebar: 4, card: 5, raised: 8.5, faint: 48, dim: 63 },
-  alpha: {
-    dark: { edge: 11, 'edge-strong': 20 },
-    light: { edge: 12, 'edge-strong': 22 },
-    fill: 8.5,
-    hover: 4.8,
-    running: 80,
+  quiet: {
+    dark: { card: 3.5, chip: 7.5, hover: 12.3, line: 10.5, body: 87, muted: 56, faint: 31 },
+    light: { chip: 0, hover: 5, line: 6, body: 84.5, muted: 62, faint: 26.5 },
   },
-  /** Of the pane colour, for the input bar and popovers. */
+  alpha: { 'edge-strong': 16, fill: 8.5, hover: 4.8, running: 80 },
+  /** Of the card colour, for the input bar and popovers. */
   glass: 90,
   glassIdle: 84,
   /** Of the accent. */
@@ -258,8 +273,8 @@ const RATIO = {
   accentRing: 12.7,
 } as const
 
-/** `dim` text reads on a pane at least this well (WCAG AA). */
-const DIM_CONTRAST = 4.5
+/** `muted` text reads on a card at least this well (WCAG AA). */
+const MUTED_CONTRAST = 4.5
 
 type RGB = readonly [number, number, number]
 
@@ -303,47 +318,69 @@ const lightAccent = (h: Hex): boolean => {
 
 const WHITE = '#ffffff' as Hex
 const NEAR_BLACK = '#111111' as Hex
+/** How far a mixed card stands from its ground, as the built-in scales do. */
+const CARD_CONTRAST = { dark: 1.06, light: 1.12 } as const
+
+/** The palette's quiet scale: its own, or mixed from its background and text. */
+export function quietOf(p: Palette, scheme: Scheme): Quiet {
+  if (p.quiet) return p.quiet
+  const over = (pct: number) => mix(p.fg, pct, p.bg)
+  const r = RATIO.quiet[scheme]
+  // The card stands apart from the ground as far as the built-in scales do:
+  // in dark it takes more of the text colour, and in light, where it is
+  // white, a near-white ground takes some instead.
+  const apart = (card: Hex, ground: Hex) => contrast(card, ground) >= CARD_CONTRAST[scheme]
+  let lift: number = RATIO.quiet.dark.card
+  let sink = 0
+  if (scheme === 'dark') while (lift < 100 && !apart(over(lift), p.bg)) lift += 0.5
+  else while (sink < 100 && !apart(WHITE, over(sink))) sink += 0.5
+  const card = scheme === 'dark' ? over(lift) : WHITE
+  // Muted starts at its share and takes more of the text colour until it
+  // reads on a card.
+  let muted: number = r.muted
+  while (muted < 100 && contrast(over(muted), card) < MUTED_CONTRAST) muted += 0.5
+  return {
+    ground: over(sink),
+    card,
+    chip: over(Math.max(r.chip, sink)),
+    hover: over(r.hover),
+    line: over(r.line),
+    ink: p.fg,
+    body: over(r.body),
+    muted: over(muted),
+    faint: over(r.faint),
+  }
+}
 
 /** The CSS variables for one theme's palette in one scheme. */
 export function tokens(p: Palette, scheme: Scheme, accentOverride: Hex | null = null): Record<`--${Token}`, string> {
-  const dark = scheme === 'dark'
-  const over = (pct: number) => mix(p.fg, pct, p.bg)
-  const pane = over(RATIO.mix.pane)
-  // Dim starts at its share and takes more of the text colour until it
-  // reads on the pane.
-  let dimShare: number = RATIO.mix.dim
-  while (dimShare < 100 && contrast(over(dimShare), pane) < DIM_CONTRAST) dimShare += 0.5
+  const q = quietOf(p, scheme)
   const accent = accentOverride ?? p.accent
-  const edges = dark ? RATIO.alpha.dark : RATIO.alpha.light
   const made: Record<Token, string> = {
-    'window-bg': p.bg,
-    solid: pane,
-    glass: alpha(pane, RATIO.glass),
-    'glass-idle': alpha(pane, RATIO.glassIdle),
-    sidebar: over(RATIO.mix.sidebar),
-    card: dark ? over(RATIO.mix.card) : WHITE,
-    raised: over(RATIO.mix.raised),
-    text: p.fg,
-    'text-dim': over(dimShare),
-    faint: over(RATIO.mix.faint),
-    edge: alpha(p.fg, edges.edge),
-    'edge-strong': alpha(p.fg, edges['edge-strong']),
-    fill: alpha(p.fg, RATIO.alpha.fill),
-    'fill-soft': alpha(p.fg, RATIO.alpha.hover),
+    'window-bg': q.ground,
+    solid: q.card,
+    glass: alpha(q.card, RATIO.glass),
+    'glass-idle': alpha(q.card, RATIO.glassIdle),
+    sidebar: q.card,
+    card: q.card,
+    raised: q.chip,
+    hover: q.hover,
+    text: q.ink,
+    body: q.body,
+    'text-dim': q.muted,
+    faint: q.faint,
+    edge: q.line,
+    'edge-strong': alpha(q.ink, RATIO.alpha['edge-strong']),
+    fill: alpha(q.ink, RATIO.alpha.fill),
+    'fill-soft': alpha(q.ink, RATIO.alpha.hover),
     // A running mate's ring is ink, never the accent.
-    ring: alpha(p.fg, RATIO.alpha.running),
+    ring: alpha(q.ink, RATIO.alpha.running),
     accent,
-    'on-accent': !lightAccent(accent) ? WHITE : dark ? p.bg : NEAR_BLACK,
+    'on-accent': !lightAccent(accent) ? WHITE : scheme === 'dark' ? q.ground : NEAR_BLACK,
     'accent-soft': alpha(accent, RATIO.accentSoft),
     'accent-ring': alpha(accent, RATIO.accentRing),
   }
-  const tuned = { ...p.tuned }
-  // A tuned label is for the theme's own accent, not a picked one.
-  if (accentOverride) delete tuned['on-accent']
-  // A tuned pane carries its glass with it.
-  const solid = parseHex(tuned.solid)
-  if (solid) Object.assign(made, { glass: alpha(solid, RATIO.glass), 'glass-idle': alpha(solid, RATIO.glassIdle) })
   const out = {} as Record<`--${Token}`, string>
-  for (const [k, v] of Object.entries({ ...made, ...tuned })) out[`--${k as Token}`] = v
+  for (const [k, v] of Object.entries(made)) out[`--${k as Token}`] = v
   return out
 }
