@@ -322,6 +322,8 @@ test("pickableRuns lists the board's live runs first, then the log's newest", ()
 test("runScores keeps the run's own grades and its PRs'", () => {
   const s = (subject: string) => ({ subject, scorer: 'evals', mate_id: null, score: 4, reason: '', at: 0 })
   expect(runScores([s('LIN-48'), s('pr:611'), s('acme/app#611'), s('pr:700'), s('LIN-60')], 'LIN-48', ['acme/app#611']).map((x) => x.subject)).toEqual(['LIN-48', 'pr:611', 'acme/app#611'])
+  // With two repos a bare pr:611 could be the other one's: only the full name counts.
+  expect(runScores([s('pr:611'), s('acme/app#611'), s('acme/api#611')], 'LIN-48', ['acme/app#611'], 2).map((x) => x.subject)).toEqual(['acme/app#611'])
 })
 
 test('layoutGraph at the full size leaves room for rules on both sides and writes each beside its edge', () => {
@@ -342,4 +344,14 @@ test('layoutGraph at the full size leaves room for rules on both sides and write
   expect(e('plan', 'implement')).toMatchObject({ guard: true, guardName: 'ci', when: 'to implement' })
   // The side tab's layout is the one it always had.
   expect(side.width).toBe(320)
+})
+
+test('a handoff back into the same stage is a reassign, not a bounce', () => {
+  const j = runJourney(
+    [rev(0, 'claim', 'eng', 'LIN-9', 'took stage implement, epoch 1'), rev(5, 'handoff', 'eng', 'LIN-9', 'to stage implement, queued: needs a second pair'), rev(6, 'claim', 'eng2', 'LIN-9', 'took stage implement, epoch 2')],
+    'LIN-9',
+    ORDER,
+  )!
+  expect({ handoffs: j.handoffs, bounces: j.bounces }).toEqual({ handoffs: 1, bounces: 0 })
+  expect(j.steps[0]!.end).toBe('handed')
 })

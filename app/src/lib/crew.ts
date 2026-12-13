@@ -794,7 +794,7 @@ export function runJourney(events: CrewEvent[], run: string, order: string[]): R
         j.task ??= TASK.exec(e.detail)?.[1] ?? null
         j.handoffs++
         const from: string | null = cur.open?.stage ?? prev
-        const bounce: boolean = from != null && rank(to) >= 0 && rank(from) >= 0 && rank(to) <= rank(from)
+        const bounce: boolean = from != null && rank(to) >= 0 && rank(from) >= 0 && rank(to) < rank(from)
         if (bounce) j.bounces++
         if (from) j.path.add(`${from}>${to}`)
         if (cur.open) close(e.at, bounce ? 'back' : 'handed', to)
@@ -864,8 +864,9 @@ export function pickableRuns(board: CrewBoard | null, events: CrewEvent[], max =
 }
 
 /** `GET /v1/crew/scores` for a workspace: ttyld filters by mate only, so the run's are picked here. */
-export function runScores(scores: CrewScore[], run: string, prs: string[]): CrewScore[] {
-  const nums = prs.map((p) => `pr:${p.split('#')[1]}`)
+export function runScores(scores: CrewScore[], run: string, prs: string[], repos = 1): CrewScore[] {
+  // A bare `pr:611` names no repo: trust it only where the workspace has one.
+  const nums = repos <= 1 ? prs.map((p) => `pr:${p.split('#')[1]}`) : []
   return scores.filter((s) => s.subject === run || prs.includes(s.subject) || nums.includes(s.subject))
 }
 

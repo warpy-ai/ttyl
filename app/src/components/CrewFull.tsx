@@ -188,7 +188,7 @@ function Scores({ scores, who }: { scores: CrewScore[] | null; who: (id: string)
 }
 
 /** C6: one run from its first claim to merge. */
-function RunDetail({ bridge, workspace, j, roles, who, agent }: { bridge: Bridge; workspace: number; j: RunJourney; roles: Map<string, string>; who: (id: string) => string; agent: (id: string) => string }) {
+function RunDetail({ bridge, workspace, repos, j, roles, who, agent }: { bridge: Bridge; workspace: number; repos: number; j: RunJourney; roles: Map<string, string>; who: (id: string) => string; agent: (id: string) => string }) {
   const [scores, setScores] = useState<CrewScore[] | null>(null)
   const prs = j.prs.join(',')
   useEffect(() => {
@@ -196,10 +196,10 @@ function RunDetail({ bridge, workspace, j, roles, who, agent }: { bridge: Bridge
     setScores(null)
     bridge
       .api<{ scores: CrewScore[] }>('GET', `/v1/crew/scores?workspace=${workspace}&limit=200`)
-      .then((r) => live && setScores(runScores(r.scores, j.run, j.prs)))
+      .then((r) => live && setScores(runScores(r.scores, j.run, j.prs, repos)))
       .catch(() => live && setScores([]))
     return () => void (live = false)
-  }, [bridge, workspace, j.run, prs])
+  }, [bridge, workspace, repos, j.run, prs])
   const mates = new Set(j.steps.flatMap((s) => (s.mate ? [s.mate] : [])))
   const agents = new Set([...mates].map(agent))
   const running = j.steps.some((s) => s.end === 'running')
@@ -262,7 +262,27 @@ function counts(board: CrewBoard | null): string {
   return [tn(mates.size, '{n} mate', '{n} mates'), tn(runs.size, '{n} run live', '{n} runs live'), t('{n} of {of} busy', { n: busy.size, of: mates.size })].join(' · ')
 }
 
-export function CrewFull({ bridge, state, workspace, run, name, style }: { bridge: Bridge; state: DaemonState; workspace: number; run: string | null; name: string; style?: React.CSSProperties }) {
+export function CrewFull({
+  bridge,
+  state,
+  workspace,
+  run,
+  name,
+  style,
+  repos = 1,
+  covered = false,
+}: {
+  bridge: Bridge
+  state: DaemonState
+  workspace: number
+  run: string | null
+  name: string
+  style?: React.CSSProperties
+  /** The workspace's GitHub repositories: with more than one, a bare `pr:N` score names none of them. */
+  repos?: number
+  /** A sheet is over the view: Esc is the sheet's. */
+  covered?: boolean
+}) {
   const [tab, setTab] = useState<Tab>('graph')
   const [picked, setPicked] = useState<string | null>(null)
   const [gen, setGen] = useState(0)
@@ -299,7 +319,8 @@ export function CrewFull({ bridge, state, workspace, run, name, style }: { bridg
   // Esc: from a run back to the map, from the map back to the boxes. A field that took the key keeps it.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
+      // A sheet over the view (Project, Settings…) takes Esc first.
+      if (e.key !== 'Escape' || e.defaultPrevented || covered) return
       const el = e.target as HTMLElement | null
       if (el?.closest?.('input, textarea, select, [contenteditable="true"]')) return
       e.preventDefault()
@@ -308,7 +329,7 @@ export function CrewFull({ bridge, state, workspace, run, name, style }: { bridg
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
-  }, [run])
+  }, [run, covered])
   useEffect(() => root.current?.focus(), [])
 
   return (
@@ -349,9 +370,9 @@ export function CrewFull({ bridge, state, workspace, run, name, style }: { bridg
           {(error || boardError) && <Unreachable at={at} retry={retry} />}
           {run ? (
             detail ? (
-              <RunDetail bridge={bridge} workspace={workspace} j={detail} roles={roles} who={who} agent={agent} />
+              <RunDetail bridge={bridge} workspace={workspace} repos={repos} j={detail} roles={roles} who={who} agent={agent} />
             ) : (
-              <p className="dim crew-empty">{t('{run} has no events in the last {n} the view keeps.', { run, n: events.length })}</p>
+              <p className="dim crew-empty">{events.length ? t('{run} has no events in the last {n} the view keeps.', { run, n: events.length }) : t('Loading…')}</p>
             )
           ) : tab === 'graph' ? (
             <div className="crew-full-body">
