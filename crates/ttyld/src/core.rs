@@ -4022,6 +4022,7 @@ impl Core {
         self.reassign_due();
         self.tick_claims(now);
         self.drain_queues();
+        self.flush_router_chat();
         self.switch_due(None);
         self.wake_due();
         // Before sleeping: a finished helper closes rather than sleeps.

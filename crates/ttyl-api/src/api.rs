@@ -2289,6 +2289,12 @@ pub enum StreamEvent {
     Merge {
         merge: MergeView,
     },
+    /// A router chat message is new, or a task message's state changed (same
+    /// `id`: replace it).
+    RouterChat {
+        workspace: u32,
+        message: RouterChatMessage,
+    },
     /// A workspace's settings changed.
     Workspace {
         workspace: WorkspaceView,
@@ -4241,8 +4247,25 @@ pub struct RouterChatTask {
     pub task: String,
 }
 
+/// What a router chat message is (R3).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RouterMessageKind {
+    /// Words: the owner's, or the router's reply.
+    #[default]
+    Text,
+    /// A task the router queued; its `state` follows the crew task.
+    Task,
+    /// A run the router started moved from one stage to the next.
+    Handoff,
+    /// Something happened to such a run: a task ended or failed, a guard
+    /// bounced it. The line is in `text`.
+    Status,
+}
+
 /// One line of a workspace's router chat: what the owner said (`owner`) or
-/// the router answered (`router`), and the tasks the answer queued.
+/// the router answered (`router`), the tasks the answer queued, and, for the
+/// router's own notes, what happened to its runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RouterChatMessage {
     pub id: String,
@@ -4251,6 +4274,21 @@ pub struct RouterChatMessage {
     #[serde(default)]
     pub tasks: Vec<RouterChatTask>,
     pub created_at: i64,
+    #[serde(default)]
+    pub kind: RouterMessageKind,
+    /// The run a `task`, `handoff` or `status` message is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// A `task`'s state: `ready`, `running`, `done`, `failed`, `blocked` or
+    /// `canceled`. Changes arrive as `StreamEvent::RouterChat` with the same
+    /// `id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    /// A `handoff`'s sender (a mate) and the stage it went to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_label: Option<String>,
 }
 
 /// `GET`/`POST /v1/workspaces/{n}/router/chat`: the latest lines, oldest first.

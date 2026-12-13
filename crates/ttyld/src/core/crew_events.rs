@@ -56,6 +56,7 @@ pub(super) fn record(
         });
     if ok.is_ok() {
         prune(db, n, now);
+        super::router_chat::note_event(db, n, kind, mate_id, run, detail);
     }
 }
 

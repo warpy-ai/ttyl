@@ -733,6 +733,13 @@ const MIGRATIONS: &[&str] = &[
         created_at  INTEGER NOT NULL
     )",
     "CREATE INDEX IF NOT EXISTS router_chat_ws ON router_chat(workspace, created_at)",
+    "ALTER TABLE router_chat ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'",
+    "ALTER TABLE router_chat ADD COLUMN run TEXT",
+    "ALTER TABLE router_chat ADD COLUMN task_id TEXT",
+    "ALTER TABLE router_chat ADD COLUMN state TEXT",
+    "ALTER TABLE router_chat ADD COLUMN from_label TEXT",
+    "ALTER TABLE router_chat ADD COLUMN to_label TEXT",
+    "ALTER TABLE router_chat ADD COLUMN emitted INTEGER NOT NULL DEFAULT 1",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

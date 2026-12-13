@@ -64,7 +64,8 @@ async fn an_ask_becomes_a_task_in_the_first_stage_and_a_question_queues_nothing(
         .await
         .unwrap();
     let roles: Vec<_> = chat.messages.iter().map(|m| m.role.as_str()).collect();
-    assert_eq!(roles, ["owner", "router"]);
+    // The reply, then one `task` message for the task it queued.
+    assert_eq!(roles, ["owner", "router", "router"]);
     let reply = &chat.messages[1];
     assert_eq!(reply.text, "On it.");
     assert_eq!(reply.tasks.len(), 1);
@@ -97,13 +98,13 @@ async fn an_ask_becomes_a_task_in_the_first_stage_and_a_question_queues_nothing(
     // A question: no task, and the chat remembers both turns.
     answering(&f, r#"{"reply": "Task is waiting for a pm.", "tasks": []}"#);
     let chat = f.core.router_chat(1).unwrap();
-    assert_eq!(chat.messages.len(), 2);
+    assert_eq!(chat.messages.len(), 3);
     let chat = f
         .core
         .router_say(1, "where is the json task?")
         .await
         .unwrap();
-    assert_eq!(chat.messages.len(), 4);
+    assert_eq!(chat.messages.len(), 5);
     assert_eq!(queued(&f).len(), 1);
     let q: serde_json::Value = serde_json::from_slice(
         &std::fs::read(f.core.config().data_dir.join("quick/question.json")).unwrap(),
@@ -169,4 +170,98 @@ async fn tasks_past_the_cap_are_said_in_the_reply() {
     let chat = f.core.router_say(1, "do four things").await.unwrap();
     assert_eq!(queued(&f).len(), 3);
     assert!(chat.messages[1].text.contains("Only queued 3 of 4"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn messages_are_typed_and_the_stream_follows_a_tasks_state_and_its_run() {
+    use ttyl_api::api::{RouterMessageKind::*, StreamEvent};
+    let f = routed_fixture();
+    team_on(&f);
+    let mut rx = f.core.event_sender().subscribe();
+    answering(&f, &say("write the spec"));
+    let chat = f.core.router_say(1, "spec it").await.unwrap();
+    let kinds: Vec<_> = chat.messages.iter().map(|m| m.kind).collect();
+    assert_eq!(kinds, [Text, Text, Task]);
+    let task = &chat.messages[2];
+    assert_eq!(task.text, "write the spec");
+    assert_eq!(task.state.as_deref(), Some("ready"));
+    assert_eq!(
+        task.run.as_deref(),
+        Some(chat.messages[1].tasks[0].run.as_str())
+    );
+
+    let mut sent = Vec::new();
+    while let Ok(ev) = rx.try_recv() {
+        if let StreamEvent::RouterChat { workspace, message } = ev {
+            assert_eq!(workspace, 1);
+            sent.push((message.id, message.kind, message.state));
+        }
+    }
+    let ids: Vec<_> = chat.messages.iter().map(|m| m.id.clone()).collect();
+    assert_eq!(
+        sent.iter().map(|s| s.0.clone()).collect::<Vec<_>>(),
+        ids,
+        "each message once, oldest first"
+    );
+
+    // The crew task moves: the same message goes out again with its new state.
+    let set = |state: &str| {
+        f.core
+            .lock()
+            .db
+            .execute(
+                "UPDATE crew_tasks SET state = ?2 WHERE id = ?1",
+                params![task.tasks[0].id, state],
+            )
+            .unwrap();
+    };
+    f.core.flush_router_chat();
+    assert!(rx.try_recv().is_err(), "nothing changed, nothing sent");
+    for (crew, shown) in [("claimed", "running"), ("completed", "done")] {
+        set(crew);
+        f.core.flush_router_chat();
+        match rx.try_recv() {
+            Ok(StreamEvent::RouterChat { message, .. }) => {
+                assert_eq!(message.id, task.id);
+                assert_eq!(message.state.as_deref(), Some(shown));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(rx.try_recv().is_err());
+    }
+
+    // A crew event on its run becomes a status or handoff note; one on
+    // another run does not.
+    let run = task.run.clone().unwrap();
+    {
+        let inner = f.core.lock();
+        crate::core::crew_events::record(
+            &inner.db,
+            1,
+            "task_ended",
+            None,
+            Some(&run),
+            "task t1 (review) failed: nope",
+        );
+        crate::core::crew_events::record(
+            &inner.db,
+            1,
+            "task_ended",
+            None,
+            Some("r_other"),
+            "task t2 failed",
+        );
+    }
+    f.core.flush_router_chat();
+    match rx.try_recv() {
+        Ok(StreamEvent::RouterChat { message, .. }) => {
+            assert_eq!(message.kind, Status);
+            assert_eq!(message.run.as_deref(), Some(run.as_str()));
+            assert!(message.text.contains("failed: nope"));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(rx.try_recv().is_err());
+    assert_eq!(f.core.router_chat(1).unwrap().messages.len(), 4);
 }

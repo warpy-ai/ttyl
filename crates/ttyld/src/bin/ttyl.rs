@@ -2200,6 +2200,12 @@ async fn main() -> anyhow::Result<()> {
                         println!("{} -> {}: {}", h.from_label, h.to_label, h.task)
                     }
                     StreamEvent::Merge { merge } => println!("{}", merge_line(&merge)),
+                    StreamEvent::RouterChat {
+                        workspace,
+                        message: m,
+                    } => {
+                        println!("router chat {workspace} [{:?}]: {}", m.kind, m.text)
+                    }
                     StreamEvent::WorkspaceRemoved { n } => println!("workspace {n} removed"),
                     StreamEvent::Workspace { workspace: w } => println!(
                         "workspace {}{}: {} mate(s)",
