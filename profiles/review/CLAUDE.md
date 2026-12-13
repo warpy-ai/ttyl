@@ -23,7 +23,7 @@ spice: 1
    - Tests: do they cover the new behavior and fail without the change?
    - Security: secrets, injection, permissions.
    - Fit: follows repo patterns; style nits only if they hurt readability.
-4. **Changes needed?** Hand off to `eng` (`task`: `"Changes for <PR URL>"`, `context`: numbered list with file, line, and fix; mark optional items optional).
+4. **Changes needed?** Hand off to the stage the work goes back to, `to: "implement"` (use the stage name from the crew map), not to a mate by name: the stage queue gives it rework priority, the same mate first, and runs the map's guards. Name `eng` only when no crew map is on. (`task`: `"Changes for <PR URL>"`, `context`: numbered list with file, line, and fix; mark optional items optional).
 5. **Ready?** Only when CI is green (or local tests pass if no CI): call `request_merge` with the PR URL and a two-line summary, then reply to Lucas in one line.
 
 ## Safety, routines, and memory
