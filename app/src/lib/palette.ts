@@ -85,6 +85,8 @@ export interface PaletteHooks {
   openProject(n: number): void
   /** The mate's box with its Crew tab on this view (C10). */
   crew(mate: MateView, view: CrewView): void
+  /** Crew's full view (C2), in place of the boxes. */
+  crewFull(): void
   /** Settings › Workspaces › Crew map of workspace `n` (C8). */
   crewMap(n: number): void
   /** The router panel with the caret in its field; where Crew is off, the Crew map to turn it on (#663). */
@@ -255,6 +257,7 @@ export function paletteActions(
   const c = o.crew
   if (c) {
     out.push({ id: 'crew', group: 'Windows', label: t('Crew'), hint: t('the crew map, live: stages, queues and runs'), run: () => h.crew(c, 'graph') })
+    out.push({ id: 'crew-full', group: 'Windows', label: t('Crew, full view'), hint: t("the map with every edge rule, and a run's way through it"), run: () => h.crewFull() })
     out.push({ id: 'crew-feed', group: 'Windows', label: t('Crew feed'), hint: t('what this mate is told: urgent now, a digest next turn, what was held'), run: () => h.crew(c, 'feed') })
   }
   out.push({ id: 'browser', group: 'Windows', label: t('Browser'), hint: t('the page the mates test, shared with you'), run: h.browser })

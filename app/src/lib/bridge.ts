@@ -357,6 +357,9 @@ export interface Bridge extends Shell {
   /** `@call`: the workspace's call in place of the boxes; Leave ends it. */
   showCall(mode?: CallMode): Promise<void>
   hideCall(): Promise<void>
+  /** Crew's full view (C2) in place of the boxes, on run `run`'s detail (C6) when set; Esc ends it. */
+  showCrew(run?: string | null): Promise<void>
+  hideCrew(): Promise<void>
   focusBar(): Promise<void>
   /** Alt+Mod+A: tile every open box again. */
   arrangeBoxes(): Promise<void>

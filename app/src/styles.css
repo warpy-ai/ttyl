@@ -3187,6 +3187,88 @@ body { background: var(--window-bg); }
 .crew-ticks .ask { --c: var(--ask); }
 .crew-ticks .merge { --c: var(--done); }
 @media (prefers-reduced-motion: reduce) { .crew-run { transition: none; } }
+
+/* Crew's full view (C2) and a run's detail (C6): one card in place of the
+   boxes. Inside it the crew parts sit one step up the quiet scale, so their
+   chips and stages read on the card. */
+.crew-full { position: absolute; z-index: 2; display: flex; flex-direction: column; min-height: 0; border-radius: 12px; background: var(--card); color: var(--text); font-size: 13px; outline: none; overflow: hidden; --p-card: var(--raised); --p-active: var(--hover); animation: rise 160ms var(--ease); }
+.crew-full-head { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-bottom: 1px solid var(--edge); }
+.crew-crumbs { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.crew-crumbs b { font-weight: 600; }
+.crew-crumbs .link { font: inherit; color: var(--text-dim); }
+.crew-full-head .crew-seg { align-self: center; }
+.crew-full-counts { margin-left: auto; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crew-full > .crew-card { margin: 10px 14px 0; }
+.crew-full-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 30%); }
+.crew-full-body.one { display: flex; flex-direction: column; gap: 10px; padding: 14px 8px; overflow-y: auto; }
+.crew-full-main { min-width: 0; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+.crew-full-side { min-width: 0; overflow-y: auto; padding: 16px 20px; border-left: 1px solid var(--edge); display: flex; flex-direction: column; gap: 10px; }
+.crew-full-side p { margin: 0; }
+.crew-full-cap { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+.crew-full-cap .dim { margin-left: 6px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.crew-full .crew-graph { padding: 0; }
+.crew-full .crew-graph svg { max-width: 860px; font-size: 12px; }
+.crew-edge-label { fill: var(--text-dim); font-size: 11.5px; }
+.crew-edge-label .guard { fill: var(--text); font-size: 11px; }
+.crew-edge.path { stroke: var(--text); stroke-width: 1.8; }
+.crew-run.pick { cursor: pointer; }
+.crew-run.sel { stroke: var(--working); stroke-width: 2; stroke-opacity: 0.45; paint-order: stroke; }
+.crew-full-legend { margin-top: auto; padding: 0; }
+.crew-full-legend .queued::before { background: transparent; border: 1.5px solid var(--text-dim); border-radius: 50%; box-sizing: border-box; }
+.crew-full-legend .running::before { border-radius: 50%; }
+.crew-full-legend .rework::before { background: transparent; border: 1.5px solid var(--ask); border-radius: 50%; box-sizing: border-box; }
+.crew-full-legend .guarded::before { width: 14px; height: 0; border-radius: 0; background: none; border-top: 1.5px dashed var(--text-dim); vertical-align: middle; }
+.crew-full-legend .path::before { width: 14px; height: 0; border-radius: 0; background: none; border-top: 1.8px solid var(--text); vertical-align: middle; }
+.crew-full-legend .crew-full-hint { margin-left: auto; }
+.crew-full-legend .crew-full-hint::before { display: none; }
+.crew-full-runs { align-self: flex-start; }
+.crew-full-actions { margin-top: auto; padding-top: 8px; }
+.crew-run-title { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 15px; font-weight: 400; }
+.crew-run-title b { font-weight: 600; }
+h2.crew-run-title { font-size: 20px; }
+.crew-badge { align-self: center; padding: 1px 7px; border-radius: 5px; font-size: 11px; font-weight: 600; background: var(--hover); }
+.crew-badge.ok { color: var(--done); background: color-mix(in srgb, var(--done) 16%, transparent); }
+.crew-badge.run { color: var(--working); background: color-mix(in srgb, var(--working) 16%, transparent); }
+.crew-badge.wait { color: var(--text-dim); }
+.crew-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.crew-chips span { padding: 1px 7px; border-radius: 5px; background: var(--raised); font-size: 11.5px; font-weight: 500; }
+.crew-chips .rework { color: var(--ask); background: color-mix(in srgb, var(--ask) 16%, transparent); }
+.crew-chips .fail { color: var(--error); background: color-mix(in srgb, var(--error) 14%, transparent); }
+.crew-journey { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.crew-journey.full { max-width: 720px; }
+.crew-step { position: relative; padding-left: 24px; display: flex; flex-direction: column; gap: 2px; }
+.crew-step p { margin: 0; }
+.crew-step-dot { position: absolute; left: 2px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--text-dim); }
+.crew-step.running .crew-step-dot { background: var(--working); box-shadow: 0 0 0 3px color-mix(in srgb, var(--working) 30%, transparent); }
+.crew-step.rework .crew-step-dot { background: var(--ask); }
+.crew-step.lost .crew-step-dot { background: var(--error); }
+.crew-step.next .crew-step-dot { background: none; border: 1.5px solid var(--text-dim); box-sizing: border-box; }
+.crew-step.next b { color: var(--text-dim); }
+.crew-step-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.crew-step-head b { font-weight: 600; }
+.crew-step-head .mono { font-size: 11.5px; white-space: nowrap; }
+.crew-step-agent { font-size: 11.5px; }
+.crew-step-end { font-size: 12.5px; }
+.crew-step-end.rework { color: var(--ask); }
+.crew-step-end.fail { color: var(--error); }
+.crew-run-notes { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.crew-run-notes .mark { display: inline-block; width: 14px; color: var(--text-dim); }
+.crew-run-notes .ok .mark { color: var(--done); }
+.crew-run-notes .fail .mark { color: var(--error); }
+.crew-run-notes .rework .mark { color: var(--ask); }
+.crew-run-notes code { font-family: var(--mono); font-size: 11.5px; }
+.crew-score-big { display: flex; align-items: baseline; gap: 10px; }
+.crew-score-big .mono { font-size: 28px; font-weight: 500; }
+.crew-scores { list-style: none; margin: 0; padding: 0; }
+.crew-scores li { display: grid; grid-template-columns: minmax(0, 1fr) 90px 34px; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--edge); font-size: 12.5px; }
+.crew-score-why { display: block; overflow-wrap: anywhere; }
+.crew-score-bar { position: relative; height: 4px; border-radius: 2px; background: var(--hover); overflow: hidden; }
+.crew-score-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--text); }
+.crew-score-n { text-align: right; color: var(--done); }
+.crew-score-n.low { color: var(--error); }
+.crew-run-foot { margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
+.crew-run-foot p { display: flex; flex-wrap: wrap; gap: 10px; }
+@container (max-width: 720px) { .crew-full-body { grid-template-columns: minmax(0, 1fr); } .crew-full-side { border-left: 0; border-top: 1px solid var(--edge); } }
 /* The Map view and its editor (#581). */
 .crew-map, .crew-map-edit { display: flex; flex-direction: column; gap: 8px; padding: 0 6px; font-size: 12.5px; }
 .crew-map-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }

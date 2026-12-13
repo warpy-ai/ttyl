@@ -254,6 +254,10 @@ export interface GraphEdge {
   back: boolean
   guard: boolean
   when: string
+  /** The guard's name, `''` when none. */
+  guardName: string
+  /** Where the full view (C2) writes the rule beside the edge. */
+  label: { x: number; y: number; anchor: 'start' | 'end' }
 }
 
 export interface GraphLayout {
@@ -272,6 +276,22 @@ const PAD = 8
 /** Room on the right for the edges that go back up. */
 const BACK = 26
 
+/** Room and sizes for `layoutGraph`: the side tab's by default; the full view (C2) is wider and leaves room for rule labels. */
+export interface GraphSize {
+  width: number
+  /** Room left of the stages, for the rules of edges that skip rows. */
+  left: number
+  /** Room right of the back lanes, for the rules of edges that go back up. */
+  right: number
+  /** The widest a stage gets. */
+  node: number
+  row: number
+}
+
+const SIDE: GraphSize = { width: GRAPH_W, left: 0, right: 0, node: 210, row: ROW }
+/** The full view's map (C2). */
+export const FULL_GRAPH: GraphSize = { width: 860, left: 190, right: 150, node: 430, row: 102 }
+
 /**
  * Lays the map out top to bottom: each stage on the row of its shortest
  * path from the first stage (stages nothing reaches go after), `end` last
@@ -279,7 +299,7 @@ const BACK = 26
  * go around the left side, and edges back up or across around the right,
  * one lane each.
  */
-export function layoutGraph(stages: CrewStage[]): GraphLayout {
+export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE): GraphLayout {
   const names = stages.map((s) => s.stage)
   const known = new Set(names)
   const depth = new Map<string, number>()
@@ -303,17 +323,18 @@ export function layoutGraph(stages: CrewStage[]): GraphLayout {
 
   const rows = new Map<number, string[]>()
   for (const [n, d] of depth) rows.set(d, [...(rows.get(d) ?? []), n])
-  const inner = GRAPH_W - PAD - BACK
+  const inner = size.width - size.right - PAD - BACK
+  const first = size.left + PAD
   const nodes: GraphNode[] = []
   for (const [d, row] of [...rows].sort((a, b) => a[0] - b[0])) {
-    const w = Math.min(210, (inner - PAD - GAP * (row.length - 1)) / row.length)
+    const w = Math.min(size.node, (inner - first - GAP * (row.length - 1)) / row.length)
     const span = w * row.length + GAP * (row.length - 1)
-    const left = PAD + (inner - PAD - span) / 2
+    const left = first + (inner - first - span) / 2
     row.forEach((id, i) => {
       const end = id === END && hasEnd
       const h = end ? END_H : NODE_H
       const ew = end ? Math.min(w, 72) : w
-      nodes.push({ id, x: left + i * (w + GAP) + (w - ew) / 2, y: PAD + d * ROW + (NODE_H - h) / 2, w: ew, h })
+      nodes.push({ id, x: left + i * (w + GAP) + (w - ew) / 2, y: PAD + d * size.row + (NODE_H - h) / 2, w: ew, h })
     })
   }
   const at = new Map(nodes.map((n) => [n.id, n]))
@@ -339,7 +360,7 @@ export function layoutGraph(stages: CrewStage[]): GraphLayout {
     for (const e of s.to ?? []) {
       const b = at.get(e.stage)
       if (!b) continue
-      const base = { key: `${edges.length}:${s.stage}>${e.stage}`, from: s.stage, to: e.stage, guard: !!e.guard, when: e.when ?? '' }
+      const base = { key: `${edges.length}:${s.stage}>${e.stage}`, from: s.stage, to: e.stage, guard: !!e.guard, when: e.when ?? '', guardName: e.guard ?? '' }
       const da = depth.get(s.stage)!
       const db = depth.get(e.stage)!
       if (db > da + 1) {
@@ -347,24 +368,24 @@ export function layoutGraph(stages: CrewStage[]): GraphLayout {
         const x = Math.max(2, minX - 8 - left++ * leftStep)
         const y1 = a.y + a.h / 2
         const y2 = b.y + b.h / 2
-        edges.push({ ...base, back: false, d: `M${r(a.x)},${r(y1)} H${r(x)} V${r(y2)} H${r(b.x)}` })
+        edges.push({ ...base, back: false, d: `M${r(a.x)},${r(y1)} H${r(x)} V${r(y2)} H${r(b.x)}`, label: { x: r(x - 6), y: r((y1 + y2) / 2), anchor: 'end' } })
       } else if (db > da) {
         const x1 = a.x + a.w / 2
         const y1 = a.y + a.h
         const x2 = b.x + b.w / 2
         const y2 = b.y
         const m = (y1 + y2) / 2
-        edges.push({ ...base, back: false, d: `M${r(x1)},${r(y1)} C${r(x1)},${r(m)} ${r(x2)},${r(m)} ${r(x2)},${r(y2)}` })
+        edges.push({ ...base, back: false, d: `M${r(x1)},${r(y1)} C${r(x1)},${r(m)} ${r(x2)},${r(m)} ${r(x2)},${r(y2)}`, label: x2 < x1 - 1 ? { x: r(x2 - 8), y: r(m + 4), anchor: 'end' } : { x: r(x2 + 10), y: r(m + 4), anchor: 'start' } })
       } else {
         const x = inner + 6 + lane++ * backStep
         const y1 = a.y + a.h / 2
         const y2 = b.y + b.h / 2 + (b === a ? 0 : 6)
-        edges.push({ ...base, back: true, d: `M${r(a.x + a.w)},${r(y1)} H${r(x)} V${r(y2)} H${r(b.x + b.w)}` })
+        edges.push({ ...base, back: true, d: `M${r(a.x + a.w)},${r(y1)} H${r(x)} V${r(y2)} H${r(b.x + b.w)}`, label: { x: r(x + 8), y: r((y1 + y2) / 2 + 4), anchor: 'start' } })
       }
     }
   }
   const bottom = Math.max(0, ...nodes.map((n) => n.y + n.h))
-  return { nodes, edges, width: GRAPH_W, height: bottom + PAD }
+  return { nodes, edges, width: size.width, height: bottom + PAD }
 }
 
 const r = (n: number) => Math.round(n * 10) / 10
@@ -660,6 +681,202 @@ export function buildLanes(events: CrewEvent[], mates: string[], since: number, 
     })
   }
   return lanes
+}
+
+// ---- Run detail (C6) and the full view's selected run (C2). ----
+
+/** A line under a step: a guard or check that passed, one that failed, a bounce, a lost lease, or plain news. */
+export interface RunNote {
+  at: number
+  tone: 'ok' | 'fail' | 'rework' | 'info'
+  /** What was checked (`ci_green`, `acme/app#611`), set in code; empty for plain lines. */
+  what: string
+  text: string
+}
+
+/** One claim of the run: a stage, who held it, with which epoch, and how it ended. */
+export interface RunStep {
+  stage: string
+  mate: string | null
+  epoch: number | null
+  from: number
+  /** When it ended; null while it runs. */
+  to: number | null
+  /** `running`, `handed` on, sent `back` as rework, its lease `lost`, or `done` with no handoff. */
+  end: 'running' | 'handed' | 'back' | 'lost' | 'done'
+  /** The stage it went to next. */
+  next: string | null
+  /** A bounce sent it here: rework. */
+  rework: boolean
+  notes: RunNote[]
+}
+
+/** One run's way through the map, read from the log (C6). */
+export interface RunJourney {
+  run: string
+  /** The task its first handoff carried, if the log has it. */
+  task: string | null
+  steps: RunStep[]
+  /** First and last event of the run. */
+  start: number
+  last: number
+  handoffs: number
+  bounces: number
+  /** Claims taken: each is a new epoch. */
+  epochs: number
+  /** Handoffs a guard refused. */
+  refused: number
+  merged: boolean
+  /** The stage it waits at with no claim yet, if any. */
+  waiting: string | null
+  /** The edges it took, as `from>to`, for the graph to draw. */
+  path: Set<string>
+  /** PRs the run's steps named (`acme/app#611`). */
+  prs: string[]
+}
+
+const STAGE_OF_HANDOFF = /^(?:router )?to stage ([^,:\s]+)/
+const CLAIM = /^took stage (\S+), epoch (\d+)/
+const GUARD = /^to stage [^:]+: (\S+) failed: (.*)$/
+const LOST = /^\S+ epoch \d+: (.*)$/
+const PR_REF = /(\S+#\d+)/
+const TASK = /(?:queued|waits on [^:]+): (.+)$/s
+
+/** What a step's mate did meanwhile, though ttyld logs it with no run: CI, merge cards, PR wakes. */
+const BY_MATE = new Set(['ci', 'merge', 'pr'])
+
+/**
+ * Reads run `run`'s journey from the log: each `claim` opens a step, a
+ * `handoff` closes it towards the next stage (back up the map, by `order`,
+ * is a bounce), `claim_lost` ends it red. Guards, CI and merges become
+ * notes on the step they happened in. Null when the log has nothing of it.
+ */
+export function runJourney(events: CrewEvent[], run: string, order: string[]): RunJourney | null {
+  const mine = events.filter((e) => e.run === run).sort((a, b) => a.seq - b.seq)
+  if (mine.length === 0) return null
+  const rank = (s: string) => (s === END ? Infinity : order.indexOf(s))
+  const j: RunJourney = { run, task: null, steps: [], start: mine[0]!.at, last: mine.at(-1)!.at, handoffs: 0, bounces: 0, epochs: 0, refused: 0, merged: false, waiting: null, path: new Set(), prs: [] }
+  // In a holder: TypeScript would narrow a plain `let` to null across `close`.
+  const cur: { open: RunStep | null } = { open: null }
+  let prev: string | null = null
+  let back = false
+  const note = (n: RunNote) => (cur.open ?? j.steps.at(-1))?.notes.push(n)
+  const close = (at: number, end: RunStep['end'], next: string | null = null) => {
+    if (!cur.open) return
+    cur.open.to = at
+    cur.open.end = end
+    cur.open.next = next
+    cur.open = null
+  }
+  for (const e of mine) {
+    switch (e.kind) {
+      case 'claim': {
+        const m = CLAIM.exec(e.detail)
+        if (!m) break
+        if (cur.open) close(e.at, 'handed')
+        const stage = m[1]!
+        if (prev && prev !== stage) j.path.add(`${prev}>${stage}`)
+        cur.open = { stage, mate: e.mate_id, epoch: Number(m[2]), from: e.at, to: null, end: 'running', next: null, rework: back, notes: [] }
+        j.steps.push(cur.open)
+        j.epochs++
+        j.waiting = null
+        back = false
+        prev = stage
+        break
+      }
+      case 'handoff': {
+        const m = STAGE_OF_HANDOFF.exec(e.detail)
+        if (!m) {
+          note({ at: e.at, tone: 'info', what: '', text: e.detail })
+          break
+        }
+        const to = m[1]!
+        j.task ??= TASK.exec(e.detail)?.[1] ?? null
+        j.handoffs++
+        const from: string | null = cur.open?.stage ?? prev
+        const bounce: boolean = from != null && rank(to) >= 0 && rank(from) >= 0 && rank(to) <= rank(from)
+        if (bounce) j.bounces++
+        if (from) j.path.add(`${from}>${to}`)
+        if (cur.open) close(e.at, bounce ? 'back' : 'handed', to)
+        else if (j.steps.at(-1)) j.steps.at(-1)!.next = to
+        prev = to
+        back = bounce
+        j.waiting = to === END ? null : to
+        break
+      }
+      case 'claim_done':
+        if (cur.open) {
+          if (e.detail) note({ at: e.at, tone: 'info', what: '', text: e.detail })
+          close(e.at, 'done')
+        }
+        break
+      case 'claim_lost': {
+        note({ at: e.at, tone: 'fail', what: '', text: LOST.exec(e.detail)?.[1] ?? e.detail })
+        if (cur.open) close(e.at, 'lost')
+        break
+      }
+      case 'guard_failed': {
+        const m = GUARD.exec(e.detail)
+        j.refused++
+        note({ at: e.at, tone: 'fail', what: m?.[1] ?? '', text: m?.[2] ?? e.detail })
+        break
+      }
+      case 'claim_refused':
+      case 'needs_failed':
+        note({ at: e.at, tone: 'fail', what: '', text: e.detail })
+        break
+      case 'requeue':
+        note({ at: e.at, tone: 'rework', what: '', text: e.detail })
+        break
+      default:
+        note({ at: e.at, tone: 'info', what: '', text: e.detail })
+    }
+  }
+  // CI, merge cards and PR wakes carry no run: they belong to the step whose mate made them while it held the claim.
+  for (const e of events) {
+    if (e.run || !e.mate_id || !BY_MATE.has(e.kind)) continue
+    const step = j.steps.find((s) => s.mate === e.mate_id && e.at >= s.from && e.at <= (s.to ?? Infinity))
+    if (!step) continue
+    const ref = PR_REF.exec(e.detail)?.[1] ?? ''
+    if (ref && !j.prs.includes(ref)) j.prs.push(ref)
+    if (e.kind === 'ci') {
+      const state = e.detail.slice(ref.length).trim()
+      step.notes.push({ at: e.at, tone: state.startsWith('failing') ? 'fail' : state === 'passing' ? 'ok' : 'info', what: ref, text: state })
+    } else {
+      if (e.kind === 'merge' && e.detail.startsWith('merged')) j.merged = true
+      step.notes.push({ at: e.at, tone: e.kind === 'merge' && /^merge_(declined|failed)/.test(e.detail) ? 'fail' : 'info', what: '', text: e.detail })
+    }
+    j.last = Math.max(j.last, e.at)
+  }
+  for (const s of j.steps) s.notes.sort((a, b) => a.at - b.at)
+  return j
+}
+
+/** The runs worth picking in the full view: live on the board first, then the newest in the log. */
+export function pickableRuns(board: CrewBoard | null, events: CrewEvent[], max = 12): string[] {
+  const out: string[] = []
+  for (const s of board?.stages ?? []) for (const d of stageRuns(s, board!.queue)) if (!out.includes(d.run)) out.push(d.run)
+  for (let i = events.length - 1; i >= 0 && out.length < max; i--) {
+    const r = events[i]!.run
+    if (r && !out.includes(r)) out.push(r)
+  }
+  return out
+}
+
+/** `GET /v1/crew/scores` for a workspace: ttyld filters by mate only, so the run's are picked here. */
+export function runScores(scores: CrewScore[], run: string, prs: string[]): CrewScore[] {
+  const nums = prs.map((p) => `pr:${p.split('#')[1]}`)
+  return scores.filter((s) => s.subject === run || prs.includes(s.subject) || nums.includes(s.subject))
+}
+
+/** One evals grade (`ttyl_api::CrewScore`): 1 to 5. */
+export interface CrewScore {
+  subject: string
+  scorer: string
+  mate_id: string | null
+  score: number
+  reason: string
+  at: number
 }
 
 // ---- Feed (C5, #667): what the crew's events mean to one mate. ----

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { buildLanes, feedPath, heldLabel, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
+import { FULL_GRAPH, buildLanes, feedPath, heldLabel, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, runJourney, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
 
 const ev = (seq: number, kind = 'handoff', mate_id: string | null = 'c_1'): CrewEvent => ({ seq, at: seq * 1000, kind, mate_id, run: null, detail: `d${seq}` })
 
@@ -239,4 +239,107 @@ test("heldLabel says filtered and slots itself and keeps ttyld's line for the re
   expect(heldLabel({ code: 'filtered', count: 29, label: 'x' }, 5)).toBe('dropped by the free filter: not your run, stage or files')
   expect(heldLabel({ code: 'slots', count: 1, label: 'x' }, 4)).toBe("over the digest's 4 slots")
   expect(heldLabel({ code: 'low', count: 9, label: 'scored under 0.6, such as qa merged #611 (0.31)' }, 5)).toBe('scored under 0.6, such as qa merged #611 (0.31)')
+})
+
+// ---- Run detail (C6) and the full view (C2) ----
+
+const tm = (min: number) => Date.UTC(2026, 11, 13, 13, min)
+let seq = 0
+const rev = (min: number, kind: string, mate_id: string | null, run: string | null, detail: string): CrewEvent => ({ seq: ++seq, at: tm(min), kind, mate_id, run, detail })
+
+/** LIN-48 as C6 tells it: triage, implement, a guard refusal, review sends it back, a lost lease, a second eng, review, qa, merged. */
+const lin48 = (): CrewEvent[] => [
+  rev(0, 'handoff', null, 'LIN-48', 'router to stage triage, queued: Copy link from the share sheet'),
+  rev(2, 'claim', 'pm', 'LIN-48', 'took stage triage, epoch 1'),
+  rev(6, 'handoff', 'pm', 'LIN-48', 'to stage implement, queued: Copy link from the share sheet'),
+  rev(7, 'claim', 'eng', 'LIN-48', 'took stage implement, epoch 1'),
+  rev(20, 'ci', 'eng', null, 'acme/app#611 running'),
+  rev(38, 'guard_failed', 'eng', 'LIN-48', 'to stage review: ci_green failed: 2 failing in share.test.ts'),
+  rev(39, 'ci', 'eng', null, 'acme/app#611 passing'),
+  rev(41, 'handoff', 'eng', 'LIN-48', 'to stage review, queued: ready'),
+  rev(42, 'claim', 'rev', 'LIN-48', 'took stage review, epoch 1'),
+  rev(50, 'handoff', 'rev', 'LIN-48', 'to stage implement, queued: the copied toast never goes away'),
+  rev(51, 'claim', 'eng', 'LIN-48', 'took stage implement, epoch 2'),
+  rev(62, 'claim_lost', 'eng', 'LIN-48', 'implement epoch 2: the worker stopped'),
+  rev(62, 'requeue', 'eng', 'LIN-48', 'implement back in the queue as rework, not offered to eng for 10 min'),
+  rev(63, 'claim', 'eng2', 'LIN-48', 'took stage implement, epoch 3'),
+  rev(72, 'handoff', 'eng2', 'LIN-48', 'to stage review, queued: fixed'),
+  // Another run's noise, and a CI line of eng's from after its claim ended.
+  rev(73, 'claim', 'pm', 'LIN-60', 'took stage triage, epoch 1'),
+  rev(73, 'ci', 'eng', null, 'acme/app#700 failing: lint'),
+  rev(74, 'claim', 'rev', 'LIN-48', 'took stage review, epoch 4'),
+  rev(78, 'handoff', 'rev', 'LIN-48', 'to stage qa, queued: approved'),
+  rev(79, 'claim', 'qa', 'LIN-48', 'took stage qa, epoch 5'),
+  rev(93, 'merge', 'qa', null, 'merged: acme/app#611'),
+  rev(94, 'claim_done', 'qa', 'LIN-48', 'merged'),
+]
+const ORDER = ['triage', 'plan', 'implement', 'review', 'qa']
+
+test('runJourney reads a run from its first claim to merge, with bounces, a lost lease and the checks on each step', () => {
+  const j = runJourney(lin48(), 'LIN-48', ORDER)!
+  expect(j.task).toBe('Copy link from the share sheet')
+  expect(j.steps.map((s) => [s.stage, s.mate, s.epoch, s.end, s.next])).toEqual([
+    ['triage', 'pm', 1, 'handed', 'implement'],
+    ['implement', 'eng', 1, 'handed', 'review'],
+    ['review', 'rev', 1, 'back', 'implement'],
+    ['implement', 'eng', 2, 'lost', null],
+    ['implement', 'eng2', 3, 'handed', 'review'],
+    ['review', 'rev', 4, 'handed', 'qa'],
+    ['qa', 'qa', 5, 'done', null],
+  ])
+  expect(j.steps[3]!.rework).toBe(true)
+  expect(j.steps[4]!.rework).toBe(false)
+  expect({ handoffs: j.handoffs, bounces: j.bounces, epochs: j.epochs, refused: j.refused, merged: j.merged, waiting: j.waiting }).toEqual({ handoffs: 6, bounces: 1, epochs: 7, refused: 1, merged: true, waiting: null })
+  // The guard refusal and eng's CI lines land on its first implement step; the CI line after its claim ended does not.
+  expect(j.steps[1]!.notes.map((n) => [n.tone, n.what, n.text])).toEqual([
+    ['info', 'acme/app#611', 'running'],
+    ['fail', 'ci_green', '2 failing in share.test.ts'],
+    ['ok', 'acme/app#611', 'passing'],
+  ])
+  expect(j.steps[3]!.notes.map((n) => n.tone)).toEqual(['fail', 'rework'])
+  expect(j.prs).toEqual(['acme/app#611'])
+  expect([...j.path].sort()).toEqual(['implement>review', 'review>implement', 'review>qa', 'triage>implement'])
+  expect(j.start).toBe(tm(0))
+  expect(j.last).toBe(tm(94))
+  expect(runJourney(lin48(), 'LIN-99', ORDER)).toBeNull()
+})
+
+test('runJourney: a run handed on and not yet claimed waits at that stage', () => {
+  const j = runJourney(lin48().slice(0, 3), 'LIN-48', ORDER)!
+  expect(j.steps.map((s) => s.end)).toEqual(['handed'])
+  expect(j.waiting).toBe('implement')
+  const live = runJourney(lin48().slice(0, 4), 'LIN-48', ORDER)!
+  expect(live.steps.at(-1)).toMatchObject({ stage: 'implement', end: 'running', to: null })
+  expect(live.waiting).toBeNull()
+})
+
+test("pickableRuns lists the board's live runs first, then the log's newest", () => {
+  const board = { crew: true, warnings: [], stages: [{ stage: 'implement', role: 'eng', queued: 1, mates: [{ mate_id: 'eng', label: 'eng', busy: true, run: 'LIN-42' }] }], queue: [{ stage: 'implement', role: 'eng', kind: 'rework', run: 'LIN-7', from: 'rev', task: 'x', enqueued_at: 0 }] }
+  expect(pickableRuns(board, lin48())).toEqual(['LIN-42', 'LIN-7', 'LIN-48', 'LIN-60'])
+  expect(pickableRuns(null, lin48(), 1)).toEqual(['LIN-48'])
+})
+
+test("runScores keeps the run's own grades and its PRs'", () => {
+  const s = (subject: string) => ({ subject, scorer: 'evals', mate_id: null, score: 4, reason: '', at: 0 })
+  expect(runScores([s('LIN-48'), s('pr:611'), s('acme/app#611'), s('pr:700'), s('LIN-60')], 'LIN-48', ['acme/app#611']).map((x) => x.subject)).toEqual(['LIN-48', 'pr:611', 'acme/app#611'])
+})
+
+test('layoutGraph at the full size leaves room for rules on both sides and writes each beside its edge', () => {
+  const stages = [stage('triage', 'pm', ['plan', 'end']), stage('plan', 'pm', ['implement']), stage('implement', 'eng', ['review']), stage('review', 'review', ['implement', 'end'])]
+  const side = layoutGraph(stages)
+  const full = layoutGraph(stages, FULL_GRAPH)
+  expect(full.width).toBe(FULL_GRAPH.width)
+  expect(Math.min(...full.nodes.map((n) => n.x))).toBeGreaterThan(FULL_GRAPH.left)
+  expect(Math.max(...full.nodes.map((n) => n.x + n.w))).toBeLessThan(FULL_GRAPH.width - FULL_GRAPH.right)
+  expect(full.nodes.find((n) => n.id === 'triage')!.w).toBeGreaterThan(side.nodes.find((n) => n.id === 'triage')!.w)
+  const e = (from: string, to: string) => full.edges.find((x) => x.from === from && x.to === to)!
+  // Down a row: right of the curve. Skipping a row: left of its lane. Back up: right of its lane.
+  expect(e('triage', 'plan').label.anchor).toBe('start')
+  expect(e('triage', 'end').label).toMatchObject({ anchor: 'end' })
+  expect(e('triage', 'end').label.x).toBeLessThan(Math.min(...full.nodes.map((n) => n.x)))
+  expect(e('review', 'implement').back).toBe(true)
+  expect(e('review', 'implement').label.x).toBeGreaterThan(Math.max(...full.nodes.map((n) => n.x + n.w)))
+  expect(e('plan', 'implement')).toMatchObject({ guard: true, guardName: 'ci', when: 'to implement' })
+  // The side tab's layout is the one it always had.
+  expect(side.width).toBe(320)
 })
