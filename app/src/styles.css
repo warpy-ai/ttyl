@@ -2105,7 +2105,7 @@ button.route-chip:hover span { text-decoration: underline; }
 .pr-view { position: relative; border: 0; background: none; padding: 7px 8px; font-size: 12px; color: var(--text-dim); display: inline-flex; align-items: center; gap: 5px; }
 .pr-view.on { color: var(--text); }
 .pr-view.on::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: -1px; height: 2px; border-radius: 1px; background: var(--text); }
-.pr-badge { min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--ask); color: #000; font-size: 10px; line-height: 15px; text-align: center; }
+.pr-badge { min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--ask); color: var(--on-ask); font-size: 10px; line-height: 15px; text-align: center; }
 .pr-body { gap: 10px; }
 .pr-empty { justify-content: flex-start; }
 .pr-title { font-size: 15px; line-height: 21px; font-weight: 600; user-select: text; }
@@ -2629,7 +2629,7 @@ body { background: var(--window-bg); }
 .box-views .side-btn.on { background: var(--p-ring); }
 .box.pane:not(:hover):not(:focus-within) .box-header .box-more:not(:has(> .menu)) { display: none; }
 /* The pane buttons and the Mod key show on the focused card, or under the pointer. */
-.box.pane:not(.focused):not(:hover) .box-header :is(.box-views, .box-key) { display: none; }
+.box.pane:not(.focused):not(:hover):not(:focus-within) .box-header :is(.box-views, .box-key) { display: none; }
 .box.pane .box-header .box-key { margin-left: 0; padding: 2px 6px; border-radius: 6px; background: var(--p-raised); font: 400 11px/16px var(--mono); color: var(--text-dim); }
 .box.pane .messages { padding: 4px var(--pane-x) 16px; }
 /* The view menu: Chat, Terminal and nvim, each with the command that picks it. */
@@ -3127,7 +3127,7 @@ body { background: var(--window-bg); }
 .header-menu > .menu .mono { font-family: var(--mono); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .header-menu > .menu .key { margin-left: auto; font-size: 11px; color: var(--text-dim); }
 .header-menu > .menu .menu-ico { width: 12px; text-align: center; }
-.box.pane:not(.focused):not(:hover) .box-more { display: none; }
+.box.pane:not(.focused):not(:hover):not(:focus-within) .box-more { display: none; }
 .header-menu .session-ask { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 10px; }
 .header-menu .session-ask input { flex: 1; min-width: 0; height: 24px; border: 0; outline: none; border-radius: 6px; padding: 0 8px; background: var(--fill); color: var(--text); font: 12px var(--mono); }
 
