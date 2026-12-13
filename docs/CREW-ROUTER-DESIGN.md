@@ -7,13 +7,17 @@ file says what they mean.
 
 ## Sources
 
+- **Frame images:** `docs/designs/crew-router/`, one PNG per frame at real
+  size. Each frame name in the tables below links to its image. Open these
+  first. The canvas needs a claude.ai sign-in that agents may not have.
+  R5, the icon sheet, is rendered at 2x so the 12px icons stay readable.
 - Design canvas: https://claude.ai/artifact/PiY9wMmKbRhTSZAAzfM4Mu
   - The **Crew** page has frames C1–C11 (`#page-crew`).
   - The **Router** page has frames R1–R7 and R6b (`#page-router`).
   - The **Quiet** page holds the shipped look that every new view must use.
-- Read the canvas with the claude-artifacts tools: `list_files`, then
-  `read_file` on `project/<Frame>.dc.html`. Each frame is static HTML at real
-  size, 1440×900 unless noted.
+- If you have the claude-artifacts tools, you can also read a frame's HTML
+  with `list_files`, then `read_file` on `project/<Frame>.dc.html`. Each frame
+  is static HTML at real size, 1440×900 unless noted.
 - Runtime epic: GitHub #552. Crew visualization issues: #587, #588 and #589.
 - What has already shipped: `docs/crew.md`, covering the map file, the
   `crew` flag, `ttyl crew baseline` and `ttyl crew debug`.
@@ -61,17 +65,17 @@ These views show the runtime from #552:
 
 | Frame | What it is |
 | ----- | ---------- |
-| C1 Crew tab, graph | Side-panel tab. Stages run top to bottom and runs are dots. Guarded edges are dashed. The open stage lists its mates and its queue in drain order: rework, then needs, then new. |
-| C2 Crew, full view | Crew fills the main area. It shows the map with every edge rule. The selected run's path through the map shows on the right. |
-| C3 Lanes per mate | A row for each mate and a sub-row for each session lane. A running lane holds a claim and a slot. A parked lane is dashed. Ticks mark handoffs, asks, merges and CI. It also shows a lane limit and a file clash. |
-| C4 Stream | The event log, newest first and grouped by minute. Filters cover mate, kind and run, and the log tails live. |
-| C5 Feed for one mate | What one mate is told: urgent items now, a digest at its next turn with scores and a one-line why, and what was held back with the reason. **Parked until ttyld stores evals scores.** |
-| C6 Run detail, 1440×1000 | One run from triage to merge: stages with times and agents, guard checks, the bounce back from review, claim epochs and rubric scores. |
-| C7 Router chat | The router as foreman of the workspace. **Replaced by Part 2.** Build the router from R1–R7. |
-| C8 Settings › Crew map, 1100×900 | Each stage with its mates, a live running count, queued squares and where it hands work next. |
-| C9 Settings › map editor, 1440×1150 | Edits one stage: its role, ordered edges with `when` and `guard`, split rules and the bounce limit. It shows an inline guard error, with the raw file beside it. |
-| C10 Crew tab states | The tab when Crew is off for this project, when there are no runs yet, when ttyld can't be reached and when the map has problems. |
-| C11 | C1 in the light theme. |
+| [C1 Crew tab, graph](designs/crew-router/C1CrewGraph.png) | Side-panel tab. Stages run top to bottom and runs are dots. Guarded edges are dashed. The open stage lists its mates and its queue in drain order: rework, then needs, then new. |
+| [C2 Crew, full view](designs/crew-router/C2CrewFull.png) | Crew fills the main area. It shows the map with every edge rule. The selected run's path through the map shows on the right. |
+| [C3 Lanes per mate](designs/crew-router/C3CrewLanes.png) | A row for each mate and a sub-row for each session lane. A running lane holds a claim and a slot. A parked lane is dashed. Ticks mark handoffs, asks, merges and CI. It also shows a lane limit and a file clash. |
+| [C4 Stream](designs/crew-router/C4CrewStream.png) | The event log, newest first and grouped by minute. Filters cover mate, kind and run, and the log tails live. |
+| [C5 Feed for one mate](designs/crew-router/C5CrewFeed.png) | What one mate is told: urgent items now, a digest at its next turn with scores and a one-line why, and what was held back with the reason. **Parked until ttyld stores evals scores.** |
+| [C6 Run detail, 1440×1000](designs/crew-router/C6RunDetail.png) | One run from triage to merge: stages with times and agents, guard checks, the bounce back from review, claim epochs and rubric scores. |
+| [C7 Router chat](designs/crew-router/C7RouterChat.png) | The router as foreman of the workspace. **Replaced by Part 2.** Build the router from R1–R7. |
+| [C8 Settings › Crew map, 1100×900](designs/crew-router/C8MapView.png) | Each stage with its mates, a live running count, queued squares and where it hands work next. |
+| [C9 Settings › map editor, 1440×1150](designs/crew-router/C9MapEditor.png) | Edits one stage: its role, ordered edges with `when` and `guard`, split rules and the bounce limit. It shows an inline guard error, with the raw file beside it. |
+| [C10 Crew tab states](designs/crew-router/C10CrewStates.png) | The tab when Crew is off for this project, when there are no runs yet, when ttyld can't be reached and when the map has problems. |
+| [C11](designs/crew-router/C11CrewGraphLight.png) | C1 in the light theme. |
 
 Graph, Lanes and Stream already exist in `Crew.tsx`. Match them to C1, C3 and
 C4 before you add the other frames. The runtime rules in `docs/crew.md`
@@ -88,14 +92,14 @@ also choose **Router only**, which makes the router the only chat.
 
 | Frame | What it is |
 | ----- | ---------- |
-| R1 Router panel | The router gets its own panel, 452px wide and pinned leftmost. Its mark is a round grey glyph, never a mate tile, and it never takes a mate hue. In the example, the router delegates work to eng with live status, asks review a question and answers "Per review". Eng's and review's panels show the same talk from their side. |
-| R2 Router only | The router chat is the only chat. The mates shrink to a 280px rail that shows: "Talking now" (who the router is talking to this second), each mate with its agent and state, and how many runs sit in each stage. Space on a rail row peeks into that mate. |
-| R3 Router messages, 1440×960 | Every kind of router message at real size: <ul><li>a delegation with live status</li><li>an answer that says whose it is ("Per review")</li><li>a relayed ask, in amber</li><li>a merge card</li><li>a blocked fanout with Retry, Continue without and Cancel</li><li>one-line notes for finished runs and a bouncing run</li><li>an inline peek into a mate's panel, with a reply field, without leaving the router</li></ul> |
-| R4 Talk icons on mate panels | How mate-to-mate talk shows on four panels: <ul><li>The header shows live talk only, at most 2 chips.</li><li>A strip under the header keeps the last 4.</li><li>Notes sit inline in the message column.</li><li>Hovering one end of a conversation outlines the other end.</li></ul> |
-| R5 Icon sheet, 1440×1240 | The icon family. It shows 14 glyphs at 12, 14 and 16 px, in dark and light, with four states and the rule for outgoing and incoming chips. |
-| R6 Settings › Chat with, 1100×900 | Workspace settings › General: **Mates and router** or **Router only**, plus a **Talk on panels** switch. |
-| R6b New workspace, 1100×760 | The same choice, made compact for creating a workspace. It has a small drawing of each mode. |
-| R7 | R1 in the light theme. |
+| [R1 Router panel](designs/crew-router/R1RouterPanel.png) | The router gets its own panel, 452px wide and pinned leftmost. Its mark is a round grey glyph, never a mate tile, and it never takes a mate hue. In the example, the router delegates work to eng with live status, asks review a question and answers "Per review". Eng's and review's panels show the same talk from their side. |
+| [R2 Router only](designs/crew-router/R2RouterOnly.png) | The router chat is the only chat. The mates shrink to a 280px rail that shows: "Talking now" (who the router is talking to this second), each mate with its agent and state, and how many runs sit in each stage. Space on a rail row peeks into that mate. |
+| [R3 Router messages, 1440×960](designs/crew-router/R3RouterMessages.png) | Every kind of router message at real size: <ul><li>a delegation with live status</li><li>an answer that says whose it is ("Per review")</li><li>a relayed ask, in amber</li><li>a merge card</li><li>a blocked fanout with Retry, Continue without and Cancel</li><li>one-line notes for finished runs and a bouncing run</li><li>an inline peek into a mate's panel, with a reply field, without leaving the router</li></ul> |
+| [R4 Talk icons on mate panels](designs/crew-router/R4TalkOnPanels.png) | How mate-to-mate talk shows on four panels: <ul><li>The header shows live talk only, at most 2 chips.</li><li>A strip under the header keeps the last 4.</li><li>Notes sit inline in the message column.</li><li>Hovering one end of a conversation outlines the other end.</li></ul> |
+| [R5 Icon sheet, 1440×1240](designs/crew-router/R5TalkIcons.png) | The icon family. It shows 14 glyphs at 12, 14 and 16 px, in dark and light, with four states and the rule for outgoing and incoming chips. |
+| [R6 Settings › Chat with, 1100×900](designs/crew-router/R6SetChatWith.png) | Workspace settings › General: **Mates and router** or **Router only**, plus a **Talk on panels** switch. |
+| [R6b New workspace, 1100×760](designs/crew-router/R6bNewWorkspace.png) | The same choice, made compact for creating a workspace. It has a small drawing of each mode. |
+| [R7](designs/crew-router/R7RouterPanelLight.png) | R1 in the light theme. |
 
 ### Talk icons (R5)
 
