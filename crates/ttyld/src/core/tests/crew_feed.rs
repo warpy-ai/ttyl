@@ -99,12 +99,14 @@ fn the_mates_own_doing_is_skipped_unless_it_went_wrong() {
         judge(&ev("status", Some("m-eng"), Some("LIN-42"), "on it"), &c),
         Verdict::Skip
     );
-    assert_eq!(
-        judge(&ev("ci", Some("m-eng"), None, "o/r#612 passing"), &c),
-        Verdict::Skip
-    );
-    let (s, _) = scored(judge(&ev("ci", Some("m-eng"), None, "o/r#612 failing"), &c));
-    assert!(s >= 0.9);
+    // Its own CI states are never news: pr-watch wakes the mate itself.
+    for d in [
+        "o/r#612 passing",
+        "o/r#612 running",
+        "o/r#612 failing: build",
+    ] {
+        assert_eq!(judge(&ev("ci", Some("m-eng"), None, d), &c), Verdict::Skip);
+    }
     let (s, why) = scored(judge(
         &ev("claim_lost", Some("m-eng"), Some("LIN-42"), "x"),
         &c,
@@ -410,4 +412,43 @@ async fn a_feed_is_empty_while_crew_is_off() {
     assert!(feed.urgent.is_empty() && feed.digest.items.is_empty());
     assert_eq!(feed.held.total, 0);
     assert!(f.core.feed_text(&eng.id, false).is_err());
+}
+
+#[tokio::test]
+async fn a_stale_urgent_goes_to_the_digest_not_the_urgent_list() {
+    let f = fixture();
+    team_on(&f);
+    let (pm, eng) = eng_on_run(&f);
+    f.core.crew_feed(1, &eng.id, None, 0).unwrap();
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                lease_until, claimed_at, renewed_at, from_id, from_label, task, handed_at)
+             VALUES ('c1', 1, 'LIN-42', 'implement', 'eng', ?1, 'claimed', 1, 0, 0, 0, 'x', 'x',
+                     'LIN-42 previews', 0)",
+            [&eng.id],
+        )
+        .unwrap();
+    log(
+        &f,
+        "reply",
+        Some(&pm.id),
+        Some("LIN-42"),
+        "eng, the preview needs a timeout",
+    );
+    assert_eq!(
+        f.core.crew_feed(1, &eng.id, None, 0).unwrap().urgent.len(),
+        1
+    );
+    // The mate was away for 20 minutes.
+    f.core
+        .lock()
+        .db
+        .execute("UPDATE crew_feed SET at = at - 1200000", [])
+        .unwrap();
+    let feed = f.core.crew_feed(1, &eng.id, None, 0).unwrap();
+    assert!(feed.urgent.is_empty(), "{feed:?}");
+    assert_eq!(feed.digest.used, 1);
 }

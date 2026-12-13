@@ -21,7 +21,7 @@
 //!
 //! Scoring is deterministic and local: no model call. Events are scored once
 //! per mate, lazily, from a cursor (`crew_feed_cursor`), so an idle workspace
-//! costs one comparison per tick.
+//! costs one comparison and one indexed lookup per mate per tick.
 
 use std::collections::{HashMap, HashSet};
 
@@ -42,7 +42,7 @@ const BATCH: i64 = 500;
 const FIRST_LOOKBACK_MS: i64 = 3_600_000;
 /// Pending items older than this are no longer shown or delivered.
 const WINDOW_MS: i64 = 24 * 3_600_000;
-/// An urgent stays in the view this long after it was delivered.
+/// A delivered urgent stays in the view this long after its event.
 const URGENT_SHOWN_MS: i64 = 30 * 60_000;
 /// An undelivered urgent older than this is stale: not worth interrupting.
 const URGENT_STALE_MS: i64 = 10 * 60_000;
@@ -188,9 +188,7 @@ pub(super) fn judge(ev: &Ev, ctx: &Ctx) -> Verdict {
             "guard_failed" => (0.93, "a guard check refused your handoff".to_string()),
             "claim_refused" => (0.9, "your claim was refused".to_string()),
             "requeue" => (0.7, "your stage went back to the queue".to_string()),
-            "ci" if !ev.detail.to_lowercase().contains("passing") => {
-                (0.92, "CI on your pull request is not passing".to_string())
-            }
+            // Its own CI states are not news: pr-watch wakes the mate on a failure.
             _ => return Verdict::Skip,
         };
         return Verdict::Scored(score, reason);
@@ -257,9 +255,8 @@ pub(super) fn judge(ev: &Ev, ctx: &Ctx) -> Verdict {
     sig.sort_by(|a, b| b.0.total_cmp(&a.0));
     let mut score = sig[0].0 + sig.get(1).map_or(0.0, |s| 0.3 * s.0);
     let lower = ev.detail.to_lowercase();
-    if ev.kind == "ci"
-        && ["fail", "red", "error"].iter().any(|w| lower.contains(w))
-        && !lower.contains("passing")
+    if ev.kind == "ci" && ["fail", "error"].iter().any(|w| lower.contains(w))
+        || has_word(&lower, "red") && !lower.contains("passing")
     {
         score += 0.15;
     }
@@ -569,7 +566,9 @@ fn view(
                 it.held = Some("folded".into());
                 held.push(it);
             }
-            _ if it.score >= URGENT_FROM => {
+            // An urgent that went stale undelivered no longer interrupts: it
+            // competes for the digest like anything else.
+            _ if it.score >= URGENT_FROM && (it.delivered || now - it.at < URGENT_STALE_MS) => {
                 if !it.delivered || now - it.at < URGENT_SHOWN_MS {
                     urgent.push(it);
                 }
@@ -826,7 +825,18 @@ impl Core {
                 }
             };
             let mut sent = false;
-            if ready {
+            // A cheap look first: a full view only when an urgent waits.
+            let waiting: bool = inner
+                .db
+                .query_row(
+                    "SELECT EXISTS (SELECT 1 FROM crew_feed
+                     WHERE workspace = ?1 AND mate_id = ?2 AND state = 'scored'
+                       AND score >= ?3 AND delivered_at IS NULL AND at > ?4)",
+                    params![n, id, URGENT_FROM, now_ms() - URGENT_STALE_MS],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false);
+            if ready && waiting {
                 let Ok(v) = view(&inner.db, n, &id, None, 0) else {
                     continue;
                 };
@@ -843,11 +853,14 @@ impl Core {
                         text.push('\n');
                     }
                     let seqs: Vec<i64> = fresh.iter().map(|i| i.seq).collect();
-                    mark_delivered(&inner.db, n, &id, &seqs);
-                    if let Err(e) = self.deliver_from(&mut inner, &id, "crew feed", &text) {
-                        tracing::warn!("urgent feed for {id}: {e}");
+                    // Marked only once delivered, so a failure retries next tick.
+                    match self.deliver_from(&mut inner, &id, "crew feed", &text) {
+                        Ok(_) => {
+                            mark_delivered(&inner.db, n, &id, &seqs);
+                            sent = true;
+                        }
+                        Err(e) => tracing::warn!("urgent feed for {id}: {e}"),
                     }
-                    sent = true;
                 }
             }
             if changed || sent {
