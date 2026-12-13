@@ -38,12 +38,54 @@ function tagNames(html: string): string[] {
 }
 
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const attr = (s: string) => escape(s).replace(/"/g, '&quot;')
+
+/** What a fence's info string says: its language, and the file the code is from. */
+export interface FenceInfo {
+  lang: string
+  file: string | null
+}
+
+// A word that names a file: a path with a slash, or a name with an extension.
+const FILE_WORD = /^(?:[\w.~@-]*\/[\w./@-]+|[\w@-][\w.@-]*\.[A-Za-z0-9]{1,10})(?::\d+(?:-\d+)?)?$/
+
+/**
+ * "ts app/src/x.ts", "ts title=\"x.ts\"", "ts:x.ts" or a bare "app/src/x.ts":
+ * the language, and the file when the writer named one. A bare file's
+ * language is its extension.
+ */
+export function fenceInfo(info: string): FenceInfo {
+  const text = info.trim()
+  const named = text.match(/\b(?:title|file|filename)=(?:"([^"]+)"|'([^']+)'|(\S+))/)
+  const words = text.replace(/\b(?:title|file|filename)=(?:"[^"]*"|'[^']*'|\S+)/, '').split(/\s+/).filter(Boolean)
+  let lang = words[0] ?? ''
+  let file = named ? (named[1] ?? named[2] ?? named[3])! : null
+  const colon = lang.match(/^([\w+#-]+):(.+)$/)
+  if (!file && colon && FILE_WORD.test(colon[2]!)) {
+    lang = colon[1]!
+    file = colon[2]!
+  }
+  if (!file && words[1] && FILE_WORD.test(words[1])) file = words[1]
+  if (!file && FILE_WORD.test(lang)) {
+    file = lang
+    lang = ''
+  }
+  if (!lang && file) lang = file.replace(/:\d.*$/, '').match(/\.([A-Za-z0-9]+)$/)?.[1]?.toLowerCase() ?? ''
+  return { lang, file }
+}
 
 const marked = new Marked({
   gfm: true,
   // GitHub breaks the line where the writer did in issues and comments.
   breaks: true,
   renderer: {
+    // A fence that names its file keeps it, for the code block's header.
+    code({ text, lang, escaped }: Tokens.Code) {
+      const { lang: l, file } = fenceInfo(lang ?? '')
+      if (!file) return false
+      const cls = l ? ` class="language-${attr(l)}"` : ''
+      return `<pre data-file="${attr(file)}"><code${cls}>${escaped ? text : escape(text)}\n</code></pre>\n`
+    },
     // `<Box>` in a sentence is prose, not markup: HTML GitHub allows passes,
     // anything else shows as the writer typed it (GitHub would drop it).
     html({ text }: Tokens.HTML | Tokens.Tag) {
@@ -280,6 +322,20 @@ export function prismLanguage(lang: string): string {
   return ALIASES[l] ?? (l || 'text')
 }
 
+// A cell that reads as a figure: 41s, 1m 03s, 12, -3.5%, 1,204, $20, 3.4 MB.
+const FIGURE = /^[-+\u2212]?[$\u20ac\u00a3]?\d[\d,.]*\s?(?:%|[A-Za-z\u00b5]{1,3})?(?:\s\d[\d,.]*\s?[A-Za-z\u00b5]{1,3})*$/
+
+/** The columns whose body cells are all figures (and at least one is), which read right-aligned. */
+export function numericColumns(rows: readonly (readonly string[])[]): Set<number> {
+  const out = new Set<number>()
+  const width = Math.max(0, ...rows.map((r) => r.length))
+  for (let c = 0; c < width; c++) {
+    const cells = rows.map((r) => (r[c] ?? '').trim()).filter(Boolean)
+    if (cells.length && cells.every((x) => FIGURE.test(x))) out.add(c)
+  }
+  return out
+}
+
 export type AlertKind = 'note' | 'tip' | 'important' | 'warning' | 'caution'
 
 const ALERT = /^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i
@@ -290,6 +346,9 @@ const ALERT = /^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i
  * GitHub's own HTML arrives as `div.markdown-alert` and is read elsewhere.
  */
 export function takeAlert(quote: Element): AlertKind | null {
+  // Taken once: a tree rendered again keeps the kind it found.
+  const taken = quote.getAttribute('data-alert')
+  if (taken) return taken as AlertKind
   const first = quote.firstElementChild
   if (!first || first.tagName !== 'P') return null
   // The marker is the paragraph's first text, up to a <br> or the end.
@@ -308,7 +367,9 @@ export function takeAlert(quote: Element): AlertKind | null {
   if (!m) return null
   for (const n of nodes) n.remove()
   if (!first.textContent?.trim() && !first.querySelector('img')) first.remove()
-  return m[1]!.toLowerCase() as AlertKind
+  const kind = m[1]!.toLowerCase() as AlertKind
+  quote.setAttribute('data-alert', kind)
+  return kind
 }
 
 /** GitHub's alert div (`markdown-alert markdown-alert-note`) and its kind. */
@@ -320,21 +381,6 @@ export function alertOf(el: Element): AlertKind | null {
 /** Parses HTML into a detached tree; nothing in it runs or loads. */
 export function parseHtml(html: string): HTMLElement {
   return new DOMParser().parseFromString(`<!doctype html><body>${html}</body>`, 'text/html').body
-}
-
-/** What the code block's header calls a Prism grammar. */
-const NAMES: Record<string, string> = {
-  ts: 'TypeScript', tsx: 'TSX', js: 'JavaScript', jsx: 'JSX', json: 'JSON', bash: 'Shell', rust: 'Rust',
-  python: 'Python', go: 'Go', swift: 'Swift', kotlin: 'Kotlin', java: 'Java', csharp: 'C#', cpp: 'C++', c: 'C',
-  objectivec: 'Objective-C', ruby: 'Ruby', php: 'PHP', css: 'CSS', scss: 'SCSS', markup: 'HTML', markdown: 'Markdown',
-  yaml: 'YAML', toml: 'TOML', ini: 'INI', sql: 'SQL', graphql: 'GraphQL', diff: 'Diff', docker: 'Dockerfile',
-  makefile: 'Makefile', lua: 'Lua', powershell: 'PowerShell', hcl: 'HCL', nginx: 'nginx', elixir: 'Elixir',
-  zig: 'Zig', protobuf: 'Protobuf', dart: 'Dart', scala: 'Scala', http: 'HTTP', properties: 'Properties',
-  git: 'Git', csv: 'CSV', text: 'Text',
-}
-
-export function languageName(prism: string): string {
-  return NAMES[prism] ?? prism
 }
 
 /**

@@ -6,6 +6,8 @@ import {
   parseAppearance,
   parseHex,
   parseThemeFile,
+  QUIET_STEPS,
+  quietOf,
   schemeOf,
   shown,
   THEMES,
@@ -22,39 +24,80 @@ const h = (s: string) => s as Hex
 const ink: Palette = { bg: h('#000000'), fg: h('#ffffff'), accent: h('#ff0000') }
 const paper: Palette = { bg: h('#f0f0f0'), fg: h('#000000'), accent: h('#0000ff') }
 
+describe('the quiet scale', () => {
+  test('a theme without its own is mixed from its background and text', () => {
+    expect(quietOf(ink, 'dark')).toEqual({
+      ground: h('#000000'),
+      card: h('#0a0a0a'), // 4%: at 3.5% it sits on the black ground
+      chip: h('#131313'), // 7.5%
+      hover: h('#1f1f1f'), // 12.3%
+      line: h('#1b1b1b'), // 10.5%
+      ink: h('#ffffff'),
+      body: h('#dedede'), // 87%
+      muted: h('#8f8f8f'), // 56%
+      faint: h('#4f4f4f'), // 31%
+    })
+  })
+
+  test('in light, the card is white and a chip sits at the ground', () => {
+    const q = quietOf(paper, 'light')
+    expect([q.card, q.chip]).toEqual([h('#ffffff'), paper.bg])
+  })
+
+  test('muted takes more of the text colour until it reads 4.5:1 on a card', () => {
+    // Ember's light scheme: 62% comes out under 4.5:1.
+    const pale: Palette = { bg: h('#faf4ee'), fg: h('#3f3027'), accent: h('#c8622f') }
+    const q = quietOf(pale, 'light')
+    expect(contrast(q.muted, q.card)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(q.muted, q.card)).toBeLessThan(4.7)
+  })
+
+  test("a theme's own scale wins over the mix", () => {
+    expect(quietOf(themeOf('ttyl-dark').dark!, 'dark')).toEqual(themeOf('ttyl-dark').dark!.quiet!)
+  })
+})
+
 describe('tokens', () => {
-  test('surfaces are the text colour mixed into the background by the ratio table', () => {
+  // QuietPalette, the approved quiet dark.
+  test('ttyl Dark paints the quiet palette', () => {
+    const v = tokens(themeOf('ttyl-dark').dark!, 'dark')
+    expect({
+      ground: v['--window-bg'],
+      card: v['--solid'],
+      chip: v['--raised'],
+      hover: v['--hover'],
+      line: v['--edge'],
+      ink: v['--text'],
+      body: v['--body'],
+      muted: v['--text-dim'],
+      faint: v['--faint'],
+      accent: v['--accent'],
+    }).toEqual({
+      ground: '#0e0e10',
+      card: '#161618',
+      chip: '#1f1f22',
+      hover: '#2a2a2e',
+      line: '#26262a',
+      ink: '#f2f2f4',
+      body: '#d4d4d8',
+      muted: '#8e8e94',
+      faint: '#55555b',
+      accent: '#6cb4ff',
+    })
+  })
+
+  test('cards, the sidebar and the glass are the one flat card colour', () => {
     const v = tokens(ink, 'dark')
-    expect(v['--window-bg']).toBe('#000000')
-    expect(v['--text']).toBe('#ffffff')
-    expect(v['--solid']).toBe('#050505') // pane, 2%
-    expect(v['--sidebar']).toBe('#0a0a0a') // 4%
-    expect(v['--card']).toBe('#0d0d0d') // 5%
-    expect(v['--raised']).toBe('#161616') // 8.5%
-    expect(v['--faint']).toBe('#7a7a7a') // 48%
-    expect(v['--text-dim']).toBe('#a1a1a1') // 63%
-    expect(v['--glass']).toBe('rgba(5, 5, 5, 0.9)')
-    expect(v['--edge']).toBe('rgba(255, 255, 255, 0.11)')
-    expect(v['--edge-strong']).toBe('rgba(255, 255, 255, 0.2)')
+    expect([v['--card'], v['--sidebar'], v['--solid']]).toEqual(['#0a0a0a', '#0a0a0a', '#0a0a0a'])
+    expect(v['--glass']).toBe('rgba(10, 10, 10, 0.9)')
+    expect(v['--glass-idle']).toBe('rgba(10, 10, 10, 0.84)')
+  })
+
+  test('overlays are the ink at an opacity', () => {
+    const v = tokens(ink, 'dark')
+    expect(v['--edge-strong']).toBe('rgba(255, 255, 255, 0.16)')
     expect(v['--fill']).toBe('rgba(255, 255, 255, 0.085)')
     expect(v['--fill-soft']).toBe('rgba(255, 255, 255, 0.048)')
-  })
-
-  test('in light, cards are white and edges a little stronger', () => {
-    const v = tokens(paper, 'light')
-    expect(v['--solid']).toBe('#ebebeb')
-    expect(v['--card']).toBe('#ffffff')
-    expect(v['--edge']).toBe('rgba(0, 0, 0, 0.12)')
-    expect(v['--edge-strong']).toBe('rgba(0, 0, 0, 0.22)')
-  })
-
-  test('dim text takes more of the text colour until it reads 4.5:1 on the pane', () => {
-    // Ember's light scheme: 63% comes out near 3.6:1.
-    const pale: Palette = { bg: h('#faf4ee'), fg: h('#3f3027'), accent: h('#c8622f') }
-    const v = tokens(pale, 'light')
-    const ratio = contrast(v['--text-dim'] as Hex, v['--solid'] as Hex)
-    expect(ratio).toBeGreaterThanOrEqual(4.5)
-    expect(ratio).toBeLessThan(4.7)
   })
 
   test('the accent comes from the theme unless the appearance picks one', () => {
@@ -65,55 +108,17 @@ describe('tokens', () => {
     expect(v['--accent-ring']).toBe('rgba(0, 255, 0, 0.127)')
   })
 
-  test('the label on an accent is white on a dark one, the background or near-black on a light one', () => {
+  test('the label on an accent is white on a dark one, the ground or near-black on a light one', () => {
     expect(tokens(ink, 'dark', h('#3d6ef5'))['--on-accent']).toBe('#ffffff')
     expect(tokens(ink, 'dark', h('#f2f2f2'))['--on-accent']).toBe('#000000')
     expect(tokens(paper, 'light', h('#f2c94c'))['--on-accent']).toBe('#111111')
+    expect(tokens(themeOf('ttyl-dark').dark!, 'dark', h('#f2f2f2'))['--on-accent']).toBe('#0e0e10')
   })
 
   test('a running ring is ink, whatever the accent', () => {
     expect(tokens(ink, 'dark', h('#3d6ef5'))['--ring']).toBe('rgba(255, 255, 255, 0.8)')
   })
-
-  test('a tuned token wins over the mix, and a tuned pane carries its glass', () => {
-    const v = tokens({ ...ink, tuned: { solid: '#202020', 'text-dim': '#999999' } }, 'dark')
-    expect(v['--solid']).toBe('#202020')
-    expect(v['--glass']).toBe('rgba(32, 32, 32, 0.9)')
-    expect(v['--glass-idle']).toBe('rgba(32, 32, 32, 0.84)')
-    expect(v['--text-dim']).toBe('#999999')
-  })
 })
-
-// app/src/styles.css and rare.css on main before the engine: Warm ink must
-// paint exactly these.
-const WARM_INK = {
-  dark: {
-    '--window-bg': '#16110f',
-    '--solid': '#221a17',
-    '--glass': 'rgba(34, 26, 23, 0.9)',
-    '--glass-idle': 'rgba(34, 26, 23, 0.84)',
-    '--card': '#2a211d',
-    '--text': '#efe6df',
-    '--text-dim': '#a8988d',
-    '--edge': 'rgba(255, 220, 200, 0.09)',
-    '--fill': 'rgba(255, 235, 220, 0.08)',
-    '--fill-soft': 'rgba(255, 235, 220, 0.06)',
-    '--ring': 'rgba(255, 240, 230, 0.8)',
-  },
-  light: {
-    '--window-bg': '#ebe6e1',
-    '--solid': '#fcfaf8',
-    '--glass': 'rgba(252, 250, 248, 0.9)',
-    '--glass-idle': 'rgba(252, 250, 248, 0.84)',
-    '--card': '#ffffff',
-    '--text': '#1c1714',
-    '--text-dim': '#62574f',
-    '--edge': 'rgba(40, 20, 10, 0.08)',
-    '--fill': 'rgba(40, 20, 10, 0.08)',
-    '--fill-soft': 'rgba(40, 20, 10, 0.06)',
-    '--ring': 'rgba(28, 23, 20, 0.8)',
-  },
-}
 
 describe('Warm ink, the default theme', () => {
   const warm = themeOf('default')
@@ -122,20 +127,14 @@ describe('Warm ink, the default theme', () => {
     expect([!!warm.dark, !!warm.light]).toEqual([true, true])
   })
 
-  for (const scheme of ['dark', 'light'] as const) {
-    test(`paints ttyl's look before themes in ${scheme}`, () => {
-      const v = tokens(warm[scheme]!, scheme)
-      for (const [name, value] of Object.entries(WARM_INK[scheme])) expect([name, v[name as keyof typeof v]]).toEqual([name, value])
-    })
+  test('paints quiet greys that lean warm, not its old brown surfaces', () => {
+    const v = tokens(warm.dark!, 'dark')
+    expect([v['--window-bg'], v['--solid'], v['--text']]).toEqual(['#100e0d', '#181514', '#f4f2f2'])
+    const l = tokens(warm.light!, 'light')
+    expect([l['--window-bg'], l['--solid'], l['--text']]).toEqual(['#f2f0ed', '#fefdfd', '#171614'])
+  })
 
-    test(`keeps primary buttons ink, labelled in the glass colour, in ${scheme}`, () => {
-      const v = tokens(warm[scheme]!, scheme)
-      expect(v['--accent']).toBe(WARM_INK[scheme]['--text'])
-      expect(v['--on-accent']).toBe(WARM_INK[scheme]['--glass'])
-    })
-  }
-
-  test('labels a picked accent by its own lightness, not the tuned label', () => {
+  test('labels a picked accent by its own lightness', () => {
     expect(tokens(warm.dark!, 'dark', h('#3d6ef5'))['--on-accent']).toBe('#ffffff')
     expect(tokens(warm.light!, 'light', h('#e8963a'))['--on-accent']).toBe('#111111')
   })
@@ -146,7 +145,7 @@ const declared = (t: Theme) => (['dark', 'light'] as const).flatMap((s) => (t[s]
 
 /** The CSS variables styles.css reads from the engine. */
 const TOKENS = [
-  'window-bg', 'solid', 'glass', 'glass-idle', 'sidebar', 'card', 'raised', 'text', 'text-dim', 'faint',
+  'window-bg', 'solid', 'glass', 'glass-idle', 'sidebar', 'card', 'raised', 'hover', 'text', 'body', 'text-dim', 'faint',
   'edge', 'edge-strong', 'fill', 'fill-soft', 'ring', 'accent', 'on-accent', 'accent-soft', 'accent-ring',
 ].map((k) => `--${k}`)
 
@@ -163,7 +162,6 @@ describe('themes.json', () => {
       expect([t.id, declared(t).length > 0]).toEqual([t.id, true])
       for (const [, p] of declared(t)) {
         expect([t.id, parseHex(p.bg), parseHex(p.fg), parseHex(p.accent)]).toEqual([t.id, p.bg, p.fg, p.accent])
-        if (p.tuned?.solid) expect(parseHex(p.tuned.solid)).toBe(p.tuned.solid as Hex)
       }
     }
   })
@@ -182,12 +180,39 @@ describe('themes.json', () => {
       for (const [s, p] of declared(t)) expect([t.id, s, contrast(p.fg, p.bg) > 7]).toEqual([t.id, s, true])
   })
 
-  test('dim text reads 4.5:1 on the pane in every theme and scheme', () => {
+  test('every built-in scheme writes its quiet scale out, nine valid colours', () => {
     for (const t of THEMES)
       for (const [s, p] of declared(t)) {
-        const v = tokens(p, s)
-        expect([t.id, s, contrast(v['--text-dim'] as Hex, v['--solid'] as Hex) >= 4.5]).toEqual([t.id, s, true])
+        const q = p.quiet ?? {}
+        expect([t.id, s, Object.keys(q)]).toEqual([t.id, s, [...QUIET_STEPS]])
+        expect([t.id, s, Object.values(q).filter((c) => parseHex(c) !== c)]).toEqual([t.id, s, []])
       }
+  })
+
+  test('body, muted and the accent read 4.5:1 on a card in every theme and scheme', () => {
+    for (const t of THEMES)
+      for (const [s, p] of declared(t)) {
+        const q = quietOf(p, s)
+        const reads = [q.body, q.muted, p.accent].map((c) => contrast(c, q.card) >= 4.5)
+        expect([t.id, s, reads]).toEqual([t.id, s, [true, true, true]])
+      }
+  })
+
+  test('every card stands apart from its ground, lighter in dark and whiter in light', () => {
+    for (const t of THEMES)
+      for (const [s, p] of declared(t)) {
+        const q = quietOf(p, s)
+        expect([t.id, s, contrast(q.card, q.ground) > 1.05]).toEqual([t.id, s, true])
+      }
+  })
+
+  test('a mixed card stands apart too, on a near-white imported ground', () => {
+    const grounds = ['#ffffff', '#fefefe', '#fbfbfb', '#f7f7f2'].map((bg) => ({ bg: h(bg), fg: h('#1a1a1a'), accent: h('#0057d9') }))
+    const mixed = THEMES.flatMap((t) => declared(t).map(([s, { quiet: _, ...p }]) => [s, p] as [Scheme, Palette]))
+    for (const [s, p] of [...grounds.map((p) => ['light', p] as [Scheme, Palette]), ...mixed]) {
+      const q = quietOf(p, s)
+      expect([p.bg, s, contrast(q.card, q.ground) > 1.05]).toEqual([p.bg, s, true])
+    }
   })
 
   test("a theme's tile dots are six valid colours, the first its accent", () => {
@@ -224,9 +249,9 @@ describe('parseAppearance', () => {
     expect(parseAppearance({ theme: 'pine', light_theme: 'nope' }).light_theme).toBe('pine')
   })
 
-  test('the window is translucent unless switched off, so a look saved before the switch has it on', () => {
+  test('the window is flat unless the owner turns translucency on', () => {
     const translucent = (v: unknown) => parseAppearance({ translucent: v }).translucent
-    expect([true, false, undefined, 'false', 0].map(translucent)).toEqual([true, false, true, true, true])
+    expect([true, false, undefined, 'false', 0].map(translucent)).toEqual([true, false, false, false, false])
   })
 
   test('what it does not know falls back field by field', () => {
@@ -330,4 +355,22 @@ test('a theme paints the asked scheme when it has it, and its own when it does n
   expect([pick(both, 'dark'), pick(both, 'light')]).toEqual([['dark', 'ink'], ['light', 'paper']])
   expect([pick(dark, 'dark'), pick(dark, 'light')]).toEqual([['dark', 'ink'], ['dark', 'ink']])
   expect([pick(light, 'dark'), pick(light, 'light')]).toEqual([['light', 'paper'], ['light', 'paper']])
+})
+
+// A label on an amber (--ask) fill reads in both schemes: it takes --on-ask,
+// which reads 4.5:1 on light's dark amber and dark's bright one.
+test('every label on an --ask fill uses --on-ask, and it reads', async () => {
+  const css = (
+    await Promise.all(['../styles.css', '../settings.css'].map((f) => Bun.file(new URL(f, import.meta.url)).text()))
+  ).join('\n')
+  const labels = [...css.matchAll(/[^{}]*\{[^}]*background: var\(--ask\);[^}]*\}/g)]
+    .map((m) => [m[0].split('{')[0]!.trim(), /(?:^|[;{\s])color: ([^;]+);/.exec(m[0])?.[1]])
+    .filter(([, c]) => c !== undefined)
+  expect(labels.length).toBeGreaterThan(0)
+  expect(labels.filter(([, c]) => c !== 'var(--on-ask)')).toEqual([])
+  for (const scheme of [':root {', ':root.dark {']) {
+    const block = css.slice(css.indexOf(scheme)).split('}')[0]!
+    const v = (k: string) => /#[0-9a-f]{6}/.exec(block.split(`--${k}:`)[1]!)![0] as Hex
+    expect([scheme, contrast(v('on-ask'), v('ask')) >= 4.5]).toEqual([scheme, true])
+  }
 })

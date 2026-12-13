@@ -137,6 +137,7 @@ impl Core {
                 recipients: None,
                 from: None,
                 run: None,
+                epoch: None,
             },
         });
         if !sent {

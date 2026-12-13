@@ -2963,8 +2963,9 @@ pub struct Appearance {
     pub density: Density,
     /// `#rrggbb`; `None` keeps the theme's own.
     pub accent: Option<String>,
-    /// The Mac window's ground lets the desktop through, faintly. On
-    /// unless switched off, so a look saved before it was there has it on.
+    /// The Mac window's ground lets the desktop through, faintly. Off
+    /// unless the owner turns it on: a new look is flat, and so is a look
+    /// saved before this field existed. A saved look keeps its own value.
     pub translucent: bool,
     /// Where the Mac's owner types: the bar docked under the boxes, or
     /// inline at the end of each box with ⌘K opening a bar for the
@@ -2985,7 +2986,7 @@ impl Default for Appearance {
             style: PanelStyle::default(),
             density: Density::default(),
             accent: None,
-            translucent: true,
+            translucent: false,
             input: InputMode::default(),
             themes: Vec::new(),
         }
@@ -3072,7 +3073,7 @@ mod appearance_tests {
         };
         assert_eq!(
             serde_json::to_string(&ev).unwrap(),
-            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2","translucent":true,"input":"docked","themes":[]}}"##
+            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2","translucent":false,"input":"docked","themes":[]}}"##
         );
     }
 
@@ -4123,15 +4124,29 @@ pub struct CrewStageView {
     pub to: Vec<CrewStageEdge>,
 }
 
+/// A claim a mate holds now (#561), for `ttyl crew debug`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewLease {
+    pub stage: String,
+    pub run: String,
+    pub mate_id: String,
+    pub epoch: i64,
+    /// When the lease runs out (ms), if nothing renews it.
+    pub lease_until: i64,
+}
+
 /// `GET /v1/crew/debug`: queues in the order they drain, who works each
-/// stage, the latest claims and the tail of the event log. Leases, epochs
-/// and blocked tasks join when claims carry them (#561).
+/// stage, the claims held with their leases and epochs, the latest claim
+/// events (takes, losses, requeues, refusals) and the tail of the event log.
+/// Blocked tasks join with `needs` (#562).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CrewDebug {
     pub workspace: u32,
     pub crew: bool,
     pub stages: Vec<CrewStageView>,
     pub queue: Vec<CrewQueued>,
+    #[serde(default)]
+    pub leases: Vec<CrewLease>,
     pub claims: Vec<CrewEvent>,
     pub events: Vec<CrewEvent>,
     /// The newest seq in the log.

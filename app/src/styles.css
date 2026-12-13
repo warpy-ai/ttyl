@@ -1,12 +1,18 @@
 /* Tokens from docs/DESIGN.md ("Visual language"). The theme's colours
-   (--window-bg, --solid, --glass, --text, --text-dim, --edge, --fill,
-   --ring, --accent and the rest) come from lib/theme.ts, painted on <html>
-   by lib/appearance.ts with `dark` or `light` as its class. */
+   (--window-bg, --solid, --raised, --hover, --text, --body, --text-dim,
+   --edge, --fill, --ring, --accent and the rest) come from lib/theme.ts,
+   painted on <html> by lib/appearance.ts with `dark` or `light` as its
+   class. The signals are the same in every theme: asks amber, working
+   blue, errors red, done green, each a darker shade in light so it reads
+   on a white card; --on-ask labels a button filled with --ask. */
 :root {
   --code-glass: rgba(255, 255, 255, 0.38);
   --shadow: 0 18px 48px rgba(30, 15, 5, 0.12);
-  --ask: #ffb020;
-  --error: #ff5a5f;
+  --ask: #a86400;
+  --on-ask: #ffffff;
+  --working: #1f6fd1;
+  --error: #c2413b;
+  --done: #16845c;
   --tint-1: #1f6fd1; --tint-2: #16845c; --tint-3: #9a6410; --tint-4: #b23a66; --tint-5: #6446c8;
   --tint-6: #0e7e86; --tint-7: #b44a26; --tint-8: #5d7a10; --tint-9: #7d6740;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -18,6 +24,11 @@
 :root.dark {
   --code-glass: rgba(0, 0, 0, 0.28);
   --shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
+  --ask: #ffb020;
+  --on-ask: #17171a;
+  --working: #6cb4ff;
+  --error: #ff6b5e;
+  --done: #5fd3a7;
   --tint-1: #6cb4ff; --tint-2: #5fd3a7; --tint-3: #f2b451; --tint-4: #f27ba3; --tint-5: #a98bff;
   --tint-6: #4fcfd6; --tint-7: #ff8f6b; --tint-8: #b4d660; --tint-9: #d8c29a;
 }
@@ -45,10 +56,9 @@ button { font: inherit; color: inherit; }
 .mono { font-family: var(--mono); font-size: 13px; }
 .dim { color: var(--text-dim); }
 
+/* Flat: a card and its line, nothing showing through. */
 .glass {
-  background: var(--glass);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  background: var(--solid);
   box-shadow: inset 0 0 0 1px var(--edge);
 }
 
@@ -138,7 +148,7 @@ button { font: inherit; color: inherit; }
   top: -4px; right: -4px; width: 11px; height: 11px; border-radius: 50%; display: grid; place-items: center;
   font: 800 8px/1 var(--font); color: #1b1208; box-shadow: 0 0 0 1.5px var(--under, var(--window-bg)); animation: pop-in 220ms var(--ease);
 }
-.tile-badge.ask { background: var(--ask); }
+.tile-badge.ask { background: var(--ask); color: var(--on-ask); }
 .tile-badge.error { background: var(--error); color: white; animation: pop-in 220ms var(--ease), shake 360ms 220ms var(--ease) 1; }
 /* A mate's emoji on a glass disc 2 px larger, so it reads on any tint; in
    `ask` the disc keeps an amber rim. */
@@ -480,10 +490,6 @@ button { font: inherit; color: inherit; }
   overflow: hidden;
   transition: background 600ms var(--ease);
 }
-/* Opaque, not glass: the desktop never shows through a box. */
-.box.glass { background: var(--solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
-/* The Setup and import sheets are opaque too. */
-.onboarding.glass, .import-sheet.glass { background: var(--solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
 .box.focused { box-shadow: inset 0 0 0 1px var(--edge), var(--shadow); }
 .box .hairline { height: 2px; flex: none; }
 .box-header {
@@ -712,9 +718,9 @@ button { font: inherit; color: inherit; }
 .task-list:not(.open) { min-height: 40px; justify-content: center; padding: 10px 14px; }
 .task-list + .turn-steps { margin-top: 8px; }
 .task-list [data-state] { --c: var(--faint); }
-.task-list [data-state='running'] { --c: var(--tint-1); }
+.task-list [data-state='running'] { --c: var(--working); }
 .task-list [data-state='ask'] { --c: var(--ask); }
-.task-list [data-state='done'] { --c: var(--tint-2); }
+.task-list [data-state='done'] { --c: var(--done); }
 .task-list [data-state='failed'] { --c: var(--error); }
 .task-head {
   all: unset; cursor: pointer; display: flex; align-items: center; gap: 10px; min-width: 0; border-radius: 6px;
@@ -832,10 +838,10 @@ button { font: inherit; color: inherit; }
   white-space: pre;
 }
 .msg code { font: 13px var(--mono); background: var(--fill-soft); padding: 0 3px; border-radius: 4px; }
-/* Rare UI's code block in a reply: the app's .msg rules stay off its insides. */
-.msg .reply-code, .art-body .reply-code { margin: 6px 0; white-space: normal; border-radius: 10px; }
-.msg .reply-code pre, .art-body .reply-code pre { margin: 0; padding: 0; border-radius: 0; background: none; font: 12.5px/20px var(--mono); }
-.msg .reply-code [data-slot='code-block-header'], .art-body .reply-code [data-slot='code-block-header'] { height: 30px; }
+/* Rare UI's code block in an artifact: the app's rules stay off its insides. */
+.art-body .reply-code { margin: 6px 0; white-space: normal; border-radius: 10px; }
+.art-body .reply-code pre { margin: 0; padding: 0; border-radius: 0; background: none; font: 12.5px/20px var(--mono); }
+.art-body .reply-code [data-slot='code-block-header'] { height: 30px; }
 /* Prism marks Markdown tables `.token.table`, which Tailwind's `table` utility turns into display: table. */
 .token.table { display: inline; }
 .file-chip {
@@ -889,7 +895,7 @@ button { font: inherit; color: inherit; }
 }
 .card .head { display: flex; gap: 8px; align-items: center; font-weight: 600; font-size: 13px; }
 .card .q {
-  width: 18px; height: 18px; border-radius: 9px; background: var(--ask); color: #17171a;
+  width: 18px; height: 18px; border-radius: 9px; background: var(--ask); color: var(--on-ask);
   font: 700 11px/18px var(--font); text-align: center; flex: none;
 }
 .card .call { margin: 8px 0 0 26px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -1268,7 +1274,7 @@ button { font: inherit; color: inherit; }
 .mark { flex: none; width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center; font: 700 10px/1 var(--font); }
 .mark.ok { background: var(--ok); color: var(--card); }
 .mark.missing { box-shadow: inset 0 0 0 1.5px var(--edge-strong); }
-.mark.problem { background: var(--ask); color: #17171a; }
+.mark.problem { background: var(--ask); color: var(--on-ask); }
 .mark.unknown { border: 1.5px dashed var(--edge-strong); color: var(--text-dim); }
 .mark.busy { border: 1.5px solid var(--edge-strong); border-top-color: var(--text); animation: spin 800ms linear infinite; }
 .progress { display: block; height: 3px; margin-top: 4px; border-radius: 2px; background: var(--fill); overflow: hidden; }
@@ -1549,9 +1555,7 @@ button { font: inherit; color: inherit; }
 .team-start b { font-weight: 600; }
 
 /* Rare UI's streaming response as a mate's reply: the box's own type size. */
-.msg .reply { font-size: inherit; line-height: 20px; white-space: normal; }
-.msg .reply > div:first-child { gap: 8px; }
-.msg .reply ul, .msg .reply ol { margin: 0; }
+.msg .reply { font-size: inherit; white-space: normal; }
 
 /* A mate's web search (components/Search.tsx), in a well between its messages. */
 .msg.search-note { align-self: stretch; white-space: normal; }
@@ -2101,7 +2105,7 @@ button.route-chip:hover span { text-decoration: underline; }
 .pr-view { position: relative; border: 0; background: none; padding: 7px 8px; font-size: 12px; color: var(--text-dim); display: inline-flex; align-items: center; gap: 5px; }
 .pr-view.on { color: var(--text); }
 .pr-view.on::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: -1px; height: 2px; border-radius: 1px; background: var(--text); }
-.pr-badge { min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--ask); color: #000; font-size: 10px; line-height: 15px; text-align: center; }
+.pr-badge { min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--ask); color: var(--on-ask); font-size: 10px; line-height: 15px; text-align: center; }
 .pr-body { gap: 10px; }
 .pr-empty { justify-content: flex-start; }
 .pr-title { font-size: 15px; line-height: 21px; font-weight: 600; user-select: text; }
@@ -2138,7 +2142,7 @@ button.route-chip:hover span { text-decoration: underline; }
 .doc-gutter { grid-column: 1; align-self: start; height: 19px; border: 0; border-radius: 5px; padding: 0; background: none; color: var(--text-dim); font: 600 11px/19px var(--font); opacity: 0; }
 .doc-block:hover .doc-gutter, .doc-block.picked .doc-gutter, .doc-gutter.has { opacity: 1; }
 .doc-gutter:hover { background: var(--fill); color: var(--text); }
-.doc-gutter.has { background: var(--ask); color: #17171a; }
+.doc-gutter.has { background: var(--ask); color: var(--on-ask); }
 .doc-text { grid-column: 2; min-width: 0; }
 .doc-note, .doc-compose { grid-column: 2; }
 .doc-note { padding: 5px 8px; border-radius: 7px; border: 1px solid var(--ask); background: var(--fill-soft); font: 12px/17px var(--font); }
@@ -2289,76 +2293,12 @@ button.route-chip:hover span { text-decoration: underline; }
 .msg.user.from-mate { white-space: normal; }
 .msg .from-reply { font-size: 13px; line-height: 19px; }
 .msg .from-reply > div:first-child { gap: 6px; }
-.msg .reply ul, .msg .reply ol, .sub-reply .reply ul, .sub-reply .reply ol { margin: 0; }
 .sub-reply .reply > div:first-child { gap: 6px; }
 .sub-reply code, .msg .from-reply code { font: 12px var(--mono); }
 .pr-body .sub-card { grid-template-columns: minmax(0, 1fr); }
 .pr-body .sub-reply { min-width: 0; overflow-wrap: anywhere; }
 
-/* Markdown as GitHub renders it (components/Reply.tsx, lib/markdown.ts).
-   Top-level blocks are spaced by the reply's own gap; blocks inside lists,
-   quotes, alerts, details and cells space themselves. */
-.md { --md-rule: color-mix(in srgb, var(--text) 16%, transparent); }
-.md p, .md ul, .md ol, .md blockquote, .md table, .md details, .md figure, .md dl, .md pre { margin: 0; }
-.md :where(li, blockquote, details, .md-alert, td, th, dd) > * + * { margin-top: 0.5em; }
-.md :where(li, blockquote, details, .md-alert) > :is(ul, ol) { margin-top: 0.25em; }
-.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 0.4em 0 0; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
-.md > div > :first-child :is(h1, h2, h3, h4, h5, h6), .md > div > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
-.md h1 { font-size: 1.5em; padding-bottom: 0.25em; border-bottom: 1px solid var(--md-rule); }
-.md h2 { font-size: 1.3em; padding-bottom: 0.25em; border-bottom: 1px solid var(--md-rule); }
-.md h3 { font-size: 1.15em; }
-.md h4 { font-size: 1em; }
-.md h5 { font-size: 0.9em; }
-.md h6 { font-size: 0.85em; color: var(--text-dim); }
-.md ul, .md ol { padding-left: 1.6em; }
-.md ul { list-style: disc; }
-.md ul ul { list-style: circle; }
-.md ul ul ul { list-style: square; }
-.md ol { list-style: decimal; }
-.md ol ol, .md ul ol { list-style: lower-roman; }
-.md ol ol ol, .md ul ul ol, .md ul ol ol, .md ol ul ol { list-style: lower-alpha; }
-.md li + li { margin-top: 0.2em; }
-.md li::marker { color: var(--text-dim); font-variant-numeric: tabular-nums; }
-.md ul.md-tasks { list-style: none; padding-left: 1.6em; }
-.md li.md-task { list-style: none; }
-.md .md-task-box {
-  display: inline-grid; place-items: center; width: 0.95em; height: 0.95em; margin: 0 0.4em 0 -1.45em; vertical-align: -0.12em;
-  border: 1.5px solid color-mix(in srgb, var(--text) 35%, transparent); border-radius: 4px; color: var(--solid);
-}
-.md .md-task-box[aria-checked='true'] { background: var(--link, #4493f8); border-color: transparent; }
-.md blockquote { padding: 0 0 0 0.9em; border-left: 3px solid var(--md-rule); color: var(--text-dim); }
-.md hr { height: 3px; border: 0; margin: 0.4em 0; background: var(--md-rule); border-radius: 2px; }
-.md del, .md s, .md strike { opacity: 0.75; }
-.md kbd {
-  display: inline-block; padding: 0 0.4em; font: 0.8em/1.6 var(--mono); vertical-align: 0.08em;
-  border: 1px solid var(--md-rule); border-bottom-width: 2px; border-radius: 5px; background: var(--fill-soft);
-}
-.md sub, .md sup { font-size: 0.75em; line-height: 0; }
-.md mark { background: color-mix(in srgb, var(--ask) 35%, transparent); color: inherit; border-radius: 2px; }
-.md details > summary { cursor: pointer; display: list-item; font-weight: 500; }
-.md details > summary::marker { color: var(--text-dim); }
-.md .md-link { text-decoration: underline; text-underline-offset: 3px; opacity: 0.85; }
-.md .md-img { display: inline-block; max-width: 100%; height: auto; border-radius: 6px; vertical-align: middle; }
-.md .md-img-alt {
-  display: inline-flex; align-items: center; gap: 0.3em; padding: 0 0.45em; border-radius: 5px;
-  background: var(--fill-soft); color: var(--text-dim); font-size: 0.9em;
-}
-.md .md-table { max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
-.md .md-table table { border-collapse: collapse; border-spacing: 0; width: max-content; max-width: 100%; }
-.md .md-table th, .md .md-table td { padding: 4px 10px; border: 1px solid var(--md-rule); overflow-wrap: normal; word-break: normal; }
-.md .md-table th { font-weight: 600; background: var(--fill-soft); }
-.md .md-table tbody tr:nth-child(2n) { background: color-mix(in srgb, var(--text) 3%, transparent); }
-.md .md-alert { padding: 0.1em 0 0.1em 0.9em; border-left: 3px solid var(--alert); }
-.md .md-alert-title { display: flex; align-items: center; gap: 0.4em; color: var(--alert); font-weight: 500; }
-.md .md-alert-note { --alert: #4493f8; }
-.md .md-alert-tip { --alert: #3fb950; }
-.md .md-alert-important { --alert: #ab7df8; }
-.md .md-alert-warning { --alert: #d29922; }
-.md .md-alert-caution { --alert: #f85149; }
-/* A chat box is narrower than a page: headings step down less. */
-.msg .md h1, .sub-reply .md h1 { font-size: 1.35em; }
-.msg .md h2, .sub-reply .md h2 { font-size: 1.2em; }
-.msg .md h3, .sub-reply .md h3 { font-size: 1.08em; }
+/* Markdown in a reply: components/reply.css. */
 
 /* A merge card's set: one row per pull request the mate opened from the
    same branch across its repositories. */
@@ -2416,8 +2356,8 @@ body { background: var(--window-bg); }
 .window-inbox-row .name .ws-tag { font-size: 10px; font-weight: 500; color: var(--text-dim); margin-left: 4px; }
 .window-inbox-row .line { font-size: 11.5px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--fill); }
-.status-dot.running { background: #3fb950; }
-.status-dot.stalled { background: #d29922; }
+.status-dot.running { background: var(--working); }
+.status-dot.stalled { background: var(--ask); }
 .status-dot.ask { background: var(--ask); }
 .status-dot.error { background: var(--error); }
 .window-bar { position: absolute; left: 0; right: 0; bottom: 14px; display: flex; justify-content: center; z-index: 9; }
@@ -2507,7 +2447,7 @@ body { background: var(--window-bg); }
 .call-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .call-text.mono { font-size: 12px; }
 .call-ask > div { min-width: 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
-.call-review { height: 30px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--ask); color: #1a1200; font-weight: 600; }
+.call-review { height: 30px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--ask); color: var(--on-ask); font-weight: 600; }
 .call-seats[hidden] { display: none; }
 .call-strips { flex: none; display: flex; gap: 6px; justify-content: center; }
 .call-strip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2563,22 +2503,25 @@ body { background: var(--window-bg); }
 .bar-rail .call-reach { font-size: 13px; padding-right: 4px; }
 .mic.in-call:not(.live) { background: var(--fill); color: var(--text); box-shadow: none; }
 
-/* ---- Panels (design canvas: Cards, Seamless, Views) -------------------
-   Soft cards: 14 px cards 6 px apart on the window's ground; the focused
-   one has a quiet ring and a shadow. Seamless splits: the panels meet
-   edge to edge on a darker ground and the 1 px gap between them is the
-   line. The surfaces come from the theme's ground and ink. */
+/* ---- Panels (design canvas: Quiet rest, Seamless, Views) --------------
+   Soft cards: flat 12 px cards 6 px apart on the window's ground, no
+   shadow; the focused one has a 1 px ring of ink. Seamless splits: the
+   panels are one flat card and the 1 px gap between them shows the line.
+   The surfaces are the theme's quiet scale (lib/theme.ts): a chip or a
+   selected row on --p-raised, the pointer's on --p-active, insets on the
+   ground. */
 .window {
-  --p-card: color-mix(in srgb, var(--text) 4%, var(--window-bg));
-  --p-raised: color-mix(in srgb, var(--text) 9%, var(--window-bg));
-  --p-active: color-mix(in srgb, var(--text) 12%, var(--window-bg));
-  --p-ring: color-mix(in srgb, var(--text) 18%, var(--window-bg));
-  --p-deep: color-mix(in srgb, var(--window-bg) 72%, black);
+  --p-card: var(--card);
+  --p-raised: var(--raised);
+  --p-active: var(--hover);
+  --p-ring: color-mix(in srgb, var(--text) 16%, transparent);
+  --p-deep: var(--window-bg);
 }
-:root.light .window { --p-deep: color-mix(in srgb, var(--text) 5%, var(--window-bg)); }
-.window .tile { border-radius: 14px; }
-.box.pane { --under: var(--p-card); border-radius: 14px; background: var(--p-card); box-shadow: none; font-size: 14px; line-height: 1.55; }
-.box.pane.focused { box-shadow: inset 0 0 0 1px var(--p-ring), 0 8px 24px rgba(0, 0, 0, 0.4); }
+.window .tile { border-radius: 12px; }
+.box.pane { --under: var(--p-card); border-radius: 12px; background: var(--p-card); box-shadow: none; font-size: 14px; line-height: 1.55; }
+.box.pane.focused { box-shadow: inset 0 0 0 1px var(--p-ring); }
+.box.pane .msg.mate { color: var(--body); }
+.box.pane .msg.mate :is(h1, h2, h3, h4, h5, strong) { color: var(--text); }
 /* Focus mode (Mod+Shift+F): the session sits on the input. The shared edge is square, and the drop shadow stays under the field, so the two read as one column. */
 .window.focus-mode .tile,
 .window.focus-mode .box.pane { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
@@ -2594,18 +2537,18 @@ body { background: var(--window-bg); }
   box-shadow: inset 1px 0 0 var(--edge), inset -1px 0 0 var(--edge), inset 0 -1px 0 var(--edge), var(--shadow);
 }
 .box.pane .hairline { display: none; }
-.box.pane .box-header { --under: var(--p-card); height: 48px; gap: 10px; padding: 0 20px; font-size: 13px; }
-.box.pane .box-header .mate-tile { --size: 24px; }
-.box.pane .box-header .title { font-size: 15px; font-weight: 600; flex: none; max-width: 40%; }
+.box.pane .box-header { --under: var(--p-card); height: 40px; gap: 9px; padding: 0 12px 0 16px; font-size: 13px; }
+.box.pane .box-header .mate-tile { --size: 18px; }
+.box.pane .box-header .title { font-size: 13px; font-weight: 600; flex: none; max-width: 40%; }
 .box-header .task-anchor { position: static; }
 .box-header .task { min-width: 0; padding: 0; border: 0; background: none; color: var(--text-dim); font: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .box-header .task:hover, .box-header .task.on { color: var(--text); }
-.box.pane .switcher { top: 48px; bottom: auto; max-height: min(460px, calc(100% - 56px)); }
+.box.pane .switcher { top: 40px; bottom: auto; max-height: min(460px, calc(100% - 48px)); }
 .box-header .role-edit { flex: 1; width: auto; height: 24px; margin: 0; font-size: 13px; line-height: 24px; }
 .box.pane .box-header .box-info { flex: 0 1 auto; min-width: 0; margin-left: auto; gap: 10px; overflow: hidden; }
-.panel-status { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); }
+.panel-status { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--text-dim); }
 .panel-status:is(.working, .ask, .error, .stalled) { font-weight: 500; }
-.panel-status.working { display: inline-flex; align-items: center; gap: 6px; color: var(--tint-1); }
+.panel-status.working { display: inline-flex; align-items: center; gap: 6px; color: var(--working); }
 .panel-status.working svg { flex: none; }
 .panel-status .doing {
   background: linear-gradient(90deg, var(--text-dim) 0%, var(--text) 50%, var(--text-dim) 100%) 0 0 / 200% 100%;
@@ -2621,6 +2564,8 @@ body { background: var(--window-bg); }
 .box-views .icon-btn.on, .box-views .header-menu > .icon-btn.on { background: var(--p-active); color: var(--text); }
 .box-views .side-btn.on { background: var(--p-ring); }
 .box.pane:not(:hover):not(:focus-within) .box-header .box-more:not(:has(> .menu)) { display: none; }
+/* The pane buttons and the Mod key show on the focused card, or under the pointer. */
+.box.pane:not(.focused):not(:hover):not(:focus-within) .box-header :is(.box-views, .box-key) { display: none; }
 .box.pane .box-header .box-key { margin-left: 0; padding: 2px 6px; border-radius: 6px; background: var(--p-raised); font: 400 11px/16px var(--mono); color: var(--text-dim); }
 .box.pane .messages { padding: 4px var(--pane-x) 16px; }
 /* The view menu: Chat, Terminal and nvim, each with the command that picks it. */
@@ -2633,11 +2578,11 @@ body { background: var(--window-bg); }
 /* A terminal or nvim sits inset on the deep ground. */
 .box.pane .session-body { margin: 0 6px 6px; border-radius: 10px; overflow: hidden; background: var(--p-deep); }
 /* An ask waiting on you: the command, then details, Deny and Allow. Details opens the full card. */
-.card.ask-block { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 var(--pane-x) 16px; padding: 12px 14px; border-radius: 14px; background: var(--p-deep); box-shadow: none; }
+.card.ask-block { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 var(--pane-x) 16px; padding: 10px 12px; border-radius: 12px; background: var(--p-raised); box-shadow: none; }
 /* Allow answers for every character here, so nothing is cut: a long command wraps, then scrolls. */
 .ask-cmd { flex: 1 1 240px; min-width: 0; max-height: 108px; overflow-y: auto; font-size: 13px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .ask-block .btn { flex: none; height: 32px; padding: 0 14px; border-radius: 999px; font: 600 13px var(--font); cursor: pointer; }
-.ask-block .btn.primary { background: var(--ask); color: #1a1200; }
+.ask-block .btn.primary { background: var(--ask); color: var(--on-ask); }
 /* The side panel: inside the panel, under its header, on the deep ground. */
 .box.pane .box-row:has(> .sub-panel) { gap: 0; padding: 0 6px 6px; }
 .box.pane .box-row:has(> .sub-panel) .messages { padding-left: calc(var(--pane-x) - 6px); }
@@ -2711,13 +2656,13 @@ body { background: var(--window-bg); }
    switch and what needs you. The current project is a pill with its
    mates' tiles; the others are their name. */
 .window-title .tab { height: 30px; gap: 8px; padding: 0 12px; border-radius: 999px; }
-.window-title .tab.on { --under: var(--p-active); padding: 0 14px 0 8px; }
+.window-title .tab.on { --under: var(--p-raised); padding: 0 14px 0 8px; }
 .window-title .tab:not(.on) :is(.stack, .tray) { display: none; }
-.window-title .ws-glow { border-radius: 999px; background: var(--p-active); box-shadow: none; }
+.window-title .ws-glow { border-radius: 999px; background: var(--p-raised); box-shadow: none; }
 [data-style='seamless'] .window-title .ws-row { gap: 18px !important; }
 [data-style='seamless'] .window-title .tab { height: 38px; padding: 0; border-radius: 0; font-size: 12px; }
 [data-style='seamless'] .window-title .tab:hover:not(.on) { background: none; }
-[data-style='seamless'] .window-title .tab.on { --under: var(--p-deep); box-shadow: inset 0 -2px 0 var(--text); }
+[data-style='seamless'] .window-title .tab.on { --under: var(--p-card); box-shadow: inset 0 -2px 0 var(--text); }
 [data-style='seamless'] .window-title .tab-name { font-size: 12px; }
 [data-style='seamless'] .window-title .ws-glow { display: none; }
 .window-title { gap: 16px; }
@@ -2771,22 +2716,19 @@ body { background: var(--window-bg); }
 
 /* Seamless splits (`data-style`, theme.ts STYLES). */
 [data-style='seamless'] .window { --pane-x: 20px; }
-[data-style='seamless'] body { background: color-mix(in srgb, var(--text) 9%, var(--window-bg)); }
-[data-style='seamless'] .window-title { gap: 14px; background: var(--p-deep); }
+[data-style='seamless'] body { background: var(--edge); }
+[data-style='seamless'] .window-title { gap: 14px; background: var(--p-card); }
 [data-style='seamless'] .window-sidebar-btn { width: 28px; height: 28px; border-radius: 4px; }
 [data-style='seamless'] .window-title-end { gap: 12px; }
-[data-style='seamless'] .style-switch { gap: 1px; padding: 1px; border-radius: 5px; background: color-mix(in srgb, var(--text) 6%, var(--window-bg)); }
-[data-style='seamless'] .style-switch button { width: 28px; height: 24px; border-radius: 4px; background: var(--p-deep); }
+[data-style='seamless'] .style-switch { gap: 2px; padding: 2px; border-radius: 8px; background: var(--p-raised); }
+[data-style='seamless'] .style-switch button { width: 28px; height: 24px; border-radius: 6px; background: none; }
 [data-style='seamless'] .style-switch button[aria-checked='true'] { background: var(--p-active); }
 [data-style='seamless'] .needs-pill { height: auto; padding: 0; background: none; font-size: 12px; }
 [data-style='seamless'] .update-pill { height: 24px; padding: 0 8px; border-radius: 4px; font-size: 12px; }
 [data-style='seamless'] .needs-none { font-size: 12px; }
 [data-style='seamless'] .window .tile, [data-style='seamless'] .box.pane { border-radius: 0; }
-[data-style='seamless'] .box.pane { --under: var(--p-deep); background: var(--p-deep); box-shadow: none; font-size: 13px; }
-[data-style='seamless'] .box.pane.focused { --under: var(--window-bg); background: var(--window-bg); box-shadow: none; }
-[data-style='seamless'] .box.pane .box-header { --under: inherit; height: 40px; font-size: 12px; }
-[data-style='seamless'] .box.pane .box-header .mate-tile { --size: 20px; }
-[data-style='seamless'] .box.pane .box-header .title { font-size: 13px; }
+[data-style='seamless'] .box.pane { --under: var(--p-card); background: var(--p-card); box-shadow: none; font-size: 13px; }
+[data-style='seamless'] .box.pane.focused { box-shadow: none; }
 [data-style='seamless'] .box.pane :is(.box-more > .icon-btn, .box-views .icon-btn, .box-views .header-menu > .icon-btn) { border-radius: 4px; }
 [data-style='seamless'] .box.pane .box-header .box-key { padding: 0; background: none; }
 [data-style='seamless'] .box.pane .messages { padding-top: 6px; }
@@ -2799,11 +2741,10 @@ body { background: var(--window-bg); }
 [data-style='seamless'] .tile-split { background: transparent; }
 [data-style='seamless'] .tile-split::after { content: ''; position: absolute; inset: 0 -3px; }
 [data-style='seamless'] .tile-split.row::after { inset: -3px 0; }
-[data-style='seamless'] .window-inbox { gap: 1px; padding: 10px 6px; border-radius: 0; background: var(--p-deep); box-shadow: none; }
+[data-style='seamless'] .window-inbox { gap: 1px; padding: 10px 6px; border-radius: 0; background: var(--p-card); box-shadow: none; }
 [data-style='seamless'] .window-inbox section { gap: 1px; }
-[data-style='seamless'] .window-inbox .window-inbox-row { --under: var(--p-deep); padding: 7px 10px; border-radius: 4px; }
-[data-style='seamless'] .window-inbox .window-inbox-row.on { background: var(--p-card); }
-[data-style='seamless'] .window-inbox-row .mate-tile { --size: 20px; }
+[data-style='seamless'] .window-inbox .window-inbox-row { padding: 7px 10px; border-radius: 8px; }
+[data-style='seamless'] .window-inbox-row .mate-tile { --size: 18px; }
 [data-style='seamless'] .window-bar { bottom: 0; padding: 12px 16px; background: var(--p-deep); }
 [data-style='seamless'] .window.focus-mode .window-bar { padding-top: 0; }
 [data-style='seamless'] .window.focus-mode .window-bar .bar { border-top-left-radius: 0; border-top-right-radius: 0; }
@@ -2982,7 +2923,6 @@ body { background: var(--window-bg); }
 /* ---- the project view (docs/PROJECTS-PHASE-6.md, 6.3) ------------------ */
 
 .window-sheet > .project-sheet { width: 100%; }
-.project-sheet.glass { background: var(--solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
 .project-sheet {
   height: 100%; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
   display: flex; flex-direction: column; overflow: hidden; font-size: 13px;
@@ -3123,7 +3063,7 @@ body { background: var(--window-bg); }
 .header-menu > .menu .mono { font-family: var(--mono); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .header-menu > .menu .key { margin-left: auto; font-size: 11px; color: var(--text-dim); }
 .header-menu > .menu .menu-ico { width: 12px; text-align: center; }
-.box.pane:not(.focused):not(:hover) .box-more { display: none; }
+.box.pane:not(.focused):not(:hover):not(:focus-within) .box-more { display: none; }
 .header-menu .session-ask { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 10px; }
 .header-menu .session-ask input { flex: 1; min-width: 0; height: 24px; border: 0; outline: none; border-radius: 6px; padding: 0 8px; background: var(--fill); color: var(--text); font: 12px var(--mono); }
 
@@ -3137,15 +3077,9 @@ body { background: var(--window-bg); }
 .box-meta .sessions-anchor { margin-right: auto; min-width: 0; overflow: hidden; }
 .box-meta .sessions-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Text, after Rex: three steps of ink. The reply is a soft body, emphasis
-   and headings are bright, and the turn's bookkeeping (worked for, times,
-   steps) is faint. Code is coloured ink instead of grey pills. */
-:root { --code-ink: color-mix(in srgb, var(--tint-5) 70%, var(--text)); --body-ink: color-mix(in srgb, var(--text) 80%, var(--text-dim)); }
-:root.dark { --code-ink: color-mix(in srgb, var(--tint-5) 55%, var(--text)); }
-.msg.mate .reply { color: var(--body-ink); }
-.msg.mate .reply :is(strong, b, h1, h2, h3, h4, a) { color: var(--text); }
-.msg.mate .reply :not(pre) > code { background: none; padding: 0; color: var(--code-ink); }
-.msg.mate .reply :is(pre, .reply-code) code { color: inherit; }
+/* Text in three steps of ink: a soft body, bright emphasis and headings
+   (components/reply.css), and the turn's faint bookkeeping. */
+:root { --body-ink: color-mix(in srgb, var(--text) 80%, var(--text-dim)); }
 /* The Crew tab (#588): a segmented control over views of the team's event log. */
 .side-crew { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 2px; }
 .crew-seg { display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--p-card); align-self: flex-start; }

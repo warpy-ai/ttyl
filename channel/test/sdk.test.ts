@@ -11,6 +11,7 @@ import {
   rateLimitFrame,
   turnUsageFrame,
   createWorker,
+  reachesOf,
   readApiKey,
   readPlugins,
   readProfileConfig,
@@ -580,6 +581,24 @@ describe('approvals', () => {
     await worker.idle()
   })
 
+  test('an "always" verdict allows, and never asks the SDK to remember it itself', async () => {
+    // ttyld's own rule (core.rs) already covers every backend; the SDK's
+    // own session rule would apply ahead of `canUseTool` and so skip the
+    // `reaches` check ttyld's rule makes on the next call (#608 review).
+    let result: any
+    const { hub, worker } = setup(async (_t, ctx) => {
+      result = await ctx.ask('Write', { file_path: 'notes.md', content: 'hi' })
+      return 'wrote'
+    })
+    worker.deliver('write it', meta('m_1'))
+    while (hub.sent.length === 0) await Bun.sleep(1)
+    const req = hub.sent[0] as Extract<ChannelFrame, { type: 'permission_request' }>
+    worker.verdict(req.request_id, 'always')
+    await worker.idle()
+    expect(result.behavior).toBe('allow')
+    expect(result.updatedPermissions).toBeUndefined()
+  })
+
   /** The card ttyld gets for one call. */
   async function card(tool: string, input: Record<string, unknown>) {
     const { hub, worker } = setup(async (_t, ctx) => (await ctx.ask(tool, input)).behavior)
@@ -728,6 +747,7 @@ describe('compliance', () => {
       'mcp__ttyl__close_helper',
       'mcp__ttyl__start_branch',
       'mcp__ttyl__request_merge',
+      'mcp__ttyl__complete',
       'mcp__ttyl__call_look',
       'mcp__ttyl__call_draw',
       'mcp__ttyl__call_point',
@@ -1278,6 +1298,20 @@ describe('language rule', () => {
     expect(languageRule('en')).toContain('reply in English')
     expect(languageRule()).toContain('Reply in the language the person writes to you in.')
     expect(instructionsFor('pt-BR')).toContain('Brazilian Portuguese')
+  })
+})
+
+describe('reachesOf', () => {
+  test('checks every path, not just the first', () => {
+    expect(reachesOf({ op: 'write', paths: ['a.ts', 'b.ts'] }, '/repo')).toBeUndefined()
+    expect(reachesOf({ op: 'write', paths: ['a.ts', '../../etc/passwd'] }, '/repo')).toBe('/etc/passwd')
+    // The first path outside the folder, even when it isn't the first path.
+    expect(reachesOf({ op: 'write', paths: ['../.zshrc', 'a.ts'] }, '/repo')).toMatch(/\.zshrc$/)
+  })
+
+  test('no paths at all is not a reach', () => {
+    expect(reachesOf({ op: 'write', paths: [] }, '/repo')).toBeUndefined()
+    expect(reachesOf(null, '/repo')).toBeUndefined()
   })
 })
 

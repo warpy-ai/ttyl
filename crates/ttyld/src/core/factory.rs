@@ -750,6 +750,7 @@ impl Core {
         to: &str,
         task: &str,
         context: Option<&str>,
+        epoch: Option<i64>,
     ) -> Option<Result<Option<String>, String>> {
         let live = |inner: &Inner| {
             inner
@@ -759,8 +760,15 @@ impl Core {
                 .map(|c| c.0)
                 == Some(conn)
         };
-        if !live(&self.lock()) {
-            return None;
+        {
+            let inner = self.lock();
+            if !live(&inner) {
+                return None;
+            }
+            // A worker whose claim moved on hands nothing off.
+            if let Err(e) = crew_claims::fence(&inner.db, from, epoch, "handoff") {
+                return Some(Err(e));
+            }
         }
         let task = task.trim();
         if task.is_empty() {
@@ -889,6 +897,8 @@ impl Core {
     pub(super) fn hand_over_from(&self, inner: &mut Inner, h: &Handing, what: &str) -> Result<()> {
         sessions::note_run(&inner.db, &h.run, h.workspace, &h.task, h.at)?;
         sessions::hand_over(&inner.db, &h.from, &h.run)?;
+        // Handing off ends the sender's claim.
+        crew_claims::complete(&inner.db, &h.from, "handed off");
         // Handing off answers what the sender was working on.
         mark_answered(inner, &h.from, None, h.at)?;
         let mut note = insert_message(

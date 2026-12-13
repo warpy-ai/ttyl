@@ -1826,6 +1826,306 @@ async fn permission_relay_round_trip() {
 }
 
 #[tokio::test]
+async fn always_allow_writes_rule_and_skips_the_card() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "push it")).unwrap();
+    events(&mut rx);
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "first".into(),
+            tool_name: "Edit".into(),
+            description: "Edit a file".into(),
+            input_preview: "diff".into(),
+            folder: Some("/repo".into()),
+            changes: None,
+            reaches: None,
+        },
+    );
+    let pending = f.core.approvals().unwrap();
+    assert_eq!(pending.len(), 1);
+
+    f.core.answer(&pending[0].id, Behavior::Always).unwrap();
+    match rx.try_recv().unwrap() {
+        DaemonFrame::PermissionVerdict {
+            request_id,
+            behavior,
+        } => {
+            assert_eq!(request_id, "first");
+            assert_eq!(behavior, Behavior::Always);
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+    assert!(f.core.approvals().unwrap().is_empty());
+
+    // A later ask for the same mate, tool and folder resolves as allow with
+    // no card.
+    let out = f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "second".into(),
+            tool_name: "Edit".into(),
+            description: "Edit again".into(),
+            input_preview: "diff".into(),
+            folder: Some("/repo".into()),
+            changes: None,
+            reaches: None,
+        },
+    );
+    assert!(out.is_none());
+    assert!(f.core.approvals().unwrap().is_empty());
+    match rx.try_recv().unwrap() {
+        DaemonFrame::PermissionVerdict {
+            request_id,
+            behavior,
+        } => {
+            assert_eq!(request_id, "second");
+            assert_eq!(behavior, Behavior::Allow);
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+
+    // A different tool for the same mate still asks.
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "third".into(),
+            tool_name: "Bash".into(),
+            description: "Run a command".into(),
+            input_preview: "ls".into(),
+            folder: Some("/repo".into()),
+            changes: None,
+            reaches: None,
+        },
+    );
+    assert_eq!(f.core.approvals().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn always_allow_does_not_cross_folders() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "edit it")).unwrap();
+    events(&mut rx);
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "first".into(),
+            tool_name: "Edit".into(),
+            description: "Edit a file".into(),
+            input_preview: "diff".into(),
+            folder: Some("/repo".into()),
+            changes: None,
+            reaches: None,
+        },
+    );
+    let pending = f.core.approvals().unwrap();
+    f.core.answer(&pending[0].id, Behavior::Always).unwrap();
+    rx.try_recv().unwrap();
+
+    // Same mate and tool, a different folder: still asks.
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "second".into(),
+            tool_name: "Edit".into(),
+            description: "Edit a file elsewhere".into(),
+            input_preview: "diff".into(),
+            folder: Some("/other".into()),
+            changes: None,
+            reaches: None,
+        },
+    );
+    assert_eq!(f.core.approvals().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn always_allow_never_skips_the_card_for_a_reach_past_the_folder() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "edit it")).unwrap();
+    events(&mut rx);
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "first".into(),
+            tool_name: "Edit".into(),
+            description: "Edit a file".into(),
+            input_preview: "diff".into(),
+            folder: Some("/repo".into()),
+            changes: None,
+            reaches: None,
+        },
+    );
+    let pending = f.core.approvals().unwrap();
+    f.core.answer(&pending[0].id, Behavior::Always).unwrap();
+    rx.try_recv().unwrap();
+
+    // Same mate, tool and folder, but this call reaches past the folder:
+    // the rule never auto-allows it.
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "second".into(),
+            tool_name: "Edit".into(),
+            description: "Edit a file outside the folder".into(),
+            input_preview: "diff".into(),
+            folder: Some("/repo".into()),
+            changes: None,
+            reaches: Some("/etc/passwd".into()),
+        },
+    );
+    assert_eq!(f.core.approvals().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn always_allow_never_writes_a_rule_for_bash() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "push it")).unwrap();
+    events(&mut rx);
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "first".into(),
+            tool_name: "Bash".into(),
+            description: "Push the branch".into(),
+            input_preview: "git push origin feat".into(),
+            folder: Some("/repo".into()),
+            changes: None,
+            reaches: None,
+        },
+    );
+    let pending = f.core.approvals().unwrap();
+    f.core.answer(&pending[0].id, Behavior::Always).unwrap();
+    rx.try_recv().unwrap();
+
+    // A later Bash ask for the same mate and folder still asks: "always"
+    // is never persisted for a tool this coarse.
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "second".into(),
+            tool_name: "Bash".into(),
+            description: "Push again".into(),
+            input_preview: "git push origin feat".into(),
+            folder: Some("/repo".into()),
+            changes: None,
+            reaches: None,
+        },
+    );
+    assert_eq!(f.core.approvals().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn always_allow_never_writes_a_rule_for_a_coarse_or_unlisted_tool() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "do it")).unwrap();
+    events(&mut rx);
+    // ACP's bare tool/other kinds, and anything not on the file-editing
+    // allowlist (Read, an MCP tool name, ...), are as coarse as Bash.
+    for tool in ["tool", "other", "Read", "mcp__server__thing"] {
+        f.core.channel_frame(
+            &a.id,
+            conn,
+            ChannelFrame::PermissionRequest {
+                request_id: format!("{tool}-first"),
+                tool_name: tool.into(),
+                description: "Do a thing".into(),
+                input_preview: "thing".into(),
+                folder: Some("/repo".into()),
+                changes: None,
+                reaches: None,
+            },
+        );
+        let pending = f.core.approvals().unwrap();
+        f.core.answer(&pending[0].id, Behavior::Always).unwrap();
+        rx.try_recv().unwrap();
+
+        f.core.channel_frame(
+            &a.id,
+            conn,
+            ChannelFrame::PermissionRequest {
+                request_id: format!("{tool}-second"),
+                tool_name: tool.into(),
+                description: "Do it again".into(),
+                input_preview: "thing".into(),
+                folder: Some("/repo".into()),
+                changes: None,
+                reaches: None,
+            },
+        );
+        let pending = f.core.approvals().unwrap();
+        assert_eq!(pending.len(), 1, "{tool} still asks");
+        f.core.answer(&pending[0].id, Behavior::Deny).unwrap();
+        rx.try_recv().unwrap();
+    }
+}
+
+#[tokio::test]
+async fn always_allow_requires_a_real_folder() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "edit it")).unwrap();
+    events(&mut rx);
+    // Codex and ACP asks that name no folder (`turns.ts`'s `ask`, before
+    // the caller fills it in) never get a rule, not even keyed on ''.
+    for folder in [None, Some(String::new())] {
+        f.core.channel_frame(
+            &a.id,
+            conn,
+            ChannelFrame::PermissionRequest {
+                request_id: "first".into(),
+                tool_name: "Edit".into(),
+                description: "Edit a file".into(),
+                input_preview: "diff".into(),
+                folder: folder.clone(),
+                changes: None,
+                reaches: None,
+            },
+        );
+        let pending = f.core.approvals().unwrap();
+        f.core.answer(&pending[0].id, Behavior::Always).unwrap();
+        rx.try_recv().unwrap();
+
+        f.core.channel_frame(
+            &a.id,
+            conn,
+            ChannelFrame::PermissionRequest {
+                request_id: "second".into(),
+                tool_name: "Edit".into(),
+                description: "Edit again".into(),
+                input_preview: "diff".into(),
+                folder,
+                changes: None,
+                reaches: None,
+            },
+        );
+        let pending = f.core.approvals().unwrap();
+        assert_eq!(pending.len(), 1);
+        f.core.answer(&pending[0].id, Behavior::Deny).unwrap();
+        rx.try_recv().unwrap();
+    }
+}
+
+#[tokio::test]
 async fn approval_answered_in_terminal_clears() {
     let f = fixture();
     let a = new(&f.core);
@@ -2112,6 +2412,7 @@ async fn a_handoff_to_a_stalled_mate_restarts_it_now() {
             to: "@eng".into(),
             task: "LIN-42: CSV export".into(),
             context: None,
+            epoch: None,
         },
     );
     let Some(DaemonFrame::Answer { text, .. }) = answer else {
@@ -3314,6 +3615,7 @@ fn handoff(core: &Arc<Core>, id: &str, conn: u64, to: &str, task: &str) -> Resul
             to: to.into(),
             task: task.into(),
             context: Some("the spec".into()),
+            epoch: None,
         },
     ) {
         Some(DaemonFrame::Ack { ok: true, .. }) => Ok(()),
@@ -3473,6 +3775,7 @@ fn request_merge(core: &Arc<Core>, id: &str, conn: u64, pr: &str) -> Option<Daem
             req: 3,
             pr: pr.into(),
             summary: "Adds CSV export; 212 tests pass.".into(),
+            epoch: None,
         },
     )
 }
@@ -8825,6 +9128,7 @@ mod backlog;
 mod call;
 mod compact;
 mod consolidate;
+mod crew_claims;
 mod crew_events;
 mod crew_queue;
 mod defaults;
