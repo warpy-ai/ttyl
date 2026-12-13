@@ -1471,6 +1471,16 @@
         }
       }
     },
+    "Merge all anyway": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer merge de todos assim mesmo"
+          }
+        }
+      }
+    },
     "Merge all {n}": {
       "localizations": {
         "pt-BR": {
@@ -1487,6 +1497,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fazer merge dos verdes agora"
+          }
+        }
+      }
+    },
+    "Merging…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazendo merge…"
           }
         }
       }
@@ -1527,6 +1547,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Modelo: {name}"
+          }
+        }
+      }
+    },
+    "Models on {mac} · for the mate it starts, if it starts one": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelos em {mac} · pro parça que ela iniciar, se iniciar"
           }
         }
       }
@@ -2007,6 +2037,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pegar com um parça"
+          }
+        }
+      }
+    },
+    "Pick the agent and model for the mate it starts": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha o agente e o modelo do parça que ela iniciar"
           }
         }
       }
@@ -4711,6 +4751,16 @@
         }
       }
     },
+    "{agent} · goes along either way": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{agent} · vai junto de qualquer jeito"
+          }
+        }
+      }
+    },
     "{host} offline since {time}": {
       "localizations": {
         "pt-BR": {
@@ -5057,26 +5107,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "→ {name} · ↩ retomou “{title}”"
-          }
-        }
-      }
-    },
-    "Merging…": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fazendo merge…"
-          }
-        }
-      }
-    },
-    "Merge all anyway": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fazer merge de todos assim mesmo"
           }
         }
       }

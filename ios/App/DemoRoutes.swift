@@ -40,8 +40,9 @@ extension Demo {
     }
 
     /// An ask of project `n`: ttyld's fixed rules, else a route that decides
-    /// a moment later (`decide`).
-    static func ask(_ board: Board, _ text: String, project n: Int) -> (Board, SendResult) {
+    /// a moment later (`decide`). The demo's mates don't track a model, so
+    /// `model` only matters to the real Mac.
+    static func ask(_ board: Board, _ text: String, project n: Int, model: String? = nil) -> (Board, SendResult) {
         var b = board
         let roster = b.roster(of: n)
         if roster.count == 1, let only = roster.first {

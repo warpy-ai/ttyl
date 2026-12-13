@@ -808,6 +808,67 @@ async fn a_project_with_no_mate_starts_one_and_a_lone_mate_takes_it_with_no_call
     assert_eq!(calls(&f), 0);
 }
 
+/// Forces `land_new`: a team is routable at send time (so the router must
+/// call out, carrying the requested model on the route), but every mate is
+/// gone by the time the call returns, so nothing is left to fall back to.
+#[tokio::test]
+#[cfg(unix)]
+async fn land_new_uses_the_routes_requested_model() {
+    let f = routed_fixture();
+    let (pm, eng, review) = team(&f);
+    answering(&f, r#"{"mate": "nobody"}"#);
+    script(
+        &f,
+        "cat > question.json; echo called >> calls; sleep 0.4; cat answer.json",
+    );
+    let r = f
+        .core
+        .send(SendMessage {
+            route: Some(1),
+            new_model: Some("opus".into()),
+            ..to(&[], "spin up billing")
+        })
+        .unwrap();
+    while calls(&f) < 1 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    f.core.archive(&pm.id).unwrap();
+    f.core.archive(&eng.id).unwrap();
+    f.core.archive(&review.id).unwrap();
+    let route = decided(&f, &r).await;
+    assert_eq!(route.rule, RouteRule::New);
+    let mate_id = match route.decision {
+        Some(RouteDecision::Continue { mate_id }) => mate_id,
+        other => panic!("not a Continue: {other:?}"),
+    };
+    assert_eq!(f.core.get(&mate_id).unwrap().model.as_deref(), Some("opus"));
+}
+
+#[tokio::test]
+async fn a_bad_model_on_a_routed_send_is_refused_before_a_route_is_opened() {
+    let f = routed_fixture();
+    let (_pm, _eng, _review) = team(&f);
+    let before: i64 = f
+        .core
+        .lock()
+        .db
+        .query_row("SELECT COUNT(*) FROM routes", [], |r| r.get(0))
+        .unwrap();
+    let err = f.core.send(SendMessage {
+        route: Some(1),
+        new_model: Some("Not-Valid".into()),
+        ..to(&[], "spin up billing")
+    });
+    assert!(matches!(err, Err(CoreError::BadRequest(_))), "{err:?}");
+    let after: i64 = f
+        .core
+        .lock()
+        .db
+        .query_row("SELECT COUNT(*) FROM routes", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(before, after, "a refused model left a route row behind");
+}
+
 #[tokio::test]
 #[cfg(unix)]
 async fn the_routers_pick_continues_its_current_session() {

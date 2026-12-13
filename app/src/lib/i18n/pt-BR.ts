@@ -2234,6 +2234,12 @@ const ptBR: Record<string, string> = {
   'Settings › Workspaces › Crew map': 'Ajustes › Workspaces › Mapa do Crew',
   'Crew on': 'Crew ligado',
   'Crew is off here: mates take work from you and each other, not from this map.': 'O Crew está desligado aqui: os mates recebem trabalho de você e uns dos outros, não deste mapa.',
+  'claim lost': 'claim perdido',
+  'parked, no worker': 'parado, sem ninguém',
+  'parked, waiting': 'parado, esperando',
+  'ask or sent back': 'pergunta ou devolvido',
+  'merge or CI green': 'merge ou CI verde',
+  'CI red': 'CI vermelho',
 }
 
 export default ptBR
