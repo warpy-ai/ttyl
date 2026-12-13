@@ -287,6 +287,28 @@ async fn the_owner_decides_retry_continue_or_cancel() {
 }
 
 #[tokio::test]
+async fn a_leaf_task_that_failed_can_be_retried_or_canceled() {
+    let t = team();
+    handoff_needs(&t, "review", "slice A", &[]).unwrap();
+    let a = task_id(&t, "slice A");
+    settle_as(&t, &t.rev1.id, t.c1, Some("failed"));
+    assert_eq!(state(&t, "slice A").0, "failed");
+    assert!(t.f.core.crew_decide(&a, CrewDecision::Continue).is_err());
+    t.f.core.crew_decide(&a, CrewDecision::Retry).unwrap();
+    assert_eq!(state(&t, "slice A").0, "ready");
+    assert_eq!(queue_tasks(&t).len(), 1);
+
+    let t = team();
+    handoff_needs(&t, "review", "slice A", &[]).unwrap();
+    let a = task_id(&t, "slice A");
+    settle_as(&t, &t.rev1.id, t.c1, Some("failed"));
+    t.f.core.crew_decide(&a, CrewDecision::Cancel).unwrap();
+    // The record of the failure stays; nothing is queued.
+    assert_eq!(state(&t, "slice A").0, "failed");
+    assert!(queue_tasks(&t).is_empty());
+}
+
+#[tokio::test]
 async fn needs_must_name_a_task_of_the_workspace_on_a_stage_handoff() {
     let t = team();
     let e = handoff_needs(&t, "implement", "merge", &["t_nope"]).unwrap_err();

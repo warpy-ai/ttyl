@@ -669,8 +669,6 @@ const MIGRATIONS: &[&str] = &[
         context      TEXT,
         handed_at    INTEGER NOT NULL
     )",
-    "CREATE UNIQUE INDEX IF NOT EXISTS crew_claims_live ON crew_claims(workspace, run, stage)
-        WHERE state = 'claimed'",
     "CREATE INDEX IF NOT EXISTS crew_claims_mate ON crew_claims(mate_id, state)",
     "CREATE TABLE IF NOT EXISTS crew_epoch (
         workspace  INTEGER NOT NULL,
@@ -805,4 +803,25 @@ pub(crate) fn migrate_routines_workspace(conn: &Connection) -> rusqlite::Result<
          ALTER TABLE routines_new RENAME TO routines;",
     )?;
     tx.commit()
+}
+
+#[cfg(test)]
+mod claims_index_tests {
+    use super::*;
+
+    #[test]
+    fn init_twice_keeps_two_live_claims_on_one_stage() {
+        let conn = open_memory().unwrap();
+        for task in ["t1", "t2"] {
+            conn.execute(
+                "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                    lease_until, claimed_at, renewed_at, from_id, from_label, task, handed_at, task_id)
+                 VALUES (?1, 1, 'r', 'review', 'review', 'm', 'claimed', 1, 0, 0, 0, 'f', 'f', 'x', 0, ?1)",
+                [task],
+            )
+            .unwrap();
+        }
+        // A second boot re-runs every migration over those rows.
+        init(&conn).unwrap();
+    }
 }

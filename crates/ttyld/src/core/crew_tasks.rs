@@ -378,16 +378,29 @@ impl Core {
             )
             .optional()?
             .ok_or_else(|| CoreError::NotFound(format!("no task `{task_id}`")))?;
-        if state != "blocked" || kind.as_deref() != Some("needs_failed") {
+        // A task blocked by a failed need, or a leaf that itself ended
+        // failed or blocked (retry or cancel only: nothing to drop).
+        let blocked_by_need = state == "blocked" && kind.as_deref() == Some("needs_failed");
+        let leaf = matches!(state.as_str(), "failed" | "blocked") && !blocked_by_need;
+        if !blocked_by_need && !leaf {
             return Err(CoreError::Conflict(format!(
-                "task `{task_id}` is {state}, not blocked by a failed need"
+                "task `{task_id}` is {state}, not failed or blocked"
+            )));
+        }
+        if leaf && matches!(decision, CrewDecision::Continue) {
+            return Err(CoreError::Conflict(format!(
+                "task `{task_id}` is {state}: retry or cancel it"
             )));
         }
         let db = &inner.db;
         let line = match decision {
             CrewDecision::Retry => {
                 let mut roots = Vec::new();
-                failed_roots(db, task_id, &mut roots);
+                if leaf {
+                    roots.push(task_id.to_string());
+                } else {
+                    failed_roots(db, task_id, &mut roots);
+                }
                 // Everything blocked on those waits again (found before the
                 // roots move, or they'd no longer look failed).
                 let blocked: Vec<String> = db
@@ -476,6 +489,8 @@ impl Core {
                     "DELETE FROM crew_queue WHERE workspace = ?1 AND run = ?2",
                     params![ws, run],
                 )?;
+                // Dependents in other runs no longer wait on these.
+                settle(db, ws);
                 for mate in live {
                     let _ = self.stop_turn(&mut inner, &mate, "the owner canceled the run", false);
                 }
