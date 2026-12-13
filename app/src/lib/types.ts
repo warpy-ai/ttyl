@@ -227,6 +227,8 @@ export interface MessageView {
   route?: RouteView
   /** You took it back after the mate's turn took it: the turn stopped, and the box shows it withdrawn. */
   withdrawn?: boolean
+  /** Not from ttyld: a talk the box draws inline as a note (R4, lib/talks.ts). */
+  talk?: TalkView
 }
 
 /** Where a consolidation pass of a project's memory stands (docs/PROJECTS-PHASE-3.md, 3.6). */
@@ -566,6 +568,29 @@ export interface HandoffView {
   created_at: number
 }
 
+/** How one mate reached into another's knowledge (R4): `consult`, `read_box` or `recall`. */
+export type TalkKindView = 'consult' | 'read_box' | 'recall'
+
+/** One use of `consult`, `read_box` or `recall`, stored once it ended (`GET /v1/talks`, `talk` events). */
+export interface TalkView {
+  id: string
+  kind: TalkKindView
+  /** The asker's workspace. */
+  workspace?: number
+  from_id: string
+  from_label: string
+  /** The mate asked or read; absent for a recall, which searches memory. */
+  to_id?: string
+  to_label?: string
+  /** The question, the box read or the query, in one short line. */
+  summary: string
+  /** The asker's run, if it was in one. */
+  run?: string
+  /** False when the call failed or was refused. */
+  ok: boolean
+  at: number
+}
+
 export type MergeState = 'open' | 'merging' | 'merged' | 'declined'
 
 /** A mate asking the owner to merge a pull request. */
@@ -675,6 +700,8 @@ export type StreamEvent =
   | { type: 'integration_removed'; id: string }
   | { type: 'handoff'; handoff: HandoffView }
   | { type: 'merge'; merge: MergeView }
+  /** A mate consulted another, read its box or searched memory (R4). */
+  | { type: 'talk'; talk: TalkView }
   | { type: 'workspace'; workspace: WorkspaceView }
   | { type: 'workspace_removed'; n: number }
   | { type: 'github'; github: GithubView }

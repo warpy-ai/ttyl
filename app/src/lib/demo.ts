@@ -42,6 +42,7 @@ import type {
   FactoryView,
   HandoffView,
   MergeView,
+  TalkView,
   RunView,
   IntegrationView,
   ProfileMode,
@@ -810,6 +811,23 @@ export function createDemoBridge(): Shell {
   const team = typeof location !== 'undefined' && new URLSearchParams(location.search).has('team')
   const handoffs: HandoffView[] = []
   const merges = new Map<string, MergeView>()
+  // Consults, box reads and recalls (R4), newest last, as `GET /v1/talks` keeps them.
+  const talks: TalkView[] = []
+  const talk = (kind: TalkView['kind'], from: MateView, to: MateView | null, summary: string, ago = 0, ok = true) => {
+    const x: TalkView = {
+      id: id('tk'),
+      kind,
+      workspace: from.workspace ?? 1,
+      from_id: from.id,
+      from_label: labelOf(from),
+      ...(to ? { to_id: to.id, to_label: labelOf(to) } : {}),
+      summary,
+      ok,
+      at: now() - ago,
+    }
+    talks.push(x)
+    events.emit({ type: 'talk', talk: x })
+  }
   const REPO = 'acme/web'
   const labelOf = (c: MateView) => (c.name ? `#${c.number} ${c.name}` : `#${c.number}`)
   const note = (c: MateView, text: string, run: string, ago = 0) => {
@@ -1960,6 +1978,10 @@ export function createDemoBridge(): Shell {
     handoff(eng, review, `Review https://github.com/${REPO}/pull/57`, 'Adds an Export CSV button that reuses the report query. Risk: large reports stream in memory. 212 passed.', run, 590_000)
     messages.get(review.id)!.push(msg(review.id, 'mate', 'One round of changes (escape commas in names), now good. CI green. Asked you to merge.', 120_000))
     askMerge(review, 57, 'CSV export on the reports page, respecting filters, with the API endpoint it calls in acme/api#31. I ran 212 tests on the branch and exported a 40k-row report.', run, 110_000)
+    talk('recall', eng, null, 'report export', 1_700_000)
+    talk('consult', eng, pm, 'Should the CSV keep the filters the page shows?', 1_500_000)
+    talk('read_box', review, eng, 'LIN-42', 500_000)
+    talk('consult', review, eng, 'Does the export stream, or build the whole file in memory?', 30_000)
     // The run touched two repositories from one branch, so the card is a set.
     const open = [...merges.values()].find((m) => m.number === 57)!
     open.set = [
@@ -2076,6 +2098,13 @@ export function createDemoBridge(): Shell {
       return null as T
     }
     if (res === 'workspaces' && sub === 'team') return teamApi(method, Number(rid), body) as T
+    if (res === 'talks' && method === 'GET') {
+      const q = new URLSearchParams(path.split('?')[1] ?? '')
+      const n = Number(q.get('workspace') ?? 1)
+      const who = q.get('mate')
+      const list = talks.filter((x) => (x.workspace ?? 1) === n && (!who || x.from_id === who || x.to_id === who))
+      return { talks: list.slice().reverse().slice(0, Number(q.get('limit') ?? 100)) } as T
+    }
     if (res === 'workspaces' && sub === 'call') return demoCall.api(method, parts, body) as T
     if (res === 'workspaces' && sub === 'memory') return { path: `/Users/you/ttyl/memory/projects/${rid}` } as T
     if (res === 'workspaces' && sub === 'roster') return rosterApi(method, Number(rid), method === 'POST' ? (body as { mate_id: string }).mate_id : parts[4]!) as T
