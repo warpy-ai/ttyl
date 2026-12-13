@@ -160,14 +160,16 @@ fn run(mut cmd: Command, timeout: Duration) -> (Option<i32>, String) {
     // Drain both pipes while the child runs: a full pipe (64 KB) would
     // block it, and look like a timeout.
     let drain = |p: Option<Box<dyn Read + Send>>| {
+        let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let mut buf = Vec::new();
             if let Some(mut p) = p {
                 let _ = p.by_ref().take(1 << 20).read_to_end(&mut buf);
                 let _ = std::io::copy(&mut p, &mut std::io::sink());
             }
-            buf
-        })
+            let _ = tx.send(buf);
+        });
+        rx
     };
     let out = drain(child.stdout.take().map(|p| Box::new(p) as _));
     let err = drain(child.stderr.take().map(|p| Box::new(p) as _));
@@ -185,8 +187,12 @@ fn run(mut cmd: Command, timeout: Duration) -> (Option<i32>, String) {
             }
         }
     };
-    let mut text = String::from_utf8_lossy(&out.join().unwrap_or_default()).into_owned();
-    text.push_str(&String::from_utf8_lossy(&err.join().unwrap_or_default()));
+    let mut text =
+        String::from_utf8_lossy(&out.recv_timeout(Duration::from_secs(2)).unwrap_or_default())
+            .into_owned();
+    text.push_str(&String::from_utf8_lossy(
+        &err.recv_timeout(Duration::from_secs(2)).unwrap_or_default(),
+    ));
     (status.code(), text.trim().to_owned())
 }
 

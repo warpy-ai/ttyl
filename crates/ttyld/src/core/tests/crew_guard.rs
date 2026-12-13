@@ -2,7 +2,9 @@
 
 use super::crew_queue::{busy, queued, review_profile, taken_by, team_on};
 use super::*;
-use crate::core::crew_guard::{self, Guard};
+use crate::core::crew_guard;
+#[cfg(unix)]
+use crate::core::crew_guard::Guard;
 
 fn next(f: &Fixture, id: &str, conn: u64, epoch: Option<i64>) -> Result<String, String> {
     match f
