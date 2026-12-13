@@ -100,17 +100,18 @@ describe('command palette', () => {
     })
     const code = mate(2, 'code', 'running')
     const rows = (crew?: MateView) => paletteActions({ mates: [code], workspaces: [1, 3], active: 3, commands: [], crew }, hooks)
-    const crewRows = (all: ReturnType<typeof rows>) => all.filter((a) => ['crew', 'router-chat', 'crew-map'].includes(a.id))
+    const crewRows = (all: ReturnType<typeof rows>) => all.filter((a) => ['crew', 'router-chat', 'crew-feed', 'crew-map'].includes(a.id))
     expect(crewRows(rows()).map((a) => a.label)).toEqual(['Settings: Crew map'])
     const all = rows(code)
     expect(crewRows(all).map((a) => [a.label, a.group])).toEqual([
       ['Crew', 'Windows'],
       ['Router chat', 'Windows'],
+      ['Crew feed', 'Windows'],
       ['Settings: Crew map', 'Settings'],
     ])
     matchPalette(all, 'router chat')[0]!.run()
     for (const a of crewRows(all)) a.run()
-    expect(calls).toEqual(['crew c_2 chat', 'crew c_2 graph', 'crew c_2 chat', 'crewMap 3'])
+    expect(calls).toEqual(['crew c_2 chat', 'crew c_2 graph', 'crew c_2 chat', 'crew c_2 feed', 'crewMap 3'])
   })
 
   test("the panel views act on the box with the focus ring, and only with one", () => {

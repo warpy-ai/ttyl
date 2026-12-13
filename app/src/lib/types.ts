@@ -591,6 +591,47 @@ export interface TalkView {
   at: number
 }
 
+/** One crew event as the Crew Feed scored it for one mate (C5, `ttyl_api::FeedItem`). */
+export interface FeedItem {
+  /** The event's seq in the crew log. */
+  seq: number
+  at: number
+  kind: string
+  mate_id?: string | null
+  run?: string | null
+  detail: string
+  /** 0 to 1; 0 when the free filter dropped it. */
+  score: number
+  /** The "why:" line, or for a held item why it was held. */
+  reason: string
+  /** Reached the mate: an urgent as its next message, a digest item with its next turn. */
+  delivered: boolean
+  /** Held items only: `filtered`, `low`, `folded` or `slots`. */
+  held?: string
+  /** Events folded into this one (a CI run's earlier updates). */
+  folded?: number
+}
+
+/** What was held for one reason, with the line the Feed shows. */
+export interface FeedHeldCount {
+  code: string
+  count: number
+  label: string
+}
+
+/** `GET /v1/crew/feed` and the `crew_feed` event: what the crew's events mean to one mate. */
+export interface CrewFeed {
+  workspace: number
+  mate_id: string
+  run?: string
+  urgent_from: number
+  digest_from: number
+  urgent: FeedItem[]
+  digest: { of: number; used: number; items: FeedItem[] }
+  /** `items` is empty unless asked for with `held=N`, and always on the stream. */
+  held: { total: number; by_reason: FeedHeldCount[]; items: FeedItem[] }
+}
+
 export type MergeState = 'open' | 'merging' | 'merged' | 'declined'
 
 /** A mate asking the owner to merge a pull request. */
@@ -702,6 +743,8 @@ export type StreamEvent =
   | { type: 'merge'; merge: MergeView }
   /** A mate consulted another, read its box or searched memory (R4). */
   | { type: 'talk'; talk: TalkView }
+  /** A mate's Crew Feed changed (C5); `held.items` is empty. */
+  | { type: 'crew_feed'; feed: CrewFeed }
   | { type: 'workspace'; workspace: WorkspaceView }
   | { type: 'workspace_removed'; n: number }
   | { type: 'github'; github: GithubView }

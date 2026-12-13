@@ -4,13 +4,14 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
+import type { CrewFeed, FeedHeldCount } from './types.ts'
 import { t, tn } from './i18n/index.ts'
 
 /** The Crew tab's id among the side panel's tabs. */
 export const CREW_TAB = 'crew'
 
 /** The Crew tab's views, in the order its control lists them. */
-export const CREW_VIEWS = ['chat', 'graph', 'lanes', 'stream'] as const
+export const CREW_VIEWS = ['chat', 'graph', 'lanes', 'stream', 'feed'] as const
 export type CrewView = (typeof CREW_VIEWS)[number]
 
 /** One entry of the log (`ttyl_api::CrewEvent`). */
@@ -658,4 +659,128 @@ export function buildLanes(events: CrewEvent[], mates: string[], since: number, 
     })
   }
   return lanes
+}
+
+// ---- Feed (C5, #667): what the crew's events mean to one mate. ----
+
+/** How many held items "Show what was held" brings (ttyld allows 200). */
+export const HELD_PAGE = 50
+/** How many of a mate's runs the Feed offers as filters, newest first. */
+export const FEED_RUNS = 3
+/** Urgent items leave the view 30 min after delivery, with no event: read again this often. */
+const FEED_POLL_MS = 30_000
+
+/** `GET /v1/crew/feed` for one mate, narrowed to a run, with `held` held items. */
+export function feedPath(workspace: number, mate: string, run: string | null, held = 0): string {
+  const q = new URLSearchParams({ workspace: String(workspace), mate })
+  if (run) q.set('run', run)
+  if (held > 0) q.set('held', String(held))
+  return `/v1/crew/feed?${q}`
+}
+
+/** A score as the Feed prints it: two decimals, `0.94`. */
+export const scoreText = (n: number) => Math.max(0, Math.min(1, n)).toFixed(2)
+
+/** The runs a mate claimed, newest first: the Feed's stand-in for its lanes. */
+export function mateRuns(events: CrewEvent[], mate: string, max = FEED_RUNS): string[] {
+  const out: string[] = []
+  for (let i = events.length - 1; i >= 0 && out.length < max; i--) {
+    const e = events[i]!
+    if (e.mate_id === mate && e.kind === 'claim' && e.run && !out.includes(e.run)) out.push(e.run)
+  }
+  return out
+}
+
+/** A held reason's line. ttyld's labels are English; the two that name nothing of the log's are said here. */
+export function heldLabel(c: FeedHeldCount, slots: number): string {
+  switch (c.code) {
+    case 'filtered':
+      return t('dropped by the free filter: not your run, stage or files')
+    case 'slots':
+      return t("over the digest's {n} slots", { n: slots })
+    default:
+      return c.label
+  }
+}
+
+/** The tag on a held item, by its code. */
+export function heldWord(code: string | undefined): string {
+  switch (code) {
+    case 'filtered':
+      return t('filtered')
+    case 'low':
+      return t('low score')
+    case 'folded':
+      return t('folded')
+    case 'slots':
+      return t('no slot')
+    default:
+      return code ?? ''
+  }
+}
+
+/**
+ * One mate's Crew Feed, kept current while `on`: read on open, replaced by
+ * each `crew_feed` event for that mate (read again instead when a run filter
+ * or the held items are showing, which the event leaves out), and every 30 s
+ * so delivered urgents age out. On error it tries again every few seconds.
+ */
+export function useCrewFeed(
+  bridge: Shell,
+  workspace: number,
+  mate: string | null,
+  run: string | null,
+  held: boolean,
+  on = true,
+): { feed: CrewFeed | null; error: boolean; retry(): void } {
+  const [feed, setFeed] = useState<CrewFeed | null>(null)
+  const [error, setError] = useState(false)
+  const again = useRef(() => {})
+  useEffect(() => {
+    if (!on || !mate) return
+    let live = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let nudge: ReturnType<typeof setTimeout> | undefined
+    let busy = false
+    const poll = async () => {
+      if (busy) return
+      busy = true
+      let failed = false
+      try {
+        const f = await bridge.api<CrewFeed>('GET', feedPath(workspace, mate, run, held ? HELD_PAGE : 0))
+        if (!live) return
+        setFeed(f)
+        setError(false)
+      } catch {
+        failed = true
+        if (live) setError(true)
+      } finally {
+        busy = false
+        if (live) {
+          clearTimeout(timer)
+          timer = setTimeout(() => void poll(), failed ? POLL_MS : FEED_POLL_MS)
+        }
+      }
+    }
+    setFeed(null)
+    again.current = () => void poll()
+    void poll()
+    const off = bridge.onEvent((ev) => {
+      if (ev.type !== 'crew_feed' || ev.feed.workspace !== workspace || ev.feed.mate_id !== mate) return
+      if (!run && !held && !ev.feed.run) {
+        setFeed(ev.feed)
+        setError(false)
+        return
+      }
+      clearTimeout(nudge)
+      nudge = setTimeout(() => void poll(), 250)
+    })
+    return () => {
+      live = false
+      clearTimeout(timer)
+      clearTimeout(nudge)
+      off()
+    }
+  }, [bridge, workspace, mate, run, held, on])
+  return { feed, error, retry: () => again.current() }
 }
