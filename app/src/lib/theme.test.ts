@@ -239,9 +239,10 @@ describe('parseAppearance', () => {
     expect(parseAppearance(a)).toEqual(a as never)
   })
 
-  test('the input is docked unless it is inline, so a look saved before the choice keeps the bar', () => {
+  test('the input is always inline: a look saved docked, or with junk, reads as inline (#683)', () => {
     const input = (v: unknown) => parseAppearance({ input: v }).input
-    expect(['inline', 'docked', undefined, 'floating', 1].map(input)).toEqual(['inline', 'docked', 'docked', 'docked', 'docked'])
+    expect(['inline', 'docked', undefined, 'floating', 1].map(input)).toEqual(['inline', 'inline', 'inline', 'inline', 'inline'])
+    expect(DEFAULT_APPEARANCE.input).toBe('inline')
   })
 
   test('a look saved with one theme picks it for both schemes', () => {

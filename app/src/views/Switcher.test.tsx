@@ -37,6 +37,10 @@ describe('the session switcher', () => {
   const groups = () => $$('.switcher-group').map((g) => g.firstElementChild!.textContent)
   const active = () => $('.switcher-row.active .sw-title')?.textContent
   const chip = () => $('.box .task')?.textContent
+  /** Mod+K brings the bar up for the workspace; the next Mod+K is the palette (#683). */
+  const palette = async () => {
+    for (let i = 0; i < 2 && !$('.palette-field'); i++) await press(document.activeElement ?? document.body, 'Mod+K')
+  }
   const opened = async () => {
     if (!$('.switcher')) await press(document.body, 'Mod+Shift+S')
     return field()
@@ -81,7 +85,7 @@ describe('the session switcher', () => {
 
   test("⌘K's “Switch scout's session…” opens scout's box with the switcher, though the box wasn't open", async () => {
     expect($('.switcher')).toBeNull()
-    await press(document.body, 'Mod+K')
+    await palette()
     const p = $<HTMLInputElement>('.palette-field')!
     const props = Object.entries(p).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
     await act(async () => props.onChange({ target: { value: "switch scout's session" }, currentTarget: p }))
@@ -168,7 +172,7 @@ describe('the session switcher', () => {
   // research (#1) has two saved sessions besides its current one, and a
   // Terminal tab its box opens on.
   test("⌘K's “Switch research's session…” starts on the session it left, as ⌘⇧S does", async () => {
-    await press(document.body, 'Mod+K')
+    await palette()
     const p = $<HTMLInputElement>('.palette-field')!
     const props = Object.entries(p).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
     await act(async () => props.onChange({ target: { value: 'switch research' }, currentTarget: p }))

@@ -87,10 +87,11 @@ export const SCHEMES = ['auto', 'light', 'dark'] as const
 export const STYLES = ['cards', 'seamless'] as const
 export const DENSITIES = ['comfortable', 'compact'] as const
 /**
- * Where the owner types: the bar docked under the boxes, or inline at the
- * end of each box, with Mod+K opening a bar for the workspace.
+ * Where the owner types: inline at the end of each box, with Mod+K opening
+ * a bar for the workspace. The docked bar under the boxes is gone (#683);
+ * a look saved with `docked`, or anything else, reads as inline.
  */
-export const INPUTS = ['docked', 'inline'] as const
+export const INPUTS = ['inline'] as const
 
 /** Mirrors `Appearance` in crates/ttyl-api/src/api.rs (`GET`/`PUT /v1/appearance`). */
 export interface Appearance {
@@ -120,7 +121,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   density: 'comfortable',
   accent: null,
   translucent: false,
-  input: 'docked',
+  input: 'inline',
   themes: [],
 }
 

@@ -5,8 +5,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import type { Bridge, RouteMove } from '../lib/bridge.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { Glyph } from '../lib/glyphs.tsx'
-import { Tile } from '../components/Tile.tsx'
-import { useShownView } from '../lib/pane-view.ts'
 import MatrixOrb from '../components/rare/matrix-orb.tsx'
 import {
   chipped,
@@ -36,23 +34,21 @@ import { keyOf, mateOnKey, projectRoster } from '../lib/project.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
 import type { Attention, ArchivedMate, MateView, QueuedMessage, RouterView, RouteView, SendResult, SessionView, SubagentView, UndoneRoute, UsageView } from '../lib/types.ts'
 import { statusLabel } from '../lib/status.ts'
-import { meterOf, resetLabel, windowLabel } from '../lib/usage.ts'
+import { resetLabel } from '../lib/usage.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
 import { addAll, fromPath, fromPaths, isLongPaste, pasteFile, quoteBlock, sizeLabel, upload, type Pending } from '../lib/attach.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
 import { runningOf } from '../lib/commands-builtin.ts'
-import { agentView, loadAgents, say, useAgents } from '../lib/agents.ts'
+import { agentView, loadAgents, say } from '../lib/agents.ts'
 import { defaultModel, loadDefaults, useDefaults } from '../lib/defaults.ts'
-import { ModelPick } from '../components/ModelPick.tsx'
-import { HostPick } from '../components/HostPick.tsx'
 import { HostsPanel } from './HostsPanel.tsx'
-import { hostName, moveMate, multiHost, useHosts } from '../lib/hosts.ts'
+import { moveMate, useHosts } from '../lib/hosts.ts'
 import { watchPlugins } from '../lib/commands-plugins.ts'
 import { PluginsSubmenu } from '../components/PluginsSubmenu.tsx'
 import { setClaudeMates } from '../lib/commands-claude.ts'
 import { NewWorkspace } from './NewWorkspace.tsx'
 import { Palette } from './Palette.tsx'
-import { ago, backgroundNote, groupMates, laterChoices, mergeSettled, needsYouCount, settledRows, type LaterChoice } from '../lib/inbox.ts'
+import { ago, backgroundNote, groupMates, laterChoices, mergeSettled, settledRows, type LaterChoice } from '../lib/inbox.ts'
 import { Inbox, inboxRows, rowId, type InboxRow } from './Inbox.tsx'
 import { paletteActions, type PaletteAction } from '../lib/palette.ts'
 import { useRuns } from '../lib/team.ts'
@@ -90,7 +86,6 @@ import { t, tn, tx } from '../lib/i18n/index.ts'
 import { RESERVED_NAMES } from '../lib/names.ts'
 import { hashQuery, insertLink, linkedFooter, matchLinkables, mateLinkables, subagentLinkables, type Linkable } from '../lib/linkables.ts'
 import { aimedMessage, browserAim, browserTile, onBrowserAim } from '../lib/browser.ts'
-import { tintVar } from '../lib/glyphs.tsx'
 
 interface Props {
   bridge: Bridge
@@ -106,12 +101,6 @@ interface Props {
   ringed?: string | null
   /** The workspace's call, when on: what you send with no name goes to everyone in it, in its tone. */
   call?: CallMode | null
-  /**
-   * Input › Inline: the bar is away until Mod+K brings it up for the
-   * workspace (a second Mod+K is the palette), or a prompt (Mod+0, a
-   * reassign) needs it. Esc or a click outside sends it away.
-   */
-  floating?: boolean
 }
 
 interface Option {
@@ -131,32 +120,7 @@ const TEXT_ONE_LINE_H = 32
 /** The box keys the input bar applies to the addressed mate's box. */
 const BOX_KEYS = ['addressed-keyboard', 'addressed-minimize', 'addressed-hide', 'addressed-expand', 'addressed-focus', 'addressed-archive', 'addressed-sessions'] as const
 
-function Chip({ t: to, open, followUp }: { t: Target; open: MateView[]; followUp?: FollowUp | null }) {
-  if (to.kind === 'all') return <span className="chip new">all</span>
-  if (to.kind === 'workspace')
-    return (
-      <span className="chip new">
-        {tn(to.ids.length, 'workspace {ws} · {n} mate', 'workspace {ws} · {n} mates', { ws: to.n })}
-      </span>
-    )
-  if (to.kind === 'new') return <span className="chip new">{!to.name && to.workspace ? t('new in workspace {n}', { n: to.workspace }) : t('new: {name}', { name: to.name })}</span>
-  const c = open.find((x) => x.id === to.id)
-  if (!c) return <span className="chip closed">{t('archived')}</span>
-  return (
-    <span className="chip">
-      <Tile mate={c} emoji={false} />
-      {c.name ?? <span className="mono">#{c.number}</span>}
-      {followUp?.mateId === c.id && followUp.until > Date.now() && (
-        <svg key={followUp.until} className="follow" width="12" height="12" viewBox="0 0 12 12" aria-label={t('Still listening for follow-ups')}>
-          <circle cx="6" cy="6" r="4.5" style={{ animationDuration: `${followUp.until - Date.now()}ms` }} />
-        </svg>
-      )}
-      {c.status === 'ask' && <span className="askdot" title={t('Waiting on an approval; your message queues behind it')} />}
-    </span>
-  )
-}
-
-export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorkspace = () => {}, shows = () => false, ringed = null, call = null, floating = false }: Props) {
+export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorkspace = () => {}, shows = () => false, ringed = null, call = null }: Props) {
   // ---- drafts: one per mate, kept across restarts (docs/DESIGN.md, "Drafts") ----
   const key = draftKey(target)
   const lastKey = useRef(key)
@@ -481,7 +445,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const [cmdNote, setCmdNote] = useState<string | null>(null)
   /** The next new mate's model: `null` is the default agent's, `''` Claude Code on the profile's model. */
   const [newModel, setNewModel] = useState<string | null>(null)
-  const [modelMenu, setModelMenu] = useState(false)
   /** The hub's hosts; with more than one, where the next new mate runs (`''` is here, docs/HOSTS.md). */
   const hosts = useHosts(bridge)
   const [newHost, setNewHost] = useState('')
@@ -490,13 +453,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   useEffect(() => {
     if (newHost && !hosts.peers.some((p) => p.id === newHost)) setNewHost('')
   }, [hosts.peers, newHost])
-  /** Which agents this Mac has and their models, asked again when the model menu opens. */
-  const agents = useAgents()
-  useEffect(() => {
-    if (modelMenu) void loadAgents(bridge)
-  }, [modelMenu, bridge])
   const defaults = useDefaults()
-  useEffect(() => void loadDefaults(bridge), [modelMenu, bridge])
+  useEffect(() => void loadDefaults(bridge), [bridge])
   const [, setCommandsVersion] = useState(0)
   // ---- one prompt over the bar (docs/PROJECTS-PHASE-6.md, 6.0) ----
   const [slot, setSlot] = useState<Slot>(EMPTY)
@@ -510,16 +468,16 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const [palette, setPalette] = useState(false)
   const paletteOpen = useRef(palette)
   paletteOpen.current = palette
-  // Floating (Input › Inline): whether Mod+K brought the bar up.
+  // The bar is away until Mod+K brings it up for the workspace (a second
+  // Mod+K is the palette), or a prompt (Mod+0, a reassign) needs it. Esc
+  // or a click outside sends it away.
   const [summoned, setSummoned] = useState(false)
   const summonedRef = useRef(summoned)
   summonedRef.current = summoned
-  const floatingRef = useRef(floating)
-  floatingRef.current = floating
   useEffect(
     () =>
       bridge.onPalette(() => {
-        if (floatingRef.current && !summonedRef.current) {
+        if (!summonedRef.current) {
           // Up for the workspace: the router, not the box you were in.
           setSlot(closePrompt)
           setTarget([])
@@ -530,22 +488,18 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       }),
     [bridge],
   )
-  useEffect(() => {
-    if (!floating) setSummoned(false)
-  }, [floating])
-  /** Floating and nothing asked for the bar: it is out of sight. */
-  const away = floating && !summoned && !palette && !prompt
+  /** Nothing asked for the bar: it is out of sight. */
+  const away = !summoned && !palette && !prompt
   awayRef.current = away
   const wrap = useRef<HTMLDivElement>(null)
   // Coming up it takes the keyboard (unless a prompt's own field did);
   // going away it lets go first, so with no line to take it (no box, the
   // mate working, a browser tile) typing never lands in the hidden field.
   useEffect(() => {
-    if (!floating) return
     const inBar = !!wrap.current?.contains(document.activeElement)
     if (!away && !inBar) input.current?.focus()
     if (away && inBar) ((document.activeElement as HTMLElement).blur(), void bridge.focusBar())
-  }, [away, floating])
+  }, [away])
   function sendAway() {
     setSummoned(false)
     setPalette(false)
@@ -555,7 +509,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // the bar comes up on the router with the text, so its @ menu opens.
   useEffect(() => {
     const onAim = (e: Event) => {
-      if (!floatingRef.current) return
       const aimText = (e as CustomEvent<string>).detail ?? ''
       setSlot(closePrompt)
       setSummoned(true)
@@ -573,10 +526,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   /** What the router runs on, for the floating bar's corner. */
   const [routerOn, setRouterOn] = useState<RouterView | null>(null)
   useEffect(() => {
-    if (!floating || away) return
+    if (away) return
     void loadAgents(bridge)
     bridge.api<RouterView>('GET', '/v1/router').then(setRouterOn, () => setRouterOn(null))
-  }, [floating, away, bridge])
+  }, [away, bridge])
 
   // ---- the inbox stack (Mod+0, docs/DESIGN.md "Inbox") ----
   const inbox = prompt?.kind === 'inbox'
@@ -594,10 +547,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const groups = useMemo(() => groupMates(open, now, settledList), [open, now, settledList])
   const settled = useMemo(() => settledRows(settledList, open), [settledList, open])
   const rows = useMemo(() => inboxRows(groups, settled, archivedList, expanded), [groups, settled, archivedList, expanded])
-  const needsYou = needsYouCount(open, now)
-  const oneMate = target.length === 1 && target[0]!.kind === 'mate' ? target[0]!.id : null
-  const shownView = useShownView(oneMate)
-  const viewHint = shownView === 'terminal' ? t('The terminal takes your keys when you click into it') : shownView === 'nvim' ? t('nvim takes your keys when you click into it') : null
   const selIndex = useRef(0)
 
   function selectRow(row: InboxRow | undefined) {
@@ -853,24 +802,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     const t = setTimeout(() => setFollowUp(null), followUp.until - Date.now())
     return () => clearTimeout(t)
   }, [followUp])
-
-  function micDown(e: React.PointerEvent<HTMLButtonElement>) {
-    e.preventDefault()
-    setError(null)
-    if (e.altKey) {
-      void bridge.voiceSetMode(vmode === 'open_mic' ? 'push_to_talk' : 'open_mic').catch((err) => setError(String(err)))
-      return
-    }
-    if (vmode === 'open_mic') {
-      void bridge.voiceSetMode('push_to_talk')
-      return
-    }
-    e.currentTarget.setPointerCapture(e.pointerId)
-    void bridge.voicePtt(true).catch((err) => setError(String(err)))
-  }
-  function micUp() {
-    if (vmode !== 'open_mic') void bridge.voicePtt(false).catch(() => {})
-  }
 
   // Speech recognition learns the open mates' names, so "pam, …" routes.
   const mateNames = open.flatMap((c) => (c.name ? [c.name] : [])).join(',')
@@ -1359,7 +1290,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
 
   /** The floating bar has no + or mic: their actions lead Mod+K there. */
   function floatActions(): PaletteAction[] {
-    if (!floating) return []
     return [
       ...plusItems.filter((i) => !i.sub).map((i) => ({ id: `plus-${i.id}`, group: 'Commands' as const, label: i.label, keys: i.key, run: i.run })),
       {
@@ -1756,8 +1686,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         return pick(options[active]!)
       }
     }
-    // Floating, Tab walks the bar's targets: Router, All mates, @call, @unhinged. Docked, it stays the browser's.
-    if (matches(e, 'bar-target') && floating) {
+    // Tab walks the bar's targets: Router, All mates, @call, @unhinged.
+    if (matches(e, 'bar-target')) {
       e.preventDefault()
       const at = FLOAT_TABS.indexOf(floatTab)
       return pickFloatTab(FLOAT_TABS[(at + (e.shiftKey ? FLOAT_TABS.length - 1 : 1)) % FLOAT_TABS.length]!)
@@ -1835,12 +1765,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     }
     if (matches(e, 'clear')) {
       e.preventDefault()
-      // Floating, Esc sends the bar away; the draft stays for next time.
-      if (floating) return sendAway()
-      if (text) setText('')
-      else if (target.length) setTarget([])
-      else void bridge.hideHuddle().then(() => bridge.hideCall()).then(() => bridge.hideCrew())
-      return
+      // Esc sends the bar away; the draft stays for next time.
+      return sendAway()
     }
     if (matches(e, 'untarget') && !text && target.length) {
       e.preventDefault()
@@ -1848,35 +1774,15 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     }
   }
 
-  // In open mic, an idle bar shows who is still listening for a follow-up.
-  const listeningTo: Target[] =
-    followUp && !text && !pending && open.some((c) => c.id === followUp.mateId)
-      ? [{ kind: 'mate', id: followUp.mateId }]
-      : []
-  // While you talk, chips follow the partial transcript ("research …").
-  const heard = live && partial && !text ? route(partial, open, vmode === 'open_mic' ? [] : target, { voice: true, active: workspace }).targets : null
-  const shown = heard ?? (listeningTo.length ? listeningTo : r.targets)
   // No target: in a project with mates the router picks one ("auto"),
   // in an empty one a new mate starts.
   const routes = open.some((c) => !c.parent && inRoster(c, workspace))
   const callers = open.filter((c) => !c.parent && inRoster(c, workspace))
-  // A mate you pick in a call reads it alone; the rest of the call doesn't.
-  const only = call ? open.filter((c) => targetIds(r.targets).includes(c.id)) : []
   // A call starts addressed to everyone in it, not the mate you last wrote to.
   const inCall = call !== null
   useEffect(() => {
     if (inCall) setTarget([])
   }, [inCall])
-  // In a call its mode chip leads, then whoever a name picks out.
-  // The host the line's new mate starts on, when it starts one somewhere else.
-  const newMateHost = !call && !r.mode && r.targets.every((x) => x.kind === 'new') ? (r.host ?? newHost) : ''
-  const chips = call
-    ? [{ kind: 'call' } as const, ...(r.mode ? [] : shown)]
-    : r.mode
-      ? [{ kind: 'call' } as const]
-      : shown.length
-        ? shown
-        : [routes && !newMateHost ? ({ kind: 'auto' } as const) : ({ kind: 'new', name: '' } as const)]
   const one = r.targets.length === 1 && r.targets[0]!.kind === 'mate' ? open.find((c) => c.id === (r.targets[0] as { id: string }).id) : undefined
   const first = r.targets[0]
   const wsOnly = r.targets.length === 1 && first?.kind === 'workspace' ? first : null
@@ -1907,14 +1813,14 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   return (
     <div
       ref={wrap}
-      className={`bar-wrap${floating ? ' floating' : ''}${away ? ' away' : ''}`}
+      className={`bar-wrap floating${away ? ' away' : ''}`}
       // A click on the bar while another app is in front brings ttyl
       // forward and gives the bar the keyboard, so you can type at once.
       onMouseDownCapture={() => {
         if (!document.hasFocus()) void bridge.focusBar()
       }}
     >
-      {floating && !away && <div className="bar-scrim" aria-hidden onMouseDown={(e) => (e.preventDefault(), sendAway())} />}
+      {!away && <div className="bar-scrim" aria-hidden onMouseDown={(e) => (e.preventDefault(), sendAway())} />}
       {/* Menus float above the bar and everything on it: they cover the
           cards for a moment instead of pushing them up. */}
       <div className="bar-float">
@@ -2099,7 +2005,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           }}
         />
       )}
-      {cmdNote && !form && !modelMenu && <div className="cmd-note glass">{cmdNote}</div>}
+      {cmdNote && !form && <div className="cmd-note glass">{cmdNote}</div>}
       {queued.length > 0 && askMate && !menu && (
         <QueueStrip
           items={queued}
@@ -2124,24 +2030,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           onBack={() => void putBack(proposal)}
         />
       )}
-      {routeChip && !palette && !floating && (
-        <RouteStrip
-          r={routeChip}
-          line={routeLine(routeChip, nameOfMate)}
-          keys={routeKeysLive(lastRoute, text, Date.now())}
-          onMove={(move) => moveRef.current(routeChip, move)}
-        />
-      )}
       <div className="bar-line">
-      {floating && (
-        <FloatHead
-          project={projectName(workspace, wsNames)}
-          mates={callers.length}
-          tab={floatTab}
-          onPick={pickFloatTab}
-        />
-      )}
-      {floating && routeChip && !palette && (
+      <FloatHead project={projectName(workspace, wsNames)} mates={callers.length} tab={floatTab} onPick={pickFloatTab} />
+      {routeChip && !palette && (
         <RouteStrip r={routeChip} line={routeLine(routeChip, nameOfMate)} keys={routeKeysLive(lastRoute, text, Date.now())} onMove={(move) => moveRef.current(routeChip, move)} />
       )}
       {plus !== null && (
@@ -2212,22 +2103,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           </div>
         )}
         <div className="bar-row">
-          {!floating && (
-          <button
-            ref={plusRef}
-            className={`plus-btn${plus !== null ? ' on' : ''}`}
-            title={t('Add files, a folder, a command or plugins')}
-            aria-label={t('Add')}
-            aria-haspopup="menu"
-            aria-expanded={plus !== null}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => (plus === null ? setPlus(0) : closePlus())}
-          >
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
-              <path d="M7 2.5v9M2.5 7h9" />
-            </svg>
-          </button>
-          )}
           {sent ? (
             <div className="sent-flash" style={{ flex: 1 }}>{sent}</div>
           ) : listening ? (
@@ -2244,7 +2119,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             <textarea
               ref={input}
               rows={1}
-              autoFocus={!floating}
               value={text}
               placeholder={placeholder}
               // The hint never wraps: an empty bar stays one line tall.
@@ -2280,26 +2154,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
               </svg>
             </button>
           )}
-          {!floating && (
-          <button
-            className={`mic${call ? ' in-call' : ''}${live && !call ? ' live' : ''}${vmode === 'open_mic' ? ' open' : ''}`}
-            title={
-              vmode === 'open_mic'
-                ? t('Open mic is on. Click to turn it off.')
-                : t('Hold to talk (or hold {key}). {alt}-click for open mic.', { key: keyLabel('Ctrl+Alt+Space'), alt: keyLabel('Alt') })
-            }
-            aria-label={vmode === 'open_mic' ? t('Open mic on') : t('Hold to talk')}
-            aria-pressed={live}
-            onPointerDown={micDown}
-            onPointerUp={micUp}
-            onPointerCancel={micUp}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <rect x="9" y="3" width="6" height="11" rx="3" />
-              <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-            </svg>
-          </button>
-          )}
         </div>
         {pending && <div key={pending.id} className="sendbar" style={{ animationDuration: `${SEND_WINDOW_MS}ms` }} />}
         {bridge.demo && (
@@ -2316,137 +2170,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           />
         )}
       </div>
-      {floating ? (
-        <FloatKeys router={routerOn} />
-      ) : (
-      /* The quiet rail under the pill: who it goes to, the plan's usage, the model. */
-      <div className="bar-rail">
-        <div className="rail-left">
-          {aimed ? (
-            <div className="chips">
-              <span className="chip browser-chip">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" />
-                </svg>
-                {t('browser')}
-              </span>
-              {'thread' in aimed ? (
-                <span className="chip browser-chip">
-                  <span className="browser-chip-pin" style={{ background: ((m) => (m ? tintVar(m.slot) : '#ececee'))(open.find((c) => c.id === aimed.thread.by)) }}>
-                    {aimed.thread.n}
-                  </span>
-                  <span className="mono">{aimed.thread.selector}</span>
-                </span>
-              ) : (
-                <span className="chip browser-chip">
-                  <span className="mono">{aimed.pick.selector}</span>
-                </span>
-              )}
-            </div>
-          ) : (
-            <div className="chips">
-              {chips.map((c, i) =>
-                c.kind === 'call' ? (
-                  call ? (
-                    <button
-                      key="call"
-                      type="button"
-                      className="chip call-mode mono"
-                      aria-label={t('Switch between call and unhinged')}
-                      title={t('Switch between call and unhinged')}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => void bridge.showCall(call === 'unhinged' ? 'call' : 'unhinged')}
-                    >
-                      @{call}
-                    </button>
-                  ) : (
-                    <span key="call" className="chip new">{t('call')}</span>
-                  )
-                ) : c.kind === 'auto' ? (
-                  <span key="auto" className="chip new" title={t('No mate named: ttyld picks one in this project. {key} New mate starts one.', { key: keyLabel('Mod+K') })}>
-                    {t('auto')}
-                  </span>
-                ) : c.kind === 'new' && !c.name ? (
-                  <span key="new" className="chip new">{t('new')}</span>
-                ) : (
-                  <Chip key={i} t={c} open={open} followUp={followUp} />
-                ),
-              )}
-              {newMateHost && (
-                <span className="chip new host-chip" title={t('The new mate runs on {host}', { host: hostName(hosts, newMateHost) })}>
-                  {t('on {host}', { host: hostName(hosts, newMateHost) })}
-                </span>
-              )}
-              {archivedSticky && <span className="chip closed">{t('archived')}</span>}
-            </div>
-          )}
-          {needsYou > 0 && !inbox && (
-            <button className="ib-count mono" title={t('What needs you ({key})', { key: keyLabel('Mod+0') })} onMouseDown={(e) => (e.preventDefault(), openInbox())}>
-              {tn(needsYou, '{n} needs you', '{n} need you')} <kbd>{keyLabel('Mod+0')}</kbd>
-            </button>
-          )}
-          {viewHint && <span className="view-hint">{viewHint}</span>}
-          {stashList.length > 0 && !inbox && (
-            <button
-              className="stash-count mono"
-              title={t('Stashed drafts. {key} on an empty field brings the newest back.', { key: keyLabel('Mod+S') })}
-              aria-expanded={stashOpen}
-              onMouseDown={(e) => (e.preventDefault(), setStashOpen((o) => !o))}
-            >
-              {t('{n} stashed', { n: stashList.length })}
-            </button>
-          )}
-        </div>
-        {call ? (
-          <div className="rail-right call-reach dim">
-            {only.length
-              ? t('Only {names} reads this', { names: only.map(label).join(', ') })
-              : tn(callers.length, 'Your mate hears and reads this', 'All {n} mates hear and read this')}
-          </div>
-        ) : (
-        <div className="rail-right">
-          {aimed ? (
-            <span className="browser-chip-note">{t('Everyone on this panel sees it')}</span>
-          ) : (
-            <>
-              <UsageMeter usage={usage} atReset={atReset} onToggle={() => setAtReset((v) => !v)} />
-              {multiHost(hosts) && !addressed().length && (
-                <HostPick
-                  hosts={hosts}
-                  current={newHost}
-                  onPick={(id) => (setNewHost(id), setCmdNote(t('The next new mate runs on {host}.', { host: hostName(hosts, id) })))}
-                  onOpenChange={setModelMenu}
-                  returnFocus={() => input.current?.focus()}
-                />
-              )}
-              <ModelPick
-                agents={agents}
-                current={(() => {
-                  const ids = addressed()
-                  if (!ids.length) return newModel === null ? defaultModel(defaults) : newModel || null
-                  return open.find((c) => c.id === ids[0])?.model ?? null
-                })()}
-                forNew={!addressed().length}
-                mate={(() => {
-                  const ids = addressed()
-                  return ids.length === 1 ? (open.find((c) => c.id === ids[0]) ?? null) : null
-                })()}
-                onSettings={(patch) => {
-                  const ids = addressed()
-                  for (const id of ids)
-                    void bridge.api('PATCH', `/v1/mates/${id}`, patch).catch((e) => setError(String((e as Error).message ?? e)))
-                }}
-                onOpenChange={setModelMenu}
-                returnFocus={() => input.current?.focus()}
-                onPick={(m) => void chooseModel(m).catch((e) => setError(String((e as Error).message ?? e)))}
-              />
-            </>
-          )}
-        </div>
-        )}
-      </div>
-      )}
+      <FloatKeys router={routerOn} />
       </div>
       {modelNote && <div className="voice-note dim">{modelNote}</div>}
       {!state.connected && <div className="bar-offline dim">{t("Can't reach ttyld. Is it running?")}</div>}
@@ -2550,50 +2274,6 @@ function AttachStrip({
 const QUEUE_SHOWN = 3
 
 /** Your messages waiting behind the mate's running turn (docs/DESIGN.md, "Queued messages"). */
-/**
- * The plan usage meter: quiet until a window is half used. With a limit
- * hit it says when it resets, and whether ⏎ holds messages until then.
- */
-function UsageMeter({ usage, atReset, onToggle }: { usage: UsageView | null; atReset: boolean; onToggle(): void }) {
-  const m = meterOf(usage)
-  if (!m) return null
-  const tip = m.lines.join('\n')
-  if (m.level === 'limited' && usage?.limited_until) {
-    const at = resetLabel(usage.limited_until)
-    return (
-      <button
-        className={`usage-meter limited${atReset ? ' holding' : ''}`}
-        title={`${tip}\n\n${atReset ? t('Messages wait and go when it resets. Click to send now instead.') : t('Messages go now. Click to hold them until it resets.')}`}
-        aria-pressed={atReset}
-        onMouseDown={(e) => (e.preventDefault(), onToggle())}
-      >
-        <span className="dot" />
-        {atReset ? t('Sends at {time}', { time: at }) : t('Limit until {time}', { time: at })}
-      </button>
-    )
-  }
-  const used = m.used ?? 0
-  return (
-    <span className={`usage-meter ${m.level}`} title={tip} aria-label={t('{window} usage {pct}%', { window: windowLabel(m.window.kind), pct: used })}>
-      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
-        <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeOpacity="0.2" strokeWidth="2" />
-        <circle
-          cx="7"
-          cy="7"
-          r="5.5"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeDasharray={`${(used / 100) * 34.56} 34.56`}
-          transform="rotate(-90 7 7)"
-          strokeLinecap="round"
-        />
-      </svg>
-      <span className="mono">{used}%</span>
-    </span>
-  )
-}
-
 /** A re-aim's `@` after the draft, a space apart, so the @ menu opens on it. */
 const withAim = (draft: string, aim: string) => (draft && !/\s$/.test(draft) ? `${draft} ${aim}` : draft + aim)
 

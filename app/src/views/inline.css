@@ -1,6 +1,6 @@
-/* Input › Inline (Look & feel): a quiet line at the end of each box, the
+/* The only input (#683): a quiet line at the end of each box, the
    model in the box's bottom-right corner, and the workspace's bar floating
-   up on Mod+K (views/InlineComposer.tsx, views/Bar.tsx `floating`). */
+   up on Mod+K (views/InlineComposer.tsx, views/Bar.tsx). */
 
 /* The follow-up line: plain text after the last answer, no box around it. */
 .inline-composer { flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 0 14px; }

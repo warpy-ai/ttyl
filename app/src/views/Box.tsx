@@ -48,7 +48,6 @@ import { CREW_TAB, type CrewView } from '../lib/crew.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { renameMate } from '../lib/names.ts'
 import { hostTag, moveMate, moveTargets, multiHost, offlineLine, useHosts } from '../lib/hosts.ts'
-import { useInputMode } from '../lib/appearance.ts'
 import { InlineComposer, ModelCorner, sendToMate, stopMate } from './InlineComposer.tsx'
 import { TalkHeader, TalkNote, TalkStrip, useTalkRows } from '../components/TalkPanel.tsx'
 import { useTalks, withTalks } from '../lib/talks.ts'
@@ -632,8 +631,6 @@ export function escStops(target: EventTarget | null, panel: HTMLElement | null, 
 export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey = null, expanded, focusMode, pane }: Props) {
   const mate = state.mates.find((c) => c.id === mateId)
   const all = useMessages(bridge, mateId)
-  // Input › Inline: the box ends with its own follow-up line and model corner.
-  const inline = useInputMode() === 'inline'
   const queued = mate?.queued
   const queuedIds = useMemo(() => new Set((queued ?? []).map((q) => q.id)), [queued])
   // The box reads as one conversation: what you sent for another of its
@@ -1031,11 +1028,6 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       // focuses this box in the same keypress).
       if (!focused || e.defaultPrevented) return
       if (matches(e, 'box-archive-cancel') && archiving) return setArchiving(false)
-      // Inline: Esc stops the mate while it works, as its Stop pill says.
-      if (inline && e.key === 'Escape' && !typingIn(e.target) && (mate?.status === 'running' || mate?.status === 'stalled')) {
-        e.preventDefault()
-        return void stopMate(bridge, mateId).catch(() => {})
-      }
       // Mod+Shift+S: the session switcher.
       if (matches(e, 'box-sessions')) return (e.preventDefault(), setSessionsOpen((o) => !o))
       // 1–9 (or ⌥1–9, as in the input bar) answer with that option.
@@ -1063,12 +1055,12 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         openSub(side[at < 0 ? side.length - 1 : (at + 1) % side.length]!)
       } else if (matches(e, 'box-side-next') && !panelOpen) (e.preventDefault(), toggleSide())
       if (matches(e, 'box-side-close') && subActive) (e.preventDefault(), setSubActive(null))
-      // Esc stops the mate while it works, as the working row's Stop says:
-      // from the conversation or the Stop itself, never from a control that
-      // answers Esc on its own. Inline's handler keeps the same contract, so one /stop goes out.
-      if (e.key === 'Escape' && !sessionsOpen && mate?.status === 'running' && escStops(e.target, panel.current, list.current)) {
+      // Esc stops the mate while it works (or stalls), as the working row's
+      // Stop says: from the conversation or the Stop itself, never from a
+      // control that answers Esc on its own. One /stop goes out.
+      if (e.key === 'Escape' && !sessionsOpen && (mate?.status === 'running' || mate?.status === 'stalled') && escStops(e.target, panel.current, list.current)) {
         e.preventDefault()
-        void bridge.api('POST', `/v1/mates/${mateId}/stop`).catch(() => {})
+        void stopMate(bridge, mateId).catch(() => {})
       }
     }
     window.addEventListener('keydown', onKey)
@@ -1128,9 +1120,9 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         ? (foot?.entries.filter((e) => e.kind === 'error').at(-1)?.text ?? messages.filter((m) => m.role === 'system' && m.created_at >= (foot?.started_at ?? 0)).at(-1)?.text)
         : undefined
   const composerField = () => list.current?.querySelector<HTMLElement>('.inline-composer textarea')
-  // Answering is the approval card when there is one, else a reply from the bar (Inline: the box's own line).
+  // Answering is the approval card when there is one, else the box's own line.
   const answer = () => {
-    if (inline && !approval) return void composerField()?.focus()
+    if (!approval) return void composerField()?.focus()
     const card = list.current?.closest('.box-stream')?.querySelector<HTMLElement>('.card[role=alertdialog]')
     if (card) {
       const review = card.querySelector<HTMLButtonElement>('.ask-review')
@@ -1694,8 +1686,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               </div>
             )
           })()}
-          {/* Inline: the conversation ends with a follow-up line; the approval card answers instead while there is one. */}
-          {inline && !approval && <InlineComposer bridge={bridge} mate={mate} working={working} />}
+          {/* The conversation ends with a follow-up line; the approval card answers instead while there is one. */}
+          {!approval && <InlineComposer bridge={bridge} mate={mate} working={working} />}
         </div>
       </div>
       {/* One dash per prompt on the left edge: hover to read it, click to go there. */}
@@ -1748,7 +1740,6 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       {approval && <ApprovalCard key={approval.id} bridge={bridge} approval={approval} name={name} keys={focused} brief />}
       </div>
       {/* The session, branch and pull requests: a quiet line at the foot, so the header keeps to who and where. */}
-      {(inline || away || mate.branch || (mate.prs ?? []).length > 0) && (
       <div className="box-meta">
         {away && (
           <span className="away-chip" title={t("Working in {project}'s session, with its folders and memory. Its own workspace is {home}.", { project: away, home: projectName(home, names) })}>
@@ -1776,9 +1767,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
             <span className="dot" />#{pr.number}
           </button>
         ))}
-        {inline && <ModelCorner bridge={bridge} mate={mate} returnFocus={() => composerField()?.focus()} />}
+        <ModelCorner bridge={bridge} mate={mate} returnFocus={() => composerField()?.focus()} />
       </div>
-      )}
       </div>
       {subActive && (
         <div

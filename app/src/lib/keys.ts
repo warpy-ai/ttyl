@@ -116,7 +116,7 @@ export const KEYS = [
   // ---- the input bar ----
   { id: 'send', scope: 'bar', keys: ['Enter'], label: 'Send' },
   { id: 'newline', scope: 'bar', keys: ['Shift+Enter'], label: 'A new line' },
-  { id: 'bar-target', scope: 'bar', keys: ['Tab', 'Shift+Tab'], label: 'With Input › Inline, in the workspace bar: the next or the previous target (Router, All mates, @call, @unhinged)' },
+  { id: 'bar-target', scope: 'bar', keys: ['Tab', 'Shift+Tab'], label: 'In the workspace bar: the next or the previous target (Router, All mates, @call, @unhinged)' },
   { id: 'background', scope: 'bar', keys: ['Mod+Enter'], label: 'With text in the input bar: send it to the background. Nothing opens, an open box of that mate tucks away and the bar is free again' },
   { id: 'steer', scope: 'bar', keys: ['Alt+Enter'], label: 'Send to a busy mate as a steer: it joins the running turn instead of queueing (see [Stopping and the queue](#stopping-and-the-queue))' },
   { id: 'paste-inline', scope: 'bar', keys: ['Mod+Shift+V'], label: 'Paste inline, however long (a long `Mod+V` paste goes as a text file)' },
@@ -166,7 +166,7 @@ export const KEYS = [
   { id: 'box-expand', scope: 'box', keys: ['Mod+Shift+E'], label: 'Expand or shrink the box' },
   { id: 'box-focus', scope: 'box', keys: ['Mod+Shift+F'], label: 'Focus mode' },
   { id: 'box-archive', scope: 'box', keys: ['Mod+Shift+W'], label: 'Archive the mate: it leaves the roster after a confirmation in the box (the box shows its conversation tab for it), and its sessions are kept. Also ⌥-click the box’s ×, right-click its dock icon → Archive mate…, or Mod+K “Archive {name}…”' },
-  { id: 'box-archive-cancel', scope: 'box', keys: ['Esc'], label: 'While the archive confirmation shows: keep the mate. With Input › Inline, while the mate works: stop it' },
+  { id: 'box-archive-cancel', scope: 'box', keys: ['Esc'], label: 'While the archive confirmation shows: keep the mate. While the mate works: stop it' },
   { id: 'box-sessions', scope: 'box', keys: ['Mod+Shift+S'], label: 'The session switcher: New session, this mate’s sessions and the project’s backlog, typed to filter; again to close it' },
   { id: 'box-option', scope: 'box', keys: [...DIGITS, ...digits('Alt+')], label: 'Answer the mate’s question with that option' },
   { id: 'box-side-next', scope: 'box', keys: ['Mod+]'], label: 'Open the side panel, or move to the next subagent' },
