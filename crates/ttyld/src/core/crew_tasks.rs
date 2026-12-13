@@ -353,10 +353,11 @@ fn failed_roots(db: &Connection, id: &str, out: &mut Vec<String>) {
             Some((s, k)) if s == "blocked" && k.as_deref() == Some("needs_failed") => {
                 failed_roots(db, &dep, out);
             }
-            Some((s, _)) if matches!(s.as_str(), "failed" | "blocked" | "canceled") => {
-                if !out.contains(&dep) {
-                    out.push(dep);
-                }
+            Some((s, _))
+                if matches!(s.as_str(), "failed" | "blocked" | "canceled")
+                    && !out.contains(&dep) =>
+            {
+                out.push(dep);
             }
             _ => {}
         }
