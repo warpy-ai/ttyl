@@ -168,7 +168,7 @@ const PT_BR: &[(&str, &str)] = &[
     ("Hide Box", "Esconder Janela"),
     ("Archive Mate…", "Arquivar Parça…"),
     ("Command Palette…", "Paleta de Comandos…"),
-    ("Inbox", "Caixa de Entrada"),
+    ("Router", "Roteador"),
     ("Inbox Column", "Coluna da Caixa de Entrada"),
     ("Sessions…", "Sessões…"),
     ("Arrange Boxes", "Organizar Janelas"),
