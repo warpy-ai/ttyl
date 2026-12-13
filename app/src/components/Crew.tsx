@@ -106,9 +106,25 @@ function segWord(s: LaneSeg['state']): string {
     case 'waiting':
       return t('waiting')
     case 'failed':
-      return t('failed')
+      return t('claim lost')
+    case 'parked':
+      return t('parked, no worker')
   }
 }
+
+/** What a stretch says on its bar: a claim's run and epoch (`LIN-42 · e2`), else its status words. */
+function segText(s: LaneSeg): string {
+  if (!s.run || s.label !== s.run) return s.label
+  return s.epoch === null ? s.run : `${s.run} · e${s.epoch}`
+}
+
+/** The tick kinds the legend explains, as C3 colours them. */
+const TICKS = [
+  { cls: 'handoff', name: () => t('handoff') },
+  { cls: 'ask', name: () => t('ask or sent back') },
+  { cls: 'merge', name: () => t('merge or CI green') },
+  { cls: 'failed', name: () => t('CI red') },
+] as const
 
 const mins = (ms: number) => Math.max(1, Math.round(ms / 60_000))
 
@@ -159,13 +175,13 @@ function Lanes({ events, mates, idle, who }: { events: CrewEvent[]; mates: strin
                     key={i}
                     className={`crew-seg-bar ${s.state}`}
                     style={{ left: pct(s.from), width: wide(s.from, s.to) }}
-                    title={`${s.label || segWord(s.state)}${s.run ? ` · ${s.run}` : ''} · ${segWord(s.state)} · ${t('{n} min', { n: mins(s.to - s.from) })}`}
+                    title={`${s.label || segWord(s.state)}${s.run && s.run !== s.label ? ` · ${s.run}` : ''}${s.epoch !== null ? ` · e${s.epoch}` : ''} · ${segWord(s.state)} · ${t('{n} min', { n: mins(s.to - s.from) })}`}
                   >
-                    {s.label}
+                    {s.state === 'parked' ? t('parked, waiting') : segText(s)}
                   </div>
                 ))}
                 {l.marks.map((m, i) => (
-                  <i key={i} className={`crew-mark ${m.kind}${m.failed ? ' failed' : ''}`} style={{ left: pct(m.at) }} title={`${when(m.at)} ${kindWord(m.kind)}: ${m.detail}`} />
+                  <i key={i} className={`crew-mark ${m.kind}${m.failed ? ' failed' : m.kind === 'ci' ? ' green' : ''}`} style={{ left: pct(m.at) }} title={`${when(m.at)} ${kindWord(m.kind)}: ${m.detail}`} />
                 ))}
               </div>
             </li>
@@ -173,9 +189,16 @@ function Lanes({ events, mates, idle, who }: { events: CrewEvent[]; mates: strin
         </ul>
       )}
       <p className="crew-legend dim">
-        {(['running', 'done', 'waiting', 'failed'] as const).map((s) => (
+        {(['running', 'done', 'waiting', 'parked', 'failed'] as const).map((s) => (
           <span key={s} className={s}>
             {segWord(s)}
+          </span>
+        ))}
+      </p>
+      <p className="crew-legend crew-ticks dim">
+        {TICKS.map((k) => (
+          <span key={k.cls} className={k.cls}>
+            {k.name()}
           </span>
         ))}
       </p>
