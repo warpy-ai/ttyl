@@ -1,0 +1,3 @@
+[test]
+# Refuse to run tests on a bun older than .bun-version.
+preload = ["../scripts/bun-version-guard.ts"]
