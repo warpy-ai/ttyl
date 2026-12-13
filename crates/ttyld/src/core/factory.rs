@@ -69,6 +69,12 @@ pub(super) fn team_runs(workspace: Option<u32>, roles: &[String]) -> String {
 /// reason when the stored one is broken. Roles a map may use are the
 /// built-in ones plus the names and profiles of mates in the workspace.
 pub(super) fn crew_map(db: &Connection, data_dir: &Path, n: u32) -> crew::Loaded {
+    crew::load(data_dir, n, &known_roles(db, n))
+}
+
+/// The roles workspace `n`'s map may use: the built-in ones plus the names
+/// and profiles of its mates, sorted.
+pub(super) fn known_roles(db: &Connection, n: u32) -> Vec<String> {
     let mut known: Vec<String> = ROLES.iter().map(|r| r.name.to_string()).collect();
     if let Ok(mut stmt) = db.prepare("SELECT name, profile FROM mates WHERE workspace = ?1") {
         let rows = stmt.query_map([n], |r| {
@@ -80,7 +86,7 @@ pub(super) fn crew_map(db: &Connection, data_dir: &Path, n: u32) -> crew::Loaded
     }
     known.sort();
     known.dedup();
-    crew::load(data_dir, n, &known)
+    known
 }
 
 /// Whether workspace `n` is a coding team with the `crew` flag on (#603).

@@ -21,7 +21,7 @@ use ttyl_api::api::{
     PatchMate, PatchProfile, PatchRoutine, PullComment, PullMerge, PullReview, PutLocale,
     PutRemote, ReceiveMate, RemoteView, RenderIn, RestoreArtifact, SendMessage, SetArtifactState,
 };
-use ttyl_api::api::{AppAction, StreamEvent};
+use ttyl_api::api::{AppAction, CrewMapText, StreamEvent};
 
 use crate::core::{Core, CoreError};
 
@@ -71,6 +71,11 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces/{n}/roster", post(invite))
         .route("/v1/workspaces/{n}/roster/{mate}", delete(uninvite))
         .route("/v1/workspaces/{n}/memory", get(project_memory))
+        .route(
+            "/v1/workspaces/{n}/crew/map",
+            get(crew_map_file).put(save_crew_map).delete(reset_crew_map),
+        )
+        .route("/v1/workspaces/{n}/crew/map/check", post(check_crew_map))
         .route(
             "/v1/workspaces/{n}/call",
             get(get_call).post(start_call).delete(end_call),
@@ -807,6 +812,40 @@ async fn project_memory(
     Path(n): Path<u32>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.project_memory(n)?))
+}
+
+/// Workspace `n`'s crew map file, for the editor (#581).
+async fn crew_map_file(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.crew_map_file(n)?))
+}
+
+/// What a draft of the map parses to, without saving it.
+async fn check_crew_map(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+    Json(req): Json<CrewMapText>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.check_crew_map(n, &req.text)?))
+}
+
+/// Saves the map when it is valid (400 with the error otherwise).
+async fn save_crew_map(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+    Json(req): Json<CrewMapText>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.save_crew_map(n, &req.text)?))
+}
+
+/// Drops the map file: the default map applies again.
+async fn reset_crew_map(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.reset_crew_map(n)?))
 }
 
 /// Workspace `n`'s call (core/call.rs).
