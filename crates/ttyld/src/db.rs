@@ -750,6 +750,11 @@ const MIGRATIONS: &[&str] = &[
         created_at  INTEGER NOT NULL
     )",
     "CREATE INDEX IF NOT EXISTS router_chat_ws ON router_chat(workspace, created_at)",
+    // The model an ask (core/router.rs) picked for the mate it starts: a
+    // routed message waiting for the router keeps it until it lands,
+    // carried only to a mate the route creates; one it lands on instead
+    // keeps its own model.
+    "ALTER TABLE routes ADD COLUMN requested_model TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

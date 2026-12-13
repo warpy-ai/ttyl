@@ -553,7 +553,9 @@ pub struct SendMessage {
     /// `@invoices:2`, or the workspace the owner is in).
     #[serde(default)]
     pub new_workspace: Option<u32>,
-    /// With no targets, the model the new mate runs on.
+    /// With no targets, the model the new mate runs on. With `route` and
+    /// no targets, the model for the mate the route starts, if it starts
+    /// one; a route that lands on a mate there is keeps its own model.
     #[serde(default)]
     pub new_model: Option<String>,
     /// Files, folders and images to send with the message, by absolute

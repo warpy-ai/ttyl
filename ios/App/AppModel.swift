@@ -760,20 +760,23 @@ final class AppModel: ObservableObject {
     // ---- asking a project (docs/PROJECTS-PHASE-4.md, 4.9) --------------------
 
     /// Asks project `n`: ttyld picks the mate. With `watch`, opens it once
-    /// the router has.
-    func ask(_ text: String, project n: Int, watch: Bool, attachments: [Attachment] = []) {
+    /// the router has. `model` rides along for the mate the route starts,
+    /// if it starts one; one it lands on instead keeps its own.
+    func ask(_ text: String, project n: Int, model: String? = nil, watch: Bool, attachments: [Attachment] = []) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty || !attachments.isEmpty else { return }
         let files = attachments.map { AttachIn(path: $0.path) }
         Task {
-            do { sent(try await posted(t, project: n, attachments: files), watch: watch) } catch { show(error) }
+            do {
+                sent(try await posted(t, project: n, model: model, attachments: files), watch: watch)
+            } catch { show(error) }
         }
     }
 
-    private func posted(_ text: String, project n: Int, attachments: [AttachIn]) async throws -> SendResult {
+    private func posted(_ text: String, project n: Int, model: String?, attachments: [AttachIn]) async throws -> SendResult {
         #if DEBUG
         if Demo.isOn {
-            let (b, r) = Demo.ask(board, text, project: n)
+            let (b, r) = Demo.ask(board, text, project: n, model: model)
             board = b
             if let id = r.route?.id {
                 Task { [weak self] in
@@ -786,7 +789,7 @@ final class AppModel: ObservableObject {
             return r
         }
         #endif
-        return try await live().send(SendMessage(ask: text, project: n, attachments: attachments))
+        return try await live().send(SendMessage(ask: text, project: n, model: model, attachments: attachments))
     }
 
     /// What an ask came back with: the route the router is deciding, or the
