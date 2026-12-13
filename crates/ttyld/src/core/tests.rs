@@ -9152,6 +9152,7 @@ mod reassign;
 mod recall;
 mod roster;
 mod router;
+mod router_chat;
 mod routes;
 mod team;
 mod turn_marks;

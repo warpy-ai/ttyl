@@ -5156,6 +5156,7 @@ pub mod quick;
 mod recall;
 mod roster;
 mod router;
+mod router_chat;
 mod routes;
 mod routines;
 pub(crate) mod scan;

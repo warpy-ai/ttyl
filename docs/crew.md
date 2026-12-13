@@ -156,3 +156,27 @@ nothing waiting it says so.
 
 Read-only, and available to every mate; in a workspace without a coding team it answers that there is no crew map. Otherwise it returns the map and, per stage, its mates with busy or idle and
 the run they are on.
+
+## The router chat
+
+One chat per workspace with the router, the crew's foreman (#574). Only a
+workspace with Crew on has one. `GET /v1/workspaces/{n}/router/chat` returns
+the latest 50 lines, oldest first; `POST` the same path with `{"text": …}`
+says something and returns the chat once the router has answered.
+
+The router has no mate, no folder and no tools, so it never edits code and
+never wakes a sleeping mate. Each message is one quick call on the router's
+agent and model (the owner's pick in Settings, else the fastest installed),
+with the crew map, the latest 20 tasks and the last lines of the chat. It
+answers `{"reply": …, "tasks": [{"task": …}]}`:
+
+- an ask for work becomes up to three tasks, each a new run in the map's
+  first stage, queued as from "Router" and taken by a free mate of that role
+  like any handoff;
+- "where is X" is answered from the listed tasks, naming the task and its
+  state; a question that needs the code read becomes a task;
+- a call that fails or runs past `TTYL_ROUTER_CHAT_DEADLINE_MS` (45 s) is
+  said in the chat, and queues nothing.
+
+Not built yet: the owner feed (#575), `recall`/`consult` answers (#576),
+retry/continue/cancel in the chat (#577) and the app view (#578).

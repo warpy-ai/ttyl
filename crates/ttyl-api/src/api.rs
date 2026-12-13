@@ -4227,6 +4227,40 @@ pub struct CrewDecide {
     pub decision: CrewDecision,
 }
 
+/// A task the router put in the first stage of the crew map (#574).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouterChatTask {
+    pub id: String,
+    pub run: String,
+    pub stage: String,
+    pub task: String,
+}
+
+/// One line of a workspace's router chat: what the owner said (`owner`) or
+/// the router answered (`router`), and the tasks the answer queued.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouterChatMessage {
+    pub id: String,
+    pub role: String,
+    pub text: String,
+    #[serde(default)]
+    pub tasks: Vec<RouterChatTask>,
+    pub created_at: i64,
+}
+
+/// `GET`/`POST /v1/workspaces/{n}/router/chat`: the latest lines, oldest first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouterChat {
+    pub workspace: u32,
+    pub messages: Vec<RouterChatMessage>,
+}
+
+/// `POST /v1/workspaces/{n}/router/chat`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouterChatSay {
+    pub text: String,
+}
+
 /// `GET /v1/crew/debug`: queues in the order they drain, who works each
 /// stage, the claims held with their leases and epochs, the latest claim
 /// events (takes, losses, requeues, refusals) and the tail of the event log.
