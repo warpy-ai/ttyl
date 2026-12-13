@@ -607,6 +607,22 @@ export function workedFor(reply: MessageView, asked: MessageView): number | null
  * past it, and for a quick scroll not to show blank space. */
 const OVERSCAN = 6
 
+/** Controls that answer Esc themselves, or would be surprised by a stop. */
+const OWN_ESC = 'button, a[href], input, select, textarea, [contenteditable], [role=button], [role=menuitem], [role=dialog], [role=alertdialog], [role=menu]'
+
+/**
+ * Whether Esc from `target` stops the panel's running mate: from inside
+ * its conversation (`list`) or on the working row's Stop, or with nothing
+ * focused but the panel. Never from a button, menu or dialog, which may
+ * answer Esc itself.
+ */
+export function escStops(target: EventTarget | null, panel: HTMLElement | null, list: HTMLElement | null): boolean {
+  if (!(target instanceof Element) || typingIn(target)) return false
+  if (target.closest('.working-stop')) return true
+  if (target.closest(OWN_ESC)) return false
+  return target === document.body || target === panel || !!list?.contains(target)
+}
+
 export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey = null, expanded, focusMode, pane }: Props) {
   const mate = state.mates.find((c) => c.id === mateId)
   const all = useMessages(bridge, mateId)
@@ -619,6 +635,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     () => splitWaiting(all, mate?.session, queuedIds),
     [all, mate?.session, queuedIds],
   )
+  // Memoized, so the rail doesn't re-measure its headings on every streamed render.
+  const rail = useMemo(() => turnRail(messages), [messages])
   // Its sessions, for the header's switcher and the dividers between them.
   const sessions = useSessions(bridge, mateId)
   const hosts = useHosts(bridge)
@@ -876,6 +894,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   // What a plan's rows resolve: the helper a step went to.
   const taskCtx = useMemo<TurnContext>(() => ({ mates: [...state.mates, ...state.helpers] }), [state.mates, state.helpers])
   const list = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
   // Replies newer than the box play in; older ones are history.
   const [openedAt] = useState(Date.now)
   // What each turn's live draft last said, by turn: its reply shows settled.
@@ -1021,8 +1040,10 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         openSub(side[at < 0 ? side.length - 1 : (at + 1) % side.length]!)
       } else if (matches(e, 'box-side-next') && !panelOpen) (e.preventDefault(), toggleSide())
       if (matches(e, 'box-side-close') && subActive) (e.preventDefault(), setSubActive(null))
-      // Esc stops the mate while it works, as the working row's Stop says.
-      if (e.key === 'Escape' && !e.defaultPrevented && !sessionsOpen && !typingIn(e.target) && mate?.status === 'running') {
+      // Esc stops the mate while it works, as the working row's Stop says:
+      // from the conversation or the Stop itself, never from a control that
+      // answers Esc on its own. Inline's handler keeps the same contract, so one /stop goes out.
+      if (e.key === 'Escape' && !sessionsOpen && mate?.status === 'running' && escStops(e.target, panel.current, list.current)) {
         e.preventDefault()
         void bridge.api('POST', `/v1/mates/${mateId}/stop`).catch(() => {})
       }
@@ -1112,7 +1133,6 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   // The reply tool's words stay up as the draft until ttyld has the reply
   // (channel/src/activity.ts), which then takes their place.
   const replied = !!writing && messages.some((m) => m.role === 'mate' && m.created_at >= foot!.started_at && streamedLive(writing, m.text))
-  const rail = turnRail(messages)
   const dividers = new Map(sessionDividers(messages, mate.session, sessions).map((d) => [d.at, d]))
   const currentTitle = sessions.find((s) => s.id === mate.session)?.title
   // The header's dim line: what the current session is about, else the mate's role.
@@ -1191,6 +1211,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
 
   return (
     <div
+      ref={panel}
       className={`box glass pane${ringed ? ' focused' : ''}${isIdle(mate, lastTurn) ? ' idle' : ''}`}
       style={{ '--mate': tintVar(mate.slot) } as React.CSSProperties}
       onMouseEnter={() => setHovered(true)}

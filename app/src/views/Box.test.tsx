@@ -81,6 +81,8 @@ async function openBox({ approval, focused = false }: { approval?: ApprovalView;
     /** The live turn `turn`'s plan, as ttyld sends it. */
     plan: (turn: string, started_at: number, plan: PlanItem[]) => emit({ type: 'turn', mate_id: 'c1', turn, started_at, plan } as StreamEvent),
     message: (m: MessageView) => emit({ type: 'message', message: m } as StreamEvent),
+    /** A step of the live turn `turn`, as ttyld sends it. */
+    step: (turn: string, started_at: number, text: string) => emit({ type: 'turn', mate_id: 'c1', turn, started_at, entries: [{ kind: 'tool', text, at: 1 }] } as StreamEvent),
     /** The draft row at the box's foot. */
     writing: () => host.querySelector('.msg.mate.writing')?.textContent ?? null,
     /** Whether reply `id` played in word by word. */
@@ -169,6 +171,12 @@ async function onMac(run: () => Promise<void>) {
 
 const askIn = (host: Element) => host.querySelector('[role=alertdialog]')!
 const button = (host: Element, name: string) => [...askIn(host).querySelectorAll('button')].find((x) => x.textContent?.startsWith(name))
+/** Esc pressed with `el` focused; the event, to see who handled it. */
+const escOn = async (el: Element) => {
+  const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+  await act(async () => void el.dispatchEvent(ev))
+  return ev
+}
 const key = (init: KeyboardEventInit) => act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })))
 
 test('the compact ask row opens the full card, and never approves', () =>
@@ -285,14 +293,57 @@ test('the rail has one dash per prompt, and a click scrolls to it', async () => 
   await b.close()
 })
 
-// A running turn ends in the working row; its Stop, and Esc in the panel, stop the mate.
-test('the working row stops the mate, as Esc does', async () => {
+// A running turn ends in the working row; its Stop, and Esc in the conversation, stop the mate.
+test('the working row stops the mate, as Esc in the conversation does, once', async () => {
   const b = await openBox({ focused: true })
   const row = b.host.querySelector('.working-row')!
   expect(row.textContent).toStartWith('Working · ')
   expect(b.host.querySelector('.box-header .panel-status')?.textContent).toStartWith('Working · ')
   await act(async () => [...row.querySelectorAll('button')].find((x) => x.textContent?.startsWith('Stop'))!.click())
-  await key({ key: 'Escape' })
+  expect(b.calls).toEqual(['POST /v1/mates/c1/stop undefined'])
+  const ev = await escOn(b.host.querySelector('.messages')!)
+  expect(ev.defaultPrevented).toBe(true)
   expect(b.calls).toEqual(['POST /v1/mates/c1/stop undefined', 'POST /v1/mates/c1/stop undefined'])
+  await b.close()
+})
+
+// Esc that a control answers, or that lands on one, leaves the mate running.
+test('Esc on a button in the panel, or one already handled, never stops the mate', async () => {
+  const b = await openBox({ focused: true })
+  await b.message(msg('u1', 'user', 'fix the scroll', b.at))
+  await b.message(msg('r1', 'mate', 'Fixed.', b.at + 100, 'u1'))
+  await b.message(msg('u2', 'user', 'and the rail', b.at + 200))
+  await b.step('u2', b.at + 200, 'Bash rg rail app/src')
+  const more = [...b.host.querySelectorAll<HTMLButtonElement>('.reply-actions button')].find((x) => x.textContent === 'More')!
+  const steps = b.host.querySelector<HTMLButtonElement>('.steps-row')!
+  const dash = b.host.querySelector<HTMLButtonElement>('.turn-rail .turn-dash')!
+  for (const el of [more, steps, dash]) await escOn(el)
+  // Another handler had it first.
+  await act(async () => {
+    const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    ev.preventDefault()
+    b.host.querySelector('.messages')!.dispatchEvent(ev)
+  })
+  expect(b.calls).toEqual([])
+  await b.close()
+})
+
+test("Esc on the doc editor's “Throw away your changes?” keeps editing and leaves the mate running", async () => {
+  const { DocEditor } = await import('../components/DocEditor.tsx')
+  const b = await openBox({ focused: true })
+  const at = document.createElement('div')
+  b.host.querySelector('.messages')!.append(at)
+  const root = createRoot(at)
+  await act(async () =>
+    root.render(<DocEditor bridge={{} as Bridge} id="d1" edit={{ at: 'editing', base: 1, from: 'a', text: 'ab' }} author={() => undefined} update={() => {}} save={() => {}} />),
+  )
+  // Esc in the editor asks first: the text changed.
+  await escOn(at.querySelector('textarea')!)
+  const keep = [...at.querySelectorAll('button')].find((x) => x.textContent === 'Keep editing')!
+  const ev = await escOn(keep)
+  expect(ev.defaultPrevented).toBe(true)
+  expect([...at.querySelectorAll('button')].some((x) => x.textContent === 'Keep editing')).toBe(false)
+  expect(b.calls).toEqual([])
+  await act(async () => root.unmount())
   await b.close()
 })

@@ -18,7 +18,7 @@ import './reading.css'
 
 /**
  * The turn's prompt as a heading. A long one clamps to three lines and a
- * click opens it; a click that ends a selection leaves it be.
+ * click opens it; a click on a link or one that ends a selection leaves it be.
  */
 export function Prompt({ children, heading = false }: { children: ReactNode; heading?: boolean }) {
   const ref = useRef<HTMLHeadingElement & HTMLDivElement>(null)
@@ -28,8 +28,9 @@ export function Prompt({ children, heading = false }: { children: ReactNode; hea
     const el = ref.current
     if (el && !open) setLong(el.scrollHeight > el.clientHeight + 1)
   })
-  const toggle = () => {
-    if (document.getSelection()?.toString()) return
+  const toggle = (e: React.MouseEvent) => {
+    // A link inside (a helper's report) opens itself; a selection is being read.
+    if ((e.target as Element).closest('a') || document.getSelection()?.toString()) return
     if (long || open) setOpen(!open)
   }
   const Tag = heading ? 'h3' : 'div'
@@ -76,9 +77,11 @@ export function StepsRow({
   onCopy?: (text: string) => Promise<void>
 }) {
   const [open, setOpen] = useState(false)
-  const steps = toolSteps(turn)
+  // A turn that only thought or wrote counts those, so it still opens.
+  const tools = toolSteps(turn)
+  const steps = tools.length ? tools : turn.entries
   if (!steps.length) return null
-  const last = turn.entries.filter((e) => e.kind === 'tool').at(-1)
+  const last = steps.filter((e) => e.kind !== 'error').at(-1)
   const failed = steps.some((e) => e.kind === 'error' || e.status === 'failed' || !!e.exit_code)
   const spent = worked != null ? t('Worked for {time}', { time: duration(worked * 1000) }) : undefined
   return (

@@ -96,6 +96,11 @@ test('a finished reply ends in words: Copy copies its markdown, Retry asks again
   expect(byText(box.host, 'Bad response').getAttribute('aria-pressed')).toBe('true')
   expect(byText(box.host, 'Good response').getAttribute('aria-pressed')).toBe('false')
   await box.unmount()
+  // A reply rated `up` before it mounted opens More with Good response pressed.
+  const again = await mount(el({ ...m, rating: 'up' }))
+  await act(async () => byText(again.host, 'More').click())
+  expect(byText(again.host, 'Good response').getAttribute('aria-pressed')).toBe('true')
+  await again.unmount()
 })
 
 test("a rating ttyld refused goes back", async () => {
@@ -238,5 +243,39 @@ test("a turn's tool activity is one steps row that opens in place", async () => 
   expect(box.host.querySelector('.turn-steps')?.textContent).toContain('Looking at the picker.')
   // The reply says what it changed.
   expect(box.host.querySelector('.reply-files')?.textContent).toBe('1 file')
+  await box.unmount()
+})
+
+test('a turn that only thought still opens', async () => {
+  const { Message } = await import('./Box.tsx')
+  const at = Date.now()
+  const asked = { id: 'u1', mate_id: 'c1', role: 'user', text: 'Why?', created_at: at - 3_000, group: null, recipients: null, reply_to: null, file: null } as MessageView
+  const m = { ...asked, id: 'm1', role: 'mate', text: 'Because.', created_at: at, reply_to: 'u1' } as MessageView
+  const turn: TurnView = { turn: 'u1', started_at: at - 3_000, ended_at: at, entries: [{ kind: 'thinking', text: 'Weighing the cache.', at: 1 }] } as TurnView
+  const box = await mount(<Message {...base} m={m} asked={asked} turn={turn} />)
+  const row = box.host.querySelector<HTMLButtonElement>('.steps-row')!
+  expect(row.textContent).toBe('1 step ·Weighing the cache.')
+  await act(async () => row.click())
+  expect(row.getAttribute('aria-expanded')).toBe('true')
+  expect(box.host.querySelector('.turn-steps')?.textContent).toContain('Thought')
+  await box.unmount()
+})
+
+test("a link in a helper's clamped report opens without opening the report", async () => {
+  const { Message } = await import('./Box.tsx')
+  const opened: string[] = []
+  const refs: Refs = { hash: () => null, url: (url) => ({ title: url, open: () => void opened.push(url) }) }
+  const m = { id: 'u3', mate_id: 'c1', role: 'user', from: '#10 tray-repro', text: 'Your helper #10 tray-repro says:\n\nSee [the PR](https://github.com/o/r/pull/1).', created_at: Date.now(), group: null, recipients: null, reply_to: null, file: null } as MessageView
+  const box = await mount(<Message {...base} refs={refs} m={m} />)
+  const prompt = box.host.querySelector<HTMLElement>('#m-u3 .prompt')!
+  // happy-dom lays nothing out: make the report read as clamped.
+  Object.defineProperty(prompt, 'scrollHeight', { configurable: true, value: 200 })
+  await box.render(<Message {...base} refs={refs} m={{ ...m }} />)
+  expect(prompt.classList.contains('long')).toBe(true)
+  await act(async () => prompt.querySelector<HTMLAnchorElement>('a.ref-link')!.click())
+  expect(opened).toEqual(['https://github.com/o/r/pull/1'])
+  expect(prompt.classList.contains('open')).toBe(false)
+  await act(async () => prompt.click())
+  expect(prompt.classList.contains('open')).toBe(true)
   await box.unmount()
 })
