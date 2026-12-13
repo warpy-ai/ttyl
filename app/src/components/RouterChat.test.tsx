@@ -80,3 +80,21 @@ test('a failed call shows the error and gives the words back', async () => {
   expect(texts(el)).toEqual([])
   await done()
 })
+
+test('a slow first load does not overwrite a newer answer', async () => {
+  let load!: (v: unknown) => void
+  const bridge = {
+    api: (m: string) =>
+      m === 'GET'
+        ? new Promise((r) => (load = r))
+        : Promise.resolve({ workspace: 2, messages: [{ id: 'n', role: 'router', text: 'newer', tasks: [], created_at: 2 }] }),
+  } as unknown as Shell
+  const { el, done } = await mount(bridge)
+  type(el, 'hi')
+  await act(async () => el.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  await tick()
+  await act(async () => load({ workspace: 2, messages: [{ id: 'o', role: 'router', text: 'older', tasks: [], created_at: 1 }] }))
+  await tick()
+  expect(texts(el)).toEqual(['newer'])
+  await done()
+})

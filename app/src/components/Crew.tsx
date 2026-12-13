@@ -344,7 +344,7 @@ export function CrewTab({ bridge, state, workspace }: { bridge: Bridge; state: D
       ) : (
         <>
           {view !== 'map' && view !== 'chat' && (view === 'graph' ? boardError : error) && <p className="dim crew-empty">{t("Can't reach ttyld.")}</p>}
-          {view === 'chat' && <RouterChat bridge={bridge} workspace={workspace} />}
+          {view === 'chat' && <RouterChat key={workspace} bridge={bridge} workspace={workspace} />}
           {view === 'graph' && (board?.crew ? <Graph board={board} who={who} /> : null)}
           {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} />}
           {view === 'stream' && <Stream events={events} who={who} />}
