@@ -435,6 +435,7 @@ impl Core {
             mates: mates.iter().map(|l| l.rec.id.clone()).collect(),
             team: team_on(&inner.db, n),
             lead: roster::picked(inner, n).map(|l| l.rec.id.clone()),
+            retired_lead: roster::retired_lead(inner, n).map(|l| l.rec.id.clone()),
             pos: pos_of(&inner.db, n),
             hosts,
         }

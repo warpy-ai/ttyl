@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
-import { guestIn, leadOf, projectName } from './roster.ts'
+import { guestIn, projectName, shownLead } from './roster.ts'
 import type { MateView, SessionView, WorkspaceView } from './types.ts'
 
 export interface RosterRow {
@@ -23,12 +23,14 @@ export interface RosterRow {
  * Project `n`'s roster in key order: the lead, then the project's own mates
  * by number, then invited guests by number. Helpers are left out, and so are
  * archived mates, which aren't in `mates` (`GET /v1/mates` lists open ones).
- * `pick` is the lead the owner picked (`WorkspaceView.lead`).
+ * `pick` is the lead the owner picked (`WorkspaceView.lead`). `retired` is
+ * the lead the router chat stands in for while Crew is on
+ * (`WorkspaceView.retired_lead`, #578): it is left out, and nobody leads.
  */
-export function projectRoster(n: number, pick: string | null | undefined, mates: readonly MateView[]): RosterRow[] {
-  const lead = leadOf(n, pick, mates)
+export function projectRoster(n: number, pick: string | null | undefined, mates: readonly MateView[], retired?: string | null): RosterRow[] {
+  const lead = shownLead(n, pick, mates, retired)
   const byNumber = (a: MateView, b: MateView) => a.number - b.number
-  const rest = mates.filter((m) => !m.parent && m !== lead)
+  const rest = mates.filter((m) => !m.parent && m !== lead && !(retired && m.id === retired))
   const order = [
     ...(lead ? [lead] : []),
     ...rest.filter((m) => (m.workspace ?? 1) === n).sort(byNumber),
@@ -70,7 +72,7 @@ export const lastActive = (s: SessionView) => s.imported?.last_active ?? s.updat
  * (`useProjectSessions`). Each list keeps only its own state and project.
  */
 export function projectModel(
-  w: Pick<WorkspaceView, 'n' | 'name' | 'lead' | 'dirs' | 'dir'>,
+  w: Pick<WorkspaceView, 'n' | 'name' | 'lead' | 'dirs' | 'dir'> & Partial<Pick<WorkspaceView, 'retired_lead'>>,
   mates: readonly MateView[],
   backlog: readonly SessionView[],
   sessions: readonly SessionView[],
@@ -82,7 +84,7 @@ export function projectModel(
     n: w.n,
     name: w.name || projectName(w.n),
     dirs: w.dirs ?? (w.dir ? [w.dir] : []),
-    roster: projectRoster(w.n, w.lead, mates).map((r) => ({ ...r, session: (r.mate.session && byId.get(r.mate.session)) || null })),
+    roster: projectRoster(w.n, w.lead, mates, w.retired_lead).map((r) => ({ ...r, session: (r.mate.session && byId.get(r.mate.session)) || null })),
     backlog: backlog.filter((s) => here(s) && s.state === 'backlog').sort((a, b) => lastActive(b) - lastActive(a)),
     sessions: others,
   }

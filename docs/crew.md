@@ -182,6 +182,26 @@ In the app it is the Crew tab's first view, Chat (#578): the owner's line
 shows at once while the router thinks, and the tasks an answer queued show
 under it with their stage and run.
 
-Not built yet: the owner feed (#575), `recall`/`consult` answers (#576),
-retry/continue/cancel in the chat (#577) and the lead mate's retirement
-(#578).
+### The lead it stands in for
+
+With Crew on, the router chat does the lead's job: it takes the owner's asks
+and hands them out (#578). So a lead whose role works no stage of the crew
+map (a mate called `lead` beside pm, eng and review) is retired there:
+
+- ttyld names it in `WorkspaceView.retired_lead`, and the router no longer
+  places messages with it, nor falls back to it;
+- the app leaves it out of the workspace's roster, its Mod keys and the lead
+  badge, and nobody leads there.
+- with it as the only mate, the router has nobody to place with, so a
+  message there goes as in a workspace with no mate: a new mate is proposed.
+- a map edit or reset tells the app at once (a `Workspace` event).
+
+Nothing is stored or deleted: it is worked out from the flag, the map and
+the lead each time. Turning Crew off brings the lead back as it was, and so
+does editing the map so its role works a stage, or picking a lead that
+works one. The mate itself stays open, with its sessions and memory; the
+palette and a name typed in the bar still reach it. Workspaces with Crew off
+keep their lead.
+
+Not built yet: the owner feed (#575), `recall`/`consult` answers (#576) and
+retry/continue/cancel in the chat (#577).

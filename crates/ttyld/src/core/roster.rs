@@ -87,6 +87,23 @@ pub(super) fn lead(inner: &Inner, n: u32) -> Option<&Live> {
     })
 }
 
+/// Workspace `n`'s lead while the router chat stands in for it (#578): with
+/// Crew on, the lead whose role works no stage of the crew map. Its job,
+/// taking the owner's asks and handing them out, is the router's there, so
+/// the router skips it and the app hides it. Nothing is stored: turning
+/// Crew off, editing the map so its role works a stage, or picking another
+/// lead brings it back as it was. A lead that works a stage stays.
+pub(super) fn retired_lead(inner: &Inner, n: u32) -> Option<&Live> {
+    if !factory::crew_on(&inner.db, n) {
+        return None;
+    }
+    let l = lead(inner, n)?;
+    let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
+    let role = factory::mate_role(&map, &l.rec);
+    let works_a_stage = map.stages_for_role(&role).next().is_some();
+    (!works_a_stage).then_some(l)
+}
+
 /// Gives each open mate its invites.
 pub(super) fn load_invites(
     db: &Connection,

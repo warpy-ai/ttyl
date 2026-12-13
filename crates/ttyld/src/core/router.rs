@@ -484,8 +484,20 @@ pub(super) fn seated(inner: &Inner, n: u32) -> Vec<&Live> {
     mates
 }
 
+/// The mates the router places project `n`'s messages with: [`seated`]
+/// without the lead the router chat stands in for while Crew is on
+/// ([`roster::retired_lead`], #578). When that lead is the only mate, none
+/// is left: the message is placed as in a project with no mate, a new mate
+/// the owner is asked about.
+pub(super) fn routable(inner: &Inner, n: u32) -> Vec<&Live> {
+    let retired = roster::retired_lead(inner, n).map(|l| l.rec.id.as_str());
+    let mut mates = seated(inner, n);
+    mates.retain(|l| Some(l.rec.id.as_str()) != retired);
+    mates
+}
+
 fn fixed(inner: &Inner, n: u32) -> Option<Fixed> {
-    let mates = seated(inner, n);
+    let mates = routable(inner, n);
     match mates.as_slice() {
         [] => Some(Fixed::NoMate),
         [one] => Some(Fixed::Only(one.rec.id.clone())),
@@ -493,29 +505,40 @@ fn fixed(inner: &Inner, n: u32) -> Option<Fixed> {
     }
 }
 
-/// Project `n`'s lead, else its first mate: the router's call runs as it.
-fn fallback(inner: &Inner, n: u32) -> Option<String> {
-    roster::lead(inner, n)
-        .or_else(|| seated(inner, n).into_iter().next())
+/// The ids of [`routable`], by number: computed once per step of a route,
+/// since finding the retired lead reads the crew map.
+fn routable_ids(inner: &Inner, n: u32) -> Vec<String> {
+    routable(inner, n)
+        .iter()
         .map(|l| l.rec.id.clone())
+        .collect()
+}
+
+/// Project `n`'s lead when it is among `ids` (its [`routable_ids`]), else
+/// the first of them: the router's call runs as it.
+fn fallback(inner: &Inner, n: u32, ids: &[String]) -> Option<String> {
+    roster::lead(inner, n)
+        .map(|l| l.rec.id.clone())
+        .filter(|id| ids.contains(id))
+        .or_else(|| ids.first().cloned())
 }
 
 /// The mate in project `n` the owner messaged last, among those still
 /// there. A message counts when the owner's side put it in the mate's box
 /// as chat: a send, a routed message, an artifact edit, a reassign.
-fn last_used(inner: &Inner, n: u32) -> rusqlite::Result<Option<String>> {
+fn last_used(inner: &Inner, ids: &[String]) -> rusqlite::Result<Option<String>> {
     let mut newest = inner.db.prepare_cached(
         "SELECT created_at, seq FROM messages
          WHERE mate_id = ?1 AND role = 'user' AND kind = 'chat'
          ORDER BY created_at DESC, seq DESC LIMIT 1",
     )?;
     let mut best: Option<((i64, i64), &str)> = None;
-    for l in seated(inner, n) {
+    for id in ids {
         let at: Option<(i64, i64)> = newest
-            .query_row([&l.rec.id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
         if let Some(at) = at.filter(|&at| best.is_none_or(|(b, _)| at > b)) {
-            best = Some((at, &l.rec.id));
+            best = Some((at, id));
         }
     }
     Ok(best.map(|(_, id)| id.to_owned()))
@@ -695,9 +718,10 @@ impl Core {
         // Placed by the router while the mate it named is still in the
         // project; otherwise with the mate the owner messaged last, else the
         // lead, as they stand now. A new mate waits for the owner.
+        let ids = routable_ids(&inner, n);
         let placed = decided.and_then(|d| match d.mate_id() {
             None => Ok(d),
-            Some(m) if seated(&inner, n).iter().any(|l| l.rec.id == m) => Ok(d),
+            Some(m) if ids.iter().any(|id| id == m) => Ok(d),
             Some(m) => {
                 let name = call
                     .seats
@@ -720,12 +744,12 @@ impl Core {
                 None,
                 Some(&called),
             ),
-            Err(why) if Self::router_asks(&inner) && !seated(&inner, n).is_empty() => {
+            Err(why) if Self::router_asks(&inner) && !ids.is_empty() => {
                 self.ask_owner(&inner, route, why, &called)
             }
-            Err(why) => match last_used(&inner, n)?
+            Err(why) => match last_used(&inner, &ids)?
                 .map(|m| (RouteRule::LastUsed, m))
-                .or_else(|| fallback(&inner, n).map(|m| (RouteRule::Lead, m)))
+                .or_else(|| fallback(&inner, n, &ids).map(|m| (RouteRule::Lead, m)))
             {
                 Some((rule, mate)) => {
                     let decision = RouteDecision::Continue { mate_id: mate };
@@ -908,7 +932,7 @@ impl Core {
     /// sessions and other recall hits for it, and the lead.
     fn prepare(&self, inner: &Inner, n: u32, text: &str) -> rusqlite::Result<Call> {
         let db = &inner.db;
-        let mates = seated(inner, n);
+        let mates = routable(inner, n);
         let ids: Vec<String> = mates.iter().map(|l| l.rec.id.clone()).collect();
         recall::sync(db, &self.cfg.memory_dir)?;
         let hits = recall::project_hits(db, n, &ids, text, HINTS)?;
@@ -991,7 +1015,7 @@ impl Core {
                 Hint { who, what }
             })
             .collect();
-        let lead = fallback(inner, n).unwrap_or_else(|| ids[0].clone());
+        let lead = fallback(inner, n, &ids).unwrap_or_else(|| ids[0].clone());
         let lead_model = inner.live.get(&lead).and_then(|l| l.rec.model.clone());
         let (system, prompt) = prompt(
             &workspaces::title(db, n),

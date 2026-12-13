@@ -36,6 +36,21 @@ describe("a project's roster order (docs/PROJECTS-PHASE-6.md, 6.2)", () => {
     expect(keyOf(rows, 'c_9')).toBe(5)
   })
 
+  test('with Crew on, the lead the router chat stands in for is left out and nobody leads (#578)', () => {
+    const mates = [mate(1), mate(2), mate(3)]
+    const rows = projectRoster(1, null, mates, 'c_1')
+    expect(rows.map((r) => [r.mate.number, r.key, r.lead])).toEqual([
+      [2, 1, false],
+      [3, 2, false],
+    ])
+    // Crew off: back as it was.
+    expect(projectRoster(1, null, mates, null).map((r) => [r.mate.number, r.lead])).toEqual([
+      [1, true],
+      [2, false],
+      [3, false],
+    ])
+  })
+
   test("with no lead picked, the project's first mate leads; a guest picked as lead goes first", () => {
     const mates = [mate(5), mate(3), mate(8, { global: true, workspace: 2, invited: [1] })]
     expect(projectRoster(1, null, mates).map((r) => r.mate.number)).toEqual([3, 5, 8])

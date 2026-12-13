@@ -976,6 +976,8 @@ export interface WorkspaceView {
   team?: boolean
   /** The mate the owner picked to lead it, while open and in its roster; none means its first mate (lib/roster.ts `leadOf`). */
   lead?: string | null
+  /** With Crew on, the lead the router chat stands in for (#578): the lead (picked or first) whose role works no stage of the crew map. The app hides it; none once Crew is off. */
+  retired_lead?: string | null
   /** Its place among the tabs, from 1, once the owner ordered them (`PUT /v1/workspaces/order`); none follows every placed one, by number. */
   pos?: number | null
 }

@@ -749,7 +749,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const wsList = useWorkspaceList(bridge)
   const workspaceNumbers = [...new Set([1, ...wsList.keys(), ...open.map((c) => c.workspace ?? 1)])].sort((a, b) => a - b)
   /** Project `n`'s roster in Mod-key order (lib/project.ts). */
-  const rosterOf = (n: number) => projectRoster(n, wsList.get(n)?.lead, open)
+  const rosterOf = (n: number) => projectRoster(n, wsList.get(n)?.lead, open, wsList.get(n)?.retired_lead)
   /** A roster picker's key for mate `c`: its Mod key in project `n`, without the Mod. */
   const pickKey = (n: number) => {
     const rows = rosterOf(n)
@@ -1387,6 +1387,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         backlog: backlog.length,
         names,
         picks: new Map([...wsList.values()].map((w) => [w.n, w.lead])),
+        retired: new Map([...wsList.values()].map((w) => [w.n, w.retired_lead])),
         lastRoute: movableRoute && routeLine(movableRoute, nameOfMate),
         proposals: otherProposals.length,
         panel: open.find((m) => m.id === ringed),

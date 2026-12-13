@@ -26,15 +26,18 @@ export function useRouterChat(bridge: Shell, workspace: number) {
   const [pending, setPending] = useState<RouterChatLine | null>(null)
   const ws = useRef(workspace)
   ws.current = workspace
+  // Set once a POST has answered: a slower first GET must not overwrite it.
+  const answered = useRef(false)
 
   useEffect(() => {
     let live = true
     setLines(null)
     setError(null)
     setPending(null)
+    answered.current = false
     bridge
       .api<RouterChat>('GET', path(workspace))
-      .then((c) => live && setLines(c.messages ?? []))
+      .then((c) => live && !answered.current && setLines(c.messages ?? []))
       .catch((e) => live && setError(String((e as Error).message ?? e)))
     return () => {
       live = false
@@ -48,17 +51,21 @@ export function useRouterChat(bridge: Shell, workspace: number) {
       if (!said) return false
       const n = workspace
       setError(null)
-      setPending(pendingLine(said))
+      const mine = pendingLine(said)
+      setPending(mine)
+      // Only this call's own line is cleared: a later call's stays.
+      const clear = () => setPending((p) => (p?.id === mine.id ? null : p))
       try {
         const c = await bridge.api<RouterChat>('POST', path(n), { text: said })
         if (ws.current !== n) return true
+        answered.current = true
         setLines(c.messages ?? [])
         return true
       } catch (e) {
         if (ws.current === n) setError(String((e as Error).message ?? e))
         return false
       } finally {
-        if (ws.current === n) setPending(null)
+        clear()
       }
     },
     [bridge, workspace],
