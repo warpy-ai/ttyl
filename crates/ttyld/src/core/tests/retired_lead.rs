@@ -75,3 +75,39 @@ async fn a_lead_that_works_a_stage_stays() {
     assert_eq!(retired(&f), None);
     assert_eq!(routable(&f), [lead.id, pm.id]);
 }
+
+/// The view's `retired_lead` after the latest Workspace event for 1.
+fn last_event(
+    stream: &mut tokio::sync::broadcast::Receiver<StreamEvent>,
+) -> Option<Option<String>> {
+    let mut last = None;
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::Workspace { workspace } = ev {
+            if workspace.n == 1 {
+                last = Some(workspace.retired_lead);
+            }
+        }
+    }
+    last
+}
+
+#[tokio::test]
+async fn a_map_edit_tells_the_app_whether_the_lead_is_retired() {
+    let f = fixture();
+    let lead = in_ws(&f.core, "lead", None, 1);
+    in_ws(&f.core, "pm", None, 1);
+    team_on(&f);
+    assert_eq!(retired(&f), Some(lead.id.clone()));
+    let (_, mut stream) = f.core.subscribe();
+
+    // A map that gives `lead` a stage brings it back.
+    let map = "stages:\n  plan:\n    role: lead\n    to:\n      - stage: build\n  build:\n    role: pm\n    to:\n      - stage: end\n";
+    f.core.save_crew_map(1, map).unwrap();
+    assert_eq!(retired(&f), None);
+    assert_eq!(last_event(&mut stream), Some(None));
+
+    // Back to the default map: retired again.
+    f.core.reset_crew_map(1).unwrap();
+    assert_eq!(retired(&f), Some(lead.id.clone()));
+    assert_eq!(last_event(&mut stream), Some(Some(lead.id)));
+}

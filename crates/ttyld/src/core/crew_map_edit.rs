@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use ttyl_api::api::{CrewMapFile, CrewMapStage, CrewSplit, CrewStageEdge};
+use ttyl_api::api::{CrewMapFile, CrewMapStage, CrewSplit, CrewStageEdge, StreamEvent};
 
 use super::{crew, factory, sessions, workspaces, Core, CoreError, Result};
 
@@ -120,6 +120,8 @@ impl Core {
         write_atomic(&path, text).map_err(|e| CoreError::Internal(e.into()))?;
         Self::audit(&inner, "crew_map", None, &n.to_string());
         Self::resend_context(&mut inner, n);
+        drop(inner);
+        self.emit_workspace(n)?;
         Ok(out)
     }
 
@@ -137,7 +139,16 @@ impl Core {
             Self::audit(&inner, "crew_map_reset", None, &n.to_string());
             Self::resend_context(&mut inner, n);
         }
+        self.emit_workspace(n)?;
         self.crew_map_file(n)
+    }
+
+    /// Tells the app workspace `n` changed: a map edit can retire its lead
+    /// or bring it back (`WorkspaceView.retired_lead`, #578).
+    fn emit_workspace(&self, n: u32) -> Result<()> {
+        let workspace = self.workspace(n)?;
+        self.emit(StreamEvent::Workspace { workspace });
+        Ok(())
     }
 
     /// Sends the mates running in workspace `n` their context again: it

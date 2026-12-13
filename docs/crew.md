@@ -192,6 +192,9 @@ map (a mate called `lead` beside pm, eng and review) is retired there:
   places messages with it, nor falls back to it;
 - the app leaves it out of the workspace's roster, its Mod keys and the lead
   badge, and nobody leads there.
+- with it as the only mate, the router has nobody to place with, so a
+  message there goes as in a workspace with no mate: a new mate is proposed.
+- a map edit or reset tells the app at once (a `Workspace` event).
 
 Nothing is stored or deleted: it is worked out from the flag, the map and
 the lead each time. Turning Crew off brings the lead back as it was, and so
