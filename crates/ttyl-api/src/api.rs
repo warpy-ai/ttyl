@@ -1890,6 +1890,49 @@ pub struct HandoffView {
     pub created_at: i64,
 }
 
+/// How one mate reached into another's knowledge (R4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TalkKind {
+    /// `consult`: a quick question to another mate.
+    Consult,
+    /// `read_box`: the latest messages in another mate's box.
+    ReadBox,
+    /// `recall`: a search of memory and sessions.
+    Recall,
+}
+
+/// One use of `consult`, `read_box` or `recall`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TalkView {
+    pub id: String,
+    pub kind: TalkKind,
+    /// The asker's workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<u32>,
+    pub from_id: String,
+    pub from_label: String,
+    /// The mate asked or read; `None` for a recall, which searches memory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_label: Option<String>,
+    /// The question, the box read or the query, in one short line.
+    pub summary: String,
+    /// The asker's run, if it was in one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// False when the call failed or was refused.
+    pub ok: bool,
+    pub at: i64,
+}
+
+/// `GET /v1/talks`: newest first.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Talks {
+    pub talks: Vec<TalkView>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MergeState {
@@ -2288,6 +2331,10 @@ pub enum StreamEvent {
     },
     Merge {
         merge: MergeView,
+    },
+    /// A mate consulted another, read its box or searched memory (R4).
+    Talk {
+        talk: TalkView,
     },
     /// A workspace's settings changed.
     Workspace {

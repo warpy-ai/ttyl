@@ -215,6 +215,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/crew/baseline", get(crew_baseline))
         .route("/v1/crew/events", get(crew_events))
         .route("/v1/crew/debug", get(crew_debug))
+        .route("/v1/talks", get(talks))
         .route("/v1/crew/tasks/{id}/decide", post(crew_decide))
         .route("/v1/runs/{id}/reassign", post(reassign_run))
         .route("/v1/sessions/{id}/reassign", post(reassign_session))
@@ -1288,6 +1289,26 @@ async fn crew_events(
         q.workspace.unwrap_or(1),
         q.mate.as_deref(),
         q.after,
+        q.limit.unwrap_or(100),
+    )?))
+}
+
+#[derive(Deserialize)]
+struct TalksQuery {
+    workspace: Option<u32>,
+    /// Only talks this mate asked or was asked.
+    mate: Option<String>,
+    limit: Option<u32>,
+}
+
+/// Consults, box reads and recalls, newest first.
+async fn talks(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<TalksQuery>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.talks(
+        q.workspace.unwrap_or(1),
+        q.mate.as_deref(),
         q.limit.unwrap_or(100),
     )?))
 }
