@@ -669,8 +669,6 @@ const MIGRATIONS: &[&str] = &[
         context      TEXT,
         handed_at    INTEGER NOT NULL
     )",
-    "CREATE UNIQUE INDEX IF NOT EXISTS crew_claims_live ON crew_claims(workspace, run, stage)
-        WHERE state = 'claimed'",
     "CREATE INDEX IF NOT EXISTS crew_claims_mate ON crew_claims(mate_id, state)",
     "CREATE TABLE IF NOT EXISTS crew_epoch (
         workspace  INTEGER NOT NULL,
@@ -680,6 +678,37 @@ const MIGRATIONS: &[&str] = &[
     )",
     // The mate whose claim lapsed: not offered the requeued work again.
     "ALTER TABLE crew_queue ADD COLUMN avoid_id TEXT",
+    // Tasks (core/crew_tasks.rs, #562): one per handoff to a stage, so work
+    // can `need` other work. `state` is waiting (on `needs`, a JSON array of
+    // task ids), ready (in the queue), claimed, completed, failed, blocked
+    // or canceled. A waiting task has no queue row until its needs are
+    // done; the payload is kept so it can be queued then, or again on retry.
+    "CREATE TABLE IF NOT EXISTS crew_tasks (
+        id           TEXT PRIMARY KEY,
+        workspace    INTEGER NOT NULL,
+        run          TEXT NOT NULL,
+        stage        TEXT NOT NULL,
+        role         TEXT NOT NULL,
+        state        TEXT NOT NULL,
+        needs        TEXT NOT NULL DEFAULT '[]',
+        block_kind   TEXT,
+        block_reason TEXT,
+        from_id      TEXT NOT NULL,
+        from_label   TEXT NOT NULL,
+        task         TEXT NOT NULL,
+        context      TEXT,
+        handed_at    INTEGER NOT NULL,
+        created_at   INTEGER NOT NULL,
+        ended_at     INTEGER
+    )",
+    "CREATE INDEX IF NOT EXISTS crew_tasks_run ON crew_tasks(workspace, run, state)",
+    "ALTER TABLE crew_queue ADD COLUMN task_id TEXT",
+    "ALTER TABLE crew_claims ADD COLUMN task_id TEXT",
+    // Slices of one run can work the same stage side by side: a live claim
+    // is unique per task, not per stage.
+    "DROP INDEX IF EXISTS crew_claims_live",
+    "CREATE UNIQUE INDEX IF NOT EXISTS crew_claims_live_task
+        ON crew_claims(workspace, run, stage, COALESCE(task_id, '')) WHERE state = 'claimed'",
     // "Always allow" rules a mate's ask wrote (core.rs, `answer`): a later
     // ask for the same mate, tool and folder resolves as allow with no
     // card, for every backend (issue #608). Only `Core::always_allow_folder`
@@ -774,4 +803,25 @@ pub(crate) fn migrate_routines_workspace(conn: &Connection) -> rusqlite::Result<
          ALTER TABLE routines_new RENAME TO routines;",
     )?;
     tx.commit()
+}
+
+#[cfg(test)]
+mod claims_index_tests {
+    use super::*;
+
+    #[test]
+    fn init_twice_keeps_two_live_claims_on_one_stage() {
+        let conn = open_memory().unwrap();
+        for task in ["t1", "t2"] {
+            conn.execute(
+                "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                    lease_until, claimed_at, renewed_at, from_id, from_label, task, handed_at, task_id)
+                 VALUES (?1, 1, 'r', 'review', 'review', 'm', 'claimed', 1, 0, 0, 0, 'f', 'f', 'x', 0, ?1)",
+                [task],
+            )
+            .unwrap();
+        }
+        // A second boot re-runs every migration over those rows.
+        init(&conn).unwrap();
+    }
 }

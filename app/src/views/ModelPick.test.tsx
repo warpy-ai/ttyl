@@ -6,7 +6,8 @@ import type { AgentView } from '../lib/agents.ts'
 import type { MateView } from '../lib/types.ts'
 
 // The bar's model picker as ttyld lists the agents: a model ttyl knows shows
-// its speed and intelligence, any other shows the list alone.
+// its speed and intelligence, any other shows the same rows unrated, so the
+// card never changes height under the pointer.
 
 const AGENTS: AgentView[] = [
   {
@@ -86,16 +87,63 @@ test("a Claude model ttyl knows shows ttyld's speed and intelligence", async () 
   expect(meters()).toEqual(['Speed 3 of 5', 'Intelligence 4 of 5'])
 })
 
-test('a model only the agent knows shows no meters', async () => {
+test('a model only the agent knows shows its meters unrated', async () => {
   await open('claude-opus-4-8')
   expect(options()).toContain('claude-opus-4-8')
-  expect(meters()).toEqual([])
+  expect(meters()).toEqual(['Speed Not rated', 'Intelligence Not rated'])
+})
+
+test('moving the pointer from a rated model to an unrated one keeps the same rows', async () => {
+  await open('opus')
+  const rows = () => [...host.querySelector('.mp-detail-card')!.children].map((c) => c.className)
+  const rated = rows()
+  await act(async () => host.querySelector('[data-id="claude-opus-4-8"]')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true })))
+  expect(meters()).toEqual(['Speed Not rated', 'Intelligence Not rated'])
+  expect(rows()).toEqual(rated)
+})
+
+/** The card's rows and the controls in them: what sets its height. */
+const shape = () =>
+  [...host.querySelectorAll('.mp-detail-card > *, .mp-settings > *')].map((c) => `${c.className.replace(' off', '')}:${c.querySelectorAll('button').length}`)
+
+test("the card keeps its shape when ttyld's agents arrive with the picker open and the effort row goes", async () => {
+  const { setAgents } = await import('../lib/agents.ts')
+  const noop = () => {}
+  const render = (agents: AgentView[]) =>
+    act(async () =>
+      root.render(<ModelPick agents={agents} current="gemini" mate={mate} forNew={false} onOpenChange={noop} onPick={noop} onSettings={noop} returnFocus={noop} />),
+    )
+  // Before ttyld answers, `gemini` reads as a Claude model, which takes an effort.
+  setAgents([])
+  await render([])
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-haspopup=listbox]')!.click())
+  expect(efforts()).toEqual(['Low', 'Med', 'High', 'XHigh', 'Max'])
+  const before = shape()
+  setAgents(AGENTS)
+  await render(AGENTS)
+  // Gemini takes none: the row is no longer offered, and its room stays.
+  expect(efforts()).toEqual([])
+  expect(shape()).toEqual(before)
+})
+
+test('a search that finds nothing keeps the card, with or without a mate', async () => {
+  const noop = () => {}
+  await act(async () =>
+    root.render(<ModelPick agents={AGENTS} current="opus" mate={null} forNew onOpenChange={noop} onPick={noop} onSettings={noop} returnFocus={noop} />),
+  )
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-haspopup=listbox]')!.click())
+  const before = shape()
+  const input = host.querySelector<HTMLInputElement>('.mp-search input')!
+  const props = Object.entries(input).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+  await act(async () => props.onChange({ target: { value: 'zzz' }, currentTarget: input }))
+  expect(options()).toEqual([])
+  expect(shape()).toEqual(before)
 })
 
 test('an ACP model opens the list, without meters or effort', async () => {
   await open('gemini/gemini-2.5-pro')
   expect(options()).toEqual(['__ttyl_default__', 'opus', 'claude-opus-4-8', 'gemini', 'gemini/gemini-2.5-pro'])
-  expect(meters()).toEqual([])
+  expect(meters()).toEqual(['Speed Not rated', 'Intelligence Not rated'])
   expect(efforts()).toEqual([])
 })
 

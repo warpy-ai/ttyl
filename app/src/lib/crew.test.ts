@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { kindsIn, layoutGraph, matesIn, mergeEvents, newestFirst, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
+import { buildLanes, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mergeEvents, newestFirst, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
 
 const ev = (seq: number, kind = 'handoff', mate_id: string | null = 'c_1'): CrewEvent => ({ seq, at: seq * 1000, kind, mate_id, run: null, detail: `d${seq}` })
 
@@ -77,4 +77,91 @@ test('stageRuns lists busy runs once, then the queue with rework marked', () => 
     { run: 'r_b', queued: true, rework: true },
     { run: 'r_c', queued: true, rework: false },
   ])
+})
+
+test('stageRuns shows a run busy and queued again at one stage as one dot', () => {
+  const s = stage('review', 'review', [], { mates: [{ mate_id: 'c_1', label: '#1', busy: true, run: 'r_a' }] })
+  const q = (run: string, kind: string) => ({ stage: 'review', role: 'review', kind, run, from: '#2', task: 't', enqueued_at: 1 })
+  expect(stageRuns(s, [q('r_a', 'rework'), q('r_b', 'new'), q('r_b', 'new')])).toEqual([
+    { run: 'r_a', queued: false, rework: false },
+    { run: 'r_b', queued: true, rework: false },
+  ])
+})
+
+test('layoutGraph keys edges uniquely and keeps many rework lanes inside the view', () => {
+  const two = { ...stage('review', 'review', []), to: [{ stage: 'implement', when: 'red' }, { stage: 'implement', when: 'nits' }] }
+  const g = layoutGraph([stage('implement', 'eng', ['review']), two])
+  expect(new Set(g.edges.map((e) => e.key)).size).toBe(g.edges.length)
+  const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
+  const many = names.map((n, i) => stage(n, 'eng', i === 0 ? ['b'] : [names[i + 1] ?? 'a', 'a']))
+  const big = layoutGraph(many)
+  for (const e of big.edges.filter((x) => x.back)) {
+    for (const [, x] of e.d.matchAll(/H([\d.]+)/g)) expect(Number(x)).toBeLessThanOrEqual(big.width)
+  }
+  expect(big.edges.filter((e) => e.back).length).toBeGreaterThan(4)
+})
+
+const at = (seq: number, min: number, kind: string, detail: string, mate_id = 'c_1', run: string | null = null): CrewEvent => ({
+  seq,
+  at: min * 60_000,
+  kind,
+  mate_id,
+  run,
+  detail,
+})
+
+test('buildLanes turns statuses and claims into stretches, coloured by how they ended', () => {
+  const events = [
+    at(1, 10, 'status', 'Working: #610'),
+    at(2, 20, 'status', 'Blocked: ask owner'),
+    at(3, 30, 'status', 'Done: '),
+    at(4, 40, 'claim', 'took stage review, epoch 1', 'c_1', 'r_x'),
+    at(5, 45, 'ci', 'warpy-ai/ttyl#1 failing: test', 'c_1'),
+    at(6, 50, 'claim_lost', 'lapsed', 'c_1', 'r_x'),
+    at(7, 55, 'status', 'Working: #588 lanes'),
+    at(8, 5, 'status', 'Working: old', 'c_2'),
+  ]
+  const [one, idle, two] = buildLanes(events, ['c_1', 'c_3'], 0, 60 * 60_000)
+  expect(one.mate).toBe('c_1')
+  expect(one.segs.map((s) => [s.from / 60_000, s.to / 60_000, s.state, s.label, s.run])).toEqual([
+    [10, 20, 'done', '#610', null],
+    [20, 30, 'waiting', 'ask owner', null],
+    [40, 50, 'failed', 'r_x', 'r_x'],
+    [55, 60, 'running', '#588 lanes', null],
+  ])
+  expect(one.marks).toEqual([{ at: 45 * 60_000, kind: 'ci', detail: 'warpy-ai/ttyl#1 failing: test', failed: true }])
+  // A mate on the roster with no events still gets its lane; others follow.
+  expect(idle).toEqual({ mate: 'c_3', segs: [], marks: [] })
+  expect(two.mate).toBe('c_2')
+  // Clipped to the window.
+  expect(buildLanes(events, [], 30 * 60_000, 60 * 60_000)[0].segs.map((s) => s.from / 60_000)).toEqual([30, 40, 55])
+})
+
+test('buildLanes leaves a blocked stretch open as waiting', () => {
+  const [l] = buildLanes([at(1, 10, 'status', 'Blocked: which DB?')], [], 0, 20 * 60_000)
+  expect(l.segs).toEqual([{ from: 10 * 60_000, to: 20 * 60_000, state: 'waiting', label: 'which DB?', run: null }])
+})
+
+test('buildLanes ends an open Working stretch when the mate went idle without Done', () => {
+  const events = [at(1, 10, 'status', 'Working: #633'), at(2, 15, 'status', 'Blocked: which DB?', 'c_2')]
+  const idle = new Map([
+    ['c_1', 25 * 60_000],
+    ['c_2', 18 * 60_000],
+  ])
+  const [one, two] = buildLanes(events, ['c_1', 'c_2'], 0, 60 * 60_000, idle)
+  expect(one.segs).toEqual([{ from: 10 * 60_000, to: 25 * 60_000, state: 'done', label: '#633', run: null }])
+  // A wait stays open: it ends with the next status, not the turn.
+  expect(two.segs[0]).toMatchObject({ to: 60 * 60_000, state: 'waiting' })
+  // Idle since before the stretch opened (a stale view): left running.
+  const [late] = buildLanes(events, ['c_1'], 0, 60 * 60_000, new Map([['c_1', 5 * 60_000]]))
+  expect(late.segs[0]).toMatchObject({ to: 60 * 60_000, state: 'running' })
+})
+
+test('lanesCoverFrom says where held events start when older ones were not loaded', () => {
+  expect(lanesCoverFrom([at(301, 40, 'status', 'Done: ')], 0)).toBe(40 * 60_000)
+  // The log's very first event: nothing older to load.
+  expect(lanesCoverFrom([at(1, 40, 'status', 'Done: ')], 0)).toBeNull()
+  // The window starts after the oldest held event: fully covered.
+  expect(lanesCoverFrom([at(301, 40, 'status', 'Done: ')], 50 * 60_000)).toBeNull()
+  expect(lanesCoverFrom([], 0)).toBeNull()
 })

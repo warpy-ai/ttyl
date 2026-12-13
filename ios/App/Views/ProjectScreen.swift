@@ -63,8 +63,16 @@ struct ProjectScreen: View {
         HStack(spacing: 12) {
             if !inSheet { closeButton("chevron.left", label: t("Back")) }
             WorkspaceMark(mates: model.board.roster(of: n).filter { $0.workspace == n }, size: 44)
-            Text(verbatim: WorkspaceStory.title(n, model.board))
-                .font(.system(size: 22, weight: .bold)).tracking(-0.2).lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: WorkspaceStory.title(n, model.board))
+                    .font(.system(size: 22, weight: .bold)).tracking(-0.2).lineLimit(1)
+                if let folder = model.board.workspaces[n]?.folder {
+                    Text(verbatim: shortHomePath(folder))
+                        .font(Theme.mono(12))
+                        .foregroundStyle(Theme.dim)
+                        .lineLimit(1)
+                }
+            }
             Spacer(minLength: 0)
             if inSheet { closeButton("xmark", label: t("Close")) }
         }

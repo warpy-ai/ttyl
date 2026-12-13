@@ -142,6 +142,10 @@ pub enum ChannelFrame {
         task: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         context: Option<String>,
+        /// Crew stage handoffs only (#562): ids of earlier tasks that must
+        /// complete before this one is ready.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        needs: Vec<String>,
         /// The claim epoch the worker was given (#561); a stale one is refused.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         epoch: Option<i64>,
@@ -165,6 +169,10 @@ pub enum ChannelFrame {
         epoch: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         note: Option<String>,
+        /// `done` (the default), `failed` or `blocked` (#562): the last two
+        /// block the tasks that need this one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outcome: Option<String>,
     },
     /// The mate ran a web search. Sent when it starts and again, with the
     /// same `id`, when results land; ttyld keeps one message per search.
@@ -882,6 +890,7 @@ mod tests {
                 to: "eng".into(),
                 task: "fix LIN-12".into(),
                 context: None,
+                needs: vec![],
                 epoch: None,
             }
         );

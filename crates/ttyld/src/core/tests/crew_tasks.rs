@@ -1,0 +1,391 @@
+//! Crew `needs`, failure semantics and run-scoped claims (#562).
+
+use super::crew_queue::{free, review_profile, team_on};
+use super::*;
+use crate::core::crew_claims::{self};
+use crate::core::crew_tasks::Outcome;
+use ttyl_api::api::CrewDecision;
+
+struct Team {
+    f: Fixture,
+    pm: MateView,
+    pc: u64,
+    eng: MateView,
+    rev1: MateView,
+    c1: u64,
+    rev2: MateView,
+    c2: u64,
+}
+
+/// A crew with a pm, an eng and two review mates, each in the middle of
+/// nothing: the pm hands slices to `review` and a merge step to `implement`.
+fn team() -> Team {
+    let f = fixture();
+    team_on(&f);
+    review_profile(&f);
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let rev1 = named(&f.core, "review", None);
+    let rev2 = named(&f.core, "rev2", Some("review"));
+    let (pc, _a) = connect(&f.core, &pm.id);
+    let (_ec, _b) = connect(&f.core, &eng.id);
+    let (c1, _c) = connect(&f.core, &rev1.id);
+    let (c2, _d) = connect(&f.core, &rev2.id);
+    for rx in [_a, _b, _c, _d] {
+        std::mem::forget(rx);
+    }
+    Team {
+        f,
+        pm,
+        pc,
+        eng,
+        rev1,
+        c1,
+        rev2,
+        c2,
+    }
+}
+
+fn handoff_needs(t: &Team, to: &str, task: &str, needs: &[&str]) -> Result<String, String> {
+    match t.f.core.channel_frame(
+        &t.pm.id,
+        t.pc,
+        ChannelFrame::Handoff {
+            req: 9,
+            to: to.into(),
+            task: task.into(),
+            context: None,
+            needs: needs.iter().map(|n| n.to_string()).collect(),
+            epoch: None,
+        },
+    ) {
+        Some(DaemonFrame::Answer { text, .. }) => Ok(text),
+        Some(DaemonFrame::Ack { ok: true, .. }) => Ok(String::new()),
+        Some(DaemonFrame::Ack { error, .. }) => Err(error.unwrap_or_default()),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+fn task_id(t: &Team, task: &str) -> String {
+    t.f.core
+        .lock()
+        .db
+        .query_row("SELECT id FROM crew_tasks WHERE task = ?1", [task], |r| {
+            r.get(0)
+        })
+        .unwrap()
+}
+
+fn state(t: &Team, task: &str) -> (String, Option<String>) {
+    t.f.core
+        .lock()
+        .db
+        .query_row(
+            "SELECT state, block_kind FROM crew_tasks WHERE task = ?1",
+            [task],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+}
+
+fn settle_as(t: &Team, id: &str, conn: u64, outcome: Option<&str>) {
+    match t.f.core.channel_frame(
+        id,
+        conn,
+        ChannelFrame::Complete {
+            req: 5,
+            epoch: None,
+            note: None,
+            outcome: outcome.map(Into::into),
+        },
+    ) {
+        Some(DaemonFrame::Ack { ok: true, .. }) => {}
+        other => panic!("complete refused: {other:?}"),
+    }
+}
+
+fn queue_tasks(t: &Team) -> Vec<(String, i64)> {
+    let inner = t.f.core.lock();
+    let mut stmt = inner
+        .db
+        .prepare("SELECT task, priority FROM crew_queue ORDER BY priority DESC, enqueued_at, rowid")
+        .unwrap();
+    stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+fn kinds(t: &Team) -> Vec<String> {
+    t.f.core
+        .crew_events(1, None, None, 300)
+        .unwrap()
+        .events
+        .into_iter()
+        .map(|e| e.kind)
+        .collect()
+}
+
+/// Two slices taken by the two review mates, and a merge step that needs both.
+fn fanout(t: &Team) -> (String, String) {
+    handoff_needs(t, "review", "slice A", &[]).unwrap();
+    handoff_needs(t, "review", "slice B", &[]).unwrap();
+    let (a, b) = (task_id(t, "slice A"), task_id(t, "slice B"));
+    let said = handoff_needs(t, "implement", "merge", &[&a, &b]).unwrap();
+    assert!(said.contains("waits on the tasks it needs"), "{said}");
+    (a, b)
+}
+
+#[tokio::test]
+async fn a_task_is_ready_once_every_task_it_needs_completes() {
+    let t = team();
+    let (a, _b) = fanout(&t);
+    assert!(a.starts_with('t'));
+    // Waiting is out of the queue, and says so for the `crew` tool.
+    assert_eq!(state(&t, "merge").0, "waiting");
+    assert!(queue_tasks(&t).is_empty());
+    assert!(t
+        .f
+        .core
+        .crew_debug(1, 20)
+        .unwrap()
+        .tasks
+        .iter()
+        .any(|x| { x.task == "merge" && x.state == "waiting" && x.needs.len() == 2 }));
+
+    // One slice done: still waiting.
+    settle_as(&t, &t.rev1.id, t.c1, None);
+    assert_eq!(state(&t, "slice A").0, "completed");
+    assert_eq!(state(&t, "merge").0, "waiting");
+    t.f.core.drain_queues();
+    assert_eq!(super::crew_queue::taken_by(&t.f, "merge"), None);
+
+    // The second one: ready, queued after rework, and the eng takes it.
+    settle_as(&t, &t.rev2.id, t.c2, Some("done"));
+    assert_eq!(state(&t, "merge").0, "ready");
+    assert_eq!(queue_tasks(&t), [("merge".to_string(), 1)]);
+    assert!(kinds(&t).contains(&"needs_ready".to_string()));
+    t.f.core.drain_queues();
+    assert_eq!(
+        super::crew_queue::taken_by(&t.f, "merge"),
+        Some(t.eng.id.clone())
+    );
+    assert_eq!(state(&t, "merge").0, "claimed");
+}
+
+#[tokio::test]
+async fn needs_already_done_make_it_ready_at_once() {
+    let t = team();
+    handoff_needs(&t, "review", "slice A", &[]).unwrap();
+    let a = task_id(&t, "slice A");
+    settle_as(&t, &t.rev1.id, t.c1, None);
+    handoff_needs(&t, "implement", "merge", &[&a]).unwrap();
+    assert_eq!(
+        super::crew_queue::taken_by(&t.f, "merge"),
+        Some(t.eng.id.clone())
+    );
+}
+
+#[tokio::test]
+async fn a_failed_or_blocked_need_blocks_its_dependents_with_needs_failed() {
+    let t = team();
+    let (_a, _b) = fanout(&t);
+    // A third task needs the merge: it blocks in turn, in the same round.
+    let m = task_id(&t, "merge");
+    handoff_needs(&t, "review", "ship", &[&m]).unwrap();
+    assert_eq!(state(&t, "ship").0, "waiting");
+
+    settle_as(&t, &t.rev1.id, t.c1, Some("blocked"));
+    assert_eq!(state(&t, "slice A").0, "blocked");
+    assert_eq!(
+        state(&t, "merge"),
+        ("blocked".into(), Some("needs_failed".into()))
+    );
+    assert_eq!(
+        state(&t, "ship"),
+        ("blocked".into(), Some("needs_failed".into()))
+    );
+    assert!(queue_tasks(&t).is_empty());
+    assert!(kinds(&t).contains(&"needs_failed".to_string()));
+    // The second slice finishing doesn't free it.
+    settle_as(&t, &t.rev2.id, t.c2, None);
+    assert_eq!(state(&t, "merge").0, "blocked");
+    let blocked = t.f.core.crew_debug(1, 20).unwrap().tasks;
+    let m = blocked.iter().find(|x| x.task == "merge").unwrap();
+    assert!(m.block_reason.as_deref().unwrap().contains(&_a));
+}
+
+#[tokio::test]
+async fn a_need_that_already_failed_blocks_at_the_handoff() {
+    let t = team();
+    handoff_needs(&t, "review", "slice A", &[]).unwrap();
+    let a = task_id(&t, "slice A");
+    settle_as(&t, &t.rev1.id, t.c1, Some("failed"));
+    let said = handoff_needs(&t, "implement", "merge", &[&a]).unwrap();
+    assert!(
+        said.contains("blocked") && said.contains("owner decides"),
+        "{said}"
+    );
+    assert_eq!(
+        state(&t, "merge"),
+        ("blocked".into(), Some("needs_failed".into()))
+    );
+}
+
+#[tokio::test]
+async fn the_owner_decides_retry_continue_or_cancel() {
+    // Retry: the failed slice is queued again, the merge waits for it.
+    let t = team();
+    fanout(&t);
+    settle_as(&t, &t.rev1.id, t.c1, Some("failed"));
+    settle_as(&t, &t.rev2.id, t.c2, None);
+    let m = task_id(&t, "merge");
+    t.f.core.crew_decide(&m, CrewDecision::Retry).unwrap();
+    assert_eq!(state(&t, "slice A").0, "ready");
+    assert_eq!(state(&t, "merge").0, "waiting");
+    assert_eq!(queue_tasks(&t), [("slice A".to_string(), 2)]);
+    free(&t.f, &t.rev1.id, t.c1);
+    free(&t.f, &t.rev2.id, t.c2);
+    t.f.core.drain_queues();
+    // The retry went to whichever review mate was free; settle its claim.
+    let a = task_id(&t, "slice A");
+    let holder: String =
+        t.f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT mate_id FROM crew_claims WHERE task_id = ?1 AND state = 'claimed'",
+                [&a],
+                |r| r.get(0),
+            )
+            .unwrap();
+    let conn = if holder == t.rev1.id { t.c1 } else { t.c2 };
+    settle_as(&t, &holder, conn, None);
+    assert_eq!(state(&t, "merge").0, "ready");
+
+    // Continue: the merge goes on without the failed slice.
+    let t = team();
+    fanout(&t);
+    settle_as(&t, &t.rev1.id, t.c1, Some("failed"));
+    settle_as(&t, &t.rev2.id, t.c2, None);
+    let m = task_id(&t, "merge");
+    t.f.core.crew_decide(&m, CrewDecision::Continue).unwrap();
+    assert_eq!(state(&t, "merge").0, "ready");
+    assert_eq!(queue_tasks(&t), [("merge".to_string(), 1)]);
+    // Deciding twice is refused: it isn't blocked any more.
+    assert!(t.f.core.crew_decide(&m, CrewDecision::Retry).is_err());
+
+    // Cancel: the run's waiting and queued work is gone.
+    let t = team();
+    fanout(&t);
+    settle_as(&t, &t.rev1.id, t.c1, Some("failed"));
+    let m = task_id(&t, "merge");
+    t.f.core.crew_decide(&m, CrewDecision::Cancel).unwrap();
+    assert_eq!(state(&t, "merge").0, "canceled");
+    assert!(queue_tasks(&t).is_empty());
+    assert!(kinds(&t).contains(&"decision".to_string()));
+}
+
+#[tokio::test]
+async fn a_leaf_task_that_failed_can_be_retried_or_canceled() {
+    let t = team();
+    handoff_needs(&t, "review", "slice A", &[]).unwrap();
+    let a = task_id(&t, "slice A");
+    settle_as(&t, &t.rev1.id, t.c1, Some("failed"));
+    assert_eq!(state(&t, "slice A").0, "failed");
+    assert!(t.f.core.crew_decide(&a, CrewDecision::Continue).is_err());
+    t.f.core.crew_decide(&a, CrewDecision::Retry).unwrap();
+    assert_eq!(state(&t, "slice A").0, "ready");
+    assert_eq!(queue_tasks(&t).len(), 1);
+
+    let t = team();
+    handoff_needs(&t, "review", "slice A", &[]).unwrap();
+    let a = task_id(&t, "slice A");
+    settle_as(&t, &t.rev1.id, t.c1, Some("failed"));
+    t.f.core.crew_decide(&a, CrewDecision::Cancel).unwrap();
+    // The record of the failure stays; nothing is queued.
+    assert_eq!(state(&t, "slice A").0, "failed");
+    assert!(queue_tasks(&t).is_empty());
+}
+
+#[tokio::test]
+async fn needs_must_name_a_task_of_the_workspace_on_a_stage_handoff() {
+    let t = team();
+    let e = handoff_needs(&t, "implement", "merge", &["t_nope"]).unwrap_err();
+    assert!(e.contains("no task of this workspace"), "{e}");
+    handoff_needs(&t, "review", "slice A", &[]).unwrap();
+    let a = task_id(&t, "slice A");
+    let e = handoff_needs(&t, "eng", "merge", &[&a]).unwrap_err();
+    assert!(e.contains("only works on a handoff to a crew stage"), "{e}");
+    assert_eq!(
+        t.f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM crew_tasks WHERE task = 'merge'",
+                [],
+                |r| { r.get::<_, i64>(0) }
+            )
+            .unwrap(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn work_goes_to_a_mate_with_no_claim_not_to_an_idle_holder() {
+    let t = team();
+    handoff_needs(&t, "review", "PR 1", &[]).unwrap();
+    // rev1 answers and sits idle, still holding its claim; rev2 is busy.
+    free(&t.f, &t.rev1.id, t.c1);
+    t.f.core.send(to(&[&t.rev2.id], "busy")).unwrap();
+    handoff_needs(&t, "review", "PR 2", &[]).unwrap();
+    assert_eq!(super::crew_queue::taken_by(&t.f, "PR 2"), None);
+    assert_eq!(queue_tasks(&t), [("PR 2".to_string(), 0)]);
+    // Once it completes, the queue gives it the next one.
+    settle_as(&t, &t.rev1.id, t.c1, None);
+    t.f.core.drain_queues();
+    assert_eq!(
+        super::crew_queue::taken_by(&t.f, "PR 2"),
+        Some(t.rev1.id.clone())
+    );
+}
+
+/// A claim row on `run`, as if the mate had taken it.
+fn claim_row(t: &Team, mate: &str, run: &str, epoch: i64) {
+    t.f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                                      lease_until, claimed_at, renewed_at, from_id, from_label,
+                                      task, handed_at)
+             VALUES (?1, 1, ?2, 'review', 'review', ?3, 'claimed', ?4, 0, 1, 1, 'x', 'x', 't', 1)",
+            params![new_id("cl"), run, mate, epoch],
+        )
+        .unwrap();
+}
+
+#[tokio::test]
+async fn fence_and_complete_look_at_the_claim_on_their_own_run() {
+    let t = team();
+    claim_row(&t, &t.rev1.id, "run-x", 1);
+    claim_row(&t, &t.rev1.id, "run-y", 5);
+    let db = &t.f.core.lock().db;
+    // Each run's own epoch passes; the other's is stale there.
+    assert!(crew_claims::fence(db, &t.rev1.id, Some("run-x"), Some(1), "handoff").is_ok());
+    assert!(crew_claims::fence(db, &t.rev1.id, Some("run-y"), Some(5), "handoff").is_ok());
+    let e = crew_claims::fence(db, &t.rev1.id, Some("run-x"), Some(5), "handoff").unwrap_err();
+    assert!(e.contains("yours is epoch 5, now epoch 1"), "{e}");
+    // Completing run-x leaves run-y's claim alone.
+    assert!(crew_claims::complete(
+        db,
+        &t.rev1.id,
+        Some("run-x"),
+        Outcome::Done,
+        "done"
+    ));
+    assert_eq!(
+        crew_claims::held(db, &t.rev1.id).map(|(e, r, _)| (e, r)),
+        Some((5, "run-y".to_string()))
+    );
+}

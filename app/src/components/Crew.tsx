@@ -1,13 +1,18 @@
 // The side panel's Crew tab (#588): how the team is working, as a segmented
 // control over views of what ttyld keeps: Graph (the crew map with its live
-// stages and queues, #580), Stream (the event log, #559) and Map (the map
-// file, read and edited, #581). Lanes and Feed join them as they are built. The tab only shows where Crew is on.
+// stages and queues, #580), Lanes (each mate's work over time), Stream
+// (the event log, #559) and Map (the map file, read and edited, #581).
+// Feed joins them once evals scores are in ttyld.
+// The tab only shows where Crew is on.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { CrewMap } from './CrewMap.tsx'
 import {
   END,
+  LANE_WINDOWS,
+  buildLanes,
+  lanesCoverFrom,
   kindWord,
   kindsIn,
   layoutGraph,
@@ -18,6 +23,7 @@ import {
   useCrewEvents,
   type CrewBoard,
   type CrewEvent,
+  type LaneSeg,
 } from '../lib/crew.ts'
 import { label, type DaemonState } from '../lib/store.ts'
 import { t, tn } from '../lib/i18n/index.ts'
@@ -34,6 +40,7 @@ function when(ms: number, now = Date.now()): string {
 /** The views built so far, in the order the control lists them. */
 const VIEWS = [
   { id: 'graph', name: () => t('Graph') },
+  { id: 'lanes', name: () => t('Lanes') },
   { id: 'stream', name: () => t('Stream') },
   { id: 'map', name: () => t('Map') },
 ] as const
@@ -85,6 +92,93 @@ function Stream({ events, who }: { events: CrewEvent[]; who: (id: string) => str
   )
 }
 
+/** The word for a stretch's state, for its tooltip and the legend. */
+function segWord(s: LaneSeg['state']): string {
+  switch (s) {
+    case 'running':
+      return t('running')
+    case 'done':
+      return t('done')
+    case 'waiting':
+      return t('waiting')
+    case 'failed':
+      return t('failed')
+  }
+}
+
+const mins = (ms: number) => Math.max(1, Math.round(ms / 60_000))
+
+/**
+ * One lane per mate, time left to right over the chosen window: a stretch
+ * per turn or claim, coloured by how it ended, ticks for handoffs, merges,
+ * asks and CI. Hover a stretch for its run and length.
+ */
+function Lanes({ events, mates, idle, who }: { events: CrewEvent[]; mates: string[]; idle: Map<string, number>; who: (id: string) => string }) {
+  const [win, setWin] = useState<number>(120)
+  const [now, setNow] = useState(() => Date.now())
+  // Open stretches grow with the clock, not only when an event lands.
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(id)
+  }, [])
+  const span = win * 60_000
+  const since = now - span
+  const lanes = buildLanes(events, mates, since, now, idle)
+  // The tab holds the newest events only: say where they start when the
+  // window reaches back further, and shade what isn't loaded.
+  const cover = lanesCoverFrom(events, since)
+  const pct = (at: number) => `${(((at - since) / span) * 100).toFixed(2)}%`
+  const wide = (a: number, b: number) => `${(((b - a) / span) * 100).toFixed(2)}%`
+  return (
+    <div className="crew-lanes">
+      <div className="crew-filters">
+        <select value={win} onChange={(e) => setWin(Number(e.target.value))} aria-label={t('Time window')}>
+          {LANE_WINDOWS.map((m) => (
+            <option key={m} value={m}>
+              {m < 60 ? t('Last {n} min', { n: m }) : t('Last {n} h', { n: m / 60 })}
+            </option>
+          ))}
+        </select>
+        {cover !== null && <span className="dim">{t('Loaded from {time}', { time: new Date(cover).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })}</span>}
+      </div>
+      {lanes.length === 0 ? (
+        <p className="dim crew-empty">{t('Nothing yet.')}</p>
+      ) : (
+        <ul className="crew-lane-list">
+          {lanes.map((l) => (
+            <li key={l.mate} className="crew-lane">
+              <b title={who(l.mate)}>{who(l.mate)}</b>
+              <div className="crew-track">
+                {cover !== null && <span className="crew-unloaded" style={{ width: wide(since, cover) }} />}
+                {l.segs.map((s, i) => (
+                  <div
+                    key={i}
+                    className={`crew-seg-bar ${s.state}`}
+                    style={{ left: pct(s.from), width: wide(s.from, s.to) }}
+                    title={`${s.label || segWord(s.state)}${s.run ? ` · ${s.run}` : ''} · ${segWord(s.state)} · ${t('{n} min', { n: mins(s.to - s.from) })}`}
+                  >
+                    {s.label}
+                  </div>
+                ))}
+                {l.marks.map((m, i) => (
+                  <i key={i} className={`crew-mark ${m.kind}${m.failed ? ' failed' : ''}`} style={{ left: pct(m.at) }} title={`${when(m.at)} ${kindWord(m.kind)}: ${m.detail}`} />
+                ))}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="crew-legend dim">
+        {(['running', 'done', 'waiting', 'failed'] as const).map((s) => (
+          <span key={s} className={s}>
+            {segWord(s)}
+          </span>
+        ))}
+      </p>
+    </div>
+  )
+}
+
 const DOT = 14
 
 /** What a stage says under its name: who is busy and what waits. */
@@ -130,7 +224,7 @@ function Graph({ board, who }: { board: CrewBoard; who: (id: string) => string }
           </marker>
         </defs>
         {g.edges.map((e) => (
-          <path key={`${e.from}>${e.to}`} d={e.d} className={`crew-edge${e.guard ? ' guard' : ''}${e.back ? ' back' : ''}`} markerEnd="url(#crew-ar)">
+          <path key={e.key} d={e.d} className={`crew-edge${e.guard ? ' guard' : ''}${e.back ? ' back' : ''}`} markerEnd="url(#crew-ar)">
             <title>{e.when ? `${e.from} → ${e.to}: ${e.when}` : `${e.from} → ${e.to}`}</title>
           </path>
         ))}
@@ -215,6 +309,15 @@ export function CrewTab({ bridge, state, workspace }: { bridge: Bridge; state: D
   const [view, setView] = useState<ViewId>('graph')
   const { board, error: boardError } = useCrewBoard(bridge, workspace, view === 'graph')
   const mates = new Map([...state.mates, ...state.helpers].map((m) => [m.id, m]))
+  // This workspace's own mates, so an idle one still gets its (empty) lane.
+  const roster = [...state.mates]
+    .filter((m) => (m.workspace ?? 1) === workspace)
+    .sort((a, b) => a.number - b.number)
+    .map((m) => m.id)
+  // Mates whose turn is over, since when: a Working with no Done ends there.
+  const idle = new Map(
+    [...state.mates, ...state.helpers].filter((m) => m.status === 'waiting' || m.status === 'error' || m.status === 'unreachable').map((m) => [m.id, m.status_since]),
+  )
   const who = (id: string) => {
     const m = mates.get(id)
     return m ? label(m) : id
@@ -238,6 +341,7 @@ export function CrewTab({ bridge, state, workspace }: { bridge: Bridge; state: D
         <>
           {view !== 'map' && (view === 'graph' ? boardError : error) && <p className="dim crew-empty">{t("Can't reach ttyld.")}</p>}
           {view === 'graph' && (board?.crew ? <Graph board={board} who={who} /> : null)}
+          {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} />}
           {view === 'stream' && <Stream events={events} who={who} />}
           {view === 'map' && <CrewMap bridge={bridge} workspace={workspace} />}
         </>

@@ -665,13 +665,15 @@ public struct Workspace: Codable, Equatable, Sendable, Identifiable {
     /// The mate the owner picked to lead it; nil leaves it to its first
     /// own mate.
     public var lead: String?
+    /// The project's folder, absolute; the first of the server's `dirs`.
+    public var folder: String?
     public var id: Int { n }
 
-    public init(n: Int, name: String? = nil, mates: [String] = [], lead: String? = nil) {
-        self.n = n; self.name = name; self.mates = mates; self.lead = lead
+    public init(n: Int, name: String? = nil, mates: [String] = [], lead: String? = nil, folder: String? = nil) {
+        self.n = n; self.name = name; self.mates = mates; self.lead = lead; self.folder = folder
     }
 
-    enum CodingKeys: String, CodingKey { case n, name, mates, lead }
+    enum CodingKeys: String, CodingKey { case n, name, mates, lead, folder = "dir" }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -679,7 +681,15 @@ public struct Workspace: Codable, Equatable, Sendable, Identifiable {
         name = try c.decodeIfPresent(String.self, forKey: .name)
         mates = try c.decodeIfPresent([String].self, forKey: .mates) ?? []
         lead = try c.decodeIfPresent(String.self, forKey: .lead)
+        folder = try c.decodeIfPresent(String.self, forKey: .folder)
     }
+}
+
+/// `/Users/alice/projects/ttyl` -> `~/projects/ttyl`, like the desktop app's
+/// own `shortPath` (app/src/lib/import.ts).
+public func shortHomePath(_ path: String) -> String {
+    guard let range = path.range(of: #"^/Users/[^/]+"#, options: .regularExpression) else { return path }
+    return path.replacingCharacters(in: range, with: "~")
 }
 
 public enum AlertKind: String, Codable, Sendable {

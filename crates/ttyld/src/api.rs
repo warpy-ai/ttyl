@@ -211,6 +211,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/crew/baseline", get(crew_baseline))
         .route("/v1/crew/events", get(crew_events))
         .route("/v1/crew/debug", get(crew_debug))
+        .route("/v1/crew/tasks/{id}/decide", post(crew_decide))
         .route("/v1/runs/{id}/reassign", post(reassign_run))
         .route("/v1/sessions/{id}/reassign", post(reassign_session))
         .route("/v1/sessions/{id}/pickup", post(pick_up))
@@ -1285,6 +1286,16 @@ async fn crew_debug(
         q.workspace.unwrap_or(1),
         q.tail.unwrap_or(20),
     )?))
+}
+
+/// The owner's decision on a task blocked by a failed need (#562).
+async fn crew_decide(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(body): Json<ttyl_api::api::CrewDecide>,
+) -> ApiResult<impl IntoResponse> {
+    let said = core.crew_decide(&id, body.decision)?;
+    Ok(Json(serde_json::json!({ "ok": true, "said": said })))
 }
 
 async fn runs(

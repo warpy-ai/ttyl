@@ -9,38 +9,25 @@ import { Footer, Nav, REPO } from '@/components/chrome.tsx'
 import { href, t, tx } from '@/i18n.ts'
 
 const RELEASES = `${REPO}/releases`
-const API = 'https://api.github.com/repos/warpy-ai/ttyl/releases/latest'
 
-type Release = { tag: string; files: Map<string, string> }
-
-/** The latest release's files by name, or null while it loads or if GitHub can't be reached. */
-function useRelease(): Release | null {
-  const [release, setRelease] = useState<Release | null>(null)
+/** The latest release's tag, from the site's own cached endpoint (no GitHub call from the browser). */
+function useTag(): string | null {
+  const [tag, setTag] = useState<string | null>(null)
   useEffect(() => {
     let live = true
-    fetch(API)
+    fetch('/api/release')
       .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-      .then((j: { tag_name: string; assets: { name: string; browser_download_url: string }[] }) => {
-        if (live) setRelease({ tag: j.tag_name, files: new Map(j.assets.map((a) => [a.name, a.browser_download_url])) })
-      })
+      .then((j: { tag: string | null }) => live && setTag(j.tag))
       .catch(() => {})
     return () => {
       live = false
     }
   }, [])
-  return release
+  return tag
 }
 
-/** The first file whose name ends with `suffix` (the version sits in the middle), else the releases page. */
-function pick(release: Release | null, suffix: string): string {
-  if (release) for (const [name, url] of release.files) if (name.startsWith('ttyl_') && name.endsWith(suffix)) return url
-  return RELEASES
-}
-
-function cliFor(release: Release | null, target: string): string {
-  if (release) for (const [name, url] of release.files) if (name.startsWith('ttyl-cli_') && name.includes(target)) return url
-  return RELEASES
-}
+/** The site's own link to a file: /download/<id> sends the browser straight to it. */
+const file = (id: string) => `/download/${id}`
 
 function Section({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
   return (
@@ -76,7 +63,7 @@ function Note({ children }: { children: ReactNode }) {
 const link = 'text-ink underline decoration-line underline-offset-4 hover:decoration-ink'
 
 export function DownloadApp() {
-  const release = useRelease()
+  const tag = useTag()
 
   useEffect(() => {
     document.title = t('Download ttyl for macOS, Windows and Linux')
@@ -91,9 +78,9 @@ export function DownloadApp() {
           {t('Download ttyl')}
         </h1>
         <p className="mt-5 text-center font-mono text-[13px] text-faint">
-          {release ? (
-            <a href={`${REPO}/releases/tag/${release.tag}`} className="hover:text-ink">
-              {release.tag} ↗
+          {tag ? (
+            <a href={`${REPO}/releases/tag/${tag}`} className="hover:text-ink">
+              {tag} ↗
             </a>
           ) : (
             <a href={RELEASES} className="hover:text-ink">
@@ -113,8 +100,8 @@ export function DownloadApp() {
 
         <Section icon={<Monitor size={18} />} title="macOS">
           <div className="grid gap-3 sm:grid-cols-2">
-            <File name={t('Apple Silicon (arm64)')} kind=".dmg" to={pick(release, '_aarch64.dmg')} />
-            <File name="Intel (x64)" kind=".dmg" to={pick(release, '_x64.dmg')} />
+            <File name={t('Apple Silicon (arm64)')} kind=".dmg" to={file('macos-arm64')} />
+            <File name="Intel (x64)" kind=".dmg" to={file('macos-x64')} />
           </div>
           <Note>
             {tx('macOS 13 or later. Beta builds are not notarized yet: the first time, right-click ttyl in Applications and choose Open. {details}', {
@@ -125,21 +112,21 @@ export function DownloadApp() {
 
         <Section icon={<Monitor size={18} />} title="Windows">
           <div className="grid gap-3 sm:grid-cols-2">
-            <File name="Windows 10, 11 (x64)" kind=".exe" to={pick(release, '_x64-setup.exe')} />
-            <File name="Windows 11 (arm64)" kind=".exe" to={pick(release, '_arm64-setup.exe')} />
+            <File name="Windows 10, 11 (x64)" kind=".exe" to={file('windows-x64')} />
+            <File name="Windows 11 (arm64)" kind=".exe" to={file('windows-arm64')} />
           </div>
           <Note>{t('Installs for your user only, no administrator. The installer is not signed yet, so SmartScreen warns the first time: choose More info, then Run anyway.')}</Note>
         </Section>
 
         <Section icon={<Monitor size={18} />} title="Linux">
           <div className="grid gap-3 sm:grid-cols-2">
-            <File name="Debian, Ubuntu (x86_64)" kind=".deb" to={pick(release, '_amd64.deb')} />
-            <File name="x86_64" kind="AppImage" to={pick(release, '_x86_64.AppImage')} />
+            <File name="Debian, Ubuntu (x86_64)" kind=".deb" to={file('linux-deb')} />
+            <File name="x86_64" kind="AppImage" to={file('linux-appimage')} />
           </div>
           <Note>
             {tx('On ARM? Download the {deb} or the {appimage}.', {
-              deb: <a className={link} href={pick(release, '_arm64.deb')}>arm64 .deb</a>,
-              appimage: <a className={link} href={pick(release, '_aarch64.AppImage')}>aarch64 AppImage</a>,
+              deb: <a className={link} href={file('linux-deb-arm64')}>arm64 .deb</a>,
+              appimage: <a className={link} href={file('linux-appimage-arm64')}>aarch64 AppImage</a>,
             })}
           </Note>
         </Section>
@@ -149,12 +136,12 @@ export function DownloadApp() {
             {t('The ttyl and ttyld tools on their own, for scripts, other agents and Linux machines without the desktop app.')}
           </p>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <File name="macOS (Apple Silicon)" kind=".tar.gz" to={cliFor(release, 'aarch64-apple-darwin')} />
-            <File name="macOS (Intel)" kind=".tar.gz" to={cliFor(release, 'x86_64-apple-darwin')} />
-            <File name="Linux (x86_64)" kind=".tar.gz" to={cliFor(release, 'x86_64-unknown-linux-gnu')} />
-            <File name="Linux (aarch64)" kind=".tar.gz" to={cliFor(release, 'aarch64-unknown-linux-gnu')} />
-            <File name="Windows (x64)" kind=".zip" to={cliFor(release, 'x86_64-pc-windows-msvc')} />
-            <File name="Windows (arm64)" kind=".zip" to={cliFor(release, 'aarch64-pc-windows-msvc')} />
+            <File name="macOS (Apple Silicon)" kind=".tar.gz" to={file('cli-macos-arm64')} />
+            <File name="macOS (Intel)" kind=".tar.gz" to={file('cli-macos-x64')} />
+            <File name="Linux (x86_64)" kind=".tar.gz" to={file('cli-linux-x64')} />
+            <File name="Linux (aarch64)" kind=".tar.gz" to={file('cli-linux-arm64')} />
+            <File name="Windows (x64)" kind=".zip" to={file('cli-windows-x64')} />
+            <File name="Windows (arm64)" kind=".zip" to={file('cli-windows-arm64')} />
           </div>
           <Note>
             {tx('After installing, run {cmd} to check your setup.', {

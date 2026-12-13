@@ -6,7 +6,8 @@
 //! already went through, e.g. bounced from review) beats work another task
 //! `needs` (reserved for #562) beats new work. A bounced run is offered
 //! first to the mate that last held it, for [`AFFINITY_MS`]; after that any
-//! free mate of the role may take it.
+//! free mate of the role may take it. A mate that still holds a claim is not
+//! free, even when idle: it completes or hands off first.
 //!
 //! Only a workspace with Crew on routes by stage, so this ships dark. Every
 //! take, direct or from the queue, writes a `claim` event to the log.
@@ -20,14 +21,14 @@ use ttyl_api::api::{
 };
 
 use super::crew_claims;
+use super::crew_tasks::{self, Deps};
 use super::factory::{self, first_line, Handing};
 use super::*;
 
 /// How long a bounced run waits for the mate that last held it.
 pub(super) const AFFINITY_MS: i64 = 10 * 60_000;
 pub(super) const REWORK: i64 = 2;
-/// Reserved for `needs` (#562).
-#[allow(dead_code)]
+/// A task that waited on others (#562) and is ready now.
 pub(super) const NEEDS: i64 = 1;
 pub(super) const NEW: i64 = 0;
 
@@ -37,12 +38,16 @@ pub(super) struct StageTarget {
     pub role: String,
 }
 
-/// What became of a handoff to a stage.
+/// What became of a handoff to a stage. Each carries the task's id.
 pub(super) enum Routed {
     /// A free mate took it now.
-    Taken(String),
+    Taken(String, String),
     /// Waiting in the queue, at this place (1 is next).
-    Queued(usize),
+    Queued(usize, String),
+    /// Waiting on the tasks it needs.
+    Waiting(String),
+    /// A task it needs already failed: the owner decides.
+    Blocked(String, String),
 }
 
 fn has_role(db: &rusqlite::Connection, live: Option<&Live>, mate_id: &str, role: &str) -> bool {
@@ -137,7 +142,10 @@ fn pick_free(
     let free: Vec<&Live> = role_mates(inner, n, role)
         .into_iter()
         .filter(|l| {
-            l.rec.id != exclude && !taken.contains(&l.rec.id) && l.derived.status == Status::Waiting
+            l.rec.id != exclude
+                && !taken.contains(&l.rec.id)
+                && l.derived.status == Status::Waiting
+                && crew_claims::held(&inner.db, &l.rec.id).is_none()
         })
         .collect();
     if let Some(p) = prefer.filter(|p| *p != exclude) {
@@ -153,8 +161,8 @@ fn pick_free(
 }
 
 /// `mate_id` took `h` at `stage`: a leased claim, which logs the take.
-fn claim(inner: &Inner, mate_id: &str, h: &Handing, stage: &str, role: &str) {
-    crew_claims::take(&inner.db, h, stage, role, mate_id);
+fn claim(inner: &Inner, mate_id: &str, h: &Handing, stage: &str, role: &str, task: Option<&str>) {
+    crew_claims::take(&inner.db, h, stage, role, mate_id, task);
 }
 
 /// Work waiting in the queues, counted for the limits.
@@ -174,37 +182,63 @@ pub(super) fn queued_count(
     let hops = run.map_or(0, |run| {
         one("SELECT COUNT(*) FROM crew_queue WHERE run = ?1", &[&run])
     });
-    (sent, hops)
+    let (psent, phops) = crew_tasks::parked_count(db, from, run, since);
+    (sent + psent, hops + phops)
 }
 
 /// The queues as lines for the `crew` tool.
 pub(super) fn queue_lines(inner: &Inner, n: u32) -> String {
     let Ok(mut stmt) = inner.db.prepare(
-        "SELECT stage, priority, run, task FROM crew_queue WHERE workspace = ?1
+        "SELECT stage, priority, run, task, task_id FROM crew_queue WHERE workspace = ?1
          ORDER BY priority DESC, enqueued_at, rowid",
     ) else {
         return String::new();
     };
-    let rows: Vec<(String, i64, String, String)> = stmt
-        .query_map([n], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+    let rows: Vec<(String, i64, String, String, Option<String>)> = stmt
+        .query_map([n], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })
         .into_iter()
         .flatten()
         .flatten()
         .collect();
-    if rows.is_empty() {
-        return String::new();
+    let mut out = String::new();
+    if !rows.is_empty() {
+        out.push_str("\nWaiting in a stage queue (next first):\n");
     }
-    let mut out = String::from("\nWaiting in a stage queue (next first):\n");
-    for (stage, prio, run, task) in rows {
+    for (stage, prio, run, task, id) in rows {
+        let id = id.map(|i| format!(" [{i}]")).unwrap_or_default();
         let kind = match prio {
             REWORK => "rework",
             NEEDS => "needs",
             _ => "new",
         };
         out.push_str(&format!(
-            "- {stage}: {kind}, run {run}: {}\n",
+            "- {stage}: {kind}, run {run}{id}: {}\n",
             truncate(&first_line(&task), 80)
         ));
+    }
+    let parked: Vec<_> = crew_tasks::listing(&inner.db, n)
+        .into_iter()
+        .filter(|t| matches!(t.state.as_str(), "waiting" | "blocked"))
+        .collect();
+    if !parked.is_empty() {
+        out.push_str("\nTasks waiting on others (`needs`) or blocked:\n");
+        for t in parked {
+            let why = t
+                .block_reason
+                .as_deref()
+                .map(|w| format!(" ({w}; the owner decides)"))
+                .unwrap_or_default();
+            out.push_str(&format!(
+                "- {} [{}]: {}, needs {}{why}: {}\n",
+                t.stage,
+                t.id,
+                t.state,
+                t.needs.join(", "),
+                truncate(&first_line(&t.task), 80)
+            ));
+        }
     }
     out
 }
@@ -218,8 +252,59 @@ impl Core {
         inner: &mut Inner,
         h: &Handing,
         st: &StageTarget,
+        needs: &[String],
     ) -> Result<Routed> {
-        let (priority, prefer) = classify(inner, &h.run, &st.role);
+        let task_id = new_id("t");
+        let deps = if needs.is_empty() {
+            Deps::Ready
+        } else {
+            crew_tasks::deps(&inner.db, needs)
+        };
+        if deps != Deps::Ready {
+            // Parked out of the queue: settling queues it once its needs are
+            // done, or blocks it when one already failed.
+            crew_tasks::create(
+                &inner.db, &task_id, h, &st.stage, &st.role, needs, "waiting", None,
+            );
+            self.hand_over_from(
+                inner,
+                h,
+                &format!("Waiting on {} task(s) for {}", needs.len(), st.stage),
+            )?;
+            crew_events::record_for(
+                &inner.db,
+                &h.from,
+                "handoff",
+                Some(&h.run),
+                &format!(
+                    "to stage {}, task {task_id} waits on {}: {}",
+                    st.stage,
+                    needs.join(", "),
+                    truncate(&h.task, 200)
+                ),
+            );
+            crew_tasks::settle(&inner.db, h.workspace);
+            let blocked: Option<String> = inner
+                .db
+                .query_row(
+                    "SELECT block_reason FROM crew_tasks WHERE id = ?1 AND state = 'blocked'",
+                    [&task_id],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten();
+            return Ok(match blocked {
+                Some(why) => Routed::Blocked(task_id, why),
+                None => Routed::Waiting(task_id),
+            });
+        }
+        crew_tasks::create(
+            &inner.db, &task_id, h, &st.stage, &st.role, needs, "ready", None,
+        );
+        let (mut priority, prefer) = classify(inner, &h.run, &st.role);
+        if priority == NEW && !needs.is_empty() {
+            priority = NEEDS;
+        }
         let until = h.at + AFFINITY_MS;
         let free = pick_free(
             inner,
@@ -236,20 +321,27 @@ impl Core {
             self.hand_over_from(inner, h, &format!("Handed to {label} ({})", st.stage))?;
             // The claim comes first: the event that delivers the work carries
             // its epoch, so the worker can be fenced by it.
-            claim(inner, &to, h, &st.stage, &st.role);
+            claim(inner, &to, h, &st.stage, &st.role, Some(&task_id));
             if let Err(e) = self.receive_handoff(inner, h, &to, None) {
                 crew_claims::cancel(&inner.db, &to, &h.run, "the handoff was not delivered");
+                crew_tasks::ended(
+                    &inner.db,
+                    h.workspace,
+                    &task_id,
+                    "canceled",
+                    "the handoff was not delivered",
+                );
                 return Err(e);
             }
             crew_claims::bind_session(&inner.db, &to, &h.run);
-            return Ok(Routed::Taken(to));
+            return Ok(Routed::Taken(to, task_id));
         }
         self.hand_over_from(inner, h, &format!("Queued for {}", st.stage))?;
         inner.db.execute(
             "INSERT INTO crew_queue (id, workspace, stage, role, run, from_id, from_label, task,
                                      context, priority, prefer_id, prefer_until, enqueued_at,
-                                     handed_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)",
+                                     handed_at, task_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14)",
             params![
                 new_id("q"),
                 h.workspace,
@@ -263,7 +355,8 @@ impl Core {
                 priority,
                 prefer,
                 until,
-                h.at
+                h.at,
+                task_id
             ],
         )?;
         crew_events::record_for(
@@ -282,7 +375,7 @@ impl Core {
                 |r| r.get(0),
             )
             .unwrap_or(1);
-        Ok(Routed::Queued(place.max(1) as usize))
+        Ok(Routed::Queued(place.max(1) as usize, task_id))
     }
 
     /// Gives queued work to the free mates of its role: highest priority,
@@ -309,11 +402,12 @@ impl Core {
                 i64,
                 Option<String>,
                 i64,
+                Option<String>,
             );
             let rows: Vec<Queued> = {
                 let Ok(mut stmt) = inner.db.prepare(
                     "SELECT id, workspace, stage, role, run, from_id, from_label, task, context,
-                            prefer_id, prefer_until, handed_at, avoid_id, enqueued_at
+                            prefer_id, prefer_until, handed_at, avoid_id, enqueued_at, task_id
                      FROM crew_queue ORDER BY priority DESC, enqueued_at, rowid",
                 ) else {
                     return;
@@ -336,6 +430,7 @@ impl Core {
                         r.get::<_, i64>(10)?,
                         r.get::<_, Option<String>>(12)?,
                         r.get::<_, i64>(13)?,
+                        r.get::<_, Option<String>>(14)?,
                     ))
                 })
                 .into_iter()
@@ -343,7 +438,7 @@ impl Core {
                 .flatten()
                 .collect()
             };
-            for (id, h, stage, role, prefer, until, avoid, enqueued_at) in rows {
+            for (id, h, stage, role, prefer, until, avoid, enqueued_at, task_id) in rows {
                 // The mate whose claim lapsed isn't offered the work again
                 // for a while.
                 let mut skip = taken.clone();
@@ -362,7 +457,7 @@ impl Core {
                 ) else {
                     continue;
                 };
-                claim(&inner, &to, &h, &stage, &role);
+                claim(&inner, &to, &h, &stage, &role, task_id.as_deref());
                 if let Err(e) = self.receive_handoff(&mut inner, &h, &to, None) {
                     tracing::warn!("queued handoff {id} for {to}: {e}");
                     crew_claims::cancel(&inner.db, &to, &h.run, "the handoff was not delivered");
@@ -510,6 +605,7 @@ impl Core {
             v.reverse();
             Ok(v)
         };
+        out.tasks = crew_tasks::listing(&inner.db, n);
         out.claims = events(true, 10)?;
         out.events = events(false, tail)?;
         out.last_seq = inner

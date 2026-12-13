@@ -369,6 +369,12 @@ export const TOOLS = [
           type: 'string',
           description: 'Everything they need and cannot look up: the spec, the PR URL, what you tried, the risks.',
         },
+        needs: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Crew stages only: ids of earlier tasks (each handoff to a stage answers with its task id) that must complete first. The task waits until they all do; if one fails or is blocked, this one is blocked and the person decides.',
+        },
       },
       required: ['to', 'task'],
     },
@@ -443,7 +449,15 @@ export const TOOLS = [
       'Release the stage you claimed from the crew queue when you are done with it and have nothing to hand on. A handoff does this for you. If it says your claim is lost, someone else holds the work now: stop, do not push or merge, and tell the person.',
     inputSchema: {
       type: 'object',
-      properties: { note: { type: 'string', description: 'One line on how it ended.' } },
+      properties: {
+        note: { type: 'string', description: 'One line on how it ended.' },
+        outcome: {
+          type: 'string',
+          enum: ['done', 'failed', 'blocked'],
+          description:
+            'How the task ended (done by default). failed or blocked blocks every task that needs this one, until the person decides.',
+        },
+      },
     },
   },
   {
@@ -652,9 +666,14 @@ export const ArgsSchemas = {
   crew: z.object({}),
   recall: z.object({ query: z.string().min(1), scope: z.enum(['mine', 'project', 'team']).optional() }),
   consult: z.object({ mate: z.string().min(1), question: z.string().min(1) }),
-  handoff: z.object({ to: z.string().min(1), task: z.string().min(1), context: z.string().optional() }),
+  handoff: z.object({
+    to: z.string().min(1),
+    task: z.string().min(1),
+    context: z.string().optional(),
+    needs: z.array(z.string().min(1)).optional(),
+  }),
   request_merge: z.object({ pr: z.string().min(1), summary: z.string().min(1) }),
-  complete: z.object({ note: z.string().optional() }),
+  complete: z.object({ note: z.string().optional(), outcome: z.enum(['done', 'failed', 'blocked']).optional() }),
   start_branch: z.object({ name: z.string().min(1) }),
   start_helper: z.object({
     task: z.string().min(1),
@@ -843,6 +862,7 @@ args: unknown,
         to: a.to,
         task: a.task,
         ...(a.context?.trim() ? { context: a.context } : {}),
+        ...(a.needs?.length ? { needs: a.needs } : {}),
       })
       return text || `handed to ${a.to}; now reply to the person with one line`
     }
@@ -853,7 +873,11 @@ args: unknown,
     }
     case 'complete': {
       const a = ArgsSchemas.complete.parse(args)
-      await hub.request({ type: 'complete', ...(a.note?.trim() ? { note: a.note.trim() } : {}) })
+      await hub.request({
+        type: 'complete',
+        ...(a.note?.trim() ? { note: a.note.trim() } : {}),
+        ...(a.outcome ? { outcome: a.outcome } : {}),
+      })
       return 'claim released'
     }
     case 'start_branch': {

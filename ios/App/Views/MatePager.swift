@@ -351,12 +351,17 @@ struct CombOverview: View {
                 Text(verbatim: m.label).font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.text)
             }
-            Text(verbatim: model.board.workspaces[n]?.name ?? t("workspace {n}", ["n": n]))
+            Text(verbatim: WorkspaceStory.title(n, model.board))
                 .font(.system(size: Theme.Size.callout))
                 .foregroundStyle(Theme.dim)
+            if let folder = model.board.workspaces[n]?.folder {
+                Text(verbatim: shortHomePath(folder))
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.faint)
+            }
         }
         .lineLimit(1)
-        .frame(height: 48)
+        .frame(height: 64)
         .contentTransition(.opacity)
         .animation(Motion.fade, value: m?.id)
         .accessibilityElement(children: .combine)

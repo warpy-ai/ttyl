@@ -2967,6 +2967,10 @@ pub struct Appearance {
     /// unless the owner turns it on: a new look is flat, and so is a look
     /// saved before this field existed. A saved look keeps its own value.
     pub translucent: bool,
+    /// Where the Mac's owner types: the bar docked under the boxes, or
+    /// inline at the end of each box with ⌘K opening a bar for the
+    /// workspace.
+    pub input: InputMode,
     /// The themes the owner imported (Look & feel › Import), so the phone
     /// can paint them too.
     pub themes: Vec<ImportedTheme>,
@@ -2983,6 +2987,7 @@ impl Default for Appearance {
             density: Density::default(),
             accent: None,
             translucent: false,
+            input: InputMode::default(),
             themes: Vec::new(),
         }
     }
@@ -3033,6 +3038,17 @@ pub enum PanelStyle {
     Seamless,
 }
 
+/// Where the Mac's owner types: `Docked` keeps the bar under the boxes,
+/// `Inline` puts a line at the end of each box and a ⌘K bar for the
+/// workspace.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InputMode {
+    #[default]
+    Docked,
+    Inline,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Density {
@@ -3057,7 +3073,7 @@ mod appearance_tests {
         };
         assert_eq!(
             serde_json::to_string(&ev).unwrap(),
-            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2","translucent":false,"themes":[]}}"##
+            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2","translucent":false,"input":"docked","themes":[]}}"##
         );
     }
 
@@ -4173,10 +4189,48 @@ pub struct CrewLease {
     pub lease_until: i64,
 }
 
+/// A task of a stage handoff (#562), for `ttyl crew debug`: one that waits
+/// on others (`needs`) or ended badly, and the dependents it blocks.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewTask {
+    pub id: String,
+    pub run: String,
+    pub stage: String,
+    /// `waiting`, `ready`, `claimed`, `completed`, `failed`, `blocked` or
+    /// `canceled`.
+    pub state: String,
+    /// Ids of the tasks it waits on.
+    #[serde(default)]
+    pub needs: Vec<String>,
+    /// Why it is blocked: `needs_failed` (a task it needs failed or is
+    /// blocked) or `blocked` (its worker settled it blocked).
+    #[serde(default)]
+    pub block_kind: Option<String>,
+    #[serde(default)]
+    pub block_reason: Option<String>,
+    pub task: String,
+}
+
+/// What the owner decides for a task blocked by a failed dependency (#562):
+/// `retry` the failed slice, `continue` without it, or `cancel` the run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CrewDecision {
+    Retry,
+    Continue,
+    Cancel,
+}
+
+/// `POST /v1/crew/tasks/{id}/decide`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CrewDecide {
+    pub decision: CrewDecision,
+}
+
 /// `GET /v1/crew/debug`: queues in the order they drain, who works each
 /// stage, the claims held with their leases and epochs, the latest claim
 /// events (takes, losses, requeues, refusals) and the tail of the event log.
-/// Blocked tasks join with `needs` (#562).
+/// Tasks waiting on others, blocked or just ended (#562).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CrewDebug {
     pub workspace: u32,
@@ -4185,6 +4239,9 @@ pub struct CrewDebug {
     pub queue: Vec<CrewQueued>,
     #[serde(default)]
     pub leases: Vec<CrewLease>,
+    /// Tasks that wait on others or are blocked, and the ones they wait on.
+    #[serde(default)]
+    pub tasks: Vec<CrewTask>,
     pub claims: Vec<CrewEvent>,
     pub events: Vec<CrewEvent>,
     /// The newest seq in the log.

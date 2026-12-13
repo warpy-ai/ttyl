@@ -3,7 +3,8 @@
 // tabs, the mates' boxes tile below it exactly as they tile on the
 // desktop (drag a header to swap, drag a gap to resize, Mod+Shift+E expand, Mod+Shift+F
 // focus, Mod+M / Mod+W put away, Alt+Mod+A arrange, Alt+Mod+M minimize all, Mod+` cycle),
-// and the input bar runs along the bottom. Each box is a session with
+// and the input bar runs along the bottom (Input › Inline: each box ends
+// with its own line, and Mod+K floats the bar up). Each box is a session with
 // terminal tabs. Mod+B shows the Inbox as a column on the left (closed at
 // first). Setup opens as a sheet over the sessions; Settings has its own
 // window (views/SettingsWindow.tsx), a sheet here only in the browser demo.
@@ -173,6 +174,8 @@ export function Window({ shell, sheet }: Props) {
   }, [])
   const appearance = useAppearance()
   const panelStyle = appearance.style
+  // Input › Inline: no bar along the bottom, so the boxes run to the edge.
+  const inline = appearance.input === 'inline'
   const needing = groupMates(state.mates, now).needs_you.length
   const { gap, margin } = SPACING[panelStyle]
   const left = margin + (inbox ? INBOX_W + gap : 0)
@@ -182,7 +185,7 @@ export function Window({ shell, sheet }: Props) {
     x: left,
     y: top,
     w: Math.max(MIN_W, view.w - left - margin),
-    h: Math.max(200, view.h - top - (seamless ? SEAMLESS_BAR : BAR_BOTTOM + BAR_REST + BAR_GAP)),
+    h: Math.max(200, view.h - top - (inline ? margin : seamless ? SEAMLESS_BAR : BAR_BOTTOM + BAR_REST + BAR_GAP)),
   }
   // Focus mode: the box is the bar's width and ends on the bar. The extra
   // pixel covers the seam so the card and the field read as one piece.
@@ -192,7 +195,7 @@ export function Window({ shell, sheet }: Props) {
     x: (view.w - barW) / 2,
     y: area.y,
     w: barW,
-    h: Math.max(200, view.h - area.y - barBottom - barH + 1),
+    h: inline ? area.h : Math.max(200, view.h - area.y - barBottom - barH + 1),
   }
 
   // One tiling for every open box, whatever its workspace.
@@ -340,6 +343,7 @@ export function Window({ shell, sheet }: Props) {
             <button className="needs-pill" title={t('Inbox ({key})', { key: keyLabel('Mod+B') })} onClick={() => void (inbox || bridge.toggleInboxColumn())}>
               <span className="dot" aria-hidden />
               {tn(needing, '{n} needs you', '{n} need you')}
+              {inline && <kbd>{keyLabel('Mod+0')}</kbd>}
             </button>
           ) : (
             <span className="needs-none">{t('Nothing needs you')}</span>
@@ -371,13 +375,17 @@ export function Window({ shell, sheet }: Props) {
           workspace={s.workspace}
           mode={s.call}
           name={wsList.get(s.workspace)?.name || t('workspace {n}', { n: s.workspace })}
-          style={callPlace(area, barH)}
+          style={inline ? { left: area.x, top: area.y, width: area.w, height: area.h } : callPlace(area, barH)}
         />
       )}
       {here.length === 0 && !s.call && (
         <div className="window-empty" style={{ top: area.y, height: area.h }}>
           <div className="head">{t('No boxes open')}</div>
-          <div className="dim">{t('Click a mate above, press {key}–9, or type below to start one.', { key: keyLabel('Mod+1') })}</div>
+          <div className="dim">
+            {inline
+              ? t('Click a mate above, press {key}–9, or {palette} to start one.', { key: keyLabel('Mod+1'), palette: keyLabel('Mod+K') })
+              : t('Click a mate above, press {key}–9, or type below to start one.', { key: keyLabel('Mod+1') })}
+          </div>
         </div>
       )}
       {rects.map(([id, r]) => {
@@ -453,8 +461,8 @@ export function Window({ shell, sheet }: Props) {
           <Huddle bridge={bridge} state={state} view={huddle} />
         </div>
       )}
-      <div className="window-bar" ref={barRef} style={{ ['--bar-room' as string]: `${Math.max(120, view.h - TITLE_H - BAR_BOTTOM - barH - MARGIN)}px` }}>
-        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} ringed={ringed} call={s.call} />
+      <div className={`window-bar${inline ? ' floating' : ''}`} ref={barRef} style={{ ['--bar-room' as string]: `${Math.max(120, view.h - TITLE_H - BAR_BOTTOM - barH - MARGIN)}px` }}>
+        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} ringed={ringed} call={s.call} floating={inline} />
       </div>
       {s.sheet && (
         <div className="window-sheet" style={{ top: TITLE_H }} ref={sheetRef} tabIndex={-1}>

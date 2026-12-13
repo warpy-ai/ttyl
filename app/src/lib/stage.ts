@@ -229,8 +229,19 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     await bridge.openBox(id, { focus })
   }
 
+  /**
+   * The keyboard to the input bar; with Input › Inline and the bar away, to
+   * the focused box's own line instead (views/InlineComposer.tsx). A box
+   * that just opened gets a few frames to show its line.
+   */
   const focusBar = async () => {
-    document.querySelector<HTMLElement>('.window-bar .bar textarea, .window-bar .bar input')?.focus()
+    const bar = document.querySelector<HTMLElement>('.window-bar .bar-wrap:not(.away) .bar textarea, .window-bar .bar-wrap:not(.away) .bar input')
+    if (bar || !document.querySelector('.window-bar .bar-wrap.away')) return bar?.focus()
+    for (let tries = 0; tries < 5; tries++) {
+      const line = [...document.querySelectorAll<HTMLElement>('[data-composer]')].find((el) => el.dataset.composer === s.focused)?.querySelector('textarea')
+      if (line) return line.focus()
+      await new Promise((r) => requestAnimationFrame(r))
+    }
   }
 
   const bridge: Bridge = {
