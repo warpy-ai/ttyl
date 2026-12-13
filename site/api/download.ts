@@ -2,8 +2,8 @@
 // of the latest release, so the browser starts downloading at once from the
 // site's own link. Unknown ids and GitHub trouble land on the releases page.
 
-import { urlFor } from '../src/download/targets.ts'
-import { CACHE, latest, RELEASES } from './_release.ts'
+import { urlFor } from '../src/download/targets.js'
+import { CACHE, latest, RELEASES } from './_release.js'
 
 export async function GET(request: Request): Promise<Response> {
   const id = new URL(request.url).searchParams.get('t') ?? ''

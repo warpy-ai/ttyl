@@ -1,6 +1,6 @@
 // The latest release's tag, for the download page's version label.
 
-import { CACHE, latest } from './_release.ts'
+import { CACHE, latest } from './_release.js'
 
 export async function GET(): Promise<Response> {
   const version = await latest()
