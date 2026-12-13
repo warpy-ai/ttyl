@@ -35,6 +35,7 @@
     { "source": "/pt-BR/blog", "destination": "/blog/index.html" },
     { "source": "/pt-BR/blog/(.*)", "destination": "/blog/index.html" },
     { "source": "/download", "destination": "/download/index.html" },
+    { "source": "/download/:target", "destination": "/api/download?t=:target" },
     { "source": "/pt-BR/download", "destination": "/download/index.html" },
     { "source": "/pt-BR/download/", "destination": "/download/index.html" },
     { "source": "/pt-BR", "destination": "/index.html" },
