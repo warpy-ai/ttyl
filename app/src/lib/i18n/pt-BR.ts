@@ -2346,6 +2346,12 @@ const ptBR: Record<string, string> = {
   'Editing {file}': 'Editando {file}',
   'Searching {query}': 'Buscando {query}',
   'Fetching {page}': 'Abrindo {page}',
+  // The usage meter in the Mod+K bar's corner (#684).
+  'Messages wait and go when it resets. Click to send now instead.': 'As mensagens esperam e vão quando o limite renovar. Clique pra enviar agora.',
+  'Messages go now. Click to hold them until it resets.': 'As mensagens vão agora. Clique pra segurar até o limite renovar.',
+  'Sends at {time}': 'Envia às {time}',
+  'Limit until {time}': 'Limite até {time}',
+  '{window} usage {pct}%': 'Uso {window} {pct}%',
 }
 
 export default ptBR

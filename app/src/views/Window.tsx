@@ -28,6 +28,7 @@ import { Huddle, useHuddle } from './Huddle.tsx'
 import { Manage } from './Manage.tsx'
 import { Onboarding } from './Onboarding.tsx'
 import { keyLabel, matches, platform, terminalKeeps } from '../lib/keys.ts'
+import { strayChar, TYPE_EVENT, type TypeDetail } from '../lib/typing.ts'
 import { ImportSheet } from './Import.tsx'
 import { ProjectSheet } from './Project.tsx'
 import { SessionPane } from './SessionPane.tsx'
@@ -182,6 +183,22 @@ export function Window({ shell, sheet }: Props) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [bridge, peek, s.sheet])
+  // Type-to-focus (#684): a printable key with no field focused goes to the
+  // focused box's line, with its character. The Mod+K bar, when up, has the caret already.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const st = stage.get()
+      const ch = strayChar(e)
+      if (ch === null || st.sheet || !st.focused || document.querySelector('.window-bar .bar-wrap:not(.away)')) return
+      const id = st.focused
+      if (![...document.querySelectorAll<HTMLElement>('[data-composer]')].some((el) => el.dataset.composer === id && el.querySelector('textarea'))) return
+      // After every other listener had the key: a box's 1–9 option or a
+      // menu's letter that took it (preventDefault) keeps it.
+      setTimeout(() => e.defaultPrevented || window.dispatchEvent(new CustomEvent<TypeDetail>(TYPE_EVENT, { detail: { id, text: ch } })))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [stage])
   // The clock the inbox's lines and the needs-you count read: a stalled mate
   // comes to need you after a while, inbox open or not.
   const [now, setNow] = useState(Date.now())

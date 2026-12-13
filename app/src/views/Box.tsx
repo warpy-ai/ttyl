@@ -48,6 +48,7 @@ import { CREW_TAB, type CrewView } from '../lib/crew.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { renameMate } from '../lib/names.ts'
 import { hostTag, moveMate, moveTargets, multiHost, offlineLine, useHosts } from '../lib/hosts.ts'
+import { promptHistory } from '../lib/history.ts'
 import { InlineComposer, ModelCorner, sendToMate, stopMate } from './InlineComposer.tsx'
 import { TalkHeader, TalkNote, TalkStrip, useTalkRows } from '../components/TalkPanel.tsx'
 import { useTalks, withTalks } from '../lib/talks.ts'
@@ -645,6 +646,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const talks = useTalks(bridge, mateId, mate?.workspace ?? 1)
   const talkRows = useTalkRows(talks)
   const shown = useMemo(() => withTalks(messages, talks, mateId), [messages, talks, mateId])
+  // Your earlier prompts, for ↑ and ↓ in the box's line (#684).
+  const prompts = useMemo(() => promptHistory(messages), [messages])
   // Memoized, so the rail doesn't re-measure its headings on every streamed render.
   const rail = useMemo(() => turnRail(shown), [shown])
   // Its sessions, for the header's switcher and the dividers between them.
@@ -1687,7 +1690,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
             )
           })()}
           {/* The conversation ends with a follow-up line; the approval card answers instead while there is one. */}
-          {!approval && <InlineComposer bridge={bridge} mate={mate} working={working} />}
+          {!approval && <InlineComposer bridge={bridge} mate={mate} working={working} history={prompts} />}
         </div>
       </div>
       {/* One dash per prompt on the left edge: hover to read it, click to go there. */}

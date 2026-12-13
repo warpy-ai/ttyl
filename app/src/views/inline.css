@@ -65,7 +65,15 @@
 .float-tabs button.on { color: var(--text); box-shadow: inset 0 -1.5px 0 var(--text); }
 .float-tabs button:focus-visible { outline: 1px solid var(--edge-strong); }
 .window .window-bar.floating .float-keys { padding: 8px 24px 18px; }
-.float-router { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.float-corner { margin-left: auto; display: inline-flex; align-items: center; gap: 12px; }
+.float-router { display: inline-flex; align-items: center; gap: 6px; }
+/* The plan's usage, left of the router's model: quiet until half used. */
+.usage-meter { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--text-dim); border: 0; background: none; padding: 0; }
+.usage-meter.warning { color: var(--ask); }
+.usage-meter.limited { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 6px; background: var(--fill); color: var(--text); font-size: 11.5px; }
+.usage-meter.limited:focus-visible { outline: 1px solid var(--edge-strong); }
+.usage-meter.limited .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--error); }
+.usage-meter.limited.holding .dot { background: var(--ask); }
 .float-router .mp-dot { width: 6px; height: 6px; }
 /* The route's confirmation: a quiet line in the card, over the field. */
 .window .window-bar.floating .bar-line .route-strip { width: auto; margin: 0 24px; padding: 2px 0; background: none; box-shadow: none; border: 0; font-size: 12.5px; color: var(--text-dim); }
