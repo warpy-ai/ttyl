@@ -70,6 +70,11 @@ export const SCHEMES = ['auto', 'light', 'dark'] as const
  */
 export const STYLES = ['cards', 'seamless'] as const
 export const DENSITIES = ['comfortable', 'compact'] as const
+/**
+ * Where the owner types: the bar docked under the boxes, or inline at the
+ * end of each box, with Mod+K opening a bar for the workspace.
+ */
+export const INPUTS = ['docked', 'inline'] as const
 
 /** Mirrors `Appearance` in crates/ttyl-api/src/api.rs (`GET`/`PUT /v1/appearance`). */
 export interface Appearance {
@@ -85,6 +90,7 @@ export interface Appearance {
   accent: Hex | null
   /** The Mac window's ground lets the desktop through, faintly. */
   translucent: boolean
+  input: (typeof INPUTS)[number]
   /** Themes the owner imported (`parseThemeFile`), after the built-in ones. */
   themes: Theme[]
 }
@@ -98,6 +104,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   density: 'comfortable',
   accent: null,
   translucent: true,
+  input: 'docked',
   themes: [],
 }
 
@@ -139,6 +146,7 @@ export function parseAppearance(raw: unknown): Appearance {
     density: oneOf(o.density, DENSITIES, d.density),
     accent: parseHex(o.accent),
     translucent: typeof o.translucent === 'boolean' ? o.translucent : d.translucent,
+    input: oneOf(o.input, INPUTS, d.input),
     themes,
   }
 }
