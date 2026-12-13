@@ -15,6 +15,7 @@ file says what they mean.
   - The **Crew** page has frames C1–C11 (`#page-crew`).
   - The **Router** page has frames R1–R7 and R6b (`#page-router`).
   - The **Quiet** page holds the shipped look that every new view must use.
+    Its frames are in `docs/designs/quiet/` (see Part 0).
 - If you have the claude-artifacts tools, you can also read a frame's HTML
   with `list_files`, then `read_file` on `project/<Frame>.dc.html`. Each frame
   is static HTML at real size, 1440×900 unless noted.
@@ -54,6 +55,47 @@ file says what they mean.
 - **Everything visible is translated.** Add each string to `app/src/lib/i18n`,
   with pt-BR included.
 - **No telemetry.**
+
+## Part 0: The Quiet look (shipped)
+
+The Quiet page of the canvas is the look the app shipped in #628 to #632.
+New views follow it. Its frames are in `docs/designs/quiet/`, one PNG per
+frame at real size, in canvas order:
+
+| Frame |
+| ----- |
+| [E1 · Quiet cards, input inline](designs/quiet/QuietRest.png) |
+| [E2 · Typing inline, scrolling back](designs/quiet/QuietTyping.png) |
+| [E4 · ⌘K workspace bar, panel style](designs/quiet/QuietWorkspace.png) |
+| [B · Seamless splits](designs/quiet/QSeamless.png) |
+| [E3 · Quiet dark palette](designs/quiet/QuietPalette.png) (1100×1000) |
+| [Panel · Views and side panel](designs/quiet/QViews.png) |
+| [Special panel · Shared browser](designs/quiet/QBrowser.png) |
+| [Mode · @call](designs/quiet/QCall.png) |
+| [Components · Reused in a panel](designs/quiet/QParts.png) |
+| [Component · Task list](designs/quiet/QTaskList.png) (1440×1050) |
+| [Reply text · Today vs proposed](designs/quiet/QReplyCompare.png) (1440×1100) |
+| [Reply text · Every block](designs/quiet/QReplyBlocks.png) (1440×1320) |
+| [Reply text · Type and indentation](designs/quiet/QReplyType.png) (1100×1000) |
+| [Settings · Look & feel](designs/quiet/QThemes.png) (1100×1450) |
+| [Settings · General](designs/quiet/QSetGeneral.png) (1100×1010) |
+| [Settings · Workspaces](designs/quiet/QSetWorkspaces.png) (1100×900) |
+| [Settings · Apps](designs/quiet/QSetApps.png) (1100×900) |
+| [Settings · Skills](designs/quiet/QSetSkills.png) (1100×900) |
+| [Settings · Routines](designs/quiet/QSetRoutines.png) (1100×1120) |
+| [Routines · New from a mate or a workspace](designs/quiet/QRoutineNew.png) (1100×970) |
+| [Settings · Artifacts](designs/quiet/QSetArtifacts.png) (1100×900) |
+| [Settings · Profiles](designs/quiet/QSetProfiles.png) (1100×900) |
+| [Settings · Voice & alerts](designs/quiet/QSetVoice.png) (1100×900) |
+| [Settings · Router](designs/quiet/QSetRouter.png) (1100×900) |
+| [Settings · Phone](designs/quiet/QSetPhone.png) (1100×900) |
+| [Settings · About](designs/quiet/QSetAbout.png) (1100×900) |
+| [Quiet themes · Tokens, all 19](designs/quiet/QuietThemesTokens.png) (1440×1240) |
+| [Quiet themes · Previews as E1](designs/quiet/QuietThemesPreviews.png) (1440×1560) |
+| [Quiet themes · Before and after](designs/quiet/QuietThemesBeforeAfter.png) (1440×720) |
+
+The app is the source of truth where it differs from a frame. The PRs
+changed a few details during review.
 
 ## Part 1: Crew views (Crew page)
 
