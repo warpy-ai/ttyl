@@ -12,7 +12,6 @@ import {
   ACCENTS,
   DEFAULT_APPEARANCE,
   DENSITIES,
-  INPUTS,
   MAX_THEME_FILE,
   MAX_THEME_NAME,
   pickOf,
@@ -45,9 +44,9 @@ export function accentName(accent: string): string {
   return names[accent] ?? accent
 }
 
-type Option = Appearance['scheme'] | Appearance['style'] | Appearance['density'] | Appearance['input']
+type Option = Appearance['scheme'] | Appearance['style'] | Appearance['density']
 
-/** A scheme, style, density or input option's label. */
+/** A scheme, style or density option's label. */
 export function optionLabel(o: Option): string {
   const labels: Record<Option, string> = {
     auto: t('Auto'),
@@ -57,8 +56,6 @@ export function optionLabel(o: Option): string {
     seamless: t('Seamless'),
     comfortable: t('Comfortable'),
     compact: t('Compact'),
-    docked: t('Docked'),
-    inline: t('Inline'),
   }
   return labels[o]
 }
@@ -173,7 +170,7 @@ export function refusalText(r: Refusal): string {
 }
 
 /** The painted theme on a small window: tabs, two panes and the input bar, spaced as the panel style spaces them. */
-function Preview({ seamless, inline }: { seamless: boolean; inline: boolean }) {
+function Preview({ seamless }: { seamless: boolean }) {
   return (
     <div className={`look-preview${seamless ? ' seamless' : ''}`} aria-hidden>
       <div className="look-preview-tabs">
@@ -192,12 +189,10 @@ function Preview({ seamless, inline }: { seamless: boolean; inline: boolean }) {
           <p className="mono">
             bun test src <span className="accent">558/558</span>
           </p>
-          {inline && (
-            <p className="look-preview-line">
-              <span className="caret" />
-              {t('Ask {name} a follow-up', { name: 'eng' })}
-            </p>
-          )}
+          <p className="look-preview-line">
+            <span className="caret" />
+            {t('Ask {name} a follow-up', { name: 'eng' })}
+          </p>
         </div>
         <div>
           <p>
@@ -208,14 +203,7 @@ function Preview({ seamless, inline }: { seamless: boolean; inline: boolean }) {
           <p className="mono">$ git push origin ios-swipe-back</p>
         </div>
       </div>
-      {inline ? (
-        <p className="look-preview-k">{t('{key} the workspace', { key: keyLabel('Mod+K') })}</p>
-      ) : (
-        <div className="look-preview-bar">
-          <span>{t('Message {name}…', { name: 'eng' })}</span>
-          <span className="caret" />
-        </div>
-      )}
+      <p className="look-preview-k">{t('{key} the workspace', { key: keyLabel('Mod+K') })}</p>
     </div>
   )
 }
@@ -360,19 +348,6 @@ export function LookAndFeel({ bridge }: { bridge: Bridge }) {
           </Row>
         </Card>
       </Section>
-      <Section title={t('Input')}>
-        <Card className="look-input">
-          <Row
-            hint={
-              a.input === 'inline'
-                ? t('Panels run to the bottom edge. You type inline at the end of a panel, and {key} opens a bar for the workspace.', { key: keyLabel('Mod+K') })
-                : t('Where you type. Docked keeps the bar under your panels.')
-            }
-          >
-            <Seg value={a.input} label={t('Input')} options={INPUTS.map((i) => ({ value: i, label: optionLabel(i) }))} onChange={(input) => set({ input })} />
-          </Row>
-        </Card>
-      </Section>
       <Section
         title={
           <>
@@ -380,7 +355,7 @@ export function LookAndFeel({ bridge }: { bridge: Bridge }) {
           </>
         }
       >
-        <Preview seamless={a.style === 'seamless'} inline={a.input === 'inline'} />
+        <Preview seamless={a.style === 'seamless'} />
         <p className="set-note">{t('A theme sets the ground, surfaces, text and accent. Status colours stay the same in every theme: asks amber, errors red, working blue.')}</p>
       </Section>
       <ThemeGroup look={look} s="dark" />

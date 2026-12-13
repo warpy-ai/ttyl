@@ -363,6 +363,12 @@ for (const platform of ['mac', 'linux'] as const)
       await settle()
     }
 
+    /** Mod+K: the first brings the bar up for the workspace, the next opens the palette (#683: the bar floats). */
+    async function openPalette() {
+      for (let i = 0; i < 2 && !$('.palette-field'); i++) await act(async () => bridge.palette())
+      await until(() => $('.palette-field'))
+    }
+
     /** Back to the plain window: no palette, no sheet, no huddle. */
     async function calm() {
       for (const r of cards.splice(0)) await act(async () => emit({ type: 'route', route: { ...r, state: 'undone' } }))
@@ -382,6 +388,8 @@ for (const platform of ['mac', 'linux'] as const)
           await inbox(false)
           await target([])
           await type('x')
+          // The floating bar's sent line can stand in for the field a moment after a send.
+          await until(field)
           return field()
         case 'ask':
           return field()
@@ -438,7 +446,7 @@ for (const platform of ['mac', 'linux'] as const)
           await settle()
           return document.body
         case 'palette':
-          if (!$('.palette-field')) await act(async () => bridge.palette())
+          await openPalette()
           await settle()
           return $('.palette-field')!
         case 'huddle':
@@ -587,8 +595,7 @@ for (const platform of ['mac', 'linux'] as const)
 
     test('Mod+K “Archive {name}…” on a box that isn’t open shows the prompt, over any terminal tab', async () => {
       await fresh()
-      await act(async () => bridge.palette())
-      await until(() => $('.palette-field'))
+      await openPalette()
       const p = $<HTMLInputElement>('.palette-field')!
       const props = Object.entries(p).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
       await act(async () => props.onChange({ target: { value: 'archive #1' }, currentTarget: p }))
@@ -606,8 +613,7 @@ for (const platform of ['mac', 'linux'] as const)
       await fresh()
       if (stage.get().inboxColumn) await act(async () => void (await bridge.toggleInboxColumn()))
       async function palette(q: string) {
-        await act(async () => bridge.palette())
-        await until(() => $('.palette-field'))
+        await openPalette()
         const p = $<HTMLInputElement>('.palette-field')!
         const props = Object.entries(p).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
         await act(async () => props.onChange({ target: { value: q }, currentTarget: p }))

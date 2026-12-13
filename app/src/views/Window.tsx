@@ -3,8 +3,8 @@
 // tabs, the mates' boxes tile below it exactly as they tile on the
 // desktop (drag a header to swap, drag a gap to resize, Mod+Shift+E expand, Mod+Shift+F
 // focus, Mod+M / Mod+W put away, Alt+Mod+A arrange, Alt+Mod+M minimize all, Mod+` cycle),
-// and the input bar runs along the bottom (Input › Inline: each box ends
-// with its own line, and Mod+K floats the bar up). Each box is a session with
+// and each box runs to the bottom edge, ending with its own line to its
+// mate; Mod+K floats the workspace's bar up (#683). Each box is a session with
 // terminal tabs. Mod+B shows the Inbox as a column on the left (closed at
 // first). Setup opens as a sheet over the sessions; Settings has its own
 // window (views/SettingsWindow.tsx), a sheet here only in the browser demo.
@@ -19,6 +19,7 @@ import { GROUPS, groupMates, rowLine } from '../lib/inbox.ts'
 import { askSummary } from '../lib/panel-status.ts'
 import { MIN_W, PANEL_W, SPACING, Tiling, type Edge, type Rect } from '../lib/tiling.ts'
 import { setAppearance, useAppearance } from '../lib/appearance.ts'
+import type { Appearance } from '../lib/theme.ts'
 import { useWindowShortcuts } from '../lib/shortcuts.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 import { Bar } from './Bar.tsx'
@@ -43,9 +44,8 @@ import { useUpdateBanner } from '../lib/updates.ts'
 
 /** The title bar's height (styles.css, .window-title; src-tauri windows.rs centres the traffic lights in it). */
 const TITLE_H = 48
-/** The input bar's distance from the bottom, and the gap above it (styles.css, .window-bar). */
+/** The input bar's distance from the bottom (styles.css, .window-bar). */
 const BAR_BOTTOM = 16
-const BAR_GAP = 6
 /** The input bar's width (styles.css, --bar-w). Focus mode's box uses the same width. */
 const BAR_W = 720
 /**
@@ -54,8 +54,6 @@ const BAR_W = 720
  * more lines, attachments or a strip float over them.
  */
 const BAR_REST = 90
-/** Seamless splits put the bar in a strip along the bottom: 12px, the 52px pill, the 32px rail, 12px, and the 1px line above it. */
-const SEAMLESS_BAR = 109
 const MARGIN = 8
 /** The Inbox column's width (Mod+B). */
 const INBOX_W = 260
@@ -63,13 +61,15 @@ const INBOX_W = 260
 const ROUTER_W = 452
 
 /**
- * The call's place: the boxes' columns, from the title bar down to just
- * above the input bar at its live height. Unlike the boxes, the call ends
- * at the bar: its dock and strips sit at the bottom, where a taller bar
- * (the call's rail, a sent line, more lines) would cover them.
+ * Where the boxes tile: right of the inbox and router columns (`left`),
+ * under the title bar, down to the window's bottom edge less the style's
+ * margin. No input bar takes room along the bottom (#683): the Mod+K bar
+ * floats over the boxes when it is up.
  */
-export function callPlace(area: Rect, barH: number): React.CSSProperties {
-  return { left: area.x, top: area.y, width: area.w, bottom: BAR_BOTTOM + Math.max(barH, BAR_REST) + BAR_GAP }
+export function boxArea(view: { w: number; h: number }, left: number, style: Appearance['style']): Rect {
+  const { gap, margin } = SPACING[style]
+  const top = TITLE_H + (style === 'seamless' ? gap : 0)
+  return { x: left, y: top, w: Math.max(MIN_W, view.w - left - margin), h: Math.max(200, view.h - top - margin) }
 }
 
 interface Props {
@@ -146,7 +146,8 @@ export function Window({ shell, sheet }: Props) {
   // Chat with › Router only (R2, #668): the router's chat is the only chat,
   // the mates sit in a rail, and a box shows only while you peek into it.
   const routerOnly = crewOn && wsList.get(s.workspace)?.chat_with === 'router'
-  const routerOn = crewOn && (s.router || routerOnly)
+  // Closed until asked for (#683); once opened it stays open in this workspace.
+  const routerOn = crewOn && (s.router.includes(s.workspace) || routerOnly)
   // The stage keeps the peek, so Mod+1–9, the inbox or a notification peeks too, and only it counts as shown.
   const peek = routerOnly ? s.peek : null
   const onlyList = [...wsList.values()].filter((w) => w.crew && w.chat_with === 'router').map((w) => w.n)
@@ -220,8 +221,6 @@ export function Window({ shell, sheet }: Props) {
   }, [])
   const appearance = useAppearance()
   const panelStyle = appearance.style
-  // Input › Inline: no bar along the bottom, so the boxes run to the edge.
-  const inline = appearance.input === 'inline'
   const needing = groupMates(state.mates, now).needs_you.length
   const { gap, margin } = SPACING[panelStyle]
   const railX = margin + (inbox ? INBOX_W + gap : 0)
@@ -229,24 +228,10 @@ export function Window({ shell, sheet }: Props) {
   // Router only: the chat takes all the room the rail leaves.
   const routerW = routerOnly ? Math.max(300, view.w - routerX - margin) : Math.round(Math.min(ROUTER_W, Math.max(300, view.w * 0.4)))
   const left = routerOnly ? routerX : routerX + (routerOn ? routerW + gap : 0)
-  const seamless = panelStyle === 'seamless'
-  const top = TITLE_H + (seamless ? gap : 0)
-  const area: Rect = {
-    x: left,
-    y: top,
-    w: Math.max(MIN_W, view.w - left - margin),
-    h: Math.max(200, view.h - top - (inline ? margin : seamless ? SEAMLESS_BAR : BAR_BOTTOM + BAR_REST + BAR_GAP)),
-  }
-  // Focus mode: the box is the bar's width and ends on the bar. The extra
-  // pixel covers the seam so the card and the field read as one piece.
+  const area = boxArea(view, left, panelStyle)
+  // Focus mode: the box is the bar's width, centred, as tall as the boxes.
   const barW = Math.min(BAR_W, Math.max(0, view.w - 16))
-  const barBottom = seamless ? 0 : BAR_BOTTOM
-  const panel: Rect = {
-    x: (view.w - barW) / 2,
-    y: area.y,
-    w: barW,
-    h: inline ? area.h : Math.max(200, view.h - area.y - barBottom - barH + 1),
-  }
+  const panel: Rect = { x: (view.w - barW) / 2, y: area.y, w: barW, h: area.h }
 
   // One tiling for every open box, whatever its workspace.
   const tilings = useRef(new Map<number, Tiling>()).current
@@ -392,7 +377,7 @@ export function Window({ shell, sheet }: Props) {
             <button className="needs-pill" title={t('Inbox ({key})', { key: keyLabel('Mod+B') })} onClick={() => void (inbox || bridge.toggleInboxColumn())}>
               <span className="dot" aria-hidden />
               {tn(needing, '{n} needs you', '{n} need you')}
-              {inline && <kbd>{keyLabel('Mod+B')}</kbd>}
+              <kbd>{keyLabel('Mod+B')}</kbd>
             </button>
           ) : (
             <span className="needs-none">{t('Nothing needs you')}</span>
@@ -449,7 +434,7 @@ export function Window({ shell, sheet }: Props) {
           workspace={s.workspace}
           mode={s.call}
           name={wsList.get(s.workspace)?.name || t('workspace {n}', { n: s.workspace })}
-          style={inline ? { left: area.x, top: area.y, width: area.w, height: area.h } : callPlace(area, barH)}
+          style={{ left: area.x, top: area.y, width: area.w, height: area.h }}
         />
       )}
       {s.crew && !s.call && (
@@ -468,9 +453,7 @@ export function Window({ shell, sheet }: Props) {
         <div className="window-empty" style={{ top: area.y, height: area.h }}>
           <div className="head">{t('No boxes open')}</div>
           <div className="dim">
-            {inline
-              ? t('Click a mate above, press {key}–9, or {palette} to start one.', { key: keyLabel('Mod+1'), palette: keyLabel('Mod+K') })
-              : t('Click a mate above, press {key}–9, or type below to start one.', { key: keyLabel('Mod+1') })}
+            {t('Click a mate above, press {key}–9, or {palette} to start one.', { key: keyLabel('Mod+1'), palette: keyLabel('Mod+K') })}
           </div>
         </div>
       )}
@@ -552,8 +535,8 @@ export function Window({ shell, sheet }: Props) {
           <Huddle bridge={bridge} state={state} view={huddle} />
         </div>
       )}
-      <div className={`window-bar${inline ? ' floating' : ''}`} ref={barRef} style={{ ['--bar-room' as string]: `${Math.max(120, view.h - TITLE_H - BAR_BOTTOM - barH - MARGIN)}px` }}>
-        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && !s.crew && (!routerOnly || id === peek) && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} ringed={ringed} call={s.call} floating={inline} />
+      <div className="window-bar floating" ref={barRef} style={{ ['--bar-room' as string]: `${Math.max(120, view.h - TITLE_H - BAR_BOTTOM - barH - MARGIN)}px` }}>
+        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && !s.crew && (!routerOnly || id === peek) && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} ringed={ringed} call={s.call} />
       </div>
       {s.sheet && (
         <div className="window-sheet" style={{ top: TITLE_H }} ref={sheetRef} tabIndex={-1}>

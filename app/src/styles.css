@@ -197,7 +197,6 @@ button { font: inherit; color: inherit; }
 .mp-row.offline { cursor: default; color: var(--text-dim); }
 .mp-row.offline .mp-row-name { text-decoration: line-through; text-decoration-color: var(--faint); }
 .mp-row.offline .host-load { opacity: 0.4; }
-.host-chip { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The Hosts panel over the bar (views/HostsPanel.tsx): one section per host,
    its mates under a head with the dot, the load and the mode. */
@@ -316,25 +315,12 @@ button { font: inherit; color: inherit; }
    the field upwards; the buttons stay on the last line, like a chat composer. */
 .bar-row { display: flex; align-items: flex-end; gap: 6px; padding: 10px 10px 10px 8px; }
 .bar-row > .stop-btn { margin-bottom: 3px; }
-.plus-btn {
-  width: 32px; height: 32px; flex: none; display: grid; place-items: center;
-  border: 0; border-radius: 10px; background: transparent; color: var(--text-dim); cursor: pointer;
-}
-.plus-btn:hover, .plus-btn.on { background: var(--fill); color: var(--text); }
-.plus-btn svg { transition: transform 160ms var(--ease); }
-.plus-btn.on svg { transform: rotate(45deg); }
 /* What goes with the message, docked on top of the field. */
 .bar-tray { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 8px; border-bottom: 1px solid var(--edge); }
 .bar-tray > .notes-strip, .bar-tray > .attach-strip {
   width: auto; margin: 0; padding: 0; border-radius: 0; box-shadow: none;
   background: none; backdrop-filter: none; -webkit-backdrop-filter: none;
 }
-/* The quiet rail under the pill: chips on the left, usage and the model on the right. */
-.bar-rail { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; padding: 6px 4px 0; box-sizing: border-box; }
-.rail-left { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; }
-.rail-left > .chips { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; max-width: none; padding: 0; overflow: hidden; }
-.rail-right { flex: none; display: flex; align-items: center; gap: 2px; }
-.bar-rail .chip, .bar-rail .ib-count, .bar-rail .stash-count, .bar-rail .usage-meter { height: 24px; }
 /* The + menu, over the pill's left end. */
 .popover.plus-menu { position: absolute; left: 0; bottom: calc(100% + 8px); width: 248px; margin: 0; z-index: 40; outline: none; animation: rise 140ms var(--ease); }
 .plus-menu .row { cursor: default; }
@@ -373,18 +359,6 @@ button { font: inherit; color: inherit; }
 .chip.new { padding-left: 8px; color: var(--text-dim); }
 .chip .askdot { width: 6px; height: 6px; border-radius: 3px; background: var(--ask); }
 
-.mic {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  border: 0;
-  background: var(--fill-soft);
-  display: grid;
-  place-items: center;
-  flex: none;
-}
-.mic.live { background: var(--error); color: white; }
-.mic.open:not(.live) { box-shadow: inset 0 0 0 1.5px var(--error); color: var(--error); }
 
 /* voice: matrix orb, partial transcript, send window, review tray */
 .listening { flex: 1; min-height: 30px; display: flex; align-items: center; }
@@ -1922,12 +1896,6 @@ button.route-chip:hover span { text-decoration: underline; }
 .notes-strip .note-chip { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; padding: 3px 4px 3px 8px; border-radius: 8px; background: var(--fill-soft); }
 .notes-strip .q { font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .notes-strip .n { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
-.usage-meter { flex: none; height: 26px; box-sizing: border-box; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-dim); border: 0; background: none; padding: 0 6px; border-radius: 8px; }
-.usage-meter.warning { color: #d29922; }
-.usage-meter.limited { cursor: pointer; background: var(--fill-soft); color: var(--text); }
-.usage-meter.limited .dot { width: 6px; height: 6px; border-radius: 50%; background: #f85149; }
-.usage-meter.limited.holding .dot { background: #d29922; }
-.stash-count { flex: none; height: 26px; font-size: 11px; padding: 0 8px; border-radius: 8px; border: 0; cursor: pointer; background: var(--fill-soft); color: inherit; }
 .stash-list .row { gap: 10px; }
 .stash-list .row > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drag-ghost { position: fixed; z-index: 50; pointer-events: none; transform: translate(-50%, -50%); padding: 4px 8px; border-radius: 8px; font-size: 12px; box-shadow: var(--shadow); }
@@ -2270,12 +2238,6 @@ button.route-chip:hover span { text-decoration: underline; }
 .ib-later-btn.active .dim { color: inherit; opacity: 0.7; }
 .ib-foot { display: flex; flex-wrap: wrap; gap: 10px; padding: 7px 8px 3px; border-top: 1px solid var(--edge); margin-top: 4px; font-size: 10.5px; color: var(--text-dim); }
 .ib-foot b { color: var(--text); font-weight: 500; }
-.ib-count {
-  all: unset; flex: none; box-sizing: border-box; height: 26px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
-  font-size: 11px; padding: 0 8px; border-radius: 8px; cursor: default;
-  color: var(--ask); background: color-mix(in srgb, var(--ask) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ask) 45%, transparent);
-}
-.ib-count kbd { font: inherit; opacity: 0.8; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 
 /* ---- References in a mate's words (lib/refs.ts): links, #N, and code it left unmarked ---- */
@@ -2498,10 +2460,6 @@ body { background: var(--window-bg); }
 .call-screen-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--text); }
 .call-screen-bar button { margin-left: auto; height: 26px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--fill); color: var(--text); font-weight: 500; }
 .call-screen video { flex: 1 1 0; min-height: 0; height: 0; display: block; width: 100%; object-fit: contain; padding: 6px 20px 20px; }
-/* The input bar while the call is on (views/Bar.tsx). */
-.bar-rail .chip.call-mode { border: 0; padding: 0 10px; border-radius: 999px; color: var(--text); font: 500 12px var(--mono); }
-.bar-rail .call-reach { font-size: 13px; padding-right: 4px; }
-.mic.in-call:not(.live) { background: var(--fill); color: var(--text); box-shadow: none; }
 
 /* ---- Panels (design canvas: Quiet rest, Seamless, Views) --------------
    Soft cards: flat 12 px cards 6 px apart on the window's ground, no
@@ -2701,18 +2659,8 @@ body { background: var(--window-bg); }
 .window-bar .bar { min-height: 56px; border-radius: 24px; background: var(--p-card); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), 0 8px 24px rgba(0, 0, 0, 0.4); }
 :root.light .window-bar .bar { box-shadow: inset 0 0 0 1px var(--edge), var(--shadow); }
 .window-bar .bar-row { align-items: flex-end; gap: 6px; padding: 6px; }
-.window-bar .plus-btn { width: 44px; height: 44px; border-radius: 999px; }
-.window-bar .plus-btn svg { width: 18px; height: 18px; }
-.window-bar .mic { width: 44px; height: 44px; border-radius: 999px; background: var(--p-active); color: var(--text); }
-.window-bar .mic svg { width: 18px; height: 18px; }
 .window-bar .bar textarea { font-size: 13px; padding: 11px 0; }
 .window-bar .bar-row > .stop-btn { margin-bottom: 9px; }
-.window-bar .bar-rail { height: 34px; padding: 8px 8px 0; }
-.window-bar .bar-rail .chip { --under: var(--p-raised); height: 26px; gap: 6px; padding: 0 10px 0 6px; border-radius: 999px; background: var(--p-raised); font: 500 12px var(--font); }
-.window-bar .bar-rail .chip .mate-tile { --size: 16px; }
-.window-bar .bar-rail .ib-count { height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; border-radius: 999px; background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ask) 45%, transparent); color: var(--ask); font: 500 12px var(--font); }
-.window-bar .bar-rail .ib-count kbd { font: 11px var(--mono); opacity: 1; }
-.view-hint { font-size: 12px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Seamless splits (`data-style`, theme.ts STYLES). */
 [data-style='seamless'] .window { --pane-x: 20px; }
@@ -2751,11 +2699,7 @@ body { background: var(--window-bg); }
 [data-style='seamless'] .window-bar .bar-wrap { padding-bottom: 0; }
 [data-style='seamless'] .window-bar .bar { min-height: 52px; border-radius: 8px; background: var(--window-bg); box-shadow: inset 0 0 0 1px var(--p-active); }
 [data-style='seamless'] .window-bar .bar-row { padding: 4px; }
-[data-style='seamless'] .window-bar :is(.plus-btn, .mic) { border-radius: 6px; }
 [data-style='seamless'] .window-bar .bar textarea { font-size: 13px; padding: 11px 0 9px; }
-[data-style='seamless'] .window-bar .bar-rail { height: 32px; padding: 8px 4px 0; }
-[data-style='seamless'] .window-bar .bar-rail .chip { --under: var(--p-card); height: 24px; padding: 0 8px 0 5px; border-radius: 4px; background: var(--p-card); }
-[data-style='seamless'] .window-bar .bar-rail .ib-count { height: 24px; padding: 0 8px; border-radius: 4px; }
 [data-style='seamless'] .box.pane .sub-panel, [data-style='seamless'] .box.pane .session-body { border-radius: 0; }
 /* A narrow panel (three columns at 1440 pt, down to the 320 pt minimum):
    the header tightens, so the buttons still leave the name room. */

@@ -1,4 +1,4 @@
-// Input › Inline: each box ends with its own line to its mate, and Mod+K
+// Each box ends with its own line to its mate, and Mod+K
 // floats the workspace's bar up, the browser demo standing in for ttyld.
 
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
@@ -63,7 +63,7 @@ describe('the composer line', () => {
   })
 })
 
-describe('the window with Input › Inline', () => {
+describe('the window: inline lines and the Mod+K bar', () => {
   let root: Root
   let shell: Shell
   let bridge: Bridge
@@ -121,7 +121,7 @@ describe('the window with Input › Inline', () => {
     GlobalRegistrator.unregister()
   })
 
-  test('the docked bar is away, and each box ends with a line to its mate and its model in the corner', async () => {
+  test('the bar is away, and each box ends with a line to its mate and its model in the corner', async () => {
     expect(document.documentElement.dataset.input).toBe('inline')
     expect($('.window-bar .bar-wrap.away')).not.toBeNull()
     await act(async () => void (await bridge.openBox('c_demo1', { focus: true })))
@@ -311,12 +311,13 @@ describe('the window with Input › Inline', () => {
     await until(() => $('.window-bar .bar-wrap.away'))
   })
 
-  test('Docked brings the bar back under the boxes, and the boxes lose their line', async () => {
-    await look({ input: 'docked' })
+  test('a look saved docked still floats the bar, and the boxes keep their line (#683)', async () => {
+    await look({ input: 'docked' } as never)
     await settle(60)
-    expect($('.window-bar.floating')).toBeNull()
-    expect($('.window-bar .bar-wrap.away')).toBeNull()
-    expect($('[data-composer]')).toBeNull()
-    expect($('.model-corner')).toBeNull()
+    expect(document.documentElement.dataset.input).toBe('inline')
+    expect($('.window-bar.floating')).not.toBeNull()
+    expect($('.window-bar .bar-wrap.away')).not.toBeNull()
+    expect($('[data-composer]')).not.toBeNull()
+    expect($('.model-corner')).not.toBeNull()
   })
 })

@@ -52,7 +52,7 @@ export function draftKey(target: Target[]): string {
  * Moving the bar from one target to another. What you typed for a mate
  * stays with that mate; what you typed with nobody picked yet comes along
  * to the first mate you pick, unless that mate already has a draft, or
- * `carry` is off (Input › Inline: picking a mate while the bar is away
+ * `carry` is off (picking a mate while the bar is away
  * leaves the router's draft where it was).
  */
 export function switchDraft(

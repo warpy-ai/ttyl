@@ -3027,9 +3027,9 @@ pub struct Appearance {
     /// unless the owner turns it on: a new look is flat, and so is a look
     /// saved before this field existed. A saved look keeps its own value.
     pub translucent: bool,
-    /// Where the Mac's owner types: the bar docked under the boxes, or
-    /// inline at the end of each box with ⌘K opening a bar for the
-    /// workspace.
+    /// Where the Mac's owner types: inline at the end of each box, with
+    /// ⌘K opening a bar for the workspace. Kept on the wire for clients
+    /// that still send it.
     pub input: InputMode,
     /// The themes the owner imported (Look & feel › Import), so the phone
     /// can paint them too.
@@ -3098,14 +3098,14 @@ pub enum PanelStyle {
     Seamless,
 }
 
-/// Where the Mac's owner types: `Docked` keeps the bar under the boxes,
-/// `Inline` puts a line at the end of each box and a ⌘K bar for the
-/// workspace.
+/// Where the Mac's owner types: a line at the end of each box and a ⌘K
+/// bar for the workspace. The docked bar under the boxes is gone (#683);
+/// a look saved with `docked` reads as inline.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InputMode {
     #[default]
-    Docked,
+    #[serde(alias = "docked")]
     Inline,
 }
 
@@ -3133,7 +3133,7 @@ mod appearance_tests {
         };
         assert_eq!(
             serde_json::to_string(&ev).unwrap(),
-            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2","translucent":false,"input":"docked","themes":[]}}"##
+            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2","translucent":false,"input":"inline","themes":[]}}"##
         );
     }
 
@@ -3187,6 +3187,16 @@ mod appearance_tests {
         ] {
             assert!(serde_json::from_str::<ImportedTheme>(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_input_is_inline_and_a_docked_look_reads_as_inline() {
+        let old: Appearance = serde_json::from_str(r#"{"theme":"plum","input":"docked"}"#).unwrap();
+        assert_eq!(old.input, InputMode::Inline);
+        assert_eq!(
+            serde_json::to_string(&InputMode::Inline).unwrap(),
+            r#""inline""#
+        );
     }
 
     #[test]

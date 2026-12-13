@@ -75,8 +75,12 @@ export interface StageState {
   sheet: Sheet | null
   /** Mod+B: the Inbox column on the left, closed at first. */
   inboxColumn: boolean
-  /** The router panel, pinned leftmost in a workspace with Crew on (#663); Mod+0 closes and opens it. */
-  router: boolean
+  /**
+   * The workspaces whose router panel is open: pinned leftmost where Crew is
+   * on (#663). Closed until the owner asks for it (Mod+0, Mod+K, a Crew link,
+   * #683); then it stays open in that workspace, across launches.
+   */
+  router: number[]
   /** Mod+0 asked for the caret in the router panel's field: one shot, cleared once the field has it. */
   routerFocus: boolean
   /** Workspaces set to Chat with › Router only, with Crew on (R2, #668): their boxes stay hidden but for `peek`. */
@@ -146,6 +150,8 @@ interface Saved {
   workspace: number
   /** The boxes each workspace had open when you last left it. */
   kept?: [number, [string, boolean][]][]
+  /** The workspaces whose router panel the owner left open. */
+  router?: number[]
 }
 
 /** General's "When ttyl opens": the workspaces and boxes you left, or the first workspace with none open. */
@@ -194,7 +200,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     arranged: 0,
     sheet: first,
     inboxColumn: false,
-    router: true,
+    router: (saved?.router ?? []).filter((n) => Number.isInteger(n)),
     routerFocus: false,
     routerOnly: [],
     peek: null,
@@ -229,7 +235,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     outer.windowShows(s.sheet || s.call || s.crew ? [] : routerOnlyHere() ? (s.peek ? [s.peek] : []) : s.focus ? [s.focus] : [...s.open.keys()], s.huddle && !s.sheet)
   const publish = () => {
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify({ open: [...s.open].map(([id, w]) => [id, w.expanded]), workspace: s.workspace, kept: [...kept] }))
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ open: [...s.open].map(([id, w]) => [id, w.expanded]), workspace: s.workspace, kept: [...kept], router: s.router }))
     } catch {}
     report()
     bus.emit({ ...s, open: new Map(s.open) })
@@ -259,7 +265,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   }
 
   /**
-   * The keyboard to the input bar; with Input › Inline and the bar away, to
+   * The keyboard to the Mod+K bar when it is up; while it is away, to
    * the focused box's own line instead (views/InlineComposer.tsx). A box
    * that just opened gets a few frames to show its line.
    */
@@ -436,7 +442,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       publish()
     },
     showRouter: () => {
-      s.router = true
+      if (!s.router.includes(s.workspace)) s.router = [...s.router, s.workspace].sort((a, b) => a - b)
       s.routerFocus = true
       s.peek = null
       publish()
@@ -461,8 +467,8 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       publish()
     },
     hideRouter: () => {
-      if (!s.router) return
-      s.router = false
+      if (!s.router.includes(s.workspace)) return
+      s.router = s.router.filter((n) => n !== s.workspace)
       publish()
       void focusBar()
     },

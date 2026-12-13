@@ -208,11 +208,6 @@
 .look-preview-panes b { font-weight: 600; }
 .look-preview-panes .when { font-size: 12px; color: var(--text-dim); }
 .look-preview-panes .ask { font-size: 12px; font-weight: 500; }
-.look-preview-bar {
-  align-self: center; width: 100%; max-width: 420px; display: flex; align-items: center; justify-content: space-between;
-  padding: 8px 14px; border-radius: var(--pill); background: var(--card); color: var(--text-dim); font-size: 12px;
-}
-.look-preview-bar .caret { width: 6px; height: 14px; border-radius: 2px; background: var(--accent); }
 
 .look-grid { padding: 16px; }
 .look-grid > [role='radiogroup'] { display: flex; flex-wrap: wrap; gap: 14px 12px; }

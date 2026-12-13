@@ -362,6 +362,8 @@ export function createDemoBridge(): Shell {
       github: (st?.dirs ?? []).flatMap((r) => (r === '~/code/ttyl' ? ['warpy-ai/ttyl'] : [])),
       team: teamWs.has(n),
       lead: pickedLead(n),
+      // `?crew`: Crew on in the first workspace, so the router panel can show (#683 screenshots).
+      ...(typeof location !== 'undefined' && n === 1 && new URLSearchParams(location.search).has('crew') ? { crew: true } : {}),
     }
   }
   // The highest workspace number ever used: as in ttyld, a removed one never comes back.

@@ -1,6 +1,6 @@
-// Input › Inline (Look & feel): each box ends with a quiet line that asks
-// its mate a follow-up, and the model picker sits in the box's bottom-right
-// corner. The workspace's bar is Mod+K (views/Bar.tsx, `floating`).
+// Each box ends with a quiet line that asks its mate a follow-up, and the
+// model picker sits in the box's bottom-right corner. The workspace's bar
+// is Mod+K (views/Bar.tsx), floating over the boxes when it is up.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'

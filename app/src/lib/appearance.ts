@@ -126,9 +126,6 @@ export const useAppearance = (): Appearance => useSyncExternalStore(onRepaint, (
 /** The panel style, re-rendering only when it changes. */
 export const usePanelStyle = (): Appearance['style'] => useSyncExternalStore(onRepaint, () => current.style)
 
-/** Where the owner types, re-rendering only when it changes. */
-export const useInputMode = (): Appearance['input'] => useSyncExternalStore(onRepaint, () => current.input)
-
 /** The painted scheme, re-rendering when it changes, the system's flips under Auto included. */
 export const usePaintedScheme = (): Scheme => useSyncExternalStore(onRepaint, paintedScheme)
 

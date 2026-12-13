@@ -170,15 +170,37 @@ describe("a fresh merge card (another workspace's doesn't take this one over)", 
 })
 
 describe('the router panel (Mod+0, #663)', () => {
-  test('open at first; Mod+0 asks for the caret once', () => {
+  test('closed at first (#683); Mod+0 opens it here and asks for the caret once', () => {
     const stage = createStage(shell, () => [])
-    expect(stage.get()).toMatchObject({ router: true, routerFocus: false })
+    expect(stage.get()).toMatchObject({ router: [], routerFocus: false })
     stage.bridge.showRouter()
-    expect(stage.get()).toMatchObject({ router: true, routerFocus: true })
+    expect(stage.get()).toMatchObject({ router: [1], routerFocus: true })
     stage.bridge.routerFocused()
     expect(stage.get().routerFocus).toBe(false)
     stage.bridge.routerFocused()
     expect(stage.get().routerFocus).toBe(false)
+  })
+
+  test('open or closed per workspace, and kept across launches', async () => {
+    const real = globalThis.localStorage
+    const mem = new Map<string, string>()
+    const doc = (globalThis as { document?: unknown }).document
+    if (!doc) Object.defineProperty(globalThis, 'document', { configurable: true, value: { querySelector: () => null, querySelectorAll: () => [] } })
+    if (!real) Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k), clear: () => mem.clear() } })
+    const stage = createStage(shell, () => [])
+    stage.bridge.showRouter()
+    await stage.setWorkspace(2)
+    expect(stage.get().router).toEqual([1])
+    stage.bridge.showRouter()
+    expect(stage.get().router).toEqual([1, 2])
+    stage.bridge.hideRouter()
+    expect(stage.get().router).toEqual([1])
+    try {
+      expect(createStage(shell, () => []).get().router).toEqual([1])
+    } finally {
+      if (!real) delete (globalThis as { localStorage?: unknown }).localStorage
+      if (!doc) delete (globalThis as { document?: unknown }).document
+    }
   })
 })
 
