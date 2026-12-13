@@ -35,6 +35,7 @@ import {
   type CrewBoard,
   type CrewEvent,
   type CrewView,
+  type GraphSize,
   type LaneSeg,
   type MapProblem,
 } from '../lib/crew.ts'
@@ -45,7 +46,7 @@ import { t, tn } from '../lib/i18n/index.ts'
 const two = (n: number) => String(n).padStart(2, '0')
 
 /** HH:MM today, else the date and HH:MM. */
-function when(ms: number, now = Date.now()): string {
+export function when(ms: number, now = Date.now()): string {
   const d = new Date(ms)
   const hm = `${two(d.getHours())}:${two(d.getMinutes())}`
   return d.toDateString() === new Date(now).toDateString() ? hm : `${d.toLocaleDateString()} ${hm}`
@@ -65,7 +66,7 @@ function viewName(v: CrewView): string {
   }
 }
 
-function Stream({ events, who }: { events: CrewEvent[]; who: (id: string) => string }) {
+export function Stream({ events, who }: { events: CrewEvent[]; who: (id: string) => string }) {
   const [mate, setMate] = useState('')
   const [kind, setKind] = useState('')
   const rows = newestFirst(events, { mate: mate || null, kind: kind || null })
@@ -148,7 +149,7 @@ const mins = (ms: number) => Math.max(1, Math.round(ms / 60_000))
  * per turn or claim, coloured by how it ended, ticks for handoffs, merges,
  * asks and CI. Hover a stretch for its run and length.
  */
-function Lanes({ events, mates, idle, who }: { events: CrewEvent[]; mates: string[]; idle: Map<string, number>; who: (id: string) => string }) {
+export function Lanes({ events, mates, idle, who }: { events: CrewEvent[]; mates: string[]; idle: Map<string, number>; who: (id: string) => string }) {
   const [win, setWin] = useState<number>(120)
   const [now, setNow] = useState(() => Date.now())
   // Open stretches grow with the clock, not only when an event lands.
@@ -236,11 +237,33 @@ function stageLine(busy: number, queued: number, rework: number): string {
  * the next one on handoff; hollow dots wait in the queue, rework in red.
  * A stage opens its mates and queue below.
  */
-function Graph({ board, who, problems, stale, foot }: { board: CrewBoard; who: (id: string) => string; problems: MapProblem[]; stale: boolean; foot?: ReactNode }) {
+export function Graph({
+  board,
+  who,
+  problems,
+  stale,
+  foot,
+  size,
+  run,
+  path,
+  onRun,
+}: {
+  board: CrewBoard
+  who: (id: string) => string
+  problems: MapProblem[]
+  stale: boolean
+  foot?: ReactNode
+  /** The full view's size (C2): wider, with each edge's rule written beside it. */
+  size?: GraphSize
+  /** The selected run, ringed; `path` holds its edges (`from>to`). */
+  run?: string | null
+  path?: Set<string>
+  onRun?(run: string): void
+}) {
   const [open, setOpen] = useState<string | null>(null)
   const badStage = new Map(problems.flatMap((p) => (p.stage ? [[p.stage, p.text] as const] : [])))
   const badEdge = (from: string, to: string) => problems.some((p) => p.edge?.from === from && p.edge.to === to)
-  const g = layoutGraph(board.stages)
+  const g = layoutGraph(board.stages, size)
   const at = new Map(g.nodes.map((n) => [n.id, n]))
   const dots: { run: string; x: number; y: number; queued: boolean; rework: boolean }[] = []
   const more = new Map<string, number>()
@@ -267,10 +290,30 @@ function Graph({ board, who, problems, stale, foot }: { board: CrewBoard; who: (
           </marker>
         </defs>
         {g.edges.map((e) => (
-          <path key={e.key} d={e.d} className={`crew-edge${e.guard ? ' guard' : ''}${e.back ? ' back' : ''}${badEdge(e.from, e.to) ? ' fault' : ''}`} markerEnd="url(#crew-ar)">
+          <path
+            key={e.key}
+            d={e.d}
+            className={`crew-edge${e.guard ? ' guard' : ''}${e.back ? ' back' : ''}${badEdge(e.from, e.to) ? ' fault' : ''}${path?.has(`${e.from}>${e.to}`) ? ' path' : ''}`}
+            markerEnd="url(#crew-ar)"
+          >
             <title>{e.when ? `${e.from} → ${e.to}: ${e.when}` : `${e.from} → ${e.to}`}</title>
           </path>
         ))}
+        {size &&
+          g.edges.map(
+            (e) =>
+              (e.when || e.guardName) && (
+                <text key={`l${e.key}`} x={e.label.x} y={e.label.y} textAnchor={e.label.anchor} className="crew-edge-label">
+                  {e.when}
+                  {e.guardName && (
+                    <tspan className="mono guard">
+                      {e.when ? ' · ' : ''}
+                      {t('guard {name}', { name: e.guardName })}
+                    </tspan>
+                  )}
+                </text>
+              ),
+          )}
         {g.nodes.map((n) => {
           const s = board.stages.find((x) => x.stage === n.id)
           if (!s)
@@ -315,7 +358,13 @@ function Graph({ board, who, problems, stale, foot }: { board: CrewBoard; who: (
           )
         })}
         {dots.map((d) => (
-          <circle key={d.run} r={5} className={`crew-run${d.queued ? ' queued' : ''}${d.rework ? ' rework' : ''}`} style={{ transform: `translate(${d.x}px, ${d.y}px)` }}>
+          <circle
+            key={d.run}
+            r={d.run === run ? 6.5 : 5}
+            className={`crew-run${d.queued ? ' queued' : ''}${d.rework ? ' rework' : ''}${d.run === run ? ' sel' : ''}${onRun ? ' pick' : ''}`}
+            style={{ transform: `translate(${d.x}px, ${d.y}px)` }}
+            onClick={onRun && (() => onRun(d.run))}
+          >
             <title>{d.queued ? (d.rework ? t('{run}, waiting: rework', { run: d.run }) : t('{run}, waiting', { run: d.run })) : d.run}</title>
           </circle>
         ))}
@@ -351,7 +400,7 @@ function Graph({ board, who, problems, stale, foot }: { board: CrewBoard; who: (
 }
 
 /** ttyld writes names in backticks; the card sets them in code, as the frame does. */
-function codeSpans(text: string): ReactNode[] {
+export function codeSpans(text: string): ReactNode[] {
   return text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))
 }
 
@@ -386,7 +435,7 @@ function FeedRow({ item, who }: { item: FeedItem; who: (id: string) => string })
  * message, the digest goes out with its next turn, the rest is held with the
  * reason, for the mate's `feed` tool. Narrowed to one of its runs.
  */
-function Feed({ bridge, workspace, events, roster, own, who, handle }: { bridge: Bridge; workspace: number; events: CrewEvent[]; roster: string[]; own?: string; who: (id: string) => string; handle: (id: string) => string }) {
+export function Feed({ bridge, workspace, events, roster, own, who, handle }: { bridge: Bridge; workspace: number; events: CrewEvent[]; roster: string[]; own?: string; who: (id: string) => string; handle: (id: string) => string }) {
   const [mate, setMate] = useState(() => (own && roster.includes(own) ? own : (roster[0] ?? own ?? '')))
   const [run, setRun] = useState<string | null>(null)
   const [held, setHeld] = useState(false)
@@ -490,7 +539,7 @@ function Feed({ bridge, workspace, events, roster, own, who, handle }: { bridge:
 }
 
 /** C10, Crew off: what Crew is, and the switch. */
-function CrewOff({ bridge, workspace, on }: { bridge: Bridge; workspace: number; on(): void }) {
+export function CrewOff({ bridge, workspace, on }: { bridge: Bridge; workspace: number; on(): void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const turnOn = async () => {
@@ -524,7 +573,7 @@ function CrewOff({ bridge, workspace, on }: { bridge: Bridge; workspace: number;
 }
 
 /** C10, ttyld out of reach: the views keep their last answer, greyed, and polling goes on. */
-function Unreachable({ at, retry }: { at: number | null; retry(): void }) {
+export function Unreachable({ at, retry }: { at: number | null; retry(): void }) {
   const again = t('Trying again every {n} seconds.', { n: POLL_SECONDS })
   return (
     <div className="crew-card crew-down" role="alert">

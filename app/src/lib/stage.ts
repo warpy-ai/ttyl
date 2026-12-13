@@ -60,6 +60,11 @@ export interface StageState {
    * or a box you ask to see, ends it; a box opened for you stays behind it.
    */
   call: CallMode | null
+  /**
+   * Crew's full view (C2) in place of the boxes, on a run's detail (C6) when
+   * `run` is set. It ends as the call does; a call ends it.
+   */
+  crew: { run: string | null } | null
   /** The workspace the window shows. */
   workspace: number
   /** Boxes put away by Alt+Mod+M, to bring back with the next Alt+Mod+M. */
@@ -179,6 +184,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     focus: null,
     huddle: false,
     call: null,
+    crew: null,
     workspace: saved?.workspace ?? 1,
     minimized: [],
     arranged: 0,
@@ -209,7 +215,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   const viewAsks = new BoxAsk<{ view: PaneView; keep: boolean }>()
   const crewAsks = new BoxAsk<CrewView>()
   /** Tells the shell what is on screen (for its notification rules). The sheet and the call cover the boxes. */
-  const report = () => outer.windowShows(s.sheet || s.call ? [] : s.focus ? [s.focus] : [...s.open.keys()], s.huddle && !s.sheet)
+  const report = () => outer.windowShows(s.sheet || s.call || s.crew ? [] : s.focus ? [s.focus] : [...s.open.keys()], s.huddle && !s.sheet)
   const publish = () => {
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({ open: [...s.open].map(([id, w]) => [id, w.expanded]), workspace: s.workspace, kept: [...kept] }))
@@ -261,7 +267,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     openBox: async (raw, opts) => {
       const id = topOf(raw)
       const ws = workspaceOf(id)
-      if (ws != null && ws !== s.workspace) (s.workspace = ws), (s.call = null)
+      if (ws != null && ws !== s.workspace) (s.workspace = ws), (s.call = null), (s.crew = null)
       if (s.focus && s.focus !== id) s.focus = id
       const prev = s.open.get(id)
       s.open.set(id, { ...prev, expanded: opts?.expand ? !prev?.expanded : (prev?.expanded ?? false) })
@@ -269,6 +275,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
         s.focused = id
         s.focusAsks++
         s.call = null
+        s.crew = null
       }
       // Pre-warm a sleeping mate as soon as its box opens so the session is
       // booting while the owner reads and types.
@@ -286,6 +293,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     toggleExpand: async (id) => {
       s.focus = null
       s.call = null
+      s.crew = null
       const w = s.open.get(id)
       if (w) w.expanded = !w.expanded
       for (const [other, ow] of s.open) if (other !== id) ow.expanded = false
@@ -300,7 +308,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     toggleFocus: async (id) => {
       if (!s.open.has(id)) return
       s.focus = s.focus === id ? null : id
-      if (s.focus) (s.focused = id), (s.call = null)
+      if (s.focus) (s.focused = id), (s.call = null), (s.crew = null)
       publish()
     },
     showHuddle: async () => {
@@ -313,11 +321,23 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     },
     showCall: async (mode) => {
       s.call = mode ?? s.call ?? 'call'
+      s.crew = null
       publish()
     },
     hideCall: async () => {
       if (!s.call) return
       s.call = null
+      publish()
+    },
+    showCrew: async (run = null) => {
+      s.crew = { run }
+      s.call = null
+      s.sheet = null
+      publish()
+    },
+    hideCrew: async () => {
+      if (!s.crew) return
+      s.crew = null
       publish()
     },
     focusBar,
@@ -347,6 +367,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       keep()
       s.workspace = n
       s.call = null
+      s.crew = null
       publish()
     },
     showWorkspace: async (n, roster) => {
@@ -357,6 +378,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       if (n !== s.workspace) keep()
       s.workspace = n
       s.call = null
+      s.crew = null
       const back = kept.get(n)?.filter(([id]) => roster.includes(id)) ?? roster.map((id): [string, boolean] => [id, false])
       s.open = new Map(back.map(([id, expanded]) => [id, { expanded }]))
       s.focus = null
@@ -369,6 +391,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       if (!ids.length) return
       s.focused = ids[(ids.indexOf(s.focused ?? '') + 1) % ids.length]!
       s.call = null
+      s.crew = null
       publish()
     },
     palette: () => (palettes.emit(null), void focusBar()),

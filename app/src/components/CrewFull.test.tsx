@@ -1,0 +1,132 @@
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import type { Bridge } from '../lib/bridge.ts'
+import type { DaemonState } from '../lib/store.ts'
+
+// Crew's full view (C2): the map with each edge's rule, the selected run's
+// steps on the right, "Open the run" for its detail (C6), Esc to step back.
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: 'http://localhost:5173/' })
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+})
+afterAll(() => GlobalRegistrator.unregister())
+
+const state = {
+  mates: [
+    { id: 'pm', number: 1, name: 'pm', workspace: 1, model: 'opus' },
+    { id: 'eng', number: 2, name: 'eng', workspace: 1, model: 'codex' },
+    { id: 'rev', number: 3, name: 'review', workspace: 1, model: 'opus' },
+  ],
+  helpers: [],
+} as unknown as DaemonState
+
+const T0 = Date.UTC(2026, 11, 13, 13, 0)
+let seq = 0
+const ev = (min: number, kind: string, mate_id: string | null, run: string | null, detail: string) => ({ seq: ++seq, at: T0 + min * 60_000, kind, mate_id, run, detail })
+const events = [
+  ev(0, 'handoff', null, 'LIN-42', 'router to stage triage, queued: Link previews in the bar'),
+  ev(1, 'claim', 'pm', 'LIN-42', 'took stage triage, epoch 1'),
+  ev(4, 'handoff', 'pm', 'LIN-42', 'to stage implement, queued: Link previews in the bar'),
+  ev(5, 'claim', 'eng', 'LIN-42', 'took stage implement, epoch 1'),
+  ev(30, 'handoff', 'eng', 'LIN-42', 'to stage review, queued: ready'),
+  ev(31, 'claim', 'rev', 'LIN-42', 'took stage review, epoch 1'),
+  ev(38, 'handoff', 'rev', 'LIN-42', 'to stage implement, queued: the preview needs a timeout'),
+  ev(40, 'claim', 'eng', 'LIN-42', 'took stage implement, epoch 2'),
+  ev(41, 'guard_failed', 'eng', 'LIN-42', 'to stage review: ci_green failed: 1 failing'),
+]
+const debug = {
+  crew: true,
+  events,
+  last_seq: seq,
+  warnings: [],
+  stages: [
+    { stage: 'triage', role: 'pm', mates: [{ mate_id: 'pm', label: '#1 pm', busy: false, run: null }], queued: 0, to: [{ stage: 'implement', when: 'small, well understood' }] },
+    { stage: 'implement', role: 'eng', mates: [{ mate_id: 'eng', label: '#2 eng', busy: true, run: 'LIN-42' }], queued: 0, to: [{ stage: 'review', guard: 'ci_green' }] },
+    { stage: 'review', role: 'review', mates: [{ mate_id: 'rev', label: '#3 review', busy: false, run: null }], queued: 0, to: [{ stage: 'implement', when: 'changes asked' }, { stage: 'end' }] },
+  ],
+  queue: [],
+}
+
+function harness(scores: unknown[] = []) {
+  const calls: string[] = []
+  const bridge = {
+    api: async (_m: string, path: string) => {
+      if (path.startsWith('/v1/crew/debug')) return debug
+      if (path.startsWith('/v1/crew/scores')) return { workspace: 1, scores, mean: null }
+      return { events: [], cursor: seq, more: false }
+    },
+    onEvent: () => () => {},
+    showCrew: async (run?: string | null) => void calls.push(`showCrew:${run ?? ''}`),
+    hideCrew: async () => void calls.push('hideCrew'),
+    focusBar: async () => {},
+    openBox: async (id: string) => void calls.push(`openBox:${id}`),
+  } as unknown as Bridge
+  return { bridge, calls }
+}
+
+const tick = () => act(async () => void (await new Promise((r) => setTimeout(r, 15))))
+
+async function mount(bridge: Bridge, run: string | null) {
+  const { CrewFull } = await import('./CrewFull.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  const render = (r: string | null) => act(async () => root.render(createElement(CrewFull, { bridge, state, workspace: 1, run: r, name: 'ttyl' })))
+  await render(run)
+  await tick()
+  return { el, render, done: () => act(async () => (root.unmount(), el.remove())) }
+}
+
+const click = (b: Element) => act(async () => void (b as HTMLElement).click())
+const button = (el: HTMLElement, text: string) => [...el.querySelectorAll('button')].find((b) => b.textContent === text)!
+const esc = () => act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+
+test('the map writes each edge rule, rings the selected run and draws its path; the side lists its steps', async () => {
+  const { bridge, calls } = harness()
+  const { el, done } = await mount(bridge, null)
+  const labels = [...el.querySelectorAll('.crew-edge-label')].map((x) => x.textContent)
+  expect(labels).toEqual(['small, well understood', 'guard ci_green', 'changes asked'])
+  expect(el.querySelector('.crew-run.sel')).not.toBeNull()
+  expect(el.querySelectorAll('.crew-edge.path').length).toBe(3)
+  expect(el.querySelector('.crew-full-counts')!.textContent).toBe('3 mates · 1 run live · 1 of 3 busy')
+  const side = el.querySelector('.crew-full-side')!
+  expect(side.querySelector('.crew-run-title')!.textContent).toBe('LIN-42 Link previews in the bar')
+  expect(side.textContent).toContain('1 bounce')
+  expect(side.textContent).toContain('#2 eng is on it now')
+  expect([...side.querySelectorAll('.crew-step b')].map((b) => b.textContent)).toEqual(['triage', 'implement', 'review', 'implement'])
+  expect(side.querySelector('.crew-step-end.rework')!.textContent).toBe('Back to implement as rework')
+  // The side keeps failed checks only; the detail has them all.
+  expect(side.querySelector('.crew-run-notes .fail')!.textContent).toContain('ci_green')
+  await click(button(el, 'Open the run'))
+  await click(button(el, 'Open #2 eng'))
+  expect(calls).toEqual(['showCrew:LIN-42', 'openBox:eng'])
+  await done()
+})
+
+test("the run's detail: badge, chips, each step's agent, scores; Esc goes back to the map, then closes", async () => {
+  const { bridge, calls } = harness([{ subject: 'LIN-42', scorer: 'evals', mate_id: 'eng', score: 4, reason: 'Scope matches the issue', at: T0 }])
+  const { el, render, done } = await mount(bridge, 'LIN-42')
+  expect(el.querySelector('.crew-crumbs')!.textContent).toBe('Crew›LIN-42ttyl')
+  expect(el.querySelector('.crew-badge')!.textContent).toBe('Running')
+  expect([...el.querySelectorAll('.crew-chips span')].map((s) => s.textContent)).toEqual(['41m', '4 handoffs', '1 bounce', '4 claim epochs', '1 guard refused'])
+  expect(el.querySelectorAll('.crew-journey.full .crew-step').length).toBe(4)
+  expect(el.querySelector('.crew-step-agent')!.textContent).not.toBe('')
+  expect(el.querySelector('.crew-score-big')!.textContent).toBe('4.0of 5, mean of 1')
+  expect(el.querySelector('.crew-scores')!.textContent).toContain('Scope matches the issue')
+  await esc()
+  expect(calls).toEqual(['showCrew:'])
+  await render(null)
+  await esc()
+  expect(calls).toEqual(['showCrew:', 'hideCrew'])
+  await done()
+})
+
+test('a run the log no longer holds says so', async () => {
+  const { bridge } = harness()
+  const { el, done } = await mount(bridge, 'LIN-1')
+  expect(el.textContent).toContain('LIN-1 has no events in the last')
+  await done()
+})

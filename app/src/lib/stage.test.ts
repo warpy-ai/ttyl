@@ -276,6 +276,35 @@ describe('@call', () => {
     expect(stage.get().open.has('m1')).toBe(true)
   })
 
+  test("Crew's full view (C2) covers the boxes, opens a run's detail, and ends as the call does", async () => {
+    const shown: string[][] = []
+    const stage = createStage({ windowShows: (ids: string[]) => shown.push(ids) } as unknown as Shell, () => [mate('m1', 1), mate('m2', 1), mate('m3', 2)])
+    await stage.bridge.openBox('m1')
+    await stage.bridge.showCrew()
+    expect(stage.get().crew).toEqual({ run: null })
+    expect(shown.at(-1)).toEqual([])
+    await stage.bridge.showCrew('LIN-42')
+    expect(stage.get().crew).toEqual({ run: 'LIN-42' })
+    // A call takes its place, and the full view ends a call.
+    await stage.bridge.showCall()
+    expect(stage.get()).toMatchObject({ call: 'call', crew: null })
+    await stage.bridge.showCrew()
+    expect(stage.get()).toMatchObject({ call: null, crew: { run: null } })
+    await stage.bridge.hideCrew()
+    expect(stage.get().crew).toBe(null)
+    expect(shown.at(-1)).toEqual(['m1'])
+    const ends = async (what: () => unknown) => {
+      await stage.bridge.showCrew()
+      await what()
+      return stage.get().crew === null
+    }
+    expect(await ends(() => stage.bridge.openBox('m2', { focus: false }))).toBe(false)
+    expect(await ends(() => stage.bridge.openBox('m1', { focus: true }))).toBe(true)
+    expect(await ends(() => stage.bridge.toggleExpand('m1'))).toBe(true)
+    expect(await ends(() => stage.bridge.openBox('m3', { focus: false }))).toBe(true)
+    expect(await ends(() => stage.setWorkspace(1))).toBe(true)
+  })
+
   test('the call covers the boxes, so the shell hears none show while it is on', async () => {
     const shown: string[][] = []
     const stage = createStage({ windowShows: (ids: string[]) => shown.push(ids) } as unknown as Shell, () => [mate('m1', 1), mate('m2', 1)])

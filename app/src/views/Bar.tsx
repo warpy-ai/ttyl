@@ -1445,6 +1445,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         answerProposal: () => show({ kind: 'answer' }),
         openProject: (n) => void bridge.showProject(n),
         crew: (m, view) => void bridge.askCrew(m.id, view),
+        crewFull: () => void bridge.showCrew(),
         crewMap: (n) => void bridge.showManage('workspaces', n, undefined, 'crew'),
         router: () => (wsList.get(workspace)?.crew ? bridge.showRouter() : void bridge.showManage('workspaces', workspace, undefined, 'crew')),
       },
@@ -1838,7 +1839,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       if (floating) return sendAway()
       if (text) setText('')
       else if (target.length) setTarget([])
-      else void bridge.hideHuddle().then(() => bridge.hideCall())
+      else void bridge.hideHuddle().then(() => bridge.hideCall()).then(() => bridge.hideCrew())
       return
     }
     if (matches(e, 'untarget') && !text && target.length) {

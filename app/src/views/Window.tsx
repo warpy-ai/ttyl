@@ -32,6 +32,7 @@ import { ProjectSheet } from './Project.tsx'
 import { SessionPane } from './SessionPane.tsx'
 import { BrowserPanel } from './BrowserPanel.tsx'
 import { browserTile, browserTileOf } from '../lib/browser.ts'
+import { CrewFull } from '../components/CrewFull.tsx'
 import { Workspaces } from './Workspaces.tsx'
 import { Tile } from '../components/Tile.tsx'
 import { RouterPanel } from '../components/RouterChat.tsx'
@@ -415,7 +416,17 @@ export function Window({ shell, sheet }: Props) {
           style={inline ? { left: area.x, top: area.y, width: area.w, height: area.h } : callPlace(area, barH)}
         />
       )}
-      {here.length === 0 && !s.call && (
+      {s.crew && !s.call && (
+        <CrewFull
+          bridge={bridge}
+          state={state}
+          workspace={s.workspace}
+          run={s.crew.run}
+          name={wsList.get(s.workspace)?.name || t('workspace {n}', { n: s.workspace })}
+          style={{ left: area.x, top: area.y, width: area.w, height: area.h }}
+        />
+      )}
+      {here.length === 0 && !s.call && !s.crew && (
         <div className="window-empty" style={{ top: area.y, height: area.h }}>
           <div className="head">{t('No boxes open')}</div>
           <div className="dim">
@@ -439,7 +450,7 @@ export function Window({ shell, sheet }: Props) {
           <div
             key={id}
             className={`tile${g || active?.kind === 'resize' ? ' still' : ''}${active?.kind === 'drag' && active.target === id ? ' tile-drop' : ''}`}
-            style={{ position: 'absolute', ...at, width: place.w, height: place.h, zIndex: g || id === zoomed ? 6 : s.focused === id ? 3 : 2, visibility: s.call ? 'hidden' : undefined }}
+            style={{ position: 'absolute', ...at, width: place.w, height: place.h, zIndex: g || id === zoomed ? 6 : s.focused === id ? 3 : 2, visibility: s.call || s.crew ? 'hidden' : undefined }}
             onMouseDownCapture={(e) => {
               if (s.focused !== id) void bridge.openBox(id, { focus: true })
               // Clicking a box addresses the input to its mate, as Mod+1–9 does.
@@ -473,6 +484,7 @@ export function Window({ shell, sheet }: Props) {
       {!zoomed &&
         !focus &&
         !s.call &&
+        !s.crew &&
         rects.flatMap(([id, r]) => {
           const edges = tiling.edges(id)
           const splits: [Edge, React.CSSProperties][] = []
@@ -499,7 +511,7 @@ export function Window({ shell, sheet }: Props) {
         </div>
       )}
       <div className={`window-bar${inline ? ' floating' : ''}`} ref={barRef} style={{ ['--bar-room' as string]: `${Math.max(120, view.h - TITLE_H - BAR_BOTTOM - barH - MARGIN)}px` }}>
-        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} ringed={ringed} call={s.call} floating={inline} />
+        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && !s.crew && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} ringed={ringed} call={s.call} floating={inline} />
       </div>
       {s.sheet && (
         <div className="window-sheet" style={{ top: TITLE_H }} ref={sheetRef} tabIndex={-1}>
