@@ -352,7 +352,7 @@
 /* Routines (views/Routines.tsx) */
 .set-rt-lost { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ask) 45%, transparent); }
 .set-rt-lost .set-l b { color: var(--ask); }
-.settings .btn.set-rt-pick { background: var(--ask); color: var(--on-ask, #1a1200); font-weight: 600; }
+.settings .btn.set-rt-pick { background: var(--ask); color: var(--on-ask); font-weight: 600; }
 .settings .btn.set-rt-pick:hover:not(:disabled) { background: color-mix(in srgb, var(--ask) 88%, var(--text)); }
 .set-rt-head { min-height: 40px; }
 .set-rt-ws { align-self: flex-start; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }

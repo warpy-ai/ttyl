@@ -1587,6 +1587,7 @@ impl Core {
                     recipients: None,
                     from: None,
                     run: None,
+                    epoch: None,
                 },
             });
         }
@@ -2361,18 +2362,62 @@ impl Core {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The folder an "always allow" rule for this ask would key on, or
+    /// `None` when the ask isn't eligible for one: it reached past its
+    /// folder, it has no folder, or its tool name is too coarse to scope a
+    /// rule by (issue #608 review). Only Claude Code's own file-editing
+    /// tools pass; Codex and ACP map their edit calls onto `Edit`, the one
+    /// name they share with it. `Bash`, ACP's bare `tool`/`other` kinds and
+    /// MCP tool calls never do: "always" on one of those would allow the
+    /// wrong amount for how little the name says.
+    fn always_allow_folder(
+        tool_name: &str,
+        folder: &Option<String>,
+        reaches: &Option<String>,
+    ) -> Option<String> {
+        const ALWAYS_ALLOW_TOOLS: &[&str] = &["Edit", "Write", "MultiEdit", "NotebookEdit"];
+        if reaches.is_some() || !ALWAYS_ALLOW_TOOLS.contains(&tool_name) {
+            return None;
+        }
+        match folder {
+            Some(f) if !f.is_empty() => Some(f.clone()),
+            _ => None,
+        }
+    }
+
     pub fn answer(&self, approval_id: &str, behavior: Behavior) -> Result<()> {
+        struct PendingApproval {
+            mate_id: String,
+            request_id: String,
+            tool_name: String,
+            folder: Option<String>,
+            reaches: Option<String>,
+        }
         let mut inner = self.lock();
-        let row: Option<(String, String)> = inner
+        let row: Option<PendingApproval> = inner
             .db
             .query_row(
-                "SELECT mate_id, request_id FROM approvals WHERE id = ?1 AND resolved_at IS NULL",
+                "SELECT mate_id, request_id, tool_name, folder, reaches
+                 FROM approvals WHERE id = ?1 AND resolved_at IS NULL",
                 [approval_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| {
+                    Ok(PendingApproval {
+                        mate_id: r.get(0)?,
+                        request_id: r.get(1)?,
+                        tool_name: r.get(2)?,
+                        folder: r.get(3)?,
+                        reaches: r.get(4)?,
+                    })
+                },
             )
             .optional()?;
-        let (mate_id, request_id) =
-            row.ok_or_else(|| CoreError::NotFound("that approval is no longer pending".into()))?;
+        let PendingApproval {
+            mate_id,
+            request_id,
+            tool_name,
+            folder,
+            reaches,
+        } = row.ok_or_else(|| CoreError::NotFound("that approval is no longer pending".into()))?;
         let l = open_live(&inner, &mate_id)?;
         if !l.send(DaemonFrame::PermissionVerdict {
             request_id,
@@ -2385,7 +2430,17 @@ impl Core {
         let b = match behavior {
             Behavior::Allow => "allow",
             Behavior::Deny => "deny",
+            Behavior::Always => "always",
         };
+        if behavior == Behavior::Always {
+            if let Some(rule_folder) = Self::always_allow_folder(&tool_name, &folder, &reaches) {
+                inner.db.execute(
+                    "INSERT OR REPLACE INTO permission_rules (mate_id, tool_name, folder, created_at)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![mate_id, tool_name, rule_folder, now_ms()],
+                )?;
+            }
+        }
         inner.db.execute(
             "UPDATE approvals SET resolved_at = ?2, behavior = ?3 WHERE id = ?1",
             params![approval_id, now_ms(), b],
@@ -2777,6 +2832,7 @@ impl Core {
             to,
             task,
             context,
+            epoch,
         } = frame
         {
             {
@@ -2794,7 +2850,7 @@ impl Core {
                     self.resolve_in_terminal(&mut inner, mate_id);
                 }
             }
-            let result = self.on_handoff(mate_id, conn, &to, &task, context.as_deref())?;
+            let result = self.on_handoff(mate_id, conn, &to, &task, context.as_deref(), epoch)?;
             return Some(match result {
                 // A proposal's answer: the task waits for the owner.
                 Ok(Some(text)) => DaemonFrame::Answer { req, text },
@@ -3025,9 +3081,19 @@ impl Core {
                     });
                     (req, out)
                 }
-                ChannelFrame::RequestMerge { req, pr, summary } => (
+                ChannelFrame::RequestMerge {
                     req,
-                    self.on_request_merge(&mut inner, mate_id, &pr, &summary),
+                    pr,
+                    summary,
+                    epoch,
+                } => (
+                    req,
+                    crew_claims::fence(&inner.db, mate_id, epoch, "request_merge")
+                        .and_then(|()| self.on_request_merge(&mut inner, mate_id, &pr, &summary)),
+                ),
+                ChannelFrame::Complete { req, epoch, note } => (
+                    req,
+                    Self::on_complete(&inner.db, mate_id, epoch, note.as_deref()),
                 ),
                 ChannelFrame::Reply {
                     req,
@@ -3184,6 +3250,39 @@ impl Core {
                     changes,
                     reaches,
                 } => {
+                    // An earlier "Always allow" for this mate, tool and
+                    // folder: skip the card and resolve the ask as allow
+                    // right away, the same for every backend since ttyld
+                    // decides here, not any one SDK (issue #608). A call
+                    // ineligible for a rule — it reached past its folder,
+                    // has none, or its tool is too coarse — always asks,
+                    // even with a rule on file for the same mate and tool.
+                    let has_rule = Self::always_allow_folder(&tool_name, &folder, &reaches)
+                        .is_some_and(|rule_folder| {
+                            inner
+                                .db
+                                .query_row(
+                                    "SELECT 1 FROM permission_rules
+                                     WHERE mate_id = ?1 AND tool_name = ?2 AND folder = ?3",
+                                    params![mate_id, tool_name, rule_folder],
+                                    |_| Ok(()),
+                                )
+                                .optional()
+                                .ok()
+                                .flatten()
+                                .is_some()
+                        });
+                    if has_rule {
+                        if let Ok(l) = open_live(&inner, mate_id) {
+                            l.send(DaemonFrame::PermissionVerdict {
+                                request_id,
+                                behavior: Behavior::Allow,
+                            });
+                        }
+                        Self::audit(&inner, "approval_auto_allow", Some(mate_id), &tool_name);
+                        self.refresh(&mut inner, mate_id, false);
+                        return None;
+                    }
                     let a = ApprovalView {
                         id: new_id("a"),
                         mate_id: mate_id.into(),
@@ -3871,6 +3970,7 @@ impl Core {
         // starts there, not in the session it slept in. A reassigned
         // session moves first, so its new mate goes there in this tick.
         self.reassign_due();
+        self.tick_claims(now);
         self.drain_queues();
         self.switch_due(None);
         self.wake_due();
@@ -3960,6 +4060,7 @@ impl Core {
                     recipients: None,
                     from: None,
                     run: None,
+                    epoch: None,
                 },
             });
             Self::audit(&inner, "stall_nudge", Some(id), "");
@@ -4329,6 +4430,10 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
             content = format!("{note}\n\n{content}");
         }
         let content = with_withdrawals(told, content);
+        let epoch = run
+            .as_deref()
+            .and_then(|r| crew_claims::epoch_for(&inner.db, mate_id, r))
+            .map(|e| e.to_string());
         let sent = l.send(DaemonFrame::Event {
             attachments,
             content,
@@ -4341,6 +4446,7 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
                 recipients,
                 from,
                 run,
+                epoch,
             },
         });
         if !sent {
@@ -4975,6 +5081,7 @@ mod consolidate;
 mod consult;
 pub mod crew;
 mod crew_baseline;
+mod crew_claims;
 mod crew_events;
 mod crew_queue;
 mod defaults;

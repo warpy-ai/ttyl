@@ -643,6 +643,55 @@ const MIGRATIONS: &[&str] = &[
     // its folder, for the Changes and Reaches rows (iPhone issue #433).
     "ALTER TABLE approvals ADD COLUMN changes TEXT",
     "ALTER TABLE approvals ADD COLUMN reaches TEXT",
+    // Leased claims (core/crew_claims.rs, #561): who holds a run's stage.
+    // `state` is claimed, completed or canceled (ready, waiting and blocked
+    // are the queue's side). `epoch` only goes up per run, kept in
+    // `crew_epoch` so pruning can't reuse one. The task is kept so a lapsed
+    // claim can go back to the queue.
+    "CREATE TABLE IF NOT EXISTS crew_claims (
+        id           TEXT PRIMARY KEY,
+        workspace    INTEGER NOT NULL,
+        run          TEXT NOT NULL,
+        stage        TEXT NOT NULL,
+        role         TEXT NOT NULL,
+        session_id   TEXT,
+        mate_id      TEXT NOT NULL,
+        state        TEXT NOT NULL,
+        epoch        INTEGER NOT NULL,
+        lease_until  INTEGER NOT NULL,
+        claimed_at   INTEGER NOT NULL,
+        renewed_at   INTEGER NOT NULL,
+        ended_at     INTEGER,
+        reason       TEXT,
+        from_id      TEXT NOT NULL,
+        from_label   TEXT NOT NULL,
+        task         TEXT NOT NULL,
+        context      TEXT,
+        handed_at    INTEGER NOT NULL
+    )",
+    "CREATE UNIQUE INDEX IF NOT EXISTS crew_claims_live ON crew_claims(workspace, run, stage)
+        WHERE state = 'claimed'",
+    "CREATE INDEX IF NOT EXISTS crew_claims_mate ON crew_claims(mate_id, state)",
+    "CREATE TABLE IF NOT EXISTS crew_epoch (
+        workspace  INTEGER NOT NULL,
+        run        TEXT NOT NULL,
+        last       INTEGER NOT NULL,
+        PRIMARY KEY (workspace, run)
+    )",
+    // The mate whose claim lapsed: not offered the requeued work again.
+    "ALTER TABLE crew_queue ADD COLUMN avoid_id TEXT",
+    // "Always allow" rules a mate's ask wrote (core.rs, `answer`): a later
+    // ask for the same mate, tool and folder resolves as allow with no
+    // card, for every backend (issue #608). Only `Core::always_allow_folder`
+    // writes a row here, and only for a known, specific-enough tool name
+    // (Edit, Write, ...) with a real folder and no `reaches`.
+    "CREATE TABLE IF NOT EXISTS permission_rules (
+        mate_id     TEXT NOT NULL,
+        tool_name   TEXT NOT NULL,
+        folder      TEXT NOT NULL,
+        created_at  INTEGER NOT NULL,
+        PRIMARY KEY (mate_id, tool_name, folder)
+    )",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

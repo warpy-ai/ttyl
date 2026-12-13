@@ -18,6 +18,10 @@ export interface Ask {
   tool: string
   description: string
   input: Record<string, unknown>
+  /** The workspace directory the call would run in, for the ask's rule key (issue #608). */
+  folder?: string
+  /** The path, resolved, when the call reaches past `folder`. */
+  reaches?: string
 }
 
 export interface TurnInput {
@@ -204,6 +208,8 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
       tool_name: a.tool,
       description: describeTool(a.tool, a.input, a.description || undefined),
       input_preview: preview(a.input),
+      folder: a.folder,
+      reaches: a.reaches,
     })
     return answer
   }

@@ -81,6 +81,8 @@ async function openBox({ approval, focused = false }: { approval?: ApprovalView;
     /** The live turn `turn`'s plan, as ttyld sends it. */
     plan: (turn: string, started_at: number, plan: PlanItem[]) => emit({ type: 'turn', mate_id: 'c1', turn, started_at, plan } as StreamEvent),
     message: (m: MessageView) => emit({ type: 'message', message: m } as StreamEvent),
+    /** A step of the live turn `turn`, as ttyld sends it. */
+    step: (turn: string, started_at: number, text: string) => emit({ type: 'turn', mate_id: 'c1', turn, started_at, entries: [{ kind: 'tool', text, at: 1 }] } as StreamEvent),
     /** The draft row at the box's foot. */
     writing: () => host.querySelector('.msg.mate.writing')?.textContent ?? null,
     /** Whether reply `id` played in word by word. */
@@ -151,8 +153,9 @@ test("a reply that isn't what the draft was writing plays in, and the draft stay
   await b.close()
 })
 
-// An approval waits at the foot of the box, and what shows first answers it:
-// no "Review the ask" step before Deny and Allow (#472).
+// An approval waits in the panel as one compact row: the command and
+// "Review the ask". The row never approves; it opens today's full card,
+// whose Deny and Allow answer it (E1).
 const ASK = { id: 'a1', mate_id: 'c1', tool_name: 'read', description: 'Check the hosts file', input_preview: '/etc/hosts', created_at: 0 } as ApprovalView
 
 /** A Mac's keys, for the labels and the key presses. */
@@ -168,11 +171,23 @@ async function onMac(run: () => Promise<void>) {
 
 const askIn = (host: Element) => host.querySelector('[role=alertdialog]')!
 const button = (host: Element, name: string) => [...askIn(host).querySelectorAll('button')].find((x) => x.textContent?.startsWith(name))
+/** Esc pressed with `el` focused; the event, to see who handled it. */
+const escOn = async (el: Element) => {
+  const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+  await act(async () => void el.dispatchEvent(ev))
+  return ev
+}
+const key = (init: KeyboardEventInit) => act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })))
 
-test('an approval is allowed in one click, with its keys in view', () =>
+test('the compact ask row opens the full card, and never approves', () =>
   onMac(async () => {
     const b = await openBox({ approval: ASK })
     expect(askIn(b.host).textContent).toContain('/etc/hosts')
+    expect(button(b.host, 'Allow')).toBeUndefined()
+    expect(button(b.host, 'Deny')).toBeUndefined()
+    await act(async () => button(b.host, 'Review the ask')!.click())
+    expect(b.calls).toEqual([])
+    expect(askIn(b.host).textContent).toContain('The mate says: Check the hosts file')
     expect(button(b.host, 'Deny')?.textContent).toBe('Deny⌘⌫')
     expect(button(b.host, 'Allow')?.textContent).toBe('Allow⌘⏎')
     await act(async () => button(b.host, 'Allow')!.click())
@@ -180,22 +195,34 @@ test('an approval is allowed in one click, with its keys in view', () =>
     await b.close()
   }))
 
-test('one key denies it from the same first view', () =>
+test('Allow’s key on the compact row opens the card instead of allowing', () =>
   onMac(async () => {
     const b = await openBox({ approval: ASK, focused: true })
-    await act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', metaKey: true, bubbles: true, cancelable: true })))
+    await key({ key: 'Enter', metaKey: true })
+    expect(b.calls).toEqual([])
+    expect(button(b.host, 'Allow')).toBeDefined()
+    await key({ key: 'Enter', metaKey: true })
+    expect(b.calls).toEqual(['POST /v1/approvals/a1 {"behavior":"allow"}'])
+    await b.close()
+  }))
+
+test('one key denies it from the compact row', () =>
+  onMac(async () => {
+    const b = await openBox({ approval: ASK, focused: true })
+    await key({ key: 'Backspace', metaKey: true })
     expect(b.calls).toEqual(['POST /v1/approvals/a1 {"behavior":"deny"}'])
     await b.close()
   }))
 
-// The step waiting on you says Answer: it takes you to the card's Allow, not the input bar.
-test("the plan's Answer focuses the card's Allow", async () => {
+// The step waiting on you says Answer: it opens the card and takes you to its Allow, not the input bar.
+test("the plan's Answer opens the card onto its Allow", async () => {
   const b = await openBox({ approval: ASK })
   await b.message(msg('u1', 'user', 'tidy the hosts file', b.at))
   await b.plan('u1', b.at + 10, [{ text: 'Read the hosts file', state: 'running' }])
   const answer = [...b.host.querySelectorAll('.task-act')].find((x) => x.textContent === 'Answer') as HTMLButtonElement
   await act(async () => answer.click())
   expect(document.activeElement?.textContent).toStartWith('Allow')
+  expect(b.calls).toEqual([])
   await b.close()
 })
 
@@ -203,14 +230,14 @@ test("the plan's Answer focuses the card's Allow", async () => {
 test('a held key never allows', () =>
   onMac(async () => {
     const b = await openBox({ approval: ASK, focused: true })
-    await act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, repeat: true, bubbles: true, cancelable: true })))
+    await key({ key: 'Enter', metaKey: true, repeat: true })
+    await key({ key: 'Enter', metaKey: true, repeat: true })
     expect(b.calls).toEqual([])
     await b.close()
   }))
 
-// Allow answers for the whole command, so the first view shows all of it:
-// a long one wraps and scrolls, never cut short where Allow can't see.
-test('a long command shows in full before one click allows it', async () => {
+// The compact row shows the whole command: a long one wraps and scrolls, never cut short.
+test('a long command shows in full in the compact row', async () => {
   const tail = '; rm -rf ~/x'
   const command = `git status ${'--porcelain '.repeat(40)}${tail}`
   const style = document.createElement('style')
@@ -228,13 +255,95 @@ test('a long command shows in full before one click allows it', async () => {
   await b.close()
 })
 
-test('details opens what the mate says, and the decision stays in reach', () =>
+test('the full card hides its details again, and the decision stays in reach', () =>
   onMac(async () => {
     const b = await openBox({ approval: ASK })
-    expect(askIn(b.host).textContent).not.toContain('Check the hosts file')
-    await act(async () => button(b.host, 'details')!.click())
-    expect(askIn(b.host).textContent).toContain('The mate says: Check the hosts file')
+    await act(async () => button(b.host, 'Review the ask')!.click())
+    await act(async () => button(b.host, 'hide details')!.click())
+    expect(button(b.host, 'Review the ask')).toBeDefined()
+    await act(async () => button(b.host, 'Review the ask')!.click())
     await act(async () => button(b.host, 'Deny')!.click())
     expect(b.calls).toEqual(['POST /v1/approvals/a1 {"behavior":"deny"}'])
     await b.close()
   }))
+
+// The rail: one dash per prompt, the newest drawn as the current turn; a click brings that prompt's heading into view.
+test('the rail has one dash per prompt, and a click scrolls to it', async () => {
+  const b = await openBox()
+  await b.message(msg('u1', 'user', 'fix the scroll', b.at))
+  await b.message(msg('r1', 'mate', 'Fixed.\nIt holds still now.', b.at + 100, 'u1'))
+  await b.message(msg('u2', 'user', 'and keep the rail in sync', b.at + 200))
+  await b.message(msg('r2', 'mate', 'Done.', b.at + 300, 'u2'))
+  const dashes = [...b.host.querySelectorAll<HTMLButtonElement>('.turn-rail .turn-dash')]
+  expect(dashes.map((d) => d.getAttribute('aria-label'))).toEqual(['fix the scroll', 'and keep the rail in sync'])
+  expect(dashes[1]!.classList.contains('on')).toBe(true)
+  await act(async () => void dashes[0]!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
+  expect(b.host.querySelector('.turn-card')?.textContent).toBe('fix the scrollFixed.')
+  const scrolled: Element[] = []
+  const into = Element.prototype.scrollIntoView
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this)
+  }
+  try {
+    await act(async () => dashes[0]!.click())
+    expect(scrolled.map((el) => el.id)).toEqual(['m-u1'])
+  } finally {
+    Element.prototype.scrollIntoView = into
+  }
+  await b.close()
+})
+
+// A running turn ends in the working row; its Stop, and Esc in the conversation, stop the mate.
+test('the working row stops the mate, as Esc in the conversation does, once', async () => {
+  const b = await openBox({ focused: true })
+  const row = b.host.querySelector('.working-row')!
+  expect(row.textContent).toStartWith('Working · ')
+  expect(b.host.querySelector('.box-header .panel-status')?.textContent).toStartWith('Working · ')
+  await act(async () => [...row.querySelectorAll('button')].find((x) => x.textContent?.startsWith('Stop'))!.click())
+  expect(b.calls).toEqual(['POST /v1/mates/c1/stop undefined'])
+  const ev = await escOn(b.host.querySelector('.messages')!)
+  expect(ev.defaultPrevented).toBe(true)
+  expect(b.calls).toEqual(['POST /v1/mates/c1/stop undefined', 'POST /v1/mates/c1/stop undefined'])
+  await b.close()
+})
+
+// Esc that a control answers, or that lands on one, leaves the mate running.
+test('Esc on a button in the panel, or one already handled, never stops the mate', async () => {
+  const b = await openBox({ focused: true })
+  await b.message(msg('u1', 'user', 'fix the scroll', b.at))
+  await b.message(msg('r1', 'mate', 'Fixed.', b.at + 100, 'u1'))
+  await b.message(msg('u2', 'user', 'and the rail', b.at + 200))
+  await b.step('u2', b.at + 200, 'Bash rg rail app/src')
+  const more = [...b.host.querySelectorAll<HTMLButtonElement>('.reply-actions button')].find((x) => x.textContent === 'More')!
+  const steps = b.host.querySelector<HTMLButtonElement>('.steps-row')!
+  const dash = b.host.querySelector<HTMLButtonElement>('.turn-rail .turn-dash')!
+  for (const el of [more, steps, dash]) await escOn(el)
+  // Another handler had it first.
+  await act(async () => {
+    const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    ev.preventDefault()
+    b.host.querySelector('.messages')!.dispatchEvent(ev)
+  })
+  expect(b.calls).toEqual([])
+  await b.close()
+})
+
+test("Esc on the doc editor's “Throw away your changes?” keeps editing and leaves the mate running", async () => {
+  const { DocEditor } = await import('../components/DocEditor.tsx')
+  const b = await openBox({ focused: true })
+  const at = document.createElement('div')
+  b.host.querySelector('.messages')!.append(at)
+  const root = createRoot(at)
+  await act(async () =>
+    root.render(<DocEditor bridge={{} as Bridge} id="d1" edit={{ at: 'editing', base: 1, from: 'a', text: 'ab' }} author={() => undefined} update={() => {}} save={() => {}} />),
+  )
+  // Esc in the editor asks first: the text changed.
+  await escOn(at.querySelector('textarea')!)
+  const keep = [...at.querySelectorAll('button')].find((x) => x.textContent === 'Keep editing')!
+  const ev = await escOn(keep)
+  expect(ev.defaultPrevented).toBe(true)
+  expect([...at.querySelectorAll('button')].some((x) => x.textContent === 'Keep editing')).toBe(false)
+  expect(b.calls).toEqual([])
+  await act(async () => root.unmount())
+  await b.close()
+})

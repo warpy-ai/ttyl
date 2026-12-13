@@ -4,7 +4,7 @@ use super::*;
 use crate::core::crew_queue::{StageTarget, AFFINITY_MS};
 use crate::core::factory::Handing;
 
-fn team_on(f: &Fixture) {
+pub(super) fn team_on(f: &Fixture) {
     f.core
         .lock()
         .db
@@ -16,11 +16,11 @@ fn team_on(f: &Fixture) {
         .unwrap();
 }
 
-fn busy(f: &Fixture, id: &str) {
+pub(super) fn busy(f: &Fixture, id: &str) {
     f.core.send(to(&[id], "busy")).unwrap();
 }
 
-fn free(f: &Fixture, id: &str, conn: u64) {
+pub(super) fn free(f: &Fixture, id: &str, conn: u64) {
     // Answers everything the mate was asked, each as its own reply.
     let open: Vec<String> = {
         let inner = f.core.lock();
@@ -53,7 +53,7 @@ fn free(f: &Fixture, id: &str, conn: u64) {
 }
 
 /// Who the handoff of `task` was delivered to, once it was.
-fn taken_by(f: &Fixture, task: &str) -> Option<String> {
+pub(super) fn taken_by(f: &Fixture, task: &str) -> Option<String> {
     f.core
         .lock()
         .db
@@ -65,7 +65,7 @@ fn taken_by(f: &Fixture, task: &str) -> Option<String> {
 }
 
 /// The tool's answer to a handoff, or `ok` when it had no special one.
-fn said(f: &Fixture, id: &str, conn: u64, to: &str, task: &str) -> String {
+pub(super) fn said(f: &Fixture, id: &str, conn: u64, to: &str, task: &str) -> String {
     match f.core.channel_frame(
         id,
         conn,
@@ -74,6 +74,7 @@ fn said(f: &Fixture, id: &str, conn: u64, to: &str, task: &str) -> String {
             to: to.into(),
             task: task.into(),
             context: None,
+            epoch: None,
         },
     ) {
         Some(DaemonFrame::Answer { text, .. }) => text,
@@ -82,7 +83,7 @@ fn said(f: &Fixture, id: &str, conn: u64, to: &str, task: &str) -> String {
     }
 }
 
-fn review_profile(f: &Fixture) {
+pub(super) fn review_profile(f: &Fixture) {
     f.core
         .create_profile(ttyl_api::api::CreateProfile {
             name: "review".into(),
@@ -91,7 +92,7 @@ fn review_profile(f: &Fixture) {
         .unwrap();
 }
 
-fn queued(f: &Fixture) -> Vec<String> {
+pub(super) fn queued(f: &Fixture) -> Vec<String> {
     let inner = f.core.lock();
     let mut stmt = inner
         .db
@@ -294,6 +295,7 @@ async fn a_stage_with_no_mate_starts_one_and_crew_off_changes_nothing() {
             to: "implement".into(),
             task: "x".into(),
             context: None,
+            epoch: None,
         },
     )
     .unwrap();

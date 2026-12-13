@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { closeDangling, guessLanguage, languageName, prismLanguage, streamBlocks, toHtml } from './markdown.ts'
+import { closeDangling, fenceInfo, guessLanguage, numericColumns, parseHtml, prismLanguage, takeAlert, streamBlocks, toHtml } from './markdown.ts'
 import { StreamingResponse } from '../components/rare/streaming-response.tsx'
 import type { Refs } from './refs.ts'
 
@@ -29,11 +29,25 @@ test('a GFM table is a table, and an escaped pipe in code is a pipe', () => {
   expect(out).not.toContain('\\|')
 })
 
-test('task lists show checkboxes', () => {
+test('task lists show the task list tiles, done ones ticked', () => {
   const out = render('- [x] done\n- [ ] open')
   expect(out).toContain('class="md-tasks"')
-  expect(out).toContain('role="checkbox" aria-checked="true"')
-  expect(out).toContain('role="checkbox" aria-checked="false"')
+  expect(out).toMatch(/role="checkbox" aria-checked="true"[^>]*class="task-tile md-task-box" data-state="done"><svg/)
+  expect(out).toMatch(/role="checkbox" aria-checked="false"[^>]*class="task-tile md-task-box" data-state="open"><\/span>/)
+})
+
+test('a column of figures reads right-aligned; words and mixed columns stay left', () => {
+  const out = render('| Check | Result | Time |\n|---|---|---|\n| `cargo clippy` | Clean | 41s |\n| `bun test src` | 558 of 558 | 1m 03s |')
+  expect(out).toContain('<th>Check</th><th>Result</th><th class="num">Time</th>')
+  expect(out).toContain('<td>Clean</td><td class="num">41s</td>')
+  expect(out).toContain('<td class="num">1m 03s</td>')
+  expect(numericColumns([['a', '12', '3.4 MB', '-5%'], ['b', '1,204', '', '$20']])).toEqual(new Set([1, 2, 3]))
+  expect(numericColumns([['x', '12'], ['y', 'n/a']])).toEqual(new Set())
+})
+
+test('an ordered list that starts later counts from there', () => {
+  expect(render('3. three\n4. four')).toContain('<ol start="3" style="counter-reset:md-n 2">')
+  expect(render('1. one')).toContain('<ol>')
 })
 
 test('strikethrough, nested lists, quotes and headings', () => {
@@ -49,17 +63,57 @@ test('a line break in the text is a line break, as in GitHub comments', () => {
   expect(render('one\ntwo')).toBe('<p>one<br/>two</p>')
 })
 
-test('alerts read like GitHub', () => {
-  const out = render('> [!WARNING]\n> Careful.')
+test('alerts are callouts with a status tile and a title that leads the text', () => {
+  const out = render('> [!WARNING]\n> Mind the branch.')
   expect(out).toContain('md-alert md-alert-warning')
-  expect(out).toContain('Warning</p>')
-  expect(out).toContain('<p>Careful.</p>')
+  expect(out).toContain('<span class="task-tile md-alert-tile" aria-hidden="true"><b>!</b></span>')
+  expect(out).toContain('<b class="md-alert-title">Heads up.</b><p>Mind the branch.</p>')
   expect(out).not.toContain('[!WARNING]')
+})
+
+test('an alert walked twice is still an alert', () => {
+  const quote = parseHtml(toHtml('> [!TIP]\n> Hold the key.')).querySelector('blockquote')!
+  expect(takeAlert(quote)).toBe('tip')
+  expect(takeAlert(quote)).toBe('tip')
+  expect(quote.textContent).not.toContain('[!TIP]')
+})
+
+test("a fence names the code's file, which the code block's header shows", () => {
+  expect(fenceInfo('ts app/src/lib/merge.ts')).toEqual({ lang: 'ts', file: 'app/src/lib/merge.ts' })
+  expect(fenceInfo('ts title="merge.ts"')).toEqual({ lang: 'ts', file: 'merge.ts' })
+  expect(fenceInfo('rust:crates/ttyld/src/main.rs')).toEqual({ lang: 'rust', file: 'crates/ttyld/src/main.rs' })
+  expect(fenceInfo('app/src/views/Bar.tsx')).toEqual({ lang: 'tsx', file: 'app/src/views/Bar.tsx' })
+  expect(fenceInfo('Cargo.toml')).toEqual({ lang: 'toml', file: 'Cargo.toml' })
+  expect(fenceInfo('rust {.numberLines}')).toEqual({ lang: 'rust', file: null })
+  expect(fenceInfo('')).toEqual({ lang: '', file: null })
+  const out = render('```ts app/src/lib/merge.ts\nreturn pick\n```')
+  expect(out).toMatch(/<div class="md-cb-head"><span class="md-cb-lang">ts<\/span><span class="md-cb-file">app\/src\/lib\/merge.ts<\/span>/)
+  expect(out).toContain('<div class="md-cb-line">return pick</div>')
+  // a finished block goes to the app's code block with its file
+  const seen: [string, string, string | null][] = []
+  renderToStaticMarkup(<StreamingResponse text={'```ts app/x.ts\na\n```\n\n```\nb\n```'} actions={false} renderCode={(...a) => (seen.push(a), null)} />)
+  expect(seen).toEqual([
+    ['ts', 'a', 'app/x.ts'],
+    ['', 'b', null],
+  ])
+})
+
+test("a diff's added and removed lines tint whole, with the sign apart", () => {
+  const out = render('```diff\n-  const gap = 8\n+  const gap = 10\n   const lead = 22\n```')
+  expect(out).toContain('<div class="md-cb-line del"><i>-</i>  const gap = 8</div>')
+  expect(out).toContain('<div class="md-cb-line add"><i>+</i>  const gap = 10</div>')
+  expect(out).toContain('<div class="md-cb-line">   const lead = 22</div>')
+})
+
+test('#N reads as a chip; a link reads as a link', () => {
+  const out = render('See #352 and https://ok.dev/a', { refs })
+  expect(out).toContain('class="ref-link ref-chip" title="#352"')
+  expect(out).toContain('class="ref-link" title="https://ok.dev/a"')
 })
 
 test('HTML GitHub allows renders; anything else shows as typed', () => {
   const out = render('<details><summary>More</summary>\n\nHidden **bold**\n\n</details>\n\nPress <kbd>⌘</kbd>, H<sub>2</sub>O, the <Box> view')
-  expect(out).toContain('<details><summary>More</summary><p>Hidden <strong>bold</strong></p></details>')
+  expect(out).toMatch(/<details><summary><svg[^>]*class="lucide lucide-chevron-right md-fold-chev"[^>]*>.*?<\/svg>More<\/summary><p>Hidden <strong>bold<\/strong><\/p><\/details>/)
   expect(out).toContain('<kbd>⌘</kbd>')
   expect(out).toContain('<sub>2</sub>')
   expect(out).toContain('the &lt;Box&gt; view')
@@ -141,7 +195,6 @@ test('an unlabelled fence is guessed only from clear signs', () => {
   expect(guessLanguage('const a = <Box id={1} />\nreturn a')).toBe('tsx')
   expect(guessLanguage('[package]\nname = "ttyl"')).toBe('toml')
   expect(guessLanguage('Just some notes, nothing more.')).toBe('text')
-  expect(languageName('ts')).toBe('TypeScript')
 })
 
 test('#N in bold, lists and ranges link; in code it stays code', () => {

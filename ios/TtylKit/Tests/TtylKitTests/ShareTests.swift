@@ -99,6 +99,11 @@ final class ShareTests: XCTestCase {
         XCTAssertEqual(start.newWorkspace, 3)
         XCTAssertEqual(start.via, .new)
         XCTAssertFalse(try json(start).contains("attachments"))
+
+        let direct = ShareTarget.mate("m1", in: 2).request("look", attachments: [])
+        XCTAssertEqual(direct.targets.ids, ["m1"])
+        XCTAssertNil(direct.route)
+        XCTAssertEqual(ShareTarget.mate("m1", in: 2).workspace, 2)
     }
 
     // ---- the pairing moves into the shared group -------------------------

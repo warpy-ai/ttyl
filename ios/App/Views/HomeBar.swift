@@ -2,9 +2,9 @@ import SwiftUI
 import TtylKit
 
 /// What the field sends: an ask of the project, where ttyld picks the mate,
-/// or a new mate (docs/PROJECTS-PHASE-4.md, 4.9).
+/// a specific mate directly, or a new mate (docs/PROJECTS-PHASE-4.md, 4.9).
 enum StartMode: Equatable {
-    case ask, newMate
+    case ask, newMate, mate(String)
 }
 
 /// The bar at the bottom of Home: Settings, a search pill with the
@@ -45,8 +45,12 @@ struct HomeBar: View {
     private var blank: Bool { task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty }
     /// The project the field sends to.
     private var project: Int { workspace ?? model.board.workspaceGroups.first?.workspace.n ?? 1 }
-    /// A project with mates can be asked; one without starts a mate.
-    private var mode: StartMode { model.board.roster(of: project).isEmpty ? .newMate : picked }
+    /// A project with mates can be asked; one without starts a mate. A
+    /// directly-picked mate always sends to it.
+    private var mode: StartMode {
+        if case .mate = picked { return picked }
+        return model.board.roster(of: project).isEmpty ? .newMate : picked
+    }
     private var projectName: String {
         model.board.workspaces[project]?.name ?? t("workspace {n}", ["n": project])
     }
@@ -55,6 +59,11 @@ struct HomeBar: View {
     /// The Send to chip that's on: the workspace you ask, or `nil` for New
     /// mate.
     private var target: Int? { picked == .ask && exists ? project : nil }
+    /// A mate, not a project or new mate, is picked.
+    private var isMate: Bool { if case .mate = picked { return true }; return false }
+    /// Neither a project nor a mate is picked: starts a new mate, whether
+    /// picked explicitly or because the picked project has no roster yet.
+    private var newMateOn: Bool { !isMate && target == nil }
     /// Your last ask, while its strip shows.
     private var asked: RouteView? { model.asked.flatMap { model.board.routes[$0.id] } }
 
@@ -103,6 +112,10 @@ struct HomeBar: View {
         }
         .onChange(of: open) { _, isOpen in
             if isOpen { Task { await model.loadAgents() } }
+        }
+        .onChange(of: model.board) { _, b in
+            // The picked mate closed: fall back to asking its project.
+            if case .mate(let id) = picked, b.mates[id] == nil { picked = .ask }
         }
         .onChange(of: model.starting, initial: true) { _, n in
             // A roster's "Add a mate": the field opens on a new mate there.
@@ -254,6 +267,8 @@ struct HomeBar: View {
 
     private var sendLabel: String {
         switch (mode, watch) {
+        case (.mate(let id), true): return t("Send to {mate} and watch", ["mate": model.tag(id)])
+        case (.mate(let id), false): return t("Send to {mate}", ["mate": model.tag(id)])
         case (.ask, true): return t("Ask {project} and watch", ["project": projectName])
         case (.ask, false): return t("Ask {project}", ["project": projectName])
         case (.newMate, true): return t("Start and watch")
@@ -261,8 +276,9 @@ struct HomeBar: View {
         }
     }
 
-    /// Who the message goes to: each workspace by name, or a new mate; and
-    /// under it, one line on what will happen.
+    /// Who the message goes to: each workspace by name (ttyld picks its
+    /// mate), one of its mates directly, or a new mate; and under it, one
+    /// line on what will happen.
     private var sendTo: some View {
         VStack(alignment: .leading, spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
@@ -273,8 +289,14 @@ struct HomeBar: View {
                             workspace = n
                             picked = .ask
                         }
+                        ForEach(g.mates) { m in
+                            chip(m.tag, dot: Theme.tint(slot: m.slot), on: isPicked(m)) {
+                                workspace = n
+                                picked = .mate(m.id)
+                            }
+                        }
                     }
-                    chip(t("New mate"), dot: nil, on: target == nil) { picked = .newMate }
+                    chip(t("New mate"), dot: nil, on: newMateOn) { picked = .newMate }
                 }
             }
             .scrollClipDisabled()
@@ -282,6 +304,11 @@ struct HomeBar: View {
             .accessibilityLabel(t("Send to"))
             routeLine.padding(.horizontal, 12)
         }
+    }
+
+    private func isPicked(_ m: Mate) -> Bool {
+        if case .mate(let id) = picked { return id == m.id }
+        return false
     }
 
     /// A workspace's colour: its lead's tint, quiet while it has no mates.
@@ -317,7 +344,7 @@ struct HomeBar: View {
     @ViewBuilder private var routeLine: some View {
         let line = Text(verbatim: route).font(.system(size: 12.5)).foregroundStyle(Theme.dim)
             .lineLimit(1).minimumScaleFactor(0.85)
-        if target == nil {
+        if newMateOn {
             let groups = model.board.workspaceGroups
             let next = (groups.map(\.workspace.n).max() ?? 0) + 1
             Menu {
@@ -341,11 +368,12 @@ struct HomeBar: View {
     }
 
     private var route: String {
-        switch (target, mode) {
-        case (nil, _) where !exists: return t("Skips routing: starts a new mate in a new workspace.")
-        case (nil, _): return t("Skips routing: starts a new mate in {workspace}.", ["workspace": projectName])
-        case (_?, .newMate): return t("No mates in {workspace} yet: starts the first one.", ["workspace": projectName])
-        case (_?, .ask): return t("Routes to the {workspace} mate that fits.", ["workspace": projectName])
+        switch mode {
+        case .mate(let id): return t("Sends to {mate}.", ["mate": model.tag(id)])
+        case _ where newMateOn && !exists: return t("Skips routing: starts a new mate in a new workspace.")
+        case _ where newMateOn: return t("Skips routing: starts a new mate in {workspace}.", ["workspace": projectName])
+        case .newMate: return t("No mates in {workspace} yet: starts the first one.", ["workspace": projectName])
+        case .ask: return t("Routes to the {workspace} mate that fits.", ["workspace": projectName])
         }
     }
 
@@ -353,6 +381,7 @@ struct HomeBar: View {
         switch mode {
         case .ask: model.ask(task, project: project, watch: watch, attachments: files.sent)
         case .newMate: model.startMate(task, workspace: project, model: mateModel, watch: watch, attachments: files.sent)
+        case .mate(let id): model.send(task, to: id, attachments: files.sent, watch: watch)
         }
         task = ""
         files.clear()

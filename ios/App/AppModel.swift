@@ -690,10 +690,11 @@ final class AppModel: ObservableObject {
         UINotificationFeedbackGenerator().notificationOccurred(action == .merge ? .success : .warning)
     }
 
-    func send(_ text: String, to mateId: String, atReset: Bool = false, attachments: [Attachment] = []) {
+    func send(_ text: String, to mateId: String, atReset: Bool = false, attachments: [Attachment] = [], watch: Bool = false) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty || !attachments.isEmpty else { return }
         let files = attachments.map { AttachIn(path: $0.path) }
+        if watch { path.append(.mate(mateId)) }
         act { try await $0.send(SendMessage(to: [mateId], text: t, atReset: atReset, attachments: files)) }
     }
 

@@ -236,7 +236,7 @@ export function DocEditor({
           <>
             <span>{t('Throw away your changes?')}</span>
             {/* Your text is the one to keep by default: ⏎ or Esc goes back to it. */}
-            <button className="btn" autoFocus onClick={stay} onKeyDown={(e) => e.key === 'Escape' && stay()}>
+            <button className="btn" autoFocus onClick={stay} onKeyDown={(e) => e.key === 'Escape' && (e.preventDefault(), stay())}>
               {t('Keep editing')}
             </button>
             <button className="btn danger" onClick={() => update({ do: 'cancel' })}>

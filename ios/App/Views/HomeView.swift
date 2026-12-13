@@ -212,6 +212,12 @@ struct HomeView: View {
                     CountSummary.text(count, empty: list.isEmpty)
                         .font(.system(size: Theme.Size.callout))
                         .lineLimit(1)
+                    if let folder = board.workspaces[n]?.folder {
+                        Text(verbatim: shortHomePath(folder))
+                            .font(Theme.mono(11.5))
+                            .foregroundStyle(Theme.faint)
+                            .lineLimit(1)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 8)

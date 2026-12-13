@@ -54,7 +54,7 @@ test('a reply links #N to what it is now, when refsKey says that changed', async
   host.remove()
 })
 
-test('a finished reply copies its markdown, rates it through ttyld, and asks again on retry', async () => {
+test('a finished reply ends in words: Copy copies its markdown, Retry asks again, More rates it through ttyld', async () => {
   const { Message } = await import('./Box.tsx')
   const copied: string[] = []
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } })
@@ -81,33 +81,40 @@ test('a finished reply copies its markdown, rates it through ttyld, and asks aga
     />
   )
   const box = await mount(el(m))
-  const button = (label: string) => box.host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
-  await act(async () => button('Copy').click())
+  // Words, not icons: the row reads Copy, Retry and, on hover, More.
+  expect([...box.host.querySelectorAll('.reply-actions > button')].map((b) => b.textContent)).toEqual(['Copy', 'Retry', 'More'])
+  await act(async () => byText(box.host, 'Copy').click())
   expect(copied).toEqual([text])
-  await act(async () => button('Good response').click())
-  expect(button('Good response').getAttribute('aria-pressed')).toBe('true')
-  expect(rated).toEqual([['m2', 'up']])
-  await act(async () => button('Retry').click())
+  await act(async () => byText(box.host, 'Retry').click())
   expect(retried).toEqual(['fix the resolver'])
+  await act(async () => byText(box.host, 'More').click())
+  await act(async () => byText(box.host, 'Good response').click())
+  expect(byText(box.host, 'Good response').getAttribute('aria-pressed')).toBe('true')
+  expect(rated).toEqual([['m2', 'up']])
   // A rating made on another device comes back on the message.
   await box.render(el({ ...m, rating: 'down' }))
-  expect(button('Bad response').getAttribute('aria-pressed')).toBe('true')
-  expect(button('Good response').getAttribute('aria-pressed')).toBe('false')
+  expect(byText(box.host, 'Bad response').getAttribute('aria-pressed')).toBe('true')
+  expect(byText(box.host, 'Good response').getAttribute('aria-pressed')).toBe('false')
   await box.unmount()
+  // A reply rated `up` before it mounted opens More with Good response pressed.
   const again = await mount(el({ ...m, rating: 'up' }))
-  expect(again.host.querySelector('button[aria-label="Good response"]')?.getAttribute('aria-pressed')).toBe('true')
+  await act(async () => byText(again.host, 'More').click())
+  expect(byText(again.host, 'Good response').getAttribute('aria-pressed')).toBe('true')
   await again.unmount()
 })
 
-test("a rating ttyld refused puts the thumbs back", async () => {
+test("a rating ttyld refused goes back", async () => {
   const { Message } = await import('./Box.tsx')
   const m = { id: 'm3', mate_id: 'c1', role: 'mate', text: 'Done.', created_at: Date.now(), group: null, recipients: null, reply_to: null, file: null } as MessageView
   const box = await mount(<Message {...base} m={m} onRate={() => Promise.reject(new Error('ttyld is not running'))} />)
-  const good = () => box.host.querySelector<HTMLButtonElement>('button[aria-label="Good response"]')!
-  await act(async () => good().click())
-  expect(good().getAttribute('aria-pressed')).toBe('false')
+  await act(async () => byText(box.host, 'More').click())
+  await act(async () => byText(box.host, 'Good response').click())
+  expect(byText(box.host, 'Good response').getAttribute('aria-pressed')).toBe('false')
   await box.unmount()
 })
+
+/** The button that reads `text`. */
+const byText = (host: Element, text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent === text)!
 
 const noRefs: Refs = { hash: () => null, url: () => null }
 const base = { bridge: {} as Bridge, refs: noRefs, nameOf: (id: string) => id, onArtifact() {}, onFile() {}, speaking: false, onSpeak() {}, fresh: false, onOpen() {} }
@@ -127,17 +134,15 @@ async function mount(el: ReactElement) {
   }
 }
 
-test('the copy button speaks the page language', async () => {
+test('Copy speaks the page language', async () => {
   const { Message } = await import('./Box.tsx')
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } })
   setLocaleForTests('pt-BR')
   const m = { id: 'm3', mate_id: 'c1', role: 'mate', text: 'Pronto.', created_at: Date.now(), group: null, recipients: null, reply_to: null, file: null } as MessageView
   const box = await mount(<Message {...base} m={m} />)
   try {
-    const copy = box.host.querySelector<HTMLButtonElement>('button[aria-label=Copiar]')
-    expect(copy).not.toBeNull()
-    await act(async () => copy!.click())
-    expect(box.host.querySelector('button[aria-label=Copiado]')).not.toBeNull()
+    await act(async () => byText(box.host, 'Copiar').click())
+    expect(byText(box.host, 'Copiado')).toBeDefined()
   } finally {
     setLocaleForTests('en')
     await box.unmount()
@@ -180,16 +185,97 @@ test("a plan arriving mid-turn leaves the turn's steps as they were", async () =
   }
   const box = await mount(<LiveTurn turn={turn} phase="working" refs={noRefs} />)
   try {
-    const group = box.host.querySelector<HTMLButtonElement>('.turn-group-toggle')!
-    await act(async () => group.click())
-    expect(group.getAttribute('aria-expanded')).toBe('true')
+    const steps = box.host.querySelector<HTMLButtonElement>('.steps-row')!
+    await act(async () => steps.click())
+    expect(steps.getAttribute('aria-expanded')).toBe('true')
     await box.render(<LiveTurn turn={{ ...turn, plan: [{ text: 'Build and test', state: 'running' }] }} phase="working" refs={noRefs} />)
     expect(box.host.querySelector('.task-list')).not.toBeNull()
-    expect(box.host.querySelector('.turn-group-toggle')).toBe(group)
-    expect(group.getAttribute('aria-expanded')).toBe('true')
+    expect(box.host.querySelector('.steps-row')).toBe(steps)
+    expect(steps.getAttribute('aria-expanded')).toBe('true')
+    expect(box.host.querySelector('.turn-group-toggle')).not.toBeNull()
     expect(warnings.filter((w) => w.includes('same key'))).toEqual([])
   } finally {
     console.error = error
     await box.unmount()
   }
+})
+
+test("the owner's prompt is the turn's heading; another mate's keeps its from line", async () => {
+  const { Message } = await import('./Box.tsx')
+  const at = Date.now()
+  const mine = { id: 'u1', mate_id: 'c1', role: 'user', text: 'Does the picker remember my choice per repo?', created_at: at, group: null, recipients: null, reply_to: null, file: null } as MessageView
+  const box = await mount(<Message {...base} m={mine} />)
+  const heading = box.host.querySelector('h3.prompt')
+  expect(heading?.textContent).toBe('Does the picker remember my choice per repo?')
+  expect(box.host.querySelector('#m-u1 .to')).toBeNull()
+  await box.render(<Message {...base} m={{ ...mine, id: 'u2', from: '#10 tray-repro', text: 'Your helper #10 tray-repro says:\n\nRepro is up.' }} />)
+  expect(box.host.querySelector('#m-u2 .to')?.textContent).toBe('from #10 tray-repro')
+  expect(box.host.querySelector('#m-u2 .prompt')?.textContent).toContain('Repro is up.')
+  await box.unmount()
+})
+
+test("a turn's tool activity is one steps row that opens in place", async () => {
+  const { Message } = await import('./Box.tsx')
+  const at = Date.now()
+  const asked = { id: 'u1', mate_id: 'c1', role: 'user', text: 'Does the picker remember?', created_at: at - 12_000, group: null, recipients: null, reply_to: null, file: null } as MessageView
+  const m = { ...asked, id: 'm1', role: 'mate', text: 'Yes.', created_at: at, reply_to: 'u1' } as MessageView
+  const turn: TurnView = {
+    turn: 'u1',
+    started_at: at - 12_000,
+    ended_at: at,
+    entries: [
+      { kind: 'tool', text: 'Read app/src/views/Bar.tsx', at: 1 },
+      { kind: 'text', text: 'Looking at the picker.', at: 2 },
+      { kind: 'tool', text: 'Edit app/src/lib/merges.ts', at: 3 },
+      { kind: 'tool', text: 'Bash rg merge_method app/src', at: 4 },
+    ],
+  }
+  const box = await mount(<Message {...base} m={m} asked={asked} turn={turn} />)
+  const rows = box.host.querySelectorAll('.steps-row')
+  expect(rows.length).toBe(1)
+  const row = rows[0] as HTMLButtonElement
+  expect(row.textContent).toBe('3 steps ·rg merge_method app/src')
+  // Nothing of the turn shows until it opens; how long it took is on hover.
+  expect(box.host.querySelector('.turn-steps')).toBeNull()
+  expect(row.title).toBe('Worked for 12s')
+  await act(async () => row.click())
+  expect(row.getAttribute('aria-expanded')).toBe('true')
+  expect(box.host.querySelector('.turn-steps')?.textContent).toContain('Looking at the picker.')
+  // The reply says what it changed.
+  expect(box.host.querySelector('.reply-files')?.textContent).toBe('1 file')
+  await box.unmount()
+})
+
+test('a turn that only thought still opens', async () => {
+  const { Message } = await import('./Box.tsx')
+  const at = Date.now()
+  const asked = { id: 'u1', mate_id: 'c1', role: 'user', text: 'Why?', created_at: at - 3_000, group: null, recipients: null, reply_to: null, file: null } as MessageView
+  const m = { ...asked, id: 'm1', role: 'mate', text: 'Because.', created_at: at, reply_to: 'u1' } as MessageView
+  const turn: TurnView = { turn: 'u1', started_at: at - 3_000, ended_at: at, entries: [{ kind: 'thinking', text: 'Weighing the cache.', at: 1 }] } as TurnView
+  const box = await mount(<Message {...base} m={m} asked={asked} turn={turn} />)
+  const row = box.host.querySelector<HTMLButtonElement>('.steps-row')!
+  expect(row.textContent).toBe('1 step ·Weighing the cache.')
+  await act(async () => row.click())
+  expect(row.getAttribute('aria-expanded')).toBe('true')
+  expect(box.host.querySelector('.turn-steps')?.textContent).toContain('Thought')
+  await box.unmount()
+})
+
+test("a link in a helper's clamped report opens without opening the report", async () => {
+  const { Message } = await import('./Box.tsx')
+  const opened: string[] = []
+  const refs: Refs = { hash: () => null, url: (url) => ({ title: url, open: () => void opened.push(url) }) }
+  const m = { id: 'u3', mate_id: 'c1', role: 'user', from: '#10 tray-repro', text: 'Your helper #10 tray-repro says:\n\nSee [the PR](https://github.com/o/r/pull/1).', created_at: Date.now(), group: null, recipients: null, reply_to: null, file: null } as MessageView
+  const box = await mount(<Message {...base} refs={refs} m={m} />)
+  const prompt = box.host.querySelector<HTMLElement>('#m-u3 .prompt')!
+  // happy-dom lays nothing out: make the report read as clamped.
+  Object.defineProperty(prompt, 'scrollHeight', { configurable: true, value: 200 })
+  await box.render(<Message {...base} refs={refs} m={{ ...m }} />)
+  expect(prompt.classList.contains('long')).toBe(true)
+  await act(async () => prompt.querySelector<HTMLAnchorElement>('a.ref-link')!.click())
+  expect(opened).toEqual(['https://github.com/o/r/pull/1'])
+  expect(prompt.classList.contains('open')).toBe(false)
+  await act(async () => prompt.click())
+  expect(prompt.classList.contains('open')).toBe(true)
+  await box.unmount()
 })

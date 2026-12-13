@@ -1592,6 +1592,58 @@ describe('memory needs no approval', () => {
   })
 })
 
+describe('an edit\'s reaches, for the "always allow" rule (#608 review)', () => {
+  const cwd = home()
+
+  test('codex: a change with no tracked item, or one asking for another root, is marked unreachable', async () => {
+    const asked: Ask[] = []
+    const a = fakeAgent((msg, out) => {
+      if (msg.method === 'initialize') return out.send({ id: msg.id, result: { userAgent: 'codex' } })
+      if (msg.method === 'thread/start') return out.send({ id: msg.id, result: { thread: { id: 'th1' } } })
+      if (msg.method !== 'turn/start') return
+      out.send({ id: msg.id, result: { turn: { id: 't1', items: [], status: 'inProgress', error: null } } })
+      void (async () => {
+        const item = { type: 'fileChange', id: 'f1', changes: [{ path: 'a.ts', kind: { type: 'update', move_path: null }, diff: '' }], status: 'inProgress' }
+        out.send({ method: 'item/started', params: { threadId: 'th1', turnId: 't1', item } })
+        // A change Codex named no item for: its paths are unknown.
+        await out.ask('item/fileChange/requestApproval', { threadId: 'th1', turnId: 't1', itemId: 'unknown', reason: null, grantRoot: null })
+        // A change asking to make another root writable: that is a reach by definition.
+        await out.ask('item/fileChange/requestApproval', { threadId: 'th1', turnId: 't1', itemId: 'f1', reason: null, grantRoot: '/other' })
+        out.send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id: 't1', items: [], status: 'completed', error: null } } })
+      })()
+    })
+    const ask = async (x: Ask) => (asked.push(x), 'deny' as const)
+    const codex = createCodex({ rpc: new Rpc(a.t), ask, cwd, writableRoots: [], instructions: '', home: home(), version: '0' })
+    codex.settings(null, 'ask')
+    await codex.turn({ text: 'edit it', images: [] })
+    expect(asked).toHaveLength(2)
+    expect(asked[0]).toMatchObject({ tool: 'Edit', folder: cwd, reaches: '(unknown paths)' })
+    expect(asked[1]).toMatchObject({ tool: 'Edit', folder: cwd, reaches: '/other' })
+  })
+
+  test('acp: an edit naming no location is marked unreachable, not inside the folder', async () => {
+    const asked: Ask[] = []
+    const a = fakeAgent((msg, out) => {
+      if (msg.method === 'initialize') return out.send({ id: msg.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (msg.method === 'session/new') return out.send({ id: msg.id, result: { sessionId: 's1' } })
+      if (msg.method !== 'session/prompt') return
+      void (async () => {
+        await out.ask('session/request_permission', {
+          sessionId: 's1',
+          toolCall: { toolCallId: 'c1', status: 'pending', title: 'edit', kind: 'edit' },
+          options: [{ optionId: 'proceed_once', kind: 'allow_once' }, { optionId: 'cancel', kind: 'reject_once' }],
+        })
+        out.send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } })
+      })()
+    })
+    const ask = async (x: Ask) => (asked.push(x), 'deny' as const)
+    const acp = createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('gemini')!, ask, cwd, instructions: '', home: home(), version: '0' })
+    acp.settings(null, 'ask')
+    await acp.turn({ text: 'edit it', images: [] })
+    expect(asked).toEqual([expect.objectContaining({ tool: 'Edit', folder: cwd, reaches: '(unknown paths)' })])
+  })
+})
+
 describe('session ids for ttyld', () => {
   test('an ACP backend reports the session it opens and the one it loads, and a fresh one when a load fails', async () => {
     const dir = home()

@@ -4,7 +4,7 @@
 export const PROTOCOL_VERSION = 1
 
 export type ChannelState = 'working' | 'blocked' | 'done'
-export type Behavior = 'allow' | 'deny'
+export type Behavior = 'allow' | 'deny' | 'always'
 export type EventKind = 'chat' | 'routine' | 'system' | 'handoff'
 
 export type ChannelFrame =
@@ -22,8 +22,9 @@ export type ChannelFrame =
   | { type: 'crew'; req: number }
   | { type: 'recall'; req: number; query: string; scope?: RecallScope }
   | { type: 'consult'; req: number; mate: string; question: string }
-  | { type: 'handoff'; req: number; to: string; task: string; context?: string }
-  | { type: 'request_merge'; req: number; pr: string; summary: string }
+  | { type: 'handoff'; req: number; to: string; task: string; context?: string; epoch?: number }
+  | { type: 'request_merge'; req: number; pr: string; summary: string; epoch?: number }
+  | { type: 'complete'; req: number; epoch?: number; note?: string }
   | { type: 'start_branch'; req: number; name: string }
   | { type: 'browser'; req: number; call: BrowserCall }
   | { type: 'call'; req: number; call: CallAction }
@@ -66,6 +67,8 @@ export interface EventMeta {
   from?: string
   /** The run (chain of handoffs) the message belongs to. */
   run?: string
+  /** The epoch of the claim this message hands over (#561), sent back with tool calls. */
+  epoch?: string
 }
 
 export type Theme = 'light' | 'dark'
@@ -238,6 +241,8 @@ export type Request =
   | { type: 'consult'; mate: string; question: string }
   | { type: 'handoff'; to: string; task: string; context?: string }
   | { type: 'request_merge'; pr: string; summary: string }
+  /** Done with the claimed stage without handing off (#561). */
+  | { type: 'complete'; note?: string }
   /** One branch across every worktree the mate has. */
   | { type: 'start_branch'; name: string }
   /** Drives the workspace's shared browser. */
