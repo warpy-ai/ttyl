@@ -42,7 +42,7 @@ async fn with_crew_on_a_lead_that_works_no_stage_is_retired_and_comes_back_when_
         f.core.workspace(1).unwrap().retired_lead,
         Some(lead.id.clone())
     );
-    assert_eq!(routable(&f), [pm.id.clone()]);
+    assert_eq!(routable(&f), std::slice::from_ref(&pm.id));
     // pm is the only mate the router places with now, so a routed
     // message goes straight to it, not to the lead.
     match f.core.route_now(1, "ship it", &[]).unwrap() {
