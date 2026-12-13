@@ -209,7 +209,9 @@ function refText(text: string, ctx: Ctx, key: number): React.ReactNode[] {
 // develops in on its own.
 
 const CARET = 'ttyl-caret'
-const ALERT_TITLE: Record<AlertKind, string> = { note: 'Note', tip: 'Tip', important: 'Important', warning: 'Heads up', caution: 'Careful' }
+/** A callout's title, read at render so it follows the app's language. */
+const alertTitle = (kind: AlertKind): string =>
+  ({ note: t('Note'), tip: t('Tip'), important: t('Important'), warning: t('Heads up'), caution: t('Careful') })[kind]
 // ttyl: callouts wear the task list's status tiles
 const ALERT_GLYPH: Record<AlertKind, string> = { note: 'i', tip: '\u2713', important: '!', warning: '!', caution: '\u00d7' }
 
@@ -295,7 +297,7 @@ function Alert({ kind, children }: { kind: AlertKind; children: React.ReactNode 
                 <b>{ALERT_GLYPH[kind]}</b>
             </span>
             <div className="md-alert-body">
-                <b className="md-alert-title">{ALERT_TITLE[kind]}.</b>
+                <b className="md-alert-title">{alertTitle(kind)}.</b>
                 {children}
             </div>
         </div>
