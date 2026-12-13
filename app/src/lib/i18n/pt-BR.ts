@@ -2222,6 +2222,7 @@ const ptBR: Record<string, string> = {
   'Fanout': 'Divisão',
   'Finished': 'Concluído',
   'Bouncing': 'Indo e voltando',
+  'Stuck': 'Travado',
   'live': 'ao vivo',
   'rework, goes first': 'retrabalho, vai primeiro',
   'needed by another run': 'outra execução depende disso',

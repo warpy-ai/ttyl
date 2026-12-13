@@ -31,6 +31,7 @@ export const TALK_PATHS = {
   done: ['M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M8 12.5l2.7 2.7L16 9.5'],
   bounce: ['M4 8h14M15 5l3 3-3 3M20 16H6M9 13l-3 3 3 3'],
   propose: ['M6 8a4 4 0 1 0 8 0 4 4 0 1 0-8 0M3 20a7 7 0 0 1 12.5-4.3M18.5 14v6M15.5 17h6'],
+  stuck: ['M6 3h12M6 21h12M7.5 3c0 4.5 4.5 6 4.5 9s-4.5 4.5-4.5 9M16.5 3c0 4.5-4.5 6-4.5 9s4.5 4.5 4.5 9'],
 } as const satisfies Record<string, readonly string[]>
 
 export type TalkKind = keyof typeof TALK_PATHS
@@ -74,6 +75,8 @@ export function talkLabel(k: TalkKind): string {
       return t('Bouncing')
     case 'propose':
       return t('New mate')
+    case 'stuck':
+      return t('Stuck')
   }
 }
 

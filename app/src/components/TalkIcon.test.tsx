@@ -3,13 +3,13 @@ import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ROUTER_PATH, RouterMark, TALK_KINDS, TALK_PATHS, TALK_STATES, TalkChip, TalkIcon, talkLabel } from './TalkIcon.tsx'
 
-// The talk icon family (R5): 14 kinds, four states, three sizes; a chip
+// The talk icon family (R5): 15 kinds, four states, three sizes; a chip
 // names the other party with an arrow and never mirrors its glyph.
 
-test('the sheet has the 14 kinds, each with a label and its own glyph', () => {
-  expect(TALK_KINDS).toEqual(['router', 'delegate', 'handoff', 'consult', 'answer', 'read_box', 'recall', 'helper', 'ask', 'merge', 'fanout', 'done', 'bounce', 'propose'])
+test('the sheet has the 15 kinds, each with a label and its own glyph', () => {
+  expect(TALK_KINDS).toEqual(['router', 'delegate', 'handoff', 'consult', 'answer', 'read_box', 'recall', 'helper', 'ask', 'merge', 'fanout', 'done', 'bounce', 'propose', 'stuck'])
   const glyphs = new Set(TALK_KINDS.map((k) => TALK_PATHS[k].join(' ')))
-  expect(glyphs.size).toBe(14)
+  expect(glyphs.size).toBe(15)
   for (const k of TALK_KINDS) expect(talkLabel(k).length).toBeGreaterThan(0)
 })
 
