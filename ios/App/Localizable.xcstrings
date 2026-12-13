@@ -2691,6 +2691,26 @@
         }
       }
     },
+    "Send to {mate}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mandar pro {mate}"
+          }
+        }
+      }
+    },
+    "Send to {mate} and watch": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mandar pro {mate} e acompanhar"
+          }
+        }
+      }
+    },
     "Send to {name}": {
       "localizations": {
         "pt-BR": {
@@ -2751,12 +2771,32 @@
         }
       }
     },
+    "Sends to {mate}.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manda pro {mate}."
+          }
+        }
+      }
+    },
     "Sent back to {name}": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Enviado de volta para {name}"
+          }
+        }
+      }
+    },
+    "Sent to {mate}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviado pro {mate}"
           }
         }
       }

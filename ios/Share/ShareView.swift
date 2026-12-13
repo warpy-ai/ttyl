@@ -216,6 +216,9 @@ struct ShareView: View {
                     }
                     ForEach(model.workspaces) { w in
                         chip(model.name(of: w.n), on: model.target == .workspace(w.n)) { model.target = .workspace(w.n) }
+                        ForEach(model.mates(of: w.n)) { m in
+                            chip(m.tag, on: model.target == .mate(m.id, in: w.n)) { model.target = .mate(m.id, in: w.n) }
+                        }
                     }
                     if model.reach == .offline {
                         Button { Task { await model.loadWorkspaces() } } label: {
@@ -268,6 +271,8 @@ struct ShareView: View {
         switch model.target {
         case .workspace(let n):
             return t("ttyl routes it to the mate in {name} that fits, or starts one.", ["name": model.name(of: n)])
+        case .mate(let id, _):
+            return t("Sends to {mate}.", ["mate": model.tag(id)])
         case .newMate(let n):
             return t("Starts a fresh mate in {name} with this as its first message.", ["name": model.name(of: n)])
         case nil:
@@ -323,6 +328,7 @@ struct ShareView: View {
     private var sendLabel: String {
         switch model.target {
         case .workspace(let n): return t("Send to {name}", ["name": model.name(of: n)])
+        case .mate(let id, _): return t("Send to {mate}", ["mate": model.tag(id)])
         case .newMate(let n): return t("Start a mate in {name}", ["name": model.name(of: n)])
         case nil: return t("Send")
         }
