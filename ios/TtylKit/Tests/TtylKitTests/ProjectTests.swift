@@ -8,11 +8,16 @@ import FoundationNetworking
 final class ProjectTests: XCTestCase {
     func testDecodesAWorkspacesLead() throws {
         let ws = try Wire.decoder().decode([Workspace].self, from: Data(#"""
-        [{"n":1,"name":"ttyl","mates":["m1","m2"],"lead":"m2","team":false},
+        [{"n":1,"name":"ttyl","mates":["m1","m2"],"lead":"m2","team":false,"dir":"/Users/alice/ttyl"},
          {"n":2,"name":"site","mates":[],"lead":null}]
         """#.utf8))
-        XCTAssertEqual(ws, [Workspace(n: 1, name: "ttyl", mates: ["m1", "m2"], lead: "m2"),
+        XCTAssertEqual(ws, [Workspace(n: 1, name: "ttyl", mates: ["m1", "m2"], lead: "m2", folder: "/Users/alice/ttyl"),
                             Workspace(n: 2, name: "site")])
+    }
+
+    func testShortHomePathTildifiesTheHomeDirectory() {
+        XCTAssertEqual(shortHomePath("/Users/alice/projects/ttyl"), "~/projects/ttyl")
+        XCTAssertEqual(shortHomePath("/Volumes/WD_2TB/warpy/ttyl"), "/Volumes/WD_2TB/warpy/ttyl")
     }
 
     func testDecodesAProjectsBacklog() throws {
