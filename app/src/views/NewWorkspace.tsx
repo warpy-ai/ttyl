@@ -4,7 +4,8 @@
 
 import { useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import type { ClonedRepo, FactoryView, PutWorkspace, WorkspaceUpdate } from '../lib/types.ts'
+import type { ChatWith, ClonedRepo, FactoryView, PutWorkspace, WorkspaceUpdate } from '../lib/types.ts'
+import { ChatWithChoice } from '../components/ChatWith.tsx'
 import { rowsToEnv, sourcesOf, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
 import { EnvEditor, FolderField, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
 import { t } from '../lib/i18n/index.ts'
@@ -38,6 +39,8 @@ export function NewWorkspace({ bridge, name: initial, onDone }: { bridge: Bridge
   // Off: mates work right in the directories.
   const [worktrees, setWorktrees] = useState(false)
   const [context, setContext] = useState('')
+  // Mates and router by default (brief #644, open decision 7).
+  const [chatWith, setChatWith] = useState<ChatWith>('mates')
   const [env, setEnv] = useState<EnvRow[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -70,6 +73,9 @@ export function NewWorkspace({ bridge, name: initial, onDone }: { bridge: Bridge
           worktrees: worktrees || (withTeam && teamReady),
           sources: sourcesOf(repos),
           context,
+          chat_with: chatWith,
+          // There is no router without Crew: Router only turns it on.
+          ...(chatWith === 'router' ? { crew: true } : {}),
           ...(Object.keys(vars.env).length ? { env: vars.env } : {}),
         }
         // ttyld picks the number, never one used before.
@@ -140,6 +146,13 @@ export function NewWorkspace({ bridge, name: initial, onDone }: { bridge: Bridge
           <span>{t('Context')}</span>
           <textarea rows={2} value={context} placeholder={t('What this workspace is about, conventions, where things live…')} onChange={(e) => setContext(e.target.value)} />
         </label>
+        <div className="field wide">
+          <span>{t('How do you want to talk to it?')}</span>
+          <ChatWithChoice compact value={chatWith} onChange={setChatWith} />
+          <small className="dim">
+            {chatWith === 'router' ? t('Router only turns Crew on: the router needs it. You can change this later in Settings › Workspaces.') : t('You can change this later in Settings › Workspaces.')}
+          </small>
+        </div>
       </div>
       {error && <div className="manage-error">{error}</div>}
       <footer>

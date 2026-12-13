@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 use ttyl_api::api::{
-    DetectedSource, FoundRepo, PatchMate, PatchWorkspace, PutWorkspace, WorkspaceSource,
+    ChatWith, DetectedSource, FoundRepo, PatchMate, PatchWorkspace, PutWorkspace, WorkspaceSource,
     WorkspaceUpdate, WorkspaceView,
 };
 
@@ -51,6 +51,8 @@ pub(crate) struct Settings {
     /// features switch on with it. Off, a coding team gets today's fixed
     /// pm / eng / review text.
     pub crew: bool,
+    /// Mates and router, or Router only (brief #644, R6).
+    pub chat_with: ChatWith,
 }
 
 /// Where a mate's session runs and what else it may use, worked out from
@@ -218,7 +220,8 @@ pub(crate) fn load(db: &Connection, n: u32) -> Settings {
             .collect()
     };
     db.query_row(
-        "SELECT name, dir, repos, context, sources, team, team_issues, dirs, worktrees, crew
+        "SELECT name, dir, repos, context, sources, team, team_issues, dirs, worktrees, crew,
+                chat_with
          FROM workspaces WHERE n = ?1",
         [n],
         |r| {
@@ -258,6 +261,9 @@ pub(crate) fn load(db: &Connection, n: u32) -> Settings {
                 // its worktrees, everyone else works in the directories.
                 worktrees: r.get::<_, Option<i64>>(8)?.map_or(team, |w| w != 0),
                 crew: r.get::<_, Option<i64>>(9)?.is_some_and(|c| c != 0),
+                chat_with: r
+                    .get::<_, Option<String>>(10)?
+                    .map_or(ChatWith::Mates, |c| ChatWith::parse(&c)),
             })
         },
     )
@@ -426,6 +432,7 @@ impl Core {
             dirs: s.dirs.iter().map(|d| d.display().to_string()).collect(),
             worktrees: s.worktrees,
             crew: s.crew,
+            chat_with: s.chat_with,
             sources: s.sources,
             resolved,
             folders: folders.iter().map(|f| f.display().to_string()).collect(),
@@ -654,6 +661,9 @@ impl Core {
             if let Some(c) = req.crew {
                 s.crew = c;
             }
+            if let Some(c) = req.chat_with {
+                s.chat_with = c;
+            }
             if let Some(list) = &req.sources {
                 if list.len() > MAX_SOURCES {
                     return Err(CoreError::BadRequest(format!(
@@ -699,10 +709,12 @@ impl Core {
             let srcs = serde_json::to_string(&s.sources).unwrap();
             // `dir` and `repos` are from before directories: left empty.
             inner.db.execute(
-                "INSERT INTO workspaces (n, name, dir, repos, dirs, worktrees, context, sources, updated_at, crew)
-                 VALUES (?1, ?2, NULL, NULL, ?3, ?4, ?5, ?6, ?7, ?8)
+                "INSERT INTO workspaces (n, name, dir, repos, dirs, worktrees, context, sources, updated_at, crew,
+                     chat_with)
+                 VALUES (?1, ?2, NULL, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                  ON CONFLICT(n) DO UPDATE SET name = ?2, dir = NULL, repos = NULL, dirs = ?3,
-                     worktrees = ?4, context = ?5, sources = ?6, updated_at = ?7, crew = ?8",
+                     worktrees = ?4, context = ?5, sources = ?6, updated_at = ?7, crew = ?8,
+                     chat_with = ?9",
                 params![
                     n,
                     s.name,
@@ -711,7 +723,8 @@ impl Core {
                     s.context,
                     srcs,
                     now_ms(),
-                    s.crew as i64
+                    s.crew as i64,
+                    s.chat_with.as_str()
                 ],
             )?;
             if s.crew != before.crew {

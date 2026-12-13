@@ -1018,6 +1018,9 @@ export interface PluginCommand {
   argument_hint?: string
 }
 
+/** How you talk to a workspace (`ttyl_api::ChatWith`): `mates` is Mates and router, `router` is Router only. */
+export type ChatWith = 'mates' | 'router'
+
 /** A workspace: a numbered group of mates and where they work. */
 export interface WorkspaceView {
   n: number
@@ -1028,6 +1031,8 @@ export interface WorkspaceView {
   worktrees?: boolean
   /** Crew is on: the crew map drives its mates' context and the `crew` tool. */
   crew?: boolean
+  /** How you talk to it (brief #644, R2/R6): a panel per mate beside the router's, or the router alone. Read while Crew is on. */
+  chat_with?: ChatWith
   /** The first of `dirs`, for older daemons. */
   dir: string | null
   /** The git checkouts among `dirs`. */
@@ -1095,6 +1100,8 @@ export interface PutWorkspace {
   worktrees?: boolean
   /** Turns Crew on or off for the workspace. */
   crew?: boolean
+  /** Mates and router, or Router only. */
+  chat_with?: ChatWith
   /** Older form: the first directory. */
   dir?: string | null
   /** Older form: the directories after the first. */

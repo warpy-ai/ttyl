@@ -808,6 +808,9 @@ const MIGRATIONS: &[&str] = &[
     // carried only to a mate the route creates; one it lands on instead
     // keeps its own model.
     "ALTER TABLE routes ADD COLUMN requested_model TEXT",
+    // How the owner talks to a workspace (`ChatWith`, brief #644 R6):
+    // `mates` or `router`; NULL reads as `mates`.
+    "ALTER TABLE workspaces ADD COLUMN chat_with TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {
