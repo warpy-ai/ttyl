@@ -96,6 +96,7 @@ test('Graph draws the stages with their counts, run dots, and opens a stage', as
   }
   const paths: string[] = []
   const { el, done } = await mount(bridgeWith(debug, paths))
+  await tab(el, 'Graph')
   expect(paths).toContain('/v1/crew/debug?workspace=1&tail=1')
   const nodes = [...el.querySelectorAll('.crew-node[role="button"]')].map((n) => n.getAttribute('aria-label'))
   expect(nodes).toEqual(['implement: 1 mate busy · 0 queued', 'review: idle · 2 queued · 1 rework'])
@@ -126,5 +127,31 @@ test('Lanes gives each mate of the workspace a lane, with its stretches', async 
   expect(bar.textContent).toBe('#588 lanes')
   expect(parseFloat(bar.style.left)).toBeCloseTo(75, 0)
   expect(lanes[1].querySelectorAll('.crew-mark.merge')).toHaveLength(1)
+  await done()
+})
+
+test('Chat is the first view: it loads the router chat and shows queued tasks', async () => {
+  const chat = {
+    workspace: 1,
+    messages: [
+      { id: 'a', role: 'owner', text: 'fix the dock', tasks: [], created_at: 1 },
+      { id: 'b', role: 'router', text: 'Queued it.', tasks: [{ id: 't1', run: 'r_x', stage: 'triage', task: 'Fix the dock' }], created_at: 2 },
+    ],
+  }
+  const paths: string[] = []
+  const bridge = {
+    api: async (_m: string, path: string) => {
+      paths.push(path)
+      if (path === '/v1/workspaces/1/router/chat') return chat
+      return path.startsWith('/v1/crew/debug') ? { crew: true, events: [], last_seq: 0, stages: [], queue: [], warnings: [] } : { events: [], cursor: 0, more: false }
+    },
+    onEvent: () => () => {},
+  } as unknown as Bridge
+  const { el, done } = await mount(bridge)
+  expect(el.querySelector('.crew-seg button.on')!.textContent).toBe('Chat')
+  expect(paths).toContain('/v1/workspaces/1/router/chat')
+  const lines = [...el.querySelectorAll('.router-line .router-text')].map((p) => p.textContent)
+  expect(lines).toEqual(['fix the dock', 'Queued it.'])
+  expect(el.querySelector('.router-tasks li')!.textContent).toBe('Queued in triage Fix the dock r_x')
   await done()
 })
