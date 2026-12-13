@@ -468,10 +468,22 @@ const MARKED = new Set(['handoff', 'merge', 'ask', 'ci', 'pr'])
  * events, over [since, now]. A `Working` status opens a running stretch and a
  * `Blocked` one a waiting stretch (a wait stays one once it ends), each closing at the mate's next status or
  * claim end; a claim with nothing open opens one named by its run. What is
- * still open runs to `now`. Stretches wholly before `since` are dropped, the
- * rest clipped to it.
+ * still open runs to `now`, unless `idleSince` says the mate's turn ended
+ * (mates often stop without `set_status done`): an open running stretch then
+ * ends, done, when the mate went idle. Stretches wholly before `since` are
+ * dropped, the rest clipped to it.
  */
-export function buildLanes(events: CrewEvent[], mates: string[], since: number, now: number): Lane[] {
+/**
+ * When the loaded events stop short of a window that starts at `since`: the
+ * time of the oldest one held, if the log has older ones (its seq starts at
+ * 1) that were not fetched. Null when the window is fully covered.
+ */
+export function lanesCoverFrom(events: CrewEvent[], since: number): number | null {
+  const first = events[0]
+  return first && first.seq > 1 && first.at > since ? first.at : null
+}
+
+export function buildLanes(events: CrewEvent[], mates: string[], since: number, now: number, idleSince?: Map<string, number>): Lane[] {
   const byMate = new Map<string, CrewEvent[]>()
   for (const m of mates) byMate.set(m, [])
   for (const e of events) {
@@ -511,7 +523,15 @@ export function buildLanes(events: CrewEvent[], mates: string[], since: number, 
         marks.push({ at: e.at, kind: e.kind, detail: e.detail, failed: e.kind === 'ci' && /\bfailing\b/.test(e.detail) })
       }
     }
-    if (open) segs.push(open)
+    if (open) {
+      const idle = idleSince?.get(mate)
+      const o: LaneSeg = open
+      if (o.state === 'running' && idle !== undefined && idle >= o.from) {
+        o.to = idle
+        o.state = 'done'
+      }
+      segs.push(o)
+    }
     lanes.push({
       mate,
       segs: segs.filter((s) => s.to >= since && s.from <= now).map((s) => ({ ...s, from: Math.max(s.from, since), to: Math.min(s.to, now) })),

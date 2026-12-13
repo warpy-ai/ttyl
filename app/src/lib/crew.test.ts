@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { buildLanes, kindsIn, layoutGraph, matesIn, mergeEvents, newestFirst, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
+import { buildLanes, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mergeEvents, newestFirst, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
 
 const ev = (seq: number, kind = 'handoff', mate_id: string | null = 'c_1'): CrewEvent => ({ seq, at: seq * 1000, kind, mate_id, run: null, detail: `d${seq}` })
 
@@ -140,4 +140,28 @@ test('buildLanes turns statuses and claims into stretches, coloured by how they 
 test('buildLanes leaves a blocked stretch open as waiting', () => {
   const [l] = buildLanes([at(1, 10, 'status', 'Blocked: which DB?')], [], 0, 20 * 60_000)
   expect(l.segs).toEqual([{ from: 10 * 60_000, to: 20 * 60_000, state: 'waiting', label: 'which DB?', run: null }])
+})
+
+test('buildLanes ends an open Working stretch when the mate went idle without Done', () => {
+  const events = [at(1, 10, 'status', 'Working: #633'), at(2, 15, 'status', 'Blocked: which DB?', 'c_2')]
+  const idle = new Map([
+    ['c_1', 25 * 60_000],
+    ['c_2', 18 * 60_000],
+  ])
+  const [one, two] = buildLanes(events, ['c_1', 'c_2'], 0, 60 * 60_000, idle)
+  expect(one.segs).toEqual([{ from: 10 * 60_000, to: 25 * 60_000, state: 'done', label: '#633', run: null }])
+  // A wait stays open: it ends with the next status, not the turn.
+  expect(two.segs[0]).toMatchObject({ to: 60 * 60_000, state: 'waiting' })
+  // Idle since before the stretch opened (a stale view): left running.
+  const [late] = buildLanes(events, ['c_1'], 0, 60 * 60_000, new Map([['c_1', 5 * 60_000]]))
+  expect(late.segs[0]).toMatchObject({ to: 60 * 60_000, state: 'running' })
+})
+
+test('lanesCoverFrom says where held events start when older ones were not loaded', () => {
+  expect(lanesCoverFrom([at(301, 40, 'status', 'Done: ')], 0)).toBe(40 * 60_000)
+  // The log's very first event: nothing older to load.
+  expect(lanesCoverFrom([at(1, 40, 'status', 'Done: ')], 0)).toBeNull()
+  // The window starts after the oldest held event: fully covered.
+  expect(lanesCoverFrom([at(301, 40, 'status', 'Done: ')], 50 * 60_000)).toBeNull()
+  expect(lanesCoverFrom([], 0)).toBeNull()
 })

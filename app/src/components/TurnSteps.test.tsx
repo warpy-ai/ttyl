@@ -102,7 +102,7 @@ test('a command that failed says how it exited, and one still running says so un
   await t.done()
 })
 
-test("a running mate's phrase sits at the foot, after its steps and before its words; the header keeps every other phrase", async () => {
+test("a running turn ends in its working row, its phrase on hover, after its steps and its words; the header keeps every other phrase", async () => {
   const { LiveTurn } = await import('../views/Box.tsx')
   const { PanelStatus } = await import('./PanelStatus.tsx')
   const mate = (status: MateView['status']) => ({ id: 'c1', number: 1, slot: 0, status, status_since: Date.now() - 17_000, status_note: null }) as MateView
@@ -120,12 +120,13 @@ test("a running mate's phrase sits at the foot, after its steps and before its w
   await card.done()
 
   const t = await mount(<LiveTurn mate={mate('running')} turn={turn} phase="working" refs={refs} />)
-  const status = t.host.querySelector('[role=status]')!
-  expect(status.textContent).toBe(phrase)
-  const steps = t.host.querySelector('.turn-steps')!
+  const status = t.host.querySelector('.working-row[role=status]') as HTMLElement
+  expect(status.textContent).toStartWith('Working · 17s')
+  expect(status.title).toBe(phrase.replace(/\s*·\s*/g, ' · '))
+  const steps = t.host.querySelector('.steps-row')!
   const words = t.host.querySelector('.msg.mate.writing')!
-  expect(steps.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(status.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(steps.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(words.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   // Waiting on you: the foot has no phrase, the header says what it asks.
   await t.render(<LiveTurn mate={mate('ask')} turn={turn} phase="asking" refs={refs} />)
   expect(t.host.querySelector('[role=status]')).toBeNull()

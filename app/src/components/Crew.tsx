@@ -10,6 +10,7 @@ import {
   END,
   LANE_WINDOWS,
   buildLanes,
+  lanesCoverFrom,
   kindWord,
   kindsIn,
   layoutGraph,
@@ -109,7 +110,7 @@ const mins = (ms: number) => Math.max(1, Math.round(ms / 60_000))
  * per turn or claim, coloured by how it ended, ticks for handoffs, merges,
  * asks and CI. Hover a stretch for its run and length.
  */
-function Lanes({ events, mates, who }: { events: CrewEvent[]; mates: string[]; who: (id: string) => string }) {
+function Lanes({ events, mates, idle, who }: { events: CrewEvent[]; mates: string[]; idle: Map<string, number>; who: (id: string) => string }) {
   const [win, setWin] = useState<number>(120)
   const [now, setNow] = useState(() => Date.now())
   // Open stretches grow with the clock, not only when an event lands.
@@ -119,7 +120,10 @@ function Lanes({ events, mates, who }: { events: CrewEvent[]; mates: string[]; w
   }, [])
   const span = win * 60_000
   const since = now - span
-  const lanes = buildLanes(events, mates, since, now)
+  const lanes = buildLanes(events, mates, since, now, idle)
+  // The tab holds the newest events only: say where they start when the
+  // window reaches back further, and shade what isn't loaded.
+  const cover = lanesCoverFrom(events, since)
   const pct = (at: number) => `${(((at - since) / span) * 100).toFixed(2)}%`
   const wide = (a: number, b: number) => `${(((b - a) / span) * 100).toFixed(2)}%`
   return (
@@ -132,6 +136,7 @@ function Lanes({ events, mates, who }: { events: CrewEvent[]; mates: string[]; w
             </option>
           ))}
         </select>
+        {cover !== null && <span className="dim">{t('Loaded from {time}', { time: new Date(cover).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })}</span>}
       </div>
       {lanes.length === 0 ? (
         <p className="dim crew-empty">{t('Nothing yet.')}</p>
@@ -141,6 +146,7 @@ function Lanes({ events, mates, who }: { events: CrewEvent[]; mates: string[]; w
             <li key={l.mate} className="crew-lane">
               <b title={who(l.mate)}>{who(l.mate)}</b>
               <div className="crew-track">
+                {cover !== null && <span className="crew-unloaded" style={{ width: wide(since, cover) }} />}
                 {l.segs.map((s, i) => (
                   <div
                     key={i}
@@ -305,6 +311,10 @@ export function CrewTab({ bridge, state, workspace }: { bridge: Bridge; state: D
     .filter((m) => (m.workspace ?? 1) === workspace)
     .sort((a, b) => a.number - b.number)
     .map((m) => m.id)
+  // Mates whose turn is over, since when: a Working with no Done ends there.
+  const idle = new Map(
+    [...state.mates, ...state.helpers].filter((m) => m.status === 'waiting' || m.status === 'error' || m.status === 'unreachable').map((m) => [m.id, m.status_since]),
+  )
   const who = (id: string) => {
     const m = mates.get(id)
     return m ? label(m) : id
@@ -328,7 +338,7 @@ export function CrewTab({ bridge, state, workspace }: { bridge: Bridge; state: D
         <>
           {(view === 'graph' ? boardError : error) && <p className="dim crew-empty">{t("Can't reach ttyld.")}</p>}
           {view === 'graph' && (board?.crew ? <Graph board={board} who={who} /> : null)}
-          {view === 'lanes' && <Lanes events={events} mates={roster} who={who} />}
+          {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} />}
           {view === 'stream' && <Stream events={events} who={who} />}
         </>
       )}
