@@ -172,9 +172,9 @@ fn decorate(db: &Connection, m: &mut RouterChatMessage) {
     };
     m.mate_id = db
         .query_row(
-            "SELECT mate_id FROM crew_claims WHERE task_id = ?1
+            "SELECT mate_id FROM crew_claims WHERE (run = ?2 OR task_id = ?1)
              ORDER BY claimed_at DESC, rowid DESC LIMIT 1",
-            [&task],
+            params![task, m.run],
             |r| r.get(0),
         )
         .ok();
@@ -280,73 +280,65 @@ fn store_as(
     Ok(())
 }
 
-/// A crew event about a run the router started becomes a router chat note:
-/// a `handoff` for a stage-to-stage move, a `status` for an ended task or a
-/// bounce. The router's own first hand-off is its task message already.
-/// Called from the event log's writer, so it only stores; the stream event
-/// goes out at the next [`Core::flush_router_chat`].
+/// A crew event about a run the router started refreshes its `task`
+/// message in place: the router never posts about progress. A hand-off moves
+/// the run to another mate, so the message goes out again (same `id`) with
+/// the new mate; its state follows the run at the next
+/// [`Core::flush_router_chat`], which also posts the one finish note when the
+/// run ends. `task_ended` and `guard_failed` need nothing here: the first
+/// shows in the run's state, the second is the mate's to fix.
+/// Called from the event log's writer, so it only stores.
 pub(super) fn note_event(
     db: &Connection,
     n: u32,
     kind: &str,
     mate_id: Option<&str>,
     run: Option<&str>,
-    detail: &str,
+    _detail: &str,
 ) {
-    let (Some(run), true) = (
-        run,
-        matches!(kind, "handoff" | "task_ended" | "guard_failed"),
-    ) else {
-        return;
-    };
-    if kind == "handoff" && (mate_id.is_none() || mate_id == Some(SENDER)) {
+    let Some(run) = run else { return };
+    if kind != "handoff" || mate_id.is_none() || mate_id == Some(SENDER) {
         return;
     }
-    let ours: bool = db
+    if let Err(e) = db.execute(
+        "UPDATE router_chat SET emitted = 0
+         WHERE workspace = ?1 AND run = ?2 AND kind = 'task'",
+        params![n, run],
+    ) {
+        tracing::warn!("couldn't refresh the router's message for run {run}: {e}");
+    }
+}
+
+/// The state a `task` message shows, read from the crew tasks of its run:
+/// running while a task is claimed, then blocked, then ready while any waits
+/// or is queued; once every task ended, failed, canceled or done.
+const RUN_STATE: &str = "(SELECT CASE
+        WHEN SUM(t.state = 'claimed') > 0 THEN 'running'
+        WHEN SUM(t.state = 'blocked') > 0 THEN 'blocked'
+        WHEN SUM(t.state NOT IN ('completed', 'failed', 'canceled')) > 0 THEN 'ready'
+        WHEN SUM(t.state = 'failed') > 0 THEN 'failed'
+        WHEN SUM(t.state = 'canceled') > 0 THEN 'canceled'
+        ELSE 'done' END
+     FROM crew_tasks t WHERE t.run = router_chat.run AND t.workspace = router_chat.workspace)";
+
+/// The one line that closes a run: the note its last worker finished with
+/// (the pull request or the answer), or the task itself when there is none.
+fn finish_text(db: &Connection, n: u32, run: &str, task: &str, state: &str) -> String {
+    let note: Option<String> = db
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM router_chat WHERE workspace = ?1 AND run = ?2
-                           AND kind = 'task')",
+            "SELECT reason FROM crew_claims WHERE workspace = ?1 AND run = ?2
+               AND state IN ('completed', 'failed') AND TRIM(COALESCE(reason, '')) != ''
+             ORDER BY ended_at DESC, rowid DESC LIMIT 1",
             params![n, run],
             |r| r.get(0),
         )
-        .unwrap_or(false);
-    if !ours {
-        return;
-    }
-    let from: Option<String> = mate_id.and_then(|m| {
-        db.query_row(
-            "SELECT '#' || number || COALESCE(' ' || name, '') FROM mates WHERE id = ?1",
-            [m],
-            |r| r.get(0),
-        )
-        .ok()
-    });
-    let stage = detail
-        .strip_prefix("to stage ")
-        .and_then(|d| d.split([',', ' ']).next())
-        .map(str::to_owned);
-    let kind = if kind == "handoff" {
-        RouterMessageKind::Handoff
-    } else {
-        RouterMessageKind::Status
-    };
-    let text = truncate(detail, 300);
-    if let Err(e) = store_as(
-        db,
-        n,
-        "router",
-        &text,
-        &[],
-        now_ms(),
-        Extra {
-            kind: Some(kind),
-            run: Some(run),
-            from_label: from.as_deref(),
-            to_label: stage.as_deref(),
-            ..Default::default()
-        },
-    ) {
-        tracing::warn!("couldn't note a router event for run {run}: {e}");
+        .ok();
+    let head = truncate(task, 120);
+    match (state, note) {
+        ("done", Some(note)) => truncate(&format!("{head}: {note}"), 300),
+        ("done", None) => format!("{head}: done"),
+        (_, Some(note)) => truncate(&format!("{head} {state}: {note}"), 300),
+        (_, None) => format!("{head} {state}"),
     }
 }
 
@@ -402,6 +394,46 @@ fn prompt(db: &Connection, data_dir: &Path, n: u32, say: &str) -> rusqlite::Resu
     Ok(out)
 }
 
+/// Posts the finish note of each run whose `task` message just reached an
+/// end state (the update above left it unsent), once per run.
+fn finish_notes(db: &Connection) {
+    let ended = (|| -> rusqlite::Result<Vec<(u32, String, String, String)>> {
+        db.prepare(
+            "SELECT workspace, run, state, text FROM router_chat
+             WHERE kind = 'task' AND emitted = 0 AND run IS NOT NULL
+               AND state IN ('done', 'failed', 'canceled')
+               AND NOT EXISTS (SELECT 1 FROM router_chat f WHERE f.workspace = router_chat.workspace
+                               AND f.run = router_chat.run AND f.kind = 'status')",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect()
+    })();
+    match ended {
+        Ok(list) => {
+            for (n, run, state, task) in list {
+                let text = finish_text(db, n, &run, &task, &state);
+                if let Err(e) = store_as(
+                    db,
+                    n,
+                    "router",
+                    &text,
+                    &[],
+                    now_ms(),
+                    Extra {
+                        kind: Some(RouterMessageKind::Status),
+                        run: Some(&run),
+                        state: Some(&state),
+                        ..Default::default()
+                    },
+                ) {
+                    tracing::warn!("couldn't post the finish note of run {run}: {e}");
+                }
+            }
+        }
+        Err(e) => tracing::warn!("couldn't look for finished runs: {e}"),
+    }
+}
+
 impl Core {
     /// Sends what the router chat gained since the last call: each message
     /// not yet sent, and each `task` message whose crew task changed state
@@ -411,28 +443,20 @@ impl Core {
         let inner = self.lock();
         let db = &inner.db;
         let changed = db.execute(
-            "UPDATE router_chat SET emitted = 0, state_at = CAST(strftime('%s','now') AS INTEGER) * 1000,
-                 state = (SELECT CASE t.state WHEN 'claimed' THEN 'running'
-                                              WHEN 'completed' THEN 'done'
-                                              WHEN 'failed' THEN 'failed'
-                                              WHEN 'blocked' THEN 'blocked'
-                                              WHEN 'canceled' THEN 'canceled'
-                                              ELSE 'ready' END
-                          FROM crew_tasks t WHERE t.id = router_chat.task_id)
-             WHERE kind = 'task' AND task_id IS NOT NULL AND emitted = 1
-               AND state NOT IN ('done', 'failed', 'canceled')
-               AND EXISTS (SELECT 1 FROM crew_tasks t WHERE t.id = router_chat.task_id
-                           AND router_chat.state IS NOT (CASE t.state WHEN 'claimed' THEN 'running'
-                                              WHEN 'completed' THEN 'done'
-                                              WHEN 'failed' THEN 'failed'
-                                              WHEN 'blocked' THEN 'blocked'
-                                              WHEN 'canceled' THEN 'canceled'
-                                              ELSE 'ready' END))",
+            &format!(
+                "UPDATE router_chat SET emitted = 0,
+                     state_at = CAST(strftime('%s','now') AS INTEGER) * 1000,
+                     state = {RUN_STATE}
+                 WHERE kind = 'task' AND run IS NOT NULL AND emitted = 1
+                   AND state NOT IN ('done', 'failed', 'canceled')
+                   AND {RUN_STATE} IS NOT NULL AND state IS NOT {RUN_STATE}"
+            ),
             [],
         );
         if let Err(e) = changed {
-            tracing::warn!("couldn't follow the router's tasks: {e}");
+            tracing::warn!("couldn't follow the router's runs: {e}");
         }
+        finish_notes(db);
         let pending = (|| -> rusqlite::Result<Vec<(u32, RouterChatMessage)>> {
             let ids = db
                 .prepare(

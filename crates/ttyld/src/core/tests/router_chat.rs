@@ -240,50 +240,72 @@ async fn messages_are_typed_and_the_stream_follows_a_tasks_state_and_its_run() {
     };
     f.core.flush_router_chat();
     assert!(rx.try_recv().is_err(), "nothing changed, nothing sent");
-    for (crew, shown) in [("claimed", "running"), ("completed", "done")] {
-        set(crew);
-        f.core.flush_router_chat();
-        match rx.try_recv() {
-            Ok(StreamEvent::RouterChat { message, .. }) => {
-                assert_eq!(message.id, task.id);
-                assert_eq!(message.state.as_deref(), Some(shown));
-            }
-            other => panic!("{other:?}"),
-        }
-        assert!(rx.try_recv().is_err());
-    }
-
-    // A crew event on its run becomes a status or handoff note; one on
-    // another run does not.
     let run = task.run.clone().unwrap();
+    let next = |rx: &mut tokio::sync::broadcast::Receiver<StreamEvent>| match rx.try_recv() {
+        Ok(StreamEvent::RouterChat { message, .. }) => message,
+        other => panic!("{other:?}"),
+    };
+    set("claimed");
+    f.core.flush_router_chat();
+    let m = next(&mut rx);
+    assert_eq!(
+        (m.id.as_str(), m.state.as_deref()),
+        (task.id.as_str(), Some("running"))
+    );
+    assert!(rx.try_recv().is_err());
+
+    // Progress never posts: a hand-off, an ended task of the run and a failed
+    // guard only refresh the delegation row (same id, new mate), and events
+    // of another run do nothing.
     {
         let inner = f.core.lock();
-        crate::core::crew_events::record(
-            &inner.db,
-            1,
-            "task_ended",
+        let rec = |kind: &str, mate: Option<&str>, run: &str, detail: &str| {
+            crate::core::crew_events::record(&inner.db, 1, kind, mate, Some(run), detail)
+        };
+        rec("handoff", Some("m_eng"), &run, "to stage review, task t2");
+        rec(
+            "guard_failed",
             None,
-            Some(&run),
-            "task t1 (review) failed: nope",
+            &run,
+            "to stage review: pr_open failed: no PR",
         );
-        crate::core::crew_events::record(
-            &inner.db,
-            1,
-            "task_ended",
-            None,
-            Some("r_other"),
-            "task t2 failed",
-        );
+        rec("task_ended", None, &run, "task t1 (review) failed: nope");
+        rec("task_ended", None, "r_other", "task t2 failed");
     }
     f.core.flush_router_chat();
-    match rx.try_recv() {
-        Ok(StreamEvent::RouterChat { message, .. }) => {
-            assert_eq!(message.kind, Status);
-            assert_eq!(message.run.as_deref(), Some(run.as_str()));
-            assert!(message.text.contains("failed: nope"));
-        }
-        other => panic!("{other:?}"),
+    let m = next(&mut rx);
+    assert_eq!(m.id, task.id, "the delegation row goes out again");
+    assert!(rx.try_recv().is_err(), "and nothing else was posted");
+    assert_eq!(f.core.router_chat(1).unwrap().messages.len(), 3);
+
+    // The run ends: the row turns done and exactly one finish note follows,
+    // with what the last worker finished with.
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                lease_until, claimed_at, renewed_at, ended_at, reason, from_id, from_label, task,
+                handed_at)
+             VALUES ('c1', 1, ?1, 'review', 'review', 'm', 'completed', 1, 0, 0, 0, 5,
+                     'merged #611', 'f', 'f', 'x', 0)",
+            [&run],
+        )
+        .unwrap();
+    set("completed");
+    f.core.flush_router_chat();
+    let m = next(&mut rx);
+    assert_eq!(
+        (m.id.as_str(), m.state.as_deref()),
+        (task.id.as_str(), Some("done"))
+    );
+    let note = next(&mut rx);
+    assert_eq!((note.kind, note.state.as_deref()), (Status, Some("done")));
+    assert_eq!(note.run.as_deref(), Some(run.as_str()));
+    assert_eq!(note.text, "write the spec: merged #611");
+    for _ in 0..2 {
+        f.core.flush_router_chat();
     }
-    assert!(rx.try_recv().is_err());
+    assert!(rx.try_recv().is_err(), "the finish note is posted once");
     assert_eq!(f.core.router_chat(1).unwrap().messages.len(), 4);
 }
