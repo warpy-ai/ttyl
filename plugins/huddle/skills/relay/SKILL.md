@@ -24,7 +24,7 @@ Skip a leg only when it adds nothing (a one-line fix needs no spec). Say which l
 
 Call `handoff` with:
 
-- `to`: the mate that works the next stage, read from the map's edge.
+- `to`: the next stage, by its name from the map's edge (`implement`, `review`). The stage queue picks the mate, gives rework priority and runs the edge's guards. Hand to a mate by name or number only when its memory or worktree matters (it skips all three), or when there is no crew map.
 - `task`: one line, for example `Build <spec artifact>` or `Review <PR URL>`.
 - `context`: first line `Read <absolute path to huddle-mode>/worker.md before anything else.`, second line `Chain: <you>` (each relay leg starts a fresh chain), then what changed, the risk, the checks run and their result, and where the evidence lives.
 
@@ -33,7 +33,7 @@ Then reply to the person in one line with the link, and stop. Your leg is over.
 ## Rules
 
 - Eng builds in its own worktree on `ttyl/<slug>` from `origin/main`. Fixes after review go on the same branch and PR. Never a second PR for the same task.
-- Review judges the diff against the spec, runs **checks** itself, and uses **panel** or **blast-radius** for risky diffs. Review comments go on the PR, then a `handoff` back to eng names each one.
+- Review judges the diff against the spec, runs **checks** itself, and uses **panel** or **blast-radius** for risky diffs. Review comments go on the PR, then a `handoff` to the `implement` stage names each one (a stage handoff, so it counts as rework).
 - Two rounds between the same two mates (the same bounce along one map edge) without agreement on one point: stop and ask the person with both positions in two lines.
 - A leg may fan out internally (**fanout**). The leg owner still hands on one result.
 - Spec ambiguity goes back to pm, not to the person, unless pm can't settle it.
