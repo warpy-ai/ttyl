@@ -70,6 +70,10 @@ export interface StageState {
   sheet: Sheet | null
   /** Mod+B: the Inbox column on the left, closed at first. */
   inboxColumn: boolean
+  /** The router panel, pinned leftmost in a workspace with Crew on (#663); Mod+0 closes and opens it. */
+  router: boolean
+  /** Mod+0 asked for the caret in the router panel's field: one shot, cleared once the field has it. */
+  routerFocus: boolean
 }
 
 export type Sheet =
@@ -180,6 +184,8 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     arranged: 0,
     sheet: first,
     inboxColumn: false,
+    router: true,
+    routerFocus: false,
   }
   const kept = new Map<number, [string, boolean][]>(saved?.kept ?? [])
   /** Remembers the boxes open in the workspace you're leaving. */
@@ -389,6 +395,22 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     toggleInboxColumn: async () => {
       s.inboxColumn = !s.inboxColumn
       publish()
+    },
+    showRouter: () => {
+      s.router = true
+      s.routerFocus = true
+      publish()
+    },
+    routerFocused: () => {
+      if (!s.routerFocus) return
+      s.routerFocus = false
+      publish()
+    },
+    hideRouter: () => {
+      if (!s.router) return
+      s.router = false
+      publish()
+      void focusBar()
     },
     askRoute: (route, move) => (routeAsks.emit({ route, move }), void focusBar()),
     onAskRoute: (cb) => routeAsks.on(cb),

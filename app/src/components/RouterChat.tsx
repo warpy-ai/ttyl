@@ -1,13 +1,22 @@
-// The router chat (#578): one chat per workspace with the router, the
-// crew's foreman (API #574). The owner asks for work or where something is;
-// the router answers, and the work it queued shows under its answer as
-// tasks in the map's first stage. It is the Crew tab's first view, so only
-// a workspace with Crew on has one.
+// The router panel (brief #644 R1/R3/R7, #663): the workspace's chat with
+// the router, the crew's foreman (#578, API #574), pinned as the leftmost
+// panel while Crew is on. The owner asks for work or where something is;
+// the router answers and queues the work. Its typed lines (#649) draw as:
+// - delegation rows, one per run, whose status follows the run in place
+//   (the router never posts about progress);
+// - one-line notes when a run ends or changes hands;
+// - answers that say whose they are ("Per review").
+// Mod+0 opens it and puts the caret in its field; again closes it.
 
 import { useEffect, useRef, useState } from 'react'
 import type { Shell } from '../lib/bridge.ts'
-import { useRouterChat, type RouterChatLine } from '../lib/routerChat.ts'
-import { t } from '../lib/i18n/index.ts'
+import { ENDED, routerRows, useRouterChat, watching, type RouterChatLine } from '../lib/routerChat.ts'
+import type { MateView } from '../lib/types.ts'
+import { label } from '../lib/store.ts'
+import { keyLabel } from '../lib/keys.ts'
+import { t, tn } from '../lib/i18n/index.ts'
+import { RouterMark, TalkIcon, type TalkState } from './TalkIcon.tsx'
+import { Tile } from './Tile.tsx'
 
 const two = (n: number) => String(n).padStart(2, '0')
 const hm = (ms: number) => {
@@ -15,37 +24,173 @@ const hm = (ms: number) => {
   return `${two(d.getHours())}:${two(d.getMinutes())}`
 }
 
-function Line({ line }: { line: RouterChatLine }) {
-  const owner = line.role === 'owner'
-  const pending = line.id.startsWith('pending:')
+/** "4m", "1h 05m": how long a state has lasted. */
+export function lasted(ms: number): string {
+  const m = Math.max(0, Math.floor(ms / 60_000))
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${two(m % 60)}m`
+}
+
+/** A run's id as the row shows it: short, without its `r_` prefix. */
+const runTag = (run?: string) => (run ?? '').replace(/^r_/, '').slice(0, 8)
+
+/** The talk icon state a task's state reads as. */
+export function talkState(state?: string): TalkState {
+  switch (state) {
+    case 'running':
+      return 'live'
+    case 'failed':
+    case 'canceled':
+      return 'failed'
+    case 'done':
+      return 'done'
+    default:
+      return 'waiting'
+  }
+}
+
+/** The words after a delegation row's dot. */
+export function stateWords(line: RouterChatLine, now: number): string {
+  const since = line.since ?? line.created_at
+  switch (line.state) {
+    case 'running':
+      return t('Working · {time}', { time: lasted(now - since) })
+    case 'blocked':
+      return t('Blocked')
+    case 'done':
+      return t('Done')
+    case 'failed':
+      return t('Failed')
+    case 'canceled':
+      return t('Canceled')
+    default:
+      return line.needs?.length ? t('Needs {runs}', { runs: line.needs.map(runTag).join(', ') }) : t('Queued')
+  }
+}
+
+function Delegation({ lines, mates, now }: { lines: RouterChatLine[]; mates: Map<string, MateView>; now: number }) {
   return (
-    <li className={`router-line ${owner ? 'owner' : 'router'}${pending ? ' pending' : ''}`}>
-      <span className="router-who dim">
-        {owner ? t('You') : t('Router')} <span className="mono" title={new Date(line.created_at).toLocaleString()}>{hm(line.created_at)}</span>
-      </span>
-      <p className="router-text">{line.text}</p>
-      {line.tasks.length > 0 && (
-        <ul className="router-tasks">
-          {line.tasks.map((k) => (
-            <li key={k.id}>
-              <span className="crew-tag new">{t('Queued in {stage}', { stage: k.stage })}</span> {k.task}
-              <span className="dim mono"> {k.run}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+    <li className="router-card router-delegation">
+      {lines.map((l) => {
+        const mate = l.mate_id ? mates.get(l.mate_id) : undefined
+        const st = talkState(l.state)
+        const stage = l.tasks[0]?.stage
+        return (
+          <div key={l.id} className={`router-row ${l.state ?? 'ready'}`} title={l.text}>
+            <TalkIcon kind="delegate" state={st} size={14} />
+            {mate ? (
+              <>
+                <Tile mate={mate} emoji={false} />
+                <span className="router-who-name" title={label(mate)}>{mate.name || label(mate)}</span>
+              </>
+            ) : (
+              <span className="router-who-name dim">{stage ? t('{stage} queue', { stage }) : t('Queued')}</span>
+            )}
+            <span className="router-run mono dim">{runTag(l.run)}</span>
+            <span className="router-task">{l.text}</span>
+            <span className={`router-state ${st}`}>
+              <i className="router-dot" aria-hidden />
+              {stateWords(l, now)}
+            </span>
+          </div>
+        )
+      })}
     </li>
   )
 }
 
-export function RouterChat({ bridge, workspace }: { bridge: Shell; workspace: number }) {
+/** A run's finish (or a handoff) in one line. */
+function Note({ line }: { line: RouterChatLine }) {
+  const handoff = line.kind === 'handoff'
+  const failed = !handoff && line.state !== undefined && ENDED.has(line.state) && line.state !== 'done'
+  const text = handoff ? t('{from} handed {run} to {stage}', { from: line.from_label ?? '', run: runTag(line.run), stage: line.to_label ?? '' }) : line.text
+  return (
+    <li className={`router-note${failed ? ' failed' : ''}`}>
+      <TalkIcon kind={handoff ? 'handoff' : 'done'} state={failed ? 'failed' : 'done'} size={14} />
+      <span className="router-note-text">
+        {!handoff && line.run && <span className="router-run mono">{runTag(line.run)} </span>}
+        {text}
+      </span>
+      <span className="router-time mono dim" title={new Date(line.created_at).toLocaleString()}>
+        {hm(line.created_at)}
+      </span>
+    </li>
+  )
+}
+
+/** The router passing on what a mate said, naming it. */
+function Answer({ line }: { line: RouterChatLine }) {
+  const from = line.from_label ?? ''
+  return (
+    <li className="router-answer">
+      <p className="router-per">{t('Per {mate}:', { mate: from })}</p>
+      <div className="router-card">
+        <div className="router-card-head">
+          <TalkIcon kind="answer" size={14} />
+          <span>{t('{mate} answered', { mate: from })}</span>
+          <span className="router-time mono dim">{hm(line.created_at)}</span>
+        </div>
+        <p className="router-text">{line.text}</p>
+      </div>
+    </li>
+  )
+}
+
+function Words({ line }: { line: RouterChatLine }) {
+  const owner = line.role === 'owner'
+  const pending = line.id.startsWith('pending:')
+  return (
+    <li className={`router-line ${owner ? 'owner' : 'router'}${pending ? ' pending' : ''}`} title={`${owner ? t('You') : t('Router')} ${new Date(line.created_at).toLocaleString()}`}>
+      <p className="router-text">{line.text}</p>
+    </li>
+  )
+}
+
+/** The clock "Working · 4m" reads: read again when the lines change, ticking while a run works. */
+function useNow(on: boolean, changed: string) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => setNow(Date.now()), [changed])
+  useEffect(() => {
+    if (!on) return
+    const tick = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(tick)
+  }, [on])
+  return now
+}
+
+export function RouterPanel({
+  bridge,
+  workspace,
+  name,
+  mates = [],
+  focus = false,
+  onFocused,
+}: {
+  bridge: Shell
+  workspace: number
+  /** The workspace's name, after "router" in the header. */
+  name?: string
+  mates?: MateView[]
+  /** Mod+0 asked for the caret in the field: one shot, so a remount (another workspace) leaves the caret where it is. */
+  focus?: boolean
+  onFocused?(): void
+}) {
   const { lines, error, busy, say } = useRouterChat(bridge, workspace)
   const [draft, setDraft] = useState('')
   const end = useRef<HTMLLIElement>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
   const count = lines?.length ?? 0
+  const runs = lines ? watching(lines) : 0
+  // A line's state changing reads the clock again (the list is a new array each render).
+  const now = useNow(runs > 0, lines ? lines.map((l) => `${l.id}:${l.state ?? ''}`).join() : '')
+  const byId = new Map(mates.map((m) => [m.id, m]))
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: 'nearest' })
   }, [count, busy])
+  useEffect(() => {
+    if (!focus) return
+    field.current?.focus()
+    onFocused?.()
+  }, [focus, onFocused])
 
   const send = async () => {
     const text = draft.trim()
@@ -56,15 +201,30 @@ export function RouterChat({ bridge, workspace }: { bridge: Shell; workspace: nu
   }
 
   return (
-    <div className="router-chat">
+    <section className="router-panel" aria-label={t('Router')}>
+      <header className="router-head">
+        <RouterMark size={20} />
+        <b>{t('router')}</b>
+        <span className="router-sub dim">{name ? t('{name} · runs the crew', { name }) : t('runs the crew')}</span>
+        <span className="router-watch dim">{runs > 0 ? tn(runs, 'Watching {n} run', 'Watching {n} runs') : ''}</span>
+        <kbd className="dim">{keyLabel('Mod+0')}</kbd>
+      </header>
       {lines === null ? (
-        <p className="dim crew-empty">{error ? t("Can't reach ttyld.") : ''}</p>
+        <p className="dim router-empty">{error ? t("Can't reach ttyld.") : ''}</p>
       ) : (
         <ol className="router-lines" aria-live="polite">
-          {lines.length === 0 && <li className="dim crew-empty">{t('Ask the router for work, or where something is. It queues work for the crew and never touches the code itself.')}</li>}
-          {lines.map((l) => (
-            <Line key={l.id} line={l} />
-          ))}
+          {lines.length === 0 && <li className="dim router-empty">{t('Ask the router for work, or where something is. It queues work for the crew and never touches the code itself.')}</li>}
+          {routerRows(lines).map((r) =>
+            r.kind === 'delegation' ? (
+              <Delegation key={r.id} lines={r.lines} mates={byId} now={now} />
+            ) : r.kind === 'note' ? (
+              <Note key={r.line.id} line={r.line} />
+            ) : r.kind === 'answer' ? (
+              <Answer key={r.line.id} line={r.line} />
+            ) : (
+              <Words key={r.line.id} line={r.line} />
+            ),
+          )}
           {busy && <li className="router-line router pending dim">{t('The router is thinking…')}</li>}
           <li ref={end} aria-hidden className="router-end" />
         </ol>
@@ -78,10 +238,11 @@ export function RouterChat({ bridge, workspace }: { bridge: Shell; workspace: nu
         }}
       >
         <textarea
+          ref={field}
           value={draft}
           rows={2}
-          placeholder={t('Message the router')}
-          aria-label={t('Message the router')}
+          placeholder={t('Ask the router')}
+          aria-label={t('Ask the router')}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -90,10 +251,7 @@ export function RouterChat({ bridge, workspace }: { bridge: Shell; workspace: nu
             }
           }}
         />
-        <button type="submit" disabled={busy || !draft.trim()}>
-          {t('Send')}
-        </button>
       </form>
-    </div>
+    </section>
   )
 }

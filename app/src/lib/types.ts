@@ -1,5 +1,7 @@
 // Mirrors crates/ttyl-api/src/api.rs.
 
+import type { RouterChatLine } from './routerChat.ts'
+
 /** `unreachable`: a hub's peer mate whose host is offline (docs/HOSTS.md). */
 export type Status = 'running' | 'waiting' | 'ask' | 'stalled' | 'error' | 'unreachable'
 export type Behavior = 'allow' | 'deny'
@@ -741,6 +743,8 @@ export type StreamEvent =
   | { type: 'integration_removed'; id: string }
   | { type: 'handoff'; handoff: HandoffView }
   | { type: 'merge'; merge: MergeView }
+  /** A router chat line is new, or a task line's state changed (same `id`: replace it). */
+  | { type: 'router_chat'; workspace: number; message: RouterChatLine }
   /** A mate consulted another, read its box or searched memory (R4). */
   | { type: 'talk'; talk: TalkView }
   /** A mate's Crew Feed changed (C5); `held.items` is empty. */

@@ -314,6 +314,12 @@ export interface Bridge extends Shell {
   onAskCrew(mateId: string, cb: (view: CrewView) => void): () => void
   /** Mod+B: open the Inbox column on the window's left, or close it. */
   toggleInboxColumn(): Promise<void>
+  /** Mod+0, Mod+K "Router": the router panel, open, with the caret in its field (#663). */
+  showRouter(): void
+  /** The router panel's field took the caret Mod+0 asked for. */
+  routerFocused(): void
+  /** Mod+0 from the router panel: closes it, and the keyboard goes back to the input bar. */
+  hideRouter(): void
   /** A route chip in a box asks the input bar to undo or reassign that route (docs/PROJECTS-PHASE-4.md, 4.5). */
   askRoute(route: RouteView, move: RouteMove): void
   onAskRoute(cb: (ask: { route: RouteView; move: RouteMove }) => void): () => void
@@ -333,7 +339,7 @@ export interface Bridge extends Shell {
   /** Mod+K: the input bar with the command palette open. */
   palette(): void
   onPalette(cb: () => void): () => void
-  /** Mod+0: the input bar with the inbox open (or closed). */
+  /** The input bar with the inbox stack open (or closed): Mod+K "Inbox", or Mod+0 where Crew is off. */
   inbox(): void
   onInbox(cb: () => void): () => void
   /** Mod+1–Mod+9 (`mate`) or Alt+Mod+1–Alt+Mod+9 (`project`) from anywhere in the window: the input bar acts on it. */

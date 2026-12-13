@@ -15,7 +15,7 @@ describe('menu bar shortcuts', () => {
       expect(matches(parseAccelerator('CmdOrCtrl+Shift+E') as KeyboardEvent, 'box-expand')).toBe(true)
       expect(matches(parseAccelerator('Alt+CmdOrCtrl+M') as KeyboardEvent, 'minimize-all')).toBe(true)
       expect(matches(parseAccelerator('CmdOrCtrl+K') as KeyboardEvent, 'palette')).toBe(true)
-      expect(matches(parseAccelerator('CmdOrCtrl+0') as KeyboardEvent, 'inbox')).toBe(true)
+      expect(matches(parseAccelerator('CmdOrCtrl+0') as KeyboardEvent, 'router')).toBe(true)
       expect(matches(parseAccelerator('CmdOrCtrl+`') as KeyboardEvent, 'cycle')).toBe(true)
       expect(matches(parseAccelerator('CmdOrCtrl+T') as KeyboardEvent, 'box-terminal')).toBe(true)
     }

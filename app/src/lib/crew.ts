@@ -11,7 +11,8 @@ import { t, tn } from './i18n/index.ts'
 export const CREW_TAB = 'crew'
 
 /** The Crew tab's views, in the order its control lists them. */
-export const CREW_VIEWS = ['chat', 'graph', 'lanes', 'stream', 'feed'] as const
+/** The router chat left them for its own panel (#663, views/Window.tsx). */
+export const CREW_VIEWS = ['graph', 'lanes', 'stream', 'feed'] as const
 export type CrewView = (typeof CREW_VIEWS)[number]
 
 /** One entry of the log (`ttyl_api::CrewEvent`). */

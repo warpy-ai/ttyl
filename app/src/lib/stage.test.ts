@@ -110,9 +110,9 @@ test("⌘K's “Crew” on a box that isn't open: the box opens and hears the vi
   const seen: string[] = []
   const off = stage.bridge.onAskCrew('m1', (v) => seen.push(v))
   expect(seen).toEqual(['graph'])
-  await stage.bridge.askCrew('m1', 'chat')
+  await stage.bridge.askCrew('m1', 'feed')
   await stage.bridge.askCrew('m2', 'lanes')
-  expect(seen).toEqual(['graph', 'chat'])
+  expect(seen).toEqual(['graph', 'feed'])
   off()
 })
 
@@ -163,6 +163,19 @@ describe("a fresh merge card (another workspace's doesn't take this one over)", 
     expect(stage.get().huddle).toBe(false)
     stage.show({ kind: 'merge', mate_id: 'h7' })
     expect(stage.get().huddle).toBe(true)
+  })
+})
+
+describe('the router panel (Mod+0, #663)', () => {
+  test('open at first; Mod+0 asks for the caret once', () => {
+    const stage = createStage(shell, () => [])
+    expect(stage.get()).toMatchObject({ router: true, routerFocus: false })
+    stage.bridge.showRouter()
+    expect(stage.get()).toMatchObject({ router: true, routerFocus: true })
+    stage.bridge.routerFocused()
+    expect(stage.get().routerFocus).toBe(false)
+    stage.bridge.routerFocused()
+    expect(stage.get().routerFocus).toBe(false)
   })
 })
 

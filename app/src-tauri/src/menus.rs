@@ -90,7 +90,7 @@ pub fn app_menu(app: &AppHandle, archived: &[ArchivedMate]) -> tauri::Result<Men
 
     let view = Submenu::new(app, tr("View"), true)?;
     view.append(&key(app, tr("Command Palette…"), "CmdOrCtrl+K")?)?;
-    view.append(&key(app, tr("Inbox"), "CmdOrCtrl+0")?)?;
+    view.append(&key(app, tr("Router"), "CmdOrCtrl+0")?)?;
     view.append(&key(app, tr("Inbox Column"), "CmdOrCtrl+B")?)?;
     view.append(&key(app, tr("Sessions…"), "CmdOrCtrl+Shift+S")?)?;
     view.append(&sep(app)?)?;

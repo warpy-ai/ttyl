@@ -1,16 +1,41 @@
-// The workspace's router chat (#578, API #574): `GET /v1/workspaces/{n}/router/chat`
-// for the latest lines, `POST` the same path with `{text}` to say something.
-// The POST returns once the router has answered (up to ttyld's 45 s
-// deadline), so the owner's line shows at once and the answer replaces it.
+// The workspace's router chat (#578, API #574, typed lines #649): `GET
+// /v1/workspaces/{n}/router/chat` for the latest lines, `POST` the same path
+// with `{text}` to say something. The POST returns once the router has
+// answered (up to ttyld's 45 s deadline), so the owner's line shows at once
+// and the answer replaces it. Between calls the stream's `router_chat` event
+// brings new lines and the task lines' new states, under the same `id`.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
 
 export type RouterChatTask = { id: string; run: string; stage: string; task: string }
-export type RouterChatLine = { id: string; role: 'owner' | 'router' | string; text: string; tasks: RouterChatTask[]; created_at: number; kind?: 'text' | 'task' | 'handoff' | 'status' | 'answer' }
-
-/** Until the router panel (R3) draws the typed rows, only the words show: a queued task is already in its reply. */
-export const wordsOnly = (lines: RouterChatLine[]): RouterChatLine[] => lines.filter((l) => !l.kind || l.kind === 'text')
+export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer'
+/** A task's state: the run's, as ttyld reads it from the crew tasks. */
+export type RouterTaskState = 'ready' | 'running' | 'blocked' | 'done' | 'failed' | 'canceled'
+export type RouterChatLine = {
+  id: string
+  role: 'owner' | 'router' | string
+  text: string
+  tasks: RouterChatTask[]
+  created_at: number
+  kind?: RouterMessageKind
+  /** The run a `task`, `handoff` or `status` line is about. */
+  run?: string
+  /** A `task`'s state, or the state a `status` line closed its run with. */
+  state?: RouterTaskState | string
+  /** A `handoff`'s sender, an `answer`'s mate. */
+  from_label?: string
+  /** A `handoff`'s stage. */
+  to_label?: string
+  /** A `task`'s mate: the one that holds or last held its claim. */
+  mate_id?: string
+  /** When a `task`'s state last changed. */
+  since?: number
+  /** The runs a `task` waits on. */
+  needs?: string[]
+  /** An `answer`'s consult. */
+  talk_id?: string
+}
 export type RouterChat = { workspace: number; messages: RouterChatLine[] }
 
 const path = (workspace: number) => `/v1/workspaces/${workspace}/router/chat`
@@ -18,9 +43,73 @@ const path = (workspace: number) => `/v1/workspaces/${workspace}/router/chat`
 /** The line the owner just sent, shown until the router's answer replaces the chat. */
 export const pendingLine = (text: string, at = Date.now()): RouterChatLine => ({ id: `pending:${at}`, role: 'owner', text, tasks: [], created_at: at })
 
-/** The chat with the owner's unanswered line, if any, after it. */
+/** How far before the pending copy ttyld's own stamp of the same line may be. */
+const SAME_SAY_MS = 5_000
+
+/**
+ * The chat with the owner's unanswered line, if any, after it. ttyld puts
+ * the owner's line on the stream before the router answers: once it is in,
+ * the pending copy goes.
+ */
 export function withPending(lines: RouterChatLine[], pending: RouterChatLine | null): RouterChatLine[] {
-  return pending ? [...lines, pending] : lines
+  if (!pending) return lines
+  const landed = lines.some((l) => l.role === 'owner' && l.text === pending.text && l.created_at >= pending.created_at - SAME_SAY_MS)
+  return landed ? lines : [...lines, pending]
+}
+
+/** A line from the stream: a new one goes in by time, a known one (same `id`) is replaced in place. */
+export function mergeLine(lines: RouterChatLine[], line: RouterChatLine): RouterChatLine[] {
+  const i = lines.findIndex((l) => l.id === line.id)
+  if (i >= 0) return lines.map((l, j) => (j === i ? line : l))
+  let at = lines.length
+  while (at > 0 && lines[at - 1]!.created_at > line.created_at) at--
+  return [...lines.slice(0, at), line, ...lines.slice(at)]
+}
+
+export const ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'canceled'])
+
+/**
+ * What the panel draws, in order:
+ * - `words`: the owner's lines and the router's replies;
+ * - `delegation`: the task lines of one answer, one row per run, each
+ *   following its run in place;
+ * - `note`: one line about a run (its finish, a handoff);
+ * - `answer`: the router quoting a mate ("Per review").
+ *
+ * A run's row leaves the delegation once its finish note is in the chat:
+ * the note is the row, turned into one line (brief #644, "Progress in the
+ * router chat").
+ */
+export type RouterRow =
+  | { kind: 'words'; line: RouterChatLine }
+  | { kind: 'delegation'; id: string; lines: RouterChatLine[] }
+  | { kind: 'note'; line: RouterChatLine }
+  | { kind: 'answer'; line: RouterChatLine }
+
+export function routerRows(lines: RouterChatLine[]): RouterRow[] {
+  const finished = new Set(lines.filter((l) => l.kind === 'status' && l.run).map((l) => l.run!))
+  const out: RouterRow[] = []
+  for (const l of lines) {
+    const kind = l.kind ?? 'text'
+    if (kind === 'task') {
+      if (l.run && finished.has(l.run)) continue
+      const last = out[out.length - 1]
+      // The tasks one answer queued share its time: they make one card.
+      if (last?.kind === 'delegation' && last.lines[0]!.created_at === l.created_at) last.lines.push(l)
+      else out.push({ kind: 'delegation', id: l.id, lines: [l] })
+    } else if (kind === 'status' || kind === 'handoff') out.push({ kind: 'note', line: l })
+    else if (kind === 'answer') out.push({ kind: 'answer', line: l })
+    else out.push({ kind: 'words', line: l })
+  }
+  return out
+}
+
+/** The runs the router still follows: its task lines not yet ended. */
+export function watching(lines: RouterChatLine[]): number {
+  const runs = new Set<string>()
+  for (const l of lines) if (l.kind === 'task' && l.run && !ENDED.has(l.state ?? 'ready')) runs.add(l.run)
+  for (const l of lines) if (l.kind === 'status' && l.run) runs.delete(l.run)
+  return runs.size
 }
 
 export function useRouterChat(bridge: Shell, workspace: number) {
@@ -38,12 +127,21 @@ export function useRouterChat(bridge: Shell, workspace: number) {
     setError(null)
     setPending(null)
     answered.current = false
-    bridge
-      .api<RouterChat>('GET', path(workspace))
-      .then((c) => live && !answered.current && setLines(wordsOnly(c.messages ?? [])))
-      .catch((e) => live && setError(String((e as Error).message ?? e)))
+    const load = (first: boolean) =>
+      bridge
+        .api<RouterChat>('GET', path(workspace))
+        .then((c) => live && !(first && answered.current) && setLines(c.messages ?? []))
+        .catch((e) => live && setError(String((e as Error).message ?? e)))
+    void load(true)
+    const off = bridge.onEvent?.((ev) => {
+      // Back from a dropped stream: what changed meanwhile comes from the list.
+      if (!ev) return
+      if (ev.type === 'hello') void load(false)
+      else if (ev.type === 'router_chat' && ev.workspace === workspace) setLines((l) => (l ? mergeLine(l, ev.message as RouterChatLine) : l))
+    })
     return () => {
       live = false
+      off?.()
     }
   }, [bridge, workspace])
 
@@ -62,7 +160,7 @@ export function useRouterChat(bridge: Shell, workspace: number) {
         const c = await bridge.api<RouterChat>('POST', path(n), { text: said })
         if (ws.current !== n) return true
         answered.current = true
-        setLines(wordsOnly(c.messages ?? []))
+        setLines(c.messages ?? [])
         return true
       } catch (e) {
         if (ws.current === n) setError(String((e as Error).message ?? e))

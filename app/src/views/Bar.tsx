@@ -1446,6 +1446,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         openProject: (n) => void bridge.showProject(n),
         crew: (m, view) => void bridge.askCrew(m.id, view),
         crewMap: (n) => void bridge.showManage('workspaces', n, undefined, 'crew'),
+        router: () => (wsList.get(workspace)?.crew ? bridge.showRouter() : void bridge.showManage('workspaces', workspace, undefined, 'crew')),
       },
     )
   }
@@ -1791,9 +1792,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         return
       }
     }
-    // Mod+0 is the inbox. Mod+1–Mod+9 and Alt+Mod+1–Alt+Mod+9 go on to the window's handler,
-    // which hands them back here from anywhere (lib/shortcuts.ts).
-    if (matches(e, 'inbox')) return (e.preventDefault(), inbox ? closeInbox() : openInbox())
+    // Mod+0 (the router panel, or the inbox stack where Crew is off) is the
+    // window's (views/Window.tsx). Mod+1–Mod+9 and Alt+Mod+1–Alt+Mod+9 go on to
+    // the window's handler, which hands them back here from anywhere (lib/shortcuts.ts).
     // The box shortcuts act on the addressed mate's box from here too
     // (docs/SPEC.md, "Keyboard shortcuts"): Mod+J moves the keyboard to it,
     // Mod+M / Mod+W minimize it, Mod+Shift+E expands, Mod+Shift+F focus mode, Mod+Shift+W archive,
