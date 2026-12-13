@@ -2340,6 +2340,12 @@ const ptBR: Record<string, string> = {
   'How do you want to talk to it?': 'Como você quer falar com ele?',
   'Router only turns Crew on: the router needs it. You can change this later in Settings › Workspaces.': 'Só o roteador liga o Crew: o roteador precisa dele. Dá para mudar depois em Ajustes › Workspaces.',
   'You can change this later in Settings › Workspaces.': 'Dá para mudar depois em Ajustes › Workspaces.',
+  // The working row's live step (lib/activity.ts doing).
+  'Running {command}': 'Rodando {command}',
+  'Reading {file}': 'Lendo {file}',
+  'Editing {file}': 'Editando {file}',
+  'Searching {query}': 'Buscando {query}',
+  'Fetching {page}': 'Abrindo {page}',
 }
 
 export default ptBR
