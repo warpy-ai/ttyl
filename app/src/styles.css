@@ -3140,3 +3140,20 @@ body { background: var(--window-bg); }
 .crew-legend .waiting { --c: var(--tint-3); }
 .crew-legend .failed { --c: var(--tint-7); }
 @media (prefers-reduced-motion: reduce) { .crew-run { transition: none; } }
+/* The Map view and its editor (#581). */
+.crew-map, .crew-map-edit { display: flex; flex-direction: column; gap: 8px; padding: 0 6px; font-size: 12.5px; }
+.crew-map-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.crew-map-error { margin: 0; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--tint-7) 14%, transparent); color: var(--text); overflow-wrap: anywhere; }
+.crew-map-stages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.crew-map-stage { padding: 8px 10px; border-radius: 9px; background: var(--p-card); overflow-wrap: anywhere; }
+.crew-map-edges { list-style: none; margin: 4px 0 2px; padding: 0 0 0 4px; }
+.crew-map-form-stage { display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 8px 10px; border: 1px solid var(--p-card); border-radius: 9px; }
+.crew-map-form-stage legend { padding: 0 4px; color: var(--text-dim); font-size: 11.5px; }
+.crew-map-edit input, .crew-map-edit select { min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--p-card); border-radius: 7px; background: none; color: var(--text); font: inherit; }
+.crew-map-row input { flex: 1; }
+.crew-map-edge { display: flex; flex-direction: column; gap: 4px; padding-left: 10px; border-left: 2px solid var(--p-card); }
+.crew-map-edge select { flex: 1; }
+.crew-map-label { margin-top: 4px; font-size: 11.5px; }
+.crew-map-edit .btn { align-self: flex-start; }
+.crew-map-edit .crew-seg button:disabled { opacity: 0.45; cursor: default; }
+.crew-map-raw { min-height: 320px; resize: vertical; padding: 8px; border: 1px solid var(--p-card); border-radius: 8px; background: none; color: var(--text); font: 12px/1.5 var(--mono); white-space: pre; tab-size: 2; }

@@ -9710,3 +9710,56 @@ async fn crew_tool_shows_the_map_and_who_is_busy() {
     assert!(text.contains("unknown role `nobody`"), "{text}");
     assert!(text.contains("- implement (eng)"), "{text}");
 }
+
+/// #581: the editor reads the default map when there is no file, checks a
+/// draft without writing it, refuses an invalid save and leaves the file
+/// alone, saves a valid one, and reset drops it for the default again.
+#[test]
+fn the_crew_map_editor_checks_saves_and_resets() {
+    let f = fixture();
+    let path = crew::map_path(&f.core.cfg.data_dir, 1);
+    let fresh = f.core.crew_map_file(1).unwrap();
+    assert!(!fresh.stored);
+    assert_eq!(fresh.text, crew::DEFAULT_MAP);
+    assert_eq!(fresh.error, None);
+    assert_eq!(
+        fresh
+            .stages
+            .iter()
+            .map(|s| s.stage.as_str())
+            .collect::<Vec<_>>(),
+        ["triage", "implement", "review"]
+    );
+    assert!(fresh.roles.iter().any(|r| r == "eng"));
+    assert_eq!(
+        fresh.stages[1].split.helper.as_deref(),
+        Some("long work the owner may watch")
+    );
+
+    let bad = "stages:\n  a:\n    role: nobody\n    to:\n      - stage: end\n";
+    let checked = f.core.check_crew_map(1, bad).unwrap();
+    assert!(checked.error.is_some());
+    assert!(checked.stages.is_empty());
+    assert!(!path.exists(), "check never writes");
+    assert!(matches!(
+        f.core.save_crew_map(1, bad),
+        Err(CoreError::BadRequest(_))
+    ));
+    assert!(!path.exists(), "an invalid map is not saved");
+
+    let good =
+        "stages:\n  build:\n    role: eng\n    to:\n      - stage: end\n        when: done\n";
+    let saved = f.core.save_crew_map(1, good).unwrap();
+    assert!(saved.stored);
+    assert_eq!(saved.error, None);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), good);
+    let read = f.core.crew_map_file(1).unwrap();
+    assert!(read.stored);
+    assert_eq!(read.stages.len(), 1);
+    assert_eq!(read.stages[0].to[0].when.as_deref(), Some("done"));
+
+    let reset = f.core.reset_crew_map(1).unwrap();
+    assert!(!reset.stored);
+    assert!(!path.exists());
+    assert_eq!(reset.text, crew::DEFAULT_MAP);
+}
