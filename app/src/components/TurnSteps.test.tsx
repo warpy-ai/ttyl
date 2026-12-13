@@ -121,7 +121,9 @@ test("a running turn ends in its working row, its phrase on hover, after its ste
 
   const t = await mount(<LiveTurn mate={mate('running')} turn={turn} phase="working" refs={refs} />)
   const status = t.host.querySelector('.working-row[role=status]') as HTMLElement
-  expect(status.textContent).toStartWith('Working · 17s')
+  // Rare's AI status: the word from the turn (its words stream, so Writing) and the time.
+  expect(status.querySelector('[data-slot=ai-status]')?.getAttribute('data-state')).toBe('writing')
+  expect(status.textContent).toStartWith('Writing')
   expect(status.title).toBe(phrase.replace(/\s*·\s*/g, ' · '))
   const steps = t.host.querySelector('.steps-row')!
   const words = t.host.querySelector('.msg.mate.writing')!

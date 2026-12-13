@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { TurnSteps } from '../components/TurnSteps.tsx'
 import { duration } from '../components/Subagents.tsx'
 import { AiStatus } from '../components/rare/ai-status.tsx'
+import { liveRow } from '../lib/activity.ts'
 import { panelStatus, since } from '../lib/panel-status.ts'
 import { kindOf, title } from '../lib/steps.ts'
 import { t, tn } from '../lib/i18n/index.ts'
@@ -92,6 +93,7 @@ export function StepsRow({
         </svg>
         <span className="steps-n">{tn(steps.length, '1 step ·', '{n} steps ·')}</span>
         {last && <span className="steps-last mono">{title(last)}</span>}
+        {spent && <span className="steps-worked">· {spent}</span>}
       </button>
       {open && (
         <div className="steps-open">
@@ -198,8 +200,9 @@ export function WorkingStatus({ mate }: { mate: MateView }) {
 }
 
 /**
- * The end of a running turn: a blue dot, "Working · 1m" (what it does now
- * on hover), and Stop. Only while the mate runs.
+ * The end of a running turn: Rare's animated AI status, its word from the
+ * newest step's kind and what that step does inline ("Researching ·
+ * Reading Bar.tsx · 1m 05s"), then Stop. Only while the mate runs.
  */
 export function WorkingRow({ mate, turn, onStop }: { mate: MateView; turn?: TurnView; onStop(): void }) {
   const on = mate.status === 'running'
@@ -209,10 +212,10 @@ export function WorkingRow({ mate, turn, onStop }: { mate: MateView; turn?: Turn
   if (mate.asleep && mate.status_note) return <div className="msg working-row" role="status">{mate.status_note}</div>
   const s = panelStatus(mate, undefined, turn, now)
   const doing = s.tone === 'working' ? [s.text, s.time, s.detail].filter(Boolean).join(' · ') : s.text
+  const row = liveRow(mate, turn, now)
   return (
     <div className="msg working-row" role="status" title={doing}>
-      <span className="working-dot" aria-hidden />
-      {t('Working · {time}', { time: since(now - mate.status_since) })}
+      <AiStatus state={row.state} detail={row.detail} elapsed={Math.max(0, Math.floor((now - mate.status_since) / 1000))} role={undefined} className="mate-status live-status" />
       <button type="button" className="working-stop" onClick={onStop}>
         {t('Stop')} <span className="dim">· esc</span>
       </button>

@@ -234,7 +234,8 @@ test("a turn's tool activity is one steps row that opens in place", async () => 
   const rows = box.host.querySelectorAll('.steps-row')
   expect(rows.length).toBe(1)
   const row = rows[0] as HTMLButtonElement
-  expect(row.textContent).toBe('3 steps ·rg merge_method app/src')
+  // A finished turn also says how long it worked, as the frames' "28 steps · Worked for 18m 58s".
+  expect(row.textContent).toBe('3 steps ·rg merge_method app/src· Worked for 12s')
   // Nothing of the turn shows until it opens; how long it took is on hover.
   expect(box.host.querySelector('.turn-steps')).toBeNull()
   expect(row.title).toBe('Worked for 12s')

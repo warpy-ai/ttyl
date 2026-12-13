@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { activity, BEAT_MS, liveness, QUIET_MS, type Activity } from './activity.ts'
+import { activity, BEAT_MS, doing, liveness, liveRow, QUIET_MS, type Activity } from './activity.ts'
 import type { MateView, SubagentEntry, TurnDraft, TurnView } from './types.ts'
 
 let at = 0
@@ -135,3 +135,45 @@ describe('liveness: what the header says a running mate is doing', () => {
   })
 })
 
+
+describe("the working row: the step's word and what it does", () => {
+  const NOW = 2_000_000
+  const view = { status_note: null }
+  const live = (entries: SubagentEntry[], over: Partial<TurnView> = {}): TurnView => ({ turn: 'm1', started_at: NOW - 20_000, entries, ...over })
+  const step = (text: string, ago = 1_000, more: Partial<SubagentEntry> = {}): SubagentEntry => ({ kind: 'tool', text, at: NOW - ago, ...more })
+
+  test('each step kind maps to its state, with its label inline', () => {
+    const rows: [string, Activity, string][] = [
+      ['Read /w/app/src/views/Bar.tsx', 'researching', 'Reading Bar.tsx'],
+      ['Grep merge_method app/src', 'researching', 'Searching merge_method app/src'],
+      ['WebFetch https://docs.rs/tokio', 'researching', 'Fetching https://docs.rs/tokio'],
+      ['Bash cargo test -p ttyld', 'analyzing', 'Running cargo test -p ttyld'],
+      ['ran bun test', 'analyzing', 'Running bun test'],
+      ['Edit /w/src/auth.ts', 'writing', 'Editing auth.ts'],
+      ['Edit src/auth.rs, src/lib.rs', 'writing', 'Editing src/auth.rs, src/lib.rs'],
+      ['Subagent review the diff', 'analyzing', 'review the diff'],
+    ]
+    for (const [line, state, detail] of rows) expect([line, liveRow(view, live([step(line)]), NOW)]).toEqual([line, { state, detail }])
+  })
+
+  test("an ACP step's kind decides its label", () => {
+    expect(doing({ text: 'Checking the docs page', tool_kind: 'fetch' })).toBe('Checking the docs page')
+    expect(doing({ text: 'mcp_thing do_it' })).toBe('mcp_thing do_it')
+  })
+
+  test('an ended step keeps its label until the next one', () => {
+    expect(liveRow(view, live([step('Read /w/a.ts', 2_000, { status: 'done' })]), NOW)).toEqual({ state: 'researching', detail: 'Reading a.ts' })
+  })
+
+  test('thinking, words, a silent model and a reply in', () => {
+    expect(liveRow(view, live([step('Edit a.ts', 2_000), { kind: 'thinking', text: 'hm', at: NOW - 1_000 }]), NOW)).toEqual({ state: 'thinking' })
+    expect(liveRow(view, live([step('Edit a.ts', 30_000)], { draft: { kind: 'text', text: 'Fixed.' } }), NOW)).toEqual({ state: 'writing' })
+    expect(liveRow(view, live([], { started_at: NOW - 60_000 }), NOW)).toEqual({ state: 'thinking', detail: 'Waiting on model' })
+    expect(liveRow(view, live([step('Bash ls', 30_000, { status: 'done' })], { marks: { replied_at: NOW - 10_000 } }), NOW)).toEqual({ state: 'writing', detail: 'Finishing up' })
+  })
+
+  test("ttyld's busy beat names the tool when the turn hasn't caught up", () => {
+    const beat = { status_note: null, busy: { tool: 'Bash cargo build', since: NOW - 90_000, active: true } }
+    expect(liveRow(beat, live([]), NOW)).toEqual({ state: 'analyzing', detail: 'Running cargo build' })
+  })
+})

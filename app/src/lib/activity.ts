@@ -7,8 +7,9 @@
 // a file edit "Writing"; a turn with no steps yet falls back to the mate's
 // note.
 
-import { kindOf, type Kind } from './steps.ts'
-import type { BusyView, MateView, TurnView } from './types.ts'
+import { t } from './i18n/index.ts'
+import { kindOf, splitTool, type Kind } from './steps.ts'
+import type { BusyView, MateView, SubagentEntry, TurnView } from './types.ts'
 
 export type Activity = 'thinking' | 'researching' | 'analyzing' | 'writing'
 
@@ -92,4 +93,57 @@ export function liveness(m: Pick<MateView, 'status_note' | 'busy' | 'last_activi
   if (replied != null && !(last && last.at > replied)) return { kind: 'finishing', since: replied }
   const heard = Math.max(live.started_at, live.marks?.first_output_at ?? 0, last?.at ?? 0, last?.ended_at ?? 0, m.last_activity_at ?? 0)
   return now - heard >= QUIET_MS ? { kind: 'model', since: heard } : { kind: 'doing', activity: activity(m.status_note, live) }
+}
+
+/** What a step does, in a few words, as the working row shows it: "Reading Bar.tsx", "Running cargo test -p ttyld". */
+export function doing(e: Pick<SubagentEntry, 'text' | 'tool_kind'>): string {
+  const [name, rest] = splitTool(e.text)
+  const kind = kindOf({ kind: 'tool', at: 0, ...e })
+  // An ACP agent's own title ("Checking the docs page") already says it.
+  if (!rest || kindOf({ kind: 'tool', at: 0, text: e.text }) === 'step') return e.text
+  // A lone path reads as its file name; Codex's "a.rs, b.rs" stays as it is.
+  const target = (kind === 'read' || kind === 'edit') && !/\s/.test(rest) ? (rest.split(/[\\/]/).filter(Boolean).pop() ?? rest) : rest
+  switch (kind) {
+    case 'run':
+      return t('Running {command}', { command: target })
+    case 'read':
+      return t('Reading {file}', { file: target })
+    case 'edit':
+      return t('Editing {file}', { file: target })
+    case 'search':
+      return t('Searching {query}', { query: target })
+    case 'fetch':
+      return t('Fetching {page}', { page: target })
+    case 'agent':
+      return target
+    case 'step':
+      return e.text
+  }
+}
+
+/** The word for a tool line on its own (a busy beat has no step to read). */
+const ofLine = (line: string): Activity => OF_KIND[kindOf({ kind: 'tool', text: line, at: 0 })] ?? fromWords(line) ?? 'analyzing'
+
+/**
+ * The working row's live status (views/Reading.tsx WorkingRow): Rare's
+ * AiStatus word, from the newest step's kind, and what that step does, so
+ * the row reads "Researching · Reading Bar.tsx". A silent model and a reply
+ * already in say so; words being written need no detail.
+ */
+export function liveRow(m: Pick<MateView, 'status_note' | 'busy' | 'last_activity_at'>, turn: TurnView | undefined, now: number): { state: Activity; detail?: string } {
+  const live = turn && !turn.ended_at ? turn : undefined
+  const l = liveness(m, turn, now)
+  switch (l.kind) {
+    case 'tool':
+      return { state: ofLine(l.line), detail: doing({ text: l.line, tool_kind: live?.entries.at(-1)?.text === l.line ? live.entries.at(-1)?.tool_kind : undefined }) }
+    case 'model':
+      return { state: 'thinking', detail: t('Waiting on model') }
+    case 'finishing':
+      return { state: 'writing', detail: t('Finishing up') }
+    case 'doing': {
+      const last = live?.entries.at(-1)
+      const words = !!live?.draft?.text.trim()
+      return words || last?.kind !== 'tool' ? { state: l.activity } : { state: l.activity, detail: doing(last) }
+    }
+  }
 }

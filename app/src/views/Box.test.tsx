@@ -297,7 +297,7 @@ test('the rail has one dash per prompt, and a click scrolls to it', async () => 
 test('the working row stops the mate, as Esc in the conversation does, once', async () => {
   const b = await openBox({ focused: true })
   const row = b.host.querySelector('.working-row')!
-  expect(row.textContent).toStartWith('Working · ')
+  expect(row.querySelector('[data-slot=ai-status][data-active]')).not.toBeNull()
   expect(b.host.querySelector('.box-header .panel-status')?.textContent).toStartWith('Working · ')
   await act(async () => [...row.querySelectorAll('button')].find((x) => x.textContent?.startsWith('Stop'))!.click())
   expect(b.calls).toEqual(['POST /v1/mates/c1/stop undefined'])
