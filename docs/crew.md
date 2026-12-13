@@ -57,13 +57,20 @@ other `crew` subcommands are the owner's and stay blocked in a mate.
 
 ## Where it lives
 
-`<ttyld data dir>/crew/<workspace>.yml`. Edit it as a file; Crew 1 has no
-editor in the app. A coding-team workspace sends the map to each mate in its
+`<ttyld data dir>/crew/<workspace>.yml`. Edit it as a file, or in the app:
+the Crew tab's Map view shows the map as written and edits it as a form or
+as the raw file. Each draft is checked as it changes, and an invalid one is
+not saved; Reset to default deletes the file. The app uses
+`GET`/`PUT`/`DELETE /v1/workspaces/{n}/crew/map` and
+`POST /v1/workspaces/{n}/crew/map/check` (check without saving). A save or
+reset reaches the workspace's live mates in their context right away. A
+form save rewrites the file without its comments. A coding-team workspace sends the map to each mate in its
 context, with the stages the mate's role serves.
 
 If the file is missing, the default map applies. If it is unreadable or
 invalid, the default map applies too, and the error is logged and kept with
-the loaded map for the `crew` tool and the mate's context to show (there is no app UI in Crew 1). A broken map never blocks a run.
+the loaded map for the `crew` tool, the mate's context and the Map view to
+show. A broken map never blocks a run.
 
 ## Syntax
 

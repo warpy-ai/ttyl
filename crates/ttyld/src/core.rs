@@ -5134,6 +5134,7 @@ mod crew_baseline;
 mod crew_claims;
 mod crew_events;
 mod crew_guard;
+mod crew_map_edit;
 mod crew_queue;
 mod crew_tasks;
 mod defaults;

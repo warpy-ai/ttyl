@@ -268,6 +268,7 @@ fn fake_gh(dir: &std::path::Path) -> std::path::PathBuf {
          view=$(sed -n 1p .ghmode); checks=$(sed -n 2p .ghmode)\n\
          if [ \"$1 $2\" = \"pr view\" ]; then\n\
            if [ \"$view\" = none ]; then echo 'no pull requests found for branch \"x\"' >&2; exit 1; fi\n\
+           if [ \"$view\" = fail ]; then echo 'could not determine current branch' >&2; exit 1; fi\n\
            echo \"$view\"; exit 0\n\
          fi\n\
          if [ \"$1 $2\" = \"pr checks\" ]; then echo 'build fail 1m'; exit \"$checks\"; fi\n\
@@ -317,4 +318,42 @@ fn pr_open_and_ci_green_read_the_pull_request_of_each_repo_below_the_folder() {
     // No `gh` at all: refused with the reason, not passed.
     let (_, why) = crew_guard::run_external(&[Guard::PrOpen], Some(ws.path()), None).unwrap_err();
     assert!(why.contains("gh"), "{why}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sibling_gh_cannot_read_does_not_fail_the_one_with_a_pull_request() {
+    let tools = tempfile::tempdir().unwrap();
+    let gh = fake_gh(tools.path());
+    let ws = tempfile::tempdir().unwrap();
+    for (name, view) in [
+        ("a-detached", "fail"),
+        ("b-repo", "OPEN false https://x/pull/1"),
+    ] {
+        let d = ws.path().join(name);
+        std::fs::create_dir_all(d.join(".git")).unwrap();
+        std::fs::write(d.join(".ghmode"), format!("{view}\n0\n")).unwrap();
+    }
+    crew_guard::run_external(&[Guard::PrOpen, Guard::CiGreen], Some(ws.path()), Some(&gh)).unwrap();
+    // With only the broken one, the reason says gh could not read it.
+    std::fs::remove_dir_all(ws.path().join("b-repo")).unwrap();
+    let (_, why) =
+        crew_guard::run_external(&[Guard::PrOpen], Some(ws.path()), Some(&gh)).unwrap_err();
+    assert!(why.contains("couldn't be read"), "{why}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_command_printing_more_than_a_pipe_holds_still_finishes() {
+    let ws = tempfile::tempdir().unwrap();
+    let t = std::time::Instant::now();
+    crew_guard::run_external(
+        &[Guard::Cmd(
+            "head -c 300000 /dev/zero | tr '\\0' x; exit 0".into(),
+        )],
+        Some(ws.path()),
+        None,
+    )
+    .unwrap();
+    assert!(t.elapsed().as_secs() < 10);
 }

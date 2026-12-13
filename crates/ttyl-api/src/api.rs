@@ -4112,6 +4112,60 @@ pub struct CrewStageEdge {
     pub guard: Option<String>,
 }
 
+/// When a stage's mate splits work off: a crew map stage's `split` rules.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewSplit {
+    #[serde(default)]
+    pub subagent: Option<String>,
+    #[serde(default)]
+    pub helper: Option<String>,
+    #[serde(default)]
+    pub mate: Option<String>,
+}
+
+/// One stage of a crew map as written, for the app's editor (#581).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewMapStage {
+    pub stage: String,
+    pub role: String,
+    #[serde(default, rename = "in")]
+    pub input: Option<String>,
+    #[serde(default, rename = "out")]
+    pub output: Option<String>,
+    #[serde(default)]
+    pub to: Vec<CrewStageEdge>,
+    #[serde(default)]
+    pub split: CrewSplit,
+}
+
+/// A workspace's crew map file (`GET /v1/workspaces/{n}/crew/map`), or a
+/// draft of it checked without saving (`POST .../crew/map/check`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewMapFile {
+    pub workspace: u32,
+    /// The text: the file's, the draft's, or the default map's.
+    pub text: String,
+    /// Whether the workspace has its own file; without one the default applies.
+    pub stored: bool,
+    /// The stages `text` parses to; empty when it is invalid.
+    #[serde(default)]
+    pub stages: Vec<CrewMapStage>,
+    /// Why `text` can't be used, with its line where it has one.
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+    /// The roles a stage may use here.
+    #[serde(default)]
+    pub roles: Vec<String>,
+}
+
+/// A crew map's text, to check or save.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewMapText {
+    pub text: String,
+}
+
 /// A stage of the crew map and who works it now.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CrewStageView {

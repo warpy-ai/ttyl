@@ -18,14 +18,24 @@
 //!
 //! Only a workspace with Crew on has stages, so this ships dark.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 
-/// How long one external check may run.
+/// How long one external command may run.
 pub(super) const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long all the external checks of one handoff may take together: under
+/// the channel's 120 s wait for the answer.
+pub(super) const TOTAL_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// The time a command started now may take before `deadline`.
+fn budget(deadline: Instant) -> Duration {
+    CHECK_TIMEOUT.min(deadline.saturating_duration_since(Instant::now()))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Guard {
@@ -147,10 +157,24 @@ fn run(mut cmd: Command, timeout: Duration) -> (Option<i32>, String) {
     let Ok(mut child) = cmd.spawn() else {
         return (None, "could not start".into());
     };
+    // Drain both pipes while the child runs: a full pipe (64 KB) would
+    // block it, and look like a timeout.
+    let drain = |p: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut p) = p {
+                let _ = p.by_ref().take(1 << 20).read_to_end(&mut buf);
+                let _ = std::io::copy(&mut p, &mut std::io::sink());
+            }
+            buf
+        })
+    };
+    let out = drain(child.stdout.take().map(|p| Box::new(p) as _));
+    let err = drain(child.stderr.take().map(|p| Box::new(p) as _));
     let started = Instant::now();
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(st)) => break st,
             Ok(None) if started.elapsed() < timeout => {
                 std::thread::sleep(Duration::from_millis(25));
             }
@@ -160,24 +184,21 @@ fn run(mut cmd: Command, timeout: Duration) -> (Option<i32>, String) {
                 return (None, format!("timed out after {}s", timeout.as_secs()));
             }
         }
-    }
-    let Ok(out) = child.wait_with_output() else {
-        return (None, "no output".into());
     };
-    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
-    text.push_str(&String::from_utf8_lossy(&out.stderr));
-    (out.status.code(), text.trim().to_owned())
+    let mut text = String::from_utf8_lossy(&out.join().unwrap_or_default()).into_owned();
+    text.push_str(&String::from_utf8_lossy(&err.join().unwrap_or_default()));
+    (status.code(), text.trim().to_owned())
 }
 
-fn gh(bin: &Path, dir: &Path, args: &[&str]) -> (Option<i32>, String) {
+fn gh(bin: &Path, dir: &Path, args: &[&str], deadline: Instant) -> (Option<i32>, String) {
     let mut c = Command::new(bin);
     c.args(args).current_dir(dir);
-    run(c, CHECK_TIMEOUT)
+    run(c, budget(deadline))
 }
 
 /// The state of the pull request of the branch checked out in `dir`:
 /// `Ok(None)` when it has none.
-fn pr_of(bin: &Path, dir: &Path) -> Result<Option<(String, bool)>, String> {
+fn pr_of(bin: &Path, dir: &Path, deadline: Instant) -> Result<Option<(String, bool)>, String> {
     let (code, out) = gh(
         bin,
         dir,
@@ -189,6 +210,7 @@ fn pr_of(bin: &Path, dir: &Path) -> Result<Option<(String, bool)>, String> {
             "-q",
             ".state + \" \" + (.isDraft|tostring) + \" \" + .url",
         ],
+        deadline,
     );
     match code {
         Some(0) => {
@@ -204,11 +226,21 @@ fn pr_of(bin: &Path, dir: &Path) -> Result<Option<(String, bool)>, String> {
     }
 }
 
-fn pr_open(gh_bin: Option<&Path>, cwd: &Path) -> Result<(), String> {
+fn pr_open(gh_bin: Option<&Path>, cwd: &Path, deadline: Instant) -> Result<(), String> {
     let bin = gh_bin.ok_or("`gh` is not installed, so the pull request can't be checked")?;
     let mut seen = vec![];
+    let mut broken = vec![];
     for dir in repos_in(cwd) {
-        match pr_of(bin, &dir)? {
+        // A folder `gh` can't read (detached HEAD, no GitHub remote) must not
+        // fail a sibling that has its pull request.
+        let pr = match pr_of(bin, &dir, deadline) {
+            Ok(pr) => pr,
+            Err(e) => {
+                broken.push(e);
+                continue;
+            }
+        };
+        match pr {
             Some((state, draft)) if state == "OPEN" && !draft => return Ok(()),
             Some((state, draft)) => seen.push(format!(
                 "{}: {}",
@@ -222,7 +254,9 @@ fn pr_open(gh_bin: Option<&Path>, cwd: &Path) -> Result<(), String> {
             None => {}
         }
     }
-    Err(if seen.is_empty() {
+    Err(if seen.is_empty() && !broken.is_empty() {
+        format!("the pull request couldn't be read: {}", broken.join("; "))
+    } else if seen.is_empty() {
         format!(
             "no pull request is open for the branch in {} (open one, then hand off)",
             cwd.display()
@@ -232,16 +266,22 @@ fn pr_open(gh_bin: Option<&Path>, cwd: &Path) -> Result<(), String> {
     })
 }
 
-fn ci_green(gh_bin: Option<&Path>, cwd: &Path) -> Result<(), String> {
+fn ci_green(gh_bin: Option<&Path>, cwd: &Path, deadline: Instant) -> Result<(), String> {
     let bin = gh_bin.ok_or("`gh` is not installed, so the checks can't be read")?;
     let mut checked = 0;
+    let mut broken = vec![];
     for dir in repos_in(cwd) {
-        if pr_of(bin, &dir)?.is_none() {
-            continue;
+        match pr_of(bin, &dir, deadline) {
+            Ok(Some(_)) => {}
+            Ok(None) => continue,
+            Err(e) => {
+                broken.push(e);
+                continue;
+            }
         }
         checked += 1;
         // 0 = all passed, 8 = some pending, 1 = some failed.
-        let (code, out) = gh(bin, &dir, &["pr", "checks"]);
+        let (code, out) = gh(bin, &dir, &["pr", "checks"], deadline);
         match code {
             Some(0) => {}
             Some(8) => {
@@ -267,6 +307,12 @@ fn ci_green(gh_bin: Option<&Path>, cwd: &Path) -> Result<(), String> {
             _ => return Err(format!("`gh pr checks` failed in {}: {out}", dir.display())),
         }
     }
+    if checked == 0 && !broken.is_empty() {
+        return Err(format!(
+            "the pull request couldn't be read: {}",
+            broken.join("; ")
+        ));
+    }
     if checked == 0 {
         return Err(format!(
             "no pull request to read checks from in {}",
@@ -276,10 +322,10 @@ fn ci_green(gh_bin: Option<&Path>, cwd: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn command(cmd: &str, cwd: &Path) -> Result<(), String> {
+fn command(cmd: &str, cwd: &Path, deadline: Instant) -> Result<(), String> {
     let mut c = Command::new("sh");
     c.arg("-c").arg(cmd).current_dir(cwd);
-    match run(c, CHECK_TIMEOUT) {
+    match run(c, budget(deadline)) {
         (Some(0), _) => Ok(()),
         (Some(code), out) => Err(format!(
             "`{cmd}` exited {code}{}",
@@ -301,6 +347,7 @@ pub(super) fn run_external(
     cwd: Option<&Path>,
     gh_bin: Option<&Path>,
 ) -> Result<(), (Guard, String)> {
+    let deadline = Instant::now() + TOTAL_TIMEOUT;
     for g in guards {
         if matches!(g, Guard::NeedsDone) {
             continue;
@@ -312,9 +359,9 @@ pub(super) fn run_external(
             ));
         };
         let r = match g {
-            Guard::PrOpen => pr_open(gh_bin, cwd),
-            Guard::CiGreen => ci_green(gh_bin, cwd),
-            Guard::Cmd(c) => command(c, cwd),
+            Guard::PrOpen => pr_open(gh_bin, cwd, deadline),
+            Guard::CiGreen => ci_green(gh_bin, cwd, deadline),
+            Guard::Cmd(c) => command(c, cwd, deadline),
             Guard::NeedsDone => Ok(()),
         };
         r.map_err(|why| (g.clone(), why))?;
