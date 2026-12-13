@@ -22,9 +22,9 @@ export type ChannelFrame =
   | { type: 'crew'; req: number }
   | { type: 'recall'; req: number; query: string; scope?: RecallScope }
   | { type: 'consult'; req: number; mate: string; question: string }
-  | { type: 'handoff'; req: number; to: string; task: string; context?: string; epoch?: number }
+  | { type: 'handoff'; req: number; to: string; task: string; context?: string; needs?: string[]; epoch?: number }
   | { type: 'request_merge'; req: number; pr: string; summary: string; epoch?: number }
-  | { type: 'complete'; req: number; epoch?: number; note?: string }
+  | { type: 'complete'; req: number; epoch?: number; note?: string; outcome?: 'done' | 'failed' | 'blocked' }
   | { type: 'start_branch'; req: number; name: string }
   | { type: 'browser'; req: number; call: BrowserCall }
   | { type: 'call'; req: number; call: CallAction }
@@ -239,10 +239,10 @@ export type Request =
    * 4.8): ttyld answers from what it knows, never with a turn in its box.
    */
   | { type: 'consult'; mate: string; question: string }
-  | { type: 'handoff'; to: string; task: string; context?: string }
+  | { type: 'handoff'; to: string; task: string; context?: string; needs?: string[] }
   | { type: 'request_merge'; pr: string; summary: string }
   /** Done with the claimed stage without handing off (#561). */
-  | { type: 'complete'; note?: string }
+  | { type: 'complete'; note?: string; outcome?: 'done' | 'failed' | 'blocked' }
   /** One branch across every worktree the mate has. */
   | { type: 'start_branch'; name: string }
   /** Drives the workspace's shared browser. */

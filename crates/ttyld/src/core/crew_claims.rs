@@ -21,6 +21,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::crew_queue::{AFFINITY_MS, REWORK};
+use super::crew_tasks::{self, Outcome};
 use super::factory::Handing;
 use super::{crew_events, now_ms, truncate, Core, Status};
 
@@ -32,10 +33,20 @@ const TICK_KEY: &str = "crew_claims_tick";
 
 /// The claim a mate holds now: `(epoch, run, stage)`.
 pub(super) fn held(db: &Connection, mate_id: &str) -> Option<(i64, String, String)> {
+    held_on(db, mate_id, None)
+}
+
+/// The claim a mate holds on `run` (any run when `None`).
+pub(super) fn held_on(
+    db: &Connection,
+    mate_id: &str,
+    run: Option<&str>,
+) -> Option<(i64, String, String)> {
     db.query_row(
         "SELECT epoch, run, stage FROM crew_claims WHERE mate_id = ?1 AND state = 'claimed'
+           AND (?2 IS NULL OR run = ?2)
          ORDER BY claimed_at DESC, rowid DESC LIMIT 1",
-        [mate_id],
+        params![mate_id, run],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )
     .optional()
@@ -87,17 +98,43 @@ pub(super) fn bind_session(db: &Connection, mate_id: &str, run: &str) {
 
 /// A claim whose work was never delivered is called off.
 pub(super) fn cancel(db: &Connection, mate_id: &str, run: &str, reason: &str) {
-    end(db, mate_id, Some(run), "failed", reason);
+    end(db, mate_id, Some(run), "failed", "ready", reason);
 }
 
-/// Ends the claims `mate_id` holds (all of them, or those on `run`).
-fn end(db: &Connection, mate_id: &str, run: Option<&str>, state: &str, reason: &str) -> usize {
-    db.execute(
-        "UPDATE crew_claims SET state = ?3, ended_at = ?4, reason = ?5
-         WHERE mate_id = ?1 AND state = 'claimed' AND (?2 IS NULL OR run = ?2)",
-        params![mate_id, run, state, now_ms(), reason],
-    )
-    .unwrap_or(0)
+/// Ends the claims `mate_id` holds (all of them, or those on `run`) as
+/// `state`, and the tasks they held as `task_state`: their dependents move
+/// on, or are blocked.
+fn end(
+    db: &Connection,
+    mate_id: &str,
+    run: Option<&str>,
+    state: &str,
+    task_state: &str,
+    reason: &str,
+) -> usize {
+    let tasks: Vec<(u32, Option<String>)> = db
+        .prepare(
+            "SELECT workspace, task_id FROM crew_claims
+             WHERE mate_id = ?1 AND state = 'claimed' AND (?2 IS NULL OR run = ?2)",
+        )
+        .and_then(|mut s| {
+            s.query_map(params![mate_id, run], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    let n = db
+        .execute(
+            "UPDATE crew_claims SET state = ?3, ended_at = ?4, reason = ?5
+             WHERE mate_id = ?1 AND state = 'claimed' AND (?2 IS NULL OR run = ?2)",
+            params![mate_id, run, state, now_ms(), reason],
+        )
+        .unwrap_or(0);
+    for (ws, task) in tasks {
+        if let Some(t) = task {
+            crew_tasks::ended(db, ws, &t, task_state, reason);
+        }
+    }
+    n
 }
 
 /// `h` was taken by `mate_id` at `stage`: a new claim with the next epoch of
@@ -110,19 +147,43 @@ pub(super) fn take(
     stage: &str,
     role: &str,
     mate_id: &str,
+    task_id: Option<&str>,
 ) -> Option<i64> {
     if !super::factory::crew_on(db, h.workspace) {
         return None;
     }
     let now = now_ms();
-    if end(db, mate_id, None, "completed", "took new work") > 0 {
+    if end(db, mate_id, None, "completed", "completed", "took new work") > 0 {
         crew_events::record_for(db, mate_id, "claim_done", None, "moved on to new work");
     }
+    // Another claim on this stage of the run is replaced, unless it holds
+    // another task: slices of one run work side by side.
+    let superseded: Vec<(u32, Option<String>)> = db
+        .prepare(
+            "SELECT workspace, task_id FROM crew_claims
+             WHERE workspace = ?1 AND run = ?2 AND stage = ?3 AND state = 'claimed'
+               AND (task_id IS NULL OR ?4 IS NULL OR task_id = ?4)",
+        )
+        .and_then(|mut s| {
+            s.query_map(params![h.workspace, h.run, stage, task_id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
     let _ = db.execute(
         "UPDATE crew_claims SET state = 'canceled', ended_at = ?4, reason = 'superseded'
-         WHERE workspace = ?1 AND run = ?2 AND stage = ?3 AND state = 'claimed'",
-        params![h.workspace, h.run, stage, now],
+         WHERE workspace = ?1 AND run = ?2 AND stage = ?3 AND state = 'claimed'
+           AND (task_id IS NULL OR ?5 IS NULL OR task_id = ?5)",
+        params![h.workspace, h.run, stage, now, task_id],
     );
+    for (ws, old) in superseded {
+        // The same task taken again is not a task that ended; another one
+        // that was replaced is.
+        if let Some(old) = old.filter(|o| Some(o.as_str()) != task_id) {
+            crew_tasks::ended(db, ws, &old, "canceled", "superseded");
+        }
+    }
     db.execute(
         "INSERT INTO crew_epoch (workspace, run, last) VALUES (?1, ?2, 1)
          ON CONFLICT(workspace, run) DO UPDATE SET last = last + 1",
@@ -148,8 +209,9 @@ pub(super) fn take(
     db.execute(
         "INSERT INTO crew_claims (id, workspace, run, stage, role, session_id, mate_id, state,
                                   epoch, lease_until, claimed_at, renewed_at, from_id,
-                                  from_label, task, context, handed_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'claimed', ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15)",
+                                  from_label, task, context, handed_at, task_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'claimed', ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15,
+                 ?16)",
         params![
             super::new_id("cl"),
             h.workspace,
@@ -165,10 +227,14 @@ pub(super) fn take(
             h.from_label,
             h.task,
             h.context,
-            h.at
+            h.at,
+            task_id
         ],
     )
     .ok()?;
+    if let Some(t) = task_id {
+        crew_tasks::set_state(db, t, "claimed");
+    }
     crew_events::record_for(
         db,
         mate_id,
@@ -186,10 +252,11 @@ pub(super) fn take(
 pub(super) fn fence(
     db: &Connection,
     mate_id: &str,
+    run: Option<&str>,
     epoch: Option<i64>,
     what: &str,
 ) -> Result<(), String> {
-    let now_held = held(db, mate_id);
+    let now_held = held_on(db, mate_id, run);
     let Some(mine) = epoch else {
         // A worker without an epoch (restarted: an idle mate sleeps before
         // its claim lapses) is fenced here: the claim of the session it is
@@ -233,11 +300,18 @@ pub(super) fn fence(
 
 /// The mate finished with its claim: `completed` by the `complete` tool or a
 /// handoff. Returns whether it held one.
-pub(super) fn complete(db: &Connection, mate_id: &str, reason: &str) -> bool {
-    let run = held(db, mate_id).map(|(_, run, _)| run);
-    let n = end(db, mate_id, None, "completed", reason);
+pub(super) fn complete(
+    db: &Connection,
+    mate_id: &str,
+    run: Option<&str>,
+    outcome: Outcome,
+    reason: &str,
+) -> bool {
+    let on = held_on(db, mate_id, run).map(|(_, run, _)| run);
+    let (task_state, claim_state) = outcome.states();
+    let n = end(db, mate_id, run, claim_state, task_state, reason);
     if n > 0 {
-        crew_events::record_for(db, mate_id, "claim_done", run.as_deref(), reason);
+        crew_events::record_for(db, mate_id, "claim_done", on.as_deref(), reason);
     }
     n > 0
 }
@@ -247,15 +321,18 @@ impl Core {
     pub(super) fn on_complete(
         db: &Connection,
         mate_id: &str,
+        run: Option<&str>,
         epoch: Option<i64>,
         note: Option<&str>,
+        outcome: Option<&str>,
     ) -> Result<(), String> {
-        fence(db, mate_id, epoch, "complete")?;
+        let outcome = Outcome::parse(outcome)?;
+        fence(db, mate_id, run, epoch, "complete")?;
         let reason = note
             .map(|n| truncate(n.trim(), 200))
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| "completed".into());
-        if complete(db, mate_id, &reason) {
+        if complete(db, mate_id, run, outcome, &reason) {
             Ok(())
         } else {
             Err("you hold no claim to complete".into())
@@ -367,13 +444,23 @@ impl Core {
                  WHERE id = ?1",
                 params![id, now, why],
             );
-            let task: Option<(String, String, String, Option<String>, i64)> = inner
+            type Lapsed = (String, String, String, Option<String>, i64, Option<String>);
+            let task: Option<Lapsed> = inner
                 .db
                 .query_row(
-                    "SELECT from_id, from_label, task, context, handed_at FROM crew_claims
-                     WHERE id = ?1",
+                    "SELECT from_id, from_label, task, context, handed_at, task_id
+                     FROM crew_claims WHERE id = ?1",
                     [&id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                    |r| {
+                        Ok((
+                            r.get(0)?,
+                            r.get(1)?,
+                            r.get(2)?,
+                            r.get(3)?,
+                            r.get(4)?,
+                            r.get(5)?,
+                        ))
+                    },
                 )
                 .ok();
             crew_events::record(
@@ -384,12 +471,15 @@ impl Core {
                 Some(&run),
                 &format!("{stage} epoch {epoch}: {why}"),
             );
-            if let Some((from_id, from_label, task, context, handed_at)) = task {
+            if let Some((from_id, from_label, task, context, handed_at, task_id)) = task {
+                if let Some(t) = &task_id {
+                    crew_tasks::set_state(&inner.db, t, "ready");
+                }
                 let queued = inner.db.execute(
                     "INSERT INTO crew_queue (id, workspace, stage, role, run, from_id, from_label,
                                              task, context, priority, prefer_id, prefer_until,
-                                             enqueued_at, handed_at, avoid_id)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, 0, ?11, ?12, ?13)",
+                                             enqueued_at, handed_at, avoid_id, task_id)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, 0, ?11, ?12, ?13, ?14)",
                     params![
                         super::new_id("q"),
                         ws,
@@ -403,7 +493,8 @@ impl Core {
                         REWORK,
                         now,
                         handed_at,
-                        mate
+                        mate,
+                        task_id
                     ],
                 );
                 if queued.is_ok() {

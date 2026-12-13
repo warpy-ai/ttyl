@@ -111,6 +111,7 @@ async fn a_take_is_a_claim_and_a_retake_bumps_the_epoch() {
         "review",
         "review",
         &eng2.id,
+        None,
     );
     assert_eq!(rows(&h.f, &eng2.id), [("claimed".to_string(), 2)]);
     // The one it replaced no longer holds anything.
@@ -135,6 +136,7 @@ async fn a_stale_epoch_is_refused_on_handoff_complete_request_merge_and_next() {
         "review",
         "review",
         &rev2.id,
+        None,
     );
     let before: i64 =
         h.f.core
@@ -152,6 +154,7 @@ async fn a_stale_epoch_is_refused_on_handoff_complete_request_merge_and_next() {
             to: "eng".into(),
             task: "back to you".into(),
             context: None,
+            needs: vec![],
             epoch: Some(1),
         },
     ));
@@ -175,6 +178,7 @@ async fn a_stale_epoch_is_refused_on_handoff_complete_request_merge_and_next() {
             req: 2,
             epoch: Some(1),
             note: None,
+            outcome: None,
         },
     ));
     assert!(e.contains("complete refused"), "{e}");
@@ -200,7 +204,7 @@ async fn a_stale_epoch_is_refused_on_handoff_complete_request_merge_and_next() {
     assert_eq!(cards, 0, "a stale request_merge must not file a card");
 
     // `next` (#563) fences with the same call.
-    let e = crew_claims::fence(&h.f.core.lock().db, &h.rev.id, Some(1), "next").unwrap_err();
+    let e = crew_claims::fence(&h.f.core.lock().db, &h.rev.id, None, Some(1), "next").unwrap_err();
     assert!(e.contains("next refused") && e.contains("epoch 1"), "{e}");
 
     // Each refusal is in the log for `ttyl crew debug`.
@@ -236,6 +240,7 @@ async fn the_current_epoch_works_and_a_handoff_ends_the_claim() {
                 to: "eng".into(),
                 task: "approved".into(),
                 context: None,
+                needs: vec![],
                 epoch: Some(1),
             },
         ),
@@ -251,6 +256,7 @@ async fn the_current_epoch_works_and_a_handoff_ends_the_claim() {
             req: 5,
             epoch: None,
             note: None,
+            outcome: None,
         },
     ));
     assert!(e.contains("no claim"), "{e}");
@@ -269,6 +275,7 @@ async fn complete_releases_the_claim() {
                 req: 2,
                 epoch: Some(1),
                 note: Some("nothing to review".into()),
+                outcome: None,
             },
         ),
         Some(DaemonFrame::Ack { ok: true, .. })
@@ -328,6 +335,7 @@ async fn an_idle_claim_lapses_and_its_work_goes_back_as_rework() {
             req: 2,
             epoch: Some(1),
             note: None,
+            outcome: None,
         },
     ));
     assert!(e.contains("claim is lost") && e.contains("no claim"), "{e}");
@@ -392,7 +400,7 @@ async fn nothing_is_claimed_or_fenced_while_crew_is_off() {
         .unwrap();
     assert_eq!(n, 0);
     // A worker with no claim is not fenced, whatever it sends.
-    assert!(crew_claims::fence(&f.core.lock().db, &rev.id, None, "handoff").is_ok());
+    assert!(crew_claims::fence(&f.core.lock().db, &rev.id, None, None, "handoff").is_ok());
 }
 
 /// The claim is written before the work is delivered, so the event that
@@ -443,7 +451,7 @@ async fn the_delivered_event_carries_the_epoch_direct_and_from_the_queue() {
 async fn a_worker_without_an_epoch_is_fenced_once_its_claim_lapsed() {
     let h = held();
     // Still holding it: not fenced, as a restarted worker should work on.
-    assert!(crew_claims::fence(&h.f.core.lock().db, &h.rev.id, None, "complete").is_ok());
+    assert!(crew_claims::fence(&h.f.core.lock().db, &h.rev.id, None, None, "complete").is_ok());
     let t0 = now_ms();
     tick_through(&h.f, t0, t0 + IDLE_GRACE_MS + 2 * MIN);
     assert_eq!(rows(&h.f, &h.rev.id), [("canceled".to_string(), 1)]);
@@ -452,12 +460,14 @@ async fn a_worker_without_an_epoch_is_fenced_once_its_claim_lapsed() {
             req: 3,
             epoch: None,
             note: None,
+            outcome: None,
         },
         ChannelFrame::Handoff {
             req: 4,
             to: "eng".into(),
             task: "done".into(),
             context: None,
+            needs: vec![],
             epoch: None,
         },
     ] {

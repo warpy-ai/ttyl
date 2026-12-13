@@ -58,6 +58,20 @@ enum CrewCmd {
         #[arg(long)]
         json: bool,
     },
+    /// Decide a task blocked because a task it needs failed (#562): retry
+    /// the failed one, continue without it, or cancel the run.
+    Decide {
+        /// The blocked task's id (`ttyl crew debug` lists them).
+        task: String,
+        decision: DecisionArg,
+    },
+}
+
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+enum DecisionArg {
+    Retry,
+    Continue,
+    Cancel,
 }
 
 #[derive(Debug, Subcommand)]
@@ -913,6 +927,26 @@ fn debug_text(d: &CrewDebug) -> String {
         }
         let _ = writeln!(out);
     }
+    if !d.tasks.is_empty() {
+        let _ = writeln!(out, "\nTasks (needs):");
+        for t in &d.tasks {
+            let _ = write!(out, "  {} {} {} run {}", t.id, t.stage, t.state, t.run);
+            if !t.needs.is_empty() {
+                let _ = write!(out, ", needs {}", t.needs.join(", "));
+            }
+            if let Some(w) = &t.block_reason {
+                let _ = write!(out, " ({w})");
+            }
+            if t.block_kind.as_deref() == Some("needs_failed") {
+                let _ = write!(
+                    out,
+                    " <- decide: ttyl crew decide {} retry|continue|cancel",
+                    t.id
+                );
+            }
+            let _ = writeln!(out);
+        }
+    }
     let _ = writeln!(out, "\nClaims held (lease, epoch):");
     if d.leases.is_empty() {
         let _ = writeln!(out, "  none");
@@ -1365,6 +1399,22 @@ async fn main() -> anyhow::Result<()> {
                     json,
                 }),
         } => crew_debug(&client, workspace, tail, json).await?,
+        Cmd::Crew {
+            cmd: Some(CrewCmd::Decide { task, decision }),
+        } => {
+            let decision = match decision {
+                DecisionArg::Retry => ttyl_api::api::CrewDecision::Retry,
+                DecisionArg::Continue => ttyl_api::api::CrewDecision::Continue,
+                DecisionArg::Cancel => ttyl_api::api::CrewDecision::Cancel,
+            };
+            let r: serde_json::Value = client
+                .post(
+                    &format!("/v1/crew/tasks/{task}/decide"),
+                    &ttyl_api::api::CrewDecide { decision },
+                )
+                .await?;
+            println!("{}", r["said"].as_str().unwrap_or("done"));
+        }
         Cmd::Doctor => doctor(&client).await,
         Cmd::Setup { headless } => {
             anyhow::ensure!(
