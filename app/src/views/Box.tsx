@@ -44,12 +44,14 @@ import { githubRef, parsePullTab, pullTabId } from '../lib/pulls.ts'
 import { DETAILS_TAB, backgroundTasks, newTab, snapshot, typing, workedOn, type Seen } from '../lib/details.ts'
 import { DetailsTab } from '../components/Details.tsx'
 import { CrewTab } from '../components/Crew.tsx'
-import { CREW_TAB } from '../lib/crew.ts'
+import { CREW_TAB, type CrewView } from '../lib/crew.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { renameMate } from '../lib/names.ts'
 import { hostTag, moveMate, moveTargets, multiHost, offlineLine, useHosts } from '../lib/hosts.ts'
 import { useInputMode } from '../lib/appearance.ts'
 import { InlineComposer, ModelCorner, sendToMate, stopMate } from './InlineComposer.tsx'
+import { TalkHeader, TalkNote, TalkStrip, useTalkRows } from '../components/TalkPanel.tsx'
+import { useTalks, withTalks } from '../lib/talks.ts'
 
 const TEN_MIN = 10 * 60_000
 
@@ -291,7 +293,9 @@ export const Message = memo(function Message({
           </div>
         )
       )}
-      {m.search ? (
+      {m.talk ? (
+        <TalkNote talk={m.talk} mateId={m.mate_id} text={m.text} time={time} />
+      ) : m.search ? (
         <div className="msg search-note" title={time}>
           <Search search={m.search} onOpen={onOpen} />
         </div>
@@ -639,8 +643,13 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     () => splitWaiting(all, mate?.session, queuedIds),
     [all, mate?.session, queuedIds],
   )
+  // Its consults, box reads and recalls (R4): live chips in the header, the
+  // last few in a strip, and a note in the column where each happened.
+  const talks = useTalks(bridge, mateId, mate?.workspace ?? 1)
+  const talkRows = useTalkRows(talks)
+  const shown = useMemo(() => withTalks(messages, talks, mateId), [messages, talks, mateId])
   // Memoized, so the rail doesn't re-measure its headings on every streamed render.
-  const rail = useMemo(() => turnRail(messages), [messages])
+  const rail = useMemo(() => turnRail(shown), [shown])
   // Its sessions, for the header's switcher and the dividers between them.
   const sessions = useSessions(bridge, mateId)
   const hosts = useHosts(bridge)
@@ -663,9 +672,12 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const wsList = useWorkspaceList(bridge)
   const github = wsList.get(mate?.workspace ?? 1)?.github ?? []
   const folders = (wsList.get(mate?.workspace ?? 1)?.resolved ?? []).map((r) => r.label)
+  // The Crew tab is always there (C10): where Crew is off it says so and offers the switch.
   const crewOn = wsList.get(mate?.workspace ?? 1)?.crew === true
   const [subTabs, setSubTabs] = useState<string[]>([])
   const [subActive, setSubActive] = useState<string | null>(null)
+  // The Crew tab's view, kept while the panel shows other tabs; Mod+K sets it.
+  const [crewView, setCrewView] = useState<CrewView>('chat')
   // The mate's artifacts at their newest, and what each open artifact tab shows.
   const artifacts = useArtifacts(bridge, mateId)
   const docIds = useMemo(() => [...artifacts.values()].filter((a) => a.kind === 'doc').map((a) => a.id), [artifacts])
@@ -681,6 +693,16 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     setSubTabs((t) => (t.includes(id) ? t : [...t, id]))
     setSubActive(id)
   }
+  // Mod+K "Crew" or "Router chat": the Crew tab, on that view.
+  useEffect(
+    () =>
+      bridge.onAskCrew(mateId, (v) => {
+        setCrewView(v)
+        setSubTabs((t) => withArtifacts(t, true))
+        setSubActive(CREW_TAB)
+      }),
+    [bridge, mateId],
+  )
   // A card opens its artifact's tab at the card's version.
   const openArtifact = (a: ArtifactRef) => {
     setArtTabs((tabs) => ({ ...tabs, [a.id]: reopen(tabs[a.id], a.version, artifacts.get(a.id)?.latest) }))
@@ -799,7 +821,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const toggleSide = () => {
     if (panelOpen) return setSubActive(null)
     const back = subTabs.at(-1) ?? (sim ? SIM_TAB : ARTIFACTS_TAB)
-    setSubTabs((t) => withArtifacts(t, crewOn))
+    setSubTabs((t) => withArtifacts(t, true))
     setSubActive(back)
   }
   // When the mate publishes an artifact, links an issue or pull request, starts
@@ -830,15 +852,9 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     })
     if (tab && tab !== subActive) showSub(tab)
   }, [seenKey])
-  // Crew turned on or off under an open panel: its tab comes or goes.
-  useEffect(() => {
-    if (subActive == null) return
-    setSubTabs((t) => withArtifacts(t, crewOn))
-    if (!crewOn && subActive === CREW_TAB) setSubActive(ARTIFACTS_TAB)
-  }, [crewOn])
   // The simulator went away under its tab: the artifacts show instead.
   useEffect(() => {
-    if (!sim && subActive === SIM_TAB) (setSubTabs((t) => withArtifacts(t, crewOn)), setSubActive(ARTIFACTS_TAB))
+    if (!sim && subActive === SIM_TAB) (setSubTabs((t) => withArtifacts(t, true)), setSubActive(ARTIFACTS_TAB))
   }, [sim, subActive])
   // Expanded over the other boxes (the app's shell says; the demo passes it).
   const zoomed = expanded
@@ -1142,7 +1158,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   // The reply tool's words stay up as the draft until ttyld has the reply
   // (channel/src/activity.ts), which then takes their place.
   const replied = !!writing && messages.some((m) => m.role === 'mate' && m.created_at >= foot!.started_at && streamedLive(writing, m.text))
-  const dividers = new Map(sessionDividers(messages, mate.session, sessions).map((d) => [d.at, d]))
+  const dividers = new Map(sessionDividers(shown, mate.session, sessions).map((d) => [d.at, d]))
   const currentTitle = sessions.find((s) => s.id === mate.session)?.title
   // The header's dim line: what the current session is about, else the mate's role.
   const taskLine = (currentTitle && currentTitle !== 'New session' ? currentTitle : null) ?? mate.role ?? null
@@ -1311,6 +1327,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           </span>
         )}
         <span className="box-info">
+          <TalkHeader bridge={bridge} talks={talkRows.header} mateId={mateId} now={talkRows.now} />
           <RoutineMark bridge={bridge} mate={mate} />
           {mate.suggested_name && !mate.name && (
             <span style={{ display: 'flex', gap: 2 }}>
@@ -1520,6 +1537,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
 
       <div className="box-stream" style={{ display: pane.stream ? 'contents' : 'none' }}>
 
+      <TalkStrip bridge={bridge} talks={talkRows.strip} mateId={mateId} now={talkRows.now} />
       {/* Helpers and subagents: a quiet line above the conversation, so the panel's foot keeps to its corner. */}
       <SubagentStrip bridge={bridge} agents={subagents} helpers={helpers} open={subActive} onOpen={openSub} />
       <div className="box-body">
@@ -1572,16 +1590,16 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       )}
       <div className="messages" ref={list} tabIndex={-1}>
         <div className="messages-inner" ref={inner}>
-          {messages.length === 0 && waiting.length === 0 && <div className="empty">Say something to {name}.</div>}
-          <Rows handle={rows} scroller={list} messages={messages}>
+          {shown.length === 0 && waiting.length === 0 && <div className="empty">Say something to {name}.</div>}
+          <Rows handle={rows} scroller={list} messages={shown}>
             {(i) => {
-              const m = messages[i]!
+              const m = shown[i]!
               return (
                 <>
                   {dividers.has(i) && <Divider d={dividers.get(i)!} />}
                   <Message
                     m={m}
-                    prev={messages[i - 1]}
+                    prev={shown[i - 1]}
                     onFile={stable.onFile}
                     speaking={reading === m.id}
                     onSpeak={stable.onSpeak}
@@ -1610,7 +1628,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               )
             }}
           </Rows>
-          {dividers.has(messages.length) && <Divider d={dividers.get(messages.length)!} />}
+          {dividers.has(shown.length) && <Divider d={dividers.get(shown.length)!} />}
           {foot && (
             <LiveTurn
               key={foot.turn}
@@ -1803,7 +1821,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           }
           comments={comments}
           journal={<JournalTab sessions={sessions} projectOf={projectOf} />}
-          crew={crewOn ? <CrewTab bridge={bridge} state={state} workspace={mate?.workspace ?? 1} /> : undefined}
+          crew={<CrewTab bridge={bridge} state={state} workspace={mate?.workspace ?? 1} mate={mateId} on={crewOn} view={crewView} onView={setCrewView} />}
           details={
             <DetailsTab
               bridge={bridge}

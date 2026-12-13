@@ -727,6 +727,8 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         StreamEvent::MessageRated { .. } => {}
         // A mate consulted, read a box or searched memory: the panels show it.
         StreamEvent::Talk { .. } => {}
+        // A mate's Crew Feed changed: the Feed view reads it.
+        StreamEvent::CrewFeed { .. } => {}
         StreamEvent::Merge { merge } => {
             let fresh = merge.state == MergeState::Open
                 && daemon.merges_seen.lock().unwrap().insert(merge.id.clone());

@@ -25,6 +25,7 @@ export type ChannelFrame =
   | { type: 'handoff'; req: number; to: string; task: string; context?: string; needs?: string[]; epoch?: number; cwd?: string }
   | { type: 'request_merge'; req: number; pr: string; summary: string; epoch?: number }
   | { type: 'next'; req: number; epoch?: number }
+  | { type: 'feed'; req: number; why?: boolean }
   | { type: 'complete'; req: number; epoch?: number; note?: string; outcome?: 'done' | 'failed' | 'blocked' }
   | { type: 'start_branch'; req: number; name: string }
   | { type: 'browser'; req: number; call: BrowserCall }
@@ -244,6 +245,8 @@ export type Request =
   | { type: 'request_merge'; pr: string; summary: string }
   /** Done with the claimed stage without handing off (#561). */
   | { type: 'next' }
+  /** What the Crew Feed held for this mate (#667). */
+  | { type: 'feed'; why?: boolean }
   | { type: 'complete'; note?: string; outcome?: 'done' | 'failed' | 'blocked' }
   /** One branch across every worktree the mate has. */
   | { type: 'start_branch'; name: string }

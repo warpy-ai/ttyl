@@ -74,7 +74,7 @@ test('Stream lists the tail newest first and the mate filter narrows it', async 
 test('says Crew is off, and polls nothing more, when ttyld says so', async () => {
   const paths: string[] = []
   const { el, done } = await mount(bridgeWith({ crew: false, events: [], last_seq: 0 }, paths))
-  expect(el.textContent).toContain('Crew is off for this project.')
+  expect(el.textContent).toContain('Crew is off for this project')
   expect(paths.filter((p) => p.startsWith('/v1/crew/events'))).toEqual([])
   await done()
 })
@@ -99,7 +99,8 @@ test('Graph draws the stages with their counts, run dots, and opens a stage', as
   await tab(el, 'Graph')
   expect(paths).toContain('/v1/crew/debug?workspace=1&tail=1')
   const nodes = [...el.querySelectorAll('.crew-node[role="button"]')].map((n) => n.getAttribute('aria-label'))
-  expect(nodes).toEqual(['implement: 1 mate busy · 0 queued', 'review: idle · 2 queued · 1 rework'])
+  // review has no mate: a map problem, marked on its stage.
+  expect(nodes).toEqual(['implement: 1 mate busy · 0 queued', 'review: no mate has the role review. 2 runs wait.'])
   expect(el.querySelector('.crew-node.end')!.textContent).toBe('Done')
   expect(el.querySelectorAll('.crew-run')).toHaveLength(3)
   expect(el.querySelectorAll('.crew-run.queued.rework')).toHaveLength(1)
@@ -165,12 +166,12 @@ test('Chat is the first view: it loads the router chat and shows queued tasks', 
   await done()
 })
 
-test('the views are Chat, Graph, Lanes and Stream; the map opens in Settings', async () => {
+test('the views are Chat, Graph, Lanes, Stream and Feed; the map opens in Settings', async () => {
   const asked: unknown[][] = []
   const bridge = bridgeWith({ crew: true, events: [], last_seq: 0, stages: [], queue: [], warnings: [] })
   ;(bridge as unknown as { showManage: (...a: unknown[]) => Promise<void> }).showManage = async (...a: unknown[]) => void asked.push(a)
   const { el, done } = await mount(bridge)
-  expect([...el.querySelectorAll('.crew-seg button')].map((b) => b.textContent)).toEqual(['Chat', 'Graph', 'Lanes', 'Stream'])
+  expect([...el.querySelectorAll('.crew-seg button')].map((b) => b.textContent)).toEqual(['Chat', 'Graph', 'Lanes', 'Stream', 'Feed'])
   await act(async () => el.querySelector<HTMLButtonElement>('.crew-map-link')!.click())
   expect(asked).toEqual([['workspaces', 1, undefined, 'crew']])
   await done()
@@ -185,4 +186,214 @@ test('Crew and router styles use signal tokens only, never a mate hue or a hex (
     expect(r).not.toContain('--tint-')
     expect(r).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
   }
+})
+
+// C10: the tab's states.
+
+const stage = (name: string, role: string, mates: { mate_id: string; label: string; busy: boolean; run: string | null }[], to: { stage: string; when?: string }[]) => ({ stage: name, role, mates, queued: 0, to })
+const idleMap = {
+  crew: true,
+  events: [],
+  last_seq: 0,
+  warnings: [],
+  stages: [stage('triage', 'pm', [{ mate_id: 'c_1', label: '#1 lead', busy: false, run: null }], [{ stage: 'review' }]), stage('review', 'review', [{ mate_id: 'c_2', label: '#2 desktop-ui', busy: false, run: null }], [{ stage: 'end' }])],
+  queue: [],
+}
+
+test('Crew off: Turn on Crew switches it on for the workspace, and the tab polls again', async () => {
+  let crew = false
+  const calls: string[] = []
+  const bridge = {
+    api: async (method: string, path: string, body?: unknown) => {
+      calls.push(`${method} ${path}${body ? ` ${JSON.stringify(body)}` : ''}`)
+      if (method === 'PUT') return ((crew = true), { workspace: { n: 1, crew: true } })
+      return path.startsWith('/v1/crew/debug') ? { ...idleMap, crew } : { events: [], cursor: 0, more: false, messages: [] }
+    },
+    onEvent: () => () => {},
+    showManage: async () => {},
+  } as unknown as Bridge
+  const { el, done } = await mount(bridge)
+  const turnOn = [...el.querySelectorAll<HTMLButtonElement>('.crew-off button')].find((b) => b.textContent === 'Turn on Crew')!
+  await act(async () => {
+    turnOn.click()
+    await new Promise((r) => setTimeout(r, 20))
+  })
+  expect(calls).toContain('PUT /v1/workspaces/1 {"crew":true}')
+  expect(el.querySelector('.crew-off')).toBeNull()
+  await done()
+})
+
+test('Crew off, then on in Settings: the tab hears it from the workspace list and polls again', async () => {
+  let crew = false
+  const bridge = {
+    api: async (_m: string, path: string) => (path.startsWith('/v1/crew/debug') ? { ...idleMap, crew } : { events: [], cursor: 0, more: false, messages: [] }),
+    onEvent: () => () => {},
+  } as unknown as Bridge
+  const { CrewTab } = await import('./Crew.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  const render = (on: boolean) => act(async () => (root.render(createElement(CrewTab, { bridge, state, workspace: 1, on })), await new Promise((r) => setTimeout(r, 10))))
+  await render(false)
+  expect(el.querySelector('.crew-off')).not.toBeNull()
+  crew = true
+  await render(true)
+  expect(el.querySelector('.crew-off')).toBeNull()
+  await act(async () => (root.unmount(), el.remove()))
+})
+
+test('No runs yet: the idle map, and a card that opens the router chat', async () => {
+  const { el, done } = await mount(bridgeWith(idleMap))
+  await tab(el, 'Graph')
+  expect(el.querySelectorAll('.crew-node[role="button"]')).toHaveLength(2)
+  expect(el.textContent).toContain('No runs yet')
+  const open = [...el.querySelectorAll<HTMLButtonElement>('.crew-card button')].find((b) => b.textContent === 'Open the router chat')!
+  await act(async () => {
+    open.click()
+    await new Promise((r) => setTimeout(r, 10))
+  })
+  expect(el.querySelector('.crew-seg button.on')!.textContent).toBe('Chat')
+  await done()
+})
+
+test("Can't reach ttyld: the last board stays, greyed, with its time and Retry", async () => {
+  let up = true
+  let asked = 0
+  const bridge = {
+    api: async (_m: string, path: string) => {
+      if (path.startsWith('/v1/crew/debug?workspace=1&tail=1')) {
+        asked++
+        if (!up) throw new Error('down')
+      }
+      return path.startsWith('/v1/crew/debug') ? idleMap : { events: [], cursor: 0, more: false, messages: [] }
+    },
+    onEvent: () => () => {},
+  } as unknown as Bridge
+  const { el, done } = await mount(bridge)
+  await tab(el, 'Graph')
+  expect(el.querySelector('.crew-graph.stale')).toBeNull()
+  up = false
+  const retry = async () => {
+    const b = [...el.querySelectorAll<HTMLButtonElement>('.crew-down button')].find((x) => x.textContent === 'Retry')
+    await act(async () => {
+      b?.click()
+      await new Promise((r) => setTimeout(r, 10))
+    })
+  }
+  // Leave and come back to Graph: the hook re-reads at once and fails.
+  await tab(el, 'Stream')
+  await tab(el, 'Graph')
+  expect(el.querySelector('.crew-down')!.textContent).toContain('Showing the crew as of')
+  expect(el.querySelector('.crew-down')!.textContent).toContain('Trying again every 3 seconds.')
+  expect(el.querySelector('.crew-graph.stale')).not.toBeNull()
+  expect(el.querySelectorAll('.crew-node[role="button"]')).toHaveLength(2)
+  const before = asked
+  await retry()
+  expect(asked).toBe(before + 1)
+  up = true
+  await retry()
+  expect(el.querySelector('.crew-down')).toBeNull()
+  expect(el.querySelector('.crew-graph.stale')).toBeNull()
+  await done()
+})
+
+test('Map problems: listed on top, the stage and the edge at fault marked', async () => {
+  const debug = {
+    ...idleMap,
+    stages: [...idleMap.stages, stage('qa', 'reviewer', [], [{ stage: 'end' }])],
+    warnings: ['triage → review: `ci_pass` isn’t a guard', 'gates not enforced in Crew 1'],
+  }
+  const { el, done } = await mount(bridgeWith(debug))
+  await tab(el, 'Graph')
+  expect(el.querySelector('.crew-problems b')!.textContent).toBe('The crew map has 3 problems')
+  expect([...el.querySelectorAll('.crew-problems li')].map((li) => li.textContent)).toEqual([
+    'qa: no mate has the role reviewer.',
+    'triage → review: ci_pass isn’t a guard',
+    'gates not enforced in Crew 1',
+  ])
+  expect([...el.querySelectorAll('.crew-node.fault')].map((n) => n.getAttribute('aria-label'))).toEqual(['qa: no mate has the role reviewer.'])
+  expect(el.querySelectorAll('.crew-edge.fault')).toHaveLength(1)
+  await done()
+})
+
+// C5: the Feed for one mate.
+
+const item = (seq: number, score: number, detail: string, reason: string, more: Record<string, unknown> = {}) => ({ seq, at: Date.now(), kind: 'reply', mate_id: 'c_1', run: 'LIN-42', detail, score, reason, delivered: false, ...more })
+const feedOf = (mate: string, run?: string) => ({
+  workspace: 1,
+  mate_id: mate,
+  run,
+  urgent_from: 0.9,
+  digest_from: 0.6,
+  urgent: [item(9, 0.94, 'is editing `Bar.tsx` on #612 too', 'a file clash with your lane on LIN-42', { delivered: true })],
+  digest: { of: 5, used: 1, items: [item(7, 0.71, 'CI on main is red', 'touches files your lanes edit', { kind: 'ci', mate_id: null, run: null, folded: 3 })] },
+  held: {
+    total: 32,
+    by_reason: [
+      { code: 'filtered', count: 29, label: 'dropped by the free filter: not your run, stage or files' },
+      { code: 'low', count: 3, label: 'scored under 0.6, such as qa merged #611 (0.31)' },
+      { code: 'slots', count: 0, label: "over the digest's 5 slots" },
+    ],
+    items: [] as unknown[],
+  },
+})
+
+test("Feed shows the box mate's urgent, digest and held, and reads held items on ask", async () => {
+  const paths: string[] = []
+  let push: ((ev: unknown) => void) | null = null
+  const bridge = {
+    api: async (_m: string, path: string) => {
+      paths.push(path)
+      if (path.startsWith('/v1/crew/debug')) return { crew: true, events: [{ seq: 1, at: Date.now(), kind: 'claim', mate_id: 'c_2', run: 'LIN-42', detail: 'claimed' }], last_seq: 1, stages: [], queue: [], warnings: [] }
+      if (path.startsWith('/v1/crew/feed')) {
+        const f = feedOf('c_2')
+        if (path.includes('held=')) f.held.items = [{ ...item(3, 0.31, 'qa merged #611', 'scored under 0.6'), held: 'low' }]
+        return f
+      }
+      return { events: [], cursor: 1, more: false }
+    },
+    onEvent: (cb: (ev: unknown) => void) => ((push = cb), () => {}),
+  } as unknown as Bridge
+  const { CrewTab } = await import('./Crew.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  await act(async () => root.render(createElement(CrewTab, { bridge, state, workspace: 1, mate: 'c_2' })))
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 10))
+  })
+  await tab(el, 'Feed')
+  expect(paths).toContain('/v1/crew/feed?workspace=1&mate=c_2')
+  expect(el.querySelector<HTMLSelectElement>('.crew-feed select')!.value).toBe('c_2')
+  const parts = [...el.querySelectorAll('.crew-feed-part')]
+  expect(parts[0]!.querySelector('h4')!.textContent).toBe('Urgent · now0.90 and up')
+  expect(parts[0]!.querySelector('.crew-score')!.textContent).toBe('0.94')
+  expect(parts[0]!.querySelector('.crew-feed-item.sent code')!.textContent).toBe('Bar.tsx')
+  expect(parts[0]!.textContent).toContain('why: a file clash with your lane on LIN-42')
+  expect(parts[1]!.querySelector('h4')!.textContent).toContain('1 of 5 slots')
+  expect(parts[1]!.textContent).toContain('(+3 folded)')
+  // Counts at zero stay out; the mate tool line names the mate.
+  expect([...el.querySelectorAll('.crew-held li')].map((li) => li.textContent)).toEqual(['29 dropped by the free filter: not your run, stage or files', '3 scored under 0.6, such as qa merged #611 (0.31)'])
+  expect(el.querySelector('.crew-held code')!.textContent).toBe('feed desktop-ui --why')
+  // Run pills: the mate's claimed runs.
+  expect([...el.querySelectorAll('.crew-pills button')].map((b) => b.textContent)).toEqual(['All runs', 'LIN-42'])
+  const show = [...el.querySelectorAll<HTMLButtonElement>('.crew-held button')].find((b) => b.textContent === 'Show what was held')!
+  await act(async () => {
+    show.click()
+    await new Promise((r) => setTimeout(r, 10))
+  })
+  expect(paths).toContain('/v1/crew/feed?workspace=1&mate=c_2&held=50')
+  expect(el.querySelector('.crew-held .crew-tag.low')!.textContent).toBe('low score')
+  // A stream update for another mate changes nothing; for this one (held hidden) it replaces the feed.
+  await act(async () => {
+    show.click()
+    await new Promise((r) => setTimeout(r, 10))
+  })
+  const n = paths.length
+  await act(async () => push!({ type: 'crew_feed', feed: { ...feedOf('c_1'), urgent: [] } }))
+  expect(el.querySelectorAll('.crew-feed-part')[0]!.querySelectorAll('.crew-feed-item')).toHaveLength(1)
+  await act(async () => push!({ type: 'crew_feed', feed: { ...feedOf('c_2'), urgent: [] } }))
+  expect(el.querySelector('.crew-feed-part')!.textContent).toContain('Nothing urgent.')
+  expect(paths.length).toBe(n)
+  await act(async () => (root.unmount(), el.remove()))
 })

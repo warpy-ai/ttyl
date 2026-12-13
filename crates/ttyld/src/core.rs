@@ -2910,6 +2910,27 @@ impl Core {
                 },
             });
         }
+        // What the Crew Feed held, from the log: a read, no waiting (#667).
+        if let ChannelFrame::Feed { req, why } = frame {
+            let current = self
+                .lock()
+                .live
+                .get(mate_id)
+                .and_then(|l| l.channel.as_ref())
+                .map(|c| c.0);
+            if current != Some(conn) {
+                return None;
+            }
+            return Some(match self.feed_text(mate_id, why) {
+                Ok(text) => DaemonFrame::Answer { req, text },
+                Err(e) => DaemonFrame::Ack {
+                    req,
+                    ok: false,
+                    error: Some(e),
+                    artifact: None,
+                },
+            });
+        }
         // Publishing takes the lock itself.
         if let ChannelFrame::Artifact {
             req,
@@ -3125,6 +3146,7 @@ impl Core {
                 | ChannelFrame::Recall { .. }
                 | ChannelFrame::Crew { .. }
                 | ChannelFrame::Next { .. }
+                | ChannelFrame::Feed { .. }
                 | ChannelFrame::Consult { .. }
                 | ChannelFrame::StartHelper { .. }
                 | ChannelFrame::StartBranch { .. }
@@ -4050,6 +4072,7 @@ impl Core {
         // session moves first, so its new mate goes there in this tick.
         self.reassign_due();
         self.tick_claims(now);
+        self.feed_tick();
         self.drain_queues();
         self.flush_router_chat();
         self.switch_due(None);
@@ -4486,6 +4509,8 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
     };
     let now = now_ms();
     let mut withdrawn = untold_withdrawals(&inner.db, mate_id)?;
+    // The Crew Feed's digest rides with one turn, once (#667).
+    let mut fed = false;
     for (id, kind, text, group, recipients, from, run, attached, tone) in pending {
         let attachments: Vec<Attachment> = attached
             .and_then(|a| serde_json::from_str(&a).ok())
@@ -4509,7 +4534,15 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
         if let Some(note) = tone.as_deref().and_then(call::tone_note) {
             content = format!("{note}\n\n{content}");
         }
-        let content = with_withdrawals(told, content);
+        let mut content = with_withdrawals(told, content);
+        // After the message, so what precedes it stays as the cache has it.
+        let mut digest = None;
+        if !fed && !command && matches!(kind, EventKind::Chat | EventKind::Handoff) {
+            digest = crew_feed::digest_for(&inner.db, mate_id);
+            if let Some((text, _, _)) = &digest {
+                content.push_str(text);
+            }
+        }
         let epoch = run
             .as_deref()
             .and_then(|r| crew_claims::epoch_for(&inner.db, mate_id, r))
@@ -4536,6 +4569,10 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
             "UPDATE messages SET delivered_at = ?2 WHERE id = ?1",
             params![id, now],
         )?;
+        if let Some((_, n, seqs)) = digest {
+            crew_feed::delivered(&inner.db, n, mate_id, &seqs);
+            fed = true;
+        }
         if !told.is_empty() {
             mark_told(&inner.db, told, now)?;
             withdrawn.clear();
@@ -5163,6 +5200,7 @@ pub mod crew;
 mod crew_baseline;
 mod crew_claims;
 mod crew_events;
+mod crew_feed;
 mod crew_guard;
 mod crew_map_edit;
 mod crew_queue;

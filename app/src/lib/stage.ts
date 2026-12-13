@@ -9,6 +9,7 @@ import type { CallMode } from './call.ts'
 import type { Bridge, ManageTab, NumberKey, PaneView, RouteMove, Shell, Show, WorkspaceSection } from './bridge.ts'
 import type { ArtifactRef, MateView, RouteView, SessionView } from './types.ts'
 import { inRoster } from './roster.ts'
+import type { CrewView } from './crew.ts'
 
 type Listener<T> = (v: T) => void
 class Bus<T> {
@@ -200,6 +201,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   const archiveAsks = new BoxAsk()
   const roleAsks = new BoxAsk()
   const viewAsks = new BoxAsk<{ view: PaneView; keep: boolean }>()
+  const crewAsks = new BoxAsk<CrewView>()
   /** Tells the shell what is on screen (for its notification rules). The sheet and the call cover the boxes. */
   const report = () => outer.windowShows(s.sheet || s.call ? [] : s.focus ? [s.focus] : [...s.open.keys()], s.huddle && !s.sheet)
   const publish = () => {
@@ -382,6 +384,8 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       return askBox(viewAsks)(id, { view, keep }, !keep)
     },
     onAskView: (id, cb) => viewAsks.on(id, (a) => cb(a.view, a.keep)),
+    askCrew: (id, view) => askBox(crewAsks)(id, view),
+    onAskCrew: (id, cb) => crewAsks.on(id, cb),
     toggleInboxColumn: async () => {
       s.inboxColumn = !s.inboxColumn
       publish()

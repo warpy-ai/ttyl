@@ -3,6 +3,7 @@
 // come from the same registry as the input bar's / menu.
 
 import type { PaneView } from './bridge.ts'
+import type { CrewView } from './crew.ts'
 import type { SlashCommand } from './commands.ts'
 import { hint } from './keys.ts'
 import { keyOf, projectRoster } from './project.ts'
@@ -82,6 +83,10 @@ export interface PaletteHooks {
   answerProposal(): void
   /** The project view of project `n` (docs/PROJECTS-PHASE-6.md, 6.3). */
   openProject(n: number): void
+  /** The mate's box with its Crew tab on this view (C10). */
+  crew(mate: MateView, view: CrewView): void
+  /** Settings › Workspaces › Crew map of workspace `n` (C8). */
+  crewMap(n: number): void
 }
 
 /** A Mod+K entry that applies to a mate, or to a mate and a project, `when` it says. */
@@ -184,6 +189,8 @@ export function paletteActions(
     panel?: MateView
     /** The hub's peers: with any, "Hosts" opens the fleet (docs/HOSTS.md). */
     peers?: number
+    /** The active workspace's box whose Crew tab Mod+K opens; where Crew is off the tab offers the switch. */
+    crew?: MateView
   },
   h: PaletteHooks,
 ): PaletteAction[] {
@@ -240,6 +247,13 @@ export function paletteActions(
   out.push({ id: 'ws-settings', group: 'Workspaces', label: t('Workspace {n} settings', { n: o.active }), run: () => h.workspaceSettings(o.active) })
   for (const n of o.workspaces)
     out.push({ id: `ws-memory:${n}`, group: 'Workspaces', label: t('Open {project} memory', { project: projectName(n, o.names) }), hint: t('what every mate there knows, in Finder'), run: () => h.openMemory({ workspace: n }) })
+  // The Crew tab and the router chat have no key of their own yet (brief #644, open decision 1).
+  const c = o.crew
+  if (c) {
+    out.push({ id: 'crew', group: 'Windows', label: t('Crew'), hint: t('the crew map, live: stages, queues and runs'), run: () => h.crew(c, 'graph') })
+    out.push({ id: 'router-chat', group: 'Windows', label: t('Router chat'), hint: t('give the router a task; it hands it to the crew'), run: () => h.crew(c, 'chat') })
+    out.push({ id: 'crew-feed', group: 'Windows', label: t('Crew feed'), hint: t('what this mate is told: urgent now, a digest next turn, what was held'), run: () => h.crew(c, 'feed') })
+  }
   out.push({ id: 'browser', group: 'Windows', label: t('Browser'), hint: t('the page the mates test, shared with you'), run: h.browser })
   out.push({ id: 'arrange', group: 'Windows', label: t('Arrange boxes'), keys: hint('arrange'), run: h.arrange })
   out.push({ id: 'minimize-all', group: 'Windows', label: t('Minimize all boxes'), hint: t('press again to bring them back'), keys: hint('minimize-all'), run: h.minimizeAll })
@@ -255,6 +269,7 @@ export function paletteActions(
   out.push({ id: 'setup', group: 'Settings', label: t('Set up ttyl'), hint: t('the first-run steps again'), run: h.setup })
   out.push({ id: 'router', group: 'Settings', label: t('Router model…'), hint: t('which agent picks the mate for a message with no target'), run: () => h.settings('router') })
   for (const tab of SETTINGS_TABS) out.push({ id: `settings:${tab}`, group: 'Settings', label: t('Settings: {tab}', { tab: tabLabel(tab) }), run: () => h.settings(tab) })
+  out.push({ id: 'crew-map', group: 'Settings', label: t('Settings: Crew map'), hint: t('Workspaces › Crew map: Crew on or off, its stages and edges'), run: () => h.crewMap(o.active) })
   for (const c of o.commands)
     out.push({ id: `cmd:${c.name}`, group: 'Commands', label: `/${c.name}`, hint: c.description, run: () => h.command(c.name) })
   return out

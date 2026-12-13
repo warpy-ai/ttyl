@@ -227,6 +227,8 @@ export interface MessageView {
   route?: RouteView
   /** You took it back after the mate's turn took it: the turn stopped, and the box shows it withdrawn. */
   withdrawn?: boolean
+  /** Not from ttyld: a talk the box draws inline as a note (R4, lib/talks.ts). */
+  talk?: TalkView
 }
 
 /** Where a consolidation pass of a project's memory stands (docs/PROJECTS-PHASE-3.md, 3.6). */
@@ -566,6 +568,70 @@ export interface HandoffView {
   created_at: number
 }
 
+/** How one mate reached into another's knowledge (R4): `consult`, `read_box` or `recall`. */
+export type TalkKindView = 'consult' | 'read_box' | 'recall'
+
+/** One use of `consult`, `read_box` or `recall`, stored once it ended (`GET /v1/talks`, `talk` events). */
+export interface TalkView {
+  id: string
+  kind: TalkKindView
+  /** The asker's workspace. */
+  workspace?: number
+  from_id: string
+  from_label: string
+  /** The mate asked or read; absent for a recall, which searches memory. */
+  to_id?: string
+  to_label?: string
+  /** The question, the box read or the query, in one short line. */
+  summary: string
+  /** The asker's run, if it was in one. */
+  run?: string
+  /** False when the call failed or was refused. */
+  ok: boolean
+  at: number
+}
+
+/** One crew event as the Crew Feed scored it for one mate (C5, `ttyl_api::FeedItem`). */
+export interface FeedItem {
+  /** The event's seq in the crew log. */
+  seq: number
+  at: number
+  kind: string
+  mate_id?: string | null
+  run?: string | null
+  detail: string
+  /** 0 to 1; 0 when the free filter dropped it. */
+  score: number
+  /** The "why:" line, or for a held item why it was held. */
+  reason: string
+  /** Reached the mate: an urgent as its next message, a digest item with its next turn. */
+  delivered: boolean
+  /** Held items only: `filtered`, `low`, `folded` or `slots`. */
+  held?: string
+  /** Events folded into this one (a CI run's earlier updates). */
+  folded?: number
+}
+
+/** What was held for one reason, with the line the Feed shows. */
+export interface FeedHeldCount {
+  code: string
+  count: number
+  label: string
+}
+
+/** `GET /v1/crew/feed` and the `crew_feed` event: what the crew's events mean to one mate. */
+export interface CrewFeed {
+  workspace: number
+  mate_id: string
+  run?: string
+  urgent_from: number
+  digest_from: number
+  urgent: FeedItem[]
+  digest: { of: number; used: number; items: FeedItem[] }
+  /** `items` is empty unless asked for with `held=N`, and always on the stream. */
+  held: { total: number; by_reason: FeedHeldCount[]; items: FeedItem[] }
+}
+
 export type MergeState = 'open' | 'merging' | 'merged' | 'declined'
 
 /** A mate asking the owner to merge a pull request. */
@@ -675,6 +741,10 @@ export type StreamEvent =
   | { type: 'integration_removed'; id: string }
   | { type: 'handoff'; handoff: HandoffView }
   | { type: 'merge'; merge: MergeView }
+  /** A mate consulted another, read its box or searched memory (R4). */
+  | { type: 'talk'; talk: TalkView }
+  /** A mate's Crew Feed changed (C5); `held.items` is empty. */
+  | { type: 'crew_feed'; feed: CrewFeed }
   | { type: 'workspace'; workspace: WorkspaceView }
   | { type: 'workspace_removed'; n: number }
   | { type: 'github'; github: GithubView }
