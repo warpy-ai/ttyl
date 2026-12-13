@@ -178,5 +178,10 @@ answers `{"reply": …, "tasks": [{"task": …}]}`:
 - a call that fails or runs past `TTYL_ROUTER_CHAT_DEADLINE_MS` (45 s) is
   said in the chat, and queues nothing.
 
+In the app it is the Crew tab's first view, Chat (#578): the owner's line
+shows at once while the router thinks, and the tasks an answer queued show
+under it with their stage and run.
+
 Not built yet: the owner feed (#575), `recall`/`consult` answers (#576),
-retry/continue/cancel in the chat (#577) and the app view (#578).
+retry/continue/cancel in the chat (#577) and the lead mate's retirement
+(#578).
