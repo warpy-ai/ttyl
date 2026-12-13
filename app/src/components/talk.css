@@ -1,0 +1,32 @@
+/* The talk icons and chips (components/TalkIcon.tsx, design brief R5).
+   Theme tokens only: --raised is the chip surface, --hover the router
+   mark's chip, and the signals set each state's colour. */
+
+.talk-icon { position: relative; display: inline-flex; flex: none; color: var(--text-dim); }
+.talk-icon .talk-glyph { display: block; }
+.talk-icon.live { color: var(--working); }
+.talk-icon.waiting { color: var(--ask); }
+.talk-icon.failed { color: var(--error); }
+.talk-icon.done { color: var(--text-dim); }
+
+/* 5px at the top right; it sits half outside the glyph's box. */
+.talk-dot { position: absolute; top: -1.5px; right: -1.5px; width: 5px; height: 5px; border-radius: 50%; box-sizing: border-box; background: currentColor; }
+/* Live: a soft halo that breathes; still when motion is reduced. */
+.talk-icon.live .talk-dot { box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 28%, transparent); animation: talk-breathe 2s var(--ease) infinite; }
+@keyframes talk-breathe { 50% { box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 12%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .talk-icon.live .talk-dot { animation: none; } }
+.talk-icon.waiting .talk-dot { background: var(--card); border: 1.2px solid currentColor; }
+
+.talk-chip {
+  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px 0 6px;
+  border: 0; border-radius: 999px; background: var(--raised); color: var(--body);
+  font: inherit; font-size: 12px; line-height: 22px; white-space: nowrap; max-width: 100%;
+}
+button.talk-chip { cursor: pointer; }
+button.talk-chip:hover { background: var(--hover); }
+.talk-chip.paired { box-shadow: inset 0 0 0 1px var(--working); }
+.talk-arrow { color: var(--text-dim); }
+.talk-party { overflow: hidden; text-overflow: ellipsis; }
+
+.router-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; border-radius: 50%; background: var(--hover); color: var(--text); }
+.router-mark .talk-glyph { display: block; }
