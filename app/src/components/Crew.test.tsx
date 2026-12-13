@@ -175,3 +175,14 @@ test('the views are Chat, Graph, Lanes and Stream; the map opens in Settings', a
   expect(asked).toEqual([['workspaces', 1, undefined, 'crew']])
   await done()
 })
+
+test('Crew and router styles use signal tokens only, never a mate hue or a hex (QuietPalette)', async () => {
+  const { readFileSync } = await import('node:fs')
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8')
+  const rules = css.split('\n').filter((l) => /^\.(crew|router)-/.test(l))
+  expect(rules.length).toBeGreaterThan(20)
+  for (const r of rules) {
+    expect(r).not.toContain('--tint-')
+    expect(r).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+  }
+})
