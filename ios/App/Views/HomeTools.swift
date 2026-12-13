@@ -11,20 +11,24 @@ enum ComposerPanel: Equatable {
 }
 
 /// The start of Home's toolbar while you type: `+` for photos and files and,
-/// for a new mate, `/` for its first command and a chip with its agent and
-/// model. Each opens its panel (`HomePanel`) above the field.
+/// for a new mate or an ask of a project, `/` for a first command and a
+/// chip with the agent and model it rides along with. Each opens its
+/// panel (`HomePanel`) above the field.
 ///
-/// An ask of a project gets neither `/` nor the chip: ttyld picks its mate
-/// later, so a command could land in any agent's conversation, and the
-/// route doesn't carry a model for a mate it starts.
+/// A mate picked directly gets neither: it already has its own agent and
+/// model, and typing `/` there sends a command to its own conversation,
+/// as in a chat.
 struct HomeTools: View {
     @EnvironmentObject var model: AppModel
     @Binding var panel: ComposerPanel?
-    let newMate: Bool
+    let mode: StartMode
     let mateModel: String?
     /// The field's words, to open the commands when you type a `/`.
     let text: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Neither targets a mate that already has its own agent and model.
+    private var routed: Bool { if case .mate = mode { return false }; return true }
 
     var body: some View {
         let name = model.agents.title(of: mateModel)
@@ -32,7 +36,7 @@ struct HomeTools: View {
             tool(.attach, label: t("Attach photos or files")) {
                 Image(systemName: "plus").font(.system(size: 16, weight: .semibold))
             }
-            if newMate {
+            if routed {
                 tool(.slash, label: t("Slash commands")) {
                     Text(verbatim: "/").font(Theme.mono(16, .semibold))
                 }
@@ -49,13 +53,13 @@ struct HomeTools: View {
         .sensoryFeedback(.selection, trigger: panel)
         .onChange(of: text) { _, now in
             // A lone `/` opens the commands; words after it put them away.
-            if newMate, SlashCommands.typed(now) == "" {
+            if routed, SlashCommands.typed(now) == "" {
                 show(.slash)
             } else if panel == .slash, !now.isEmpty, SlashCommands.typed(now) == nil {
                 show(nil)
             }
         }
-        .onChange(of: newMate) { _, on in
+        .onChange(of: routed) { _, on in
             if !on, panel?.covers == true { show(nil) }
         }
         .onDisappear { panel = nil }
@@ -89,6 +93,9 @@ struct HomePanel: View {
     let files: Attachments
     @Binding var text: String
     @Binding var mateModel: String?
+    /// A new mate is sure to start; an ask only might, if the router
+    /// starts one for a project with no mate that fits.
+    let certain: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -138,8 +145,8 @@ struct HomePanel: View {
 
     // ---- slash commands --------------------------------------------------------
 
-    /// ttyl's `/model`, then, for Claude Code, the commands it runs as a new
-    /// mate's first message, narrowed by what you typed after the `/`.
+    /// ttyl's `/model`, then, for Claude Code, the commands it can run as a
+    /// first message, narrowed by what you typed after the `/`.
     private var slash: some View {
         let typed = SlashCommands.typed(text) ?? ""
         let agent = model.agents.agent(of: mateModel)
@@ -148,10 +155,11 @@ struct HomePanel: View {
         let label = agent?.label ?? model.agents.title(of: mateModel)
         let own = "model".hasPrefix(typed)
         let first = runs ? SlashCommands.firstMessage.filter { $0.hasPrefix(typed) } : []
+        let pickHint = certain ? t("Pick the new mate's agent and model") : t("Pick the agent and model for the mate it starts")
         return VStack(alignment: .leading, spacing: 0) {
             if own {
                 header("ttyl")
-                row("model", hint: t("Pick the new mate's agent and model")) {
+                row("model", hint: pickHint) {
                     // `/model` is ttyl's, not a message: drop the typed `/mo`
                     // so the next words don't go out as a slash command.
                     if SlashCommands.typed(text) != nil { text = "" }
@@ -159,7 +167,8 @@ struct HomePanel: View {
                 }
             }
             if !first.isEmpty {
-                header(t("{agent} · as its first message", ["agent": label]))
+                header(certain ? t("{agent} · as its first message", ["agent": label])
+                                : t("{agent} · goes along either way", ["agent": label]))
                 ForEach(first, id: \.self) { c in
                     row(c, hint: commandHint(c)) {
                         text = SlashCommands.insert(c, into: text)
@@ -200,7 +209,8 @@ struct HomePanel: View {
         let mac = model.board.host.isEmpty ? (model.pairing?.macName ?? "Mac") : model.board.host
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                note(t("Models on {mac} · for the new mate", ["mac": mac]))
+                note(certain ? t("Models on {mac} · for the new mate", ["mac": mac])
+                              : t("Models on {mac} · for the mate it starts, if it starts one", ["mac": mac]))
                 ForEach(model.agents.offered) { a in
                     header(a.label)
                     FlowLayout(spacing: 6) {

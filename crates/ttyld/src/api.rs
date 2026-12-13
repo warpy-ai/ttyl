@@ -215,6 +215,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/crew/baseline", get(crew_baseline))
         .route("/v1/crew/events", get(crew_events))
         .route("/v1/crew/debug", get(crew_debug))
+        .route("/v1/crew/scores", get(crew_scores).post(put_crew_score))
         .route("/v1/talks", get(talks))
         .route("/v1/crew/tasks/{id}/decide", post(crew_decide))
         .route("/v1/runs/{id}/reassign", post(reassign_run))
@@ -1291,6 +1292,41 @@ async fn crew_events(
         q.after,
         q.limit.unwrap_or(100),
     )?))
+}
+
+#[derive(Deserialize)]
+struct ScoresQuery {
+    workspace: Option<u32>,
+    /// Only the scores of this mate.
+    mate: Option<String>,
+    limit: Option<u32>,
+}
+
+/// The evals scores of a workspace, newest first.
+async fn crew_scores(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<ScoresQuery>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.crew_scores(
+        q.workspace.unwrap_or(1),
+        q.mate.as_deref(),
+        q.limit.unwrap_or(100),
+    )?))
+}
+
+#[derive(Deserialize)]
+struct PutScoreQuery {
+    workspace: Option<u32>,
+}
+
+/// Records one evals score; a repeat of (subject, scorer) replaces it.
+async fn put_crew_score(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<PutScoreQuery>,
+    Json(body): Json<ttyl_api::api::CrewScore>,
+) -> ApiResult<impl IntoResponse> {
+    core.put_crew_score(q.workspace.unwrap_or(1), body)?;
+    Ok(Json(serde_json::json!({ "ok": true })))
 }
 
 #[derive(Deserialize)]

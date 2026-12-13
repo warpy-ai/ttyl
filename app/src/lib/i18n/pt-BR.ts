@@ -2215,6 +2215,23 @@ const ptBR: Record<string, string> = {
   'The router is thinking…': 'O roteador está pensando…',
   'Message the router': 'Mensagem para o roteador',
   'Send': 'Enviar',
+  // components/TalkIcon.tsx
+  'Delegated': 'Delegado',
+  'Consult': 'Consulta',
+  'Answered': 'Respondido',
+  'Read box': 'Leu a caixa',
+  'Recall': 'Busca na memória',
+  'Merge card': 'Card de merge',
+  'Fanout': 'Divisão',
+  'Finished': 'Concluído',
+  'Bouncing': 'Indo e voltando',
+  'live': 'ao vivo',
+  'claim lost': 'claim perdido',
+  'parked, no worker': 'parado, sem ninguém',
+  'parked, waiting': 'parado, esperando',
+  'ask or sent back': 'pergunta ou devolvido',
+  'merge or CI green': 'merge ou CI verde',
+  'CI red': 'CI vermelho',
 }
 
 export default ptBR

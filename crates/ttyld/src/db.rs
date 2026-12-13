@@ -249,6 +249,23 @@ CREATE TABLE IF NOT EXISTS crew_cursors (
     PRIMARY KEY (workspace, mate_id)
 );
 
+-- Evals scores (core/crew_scores.rs): one 1 to 5 grade and a reason per
+-- (workspace, subject, scorer), e.g. subject `pr:643` by scorer `evals`.
+-- A new grade of the same subject by the same scorer replaces the old one.
+-- Written by the evals mate over the API, not gated on `crew`, so scores
+-- can be loaded before the flag goes on; the Crew Feed reads them.
+CREATE TABLE IF NOT EXISTS crew_scores (
+    workspace  INTEGER NOT NULL,
+    subject    TEXT NOT NULL,
+    scorer     TEXT NOT NULL,
+    mate_id    TEXT,
+    score      INTEGER NOT NULL CHECK (score BETWEEN 1 AND 5),
+    reason     TEXT NOT NULL,
+    at         INTEGER NOT NULL,
+    PRIMARY KEY (workspace, subject, scorer)
+);
+CREATE INDEX IF NOT EXISTS crew_scores_at ON crew_scores(workspace, at);
+
 -- Uses of consult, read_box and recall (core/talks.rs), for the talk
 -- icons on mate panels. Pruned to the newest few hundred per workspace.
 CREATE TABLE IF NOT EXISTS talks (
@@ -750,6 +767,11 @@ const MIGRATIONS: &[&str] = &[
         created_at  INTEGER NOT NULL
     )",
     "CREATE INDEX IF NOT EXISTS router_chat_ws ON router_chat(workspace, created_at)",
+    // The model an ask (core/router.rs) picked for the mate it starts: a
+    // routed message waiting for the router keeps it until it lands,
+    // carried only to a mate the route creates; one it lands on instead
+    // keeps its own model.
+    "ALTER TABLE routes ADD COLUMN requested_model TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

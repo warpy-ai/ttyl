@@ -49,6 +49,9 @@ pub(super) struct Deciding {
     pub id: String,
     pub text: String,
     pub attachments: Vec<Attachment>,
+    /// The model the owner picked for the mate this ask might start; `None`
+    /// once it lands on a mate there is, which keeps its own.
+    pub model: Option<String>,
 }
 
 /// Stores the route of `msg`, which fixed rule `rule` sent to its mate:
@@ -134,20 +137,23 @@ pub(super) fn replace(
     view(&inner.db, &new.id)
 }
 
-/// Opens a deciding route in project `workspace` for what the owner sent.
+/// Opens a deciding route in project `workspace` for what the owner sent,
+/// with `model` for the mate it might start.
 pub(super) fn open(
     db: &Connection,
     workspace: u32,
     text: &str,
     attachments: &[Attachment],
+    model: Option<&str>,
     now: i64,
 ) -> rusqlite::Result<String> {
     let id = new_id("rt");
     let attachments =
         (!attachments.is_empty()).then(|| serde_json::to_string(attachments).unwrap_or_default());
     db.execute(
-        "INSERT INTO routes (id, workspace, rule, decision, state, text, attachments, created_at)
-         VALUES (?1, ?2, ?3, 'null', ?4, ?5, ?6, ?7)",
+        "INSERT INTO routes (id, workspace, rule, decision, state, text, attachments,
+                             requested_model, created_at)
+         VALUES (?1, ?2, ?3, 'null', ?4, ?5, ?6, ?7, ?8)",
         params![
             id,
             workspace,
@@ -155,6 +161,7 @@ pub(super) fn open(
             RouteState::Deciding.as_str(),
             text,
             attachments,
+            model,
             now
         ],
     )?;
@@ -303,14 +310,15 @@ pub(super) fn still_deciding(db: &Connection, id: &str) -> rusqlite::Result<bool
 /// Project `n`'s oldest deciding route.
 pub(super) fn next_deciding(db: &Connection, n: u32) -> rusqlite::Result<Option<Deciding>> {
     db.query_row(
-        "SELECT id, text, attachments FROM routes WHERE workspace = ?1 AND state = 'deciding'
-         ORDER BY rowid LIMIT 1",
+        "SELECT id, text, attachments, requested_model FROM routes
+         WHERE workspace = ?1 AND state = 'deciding' ORDER BY rowid LIMIT 1",
         [n],
         |r| {
             Ok(Deciding {
                 id: r.get(0)?,
                 text: r.get(1)?,
                 attachments: attachments_of(r.get(2)?),
+                model: r.get(3)?,
             })
         },
     )
@@ -453,17 +461,20 @@ struct Moving {
     text: String,
     attachments: Vec<Attachment>,
     msg: Option<String>,
+    /// The model the owner picked for the mate this route might start
+    /// (routes.requested_model); `None` once it lands on a mate there is.
+    model: Option<String>,
 }
 
 fn moving(db: &Connection, id: &str) -> Result<Moving> {
     let found = db
         .query_row(
-            "SELECT text, attachments, msg_id FROM routes WHERE id = ?1",
+            "SELECT text, attachments, msg_id, requested_model FROM routes WHERE id = ?1",
             [id],
-            |r| Ok((r.get(0)?, attachments_of(r.get(1)?), r.get(2)?)),
+            |r| Ok((r.get(0)?, attachments_of(r.get(1)?), r.get(2)?, r.get(3)?)),
         )
         .optional()?;
-    let Some((text, attachments, msg)) = found else {
+    let Some((text, attachments, msg, model)) = found else {
         return Err(CoreError::NotFound(format!("no route `{id}`")));
     };
     Ok(Moving {
@@ -471,6 +482,7 @@ fn moving(db: &Connection, id: &str) -> Result<Moving> {
         text,
         attachments,
         msg,
+        model,
     })
 }
 
@@ -742,7 +754,7 @@ impl Core {
     /// reassign. A name a mate in the project has by then is refused with
     /// the clash. Returns the route that delivered it.
     pub fn accept_route(&self, id: &str, mate: Option<&str>) -> Result<RouteView> {
-        let (name, role, n) = {
+        let (name, role, n, model) = {
             let inner = self.lock();
             let r = moving(&inner.db, id)?;
             self.allowed(&inner, &r, Move::Accept)?;
@@ -765,11 +777,12 @@ impl Core {
                     workspaces::title(&inner.db, n)
                 )));
             }
-            (name, role, n)
+            (name, role, n, r.model)
         };
         let started = self.create(CreateMate {
             name: Some(name),
             workspace: Some(n),
+            model,
             ..Default::default()
         })?;
         let mut inner = self.lock();

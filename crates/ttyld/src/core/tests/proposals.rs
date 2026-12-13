@@ -193,6 +193,30 @@ async fn accept_starts_the_proposed_mate_and_delivers() {
 
 #[tokio::test]
 #[cfg(unix)]
+async fn accept_starts_the_proposed_mate_with_the_routes_requested_model() {
+    let f = routed_fixture();
+    let (_pm, _eng, _review) = team(&f);
+    proposing(&f);
+    let id = proposed(
+        &f,
+        &f.core
+            .send(SendMessage {
+                route: Some(1),
+                new_model: Some("opus".into()),
+                ..to(&[], "set up Stripe webhooks for refunds")
+            })
+            .unwrap(),
+    )
+    .await
+    .id;
+
+    f.core.accept_route(&id, None).unwrap();
+    let billing = mate_named(&f, "billing");
+    assert_eq!(billing.model.as_deref(), Some("opus"));
+}
+
+#[tokio::test]
+#[cfg(unix)]
 async fn accept_with_a_mate_delivers_there_and_starts_none() {
     let f = routed_fixture();
     let (_pm, eng, _review) = team(&f);

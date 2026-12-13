@@ -547,12 +547,14 @@ fn last_used(inner: &Inner, ids: &[String]) -> rusqlite::Result<Option<String>> 
 impl Core {
     /// A routed message in project `n`: placed by a fixed rule now, or
     /// queued for the router. It queues too behind a route still deciding
-    /// there, so the project's messages keep their order.
+    /// there, so the project's messages keep their order. `model`, when
+    /// given, goes to the mate the route starts, if it starts one.
     pub(super) fn route_now(
         &self,
         n: u32,
         text: &str,
         attachments: &[Attachment],
+        model: Option<&str>,
     ) -> Result<Routed> {
         workspaces::check_n(n)?;
         let mut inner = self.lock();
@@ -564,7 +566,7 @@ impl Core {
                 None => {}
             }
         }
-        let id = routes::open(&inner.db, n, text, attachments, now_ms())?;
+        let id = routes::open(&inner.db, n, text, attachments, model, now_ms())?;
         let route = routes::view(&inner.db, &id)?;
         self.drain_later(&mut inner, n);
         Ok(Routed::Deciding(Box::new(route)))
@@ -839,6 +841,7 @@ impl Core {
         }
         let mate = self.create(CreateMate {
             workspace: Some(n),
+            model: route.model.clone(),
             ..Default::default()
         })?;
         let decision = RouteDecision::Continue { mate_id: mate.id };
