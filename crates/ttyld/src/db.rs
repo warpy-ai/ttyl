@@ -680,6 +680,18 @@ const MIGRATIONS: &[&str] = &[
     )",
     // The mate whose claim lapsed: not offered the requeued work again.
     "ALTER TABLE crew_queue ADD COLUMN avoid_id TEXT",
+    // "Always allow" rules a mate's ask wrote (core.rs, `answer`): a later
+    // ask for the same mate, tool and folder resolves as allow with no
+    // card, for every backend (issue #608). Only `Core::always_allow_folder`
+    // writes a row here, and only for a known, specific-enough tool name
+    // (Edit, Write, ...) with a real folder and no `reaches`.
+    "CREATE TABLE IF NOT EXISTS permission_rules (
+        mate_id     TEXT NOT NULL,
+        tool_name   TEXT NOT NULL,
+        folder      TEXT NOT NULL,
+        created_at  INTEGER NOT NULL,
+        PRIMARY KEY (mate_id, tool_name, folder)
+    )",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

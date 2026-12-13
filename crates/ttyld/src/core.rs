@@ -2362,18 +2362,62 @@ impl Core {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The folder an "always allow" rule for this ask would key on, or
+    /// `None` when the ask isn't eligible for one: it reached past its
+    /// folder, it has no folder, or its tool name is too coarse to scope a
+    /// rule by (issue #608 review). Only Claude Code's own file-editing
+    /// tools pass; Codex and ACP map their edit calls onto `Edit`, the one
+    /// name they share with it. `Bash`, ACP's bare `tool`/`other` kinds and
+    /// MCP tool calls never do: "always" on one of those would allow the
+    /// wrong amount for how little the name says.
+    fn always_allow_folder(
+        tool_name: &str,
+        folder: &Option<String>,
+        reaches: &Option<String>,
+    ) -> Option<String> {
+        const ALWAYS_ALLOW_TOOLS: &[&str] = &["Edit", "Write", "MultiEdit", "NotebookEdit"];
+        if reaches.is_some() || !ALWAYS_ALLOW_TOOLS.contains(&tool_name) {
+            return None;
+        }
+        match folder {
+            Some(f) if !f.is_empty() => Some(f.clone()),
+            _ => None,
+        }
+    }
+
     pub fn answer(&self, approval_id: &str, behavior: Behavior) -> Result<()> {
+        struct PendingApproval {
+            mate_id: String,
+            request_id: String,
+            tool_name: String,
+            folder: Option<String>,
+            reaches: Option<String>,
+        }
         let mut inner = self.lock();
-        let row: Option<(String, String)> = inner
+        let row: Option<PendingApproval> = inner
             .db
             .query_row(
-                "SELECT mate_id, request_id FROM approvals WHERE id = ?1 AND resolved_at IS NULL",
+                "SELECT mate_id, request_id, tool_name, folder, reaches
+                 FROM approvals WHERE id = ?1 AND resolved_at IS NULL",
                 [approval_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| {
+                    Ok(PendingApproval {
+                        mate_id: r.get(0)?,
+                        request_id: r.get(1)?,
+                        tool_name: r.get(2)?,
+                        folder: r.get(3)?,
+                        reaches: r.get(4)?,
+                    })
+                },
             )
             .optional()?;
-        let (mate_id, request_id) =
-            row.ok_or_else(|| CoreError::NotFound("that approval is no longer pending".into()))?;
+        let PendingApproval {
+            mate_id,
+            request_id,
+            tool_name,
+            folder,
+            reaches,
+        } = row.ok_or_else(|| CoreError::NotFound("that approval is no longer pending".into()))?;
         let l = open_live(&inner, &mate_id)?;
         if !l.send(DaemonFrame::PermissionVerdict {
             request_id,
@@ -2386,7 +2430,17 @@ impl Core {
         let b = match behavior {
             Behavior::Allow => "allow",
             Behavior::Deny => "deny",
+            Behavior::Always => "always",
         };
+        if behavior == Behavior::Always {
+            if let Some(rule_folder) = Self::always_allow_folder(&tool_name, &folder, &reaches) {
+                inner.db.execute(
+                    "INSERT OR REPLACE INTO permission_rules (mate_id, tool_name, folder, created_at)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![mate_id, tool_name, rule_folder, now_ms()],
+                )?;
+            }
+        }
         inner.db.execute(
             "UPDATE approvals SET resolved_at = ?2, behavior = ?3 WHERE id = ?1",
             params![approval_id, now_ms(), b],
@@ -3196,6 +3250,39 @@ impl Core {
                     changes,
                     reaches,
                 } => {
+                    // An earlier "Always allow" for this mate, tool and
+                    // folder: skip the card and resolve the ask as allow
+                    // right away, the same for every backend since ttyld
+                    // decides here, not any one SDK (issue #608). A call
+                    // ineligible for a rule — it reached past its folder,
+                    // has none, or its tool is too coarse — always asks,
+                    // even with a rule on file for the same mate and tool.
+                    let has_rule = Self::always_allow_folder(&tool_name, &folder, &reaches)
+                        .is_some_and(|rule_folder| {
+                            inner
+                                .db
+                                .query_row(
+                                    "SELECT 1 FROM permission_rules
+                                     WHERE mate_id = ?1 AND tool_name = ?2 AND folder = ?3",
+                                    params![mate_id, tool_name, rule_folder],
+                                    |_| Ok(()),
+                                )
+                                .optional()
+                                .ok()
+                                .flatten()
+                                .is_some()
+                        });
+                    if has_rule {
+                        if let Ok(l) = open_live(&inner, mate_id) {
+                            l.send(DaemonFrame::PermissionVerdict {
+                                request_id,
+                                behavior: Behavior::Allow,
+                            });
+                        }
+                        Self::audit(&inner, "approval_auto_allow", Some(mate_id), &tool_name);
+                        self.refresh(&mut inner, mate_id, false);
+                        return None;
+                    }
                     let a = ApprovalView {
                         id: new_id("a"),
                         mate_id: mate_id.into(),

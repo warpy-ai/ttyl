@@ -15,6 +15,7 @@ import { memoryAccess, NO_MEMORY, realPath, type FileCall, type MemoryRoots } fr
 import type { Behavior, PermissionMode, ToolKind } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
 import { acpSearchTracker } from './search.ts'
+import { reachesOf } from './sdk.ts'
 import { TOOLS } from './tools.ts'
 import type { Ask, Backend, TurnInput, TurnResult, TurnUsage } from './turns.ts'
 
@@ -234,8 +235,9 @@ export function pickModel(want: string, available: { modelId: string; name?: str
 
 /** The option to pick for an allow or a deny: once, never "always". */
 export function permissionOutcome(b: Behavior, options: { optionId: string; kind: string }[]) {
-  const want = b === 'allow' ? 'allow_once' : 'reject_once'
-  const o = options.find((x) => x.kind === want) ?? options.find((x) => x.kind.startsWith(b === 'allow' ? 'allow' : 'reject'))
+  const allowed = b !== 'deny'
+  const want = allowed ? 'allow_once' : 'reject_once'
+  const o = options.find((x) => x.kind === want) ?? options.find((x) => x.kind.startsWith(allowed ? 'allow' : 'reject'))
   return o ? { outcome: { outcome: 'selected', optionId: o.optionId } } : { outcome: { outcome: 'cancelled' } }
 }
 
@@ -471,7 +473,15 @@ export function createAcp(o: AcpOptions): Backend {
     const free = isTtylTool(call, servers, otherServers) || memoryAccess(o.memory ?? NO_MEMORY, acpFileCall(call), o.cwd) === 'allow' || autoAllows(mode, call, o.cwd)
     // What it wrote before asking shows while the question waits.
     chunks.flush()
-    const b = turn?.stopped ? 'deny' : free ? 'allow' : await o.ask({ tool, description: call.title ?? '', input })
+    // An edit naming no location could reach anywhere (acpFileCall's own
+    // comment); that's a reach for the rule, not a path inside the folder.
+    const fileCall = acpFileCall(call)
+    const reaches = call.kind === 'edit' && !fileCall ? '(unknown paths)' : reachesOf(fileCall, o.cwd)
+    const b = turn?.stopped
+      ? 'deny'
+      : free
+        ? 'allow'
+        : await o.ask({ tool, description: call.title ?? '', input, folder: o.cwd, reaches })
     return permissionOutcome(b, Array.isArray(p?.options) ? p.options : [])
   })
   o.rpc.onClose = () => {

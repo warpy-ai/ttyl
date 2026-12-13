@@ -776,6 +776,8 @@ pub enum EventKind {
 pub enum Behavior {
     Allow,
     Deny,
+    /// Allow, and remember this tool for the mate so future asks skip the card.
+    Always,
 }
 
 /// Tells an absent field (`None`) from an explicit null (`Some(None)`).

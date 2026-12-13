@@ -13,6 +13,7 @@ import { memoryAccess, NO_MEMORY, type MemoryRoots } from './memory-access.ts'
 import type { Behavior, PermissionMode } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
 import { codexSearch } from './search.ts'
+import { reachesOf } from './sdk.ts'
 import type { Ask, Backend, TurnInput, TurnResult, TurnUsage } from './turns.ts'
 
 export interface CodexOptions {
@@ -434,11 +435,11 @@ export function createCodex(o: CodexOptions): Backend {
     else cur.done({ text, error: null, ...tokens })
   }
 
-  const approval = (accept: string) => async (p: any, tool: string, description: string, input: Record<string, unknown>) => {
+  const approval = (accept: string) => async (p: any, tool: string, description: string, input: Record<string, unknown>, reaches?: string) => {
     // What it wrote before asking shows while the question waits.
     chunks.flush()
-    const b = await o.ask({ tool, description, input })
-    return { decision: b === 'allow' ? accept : 'decline' }
+    const b = await o.ask({ tool, description, input, folder: o.cwd, reaches })
+    return { decision: b !== 'deny' ? accept : 'decline' }
   }
   const command = approval('accept')
   o.rpc.handle('item/commandExecution/requestApproval', (p: any) =>
@@ -448,7 +449,15 @@ export function createCodex(o: CodexOptions): Backend {
     // Its memory needs no card; a change Codex named no paths for asks.
     const paths = changes.get(p?.itemId)
     if (memoryAccess(o.memory ?? NO_MEMORY, paths ? { op: 'write', paths } : null, o.cwd) === 'allow') return { decision: 'accept' }
-    return command(p, 'Edit', p?.reason || 'Change files', p?.grantRoot ? { folder: p.grantRoot } : {})
+    // `grantRoot` asks to write outside the folder by definition; paths
+    // Codex named no tracked change for could be anywhere. Either one is a
+    // reach for the rule, not a path inside the folder.
+    const reaches = p?.grantRoot
+      ? String(p.grantRoot)
+      : paths?.length
+        ? reachesOf({ op: 'write', paths }, o.cwd)
+        : '(unknown paths)'
+    return command(p, 'Edit', p?.reason || 'Change files', p?.grantRoot ? { folder: p.grantRoot } : {}, reaches)
   })
   // An MCP server's question. Codex asks this way before an MCP tool call;
   // a form with fields or a link to open has nothing an approval can fill.
@@ -462,8 +471,8 @@ export function createCodex(o: CodexOptions): Backend {
     const tool = typeof meta.tool_name === 'string' ? `mcp__${p.serverName}__${meta.tool_name}` : `mcp__${p.serverName}`
     const input = meta.tool_params && typeof meta.tool_params === 'object' ? meta.tool_params : {}
     chunks.flush()
-    const b = await o.ask({ tool, description: p?.message ?? '', input })
-    return b === 'allow' ? { action: 'accept', content: {}, _meta: null } : { action: 'decline', content: null, _meta: null }
+    const b = await o.ask({ tool, description: p?.message ?? '', input, folder: o.cwd })
+    return b !== 'deny' ? { action: 'accept', content: {}, _meta: null } : { action: 'decline', content: null, _meta: null }
   })
 
   async function start(): Promise<string> {
