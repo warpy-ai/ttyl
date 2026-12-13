@@ -77,6 +77,10 @@ pub fn router(core: Arc<Core>) -> Router {
         )
         .route("/v1/workspaces/{n}/crew/map/check", post(check_crew_map))
         .route(
+            "/v1/workspaces/{n}/router/chat",
+            get(router_chat).post(router_say),
+        )
+        .route(
             "/v1/workspaces/{n}/call",
             get(get_call).post(start_call).delete(end_call),
         )
@@ -821,6 +825,24 @@ async fn crew_map_file(
     Path(n): Path<u32>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.crew_map_file(n)?))
+}
+
+/// Workspace `n`'s router chat (#574).
+async fn router_chat(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.router_chat(n)?))
+}
+
+/// The owner says something to the workspace's router; it answers in the
+/// same call.
+async fn router_say(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+    Json(req): Json<ttyl_api::api::RouterChatSay>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.router_say(n, &req.text).await?))
 }
 
 /// What a draft of the map parses to, without saving it.

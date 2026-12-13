@@ -721,6 +721,18 @@ const MIGRATIONS: &[&str] = &[
         created_at  INTEGER NOT NULL,
         PRIMARY KEY (mate_id, tool_name, folder)
     )",
+    // The router chat (core/router_chat.rs, #574): one chat per workspace
+    // between the owner and the router. `tasks` is a JSON array of the
+    // tasks a router message queued.
+    "CREATE TABLE IF NOT EXISTS router_chat (
+        id          TEXT PRIMARY KEY,
+        workspace   INTEGER NOT NULL,
+        role        TEXT NOT NULL,
+        text        TEXT NOT NULL,
+        tasks       TEXT NOT NULL DEFAULT '[]',
+        created_at  INTEGER NOT NULL
+    )",
+    "CREATE INDEX IF NOT EXISTS router_chat_ws ON router_chat(workspace, created_at)",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

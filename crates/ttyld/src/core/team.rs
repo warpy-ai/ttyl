@@ -32,7 +32,7 @@ const TITLES: u32 = 100;
 /// on it: the import is in by then.
 const DEADLINE: Duration = Duration::from_secs(30);
 /// The profile the call runs with.
-const PROFILE: &str = "default";
+pub(super) const PROFILE: &str = "default";
 
 /// Who the agent is.
 const SYSTEM: &str = "You are ttyl's router. You propose the first mates of a project the owner \
