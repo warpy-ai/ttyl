@@ -204,13 +204,20 @@ fn load(db: &Connection, id: &str) -> rusqlite::Result<RouterChatMessage> {
     Ok(m)
 }
 
-fn messages(db: &Connection, n: u32, limit: usize) -> rusqlite::Result<Vec<RouterChatMessage>> {
+/// The latest `limit` lines; `texts` keeps only the words (kind `text`).
+fn messages(
+    db: &Connection,
+    n: u32,
+    limit: usize,
+    texts: bool,
+) -> rusqlite::Result<Vec<RouterChatMessage>> {
     let mut out: Vec<RouterChatMessage> = db
         .prepare(&format!(
             "SELECT {COLUMNS} FROM router_chat WHERE workspace = ?1
+             AND (?3 = 0 OR kind = 'text')
              ORDER BY created_at DESC, rowid DESC LIMIT ?2"
         ))?
-        .query_map(params![n, limit as i64], row)?
+        .query_map(params![n, limit as i64, texts], row)?
         .collect::<rusqlite::Result<_>>()?;
     out.reverse();
     for m in &mut out {
@@ -378,7 +385,7 @@ fn prompt(db: &Connection, data_dir: &Path, n: u32, say: &str) -> rusqlite::Resu
         out.push_str(&t);
         out.push('\n');
     }
-    let chat = messages(db, n, QUOTED + 1)?;
+    let chat = messages(db, n, QUOTED + 1, true)?;
     // The owner's new line is already stored; it goes last, on its own.
     let earlier = &chat[..chat.len().saturating_sub(1)];
     if !earlier.is_empty() {
@@ -413,6 +420,7 @@ impl Core {
                                               ELSE 'ready' END
                           FROM crew_tasks t WHERE t.id = router_chat.task_id)
              WHERE kind = 'task' AND task_id IS NOT NULL AND emitted = 1
+               AND state NOT IN ('done', 'failed', 'canceled')
                AND EXISTS (SELECT 1 FROM crew_tasks t WHERE t.id = router_chat.task_id
                            AND router_chat.state IS NOT (CASE t.state WHEN 'claimed' THEN 'running'
                                               WHEN 'completed' THEN 'done'
@@ -457,7 +465,7 @@ impl Core {
         let inner = self.lock();
         Ok(RouterChat {
             workspace: n,
-            messages: messages(&inner.db, n, KEEP)?,
+            messages: messages(&inner.db, n, KEEP, false)?,
         })
     }
 
