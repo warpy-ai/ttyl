@@ -1997,7 +1997,7 @@ impl Core {
         // A routed message the fixed rules can't place waits for the router.
         let routed = req.route.filter(|_| !named);
         let (rule, mut targets, new_workspace) = match routed {
-            Some(n) => match self.route_now(n, &text, &attachments)? {
+            Some(n) => match self.route_now(n, &text, &attachments, req.new_model.as_deref())? {
                 router::Routed::To(rule, id) => (rule, vec![id], None),
                 router::Routed::NoMate => (RouteRule::New, Vec::new(), Some(n)),
                 router::Routed::Deciding(route) => {
