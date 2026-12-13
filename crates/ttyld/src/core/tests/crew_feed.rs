@@ -452,3 +452,21 @@ async fn a_stale_urgent_goes_to_the_digest_not_the_urgent_list() {
     assert!(feed.urgent.is_empty(), "{feed:?}");
     assert_eq!(feed.digest.used, 1);
 }
+
+#[test]
+fn only_a_red_ci_event_gets_the_red_bonus() {
+    let run =
+        |kind: &str, d: &str| scored(judge(&ev(kind, Some("m-pm"), Some("LIN-42"), d), &eng())).0;
+    let base = run("status", "build is red");
+    assert_eq!(
+        base,
+        run("status", "build is fine"),
+        "a non-ci event gets no bonus"
+    );
+    assert!(run("ci", "o/r#612 red") > run("ci", "o/r#612 fine"));
+    assert!(run("ci", "o/r#612 failing") > run("ci", "o/r#612 passing"));
+    assert_eq!(
+        run("ci", "o/r#612 failing but passing"),
+        run("ci", "o/r#612 passing")
+    );
+}

@@ -255,9 +255,8 @@ pub(super) fn judge(ev: &Ev, ctx: &Ctx) -> Verdict {
     sig.sort_by(|a, b| b.0.total_cmp(&a.0));
     let mut score = sig[0].0 + sig.get(1).map_or(0.0, |s| 0.3 * s.0);
     let lower = ev.detail.to_lowercase();
-    if ev.kind == "ci" && ["fail", "error"].iter().any(|w| lower.contains(w))
-        || has_word(&lower, "red") && !lower.contains("passing")
-    {
+    let red = ["fail", "error"].iter().any(|w| lower.contains(w)) || has_word(&lower, "red");
+    if ev.kind == "ci" && red && !lower.contains("passing") {
         score += 0.15;
     }
     if matches!(ev.kind.as_str(), "merge" | "ask") {
