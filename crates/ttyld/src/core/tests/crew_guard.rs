@@ -212,6 +212,30 @@ async fn a_command_guard_refuses_the_handoff_until_it_passes() {
 }
 
 #[tokio::test]
+async fn a_guard_holds_for_a_handoff_by_mate_name_or_number() {
+    let f = fixture();
+    team_on(&f);
+    let eng = named(&f.core, "eng", None);
+    let rev = named(&f.core, "review", None);
+    let (ec, _a) = connect(&f.core, &eng.id);
+    let (_rc, _b) = connect(&f.core, &rev.id);
+    set_map(&f, "cmd: test -f ready.flag");
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    let number = rev.number.to_string();
+
+    for to in ["review", number.as_str()] {
+        let e = hand(&f, &eng.id, ec, to, "PR 1", Some(cwd)).unwrap_err();
+        assert!(e.contains("refused") && e.contains("exited 1"), "{to}: {e}");
+    }
+    // Refused every time: nothing reached the mate.
+    assert_eq!(events(&f, "guard_failed").len(), 2);
+
+    std::fs::write(dir.path().join("ready.flag"), "").unwrap();
+    hand(&f, &eng.id, ec, &number, "PR 1", Some(cwd)).unwrap();
+}
+
+#[tokio::test]
 async fn a_prose_guard_is_left_to_the_reader() {
     let f = fixture();
     team_on(&f);

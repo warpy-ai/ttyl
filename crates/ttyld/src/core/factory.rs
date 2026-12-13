@@ -843,6 +843,17 @@ impl Core {
                 Err(e) => return Some(Err(e)),
             }
         };
+        // A handoff by name or number, or the fallback to a role's own mate,
+        // lands in the stage its receiver's role serves: the guards of the
+        // edge into it apply there too (#655).
+        if let Some(Receiver::Mate(id)) = &receiver {
+            let stages = crew_queue::stages_served_by(&self.lock(), from, id);
+            for st in &stages {
+                if let Err(e) = self.check_guards(from, st, cwd) {
+                    return Some(Err(e));
+                }
+            }
+        }
         let mut inner = self.lock();
         if !live(&inner) {
             return None;

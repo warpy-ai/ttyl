@@ -89,6 +89,29 @@ pub(super) fn stage_target(inner: &Inner, from: &str, to: &str) -> Option<StageT
     })
 }
 
+/// The stages of the crew map the mate `to_id` serves by its role, in the
+/// sender's workspace. A handoff by name or number lands in one of these, so
+/// the guards of the edge into it apply as they do to a handoff by stage.
+pub(super) fn stages_served_by(inner: &Inner, from: &str, to_id: &str) -> Vec<StageTarget> {
+    let n = inner
+        .live
+        .get(from)
+        .map_or(1, |l| sessions::runs_in(&inner.db, &l.rec));
+    if !factory::crew_on(&inner.db, n) {
+        return vec![];
+    }
+    factory::crew_map(&inner.db, &inner.data_dir, n)
+        .map
+        .stages
+        .iter()
+        .filter(|s| has_role(&inner.db, inner.live.get(to_id), to_id, &s.role))
+        .map(|s| StageTarget {
+            stage: s.name.clone(),
+            role: s.role.clone(),
+        })
+        .collect()
+}
+
 /// Open mates of `role` in workspace `n`, by number.
 pub(super) fn role_mates<'a>(inner: &'a Inner, n: u32, role: &str) -> Vec<&'a Live> {
     let mut v: Vec<&Live> = inner
