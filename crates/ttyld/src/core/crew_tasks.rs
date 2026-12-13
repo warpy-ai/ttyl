@@ -1,0 +1,510 @@
+//! Crew tasks and `needs` (#562). Every handoff to a stage is a task with an
+//! id the sender gets back. A handoff can `need` other tasks: it waits, out
+//! of the queue, until every one of them completed, and only then is queued
+//! (after rework, before new work). A task a needed one failed or was
+//! blocked on is blocked itself with kind `needs_failed`, which spreads to
+//! its own dependents, and waits for the owner to decide: `retry` the failed
+//! slice, `continue` without it, or `cancel` the run.
+//!
+//! A worker settles its task with `complete` (`done`, `failed` or
+//! `blocked`); a handoff or a take of new work means done. Only a workspace
+//! with Crew on has tasks, so this ships dark.
+
+use rusqlite::{params, Connection, OptionalExtension};
+
+use ttyl_api::api::{CrewDecision, CrewTask};
+
+use super::crew_queue::{NEEDS, REWORK};
+use super::factory::Handing;
+use super::{crew_events, new_id, now_ms, truncate, Core, CoreError, Result};
+
+/// How a worker settled its task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Outcome {
+    Done,
+    Failed,
+    Blocked,
+}
+
+impl Outcome {
+    pub(super) fn parse(s: Option<&str>) -> Result<Self, String> {
+        match s.map(str::trim).filter(|s| !s.is_empty()) {
+            None | Some("done") => Ok(Self::Done),
+            Some("failed") => Ok(Self::Failed),
+            Some("blocked") => Ok(Self::Blocked),
+            Some(o) => Err(format!("outcome `{o}` is not one of done, failed, blocked")),
+        }
+    }
+
+    /// The state of the task, and of the claim that held it.
+    pub(super) fn states(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Done => ("completed", "completed"),
+            Self::Failed => ("failed", "failed"),
+            Self::Blocked => ("blocked", "failed"),
+        }
+    }
+}
+
+/// Where a task's needs stand.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Deps {
+    Ready,
+    Waiting,
+    /// A need ended badly: why.
+    Failed(String),
+}
+
+pub(super) fn needs_of(json: &str) -> Vec<String> {
+    serde_json::from_str(json).unwrap_or_default()
+}
+
+/// A task the sender may name in `needs`: in `workspace`, and not the sender's
+/// own new task. The error is the sender's to read.
+pub(super) fn check_needs(db: &Connection, workspace: u32, needs: &[String]) -> Result<(), String> {
+    for id in needs {
+        let found: Option<u32> = db
+            .query_row(
+                "SELECT workspace FROM crew_tasks WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        if found != Some(workspace) {
+            return Err(format!(
+                "`needs` names `{id}`, which is no task of this workspace; use the task id a \
+                 stage handoff answered with"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Where the tasks in `needs` stand. A task that failed, is blocked or was
+/// canceled counts against the one that needs it.
+pub(super) fn deps(db: &Connection, needs: &[String]) -> Deps {
+    let mut pending = false;
+    for id in needs {
+        let row: Option<(String, String)> = db
+            .query_row(
+                "SELECT state, stage FROM crew_tasks WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        match row {
+            Some((s, _)) if s == "completed" => {}
+            Some((s, stage)) if matches!(s.as_str(), "failed" | "blocked" | "canceled") => {
+                return Deps::Failed(format!("`{id}` ({stage}) is {s}"));
+            }
+            Some(_) => pending = true,
+            None => return Deps::Failed(format!("`{id}` is gone")),
+        }
+    }
+    if pending {
+        Deps::Waiting
+    } else {
+        Deps::Ready
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+/// The new task for a handoff `h` to `stage`, in `state` (`ready` when it
+/// may be queued or taken now, `waiting` on its needs, `blocked`).
+pub(super) fn create(
+    db: &Connection,
+    id: &str,
+    h: &Handing,
+    stage: &str,
+    role: &str,
+    needs: &[String],
+    state: &str,
+    block: Option<(&str, &str)>,
+) {
+    let _ = db.execute(
+        "INSERT INTO crew_tasks (id, workspace, run, stage, role, state, needs, block_kind,
+                                 block_reason, from_id, from_label, task, context, handed_at,
+                                 created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+        params![
+            id,
+            h.workspace,
+            h.run,
+            stage,
+            role,
+            state,
+            serde_json::to_string(needs).unwrap_or_else(|_| "[]".into()),
+            block.map(|b| b.0),
+            block.map(|b| b.1),
+            h.from,
+            h.from_label,
+            h.task,
+            h.context,
+            h.at,
+            now_ms()
+        ],
+    );
+}
+
+/// Sets a task's state; a final one stamps when it ended.
+pub(super) fn set_state(db: &Connection, id: &str, state: &str) {
+    let ended = matches!(state, "completed" | "failed" | "blocked" | "canceled");
+    let _ = db.execute(
+        "UPDATE crew_tasks SET state = ?2, block_kind = NULL, block_reason = NULL,
+                               ended_at = CASE WHEN ?3 THEN ?4 ELSE NULL END
+         WHERE id = ?1",
+        params![id, state, ended, now_ms()],
+    );
+}
+
+/// Puts the task back in its stage's queue: as `priority`, with the payload
+/// the handoff carried.
+pub(super) fn enqueue(db: &Connection, id: &str, priority: i64, avoid: Option<&str>) -> bool {
+    let at = now_ms();
+    db.execute(
+        "INSERT INTO crew_queue (id, workspace, stage, role, run, from_id, from_label, task,
+                                 context, priority, prefer_id, prefer_until, enqueued_at,
+                                 handed_at, avoid_id, task_id)
+         SELECT ?2, workspace, stage, role, run, from_id, from_label, task, context, ?3, NULL, 0,
+                ?4, handed_at, ?5, id FROM crew_tasks WHERE id = ?1",
+        params![id, new_id("q"), priority, at, avoid],
+    )
+    .map(|n| n > 0)
+    .unwrap_or(false)
+}
+
+/// Moves the waiting tasks of `workspace` forward until nothing changes: one
+/// whose needs are all done is queued, one with a need that ended badly is
+/// blocked (and so are its dependents, in the next round).
+pub(super) fn settle(db: &Connection, workspace: u32) {
+    loop {
+        let waiting: Vec<(String, String, String, String)> = db
+            .prepare(
+                "SELECT id, needs, run, stage FROM crew_tasks
+                 WHERE workspace = ?1 AND state = 'waiting' ORDER BY created_at, rowid",
+            )
+            .and_then(|mut s| {
+                s.query_map([workspace], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })
+                .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        let mut changed = false;
+        for (id, needs, run, stage) in waiting {
+            match deps(db, &needs_of(&needs)) {
+                Deps::Waiting => {}
+                Deps::Ready => {
+                    set_state(db, &id, "ready");
+                    if enqueue(db, &id, NEEDS, None) {
+                        crew_events::record(
+                            db,
+                            workspace,
+                            "needs_ready",
+                            None,
+                            Some(&run),
+                            &format!("task {id} ({stage}): every task it needs is done, queued"),
+                        );
+                    }
+                    changed = true;
+                }
+                Deps::Failed(why) => {
+                    block(db, workspace, &id, &run, &stage, &why);
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+}
+
+/// `id` is blocked by a need that ended badly, for the owner to decide.
+fn block(db: &Connection, workspace: u32, id: &str, run: &str, stage: &str, why: &str) {
+    let _ = db.execute(
+        "UPDATE crew_tasks SET state = 'blocked', block_kind = 'needs_failed', block_reason = ?2
+         WHERE id = ?1",
+        params![id, why],
+    );
+    crew_events::record(
+        db,
+        workspace,
+        "needs_failed",
+        None,
+        Some(run),
+        &format!(
+            "task {id} ({stage}) is blocked: {why}. Decide: `ttyl crew decide {id} \
+             retry|continue|cancel`"
+        ),
+    );
+}
+
+/// A task ended: its dependents move on.
+pub(super) fn ended(db: &Connection, workspace: u32, id: &str, state: &str, why: &str) {
+    set_state(db, id, state);
+    if state != "completed" {
+        if let Some((run, stage)) = db
+            .query_row(
+                "SELECT run, stage FROM crew_tasks WHERE id = ?1",
+                [id],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()
+            .ok()
+            .flatten()
+        {
+            let _ = db.execute(
+                "UPDATE crew_tasks SET block_kind = ?2, block_reason = ?3 WHERE id = ?1 AND state = 'blocked'",
+                params![id, "blocked", truncate(why, 200)],
+            );
+            crew_events::record(
+                db,
+                workspace,
+                "task_ended",
+                None,
+                Some(&run),
+                &format!("task {id} ({stage}) {state}: {}", truncate(why, 200)),
+            );
+        }
+    }
+    settle(db, workspace);
+}
+
+/// Counts for the limits: tasks that wait or are blocked are not in the
+/// queue, but they are work handed off all the same.
+pub(super) fn parked_count(
+    db: &Connection,
+    from: &str,
+    run: Option<&str>,
+    since: i64,
+) -> (u32, u32) {
+    let one = |sql: &str, p: &[&dyn rusqlite::ToSql]| -> u32 {
+        db.query_row(sql, p, |r| r.get(0)).unwrap_or(0)
+    };
+    let sent = one(
+        "SELECT COUNT(*) FROM crew_tasks WHERE from_id = ?1 AND handed_at > ?2
+           AND state IN ('waiting', 'blocked')",
+        &[&from, &since],
+    );
+    let hops = run.map_or(0, |run| {
+        one(
+            "SELECT COUNT(*) FROM crew_tasks WHERE run = ?1 AND state IN ('waiting', 'blocked')",
+            &[&run],
+        )
+    });
+    (sent, hops)
+}
+
+/// Tasks of workspace `n` worth showing: those waiting on others, blocked,
+/// and the ones they depend on that are not done.
+pub(super) fn listing(db: &Connection, n: u32) -> Vec<CrewTask> {
+    let Ok(mut stmt) = db.prepare(
+        "SELECT id, run, stage, state, needs, block_kind, block_reason, task FROM crew_tasks
+         WHERE workspace = ?1 AND (state IN ('waiting', 'blocked', 'failed') OR needs != '[]')
+         ORDER BY created_at DESC, rowid DESC LIMIT 100",
+    ) else {
+        return Vec::new();
+    };
+    let mut v: Vec<CrewTask> = stmt
+        .query_map([n], |r| {
+            Ok(CrewTask {
+                id: r.get(0)?,
+                run: r.get(1)?,
+                stage: r.get(2)?,
+                state: r.get(3)?,
+                needs: needs_of(&r.get::<_, String>(4)?),
+                block_kind: r.get(5)?,
+                block_reason: r.get(6)?,
+                task: r.get(7)?,
+            })
+        })
+        .into_iter()
+        .flatten()
+        .flatten()
+        .collect();
+    v.reverse();
+    v
+}
+
+/// The tasks `id` needs that ended badly, and, through a blocked one, the
+/// ones that blocked it.
+fn failed_roots(db: &Connection, id: &str, out: &mut Vec<String>) {
+    let needs: String = db
+        .query_row("SELECT needs FROM crew_tasks WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .unwrap_or_default();
+    for dep in needs_of(&needs) {
+        let row: Option<(String, Option<String>)> = db
+            .query_row(
+                "SELECT state, block_kind FROM crew_tasks WHERE id = ?1",
+                [&dep],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        match row {
+            Some((s, k)) if s == "blocked" && k.as_deref() == Some("needs_failed") => {
+                failed_roots(db, &dep, out);
+            }
+            Some((s, _))
+                if matches!(s.as_str(), "failed" | "blocked" | "canceled")
+                    && !out.contains(&dep) =>
+            {
+                out.push(dep);
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Core {
+    /// The owner's decision on a task blocked by a need that ended badly.
+    /// Returns a line saying what happened.
+    pub fn crew_decide(&self, task_id: &str, decision: CrewDecision) -> Result<String> {
+        let mut inner = self.lock();
+        let (ws, run, stage, state, kind): (u32, String, String, String, Option<String>) = inner
+            .db
+            .query_row(
+                "SELECT workspace, run, stage, state, block_kind FROM crew_tasks WHERE id = ?1",
+                [task_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound(format!("no task `{task_id}`")))?;
+        // A task blocked by a failed need, or a leaf that itself ended
+        // failed or blocked (retry or cancel only: nothing to drop).
+        let blocked_by_need = state == "blocked" && kind.as_deref() == Some("needs_failed");
+        let leaf = matches!(state.as_str(), "failed" | "blocked") && !blocked_by_need;
+        if !blocked_by_need && !leaf {
+            return Err(CoreError::Conflict(format!(
+                "task `{task_id}` is {state}, not failed or blocked"
+            )));
+        }
+        if leaf && matches!(decision, CrewDecision::Continue) {
+            return Err(CoreError::Conflict(format!(
+                "task `{task_id}` is {state}: retry or cancel it"
+            )));
+        }
+        let db = &inner.db;
+        let line = match decision {
+            CrewDecision::Retry => {
+                let mut roots = Vec::new();
+                if leaf {
+                    roots.push(task_id.to_string());
+                } else {
+                    failed_roots(db, task_id, &mut roots);
+                }
+                // Everything blocked on those waits again (found before the
+                // roots move, or they'd no longer look failed).
+                let blocked: Vec<String> = db
+                    .prepare(
+                        "SELECT id FROM crew_tasks WHERE workspace = ?1 AND state = 'blocked'
+                           AND block_kind = 'needs_failed'",
+                    )?
+                    .query_map([ws], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                let mut again = Vec::new();
+                for b in blocked {
+                    let mut its = Vec::new();
+                    failed_roots(db, &b, &mut its);
+                    if its.iter().any(|r| roots.contains(r)) {
+                        again.push(b);
+                    }
+                }
+                for root in &roots {
+                    set_state(db, root, "ready");
+                    enqueue(db, root, REWORK, None);
+                }
+                for b in &again {
+                    set_state(db, b, "waiting");
+                }
+                settle(db, ws);
+                format!("retrying {} task(s) ahead of `{task_id}`", roots.len())
+            }
+            CrewDecision::Continue => {
+                let mut roots = Vec::new();
+                failed_roots(db, task_id, &mut roots);
+                let needs: String = db.query_row(
+                    "SELECT needs FROM crew_tasks WHERE id = ?1",
+                    [task_id],
+                    |r| r.get(0),
+                )?;
+                // Drop what failed, and what it blocked, from what it waits on.
+                let keep: Vec<String> = needs_of(&needs)
+                    .into_iter()
+                    .filter(|n| {
+                        let bad = roots.contains(n)
+                            || db
+                                .query_row(
+                                    "SELECT state = 'blocked' AND block_kind = 'needs_failed'
+                                     FROM crew_tasks WHERE id = ?1",
+                                    [n],
+                                    |r| r.get::<_, bool>(0),
+                                )
+                                .unwrap_or(false);
+                        !bad
+                    })
+                    .collect();
+                db.execute(
+                    "UPDATE crew_tasks SET needs = ?2, state = 'waiting', block_kind = NULL,
+                                           block_reason = NULL WHERE id = ?1",
+                    params![task_id, serde_json::to_string(&keep).unwrap_or_default()],
+                )?;
+                settle(db, ws);
+                format!(
+                    "continuing `{task_id}` without {} task(s)",
+                    roots.len().max(1)
+                )
+            }
+            CrewDecision::Cancel => {
+                let live: Vec<String> = db
+                    .prepare(
+                        "SELECT DISTINCT mate_id FROM crew_claims
+                         WHERE workspace = ?1 AND run = ?2 AND state = 'claimed'",
+                    )?
+                    .query_map(params![ws, run], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                let now = now_ms();
+                db.execute(
+                    "UPDATE crew_claims SET state = 'canceled', ended_at = ?3,
+                                            reason = 'the owner canceled the run'
+                     WHERE workspace = ?1 AND run = ?2 AND state = 'claimed'",
+                    params![ws, run, now],
+                )?;
+                db.execute(
+                    "UPDATE crew_tasks SET state = 'canceled', block_kind = NULL,
+                                           block_reason = NULL, ended_at = ?3
+                     WHERE workspace = ?1 AND run = ?2
+                       AND state IN ('waiting', 'ready', 'claimed', 'blocked')",
+                    params![ws, run, now],
+                )?;
+                db.execute(
+                    "DELETE FROM crew_queue WHERE workspace = ?1 AND run = ?2",
+                    params![ws, run],
+                )?;
+                // Dependents in other runs no longer wait on these.
+                settle(db, ws);
+                for mate in live {
+                    let _ = self.stop_turn(&mut inner, &mate, "the owner canceled the run", false);
+                }
+                format!("run {run} canceled")
+            }
+        };
+        crew_events::record(
+            &inner.db,
+            ws,
+            "decision",
+            None,
+            Some(&run),
+            &format!("{decision:?} on task {task_id} ({stage}): {line}").to_lowercase(),
+        );
+        Ok(line)
+    }
+}

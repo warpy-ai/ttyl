@@ -2832,6 +2832,7 @@ impl Core {
             to,
             task,
             context,
+            needs,
             epoch,
         } = frame
         {
@@ -2850,7 +2851,8 @@ impl Core {
                     self.resolve_in_terminal(&mut inner, mate_id);
                 }
             }
-            let result = self.on_handoff(mate_id, conn, &to, &task, context.as_deref(), epoch)?;
+            let result =
+                self.on_handoff(mate_id, conn, &to, &task, context.as_deref(), &needs, epoch)?;
             return Some(match result {
                 // A proposal's answer: the task waits for the owner.
                 Ok(Some(text)) => DaemonFrame::Answer { req, text },
@@ -3086,15 +3088,30 @@ impl Core {
                     pr,
                     summary,
                     epoch,
-                } => (
+                } => (req, {
+                    let run = factory::current_run(&inner, mate_id);
+                    crew_claims::fence(&inner.db, mate_id, run.as_deref(), epoch, "request_merge")
+                        .and_then(|()| self.on_request_merge(&mut inner, mate_id, &pr, &summary))
+                }),
+                ChannelFrame::Complete {
                     req,
-                    crew_claims::fence(&inner.db, mate_id, epoch, "request_merge")
-                        .and_then(|()| self.on_request_merge(&mut inner, mate_id, &pr, &summary)),
-                ),
-                ChannelFrame::Complete { req, epoch, note } => (
-                    req,
-                    Self::on_complete(&inner.db, mate_id, epoch, note.as_deref()),
-                ),
+                    epoch,
+                    note,
+                    outcome,
+                } => {
+                    let run = factory::current_run(&inner, mate_id);
+                    (
+                        req,
+                        Self::on_complete(
+                            &inner.db,
+                            mate_id,
+                            run.as_deref(),
+                            epoch,
+                            note.as_deref(),
+                            outcome.as_deref(),
+                        ),
+                    )
+                }
                 ChannelFrame::Reply {
                     req,
                     text,
@@ -5084,6 +5101,7 @@ mod crew_baseline;
 mod crew_claims;
 mod crew_events;
 mod crew_queue;
+mod crew_tasks;
 mod defaults;
 mod factory;
 mod gh_routines;

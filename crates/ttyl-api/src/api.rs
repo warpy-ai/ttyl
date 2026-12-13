@@ -4135,10 +4135,48 @@ pub struct CrewLease {
     pub lease_until: i64,
 }
 
+/// A task of a stage handoff (#562), for `ttyl crew debug`: one that waits
+/// on others (`needs`) or ended badly, and the dependents it blocks.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewTask {
+    pub id: String,
+    pub run: String,
+    pub stage: String,
+    /// `waiting`, `ready`, `claimed`, `completed`, `failed`, `blocked` or
+    /// `canceled`.
+    pub state: String,
+    /// Ids of the tasks it waits on.
+    #[serde(default)]
+    pub needs: Vec<String>,
+    /// Why it is blocked: `needs_failed` (a task it needs failed or is
+    /// blocked) or `blocked` (its worker settled it blocked).
+    #[serde(default)]
+    pub block_kind: Option<String>,
+    #[serde(default)]
+    pub block_reason: Option<String>,
+    pub task: String,
+}
+
+/// What the owner decides for a task blocked by a failed dependency (#562):
+/// `retry` the failed slice, `continue` without it, or `cancel` the run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CrewDecision {
+    Retry,
+    Continue,
+    Cancel,
+}
+
+/// `POST /v1/crew/tasks/{id}/decide`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CrewDecide {
+    pub decision: CrewDecision,
+}
+
 /// `GET /v1/crew/debug`: queues in the order they drain, who works each
 /// stage, the claims held with their leases and epochs, the latest claim
 /// events (takes, losses, requeues, refusals) and the tail of the event log.
-/// Blocked tasks join with `needs` (#562).
+/// Tasks waiting on others, blocked or just ended (#562).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CrewDebug {
     pub workspace: u32,
@@ -4147,6 +4185,9 @@ pub struct CrewDebug {
     pub queue: Vec<CrewQueued>,
     #[serde(default)]
     pub leases: Vec<CrewLease>,
+    /// Tasks that wait on others or are blocked, and the ones they wait on.
+    #[serde(default)]
+    pub tasks: Vec<CrewTask>,
     pub claims: Vec<CrewEvent>,
     pub events: Vec<CrewEvent>,
     /// The newest seq in the log.

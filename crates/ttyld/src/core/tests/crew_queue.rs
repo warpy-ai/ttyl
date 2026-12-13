@@ -74,6 +74,7 @@ pub(super) fn said(f: &Fixture, id: &str, conn: u64, to: &str, task: &str) -> St
             to: to.into(),
             task: task.into(),
             context: None,
+            needs: vec![],
             epoch: None,
         },
     ) {
@@ -120,7 +121,7 @@ fn stage_handoff(f: &Fixture, from: &str, run: &str, task: &str, at: i64) {
         stage: "review".into(),
         role: "review".into(),
     };
-    f.core.hand_to_stage(&mut inner, &h, &st).unwrap();
+    f.core.hand_to_stage(&mut inner, &h, &st, &[]).unwrap();
 }
 
 fn claims(f: &Fixture) -> Vec<String> {
@@ -160,8 +161,21 @@ async fn a_stage_goes_to_a_free_mate_and_waits_in_the_queue_when_none_is() {
         "{crew}"
     );
 
-    // A free mate pulls it.
+    // A mate that answered but still holds its claim isn't free (#562)...
     free(&f, &r1.id, r1c);
+    f.core.drain_queues();
+    assert_eq!(taken_by(&f, "PR 2"), None);
+    // ...once it completes, it pulls it.
+    f.core.channel_frame(
+        &r1.id,
+        r1c,
+        ChannelFrame::Complete {
+            req: 7,
+            epoch: None,
+            note: None,
+            outcome: None,
+        },
+    );
     f.core.drain_queues();
     assert_eq!(taken_by(&f, "PR 2"), Some(r1.id.clone()));
     assert!(queued(&f).is_empty());
@@ -295,6 +309,7 @@ async fn a_stage_with_no_mate_starts_one_and_crew_off_changes_nothing() {
             to: "implement".into(),
             task: "x".into(),
             context: None,
+            needs: vec![],
             epoch: None,
         },
     )

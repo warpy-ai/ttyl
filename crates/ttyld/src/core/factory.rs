@@ -743,6 +743,7 @@ impl Core {
     /// The `handoff` tool. `None` when the frame came on a stale connection;
     /// `Some(text)` in the result is the tool's answer when it isn't the
     /// usual one: a proposal's.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn on_handoff(
         &self,
         from: &str,
@@ -750,6 +751,7 @@ impl Core {
         to: &str,
         task: &str,
         context: Option<&str>,
+        needs: &[String],
         epoch: Option<i64>,
     ) -> Option<Result<Option<String>, String>> {
         let live = |inner: &Inner| {
@@ -766,7 +768,8 @@ impl Core {
                 return None;
             }
             // A worker whose claim moved on hands nothing off.
-            if let Err(e) = crew_claims::fence(&inner.db, from, epoch, "handoff") {
+            let run = current_run(&inner, from);
+            if let Err(e) = crew_claims::fence(&inner.db, from, run.as_deref(), epoch, "handoff") {
                 return Some(Err(e));
             }
         }
@@ -814,6 +817,11 @@ impl Core {
                 None => (None, to.to_owned()),
             }
         };
+        if stage.is_none() && !needs.is_empty() {
+            return Some(Err(
+                "`needs` only works on a handoff to a crew stage".to_owned()
+            ));
+        }
         let receiver = if stage.is_some() {
             None
         } else {
@@ -842,25 +850,42 @@ impl Core {
             at: now,
         };
         if let Some(st) = stage {
-            let routed = self.hand_to_stage(&mut inner, &h, &st);
+            if let Err(e) = crew_tasks::check_needs(&inner.db, h.workspace, needs) {
+                return Some(Err(e));
+            }
+            let routed = self.hand_to_stage(&mut inner, &h, &st, needs);
             return Some(match routed {
-                Ok(crew_queue::Routed::Taken(to)) => {
+                Ok(crew_queue::Routed::Taken(to, id)) => {
                     drop(inner);
                     self.switch_due(Some(&to));
-                    Ok(None)
+                    Ok(Some(format!(
+                        "Handed to stage `{}` as task {id} (pass it in `needs` to wait on it).",
+                        st.stage
+                    )))
                 }
-                Ok(crew_queue::Routed::Queued(place)) => {
+                Ok(crew_queue::Routed::Queued(place, id)) => {
                     drop(inner);
                     self.drain_queues();
                     Ok(Some(format!(
-                        "No {} mate is free: queued in stage `{}` at place {place}. A free \
-                         one pulls it; you're done with this.",
+                        "No {} mate is free: task {id} queued in stage `{}` at place {place}. A \
+                         free one pulls it; you're done with this.",
                         st.role, st.stage
                     )))
                 }
+                Ok(crew_queue::Routed::Waiting(id)) => Ok(Some(format!(
+                    "Task {id} for stage `{}` waits on the tasks it needs and is queued when \
+                     they all complete; you're done with this.",
+                    st.stage
+                ))),
+                Ok(crew_queue::Routed::Blocked(id, why)) => Ok(Some(format!(
+                    "Task {id} for stage `{}` is blocked: {why}. The owner decides (retry, \
+                     continue without it, or cancel the run); you're done with this.",
+                    st.stage
+                ))),
                 Err(e) => Err(e.to_string()),
             });
         }
+
         let to_id = match receiver.expect("a mate target when no stage") {
             Receiver::Mate(id) => id,
             Receiver::Proposed(name) => {
@@ -898,7 +923,13 @@ impl Core {
         sessions::note_run(&inner.db, &h.run, h.workspace, &h.task, h.at)?;
         sessions::hand_over(&inner.db, &h.from, &h.run)?;
         // Handing off ends the sender's claim.
-        crew_claims::complete(&inner.db, &h.from, "handed off");
+        crew_claims::complete(
+            &inner.db,
+            &h.from,
+            Some(&h.run),
+            crew_tasks::Outcome::Done,
+            "handed off",
+        );
         // Handing off answers what the sender was working on.
         mark_answered(inner, &h.from, None, h.at)?;
         let mut note = insert_message(
