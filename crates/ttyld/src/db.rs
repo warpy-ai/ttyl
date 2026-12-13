@@ -266,6 +266,23 @@ CREATE TABLE IF NOT EXISTS crew_scores (
 );
 CREATE INDEX IF NOT EXISTS crew_scores_at ON crew_scores(workspace, at);
 
+-- Uses of consult, read_box and recall (core/talks.rs), for the talk
+-- icons on mate panels. Pruned to the newest few hundred per workspace.
+CREATE TABLE IF NOT EXISTS talks (
+    id          TEXT PRIMARY KEY,
+    workspace   INTEGER,
+    kind        TEXT NOT NULL,
+    from_id     TEXT NOT NULL,
+    from_label  TEXT NOT NULL,
+    to_id       TEXT,
+    to_label    TEXT,
+    summary     TEXT NOT NULL,
+    run         TEXT,
+    ok          INTEGER NOT NULL,
+    at          INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS talks_at ON talks(workspace, at);
+
 -- Work waiting in a Crew stage's queue (core/crew_queue.rs, #560) until a
 -- free mate of the stage's role pulls it. `priority` is 2 rework, 1 needs,
 -- 0 new; `prefer_id` is the mate that last held the run, offered it until

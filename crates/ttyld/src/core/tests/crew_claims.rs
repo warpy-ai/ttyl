@@ -479,3 +479,60 @@ async fn a_worker_without_an_epoch_is_fenced_once_its_claim_lapsed() {
     }
     assert!(kinds(&h.f).contains(&"claim_refused".to_string()));
 }
+
+/// A hand-off to a mate by name ends the sender's task and creates none for
+/// the receiver (#649): the router's row for the run must not read done, and
+/// no finish note goes out while the receiver works.
+#[tokio::test]
+async fn a_direct_handoff_does_not_end_the_run_in_the_router_chat() {
+    let h = held();
+    let run: String =
+        h.f.core
+            .lock()
+            .db
+            .query_row("SELECT run FROM crew_claims", [], |r| r.get(0))
+            .unwrap();
+    h.f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO router_chat (id, workspace, role, text, tasks, created_at, kind, run,
+                                      state, emitted, state_at)
+             VALUES ('rc_t', 1, 'router', 'PR 1', '[]', 1, 'task', ?1, 'running', 1, 1)",
+            [&run],
+        )
+        .unwrap();
+    assert!(matches!(
+        frame(
+            &h,
+            &h.rev.id,
+            h.rc,
+            ChannelFrame::Handoff {
+                req: 4,
+                to: "eng".into(),
+                task: "approved".into(),
+                context: None,
+                needs: vec![],
+                epoch: Some(1),
+                cwd: None,
+            },
+        ),
+        Some(DaemonFrame::Ack { ok: true, .. })
+    ));
+    assert_eq!(rows(&h.f, &h.rev.id), [("completed".to_string(), 1)]);
+    for _ in 0..2 {
+        h.f.core.flush_router_chat();
+    }
+    let (state, notes): (String, i64) =
+        h.f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT (SELECT state FROM router_chat WHERE id = 'rc_t'),
+                    (SELECT COUNT(*) FROM router_chat WHERE kind = 'status')",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+    assert_eq!((state.as_str(), notes), ("running", 0));
+}

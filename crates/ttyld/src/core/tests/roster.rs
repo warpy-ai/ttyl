@@ -189,6 +189,30 @@ async fn by_name_finds_a_global_mate_in_a_workspace_once_invited() {
         "{read:?}"
     );
 
+    // The read left a typed talk, and a refused one a failed talk.
+    let talks = f.core.talks(2, None, 10).unwrap().talks;
+    assert_eq!(talks.len(), 1, "{talks:?}");
+    assert_eq!(talks[0].kind, ttyl_api::api::TalkKind::ReadBox);
+    assert_eq!(talks[0].from_id, pm2.id);
+    assert_eq!(talks[0].to_id.as_deref(), Some(research.id.as_str()));
+    assert_eq!(talks[0].summary, "latest 20 messages");
+    assert!(talks[0].ok);
+    let _ = f.core.channel_frame(
+        &pm2.id,
+        c2,
+        ChannelFrame::ReadBox {
+            req: 5,
+            mate: "nobody".into(),
+            limit: Some(5),
+            session: None,
+        },
+    );
+    let talks = f.core.talks(2, None, 10).unwrap().talks;
+    assert_eq!(talks.len(), 2);
+    assert!(!talks[0].ok);
+    assert_eq!(talks[0].to_id, None);
+    assert_eq!(talks[0].summary, "latest 5 messages");
+
     f.core.uninvite(2, &research.id).unwrap();
     assert_eq!(found(&f, "research", 2), None);
 }

@@ -2206,6 +2206,13 @@ async fn main() -> anyhow::Result<()> {
                     } => {
                         println!("router chat {workspace} [{:?}]: {}", m.kind, m.text)
                     }
+                    StreamEvent::Talk { talk: t } => println!(
+                        "{} {:?} {}: {}",
+                        t.from_label,
+                        t.kind,
+                        t.to_label.as_deref().unwrap_or("memory"),
+                        t.summary
+                    ),
                     StreamEvent::WorkspaceRemoved { n } => println!("workspace {n} removed"),
                     StreamEvent::Workspace { workspace: w } => println!(
                         "workspace {}{}: {} mate(s)",

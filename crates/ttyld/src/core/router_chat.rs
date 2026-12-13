@@ -316,6 +316,12 @@ const RUN_STATE: &str = "(SELECT CASE
         WHEN SUM(t.state = 'claimed') > 0 THEN 'running'
         WHEN SUM(t.state = 'blocked') > 0 THEN 'blocked'
         WHEN SUM(t.state NOT IN ('completed', 'failed', 'canceled')) > 0 THEN 'ready'
+        -- A direct hand-off to a mate ends the sender's task and makes none
+        -- for the receiver: the run goes on while its last word is that.
+        WHEN (SELECT c.reason FROM crew_claims c
+              WHERE c.run = router_chat.run AND c.workspace = router_chat.workspace
+                AND c.state IN ('completed', 'failed')
+              ORDER BY c.ended_at DESC, c.rowid DESC LIMIT 1) = 'handed off' THEN 'running'
         WHEN SUM(t.state = 'failed') > 0 THEN 'failed'
         WHEN SUM(t.state = 'canceled') > 0 THEN 'canceled'
         ELSE 'done' END
@@ -327,7 +333,8 @@ fn finish_text(db: &Connection, n: u32, run: &str, task: &str, state: &str) -> S
     let note: Option<String> = db
         .query_row(
             "SELECT reason FROM crew_claims WHERE workspace = ?1 AND run = ?2
-               AND state IN ('completed', 'failed') AND TRIM(COALESCE(reason, '')) != ''
+               AND state IN ('completed', 'failed')
+               AND TRIM(COALESCE(reason, '')) NOT IN ('', 'handed off', 'completed')
              ORDER BY ended_at DESC, rowid DESC LIMIT 1",
             params![n, run],
             |r| r.get(0),

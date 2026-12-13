@@ -11,6 +11,7 @@
 
 use std::time::Duration;
 
+use ttyl_api::api::TalkKind;
 use ttyl_api::channel::RecallScope;
 
 use super::quick::Ask;
@@ -107,9 +108,28 @@ impl Core {
         };
         let answer = match self.quick_call(&call.to, call.ask).await {
             Ok(answer) => answer,
-            Err(e) => return Some(Err(format!("{} couldn't answer: {e}", call.to_label))),
+            Err(e) => {
+                let inner = self.lock();
+                self.note_talk(
+                    &inner,
+                    TalkKind::Consult,
+                    from,
+                    Some(&call.to),
+                    question,
+                    false,
+                );
+                return Some(Err(format!("{} couldn't answer: {e}", call.to_label)));
+            }
         };
         let mut inner = self.lock();
+        self.note_talk(
+            &inner,
+            TalkKind::Consult,
+            from,
+            Some(&call.to),
+            question,
+            true,
+        );
         let line = truncate(first_line(question), LINE_CHARS);
         for (id, text) in [
             (from, format!("Consulted {}: {line}", call.to_label)),
@@ -664,6 +684,17 @@ mod tests {
             (line.role, line.text.as_str()),
             (Role::System, "Consulted by #1 pm: How do refunds reach us?")
         );
+        // And the talk is typed, stored and listed.
+        let talks = core.talks(1, None, 10).unwrap().talks;
+        assert_eq!(talks.len(), 1, "{talks:?}");
+        let t = &talks[0];
+        assert_eq!(t.kind, TalkKind::Consult);
+        assert_eq!(t.from_id, pm);
+        assert_eq!(t.to_id.as_deref(), Some(research.as_str()));
+        assert_eq!(t.to_label.as_deref(), Some("#2 research"));
+        assert_eq!(t.summary, "How do refunds reach us?");
+        assert!(t.ok);
+        assert_eq!(core.talks(1, Some("nobody"), 10).unwrap().talks.len(), 0);
     }
 
     #[tokio::test]

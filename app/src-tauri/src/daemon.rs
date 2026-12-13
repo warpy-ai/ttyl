@@ -725,6 +725,8 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         StreamEvent::MessageDeleted { .. } => {}
         // A rating changed on a reply already shown: the boxes patch it.
         StreamEvent::MessageRated { .. } => {}
+        // A mate consulted, read a box or searched memory: the panels show it.
+        StreamEvent::Talk { .. } => {}
         StreamEvent::Merge { merge } => {
             let fresh = merge.state == MergeState::Open
                 && daemon.merges_seen.lock().unwrap().insert(merge.id.clone());

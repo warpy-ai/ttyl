@@ -15,7 +15,7 @@ use ttyl_api::api::{
     ApprovalView, ArchivedMate, ArtifactKind, ArtifactRef, AttachIn, Attachment, AttachmentKind,
     CreateMate, Delivery, FileRef, MateView, MessageView, PatchMate, PermissionMode, QueuedMessage,
     Rating, Role, RouteDecision, RouteRule, RouteView, SearchSource, SearchStatus, SearchView,
-    SendMessage, SendResult, SessionState, StreamEvent, Tone, WindowState, EFFORT_LEVELS,
+    SendMessage, SendResult, SessionState, StreamEvent, TalkKind, Tone, WindowState, EFFORT_LEVELS,
 };
 use ttyl_api::channel::{Behavior, ChannelFrame, DaemonFrame, EventKind, EventMeta};
 use ttyl_api::{sanitize_emoji, validate_name, ChannelState, Status};
@@ -3018,7 +3018,16 @@ impl Core {
             if current != Some(conn) {
                 return None;
             }
-            return Some(match self.recall(&inner, mate_id, &query, scope) {
+            let found = self.recall(&inner, mate_id, &query, scope);
+            self.note_talk(
+                &inner,
+                TalkKind::Recall,
+                mate_id,
+                None,
+                &query,
+                found.is_ok(),
+            );
+            return Some(match found {
                 Ok(text) => DaemonFrame::Answer { req, text },
                 Err(e) => DaemonFrame::Ack {
                     req,
@@ -3044,17 +3053,29 @@ impl Core {
             if current != Some(conn) {
                 return None;
             }
-            return Some(
-                match read_box(&inner, mate_id, &mate, limit, session.as_deref()) {
-                    Ok(text) => DaemonFrame::Answer { req, text },
-                    Err(e) => DaemonFrame::Ack {
-                        req,
-                        ok: false,
-                        error: Some(e),
-                        artifact: None,
-                    },
+            let read = read_box(&inner, mate_id, &mate, limit, session.as_deref());
+            let to = open_mate(&inner, mate_id, &mate).ok();
+            let shown = limit.unwrap_or(READ_BOX_DEFAULT).clamp(1, READ_BOX_MAX);
+            self.note_talk(
+                &inner,
+                TalkKind::ReadBox,
+                mate_id,
+                to.as_deref(),
+                &match session.as_deref() {
+                    Some(s) => format!("latest {shown} messages of session {}", s.trim()),
+                    None => format!("latest {shown} messages"),
                 },
+                read.is_ok(),
             );
+            return Some(match read {
+                Ok(text) => DaemonFrame::Answer { req, text },
+                Err(e) => DaemonFrame::Ack {
+                    req,
+                    ok: false,
+                    error: Some(e),
+                    artifact: None,
+                },
+            });
         }
         let (req, result) = {
             let mut inner = self.lock();
@@ -5178,6 +5199,7 @@ mod sources;
 mod stats;
 mod subagents;
 mod switch;
+mod talks;
 mod team;
 #[cfg(test)]
 mod tests;
