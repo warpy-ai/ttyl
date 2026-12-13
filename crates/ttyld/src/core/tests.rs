@@ -9136,6 +9136,7 @@ mod crew_claims;
 mod crew_events;
 mod crew_guard;
 mod crew_queue;
+mod crew_scores;
 mod crew_tasks;
 mod defaults;
 mod finished_helpers;

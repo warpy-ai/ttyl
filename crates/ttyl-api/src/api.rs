@@ -4081,6 +4081,30 @@ pub struct CrewEvents {
     pub more: bool,
 }
 
+/// One evals grade (`GET /v1/crew/scores`, `POST /v1/crew/scores`): `score`
+/// is 1 to 5, `subject` what was graded (`pr:643`, a run id), `scorer` who
+/// graded it (`evals` by default). A repeat of (subject, scorer) replaces.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewScore {
+    pub subject: String,
+    #[serde(default)]
+    pub scorer: String,
+    #[serde(default)]
+    pub mate_id: Option<String>,
+    pub score: u8,
+    pub reason: String,
+    #[serde(default)]
+    pub at: i64,
+}
+
+/// `GET /v1/crew/scores`: newest first, plus the mean of what matched.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewScores {
+    pub workspace: u32,
+    pub scores: Vec<CrewScore>,
+    pub mean: Option<f64>,
+}
+
 /// One piece of work waiting in a stage queue (`ttyl crew debug`, #565).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CrewQueued {
