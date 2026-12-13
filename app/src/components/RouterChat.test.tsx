@@ -154,3 +154,37 @@ test('an answer says whose it is', async () => {
   expect(el.querySelector('.router-answer .router-text')!.textContent).toBe('Safe for Friday.')
   await done()
 })
+
+test('the owner line ttyld streams while the router thinks shows once', async () => {
+  let emit!: Listener
+  const bridge = {
+    api: (m: string) => (m === 'GET' ? Promise.resolve({ workspace: 2, messages: [] }) : new Promise(() => {})),
+    onEvent: (cb: Listener) => ((emit = cb), () => {}),
+  } as unknown as Shell
+  const { el, done } = await mount(bridge)
+  type(el, 'ship it')
+  await act(async () => el.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  await act(async () => emit({ type: 'router_chat', workspace: 2, message: { id: 'o', role: 'owner', text: 'ship it', tasks: [], created_at: Date.now() } }))
+  expect(texts(el)).toEqual(['ship it'])
+  expect(el.textContent).toContain('The router is thinking…')
+  await done()
+})
+
+test('the field takes the caret only when Mod+0 asked, once', async () => {
+  const bridge = { api: () => Promise.resolve({ workspace: 2, messages: [] }), onEvent: () => () => {} } as unknown as Shell
+  const { RouterPanel } = await import('./RouterChat.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  let took = 0
+  const render = (focus: boolean, workspace = 2) => act(async () => root.render(createElement(RouterPanel, { key: workspace, bridge, workspace, focus, onFocused: () => took++ } as never)))
+  await render(false)
+  expect(document.activeElement).not.toBe(el.querySelector('textarea'))
+  await render(true)
+  expect([document.activeElement === el.querySelector('textarea'), took]).toEqual([true, 1])
+  ;(document.activeElement as HTMLElement).blur()
+  // Another workspace remounts the panel: the caret stays where it is.
+  await render(false, 3)
+  expect([document.activeElement === el.querySelector('textarea'), took]).toEqual([false, 1])
+  await act(async () => (root.unmount(), el.remove()))
+})

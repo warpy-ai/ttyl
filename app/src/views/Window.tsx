@@ -400,7 +400,8 @@ export function Window({ shell, sheet }: Props) {
             workspace={s.workspace}
             name={wsList.get(s.workspace)?.name || undefined}
             mates={[...state.mates, ...state.helpers]}
-            focusAsks={s.routerAsks}
+            focus={s.routerFocus}
+            onFocused={() => bridge.routerFocused()}
           />
         </div>
       )}

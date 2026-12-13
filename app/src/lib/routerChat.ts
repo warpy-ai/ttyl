@@ -43,9 +43,18 @@ const path = (workspace: number) => `/v1/workspaces/${workspace}/router/chat`
 /** The line the owner just sent, shown until the router's answer replaces the chat. */
 export const pendingLine = (text: string, at = Date.now()): RouterChatLine => ({ id: `pending:${at}`, role: 'owner', text, tasks: [], created_at: at })
 
-/** The chat with the owner's unanswered line, if any, after it. */
+/** How far before the pending copy ttyld's own stamp of the same line may be. */
+const SAME_SAY_MS = 5_000
+
+/**
+ * The chat with the owner's unanswered line, if any, after it. ttyld puts
+ * the owner's line on the stream before the router answers: once it is in,
+ * the pending copy goes.
+ */
 export function withPending(lines: RouterChatLine[], pending: RouterChatLine | null): RouterChatLine[] {
-  return pending ? [...lines, pending] : lines
+  if (!pending) return lines
+  const landed = lines.some((l) => l.role === 'owner' && l.text === pending.text && l.created_at >= pending.created_at - SAME_SAY_MS)
+  return landed ? lines : [...lines, pending]
 }
 
 /** A line from the stream: a new one goes in by time, a known one (same `id`) is replaced in place. */

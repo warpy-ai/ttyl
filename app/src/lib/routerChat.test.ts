@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { mergeLine, routerRows, watching, type RouterChatLine } from './routerChat.ts'
+import { mergeLine, pendingLine, routerRows, watching, withPending, type RouterChatLine } from './routerChat.ts'
 
 const line = (id: string, at: number, x: Partial<RouterChatLine> = {}): RouterChatLine => ({ id, role: 'router', text: id, tasks: [], created_at: at, ...x })
 
@@ -44,4 +44,14 @@ test('watching counts the runs not yet ended', () => {
       line('s3', 2, { kind: 'status', run: 'r3', state: 'failed' }),
     ]),
   ).toBe(1)
+})
+
+test('withPending drops the pending copy once ttyld streamed the same owner line', () => {
+  const p = pendingLine('ship it', 10_000)
+  expect(withPending([line('a', 1)], p).map((l) => l.id)).toEqual(['a', p.id])
+  // ttyld stamps it a little before or after the app did.
+  expect(withPending([line('a', 1), line('o', 9_000, { role: 'owner', text: 'ship it' })], p).map((l) => l.id)).toEqual(['a', 'o'])
+  // The same words said long ago, or by the router, are not this line.
+  expect(withPending([line('old', 1_000, { role: 'owner', text: 'ship it' })], p).map((l) => l.id)).toEqual(['old', p.id])
+  expect(withPending([line('r', 10_000, { text: 'ship it' })], p).map((l) => l.id)).toEqual(['r', p.id])
 })

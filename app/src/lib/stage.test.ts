@@ -166,6 +166,19 @@ describe("a fresh merge card (another workspace's doesn't take this one over)", 
   })
 })
 
+describe('the router panel (Mod+0, #663)', () => {
+  test('open at first; Mod+0 asks for the caret once', () => {
+    const stage = createStage(shell, () => [])
+    expect(stage.get()).toMatchObject({ router: true, routerFocus: false })
+    stage.bridge.showRouter()
+    expect(stage.get()).toMatchObject({ router: true, routerFocus: true })
+    stage.bridge.routerFocused()
+    expect(stage.get().routerFocus).toBe(false)
+    stage.bridge.routerFocused()
+    expect(stage.get().routerFocus).toBe(false)
+  })
+})
+
 describe('the Inbox column (Mod+B, ⌘K “Inbox column”)', () => {
   test('starts closed; each toggle opens or closes it, and the window hears it', async () => {
     const stage = createStage(shell, () => [])

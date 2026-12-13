@@ -162,15 +162,17 @@ export function RouterPanel({
   workspace,
   name,
   mates = [],
-  focusAsks = 0,
+  focus = false,
+  onFocused,
 }: {
   bridge: Shell
   workspace: number
   /** The workspace's name, after "router" in the header. */
   name?: string
   mates?: MateView[]
-  /** Counts asks to put the caret in the field (Mod+0). */
-  focusAsks?: number
+  /** Mod+0 asked for the caret in the field: one shot, so a remount (another workspace) leaves the caret where it is. */
+  focus?: boolean
+  onFocused?(): void
 }) {
   const { lines, error, busy, say } = useRouterChat(bridge, workspace)
   const [draft, setDraft] = useState('')
@@ -185,8 +187,10 @@ export function RouterPanel({
     end.current?.scrollIntoView?.({ block: 'nearest' })
   }, [count, busy])
   useEffect(() => {
-    if (focusAsks > 0) field.current?.focus()
-  }, [focusAsks])
+    if (!focus) return
+    field.current?.focus()
+    onFocused?.()
+  }, [focus, onFocused])
 
   const send = async () => {
     const text = draft.trim()
