@@ -3220,19 +3220,47 @@ body { background: var(--window-bg); }
 .crew-map-edit .crew-seg button:disabled { opacity: 0.45; cursor: default; }
 .crew-map-raw { min-height: 320px; resize: vertical; padding: 8px; border: 1px solid var(--p-card); border-radius: 8px; background: none; color: var(--text); font: 12px/1.5 var(--mono); white-space: pre; tab-size: 2; }
 
-/* The router chat, the Crew tab's first view (components/RouterChat.tsx, #578). */
-.router-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
-.router-lines { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 0 10px; display: flex; flex-direction: column; gap: 10px; }
-.router-line { display: flex; flex-direction: column; gap: 2px; max-width: 92%; font-size: 12.5px; }
-.router-line.owner { align-self: flex-end; align-items: flex-end; }
-.router-line.owner .router-text { background: var(--p-active); }
+/* The router panel, pinned leftmost while Crew is on (components/RouterChat.tsx,
+   brief #644 R1/R3/R7, #663). Signals only for status, never a mate hue. */
+.router-panel { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; border-radius: inherit; background: var(--p-card); font-size: 14px; line-height: 1.55; color: var(--body); }
+.router-panel:focus-within { box-shadow: inset 0 0 0 1px var(--p-ring); }
+.router-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 14px; font-size: 13px; }
+.router-head b { color: var(--text); font-weight: 600; }
+.router-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.router-watch { margin-left: auto; white-space: nowrap; font-size: 12px; }
+.router-head kbd { font: 11px var(--mono); }
+.router-empty { margin: 0; padding: 8px 14px; font-size: 13px; }
+.router-lines { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 4px 14px; display: flex; flex-direction: column; gap: 12px; }
+.router-line { display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.router-line.owner .router-text { color: var(--text); font-size: 17px; font-weight: 600; line-height: 1.4; }
 .router-line.pending { opacity: 0.7; }
-.router-who { font-size: 11px; }
-.router-text { margin: 0; padding: 6px 10px; border-radius: 10px; background: var(--p-card); white-space: pre-wrap; overflow-wrap: anywhere; }
-.router-tasks { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.router-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.router-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--p-raised); }
+.router-card-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-dim); }
+.router-card-head .router-time { margin-left: auto; }
+.router-delegation { gap: 2px; padding: 6px 10px; }
+.router-row { display: flex; align-items: center; gap: 7px; min-width: 0; height: 26px; font-size: 13px; }
+.router-row .mate-tile { flex: none; }
+.router-who-name { flex: none; color: var(--text); font-weight: 600; }
+.router-run { flex: none; font-size: 11.5px; }
+.router-task { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--body); }
+.router-state { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-dim); white-space: nowrap; }
+.router-state.live { color: var(--working); }
+.router-state.waiting { color: var(--ask); }
+.router-state.failed { color: var(--error); }
+.router-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.router-state.waiting .router-dot { background: none; box-shadow: inset 0 0 0 1.2px currentColor; }
+.router-state.done .router-dot { display: none; }
+.router-note { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
+.router-note .talk-icon { margin-top: 3px; }
+.router-note.failed .router-note-text { color: var(--text); }
+.router-note-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.router-note .router-run { color: var(--text); }
+.router-time { flex: none; font-size: 11px; }
+.router-answer { display: flex; flex-direction: column; gap: 6px; }
+.router-per { margin: 0; }
 .router-end { height: 0; }
-.router-error { margin: 0; padding: 0 10px; font-size: 12px; color: var(--error); overflow-wrap: anywhere; }
-.router-compose { display: flex; gap: 6px; align-items: flex-end; padding: 0 10px 6px; }
-.router-compose textarea { flex: 1; min-width: 0; resize: none; padding: 6px 8px; border: 1px solid var(--p-card); border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 12.5px; }
-.router-compose button { height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--p-active); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
-.router-compose button:disabled { opacity: 0.5; cursor: default; }
+.router-error { margin: 0; padding: 0 14px; font-size: 12px; color: var(--error); overflow-wrap: anywhere; }
+.router-compose { flex: none; padding: 6px 14px 12px; }
+.router-compose textarea { width: 100%; box-sizing: border-box; resize: none; padding: 4px 0; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 15px; }
+.router-compose textarea::placeholder { color: var(--text-dim); }

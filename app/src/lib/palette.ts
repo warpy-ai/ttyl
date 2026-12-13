@@ -87,6 +87,8 @@ export interface PaletteHooks {
   crew(mate: MateView, view: CrewView): void
   /** Settings › Workspaces › Crew map of workspace `n` (C8). */
   crewMap(n: number): void
+  /** The router panel with the caret in its field; where Crew is off, the Crew map to turn it on (#663). */
+  router(): void
 }
 
 /** A Mod+K entry that applies to a mate, or to a mate and a project, `when` it says. */
@@ -247,11 +249,12 @@ export function paletteActions(
   out.push({ id: 'ws-settings', group: 'Workspaces', label: t('Workspace {n} settings', { n: o.active }), run: () => h.workspaceSettings(o.active) })
   for (const n of o.workspaces)
     out.push({ id: `ws-memory:${n}`, group: 'Workspaces', label: t('Open {project} memory', { project: projectName(n, o.names) }), hint: t('what every mate there knows, in Finder'), run: () => h.openMemory({ workspace: n }) })
-  // The Crew tab and the router chat have no key of their own yet (brief #644, open decision 1).
+  // The router panel (Mod+0, #663); where Crew is off it opens the Crew map, to turn it on.
+  out.push({ id: 'router-panel', group: 'Windows', label: t('Router'), hint: t('give the router a task; it hands it to the crew'), keys: hint('router'), run: h.router })
+  // The Crew tab has no key of its own yet (brief #644, open decision 1).
   const c = o.crew
   if (c) {
     out.push({ id: 'crew', group: 'Windows', label: t('Crew'), hint: t('the crew map, live: stages, queues and runs'), run: () => h.crew(c, 'graph') })
-    out.push({ id: 'router-chat', group: 'Windows', label: t('Router chat'), hint: t('give the router a task; it hands it to the crew'), run: () => h.crew(c, 'chat') })
     out.push({ id: 'crew-feed', group: 'Windows', label: t('Crew feed'), hint: t('what this mate is told: urgent now, a digest next turn, what was held'), run: () => h.crew(c, 'feed') })
   }
   out.push({ id: 'browser', group: 'Windows', label: t('Browser'), hint: t('the page the mates test, shared with you'), run: h.browser })

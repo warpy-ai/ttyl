@@ -4,8 +4,10 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Shell } from '../lib/bridge.ts'
 
-// The router chat: the owner's line shows at once with the router thinking,
-// the answer replaces it; a failed call says why and gives the words back.
+// The router panel (#663): the owner's line shows at once with the router
+// thinking, the answer replaces it; a failed call says why and gives the
+// words back. Typed lines draw as delegation rows that follow their run in
+// place, one-line finish notes and answers that name their mate.
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: 'http://localhost:5173/' })
@@ -15,12 +17,15 @@ afterAll(() => GlobalRegistrator.unregister())
 
 const tick = () => act(async () => void (await new Promise((r) => setTimeout(r, 10))))
 
-async function mount(bridge: Shell) {
-  const { RouterChat } = await import('./RouterChat.tsx')
+type Listener = (ev: unknown) => void
+async function mount(bridge: Shell, mates: unknown[] = []) {
+  const b = bridge as unknown as { onEvent?: (cb: Listener) => () => void }
+  b.onEvent ??= () => () => {}
+  const { RouterPanel } = await import('./RouterChat.tsx')
   const el = document.createElement('div')
   document.body.appendChild(el)
   const root = createRoot(el)
-  await act(async () => root.render(createElement(RouterChat, { bridge, workspace: 2 })))
+  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, name: 'ttyl', mates } as never)))
   await tick()
   return { el, done: () => act(async () => (root.unmount(), el.remove())) }
 }
@@ -96,5 +101,56 @@ test('a slow first load does not overwrite a newer answer', async () => {
   await act(async () => load({ workspace: 2, messages: [{ id: 'o', role: 'router', text: 'older', tasks: [], created_at: 1 }] }))
   await tick()
   expect(texts(el)).toEqual(['newer'])
+  await done()
+})
+
+test('typed lines: a delegation row follows its run in place, then its finish note takes over', async () => {
+  let emit!: Listener
+  const eng = { id: 'c_eng', number: 2, name: 'eng', status: 'running', slot: 1, unread: 0 }
+  const task = { id: 't1', role: 'router', text: 'Rate limit the share endpoint', tasks: [{ id: 'k', run: 'r_abc123', stage: 'implement', task: 'x' }], created_at: 2, kind: 'task', run: 'r_abc123', state: 'ready' }
+  const bridge = {
+    api: () =>
+      Promise.resolve({
+        workspace: 2,
+        messages: [
+          { id: 'a', role: 'owner', text: 'Rate limit it', tasks: [], created_at: 1 },
+          { id: 'b', role: 'router', text: 'Queued in implement.', tasks: task.tasks, created_at: 2 },
+          task,
+        ],
+      }),
+    onEvent: (cb: Listener) => ((emit = cb), () => {}),
+  } as unknown as Shell
+  const { el, done } = await mount(bridge, [eng])
+  const row = () => el.querySelector('.router-delegation .router-row')
+  expect(row()!.textContent).toContain('implement queue')
+  expect(row()!.textContent).toContain('Rate limit the share endpoint')
+  expect(row()!.querySelector('.router-state')!.textContent).toBe('Queued')
+  expect(el.querySelector('.router-watch')!.textContent).toBe('Watching 1 run')
+
+  const now = Date.now()
+  await act(async () => emit({ type: 'router_chat', workspace: 2, message: { ...task, state: 'running', mate_id: 'c_eng', since: now - 4 * 60_000 } }))
+  expect(el.querySelectorAll('.router-delegation .router-row').length).toBe(1)
+  expect(row()!.textContent).toContain('eng')
+  expect(row()!.querySelector('.router-state')!.className).toContain('live')
+  expect(row()!.querySelector('.router-state')!.textContent).toBe('Working · 4m')
+
+  // Another workspace's line is not this chat's.
+  await act(async () => emit({ type: 'router_chat', workspace: 3, message: { id: 'z', role: 'router', text: 'elsewhere', tasks: [], created_at: 3 } }))
+  expect(el.textContent).not.toContain('elsewhere')
+
+  await act(async () => emit({ type: 'router_chat', workspace: 2, message: { id: 's', role: 'router', text: 'Rate limit the share endpoint: #640 merged', tasks: [], created_at: 9, kind: 'status', run: 'r_abc123', state: 'done' } }))
+  expect(row()).toBeNull()
+  expect(el.querySelector('.router-note')!.textContent).toContain('abc123 Rate limit the share endpoint: #640 merged')
+  expect(el.querySelector('.router-watch')!.textContent).toBe('')
+  await done()
+})
+
+test('an answer says whose it is', async () => {
+  const bridge = {
+    api: () => Promise.resolve({ workspace: 2, messages: [{ id: 'a', role: 'router', text: 'Safe for Friday.', tasks: [], created_at: 1, kind: 'answer', from_label: 'review', talk_id: 'k1' }] }),
+  } as unknown as Shell
+  const { el, done } = await mount(bridge)
+  expect(el.querySelector('.router-per')!.textContent).toBe('Per review:')
+  expect(el.querySelector('.router-answer .router-text')!.textContent).toBe('Safe for Friday.')
   await done()
 })

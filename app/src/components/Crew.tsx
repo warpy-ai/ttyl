@@ -10,7 +10,6 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { RouterChat } from './RouterChat.tsx'
 import { RouterMark } from './TalkIcon.tsx'
 import {
   CREW_VIEWS,
@@ -55,8 +54,6 @@ function when(ms: number, now = Date.now()): string {
 /** A view's name on the control. */
 function viewName(v: CrewView): string {
   switch (v) {
-    case 'chat':
-      return t('Chat')
     case 'graph':
       return t('Graph')
     case 'lanes':
@@ -584,7 +581,7 @@ const noRuns = (board: CrewBoard, events: CrewEvent[]) =>
 export function CrewTab({ bridge, state, workspace, mate, on, view, onView }: { bridge: Bridge; state: DaemonState; workspace: number; mate?: string; on?: boolean; view?: CrewView; onView?(v: CrewView): void }) {
   // Turning Crew on, here or in Settings (`on`, the workspace list's word), starts the polls again.
   const [gen, setGen] = useState(0)
-  const [own, setOwn] = useState<CrewView>('chat')
+  const [own, setOwn] = useState<CrewView>('graph')
   return <CrewViews key={`${gen}:${on}`} bridge={bridge} state={state} workspace={workspace} mate={mate} view={view ?? own} setView={onView ?? setOwn} reload={() => setGen((g) => g + 1)} />
 }
 
@@ -631,12 +628,11 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
         error && <Unreachable at={null} retry={retry} />
       ) : (
         <>
-          {view !== 'chat' && view !== 'feed' && down && <Unreachable at={view === 'graph' ? at : null} retry={retry} />}
-          {view === 'chat' && <RouterChat key={workspace} bridge={bridge} workspace={workspace} />}
+          {view !== 'feed' && down && <Unreachable at={view === 'graph' ? at : null} retry={retry} />}
           {view === 'graph' && board?.crew && (
             <>
               {problems.length > 0 && <Problems problems={problems} fix={crewMap} />}
-              <Graph board={board} who={who} problems={problems} stale={down} foot={!down && noRuns(board, events) ? <NoRuns chat={() => setView('chat')} /> : undefined} />
+              <Graph board={board} who={who} problems={problems} stale={down} foot={!down && noRuns(board, events) ? <NoRuns chat={() => bridge.showRouter()} /> : undefined} />
             </>
           )}
           {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} />}

@@ -2232,11 +2232,8 @@ const ptBR: Record<string, string> = {
   '{n} steps ·': '{n} passos ·',
   '1 file': '1 arquivo',
   // The router chat (components/RouterChat.tsx).
-  'Queued in {stage}': 'Na fila de {stage}',
   'Ask the router for work, or where something is. It queues work for the crew and never touches the code itself.': 'Peça trabalho ao roteador, ou pergunte onde algo está. Ele põe o trabalho na fila do crew e nunca mexe no código.',
   'The router is thinking…': 'O roteador está pensando…',
-  'Message the router': 'Mensagem para o roteador',
-  'Send': 'Enviar',
   // components/TalkIcon.tsx
   'Delegated': 'Delegado',
   'Consult': 'Consulta',
@@ -2284,7 +2281,6 @@ const ptBR: Record<string, string> = {
   'No runs yet': 'Nenhuma execução ainda',
   'Give the router a task, or tag an issue for triage. It starts at the top.': 'Dê uma tarefa ao roteador ou marque uma issue para triagem. Ela começa no topo.',
   'Open the router chat': 'Abrir o chat do roteador',
-  'Router chat': 'Chat do roteador',
   'the crew map, live: stages, queues and runs': 'o mapa do Crew, ao vivo: etapas, filas e execuções',
   'give the router a task; it hands it to the crew': 'dê uma tarefa ao roteador; ele passa para o Crew',
   'Settings: Crew map': 'Ajustes: Mapa do Crew',
@@ -2298,6 +2294,19 @@ const ptBR: Record<string, string> = {
   'ask or sent back': 'pergunta ou devolvido',
   'merge or CI green': 'merge ou CI verde',
   'CI red': 'CI vermelho',
+  'Blocked': 'Bloqueado',
+  'Canceled': 'Cancelado',
+  'Needs {runs}': 'Precisa de {runs}',
+  'Queued': 'Na fila',
+  '{stage} queue': 'fila de {stage}',
+  '{from} handed {run} to {stage}': '{from} passou {run} para {stage}',
+  'Per {mate}:': 'Segundo {mate}:',
+  '{mate} answered': '{mate} respondeu',
+  '{name} · runs the crew': '{name} · coordena o Crew',
+  'runs the crew': 'coordena o Crew',
+  'Ask the router': 'Pergunte ao roteador',
+  'Watching {n} run': 'Acompanhando {n} execução',
+  'Watching {n} runs': 'Acompanhando {n} execuções',
 }
 
 export default ptBR

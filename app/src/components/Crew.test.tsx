@@ -140,38 +140,13 @@ test('Lanes gives each mate of the workspace a lane, with its stretches', async 
   await done()
 })
 
-test('Chat is the first view: it loads the router chat and shows queued tasks', async () => {
-  const chat = {
-    workspace: 1,
-    messages: [
-      { id: 'a', role: 'owner', text: 'fix the dock', tasks: [], created_at: 1 },
-      { id: 'b', role: 'router', text: 'Queued it.', tasks: [{ id: 't1', run: 'r_x', stage: 'triage', task: 'Fix the dock' }], created_at: 2 },
-    ],
-  }
-  const paths: string[] = []
-  const bridge = {
-    api: async (_m: string, path: string) => {
-      paths.push(path)
-      if (path === '/v1/workspaces/1/router/chat') return chat
-      return path.startsWith('/v1/crew/debug') ? { crew: true, events: [], last_seq: 0, stages: [], queue: [], warnings: [] } : { events: [], cursor: 0, more: false }
-    },
-    onEvent: () => () => {},
-  } as unknown as Bridge
-  const { el, done } = await mount(bridge)
-  expect(el.querySelector('.crew-seg button.on')!.textContent).toBe('Chat')
-  expect(paths).toContain('/v1/workspaces/1/router/chat')
-  const lines = [...el.querySelectorAll('.router-line .router-text')].map((p) => p.textContent)
-  expect(lines).toEqual(['fix the dock', 'Queued it.'])
-  expect(el.querySelector('.router-tasks li')!.textContent).toBe('Queued in triage Fix the dock r_x')
-  await done()
-})
-
-test('the views are Chat, Graph, Lanes, Stream and Feed; the map opens in Settings', async () => {
+test('the views are Graph, Lanes, Stream and Feed (the router chat has its own panel); the map opens in Settings', async () => {
   const asked: unknown[][] = []
   const bridge = bridgeWith({ crew: true, events: [], last_seq: 0, stages: [], queue: [], warnings: [] })
   ;(bridge as unknown as { showManage: (...a: unknown[]) => Promise<void> }).showManage = async (...a: unknown[]) => void asked.push(a)
   const { el, done } = await mount(bridge)
-  expect([...el.querySelectorAll('.crew-seg button')].map((b) => b.textContent)).toEqual(['Chat', 'Graph', 'Lanes', 'Stream', 'Feed'])
+  expect([...el.querySelectorAll('.crew-seg button')].map((b) => b.textContent)).toEqual(['Graph', 'Lanes', 'Stream', 'Feed'])
+  expect(el.querySelector('.crew-seg button.on')!.textContent).toBe('Graph')
   await act(async () => el.querySelector<HTMLButtonElement>('.crew-map-link')!.click())
   expect(asked).toEqual([['workspaces', 1, undefined, 'crew']])
   await done()
@@ -242,8 +217,11 @@ test('Crew off, then on in Settings: the tab hears it from the workspace list an
   await act(async () => (root.unmount(), el.remove()))
 })
 
-test('No runs yet: the idle map, and a card that opens the router chat', async () => {
-  const { el, done } = await mount(bridgeWith(idleMap))
+test('No runs yet: the idle map, and a card that opens the router panel', async () => {
+  const bridge = bridgeWith(idleMap)
+  let shown = 0
+  ;(bridge as unknown as { showRouter(): void }).showRouter = () => void shown++
+  const { el, done } = await mount(bridge)
   await tab(el, 'Graph')
   expect(el.querySelectorAll('.crew-node[role="button"]')).toHaveLength(2)
   expect(el.textContent).toContain('No runs yet')
@@ -252,7 +230,7 @@ test('No runs yet: the idle map, and a card that opens the router chat', async (
     open.click()
     await new Promise((r) => setTimeout(r, 10))
   })
-  expect(el.querySelector('.crew-seg button.on')!.textContent).toBe('Chat')
+  expect(shown).toBe(1)
   await done()
 })
 

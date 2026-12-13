@@ -26,9 +26,6 @@ export function useWindowShortcuts(bridge: Bridge) {
       } else if (matches(e, 'cycle')) {
         e.preventDefault()
         bridge.cycleBoxes()
-      } else if (matches(e, 'inbox')) {
-        e.preventDefault()
-        bridge.inbox()
       } else if (mate >= 0 || project >= 0) {
         // Mod+1–Mod+9 a mate in the current project, Alt+Mod+1–Alt+Mod+9 a project: the input
         // bar knows the roster, so it takes the keyboard and acts.

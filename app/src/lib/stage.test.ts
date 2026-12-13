@@ -110,9 +110,9 @@ test("⌘K's “Crew” on a box that isn't open: the box opens and hears the vi
   const seen: string[] = []
   const off = stage.bridge.onAskCrew('m1', (v) => seen.push(v))
   expect(seen).toEqual(['graph'])
-  await stage.bridge.askCrew('m1', 'chat')
+  await stage.bridge.askCrew('m1', 'feed')
   await stage.bridge.askCrew('m2', 'lanes')
-  expect(seen).toEqual(['graph', 'chat'])
+  expect(seen).toEqual(['graph', 'feed'])
   off()
 })
 

@@ -677,7 +677,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const [subTabs, setSubTabs] = useState<string[]>([])
   const [subActive, setSubActive] = useState<string | null>(null)
   // The Crew tab's view, kept while the panel shows other tabs; Mod+K sets it.
-  const [crewView, setCrewView] = useState<CrewView>('chat')
+  const [crewView, setCrewView] = useState<CrewView>('graph')
   // The mate's artifacts at their newest, and what each open artifact tab shows.
   const artifacts = useArtifacts(bridge, mateId)
   const docIds = useMemo(() => [...artifacts.values()].filter((a) => a.kind === 'doc').map((a) => a.id), [artifacts])

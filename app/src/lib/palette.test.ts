@@ -43,7 +43,7 @@ describe('command palette', () => {
   test('Router model… opens the router settings', () => {
     const calls: string[] = []
     const all = build(calls)
-    expect(matchPalette(all, 'router').map((a) => a.label)).toEqual(['Router model…'])
+    expect(matchPalette(all, 'router model').map((a) => a.label)).toEqual(['Router model…'])
     all.find((a) => a.id === 'router')?.run()
     expect(calls).toEqual(['settings router'])
   })
@@ -93,25 +93,24 @@ describe('command palette', () => {
     expect(calls).toEqual(['inboxColumn'])
   })
 
-  test('Crew and Router chat open the Crew tab where Crew is on; the Crew map row is always there (C10)', () => {
+  test('Crew opens the Crew tab where Crew is on; Router (the panel, #663) and the Crew map rows are always there (C10)', () => {
     const calls: string[] = []
     const hooks = new Proxy({} as PaletteHooks, {
-      get: (_t, key) => (m: MateView | number, view?: string) => calls.push([String(key), typeof m === 'number' ? m : m.id, view].filter((x) => x !== undefined).join(' ')),
+      get: (_t, key) => (m?: MateView | number, view?: string) => calls.push([String(key), typeof m === 'number' ? m : m?.id, view].filter((x) => x !== undefined).join(' ')),
     })
     const code = mate(2, 'code', 'running')
     const rows = (crew?: MateView) => paletteActions({ mates: [code], workspaces: [1, 3], active: 3, commands: [], crew }, hooks)
-    const crewRows = (all: ReturnType<typeof rows>) => all.filter((a) => ['crew', 'router-chat', 'crew-feed', 'crew-map'].includes(a.id))
-    expect(crewRows(rows()).map((a) => a.label)).toEqual(['Settings: Crew map'])
+    const crewRows = (all: ReturnType<typeof rows>) => all.filter((a) => ['router-panel', 'crew', 'crew-feed', 'crew-map'].includes(a.id))
+    expect(crewRows(rows()).map((a) => a.label)).toEqual(['Router', 'Settings: Crew map'])
     const all = rows(code)
     expect(crewRows(all).map((a) => [a.label, a.group])).toEqual([
+      ['Router', 'Windows'],
       ['Crew', 'Windows'],
-      ['Router chat', 'Windows'],
       ['Crew feed', 'Windows'],
       ['Settings: Crew map', 'Settings'],
     ])
-    matchPalette(all, 'router chat')[0]!.run()
     for (const a of crewRows(all)) a.run()
-    expect(calls).toEqual(['crew c_2 chat', 'crew c_2 graph', 'crew c_2 chat', 'crew c_2 feed', 'crewMap 3'])
+    expect(calls).toEqual(['router', 'crew c_2 graph', 'crew c_2 feed', 'crewMap 3'])
   })
 
   test("the panel views act on the box with the focus ring, and only with one", () => {

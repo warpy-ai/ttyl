@@ -34,6 +34,7 @@ import { BrowserPanel } from './BrowserPanel.tsx'
 import { browserTile, browserTileOf } from '../lib/browser.ts'
 import { Workspaces } from './Workspaces.tsx'
 import { Tile } from '../components/Tile.tsx'
+import { RouterPanel } from '../components/RouterChat.tsx'
 import { hostTag, offlineLine, useHosts, type Hosts } from '../lib/hosts.ts'
 import { moveLocalRatings } from '../lib/ratings.ts'
 import { useUpdateBanner } from '../lib/updates.ts'
@@ -56,6 +57,8 @@ const SEAMLESS_BAR = 109
 const MARGIN = 8
 /** The Inbox column's width (Mod+B). */
 const INBOX_W = 260
+/** The router panel's width (brief #644 R1), less on a narrow window. */
+const ROUTER_W = 452
 
 /**
  * The call's place: the boxes' columns, from the title bar down to just
@@ -135,6 +138,26 @@ export function Window({ shell, sheet }: Props) {
 
   // Mod+B: the Inbox column, every workspace's mates by what they need.
   const inbox = s.inboxColumn
+  const wsList = useWorkspaceList(bridge)
+  // The router panel, leftmost while the workspace has Crew on (#663).
+  const crewOn = !!wsList.get(s.workspace)?.crew
+  const routerOn = crewOn && s.router
+  const routerRef = useRef({ crewOn, routerOn })
+  routerRef.current = { crewOn, routerOn }
+  // Mod+0: the router panel and its field; again from the panel closes it.
+  // Where Crew is off there is no router: the inbox stack, as before.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (terminalKeeps(e) || !matches(e, 'router')) return
+      e.preventDefault()
+      const r = routerRef.current
+      if (!r.crewOn) bridge.inbox()
+      else if (r.routerOn && (document.activeElement as HTMLElement | null)?.closest?.('.router-panel')) bridge.hideRouter()
+      else bridge.showRouter()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [bridge])
   // The clock the inbox's lines and the needs-you count read: a stalled mate
   // comes to need you after a while, inbox open or not.
   const [now, setNow] = useState(Date.now())
@@ -178,7 +201,9 @@ export function Window({ shell, sheet }: Props) {
   const inline = appearance.input === 'inline'
   const needing = groupMates(state.mates, now).needs_you.length
   const { gap, margin } = SPACING[panelStyle]
-  const left = margin + (inbox ? INBOX_W + gap : 0)
+  const routerW = Math.round(Math.min(ROUTER_W, Math.max(300, view.w * 0.4)))
+  const routerX = margin + (inbox ? INBOX_W + gap : 0)
+  const left = routerX + (routerOn ? routerW + gap : 0)
   const seamless = panelStyle === 'seamless'
   const top = TITLE_H + (seamless ? gap : 0)
   const area: Rect = {
@@ -225,7 +250,6 @@ export function Window({ shell, sheet }: Props) {
   const addressed = target.length === 1 && target[0]!.kind === 'mate' && here.includes(target[0]!.id) ? target[0]!.id : null
   const ringed = s.sheet ? null : (addressed ?? s.focused)
   // Each box shows the Mod key that addresses its mate in this project.
-  const wsList = useWorkspaceList(bridge)
   const roster = projectRoster(s.workspace, wsList.get(s.workspace)?.lead, state.mates, wsList.get(s.workspace)?.retired_lead)
 
   const gesture = useRef<
@@ -343,7 +367,7 @@ export function Window({ shell, sheet }: Props) {
             <button className="needs-pill" title={t('Inbox ({key})', { key: keyLabel('Mod+B') })} onClick={() => void (inbox || bridge.toggleInboxColumn())}>
               <span className="dot" aria-hidden />
               {tn(needing, '{n} needs you', '{n} need you')}
-              {inline && <kbd>{keyLabel('Mod+0')}</kbd>}
+              {inline && <kbd>{keyLabel('Mod+B')}</kbd>}
             </button>
           ) : (
             <span className="needs-none">{t('Nothing needs you')}</span>
@@ -367,6 +391,18 @@ export function Window({ shell, sheet }: Props) {
           style={{ left: margin, top: area.y, width: INBOX_W, height: area.h }}
           onPick={(id) => void bridge.openBox(id, { focus: true })}
         />
+      )}
+      {routerOn && (
+        <div className="tile router-tile" style={{ position: 'absolute', left: routerX, top: area.y, width: routerW, height: area.h, zIndex: 2 }}>
+          <RouterPanel
+            key={s.workspace}
+            bridge={bridge}
+            workspace={s.workspace}
+            name={wsList.get(s.workspace)?.name || undefined}
+            mates={[...state.mates, ...state.helpers]}
+            focusAsks={s.routerAsks}
+          />
+        </div>
       )}
       {s.call && (
         <Call

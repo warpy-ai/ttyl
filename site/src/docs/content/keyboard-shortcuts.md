@@ -25,7 +25,7 @@ The short version: [[⌥Space]] to bring the window up and type, `@name` or [[�
 | [[⌘1]]–[[⌘9]] | Switch to mate 1–9 and open its session. |
 | `@all` | Every open mate in every workspace, in a huddle. |
 | `@workspace:N` | Every mate in workspace N only (or `@workspace:name`), in a huddle. |
-| [[⌘0]] | The inbox. |
+| [[⌘0]] | The router panel, in a workspace with Crew on; again from the panel to close it. Elsewhere, the inbox. |
 | [[⌘N]] | Clear the target: the next message starts a new mate. |
 | [[@]] | The picker. [[↑]] [[↓]] move, [[⇥]] or [[⏎]] pick. |
 | [[⌫]] on an empty field | Remove the last target chip. |
