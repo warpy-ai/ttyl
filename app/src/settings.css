@@ -7,7 +7,9 @@
 
 .settings {
   --set-chip: var(--raised);
-  --set-chip-on: color-mix(in srgb, var(--text) 5%, var(--raised));
+  --set-chip-on: color-mix(in srgb, var(--text) 12%, var(--raised));
+  --set-chip-hover: color-mix(in srgb, var(--text) 5%, var(--raised));
+  --set-danger: color-mix(in srgb, var(--error) 70%, var(--text));
   --set-line: color-mix(in srgb, var(--text) 7%, transparent);
   --set-hover: color-mix(in srgb, var(--text) 5%, transparent);
   height: 100%;
@@ -20,6 +22,7 @@
   line-height: 1.45;
   overflow: hidden;
 }
+:root.light .settings { --set-danger: color-mix(in srgb, var(--error) 45%, var(--text)); }
 .settings-window { height: 100%; }
 .window-sheet > .settings { width: 100%; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--edge), var(--shadow); }
 
@@ -98,8 +101,7 @@
   background: var(--text-dim); transition: left 0.15s var(--ease), background 0.15s;
 }
 .set-sw.on { background: var(--accent); }
-.set-sw.on::after { left: 17px; background: #fff; }
-:root.dark .set-sw.on::after { background: var(--text); }
+.set-sw.on::after { left: 17px; background: var(--on-accent); }
 .set-sw:disabled { opacity: 0.5; cursor: default; }
 .set-sw:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
@@ -116,12 +118,11 @@
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 14px; border: 0;
   border-radius: 999px; background: var(--set-chip); color: var(--text); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer;
 }
-.settings .btn:hover:not(:disabled) { background: var(--set-chip-on); }
+.settings .btn:hover:not(:disabled) { background: var(--set-chip-hover); }
 .settings .btn.primary, .settings .btn.pri { background: var(--text); color: var(--window-bg); font-weight: 600; }
 .settings .btn.primary:hover:not(:disabled), .settings .btn.pri:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 88%, var(--window-bg)); }
-.settings .btn.danger { color: var(--error); }
-.settings .btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 14%, var(--set-chip)); }
-.settings .btn.danger-text, .settings .danger-link { color: var(--error); }
+.settings .btn.danger { color: var(--set-danger); }
+.settings .btn.danger-text, .settings .danger-link { color: var(--set-danger); }
 .settings .btn.link { background: none; height: auto; padding: 0 4px; color: var(--text-dim); }
 .settings .btn.link:hover { color: var(--text); background: none; }
 .settings .btn.small { height: 28px; padding: 0 12px; font-size: 13px; }
@@ -155,8 +156,7 @@
 .settings .switch span::after { top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; }
 .settings .switch span::after { background: var(--text-dim); }
 .settings .switch input:checked + span { background: var(--accent); }
-.settings .switch input:checked + span::after { transform: translateX(14px); background: #fff; }
-:root.dark .settings .switch input:checked + span::after { background: var(--text); }
+.settings .switch input:checked + span::after { transform: translateX(14px); background: var(--on-accent); }
 
 .settings .manage-error { color: var(--error); font-size: 13px; padding: 0; }
 .settings kbd {
@@ -279,7 +279,7 @@
   min-height: 36px; padding: 0 12px; border-radius: 10px; background: var(--set-chip); box-shadow: inset 0 0 0 1.5px var(--ring);
 }
 .settings .repo-picker.stacked .repo-search input { font-size: 12px; }
-.settings .repo-picker.stacked .repo-pop { border-radius: 10px; background: var(--set-chip); box-shadow: inset 0 0 0 1px var(--set-line); }
+.settings .repo-picker.stacked .repo-pop { border-radius: 10px; background: var(--set-chip); box-shadow: inset 0 0 0 1px var(--set-line), var(--shadow); }
 .settings .repo-picker.stacked .repo-pop li { height: 32px; border-radius: 8px; font-size: 13px; }
 .settings .repo-picker.stacked .source-list { border-radius: 10px; background: var(--set-chip); box-shadow: none; }
 /* Environment (WorkspaceFields.tsx EnvEditor, stacked). */
@@ -352,7 +352,7 @@
 /* Routines (views/Routines.tsx) */
 .set-rt-lost { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ask) 45%, transparent); }
 .set-rt-lost .set-l b { color: var(--ask); }
-.settings .btn.set-rt-pick { background: var(--ask); color: #1a1200; font-weight: 600; }
+.settings .btn.set-rt-pick { background: var(--ask); color: var(--on-ask, #1a1200); font-weight: 600; }
 .settings .btn.set-rt-pick:hover:not(:disabled) { background: color-mix(in srgb, var(--ask) 88%, var(--text)); }
 .set-rt-head { min-height: 40px; }
 .set-rt-ws { align-self: flex-start; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
@@ -391,7 +391,7 @@
 .set-mate-open { margin-left: auto; }
 .set-mate-list { list-style: none; margin: 0; padding: 4px; display: flex; flex-direction: column; gap: 2px; border-radius: 12px; background: var(--set-chip); box-shadow: inset 0 0 0 1px var(--set-line); }
 .set-mate-list li { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 10px; cursor: pointer; }
-.set-mate-list li.on { background: var(--set-chip-on); }
+.set-mate-list li.on { background: var(--set-chip-on); font-weight: 600; }
 .set-mate-list .mate-tile { --under: var(--raised); }
 .set-rt-events button[aria-pressed='true'] { background: var(--set-chip-on); color: var(--text); }
 
