@@ -3965,6 +3965,11 @@ pub struct WorkspaceView {
     /// the `crew` tool. Off by default.
     #[serde(default)]
     pub crew: bool,
+    /// How the owner talks to the workspace (brief #644, R2/R6): a panel per
+    /// mate beside the router's, or the router's chat alone. Read while Crew
+    /// is on; there is no router without it.
+    #[serde(default)]
+    pub chat_with: ChatWith,
     /// The first of `dirs`, for older clients.
     pub dir: Option<String>,
     /// The git checkouts among `dirs`, for older clients.
@@ -4548,6 +4553,34 @@ pub struct CrewBaseline {
     pub on: Option<CrewWindow>,
 }
 
+/// How the owner talks to a workspace (brief #644, R2/R6/R6b).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatWith {
+    /// The router's panel at the left and a panel per mate.
+    #[default]
+    Mates,
+    /// The router's chat is the only chat; the mates sit in a rail.
+    Router,
+}
+
+impl ChatWith {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ChatWith::Mates => "mates",
+            ChatWith::Router => "router",
+        }
+    }
+
+    /// The stored form; anything unknown reads as the default.
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "router" => ChatWith::Router,
+            _ => ChatWith::Mates,
+        }
+    }
+}
+
 /// Changes a workspace's settings. Fields left out stay as they are.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PutWorkspace {
@@ -4562,6 +4595,9 @@ pub struct PutWorkspace {
     /// Turns Crew on or off for the workspace (#603).
     #[serde(default)]
     pub crew: Option<bool>,
+    /// Mates and router, or Router only (brief #644, R6).
+    #[serde(default)]
+    pub chat_with: Option<ChatWith>,
     /// Older clients: sets the first directory; `Some("")` drops it.
     #[serde(default)]
     pub dir: Option<String>,

@@ -9659,6 +9659,61 @@ fn the_crew_baseline_measures_the_flow_before_and_with_the_flag() {
 }
 
 #[test]
+fn chat_with_defaults_to_mates_and_router_and_saves_router_only() {
+    use ttyl_api::api::ChatWith;
+    let f = fixture();
+    let chat = |n: u32| {
+        f.core
+            .workspaces()
+            .iter()
+            .find(|w| w.n == n)
+            .map(|w| w.chat_with)
+    };
+    // Existing workspaces read as Mates and router.
+    f.core
+        .put_workspace(
+            1,
+            PutWorkspace {
+                name: Some("one".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(chat(1), Some(ChatWith::Mates));
+    // Router only sticks, and other changes leave it alone.
+    let out = f
+        .core
+        .put_workspace(
+            1,
+            PutWorkspace {
+                chat_with: Some(ChatWith::Router),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(out.workspace.chat_with, ChatWith::Router);
+    f.core
+        .put_workspace(
+            1,
+            PutWorkspace {
+                context: Some("notes".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(chat(1), Some(ChatWith::Router));
+    // The wire form is snake case, and a client that leaves it out gets the default.
+    assert_eq!(
+        serde_json::to_value(ChatWith::Router).unwrap(),
+        serde_json::json!("router")
+    );
+    let put: PutWorkspace =
+        serde_json::from_value(serde_json::json!({ "chat_with": "mates" })).unwrap();
+    assert_eq!(put.chat_with, Some(ChatWith::Mates));
+    assert_eq!(ChatWith::parse("something else"), ChatWith::Mates);
+}
+
+#[test]
 fn a_custom_crew_map_changes_which_runs_count_as_the_team() {
     let roles = vec!["pm".to_string(), "qa".to_string(), "it's".to_string()];
     let sql = factory::team_runs(Some(1), &roles);

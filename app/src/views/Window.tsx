@@ -36,6 +36,7 @@ import { CrewFull } from '../components/CrewFull.tsx'
 import { Workspaces } from './Workspaces.tsx'
 import { Tile } from '../components/Tile.tsx'
 import { RouterPanel } from '../components/RouterChat.tsx'
+import { CrewRail, RAIL_W } from '../components/CrewRail.tsx'
 import { hostTag, offlineLine, useHosts, type Hosts } from '../lib/hosts.ts'
 import { moveLocalRatings } from '../lib/ratings.ts'
 import { useUpdateBanner } from '../lib/updates.ts'
@@ -142,9 +143,17 @@ export function Window({ shell, sheet }: Props) {
   const wsList = useWorkspaceList(bridge)
   // The router panel, leftmost while the workspace has Crew on (#663).
   const crewOn = !!wsList.get(s.workspace)?.crew
-  const routerOn = crewOn && s.router
-  const routerRef = useRef({ crewOn, routerOn })
-  routerRef.current = { crewOn, routerOn }
+  // Chat with › Router only (R2, #668): the router's chat is the only chat,
+  // the mates sit in a rail, and a box shows only while you peek into it.
+  const routerOnly = crewOn && wsList.get(s.workspace)?.chat_with === 'router'
+  const routerOn = crewOn && (s.router || routerOnly)
+  // The stage keeps the peek, so Mod+1–9, the inbox or a notification peeks too, and only it counts as shown.
+  const peek = routerOnly ? s.peek : null
+  const onlyList = [...wsList.values()].filter((w) => w.crew && w.chat_with === 'router').map((w) => w.n)
+  const onlyKey = onlyList.join()
+  useEffect(() => bridge.setRouterOnly(onlyList), [bridge, onlyKey])
+  const routerRef = useRef({ crewOn, routerOn, routerOnly })
+  routerRef.current = { crewOn, routerOn, routerOnly }
   // Mod+0: the router panel and its field; again from the panel closes it.
   // Where Crew is off there is no router: the inbox stack, as before.
   useEffect(() => {
@@ -153,12 +162,25 @@ export function Window({ shell, sheet }: Props) {
       e.preventDefault()
       const r = routerRef.current
       if (!r.crewOn) bridge.inbox()
-      else if (r.routerOn && (document.activeElement as HTMLElement | null)?.closest?.('.router-panel')) bridge.hideRouter()
+      // Router only has no other chat to go back to: Mod+0 only brings the caret back.
+      else if (r.routerOn && !r.routerOnly && (document.activeElement as HTMLElement | null)?.closest?.('.router-panel')) bridge.hideRouter()
       else bridge.showRouter()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [bridge])
+  // Esc from a peek goes back to the router's chat, unless something in the box took it or a field has the caret.
+  useEffect(() => {
+    if (!peek) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || terminalKeeps(e) || s.sheet) return
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]')) return
+      e.preventDefault()
+      bridge.hidePeek()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [bridge, peek, s.sheet])
   // The clock the inbox's lines and the needs-you count read: a stalled mate
   // comes to need you after a while, inbox open or not.
   const [now, setNow] = useState(Date.now())
@@ -202,9 +224,11 @@ export function Window({ shell, sheet }: Props) {
   const inline = appearance.input === 'inline'
   const needing = groupMates(state.mates, now).needs_you.length
   const { gap, margin } = SPACING[panelStyle]
-  const routerW = Math.round(Math.min(ROUTER_W, Math.max(300, view.w * 0.4)))
-  const routerX = margin + (inbox ? INBOX_W + gap : 0)
-  const left = routerX + (routerOn ? routerW + gap : 0)
+  const railX = margin + (inbox ? INBOX_W + gap : 0)
+  const routerX = railX + (routerOnly ? RAIL_W + gap : 0)
+  // Router only: the chat takes all the room the rail leaves.
+  const routerW = routerOnly ? Math.max(300, view.w - routerX - margin) : Math.round(Math.min(ROUTER_W, Math.max(300, view.w * 0.4)))
+  const left = routerOnly ? routerX : routerX + (routerOn ? routerW + gap : 0)
   const seamless = panelStyle === 'seamless'
   const top = TITLE_H + (seamless ? gap : 0)
   const area: Rect = {
@@ -393,6 +417,18 @@ export function Window({ shell, sheet }: Props) {
           onPick={(id) => void bridge.openBox(id, { focus: true })}
         />
       )}
+      {routerOnly && (
+        <div className="tile crew-rail-tile" style={{ position: 'absolute', left: railX, top: area.y, width: RAIL_W, height: area.h, zIndex: 2 }}>
+          <CrewRail
+            bridge={bridge}
+            workspace={s.workspace}
+            mates={state.mates}
+            peek={peek}
+            // A focusing openBox in Router only is a peek (lib/stage.ts).
+            onPeek={(id) => (id ? void bridge.openBox(id, { focus: true }) : bridge.hidePeek())}
+          />
+        </div>
+      )}
       {routerOn && (
         <div className="tile router-tile" style={{ position: 'absolute', left: routerX, top: area.y, width: routerW, height: area.h, zIndex: 2 }}>
           <RouterPanel
@@ -428,7 +464,7 @@ export function Window({ shell, sheet }: Props) {
           style={{ left: area.x, top: area.y, width: area.w, height: area.h }}
         />
       )}
-      {here.length === 0 && !s.call && !s.crew && (
+      {here.length === 0 && !s.call && !s.crew && !routerOnly && (
         <div className="window-empty" style={{ top: area.y, height: area.h }}>
           <div className="head">{t('No boxes open')}</div>
           <div className="dim">
@@ -445,14 +481,17 @@ export function Window({ shell, sheet }: Props) {
         // Focus mode: one box attached above the bar, the rest away.
         if (focus && id !== focus) return null
         const g = active?.kind === 'drag' && active.id === id && active.moved ? active : null
-        const place = id === focus ? panel : id === zoomed ? area : r
+        // Router only: no boxes but the one you peek into, over the router's chat.
+        const peeking = routerOnly && id === peek
+        const away = s.call || s.crew || (routerOnly && !peeking)
+        const place = peeking ? { x: routerX, y: area.y, w: routerW, h: area.h } : id === focus ? panel : id === zoomed ? area : r
         const at = g ? { left: g.x, top: g.y } : { left: place.x, top: place.y }
-        const focused = s.focused === id && !s.sheet
+        const focused = s.focused === id && !s.sheet && !away
         return (
           <div
             key={id}
             className={`tile${g || active?.kind === 'resize' ? ' still' : ''}${active?.kind === 'drag' && active.target === id ? ' tile-drop' : ''}`}
-            style={{ position: 'absolute', ...at, width: place.w, height: place.h, zIndex: g || id === zoomed ? 6 : s.focused === id ? 3 : 2, visibility: s.call || s.crew ? 'hidden' : undefined }}
+            style={{ position: 'absolute', ...at, width: place.w, height: place.h, zIndex: g || id === zoomed || peeking ? 6 : s.focused === id ? 3 : 2, visibility: away ? 'hidden' : undefined }}
             onMouseDownCapture={(e) => {
               if (s.focused !== id) void bridge.openBox(id, { focus: true })
               // Clicking a box addresses the input to its mate, as Mod+1–9 does.
@@ -487,6 +526,7 @@ export function Window({ shell, sheet }: Props) {
         !focus &&
         !s.call &&
         !s.crew &&
+        !routerOnly &&
         rects.flatMap(([id, r]) => {
           const edges = tiling.edges(id)
           const splits: [Edge, React.CSSProperties][] = []
@@ -513,7 +553,7 @@ export function Window({ shell, sheet }: Props) {
         </div>
       )}
       <div className={`window-bar${inline ? ' floating' : ''}`} ref={barRef} style={{ ['--bar-room' as string]: `${Math.max(120, view.h - TITLE_H - BAR_BOTTOM - barH - MARGIN)}px` }}>
-        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && !s.crew && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} ringed={ringed} call={s.call} floating={inline} />
+        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && !s.crew && (!routerOnly || id === peek) && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} ringed={ringed} call={s.call} floating={inline} />
       </div>
       {s.sheet && (
         <div className="window-sheet" style={{ top: TITLE_H }} ref={sheetRef} tabIndex={-1}>

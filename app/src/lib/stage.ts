@@ -79,6 +79,10 @@ export interface StageState {
   router: boolean
   /** Mod+0 asked for the caret in the router panel's field: one shot, cleared once the field has it. */
   routerFocus: boolean
+  /** Workspaces set to Chat with › Router only, with Crew on (R2, #668): their boxes stay hidden but for `peek`. */
+  routerOnly: number[]
+  /** Router only: the box shown over the router's chat, if any. A focusing openBox there peeks. */
+  peek: string | null
 }
 
 export type Sheet =
@@ -192,6 +196,8 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     inboxColumn: false,
     router: true,
     routerFocus: false,
+    routerOnly: [],
+    peek: null,
   }
   const kept = new Map<number, [string, boolean][]>(saved?.kept ?? [])
   /** Remembers the boxes open in the workspace you're leaving. */
@@ -214,8 +220,13 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   const roleAsks = new BoxAsk()
   const viewAsks = new BoxAsk<{ view: PaneView; keep: boolean }>()
   const crewAsks = new BoxAsk<CrewView>()
-  /** Tells the shell what is on screen (for its notification rules). The sheet and the call cover the boxes. */
-  const report = () => outer.windowShows(s.sheet || s.call || s.crew ? [] : s.focus ? [s.focus] : [...s.open.keys()], s.huddle && !s.sheet)
+  const routerOnlyHere = () => s.routerOnly.includes(s.workspace)
+  /**
+   * Tells the shell what is on screen (for its notification rules). The sheet and the call cover the boxes;
+   * in Router only, only the box you peek into shows.
+   */
+  const report = () =>
+    outer.windowShows(s.sheet || s.call || s.crew ? [] : routerOnlyHere() ? (s.peek ? [s.peek] : []) : s.focus ? [s.focus] : [...s.open.keys()], s.huddle && !s.sheet)
   const publish = () => {
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({ open: [...s.open].map(([id, w]) => [id, w.expanded]), workspace: s.workspace, kept: [...kept] }))
@@ -267,7 +278,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     openBox: async (raw, opts) => {
       const id = topOf(raw)
       const ws = workspaceOf(id)
-      if (ws != null && ws !== s.workspace) (s.workspace = ws), (s.call = null), (s.crew = null)
+      if (ws != null && ws !== s.workspace) (s.workspace = ws), (s.call = null), (s.crew = null), (s.peek = null)
       if (s.focus && s.focus !== id) s.focus = id
       const prev = s.open.get(id)
       s.open.set(id, { ...prev, expanded: opts?.expand ? !prev?.expanded : (prev?.expanded ?? false) })
@@ -276,6 +287,8 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
         s.focusAsks++
         s.call = null
         s.crew = null
+        // Router only: a box you ask to see shows over the router's chat.
+        if (routerOnlyHere()) s.peek = id
       }
       // Pre-warm a sleeping mate as soon as its box opens so the session is
       // booting while the owner reads and types.
@@ -286,6 +299,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     },
     hideBox: async (id) => {
       if (s.focus === id) s.focus = null
+      if (s.peek === id) s.peek = null
       s.open.delete(id)
       if (s.focused === id) s.focused = [...s.open.keys()].pop() ?? null
       publish()
@@ -368,6 +382,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       s.workspace = n
       s.call = null
       s.crew = null
+      s.peek = null
       publish()
     },
     showWorkspace: async (n, roster) => {
@@ -379,6 +394,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       s.workspace = n
       s.call = null
       s.crew = null
+      s.peek = null
       const back = kept.get(n)?.filter(([id]) => roster.includes(id)) ?? roster.map((id): [string, boolean] => [id, false])
       s.open = new Map(back.map(([id, expanded]) => [id, { expanded }]))
       s.focus = null
@@ -421,6 +437,21 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     },
     showRouter: () => {
       s.router = true
+      s.routerFocus = true
+      s.peek = null
+      publish()
+    },
+    setRouterOnly: (list) => {
+      const next = [...new Set(list)].sort((a, b) => a - b)
+      if (next.join() === s.routerOnly.join()) return
+      s.routerOnly = next
+      if (!routerOnlyHere()) s.peek = null
+      publish()
+    },
+    hidePeek: () => {
+      if (!s.peek) return
+      s.peek = null
+      // Back to the router's chat, caret in its field.
       s.routerFocus = true
       publish()
     },

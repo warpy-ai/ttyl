@@ -16,7 +16,8 @@ import { CrewMap } from '../components/CrewMap.tsx'
 import { cleanupLine, keptIn, shortPath } from '../lib/cleanup.ts'
 import { label } from '../lib/store.ts'
 import { useRoutines } from '../lib/routines.ts'
-import type { CleanupView, MateView, MemoryFolder, PutWorkspace, WorkspaceUpdate, WorkspaceView } from '../lib/types.ts'
+import type { ChatWith, CleanupView, MateView, MemoryFolder, PutWorkspace, WorkspaceUpdate, WorkspaceView } from '../lib/types.ts'
+import { ChatWithChoice } from '../components/ChatWith.tsx'
 import { rowsToEnv, sameChoices, sourcesOf, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
 import { resolveRepos } from './NewWorkspace.tsx'
 import { WorkspaceTeam } from './Team.tsx'
@@ -32,6 +33,8 @@ interface Draft {
   /** The directories after it, and the sources. */
   repos: RepoChoice[]
   worktrees: boolean
+  /** Mates and router, or Router only (R6). */
+  chatWith: ChatWith
   context: string
   /** New or changed values; null removes. */
   env: Record<string, string | null>
@@ -44,6 +47,7 @@ const toDraft = (w: WorkspaceView): Draft => ({
   name: w.name ?? '',
   dir: dirsOf(w)[0] ?? '',
   worktrees: !!w.worktrees,
+  chatWith: w.chat_with ?? 'mates',
   repos: [
     ...dirsOf(w)
       .slice(1)
@@ -142,6 +146,7 @@ export function WorkspaceSettings({
     const body: PutWorkspace = {}
     if (draft.name !== (base.name ?? '')) body.name = draft.name
     if (draft.worktrees !== !!base.worktrees) body.worktrees = draft.worktrees
+    if (draft.chatWith !== (base.chat_with ?? 'mates')) body.chat_with = draft.chatWith
     if (draft.context !== base.context) body.context = draft.context
     const added = rowsToEnv(rows)
     if (added.error) return setError(added.error)
@@ -280,6 +285,16 @@ export function WorkspaceSettings({
                   <Switch on={draft.worktrees} onChange={(worktrees) => set({ worktrees })} label={t('Each mate in its own git worktree')} />
                   <span>{t('Each mate in its own git worktree')}</span>
                 </span>
+              </Field>
+              <Field
+                label={t('Chat with')}
+                hint={
+                  current && !current.crew
+                    ? t('The router needs Crew: turn it on in the Crew map tab. Until then every mate keeps its own panel.')
+                    : t('Mates keep their runs either way. You can switch here any time.')
+                }
+              >
+                <ChatWithChoice value={draft.chatWith} onChange={(chatWith) => set({ chatWith })} />
               </Field>
               <Field label={t('Context')} hint={t('Every mate here reads this first, and again when it changes.')}>
                 <textarea
