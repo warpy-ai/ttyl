@@ -3146,6 +3146,8 @@ body { background: var(--window-bg); }
 .crew-map-error { margin: 0; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--tint-7) 14%, transparent); color: var(--text); overflow-wrap: anywhere; }
 .crew-map-stages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .crew-map-stage { padding: 8px 10px; border-radius: 9px; background: var(--p-card); overflow-wrap: anywhere; }
+.crew-map-live { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; font-size: 11.5px; }
+.crew-map-live .on { color: var(--tint-2); }
 .crew-map-edges { list-style: none; margin: 4px 0 2px; padding: 0 0 0 4px; }
 .crew-map-form-stage { display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 8px 10px; border: 1px solid var(--p-card); border-radius: 9px; }
 .crew-map-form-stage legend { padding: 0 4px; color: var(--text-dim); font-size: 11.5px; }
