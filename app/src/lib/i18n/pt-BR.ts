@@ -2134,6 +2134,12 @@ const ptBR: Record<string, string> = {
   'Reply': 'Resposta',
   'CI': 'CI',
   'Ask': 'Pergunta',
+  'Lanes': 'Raias',
+  'Time window': 'Janela de tempo',
+  'Last {n} min': 'Últimos {n} min',
+  'Last {n} h': 'Últimas {n} h',
+  '{n} min': '{n} min',
+  'Loaded from {time}': 'Carregado desde {time}',
   // The reading column (views/Reading.tsx, views/TurnRail.tsx).
   'Drag': 'Arrastar',
   'Drag to swap places': 'Arraste para trocar de lugar',

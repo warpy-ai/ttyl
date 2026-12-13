@@ -234,6 +234,8 @@ export interface GraphNode {
 }
 
 export interface GraphEdge {
+  /** Unique among the edges: two rules can join the same stages. */
+  key: string
   from: string
   to: string
   /** SVG path. */
@@ -309,17 +311,30 @@ export function layoutGraph(stages: CrewStage[]): GraphLayout {
   let lane = 0
   let left = 0
   const minX = Math.min(...nodes.map((n) => n.x))
+  // Lanes close up as edges grow, so the outermost stays inside the view.
+  let backs = 0
+  let skips = 0
+  for (const s of stages)
+    for (const e of s.to ?? []) {
+      if (!at.has(e.stage)) continue
+      const da = depth.get(s.stage)!
+      const db = depth.get(e.stage)!
+      if (db > da + 1) skips++
+      else if (db <= da) backs++
+    }
+  const backStep = Math.min(7, (BACK - 8) / Math.max(1, backs - 1))
+  const leftStep = Math.min(7, Math.max(0, minX - 10) / Math.max(1, skips - 1))
   for (const s of stages) {
     const a = at.get(s.stage)!
     for (const e of s.to ?? []) {
       const b = at.get(e.stage)
       if (!b) continue
-      const base = { from: s.stage, to: e.stage, guard: !!e.guard, when: e.when ?? '' }
+      const base = { key: `${edges.length}:${s.stage}>${e.stage}`, from: s.stage, to: e.stage, guard: !!e.guard, when: e.when ?? '' }
       const da = depth.get(s.stage)!
       const db = depth.get(e.stage)!
       if (db > da + 1) {
         // Skips a row: around the left side, clear of the stages between.
-        const x = Math.max(2, minX - 8 - left++ * 7)
+        const x = Math.max(2, minX - 8 - left++ * leftStep)
         const y1 = a.y + a.h / 2
         const y2 = b.y + b.h / 2
         edges.push({ ...base, back: false, d: `M${r(a.x)},${r(y1)} H${r(x)} V${r(y2)} H${r(b.x)}` })
@@ -331,7 +346,7 @@ export function layoutGraph(stages: CrewStage[]): GraphLayout {
         const m = (y1 + y2) / 2
         edges.push({ ...base, back: false, d: `M${r(x1)},${r(y1)} C${r(x1)},${r(m)} ${r(x2)},${r(m)} ${r(x2)},${r(y2)}` })
       } else {
-        const x = inner + 6 + lane++ * 7
+        const x = inner + 6 + lane++ * backStep
         const y1 = a.y + a.h / 2
         const y2 = b.y + b.h / 2 + (b === a ? 0 : 6)
         edges.push({ ...base, back: true, d: `M${r(a.x + a.w)},${r(y1)} H${r(x)} V${r(y2)} H${r(b.x + b.w)}` })
@@ -353,8 +368,11 @@ export function stageRuns(stage: CrewStage, queue: CrewQueued[]): { run: string;
     seen.add(m.run)
     out.push({ run: m.run, queued: false, rework: false })
   }
+  // A run can be busy here and queued here again (handed back while its
+  // reviewer finishes): one dot, the busy one.
   for (const q of queue) {
-    if (q.stage !== stage.stage) continue
+    if (q.stage !== stage.stage || seen.has(q.run)) continue
+    seen.add(q.run)
     out.push({ run: q.run, queued: true, rework: q.kind === 'rework' })
   }
   return out
@@ -409,4 +427,116 @@ export function useCrewBoard(bridge: Shell, workspace: number, on = true): { boa
     }
   }, [bridge, workspace, on])
   return { board, error }
+}
+
+// ---- Lanes (#588): one row per mate, what it did over time. ----
+
+/** running: still going; done: finished; waiting: blocked on someone; failed: lost or refused its claim. */
+export type SegState = 'running' | 'done' | 'waiting' | 'failed'
+
+/** A stretch of one mate's work: a turn from its statuses, or a claim on a run. */
+export interface LaneSeg {
+  from: number
+  to: number
+  state: SegState
+  label: string
+  run: string | null
+}
+
+/** A moment on a lane: a handoff, merge, ask or red CI. */
+export interface LaneMark {
+  at: number
+  kind: string
+  detail: string
+  failed: boolean
+}
+
+export interface Lane {
+  mate: string
+  segs: LaneSeg[]
+  marks: LaneMark[]
+}
+
+/** The windows the Lanes view offers, in minutes. */
+export const LANE_WINDOWS = [30, 120, 480] as const
+
+const STATUS = /^(Working|Blocked|Done):\s?([\s\S]*)$/
+const MARKED = new Set(['handoff', 'merge', 'ask', 'ci', 'pr'])
+
+/**
+ * One lane per mate in `mates` (in that order), then any other mate with
+ * events, over [since, now]. A `Working` status opens a running stretch and a
+ * `Blocked` one a waiting stretch (a wait stays one once it ends), each closing at the mate's next status or
+ * claim end; a claim with nothing open opens one named by its run. What is
+ * still open runs to `now`, unless `idleSince` says the mate's turn ended
+ * (mates often stop without `set_status done`): an open running stretch then
+ * ends, done, when the mate went idle. Stretches wholly before `since` are
+ * dropped, the rest clipped to it.
+ */
+/**
+ * When the loaded events stop short of a window that starts at `since`: the
+ * time of the oldest one held, if the log has older ones (its seq starts at
+ * 1) that were not fetched. Null when the window is fully covered.
+ */
+export function lanesCoverFrom(events: CrewEvent[], since: number): number | null {
+  const first = events[0]
+  return first && first.seq > 1 && first.at > since ? first.at : null
+}
+
+export function buildLanes(events: CrewEvent[], mates: string[], since: number, now: number, idleSince?: Map<string, number>): Lane[] {
+  const byMate = new Map<string, CrewEvent[]>()
+  for (const m of mates) byMate.set(m, [])
+  for (const e of events) {
+    if (!e.mate_id) continue
+    const l = byMate.get(e.mate_id)
+    if (l) l.push(e)
+    else byMate.set(e.mate_id, [e])
+  }
+  const lanes: Lane[] = []
+  for (const [mate, evs] of byMate) {
+    evs.sort((a, b) => a.at - b.at || a.seq - b.seq)
+    const segs: LaneSeg[] = []
+    const marks: LaneMark[] = []
+    let open: LaneSeg | null = null
+    const close = (at: number, state: SegState) => {
+      if (!open) return
+      open.to = at
+      // A wait that ended stays a wait: it is what the owner looks for.
+      open.state = state === 'done' && open.state === 'waiting' ? 'waiting' : state
+      segs.push(open)
+      open = null
+    }
+    for (const e of evs) {
+      if (e.kind === 'status') {
+        const m = STATUS.exec(e.detail)
+        if (!m) continue
+        close(e.at, 'done')
+        if (m[1] !== 'Done') open = { from: e.at, to: now, state: m[1] === 'Working' ? 'running' : 'waiting', label: m[2].trim(), run: null }
+      } else if (e.kind === 'claim') {
+        if (open) open.run ??= e.run
+        else open = { from: e.at, to: now, state: 'running', label: e.run ?? '', run: e.run }
+      } else if (e.kind === 'claim_done') {
+        close(e.at, 'done')
+      } else if (e.kind === 'claim_lost' || e.kind === 'claim_refused') {
+        close(e.at, 'failed')
+      } else if (MARKED.has(e.kind) && e.at >= since && e.at <= now) {
+        marks.push({ at: e.at, kind: e.kind, detail: e.detail, failed: e.kind === 'ci' && /\bfailing\b/.test(e.detail) })
+      }
+    }
+    if (open) {
+      const idle = idleSince?.get(mate)
+      const o: LaneSeg = open
+      if (o.state === 'running' && idle !== undefined && idle >= o.from) {
+        o.to = idle
+        o.state = 'done'
+      }
+      segs.push(o)
+    }
+    lanes.push({
+      mate,
+      segs: segs.filter((s) => s.to >= since && s.from <= now).map((s) => ({ ...s, from: Math.max(s.from, since), to: Math.min(s.to, now) })),
+      marks,
+    })
+  }
+  return lanes
 }

@@ -3116,4 +3116,25 @@ body { background: var(--window-bg); }
 .crew-stage ul, .crew-queue { margin: 4px 0 0; padding-left: 16px; }
 .crew-stage li { padding: 2px 0; }
 .crew-tag.rework { color: var(--tint-7); }
+.crew-lanes { display: flex; flex-direction: column; gap: 8px; }
+.crew-lane-list { list-style: none; margin: 0; padding: 0 10px; }
+.crew-lane { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; align-items: center; padding: 5px 0; border-top: 1px solid var(--p-card); font-size: 12px; }
+.crew-lane:first-child { border-top: 0; }
+.crew-lane b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.crew-track { position: relative; height: 22px; border-radius: 6px; background: var(--p-card); overflow: hidden; }
+.crew-seg-bar { --c: var(--tint-1); position: absolute; top: 2px; bottom: 2px; min-width: 3px; box-sizing: border-box; padding: 0 4px; border-left: 2px solid var(--c); border-radius: 4px; background: color-mix(in srgb, var(--c) 30%, transparent); color: var(--text); font-size: 10.5px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crew-unloaded { position: absolute; top: 0; bottom: 0; left: 0; background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--text) 8%, transparent) 4px 8px); }
+.crew-seg-bar.done { --c: var(--tint-2); }
+.crew-seg-bar.waiting { --c: var(--tint-3); }
+.crew-seg-bar.failed { --c: var(--tint-7); }
+.crew-mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: color-mix(in srgb, var(--text) 45%, transparent); }
+.crew-mark.merge { background: var(--tint-2); }
+.crew-mark.ask { background: var(--tint-3); }
+.crew-mark.failed { background: var(--tint-7); }
+.crew-legend { display: flex; gap: 12px; margin: 0; padding: 0 10px; font-size: 11px; }
+.crew-legend span::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 2px; background: var(--c); }
+.crew-legend .running { --c: var(--tint-1); }
+.crew-legend .done { --c: var(--tint-2); }
+.crew-legend .waiting { --c: var(--tint-3); }
+.crew-legend .failed { --c: var(--tint-7); }
 @media (prefers-reduced-motion: reduce) { .crew-run { transition: none; } }

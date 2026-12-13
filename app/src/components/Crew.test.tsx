@@ -110,3 +110,21 @@ test('Graph draws the stages with their counts, run dots, and opens a stage', as
   expect(items).toEqual(['Rework fix it r_b from #1 lead', 'New look r_c from #1 lead'])
   await done()
 })
+
+test('Lanes gives each mate of the workspace a lane, with its stretches', async () => {
+  const now = Date.now()
+  const events = [
+    { seq: 1, at: now - 30 * 60_000, kind: 'status', mate_id: 'c_2', run: null, detail: 'Working: #588 lanes' },
+    { seq: 2, at: now - 10 * 60_000, kind: 'merge', mate_id: 'c_2', run: null, detail: 'merged: #626' },
+  ]
+  const { el, done } = await mount(bridgeWith({ crew: true, events, last_seq: 2, stages: [], queue: [], warnings: [] }))
+  await tab(el, 'Lanes')
+  const lanes = [...el.querySelectorAll('.crew-lane')]
+  expect(lanes.map((l) => l.querySelector('b')!.textContent)).toEqual(['#1 lead', '#2 desktop-ui'])
+  expect(lanes[0].querySelectorAll('.crew-seg-bar')).toHaveLength(0)
+  const bar = lanes[1].querySelector<HTMLElement>('.crew-seg-bar.running')!
+  expect(bar.textContent).toBe('#588 lanes')
+  expect(parseFloat(bar.style.left)).toBeCloseTo(75, 0)
+  expect(lanes[1].querySelectorAll('.crew-mark.merge')).toHaveLength(1)
+  await done()
+})
