@@ -69,12 +69,12 @@ function harness(scores: unknown[] = []) {
 
 const tick = () => act(async () => void (await new Promise((r) => setTimeout(r, 15))))
 
-async function mount(bridge: Bridge, run: string | null) {
+async function mount(bridge: Bridge, run: string | null, extra: { covered?: boolean } = {}) {
   const { CrewFull } = await import('./CrewFull.tsx')
   const el = document.createElement('div')
   document.body.appendChild(el)
   const root = createRoot(el)
-  const render = (r: string | null) => act(async () => root.render(createElement(CrewFull, { bridge, state, workspace: 1, run: r, name: 'ttyl' })))
+  const render = (r: string | null) => act(async () => root.render(createElement(CrewFull, { bridge, state, workspace: 1, run: r, name: 'ttyl', ...extra })))
   await render(run)
   await tick()
   return { el, render, done: () => act(async () => (root.unmount(), el.remove())) }
@@ -128,5 +128,21 @@ test('a run the log no longer holds says so', async () => {
   const { bridge } = harness()
   const { el, done } = await mount(bridge, 'LIN-1')
   expect(el.textContent).toContain('LIN-1 has no events in the last')
+  await done()
+})
+
+test('while the log loads, a run says so instead of "no events in the last 0"', async () => {
+  const { bridge } = harness()
+  ;(bridge as { api: unknown }).api = () => new Promise(() => {})
+  const { el, done } = await mount(bridge, 'LIN-42')
+  expect(el.querySelector('.crew-empty')!.textContent).toBe('Loading…')
+  await done()
+})
+
+test('with a sheet over the view, Esc is the sheet\'s: the view stays', async () => {
+  const { bridge, calls } = harness()
+  const { done } = await mount(bridge, 'LIN-42', { covered: true })
+  await esc()
+  expect(calls).toEqual([])
   await done()
 })

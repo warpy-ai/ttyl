@@ -423,6 +423,8 @@ export function Window({ shell, sheet }: Props) {
           workspace={s.workspace}
           run={s.crew.run}
           name={wsList.get(s.workspace)?.name || t('workspace {n}', { n: s.workspace })}
+          repos={wsList.get(s.workspace)?.github?.length ?? 1}
+          covered={!!s.sheet}
           style={{ left: area.x, top: area.y, width: area.w, height: area.h }}
         />
       )}
