@@ -2209,6 +2209,12 @@ const ptBR: Record<string, string> = {
   '1 step ·': '1 passo ·',
   '{n} steps ·': '{n} passos ·',
   '1 file': '1 arquivo',
+  // The router chat (components/RouterChat.tsx).
+  'Queued in {stage}': 'Na fila de {stage}',
+  'Ask the router for work, or where something is. It queues work for the crew and never touches the code itself.': 'Peça trabalho ao roteador, ou pergunte onde algo está. Ele põe o trabalho na fila do crew e nunca mexe no código.',
+  'The router is thinking…': 'O roteador está pensando…',
+  'Message the router': 'Mensagem para o roteador',
+  'Send': 'Enviar',
 }
 
 export default ptBR

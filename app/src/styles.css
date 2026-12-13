@@ -2621,7 +2621,7 @@ body { background: var(--window-bg); }
 .det-ref:disabled { cursor: default; }
 .det-ref b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .det-title { font-weight: 400; }
-.det-ci.bad { color: var(--error, #d33); }
+.det-ci.bad { color: var(--error); }
 .det-ci.ok { color: var(--ok, #2a9d4a); }
 /* The Simulator tab: the device, its screen in a phone's frame, and three buttons. */
 .sim { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; }
@@ -3159,3 +3159,20 @@ body { background: var(--window-bg); }
 .crew-map-edit .btn { align-self: flex-start; }
 .crew-map-edit .crew-seg button:disabled { opacity: 0.45; cursor: default; }
 .crew-map-raw { min-height: 320px; resize: vertical; padding: 8px; border: 1px solid var(--p-card); border-radius: 8px; background: none; color: var(--text); font: 12px/1.5 var(--mono); white-space: pre; tab-size: 2; }
+
+/* The router chat, the Crew tab's first view (components/RouterChat.tsx, #578). */
+.router-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.router-lines { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 0 10px; display: flex; flex-direction: column; gap: 10px; }
+.router-line { display: flex; flex-direction: column; gap: 2px; max-width: 92%; font-size: 12.5px; }
+.router-line.owner { align-self: flex-end; align-items: flex-end; }
+.router-line.owner .router-text { background: var(--p-active); }
+.router-line.pending { opacity: 0.7; }
+.router-who { font-size: 11px; }
+.router-text { margin: 0; padding: 6px 10px; border-radius: 10px; background: var(--p-card); white-space: pre-wrap; overflow-wrap: anywhere; }
+.router-tasks { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.router-end { height: 0; }
+.router-error { margin: 0; padding: 0 10px; font-size: 12px; color: var(--error); overflow-wrap: anywhere; }
+.router-compose { display: flex; gap: 6px; align-items: flex-end; padding: 0 10px 6px; }
+.router-compose textarea { flex: 1; min-width: 0; resize: none; padding: 6px 8px; border: 1px solid var(--p-card); border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 12.5px; }
+.router-compose button { height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--p-active); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.router-compose button:disabled { opacity: 0.5; cursor: default; }
