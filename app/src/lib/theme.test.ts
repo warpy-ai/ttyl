@@ -28,7 +28,7 @@ describe('the quiet scale', () => {
   test('a theme without its own is mixed from its background and text', () => {
     expect(quietOf(ink, 'dark')).toEqual({
       ground: h('#000000'),
-      card: h('#090909'), // 3.5%
+      card: h('#0a0a0a'), // 4%: at 3.5% it sits on the black ground
       chip: h('#131313'), // 7.5%
       hover: h('#1f1f1f'), // 12.3%
       line: h('#1b1b1b'), // 10.5%
@@ -88,9 +88,9 @@ describe('tokens', () => {
 
   test('cards, the sidebar and the glass are the one flat card colour', () => {
     const v = tokens(ink, 'dark')
-    expect([v['--card'], v['--sidebar'], v['--solid']]).toEqual(['#090909', '#090909', '#090909'])
-    expect(v['--glass']).toBe('rgba(9, 9, 9, 0.9)')
-    expect(v['--glass-idle']).toBe('rgba(9, 9, 9, 0.84)')
+    expect([v['--card'], v['--sidebar'], v['--solid']]).toEqual(['#0a0a0a', '#0a0a0a', '#0a0a0a'])
+    expect(v['--glass']).toBe('rgba(10, 10, 10, 0.9)')
+    expect(v['--glass-idle']).toBe('rgba(10, 10, 10, 0.84)')
   })
 
   test('overlays are the ink at an opacity', () => {
@@ -204,6 +204,15 @@ describe('themes.json', () => {
         const q = quietOf(p, s)
         expect([t.id, s, contrast(q.card, q.ground) > 1.05]).toEqual([t.id, s, true])
       }
+  })
+
+  test('a mixed card stands apart too, on a near-white imported ground', () => {
+    const grounds = ['#ffffff', '#fefefe', '#fbfbfb', '#f7f7f2'].map((bg) => ({ bg: h(bg), fg: h('#1a1a1a'), accent: h('#0057d9') }))
+    const mixed = THEMES.flatMap((t) => declared(t).map(([s, { quiet: _, ...p }]) => [s, p] as [Scheme, Palette]))
+    for (const [s, p] of [...grounds.map((p) => ['light', p] as [Scheme, Palette]), ...mixed]) {
+      const q = quietOf(p, s)
+      expect([p.bg, s, contrast(q.card, q.ground) > 1.05]).toEqual([p.bg, s, true])
+    }
   })
 
   test("a theme's tile dots are six valid colours, the first its accent", () => {
@@ -341,4 +350,22 @@ test('a theme paints the asked scheme when it has it, and its own when it does n
   expect([pick(both, 'dark'), pick(both, 'light')]).toEqual([['dark', 'ink'], ['light', 'paper']])
   expect([pick(dark, 'dark'), pick(dark, 'light')]).toEqual([['dark', 'ink'], ['dark', 'ink']])
   expect([pick(light, 'dark'), pick(light, 'light')]).toEqual([['light', 'paper'], ['light', 'paper']])
+})
+
+// A label on an amber (--ask) fill reads in both schemes: it takes --on-ask,
+// which reads 4.5:1 on light's dark amber and dark's bright one.
+test('every label on an --ask fill uses --on-ask, and it reads', async () => {
+  const css = (
+    await Promise.all(['../styles.css', '../settings.css'].map((f) => Bun.file(new URL(f, import.meta.url)).text()))
+  ).join('\n')
+  const labels = [...css.matchAll(/[^{}]*\{[^}]*background: var\(--ask\);[^}]*\}/g)]
+    .map((m) => [m[0].split('{')[0]!.trim(), /(?:^|[;{\s])color: ([^;]+);/.exec(m[0])?.[1]])
+    .filter(([, c]) => c !== undefined)
+  expect(labels.length).toBeGreaterThan(0)
+  expect(labels.filter(([, c]) => c !== 'var(--on-ask)')).toEqual([])
+  for (const scheme of [':root {', ':root.dark {']) {
+    const block = css.slice(css.indexOf(scheme)).split('}')[0]!
+    const v = (k: string) => /#[0-9a-f]{6}/.exec(block.split(`--${k}:`)[1]!)![0] as Hex
+    expect([scheme, contrast(v('on-ask'), v('ask')) >= 4.5]).toEqual([scheme, true])
+  }
 })

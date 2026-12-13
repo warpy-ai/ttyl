@@ -320,21 +320,31 @@ const lightAccent = (h: Hex): boolean => {
 
 const WHITE = '#ffffff' as Hex
 const NEAR_BLACK = '#111111' as Hex
+/** How far a mixed card stands from its ground, as the built-in scales do. */
+const CARD_CONTRAST = { dark: 1.06, light: 1.12 } as const
 
 /** The palette's quiet scale: its own, or mixed from its background and text. */
 export function quietOf(p: Palette, scheme: Scheme): Quiet {
   if (p.quiet) return p.quiet
   const over = (pct: number) => mix(p.fg, pct, p.bg)
   const r = RATIO.quiet[scheme]
-  const card = scheme === 'dark' ? over(RATIO.quiet.dark.card) : WHITE
+  // The card stands apart from the ground as far as the built-in scales do:
+  // in dark it takes more of the text colour, and in light, where it is
+  // white, a near-white ground takes some instead.
+  const apart = (card: Hex, ground: Hex) => contrast(card, ground) >= CARD_CONTRAST[scheme]
+  let lift: number = RATIO.quiet.dark.card
+  let sink = 0
+  if (scheme === 'dark') while (lift < 100 && !apart(over(lift), p.bg)) lift += 0.5
+  else while (sink < 100 && !apart(WHITE, over(sink))) sink += 0.5
+  const card = scheme === 'dark' ? over(lift) : WHITE
   // Muted starts at its share and takes more of the text colour until it
   // reads on a card.
   let muted: number = r.muted
   while (muted < 100 && contrast(over(muted), card) < MUTED_CONTRAST) muted += 0.5
   return {
-    ground: p.bg,
+    ground: over(sink),
     card,
-    chip: over(r.chip),
+    chip: over(Math.max(r.chip, sink)),
     hover: over(r.hover),
     line: over(r.line),
     ink: p.fg,
