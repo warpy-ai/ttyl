@@ -355,6 +355,7 @@ fn handoff_answer(
             context: context.map(Into::into),
             needs: vec![],
             epoch: None,
+            cwd: None,
         },
     )
 }

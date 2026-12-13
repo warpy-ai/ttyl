@@ -76,6 +76,7 @@ pub(super) fn said(f: &Fixture, id: &str, conn: u64, to: &str, task: &str) -> St
             context: None,
             needs: vec![],
             epoch: None,
+            cwd: None,
         },
     ) {
         Some(DaemonFrame::Answer { text, .. }) => text,
@@ -311,6 +312,7 @@ async fn a_stage_with_no_mate_starts_one_and_crew_off_changes_nothing() {
             context: None,
             needs: vec![],
             epoch: None,
+            cwd: None,
         },
     )
     .unwrap();

@@ -95,8 +95,8 @@ stages:
   in the workspace.
 - `in`, `out`: prose, optional.
 - `to`: ordered edges. **The first edge whose `when` holds wins.** `stage:`
-  is another stage or `end`. `when` and `guard` are optional prose;
-  `guard` is an extra condition on the edge.
+  is another stage or `end`. `when` is optional prose. `guard` is an extra
+  condition on the edge: see "Guards" below.
 - `split`: when to use a `subagent`, a `helper` or another `mate`.
 - `gates`: reserved. It parses, but Crew 1 does not enforce it; ttyld logs
   "gates not enforced in Crew 1" so nobody thinks it protects them.
@@ -111,11 +111,39 @@ a duplicate stage, a stage named `end`, a missing `role` or `to`, an unknown
 role, an edge to an unknown stage, a stage unreachable from the first, or a
 stage that can never reach `end`.
 
+## Guards
+
+A `guard:` is checked by ttyld before a run enters the next stage. A handoff
+whose guard fails is refused with the reason, so the sender fixes it and
+hands off again; each refusal is logged as `guard_failed` (see
+`ttyl crew debug`). It is a comma-separated list, and every check must hold:
+
+| Check | Holds when |
+| --- | --- |
+| `pr_open` | the branch has an open pull request that is not a draft |
+| `ci_green` | every check of that pull request passed (a pending one fails) |
+| `needs_done` | every other task of the run completed |
+| `cmd: <command>` | the command exits 0 in the sender's folder (30 s limit); it takes the rest of the line |
+
+The pull-request checks ask `gh` in the sender's folder and in each git folder
+just below it. Any other text stays prose for the reader and is not enforced,
+so existing maps keep working. Guards only run in a workspace with Crew on.
+
 ## Limits are not guards
 
 The handoff limits (12 handoffs a run, 30 an hour per mate, merges only by
 card) are separate from the map and still apply. In code they are "limits";
 `guard:` only means a condition on a map edge.
+
+## The `next` tool
+
+A mate that is free calls `next` to pull work instead of waiting for a
+handoff: it claims the oldest, highest-priority task waiting in a stage its
+role serves (same order and offers as the queue's own drain: rework first, a
+bounced run waits for the mate that held it). The task arrives as the mate's
+next message once its turn ends. `next` is refused while the mate still holds
+a stage (hand off or `complete` first) and with a stale claim epoch; with
+nothing waiting it says so.
 
 ## The `crew` tool
 

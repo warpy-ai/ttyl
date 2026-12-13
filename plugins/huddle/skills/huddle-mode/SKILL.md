@@ -74,4 +74,5 @@ Match the task, open `playbooks/<name>.md`, and copy its steps into your todo li
 | Check or push open PRs toward merge | `babysit` |
 | Continue work another session or mate started | `pickup` |
 | Stop cleanly for later | `pause` |
+| Between tasks: read the feed, pull `next` or stop | `idle` |
 | Nothing above fits | `figure-it-out` |

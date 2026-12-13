@@ -21,6 +21,7 @@ use ttyl_api::api::{
 };
 
 use super::crew_claims;
+use super::crew_guard;
 use super::crew_tasks::{self, Deps};
 use super::factory::{self, first_line, Handing};
 use super::*;
@@ -474,6 +475,248 @@ impl Core {
         for to in delivered {
             self.switch_due(Some(&to));
         }
+    }
+
+    /// The `next` tool (#563): the mate pulls the oldest highest-priority task
+    /// waiting in a stage its role serves, and claims it. The task arrives as
+    /// its next message, in the run's session, once this turn ends (the same
+    /// way a handoff reaches a free mate). The answer says what was taken, or
+    /// that nothing waits.
+    pub(super) fn on_next(&self, mate_id: &str, epoch: Option<i64>) -> Result<String, String> {
+        let mut inner = self.lock();
+        let run = factory::current_run(&inner, mate_id);
+        crew_claims::fence(&inner.db, mate_id, run.as_deref(), epoch, "next")?;
+        let Some(n) = inner
+            .live
+            .get(mate_id)
+            .map(|l| sessions::runs_in(&inner.db, &l.rec))
+        else {
+            return Err("you are not an open mate".into());
+        };
+        if !factory::crew_on(&inner.db, n) {
+            return Err("Crew is off in this workspace: there are no stage queues".into());
+        }
+        // Taking new work would end the claim as done: say so instead.
+        if let Some((_, held_run, stage)) = crew_claims::held_on(&inner.db, mate_id, None) {
+            return Err(format!(
+                "you still hold stage `{stage}` of run {held_run}: hand it off or `complete` \
+                 it (done, failed or blocked) before you call `next`"
+            ));
+        }
+        let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
+        let served: Vec<String> = map
+            .stages
+            .iter()
+            .filter(|s| has_role(&inner.db, inner.live.get(mate_id), mate_id, &s.role))
+            .map(|s| s.name.clone())
+            .collect();
+        if served.is_empty() {
+            return Err("no stage of the crew map is served by your role".into());
+        }
+        let now = now_ms();
+        type Row = (
+            String,
+            Handing,
+            String,
+            String,
+            Option<String>,
+            i64,
+            Option<String>,
+            i64,
+            Option<String>,
+        );
+        let rows: Vec<Row> = {
+            let mut stmt = inner
+                .db
+                .prepare(
+                    "SELECT id, workspace, stage, role, run, from_id, from_label, task, context,
+                            prefer_id, prefer_until, handed_at, avoid_id, enqueued_at, task_id
+                     FROM crew_queue WHERE workspace = ?1
+                     ORDER BY priority DESC, enqueued_at, rowid",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows: Vec<Row> = stmt
+                .query_map([n], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        Handing {
+                            workspace: r.get(1)?,
+                            run: r.get(4)?,
+                            from: r.get(5)?,
+                            from_label: r.get(6)?,
+                            task: r.get(7)?,
+                            context: r.get(8)?,
+                            at: r.get(11)?,
+                        },
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, Option<String>>(9)?,
+                        r.get::<_, i64>(10)?,
+                        r.get::<_, Option<String>>(12)?,
+                        r.get::<_, i64>(13)?,
+                        r.get::<_, Option<String>>(14)?,
+                    ))
+                })
+                .map_err(|e| e.to_string())?
+                .flatten()
+                .collect();
+            rows
+        };
+        // The same offers as the drain: not your own handoff back, not work
+        // whose claim you just lost, and a bounced run waits for the mate
+        // that held it while that one is open.
+        let pick = rows
+            .into_iter()
+            .find(|(_, h, stage, _, prefer, until, avoid, enq, _)| {
+                served.contains(stage)
+                    && h.from != mate_id
+                    && !(avoid.as_deref() == Some(mate_id) && now < enq + AFFINITY_MS)
+                    && match prefer.as_deref() {
+                        Some(p) if p != mate_id && now < *until => {
+                            !inner.live.get(p).is_some_and(|l| !l.closing)
+                        }
+                        _ => true,
+                    }
+            });
+        let Some((id, h, stage, role, _, _, _, _, task_id)) = pick else {
+            return Ok(format!(
+                "Nothing is waiting in {}. Pause (end your turn) or read the feed; ttyl hands \
+                 you work when it arrives.",
+                served
+                    .iter()
+                    .map(|s| format!("`{s}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        };
+        claim(&inner, mate_id, &h, &stage, &role, task_id.as_deref());
+        if let Err(e) = self.receive_handoff(&mut inner, &h, mate_id, None) {
+            crew_claims::cancel(&inner.db, mate_id, &h.run, "the handoff was not delivered");
+            return Err(e.to_string());
+        }
+        crew_claims::bind_session(&inner.db, mate_id, &h.run);
+        let _ = inner
+            .db
+            .execute("DELETE FROM crew_queue WHERE id = ?1", [&id]);
+        Ok(format!(
+            "Claimed {} for stage `{stage}` (run {}): {}. It arrives as your next message when \
+             this turn ends; end the turn now.",
+            task_id
+                .as_deref()
+                .map_or("a task".into(), |t| format!("task {t}")),
+            h.run,
+            truncate(&first_line(&h.task), 120)
+        ))
+    }
+
+    /// Checks the `guard:` of the map edge the handoff of `from` to stage
+    /// `st` takes (#563): `pr_open`, `ci_green`, `needs_done` or a command
+    /// (core/crew_guard.rs). A failed one refuses the handoff with its
+    /// reason, and is logged. `cwd` is the sender's working folder.
+    pub(super) fn check_guards(
+        &self,
+        from: &str,
+        st: &StageTarget,
+        cwd: Option<&str>,
+    ) -> Result<(), String> {
+        let guards = {
+            let inner = self.lock();
+            let n = inner
+                .live
+                .get(from)
+                .map_or(1, |l| sessions::runs_in(&inner.db, &l.rec));
+            let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
+            let held = crew_claims::held_on(&inner.db, from, None);
+            let stages: Vec<&crew::Stage> = match &held {
+                Some((_, _, s)) => map.stage(s).into_iter().collect(),
+                None => map
+                    .stages
+                    .iter()
+                    .filter(|s| has_role(&inner.db, inner.live.get(from), from, &s.role))
+                    .collect(),
+            };
+            let mut guards = vec![];
+            for e in stages
+                .iter()
+                .flat_map(|s| s.to.iter())
+                .filter(|e| e.stage == st.stage)
+            {
+                for g in e
+                    .guard
+                    .as_deref()
+                    .map(crew_guard::parse)
+                    .unwrap_or_default()
+                {
+                    if !guards.contains(&g) {
+                        guards.push(g);
+                    }
+                }
+            }
+            if guards.is_empty() {
+                return Ok(());
+            }
+            let refuse = |g: &crew_guard::Guard, why: &str| {
+                crew_events::record_for(
+                    &inner.db,
+                    from,
+                    "guard_failed",
+                    held.as_ref().map(|h| h.1.as_str()),
+                    &format!("to stage {}: {} failed: {why}", st.stage, g.name()),
+                );
+                format!(
+                    "handoff to `{}` refused: guard `{}` failed: {why}. Fix that and hand off \
+                     again.",
+                    st.stage,
+                    g.name()
+                )
+            };
+            if guards.contains(&crew_guard::Guard::NeedsDone) {
+                let run = held
+                    .as_ref()
+                    .map(|h| h.1.clone())
+                    .or_else(|| factory::current_run(&inner, from));
+                let own: Option<String> = held.as_ref().and_then(|(_, run, _)| {
+                    inner
+                        .db
+                        .query_row(
+                            "SELECT task_id FROM crew_claims WHERE mate_id = ?1 AND run = ?2
+                               AND state = 'claimed'",
+                            params![from, run],
+                            |r| r.get(0),
+                        )
+                        .optional()
+                        .ok()
+                        .flatten()
+                        .flatten()
+                });
+                if let Some(run) = run {
+                    if let Err(why) = crew_guard::needs_done(&inner.db, &run, own.as_deref()) {
+                        return Err(refuse(&crew_guard::Guard::NeedsDone, &why));
+                    }
+                }
+            }
+            (guards, held.map(|h| h.1))
+        };
+        let (guards, run) = guards;
+        let gh = ttyl_setup::Env::current().find("gh");
+        crew_guard::run_external(&guards, cwd.map(std::path::Path::new), gh.as_deref()).map_err(
+            |(g, why)| {
+                let inner = self.lock();
+                crew_events::record_for(
+                    &inner.db,
+                    from,
+                    "guard_failed",
+                    run.as_deref(),
+                    &format!("to stage {}: {} failed: {why}", st.stage, g.name()),
+                );
+                format!(
+                    "handoff to `{}` refused: guard `{}` failed: {why}. Fix that and hand off \
+                     again.",
+                    st.stage,
+                    g.name()
+                )
+            },
+        )
     }
 
     /// What `ttyl crew debug` shows for workspace `n` (#565): the queues in

@@ -37,7 +37,7 @@ Each skill runs as `/huddle:<name>` in ttyl and Claude Code.
 | `why` | Design history from commits, PRs and mate memory. |
 | `unslop` | Prose rules for replies, PRs and docs. |
 
-Playbooks live in `skills/huddle-mode/playbooks/`: investigation, bug-fix, feature, refactoring, design-parity, babysit, pickup, pause, figure-it-out. `skills/huddle-mode/worker.md` is the contract every delegate reads first. `agents/huddle-worker.md` is the subagent that reads it.
+Playbooks live in `skills/huddle-mode/playbooks/`: investigation, bug-fix, feature, refactoring, design-parity, babysit, pickup, pause, idle, figure-it-out. `skills/huddle-mode/worker.md` is the contract every delegate reads first. `agents/huddle-worker.md` is the subagent that reads it.
 
 ## Agents
 

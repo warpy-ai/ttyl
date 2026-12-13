@@ -1,0 +1,320 @@
+//! `next` and the deterministic edge guards (#563).
+
+use super::crew_queue::{busy, queued, review_profile, taken_by, team_on};
+use super::*;
+use crate::core::crew_guard::{self, Guard};
+
+fn next(f: &Fixture, id: &str, conn: u64, epoch: Option<i64>) -> Result<String, String> {
+    match f
+        .core
+        .channel_frame(id, conn, ChannelFrame::Next { req: 11, epoch })
+    {
+        Some(DaemonFrame::Answer { text, .. }) => Ok(text),
+        Some(DaemonFrame::Ack { error, .. }) => Err(error.unwrap_or_default()),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+fn complete(f: &Fixture, id: &str, conn: u64) {
+    f.core.channel_frame(
+        id,
+        conn,
+        ChannelFrame::Complete {
+            req: 7,
+            epoch: None,
+            note: None,
+            outcome: None,
+        },
+    );
+}
+
+/// The task `next` claimed reaches the mate once its turn ends; the mate
+/// then works in that run.
+fn arrive(f: &Fixture, id: &str) {
+    f.core
+        .lock()
+        .db
+        .execute(
+            "UPDATE messages SET delivered_at = ?2 WHERE mate_id = ?1 AND delivered_at IS NULL",
+            params![id, now_ms()],
+        )
+        .unwrap();
+}
+
+fn hand(
+    f: &Fixture,
+    id: &str,
+    conn: u64,
+    to: &str,
+    task: &str,
+    cwd: Option<&str>,
+) -> Result<(), String> {
+    match f.core.channel_frame(
+        id,
+        conn,
+        ChannelFrame::Handoff {
+            req: 9,
+            to: to.into(),
+            task: task.into(),
+            context: None,
+            needs: vec![],
+            epoch: None,
+            cwd: cwd.map(Into::into),
+        },
+    ) {
+        Some(DaemonFrame::Ack { ok: true, .. } | DaemonFrame::Answer { .. }) => Ok(()),
+        Some(DaemonFrame::Ack { error, .. }) => Err(error.unwrap_or_default()),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+fn set_map(f: &Fixture, guard: &str) {
+    let dir = f.core.lock().data_dir.clone();
+    let path = crate::core::crew::map_path(&dir, 1);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let text = crate::core::crew::DEFAULT_MAP.replace(
+        "        when: PR open and tests pass\n",
+        &format!("        when: PR open and tests pass\n        guard: {guard}\n"),
+    );
+    assert!(text.contains(guard));
+    std::fs::write(path, text).unwrap();
+}
+
+fn events(f: &Fixture, kind: &str) -> Vec<String> {
+    f.core
+        .crew_events(1, None, None, 100)
+        .unwrap()
+        .events
+        .into_iter()
+        .filter(|e| e.kind == kind)
+        .map(|e| e.detail)
+        .collect()
+}
+
+#[tokio::test]
+async fn next_claims_the_oldest_task_of_a_stage_the_role_serves() {
+    let f = fixture();
+    team_on(&f);
+    let eng = named(&f.core, "eng", None);
+    let rev = named(&f.core, "review", None);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (rc, _rrx) = connect(&f.core, &rev.id);
+
+    hand(&f, &eng.id, ec, "review", "PR 1", None).unwrap();
+    hand(&f, &eng.id, ec, "review", "PR 2", None).unwrap();
+    hand(&f, &eng.id, ec, "review", "PR 3", None).unwrap();
+    assert_eq!(taken_by(&f, "PR 1"), Some(rev.id.clone()));
+    assert_eq!(queued(&f), ["PR 2", "PR 3"]);
+
+    // Holding a stage: settle it first, nothing is taken.
+    let e = next(&f, &rev.id, rc, None).unwrap_err();
+    assert!(e.contains("still hold stage `review`"), "{e}");
+    assert_eq!(queued(&f), ["PR 2", "PR 3"]);
+
+    // A stale epoch is fenced like a handoff's.
+    let e = next(&f, &rev.id, rc, Some(99)).unwrap_err();
+    assert!(e.contains("claim is lost"), "{e}");
+
+    // Another role has nothing to pull from the review queue.
+    let said = next(&f, &eng.id, ec, None).unwrap();
+    assert!(said.contains("Nothing is waiting in `implement`"), "{said}");
+
+    complete(&f, &rev.id, rc);
+    let said = next(&f, &rev.id, rc, None).unwrap();
+    assert!(
+        said.contains("Claimed task") && said.contains("PR 2") && said.contains("`review`"),
+        "{said}"
+    );
+    assert_eq!(queued(&f), ["PR 3"]);
+    assert_eq!(taken_by(&f, "PR 2"), Some(rev.id.clone()));
+    assert!(events(&f, "claim").iter().any(|d| d.contains("review")));
+
+    // The next one waits until the claim is settled again.
+    assert!(next(&f, &rev.id, rc, None).is_err());
+    arrive(&f, &rev.id);
+    complete(&f, &rev.id, rc);
+    assert!(next(&f, &rev.id, rc, None).unwrap().contains("PR 3"));
+    arrive(&f, &rev.id);
+    complete(&f, &rev.id, rc);
+    let said = next(&f, &rev.id, rc, None).unwrap();
+    assert!(said.contains("Nothing is waiting"), "{said}");
+}
+
+#[tokio::test]
+async fn next_orders_by_priority_and_skips_a_run_bounced_to_another_mate() {
+    let f = fixture();
+    team_on(&f);
+    review_profile(&f);
+    let eng = named(&f.core, "eng", None);
+    let r1 = named(&f.core, "review", None);
+    let r2 = named(&f.core, "rev2", Some("review"));
+    let (ec, _a) = connect(&f.core, &eng.id);
+    let (c1, _b) = connect(&f.core, &r1.id);
+    let (c2, _c) = connect(&f.core, &r2.id);
+    for id in [&r1.id, &r2.id] {
+        busy(&f, id);
+    }
+    hand(&f, &eng.id, ec, "review", "new", None).unwrap();
+    hand(&f, &eng.id, ec, "review", "newer", None).unwrap();
+    // The second is rework that r1 handled before: only r1 is offered it.
+    f.core
+        .lock()
+        .db
+        .execute(
+            "UPDATE crew_queue SET priority = 2, prefer_id = ?1, prefer_until = ?2
+             WHERE task = 'newer'",
+            params![r1.id, now_ms() + 60_000],
+        )
+        .unwrap();
+    // r2 may take what is open to it; the rework waits for r1 while r1 is open.
+    assert!(next(&f, &r2.id, c2, None).unwrap().contains("new"));
+    assert_eq!(queued(&f), ["newer"]);
+    arrive(&f, &r2.id);
+    complete(&f, &r2.id, c2);
+    let said = next(&f, &r2.id, c2, None).unwrap();
+    assert!(said.contains("Nothing is waiting"), "{said}");
+    assert!(next(&f, &r1.id, c1, None).unwrap().contains("newer"));
+    assert!(queued(&f).is_empty());
+}
+
+#[tokio::test]
+async fn a_command_guard_refuses_the_handoff_until_it_passes() {
+    let f = fixture();
+    team_on(&f);
+    let eng = named(&f.core, "eng", None);
+    let rev = named(&f.core, "review", None);
+    let (ec, _a) = connect(&f.core, &eng.id);
+    let (_rc, _b) = connect(&f.core, &rev.id);
+    set_map(&f, "cmd: test -f ready.flag");
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+
+    let e = hand(&f, &eng.id, ec, "review", "PR 1", Some(cwd)).unwrap_err();
+    assert!(
+        e.contains("refused")
+            && e.contains("`cmd: test -f ready.flag` failed")
+            && e.contains("exited 1"),
+        "{e}"
+    );
+    assert_eq!(taken_by(&f, "PR 1"), None);
+    assert!(queued(&f).is_empty());
+    assert_eq!(events(&f, "guard_failed").len(), 1);
+
+    // Without a folder a command can't be checked: refused, not skipped.
+    let e = hand(&f, &eng.id, ec, "review", "PR 1", None).unwrap_err();
+    assert!(e.contains("working folder"), "{e}");
+
+    std::fs::write(dir.path().join("ready.flag"), "").unwrap();
+    hand(&f, &eng.id, ec, "review", "PR 1", Some(cwd)).unwrap();
+    assert_eq!(taken_by(&f, "PR 1"), Some(rev.id.clone()));
+}
+
+#[tokio::test]
+async fn a_prose_guard_is_left_to_the_reader() {
+    let f = fixture();
+    team_on(&f);
+    let eng = named(&f.core, "eng", None);
+    let rev = named(&f.core, "review", None);
+    let (ec, _a) = connect(&f.core, &eng.id);
+    let (_rc, _b) = connect(&f.core, &rev.id);
+    set_map(&f, "the spec names the files");
+    hand(&f, &eng.id, ec, "review", "PR 1", None).unwrap();
+    assert_eq!(taken_by(&f, "PR 1"), Some(rev.id.clone()));
+}
+
+#[test]
+fn needs_done_names_the_tasks_of_the_run_still_open() {
+    let f = fixture();
+    let inner = f.core.lock();
+    for (id, state) in [("t1", "completed"), ("t2", "waiting"), ("t3", "claimed")] {
+        inner
+            .db
+            .execute(
+                "INSERT INTO crew_tasks (id, workspace, run, stage, role, state, from_id,
+                                         from_label, task, handed_at, created_at)
+                 VALUES (?1, 1, 'r1', 'review', 'review', ?2, 'x', 'x', 't', 0, 0)",
+                params![id, state],
+            )
+            .unwrap();
+    }
+    // Its own task doesn't count against it.
+    let e = crew_guard::needs_done(&inner.db, "r1", Some("t3")).unwrap_err();
+    assert!(
+        e.contains("t2 (review) is waiting") && !e.contains("t3"),
+        "{e}"
+    );
+    inner
+        .db
+        .execute(
+            "UPDATE crew_tasks SET state = 'completed' WHERE id = 't2'",
+            [],
+        )
+        .unwrap();
+    assert!(crew_guard::needs_done(&inner.db, "r1", Some("t3")).is_ok());
+    assert!(crew_guard::needs_done(&inner.db, "r1", None).is_err());
+    assert!(crew_guard::needs_done(&inner.db, "other", None).is_ok());
+}
+
+/// A `gh` that answers from `.ghmode` in the folder it runs in: its first
+/// line is what `pr view` prints (or `none`), the second is the exit code of
+/// `pr checks`.
+#[cfg(unix)]
+fn fake_gh(dir: &std::path::Path) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = dir.join("gh");
+    std::fs::write(
+        &bin,
+        "#!/bin/sh\n\
+         view=$(sed -n 1p .ghmode); checks=$(sed -n 2p .ghmode)\n\
+         if [ \"$1 $2\" = \"pr view\" ]; then\n\
+           if [ \"$view\" = none ]; then echo 'no pull requests found for branch \"x\"' >&2; exit 1; fi\n\
+           echo \"$view\"; exit 0\n\
+         fi\n\
+         if [ \"$1 $2\" = \"pr checks\" ]; then echo 'build fail 1m'; exit \"$checks\"; fi\n\
+         exit 2\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    bin
+}
+
+#[cfg(unix)]
+#[test]
+fn pr_open_and_ci_green_read_the_pull_request_of_each_repo_below_the_folder() {
+    let tools = tempfile::tempdir().unwrap();
+    let gh = fake_gh(tools.path());
+    let ws = tempfile::tempdir().unwrap();
+    let repo = ws.path().join("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let mode = |view: &str, checks: i32| {
+        std::fs::write(repo.join(".ghmode"), format!("{view}\n{checks}\n")).unwrap()
+    };
+    let check = |g: &[Guard]| crew_guard::run_external(g, Some(ws.path()), Some(&gh));
+
+    mode("none", 0);
+    let (_, why) = check(&[Guard::PrOpen]).unwrap_err();
+    assert!(why.contains("no pull request"), "{why}");
+
+    mode("OPEN true https://x/pull/1", 0);
+    let (_, why) = check(&[Guard::PrOpen]).unwrap_err();
+    assert!(why.contains("draft"), "{why}");
+
+    mode("MERGED false https://x/pull/1", 0);
+    assert!(check(&[Guard::PrOpen]).unwrap_err().1.contains("merged"));
+
+    mode("OPEN false https://x/pull/1", 0);
+    check(&[Guard::PrOpen, Guard::CiGreen]).unwrap();
+    mode("OPEN false https://x/pull/1", 8);
+    let (g, why) = check(&[Guard::PrOpen, Guard::CiGreen]).unwrap_err();
+    assert_eq!(g, Guard::CiGreen);
+    assert!(why.contains("still running"), "{why}");
+    mode("OPEN false https://x/pull/1", 1);
+    assert!(check(&[Guard::CiGreen])
+        .unwrap_err()
+        .1
+        .contains("build fail"));
+
+    // No `gh` at all: refused with the reason, not passed.
+    let (_, why) = crew_guard::run_external(&[Guard::PrOpen], Some(ws.path()), None).unwrap_err();
+    assert!(why.contains("gh"), "{why}");
+}
