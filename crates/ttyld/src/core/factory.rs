@@ -743,6 +743,7 @@ impl Core {
     /// The `handoff` tool. `None` when the frame came on a stale connection;
     /// `Some(text)` in the result is the tool's answer when it isn't the
     /// usual one: a proposal's.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn on_handoff(
         &self,
         from: &str,
