@@ -481,6 +481,7 @@ export function Window({ shell, sheet }: Props) {
               active={s.workspace}
               mates={state.mates}
               schedule={s.sheet.schedule}
+              section={s.sheet.section}
               setWorkspace={(n) => void bridge.showManage('workspaces', n)}
               connected={state.connected}
             />

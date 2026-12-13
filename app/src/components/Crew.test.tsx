@@ -164,3 +164,14 @@ test('Chat is the first view: it loads the router chat and shows queued tasks', 
   expect(el.querySelector('.router-tasks li')!.textContent).toBe('Queued in triage Fix the dock r_x')
   await done()
 })
+
+test('the views are Chat, Graph, Lanes and Stream; the map opens in Settings', async () => {
+  const asked: unknown[][] = []
+  const bridge = bridgeWith({ crew: true, events: [], last_seq: 0, stages: [], queue: [], warnings: [] })
+  ;(bridge as unknown as { showManage: (...a: unknown[]) => Promise<void> }).showManage = async (...a: unknown[]) => void asked.push(a)
+  const { el, done } = await mount(bridge)
+  expect([...el.querySelectorAll('.crew-seg button')].map((b) => b.textContent)).toEqual(['Chat', 'Graph', 'Lanes', 'Stream'])
+  await act(async () => el.querySelector<HTMLButtonElement>('.crew-map-link')!.click())
+  expect(asked).toEqual([['workspaces', 1, undefined, 'crew']])
+  await done()
+})

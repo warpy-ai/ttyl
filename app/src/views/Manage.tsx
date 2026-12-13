@@ -3,7 +3,7 @@
 // (views/SettingsWindow.tsx); the browser demo, as a sheet in the window.
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { isTauri, type Bridge, type ManageTab } from '../lib/bridge.ts'
+import { isTauri, type Bridge, type ManageTab, type WorkspaceSection } from '../lib/bridge.ts'
 import type { MateView } from '../lib/types.ts'
 import { Profiles } from './Profiles.tsx'
 import { RoutinesOverview } from './Routines.tsx'
@@ -232,6 +232,7 @@ export function Manage({
   active = workspace,
   mates = [],
   schedule = null,
+  section = null,
   setWorkspace = () => {},
   connected,
 }: {
@@ -246,6 +247,8 @@ export function Manage({
   mates?: MateView[]
   /** "New routine…" from a mate's or a workspace's menu: open that workspace's routine form. */
   schedule?: { mate?: string; at: number } | null
+  /** A tab of the workspace's settings to open (the Crew tab's "Crew map" link). */
+  section?: { name: WorkspaceSection; at: number } | null
   setWorkspace?(n: number): void
   /** Whether ttyld answers (`useDaemon`). */
   connected: boolean
@@ -266,7 +269,7 @@ export function Manage({
         {tab === 'general' ? (
           <General bridge={bridge} />
         ) : tab === 'workspaces' ? (
-          <WorkspaceSettings bridge={bridge} workspace={workspace} setWorkspace={setWorkspace} schedule={schedule} />
+          <WorkspaceSettings bridge={bridge} workspace={workspace} setWorkspace={setWorkspace} schedule={schedule} section={section} />
         ) : tab === 'skills' ? (
           <SkillsTab bridge={bridge} />
         ) : tab === 'routines' ? (

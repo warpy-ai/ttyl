@@ -383,6 +383,8 @@ export interface StageCount {
   running: string[]
   queued: string[]
   rework: string[]
+  /** Each queued run's kind (`rework`, `needs`, `new`), in queue order. */
+  kinds: { run: string; kind: string }[]
 }
 
 /**
@@ -394,12 +396,14 @@ export function stageCounts(board: CrewBoard | null): Map<string, StageCount> {
   const out = new Map<string, StageCount>()
   if (!board?.crew) return out
   for (const s of board.stages) {
-    const c: StageCount = { running: [], queued: [], rework: [] }
+    const c: StageCount = { running: [], queued: [], rework: [], kinds: [] }
     for (const d of stageRuns(s, board.queue)) {
       if (!d.queued) c.running.push(d.run)
       else {
         c.queued.push(d.run)
         if (d.rework) c.rework.push(d.run)
+        const kind = board.queue.find((q) => q.stage === s.stage && q.run === d.run)?.kind ?? 'new'
+        c.kinds.push({ run: d.run, kind })
       }
     }
     out.set(s.stage, c)

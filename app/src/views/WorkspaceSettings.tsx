@@ -4,11 +4,15 @@
 // routines (docs/DESIGN.md, "Workspace settings"). Variable values are
 // write-only: ttyld keeps them in a private file and only ever reports their
 // names. "New routine…" from a mate's or a workspace's menu lands here with
-// `schedule`, on the routine form.
+// `schedule`, on the routine form. A saved workspace has two tabs (C8):
+// General, the form, and Crew map, with the Crew on switch, the map and
+// each stage's live counts; the Crew tab's "Crew map" link opens the second.
 
 import { useEffect, useState } from 'react'
 import { FolderOpen } from 'lucide-react'
-import type { Bridge } from '../lib/bridge.ts'
+import type { Bridge, WorkspaceSection } from '../lib/bridge.ts'
+import { useCrewBoard } from '../lib/crew.ts'
+import { CrewMap } from '../components/CrewMap.tsx'
 import { cleanupLine, keptIn, shortPath } from '../lib/cleanup.ts'
 import { label } from '../lib/store.ts'
 import { useRoutines } from '../lib/routines.ts'
@@ -55,12 +59,15 @@ export function WorkspaceSettings({
   workspace,
   setWorkspace,
   schedule,
+  section,
 }: {
   bridge: Bridge
   workspace: number
   setWorkspace(n: number): void
   /** "New routine…" from a mate's or the workspace's menu: the routine form, for `mate` if set. */
   schedule?: { mate?: string; at: number } | null
+  /** The tab to open, asked at `at`: the Crew tab's "Crew map" link. */
+  section?: { name: WorkspaceSection; at: number } | null
 }) {
   const [list, setList] = useState<WorkspaceView[]>([])
   const [mates, setMates] = useState<MateView[]>([])
@@ -72,6 +79,7 @@ export function WorkspaceSettings({
   const [confirmRemove, setConfirmRemove] = useState(false)
   /** The routine form, open in place of the workspace's, for `mate` if set. */
   const [composing, setComposing] = useState<{ mate?: string } | null>(null)
+  const [tab, setTab] = useState<WorkspaceSection>(section?.name ?? 'general')
   const routines = useRoutines(bridge) ?? []
   const info = useFolderInfo(bridge, draft?.dir ?? '')
 
@@ -95,6 +103,9 @@ export function WorkspaceSettings({
     setRows([])
     setComposing(null)
   }, [workspace])
+  useEffect(() => {
+    if (section) setTab(section.name)
+  }, [section?.at])
   useEffect(() => {
     if (current) setDraft(toDraft(current))
     else bridge.api<WorkspaceView>('GET', `/v1/workspaces/${workspace}`).then((w) => setDraft(toDraft(w)), () => {})
@@ -199,6 +210,8 @@ export function WorkspaceSettings({
   }
 
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch })
+  // The tab stays as you browse workspaces; a new one has only its form.
+  const shown: WorkspaceSection = current ? tab : 'general'
   const hinted = (text: string, hint: string) => <span title={hint}>{text}</span>
   return (
     <Page title={t('Workspaces')} actions={head}>
@@ -215,7 +228,18 @@ export function WorkspaceSettings({
           })}
         </Card>
         <div className="set-ws-main">
-          {composing && current ? (
+          {current && !composing && (
+            <div className="seg set-ws-tabs" role="tablist" aria-label={t('Workspace settings')}>
+              {(['general', 'crew'] as const).map((k) => (
+                <button key={k} type="button" role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => setTab(k)}>
+                  {k === 'general' ? t('General') : t('Crew map')}
+                </button>
+              ))}
+            </div>
+          )}
+          {current && !composing && shown === 'crew' ? (
+            <CrewSection bridge={bridge} workspace={current} mates={mates} saved={(w) => setList((xs) => [...xs.filter((x) => x.n !== w.n), w].sort((a, b) => a.n - b.n))} />
+          ) : composing && current ? (
             <RoutineForm card bridge={bridge} mates={mates} workspaces={list} workspace={workspace} routine={null} from={composing} onDone={() => setComposing(null)} />
           ) : (
             <div className="set-card set-form">
@@ -333,12 +357,12 @@ export function WorkspaceSettings({
               </div>
             </div>
           )}
-          {!composing && (
+          {!composing && shown === 'general' && (
             <div className="set-ws-team">
               <WorkspaceTeam bridge={bridge} workspace={workspace} saved={!!current} hasRepo={!!current && ((current.resolved ?? []).length > 0 || dirsOf(current).length > 0)} />
             </div>
           )}
-          {!composing && current && (
+          {!composing && current && shown === 'general' && (
             <Card>
               <ProjectMemory bridge={bridge} workspace={workspace} />
               <Cleanup bridge={bridge} workspace={workspace} />
@@ -347,6 +371,37 @@ export function WorkspaceSettings({
         </div>
       </div>
     </Page>
+  )
+}
+
+/** The Crew map tab (C8): Crew on or off for the workspace, then its map with live counts. */
+function CrewSection({ bridge, workspace, mates, saved }: { bridge: Bridge; workspace: WorkspaceView; mates: MateView[]; saved(w: WorkspaceView): void }) {
+  const on = !!workspace.crew
+  const { board } = useCrewBoard(bridge, workspace.n, on)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const turn = async (crew: boolean) => {
+    setBusy(true)
+    setError(null)
+    try {
+      const out = await bridge.api<WorkspaceUpdate>('PUT', `/v1/workspaces/${workspace.n}`, { crew } satisfies PutWorkspace)
+      saved(out.workspace)
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="set-card crew-map-card">
+      <div className="crew-map-row crew-map-switch">
+        <Switch on={on} disabled={busy} onChange={(v) => void turn(v)} label={t('Crew on')} />
+        <span>{t('Crew on')}</span>
+      </div>
+      {!on && <p className="dim">{t('Crew is off here: mates take work from you and each other, not from this map.')}</p>}
+      {error && <p className="set-error">{error}</p>}
+      <CrewMap bridge={bridge} workspace={workspace.n} board={on ? board : null} mates={mates} />
+    </div>
   )
 }
 

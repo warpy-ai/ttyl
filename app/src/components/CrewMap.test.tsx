@@ -72,7 +72,7 @@ test('shows the map as written, stage by stage', async () => {
   expect(el.textContent).toContain("This project's own map.")
   const stage = el.querySelector('.crew-map-stage')!.textContent
   expect(stage).toContain('build')
-  expect(stage).toContain('when done')
+  expect(stage).toContain(', when done')
   expect(stage).toContain('Split to Helper: long work')
   await done()
 })
@@ -90,9 +90,16 @@ test('each stage shows its live counts, rework marked, once the board loads', as
   await without.done()
   const { el, done } = await mount(bridgeWith([]), board)
   const live = el.querySelector('.crew-map-live')!
-  expect(live.textContent).toBe('1 running2 queued1 rework')
-  expect(live.querySelector('.rework')!.getAttribute('title')).toBe('r_b')
+  expect(live.textContent).toBe('1 running')
+  // A square per queued run, by kind, rework first as the queue drains it.
+  expect([...live.querySelectorAll('.crew-sq')].map((q) => [q.className, q.getAttribute('title')])).toEqual([
+    ['crew-sq rework', 'r_b · rework, goes first'],
+    ['crew-sq new', 'r_c · new'],
+  ])
   expect(live.querySelector('.on')!.getAttribute('title')).toBe('r_a')
+  // The legend explains the squares; the mate shows as its label without a view.
+  expect([...el.querySelectorAll('.crew-map-legend span')].map((s) => s.textContent?.trim())).toEqual(['rework, goes first', 'needed by another run', 'new'])
+  expect(el.querySelector('.crew-map-mates')!.textContent).toBe('#1')
   await done()
 })
 

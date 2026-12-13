@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { Shell } from './bridge.ts'
-import { createStage } from './stage.ts'
+import { createStage, settingsPage } from './stage.ts'
 import type { ArtifactRef, MateView } from './types.ts'
 
 const mate = (id: string, workspace: number, parent?: string) => ({ id, workspace, parent }) as MateView
@@ -225,10 +225,15 @@ describe('settings open on General', () => {
     const stage = createStage(app, () => [], null)
     await stage.bridge.showManage('voice')
     await stage.bridge.showManage('workspaces', 3, { mate: 'reviewer' })
+    await stage.bridge.showManage('workspaces', 2, undefined, 'crew')
     expect(asked).toEqual([
       { tab: 'voice', workspace: 1 },
       { tab: 'workspaces', workspace: 3, schedule: { mate: 'reviewer' } },
+      { tab: 'crew-map:2', workspace: 2 },
     ])
+    // The settings window reads the page back as the workspace's Crew map tab.
+    expect(settingsPage('crew-map:2')).toEqual({ tab: 'workspaces', workspace: 2, section: 'crew' })
+    expect(settingsPage('crew-map:x')).toEqual({ tab: 'routines' })
     expect(stage.get().sheet).toBeNull()
   })
 })
@@ -299,6 +304,13 @@ describe('"New routine…" opens the workspace\'s routine form', () => {
     const sheet = stage.get().sheet
     expect(sheet).toMatchObject({ kind: 'settings', tab: 'workspaces', workspace: 3 })
     expect(sheet?.kind === 'settings' && sheet.schedule && !('mate' in sheet.schedule) && sheet.schedule.at > 0).toBe(true)
+  })
+
+  test("the Crew tab's link opens the workspace's Crew map tab", async () => {
+    const stage = createStage(shell, () => [], null)
+    await stage.bridge.showManage('workspaces', 3, undefined, 'crew')
+    const sheet = stage.get().sheet
+    expect(sheet).toMatchObject({ kind: 'settings', tab: 'workspaces', workspace: 3, section: { name: 'crew' } })
   })
 })
 
