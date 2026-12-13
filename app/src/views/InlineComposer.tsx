@@ -19,8 +19,10 @@ export const sendToMate = (bridge: Pick<Bridge, 'api'>, id: string, text: string
 export const stopMate = (bridge: Pick<Bridge, 'api'>, id: string) => bridge.api('POST', `/v1/mates/${id}/stop`)
 
 /**
- * The line at the end of a box: a follow-up for its mate, or, while the mate
- * works, the working dot and Stop. Esc in the box stops it too (views/Box.tsx).
+ * The line at the end of a box: a follow-up for its mate. While it runs the
+ * turn's working row already says so and has Stop (views/Reading.tsx), so
+ * the line steps aside; a stalled mate, which has no working row, gets the
+ * dot and Stop here. Esc in the box stops it too (views/Box.tsx).
  */
 export function InlineComposer({ bridge, mate, working }: { bridge: Bridge; mate: MateView; working: boolean }) {
   const [text, setText] = useState('')
@@ -36,6 +38,8 @@ export function InlineComposer({ bridge, mate, working }: { bridge: Bridge; mate
   }, [text, working])
   useEffect(() => setError(null), [text])
 
+  // One working row per box, as the frames have it: the turn's.
+  if (working && mate.status === 'running') return null
   if (working) {
     return (
       <div className="inline-composer working" data-composer={mate.id}>

@@ -32,7 +32,13 @@ describe('the composer line', () => {
     act(() => root.render(createElement(InlineComposer, { bridge, mate, working })))
   }
 
-  test('while the mate works it shows Stop instead, which stops it', async () => {
+  test('while the mate runs the line steps aside: the working row has Stop', async () => {
+    const { InlineComposer } = await import('./InlineComposer.tsx')
+    act(() => root.render(createElement(InlineComposer, { bridge, mate: { ...mate, status: 'running' }, working: true })))
+    expect(document.querySelector('.inline-composer')).toBeNull()
+  })
+
+  test('a stalled mate shows Stop instead, which stops it', async () => {
     await show(true)
     expect(document.querySelector('.inline-composer textarea')).toBeNull()
     const stop = document.querySelector<HTMLButtonElement>('.inline-stop')!
@@ -135,9 +141,9 @@ describe('the window: inline lines and the Mod+K bar', () => {
   })
 
   test('with no line to take the keyboard, sending the bar away lets go of it', async () => {
-    // code is working: its box shows Stop, not a line.
+    // code is working: its box ends in the working row with Stop, not a line.
     await act(async () => void (await bridge.openBox('c_demo2', { focus: true })))
-    await until(() => $('[data-composer="c_demo2"].working'))
+    await until(() => [...document.querySelectorAll('.box')].find((b) => b.querySelector('.working-row') && !b.querySelector('[data-composer]')))
     await act(async () => bridge.palette())
     await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
     expect(document.activeElement).toBe($('.window-bar .bar-wrap textarea'))
