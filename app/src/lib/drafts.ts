@@ -51,19 +51,22 @@ export function draftKey(target: Target[]): string {
 /**
  * Moving the bar from one target to another. What you typed for a mate
  * stays with that mate; what you typed with nobody picked yet comes along
- * to the first mate you pick, unless that mate already has a draft.
+ * to the first mate you pick, unless that mate already has a draft, or
+ * `carry` is off (Input › Inline: picking a mate while the bar is away
+ * leaves the router's draft where it was).
  */
 export function switchDraft(
   drafts: Map<string, Draft>,
   from: string,
   to: string,
   current: Draft,
+  carry = true,
 ): { drafts: Map<string, Draft>; next: Draft } {
   const out = new Map(drafts)
   if (from === to) return { drafts: out, next: current }
   const waiting = out.get(to)
   if (isEmpty(current)) out.delete(from)
-  else if (from === 'new' && !waiting) {
+  else if (carry && from === 'new' && !waiting) {
     out.delete(from)
     return { drafts: out, next: current }
   } else out.set(from, current)

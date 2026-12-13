@@ -2967,6 +2967,10 @@ pub struct Appearance {
     /// unless the owner turns it on: a new look is flat, and so is a look
     /// saved before this field existed. A saved look keeps its own value.
     pub translucent: bool,
+    /// Where the Mac's owner types: the bar docked under the boxes, or
+    /// inline at the end of each box with ⌘K opening a bar for the
+    /// workspace.
+    pub input: InputMode,
     /// The themes the owner imported (Look & feel › Import), so the phone
     /// can paint them too.
     pub themes: Vec<ImportedTheme>,
@@ -2983,6 +2987,7 @@ impl Default for Appearance {
             density: Density::default(),
             accent: None,
             translucent: false,
+            input: InputMode::default(),
             themes: Vec::new(),
         }
     }
@@ -3033,6 +3038,17 @@ pub enum PanelStyle {
     Seamless,
 }
 
+/// Where the Mac's owner types: `Docked` keeps the bar under the boxes,
+/// `Inline` puts a line at the end of each box and a ⌘K bar for the
+/// workspace.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InputMode {
+    #[default]
+    Docked,
+    Inline,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Density {
@@ -3057,7 +3073,7 @@ mod appearance_tests {
         };
         assert_eq!(
             serde_json::to_string(&ev).unwrap(),
-            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2","translucent":false,"themes":[]}}"##
+            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"cards","density":"comfortable","accent":"#9b6cf2","translucent":false,"input":"docked","themes":[]}}"##
         );
     }
 

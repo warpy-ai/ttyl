@@ -235,8 +235,13 @@ describe('parseAppearance', () => {
   })
 
   test('a valid appearance passes through', () => {
-    const a = { theme: 'pine', dark_theme: 'ink', light_theme: 'pine', scheme: 'light', style: 'seamless', density: 'compact', accent: '#3d6ef5', translucent: false, themes: [] }
+    const a = { theme: 'pine', dark_theme: 'ink', light_theme: 'pine', scheme: 'light', style: 'seamless', density: 'compact', accent: '#3d6ef5', translucent: false, input: 'inline', themes: [] }
     expect(parseAppearance(a)).toEqual(a as never)
+  })
+
+  test('the input is docked unless it is inline, so a look saved before the choice keeps the bar', () => {
+    const input = (v: unknown) => parseAppearance({ input: v }).input
+    expect(['inline', 'docked', undefined, 'floating', 1].map(input)).toEqual(['inline', 'docked', 'docked', 'docked', 'docked'])
   })
 
   test('a look saved with one theme picks it for both schemes', () => {

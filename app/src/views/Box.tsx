@@ -48,6 +48,8 @@ import { CREW_TAB } from '../lib/crew.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { renameMate } from '../lib/names.ts'
 import { hostTag, moveMate, moveTargets, multiHost, offlineLine, useHosts } from '../lib/hosts.ts'
+import { useInputMode } from '../lib/appearance.ts'
+import { InlineComposer, ModelCorner, sendToMate, stopMate } from './InlineComposer.tsx'
 
 const TEN_MIN = 10 * 60_000
 
@@ -626,6 +628,8 @@ export function escStops(target: EventTarget | null, panel: HTMLElement | null, 
 export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey = null, expanded, focusMode, pane }: Props) {
   const mate = state.mates.find((c) => c.id === mateId)
   const all = useMessages(bridge, mateId)
+  // Input › Inline: the box ends with its own follow-up line and model corner.
+  const inline = useInputMode() === 'inline'
   const queued = mate?.queued
   const queuedIds = useMemo(() => new Set((queued ?? []).map((q) => q.id)), [queued])
   // The box reads as one conversation: what you sent for another of its
@@ -881,8 +885,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       onArtifact: (a: ArtifactRef) => openArtifactRef.current(a),
       onFile: (id: string, name: string, reveal: boolean) => void bridge.openFile(id, name, reveal),
       onOpen: (url: string) => void bridge.openUrl(url).catch(() => {}),
-      onRetry: (asked: MessageView) =>
-        void bridge.api('POST', '/v1/messages', { targets: { ids: [asked.mate_id] }, text: asked.text, via: 'box' }).catch((e) => alert(String((e as Error).message ?? e))),
+      onRetry: (asked: MessageView) => void sendToMate(bridge, asked.mate_id, asked.text).catch((e) => alert(String((e as Error).message ?? e))),
       onRate: (id: string, rating: Rating | null) =>
         rateMessage(bridge, id, rating).catch((e) => {
           alert(String((e as Error).message ?? e))
@@ -943,8 +946,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const pass = openPass(messages)
   // Suggested answers under the latest message; 1–9 pick them from the keyboard.
   const options = latestOptions(messages)
-  const answerOption = (o: string) =>
-    bridge.api('POST', '/v1/messages', { targets: { ids: [mateId] }, text: o, via: 'box' }).catch((e) => alert(String(e.message ?? e)))
+  const answerOption = (o: string) => sendToMate(bridge, mateId, o).catch((e) => alert(String(e.message ?? e)))
 
   // The box sticks to the newest line while you're at the bottom; scrolling
   // up to read holds it still through new messages, statuses and tool
@@ -1013,6 +1015,11 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       // focuses this box in the same keypress).
       if (!focused || e.defaultPrevented) return
       if (matches(e, 'box-archive-cancel') && archiving) return setArchiving(false)
+      // Inline: Esc stops the mate while it works, as its Stop pill says.
+      if (inline && e.key === 'Escape' && !typingIn(e.target) && (mate?.status === 'running' || mate?.status === 'stalled')) {
+        e.preventDefault()
+        return void stopMate(bridge, mateId).catch(() => {})
+      }
       // Mod+Shift+S: the session switcher.
       if (matches(e, 'box-sessions')) return (e.preventDefault(), setSessionsOpen((o) => !o))
       // 1–9 (or ⌥1–9, as in the input bar) answer with that option.
@@ -1104,8 +1111,10 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       : footPhase === 'failed'
         ? (foot?.entries.filter((e) => e.kind === 'error').at(-1)?.text ?? messages.filter((m) => m.role === 'system' && m.created_at >= (foot?.started_at ?? 0)).at(-1)?.text)
         : undefined
-  // Answering is the approval card when there is one, else a reply from the bar.
+  const composerField = () => list.current?.querySelector<HTMLElement>('.inline-composer textarea')
+  // Answering is the approval card when there is one, else a reply from the bar (Inline: the box's own line).
   const answer = () => {
+    if (inline && !approval) return void composerField()?.focus()
     const card = list.current?.closest('.box-stream')?.querySelector<HTMLElement>('.card[role=alertdialog]')
     if (card) {
       const review = card.querySelector<HTMLButtonElement>('.ask-review')
@@ -1667,6 +1676,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               </div>
             )
           })()}
+          {/* Inline: the conversation ends with a follow-up line; the approval card answers instead while there is one. */}
+          {inline && !approval && <InlineComposer bridge={bridge} mate={mate} working={working} />}
         </div>
       </div>
       {/* One dash per prompt on the left edge: hover to read it, click to go there. */}
@@ -1719,7 +1730,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       {approval && <ApprovalCard key={approval.id} bridge={bridge} approval={approval} name={name} keys={focused} brief />}
       </div>
       {/* The session, branch and pull requests: a quiet line at the foot, so the header keeps to who and where. */}
-      {(away || mate.branch || (mate.prs ?? []).length > 0) && (
+      {(inline || away || mate.branch || (mate.prs ?? []).length > 0) && (
       <div className="box-meta">
         {away && (
           <span className="away-chip" title={t("Working in {project}'s session, with its folders and memory. Its own workspace is {home}.", { project: away, home: projectName(home, names) })}>
@@ -1747,6 +1758,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
             <span className="dot" />#{pr.number}
           </button>
         ))}
+        {inline && <ModelCorner bridge={bridge} mate={mate} returnFocus={() => composerField()?.focus()} />}
       </div>
       )}
       </div>
