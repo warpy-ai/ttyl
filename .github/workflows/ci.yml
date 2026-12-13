@@ -62,6 +62,8 @@ jobs:
               - '.github/workflows/ci.yml'
               # The bun every job installs; a bump rechecks everything.
               - '.bun-version'
+              # Preloaded by every bun test run (app/ and channel/ bunfig.toml).
+              - 'scripts/bun-version-guard.ts'
             core:
               - *ci
               - 'crates/**'
