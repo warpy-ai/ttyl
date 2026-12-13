@@ -2226,6 +2226,12 @@ const ptBR: Record<string, string> = {
   'Finished': 'Concluído',
   'Bouncing': 'Indo e voltando',
   'live': 'ao vivo',
+  'claim lost': 'claim perdido',
+  'parked, no worker': 'parado, sem ninguém',
+  'parked, waiting': 'parado, esperando',
+  'ask or sent back': 'pergunta ou devolvido',
+  'merge or CI green': 'merge ou CI verde',
+  'CI red': 'CI vermelho',
 }
 
 export default ptBR
