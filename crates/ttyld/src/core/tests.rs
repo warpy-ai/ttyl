@@ -2414,6 +2414,7 @@ async fn a_handoff_to_a_stalled_mate_restarts_it_now() {
             context: None,
             needs: vec![],
             epoch: None,
+            cwd: None,
         },
     );
     let Some(DaemonFrame::Answer { text, .. }) = answer else {
@@ -3618,6 +3619,7 @@ fn handoff(core: &Arc<Core>, id: &str, conn: u64, to: &str, task: &str) -> Resul
             context: Some("the spec".into()),
             needs: vec![],
             epoch: None,
+            cwd: None,
         },
     ) {
         Some(DaemonFrame::Ack { ok: true, .. } | DaemonFrame::Answer { .. }) => Ok(()),
@@ -9132,6 +9134,7 @@ mod compact;
 mod consolidate;
 mod crew_claims;
 mod crew_events;
+mod crew_guard;
 mod crew_queue;
 mod crew_tasks;
 mod defaults;

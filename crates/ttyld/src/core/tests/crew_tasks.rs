@@ -57,6 +57,7 @@ fn handoff_needs(t: &Team, to: &str, task: &str, needs: &[&str]) -> Result<Strin
             context: None,
             needs: needs.iter().map(|n| n.to_string()).collect(),
             epoch: None,
+            cwd: None,
         },
     ) {
         Some(DaemonFrame::Answer { text, .. }) => Ok(text),

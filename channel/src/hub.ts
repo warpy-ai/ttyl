@@ -43,6 +43,9 @@ interface Pending {
 /** ttyld gives a browser call up to 30 s per step and a page 15 s to load. */
 const BROWSER_TIMEOUT_MS = 90_000
 
+/** Longest ttyld may take to check a handoff's guards before the tool gives up. */
+const GUARD_TIMEOUT_MS = 120_000
+
 export class HubClient {
   private ws: WebSocket | null = null
   private ready = false
@@ -52,7 +55,7 @@ export class HubClient {
   private pending = new Map<number, Pending>()
   /** Frames waiting for the connection, sent in order on welcome. */
   private outbox: ChannelFrame[] = []
-  /** The claim epoch ttyld last gave this worker (#561); sent with handoff, request_merge and complete. */
+  /** The claim epoch ttyld last gave this worker (#561); sent with handoff, request_merge, complete and next. */
   private epoch: number | undefined
   private lost = false
 
@@ -122,9 +125,17 @@ export class HubClient {
   }
 
   private ask(req: Request, timeoutMs = this.ackTimeoutMs): Promise<Reply> {
+    // A handoff to a stage waits on the map's guard checks, which may run commands (#563).
+    if (req.type === 'handoff') timeoutMs = Math.max(timeoutMs, GUARD_TIMEOUT_MS)
     const n = this.nextReq++
-    const fenced = req.type === 'handoff' || req.type === 'request_merge' || req.type === 'complete'
-    const frame = { ...req, req: n, ...(fenced && this.epoch !== undefined ? { epoch: this.epoch } : {}) } as ChannelFrame
+    const fenced = req.type === 'handoff' || req.type === 'request_merge' || req.type === 'complete' || req.type === 'next'
+    // A handoff carries the worker's folder, where the map's guard checks run (#563).
+    const frame = {
+      ...req,
+      req: n,
+      ...(fenced && this.epoch !== undefined ? { epoch: this.epoch } : {}),
+      ...(req.type === 'handoff' ? { cwd: process.cwd() } : {}),
+    } as ChannelFrame
     return new Promise<Reply>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(n)

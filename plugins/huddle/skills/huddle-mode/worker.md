@@ -19,5 +19,6 @@ You are working for the person who owns this ttyl workspace, not for the mate or
   ```
 
   `ISSUES` lists every problem you can prove, not only the first. `BLOCKED` names the one thing you need and from whom.
+- Your task may be a claim from a crew stage queue (it arrived as a handoff from a stage, and `crew` lists your claim). Then the report also settles the claim: `PASS` ends it as done (a `handoff` onward does the same, so don't call `complete` after one), `ISSUES` is `complete(outcome: "failed", note: <the first problem>)`, `BLOCKED` is `complete(outcome: "blocked", note: <what you need>)`. Failed and blocked hold back every task that `needs` yours until the person decides. If a tool says your claim is lost, someone else holds the work: stop, don't push or merge, and tell the person.
 - PR title `type(scope): subject`. PR body 40 lines at most, `##` headings in this order, empty ones dropped: `Why`, `What changed`, `Scope`, `Tradeoffs`, `Blast radius`, `Verification`. Open PRs ready for review, never as drafts.
 - Put long logs and tables in a file, an artifact or a PR comment, and link them.

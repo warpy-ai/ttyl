@@ -149,6 +149,10 @@ pub enum ChannelFrame {
         /// The claim epoch the worker was given (#561); a stale one is refused.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         epoch: Option<i64>,
+        /// The worker's working folder, where the `guard:` checks of the
+        /// crew map edge run (#563).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cwd: Option<String>,
     },
     /// Asks the owner to merge a pull request. ttyld shows a merge card
     /// and merges it itself, with the profile's GitHub sign-in, only when
@@ -158,6 +162,13 @@ pub enum ChannelFrame {
         /// `https://github.com/o/r/pull/12` or `o/r#12`.
         pr: String,
         summary: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        epoch: Option<i64>,
+    },
+    /// Pulls the oldest, highest-priority task waiting in a stage the mate's
+    /// role serves, and claims it (#563). A stale `epoch` is refused.
+    Next {
+        req: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         epoch: Option<i64>,
     },
@@ -892,6 +903,18 @@ mod tests {
                 context: None,
                 needs: vec![],
                 epoch: None,
+                cwd: None,
+            }
+        );
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "next", "req": 6
+        }))
+        .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::Next {
+                req: 6,
+                epoch: None
             }
         );
         let f: ChannelFrame = serde_json::from_value(json!({

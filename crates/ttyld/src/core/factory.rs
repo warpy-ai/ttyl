@@ -759,6 +759,7 @@ impl Core {
         context: Option<&str>,
         needs: &[String],
         epoch: Option<i64>,
+        cwd: Option<&str>,
     ) -> Option<Result<Option<String>, String>> {
         let live = |inner: &Inner| {
             inner
@@ -827,6 +828,12 @@ impl Core {
             return Some(Err(
                 "`needs` only works on a handoff to a crew stage".to_owned()
             ));
+        }
+        // The map's `guard:` for the edge into the stage (#563).
+        if let Some(st) = &stage {
+            if let Err(e) = self.check_guards(from, st, cwd) {
+                return Some(Err(e));
+            }
         }
         let receiver = if stage.is_some() {
             None

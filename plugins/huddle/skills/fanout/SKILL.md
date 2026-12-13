@@ -43,11 +43,20 @@ Chain: <the chain you received, plus you; e.g. #22 skills -> #23 review>
 
 Add the repo facts the slice needs from **checks** (AppleDouble cleanup, throwaway ttyld env, Tauri shell steps). Never inline long context; give paths.
 
+### On a crew with stage queues
+
+When the `crew` tool shows stages with queues, slices for another role are tasks, not mate-to-mate handoffs:
+
+- One `handoff(to: <stage>)` per slice. Each answers with a task id; the slice waits in the stage's queue until a free mate of that role pulls it (a claim, held while the mate works).
+- The merge step is one more `handoff`, to the stage that merges, with `needs: [<slice task ids>]`. It waits out of the queue and becomes ready only when every slice completed.
+- A slice that ends `failed` or `blocked` blocks the merge step (kind `needs_failed`). The person decides: retry the slice, continue without it, or cancel the run. Report it to them; don't route around it.
+- Slices share the run, so put each slice's `Not yours:` list in its `task` text, the same as for a helper.
+
 ## 4. Launch together
 
 - Subagents: all in one message, so they run at once.
 - Helpers: one `start_helper` per slice.
-- Mates: one `handoff` per mate, only if the chain has fewer than two mate-to-mate handoffs and the mate is not already in it. Handing off finishes your part of that slice, so the brief must say to report back to you.
+- Mates: one `handoff` per mate (a stage with a queue: see above), only if the chain has fewer than two mate-to-mate handoffs and the mate is not already in it. Handing off finishes your part of that slice, so the brief must say to report back to you.
 - Then `set_status` working with a short note, and wait. Do not poll. Reports arrive as messages.
 
 ## 5. Collect

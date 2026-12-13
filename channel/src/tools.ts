@@ -444,6 +444,12 @@ export const TOOLS = [
     },
   },
   {
+    name: 'next',
+    description:
+      "Pull your next task from the crew's stage queues: the oldest, highest-priority one waiting in a stage your role serves, claimed for you. Call it when you are free (you handed off or completed what you held) instead of waiting. The task arrives as your next message once this turn ends, so end the turn after it answers. If nothing waits it says so: pause. Refused while you still hold a stage.",
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
     name: 'complete',
     description:
       'Release the stage you claimed from the crew queue when you are done with it and have nothing to hand on. A handoff does this for you. If it says your claim is lost, someone else holds the work now: stop, do not push or merge, and tell the person.',
@@ -673,6 +679,7 @@ export const ArgsSchemas = {
     needs: z.array(z.string().min(1)).optional(),
   }),
   request_merge: z.object({ pr: z.string().min(1), summary: z.string().min(1) }),
+  next: z.object({}),
   complete: z.object({ note: z.string().optional(), outcome: z.enum(['done', 'failed', 'blocked']).optional() }),
   start_branch: z.object({ name: z.string().min(1) }),
   start_helper: z.object({
@@ -870,6 +877,10 @@ args: unknown,
       const a = ArgsSchemas.request_merge.parse(args)
       await hub.request({ type: 'request_merge', pr: a.pr, summary: a.summary })
       return 'the person has a merge card; ttyl merges it if they say yes and tells you'
+    }
+    case 'next': {
+      ArgsSchemas.next.parse(args)
+      return (await hub.request({ type: 'next' })) || 'nothing is waiting'
     }
     case 'complete': {
       const a = ArgsSchemas.complete.parse(args)

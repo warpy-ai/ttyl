@@ -2834,6 +2834,7 @@ impl Core {
             context,
             needs,
             epoch,
+            cwd,
         } = frame
         {
             {
@@ -2851,8 +2852,16 @@ impl Core {
                     self.resolve_in_terminal(&mut inner, mate_id);
                 }
             }
-            let result =
-                self.on_handoff(mate_id, conn, &to, &task, context.as_deref(), &needs, epoch)?;
+            let result = self.on_handoff(
+                mate_id,
+                conn,
+                &to,
+                &task,
+                context.as_deref(),
+                &needs,
+                epoch,
+                cwd.as_deref(),
+            )?;
             return Some(match result {
                 // A proposal's answer: the task waits for the owner.
                 Ok(Some(text)) => DaemonFrame::Answer { req, text },
@@ -2862,6 +2871,29 @@ impl Core {
                     error: None,
                     artifact: None,
                 },
+                Err(e) => DaemonFrame::Ack {
+                    req,
+                    ok: false,
+                    error: Some(e),
+                    artifact: None,
+                },
+            });
+        }
+        // Pulling from a stage queue answers with what it took (#563).
+        if let ChannelFrame::Next { req, epoch } = frame {
+            {
+                let inner = self.lock();
+                let current = inner
+                    .live
+                    .get(mate_id)
+                    .and_then(|l| l.channel.as_ref())
+                    .map(|c| c.0);
+                if current != Some(conn) {
+                    return None;
+                }
+            }
+            return Some(match self.on_next(mate_id, epoch) {
+                Ok(text) => DaemonFrame::Answer { req, text },
                 Err(e) => DaemonFrame::Ack {
                     req,
                     ok: false,
@@ -3063,6 +3095,7 @@ impl Core {
                 | ChannelFrame::ReadBox { .. }
                 | ChannelFrame::Recall { .. }
                 | ChannelFrame::Crew { .. }
+                | ChannelFrame::Next { .. }
                 | ChannelFrame::Consult { .. }
                 | ChannelFrame::StartHelper { .. }
                 | ChannelFrame::StartBranch { .. }
@@ -5100,6 +5133,7 @@ pub mod crew;
 mod crew_baseline;
 mod crew_claims;
 mod crew_events;
+mod crew_guard;
 mod crew_map_edit;
 mod crew_queue;
 mod crew_tasks;

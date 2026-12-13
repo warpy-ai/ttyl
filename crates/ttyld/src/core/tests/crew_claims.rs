@@ -156,6 +156,7 @@ async fn a_stale_epoch_is_refused_on_handoff_complete_request_merge_and_next() {
             context: None,
             needs: vec![],
             epoch: Some(1),
+            cwd: None,
         },
     ));
     assert!(
@@ -242,6 +243,7 @@ async fn the_current_epoch_works_and_a_handoff_ends_the_claim() {
                 context: None,
                 needs: vec![],
                 epoch: Some(1),
+                cwd: None,
             },
         ),
         Some(DaemonFrame::Ack { ok: true, .. })
@@ -469,6 +471,7 @@ async fn a_worker_without_an_epoch_is_fenced_once_its_claim_lapsed() {
             context: None,
             needs: vec![],
             epoch: None,
+            cwd: None,
         },
     ] {
         let e = refused(frame(&h, &h.rev.id, h.rc, fr));
