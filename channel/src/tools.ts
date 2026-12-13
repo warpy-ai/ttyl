@@ -450,6 +450,15 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: {} },
   },
   {
+    name: 'feed',
+    description:
+      "Read what your Crew Feed held back. The feed scores every crew event for you: urgent ones (0.9 and up) reach you as your next message, a short digest comes with your next turn, and the rest waits here: dropped by the free filter (not your run, stage or files), scored under 0.6, folded (many CI updates on one PR became one line) or past the digest's slots. Call it when you suspect you are missing something, or before you hand off. `why` adds the reason each item was held.",
+    inputSchema: {
+      type: 'object',
+      properties: { why: { type: 'boolean', description: 'Show why each item was held.' } },
+    },
+  },
+  {
     name: 'complete',
     description:
       'Release the stage you claimed from the crew queue when you are done with it and have nothing to hand on. A handoff does this for you. If it says your claim is lost, someone else holds the work now: stop, do not push or merge, and tell the person.',
@@ -680,6 +689,7 @@ export const ArgsSchemas = {
   }),
   request_merge: z.object({ pr: z.string().min(1), summary: z.string().min(1) }),
   next: z.object({}),
+  feed: z.object({ why: z.boolean().optional() }),
   complete: z.object({ note: z.string().optional(), outcome: z.enum(['done', 'failed', 'blocked']).optional() }),
   start_branch: z.object({ name: z.string().min(1) }),
   start_helper: z.object({
@@ -881,6 +891,10 @@ args: unknown,
     case 'next': {
       ArgsSchemas.next.parse(args)
       return (await hub.request({ type: 'next' })) || 'nothing is waiting'
+    }
+    case 'feed': {
+      const a = ArgsSchemas.feed.parse(args)
+      return (await hub.request({ type: 'feed', why: a.why })) || 'the feed is empty'
     }
     case 'complete': {
       const a = ArgsSchemas.complete.parse(args)

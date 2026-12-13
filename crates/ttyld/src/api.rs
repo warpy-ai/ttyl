@@ -216,6 +216,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/crew/events", get(crew_events))
         .route("/v1/crew/debug", get(crew_debug))
         .route("/v1/crew/scores", get(crew_scores).post(put_crew_score))
+        .route("/v1/crew/feed", get(crew_feed))
         .route("/v1/talks", get(talks))
         .route("/v1/crew/tasks/{id}/decide", post(crew_decide))
         .route("/v1/runs/{id}/reassign", post(reassign_run))
@@ -1311,6 +1312,31 @@ async fn crew_scores(
         q.workspace.unwrap_or(1),
         q.mate.as_deref(),
         q.limit.unwrap_or(100),
+    )?))
+}
+
+#[derive(Deserialize)]
+struct FeedQuery {
+    workspace: Option<u32>,
+    /// The mate's id.
+    mate: String,
+    /// Only the events of this run.
+    run: Option<String>,
+    /// How many held items come along with the counts, up to 200.
+    held: Option<u32>,
+}
+
+/// What the crew's events mean to one mate (#667): urgent, the digest with
+/// its slots, and what was held.
+async fn crew_feed(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<FeedQuery>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.crew_feed(
+        q.workspace.unwrap_or(1),
+        &q.mate,
+        q.run.as_deref().filter(|r| !r.is_empty()),
+        q.held.unwrap_or(0),
     )?))
 }
 

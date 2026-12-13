@@ -249,6 +249,32 @@ CREATE TABLE IF NOT EXISTS crew_cursors (
     PRIMARY KEY (workspace, mate_id)
 );
 
+-- The Crew Feed (core/crew_feed.rs): what each crew event is worth to each
+-- mate. `state` is `scored` (tier comes from `score` and the digest's
+-- slots), `filtered` (the free filter dropped it) or `folded` into the row
+-- `folded_into`. `delivered_at` is when an urgent reached the mate or a
+-- digest went out with its turn. `crew_feed_cursor` is the last event seq
+-- scored for a mate.
+CREATE TABLE IF NOT EXISTS crew_feed (
+    workspace    INTEGER NOT NULL,
+    mate_id      TEXT NOT NULL,
+    seq          INTEGER NOT NULL,
+    at           INTEGER NOT NULL,
+    score        REAL NOT NULL,
+    reason       TEXT NOT NULL,
+    state        TEXT NOT NULL,
+    folded_into  INTEGER,
+    delivered_at INTEGER,
+    PRIMARY KEY (workspace, mate_id, seq)
+);
+CREATE INDEX IF NOT EXISTS crew_feed_at ON crew_feed(at);
+CREATE TABLE IF NOT EXISTS crew_feed_cursor (
+    workspace  INTEGER NOT NULL,
+    mate_id    TEXT NOT NULL,
+    seq        INTEGER NOT NULL,
+    PRIMARY KEY (workspace, mate_id)
+);
+
 -- Evals scores (core/crew_scores.rs): one 1 to 5 grade and a reason per
 -- (workspace, subject, scorer), e.g. subject `pr:643` by scorer `evals`.
 -- A new grade of the same subject by the same scorer replaces the old one.
