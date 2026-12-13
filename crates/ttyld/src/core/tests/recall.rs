@@ -707,12 +707,17 @@ async fn a_recall_with_nothing_new_writes_nothing() {
         Some("fixed"),
         10,
     );
-    let written = || table(&f.core.lock().db, "SELECT total_changes()");
+    let written = || -> i64 {
+        table(&f.core.lock().db, "SELECT total_changes()")[0]
+            .parse()
+            .unwrap()
+    };
     ask(&f, &a.id, conn, "giraffe", RecallScope::Team);
     let before = written();
     let text = ask(&f, &a.id, conn, "giraffe", RecallScope::Team);
     assert!(text.starts_with("Nothing in"), "{text}");
-    assert_eq!(written(), before);
+    // The index itself is untouched: the only write is the recall's talk row.
+    assert_eq!(written(), before + 1);
 }
 
 #[tokio::test]
@@ -950,4 +955,25 @@ async fn recall_fts_uses_unicode61_and_keeps_all_query_words() {
     let hits = crate::core::recall::project_hits(&f.core.lock().db, 2, &roster, &query, 5).unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].title, "Rare tail term");
+}
+
+#[tokio::test]
+async fn a_recall_leaves_a_typed_talk_without_a_target() {
+    let f = fixture();
+    let a = in_ws(&f.core, "research", None, 1);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    ask(
+        &f,
+        &a.id,
+        conn,
+        "stripe refunds\nand more",
+        RecallScope::Mine,
+    );
+    let talks = f.core.talks(1, Some(&a.id), 10).unwrap().talks;
+    assert_eq!(talks.len(), 1, "{talks:?}");
+    let t = &talks[0];
+    assert_eq!(t.kind, ttyl_api::api::TalkKind::Recall);
+    assert_eq!((t.to_id.as_deref(), t.to_label.as_deref()), (None, None));
+    assert_eq!(t.summary, "stripe refunds");
+    assert!(t.ok);
 }

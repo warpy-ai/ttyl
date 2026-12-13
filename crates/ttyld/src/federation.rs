@@ -1883,6 +1883,7 @@ fn forwarded(ev: &StreamEvent) -> bool {
         | Integration { .. }
         | IntegrationRemoved { .. }
         | Workspace { .. }
+        | Talk { .. }
         | Plugins { .. }
         | Skills { .. }
         | WorkspaceRemoved { .. }
