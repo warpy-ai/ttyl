@@ -24,15 +24,18 @@ fn an_answer_is_a_reply_and_up_to_three_tasks() {
         Answer {
             reply: "Queued.".into(),
             tasks: vec!["a".into(), "b".into(), "c".into()],
+            dropped: 1,
         }
     );
     // Prose around the object is fine; no object at all is the reply.
     assert_eq!(parse("sure {\"reply\": \"hi\"} ok").reply, "hi");
     let plain = parse("It is on review.");
     assert_eq!(plain.reply, "It is on review.");
+    assert_eq!(plain.dropped, 0);
     assert!(plain.tasks.is_empty());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn the_chat_needs_a_crew_and_something_to_say() {
     let f = routed_fixture();
@@ -49,6 +52,7 @@ async fn the_chat_needs_a_crew_and_something_to_say() {
     assert!(f.core.router_chat(1).unwrap().messages.is_empty());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn an_ask_becomes_a_task_in_the_first_stage_and_a_question_queues_nothing() {
     let f = routed_fixture();
@@ -116,6 +120,7 @@ async fn an_ask_becomes_a_task_in_the_first_stage_and_a_question_queues_nothing(
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_free_pm_gets_the_router_task_as_a_new_run() {
     let f = routed_fixture();
@@ -150,4 +155,18 @@ async fn a_failed_call_says_so_and_queues_nothing() {
     assert_eq!(chat.messages.len(), 2);
     assert!(chat.messages[1].text.contains("Nothing was queued"));
     assert!(queued(&f).is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn tasks_past_the_cap_are_said_in_the_reply() {
+    let f = routed_fixture();
+    team_on(&f);
+    answering(
+        &f,
+        r#"{"reply": "Queued.", "tasks": [{"task":"a"},{"task":"b"},{"task":"c"},{"task":"d"}]}"#,
+    );
+    let chat = f.core.router_say(1, "do four things").await.unwrap();
+    assert_eq!(queued(&f).len(), 3);
+    assert!(chat.messages[1].text.contains("Only queued 3 of 4"));
 }

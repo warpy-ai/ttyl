@@ -57,7 +57,8 @@ mate who has seen none of this chat can do it, and say in the reply that you que
 - When the owner asks where something stands, answer from the tasks and the chat below and name \
 the task and its state. If they don't tell you, say you don't know.\n\
 - A question that needs the code read is a task, not an answer.\n\
-- Keep the reply to a few lines. `tasks` is empty when nothing should be queued.";
+- Queue at most 3 tasks per answer; `tasks` is empty when nothing should be queued.\n\
+- Keep the reply to a few lines.";
 
 fn deadline() -> Duration {
     std::env::var("TTYL_ROUTER_CHAT_DEADLINE_MS")
@@ -71,6 +72,8 @@ fn deadline() -> Duration {
 pub(super) struct Answer {
     pub reply: String,
     pub tasks: Vec<String>,
+    /// Tasks it asked for beyond [`MAX_TASKS`].
+    pub dropped: usize,
 }
 
 /// Reads the router's raw answer. Text that isn't a JSON object with a
@@ -81,17 +84,24 @@ pub(super) fn parse(raw: &str) -> Answer {
         return Answer {
             reply: truncate(raw.trim(), SAY_CHARS),
             tasks: Vec::new(),
+            dropped: 0,
         };
     };
     let mut tasks = Vec::new();
+    let mut dropped = 0;
     if let Some(Value::Array(list)) = obj.get("tasks") {
         for t in list {
             let task = match t {
                 Value::String(s) => s.trim().to_owned(),
                 other => text(other.get("task")),
             };
-            if !task.is_empty() && tasks.len() < MAX_TASKS {
+            if task.is_empty() {
+                continue;
+            }
+            if tasks.len() < MAX_TASKS {
                 tasks.push(truncate(&task, TASK_CHARS));
+            } else {
+                dropped += 1;
             }
         }
     }
@@ -102,6 +112,7 @@ pub(super) fn parse(raw: &str) -> Answer {
     Answer {
         reply: truncate(&reply, SAY_CHARS),
         tasks,
+        dropped,
     }
 }
 
@@ -248,28 +259,34 @@ impl Core {
                 },
             )
             .await;
-        let (reply, wanted) = match answer {
+        let (reply, wanted, dropped) = match answer {
             Ok(raw) => {
                 let a = parse(&raw);
-                (a.reply, a.tasks)
+                (a.reply, a.tasks, a.dropped)
             }
             Err(e) if e.is_timeout() => (
                 "I didn't answer in time. Nothing was queued; say it again.".to_owned(),
                 Vec::new(),
+                0,
             ),
             Err(e) => (
                 format!("I couldn't answer: {e}. Nothing was queued."),
                 Vec::new(),
+                0,
             ),
         };
         let queued = {
             let mut inner = self.lock();
             let queued = self.queue_router_tasks(&mut inner, n, &wanted);
-            let reply = if reply.is_empty() {
+            let mut reply = if reply.is_empty() {
                 queued_line(&queued)
             } else {
                 reply
             };
+            let asked = wanted.len() + dropped;
+            if queued.len() < asked {
+                reply.push_str(&format!("\n(Only queued {} of {asked}.)", queued.len()));
+            }
             store(&inner.db, n, "router", &reply, &queued, now_ms())?;
             Self::audit(
                 &inner,
@@ -300,6 +317,9 @@ impl Core {
         n: u32,
         wanted: &[String],
     ) -> Vec<RouterChatTask> {
+        if !factory::crew_on(&inner.db, n) {
+            return Vec::new();
+        }
         let Some(first) = factory::crew_map(&inner.db, &inner.data_dir, n)
             .map
             .stages
@@ -320,6 +340,8 @@ impl Core {
                 at: now_ms(),
             };
             let id = new_id("t");
+            // The run, the task and its queue row land together or not at all.
+            let _ = inner.db.execute_batch("SAVEPOINT router_task");
             let queued = sessions::note_run(&inner.db, &h.run, n, &h.task, h.at).and_then(|()| {
                 crew_tasks::create(&inner.db, &id, &h, &first.0, &first.1, &[], "ready", None);
                 inner
@@ -347,9 +369,13 @@ impl Core {
                     .map(|_| ())
             });
             if let Err(e) = queued {
+                let _ = inner
+                    .db
+                    .execute_batch("ROLLBACK TO router_task; RELEASE router_task");
                 tracing::warn!("router task for workspace {n}: {e}");
                 continue;
             }
+            let _ = inner.db.execute_batch("RELEASE router_task");
             crew_events::record(
                 &inner.db,
                 n,
