@@ -6,7 +6,7 @@
 // what the shell asks to show (lib/bridge.ts, `Show`).
 
 import type { CallMode } from './call.ts'
-import type { Bridge, ManageTab, NumberKey, PaneView, RouteMove, Shell, Show } from './bridge.ts'
+import type { Bridge, ManageTab, NumberKey, PaneView, RouteMove, Shell, Show, WorkspaceSection } from './bridge.ts'
 import type { ArtifactRef, MateView, RouteView, SessionView } from './types.ts'
 import { inRoster } from './roster.ts'
 
@@ -78,17 +78,21 @@ export type Sheet =
       workspace: number
       /** "New routine…": the routine form, for `mate` if set, opened at `at`. */
       schedule?: { mate?: string; at: number }
+      /** A tab of the workspace's settings to open, asked at `at`. */
+      section?: { name: WorkspaceSection; at: number }
     }
   | { kind: 'setup' } | { kind: 'import' } | { kind: 'project'; n: number }
 
 /**
  * A settings page by name, from the menu bar menu or a command
- * (`workspace:N` opens one workspace's settings). Old names still land on
- * the page that took them over.
+ * (`workspace:N` opens one workspace's settings, `crew-map:N` its crew map
+ * tab). Old names still land on the page that took them over.
  */
-export function settingsPage(name: string): { tab: ManageTab; workspace?: number } {
+export function settingsPage(name: string): { tab: ManageTab; workspace?: number; section?: WorkspaceSection } {
   const n = name.startsWith('workspace:') ? Number(name.slice(10)) : NaN
   if (Number.isInteger(n) && n >= 1) return { tab: 'workspaces', workspace: n }
+  const c = name.startsWith('crew-map:') ? Number(name.slice(9)) : NaN
+  if (Number.isInteger(c) && c >= 1) return { tab: 'workspaces', workspace: c, section: 'crew' }
   const tab: ManageTab =
     name === 'workspaces' || name === 'team'
       ? 'workspaces'
@@ -406,9 +410,9 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       }
       return () => void boxes.delete(cb)
     },
-    showManage: async (tab, workspace, schedule) => {
+    showManage: async (tab, workspace, schedule, section) => {
       const ask = {
-        tab: workspace ? 'workspaces' : (tab ?? ''),
+        tab: workspace ? (section === 'crew' ? `crew-map:${workspace}` : 'workspaces') : (tab ?? ''),
         workspace: workspace ?? s.workspace,
         ...(schedule && workspace ? { schedule } : {}),
       }
@@ -419,6 +423,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
         tab: workspace ? 'workspaces' : (tab ?? prev?.tab ?? 'general'),
         workspace: workspace ?? prev?.workspace ?? s.workspace,
         ...(schedule && workspace ? { schedule: { ...schedule, at: Date.now() } } : {}),
+        ...(section && workspace ? { section: { name: section, at: Date.now() } } : {}),
       }
       publish()
     },

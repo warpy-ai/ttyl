@@ -178,8 +178,16 @@ test('stageCounts counts runs per stage like the graph, rework marked, nothing w
     warnings: [],
   }
   const c = stageCounts(board)
-  expect(c.get('review')).toEqual({ running: ['r_a'], queued: [], rework: [] })
-  expect(c.get('implement')).toEqual({ running: [], queued: ['r_b', 'r_c'], rework: ['r_b'] })
+  expect(c.get('review')).toEqual({ running: ['r_a'], queued: [], rework: [], kinds: [] })
+  expect(c.get('implement')).toEqual({
+    running: [],
+    queued: ['r_b', 'r_c'],
+    rework: ['r_b'],
+    kinds: [
+      { run: 'r_b', kind: 'rework' },
+      { run: 'r_c', kind: 'new' },
+    ],
+  })
   expect(stageCounts({ ...board, crew: false }).size).toBe(0)
   expect(stageCounts(null).size).toBe(0)
 })

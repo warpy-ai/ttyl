@@ -2143,13 +2143,10 @@ const ptBR: Record<string, string> = {
   'from {who}': 'de {who}',
   'Click a stage for its mates and queue.': 'Clique numa etapa para ver os parças e a fila.',
   // components/CrewMap.tsx (#581)
-  'Map': 'Mapa',
   'Helper': 'Ajudante',
   'Another mate': 'Outro parça',
   'In: {text}': 'Entra: {text}',
   'Out: {text}': 'Sai: {text}',
-  'when {text}': 'quando {text}',
-  '(guard: {text})': '(condição: {text})',
   'Split to {kind}: {text}': 'Delegar para {kind}: {text}',
   'Stage {n}, where runs start': 'Etapa {n}, onde as execuções começam',
   'Stage {n}': 'Etapa {n}',
@@ -2226,6 +2223,17 @@ const ptBR: Record<string, string> = {
   'Finished': 'Concluído',
   'Bouncing': 'Indo e voltando',
   'live': 'ao vivo',
+  'rework, goes first': 'retrabalho, vai primeiro',
+  'needed by another run': 'outra execução depende disso',
+  'none': 'nenhum',
+  'role {role}': 'papel {role}',
+  ', when {text}': ', quando {text}',
+  'guard': 'condição',
+  'Every mate here reads this map. Edges read top to bottom and the first match wins; a guard is a check ttyld runs before a run may enter.': 'Todo mate daqui lê este mapa. As arestas valem de cima para baixo e a primeira que bate vence; uma condição é uma checagem que o ttyld roda antes de uma execução entrar.',
+  'Crew map': 'Mapa do Crew',
+  'Settings › Workspaces › Crew map': 'Ajustes › Workspaces › Mapa do Crew',
+  'Crew on': 'Crew ligado',
+  'Crew is off here: mates take work from you and each other, not from this map.': 'O Crew está desligado aqui: os mates recebem trabalho de você e uns dos outros, não deste mapa.',
 }
 
 export default ptBR
