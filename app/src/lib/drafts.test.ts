@@ -33,6 +33,12 @@ describe('switchDraft', () => {
     expect(s.drafts.size).toBe(0)
   })
 
+  test('or carry is off: it stays with nobody picked', () => {
+    const s = switchDraft(new Map(), 'new', 'mate:a', d('hello'), false)
+    expect(s.next.text).toBe('')
+    expect(s.drafts.get('new')?.text).toBe('hello')
+  })
+
   test("unless that mate has its own draft, which wins and keeps yours", () => {
     const s = switchDraft(new Map([['mate:a', d('old')]]), 'new', 'mate:a', d('hello'))
     expect(s.next.text).toBe('old')

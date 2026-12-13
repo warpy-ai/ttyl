@@ -374,8 +374,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // ---- drafts, the stash, notes and context ----
   const textRef = useRef(text)
   textRef.current = text
-  /** A quote, or an undone message, waiting for the next target's draft to load. */
-  const inject = useRef<Draft | null>(null)
+  /** A quote or an undone message (on top), or a re-aim's `@` (`after`), waiting for the next target's draft to load. */
+  const inject = useRef<(Draft & { after?: boolean }) | null>(null)
+  /** The floating bar out of sight (`away` below): a mate picked then doesn't take the router's draft. */
+  const awayRef = useRef(false)
   const [notes, setNotes] = useState<Note[]>([])
   const [contextIds, setContextIds] = useState<string[]>([])
   /** Links picked from the `#` menu; the ones still in the text go with the message. */
@@ -402,12 +404,12 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // Switching who the bar talks to swaps in that mate's draft.
   useLayoutEffect(() => {
     if (lastKey.current === key) return
-    const s = switchDraft(drafts.current!, lastKey.current, key, { text: textRef.current, attached: attachedRef.current })
+    const s = switchDraft(drafts.current!, lastKey.current, key, { text: textRef.current, attached: attachedRef.current }, !awayRef.current)
     drafts.current = s.drafts
     lastKey.current = key
     const add = inject.current
     inject.current = null
-    setText(add ? add.text + s.next.text : s.next.text)
+    setText(!add ? s.next.text : add.after ? withAim(s.next.text, add.text) : add.text + s.next.text)
     setAttached(add ? addAll(s.next.attached, add.attached) : s.next.attached)
     setRecall(null)
   }, [key])
@@ -533,14 +535,16 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   }, [floating])
   /** Floating and nothing asked for the bar: it is out of sight. */
   const away = floating && !summoned && !palette && !prompt
+  awayRef.current = away
   const wrap = useRef<HTMLDivElement>(null)
   // Coming up it takes the keyboard (unless a prompt's own field did);
-  // going away it hands it back to the focused box's line.
+  // going away it lets go first, so with no line to take it (no box, the
+  // mate working, a browser tile) typing never lands in the hidden field.
   useEffect(() => {
     if (!floating) return
     const inBar = !!wrap.current?.contains(document.activeElement)
     if (!away && !inBar) input.current?.focus()
-    if (away && inBar) void bridge.focusBar()
+    if (away && inBar) ((document.activeElement as HTMLElement).blur(), void bridge.focusBar())
   }, [away, floating])
   function sendAway() {
     setSummoned(false)
@@ -555,8 +559,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       const aimText = (e as CustomEvent<string>).detail ?? ''
       setSlot(closePrompt)
       setSummoned(true)
-      if (lastKey.current === draftKey([])) setText(aimText)
-      else (inject.current = { text: aimText, attached: [] }), setTarget([])
+      // The router's draft stays: the `@` goes after it, where its menu opens.
+      if (lastKey.current === draftKey([])) setText((t) => withAim(t, aimText))
+      else (inject.current = { text: aimText, attached: [], after: true }), setTarget([])
       requestAnimationFrame(() => {
         const el = input.current
         if (el) (el.focus(), el.setSelectionRange(el.value.length, el.value.length))
@@ -1511,7 +1516,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     const c = mateOnKey(rosterOf(workspace), k)
     if (c) return targetMate(c)
     setCmdNote(t('No mate on {key} in {project}.', { key: hint('mate', k - 1)!, project: projectName(workspace, wsNames) }))
-    input.current?.focus()
+    if (!away) input.current?.focus()
   }
 
   /** Alt+Mod+1–Alt+Mod+9: the project at position `k`, so the keys close up when one is deleted. */
@@ -1894,7 +1899,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     <div
       ref={wrap}
       className={`bar-wrap${floating ? ' floating' : ''}${away ? ' away' : ''}`}
-      aria-hidden={away || undefined}
       // A click on the bar while another app is in front brings ttyl
       // forward and gives the bar the keyboard, so you can type at once.
       onMouseDownCapture={() => {
@@ -2436,7 +2440,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       )}
       </div>
       {modelNote && <div className="voice-note dim">{modelNote}</div>}
-      {!state.connected && <div className="dim" style={{ fontSize: 12, paddingTop: 4 }}>{t("Can't reach ttyld. Is it running?")}</div>}
+      {!state.connected && <div className="bar-offline dim">{t("Can't reach ttyld. Is it running?")}</div>}
     </div>
   )
 }
@@ -2581,10 +2585,9 @@ function UsageMeter({ usage, atReset, onToggle }: { usage: UsageView | null; atR
   )
 }
 
-/**
- * The last routed message's chip, above the field for 30 seconds: where
- * ttyld sent it, and its undo and reassign. The keys show while they act.
- */
+/** A re-aim's `@` after the draft, a space apart, so the @ menu opens on it. */
+const withAim = (draft: string, aim: string) => (draft && !/\s$/.test(draft) ? `${draft} ${aim}` : draft + aim)
+
 const FLOAT_TABS = ['router', 'all', 'call', 'unhinged'] as const
 type FloatTab = (typeof FLOAT_TABS)[number]
 
@@ -2632,6 +2635,10 @@ function FloatKeys({ router }: { router: RouterView | null }) {
   )
 }
 
+/**
+ * The last routed message's chip, above the field for 30 seconds: where
+ * ttyld sent it, and its undo and reassign. The keys show while they act.
+ */
 function RouteStrip({ r, line, keys, onMove }: { r: RouteView; line: string; keys: boolean; onMove(move: RouteMove): void }) {
   return (
     <div className="route-strip glass" aria-live="polite">

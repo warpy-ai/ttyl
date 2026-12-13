@@ -68,6 +68,8 @@ export function InlineComposer({ bridge, mate, working }: { bridge: Bridge; mate
         spellCheck
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
+          // A key inside an IME composition (Japanese, Chinese, …) belongs to it: Enter picks the word, it doesn't send.
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
           // @ on an empty line re-aims it: the workspace bar takes it with its @ menu (views/Bar.tsx, `ttyl:aim`).
           if (e.key === '@' && !text) return (e.preventDefault(), void window.dispatchEvent(new CustomEvent('ttyl:aim', { detail: '@' })))
           if (matches(e, 'newline')) return

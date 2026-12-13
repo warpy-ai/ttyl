@@ -40,6 +40,27 @@ describe('the composer line', () => {
     await act(async () => stop.click())
     expect(calls).toEqual([{ method: 'POST', path: '/v1/mates/c_1/stop', body: undefined }])
   })
+
+  test('Enter inside an IME composition picks the word and sends nothing', async () => {
+    await show(false)
+    const line = document.querySelector<HTMLTextAreaElement>('.inline-composer textarea')!
+    const props = Object.entries(line).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+    act(() => line.focus())
+    await act(async () => props.onChange({ target: { value: 'にほんご' } }))
+    const enter = (init: KeyboardEventInit, keyCode?: number) => {
+      const e = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true, ...init })
+      if (keyCode !== undefined) Object.defineProperty(e, 'keyCode', { value: keyCode })
+      return act(async () => void line.dispatchEvent(e))
+    }
+    await enter({ isComposing: true })
+    await enter({}, 229)
+    await settle()
+    expect(calls).toEqual([])
+    expect(line.value).toBe('にほんご')
+    await enter({})
+    await settle()
+    expect(calls).toEqual([{ method: 'POST', path: '/v1/messages', body: { targets: { ids: ['c_1'] }, text: 'にほんご', via: 'box' } }])
+  })
 })
 
 describe('the window with Input › Inline', () => {
@@ -48,6 +69,7 @@ describe('the window with Input › Inline', () => {
   let bridge: Bridge
   let stageSpy: ReturnType<typeof spyOn<typeof stageModule, 'createStage'>>
   const sent: Call[] = []
+  const stops: string[] = []
   const settle = (ms = 30) => act(async () => void (await new Promise((r) => setTimeout(r, ms))))
   const $ = <E extends Element = HTMLElement>(sel: string) => document.querySelector<E>(sel)
   async function until(ok: () => unknown) {
@@ -78,6 +100,7 @@ describe('the window with Input › Inline', () => {
     const api = shell.api.bind(shell)
     shell.api = ((method: string, path: string, body?: unknown) => {
       if (method === 'POST' && path === '/v1/messages') sent.push({ method, path, body })
+      if (method === 'POST' && path.endsWith('/stop')) stops.push(path)
       return api(method, path, body as never)
     }) as Shell['api']
     const createStage = stageModule.createStage
@@ -109,6 +132,65 @@ describe('the window with Input › Inline', () => {
     expect(line.placeholder).toBe('Ask research a follow-up')
     await act(async () => void (await bridge.focusBar()))
     expect(document.activeElement).toBe(line)
+  })
+
+  test('with no line to take the keyboard, sending the bar away lets go of it', async () => {
+    // code is working: its box shows Stop, not a line.
+    await act(async () => void (await bridge.openBox('c_demo2', { focus: true })))
+    await until(() => $('[data-composer="c_demo2"].working'))
+    await act(async () => bridge.palette())
+    await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
+    expect(document.activeElement).toBe($('.window-bar .bar-wrap textarea'))
+    await esc($('.window-bar .bar-wrap textarea')!)
+    await until(() => $('.window-bar .bar-wrap.away'))
+    await settle(100)
+    expect(document.activeElement?.closest('.bar-wrap')).toBeNull()
+  })
+
+  test('Esc in a working box stops its mate once, and not when something already took the key', async () => {
+    stops.length = 0
+    const taken = (e: KeyboardEvent) => e.preventDefault()
+    window.addEventListener('keydown', taken, true)
+    await esc(document.body)
+    window.removeEventListener('keydown', taken, true)
+    expect(stops).toEqual([])
+    await esc(document.body)
+    await settle()
+    expect(stops).toEqual(['/v1/mates/c_demo2/stop'])
+  })
+
+  test('with the bar away, what it has to say still shows: Mod+1–9 on an empty key', async () => {
+    expect($('.window-bar .bar-wrap.away')).not.toBeNull()
+    await act(async () => bridge.numberKey('mate', 9))
+    await until(() => $('.window-bar .bar-wrap.away .cmd-note'))
+    expect($('.cmd-note')!.textContent).toMatch(/^No mate on .+9 in /)
+    // The keyboard stays where it was, not in the hidden field.
+    expect(document.activeElement?.closest('.bar-wrap')).toBeNull()
+  })
+
+  test("Mod+1 while the bar is away leaves the router's draft on the router, and @ comes after it", async () => {
+    await act(async () => shell.setTarget([]))
+    await act(async () => bridge.palette())
+    await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
+    const field = $<HTMLTextAreaElement>('.window-bar .bar-wrap textarea')!
+    const typeIn = (value: string) => {
+      const props = Object.entries(field).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+      return act(async () => props.onChange({ target: { value }, currentTarget: field }))
+    }
+    await typeIn('deploy the site to staging')
+    await esc(field)
+    await until(() => $('.window-bar .bar-wrap.away'))
+    await act(async () => bridge.numberKey('mate', 1))
+    await until(() => $('[data-composer="c_demo1"] textarea'))
+    const line = $<HTMLTextAreaElement>('[data-composer="c_demo1"] textarea')!
+    act(() => line.focus())
+    await act(async () => void line.dispatchEvent(new KeyboardEvent('keydown', { key: '@', code: 'Digit2', shiftKey: true, bubbles: true, cancelable: true })))
+    await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
+    await until(() => field.value === 'deploy the site to staging @')
+    await typeIn('')
+    await esc(field)
+    await esc(field)
+    await until(() => $('.window-bar .bar-wrap.away'))
   })
 
   test('Mod+K floats the bar up for the workspace, a second Mod+K is the palette, Esc closes each', async () => {
@@ -185,6 +267,7 @@ describe('the window with Input › Inline', () => {
     // A mate that isn't working (the router's send above may have woken research).
     for (let i = 1; !$('[data-composer] textarea') && i <= 12; i++) await act(async () => void (await bridge.openBox(`c_demo${i}`, { focus: true })))
     const line = $<HTMLTextAreaElement>('[data-composer] textarea')!
+    act(() => line.focus())
     expect($('.inline-keys')).toBeNull()
     const props = Object.entries(line).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
     await act(async () => props.onChange({ target: { value: 'hm' } }))
@@ -196,6 +279,35 @@ describe('the window with Input › Inline', () => {
     // The first Esc shuts the @ menu, the next sends the bar away.
     await esc($('.window-bar .bar-wrap textarea')!)
     await esc($('.window-bar .bar-wrap textarea')!)
+    await until(() => $('.window-bar .bar-wrap.away'))
+  })
+
+  test("@ from a box's line keeps the router's draft and puts the @ after it", async () => {
+    // Mod+K, type to the router, Esc: the draft stays for next time.
+    await act(async () => shell.setTarget([]))
+    await act(async () => bridge.palette())
+    await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
+    const field = $<HTMLTextAreaElement>('.window-bar .bar-wrap textarea')!
+    const typeIn = (value: string) => {
+      const props = Object.entries(field).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+      return act(async () => props.onChange({ target: { value }, currentTarget: field }))
+    }
+    await typeIn('deploy the site to staging')
+    await esc(field)
+    await until(() => $('.window-bar .bar-wrap.away'))
+    // @ on a box's line re-aims it in the bar, on top of the draft.
+    for (let i = 1; !$('[data-composer] textarea') && i <= 12; i++) await act(async () => void (await bridge.openBox(`c_demo${i}`, { focus: true })))
+    const line = $<HTMLTextAreaElement>('[data-composer] textarea')!
+    act(() => line.focus())
+    await act(async () => void line.dispatchEvent(new KeyboardEvent('keydown', { key: '@', code: 'Digit2', shiftKey: true, bubbles: true, cancelable: true })))
+    await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
+    await until(() => field.value === 'deploy the site to staging @')
+    // The @ menu is open on it.
+    await settle(500)
+    expect(field.value).toBe('deploy the site to staging @')
+    await typeIn('')
+    await esc(field)
+    await esc(field)
     await until(() => $('.window-bar .bar-wrap.away'))
   })
 
