@@ -764,6 +764,8 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         StreamEvent::Scan { .. } => {}
         // The call view follows its own room.
         StreamEvent::Call { .. } => {}
+        // The router panel reads its chat's new messages itself.
+        StreamEvent::RouterChat { .. } => {}
         StreamEvent::Routine { .. }
         | StreamEvent::RoutineDeleted { .. }
         | StreamEvent::Notify { .. }

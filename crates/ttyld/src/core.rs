@@ -4074,6 +4074,7 @@ impl Core {
         self.tick_claims(now);
         self.feed_tick();
         self.drain_queues();
+        self.flush_router_chat();
         self.switch_due(None);
         self.wake_due();
         // Before sleeping: a finished helper closes rather than sleeps.

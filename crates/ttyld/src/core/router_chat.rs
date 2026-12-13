@@ -17,7 +17,9 @@ use std::time::Duration;
 
 use rusqlite::{params, Connection};
 use serde_json::Value;
-use ttyl_api::api::{RouterChat, RouterChatMessage, RouterChatTask};
+use ttyl_api::api::{
+    RouterChat, RouterChatMessage, RouterChatTask, RouterMessageKind, StreamEvent,
+};
 
 use super::crew_queue::NEW;
 use super::crew_tasks;
@@ -116,25 +118,124 @@ pub(super) fn parse(raw: &str) -> Answer {
     }
 }
 
-fn messages(db: &Connection, n: u32, limit: usize) -> rusqlite::Result<Vec<RouterChatMessage>> {
+const COLUMNS: &str =
+    "id, role, text, tasks, created_at, kind, run, state, from_label, to_label, state_at, talk_id";
+
+fn kind_str(k: RouterMessageKind) -> &'static str {
+    match k {
+        RouterMessageKind::Text => "text",
+        RouterMessageKind::Task => "task",
+        RouterMessageKind::Handoff => "handoff",
+        RouterMessageKind::Status => "status",
+        RouterMessageKind::Answer => "answer",
+    }
+}
+
+fn kind_of(s: &str) -> RouterMessageKind {
+    match s {
+        "task" => RouterMessageKind::Task,
+        "handoff" => RouterMessageKind::Handoff,
+        "status" => RouterMessageKind::Status,
+        "answer" => RouterMessageKind::Answer,
+        _ => RouterMessageKind::Text,
+    }
+}
+
+fn row(r: &rusqlite::Row) -> rusqlite::Result<RouterChatMessage> {
+    let tasks: String = r.get(3)?;
+    Ok(RouterChatMessage {
+        id: r.get(0)?,
+        role: r.get(1)?,
+        text: r.get(2)?,
+        tasks: serde_json::from_str(&tasks).unwrap_or_default(),
+        created_at: r.get(4)?,
+        kind: kind_of(&r.get::<_, String>(5)?),
+        run: r.get(6)?,
+        state: r.get(7)?,
+        from_label: r.get(8)?,
+        to_label: r.get(9)?,
+        mate_id: None,
+        since: r.get(10)?,
+        needs: Vec::new(),
+        talk_id: r.get(11)?,
+    })
+}
+
+/// Fills what a `task` message reads from the crew: its mate (the latest
+/// claim) and the runs it waits on.
+fn decorate(db: &Connection, m: &mut RouterChatMessage) {
+    if m.kind != RouterMessageKind::Task {
+        return;
+    }
+    let Some(task) = m.tasks.first().map(|t| t.id.clone()) else {
+        return;
+    };
+    m.mate_id = db
+        .query_row(
+            "SELECT mate_id FROM crew_claims WHERE (run = ?2 OR task_id = ?1)
+             ORDER BY claimed_at DESC, rowid DESC LIMIT 1",
+            params![task, m.run],
+            |r| r.get(0),
+        )
+        .ok();
+    let needs: Option<String> = db
+        .query_row("SELECT needs FROM crew_tasks WHERE id = ?1", [&task], |r| {
+            r.get(0)
+        })
+        .ok();
+    for id in super::crew_tasks::needs_of(needs.as_deref().unwrap_or("[]")) {
+        if let Ok(run) = db.query_row("SELECT run FROM crew_tasks WHERE id = ?1", [&id], |r| {
+            r.get::<_, String>(0)
+        }) {
+            if !m.needs.contains(&run) {
+                m.needs.push(run);
+            }
+        }
+    }
+}
+
+fn load(db: &Connection, id: &str) -> rusqlite::Result<RouterChatMessage> {
+    let mut m = db.query_row(
+        &format!("SELECT {COLUMNS} FROM router_chat WHERE id = ?1"),
+        [id],
+        row,
+    )?;
+    decorate(db, &mut m);
+    Ok(m)
+}
+
+/// The latest `limit` lines; `texts` keeps only the words (kind `text`).
+fn messages(
+    db: &Connection,
+    n: u32,
+    limit: usize,
+    texts: bool,
+) -> rusqlite::Result<Vec<RouterChatMessage>> {
     let mut out: Vec<RouterChatMessage> = db
-        .prepare(
-            "SELECT id, role, text, tasks, created_at FROM router_chat WHERE workspace = ?1
-             ORDER BY created_at DESC, rowid DESC LIMIT ?2",
-        )?
-        .query_map(params![n, limit as i64], |r| {
-            let tasks: String = r.get(3)?;
-            Ok(RouterChatMessage {
-                id: r.get(0)?,
-                role: r.get(1)?,
-                text: r.get(2)?,
-                tasks: serde_json::from_str(&tasks).unwrap_or_default(),
-                created_at: r.get(4)?,
-            })
-        })?
+        .prepare(&format!(
+            "SELECT {COLUMNS} FROM router_chat WHERE workspace = ?1
+             AND (?3 = 0 OR kind = 'text')
+             ORDER BY created_at DESC, rowid DESC LIMIT ?2"
+        ))?
+        .query_map(params![n, limit as i64, texts], row)?
         .collect::<rusqlite::Result<_>>()?;
     out.reverse();
+    for m in &mut out {
+        decorate(db, m);
+    }
     Ok(out)
+}
+
+/// What a stored message is besides its words. Sent on the stream once
+/// stored (`emitted` 0 until then, see [`Core::flush_router_chat`]).
+#[derive(Default)]
+struct Extra<'a> {
+    kind: Option<RouterMessageKind>,
+    run: Option<&'a str>,
+    task_id: Option<&'a str>,
+    state: Option<&'a str>,
+    from_label: Option<&'a str>,
+    to_label: Option<&'a str>,
 }
 
 fn store(
@@ -145,19 +246,107 @@ fn store(
     tasks: &[RouterChatTask],
     at: i64,
 ) -> rusqlite::Result<()> {
+    store_as(db, n, role, body, tasks, at, Extra::default())
+}
+
+fn store_as(
+    db: &Connection,
+    n: u32,
+    role: &str,
+    body: &str,
+    tasks: &[RouterChatTask],
+    at: i64,
+    x: Extra,
+) -> rusqlite::Result<()> {
     db.execute(
-        "INSERT INTO router_chat (id, workspace, role, text, tasks, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO router_chat (id, workspace, role, text, tasks, created_at, kind, run,
+                                  task_id, state, from_label, to_label, emitted, state_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?6)",
         params![
             new_id("rc"),
             n,
             role,
             body,
             serde_json::to_string(tasks).unwrap_or_else(|_| "[]".into()),
-            at
+            at,
+            kind_str(x.kind.unwrap_or_default()),
+            x.run,
+            x.task_id,
+            x.state,
+            x.from_label,
+            x.to_label
         ],
     )?;
     Ok(())
+}
+
+/// A crew event about a run the router started refreshes its `task`
+/// message in place: the router never posts about progress. A hand-off moves
+/// the run to another mate, so the message goes out again (same `id`) with
+/// the new mate; its state follows the run at the next
+/// [`Core::flush_router_chat`], which also posts the one finish note when the
+/// run ends. `task_ended` and `guard_failed` need nothing here: the first
+/// shows in the run's state, the second is the mate's to fix.
+/// Called from the event log's writer, so it only stores.
+pub(super) fn note_event(
+    db: &Connection,
+    n: u32,
+    kind: &str,
+    mate_id: Option<&str>,
+    run: Option<&str>,
+    _detail: &str,
+) {
+    let Some(run) = run else { return };
+    if kind != "handoff" || mate_id.is_none() || mate_id == Some(SENDER) {
+        return;
+    }
+    if let Err(e) = db.execute(
+        "UPDATE router_chat SET emitted = 0
+         WHERE workspace = ?1 AND run = ?2 AND kind = 'task'",
+        params![n, run],
+    ) {
+        tracing::warn!("couldn't refresh the router's message for run {run}: {e}");
+    }
+}
+
+/// The state a `task` message shows, read from the crew tasks of its run:
+/// running while a task is claimed, then blocked, then ready while any waits
+/// or is queued; once every task ended, failed, canceled or done.
+const RUN_STATE: &str = "(SELECT CASE
+        WHEN SUM(t.state = 'claimed') > 0 THEN 'running'
+        WHEN SUM(t.state = 'blocked') > 0 THEN 'blocked'
+        WHEN SUM(t.state NOT IN ('completed', 'failed', 'canceled')) > 0 THEN 'ready'
+        -- A direct hand-off to a mate ends the sender's task and makes none
+        -- for the receiver: the run goes on while its last word is that.
+        WHEN (SELECT c.reason FROM crew_claims c
+              WHERE c.run = router_chat.run AND c.workspace = router_chat.workspace
+                AND c.state IN ('completed', 'failed')
+              ORDER BY c.ended_at DESC, c.rowid DESC LIMIT 1) = 'handed off' THEN 'running'
+        WHEN SUM(t.state = 'failed') > 0 THEN 'failed'
+        WHEN SUM(t.state = 'canceled') > 0 THEN 'canceled'
+        ELSE 'done' END
+     FROM crew_tasks t WHERE t.run = router_chat.run AND t.workspace = router_chat.workspace)";
+
+/// The one line that closes a run: the note its last worker finished with
+/// (the pull request or the answer), or the task itself when there is none.
+fn finish_text(db: &Connection, n: u32, run: &str, task: &str, state: &str) -> String {
+    let note: Option<String> = db
+        .query_row(
+            "SELECT reason FROM crew_claims WHERE workspace = ?1 AND run = ?2
+               AND state IN ('completed', 'failed')
+               AND TRIM(COALESCE(reason, '')) NOT IN ('', 'handed off', 'completed')
+             ORDER BY ended_at DESC, rowid DESC LIMIT 1",
+            params![n, run],
+            |r| r.get(0),
+        )
+        .ok();
+    let head = truncate(task, 120);
+    match (state, note) {
+        ("done", Some(note)) => truncate(&format!("{head}: {note}"), 300),
+        ("done", None) => format!("{head}: done"),
+        (_, Some(note)) => truncate(&format!("{head} {state}: {note}"), 300),
+        (_, None) => format!("{head} {state}"),
+    }
 }
 
 /// The prompt: the map, the latest tasks, the chat so far and the message.
@@ -195,7 +384,7 @@ fn prompt(db: &Connection, data_dir: &Path, n: u32, say: &str) -> rusqlite::Resu
         out.push_str(&t);
         out.push('\n');
     }
-    let chat = messages(db, n, QUOTED + 1)?;
+    let chat = messages(db, n, QUOTED + 1, true)?;
     // The owner's new line is already stored; it goes last, on its own.
     let earlier = &chat[..chat.len().saturating_sub(1)];
     if !earlier.is_empty() {
@@ -212,14 +401,102 @@ fn prompt(db: &Connection, data_dir: &Path, n: u32, say: &str) -> rusqlite::Resu
     Ok(out)
 }
 
+/// Posts the finish note of each run whose `task` message just reached an
+/// end state (the update above left it unsent), once per run.
+fn finish_notes(db: &Connection) {
+    let ended = (|| -> rusqlite::Result<Vec<(u32, String, String, String)>> {
+        db.prepare(
+            "SELECT workspace, run, state, text FROM router_chat
+             WHERE kind = 'task' AND emitted = 0 AND run IS NOT NULL
+               AND state IN ('done', 'failed', 'canceled')
+               AND NOT EXISTS (SELECT 1 FROM router_chat f WHERE f.workspace = router_chat.workspace
+                               AND f.run = router_chat.run AND f.kind = 'status')",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect()
+    })();
+    match ended {
+        Ok(list) => {
+            for (n, run, state, task) in list {
+                let text = finish_text(db, n, &run, &task, &state);
+                if let Err(e) = store_as(
+                    db,
+                    n,
+                    "router",
+                    &text,
+                    &[],
+                    now_ms(),
+                    Extra {
+                        kind: Some(RouterMessageKind::Status),
+                        run: Some(&run),
+                        state: Some(&state),
+                        ..Default::default()
+                    },
+                ) {
+                    tracing::warn!("couldn't post the finish note of run {run}: {e}");
+                }
+            }
+        }
+        Err(e) => tracing::warn!("couldn't look for finished runs: {e}"),
+    }
+}
+
 impl Core {
+    /// Sends what the router chat gained since the last call: each message
+    /// not yet sent, and each `task` message whose crew task changed state
+    /// (same `id`, new `state`). Run from the tick and after the router
+    /// speaks; the event log's writer only stores.
+    pub(super) fn flush_router_chat(&self) {
+        let inner = self.lock();
+        let db = &inner.db;
+        let changed = db.execute(
+            &format!(
+                "UPDATE router_chat SET emitted = 0,
+                     state_at = CAST(strftime('%s','now') AS INTEGER) * 1000,
+                     state = {RUN_STATE}
+                 WHERE kind = 'task' AND run IS NOT NULL AND emitted = 1
+                   AND state NOT IN ('done', 'failed', 'canceled')
+                   AND {RUN_STATE} IS NOT NULL AND state IS NOT {RUN_STATE}"
+            ),
+            [],
+        );
+        if let Err(e) = changed {
+            tracing::warn!("couldn't follow the router's runs: {e}");
+        }
+        finish_notes(db);
+        let pending = (|| -> rusqlite::Result<Vec<(u32, RouterChatMessage)>> {
+            let ids = db
+                .prepare(
+                    "SELECT workspace, id FROM router_chat WHERE emitted = 0
+                     ORDER BY created_at, rowid",
+                )?
+                .query_map([], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            ids.into_iter()
+                .map(|(n, id)| load(db, &id).map(|m| (n, m)))
+                .collect()
+        })();
+        match pending {
+            Ok(list) => {
+                for (workspace, message) in list {
+                    let _ = db.execute(
+                        "UPDATE router_chat SET emitted = 1 WHERE id = ?1",
+                        [&message.id],
+                    );
+                    self.emit(StreamEvent::RouterChat { workspace, message });
+                }
+            }
+            Err(e) => tracing::warn!("couldn't send router chat messages: {e}"),
+        }
+    }
+
     /// Workspace `n`'s router chat, the latest lines oldest first.
     pub fn router_chat(&self, n: u32) -> Result<RouterChat> {
         workspaces::check_n(n)?;
         let inner = self.lock();
         Ok(RouterChat {
             workspace: n,
-            messages: messages(&inner.db, n, KEEP)?,
+            messages: messages(&inner.db, n, KEEP, false)?,
         })
     }
 
@@ -245,6 +522,7 @@ impl Core {
                 crate::core::team::PROFILE.to_owned(),
             )
         };
+        self.flush_router_chat();
         let pick = self.router_agent(None).await;
         let answer = self
             .quick_ask(
@@ -287,7 +565,25 @@ impl Core {
             if queued.len() < asked {
                 reply.push_str(&format!("\n(Only queued {} of {asked}.)", queued.len()));
             }
-            store(&inner.db, n, "router", &reply, &queued, now_ms())?;
+            let at = now_ms();
+            store(&inner.db, n, "router", &reply, &queued, at)?;
+            for t in &queued {
+                store_as(
+                    &inner.db,
+                    n,
+                    "router",
+                    &t.task,
+                    std::slice::from_ref(t),
+                    at,
+                    Extra {
+                        kind: Some(RouterMessageKind::Task),
+                        run: Some(&t.run),
+                        task_id: Some(&t.id),
+                        state: Some("ready"),
+                        ..Default::default()
+                    },
+                )?;
+            }
             Self::audit(
                 &inner,
                 "router_chat",
@@ -302,6 +598,7 @@ impl Core {
             );
             queued
         };
+        self.flush_router_chat();
         if !queued.is_empty() {
             self.drain_queues();
         }

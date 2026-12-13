@@ -7,7 +7,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
 
 export type RouterChatTask = { id: string; run: string; stage: string; task: string }
-export type RouterChatLine = { id: string; role: 'owner' | 'router' | string; text: string; tasks: RouterChatTask[]; created_at: number }
+export type RouterChatLine = { id: string; role: 'owner' | 'router' | string; text: string; tasks: RouterChatTask[]; created_at: number; kind?: 'text' | 'task' | 'handoff' | 'status' | 'answer' }
+
+/** Until the router panel (R3) draws the typed rows, only the words show: a queued task is already in its reply. */
+export const wordsOnly = (lines: RouterChatLine[]): RouterChatLine[] => lines.filter((l) => !l.kind || l.kind === 'text')
 export type RouterChat = { workspace: number; messages: RouterChatLine[] }
 
 const path = (workspace: number) => `/v1/workspaces/${workspace}/router/chat`
@@ -37,7 +40,7 @@ export function useRouterChat(bridge: Shell, workspace: number) {
     answered.current = false
     bridge
       .api<RouterChat>('GET', path(workspace))
-      .then((c) => live && !answered.current && setLines(c.messages ?? []))
+      .then((c) => live && !answered.current && setLines(wordsOnly(c.messages ?? [])))
       .catch((e) => live && setError(String((e as Error).message ?? e)))
     return () => {
       live = false
@@ -59,7 +62,7 @@ export function useRouterChat(bridge: Shell, workspace: number) {
         const c = await bridge.api<RouterChat>('POST', path(n), { text: said })
         if (ws.current !== n) return true
         answered.current = true
-        setLines(c.messages ?? [])
+        setLines(wordsOnly(c.messages ?? []))
         return true
       } catch (e) {
         if (ws.current === n) setError(String((e as Error).message ?? e))
