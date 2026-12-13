@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { beforeEach, describe, expect, test } from 'bun:test'
 import type { Shell } from './bridge.ts'
 import { createStage, settingsPage } from './stage.ts'
 import type { ArtifactRef, MateView } from './types.ts'
@@ -6,6 +6,9 @@ import type { ArtifactRef, MateView } from './types.ts'
 const mate = (id: string, workspace: number, parent?: string) => ({ id, workspace, parent }) as MateView
 const shell = { windowShows() {}, openSettings: async () => false } as unknown as Shell
 const plan: ArtifactRef = { id: 'a1', title: 'Plan', kind: 'doc', version: 3 }
+
+// The stage saves its boxes to localStorage; in a full run another file's DOM provides one, so start each test empty.
+beforeEach(() => globalThis.localStorage?.clear())
 
 describe("Manage's Artifacts opens one beside its mate's chat", () => {
   test('a box that is not listening yet gets it once it does, in its workspace, with the sheet gone', async () => {
