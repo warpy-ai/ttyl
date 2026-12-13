@@ -14,7 +14,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use ttyl_api::api::{CrewDecision, CrewTask};
 
-use super::crew_queue::{NEEDS, REWORK};
+use super::crew_queue::{NEEDS, NEW, REWORK};
 use super::factory::Handing;
 use super::{crew_events, new_id, now_ms, truncate, Core, CoreError, Result};
 
@@ -161,9 +161,37 @@ pub(super) fn set_state(db: &Connection, id: &str, state: &str) {
     );
 }
 
-/// Puts the task back in its stage's queue: as `priority`, with the payload
-/// the handoff carried.
+/// Whether another open task (not yet ended) lists `id` in its `needs`.
+pub(super) fn needed_by_open(db: &Connection, id: &str) -> bool {
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM crew_tasks
+                       WHERE state IN ('waiting', 'ready', 'claimed')
+                         AND instr(needs, ?1) > 0)",
+        [format!("\"{id}\"")],
+        |r| r.get(0),
+    )
+    .unwrap_or(false)
+}
+
+/// A task now waits on `needs` (#654): the ones still queued rise to NEEDS,
+/// since another task is held up by them. Rework stays above.
+pub(super) fn raise_needed(db: &Connection, needs: &[String]) {
+    for id in needs {
+        let _ = db.execute(
+            "UPDATE crew_queue SET priority = ?2 WHERE task_id = ?1 AND priority < ?2",
+            params![id, NEEDS],
+        );
+    }
+}
+
+/// Puts the task back in its stage's queue: as `priority` (at least NEEDS
+/// when another open task needs it), with the payload the handoff carried.
 pub(super) fn enqueue(db: &Connection, id: &str, priority: i64, avoid: Option<&str>) -> bool {
+    let priority = if needed_by_open(db, id) {
+        priority.max(NEEDS)
+    } else {
+        priority
+    };
     let at = now_ms();
     db.execute(
         "INSERT INTO crew_queue (id, workspace, stage, role, run, from_id, from_label, task,
@@ -200,7 +228,7 @@ pub(super) fn settle(db: &Connection, workspace: u32) {
                 Deps::Waiting => {}
                 Deps::Ready => {
                     set_state(db, &id, "ready");
-                    if enqueue(db, &id, NEEDS, None) {
+                    if enqueue(db, &id, NEW, None) {
                         crew_events::record(
                             db,
                             workspace,

@@ -161,10 +161,10 @@ async fn a_task_is_ready_once_every_task_it_needs_completes() {
     t.f.core.drain_queues();
     assert_eq!(super::crew_queue::taken_by(&t.f, "merge"), None);
 
-    // The second one: ready, queued after rework, and the eng takes it.
+    // The second one: ready, queued as new work (nothing needs it), and the eng takes it.
     settle_as(&t, &t.rev2.id, t.c2, Some("done"));
     assert_eq!(state(&t, "merge").0, "ready");
-    assert_eq!(queue_tasks(&t), [("merge".to_string(), 1)]);
+    assert_eq!(queue_tasks(&t), [("merge".to_string(), 0)]);
     assert!(kinds(&t).contains(&"needs_ready".to_string()));
     t.f.core.drain_queues();
     assert_eq!(
@@ -272,7 +272,7 @@ async fn the_owner_decides_retry_continue_or_cancel() {
     let m = task_id(&t, "merge");
     t.f.core.crew_decide(&m, CrewDecision::Continue).unwrap();
     assert_eq!(state(&t, "merge").0, "ready");
-    assert_eq!(queue_tasks(&t), [("merge".to_string(), 1)]);
+    assert_eq!(queue_tasks(&t), [("merge".to_string(), 0)]);
     // Deciding twice is refused: it isn't blocked any more.
     assert!(t.f.core.crew_decide(&m, CrewDecision::Retry).is_err());
 
@@ -388,5 +388,27 @@ async fn fence_and_complete_look_at_the_claim_on_their_own_run() {
     assert_eq!(
         crew_claims::held(db, &t.rev1.id).map(|(e, r, _)| (e, r)),
         Some((5, "run-y".to_string()))
+    );
+}
+
+#[tokio::test]
+async fn a_queued_task_another_task_needs_rises_to_needs_priority() {
+    let t = team();
+    handoff_needs(&t, "review", "slice A", &[]).unwrap();
+    t.f.core.send(to(&[&t.rev2.id], "busy")).unwrap();
+    // Both reviewers are taken: these two wait in the queue as new work.
+    handoff_needs(&t, "review", "slice B", &[]).unwrap();
+    handoff_needs(&t, "review", "other", &[]).unwrap();
+    assert_eq!(
+        queue_tasks(&t),
+        [("slice B".to_string(), 0), ("other".to_string(), 0)]
+    );
+    // The merge step waits on slice B: slice B goes first, the merge is not
+    // queued yet, and unrelated work keeps its place.
+    let b = task_id(&t, "slice B");
+    handoff_needs(&t, "implement", "merge", &[&b]).unwrap();
+    assert_eq!(
+        queue_tasks(&t),
+        [("slice B".to_string(), 1), ("other".to_string(), 0)]
     );
 }
