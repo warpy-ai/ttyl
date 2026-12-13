@@ -4287,6 +4287,10 @@ pub enum RouterMessageKind {
     /// Something happened to such a run: a task ended or failed, a guard
     /// bounced it. The line is in `text`.
     Status,
+    /// The router answering with what a mate said: `from_label` is the mate
+    /// and `talk_id` the consult it quotes. (Nothing sends these yet: the
+    /// router doesn't consult mates.)
+    Answer,
 }
 
 /// One line of a workspace's router chat: what the owner said (`owner`) or
@@ -4315,6 +4319,18 @@ pub struct RouterChatMessage {
     pub from_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to_label: Option<String>,
+    /// A `task`'s mate: the one that holds or last held its claim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mate_id: Option<String>,
+    /// When a `task`'s `state` last changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<i64>,
+    /// The runs a `task` waits on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
+    /// An `answer`'s consult (`TalkView.id`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub talk_id: Option<String>,
 }
 
 /// `GET`/`POST /v1/workspaces/{n}/router/chat`: the latest lines, oldest first.

@@ -757,6 +757,8 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE router_chat ADD COLUMN from_label TEXT",
     "ALTER TABLE router_chat ADD COLUMN to_label TEXT",
     "ALTER TABLE router_chat ADD COLUMN emitted INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE router_chat ADD COLUMN state_at INTEGER",
+    "ALTER TABLE router_chat ADD COLUMN talk_id TEXT",
     // The model an ask (core/router.rs) picked for the mate it starts: a
     // routed message waiting for the router keeps it until it lands,
     // carried only to a mate the route creates; one it lands on instead

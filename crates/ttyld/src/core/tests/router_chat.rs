@@ -191,6 +191,28 @@ async fn messages_are_typed_and_the_stream_follows_a_tasks_state_and_its_run() {
         Some(chat.messages[1].tasks[0].run.as_str())
     );
 
+    // A task message carries what the crew knows: since when, its mate and needs.
+    assert!(task.since.is_some());
+    assert_eq!((task.mate_id.clone(), task.needs.clone()), (None, vec![]));
+    f.core
+        .lock()
+        .db
+        .execute(
+            "UPDATE crew_tasks SET needs = ?2 WHERE id = ?1",
+            params![task.tasks[0].id, format!("[\"{}\"]", task.tasks[0].id)],
+        )
+        .unwrap();
+    let again = f.core.router_chat(1).unwrap().messages.remove(2);
+    assert_eq!(again.needs, vec![task.run.clone().unwrap()]);
+    f.core
+        .lock()
+        .db
+        .execute(
+            "UPDATE crew_tasks SET needs = '[]' WHERE id = ?1",
+            [&task.tasks[0].id],
+        )
+        .unwrap();
+
     let mut sent = Vec::new();
     while let Ok(ev) = rx.try_recv() {
         if let StreamEvent::RouterChat { workspace, message } = ev {

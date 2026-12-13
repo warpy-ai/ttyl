@@ -118,7 +118,8 @@ pub(super) fn parse(raw: &str) -> Answer {
     }
 }
 
-const COLUMNS: &str = "id, role, text, tasks, created_at, kind, run, state, from_label, to_label";
+const COLUMNS: &str =
+    "id, role, text, tasks, created_at, kind, run, state, from_label, to_label, state_at, talk_id";
 
 fn kind_str(k: RouterMessageKind) -> &'static str {
     match k {
@@ -126,6 +127,7 @@ fn kind_str(k: RouterMessageKind) -> &'static str {
         RouterMessageKind::Task => "task",
         RouterMessageKind::Handoff => "handoff",
         RouterMessageKind::Status => "status",
+        RouterMessageKind::Answer => "answer",
     }
 }
 
@@ -134,6 +136,7 @@ fn kind_of(s: &str) -> RouterMessageKind {
         "task" => RouterMessageKind::Task,
         "handoff" => RouterMessageKind::Handoff,
         "status" => RouterMessageKind::Status,
+        "answer" => RouterMessageKind::Answer,
         _ => RouterMessageKind::Text,
     }
 }
@@ -151,7 +154,54 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<RouterChatMessage> {
         state: r.get(7)?,
         from_label: r.get(8)?,
         to_label: r.get(9)?,
+        mate_id: None,
+        since: r.get(10)?,
+        needs: Vec::new(),
+        talk_id: r.get(11)?,
     })
+}
+
+/// Fills what a `task` message reads from the crew: its mate (the latest
+/// claim) and the runs it waits on.
+fn decorate(db: &Connection, m: &mut RouterChatMessage) {
+    if m.kind != RouterMessageKind::Task {
+        return;
+    }
+    let Some(task) = m.tasks.first().map(|t| t.id.clone()) else {
+        return;
+    };
+    m.mate_id = db
+        .query_row(
+            "SELECT mate_id FROM crew_claims WHERE task_id = ?1
+             ORDER BY claimed_at DESC, rowid DESC LIMIT 1",
+            [&task],
+            |r| r.get(0),
+        )
+        .ok();
+    let needs: Option<String> = db
+        .query_row("SELECT needs FROM crew_tasks WHERE id = ?1", [&task], |r| {
+            r.get(0)
+        })
+        .ok();
+    for id in super::crew_tasks::needs_of(needs.as_deref().unwrap_or("[]")) {
+        if let Ok(run) = db.query_row("SELECT run FROM crew_tasks WHERE id = ?1", [&id], |r| {
+            r.get::<_, String>(0)
+        }) {
+            if !m.needs.contains(&run) {
+                m.needs.push(run);
+            }
+        }
+    }
+}
+
+fn load(db: &Connection, id: &str) -> rusqlite::Result<RouterChatMessage> {
+    let mut m = db.query_row(
+        &format!("SELECT {COLUMNS} FROM router_chat WHERE id = ?1"),
+        [id],
+        row,
+    )?;
+    decorate(db, &mut m);
+    Ok(m)
 }
 
 fn messages(db: &Connection, n: u32, limit: usize) -> rusqlite::Result<Vec<RouterChatMessage>> {
@@ -163,6 +213,9 @@ fn messages(db: &Connection, n: u32, limit: usize) -> rusqlite::Result<Vec<Route
         .query_map(params![n, limit as i64], row)?
         .collect::<rusqlite::Result<_>>()?;
     out.reverse();
+    for m in &mut out {
+        decorate(db, m);
+    }
     Ok(out)
 }
 
@@ -200,8 +253,8 @@ fn store_as(
 ) -> rusqlite::Result<()> {
     db.execute(
         "INSERT INTO router_chat (id, workspace, role, text, tasks, created_at, kind, run,
-                                  task_id, state, from_label, to_label, emitted)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0)",
+                                  task_id, state, from_label, to_label, emitted, state_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?6)",
         params![
             new_id("rc"),
             n,
@@ -351,7 +404,7 @@ impl Core {
         let inner = self.lock();
         let db = &inner.db;
         let changed = db.execute(
-            "UPDATE router_chat SET emitted = 0,
+            "UPDATE router_chat SET emitted = 0, state_at = CAST(strftime('%s','now') AS INTEGER) * 1000,
                  state = (SELECT CASE t.state WHEN 'claimed' THEN 'running'
                                               WHEN 'completed' THEN 'done'
                                               WHEN 'failed' THEN 'failed'
@@ -381,14 +434,7 @@ impl Core {
                 .query_map([], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?)))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             ids.into_iter()
-                .map(|(n, id)| {
-                    db.query_row(
-                        &format!("SELECT {COLUMNS} FROM router_chat WHERE id = ?1"),
-                        [&id],
-                        row,
-                    )
-                    .map(|m| (n, m))
-                })
+                .map(|(n, id)| load(db, &id).map(|m| (n, m)))
                 .collect()
         })();
         match pending {
