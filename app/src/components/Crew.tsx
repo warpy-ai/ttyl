@@ -1,10 +1,11 @@
 // The side panel's Crew tab (#588): how the team is working, as a segmented
 // control over views of what ttyld keeps: Graph (the crew map with its live
-// stages and queues, #580) and Stream (the event log, #559). Lanes and Feed
-// join them as they are built. The tab only shows where Crew is on.
+// stages and queues, #580), Stream (the event log, #559) and Map (the map
+// file, read and edited, #581). Lanes and Feed join them as they are built. The tab only shows where Crew is on.
 
 import { useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
+import { CrewMap } from './CrewMap.tsx'
 import {
   END,
   kindWord,
@@ -34,6 +35,7 @@ function when(ms: number, now = Date.now()): string {
 const VIEWS = [
   { id: 'graph', name: () => t('Graph') },
   { id: 'stream', name: () => t('Stream') },
+  { id: 'map', name: () => t('Map') },
 ] as const
 type ViewId = (typeof VIEWS)[number]['id']
 
@@ -234,9 +236,10 @@ export function CrewTab({ bridge, state, workspace }: { bridge: Bridge; state: D
         <p className="dim crew-empty">{error ? t("Can't reach ttyld.") : ''}</p>
       ) : (
         <>
-          {(view === 'graph' ? boardError : error) && <p className="dim crew-empty">{t("Can't reach ttyld.")}</p>}
+          {view !== 'map' && (view === 'graph' ? boardError : error) && <p className="dim crew-empty">{t("Can't reach ttyld.")}</p>}
           {view === 'graph' && (board?.crew ? <Graph board={board} who={who} /> : null)}
           {view === 'stream' && <Stream events={events} who={who} />}
+          {view === 'map' && <CrewMap bridge={bridge} workspace={workspace} />}
         </>
       )}
     </div>

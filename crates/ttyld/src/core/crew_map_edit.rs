@@ -88,7 +88,12 @@ impl Core {
         workspaces::check_n(n)?;
         let inner = self.lock();
         let stored = crew::map_path(&inner.data_dir, n).exists();
-        Ok(view(n, text.to_string(), stored, factory::known_roles(&inner.db, n)))
+        Ok(view(
+            n,
+            text.to_string(),
+            stored,
+            factory::known_roles(&inner.db, n),
+        ))
     }
 
     /// Saves workspace `n`'s map when it is valid; an invalid one is refused
@@ -102,7 +107,12 @@ impl Core {
             )));
         }
         let mut inner = self.lock();
-        let out = view(n, text.to_string(), true, factory::known_roles(&inner.db, n));
+        let out = view(
+            n,
+            text.to_string(),
+            true,
+            factory::known_roles(&inner.db, n),
+        );
         if let Some(e) = &out.error {
             return Err(CoreError::BadRequest(e.clone()));
         }
