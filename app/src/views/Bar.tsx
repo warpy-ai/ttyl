@@ -1377,6 +1377,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     const names = new Map([...wsList.values()].flatMap((w) => (w.name ? [[w.n, w.name] as const] : [])))
     const roster = rosterCalls(bridge, names)
     const say = (done: Promise<string>) => void done.then(setCmdNote, (e) => setError(String((e as Error).message ?? e)))
+    // The Crew tab opens in the ringed box when it is here, else in the workspace's first mate's.
+    const here = open.filter((m) => (m.workspace ?? 1) === workspace).sort((a, b) => a.number - b.number)
+    const crewBox = here.find((m) => m.id === ringed) ?? here[0]
     return paletteActions(
       {
         mates: open,
@@ -1392,6 +1395,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         proposals: otherProposals.length,
         panel: open.find((m) => m.id === ringed),
         peers: hosts.peers.length,
+        crew: crewBox,
       },
       {
         talkTo: (m) => targetMate(m),
@@ -1440,6 +1444,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         reassignRoute: () => movableRoute && moveRef.current(movableRoute, 'reassign'),
         answerProposal: () => show({ kind: 'answer' }),
         openProject: (n) => void bridge.showProject(n),
+        crew: (m, view) => void bridge.askCrew(m.id, view),
+        crewMap: (n) => void bridge.showManage('workspaces', n, undefined, 'crew'),
       },
     )
   }

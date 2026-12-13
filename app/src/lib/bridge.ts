@@ -7,6 +7,7 @@ import type { BrowserIn, BrowserOut } from './browser.ts'
 import type { CallMode } from './call.ts'
 import type { ArtifactRef, Attachment, RouteView, SessionView, StreamEvent } from './types.ts'
 import type { MemoryOf } from './roster.ts'
+import type { CrewView } from './crew.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { AlertPrefs, SpeechEvent, SpeechPrefs, SpeechProvider, VoiceOption } from './speech.ts'
@@ -307,6 +308,10 @@ export interface Bridge extends Shell {
   askView(id: string, view: PaneView, opts?: { keep?: boolean }): Promise<void>
   /** The box asked to show a view: an ask made before the box listens waits for it. */
   onAskView(mateId: string, cb: (view: PaneView, keep: boolean) => void): () => void
+  /** Shows a mate's box with its Crew tab on this view (Mod+K "Crew", "Router chat", C10). */
+  askCrew(id: string, view: CrewView): Promise<void>
+  /** The box asked to show its Crew tab: an ask made before the box listens waits for it. */
+  onAskCrew(mateId: string, cb: (view: CrewView) => void): () => void
   /** Mod+B: open the Inbox column on the window's left, or close it. */
   toggleInboxColumn(): Promise<void>
   /** A route chip in a box asks the input bar to undo or reassign that route (docs/PROJECTS-PHASE-4.md, 4.5). */

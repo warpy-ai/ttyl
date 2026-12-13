@@ -44,7 +44,7 @@ import { githubRef, parsePullTab, pullTabId } from '../lib/pulls.ts'
 import { DETAILS_TAB, backgroundTasks, newTab, snapshot, typing, workedOn, type Seen } from '../lib/details.ts'
 import { DetailsTab } from '../components/Details.tsx'
 import { CrewTab } from '../components/Crew.tsx'
-import { CREW_TAB } from '../lib/crew.ts'
+import { CREW_TAB, type CrewView } from '../lib/crew.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { renameMate } from '../lib/names.ts'
 import { hostTag, moveMate, moveTargets, multiHost, offlineLine, useHosts } from '../lib/hosts.ts'
@@ -663,9 +663,12 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const wsList = useWorkspaceList(bridge)
   const github = wsList.get(mate?.workspace ?? 1)?.github ?? []
   const folders = (wsList.get(mate?.workspace ?? 1)?.resolved ?? []).map((r) => r.label)
+  // The Crew tab is always there (C10): where Crew is off it says so and offers the switch.
   const crewOn = wsList.get(mate?.workspace ?? 1)?.crew === true
   const [subTabs, setSubTabs] = useState<string[]>([])
   const [subActive, setSubActive] = useState<string | null>(null)
+  // The Crew tab's view, kept while the panel shows other tabs; Mod+K sets it.
+  const [crewView, setCrewView] = useState<CrewView>('chat')
   // The mate's artifacts at their newest, and what each open artifact tab shows.
   const artifacts = useArtifacts(bridge, mateId)
   const docIds = useMemo(() => [...artifacts.values()].filter((a) => a.kind === 'doc').map((a) => a.id), [artifacts])
@@ -681,6 +684,16 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     setSubTabs((t) => (t.includes(id) ? t : [...t, id]))
     setSubActive(id)
   }
+  // Mod+K "Crew" or "Router chat": the Crew tab, on that view.
+  useEffect(
+    () =>
+      bridge.onAskCrew(mateId, (v) => {
+        setCrewView(v)
+        setSubTabs((t) => withArtifacts(t, true))
+        setSubActive(CREW_TAB)
+      }),
+    [bridge, mateId],
+  )
   // A card opens its artifact's tab at the card's version.
   const openArtifact = (a: ArtifactRef) => {
     setArtTabs((tabs) => ({ ...tabs, [a.id]: reopen(tabs[a.id], a.version, artifacts.get(a.id)?.latest) }))
@@ -799,7 +812,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const toggleSide = () => {
     if (panelOpen) return setSubActive(null)
     const back = subTabs.at(-1) ?? (sim ? SIM_TAB : ARTIFACTS_TAB)
-    setSubTabs((t) => withArtifacts(t, crewOn))
+    setSubTabs((t) => withArtifacts(t, true))
     setSubActive(back)
   }
   // When the mate publishes an artifact, links an issue or pull request, starts
@@ -830,15 +843,9 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     })
     if (tab && tab !== subActive) showSub(tab)
   }, [seenKey])
-  // Crew turned on or off under an open panel: its tab comes or goes.
-  useEffect(() => {
-    if (subActive == null) return
-    setSubTabs((t) => withArtifacts(t, crewOn))
-    if (!crewOn && subActive === CREW_TAB) setSubActive(ARTIFACTS_TAB)
-  }, [crewOn])
   // The simulator went away under its tab: the artifacts show instead.
   useEffect(() => {
-    if (!sim && subActive === SIM_TAB) (setSubTabs((t) => withArtifacts(t, crewOn)), setSubActive(ARTIFACTS_TAB))
+    if (!sim && subActive === SIM_TAB) (setSubTabs((t) => withArtifacts(t, true)), setSubActive(ARTIFACTS_TAB))
   }, [sim, subActive])
   // Expanded over the other boxes (the app's shell says; the demo passes it).
   const zoomed = expanded
@@ -1803,7 +1810,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           }
           comments={comments}
           journal={<JournalTab sessions={sessions} projectOf={projectOf} />}
-          crew={crewOn ? <CrewTab bridge={bridge} state={state} workspace={mate?.workspace ?? 1} /> : undefined}
+          crew={<CrewTab bridge={bridge} state={state} workspace={mate?.workspace ?? 1} on={crewOn} view={crewView} onView={setCrewView} />}
           details={
             <DetailsTab
               bridge={bridge}
