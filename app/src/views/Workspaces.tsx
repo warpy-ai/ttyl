@@ -18,7 +18,7 @@ import type { Target } from '../lib/routing.ts'
 import { label, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import { useBacklogCounts } from '../lib/backlog.ts'
 import { useRoutines } from '../lib/routines.ts'
-import { canInvite, guestIn, leadOf, projectName, rosterCalls } from '../lib/roster.ts'
+import { canInvite, guestIn, projectName, rosterCalls, shownLead } from '../lib/roster.ts'
 import { projectRoster } from '../lib/project.ts'
 import { hint, modDown } from '../lib/keys.ts'
 import { useModHold } from '../lib/shortcuts.ts'
@@ -158,16 +158,16 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   })
   const ordered = order ? [...placed].sort((a, b) => (order.indexOf(a.n) + 1 || Infinity) - (order.indexOf(b.n) + 1 || Infinity)) : placed
   // Each project's mates in Mod-key order: the lead, its own mates, its guests (lib/project.ts).
-  const groups = ordered.map((w) => ({ ...w, mates: projectRoster(w.n, list.get(w.n)?.lead, state.mates).map((r) => r.mate) }))
+  const groups = ordered.map((w) => ({ ...w, mates: projectRoster(w.n, list.get(w.n)?.lead, state.mates, list.get(w.n)?.retired_lead).map((r) => r.mate) }))
   // Holding Mod opens the current tab's card, which shows each mate's key.
   const held = useModHold()
-  const keys = new Map(projectRoster(active, list.get(active)?.lead, state.mates).map((r) => [r.mate.id, r.key]))
+  const keys = new Map(projectRoster(active, list.get(active)?.lead, state.mates, list.get(active)?.retired_lead).map((r) => [r.mate.id, r.key]))
   const names = new Map([...list.values()].filter((w) => w.name).map((w) => [w.n, w.name!]))
   // An empty workspace's tab shows its backlog count, and every card its own.
   const backlog = useBacklogCounts(bridge, [...groups.filter((w) => !w.mates.length).map((w) => w.n), ...(hover ? [hover.n] : []), ...(held ? [active] : [])])
   const calls = rosterCalls(bridge, names)
   /** Workspace `n`'s lead's id (lib/roster.ts). */
-  const leadIn = (n: number) => leadOf(n, list.get(n)?.lead, state.mates)?.id
+  const leadIn = (n: number) => shownLead(n, list.get(n)?.lead, state.mates, list.get(n)?.retired_lead)?.id
   // The current workspace's highlight slides to it (docs/DESIGN.md).
   const row = useRef<HTMLDivElement>(null)
   const [glow, setGlow] = useState<{ x: number; y: number; w: number; h: number } | null>(null)

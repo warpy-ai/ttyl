@@ -226,7 +226,7 @@ export function Window({ shell, sheet }: Props) {
   const ringed = s.sheet ? null : (addressed ?? s.focused)
   // Each box shows the Mod key that addresses its mate in this project.
   const wsList = useWorkspaceList(bridge)
-  const roster = projectRoster(s.workspace, wsList.get(s.workspace)?.lead, state.mates)
+  const roster = projectRoster(s.workspace, wsList.get(s.workspace)?.lead, state.mates, wsList.get(s.workspace)?.retired_lead)
 
   const gesture = useRef<
     | { kind: 'drag'; id: string; dx: number; dy: number; x: number; y: number; target?: string; moved: boolean }

@@ -8,7 +8,7 @@ import { hint } from './keys.ts'
 import { keyOf, projectRoster } from './project.ts'
 import { statusLabel } from './status.ts'
 import { label } from './store.ts'
-import { canInvite, guestIn, inRoster, leadOf, projectName, type MemoryOf } from './roster.ts'
+import { canInvite, guestIn, inRoster, projectName, shownLead, type MemoryOf } from './roster.ts'
 import { runPhase, runTitle } from './team.ts'
 import type { MateView, RunView } from './types.ts'
 import { t } from './i18n/index.ts'
@@ -174,6 +174,8 @@ export function paletteActions(
     names?: ReadonlyMap<number, string>
     /** The lead each workspace's owner picked (`WorkspaceView.lead`). */
     picks?: ReadonlyMap<number, string | null | undefined>
+    /** Each workspace's lead the router chat stands in for (`WorkspaceView.retired_lead`, #578): hidden. */
+    retired?: ReadonlyMap<number, string | null | undefined>
     /** The chip of the bar's last route, while an undo or a reassign may apply to it. */
     lastRoute?: string | null
     /** Proposed mates waiting for you that the bar's card isn't showing. */
@@ -187,9 +189,9 @@ export function paletteActions(
 ): PaletteAction[] {
   const out: PaletteAction[] = []
   const mates = [...o.mates].sort((a, b) => a.number - b.number)
-  const leads = new Map(o.workspaces.map((n) => [n, leadOf(n, o.picks?.get(n), mates)?.id]))
+  const leads = new Map(o.workspaces.map((n) => [n, shownLead(n, o.picks?.get(n), mates, o.retired?.get(n))?.id]))
   // Mod+1–Mod+9 reach the active project's roster (lib/project.ts).
-  const keyed = projectRoster(o.active, o.picks?.get(o.active), mates)
+  const keyed = projectRoster(o.active, o.picks?.get(o.active), mates, o.retired?.get(o.active))
   if (o.lastRoute) {
     out.push({ id: 'route-undo', group: 'Mates', label: t('Undo the last route'), hint: o.lastRoute, keys: hint('route-undo'), run: h.undoRoute })
     out.push({ id: 'route-reassign', group: 'Mates', label: t('Reassign the last message…'), hint: o.lastRoute, keys: hint('route-reassign'), run: h.reassignRoute })

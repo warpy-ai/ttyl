@@ -3942,6 +3942,11 @@ pub struct WorkspaceView {
     /// in its roster. `None` leaves it to the default: its first own mate.
     #[serde(default)]
     pub lead: Option<String>,
+    /// The lead the router chat stands in for (#578): with Crew on, the
+    /// lead (picked or default) whose role works no stage of the crew map.
+    /// The router skips it and the app hides it; `None` once Crew is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retired_lead: Option<String>,
     /// Its place among the tabs, from 1, once the owner has ordered them
     /// (`PUT /v1/workspaces/order`). `None` sorts after every placed one,
     /// by number, so a new workspace lands at the end.

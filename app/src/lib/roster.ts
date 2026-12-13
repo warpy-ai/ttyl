@@ -39,6 +39,16 @@ export function leadOf<M extends Member & Pick<MateView, 'id' | 'number' | 'crea
 }
 
 /**
+ * The lead the app shows for workspace `n`: `leadOf`, unless it is
+ * `retired`, the lead the router chat stands in for while Crew is on
+ * (`WorkspaceView.retired_lead`, #578). Then nobody leads there.
+ */
+export function shownLead<M extends Member & Pick<MateView, 'id' | 'number' | 'created_at' | 'parent'>>(n: number, pick: string | null | undefined, mates: readonly M[], retired?: string | null): M | undefined {
+  const lead = leadOf(n, pick, mates)
+  return lead && retired && lead.id === retired ? undefined : lead
+}
+
+/**
  * Each workspace's roster, by workspace number: its own mates by number,
  * then the global mates invited in by number. Helpers aren't in any.
  */
