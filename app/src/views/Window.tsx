@@ -147,10 +147,13 @@ export function Window({ shell, sheet }: Props) {
   // the mates sit in a rail, and a box shows only while you peek into it.
   const routerOnly = crewOn && wsList.get(s.workspace)?.chat_with === 'router'
   const routerOn = crewOn && (s.router || routerOnly)
-  const [peek, setPeek] = useState<string | null>(null)
-  useEffect(() => setPeek(null), [s.workspace, routerOnly])
-  const routerRef = useRef({ crewOn, routerOn, routerOnly, peek })
-  routerRef.current = { crewOn, routerOn, routerOnly, peek }
+  // The stage keeps the peek, so Mod+1–9, the inbox or a notification peeks too, and only it counts as shown.
+  const peek = routerOnly ? s.peek : null
+  const onlyList = [...wsList.values()].filter((w) => w.crew && w.chat_with === 'router').map((w) => w.n)
+  const onlyKey = onlyList.join()
+  useEffect(() => bridge.setRouterOnly(onlyList), [bridge, onlyKey])
+  const routerRef = useRef({ crewOn, routerOn, routerOnly })
+  routerRef.current = { crewOn, routerOn, routerOnly }
   // Mod+0: the router panel and its field; again from the panel closes it.
   // Where Crew is off there is no router: the inbox stack, as before.
   useEffect(() => {
@@ -161,25 +164,23 @@ export function Window({ shell, sheet }: Props) {
       if (!r.crewOn) bridge.inbox()
       // Router only has no other chat to go back to: Mod+0 only brings the caret back.
       else if (r.routerOn && !r.routerOnly && (document.activeElement as HTMLElement | null)?.closest?.('.router-panel')) bridge.hideRouter()
-      else {
-        if (r.routerOnly) setPeek(null)
-        bridge.showRouter()
-      }
+      else bridge.showRouter()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [bridge])
-  // Esc from a peek goes back to the router's chat, unless something in the box took it.
+  // Esc from a peek goes back to the router's chat, unless something in the box took it or a field has the caret.
   useEffect(() => {
     if (!peek) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || terminalKeeps(e)) return
+      if (e.key !== 'Escape' || e.defaultPrevented || terminalKeeps(e) || s.sheet) return
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]')) return
       e.preventDefault()
-      setPeek(null)
+      bridge.hidePeek()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [peek])
+  }, [bridge, peek, s.sheet])
   // The clock the inbox's lines and the needs-you count read: a stalled mate
   // comes to need you after a while, inbox open or not.
   const [now, setNow] = useState(Date.now())
@@ -423,11 +424,8 @@ export function Window({ shell, sheet }: Props) {
             workspace={s.workspace}
             mates={state.mates}
             peek={peek}
-            onPeek={(id) => {
-              setPeek(id)
-              // The box may not be open yet: open it, under the peek.
-              if (id) void bridge.openBox(id, { focus: true })
-            }}
+            // A focusing openBox in Router only is a peek (lib/stage.ts).
+            onPeek={(id) => (id ? void bridge.openBox(id, { focus: true }) : bridge.hidePeek())}
           />
         </div>
       )}
@@ -526,6 +524,7 @@ export function Window({ shell, sheet }: Props) {
         !focus &&
         !s.call &&
         !s.crew &&
+        !routerOnly &&
         rects.flatMap(([id, r]) => {
           const edges = tiling.edges(id)
           const splits: [Edge, React.CSSProperties][] = []
@@ -552,7 +551,7 @@ export function Window({ shell, sheet }: Props) {
         </div>
       )}
       <div className={`window-bar${inline ? ' floating' : ''}`} ref={barRef} style={{ ['--bar-room' as string]: `${Math.max(120, view.h - TITLE_H - BAR_BOTTOM - barH - MARGIN)}px` }}>
-        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && !s.crew && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} ringed={ringed} call={s.call} floating={inline} />
+        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && !s.crew && (!routerOnly || id === peek) && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} ringed={ringed} call={s.call} floating={inline} />
       </div>
       {s.sheet && (
         <div className="window-sheet" style={{ top: TITLE_H }} ref={sheetRef} tabIndex={-1}>

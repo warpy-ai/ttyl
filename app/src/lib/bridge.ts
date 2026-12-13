@@ -320,6 +320,10 @@ export interface Bridge extends Shell {
   routerFocused(): void
   /** Mod+0 from the router panel: closes it, and the keyboard goes back to the input bar. */
   hideRouter(): void
+  /** The workspaces set to Chat with › Router only with Crew on (R2, #668), from the workspace list. */
+  setRouterOnly(workspaces: number[]): void
+  /** Router only: back from a peek to the router's chat. */
+  hidePeek(): void
   /** A route chip in a box asks the input bar to undo or reassign that route (docs/PROJECTS-PHASE-4.md, 4.5). */
   askRoute(route: RouteView, move: RouteMove): void
   onAskRoute(cb: (ask: { route: RouteView; move: RouteMove }) => void): () => void

@@ -390,3 +390,44 @@ describe('pre-warming a sleeping mate when its box opens', () => {
     expect(calls).toEqual(['POST /v1/mates/m1/wake'])
   })
 })
+
+describe('Router only (R2, #668): the box you ask to see is a peek, and only it shows', () => {
+  test('a focusing openBox peeks; a quiet one stays hidden; Esc, Mod+0, a box closing or another workspace end the peek', async () => {
+    const shown: string[][] = []
+    const stage = createStage({ windowShows: (ids: string[]) => shown.push(ids) } as unknown as Shell, () => [mate('m1', 1), mate('m2', 1), mate('b1', 2)])
+    await stage.bridge.openBox('m1', { focus: false })
+    expect(shown.at(-1)).toEqual(['m1'])
+    stage.bridge.setRouterOnly([1])
+    expect(shown.at(-1)).toEqual([])
+    // Mod+1–9, the inbox, a notification: all openBox with focus.
+    await stage.bridge.openBox('m2', { focus: true })
+    expect(stage.get().peek).toBe('m2')
+    expect(shown.at(-1)).toEqual(['m2'])
+    await stage.bridge.openBox('m1', { focus: false })
+    expect(stage.get().peek).toBe('m2')
+    stage.bridge.hidePeek()
+    expect([stage.get().peek, stage.get().routerFocus, shown.at(-1)]).toEqual([null, true, []])
+    await stage.bridge.openBox('m1')
+    stage.bridge.showRouter()
+    expect(stage.get().peek).toBe(null)
+    await stage.bridge.openBox('m1')
+    await stage.bridge.hideBox('m1')
+    expect(stage.get().peek).toBe(null)
+    await stage.bridge.openBox('m2')
+    stage.bridge.setWorkspace(2)
+    expect(stage.get().peek).toBe(null)
+    // Another workspace isn't Router only: its boxes show as before, and a focusing open doesn't peek.
+    await stage.bridge.openBox('b1')
+    expect([stage.get().peek, shown.at(-1)]).toEqual([null, ['m1', 'm2', 'b1'].filter((id) => stage.get().open.has(id))])
+  })
+
+  test('turning Router only off ends the peek and shows the boxes again', async () => {
+    const shown: string[][] = []
+    const stage = createStage({ windowShows: (ids: string[]) => shown.push(ids) } as unknown as Shell, () => [mate('m1', 1)])
+    stage.bridge.setRouterOnly([1])
+    await stage.bridge.openBox('m1')
+    expect(shown.at(-1)).toEqual(['m1'])
+    stage.bridge.setRouterOnly([])
+    expect([stage.get().peek, shown.at(-1)]).toEqual([null, ['m1']])
+  })
+})
