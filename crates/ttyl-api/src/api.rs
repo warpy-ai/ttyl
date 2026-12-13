@@ -2964,7 +2964,8 @@ pub struct Appearance {
     /// `#rrggbb`; `None` keeps the theme's own.
     pub accent: Option<String>,
     /// The Mac window's ground lets the desktop through, faintly. Off
-    /// unless the owner turns it on: the window is flat by default.
+    /// unless the owner turns it on: a new look is flat, and so is a look
+    /// saved before this field existed. A saved look keeps its own value.
     pub translucent: bool,
     /// The themes the owner imported (Look & feel › Import), so the phone
     /// can paint them too.
