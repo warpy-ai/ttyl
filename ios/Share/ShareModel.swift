@@ -24,6 +24,7 @@ final class ShareModel: ObservableObject {
     @Published private(set) var phase = Phase.loading
     @Published private(set) var reach = Reach.connecting
     @Published private(set) var workspaces: [Workspace] = []
+    @Published private(set) var mates: [Mate] = []
     @Published var draft = ShareDraft(items: [])
     @Published var target: ShareTarget?
     /// Small copies of the first pictures, for the preview.
@@ -58,7 +59,9 @@ final class ShareModel: ObservableObject {
         reach = .connecting
         error = nil
         do {
-            workspaces = try await client.workspaces()
+            async let ws = client.workspaces()
+            async let ms = client.mates()
+            (workspaces, mates) = try await (ws, ms)
             reach = .live
             target = target ?? firstTarget
         } catch let e as ClientError where e.isUnpaired {
@@ -68,6 +71,11 @@ final class ShareModel: ObservableObject {
             self.error = errorText(error)
         }
     }
+
+    /// The mates of workspace `n`, lead first.
+    func mates(of n: Int) -> [Mate] { mates.filter { $0.workspace == n }.sorted { $0.number < $1.number } }
+
+    func tag(_ mateId: String) -> String { mates.first { $0.id == mateId }?.tag ?? t("a closed mate") }
 
     /// The workspace you last shared to, else the Mac's first.
     private var firstTarget: ShareTarget {
@@ -113,6 +121,7 @@ final class ShareModel: ObservableObject {
                 UserDefaults.standard.set(target.workspace, forKey: Prefs.shareWorkspace)
                 switch target {
                 case .workspace(let n): phase = .sent(t("Sent to {name}", ["name": name(of: n)]))
+                case .mate(let id, _): phase = .sent(t("Sent to {mate}", ["mate": tag(id)]))
                 case .newMate(let n): phase = .sent(t("Started a mate in {name}", ["name": name(of: n)]))
                 }
                 try? await Task.sleep(for: .seconds(1.4))
