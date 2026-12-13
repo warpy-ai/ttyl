@@ -61,10 +61,24 @@ test('mapText flattens newlines, drops blank optionals and keeps guards', () => 
 
 test('renaming a stage renames the edges that point at it', () => {
   const stages = [st('a', 'pm', [{ stage: 'b' }]), st('b', 'eng', [{ stage: 'a' }, { stage: 'end' }])]
-  const out = renameStage(stages, 'b', 'build')
+  const out = renameStage(stages, 1, 'build')
   expect(out.map((s) => s.stage)).toEqual(['a', 'build'])
   expect(out[0].to[0].stage).toBe('build')
   expect(out[1].to.map((e) => e.stage)).toEqual(['a', 'end'])
+})
+
+test('renaming into a taken name never merges stages', () => {
+  const stages = [st('x', 'pm', [{ stage: 'xy' }]), st('xy', 'eng', [{ stage: 'end' }])]
+  let out = renameStage(stages, 0, 'xy')
+  expect(out.map((s) => s.stage)).toEqual(['xy', 'xy'])
+  expect(out[0].to[0].stage).toBe('xy')
+  out = renameStage(out, 0, 'xyz')
+  expect(out.map((s) => s.stage)).toEqual(['xyz', 'xy'])
+  expect(out[0].to[0].stage).toBe('xy')
+  expect(out[1].to[0].stage).toBe('end')
+  const cleared = renameStage(renameStage(stages, 0, ''), 1, '')
+  const back = renameStage(cleared, 1, 'b')
+  expect(back.map((s) => s.stage)).toEqual(['', 'b'])
 })
 
 test('move clamps at the ends and newStage picks a free name', () => {

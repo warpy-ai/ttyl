@@ -83,7 +83,7 @@ function StageForm({
     <fieldset className="crew-map-form-stage">
       <legend>{i === 0 ? t('Stage {n}, where runs start', { n: i + 1 }) : t('Stage {n}', { n: i + 1 })}</legend>
       <div className="crew-map-row">
-        <input aria-label={t('Stage name')} value={s.stage} onChange={(e) => set(renameStage(stages, s.stage, e.target.value.replace(/[^\p{L}\p{N}_-]/gu, '')))} />
+        <input aria-label={t('Stage name')} value={s.stage} onChange={(e) => set(renameStage(stages, i, e.target.value.replace(/[^\p{L}\p{N}_-]/gu, '')))} />
         <select aria-label={t('Role')} value={s.role} onChange={(e) => put({ role: e.target.value })}>
           {roleList.map((r) => (
             <option key={r} value={r}>

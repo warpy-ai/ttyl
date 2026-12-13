@@ -82,14 +82,21 @@ export function newStage(stages: CrewMapStage[], role: string): CrewMapStage {
 }
 
 /**
- * Renames a stage and every edge that points at it, so a rename never
- * breaks the map.
+ * Renames stage `i`, and every edge that points at it, so a rename never
+ * breaks the map. Edges follow only while the old name was unique and the
+ * new one is free: a rename that collides with another stage (or two
+ * names cleared to "") leaves the edges where they were, so the stages
+ * never merge and later keystrokes rename only stage `i`.
  */
-export function renameStage(stages: CrewMapStage[], from: string, to: string): CrewMapStage[] {
-  return stages.map((s) => ({
+export function renameStage(stages: CrewMapStage[], i: number, to: string): CrewMapStage[] {
+  const from = stages[i]?.stage
+  if (from === undefined || from === to) return stages
+  const named = (n: string) => stages.filter((s) => s.stage === n).length
+  const follow = named(from) === 1 && named(to) === 0
+  return stages.map((s, j) => ({
     ...s,
-    stage: s.stage === from ? to : s.stage,
-    to: s.to.map((e) => (e.stage === from ? { ...e, stage: to } : e)),
+    stage: j === i ? to : s.stage,
+    to: follow ? s.to.map((e) => (e.stage === from ? { ...e, stage: to } : e)) : s.to,
   }))
 }
 
