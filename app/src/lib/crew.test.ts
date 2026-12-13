@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { buildLanes, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mergeEvents, newestFirst, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
+import { buildLanes, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mergeEvents, newestFirst, stageCounts, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
 
 const ev = (seq: number, kind = 'handoff', mate_id: string | null = 'c_1'): CrewEvent => ({ seq, at: seq * 1000, kind, mate_id, run: null, detail: `d${seq}` })
 
@@ -164,4 +164,22 @@ test('lanesCoverFrom says where held events start when older ones were not loade
   // The window starts after the oldest held event: fully covered.
   expect(lanesCoverFrom([at(301, 40, 'status', 'Done: ')], 50 * 60_000)).toBeNull()
   expect(lanesCoverFrom([], 0)).toBeNull()
+})
+
+test('stageCounts counts runs per stage like the graph, rework marked, nothing when Crew is off', () => {
+  const q = (run: string, kind: string, st: string) => ({ stage: st, role: 'r', kind, run, from: '#2', task: 't', enqueued_at: 1 })
+  const board = {
+    crew: true,
+    stages: [
+      stage('review', 'review', [], { mates: [{ mate_id: 'c_1', label: '#1', busy: true, run: 'r_a' }] }),
+      stage('implement', 'eng', []),
+    ],
+    queue: [q('r_a', 'rework', 'review'), q('r_b', 'rework', 'implement'), q('r_c', 'new', 'implement')],
+    warnings: [],
+  }
+  const c = stageCounts(board)
+  expect(c.get('review')).toEqual({ running: ['r_a'], queued: [], rework: [] })
+  expect(c.get('implement')).toEqual({ running: [], queued: ['r_b', 'r_c'], rework: ['r_b'] })
+  expect(stageCounts({ ...board, crew: false }).size).toBe(0)
+  expect(stageCounts(null).size).toBe(0)
 })

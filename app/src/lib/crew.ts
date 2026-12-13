@@ -378,6 +378,35 @@ export function stageRuns(stage: CrewStage, queue: CrewQueued[]): { run: string;
   return out
 }
 
+/** A stage's live counts: runs being worked, runs waiting, and how many of those are rework. */
+export interface StageCount {
+  running: string[]
+  queued: string[]
+  rework: string[]
+}
+
+/**
+ * Live counts per stage name from the board (#580), for the map as written.
+ * Same rules as the graph's dots: a run busy at a stage counts once there,
+ * as running, even when it is also queued there again.
+ */
+export function stageCounts(board: CrewBoard | null): Map<string, StageCount> {
+  const out = new Map<string, StageCount>()
+  if (!board?.crew) return out
+  for (const s of board.stages) {
+    const c: StageCount = { running: [], queued: [], rework: [] }
+    for (const d of stageRuns(s, board.queue)) {
+      if (!d.queued) c.running.push(d.run)
+      else {
+        c.queued.push(d.run)
+        if (d.rework) c.rework.push(d.run)
+      }
+    }
+    out.set(s.stage, c)
+  }
+  return out
+}
+
 /**
  * The crew map's stages and queues, kept current while `on`: every few
  * seconds, and soon after a handoff, merge or message. Stops when Crew is off.

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
+import type { CrewBoard } from '../lib/crew.ts'
 import type { CrewMapFile } from '../lib/crewMap.ts'
 
 // The Crew tab's Map view (#581): the map as written, an editor whose
@@ -44,12 +45,12 @@ function bridgeWith(calls: Call[], checkError: (text: string) => string | null =
 
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 350))))
 
-async function mount(bridge: Bridge) {
+async function mount(bridge: Bridge, board: CrewBoard | null = null) {
   const { CrewMap } = await import('./CrewMap.tsx')
   const el = document.createElement('div')
   document.body.appendChild(el)
   const root = createRoot(el)
-  await act(async () => root.render(createElement(CrewMap, { bridge, workspace: 1 })))
+  await act(async () => root.render(createElement(CrewMap, { bridge, workspace: 1, board })))
   await settle()
   return { el, done: () => act(async () => (root.unmount(), el.remove())) }
 }
@@ -73,6 +74,25 @@ test('shows the map as written, stage by stage', async () => {
   expect(stage).toContain('build')
   expect(stage).toContain('when done')
   expect(stage).toContain('Split to Helper: long work')
+  await done()
+})
+
+test('each stage shows its live counts, rework marked, once the board loads', async () => {
+  const q = (run: string, kind: string) => ({ stage: 'build', role: 'eng', kind, run, from: '#1', task: 't', enqueued_at: 1 })
+  const board: CrewBoard = {
+    crew: true,
+    stages: [{ stage: 'build', role: 'eng', mates: [{ mate_id: 'c_1', label: '#1', busy: true, run: 'r_a' }], queued: 2 }],
+    queue: [q('r_b', 'rework'), q('r_c', 'new')],
+    warnings: [],
+  }
+  const without = await mount(bridgeWith([]))
+  expect(without.el.querySelector('.crew-map-live')).toBeNull()
+  await without.done()
+  const { el, done } = await mount(bridgeWith([]), board)
+  const live = el.querySelector('.crew-map-live')!
+  expect(live.textContent).toBe('1 running2 queued1 rework')
+  expect(live.querySelector('.rework')!.getAttribute('title')).toBe('r_b')
+  expect(live.querySelector('.on')!.getAttribute('title')).toBe('r_a')
   await done()
 })
 

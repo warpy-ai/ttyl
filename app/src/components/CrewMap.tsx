@@ -2,10 +2,12 @@
 // every stage with its role, what goes in and out, its `to` rules in order
 // and its split rules; and an editor for it, as a form or as the raw file.
 // ttyld checks each draft as it changes and refuses to save a broken one.
+// Each stage carries its live counts (#580): runs being worked, runs queued,
+// rework marked, from the same board the Graph polls.
 
 import { useEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { END } from '../lib/crew.ts'
+import { END, stageCounts, type CrewBoard, type StageCount } from '../lib/crew.ts'
 import { SPLITS, hasComments, mapText, move, newStage, renameStage, useCrewMap, type CrewMapFile, type CrewMapStage } from '../lib/crewMap.ts'
 import { t } from '../lib/i18n/index.ts'
 
@@ -30,8 +32,30 @@ function Problems({ error, warnings }: { error: string | null; warnings: string[
   )
 }
 
-/** The map as written, stage by stage. */
-function MapRead({ stages }: { stages: CrewMapStage[] }) {
+/** A stage's live counts, run ids on hover; nothing until the board loads. */
+function Counts({ c }: { c: StageCount | undefined }) {
+  if (!c) return null
+  const runs = (ids: string[]) => (ids.length ? ids.join(', ') : undefined)
+  return (
+    <div className="crew-map-live" aria-live="polite">
+      <span className={c.running.length ? 'on' : 'dim'} title={runs(c.running)}>
+        {t('{n} running', { n: c.running.length })}
+      </span>
+      <span className="dim" title={runs(c.queued)}>
+        {t('{n} queued', { n: c.queued.length })}
+      </span>
+      {c.rework.length > 0 && (
+        <span className="crew-tag rework" title={runs(c.rework)}>
+          {t('{n} rework', { n: c.rework.length })}
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** The map as written, stage by stage, with live counts when the board has them. */
+function MapRead({ stages, board }: { stages: CrewMapStage[]; board: CrewBoard | null }) {
+  const counts = stageCounts(board)
   return (
     <ol className="crew-map-stages">
       {stages.map((s) => (
@@ -39,6 +63,7 @@ function MapRead({ stages }: { stages: CrewMapStage[] }) {
           <div>
             <b>{s.stage}</b> <span className="dim">{s.role}</span>
           </div>
+          <Counts c={counts.get(s.stage)} />
           {s.in && <div className="dim">{t('In: {text}', { text: s.in })}</div>}
           {s.out && <div className="dim">{t('Out: {text}', { text: s.out })}</div>}
           <ol className="crew-map-edges">
@@ -244,7 +269,7 @@ function MapEdit({ file, check, save, done }: { file: CrewMapFile; check: (text:
   )
 }
 
-export function CrewMap({ bridge, workspace }: { bridge: Bridge; workspace: number }) {
+export function CrewMap({ bridge, workspace, board = null }: { bridge: Bridge; workspace: number; board?: CrewBoard | null }) {
   const { file, error, check, save, reset } = useCrewMap(bridge, workspace)
   const [editing, setEditing] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
@@ -269,7 +294,7 @@ export function CrewMap({ bridge, workspace }: { bridge: Bridge; workspace: numb
       </div>
       {file.error && <p className="crew-map-error">{t('The saved map is broken, so the default map runs instead: {error}', { error: file.error })}</p>}
       {file.warnings.length > 0 && <Problems error={null} warnings={file.warnings} />}
-      {file.stages.length > 0 && <MapRead stages={file.stages} />}
+      {file.stages.length > 0 && <MapRead stages={file.stages} board={board} />}
       {resetError && <p className="crew-map-error">{t("Can't reach ttyld.")}</p>}
       <div className="crew-map-row">
         <button className="btn" onClick={() => setEditing(true)}>
