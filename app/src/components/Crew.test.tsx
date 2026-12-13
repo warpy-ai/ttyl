@@ -74,7 +74,7 @@ test('Stream lists the tail newest first and the mate filter narrows it', async 
 test('says Crew is off, and polls nothing more, when ttyld says so', async () => {
   const paths: string[] = []
   const { el, done } = await mount(bridgeWith({ crew: false, events: [], last_seq: 0 }, paths))
-  expect(el.textContent).toContain('Crew is off for this project.')
+  expect(el.textContent).toContain('Crew is off for this project')
   expect(paths.filter((p) => p.startsWith('/v1/crew/events'))).toEqual([])
   await done()
 })
@@ -99,7 +99,8 @@ test('Graph draws the stages with their counts, run dots, and opens a stage', as
   await tab(el, 'Graph')
   expect(paths).toContain('/v1/crew/debug?workspace=1&tail=1')
   const nodes = [...el.querySelectorAll('.crew-node[role="button"]')].map((n) => n.getAttribute('aria-label'))
-  expect(nodes).toEqual(['implement: 1 mate busy · 0 queued', 'review: idle · 2 queued · 1 rework'])
+  // review has no mate: a map problem, marked on its stage.
+  expect(nodes).toEqual(['implement: 1 mate busy · 0 queued', 'review: no mate has the role review. 2 runs wait.'])
   expect(el.querySelector('.crew-node.end')!.textContent).toBe('Done')
   expect(el.querySelectorAll('.crew-run')).toHaveLength(3)
   expect(el.querySelectorAll('.crew-run.queued.rework')).toHaveLength(1)
@@ -185,4 +186,113 @@ test('Crew and router styles use signal tokens only, never a mate hue or a hex (
     expect(r).not.toContain('--tint-')
     expect(r).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
   }
+})
+
+// C10: the tab's states.
+
+const stage = (name: string, role: string, mates: { mate_id: string; label: string; busy: boolean; run: string | null }[], to: { stage: string; when?: string }[]) => ({ stage: name, role, mates, queued: 0, to })
+const idleMap = {
+  crew: true,
+  events: [],
+  last_seq: 0,
+  warnings: [],
+  stages: [stage('triage', 'pm', [{ mate_id: 'c_1', label: '#1 lead', busy: false, run: null }], [{ stage: 'review' }]), stage('review', 'review', [{ mate_id: 'c_2', label: '#2 desktop-ui', busy: false, run: null }], [{ stage: 'end' }])],
+  queue: [],
+}
+
+test('Crew off: Turn on Crew switches it on for the workspace, and the tab polls again', async () => {
+  let crew = false
+  const calls: string[] = []
+  const bridge = {
+    api: async (method: string, path: string, body?: unknown) => {
+      calls.push(`${method} ${path}${body ? ` ${JSON.stringify(body)}` : ''}`)
+      if (method === 'PUT') return ((crew = true), { workspace: { n: 1, crew: true } })
+      return path.startsWith('/v1/crew/debug') ? { ...idleMap, crew } : { events: [], cursor: 0, more: false, messages: [] }
+    },
+    onEvent: () => () => {},
+    showManage: async () => {},
+  } as unknown as Bridge
+  const { el, done } = await mount(bridge)
+  const turnOn = [...el.querySelectorAll<HTMLButtonElement>('.crew-off button')].find((b) => b.textContent === 'Turn on Crew')!
+  await act(async () => {
+    turnOn.click()
+    await new Promise((r) => setTimeout(r, 20))
+  })
+  expect(calls).toContain('PUT /v1/workspaces/1 {"crew":true}')
+  expect(el.querySelector('.crew-off')).toBeNull()
+  await done()
+})
+
+test('No runs yet: the idle map, and a card that opens the router chat', async () => {
+  const { el, done } = await mount(bridgeWith(idleMap))
+  await tab(el, 'Graph')
+  expect(el.querySelectorAll('.crew-node[role="button"]')).toHaveLength(2)
+  expect(el.textContent).toContain('No runs yet')
+  const open = [...el.querySelectorAll<HTMLButtonElement>('.crew-card button')].find((b) => b.textContent === 'Open the router chat')!
+  await act(async () => {
+    open.click()
+    await new Promise((r) => setTimeout(r, 10))
+  })
+  expect(el.querySelector('.crew-seg button.on')!.textContent).toBe('Chat')
+  await done()
+})
+
+test("Can't reach ttyld: the last board stays, greyed, with its time and Retry", async () => {
+  let up = true
+  let asked = 0
+  const bridge = {
+    api: async (_m: string, path: string) => {
+      if (path.startsWith('/v1/crew/debug?workspace=1&tail=1')) {
+        asked++
+        if (!up) throw new Error('down')
+      }
+      return path.startsWith('/v1/crew/debug') ? idleMap : { events: [], cursor: 0, more: false, messages: [] }
+    },
+    onEvent: () => () => {},
+  } as unknown as Bridge
+  const { el, done } = await mount(bridge)
+  await tab(el, 'Graph')
+  expect(el.querySelector('.crew-graph.stale')).toBeNull()
+  up = false
+  const retry = async () => {
+    const b = [...el.querySelectorAll<HTMLButtonElement>('.crew-down button')].find((x) => x.textContent === 'Retry')
+    await act(async () => {
+      b?.click()
+      await new Promise((r) => setTimeout(r, 10))
+    })
+  }
+  // Leave and come back to Graph: the hook re-reads at once and fails.
+  await tab(el, 'Stream')
+  await tab(el, 'Graph')
+  expect(el.querySelector('.crew-down')!.textContent).toContain('Showing the crew as of')
+  expect(el.querySelector('.crew-down')!.textContent).toContain('Trying again every 3 seconds.')
+  expect(el.querySelector('.crew-graph.stale')).not.toBeNull()
+  expect(el.querySelectorAll('.crew-node[role="button"]')).toHaveLength(2)
+  const before = asked
+  await retry()
+  expect(asked).toBe(before + 1)
+  up = true
+  await retry()
+  expect(el.querySelector('.crew-down')).toBeNull()
+  expect(el.querySelector('.crew-graph.stale')).toBeNull()
+  await done()
+})
+
+test('Map problems: listed on top, the stage and the edge at fault marked', async () => {
+  const debug = {
+    ...idleMap,
+    stages: [...idleMap.stages, stage('qa', 'reviewer', [], [{ stage: 'end' }])],
+    warnings: ['triage → review: `ci_pass` isn’t a guard', 'gates not enforced in Crew 1'],
+  }
+  const { el, done } = await mount(bridgeWith(debug))
+  await tab(el, 'Graph')
+  expect(el.querySelector('.crew-problems b')!.textContent).toBe('The crew map has 3 problems')
+  expect([...el.querySelectorAll('.crew-problems li')].map((li) => li.textContent)).toEqual([
+    'qa: no mate has the role reviewer.',
+    'triage → review: `ci_pass` isn’t a guard',
+    'gates not enforced in Crew 1',
+  ])
+  expect([...el.querySelectorAll('.crew-node.fault')].map((n) => n.getAttribute('aria-label'))).toEqual(['qa: no mate has the role reviewer.'])
+  expect(el.querySelectorAll('.crew-edge.fault')).toHaveLength(1)
+  await done()
 })

@@ -103,6 +103,19 @@ describe("⌘K's “Archive {name}…” and “Set {name}'s role…” on a box
     })
 })
 
+test("⌘K's “Crew” on a box that isn't open: the box opens and hears the view once it listens", async () => {
+  const stage = createStage(shell, () => [mate('m1', 2)], { kind: 'settings', tab: 'workspaces', workspace: 1 })
+  await stage.bridge.askCrew('m1', 'graph')
+  expect(stage.get()).toMatchObject({ sheet: null, workspace: 2, focused: 'm1' })
+  const seen: string[] = []
+  const off = stage.bridge.onAskCrew('m1', (v) => seen.push(v))
+  expect(seen).toEqual(['graph'])
+  await stage.bridge.askCrew('m1', 'chat')
+  await stage.bridge.askCrew('m2', 'lanes')
+  expect(seen).toEqual(['graph', 'chat'])
+  off()
+})
+
 describe('clicking a workspace brings back the boxes you kept open there', () => {
   test('the first visit opens its mates; after that, only what was open when you left', async () => {
     const all = [mate('a1', 1), mate('a2', 1), mate('b1', 2), mate('b2', 2), mate('b3', 2)]

@@ -5,19 +5,25 @@
 // Settings › Workspaces › Crew map (C8); a link here opens it.
 // Chat comes first: the workspace's router chat (#578).
 // Feed joins them once evals scores are in ttyld.
-// The tab only shows where Crew is on.
+// The tab only shows where Crew is on. Its states (C10): Crew off, with the
+// switch; no runs yet, under an idle map; ttyld out of reach, the last board
+// greyed with Retry; map problems on top, their stage or edge marked.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { RouterChat } from './RouterChat.tsx'
+import { RouterMark } from './TalkIcon.tsx'
 import {
+  CREW_VIEWS,
   END,
+  POLL_SECONDS,
   LANE_WINDOWS,
   buildLanes,
   lanesCoverFrom,
   kindWord,
   kindsIn,
   layoutGraph,
+  mapProblems,
   matesIn,
   newestFirst,
   stageRuns,
@@ -25,7 +31,9 @@ import {
   useCrewEvents,
   type CrewBoard,
   type CrewEvent,
+  type CrewView,
   type LaneSeg,
+  type MapProblem,
 } from '../lib/crew.ts'
 import { label, type DaemonState } from '../lib/store.ts'
 import { t, tn } from '../lib/i18n/index.ts'
@@ -39,14 +47,19 @@ function when(ms: number, now = Date.now()): string {
   return d.toDateString() === new Date(now).toDateString() ? hm : `${d.toLocaleDateString()} ${hm}`
 }
 
-/** The views built so far, in the order the control lists them. */
-const VIEWS = [
-  { id: 'chat', name: () => t('Chat') },
-  { id: 'graph', name: () => t('Graph') },
-  { id: 'lanes', name: () => t('Lanes') },
-  { id: 'stream', name: () => t('Stream') },
-] as const
-type ViewId = (typeof VIEWS)[number]['id']
+/** A view's name on the control. */
+function viewName(v: CrewView): string {
+  switch (v) {
+    case 'chat':
+      return t('Chat')
+    case 'graph':
+      return t('Graph')
+    case 'lanes':
+      return t('Lanes')
+    case 'stream':
+      return t('Stream')
+  }
+}
 
 function Stream({ events, who }: { events: CrewEvent[]; who: (id: string) => string }) {
   const [mate, setMate] = useState('')
@@ -219,8 +232,10 @@ function stageLine(busy: number, queued: number, rework: number): string {
  * the next one on handoff; hollow dots wait in the queue, rework in red.
  * A stage opens its mates and queue below.
  */
-function Graph({ board, who }: { board: CrewBoard; who: (id: string) => string }) {
+function Graph({ board, who, problems, stale, foot }: { board: CrewBoard; who: (id: string) => string; problems: MapProblem[]; stale: boolean; foot?: ReactNode }) {
   const [open, setOpen] = useState<string | null>(null)
+  const badStage = new Map(problems.flatMap((p) => (p.stage ? [[p.stage, p.text] as const] : [])))
+  const badEdge = (from: string, to: string) => problems.some((p) => p.edge?.from === from && p.edge.to === to)
   const g = layoutGraph(board.stages)
   const at = new Map(g.nodes.map((n) => [n.id, n]))
   const dots: { run: string; x: number; y: number; queued: boolean; rework: boolean }[] = []
@@ -240,8 +255,7 @@ function Graph({ board, who }: { board: CrewBoard; who: (id: string) => string }
   const sel = board.stages.find((s) => s.stage === open)
   const waiting = sel ? board.queue.filter((q) => q.stage === sel.stage) : []
   return (
-    <div className="crew-graph">
-      {board.warnings.length > 0 && <p className="dim crew-empty">{t('The crew map has problems: {list}', { list: board.warnings.join('; ') })}</p>}
+    <div className={`crew-graph${stale ? ' stale' : ''}`}>
       <svg viewBox={`0 0 ${g.width} ${g.height}`} width="100%" role="img" aria-label={t('Crew graph')}>
         <defs>
           <marker id="crew-ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
@@ -249,7 +263,7 @@ function Graph({ board, who }: { board: CrewBoard; who: (id: string) => string }
           </marker>
         </defs>
         {g.edges.map((e) => (
-          <path key={e.key} d={e.d} className={`crew-edge${e.guard ? ' guard' : ''}${e.back ? ' back' : ''}`} markerEnd="url(#crew-ar)">
+          <path key={e.key} d={e.d} className={`crew-edge${e.guard ? ' guard' : ''}${e.back ? ' back' : ''}${badEdge(e.from, e.to) ? ' fault' : ''}`} markerEnd="url(#crew-ar)">
             <title>{e.when ? `${e.from} → ${e.to}: ${e.when}` : `${e.from} → ${e.to}`}</title>
           </path>
         ))}
@@ -267,13 +281,16 @@ function Graph({ board, who }: { board: CrewBoard; who: (id: string) => string }
           const busy = s.mates.filter((m) => m.busy).length
           const rework = board.queue.filter((q) => q.stage === s.stage && q.kind === 'rework').length
           const extra = more.get(s.stage)
+          const fault = badStage.has(s.stage)
+          // A stage no mate can work says so instead of its counts.
+          const line = fault && s.mates.length === 0 ? t('no mate has this role') : stageLine(busy, s.queued, rework)
           return (
             <g
               key={n.id}
-              className={`crew-node${busy > 0 ? ' busy' : ''}${open === n.id ? ' on' : ''}`}
+              className={`crew-node${busy > 0 ? ' busy' : ''}${open === n.id ? ' on' : ''}${fault ? ' fault' : ''}`}
               role="button"
               tabIndex={0}
-              aria-label={`${s.stage}: ${stageLine(busy, s.queued, rework)}`}
+              aria-label={fault ? badStage.get(s.stage) : `${s.stage}: ${line}`}
               onClick={() => setOpen(open === n.id ? null : n.id)}
               onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setOpen(open === n.id ? null : n.id))}
             >
@@ -283,7 +300,7 @@ function Graph({ board, who }: { board: CrewBoard; who: (id: string) => string }
                 <tspan className="dim"> {s.role}</tspan>
               </text>
               <text x={n.x + 10} y={n.y + 32} className="dim small">
-                {stageLine(busy, s.queued, rework)}
+                {line}
               </text>
               {extra != null && (
                 <text x={n.x + n.w - 8} y={n.y + n.h - 7} textAnchor="end" className="dim small">
@@ -323,16 +340,111 @@ function Graph({ board, who }: { board: CrewBoard; who: (id: string) => string }
           )}
         </div>
       ) : (
-        <p className="dim crew-empty">{t('Click a stage for its mates and queue.')}</p>
+        (foot ?? <p className="dim crew-empty">{t('Click a stage for its mates and queue.')}</p>)
       )}
     </div>
   )
 }
 
-export function CrewTab({ bridge, state, workspace }: { bridge: Bridge; state: DaemonState; workspace: number }) {
-  const { events, crew, error } = useCrewEvents(bridge, workspace)
-  const [view, setView] = useState<ViewId>('chat')
-  const { board, error: boardError } = useCrewBoard(bridge, workspace, view === 'graph')
+/** C10, Crew off: what Crew is, and the switch. */
+function CrewOff({ bridge, workspace, on }: { bridge: Bridge; workspace: number; on(): void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const turnOn = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await bridge.api('PUT', `/v1/workspaces/${workspace}`, { crew: true })
+      on()
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="crew-off">
+      <RouterMark size={36} />
+      <b>{t('Crew is off for this project')}</b>
+      <p className="dim">{t('Mates hand work to each other by name. Turn Crew on to give them a shared map with stages and queues.')}</p>
+      <div className="crew-card-actions">
+        <button type="button" className="btn primary" disabled={busy} onClick={() => void turnOn()}>
+          {t('Turn on Crew')}
+        </button>
+        <button type="button" className="btn" onClick={() => void bridge.showManage('workspaces', workspace, undefined, 'crew').catch(() => {})}>
+          {t('What changes')}
+        </button>
+      </div>
+      {error && <p className="set-error">{error}</p>}
+    </div>
+  )
+}
+
+/** C10, ttyld out of reach: the views keep their last answer, greyed, and polling goes on. */
+function Unreachable({ at, retry }: { at: number | null; retry(): void }) {
+  const again = t('Trying again every {n} seconds.', { n: POLL_SECONDS })
+  return (
+    <div className="crew-card crew-down" role="alert">
+      <div className="crew-card-head">
+        <b>{t("Can't reach ttyld")}</b>
+        <button type="button" className="btn" onClick={retry}>
+          {t('Retry')}
+        </button>
+      </div>
+      <p>{at === null ? again : `${t('Showing the crew as of {time}.', { time: when(at) })} ${again}`}</p>
+    </div>
+  )
+}
+
+/** C10, map problems: ttyld's warnings on top; the graph marks the stage or edge at fault. */
+function Problems({ problems, fix }: { problems: MapProblem[]; fix(): void }) {
+  return (
+    <div className="crew-card crew-problems" role="status">
+      <b>{tn(problems.length, 'The crew map has {n} problem', 'The crew map has {n} problems')}</b>
+      <ul>
+        {problems.map((p, i) => (
+          <li key={i}>{p.text}</li>
+        ))}
+      </ul>
+      <p className="dim">{t('Runs keep moving meanwhile.')}</p>
+      <div className="crew-card-actions">
+        <button type="button" className="btn" onClick={fix}>
+          {t('Fix in workspace settings')}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** C10, no runs yet: the idle map stands, and this says how work starts. */
+function NoRuns({ chat }: { chat(): void }) {
+  return (
+    <div className="crew-card">
+      <b>{t('No runs yet')}</b>
+      <p className="dim">{t('Give the router a task, or tag an issue for triage. It starts at the top.')}</p>
+      <div className="crew-card-actions">
+        <button type="button" className="btn" onClick={chat}>
+          {t('Open the router chat')}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** No run has touched the crew: nothing busy, nothing queued, no run in the log. */
+const noRuns = (board: CrewBoard, events: CrewEvent[]) =>
+  board.queue.length === 0 && board.stages.every((s) => s.mates.every((m) => !m.busy)) && !events.some((e) => e.run)
+
+export function CrewTab({ bridge, state, workspace, view, onView }: { bridge: Bridge; state: DaemonState; workspace: number; view?: CrewView; onView?(v: CrewView): void }) {
+  // Turning Crew on here starts the polls again.
+  const [gen, setGen] = useState(0)
+  const [own, setOwn] = useState<CrewView>('chat')
+  return <CrewViews key={gen} bridge={bridge} state={state} workspace={workspace} view={view ?? own} setView={onView ?? setOwn} reload={() => setGen((g) => g + 1)} />
+}
+
+function CrewViews({ bridge, state, workspace, view, setView, reload }: { bridge: Bridge; state: DaemonState; workspace: number; view: CrewView; setView(v: CrewView): void; reload(): void }) {
+  const { events, crew, error, retry: retryEvents } = useCrewEvents(bridge, workspace)
+  const { board, error: boardError, at, retry: retryBoard } = useCrewBoard(bridge, workspace, view === 'graph')
   const mates = new Map([...state.mates, ...state.helpers].map((m) => [m.id, m]))
   // This workspace's own mates, so an idle one still gets its (empty) lane.
   const roster = [...state.mates]
@@ -347,29 +459,38 @@ export function CrewTab({ bridge, state, workspace }: { bridge: Bridge; state: D
     const m = mates.get(id)
     return m ? label(m) : id
   }
+  const crewMap = () => void bridge.showManage('workspaces', workspace, undefined, 'crew').catch(() => {})
+  const retry = () => (retryEvents(), retryBoard())
+  const down = view === 'graph' ? boardError : error
+  const problems = view === 'graph' ? mapProblems(board) : []
   return (
     <div className="side-crew">
       <div className="crew-head">
         <div className="crew-seg" role="tablist" aria-label={t('Crew views')}>
-          {VIEWS.map((v) => (
-            <button key={v.id} role="tab" aria-selected={v.id === view} className={v.id === view ? 'on' : ''} onClick={() => setView(v.id)}>
-              {v.name()}
+          {CREW_VIEWS.map((v) => (
+            <button key={v} role="tab" aria-selected={v === view} className={v === view ? 'on' : ''} onClick={() => setView(v)}>
+              {viewName(v)}
             </button>
           ))}
         </div>
-        <button type="button" className="link crew-map-link" title={t('Settings › Workspaces › Crew map')} onClick={() => void bridge.showManage('workspaces', workspace, undefined, 'crew').catch(() => {})}>
+        <button type="button" className="link crew-map-link" title={t('Settings › Workspaces › Crew map')} onClick={crewMap}>
           {t('Crew map')}
         </button>
       </div>
       {crew === false ? (
-        <p className="dim crew-empty">{t('Crew is off for this project.')}</p>
+        <CrewOff bridge={bridge} workspace={workspace} on={reload} />
       ) : crew === null ? (
-        <p className="dim crew-empty">{error ? t("Can't reach ttyld.") : ''}</p>
+        error && <Unreachable at={null} retry={retry} />
       ) : (
         <>
-          {view !== 'chat' && (view === 'graph' ? boardError : error) && <p className="dim crew-empty">{t("Can't reach ttyld.")}</p>}
+          {view !== 'chat' && down && <Unreachable at={view === 'graph' ? at : null} retry={retry} />}
           {view === 'chat' && <RouterChat key={workspace} bridge={bridge} workspace={workspace} />}
-          {view === 'graph' && (board?.crew ? <Graph board={board} who={who} /> : null)}
+          {view === 'graph' && board?.crew && (
+            <>
+              {problems.length > 0 && <Problems problems={problems} fix={crewMap} />}
+              <Graph board={board} who={who} problems={problems} stale={down} foot={!down && noRuns(board, events) ? <NoRuns chat={() => setView('chat')} /> : undefined} />
+            </>
+          )}
           {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} />}
           {view === 'stream' && <Stream events={events} who={who} />}
         </>

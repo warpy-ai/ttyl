@@ -4,10 +4,14 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
-import { t } from './i18n/index.ts'
+import { t, tn } from './i18n/index.ts'
 
 /** The Crew tab's id among the side panel's tabs. */
 export const CREW_TAB = 'crew'
+
+/** The Crew tab's views, in the order its control lists them. */
+export const CREW_VIEWS = ['chat', 'graph', 'lanes', 'stream'] as const
+export type CrewView = (typeof CREW_VIEWS)[number]
 
 /** One entry of the log (`ttyl_api::CrewEvent`). */
 export interface CrewEvent {
@@ -40,6 +44,8 @@ export const KINDS = ['handoff', 'claim', 'reply', 'status', 'pr', 'ci', 'merge'
 export const KEEP = 500
 const TAIL = 200
 const POLL_MS = 3000
+/** How often the tab asks ttyld again, in seconds, for "Trying again every 3 seconds". */
+export const POLL_SECONDS = POLL_MS / 1000
 
 /** The word on an event's tag. */
 export function kindWord(kind: string): string {
@@ -107,12 +113,13 @@ export function kindsIn(events: CrewEvent[]): string[] {
  * the stream says a handoff, merge or message happened. `crew` is null until
  * the first answer, false when Crew is off there (nothing is polled then).
  */
-export function useCrewEvents(bridge: Shell, workspace: number, on = true): { events: CrewEvent[]; crew: boolean | null; error: boolean } {
+export function useCrewEvents(bridge: Shell, workspace: number, on = true): { events: CrewEvent[]; crew: boolean | null; error: boolean; retry(): void } {
   const [events, setEvents] = useState<CrewEvent[]>([])
   const [crew, setCrew] = useState<boolean | null>(null)
   const [error, setError] = useState(false)
   const last = useRef(0)
   const tailed = useRef(false)
+  const again = useRef(() => {})
   useEffect(() => {
     if (!on) return
     let live = true
@@ -161,6 +168,7 @@ export function useCrewEvents(bridge: Shell, workspace: number, on = true): { ev
     tailed.current = false
     setEvents([])
     setCrew(null)
+    again.current = () => void poll()
     void poll()
     const off = bridge.onEvent((ev) => {
       if (stopped) return
@@ -176,7 +184,7 @@ export function useCrewEvents(bridge: Shell, workspace: number, on = true): { ev
       off()
     }
   }, [bridge, workspace, on])
-  return { events, crew, error }
+  return { events, crew, error, retry: () => again.current() }
 }
 
 // ---- Graph (#588): the crew map's stages, who works them, what waits. ----
@@ -415,9 +423,14 @@ export function stageCounts(board: CrewBoard | null): Map<string, StageCount> {
  * The crew map's stages and queues, kept current while `on`: every few
  * seconds, and soon after a handoff, merge or message. Stops when Crew is off.
  */
-export function useCrewBoard(bridge: Shell, workspace: number, on = true): { board: CrewBoard | null; error: boolean } {
+export function useCrewBoard(bridge: Shell, workspace: number, on = true): { board: CrewBoard | null; error: boolean; at: number | null; retry(): void } {
   const [board, setBoard] = useState<CrewBoard | null>(null)
   const [error, setError] = useState(false)
+  // When the board was last read: while ttyld can't be reached, the tab keeps
+  // showing it, as of then.
+  const [at, setAt] = useState<number | null>(null)
+  const again = useRef(() => {})
+  const shown = useRef<number | null>(null)
   useEffect(() => {
     if (!on) return
     let live = true
@@ -432,6 +445,7 @@ export function useCrewBoard(bridge: Shell, workspace: number, on = true): { boa
         const d = await bridge.api<CrewBoard>('GET', `/v1/crew/debug?workspace=${workspace}&tail=1`)
         if (!live) return
         setBoard(d)
+        setAt(Date.now())
         setError(false)
         if (!d.crew) stopped = true
       } catch {
@@ -444,7 +458,11 @@ export function useCrewBoard(bridge: Shell, workspace: number, on = true): { boa
         }
       }
     }
-    setBoard(null)
+    // Another workspace starts blank; the same one keeps its last board
+    // while the graph is away, so ttyld out of reach still shows something.
+    if (shown.current !== workspace) (setBoard(null), setAt(null))
+    shown.current = workspace
+    again.current = () => void poll()
     void poll()
     const off = bridge.onEvent((ev) => {
       if (stopped) return
@@ -459,7 +477,41 @@ export function useCrewBoard(bridge: Shell, workspace: number, on = true): { boa
       off()
     }
   }, [bridge, workspace, on])
-  return { board, error }
+  return { board, error, at, retry: () => again.current() }
+}
+
+/** A problem with the crew map, and the stage or edge it is about, to mark on the graph. */
+export interface MapProblem {
+  text: string
+  stage?: string
+  edge?: { from: string; to: string }
+}
+
+/**
+ * What is wrong with the crew map: a stage no mate here can work (its runs
+ * wait), then ttyld's warnings. A warning names its stage as `stage \`x\``
+ * or its edge as `a → b:`; those are marked on the graph.
+ */
+export function mapProblems(board: CrewBoard | null): MapProblem[] {
+  if (!board?.crew) return []
+  const names = new Set(board.stages.map((s) => s.stage))
+  const out: MapProblem[] = []
+  for (const s of board.stages) {
+    if (s.mates.length > 0) continue
+    const waiting = board.queue.filter((q) => q.stage === s.stage).length
+    const text = t('{stage}: no mate has the role {role}.', { stage: s.stage, role: s.role })
+    out.push({ text: waiting > 0 ? `${text} ${tn(waiting, '{n} run waits.', '{n} runs wait.')}` : text, stage: s.stage })
+  }
+  for (const w of board.warnings) {
+    const edge = /^\s*`?([\w-]+)`?\s*(?:→|->)\s*`?([\w-]+)`?\s*:/.exec(w)
+    if (edge && names.has(edge[1]!)) {
+      out.push({ text: w, edge: { from: edge[1]!, to: edge[2]! } })
+      continue
+    }
+    const stage = /stage `([^`]+)`/.exec(w)?.[1]
+    out.push(stage && names.has(stage) ? { text: w, stage } : { text: w })
+  }
+  return out
 }
 
 // ---- Lanes (#588): one row per mate, what it did over time. ----
