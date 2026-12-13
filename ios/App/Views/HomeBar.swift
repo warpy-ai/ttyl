@@ -59,6 +59,11 @@ struct HomeBar: View {
     /// The Send to chip that's on: the workspace you ask, or `nil` for New
     /// mate.
     private var target: Int? { picked == .ask && exists ? project : nil }
+    /// A mate, not a project or new mate, is picked.
+    private var isMate: Bool { if case .mate = picked { return true }; return false }
+    /// Neither a project nor a mate is picked: starts a new mate, whether
+    /// picked explicitly or because the picked project has no roster yet.
+    private var newMateOn: Bool { !isMate && target == nil }
     /// Your last ask, while its strip shows.
     private var asked: RouteView? { model.asked.flatMap { model.board.routes[$0.id] } }
 
@@ -107,6 +112,10 @@ struct HomeBar: View {
         }
         .onChange(of: open) { _, isOpen in
             if isOpen { Task { await model.loadAgents() } }
+        }
+        .onChange(of: model.board) { _, b in
+            // The picked mate closed: fall back to asking its project.
+            if case .mate(let id) = picked, b.mates[id] == nil { picked = .ask }
         }
         .onChange(of: model.starting, initial: true) { _, n in
             // A roster's "Add a mate": the field opens on a new mate there.
@@ -287,7 +296,7 @@ struct HomeBar: View {
                             }
                         }
                     }
-                    chip(t("New mate"), dot: nil, on: picked == .newMate) { picked = .newMate }
+                    chip(t("New mate"), dot: nil, on: newMateOn) { picked = .newMate }
                 }
             }
             .scrollClipDisabled()
@@ -335,7 +344,7 @@ struct HomeBar: View {
     @ViewBuilder private var routeLine: some View {
         let line = Text(verbatim: route).font(.system(size: 12.5)).foregroundStyle(Theme.dim)
             .lineLimit(1).minimumScaleFactor(0.85)
-        if picked == .newMate {
+        if newMateOn {
             let groups = model.board.workspaceGroups
             let next = (groups.map(\.workspace.n).max() ?? 0) + 1
             Menu {
@@ -361,9 +370,9 @@ struct HomeBar: View {
     private var route: String {
         switch mode {
         case .mate(let id): return t("Sends to {mate}.", ["mate": model.tag(id)])
-        case .newMate where picked == .ask: return t("No mates in {workspace} yet: starts the first one.", ["workspace": projectName])
-        case .newMate where !exists: return t("Skips routing: starts a new mate in a new workspace.")
-        case .newMate: return t("Skips routing: starts a new mate in {workspace}.", ["workspace": projectName])
+        case _ where newMateOn && !exists: return t("Skips routing: starts a new mate in a new workspace.")
+        case _ where newMateOn: return t("Skips routing: starts a new mate in {workspace}.", ["workspace": projectName])
+        case .newMate: return t("No mates in {workspace} yet: starts the first one.", ["workspace": projectName])
         case .ask: return t("Routes to the {workspace} mate that fits.", ["workspace": projectName])
         }
     }

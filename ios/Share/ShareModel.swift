@@ -73,7 +73,7 @@ final class ShareModel: ObservableObject {
     }
 
     /// The mates of workspace `n`, lead first.
-    func mates(of n: Int) -> [Mate] { mates.filter { $0.workspace == n }.sorted { $0.number < $1.number } }
+    func mates(of n: Int) -> [Mate] { mates.filter { !$0.isHelper && $0.workspace == n }.sorted { $0.number < $1.number } }
 
     func tag(_ mateId: String) -> String { mates.first { $0.id == mateId }?.tag ?? t("a closed mate") }
 
