@@ -223,6 +223,25 @@ test('Crew off: Turn on Crew switches it on for the workspace, and the tab polls
   await done()
 })
 
+test('Crew off, then on in Settings: the tab hears it from the workspace list and polls again', async () => {
+  let crew = false
+  const bridge = {
+    api: async (_m: string, path: string) => (path.startsWith('/v1/crew/debug') ? { ...idleMap, crew } : { events: [], cursor: 0, more: false, messages: [] }),
+    onEvent: () => () => {},
+  } as unknown as Bridge
+  const { CrewTab } = await import('./Crew.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  const render = (on: boolean) => act(async () => (root.render(createElement(CrewTab, { bridge, state, workspace: 1, on })), await new Promise((r) => setTimeout(r, 10))))
+  await render(false)
+  expect(el.querySelector('.crew-off')).not.toBeNull()
+  crew = true
+  await render(true)
+  expect(el.querySelector('.crew-off')).toBeNull()
+  await act(async () => (root.unmount(), el.remove()))
+})
+
 test('No runs yet: the idle map, and a card that opens the router chat', async () => {
   const { el, done } = await mount(bridgeWith(idleMap))
   await tab(el, 'Graph')
@@ -289,7 +308,7 @@ test('Map problems: listed on top, the stage and the edge at fault marked', asyn
   expect(el.querySelector('.crew-problems b')!.textContent).toBe('The crew map has 3 problems')
   expect([...el.querySelectorAll('.crew-problems li')].map((li) => li.textContent)).toEqual([
     'qa: no mate has the role reviewer.',
-    'triage → review: `ci_pass` isn’t a guard',
+    'triage → review: ci_pass isn’t a guard',
     'gates not enforced in Crew 1',
   ])
   expect([...el.querySelectorAll('.crew-node.fault')].map((n) => n.getAttribute('aria-label'))).toEqual(['qa: no mate has the role reviewer.'])

@@ -663,6 +663,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const wsList = useWorkspaceList(bridge)
   const github = wsList.get(mate?.workspace ?? 1)?.github ?? []
   const folders = (wsList.get(mate?.workspace ?? 1)?.resolved ?? []).map((r) => r.label)
+  // The Crew tab is always there (C10): where Crew is off it says so and offers the switch.
   const crewOn = wsList.get(mate?.workspace ?? 1)?.crew === true
   const [subTabs, setSubTabs] = useState<string[]>([])
   const [subActive, setSubActive] = useState<string | null>(null)
@@ -811,7 +812,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const toggleSide = () => {
     if (panelOpen) return setSubActive(null)
     const back = subTabs.at(-1) ?? (sim ? SIM_TAB : ARTIFACTS_TAB)
-    setSubTabs((t) => withArtifacts(t, crewOn))
+    setSubTabs((t) => withArtifacts(t, true))
     setSubActive(back)
   }
   // When the mate publishes an artifact, links an issue or pull request, starts
@@ -842,15 +843,9 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     })
     if (tab && tab !== subActive) showSub(tab)
   }, [seenKey])
-  // Crew turned on or off under an open panel: its tab comes or goes.
-  useEffect(() => {
-    if (subActive == null) return
-    setSubTabs((t) => withArtifacts(t, crewOn))
-    if (!crewOn && subActive === CREW_TAB) setSubActive(ARTIFACTS_TAB)
-  }, [crewOn])
   // The simulator went away under its tab: the artifacts show instead.
   useEffect(() => {
-    if (!sim && subActive === SIM_TAB) (setSubTabs((t) => withArtifacts(t, crewOn)), setSubActive(ARTIFACTS_TAB))
+    if (!sim && subActive === SIM_TAB) (setSubTabs((t) => withArtifacts(t, true)), setSubActive(ARTIFACTS_TAB))
   }, [sim, subActive])
   // Expanded over the other boxes (the app's shell says; the demo passes it).
   const zoomed = expanded
@@ -1815,7 +1810,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           }
           comments={comments}
           journal={<JournalTab sessions={sessions} projectOf={projectOf} />}
-          crew={crewOn ? <CrewTab bridge={bridge} state={state} workspace={mate?.workspace ?? 1} view={crewView} onView={setCrewView} /> : undefined}
+          crew={<CrewTab bridge={bridge} state={state} workspace={mate?.workspace ?? 1} on={crewOn} view={crewView} onView={setCrewView} />}
           details={
             <DetailsTab
               bridge={bridge}

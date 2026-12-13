@@ -1379,7 +1379,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     const say = (done: Promise<string>) => void done.then(setCmdNote, (e) => setError(String((e as Error).message ?? e)))
     // The Crew tab opens in the ringed box when it is here, else in the workspace's first mate's.
     const here = open.filter((m) => (m.workspace ?? 1) === workspace).sort((a, b) => a.number - b.number)
-    const crewBox = wsList.get(workspace)?.crew === true ? (here.find((m) => m.id === ringed) ?? here[0]) : undefined
+    const crewBox = here.find((m) => m.id === ringed) ?? here[0]
     return paletteActions(
       {
         mates: open,

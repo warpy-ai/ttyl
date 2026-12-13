@@ -59,7 +59,7 @@ describe('the side panel', () => {
     await focus(false)
     expect(document.querySelector('.sub-split')).toBeNull()
     await press('Mod+]')
-    expect(tabs()).toEqual(['Simulator *', 'Artifacts', 'Details'])
+    expect(tabs()).toEqual(['Simulator *', 'Artifacts', 'Details', 'Crew'])
     await press('Mod+[')
     expect(document.querySelector('.sub-split')).toBeNull()
   })
@@ -72,7 +72,7 @@ describe('the side panel', () => {
     expect(tabs()).toEqual(['Simulator *', sub])
     booted = false
     await settle(5200)
-    expect(tabs()).toEqual(['Artifacts *', 'Details', sub])
+    expect(tabs()).toEqual(['Artifacts *', 'Details', 'Crew', sub])
   }, 10_000)
 })
 
@@ -83,7 +83,7 @@ test('a subagent that leaves closes its own tab, and keeps the Simulator in fron
   expect(keptTabs(['artifacts', 'task_a', 'task_b'], 'task_a', new Set(['task_b']))).toEqual({ tabs: ['artifacts', 'task_b'], active: 'task_b' })
 })
 
-test("the Crew tab sits after Details only where Crew is on, and isn't dropped by keptTabs", async () => {
+test("the Crew tab sits after Details, and isn't dropped by keptTabs", async () => {
   const { withArtifacts, keptTabs } = await import('./Box.tsx')
   expect(withArtifacts(['task_a'])).toEqual(['artifacts', 'details', 'task_a'])
   expect(withArtifacts(['task_a'], true)).toEqual(['artifacts', 'details', 'crew', 'task_a'])

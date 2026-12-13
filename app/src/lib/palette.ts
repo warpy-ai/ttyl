@@ -189,7 +189,7 @@ export function paletteActions(
     panel?: MateView
     /** The hub's peers: with any, "Hosts" opens the fleet (docs/HOSTS.md). */
     peers?: number
-    /** With Crew on in the active workspace, the box whose Crew tab Mod+K opens. */
+    /** The active workspace's box whose Crew tab Mod+K opens; where Crew is off the tab offers the switch. */
     crew?: MateView
   },
   h: PaletteHooks,

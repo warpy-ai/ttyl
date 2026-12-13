@@ -5,8 +5,7 @@
 // Settings › Workspaces › Crew map (C8); a link here opens it.
 // Chat comes first: the workspace's router chat (#578).
 // Feed joins them once evals scores are in ttyld.
-// The tab only shows where Crew is on. Its states (C10): Crew off, with the
-// switch; no runs yet, under an idle map; ttyld out of reach, the last board
+// The tab is always there. Its states (C10): Crew off, with the switch; no runs yet, under an idle map; ttyld out of reach, the last board
 // greyed with Retry; map problems on top, their stage or edge marked.
 
 import { useEffect, useState, type ReactNode } from 'react'
@@ -290,7 +289,7 @@ function Graph({ board, who, problems, stale, foot }: { board: CrewBoard; who: (
               className={`crew-node${busy > 0 ? ' busy' : ''}${open === n.id ? ' on' : ''}${fault ? ' fault' : ''}`}
               role="button"
               tabIndex={0}
-              aria-label={fault ? badStage.get(s.stage) : `${s.stage}: ${line}`}
+              aria-label={fault && s.mates.length === 0 ? badStage.get(s.stage) : `${s.stage}: ${line}${fault ? `. ${badStage.get(s.stage)}` : ''}`}
               onClick={() => setOpen(open === n.id ? null : n.id)}
               onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setOpen(open === n.id ? null : n.id))}
             >
@@ -344,6 +343,11 @@ function Graph({ board, who, problems, stale, foot }: { board: CrewBoard; who: (
       )}
     </div>
   )
+}
+
+/** ttyld writes names in backticks; the card sets them in code, as the frame does. */
+function codeSpans(text: string): ReactNode[] {
+  return text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))
 }
 
 /** C10, Crew off: what Crew is, and the switch. */
@@ -403,7 +407,7 @@ function Problems({ problems, fix }: { problems: MapProblem[]; fix(): void }) {
       <b>{tn(problems.length, 'The crew map has {n} problem', 'The crew map has {n} problems')}</b>
       <ul>
         {problems.map((p, i) => (
-          <li key={i}>{p.text}</li>
+          <li key={i}>{codeSpans(p.text)}</li>
         ))}
       </ul>
       <p className="dim">{t('Runs keep moving meanwhile.')}</p>
@@ -435,11 +439,11 @@ function NoRuns({ chat }: { chat(): void }) {
 const noRuns = (board: CrewBoard, events: CrewEvent[]) =>
   board.queue.length === 0 && board.stages.every((s) => s.mates.every((m) => !m.busy)) && !events.some((e) => e.run)
 
-export function CrewTab({ bridge, state, workspace, view, onView }: { bridge: Bridge; state: DaemonState; workspace: number; view?: CrewView; onView?(v: CrewView): void }) {
-  // Turning Crew on here starts the polls again.
+export function CrewTab({ bridge, state, workspace, on, view, onView }: { bridge: Bridge; state: DaemonState; workspace: number; on?: boolean; view?: CrewView; onView?(v: CrewView): void }) {
+  // Turning Crew on, here or in Settings (`on`, the workspace list's word), starts the polls again.
   const [gen, setGen] = useState(0)
   const [own, setOwn] = useState<CrewView>('chat')
-  return <CrewViews key={gen} bridge={bridge} state={state} workspace={workspace} view={view ?? own} setView={onView ?? setOwn} reload={() => setGen((g) => g + 1)} />
+  return <CrewViews key={`${gen}:${on}`} bridge={bridge} state={state} workspace={workspace} view={view ?? own} setView={onView ?? setOwn} reload={() => setGen((g) => g + 1)} />
 }
 
 function CrewViews({ bridge, state, workspace, view, setView, reload }: { bridge: Bridge; state: DaemonState; workspace: number; view: CrewView; setView(v: CrewView): void; reload(): void }) {
