@@ -6,28 +6,33 @@
 // (lib/refs.ts). Without `refs`, links stay plain text. The text is GitHub-flavoured markdown parsed by
 // lib/markdown.ts (or GitHub's own HTML) and walked into React through an allowlist, in place of the
 // original line parser, so tables, task lists, alerts, nested lists and the HTML GitHub allows all render.
-// The rating buttons show only with `onFeedback`, as retry does with `onRetry`.
+// The rating buttons show only with `onFeedback`, as retry does with `onRetry`. Code blocks, task boxes,
+// callouts and tables take ttyl's quiet reply look (components/reply.css).
 
 
-import {
-    Check,
-    Copy,
-    Image as ImageIcon,
-    Info,
-    Lightbulb,
-    MessageSquareWarning,
-    OctagonAlert,
-    RotateCcw,
-    ThumbsDown,
-    ThumbsUp,
-    TriangleAlert,
-} from 'lucide-react'
+import { Check, ChevronRight, Copy, Image as ImageIcon, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion, type Transition, type Variants } from 'motion/react'
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { cn } from './utils.ts'
 import { refSegments, urlLabel, type Refs, type RefTarget } from '../../lib/refs.ts'
-import { alertOf, BLOCKISH, DROP, imageAllowed, KEEP, parseHtml, preLanguage, safeHref, streamBlocks, takeAlert, toHtml, type AlertKind } from '../../lib/markdown.ts'
+import {
+    alertOf,
+    BLOCKISH,
+    DROP,
+    guessLanguage,
+    imageAllowed,
+    KEEP,
+    numericColumns,
+    parseHtml,
+    preLanguage,
+    prismLanguage,
+    safeHref,
+    streamBlocks,
+    takeAlert,
+    toHtml,
+    type AlertKind,
+} from '../../lib/markdown.ts'
 import { modDown } from '../../lib/keys.ts'
 import { t } from '../../lib/i18n/index.ts'
 
@@ -125,7 +130,7 @@ type Ctx = {
     from: number
     ink?: string
     caret: React.ReactNode
-    renderCode?: (lang: string, text: string) => React.ReactNode
+    renderCode?: RenderCode
     refs?: Refs
     /** Look for links and #N in plain text (GitHub's HTML has them already). */
     scan?: boolean
@@ -133,14 +138,17 @@ type Ctx = {
     autoCode?: boolean
 }
 
-const CODE = 'rounded-md bg-black/[0.05] px-1.5 py-0.5 font-mono text-[0.85em] dark:bg-white/[0.08]'
+/** ttyl: renders a finished fenced code block: its fence's language, its text, and the file the fence names. */
+export type RenderCode = (lang: string, text: string, file: string | null) => React.ReactNode
 
-// ttyl: a reference the box resolved, as a link that says where it goes.
-function RefLink({ target, children }: { target: RefTarget; children: React.ReactNode }) {
+const CODE = 'md-code'
+
+// ttyl: a reference the box resolved, as a link that says where it goes; a #N reads as a chip.
+function RefLink({ target, chip, children }: { target: RefTarget; chip?: boolean; children: React.ReactNode }) {
     return (
         <a
             href="#"
-            className="ref-link"
+            className={chip ? 'ref-link ref-chip' : 'ref-link'}
             title={target.title}
             onClick={(e) => {
                 e.preventDefault()
@@ -191,7 +199,7 @@ function refText(text: string, ctx: Ctx, key: number): React.ReactNode[] {
         }
         const target = seg.t === 'url' ? refs.url(seg.url) : refs.hash(seg.n, seg.repo)
         const label = seg.t === 'url' ? urlLabel(seg.url) : seg.s
-        return [word(ctx, target ? <RefLink target={target}>{label}</RefLink> : label)]
+        return [word(ctx, target ? <RefLink target={target} chip={seg.t === 'hash'}>{label}</RefLink> : label)]
     })
 }
 
@@ -201,14 +209,11 @@ function refText(text: string, ctx: Ctx, key: number): React.ReactNode[] {
 // develops in on its own.
 
 const CARET = 'ttyl-caret'
-const ALERT_TITLE: Record<AlertKind, string> = { note: 'Note', tip: 'Tip', important: 'Important', warning: 'Warning', caution: 'Caution' }
-const ALERT_ICON: Record<AlertKind, React.ComponentType<{ className?: string }>> = {
-    note: Info,
-    tip: Lightbulb,
-    important: MessageSquareWarning,
-    warning: TriangleAlert,
-    caution: OctagonAlert,
-}
+/** A callout's title, read at render so it follows the app's language. */
+const alertTitle = (kind: AlertKind): string =>
+  ({ note: t('Note'), tip: t('Tip'), important: t('Important'), warning: t('Heads up'), caution: t('Careful') })[kind]
+// ttyl: callouts wear the task list's status tiles
+const ALERT_GLYPH: Record<AlertKind, string> = { note: 'i', tip: '\u2713', important: '!', warning: '!', caution: '\u00d7' }
 
 /** The tree to render, with a caret marker after its last word while streaming. */
 function buildTree(text: string, html: string | undefined, streaming: boolean, caret: boolean, defs = ''): HTMLElement {
@@ -286,16 +291,69 @@ function isTask(li: Element): boolean {
 }
 
 function Alert({ kind, children }: { kind: AlertKind; children: React.ReactNode }) {
-    const Icon = ALERT_ICON[kind]
     return (
         <div className={`md-alert md-alert-${kind}`}>
-            <p className="md-alert-title">
-                <Icon className="size-[1em]" />
-                {ALERT_TITLE[kind]}
-            </p>
-            {children}
+            <span className="task-tile md-alert-tile" aria-hidden="true">
+                <b>{ALERT_GLYPH[kind]}</b>
+            </span>
+            <div className="md-alert-body">
+                <b className="md-alert-title">{alertTitle(kind)}.</b>
+                {children}
+            </div>
         </div>
     )
+}
+
+// ttyl: a table's figure columns read right-aligned. Marks the cells on the
+// tree, the same each time it's walked.
+function markFigures(table: Element) {
+    const rows = Array.from(table.querySelectorAll('tr'))
+    const body = rows.filter((tr) => tr.parentElement?.tagName !== 'THEAD' && !Array.from(tr.children).every((c) => c.tagName === 'TH'))
+    const cols = numericColumns(body.map((tr) => Array.from(tr.children, (c) => c.textContent ?? '')))
+    for (const tr of rows) {
+        Array.from(tr.children).forEach((cell, i) => cell.toggleAttribute('data-num', cols.has(i)))
+    }
+}
+
+// ttyl: a diff's added and removed lines, which tint whole.
+function diffSide(line: string, diff: boolean): 'add' | 'del' | null {
+    if (!diff || /^(\+\+\+|---)(\s|$)/.test(line)) {
+        return null
+    }
+    return line[0] === '+' ? 'add' : line[0] === '-' ? 'del' : null
+}
+
+/** ttyl: one line of a code block. A diff's sign sits apart, so its line can tint. */
+export function codeLine(line: string, diff: boolean, key: React.Key, body: (text: React.ReactNode) => React.ReactNode = (x) => x) {
+    const side = diffSide(line, diff)
+    return (
+        <div key={key} className={side ? `md-cb-line ${side}` : 'md-cb-line'}>
+            {body(
+                side ? (
+                    <>
+                        <i>{line[0]}</i>
+                        {line.slice(1)}
+                    </>
+                ) : (
+                    line
+                ),
+            )}
+        </div>
+    )
+}
+
+/** ttyl: what a code block's header calls its language: the fence's word, or a guess. */
+export function codeLabel(lang: string, text: string): string {
+    if (lang) {
+        return lang.toLowerCase()
+    }
+    const guess = guessLanguage(text)
+    return guess === 'text' ? '' : guess
+}
+
+/** ttyl: whether a block's lines read as a diff. */
+export function isDiff(lang: string, text: string): boolean {
+    return (lang ? prismLanguage(lang) : guessLanguage(text)) === 'diff'
 }
 
 // ttyl: GitHub's images, or what they show when they can't load here.
@@ -318,34 +376,40 @@ function renderPre(el: Element, w: Walk, key: string): React.ReactNode {
     const { ctx } = w
     const text = (el.textContent ?? '').replace(/\n$/, '')
     const lang = preLanguage(el)
+    const file = el.getAttribute('data-file')
     const caret = !!el.querySelector(CARET)
     // a finished block hands off to the app's own code block
     if (w.final && !caret && ctx.renderCode) {
         // count its lines as words, so the words after it keep their keys
         ctx.i += text.split('\n').length
-        return <React.Fragment key={key}>{ctx.renderCode(lang, text)}</React.Fragment>
+        return <React.Fragment key={key}>{ctx.renderCode(lang, text, file)}</React.Fragment>
     }
     // each line fades in as a unit, since code reads by line rather than by word
-    const lines = text.split('\n').map((line, n) => {
+    const diff = isDiff(lang, text)
+    const all = text.split('\n')
+    const lines = all.map((line, n) => {
         ctx.i += 1
-        return (
-            <React.Fragment key={`l${ctx.i}`}>
-                {n > 0 && '\n'}
-                {ctx.i > ctx.from ? (
+        const tail = caret && n === all.length - 1 ? ctx.caret : null
+        return codeLine(line, diff, `l${ctx.i}`, (body) =>
+            ctx.i > ctx.from ? (
+                <>
                     <Word animate ink={ctx.ink}>
-                        {line}
+                        {body}
                     </Word>
-                ) : (
-                    line
-                )}
-            </React.Fragment>
+                    {tail}
+                </>
+            ) : (
+                <>
+                    {body}
+                    {tail}
+                </>
+            ),
         )
     })
     return (
-        <CodeBlock key={key} lang={lang} text={text}>
+        <CodeFrame key={key} lang={codeLabel(lang, text)} file={file} text={text}>
             {lines}
-            {caret && ctx.caret}
-        </CodeBlock>
+        </CodeFrame>
     )
 }
 
@@ -414,18 +478,28 @@ function renderElement(el: Element, w: Walk, key: string): React.ReactNode {
                     )}
                 </React.Fragment>
             )
-        case 'input':
-            // a drawn box rather than a disabled input, which the webview greys out
-            return el.getAttribute('type') === 'checkbox' ? (
-                <span key={key} role="checkbox" aria-checked={el.hasAttribute('checked')} aria-readonly className="md-task-box">
-                    {el.hasAttribute('checked') && <Check className="size-[0.75em]" strokeWidth={3} />}
+        case 'input': {
+            // a status tile rather than a disabled input, which the webview greys out
+            if (el.getAttribute('type') !== 'checkbox') {
+                return null
+            }
+            const done = el.hasAttribute('checked')
+            return (
+                <span key={key} role="checkbox" aria-checked={done} aria-readonly className="task-tile md-task-box" data-state={done ? 'done' : 'open'}>
+                    {done && (
+                        <svg viewBox="0 0 24 24">
+                            <path d="M5 12.5l4.5 4.5L19 7.5" />
+                        </svg>
+                    )}
                 </span>
-            ) : null
+            )
+        }
         case 'br':
             return <br key={key} />
         case 'hr':
             return <hr key={key} />
         case 'table':
+            markFigures(el)
             return (
                 <div key={key} className="md-table">
                     <table>{kids()}</table>
@@ -433,17 +507,31 @@ function renderElement(el: Element, w: Walk, key: string): React.ReactNode {
             )
         case 'td':
         case 'th':
-            return React.createElement(tag, { key, style: alignOf(el), colSpan: num(el, 'colspan'), rowSpan: num(el, 'rowspan') }, kids())
+            return React.createElement(
+                tag,
+                { key, className: el.hasAttribute('data-num') ? 'num' : undefined, style: alignOf(el), colSpan: num(el, 'colspan'), rowSpan: num(el, 'rowspan') },
+                kids(),
+            )
         case 'ul':
         case 'ol': {
             const tasks = Array.from(el.children).some((li) => li.tagName === 'LI' && isTask(li))
-            return React.createElement(tag, { key, start: tag === 'ol' ? num(el, 'start') : undefined, className: tasks ? 'md-tasks' : undefined }, kids())
+            const start = tag === 'ol' ? num(el, 'start') : undefined
+            // the numbers are drawn, so they count from where the list starts
+            const style = start && start !== 1 ? { counterReset: `md-n ${start - 1}` } : undefined
+            return React.createElement(tag, { key, start, style, className: tasks ? 'md-tasks' : undefined }, kids())
         }
         case 'li':
             return (
                 <li key={key} className={isTask(el) ? 'md-task' : undefined}>
                     {kids()}
                 </li>
+            )
+        case 'summary':
+            return (
+                <summary key={key}>
+                    <ChevronRight className="md-fold-chev" aria-hidden />
+                    {kids()}
+                </summary>
             )
         case 'details':
             return (
@@ -493,7 +581,7 @@ type BlockProps = {
     history: boolean
     reduced: boolean
     ink?: string
-    renderCode?: (lang: string, text: string) => React.ReactNode
+    renderCode?: RenderCode
     refs?: Refs
     autoCode: boolean
 }
@@ -573,7 +661,9 @@ function Caret({ ink, reduced, trackRef }: { ink?: string; reduced: boolean; tra
     )
 }
 
-function CodeBlock({ lang, text, children }: { lang: string; text: string; children: React.ReactNode }) {
+/** ttyl: a code block's well: the language and file over the lines, copy on the right. A block that's still
+ * arriving and the highlighted one it becomes share it, so nothing moves when it lands. */
+export function CodeFrame({ lang, file, text, children }: { lang: string; file?: string | null; text: string; children: React.ReactNode }) {
     const [copied, setCopied] = useState(false)
     const timer = useRef<number | undefined>(undefined)
     useEffect(() => () => window.clearTimeout(timer.current), [])
@@ -586,14 +676,15 @@ function CodeBlock({ lang, text, children }: { lang: string; text: string; child
     }
 
     return (
-        <div className="overflow-hidden rounded-2xl border border-black/[0.06] bg-black/[0.03] dark:border-white/[0.08] dark:bg-white/[0.04]">
-            <div className="flex h-9 items-center justify-between pr-1.5 pl-4 text-[12px] text-black/45 dark:text-white/45">
-                <span className="font-mono">{lang || 'code'}</span>
-                <IconButton label={copied ? t('Copied') : t('Copy code')} onClick={copy} className="size-7">
+        <div className="md-cb">
+            <div className="md-cb-head">
+                {lang && <span className="md-cb-lang">{lang}</span>}
+                {file && <span className="md-cb-file">{file}</span>}
+                <IconButton label={copied ? t('Copied') : t('Copy code')} onClick={copy} className="md-cb-copy">
                     <SwapIcon on={copied} off={<Copy className="size-3.5" />} onIcon={<Check className="size-3.5" />} />
                 </IconButton>
             </div>
-            <pre className="overflow-x-auto px-4 pb-4 font-mono text-[13px] leading-6">
+            <pre>
                 <code>{children}</code>
             </pre>
         </div>
@@ -653,7 +744,7 @@ export type StreamingResponseProps = Omit<React.ComponentProps<'div'>, 'children
     onRetry?: () => void
     onCopy?: (text: string) => void
     /** ttyl: renders a finished fenced code block. */
-    renderCode?: (lang: string, text: string) => React.ReactNode
+    renderCode?: RenderCode
     /** ttyl: resolves links and #N references; without it they stay text. */
     refs?: Refs
     /** ttyl: GitHub's own rendering of `text` (`body_html`), shown instead of parsing it. */
