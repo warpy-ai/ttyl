@@ -1994,10 +1994,18 @@ impl Core {
             return Err(CoreError::BadRequest("the message is empty".into()));
         }
         let named = req.targets.all || !req.targets.ids.is_empty() || !req.targets.names.is_empty();
+        // Checked once, up front: a route that can't place it now still
+        // keeps it (`routes.requested_model`) for a mate it starts later,
+        // so a bad model must be refused before that row exists, not when
+        // a later drain tick's `land_new` fails to create the mate.
+        let model = match req.new_model.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(m) => Some(check_model(m)?),
+        };
         // A routed message the fixed rules can't place waits for the router.
         let routed = req.route.filter(|_| !named);
         let (rule, mut targets, new_workspace) = match routed {
-            Some(n) => match self.route_now(n, &text, &attachments, req.new_model.as_deref())? {
+            Some(n) => match self.route_now(n, &text, &attachments, model.as_deref())? {
                 router::Routed::To(rule, id) => (rule, vec![id], None),
                 router::Routed::NoMate => (RouteRule::New, Vec::new(), Some(n)),
                 router::Routed::Deciding(route) => {
@@ -2027,7 +2035,7 @@ impl Core {
                 profile,
                 name: req.new_name.clone(),
                 workspace: new_workspace,
-                model: req.new_model.clone(),
+                model: model.clone(),
                 host: None,
             })?;
             created.push(view.id.clone());

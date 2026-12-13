@@ -461,17 +461,20 @@ struct Moving {
     text: String,
     attachments: Vec<Attachment>,
     msg: Option<String>,
+    /// The model the owner picked for the mate this route might start
+    /// (routes.requested_model); `None` once it lands on a mate there is.
+    model: Option<String>,
 }
 
 fn moving(db: &Connection, id: &str) -> Result<Moving> {
     let found = db
         .query_row(
-            "SELECT text, attachments, msg_id FROM routes WHERE id = ?1",
+            "SELECT text, attachments, msg_id, requested_model FROM routes WHERE id = ?1",
             [id],
-            |r| Ok((r.get(0)?, attachments_of(r.get(1)?), r.get(2)?)),
+            |r| Ok((r.get(0)?, attachments_of(r.get(1)?), r.get(2)?, r.get(3)?)),
         )
         .optional()?;
-    let Some((text, attachments, msg)) = found else {
+    let Some((text, attachments, msg, model)) = found else {
         return Err(CoreError::NotFound(format!("no route `{id}`")));
     };
     Ok(Moving {
@@ -479,6 +482,7 @@ fn moving(db: &Connection, id: &str) -> Result<Moving> {
         text,
         attachments,
         msg,
+        model,
     })
 }
 
@@ -750,7 +754,7 @@ impl Core {
     /// reassign. A name a mate in the project has by then is refused with
     /// the clash. Returns the route that delivered it.
     pub fn accept_route(&self, id: &str, mate: Option<&str>) -> Result<RouteView> {
-        let (name, role, n) = {
+        let (name, role, n, model) = {
             let inner = self.lock();
             let r = moving(&inner.db, id)?;
             self.allowed(&inner, &r, Move::Accept)?;
@@ -773,11 +777,12 @@ impl Core {
                     workspaces::title(&inner.db, n)
                 )));
             }
-            (name, role, n)
+            (name, role, n, r.model)
         };
         let started = self.create(CreateMate {
             name: Some(name),
             workspace: Some(n),
+            model,
             ..Default::default()
         })?;
         let mut inner = self.lock();

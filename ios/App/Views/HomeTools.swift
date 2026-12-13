@@ -168,7 +168,7 @@ struct HomePanel: View {
             }
             if !first.isEmpty {
                 header(certain ? t("{agent} · as its first message", ["agent": label])
-                                : t("{agent} · if it starts a mate", ["agent": label]))
+                                : t("{agent} · goes along either way", ["agent": label]))
                 ForEach(first, id: \.self) { c in
                     row(c, hint: commandHint(c)) {
                         text = SlashCommands.insert(c, into: text)

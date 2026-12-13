@@ -4751,12 +4751,12 @@
         }
       }
     },
-    "{agent} · if it starts a mate": {
+    "{agent} · goes along either way": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "{agent} · se iniciar um parça"
+            "value": "{agent} · vai junto de qualquer jeito"
           }
         }
       }
