@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { buildLanes, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mergeEvents, newestFirst, stageCounts, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
+import { buildLanes, feedPath, heldLabel, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
 
 const ev = (seq: number, kind = 'handoff', mate_id: string | null = 'c_1'): CrewEvent => ({ seq, at: seq * 1000, kind, mate_id, run: null, detail: `d${seq}` })
 
@@ -214,4 +214,29 @@ test('stageCounts counts runs per stage like the graph, rework marked, nothing w
   })
   expect(stageCounts({ ...board, crew: false }).size).toBe(0)
   expect(stageCounts(null).size).toBe(0)
+})
+
+test('feedPath asks for one mate, a run and held items only when given', () => {
+  expect(feedPath(1, 'c_2', null)).toBe('/v1/crew/feed?workspace=1&mate=c_2')
+  expect(feedPath(3, 'c_2', 'LIN-42', 50)).toBe('/v1/crew/feed?workspace=3&mate=c_2&run=LIN-42&held=50')
+})
+
+test('scoreText prints two decimals, clamped to 0..1', () => {
+  expect(scoreText(0.937)).toBe('0.94')
+  expect(scoreText(1.2)).toBe('1.00')
+  expect(scoreText(-1)).toBe('0.00')
+})
+
+test("mateRuns lists the runs a mate claimed, newest first, at most three", () => {
+  const claim = (seq: number, mate: string, run: string | null): CrewEvent => ({ ...ev(seq, 'claim', mate), run })
+  const all = [claim(1, 'c_2', 'A'), claim(2, 'c_1', 'X'), claim(3, 'c_2', 'B'), { ...ev(4, 'ci', 'c_2'), run: 'Z' }, claim(5, 'c_2', 'A'), claim(6, 'c_2', 'C'), claim(7, 'c_2', 'D'), claim(8, 'c_2', null)]
+  expect(mateRuns(all, 'c_2')).toEqual(['D', 'C', 'A'])
+  expect(mateRuns(all, 'c_2', 5)).toEqual(['D', 'C', 'A', 'B'])
+  expect(mateRuns(all, 'c_9')).toEqual([])
+})
+
+test("heldLabel says filtered and slots itself and keeps ttyld's line for the rest", () => {
+  expect(heldLabel({ code: 'filtered', count: 29, label: 'x' }, 5)).toBe('dropped by the free filter: not your run, stage or files')
+  expect(heldLabel({ code: 'slots', count: 1, label: 'x' }, 4)).toBe("over the digest's 4 slots")
+  expect(heldLabel({ code: 'low', count: 9, label: 'scored under 0.6, such as qa merged #611 (0.31)' }, 5)).toBe('scored under 0.6, such as qa merged #611 (0.31)')
 })

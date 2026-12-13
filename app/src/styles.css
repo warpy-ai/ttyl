@@ -3133,6 +3133,32 @@ body { background: var(--window-bg); }
 .crew-stage ul, .crew-queue { margin: 4px 0 0; padding-left: 16px; }
 .crew-stage li { padding: 2px 0; }
 .crew-tag.rework { color: var(--ask); }
+/* C5 Feed: a mate picker and run pills, then urgent, the digest and the held card; each score sits over its bar. */
+.crew-pills { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 999px; background: var(--p-card); }
+.crew-pills button { height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; }
+.crew-pills button.mono { font-family: var(--mono); font-size: 11.5px; }
+.crew-pills button.on { background: var(--p-active); color: var(--text); font-weight: 500; }
+.crew-feed { display: flex; flex-direction: column; gap: 12px; }
+.crew-feed.stale .crew-feed-part, .crew-feed.stale .crew-held { opacity: 0.45; filter: grayscale(1); }
+.crew-feed h4 { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 4px; padding: 0 10px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+.crew-feed h4 .dim { font-weight: 400; letter-spacing: 0; text-transform: none; }
+.crew-feed-part.urgent h4 > span:first-child::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: var(--ask); vertical-align: middle; }
+.crew-feed-list { list-style: none; margin: 0; padding: 0; }
+.crew-feed-item { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 12px; align-items: start; padding: 8px 10px; font-size: 12.5px; border-top: 1px solid var(--p-card); }
+.crew-feed-item:first-child { border-top: 0; }
+.crew-feed-item.sent { opacity: 0.7; }
+.crew-score { position: relative; padding-bottom: 6px; font-size: 11.5px; font-weight: 600; }
+.crew-score::after { content: ''; position: absolute; left: 0; bottom: 0; width: 34px; height: 3px; border-radius: 2px; background: var(--p-active); }
+.crew-score i { position: absolute; left: 0; bottom: 0; z-index: 1; max-width: 34px; height: 3px; border-radius: 2px; background: var(--text); }
+.crew-feed-text { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.crew-feed-sent { color: var(--done); }
+.crew-held { gap: 8px; }
+.crew-held h4 { padding: 0; margin: 0; }
+.crew-held ul { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.crew-held ul b { display: inline-block; min-width: 22px; text-align: right; margin-right: 6px; }
+.crew-held .crew-feed-item { padding: 6px 0; border-top-color: var(--p-active); }
+.crew-held .crew-tag { background: var(--p-active); }
+.crew-feed-foot { margin: 0; padding: 0 10px; font-size: 11.5px; }
 .crew-lanes { display: flex; flex-direction: column; gap: 8px; }
 .crew-lane-list { list-style: none; margin: 0; padding: 0 10px; }
 .crew-lane { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; align-items: center; padding: 5px 0; border-top: 1px solid var(--p-card); font-size: 12px; }

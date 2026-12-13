@@ -252,6 +252,7 @@ export function paletteActions(
   if (c) {
     out.push({ id: 'crew', group: 'Windows', label: t('Crew'), hint: t('the crew map, live: stages, queues and runs'), run: () => h.crew(c, 'graph') })
     out.push({ id: 'router-chat', group: 'Windows', label: t('Router chat'), hint: t('give the router a task; it hands it to the crew'), run: () => h.crew(c, 'chat') })
+    out.push({ id: 'crew-feed', group: 'Windows', label: t('Crew feed'), hint: t('what this mate is told: urgent now, a digest next turn, what was held'), run: () => h.crew(c, 'feed') })
   }
   out.push({ id: 'browser', group: 'Windows', label: t('Browser'), hint: t('the page the mates test, shared with you'), run: h.browser })
   out.push({ id: 'arrange', group: 'Windows', label: t('Arrange boxes'), keys: hint('arrange'), run: h.arrange })

@@ -1821,7 +1821,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           }
           comments={comments}
           journal={<JournalTab sessions={sessions} projectOf={projectOf} />}
-          crew={<CrewTab bridge={bridge} state={state} workspace={mate?.workspace ?? 1} on={crewOn} view={crewView} onView={setCrewView} />}
+          crew={<CrewTab bridge={bridge} state={state} workspace={mate?.workspace ?? 1} mate={mateId} on={crewOn} view={crewView} onView={setCrewView} />}
           details={
             <DetailsTab
               bridge={bridge}

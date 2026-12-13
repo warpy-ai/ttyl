@@ -4,7 +4,7 @@
 // (the event log, #559). The map file, read and edited (#581), lives in
 // Settings › Workspaces › Crew map (C8); a link here opens it.
 // Chat comes first: the workspace's router chat (#578).
-// Feed joins them once evals scores are in ttyld.
+// Feed (C5): what one mate is told: urgent now, a digest at its next turn, what was held and why.
 // The tab is always there. Its states (C10): Crew off, with the switch; no runs yet, under an idle map; ttyld out of reach, the last board
 // greyed with Retry; map problems on top, their stage or edge marked.
 
@@ -18,6 +18,11 @@ import {
   POLL_SECONDS,
   LANE_WINDOWS,
   buildLanes,
+  heldLabel,
+  heldWord,
+  mateRuns,
+  scoreText,
+  useCrewFeed,
   lanesCoverFrom,
   kindWord,
   kindsIn,
@@ -35,6 +40,7 @@ import {
   type MapProblem,
 } from '../lib/crew.ts'
 import { label, type DaemonState } from '../lib/store.ts'
+import type { FeedItem } from '../lib/types.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 
 const two = (n: number) => String(n).padStart(2, '0')
@@ -57,6 +63,8 @@ function viewName(v: CrewView): string {
       return t('Lanes')
     case 'stream':
       return t('Stream')
+    case 'feed':
+      return t('Feed')
   }
 }
 
@@ -350,6 +358,140 @@ function codeSpans(text: string): ReactNode[] {
   return text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))
 }
 
+/** The score bar's width in px, as `.crew-score::after` draws it. */
+const BAR = 34
+
+/** One scored item: its score over a bar, the line, and why it matters (or why it was held). */
+function FeedRow({ item, who }: { item: FeedItem; who: (id: string) => string }) {
+  return (
+    <li className={`crew-feed-item${item.delivered ? ' sent' : ''}`}>
+      <span className="crew-score mono" title={t('Relevance to this mate, 0 to 1')}>
+        {scoreText(item.score)}
+        <i style={{ width: `${Math.round(Math.max(0, Math.min(1, item.score)) * BAR)}px` }} />
+      </span>
+      <span className="crew-feed-text">
+        <span>
+          {item.held && <span className={`crew-tag ${item.held}`}>{heldWord(item.held)}</span>} {item.mate_id && <b>{who(item.mate_id)}</b>} {codeSpans(item.detail)}
+          {item.run && <span className="dim mono"> {item.run}</span>}
+          {!!item.folded && <span className="dim"> {t('(+{n} folded)', { n: item.folded })}</span>}
+        </span>
+        <span className="dim">
+          {t('why: {reason}', { reason: item.reason })}
+          {item.delivered && <span className="crew-feed-sent"> · {t('delivered')}</span>}
+        </span>
+      </span>
+    </li>
+  )
+}
+
+/**
+ * C5, the Feed for one mate: urgent items (0.9 and up) reach it as its next
+ * message, the digest goes out with its next turn, the rest is held with the
+ * reason, for the mate's `feed` tool. Narrowed to one of its runs.
+ */
+function Feed({ bridge, workspace, events, roster, own, who, handle }: { bridge: Bridge; workspace: number; events: CrewEvent[]; roster: string[]; own?: string; who: (id: string) => string; handle: (id: string) => string }) {
+  const [mate, setMate] = useState(() => (own && roster.includes(own) ? own : (roster[0] ?? own ?? '')))
+  const [run, setRun] = useState<string | null>(null)
+  const [held, setHeld] = useState(false)
+  const { feed, error, retry } = useCrewFeed(bridge, workspace, mate || null, run, held)
+  const runs = mateRuns(events, mate)
+  if (run && !runs.includes(run)) runs.unshift(run)
+  const name = mate ? handle(mate) : ''
+  const pick = (id: string) => (setMate(id), setRun(null), setHeld(false))
+  return (
+    <div className={`crew-feed${error && feed ? ' stale' : ''}`}>
+      {error && <Unreachable at={null} retry={retry} />}
+      <div className="crew-filters">
+        <select value={mate} onChange={(e) => pick(e.target.value)} aria-label={t('Whose feed')}>
+          {roster.map((id) => (
+            <option key={id} value={id}>
+              {who(id)}
+            </option>
+          ))}
+        </select>
+        <div className="crew-pills" role="group" aria-label={t('Filter by run')}>
+          <button type="button" className={run === null ? 'on' : ''} aria-pressed={run === null} onClick={() => setRun(null)}>
+            {t('All runs')}
+          </button>
+          {runs.map((r) => (
+            <button key={r} type="button" className={`mono${run === r ? ' on' : ''}`} aria-pressed={run === r} onClick={() => setRun(r)}>
+              {r}
+            </button>
+          ))}
+        </div>
+      </div>
+      {!feed ? (
+        !error && <p className="dim crew-empty">{t('Loading…')}</p>
+      ) : (
+        <>
+          <section className="crew-feed-part urgent">
+            <h4>
+              <span>{t('Urgent · now')}</span>
+              <span className="dim">{t('{n} and up', { n: scoreText(feed.urgent_from) })}</span>
+            </h4>
+            {feed.urgent.length === 0 ? (
+              <p className="dim crew-empty">{t('Nothing urgent.')}</p>
+            ) : (
+              <ol className="crew-feed-list">
+                {feed.urgent.map((i) => (
+                  <FeedRow key={i.seq} item={i} who={who} />
+                ))}
+              </ol>
+            )}
+          </section>
+          <section className="crew-feed-part">
+            <h4>
+              <span>{t('Digest · next turn')}</span>
+              <span className="dim">{t('{used} of {of} slots', { used: feed.digest.used, of: feed.digest.of })}</span>
+            </h4>
+            {feed.digest.items.length === 0 ? (
+              <p className="dim crew-empty">{t('Nothing waits for its next turn.')}</p>
+            ) : (
+              <ol className="crew-feed-list">
+                {feed.digest.items.map((i) => (
+                  <FeedRow key={i.seq} item={i} who={who} />
+                ))}
+              </ol>
+            )}
+          </section>
+          {feed.held.total > 0 && (
+            <section className="crew-card crew-held">
+              <h4>
+                <span>{t('Held · {n} more', { n: feed.held.total })}</span>
+                <code className="dim">feed {name} --why</code>
+              </h4>
+              <ul>
+                {feed.held.by_reason
+                  .filter((c) => c.count > 0)
+                  .map((c) => (
+                    <li key={c.code}>
+                      <b className="mono">{c.count}</b> {heldLabel(c, feed.digest.of)}
+                    </li>
+                  ))}
+              </ul>
+              <div className="crew-card-actions">
+                <button type="button" className="btn" aria-expanded={held} onClick={() => setHeld(!held)}>
+                  {held ? t('Hide what was held') : t('Show what was held')}
+                </button>
+              </div>
+              {held && feed.held.items.length > 0 && (
+                <ol className="crew-feed-list">
+                  {feed.held.items.map((i) => (
+                    <FeedRow key={i.seq} item={i} who={who} />
+                  ))}
+                </ol>
+              )}
+            </section>
+          )}
+          <p className="crew-feed-foot dim">
+            {codeSpans(t('What {mate} sees: urgent lands as its next message, the digest after its cached prompt at the next turn. The rest waits for the `feed` tool.', { mate: name }))}
+          </p>
+        </>
+      )}
+    </div>
+  )
+}
+
 /** C10, Crew off: what Crew is, and the switch. */
 function CrewOff({ bridge, workspace, on }: { bridge: Bridge; workspace: number; on(): void }) {
   const [busy, setBusy] = useState(false)
@@ -439,14 +581,14 @@ function NoRuns({ chat }: { chat(): void }) {
 const noRuns = (board: CrewBoard, events: CrewEvent[]) =>
   board.queue.length === 0 && board.stages.every((s) => s.mates.every((m) => !m.busy)) && !events.some((e) => e.run)
 
-export function CrewTab({ bridge, state, workspace, on, view, onView }: { bridge: Bridge; state: DaemonState; workspace: number; on?: boolean; view?: CrewView; onView?(v: CrewView): void }) {
+export function CrewTab({ bridge, state, workspace, mate, on, view, onView }: { bridge: Bridge; state: DaemonState; workspace: number; mate?: string; on?: boolean; view?: CrewView; onView?(v: CrewView): void }) {
   // Turning Crew on, here or in Settings (`on`, the workspace list's word), starts the polls again.
   const [gen, setGen] = useState(0)
   const [own, setOwn] = useState<CrewView>('chat')
-  return <CrewViews key={`${gen}:${on}`} bridge={bridge} state={state} workspace={workspace} view={view ?? own} setView={onView ?? setOwn} reload={() => setGen((g) => g + 1)} />
+  return <CrewViews key={`${gen}:${on}`} bridge={bridge} state={state} workspace={workspace} mate={mate} view={view ?? own} setView={onView ?? setOwn} reload={() => setGen((g) => g + 1)} />
 }
 
-function CrewViews({ bridge, state, workspace, view, setView, reload }: { bridge: Bridge; state: DaemonState; workspace: number; view: CrewView; setView(v: CrewView): void; reload(): void }) {
+function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { bridge: Bridge; state: DaemonState; workspace: number; mate?: string; view: CrewView; setView(v: CrewView): void; reload(): void }) {
   const { events, crew, error, retry: retryEvents } = useCrewEvents(bridge, workspace)
   const { board, error: boardError, at, retry: retryBoard } = useCrewBoard(bridge, workspace, view === 'graph')
   const mates = new Map([...state.mates, ...state.helpers].map((m) => [m.id, m]))
@@ -463,6 +605,8 @@ function CrewViews({ bridge, state, workspace, view, setView, reload }: { bridge
     const m = mates.get(id)
     return m ? label(m) : id
   }
+  // A mate's bare name, as the `feed` tool line reads (`feed eng --why`).
+  const handle = (id: string) => mates.get(id)?.name || who(id)
   const crewMap = () => void bridge.showManage('workspaces', workspace, undefined, 'crew').catch(() => {})
   const retry = () => (retryEvents(), retryBoard())
   const down = view === 'graph' ? boardError : error
@@ -487,7 +631,7 @@ function CrewViews({ bridge, state, workspace, view, setView, reload }: { bridge
         error && <Unreachable at={null} retry={retry} />
       ) : (
         <>
-          {view !== 'chat' && down && <Unreachable at={view === 'graph' ? at : null} retry={retry} />}
+          {view !== 'chat' && view !== 'feed' && down && <Unreachable at={view === 'graph' ? at : null} retry={retry} />}
           {view === 'chat' && <RouterChat key={workspace} bridge={bridge} workspace={workspace} />}
           {view === 'graph' && board?.crew && (
             <>
@@ -497,6 +641,7 @@ function CrewViews({ bridge, state, workspace, view, setView, reload }: { bridge
           )}
           {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} />}
           {view === 'stream' && <Stream events={events} who={who} />}
+          {view === 'feed' && <Feed key={workspace} bridge={bridge} workspace={workspace} events={events} roster={roster} own={mate} who={who} handle={handle} />}
         </>
       )}
     </div>
