@@ -12,7 +12,7 @@ file says what they mean.
   first. The canvas needs a claude.ai sign-in that agents may not have.
   R5, the icon sheet, is rendered at 2x so the 12px icons stay readable.
 - Design canvas: https://claude.ai/artifact/PiY9wMmKbRhTSZAAzfM4Mu
-  - The **Crew** page has frames C1–C11 (`#page-crew`).
+  - The **Crew** page has frames C1–C12 (`#page-crew`).
   - The **Router** page has frames R1–R7 and R6b (`#page-router`).
   - The **Quiet** page holds the shipped look that every new view must use.
     Its frames are in `docs/designs/quiet/` (see Part 0).
@@ -115,9 +115,10 @@ These views show the runtime from #552:
 | [C6 Run detail, 1440×1000](designs/crew-router/C6RunDetail.png) | One run from triage to merge: stages with times and agents, guard checks, the bounce back from review, claim epochs and rubric scores. |
 | [C7 Router chat](designs/crew-router/C7RouterChat.png) | The router as foreman of the workspace. **Replaced by Part 2.** Build the router from R1–R7. |
 | [C8 Settings › Crew map, 1100×900](designs/crew-router/C8MapView.png) | Each stage with its mates, a live running count, queued squares and where it hands work next. |
-| [C9 Settings › map editor, 1440×1150](designs/crew-router/C9MapEditor.png) | Edits one stage: its role, ordered edges with `when` and `guard`, split rules and the bounce limit. It shows an inline guard error, with the raw file beside it. |
+| [C9 Settings › map editor, 1440×1200](designs/crew-router/C9MapEditor.png) | Edits one stage: its role, ordered edges with `when` and `guard`, split rules, the bounce limit and **Stuck after** (`stuck_after:` in the file: 30m, 1h, 4h or off). It shows an inline guard error, with the raw file beside it. |
 | [C10 Crew tab states](designs/crew-router/C10CrewStates.png) | The tab when Crew is off for this project, when there are no runs yet, when ttyld can't be reached and when the map has problems. |
 | [C11](designs/crew-router/C11CrewGraphLight.png) | C1 in the light theme. |
+| [C12 Routine sent to a stage, 1100×900](designs/crew-router/C12RoutineStage.png) | The routine sheet gets **Send to**: a mate (as today), a stage of the map, or the router. A stage target puts each run in that stage's queue, where any free mate with the role takes it. Settings › Routines shows each routine's target on its row. |
 
 Graph, Lanes and Stream already exist in `Crew.tsx`. Match them to C1, C3 and
 C4 before you add the other frames. The runtime rules in `docs/crew.md`
@@ -136,12 +137,35 @@ also choose **Router only**, which makes the router the only chat.
 | ----- | ---------- |
 | [R1 Router panel](designs/crew-router/R1RouterPanel.png) | The router gets its own panel, 452px wide and pinned leftmost. Its mark is a round grey glyph, never a mate tile, and it never takes a mate hue. In the example, the router delegates work to eng with live status, asks review a question and answers "Per review". Eng's and review's panels show the same talk from their side. |
 | [R2 Router only](designs/crew-router/R2RouterOnly.png) | The router chat is the only chat. The mates shrink to a 280px rail that shows: "Talking now" (who the router is talking to this second), each mate with its agent and state, and how many runs sit in each stage. Space on a rail row peeks into that mate. |
-| [R3 Router messages, 1440×960](designs/crew-router/R3RouterMessages.png) | Every kind of router message at real size: <ul><li>a delegation with live status</li><li>an answer that says whose it is ("Per review")</li><li>a relayed ask, in amber</li><li>a merge card</li><li>a blocked fanout with Retry, Continue without and Cancel</li><li>one-line notes for finished runs and a bouncing run</li><li>an inline peek into a mate's panel, with a reply field, without leaving the router</li></ul> |
+| [R3 Router messages, 1440×1260](designs/crew-router/R3RouterMessages.png) | Every kind of router message at real size: <ul><li>a delegation whose status updates in place (see "Progress in the router chat" below)</li><li>a stage with no free mate: a proposal card to start one, with Claude, Codex or ACP and a profile, plus Send to another mate and Not now</li><li>a run stuck in one stage past its `stuck_after`, with Peek, Nudge and Release to the queue</li><li>an answer that says whose it is ("Per review")</li><li>a relayed ask, in amber</li><li>a merge card</li><li>a blocked fanout with Retry, Continue without and Cancel</li><li>one-line notes for finished runs and a bouncing run</li><li>an inline peek into a mate's panel, with a reply field, without leaving the router</li></ul> |
 | [R4 Talk icons on mate panels](designs/crew-router/R4TalkOnPanels.png) | How mate-to-mate talk shows on four panels: <ul><li>The header shows live talk only, at most 2 chips.</li><li>A strip under the header keeps the last 4.</li><li>Notes sit inline in the message column.</li><li>Hovering one end of a conversation outlines the other end.</li></ul> |
-| [R5 Icon sheet, 1440×1240](designs/crew-router/R5TalkIcons.png) | The icon family. It shows 14 glyphs at 12, 14 and 16 px, in dark and light, with four states and the rule for outgoing and incoming chips. |
+| [R5 Icon sheet, 1440×1240](designs/crew-router/R5TalkIcons.png) | The icon family. It shows 15 glyphs at 12, 14 and 16 px, in dark and light, with four states and the rule for outgoing and incoming chips. |
 | [R6 Settings › Chat with, 1100×900](designs/crew-router/R6SetChatWith.png) | Workspace settings › General: **Mates and router** or **Router only**, plus a **Talk on panels** switch. |
 | [R6b New workspace, 1100×760](designs/crew-router/R6bNewWorkspace.png) | The same choice, made compact for creating a workspace. It has a small drawing of each mode. |
 | [R7](designs/crew-router/R7RouterPanelLight.png) | R1 in the light theme. |
+
+### What reaches the owner in the router chat
+
+These rules settle the gaps between the designs and the crew-map plan.
+
+- **Progress in the router chat:** status lives on the delegation row and
+  updates in place. The router never posts a message about progress. When the
+  run ends, the row turns into the one-line finish note.
+- **A stage with no free mate:** the router posts a proposal card when runs
+  wait in a stage that has no free mate with its role.
+  - The card picks the agent (Claude, Codex or ACP) and the profile, which
+    defaults to the stage's role.
+  - Its buttons are Start, Send to another mate and Not now.
+  - Not now keeps the runs queued. The router asks again for that stage only
+    when the wait doubles.
+- **A run stuck in one stage:** each stage has `stuck_after:` in the map,
+  1h by default, or off. Past it, the router posts one amber line naming the
+  mate that holds the claim and when it was last active.
+  - Its buttons are Peek, Nudge and Release to the queue.
+  - Release ends the claim and puts the run at the front of the stage's queue.
+  - Stuck (no movement) and Bouncing (a loop past the bounce limit) are
+    different notes.
+- **Routines:** a routine's target is a mate, a stage or the router (C12).
 
 ### Talk icons (R5)
 
@@ -181,6 +205,7 @@ and joins.
 | done | Finished | A run reached Done: the PR merged or the answer was given. | `M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M8 12.5l2.7 2.7L16 9.5` |
 | bounce | Bouncing | A run went from implement to review and back, past its limit. | `M4 8h14M15 5l3 3-3 3M20 16H6M9 13l-3 3 3 3` |
 | propose | New mate | A stage has no free mate, so the router proposes one. | `M6 8a4 4 0 1 0 8 0 4 4 0 1 0-8 0M3 20a7 7 0 0 1 12.5-4.3M18.5 14v6M15.5 17h6` |
+| stuck | Stuck | A run sat in one stage past its `stuck_after` limit. | `M6 3h12M6 21h12M7.5 3c0 4.5 4.5 6 4.5 9s-4.5 4.5-4.5 9M16.5 3c0 4.5-4.5 6-4.5 9s4.5 4.5 4.5 9` |
 
 "Bubble" is `M20 11.5a8 8 0 0 1-11.8 7L4 20l1.3-3.9A8 8 0 1 1 20 11.5z`.
 These are original icons. Keep them as one component that takes a kind, a
@@ -245,7 +270,9 @@ Open one PR for each area and never stack them. Each PR runs the checks in
    field to each workspace in `ttyl-api`.
 5. **Crew tab parity (C1, C3, C4, C10, C11).**
 6. **Run detail and full view (C6, C2).**
-7. **Map view and editor (C8, C9).**
+7. **Map view and editor (C8, C9),** with `stuck_after`.
+   **Routine targets (C12)** can share this PR or follow it. A stage target
+   needs the stage queues from the runtime.
 8. **Feed (C5),** once ttyld stores evals scores.
 
 ## Checking against the designs
