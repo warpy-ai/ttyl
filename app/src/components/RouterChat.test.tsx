@@ -194,7 +194,7 @@ test('a stuck run and a stage with no free mate draw as amber cards; Peek opens 
   const lines = [
     { id: 't', role: 'router', text: 'Review it', tasks: [], created_at: 1, kind: 'task', run: 'r_lin66', state: 'running', mate_id: 'c_rev' },
     { id: 'n1', role: 'router', text: 'review holds the claim, last active 48 min ago.', tasks: [], created_at: 2, kind: 'status', run: 'r_lin66', state: 'stuck' },
-    { id: 'n2', role: 'router', text: 'Review has no free mate.', tasks: [], created_at: 3, kind: 'status', run: 'r_lin66', state: 'proposal' },
+    { id: 'n2', role: 'router', text: 'Review has no free mate.', tasks: [], created_at: 3, kind: 'status', run: 'r_lin67', state: 'proposal' },
   ]
   const bridge = { api: () => Promise.resolve({ workspace: 2, messages: lines }), onEvent: () => () => {} } as unknown as Shell
   const { RouterPanel } = await import('./RouterChat.tsx')
@@ -211,5 +211,25 @@ test('a stuck run and a stage with no free mate draw as amber cards; Peek opens 
   await act(async () => peek.dispatchEvent(new MouseEvent('click', { bubbles: true })))
   expect(peeked).toEqual(['c_rev'])
   expect(cards[1]!.querySelector('button')).toBeNull()
+  await act(async () => (root.unmount(), el.remove()))
+})
+
+test('a merge ask draws as the merge card, in time order between the lines', async () => {
+  const review = { id: 'c_rev', number: 3, name: 'review', status: 'running', slot: 2, unread: 0 }
+  const lines = [
+    { id: 'a', role: 'owner', text: 'Ship it', tasks: [], created_at: 1 },
+    { id: 'b', role: 'router', text: 'Queued.', tasks: [], created_at: 5 },
+  ]
+  const merge = { id: 'm1', mate_id: 'c_rev', repo: 'warpy-ai/ttyl', number: 716, url: 'https://x/716', summary: 'Router panel cards', state: 'open', created_at: 3 }
+  const bridge = { api: () => Promise.resolve({ workspace: 2, messages: lines }), onEvent: () => () => {} } as unknown as Shell
+  const { RouterPanel } = await import('./RouterChat.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, mates: [review], merges: [merge] } as never)))
+  await tick()
+  const items = [...el.querySelectorAll('.router-lines > li')].map((li) => (li.classList.contains('router-merge') ? 'merge' : 'line'))
+  expect(items.slice(0, 3)).toEqual(['line', 'merge', 'line'])
+  expect(el.querySelector('.router-merge')!.textContent).toContain('warpy-ai/ttyl#716')
   await act(async () => (root.unmount(), el.remove()))
 })

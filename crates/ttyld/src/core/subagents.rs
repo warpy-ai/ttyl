@@ -136,6 +136,13 @@ impl Core {
             })
             .filter(|e| !e.text.is_empty())
             .collect();
+        // What the subagent's steps touched counts for the mate (#564).
+        let touched: Vec<_> = entries
+            .iter()
+            .filter(|e| e.kind == ttyl_api::api::SubagentEntryKind::Tool)
+            .flat_map(|e| super::crew_touches::touches_of(&e.text, e.input.as_deref(), e.tool_kind))
+            .collect();
+        super::crew_touches::record(&inner.db, mate_id, &touched);
         d.entries.extend(entries.iter().cloned());
         let over = d.entries.len().saturating_sub(MAX_SUBAGENT_ENTRIES);
         d.entries.drain(..over);

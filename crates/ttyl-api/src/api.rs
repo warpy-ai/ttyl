@@ -889,6 +889,27 @@ pub struct ReassignSession {
     pub mate_id: String,
 }
 
+/// The answer to `POST /v1/runs/{id}/nudge` (#659): the label of each mate
+/// that was asked where the run stands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunNudged {
+    pub nudged: Vec<String>,
+}
+
+/// One claim ended by `POST /v1/runs/{id}/release`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunReleasedClaim {
+    pub mate: String,
+    pub stage: String,
+}
+
+/// The answer to `POST /v1/runs/{id}/release` (#659): the claims that ended;
+/// the run waits at the front of each stage's queue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunReleased {
+    pub released: Vec<RunReleasedClaim>,
+}
+
 /// `POST /v1/sessions/{id}/pickup`: the mate that picks a backlog session
 /// up (docs/PROJECTS-PHASE-5.md, 5.4). The answer is the session, now that
 /// mate's, waiting until the mate moves in.
@@ -4184,6 +4205,26 @@ pub struct CrewEvents {
     pub events: Vec<CrewEvent>,
     pub cursor: i64,
     pub more: bool,
+}
+
+/// One file or branch a session touched (#564), from `GET /v1/crew/touches`.
+/// `kind` is `file` or `branch`; `count` is how many steps named it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionTouch {
+    pub session: String,
+    pub mate_id: String,
+    pub kind: String,
+    pub name: String,
+    pub first_at: i64,
+    pub last_at: i64,
+    pub count: i64,
+}
+
+/// `GET /v1/crew/touches`: what sessions touched, most recent first.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SessionTouches {
+    pub workspace: u32,
+    pub touches: Vec<SessionTouch>,
 }
 
 /// One evals grade (`GET /v1/crew/scores`, `POST /v1/crew/scores`): `score`

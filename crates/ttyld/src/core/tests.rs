@@ -9147,6 +9147,7 @@ mod crew_guard;
 mod crew_queue;
 mod crew_scores;
 mod crew_tasks;
+mod crew_touches;
 mod defaults;
 mod finished_helpers;
 mod grants;

@@ -252,6 +252,22 @@ CREATE TABLE IF NOT EXISTS crew_cursors (
     PRIMARY KEY (workspace, mate_id, session)
 );
 
+-- What each session touched (core/crew_touches.rs, #564): the files and
+-- branches its tool steps named, written only while `crew` is on.
+CREATE TABLE IF NOT EXISTS session_touches (
+    workspace   INTEGER NOT NULL,
+    session_id  TEXT NOT NULL,
+    mate_id     TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    first_at    INTEGER NOT NULL,
+    last_at     INTEGER NOT NULL,
+    n           INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (session_id, kind, name)
+);
+CREATE INDEX IF NOT EXISTS session_touches_name ON session_touches(workspace, kind, name);
+CREATE INDEX IF NOT EXISTS session_touches_at ON session_touches(last_at);
+
 -- The Crew Feed (core/crew_feed.rs): what each crew event is worth to each
 -- mate. `state` is `scored` (tier comes from `score` and the digest's
 -- slots), `filtered` (the free filter dropped it) or `folded` into the row

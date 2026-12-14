@@ -218,12 +218,15 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/runs", get(runs))
         .route("/v1/crew/baseline", get(crew_baseline))
         .route("/v1/crew/events", get(crew_events))
+        .route("/v1/crew/touches", get(crew_touches))
         .route("/v1/crew/debug", get(crew_debug))
         .route("/v1/crew/scores", get(crew_scores).post(put_crew_score))
         .route("/v1/crew/feed", get(crew_feed))
         .route("/v1/talks", get(talks))
         .route("/v1/crew/tasks/{id}/decide", post(crew_decide))
         .route("/v1/runs/{id}/reassign", post(reassign_run))
+        .route("/v1/runs/{id}/nudge", post(nudge_run))
+        .route("/v1/runs/{id}/release", post(release_run))
         .route("/v1/sessions/{id}/reassign", post(reassign_session))
         .route("/v1/sessions/{id}/pickup", post(pick_up))
         .route("/v1/factory/activity", get(activity))
@@ -1316,6 +1319,36 @@ async fn crew_events(
 }
 
 #[derive(Deserialize)]
+struct TouchesQuery {
+    workspace: Option<u32>,
+    session: Option<String>,
+    mate: Option<String>,
+    /// `file` or `branch`.
+    kind: Option<String>,
+    /// A branch name, or a file path or name.
+    name: Option<String>,
+    limit: Option<u32>,
+}
+
+/// The files and branches sessions of a workspace touched (#564).
+async fn crew_touches(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<TouchesQuery>,
+) -> ApiResult<impl IntoResponse> {
+    let filter = crate::core::crew_touches::TouchFilter {
+        session: q.session,
+        mate: q.mate,
+        kind: q.kind,
+        name: q.name,
+    };
+    Ok(Json(core.session_touches(
+        q.workspace.unwrap_or(1),
+        &filter,
+        q.limit.unwrap_or(100),
+    )?))
+}
+
+#[derive(Deserialize)]
 struct ScoresQuery {
     workspace: Option<u32>,
     /// Only the scores of this mate.
@@ -1471,6 +1504,35 @@ async fn reassign_run(
         .await
         .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
     Ok(Json(session))
+}
+
+/// The owner's Nudge on a stuck note (#659): asks the holders of the run's
+/// claims where it stands.
+async fn nudge_run(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    let told = tokio::task::spawn_blocking(move || core.nudge_run(&id))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(ttyl_api::api::RunNudged { nudged: told }))
+}
+
+/// The owner's Release on a stuck note (#659): ends the run's claims and puts
+/// the work at the front of its stage queue.
+async fn release_run(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    let released = tokio::task::spawn_blocking(move || core.release_run(&id))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(ttyl_api::api::RunReleased {
+        released: released
+            .into_iter()
+            .map(|(mate, stage)| ttyl_api::api::RunReleasedClaim { mate, stage })
+            .collect(),
+    }))
 }
 
 #[derive(Deserialize)]

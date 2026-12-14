@@ -108,6 +108,7 @@ fn prune(db: &Connection, n: u32, now: i64) {
         "DELETE FROM crew_cursors WHERE workspace = ?1 AND updated_at < ?2",
         params![n, now - KEEP_MS],
     );
+    super::crew_touches::prune(db, n, now);
     // Past the newest KEEP_EVENTS, and behind every cursor.
     let last: i64 = db
         .query_row(

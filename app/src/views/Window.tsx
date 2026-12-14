@@ -439,6 +439,7 @@ export function Window({ shell, sheet }: Props) {
             workspace={s.workspace}
             name={wsList.get(s.workspace)?.name || undefined}
             mates={[...state.mates, ...state.helpers]}
+            merges={state.merges.filter((m) => (state.mates.find((x) => x.id === m.mate_id)?.workspace ?? 1) === s.workspace)}
             focus={s.routerFocus}
             onFocused={() => bridge.routerFocused()}
             onPeek={(id) => void bridge.openBox(id, { focus: true })}

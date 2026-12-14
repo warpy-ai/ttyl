@@ -9,12 +9,13 @@
 // Mod+0 opens it and puts the caret in its field; again closes it.
 
 import { useEffect, useRef, useState } from 'react'
-import type { Shell } from '../lib/bridge.ts'
-import { ENDED, routerRows, useRouterChat, watching, type RouterChatLine } from '../lib/routerChat.ts'
-import type { MateView } from '../lib/types.ts'
+import type { Bridge } from '../lib/bridge.ts'
+import { ENDED, routerRows, useRouterChat, watching, withMerges, type RouterChatLine } from '../lib/routerChat.ts'
+import type { MateView, MergeView } from '../lib/types.ts'
 import { label } from '../lib/store.ts'
 import { keyLabel } from '../lib/keys.ts'
 import { t, tn } from '../lib/i18n/index.ts'
+import { MergeCard } from './MergeCard.tsx'
 import { RouterMark, TalkIcon, type TalkState } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
 
@@ -194,20 +195,29 @@ export function holderOf(lines: RouterChatLine[], run: string | undefined, mates
   return task?.mate_id ? mates.get(task.mate_id) : undefined
 }
 
+/** A mate's name as a card says it. */
+const mateName = (mates: Map<string, MateView>, id: string) => {
+  const m = mates.get(id)
+  return m ? label(m) : 'review'
+}
+
 export function RouterPanel({
   bridge,
   workspace,
   name,
   mates = [],
+  merges = [],
   focus = false,
   onFocused,
   onPeek,
 }: {
-  bridge: Shell
+  bridge: Bridge
   workspace: number
   /** The workspace's name, after "router" in the header. */
   name?: string
   mates?: MateView[]
+  /** The workspace's merge asks: each draws as the merge card, in time order. */
+  merges?: MergeView[]
   /** Mod+0 asked for the caret in the field: one shot, so a remount (another workspace) leaves the caret where it is. */
   focus?: boolean
   onFocused?(): void
@@ -254,8 +264,12 @@ export function RouterPanel({
       ) : (
         <ol className="router-lines" aria-live="polite">
           {lines.length === 0 && <li className="dim router-empty">{t('Ask the router for work, or where something is. It queues work for the crew and never touches the code itself.')}</li>}
-          {routerRows(lines).map((r) =>
-            r.kind === 'delegation' ? (
+          {withMerges(routerRows(lines), merges).map((r) =>
+            r.kind === 'merge' ? (
+              <li key={r.id} className="router-merge">
+                <MergeCard bridge={bridge} merge={r.merge} name={mateName(byId, r.merge.mate_id)} compact />
+              </li>
+            ) : r.kind === 'delegation' ? (
               <Delegation key={r.id} lines={r.lines} mates={byId} now={now} />
             ) : r.kind === 'note' && r.line.kind === 'status' && (r.line.state === 'stuck' || r.line.state === 'proposal') ? (
               <Alert key={r.line.id} line={r.line} holder={holderOf(lines, r.line.run, byId)} onPeek={onPeek} />

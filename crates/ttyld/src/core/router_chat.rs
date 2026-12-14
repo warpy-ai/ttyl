@@ -408,6 +408,19 @@ pub(super) fn post_stuck(db: &Connection, n: u32, run: &str, text: &str, at: i64
     post_status(db, n, run, text, at, "stuck", None);
 }
 
+/// The owner released `run`: its stuck notes stay as plain notes, state
+/// `released`, so a client drops their buttons (#659). Sent again, same `id`.
+pub(super) fn release_stuck(db: &Connection, run: &str) {
+    if let Err(e) = db.execute(
+        "UPDATE router_chat SET state = 'released', emitted = 0,
+                state_at = CAST(strftime('%s','now') AS INTEGER) * 1000
+         WHERE run = ?1 AND kind = 'status' AND state = 'stuck'",
+        [run],
+    ) {
+        tracing::warn!("couldn't close the stuck notes of run {run}: {e}");
+    }
+}
+
 /// The router's card when runs wait in a stage whose mates are all busy
 /// (#660). A `status` message in state `proposal`, which the run's finish
 /// note doesn't count as its own.
@@ -497,7 +510,7 @@ fn finish_notes(db: &Connection) {
                AND state IN ('done', 'failed', 'canceled')
                AND NOT EXISTS (SELECT 1 FROM router_chat f WHERE f.workspace = router_chat.workspace
                                AND f.run = router_chat.run AND f.kind = 'status'
-                               AND COALESCE(f.state, '') NOT IN ('stuck', 'proposal', 'started', 'sent', 'declined'))",
+                               AND COALESCE(f.state, '') NOT IN ('stuck', 'released', 'proposal', 'started', 'sent', 'declined'))",
         )?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect()

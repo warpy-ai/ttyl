@@ -5236,6 +5236,7 @@ mod crew_proposals;
 mod crew_queue;
 mod crew_scores;
 mod crew_tasks;
+pub mod crew_touches;
 mod defaults;
 mod factory;
 mod gh_routines;
