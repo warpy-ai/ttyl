@@ -1,0 +1,108 @@
+// The side panel's tabs and surfaces (#762).
+//
+// A *surface* is something the "+" menu can open as a tab in the side panel:
+// Browser, Terminal, Files, Diff, Pull request, Linked items. A surface is
+// backed when `views/Box.tsx` passes the panel a backend for its kind
+// (`SurfaceBackends`); one with no backend is greyed out in the menu.
+//
+// To add a surface (the Browser surface, #764, is the first):
+//   1. give the panel a backend: `{ render: (tabId) => <MyView /> }` opens a
+//      tab `surface:<kind>` (a second one is `surface:<kind>:2`, and so on)
+//      and draws your view in its body; `{ open: () => … }` runs your own
+//      action instead, such as opening an existing tab.
+//   2. `surfaceTabId(kind, n)` and `parseSurfaceTab(id)` are the tab ids, if
+//      you need to open or find one yourself.
+// Open tabs are remembered per mate (`loadPanel` / `savePanel`).
+
+import type { ReactNode } from 'react'
+import { parsePullTab } from './pulls.ts'
+
+export type SurfaceKind = 'browser' | 'terminal' | 'files' | 'diff' | 'pr' | 'linked'
+
+/** The menu's order and each surface's key (the letter shown beside it). */
+export const SURFACES: readonly { kind: SurfaceKind; key: string }[] = [
+  { kind: 'browser', key: 'B' },
+  { kind: 'terminal', key: 'T' },
+  { kind: 'files', key: 'F' },
+  { kind: 'diff', key: 'D' },
+  { kind: 'pr', key: 'P' },
+  { kind: 'linked', key: 'L' },
+]
+
+export interface SurfaceBackend {
+  /** Draws the body of the tab `tabId` (`surface:<kind>[:n]`): a tab opens for it. */
+  render?: (tabId: string) => ReactNode
+  /** Runs instead of opening a tab of its own. */
+  open?: () => void
+}
+export type SurfaceBackends = Partial<Record<SurfaceKind, SurfaceBackend>>
+
+const PREFIX = 'surface:'
+
+/** `surface:browser`, and `surface:browser:2` for the second one open. */
+export const surfaceTabId = (kind: SurfaceKind, n = 1) => `${PREFIX}${kind}${n > 1 ? `:${n}` : ''}`
+
+export function parseSurfaceTab(id: string): { kind: SurfaceKind; n: number } | null {
+  if (!id.startsWith(PREFIX)) return null
+  const [kind, n] = id.slice(PREFIX.length).split(':')
+  if (!SURFACES.some((s) => s.kind === kind)) return null
+  const num = n === undefined ? 1 : Number(n)
+  return Number.isInteger(num) && num >= 1 ? { kind: kind as SurfaceKind, n: num } : null
+}
+
+/** The id for a new tab of `kind`: the first number no open tab uses. */
+export function nextSurfaceTab(tabs: string[], kind: SurfaceKind): string {
+  const used = new Set(tabs.map(parseSurfaceTab).filter((p) => p?.kind === kind).map((p) => p!.n))
+  let n = 1
+  while (used.has(n)) n++
+  return surfaceTabId(kind, n)
+}
+
+/** Where the panel sits: beside the conversation, or under it. */
+export type Dock = 'side' | 'bottom'
+
+const KEY = (mate: string) => `ttyl.panel-tabs.${mate}`
+const DOCK_KEY = 'ttyl.panel-dock'
+
+/** Tabs whose content the panel can bring back on its own: the others (artifacts, subagents, helpers) need live state. */
+export const persistable = (id: string) =>
+  id === 'details' || id === 'artifacts' || id === 'crew' || id === 'journal' || parseSurfaceTab(id) != null || parsePullTab(id) != null
+
+export interface SavedPanel {
+  tabs: string[]
+  /** The tab in front when the panel was last open. */
+  last: string | null
+}
+
+export function loadPanel(mate: string): SavedPanel {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY(mate)) ?? 'null')
+    const tabs = Array.isArray(raw?.tabs) ? raw.tabs.filter((t: unknown): t is string => typeof t === 'string') : []
+    const last = typeof raw?.last === 'string' && tabs.includes(raw.last) ? raw.last : null
+    return { tabs, last }
+  } catch {
+    return { tabs: [], last: null }
+  }
+}
+
+export function savePanel(mate: string, tabs: string[], active: string | null, last: string | null) {
+  try {
+    const keep = tabs.filter(persistable)
+    const front = active ?? last
+    localStorage.setItem(KEY(mate), JSON.stringify({ tabs: keep, last: front && keep.includes(front) ? front : null }))
+  } catch {}
+}
+
+export function loadDock(): Dock {
+  try {
+    return localStorage.getItem(DOCK_KEY) === 'bottom' ? 'bottom' : 'side'
+  } catch {
+    return 'side'
+  }
+}
+
+export function saveDock(d: Dock) {
+  try {
+    localStorage.setItem(DOCK_KEY, d)
+  } catch {}
+}
