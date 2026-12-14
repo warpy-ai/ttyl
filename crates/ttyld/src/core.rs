@@ -4082,6 +4082,7 @@ impl Core {
         // session moves first, so its new mate goes there in this tick.
         self.reassign_due();
         self.tick_claims(now);
+        self.propose_mates(now);
         self.feed_tick();
         self.drain_queues();
         self.flush_router_chat();
