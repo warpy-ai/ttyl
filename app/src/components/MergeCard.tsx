@@ -16,12 +16,15 @@ export function MergeCard({
   merge,
   name,
   compact,
+  slim,
   keys,
 }: {
   bridge: Bridge
   merge: MergeView
   name: string
   compact?: boolean
+  /** The router chat's slim card; `compact` alone (the team stand-up) keeps the full one. */
+  slim?: boolean
   keys?: boolean
 }) {
   const [declining, setDeclining] = useState(false)
@@ -85,6 +88,57 @@ export function MergeCard({
   }
 
   const merging = merge.state === 'merging'
+  // The router chat's card (R3 frame 4): header, one question, one line, one row of
+  // three actions. A set of pull requests keeps the full card, which lists them.
+  if (slim && set.length === 0) {
+    const [first = '', ...more] = merge.summary.trim().split('\n')
+    const title = first.trim()
+    const rest = more.join('\n').trim()
+    return (
+      <div className="card merge-card slim" role="alertdialog" aria-label={t('{name} asks you to merge {pr}', { name, pr })}>
+        <div className="slim-head">
+          <svg width="12" height="12" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden>
+            <circle cx="2.5" cy="2" r="1.2" />
+            <circle cx="2.5" cy="8" r="1.2" />
+            <circle cx="7.5" cy="8" r="1.2" />
+            <path d="M2.5 3.2v3.6M2.5 4.5c0 2 5 1 5 2.3" />
+          </svg>
+          <b>{name}</b>
+          <span className="dim">· {t('asks you to merge')}</span>
+        </div>
+        <p className="slim-q">{title ? t('Merge #{n} {title}?', { n: merge.number, title }) : t('Merge #{n}?', { n: merge.number })}</p>
+        {rest && (
+          <p className="slim-rest dim" title={merge.summary}>
+            {rest}
+          </p>
+        )}
+        <div className="slim-line dim">
+          <button className="pr-link mono" onClick={() => bridge.openUrl(merge.url)} title={t('Open the pull request')}>
+            {pr}
+          </button>
+          <span>·</span>
+          <select className="merge-method" value={method} disabled={busy || merging} onChange={(e) => setMethod(e.target.value as MergeMethod)} aria-label={t('Merge method')}>
+            <option value="merge">{t('Merge commit')}</option>
+            <option value="squash">{t('Squash and merge')}</option>
+            <option value="rebase">{t('Rebase and merge')}</option>
+          </select>
+        </div>
+        {merge.state === 'open' && merge.note && <div className="why fail">{t("Couldn't merge: {note}", { note: merge.note })}</div>}
+        {error && <div className="why fail">{error}</div>}
+        <div className="slim-actions">
+          <button className="btn primary" disabled={busy || merging} onClick={() => answer('merge')}>
+            {merging ? t('Merging…') : t('Merge')}
+          </button>
+          <button className="btn" disabled={busy || merging} onClick={() => answer('decline')}>
+            {t('Not yet')}
+          </button>
+          <button className="btn" onClick={() => bridge.openUrl(`${merge.url}/files`)}>
+            {t('Open the diff')}
+          </button>
+        </div>
+      </div>
+    )
+  }
   return (
     <div className={`card merge-card${compact ? ' compact' : ''}`} role="alertdialog" aria-label={t('{name} asks you to merge {pr}', { name, pr })}>
       <div className="head">
