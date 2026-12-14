@@ -83,7 +83,7 @@
 .set-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; min-height: 44px; padding: 10px 16px; }
 .set-row + .set-row, .set-card > * + .set-row, .set-card > .set-row + * { box-shadow: inset 0 1px 0 var(--set-line); }
 .set-l { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.set-l b { font-weight: 500; }
+.set-l b { font-weight: 600; }
 .set-note { font-size: 12px; color: var(--text-dim); }
 .set-error { color: var(--error); }
 
@@ -407,8 +407,8 @@
 .set-art-ws .set-menu { flex: none; border-radius: 999px; background: var(--card); }
 .set-art-ws .set-menu select { min-height: 40px; padding: 0 38px 0 16px; border-radius: 999px; }
 .set-art-ws .set-menu svg { right: 14px; }
-.set-art-grid { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.set-art-card { position: relative; flex: 1 1 220px; min-width: 0; max-width: 280px; border-radius: 12px; background: var(--card); }
+.set-art-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }
+.set-art-card { position: relative; min-width: 0; border-radius: 12px; background: var(--card); }
 .set-art-open {
   width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 0; border-radius: inherit;
   background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
@@ -472,13 +472,13 @@
 
 /* About (views/About.tsx) */
 .about-hero { padding: 24px; gap: 6px; align-items: flex-start; }
-.about-hero .about-name { font-size: 28px; font-weight: 500; line-height: 1.45; }
+.about-hero .about-name { font-size: 28px; font-weight: 700; line-height: 1.45; }
 .about-hero .about-line { font-size: 15px; }
 .about-link {
   padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 500; cursor: pointer;
   text-decoration: underline; text-underline-offset: 2px;
 }
-.about-reset { color: var(--error); }
+.settings .btn.about-reset { color: var(--set-danger); }
 .settings input.about-reset-input { width: 120px; flex: none; }
 
 /* Settings › Hosts (views/Hosts.tsx): a row per host, led by its status dot;
