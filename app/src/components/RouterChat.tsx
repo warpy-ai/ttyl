@@ -100,12 +100,15 @@ function Delegation({ lines, mates, now }: { lines: RouterChatLine[]; mates: Map
 
 /** A run's finish (or a handoff) in one line. */
 function Note({ line }: { line: RouterChatLine }) {
+  // A stuck or proposal note is about a run still going: it gets the
+  // handoff icon, not the finished one.
+  const ended = line.kind === 'status' && ENDED.has(line.state ?? '')
   const handoff = line.kind === 'handoff'
   const failed = !handoff && line.state !== undefined && ENDED.has(line.state) && line.state !== 'done'
   const text = handoff ? t('{from} handed {run} to {stage}', { from: line.from_label ?? '', run: runTag(line.run), stage: line.to_label ?? '' }) : line.text
   return (
     <li className={`router-note${failed ? ' failed' : ''}`}>
-      <TalkIcon kind={handoff ? 'handoff' : 'done'} state={failed ? 'failed' : 'done'} size={14} />
+      <TalkIcon kind={handoff || !ended ? 'handoff' : 'done'} state={failed ? 'failed' : 'done'} size={14} />
       <span className="router-note-text">
         {!handoff && line.run && <span className="router-run mono">{runTag(line.run)} </span>}
         {text}
