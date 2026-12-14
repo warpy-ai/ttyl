@@ -105,6 +105,11 @@ stages:
   is another stage or `end`. `when` is optional prose. `guard` is an extra
   condition on the edge: see "Guards" below.
 - `split`: when to use a `subagent`, a `helper` or another `mate`.
+- `stuck_after`: top level, `30m`, `1h`, `4h` or `off` (default `1h`). A claim
+  held longer posts one amber note in the router chat ("… in review for 2h 05m
+  · limit 1h", with the holder and when it was last active).
+- `bounces` on an edge: how many times a run may come back to the stage it
+  points at before the router posts the same kind of note. No limit by default.
 - `gates`: reserved. It parses, but Crew 1 does not enforce it; ttyld logs
   "gates not enforced in Crew 1" so nobody thinks it protects them.
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { byWorkspace, mateNames, mergeRoutine, nextRunLines, openMate, routinesOf } from './routines.ts'
+import { byWorkspace, mateNames, mergeRoutine, nextRunLines, openMate, routinesOf, targetKey } from './routines.ts'
 import type { MateView, RoutineView } from './types.ts'
 
 const mate = (number: number, name: string | null, workspace?: number, parent?: string) => ({ id: `m${number}`, number, name, workspace, parent, profile: 'default' }) as MateView
@@ -61,4 +61,12 @@ test('events update the list', () => {
   expect(mergeRoutine([], { type: 'routine', routine: a })).toEqual([a])
   expect(mergeRoutine([a], { type: 'routine', routine: { ...a, enabled: false } })[0]!.enabled).toBe(false)
   expect(mergeRoutine([a], { type: 'routine_deleted', id: 'a' })).toEqual([])
+})
+
+describe('where a routine sends its runs', () => {
+  test('a short key names a stage or the router, and a mate routine has the default', () => {
+    expect(targetKey({ target: 'stage', stage: 'review' })).toBe('stage:review')
+    expect(targetKey({ target: 'router' })).toBe('router')
+    expect(targetKey({})).toBe('mate')
+  })
 })

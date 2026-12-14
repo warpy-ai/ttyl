@@ -278,6 +278,10 @@ export class HubClient {
         }
         this.handlers.onEvent(frame.content, frame.meta, frame.attachments)
         return
+      case 'claim_lost':
+        // A newer claim's event already arrived: this one is old news.
+        if (frame.epoch === undefined || this.epoch === undefined || frame.epoch >= this.epoch) this.lost = true
+        return
       case 'permission_verdict':
         if (!this.ready) return
         this.handlers.onVerdict(frame.request_id, frame.behavior)

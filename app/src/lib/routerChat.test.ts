@@ -55,3 +55,14 @@ test('withPending drops the pending copy once ttyld streamed the same owner line
   expect(withPending([line('old', 1_000, { role: 'owner', text: 'ship it' })], p).map((l) => l.id)).toEqual(['old', p.id])
   expect(withPending([line('r', 10_000, { text: 'ship it' })], p).map((l) => l.id)).toEqual(['r', p.id])
 })
+
+test('a stuck or proposal note does not finish its run', () => {
+  const lines = [
+    line('t1', 1, { kind: 'task', run: 'r1', state: 'running' }),
+    line('n1', 2, { kind: 'status', run: 'r1', state: 'stuck' }),
+    line('n2', 3, { kind: 'status', run: 'r1', state: 'proposal' }),
+  ]
+  expect(watching(lines)).toBe(1)
+  expect(routerRows(lines).map((r) => (r.kind === 'delegation' ? 'delegation' : `${r.kind}:${r.line.id}`))).toEqual(['delegation', 'note:n1', 'note:n2'])
+  expect(watching([...lines, line('s', 4, { kind: 'status', run: 'r1', state: 'done' })])).toBe(0)
+})

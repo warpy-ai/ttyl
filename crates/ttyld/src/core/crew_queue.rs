@@ -27,6 +27,10 @@ use super::crew_tasks::{self, Deps};
 use super::factory::{self, first_line, Handing};
 use super::*;
 
+/// How long work waits in a stage whose mates are all busy before the router
+/// proposes another mate, and (doubling) before it asks again (#660).
+pub(super) const PROPOSE_AFTER_MS: i64 = 5 * 60_000;
+
 /// How long a bounced run waits for the mate that last held it.
 pub(super) const AFFINITY_MS: i64 = 10 * 60_000;
 pub(super) const REWORK: i64 = 2;
@@ -196,7 +200,28 @@ fn pick_free(
 
 /// `mate_id` took `h` at `stage`: a leased claim, which logs the take.
 fn claim(inner: &Inner, mate_id: &str, h: &Handing, stage: &str, role: &str, task: Option<&str>) {
+    // A claim on this stage that `take` supersedes is lost: its holder hears
+    // it now, not at its next fenced call (#657).
+    let replaced: Vec<(String, i64)> = inner
+        .db
+        .prepare(
+            "SELECT mate_id, epoch FROM crew_claims
+             WHERE workspace = ?1 AND run = ?2 AND stage = ?3 AND state = 'claimed'
+               AND mate_id <> ?4 AND (task_id IS NULL OR ?5 IS NULL OR task_id = ?5)",
+        )
+        .and_then(|mut s| {
+            s.query_map(params![h.workspace, h.run, stage, mate_id, task], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
     crew_claims::take(&inner.db, h, stage, role, mate_id, task);
+    for (old, epoch) in replaced {
+        if let Some(l) = inner.live.get(&old) {
+            l.claim_lost(Some(epoch));
+        }
+    }
 }
 
 /// Work waiting in the queues, counted for the limits.
@@ -409,6 +434,86 @@ impl Core {
             )
             .unwrap_or(1);
         Ok(Routed::Queued(place.max(1) as usize, task_id))
+    }
+
+    /// When work waits in a stage and every mate of its role is busy, the
+    /// router posts one card offering another mate (`Review has no free
+    /// mate… Start review-2?`). A stage whose mates are all busy once its
+    /// oldest task has waited [`PROPOSE_AFTER_MS`]; asked again only when
+    /// that wait has doubled since the last card. A stage with no mate at all
+    /// is the handoff's own proposal (`factory.rs`), not this one.
+    pub(super) fn propose_mates(&self, now: i64) {
+        let inner = self.lock();
+        type Row = (u32, String, String, String, i64, i64);
+        let rows: Vec<Row> = {
+            let Ok(mut stmt) = inner.db.prepare(
+                "SELECT workspace, stage, role, run, MIN(enqueued_at), COUNT(*)
+                 FROM crew_queue GROUP BY workspace, stage",
+            ) else {
+                return;
+            };
+            stmt.query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            })
+            .into_iter()
+            .flatten()
+            .flatten()
+            .collect()
+        };
+        let mut waiting: HashSet<String> = HashSet::new();
+        for (n, stage, role, run, oldest, count) in rows {
+            let key = format!("crew_propose:{n}:{stage}");
+            waiting.insert(key.clone());
+            let mates = role_mates(&inner, n, &role);
+            if mates.is_empty() || mates.iter().any(|l| has_free_lane(&inner, &l.rec.id)) {
+                continue;
+            }
+            let wait = now - oldest;
+            let asked: i64 = inner
+                .db
+                .query_row("SELECT value FROM meta WHERE key = ?1", [&key], |r| {
+                    r.get::<_, String>(0)
+                })
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            let due = if asked == 0 {
+                PROPOSE_AFTER_MS
+            } else {
+                asked * 2
+            };
+            if wait < due {
+                continue;
+            }
+            let _ = inner.db.execute(
+                "INSERT INTO meta (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, wait.to_string()],
+            );
+            let text = format!(
+                "{} has no free mate: {count} waiting, the oldest for {} min. Start {role}-{}?",
+                stage,
+                wait / 60_000,
+                mates.len() + 1
+            );
+            router_chat::post_proposal(&inner.db, n, &run, &text, now);
+        }
+        // A stage whose queue emptied starts over.
+        let stale: Vec<String> = inner
+            .db
+            .prepare("SELECT key FROM meta WHERE key LIKE 'crew_propose:%'")
+            .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+            .unwrap_or_default();
+        for key in stale.into_iter().filter(|k| !waiting.contains(k)) {
+            let _ = inner.db.execute("DELETE FROM meta WHERE key = ?1", [&key]);
+        }
     }
 
     /// Gives queued work to the free mates of its role: highest priority,
@@ -834,6 +939,7 @@ impl Core {
                         stage: e.stage.clone(),
                         when: e.when.clone(),
                         guard: e.guard.clone(),
+                        bounces: e.bounces,
                     })
                     .collect(),
             });

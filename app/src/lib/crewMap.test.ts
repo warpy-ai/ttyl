@@ -90,3 +90,12 @@ test('move clamps at the ends and newStage picks a free name', () => {
   expect(hasComments('stages:\n  # note\n')).toBe(true)
   expect(hasComments(DEFAULT_MAP)).toBe(false)
 })
+
+test('mapText writes stuck_after and bounces, and leaves the defaults out', () => {
+  const stages = [st('a', 'eng', [{ stage: 'a', bounces: 2 }, { stage: 'end', bounces: null }])]
+  expect(mapText(stages, '4h')).toBe('stuck_after: 4h\nstages:\n  a:\n    role: eng\n    to:\n      - stage: a\n        bounces: 2\n      - stage: end\n')
+  expect(mapText(stages, '1h').startsWith('stages:')).toBe(true)
+  expect(mapText(stages, 'off').startsWith('stuck_after: off\n')).toBe(true)
+  expect(mapText(stages, 'bogus').startsWith('stages:')).toBe(true)
+  expect(mapText([st('a', 'eng', [{ stage: 'end', bounces: 0 }])])).toContain('bounces: 0')
+})

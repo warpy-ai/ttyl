@@ -150,6 +150,9 @@ export interface Hub {
   readonly claimLost?: boolean
 }
 
+/** Whether a shell command runs `git push`: what a worker whose claim is lost must not do (#561, #657). */
+export const isGitPush = (cmd: unknown): boolean => typeof cmd === 'string' && /\bgit\b[^;&|\n]*\bpush\b/.test(cmd)
+
 /** A tool's answer: text, or for preview a PNG with its text, or for call_look the shared frames (JPEG). */
 export type ToolAnswer = string | { text: string; png_b64: string } | { text: string; jpegs: string[] }
 

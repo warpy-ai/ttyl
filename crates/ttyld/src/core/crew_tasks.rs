@@ -520,6 +520,9 @@ impl Core {
                 // Dependents in other runs no longer wait on these.
                 settle(db, ws);
                 for mate in live {
+                    if let Some(l) = inner.live.get(&mate) {
+                        l.claim_lost(None);
+                    }
                     let _ = self.stop_turn(&mut inner, &mate, "the owner canceled the run", false);
                 }
                 format!("run {run} canceled")

@@ -315,6 +315,44 @@ async fn a_bounced_run_goes_to_its_holder_while_the_holder_is_free() {
     assert_eq!(taken_by(&f, "fresh"), Some(r1.0.id.clone()));
 }
 
+fn proposals(f: &Fixture) -> Vec<String> {
+    let inner = f.core.lock();
+    let mut stmt = inner
+        .db
+        .prepare("SELECT text FROM router_chat WHERE state = 'proposal' ORDER BY created_at")
+        .unwrap();
+    let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+    rows.flatten().collect()
+}
+
+#[tokio::test]
+async fn a_stage_whose_mates_are_all_busy_proposes_another_and_asks_again_when_the_wait_doubles() {
+    let f = fixture();
+    team_on(&f);
+    review_profile(&f);
+    let eng = named(&f.core, "eng", None);
+    let (_ec, _erx) = connect(&f.core, &eng.id);
+    let r = named(&f.core, "review", Some("review"));
+    let (_rc, _rrx) = connect(&f.core, &r.id);
+    busy(&f, &r.id);
+    let t0 = now_ms();
+    stage_handoff(&f, &eng.id, "r_a", "PR 1", t0);
+    f.core.propose_mates(t0 + 4 * 60_000);
+    assert!(proposals(&f).is_empty(), "not yet");
+    f.core.propose_mates(t0 + 5 * 60_000);
+    let p = proposals(&f);
+    assert_eq!(p.len(), 1, "{p:?}");
+    assert!(
+        p[0].contains("no free mate") && p[0].contains("Start review-2?"),
+        "{p:?}"
+    );
+    // Again only once the wait has doubled.
+    f.core.propose_mates(t0 + 9 * 60_000);
+    assert_eq!(proposals(&f).len(), 1);
+    f.core.propose_mates(t0 + 10 * 60_000);
+    assert_eq!(proposals(&f).len(), 2);
+}
+
 #[tokio::test]
 async fn a_stage_with_no_mate_starts_one_and_crew_off_changes_nothing() {
     let f = fixture();
