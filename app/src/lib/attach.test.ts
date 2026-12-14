@@ -47,9 +47,9 @@ test('sizes read like Finder', () => {
 test('long pastes and quotes', async () => {
   const { isLongPaste, pasteFile, quoteBlock } = await import('./attach.ts')
   expect(isLongPaste('short')).toBe(false)
-  expect(isLongPaste('x'.repeat(16_001))).toBe(true)
-  expect(isLongPaste('a\n'.repeat(300))).toBe(true)
-  expect(isLongPaste('a\n'.repeat(298))).toBe(false)
+  expect(isLongPaste('x'.repeat(2_001))).toBe(true)
+  expect(isLongPaste('a\n'.repeat(41))).toBe(true)
+  expect(isLongPaste('a\n'.repeat(39))).toBe(false)
   const f = pasteFile('log', new Date(2026, 10, 26, 9, 5, 7))
   expect(f.name).toBe('Pasted text 2026-11-26 at 09.05.07.txt')
   expect(f.type).toStartWith('text/plain')
