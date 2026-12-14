@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
+import type { MergeView } from './types.ts'
 
 export type RouterChatTask = { id: string; run: string; stage: string; task: string }
 export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer'
@@ -174,4 +175,26 @@ export function useRouterChat(bridge: Shell, workspace: number) {
   )
 
   return { lines: lines === null && !pending ? null : withPending(lines ?? [], pending), error, busy: pending !== null, say }
+}
+
+/** When a row sits in the chat. */
+/** A row, or a merge card between rows. */
+export type ChatRow = RouterRow | { kind: 'merge'; id: string; merge: MergeView }
+
+const rowAt = (r: ChatRow): number => (r.kind === 'delegation' ? r.lines[0]!.created_at : r.kind === 'merge' ? r.merge.created_at : r.line.created_at)
+
+/**
+ * The merge cards a mate asked for, in the chat where they were asked: each
+ * card goes in by its time, after any row stamped the same (the ask follows
+ * the work it closes). ttyld has no merge line yet, so the card comes from
+ * the merge itself.
+ */
+export function withMerges(rows: RouterRow[], merges: MergeView[]): ChatRow[] {
+  const out: ChatRow[] = [...rows]
+  for (const m of [...merges].sort((a, b) => a.created_at - b.created_at)) {
+    let at = out.length
+    while (at > 0 && rowAt(out[at - 1]!) > m.created_at) at--
+    out.splice(at, 0, { kind: 'merge', id: `merge:${m.id}`, merge: m })
+  }
+  return out
 }
