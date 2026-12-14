@@ -87,7 +87,8 @@ export type RouterRow =
   | { kind: 'answer'; line: RouterChatLine }
 
 export function routerRows(lines: RouterChatLine[]): RouterRow[] {
-  const finished = new Set(lines.filter((l) => l.kind === 'status' && l.run).map((l) => l.run!))
+  // Only a status line that ended the run finishes it: a stuck or proposal note doesn't.
+  const finished = new Set(lines.filter((l) => l.kind === 'status' && l.run && ENDED.has(l.state ?? '')).map((l) => l.run!))
   const out: RouterRow[] = []
   for (const l of lines) {
     const kind = l.kind ?? 'text'
@@ -108,7 +109,7 @@ export function routerRows(lines: RouterChatLine[]): RouterRow[] {
 export function watching(lines: RouterChatLine[]): number {
   const runs = new Set<string>()
   for (const l of lines) if (l.kind === 'task' && l.run && !ENDED.has(l.state ?? 'ready')) runs.add(l.run)
-  for (const l of lines) if (l.kind === 'status' && l.run) runs.delete(l.run)
+  for (const l of lines) if (l.kind === 'status' && l.run && ENDED.has(l.state ?? '')) runs.delete(l.run)
   return runs.size
 }
 
