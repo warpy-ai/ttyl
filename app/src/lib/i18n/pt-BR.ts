@@ -211,6 +211,7 @@ const ptBR: Record<string, string> = {
   '{replied} replied': '{replied} responderam',
   'back': 'voltou',
   'Inbox': 'Caixa de entrada',
+  'No team run yet.': 'Nenhuma execução da equipe ainda.',
   'Inbox ({key})': 'Caixa de entrada ({key})',
   'Nothing yet.': 'Nada ainda.',
   'unnamed': 'sem nome',

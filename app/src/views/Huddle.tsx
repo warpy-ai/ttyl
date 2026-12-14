@@ -26,24 +26,18 @@ interface Group {
   rows: Row[]
 }
 
-export type HuddleView = { kind: 'group'; group: Group } | { kind: 'run'; run: RunView } | null
+export type HuddleView = { kind: 'group'; group: Group } | { kind: 'run'; run: RunView | null } | null
 
 /** What the huddle shows: whichever changed last, a group message or a run of workspace `workspace`'s. */
-export function useHuddle(bridge: Bridge, workspace?: number): HuddleView {
+export function useHuddle(bridge: Bridge, workspace?: number, standup = false): HuddleView {
   const [group, setGroup] = useState<Group | null>(null)
   const runs = useRuns(bridge, workspace)
-  const [latest, setLatest] = useState<'group' | 'run'>('run')
   useEffect(
     () =>
       bridge.onEvent((ev) => {
-        if (ev.type === 'handoff') {
-          setLatest('run')
-        } else if (ev.type === 'merge') {
-          if (ev.merge.run) setLatest('run')
-        } else if (ev.type === 'message') {
+        if (ev.type === 'message') {
           const m = ev.message
           if (m.role === 'user' && m.group) {
-            setLatest('group')
             setGroup((g) => {
               const base = g && g.id === m.group ? g : { id: m.group!, text: m.text, rows: [] }
               if (base.rows.some((r) => r.msgId === m.id)) return base
@@ -64,8 +58,8 @@ export function useHuddle(bridge: Bridge, workspace?: number): HuddleView {
       }),
     [bridge],
   )
-  if (latest === 'group' && group) return { kind: 'group', group }
-  if (runs[0]) return { kind: 'run', run: runs[0] }
+  if (standup) return { kind: 'run', run: runs[0] ?? null }
+  // Without the stand-up asked for, a run moving never replaces the group replies (#753).
   return group ? { kind: 'group', group } : null
 }
 
@@ -78,7 +72,13 @@ export function Huddle({ bridge, state, view }: { bridge: Bridge; state: DaemonS
 
   const root = useRef<HTMLDivElement>(null)
   if (!view) return null
-  if (view.kind === 'run') return <Standup bridge={bridge} state={state} run={view.run} root={root} />
+  // The stand-up is a centred dialog over a dimmed backdrop: Esc or a click outside closes it (#753).
+  if (view.kind === 'run')
+    return (
+      <div className="standup-scrim" onMouseDown={(e) => e.target === e.currentTarget && bridge.hideHuddle()}>
+        <Standup bridge={bridge} state={state} run={view.run} root={root} />
+      </div>
+    )
   const group = view.group
   const replied = group.rows.filter((r) => r.reply).length
   const passed = group.rows.filter((r) => r.passed).length
@@ -130,7 +130,7 @@ function Standup({
 }: {
   bridge: Bridge
   state: DaemonState
-  run: RunView
+  run: RunView | null
   root: React.RefObject<HTMLDivElement | null>
 }) {
   const glyph = (id: string) => {
@@ -142,6 +142,12 @@ function Standup({
     bridge.openBox(id, { focus: true })
     bridge.hideHuddle()
   }
+  if (!run)
+    return (
+      <div className="huddle glass standup" role="dialog" aria-modal="true" aria-label={t('Team stand-up')} ref={root}>
+        <div className="original">{t('No team run yet.')}</div>
+      </div>
+    )
   const phase = runPhase(run)
   // The live merge state comes from the store, which also has cards the
   // huddle's own fetch missed.
@@ -151,7 +157,7 @@ function Standup({
   const holder = active?.mate_id ? state.mates.find((c) => c.id === active.mate_id) : undefined
   const moved = holder && holder.id !== run.steps.at(-1)?.to_id
   return (
-    <div className="huddle glass standup" role="dialog" aria-label={t('Team stand-up')} ref={root}>
+    <div className="huddle glass standup" role="dialog" aria-modal="true" aria-label={t('Team stand-up')} ref={root}>
       <div className="original run-row">
         <span className="run-title">
           <span className="dim">{t('Team ·')}</span> {runTitle(run)}
