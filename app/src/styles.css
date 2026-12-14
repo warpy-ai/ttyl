@@ -2649,6 +2649,13 @@ body { background: var(--window-bg); }
 /* The inbox column (Mod+B): what needs you, what works, what settled. */
 .window-inbox { display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; border-radius: 14px; background: var(--p-card); box-shadow: none; font-size: 12px; line-height: 1.4; }
 .window-inbox section { display: flex; flex-direction: column; gap: 2px; }
+/* Collapsible groups (#754): the header is a button, Settled sits pinned at the bottom. */
+.window-inbox section.settled { margin-top: auto; }
+.window-inbox-toggle { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%; cursor: pointer; border-radius: 6px; }
+.window-inbox-toggle:hover { color: var(--text); }
+.window-inbox-toggle:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 1px; }
+.window-inbox-toggle .chev { flex: none; transition: transform 120ms var(--ease); }
+.window-inbox-toggle[aria-expanded='true'] .chev { transform: rotate(90deg); }
 .window-inbox .window-inbox-head { margin: 0; padding: 12px 10px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
 .window-inbox section:first-child .window-inbox-head { padding-top: 4px; }
 .window-inbox .needs_you .window-inbox-head, .window-inbox .needs_you .line { color: var(--ask); }
