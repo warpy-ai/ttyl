@@ -3800,6 +3800,14 @@ impl Core {
                 )
                 .map_err(|e| e.to_string())?;
         }
+        if !options.is_empty() && !closing {
+            let label = inner
+                .live
+                .get(mate_id)
+                .map(|l| l.label())
+                .unwrap_or_default();
+            router_chat::post_ask(&inner.db, mate_id, &label, &text, &options);
+        }
         let msg = MessageView {
             options,
             speak,
@@ -5255,6 +5263,7 @@ pub mod quick;
 mod recall;
 mod roster;
 mod router;
+mod router_asks;
 mod router_chat;
 mod routes;
 mod routines;

@@ -119,7 +119,7 @@ pub(super) fn parse(raw: &str) -> Answer {
 }
 
 const COLUMNS: &str =
-    "id, role, text, tasks, created_at, kind, run, state, from_label, to_label, state_at, talk_id";
+    "id, role, text, tasks, created_at, kind, run, state, from_label, to_label, state_at, talk_id, ask_mate, options, answer";
 
 fn kind_str(k: RouterMessageKind) -> &'static str {
     match k {
@@ -128,6 +128,7 @@ fn kind_str(k: RouterMessageKind) -> &'static str {
         RouterMessageKind::Handoff => "handoff",
         RouterMessageKind::Status => "status",
         RouterMessageKind::Answer => "answer",
+        RouterMessageKind::Ask => "ask",
     }
 }
 
@@ -137,12 +138,14 @@ fn kind_of(s: &str) -> RouterMessageKind {
         "handoff" => RouterMessageKind::Handoff,
         "status" => RouterMessageKind::Status,
         "answer" => RouterMessageKind::Answer,
+        "ask" => RouterMessageKind::Ask,
         _ => RouterMessageKind::Text,
     }
 }
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<RouterChatMessage> {
     let tasks: String = r.get(3)?;
+    let options: Option<String> = r.get(13)?;
     Ok(RouterChatMessage {
         id: r.get(0)?,
         role: r.get(1)?,
@@ -154,10 +157,14 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<RouterChatMessage> {
         state: r.get(7)?,
         from_label: r.get(8)?,
         to_label: r.get(9)?,
-        mate_id: None,
+        mate_id: r.get(12)?,
         since: r.get(10)?,
         needs: Vec::new(),
         talk_id: r.get(11)?,
+        options: options
+            .and_then(|o| serde_json::from_str(&o).ok())
+            .unwrap_or_default(),
+        answer: r.get(14)?,
     })
 }
 
@@ -236,6 +243,8 @@ struct Extra<'a> {
     state: Option<&'a str>,
     from_label: Option<&'a str>,
     to_label: Option<&'a str>,
+    ask_mate: Option<&'a str>,
+    options: Option<&'a [String]>,
 }
 
 fn store(
@@ -260,8 +269,9 @@ fn store_as(
 ) -> rusqlite::Result<()> {
     db.execute(
         "INSERT INTO router_chat (id, workspace, role, text, tasks, created_at, kind, run,
-                                  task_id, state, from_label, to_label, emitted, state_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?6)",
+                                  task_id, state, from_label, to_label, emitted, state_at,
+                                  ask_mate, options)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?6, ?13, ?14)",
         params![
             new_id("rc"),
             n,
@@ -274,7 +284,10 @@ fn store_as(
             x.task_id,
             x.state,
             x.from_label,
-            x.to_label
+            x.to_label,
+            x.ask_mate,
+            x.options
+                .map(|o| serde_json::to_string(o).unwrap_or_else(|_| "[]".into())),
         ],
     )?;
     Ok(())
@@ -444,6 +457,86 @@ fn post_status(db: &Connection, n: u32, run: &str, text: &str, at: i64, state: &
         },
     ) {
         tracing::warn!("couldn't post the {state} note of run {run}: {e}");
+    }
+}
+
+/// The router relays a question a mate of one of its runs asked the owner
+/// with options (#717): an `ask` message in state `open`. Only a mate that
+/// holds a claim on a run the router started is relayed; any other asks in
+/// its own box. Returns whether the line was posted.
+pub(super) fn post_ask(
+    db: &Connection,
+    mate_id: &str,
+    label: &str,
+    question: &str,
+    options: &[String],
+) -> bool {
+    let Some((_, run, _)) = super::crew_claims::held(db, mate_id) else {
+        return false;
+    };
+    let Ok((n, _)) = db.query_row(
+        "SELECT workspace, id FROM router_chat WHERE run = ?1 AND kind = 'task' LIMIT 1",
+        [&run],
+        |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?)),
+    ) else {
+        return false;
+    };
+    match store_as(
+        db,
+        n,
+        "router",
+        &truncate(question, SAY_CHARS),
+        &[],
+        now_ms(),
+        Extra {
+            kind: Some(RouterMessageKind::Ask),
+            run: Some(&run),
+            state: Some("open"),
+            from_label: Some(label),
+            ask_mate: Some(mate_id),
+            options: Some(options),
+            ..Default::default()
+        },
+    ) {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!("couldn't relay the ask of {mate_id}: {e}");
+            false
+        }
+    }
+}
+
+/// The open ask `id` of workspace `n`: the mate that asked.
+pub(super) fn open_ask(db: &Connection, n: u32, id: &str) -> Result<String> {
+    let row: Option<(Option<String>, Option<String>)> = db
+        .query_row(
+            "SELECT ask_mate, state FROM router_chat
+             WHERE id = ?1 AND workspace = ?2 AND kind = 'ask'",
+            params![id, n],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    match row {
+        None => Err(CoreError::NotFound(format!(
+            "no ask `{id}` in workspace {n}"
+        ))),
+        Some((Some(mate), Some(s))) if s == "open" => Ok(mate),
+        Some(_) => Err(CoreError::Conflict(format!(
+            "ask `{id}` is already answered"
+        ))),
+    }
+}
+
+/// The owner answered: the ask turns `answered` with the text and goes out
+/// again, same `id`.
+pub(super) fn answer_ask(db: &Connection, id: &str, text: &str) {
+    if let Err(e) = db.execute(
+        "UPDATE router_chat SET state = 'answered', answer = ?2, emitted = 0,
+                state_at = CAST(strftime('%s','now') AS INTEGER) * 1000
+         WHERE id = ?1",
+        params![id, text],
+    ) {
+        tracing::warn!("couldn't close the ask {id}: {e}");
     }
 }
 

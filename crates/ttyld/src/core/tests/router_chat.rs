@@ -309,3 +309,93 @@ async fn messages_are_typed_and_the_stream_follows_a_tasks_state_and_its_run() {
     assert!(rx.try_recv().is_err(), "the finish note is posted once");
     assert_eq!(f.core.router_chat(1).unwrap().messages.len(), 4);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_mates_question_with_options_is_relayed_and_the_answer_goes_back_to_it() {
+    use ttyl_api::api::RouterMessageKind::Ask;
+    let f = routed_fixture();
+    team_on(&f);
+    let eng = named(&f.core, "eng", None);
+    let (conn, _rx) = connect(&f.core, &eng.id);
+    answering(&f, &say("write the spec"));
+    let chat = f.core.router_say(1, "spec it").await.unwrap();
+    let run = chat.messages[2].run.clone().unwrap();
+    let ask = |text: &str, options: Vec<String>, req| {
+        f.core.channel_frame(
+            &eng.id,
+            conn,
+            ChannelFrame::Reply {
+                req,
+                text: text.into(),
+                msg_id: None,
+                options,
+                speak: None,
+            },
+        );
+    };
+
+    // No claim on the router's run: the question stays in the mate's box.
+    ask("Which db?", vec!["sqlite".into(), "postgres".into()], 1);
+    assert_eq!(f.core.router_chat(1).unwrap().messages.len(), 3);
+
+    // The mate holds a claim on that run: options make it an ask line.
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                lease_until, claimed_at, renewed_at, from_id, from_label, task, handed_at)
+             VALUES ('c1', 1, ?1, 'spec', 'eng', ?2, 'claimed', 1, 0, 0, 0, 'f', 'f', 'x', 0)",
+            params![run, eng.id],
+        )
+        .unwrap();
+    ask("No options here", vec![], 2);
+    assert_eq!(f.core.router_chat(1).unwrap().messages.len(), 3);
+    ask("Which db?", vec!["sqlite".into(), "postgres".into()], 3);
+    let mut rx = f.core.event_sender().subscribe();
+    f.core.flush_router_chat();
+    let chat = f.core.router_chat(1).unwrap();
+    let a = chat.messages.last().unwrap().clone();
+    assert_eq!(a.kind, Ask);
+    assert_eq!(a.text, "Which db?");
+    assert_eq!(a.options, ["sqlite", "postgres"]);
+    assert_eq!(a.mate_id.as_deref(), Some(eng.id.as_str()));
+    assert_eq!(a.run.as_deref(), Some(run.as_str()));
+    assert_eq!(a.state.as_deref(), Some("open"));
+    assert!(rx.try_recv().is_ok(), "the ask went out on the stream");
+
+    // The owner answers: the mate gets it, the line closes, and it can't be
+    // answered twice.
+    assert!(f.core.answer_ask(1, &a.id, "  ").is_err());
+    let done = f.core.answer_ask(1, &a.id, "sqlite").unwrap();
+    assert_eq!(
+        (done.state.as_str(), done.mate_id.as_str()),
+        ("answered", eng.id.as_str())
+    );
+    let again = f.core.router_chat(1).unwrap().messages.pop().unwrap();
+    assert_eq!(again.id, a.id);
+    assert_eq!(
+        (again.state.as_deref(), again.answer.as_deref()),
+        (Some("answered"), Some("sqlite"))
+    );
+    let got: String = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT text FROM messages WHERE mate_id = ?1 AND role = 'user' ORDER BY seq DESC LIMIT 1",
+            [&eng.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(got, "sqlite");
+    assert!(matches!(
+        f.core.answer_ask(1, &a.id, "again"),
+        Err(CoreError::Conflict(_))
+    ));
+    assert!(matches!(
+        f.core.answer_ask(1, "rc_nope", "x"),
+        Err(CoreError::NotFound(_))
+    ));
+}

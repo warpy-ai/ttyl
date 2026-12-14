@@ -4512,6 +4512,11 @@ pub enum RouterMessageKind {
     /// and `talk_id` the consult it quotes. (Nothing sends these yet: the
     /// router doesn't consult mates.)
     Answer,
+    /// A mate of a run the router started asked the owner something with
+    /// options (#717): `from_label` and `mate_id` are the mate, `text` the
+    /// question, `options` the choices, `state` `open` until the owner
+    /// answers (`answered`, with `answer`; see [`RouterAskAnswer`]).
+    Ask,
 }
 
 /// One line of a workspace's router chat: what the owner said (`owner`) or
@@ -4552,6 +4557,28 @@ pub struct RouterChatMessage {
     /// An `answer`'s consult (`TalkView.id`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub talk_id: Option<String>,
+    /// An `ask`'s choices, at most three.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
+    /// What the owner answered an `ask`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
+}
+
+/// `POST /v1/workspaces/{n}/router/asks/{id}` (#717): the owner's answer to an
+/// `ask` line, an option or free text. It goes to the asking mate as a
+/// message from the owner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouterAskAnswer {
+    pub text: String,
+}
+
+/// What an answered ask came to: its new state (`answered`) and the mate
+/// that got the answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouterAsked {
+    pub state: String,
+    pub mate_id: String,
 }
 
 /// `GET`/`POST /v1/workspaces/{n}/router/chat`: the latest lines, oldest first.
