@@ -98,10 +98,37 @@ function Delegation({ lines, mates, now }: { lines: RouterChatLine[]; mates: Map
   )
 }
 
+/**
+ * A run stuck past its limit, or a stage with no free mate (R3, 9 and 8): an
+ * amber card with the router's own words. Peek opens the mate that holds the
+ * run's claim; Nudge, Release and the proposal's buttons wait on ttyld.
+ */
+function Alert({ line, holder, onPeek }: { line: RouterChatLine; holder?: MateView; onPeek?(id: string): void }) {
+  const stuck = line.state === 'stuck'
+  return (
+    <li className={`router-card router-alert ${stuck ? 'stuck' : 'proposal'}`}>
+      <div className="router-card-head">
+        <TalkIcon kind={stuck ? 'stuck' : 'propose'} state="waiting" size={14} />
+        {line.run && <span className="router-run mono">{runTag(line.run)}</span>}
+        <span>{stuck ? t('stuck in one stage') : t('no free mate')}</span>
+        <span className="router-time mono dim" title={new Date(line.created_at).toLocaleString()}>
+          {hm(line.created_at)}
+        </span>
+      </div>
+      <p className="router-text">{line.text}</p>
+      {stuck && holder && onPeek && (
+        <div className="router-actions">
+          <button type="button" className="btn" onClick={() => onPeek(holder.id)}>
+            {t('Peek')}
+          </button>
+        </div>
+      )}
+    </li>
+  )
+}
+
 /** A run's finish (or a handoff) in one line. */
 function Note({ line }: { line: RouterChatLine }) {
-  // A stuck or proposal note is about a run still going: it gets the
-  // handoff icon, not the finished one.
   const ended = line.kind === 'status' && ENDED.has(line.state ?? '')
   const handoff = line.kind === 'handoff'
   const failed = !handoff && line.state !== undefined && ENDED.has(line.state) && line.state !== 'done'
@@ -160,6 +187,13 @@ function useNow(on: boolean, changed: string) {
   return now
 }
 
+/** The mate that holds (or last held) a run's claim, from its task line. */
+export function holderOf(lines: RouterChatLine[], run: string | undefined, mates: Map<string, MateView>): MateView | undefined {
+  if (!run) return undefined
+  const task = [...lines].reverse().find((l) => l.kind === 'task' && l.run === run && l.mate_id)
+  return task?.mate_id ? mates.get(task.mate_id) : undefined
+}
+
 export function RouterPanel({
   bridge,
   workspace,
@@ -167,6 +201,7 @@ export function RouterPanel({
   mates = [],
   focus = false,
   onFocused,
+  onPeek,
 }: {
   bridge: Shell
   workspace: number
@@ -176,6 +211,8 @@ export function RouterPanel({
   /** Mod+0 asked for the caret in the field: one shot, so a remount (another workspace) leaves the caret where it is. */
   focus?: boolean
   onFocused?(): void
+  /** Peek on a stuck run opens the mate holding its claim. */
+  onPeek?(id: string): void
 }) {
   const { lines, error, busy, say } = useRouterChat(bridge, workspace)
   const [draft, setDraft] = useState('')
@@ -220,6 +257,8 @@ export function RouterPanel({
           {routerRows(lines).map((r) =>
             r.kind === 'delegation' ? (
               <Delegation key={r.id} lines={r.lines} mates={byId} now={now} />
+            ) : r.kind === 'note' && r.line.kind === 'status' && (r.line.state === 'stuck' || r.line.state === 'proposal') ? (
+              <Alert key={r.line.id} line={r.line} holder={holderOf(lines, r.line.run, byId)} onPeek={onPeek} />
             ) : r.kind === 'note' ? (
               <Note key={r.line.id} line={r.line} />
             ) : r.kind === 'answer' ? (

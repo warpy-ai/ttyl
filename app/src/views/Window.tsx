@@ -441,6 +441,7 @@ export function Window({ shell, sheet }: Props) {
             mates={[...state.mates, ...state.helpers]}
             focus={s.routerFocus}
             onFocused={() => bridge.routerFocused()}
+            onPeek={(id) => void bridge.openBox(id, { focus: true })}
           />
         </div>
       )}

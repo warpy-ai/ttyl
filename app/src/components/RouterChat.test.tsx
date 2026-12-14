@@ -188,3 +188,28 @@ test('the field takes the caret only when Mod+0 asked, once', async () => {
   expect([document.activeElement === el.querySelector('textarea'), took]).toEqual([false, 1])
   await act(async () => (root.unmount(), el.remove()))
 })
+
+test('a stuck run and a stage with no free mate draw as amber cards; Peek opens the holder', async () => {
+  const review = { id: 'c_rev', number: 3, name: 'review', status: 'running', slot: 2, unread: 0 }
+  const lines = [
+    { id: 't', role: 'router', text: 'Review it', tasks: [], created_at: 1, kind: 'task', run: 'r_lin66', state: 'running', mate_id: 'c_rev' },
+    { id: 'n1', role: 'router', text: 'review holds the claim, last active 48 min ago.', tasks: [], created_at: 2, kind: 'status', run: 'r_lin66', state: 'stuck' },
+    { id: 'n2', role: 'router', text: 'Review has no free mate.', tasks: [], created_at: 3, kind: 'status', run: 'r_lin66', state: 'proposal' },
+  ]
+  const bridge = { api: () => Promise.resolve({ workspace: 2, messages: lines }), onEvent: () => () => {} } as unknown as Shell
+  const { RouterPanel } = await import('./RouterChat.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  const peeked: string[] = []
+  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, mates: [review], onPeek: (id: string) => peeked.push(id) } as never)))
+  await tick()
+  const cards = [...el.querySelectorAll('.router-alert')]
+  expect(cards.map((c) => c.className.includes('stuck'))).toEqual([true, false])
+  expect(cards[0]!.textContent).toContain('last active 48 min ago')
+  const peek = [...cards[0]!.querySelectorAll('button')].find((b) => b.textContent === 'Peek')!
+  await act(async () => peek.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+  expect(peeked).toEqual(['c_rev'])
+  expect(cards[1]!.querySelector('button')).toBeNull()
+  await act(async () => (root.unmount(), el.remove()))
+})
