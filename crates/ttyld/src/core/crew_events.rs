@@ -101,6 +101,13 @@ fn prune(db: &Connection, n: u32, now: i64) {
         "DELETE FROM crew_events WHERE workspace = ?1 AND at < ?2",
         params![n, now - KEEP_MS],
     );
+    // A cursor nobody has read through for as long as events are kept belongs
+    // to a session or mate that is gone: it must not pin retention (#710). If
+    // it comes back it starts from the oldest event left.
+    let _ = db.execute(
+        "DELETE FROM crew_cursors WHERE workspace = ?1 AND updated_at < ?2",
+        params![n, now - KEEP_MS],
+    );
     // Past the newest KEEP_EVENTS, and behind every cursor.
     let last: i64 = db
         .query_row(
