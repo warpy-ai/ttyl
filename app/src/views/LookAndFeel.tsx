@@ -6,7 +6,7 @@
 import { useRef, useState, type CSSProperties } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { canBeTranslucent, setAppearance, useAppearance, useAskedScheme, usePaintedScheme } from '../lib/appearance.ts'
-import { TINTS } from '../lib/glyphs.tsx'
+import { Glyph, TINTS, tintVar } from '../lib/glyphs.tsx'
 import { readThemeFile } from '../lib/theme-files.ts'
 import {
   ACCENTS,
@@ -182,7 +182,11 @@ function Preview({ seamless }: { seamless: boolean }) {
       <div className="look-preview-panes">
         <div>
           <p>
+            <span className="mate-tile" style={{ '--t': tintVar(2) } as CSSProperties}>
+              <Glyph slot={2} />
+            </span>
             <b>eng</b>
+            <span className="topic">{t('Merge method picker')}</span>
             <span className="when">{t('Done')} · 12:46</span>
           </p>
           <p>{t('The merge card has a method picker next to the button.')}</p>
@@ -196,11 +200,18 @@ function Preview({ seamless }: { seamless: boolean }) {
         </div>
         <div>
           <p>
+            <span className="mate-tile" style={{ '--t': tintVar(5) } as CSSProperties}>
+              <Glyph slot={5} />
+            </span>
             <b>sen-eng</b>
+            <span className="topic">{t('Browser-core race')}</span>
             <span className="ask">{t('Asks to run {command}', { command: 'git push' })}</span>
           </p>
           <p>{t('Both PRs are fixed and handed off for re-review.')}</p>
-          <p className="mono">$ git push origin ios-swipe-back</p>
+          <p className="mono look-preview-ask">
+            <span>$ git push origin ios-swipe-back</span>
+            <span className="look-preview-btn">{t('Review the ask')}</span>
+          </p>
         </div>
       </div>
       <p className="look-preview-k">{t('{key} the workspace', { key: keyLabel('Mod+K') })}</p>
@@ -335,7 +346,7 @@ export function LookAndFeel({ bridge }: { bridge: Bridge }) {
       {error && <p className="set-error">{error}</p>}
       <Section title={t('Panels')}>
         <Card className="look-panels">
-          <Row hint={t('How mates sit in the window.')}>
+          <Row hint={t('How mates sit in the window. You can also switch from the title bar.')}>
             <Seg
               value={a.style}
               label={t('Panel style')}
