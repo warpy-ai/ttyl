@@ -25,6 +25,11 @@ export const sendToMate = (bridge: Pick<Bridge, 'api'>, id: string, text: string
 
 /** The drafts left in each panel's line, so a remount or a switch of panels keeps text and attachments (as the bar's `switchDraft` does). */
 const drafts = new Map<string, { text: string; attached: Pending[] }>()
+/** Leaves text and files in a mate's draft while its line isn't mounted, ahead of what is there; the line shows them when it mounts. */
+export function addToDraft(id: string, text: string, attached: Pending[]) {
+  const d = drafts.get(id)
+  drafts.set(id, { text: d?.text.trim() ? `${text}\n${d.text}` : text, attached: addAll(d?.attached ?? [], attached) })
+}
 /** For tests: the next line starts empty. */
 export const forgetDrafts = () => drafts.clear()
 
@@ -67,6 +72,7 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
     const onEdit = (e: Event) => {
       const d = (e as CustomEvent<EditDetail>).detail
       if (d?.id !== mate.id) return
+      d.taken = true
       toEnd.current = true
       setText((x) => (x.trim() ? `${d.text}\n${x}` : d.text))
       setAttached((a) => addAll(a, d.attached))

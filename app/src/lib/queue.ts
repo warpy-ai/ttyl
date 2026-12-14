@@ -19,10 +19,14 @@ export const takeBack = (bridge: Api, mateId: string, qid: string): Promise<Queu
 
 /** What a panel hands its line to edit: the mate's id, the text and the files that went with it. */
 export const EDIT_EVENT = 'ttyl:edit-queued'
-export type EditDetail = { id: string; text: string; attached: Pending[] }
+export type EditDetail = { id: string; text: string; attached: Pending[]; /** Set by the line that took it. */ taken?: boolean }
 
-/** Puts a taken-back message in the mate's panel line, ahead of what is already typed there. */
-export function editInPanel(mateId: string, text: string, paths: string[] = []) {
+/**
+ * Puts a taken-back message in the mate's panel line, ahead of what is already typed there.
+ * `taken` is false when no line is mounted (an approval hides it): the caller keeps it in the draft.
+ */
+export function editInPanel(mateId: string, text: string, paths: string[] = []): { taken: boolean; detail: EditDetail } {
   const detail: EditDetail = { id: mateId, text, attached: paths.map(fromPath) }
   window.dispatchEvent(new CustomEvent<EditDetail>(EDIT_EVENT, { detail }))
+  return { taken: !!detail.taken, detail }
 }

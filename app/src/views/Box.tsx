@@ -50,7 +50,7 @@ import { editInPanel, queueAction, takeBack } from '../lib/queue.ts'
 import { renameMate } from '../lib/names.ts'
 import { hostTag, moveMate, moveTargets, multiHost, offlineLine, useHosts } from '../lib/hosts.ts'
 import { promptHistory } from '../lib/history.ts'
-import { InlineComposer, ModelCorner, sendToMate, stopMate } from './InlineComposer.tsx'
+import { addToDraft, InlineComposer, ModelCorner, sendToMate, stopMate } from './InlineComposer.tsx'
 import { TalkHeader, TalkNote, TalkStrip, useTalkRows } from '../components/TalkPanel.tsx'
 import { useTalks, withTalks } from '../lib/talks.ts'
 
@@ -656,7 +656,11 @@ export function queueHandlers(bridge: Bridge, mateId: string, steer: boolean) {
     ...(steer && { steer: (m: MessageView) => void queueAction(bridge, mateId, m.id, 'steer').catch(fail) }),
     edit: (m: MessageView) =>
       void takeBack(bridge, mateId, m.id).then(
-        (back) => editInPanel(mateId, back.text, m.attachments?.map((a) => a.path)),
+        (back) => {
+          const { taken, detail } = editInPanel(mateId, back.text, m.attachments?.map((a) => a.path))
+          // No line to take it (an approval is up): keep it in the draft, so it is there when the line returns.
+          if (!taken) addToDraft(mateId, detail.text, detail.attached)
+        },
         fail,
       ),
   }

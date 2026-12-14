@@ -41,7 +41,7 @@ describe('a queued row', () => {
     ;(await import('./InlineComposer.tsx')).forgetDrafts()
   })
 
-  async function show(steer: boolean) {
+  async function show(steer: boolean, line = true) {
     const { Message, queueHandlers } = await import('./Box.tsx')
     const { InlineComposer } = await import('./InlineComposer.tsx')
     calls.length = 0
@@ -61,7 +61,7 @@ describe('a queued row', () => {
             nameOf: (id: string) => id,
             refs: { hash: () => null, url: () => null },
           } as never),
-          createElement(InlineComposer, { key: 'c', bridge, mate, working: true }),
+          line && createElement(InlineComposer, { key: 'c', bridge, mate, working: true }),
         ]),
       ),
     )
@@ -89,6 +89,17 @@ describe('a queued row', () => {
     await act(async () => button('Edit')!.click())
     await act(async () => void (await new Promise((r) => setTimeout(r, 10))))
     expect(calls).toEqual([{ method: 'DELETE', path: '/v1/mates/c_1/queue/q_1' }])
+    expect(document.querySelector<HTMLTextAreaElement>('.inline-composer textarea')!.value).toBe('and the docs')
+    expect(document.querySelector('.inline-composer')!.textContent).toContain('a.txt')
+  })
+
+  test('Edit with no line mounted (an approval is up) keeps the message in the draft', async () => {
+    await show(true, false)
+    await act(async () => button('Edit')!.click())
+    await act(async () => void (await new Promise((r) => setTimeout(r, 10))))
+    expect(calls).toEqual([{ method: 'DELETE', path: '/v1/mates/c_1/queue/q_1' }])
+    const { InlineComposer } = await import('./InlineComposer.tsx')
+    act(() => root.render(createElement(InlineComposer, { bridge, mate, working: true })))
     expect(document.querySelector<HTMLTextAreaElement>('.inline-composer textarea')!.value).toBe('and the docs')
     expect(document.querySelector('.inline-composer')!.textContent).toContain('a.txt')
   })
