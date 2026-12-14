@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { END, stageCounts, type CrewBoard, type StageCount } from '../lib/crew.ts'
-import { SPLITS, hasComments, mapText, move, newStage, renameStage, useCrewMap, type CrewMapFile, type CrewMapStage } from '../lib/crewMap.ts'
+import { SPLITS, STUCK_AFTER, STUCK_DEFAULT, hasComments, mapText, move, newStage, renameStage, useCrewMap, type CrewMapFile, type CrewMapStage } from '../lib/crewMap.ts'
 import type { MateView } from '../lib/types.ts'
 import { Tile } from './Tile.tsx'
 import { t } from '../lib/i18n/index.ts'
@@ -192,6 +192,15 @@ function StageForm({
           </div>
           <input aria-label={t('When')} placeholder={t('When')} value={e.when ?? ''} onChange={(ev) => edges(s.to.map((x, j) => (j === k ? { ...x, when: ev.target.value || null } : x)))} />
           <input aria-label={t('Guard')} placeholder={t('Guard (optional)')} value={e.guard ?? ''} onChange={(ev) => edges(s.to.map((x, j) => (j === k ? { ...x, guard: ev.target.value || null } : x)))} />
+          <input
+            type="number"
+            min={0}
+            step={1}
+            aria-label={t('Bounces')}
+            placeholder={t('Bounces (no limit)')}
+            value={e.bounces ?? ''}
+            onChange={(ev) => edges(s.to.map((x, j) => (j === k ? { ...x, bounces: ev.target.value === '' ? null : Math.max(0, Math.floor(Number(ev.target.value))) } : x)))}
+          />
         </div>
       ))}
       <button className="btn" onClick={() => edges([...s.to, { stage: END, when: null, guard: null }])}>
@@ -226,6 +235,7 @@ function MapEdit({
   // breaks the map doesn't wipe the form; rebuilt from a check otherwise.
   const [form, setForm] = useState<CrewMapStage[] | null>(file.error ? null : file.stages)
   const [mode, setMode] = useState<'form' | 'raw'>(file.error || raw ? 'raw' : 'form')
+  const [stuck, setStuck] = useState(file.stuck_after || STUCK_DEFAULT)
   const [checking, setChecking] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -252,15 +262,17 @@ function MapEdit({
     return () => clearTimeout(timer)
   }, [text]) // result is read for its text only; checks key off text
 
-  const fromForm = (stages: CrewMapStage[]) => {
+  const fromForm = (stages: CrewMapStage[], stuckAfter: string = stuck) => {
     setForm(stages)
-    setText(mapText(stages))
+    setStuck(stuckAfter)
+    setText(mapText(stages, stuckAfter))
     setSaveError(null)
   }
   const toRaw = () => setMode('raw')
   const toForm = () => {
     if (result.error || checking) return
     setForm(result.stages)
+    setStuck(result.stuck_after || STUCK_DEFAULT)
     setMode('form')
   }
   const changed = text !== file.text
@@ -293,6 +305,18 @@ function MapEdit({
       {mode === 'form' && form ? (
         <>
           {hasComments(file.text) && <p className="dim crew-empty">{t('Saving from the form drops the comments in the file.')}</p>}
+          <div className="crew-map-row">
+            <label className="dim crew-map-label" htmlFor="crew-stuck-after">
+              {t('Stuck after')}
+            </label>
+            <select id="crew-stuck-after" value={stuck} onChange={(ev) => fromForm(form, ev.target.value)}>
+              {STUCK_AFTER.map((v) => (
+                <option key={v} value={v}>
+                  {v === 'off' ? t('Off') : v}
+                </option>
+              ))}
+            </select>
+          </div>
           {form.map((s, i) => (
             <StageForm key={i} s={s} i={i} stages={form} roles={file.roles} set={fromForm} />
           ))}

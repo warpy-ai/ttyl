@@ -4295,6 +4295,10 @@ pub struct CrewStageEdge {
     pub when: Option<String>,
     #[serde(default)]
     pub guard: Option<String>,
+    /// Times a run may come back along this edge before the router posts a
+    /// note (#659); none is no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bounces: Option<u32>,
 }
 
 /// When a stage's mate splits work off: a crew map stage's `split` rules.
@@ -4343,6 +4347,9 @@ pub struct CrewMapFile {
     /// The roles a stage may use here.
     #[serde(default)]
     pub roles: Vec<String>,
+    /// When the router posts a stuck note: `30m`, `1h`, `4h` or `off`.
+    #[serde(default)]
+    pub stuck_after: String,
 }
 
 /// A crew map's text, to check or save.

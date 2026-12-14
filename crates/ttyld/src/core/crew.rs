@@ -26,6 +26,9 @@
 //!         when: PR open and tests pass
 //! ```
 //!
+//! `stuck_after:` (top level: `30m`, `1h`, `4h` or `off`; default `1h`) and a
+//! per-edge `bounces:` (a count) set when the router posts a stuck note.
+//!
 //! `to` is ordered and the first edge whose `when` holds wins. `guard` is an
 //! optional prose condition on an edge. `gates` is reserved: it parses, but
 //! Crew 1 does not enforce it. The handoff limits (per run, per hour, merge
@@ -50,6 +53,9 @@ pub struct Edge {
     pub stage: String,
     pub when: Option<String>,
     pub guard: Option<String>,
+    /// How many times a run may come back along this edge before the router
+    /// posts a note (#659); `None` is no limit.
+    pub bounces: Option<u32>,
 }
 
 /// When a stage's mate should split work off instead of doing it itself.
@@ -75,6 +81,23 @@ pub struct CrewMap {
     pub stages: Vec<Stage>,
     /// Gates were set but are not enforced in Crew 1.
     pub gates: bool,
+    /// How long a run may sit in one stage before the router posts a stuck
+    /// note: `30m`, `1h`, `4h` or `off` (#659). Default `1h`.
+    pub stuck_after: String,
+}
+
+/// The values `stuck_after:` takes, and the default.
+pub const STUCK_AFTER: [&str; 4] = ["30m", "1h", "4h", "off"];
+pub const STUCK_DEFAULT: &str = "1h";
+
+/// A `stuck_after` value in milliseconds; `None` for `off`.
+pub fn stuck_ms(v: &str) -> Option<i64> {
+    match v {
+        "30m" => Some(30 * 60_000),
+        "1h" => Some(60 * 60_000),
+        "4h" => Some(4 * 60 * 60_000),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -245,8 +268,19 @@ pub fn parse(text: &str, known_roles: Option<&[String]>) -> Result<(CrewMap, Vec
     let mut warnings = vec![];
     let mut stages_val = None;
     let mut gates = false;
+    let mut stuck_after = STUCK_DEFAULT.to_string();
     for (k, v, line) in &top {
         match k.as_str() {
+            "stuck_after" => {
+                let t = scalar(v, *line, k)?;
+                if !STUCK_AFTER.contains(&t) {
+                    return Err(format!(
+                        "line {line}: `stuck_after` is one of {}",
+                        STUCK_AFTER.join(", ")
+                    ));
+                }
+                stuck_after = t.to_string();
+            }
             "stages" => stages_val = Some((v, *line)),
             "gates" => {
                 gates = true;
@@ -300,7 +334,14 @@ pub fn parse(text: &str, known_roles: Option<&[String]>) -> Result<(CrewMap, Vec
         }
     }
     check_reachability(&stages)?;
-    Ok((CrewMap { stages, gates }, warnings))
+    Ok((
+        CrewMap {
+            stages,
+            gates,
+            stuck_after,
+        },
+        warnings,
+    ))
 }
 
 fn stage_from(name: &str, fields: &[(String, Value, usize)], line: usize) -> Result<Stage, String> {
@@ -361,10 +402,15 @@ fn edge_from(item: &Value, line: usize) -> Result<Edge, String> {
             "line {line}: a `to` item looks like `- stage: review`"
         ));
     };
-    let (mut stage, mut when, mut guard) = (None, None, None);
+    let (mut stage, mut when, mut guard, mut bounces) = (None, None, None, None);
     for (k, v, l) in fields {
         let text = scalar(v, *l, k)?.to_string();
         match k.as_str() {
+            "bounces" => {
+                bounces = Some(text.parse::<u32>().map_err(|_| {
+                    format!("line {l}: `bounces` is a whole number of times, like 2")
+                })?)
+            }
             "stage" => stage = Some(text),
             "when" => when = Some(text),
             "guard" => guard = Some(text),
@@ -372,7 +418,12 @@ fn edge_from(item: &Value, line: usize) -> Result<Edge, String> {
         }
     }
     let stage = stage.ok_or_else(|| format!("line {line}: an edge needs `stage:`"))?;
-    Ok(Edge { stage, when, guard })
+    Ok(Edge {
+        stage,
+        when,
+        guard,
+        bounces,
+    })
 }
 
 fn scalar<'a>(v: &'a Value, line: usize, key: &str) -> Result<&'a str, String> {
@@ -575,6 +626,26 @@ mod tests {
         assert_eq!(a.to[0].guard.as_deref(), Some("spec names files"));
         assert_eq!(a.to[1].stage, "end");
         assert_eq!(a.to[1].when, None);
+    }
+
+    #[test]
+    fn stuck_after_and_bounces_parse() {
+        let (map, _) = parse(DEFAULT_MAP, None).unwrap();
+        assert_eq!(map.stuck_after, "1h");
+        let text = "stuck_after: 4h\nstages:\n  a:\n    role: pm\n    to:\n      - stage: a\n        bounces: 2\n      - stage: end\n";
+        let (map, _) = parse(text, None).unwrap();
+        assert_eq!(map.stuck_after, "4h");
+        assert_eq!(map.stage("a").unwrap().to[0].bounces, Some(2));
+        assert_eq!(map.stage("a").unwrap().to[1].bounces, None);
+        assert_eq!(stuck_ms("off"), None);
+        let (map, _) = parse(&text.replace("4h", "off"), None).unwrap();
+        assert_eq!(map.stuck_after, "off");
+        assert!(parse(&text.replace("4h", "2h"), None)
+            .unwrap_err()
+            .contains("stuck_after"));
+        assert!(parse(&text.replace("bounces: 2", "bounces: x"), None)
+            .unwrap_err()
+            .contains("bounces"));
     }
 
     #[test]

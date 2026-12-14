@@ -359,6 +359,106 @@ async fn a_mate_in_a_turn_keeps_its_lease() {
     assert_eq!(lease, t0 + 3 * IDLE_GRACE_MS + LEASE_MS);
 }
 
+fn stuck_notes(f: &Fixture) -> Vec<String> {
+    let inner = f.core.lock();
+    let mut stmt = inner
+        .db
+        .prepare("SELECT text FROM router_chat WHERE kind = 'status' AND state = 'stuck'")
+        .unwrap();
+    let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+    rows.flatten().collect()
+}
+
+#[tokio::test]
+async fn a_claim_held_past_stuck_after_posts_one_note() {
+    let h = held();
+    busy(&h.f, &h.rev.id);
+    let t0 = now_ms();
+    // The default is an hour.
+    tick_through(&h.f, t0, t0 + 50 * MIN);
+    assert!(stuck_notes(&h.f).is_empty());
+    tick_through(&h.f, t0 + 51 * MIN, t0 + 130 * MIN);
+    let notes = stuck_notes(&h.f);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].contains("limit 1h") && notes[0].contains("held by"),
+        "{notes:?}"
+    );
+}
+
+/// The default map with `bounces: 0` on the edge into `review`, and a second
+/// claim of the run on `review` in `state` (an earlier visit).
+fn earlier_visit(h: &Held, state: &str) {
+    let dir = h.f.core.lock().data_dir.clone();
+    let path = crate::core::crew::map_path(&dir, 1);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        path,
+        crate::core::crew::DEFAULT_MAP.replace(
+            "        when: PR open and tests pass\n",
+            "        when: PR open and tests pass\n        bounces: 0\n",
+        ),
+    )
+    .unwrap();
+    h.f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                                      lease_until, claimed_at, renewed_at, ended_at, from_id,
+                                      from_label, task, handed_at)
+             SELECT 'old', workspace, run, stage, role, mate_id, ?1, 0, lease_until, claimed_at,
+                    renewed_at, renewed_at, from_id, from_label, task, handed_at
+             FROM crew_claims WHERE state = 'claimed'",
+            [state],
+        )
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_run_that_came_back_past_the_bounce_limit_posts_one_note() {
+    let h = held();
+    busy(&h.f, &h.rev.id);
+    earlier_visit(&h, "completed");
+    let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + 5 * MIN);
+    let notes = stuck_notes(&h.f);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].contains("came back to review 1 times · limit 0"),
+        "{notes:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_lost_claim_that_is_taken_again_is_not_a_bounce() {
+    let h = held();
+    busy(&h.f, &h.rev.id);
+    earlier_visit(&h, "canceled");
+    let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + 5 * MIN);
+    assert!(stuck_notes(&h.f).is_empty());
+}
+
+#[tokio::test]
+async fn a_machine_that_slept_posts_no_stuck_note() {
+    let h = held();
+    busy(&h.f, &h.rev.id);
+    let t0 = now_ms();
+    h.f.core.tick_claims(t0);
+    // Two hours asleep: the first tick back is a gap.
+    let wake = t0 + 120 * MIN;
+    h.f.core.tick_claims(wake);
+    assert!(stuck_notes(&h.f).is_empty());
+    // The next ticks, seconds later, don't count the sleep either...
+    h.f.core.tick_claims(wake + 5_000);
+    h.f.core.tick_claims(wake + MIN);
+    assert!(stuck_notes(&h.f).is_empty());
+    // ...but an hour awake does.
+    tick_through(&h.f, wake + 2 * MIN, wake + 62 * MIN);
+    assert_eq!(stuck_notes(&h.f).len(), 1);
+}
+
 #[tokio::test]
 async fn a_gap_between_ticks_extends_leases_instead_of_expiring_them() {
     let h = held();
