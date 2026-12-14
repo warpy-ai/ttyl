@@ -34,6 +34,8 @@ pub(super) const PROPOSE_AFTER_MS: i64 = 5 * 60_000;
 /// How long a bounced run waits for the mate that last held it.
 pub(super) const AFFINITY_MS: i64 = 10 * 60_000;
 pub(super) const REWORK: i64 = 2;
+/// Work the owner released from a stuck claim (#659): ahead of rework.
+pub(super) const RELEASED: i64 = 3;
 /// A task that waited on others (#562) and is ready now.
 pub(super) const NEEDS: i64 = 1;
 pub(super) const NEW: i64 = 0;

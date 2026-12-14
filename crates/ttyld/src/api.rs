@@ -221,6 +221,8 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/talks", get(talks))
         .route("/v1/crew/tasks/{id}/decide", post(crew_decide))
         .route("/v1/runs/{id}/reassign", post(reassign_run))
+        .route("/v1/runs/{id}/nudge", post(nudge_run))
+        .route("/v1/runs/{id}/release", post(release_run))
         .route("/v1/sessions/{id}/reassign", post(reassign_session))
         .route("/v1/sessions/{id}/pickup", post(pick_up))
         .route("/v1/factory/activity", get(activity))
@@ -1486,6 +1488,35 @@ async fn reassign_run(
         .await
         .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
     Ok(Json(session))
+}
+
+/// The owner's Nudge on a stuck note (#659): asks the holders of the run's
+/// claims where it stands.
+async fn nudge_run(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    let told = tokio::task::spawn_blocking(move || core.nudge_run(&id))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(ttyl_api::api::RunNudged { nudged: told }))
+}
+
+/// The owner's Release on a stuck note (#659): ends the run's claims and puts
+/// the work at the front of its stage queue.
+async fn release_run(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    let released = tokio::task::spawn_blocking(move || core.release_run(&id))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(ttyl_api::api::RunReleased {
+        released: released
+            .into_iter()
+            .map(|(mate, stage)| ttyl_api::api::RunReleasedClaim { mate, stage })
+            .collect(),
+    }))
 }
 
 #[derive(Deserialize)]
