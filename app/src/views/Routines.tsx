@@ -164,6 +164,43 @@ export function RoutinesOverview({ bridge, mates, workspace, onChange }: { bridg
   )
 }
 
+/** Settings → Workspaces → Routines: the routines that run in `workspace`, a row each, with the same form under a row and a "New routine" for it. */
+export function WorkspaceRoutines({ bridge, mates, workspaces, workspace }: { bridge: Bridge; mates: MateView[]; workspaces: WorkspaceView[]; workspace: number }) {
+  const items = useRoutines(bridge) ?? []
+  const now = useNow()
+  const [opened, setOpened] = useState<Opened | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const mine = items.filter((r) => r.workspace === workspace)
+  const isOpen = (r: RoutineView) => opened?.kind === 'edit' && opened.id === r.id
+  const toggle = (r: RoutineView, enabled: boolean) => {
+    setError(null)
+    bridge.api('PATCH', `/v1/routines/${r.id}`, { enabled }).catch((e) => setError(errorText(e)))
+  }
+  const form = (r: RoutineView | null, card = false) => (
+    <RoutineForm card={card} bridge={bridge} mates={mates} workspaces={workspaces} workspace={workspace} routine={r} from={r ? undefined : {}} onDone={() => setOpened(null)} />
+  )
+  return (
+    <div className="set-ws-routine-list">
+      <div className="set-row">
+        <span className="dim">{mine.length ? tn(mine.length, '{n} routine runs in this workspace.', '{n} routines run in this workspace.') : t('No routines run in this workspace yet.')}</span>
+        <button type="button" className="btn pri" onClick={() => setOpened({ kind: 'new', workspace })}>
+          {t('New routine')}
+        </button>
+      </div>
+      {error && <p className="set-error">{error}</p>}
+      {opened?.kind === 'new' && form(null, true)}
+      <Card>
+        {mine.map((r) => (
+          <Fragment key={r.id}>
+            <RoutineRow r={r} mates={mates} now={now} open={isOpen(r)} onOpen={() => setOpened(isOpen(r) ? null : { kind: 'edit', id: r.id })} onToggle={(on) => toggle(r, on)} />
+            {isOpen(r) && form(r)}
+          </Fragment>
+        ))}
+      </Card>
+    </div>
+  )
+}
+
 /** A routine's name: its title, else its prompt's first line. */
 export const routineTitle = (r: Pick<RoutineView, 'title' | 'prompt'>): string => r.title || r.prompt.split('\n')[0]!
 

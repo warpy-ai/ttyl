@@ -68,6 +68,7 @@ test('a saved workspace has General and Crew map tabs; General is first', async 
   expect(tabs()).toEqual([
     ['General', 'true'],
     ['Crew map', 'false'],
+    ['Routines', 'false'],
   ])
   expect(host.querySelector('input[aria-label="Name"]')).not.toBeNull()
   expect(host.querySelector('.crew-map')).toBeNull()
@@ -94,4 +95,16 @@ test('the Crew on switch turns Crew on for the workspace', async () => {
   await settle()
   expect(sent).toEqual([['PUT', '/v1/workspaces/2', { crew: true }]])
   expect(host.querySelector('[aria-label="Crew on"]')!.getAttribute('aria-checked')).toBe('true')
+})
+
+test('the Routines tab lists this workspace\'s routines with a New routine button', async () => {
+  const { bridge } = fakeTtyld(true)
+  await act(async () => root.render(<WorkspaceSettings bridge={bridge} workspace={2} setWorkspace={() => {}} />))
+  await settle()
+  const tab = [...host.querySelectorAll<HTMLButtonElement>('.set-ws-tabs [role="tab"]')].find((b) => b.textContent === 'Routines')!
+  await act(async () => tab.click())
+  await settle()
+  expect(tabs()[2]).toEqual(['Routines', 'true'])
+  expect(host.querySelector('input[aria-label="Name"]')).toBeNull()
+  expect(host.textContent).toContain('New routine')
 })
