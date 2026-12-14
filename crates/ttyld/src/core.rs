@@ -5232,6 +5232,7 @@ mod crew_events;
 mod crew_feed;
 mod crew_guard;
 mod crew_map_edit;
+mod crew_proposals;
 mod crew_queue;
 mod crew_scores;
 mod crew_tasks;

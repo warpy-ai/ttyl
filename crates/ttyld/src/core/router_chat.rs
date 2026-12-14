@@ -405,7 +405,7 @@ fn prompt(db: &Connection, data_dir: &Path, n: u32, say: &str) -> rusqlite::Resu
 /// often (#659). It is a `status` message in state `stuck`, which the finish
 /// note of the run doesn't count as its own.
 pub(super) fn post_stuck(db: &Connection, n: u32, run: &str, text: &str, at: i64) {
-    post_status(db, n, run, text, at, "stuck");
+    post_status(db, n, run, text, at, "stuck", None);
 }
 
 /// The owner released `run`: its stuck notes stay as plain notes, state
@@ -424,11 +424,55 @@ pub(super) fn release_stuck(db: &Connection, run: &str) {
 /// The router's card when runs wait in a stage whose mates are all busy
 /// (#660). A `status` message in state `proposal`, which the run's finish
 /// note doesn't count as its own.
-pub(super) fn post_proposal(db: &Connection, n: u32, run: &str, text: &str, at: i64) {
-    post_status(db, n, run, text, at, "proposal");
+/// `stage` (kept in `to_label`) is the one that has no free mate.
+pub(super) fn post_proposal(db: &Connection, n: u32, run: &str, stage: &str, text: &str, at: i64) {
+    post_status(db, n, run, text, at, "proposal", Some(stage));
 }
 
-fn post_status(db: &Connection, n: u32, run: &str, text: &str, at: i64, state: &str) {
+/// The card `id` of workspace `n` when it is an open proposal:
+/// `(run, stage)`; the stage is empty on a card from before it was kept.
+pub(super) fn open_proposal(db: &Connection, n: u32, id: &str) -> Result<(String, String)> {
+    let row: Option<(String, Option<String>, Option<String>)> = db
+        .query_row(
+            "SELECT COALESCE(run, ''), to_label, state FROM router_chat
+             WHERE id = ?1 AND workspace = ?2 AND kind = 'status'",
+            params![id, n],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    match row {
+        None => Err(CoreError::NotFound(format!(
+            "no card `{id}` in workspace {n}"
+        ))),
+        Some((run, stage, Some(s))) if s == "proposal" => Ok((run, stage.unwrap_or_default())),
+        Some(_) => Err(CoreError::Conflict(format!(
+            "card `{id}` is not an open proposal"
+        ))),
+    }
+}
+
+/// The owner answered a proposal: its state becomes `started`, `sent` or
+/// `declined`, and the card is sent again with the same `id` (#660).
+pub(super) fn answer_proposal(db: &Connection, id: &str, state: &str) {
+    if let Err(e) = db.execute(
+        "UPDATE router_chat SET state = ?2, emitted = 0,
+                state_at = CAST(strftime('%s','now') AS INTEGER) * 1000
+         WHERE id = ?1",
+        params![id, state],
+    ) {
+        tracing::warn!("couldn't close the proposal {id}: {e}");
+    }
+}
+
+fn post_status(
+    db: &Connection,
+    n: u32,
+    run: &str,
+    text: &str,
+    at: i64,
+    state: &str,
+    stage: Option<&str>,
+) {
     if let Err(e) = store_as(
         db,
         n,
@@ -440,6 +484,7 @@ fn post_status(db: &Connection, n: u32, run: &str, text: &str, at: i64, state: &
             kind: Some(RouterMessageKind::Status),
             run: Some(run),
             state: Some(state),
+            to_label: stage,
             ..Default::default()
         },
     ) {
@@ -465,7 +510,7 @@ fn finish_notes(db: &Connection) {
                AND state IN ('done', 'failed', 'canceled')
                AND NOT EXISTS (SELECT 1 FROM router_chat f WHERE f.workspace = router_chat.workspace
                                AND f.run = router_chat.run AND f.kind = 'status'
-                               AND COALESCE(f.state, '') NOT IN ('stuck', 'released', 'proposal'))",
+                               AND COALESCE(f.state, '') NOT IN ('stuck', 'released', 'proposal', 'started', 'sent', 'declined'))",
         )?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect()

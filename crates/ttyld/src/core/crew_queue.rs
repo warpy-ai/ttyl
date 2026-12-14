@@ -201,7 +201,14 @@ fn pick_free(
 }
 
 /// `mate_id` took `h` at `stage`: a leased claim, which logs the take.
-fn claim(inner: &Inner, mate_id: &str, h: &Handing, stage: &str, role: &str, task: Option<&str>) {
+pub(super) fn claim(
+    inner: &Inner,
+    mate_id: &str,
+    h: &Handing,
+    stage: &str,
+    role: &str,
+    task: Option<&str>,
+) {
     // A claim on this stage that `take` supersedes is lost: its holder hears
     // it now, not at its next fenced call (#657).
     let replaced: Vec<(String, i64)> = inner
@@ -505,7 +512,7 @@ impl Core {
                 wait / 60_000,
                 mates.len() + 1
             );
-            router_chat::post_proposal(&inner.db, n, &run, &text, now);
+            router_chat::post_proposal(&inner.db, n, &run, &stage, &text, now);
         }
         // A stage whose queue emptied starts over.
         let stale: Vec<String> = inner
