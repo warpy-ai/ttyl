@@ -265,7 +265,7 @@ async fn a_bounced_run_waits_for_the_mate_that_held_it_then_any_mate() {
     f.core.drain_queues();
     assert_eq!(taken_by(&f, "fresh"), Some(r1.0.id.clone()));
 
-    // r1, once free, is still offered what it held first; r2 is busy.
+    // Nobody is free, so it waits in the queue.
     f.core
         .lock()
         .db
@@ -277,6 +277,42 @@ async fn a_bounced_run_waits_for_the_mate_that_held_it_then_any_mate() {
     f.core.drain_queues();
     // r1 holds a claim, so it has no free lane: idle r3 takes it at once.
     assert_eq!(taken_by(&f, "bounced again"), Some(r3.0.id.clone()));
+}
+
+#[tokio::test]
+async fn a_bounced_run_goes_to_its_holder_while_the_holder_is_free() {
+    let f = fixture();
+    team_on(&f);
+    review_profile(&f);
+    let eng = named(&f.core, "eng", None);
+    let (_ec, _erx) = connect(&f.core, &eng.id);
+    let mut rs = Vec::new();
+    for name in ["review", "rev2"] {
+        let r = named(&f.core, name, Some("review"));
+        let (c, rx) = connect(&f.core, &r.id);
+        busy(&f, &r.id);
+        rs.push((r, c, rx));
+    }
+    let (r1, r2) = (&rs[0], &rs[1]);
+    // r2 held r_old before; r1 comes first in the role.
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO handoffs (id, run, from_id, from_label, to_id, to_label, task, msg_id,
+                                   created_at)
+             VALUES ('h1', 'r_old', 'x', 'x', ?1, '#3 review', 't', 'm', 0)",
+            [&r2.0.id],
+        )
+        .unwrap();
+    let now = now_ms();
+    stage_handoff(&f, &eng.id, "r_old", "bounced", now);
+    stage_handoff(&f, &eng.id, "r_new", "fresh", now + 1);
+    free(&f, &r1.0.id, r1.1);
+    free(&f, &r2.0.id, r2.1);
+    f.core.drain_queues();
+    assert_eq!(taken_by(&f, "bounced"), Some(r2.0.id.clone()));
+    assert_eq!(taken_by(&f, "fresh"), Some(r1.0.id.clone()));
 }
 
 #[tokio::test]
