@@ -56,7 +56,10 @@ fn is_branch(s: &str) -> bool {
 fn branches_in(cmd: &str) -> Vec<String> {
     let mut out = Vec::new();
     for part in cmd.split(['\n', ';', '&', '|']) {
-        let words: Vec<&str> = part.split_whitespace().collect();
+        let words: Vec<&str> = part
+            .split_whitespace()
+            .map(|w| w.trim_matches(['\'', '"']))
+            .collect();
         let Some(g) = words.iter().position(|w| *w == "git") else {
             continue;
         };
@@ -77,15 +80,20 @@ fn branches_in(cmd: &str) -> Vec<String> {
         let found = match *sub {
             "checkout" | "switch" => after_flag(&["-b", "-B", "-c", "-C"]),
             "worktree" if rest.first() == Some(&"add") => after_flag(&["-b", "-B"]),
-            "branch" => rest
-                .iter()
-                .find(|w| !w.starts_with('-'))
-                .filter(|_| !rest.iter().any(|w| ["-d", "-D", "-m", "-M"].contains(w)))
-                .copied(),
+            "branch" => {
+                let plain = rest.iter().all(|w| {
+                    !w.starts_with('-') || ["-f", "-c", "-C", "--track", "--no-track"].contains(w)
+                });
+                rest.iter()
+                    .find(|w| !w.starts_with('-'))
+                    .filter(|_| plain)
+                    .copied()
+            }
             "push" => {
                 // `push [flags] <remote> <branch|src:dst>`: the last word.
+                let deleting = rest.iter().any(|w| *w == "--delete" || *w == "-d");
                 let plain: Vec<&&str> = rest.iter().filter(|w| !w.starts_with('-')).collect();
-                if plain.len() >= 2 {
+                if plain.len() >= 2 && !deleting {
                     plain.last().map(|w| **w)
                 } else {
                     None

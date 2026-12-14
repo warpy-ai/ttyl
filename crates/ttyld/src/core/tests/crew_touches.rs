@@ -31,6 +31,11 @@ fn edits_and_git_commands_are_read_off_steps() {
     assert_eq!(git("git push origin HEAD:feat/q"), ["branch:feat/q"]);
     assert_eq!(git("git branch -D old"), Vec::<String>::new());
     assert_eq!(git("git push"), Vec::<String>::new());
+    assert_eq!(git("git checkout -b \"feat/x\""), ["branch:feat/x"]);
+    assert_eq!(git("git push origin --delete feat/x"), Vec::<String>::new());
+    assert_eq!(git("git branch -u origin/x"), Vec::<String>::new());
+    assert_eq!(git("git branch -r --contains abc123"), Vec::<String>::new());
+    assert_eq!(git("git branch new-one"), ["branch:new-one"]);
     assert_eq!(git("git checkout main"), Vec::<String>::new());
 }
 
