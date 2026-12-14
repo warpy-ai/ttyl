@@ -22,6 +22,7 @@ fn view(n: u32, text: String, stored: bool, roles: Vec<String>) -> CrewMapFile {
     match crew::parse(&text, Some(&out.roles)) {
         Ok((map, warnings)) => {
             out.stages = map.stages.iter().map(stage_view).collect();
+            out.stuck_after = map.stuck_after.clone();
             out.warnings = warnings;
         }
         Err(e) => out.error = Some(e),
@@ -43,6 +44,7 @@ fn stage_view(s: &crew::Stage) -> CrewMapStage {
                 stage: e.stage.clone(),
                 when: e.when.clone(),
                 guard: e.guard.clone(),
+                bounces: e.bounces,
             })
             .collect(),
         split: CrewSplit {

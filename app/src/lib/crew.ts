@@ -196,6 +196,8 @@ export interface CrewEdge {
   stage: string
   when?: string | null
   guard?: string | null
+  /** Times a run may come back along this edge before the router posts a note. */
+  bounces?: number | null
 }
 
 export interface CrewStageMate {

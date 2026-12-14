@@ -827,6 +827,7 @@ impl Core {
                         stage: e.stage.clone(),
                         when: e.when.clone(),
                         guard: e.guard.clone(),
+                        bounces: e.bounces,
                     })
                     .collect(),
             });

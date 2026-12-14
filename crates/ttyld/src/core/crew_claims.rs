@@ -23,7 +23,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use super::crew_queue::{AFFINITY_MS, REWORK};
 use super::crew_tasks::{self, Outcome};
 use super::factory::Handing;
-use super::{crew_events, now_ms, truncate, Core, Status};
+use super::{crew, crew_events, now_ms, truncate, Core, Status};
 
 /// How long a lease runs past the last tick that saw its mate busy.
 pub(super) const LEASE_MS: i64 = 120_000;
@@ -369,6 +369,7 @@ impl Core {
         if live_claims == 0 {
             return;
         }
+        self.stuck_notes(&inner, now);
         if !last.is_some_and(|l| now - l <= LEASE_MS) {
             let _ = inner.db.execute(
                 "UPDATE crew_claims SET lease_until = MAX(lease_until, ?1), renewed_at = ?2
@@ -516,5 +517,112 @@ impl Core {
                 let _ = self.stop_turn(&mut inner, &mate, "its claim was lost", false);
             }
         }
+    }
+
+    /// The router's note, once per claim, when a run has sat in a stage past
+    /// the map's `stuck_after`, and once per extra bounce past an edge's
+    /// `bounces` limit (#659).
+    fn stuck_notes(&self, inner: &super::Inner, now: i64) {
+        type Row = (String, u32, String, String, String, String, i64, i64);
+        let rows: Vec<Row> = {
+            let Ok(mut stmt) = inner.db.prepare(
+                "SELECT id, workspace, run, stage, mate_id, task, claimed_at, renewed_at
+                 FROM crew_claims WHERE state = 'claimed'",
+            ) else {
+                return;
+            };
+            stmt.query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                ))
+            })
+            .into_iter()
+            .flatten()
+            .flatten()
+            .collect()
+        };
+        let mut maps: std::collections::HashMap<u32, crew::CrewMap> = Default::default();
+        for (id, ws, run, stage, mate, task, claimed_at, renewed_at) in rows {
+            let map = maps
+                .entry(ws)
+                .or_insert_with(|| super::factory::crew_map(&inner.db, &inner.data_dir, ws).map);
+            let holder = inner
+                .live
+                .get(&mate)
+                .map(super::Live::label)
+                .unwrap_or_else(|| mate.clone());
+            let what = truncate(task.lines().next().unwrap_or(""), 60);
+            let mut notes: Vec<(String, String)> = vec![];
+            if let Some(limit) = crew::stuck_ms(&map.stuck_after) {
+                let held = now - claimed_at;
+                if held > limit {
+                    notes.push((
+                        format!("stuck:{id}"),
+                        format!(
+                            "{what} in {stage} for {} · limit {}\nheld by {holder}, last active {} ago",
+                            span(held),
+                            map.stuck_after,
+                            span(now - renewed_at),
+                        ),
+                    ));
+                }
+            }
+            let cap = map
+                .stages
+                .iter()
+                .flat_map(|s| &s.to)
+                .filter(|e| e.stage == stage)
+                .filter_map(|e| e.bounces)
+                .min();
+            if let Some(cap) = cap {
+                let claims: i64 = inner
+                    .db
+                    .query_row(
+                        "SELECT COUNT(*) FROM crew_claims WHERE workspace = ?1 AND run = ?2
+                         AND stage = ?3",
+                        params![ws, run, stage],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or(0);
+                let bounced = (claims - 1).max(0);
+                if bounced > i64::from(cap) {
+                    notes.push((
+                        format!("bounce:{run}:{stage}:{bounced}"),
+                        format!(
+                            "{what} came back to {stage} {bounced} times · limit {cap}\nheld by {holder}"
+                        ),
+                    ));
+                }
+            }
+            for (key, text) in notes {
+                let fresh = inner
+                    .db
+                    .execute(
+                        "INSERT OR IGNORE INTO meta (key, value) VALUES (?1, '1')",
+                        [&key],
+                    )
+                    .is_ok_and(|n| n == 1);
+                if fresh {
+                    super::router_chat::post_stuck(&inner.db, ws, &run, &text, now);
+                }
+            }
+        }
+    }
+}
+
+/// `2h 05m`, `35m`, `4m`.
+fn span(ms: i64) -> String {
+    let m = (ms / 60_000).max(0);
+    if m >= 60 {
+        format!("{}h {:02}m", m / 60, m % 60)
+    } else {
+        format!("{m}m")
     }
 }

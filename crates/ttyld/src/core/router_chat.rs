@@ -401,6 +401,28 @@ fn prompt(db: &Connection, data_dir: &Path, n: u32, say: &str) -> rusqlite::Resu
     Ok(out)
 }
 
+/// The router's one amber note about a run that is stuck or has bounced too
+/// often (#659). It is a `status` message in state `stuck`, which the finish
+/// note of the run doesn't count as its own.
+pub(super) fn post_stuck(db: &Connection, n: u32, run: &str, text: &str, at: i64) {
+    if let Err(e) = store_as(
+        db,
+        n,
+        "router",
+        text,
+        &[],
+        at,
+        Extra {
+            kind: Some(RouterMessageKind::Status),
+            run: Some(run),
+            state: Some("stuck"),
+            ..Default::default()
+        },
+    ) {
+        tracing::warn!("couldn't post the stuck note of run {run}: {e}");
+    }
+}
+
 /// Posts the finish note of each run whose `task` message just reached an
 /// end state (the update above left it unsent), once per run.
 fn finish_notes(db: &Connection) {
@@ -410,7 +432,8 @@ fn finish_notes(db: &Connection) {
              WHERE kind = 'task' AND emitted = 0 AND run IS NOT NULL
                AND state IN ('done', 'failed', 'canceled')
                AND NOT EXISTS (SELECT 1 FROM router_chat f WHERE f.workspace = router_chat.workspace
-                               AND f.run = router_chat.run AND f.kind = 'status')",
+                               AND f.run = router_chat.run AND f.kind = 'status'
+                               AND COALESCE(f.state, '') <> 'stuck')",
         )?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect()

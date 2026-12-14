@@ -359,6 +359,33 @@ async fn a_mate_in_a_turn_keeps_its_lease() {
     assert_eq!(lease, t0 + 3 * IDLE_GRACE_MS + LEASE_MS);
 }
 
+fn stuck_notes(f: &Fixture) -> Vec<String> {
+    let inner = f.core.lock();
+    let mut stmt = inner
+        .db
+        .prepare("SELECT text FROM router_chat WHERE kind = 'status' AND state = 'stuck'")
+        .unwrap();
+    let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+    rows.flatten().collect()
+}
+
+#[tokio::test]
+async fn a_claim_held_past_stuck_after_posts_one_note() {
+    let h = held();
+    busy(&h.f, &h.rev.id);
+    let t0 = now_ms();
+    // The default is an hour.
+    tick_through(&h.f, t0, t0 + 50 * MIN);
+    assert!(stuck_notes(&h.f).is_empty());
+    tick_through(&h.f, t0 + 51 * MIN, t0 + 130 * MIN);
+    let notes = stuck_notes(&h.f);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].contains("limit 1h") && notes[0].contains("held by"),
+        "{notes:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_gap_between_ticks_extends_leases_instead_of_expiring_them() {
     let h = held();

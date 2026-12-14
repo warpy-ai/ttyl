@@ -34,9 +34,15 @@ export interface CrewMapFile {
   warnings: string[]
   /** The roles a stage may use in this workspace. */
   roles: string[]
+  /** When the router posts a stuck note: one of STUCK_AFTER (default `1h`). */
+  stuck_after?: string
 }
 
 export const SPLITS = ['subagent', 'helper', 'mate'] as const
+
+/** The `stuck_after:` values ttyld reads; `1h` is the default. */
+export const STUCK_AFTER = ['30m', '1h', '4h', 'off'] as const
+export const STUCK_DEFAULT = '1h'
 
 const path = (workspace: number) => `/v1/workspaces/${workspace}/crew/map`
 
@@ -48,8 +54,10 @@ const flat = (s: string) => s.replace(/\s*\n\s*/g, ' ').trim()
  * crates/ttyld/src/core/crew.rs). Empty optional fields are left out;
  * an empty required one is written empty so ttyld names the problem.
  */
-export function mapText(stages: CrewMapStage[]): string {
-  const out = ['stages:']
+export function mapText(stages: CrewMapStage[], stuckAfter: string = STUCK_DEFAULT): string {
+  const out: string[] = []
+  if (stuckAfter !== STUCK_DEFAULT && (STUCK_AFTER as readonly string[]).includes(stuckAfter)) out.push(`stuck_after: ${stuckAfter}`)
+  out.push('stages:')
   const kv = (indent: number, key: string, value: string | null) => {
     const v = value == null ? '' : flat(value)
     out.push(`${' '.repeat(indent)}${key}:${v ? ` ${v}` : ''}`)
@@ -69,6 +77,7 @@ export function mapText(stages: CrewMapStage[]): string {
       out.push(`      - stage: ${flat(e.stage)}`)
       if (e.when && flat(e.when)) kv(8, 'when', e.when)
       if (e.guard && flat(e.guard)) kv(8, 'guard', e.guard)
+      if (e.bounces != null && Number.isInteger(e.bounces) && e.bounces >= 0) kv(8, 'bounces', String(e.bounces))
     }
   }
   return out.join('\n') + '\n'
