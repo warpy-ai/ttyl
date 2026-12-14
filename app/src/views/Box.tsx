@@ -1006,9 +1006,18 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const jump = (turn: { id: string; index: number }) => {
     follow.current?.release()
     const at = () => document.getElementById(turn.id)
-    if (at()) return at()!.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    // Scroll the message list itself: scrollIntoView also scrolls every ancestor that can
+    // scroll, which slid the panel (and the input line in it) along with the conversation.
+    const to = (behavior: ScrollBehavior) => {
+      const el = at()
+      const scroller = list.current
+      if (!el || !scroller) return
+      const margin = parseFloat(getComputedStyle(el).scrollMarginTop) || 0
+      scroller.scrollTo({ top: scroller.scrollTop + el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - margin, behavior })
+    }
+    if (at()) return to('smooth')
     rows.current?.scrollToIndex(turn.index, { align: 'start' })
-    requestAnimationFrame(() => at()?.scrollIntoView({ block: 'start' }))
+    requestAnimationFrame(() => to('auto'))
   }
 
   // With the keyboard on this box, the messages take it, so arrows,
