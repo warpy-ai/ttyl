@@ -184,3 +184,42 @@ fn cursors_from_before_sessions_become_the_default_sessions() {
         .unwrap();
     assert_eq!(row, (String::new(), 7));
 }
+
+#[tokio::test]
+async fn an_abandoned_cursor_does_not_pin_retention() {
+    let f = fixture();
+    team_on(&f, true);
+    let now = now_ms();
+    put(&f, 1, "handoff", now);
+    put(&f, 1, "reply", now);
+    f.core
+        .crew_events_in(1, Some("gone"), Some("s1"), None, 1)
+        .unwrap();
+    f.core.crew_events(1, Some("live"), None, 100).unwrap();
+    {
+        let inner = f.core.lock();
+        // The session behind "gone" was last read past the retention window.
+        inner
+            .db
+            .execute(
+                "UPDATE crew_cursors SET updated_at = ?1 WHERE mate_id = 'gone'",
+                [now - crate::core::crew_events::KEEP_MS - 1000],
+            )
+            .unwrap();
+        inner
+            .db
+            .execute("UPDATE crew_event_seq SET last = last + 10000", [])
+            .unwrap();
+    }
+    // "gone" sits at 1, "live" at 2. Only the live one counts, and the
+    // write's prune drops the stale one.
+    put(&f, 1, "status", now);
+    let n: i64 = f
+        .core
+        .lock()
+        .db
+        .query_row("SELECT COUNT(*) FROM crew_cursors", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(n, 1);
+    assert_eq!(kinds(&f, None, None), ["status"]);
+}
