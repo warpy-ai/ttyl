@@ -670,7 +670,7 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
             if (id) pending.push([id, line])
             if (id && command) commands.add(id)
             const text = AGENT_TOOLS.has(b.name) ? line.replace(/^(Agent|Task)\b/, 'Subagent') : line
-            if (id && early.delete(id)) live.retext(id, text, command)
+            if (id && early.delete(id)) live.retext(id, text, command ?? toolInput(b.name, b.input))
             else entries.push({ kind: 'tool', text, id, input: command ?? toolInput(b.name, b.input) })
           }
         }

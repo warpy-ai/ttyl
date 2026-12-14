@@ -79,7 +79,9 @@ export function StepRow({ e, live, onCopy }: { e: SubagentEntry; live?: boolean;
       {failed && <span className="turn-row-failed">· {failed}</span>}
     </>
   )
-  const isCommand = e.kind === 'tool' && (!!e.input || !!e.output || kindOf(e) === 'run')
+  // `input` also carries an edit step's exact path (for session touches), which
+  // isn't a command to show after a "$": only a run step's input counts here.
+  const isCommand = e.kind === 'tool' && (!!e.output || kindOf(e) === 'run')
   if (!isCommand)
     return (
       <div className={`turn-row${e.kind === 'error' ? ' error' : ''}`} title={e.text}>
