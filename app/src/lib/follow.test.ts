@@ -10,12 +10,12 @@ function box(height: number) {
   const content = document.createElement('div')
   el.append(content)
   let top = 0
-  const size = { height }
-  Object.defineProperty(el, 'clientHeight', { get: () => 300 })
-  Object.defineProperty(el, 'scrollHeight', { get: () => Math.max(size.height, 300) })
+  const size = { height, view: 300 }
+  Object.defineProperty(el, 'clientHeight', { get: () => size.view })
+  Object.defineProperty(el, 'scrollHeight', { get: () => Math.max(size.height, size.view) })
   Object.defineProperty(el, 'scrollTop', {
     get: () => top,
-    set: (v: number) => void (top = Math.max(0, Math.min(v, Math.max(size.height, 300) - 300))),
+    set: (v: number) => void (top = Math.max(0, Math.min(v, Math.max(size.height, size.view) - size.view))),
   })
   // The reader scrolling: the position moves, then the scroll event lands.
   const scroll = (to: number) => {
@@ -34,6 +34,19 @@ test('it follows new content while at the bottom', async () => {
   b.size.height = 1400
   f.resized()
   expect(b.el.scrollTop).toBe(1100)
+  f.dispose()
+})
+
+// The input line growing shrinks the scroller (#742): the newest line stays above it.
+test('the scroller shrinking under a growing input line keeps the bottom pinned', async () => {
+  const { followBottom } = await import('./follow.ts')
+  const b = box(1000)
+  const f = followBottom(b.el, b.content)
+  f.resized()
+  expect(b.el.scrollTop).toBe(700)
+  b.size.view = 240
+  f.resized()
+  expect(b.el.scrollTop).toBe(760)
   f.dispose()
 })
 
