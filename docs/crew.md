@@ -4,8 +4,8 @@ One map per workspace names the stages of the pipeline, the role that works
 each stage, and where work goes next. The default map is today's pm, eng,
 review flow. A coding-team workspace sends it to its mates even before anyone writes a map; the flow it describes is the one they already follow.
 
-Design background (feed, router chat, sessions) lives in the Crew design doc
-linked from #552 and #553. This file describes what has shipped.
+Design background (feed, router chat, sessions) and the decisions made while
+building live in [CREW-PLAN.md](CREW-PLAN.md). This file describes what has shipped.
 
 ## Switching it on
 

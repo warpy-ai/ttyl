@@ -24,7 +24,7 @@ Skip a leg only when it adds nothing (a one-line fix needs no spec). Say which l
 
 Call `handoff` with:
 
-- `to`: the next stage, by its name from the map's edge (`implement`, `review`). The stage queue picks the mate, gives rework priority and runs the edge's guards. Hand to a mate by name or number only when its memory or worktree matters (it skips all three), or when there is no crew map.
+- `to`: the next stage, by its name from the map's edge (`implement`, `review`). The stage queue picks the mate, gives rework priority and runs the edge's guards. Hand to a mate by name or number only when its memory or worktree matters (it skips the queue and rework priority; the guards still run), or when there is no crew map.
 - `task`: one line, for example `Build <spec artifact>` or `Review <PR URL>`.
 - `context`: first line `Read <absolute path to huddle-mode>/worker.md before anything else.`, second line `Chain: <you>` (each relay leg starts a fresh chain), then what changed, the risk, the checks run and their result, and where the evidence lives.
 
