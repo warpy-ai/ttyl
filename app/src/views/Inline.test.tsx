@@ -128,6 +128,7 @@ describe('the composer line', () => {
     expect(box.querySelector('.inline-chip')).toBeNull()
     await act(async () => void drops.forEach((cb) => cb({ kind: 'over', paths: [], x: 100, y: 50 })))
     expect(box.querySelector('.inline-composer.drop-over')).not.toBeNull()
+    expect(document.activeElement).toBe(box.querySelector('textarea'))
     await act(async () => void drops.forEach((cb) => cb({ kind: 'drop', paths: ['/Users/me/in.jpg'], x: 100, y: 50 })))
     expect(box.querySelector('.inline-chip.image')!.getAttribute('title')).toBe('/Users/me/in.jpg')
     expect(box.querySelector('.inline-composer.drop-over')).toBeNull()

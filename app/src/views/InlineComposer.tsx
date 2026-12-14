@@ -115,9 +115,16 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
       const r = box.getBoundingClientRect()
       return ev.x >= r.left && ev.x < r.right && ev.y >= r.top && ev.y < r.bottom
     }
+    let over = false
     const off = bridge.onFileDrop((ev) => {
-      if (!barAway() || ev.kind === 'leave' || !under(ev)) return setDropOver(false)
-      if (ev.kind === 'over') return setDropOver(true)
+      if (!barAway() || ev.kind === 'leave' || !under(ev)) return (over = false), setDropOver(false)
+      if (ev.kind === 'over') {
+        // The drag entering a panel focuses it (once, not on every move), so it is the panel in hand.
+        if (!over) field.current?.focus()
+        over = true
+        return setDropOver(true)
+      }
+      over = false
       setDropOver(false)
       if (ev.kind === 'drop' && ev.paths.length) {
         take.current.attachPaths(ev.paths)
