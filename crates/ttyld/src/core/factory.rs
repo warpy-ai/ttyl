@@ -803,7 +803,7 @@ impl Core {
         }
         // A stage of the crew map goes to its queue or a free mate of its
         // role; a role with no mate at all starts one as a name would.
-        let (stage, to) = {
+        let (stage, to, fallback) = {
             let inner = self.lock();
             match crew_queue::stage_target(&inner, from, to) {
                 Some(st) => {
@@ -815,13 +815,13 @@ impl Core {
                         .iter()
                         .any(|l| l.rec.id != from)
                     {
-                        (Some(st), to.to_owned())
+                        (Some(st), to.to_owned(), None)
                     } else {
                         let role = st.role.clone();
-                        (None, role)
+                        (None, role, Some(st))
                     }
                 }
-                None => (None, to.to_owned()),
+                None => (None, to.to_owned(), None),
             }
         };
         if stage.is_none() && !needs.is_empty() {
@@ -831,6 +831,13 @@ impl Core {
         }
         // The map's `guard:` for the edge into the stage (#563).
         if let Some(st) = &stage {
+            if let Err(e) = self.check_guards(from, st, cwd) {
+                return Some(Err(e));
+            }
+        }
+        // The role fallback lands in that stage too, so its guard runs before
+        // `handoff_target` can start a mate or propose one (#655).
+        if let Some(st) = &fallback {
             if let Err(e) = self.check_guards(from, st, cwd) {
                 return Some(Err(e));
             }
