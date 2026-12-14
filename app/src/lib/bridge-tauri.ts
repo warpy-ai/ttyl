@@ -74,8 +74,10 @@ export function createTauriBridge(): Shell {
         .onDragDropEvent((e) => {
           const p = e.payload
           if (p.type === 'leave') return cb({ kind: 'leave', paths: [] })
-          // Physical px to the CSS px the layout is measured in.
-          const at = { x: p.position.x / window.devicePixelRatio, y: p.position.y / window.devicePixelRatio }
+          // wry reports physical px on Windows but AppKit points (already CSS px) on macOS, so only
+          // Windows divides by the scale. Dividing on a Retina Mac halved the position (#741).
+          const k = /Windows/i.test(navigator.userAgent) ? window.devicePixelRatio : 1
+          const at = { x: p.position.x / k, y: p.position.y / k }
           if (p.type === 'drop') cb({ kind: 'drop', paths: p.paths, ...at })
           else cb({ kind: 'over', paths: p.type === 'enter' ? p.paths : [], ...at })
         })
