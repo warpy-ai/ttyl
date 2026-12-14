@@ -145,7 +145,7 @@ struct VoiceRow: View {
 
     private var heard: String {
         switch voice.state {
-        case .recording(_, let words), .transcribing(let words): return words
+        case .recording(_, let words), .transcribing(let words): return words.text
         case .idle, .asking, .failed: return ""
         }
     }

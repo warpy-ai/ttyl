@@ -23,6 +23,12 @@ import os
     /// Counts sends, so a send's time limit can't end a later one.
     @ObservationIgnored private var sends = 0
     @ObservationIgnored private var interruption: NSObjectProtocol?
+    /// Counts recognition tasks, so a cancelled one's late result or error
+    /// can't reach a task `listen()` started after it.
+    @ObservationIgnored private var generation = 0
+    /// The previous result committed its utterance: the next one starts a
+    /// fresh segment rather than growing it.
+    @ObservationIgnored private var segmentEnded = false
 
     /// The voice's level for the wave, 0 to 1.
     func level(at date: Date) -> Double {
@@ -121,7 +127,9 @@ import os
         } catch {
             return .broken
         }
-        recognition = recognizer.recognitionTask(with: request, resultHandler: Self.results(for: self))
+        generation += 1
+        segmentEnded = false
+        recognition = recognizer.recognitionTask(with: request, resultHandler: Self.results(for: self, generation: generation))
         if let interruption {
             NotificationCenter.default.removeObserver(interruption)
         }
@@ -162,8 +170,16 @@ import os
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
-    private func recognized(_ text: String?, final: Bool, failed: Bool) {
-        if let text { handle(.heard(text)) }
+    private func recognized(_ text: String?, committed: Bool, final: Bool, failed: Bool, generation: Int) {
+        // A cancelled task's late result or error: `listen()` moved on.
+        guard generation == self.generation else { return }
+        if let text {
+            handle(.heard(text, startsNew: segmentEnded))
+        }
+        // `committed` marks this result as the end of its utterance; the
+        // next one, if any, opens a new segment. The final result never
+        // leaves a segment open behind it.
+        segmentEnded = committed && !final
         if final {
             handle(.done(text))
         } else if failed {
@@ -184,13 +200,16 @@ import os
         }
     }
 
-    private nonisolated static func results(for recorder: VoiceRecorder) -> (SFSpeechRecognitionResult?, Error?) -> Void {
+    private nonisolated static func results(for recorder: VoiceRecorder, generation: Int) -> (SFSpeechRecognitionResult?, Error?) -> Void {
         { [weak recorder] result, error in
             guard let recorder else { return }
             let text = result?.bestTranscription.formattedString
             let final = result?.isFinal ?? false
+            let committed = result?.speechRecognitionMetadata != nil
             let failed = error != nil
-            Task { @MainActor in recorder.recognized(text, final: final, failed: failed) }
+            Task { @MainActor in
+                recorder.recognized(text, committed: committed, final: final, failed: failed, generation: generation)
+            }
         }
     }
 
@@ -231,7 +250,7 @@ import os
             for n in 1...words.count {
                 try? await Task.sleep(for: .milliseconds(380))
                 guard case .recording = state else { return }
-                handle(.heard(words.prefix(n).joined(separator: " ")))
+                handle(.heard(words.prefix(n).joined(separator: " "), startsNew: false))
             }
         }
     }
