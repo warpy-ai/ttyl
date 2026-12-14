@@ -2368,18 +2368,18 @@ body { background: var(--window-bg); }
 .call-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 6px 6px; }
 .call-seats { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-wrap: wrap; gap: 6px; }
 .call-seat {
-  --under: var(--window-bg); flex: 1 1 240px; min-width: 0; min-height: 170px; position: relative;
-  display: flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--window-bg);
+  --under: var(--raised); flex: 1 1 240px; min-width: 0; min-height: 170px; position: relative;
+  display: flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--raised);
 }
 .call-seat.talking { box-shadow: inset 0 0 0 1.5px var(--text); }
 .call-invite { flex-direction: column; gap: 6px; padding: 16px; background: none; box-shadow: inset 0 0 0 1px var(--edge); color: var(--text-dim); font-size: 13px; text-align: center; }
 .call-invite-head { color: var(--text); font-weight: 500; }
 .call-wave { position: absolute; left: 0; right: 0; top: 50%; height: 72px; transform: translateY(-50%); }
-.call-seat .mate-tile { --size: 64px; box-shadow: 0 0 0 6px var(--window-bg), inset 0 0 0 0.7px color-mix(in srgb, var(--t) 35%, transparent); }
+.call-seat .mate-tile { --size: 64px; box-shadow: 0 0 0 6px var(--raised), inset 0 0 0 0.7px color-mix(in srgb, var(--t) 35%, transparent); }
 .call-seat .mate-tile > .call-face { inset: 0; display: grid; place-items: center; }
 .call-face svg { width: 62%; height: 62%; fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 1.5px var(--window-bg)) drop-shadow(0 0 1.5px var(--window-bg)); }
 .call-you { position: relative; z-index: 1; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--text); color: var(--window-bg); font-weight: 700; line-height: 1; }
-.call-seat .call-you { box-shadow: 0 0 0 6px var(--window-bg); }
+.call-seat .call-you { box-shadow: 0 0 0 6px var(--raised); }
 .call-who { position: absolute; left: 12px; bottom: 10px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
 .call-who svg { color: var(--error); }
 .call-say { position: absolute; right: 12px; bottom: 10px; font-size: 12px; color: var(--text-dim); }
@@ -2403,7 +2403,13 @@ body { background: var(--window-bg); }
 .call-transcript-head { height: 48px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 20px; }
 .call-transcript h2 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
 .call-saved { margin-left: auto; font-size: 12px; white-space: nowrap; }
-.call-lines { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 4px 20px 20px; }
+.call-compose { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 8px 20px 14px; }
+.call-compose textarea { width: 100%; min-height: 28px; max-height: 120px; resize: none; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; padding: 0; field-sizing: content; }
+.call-compose textarea::placeholder { color: var(--text-dim); }
+.call-compose-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; }
+.call-compose-tag { padding: 2px 8px; border-radius: 6px; background: var(--fill); color: var(--text); }
+.call-lines { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 4px 20px 12px; }
+.call-lines > :first-child { margin-top: auto; }
 .call-lines p { margin: 0; }
 .call-line { --under: var(--solid); display: flex; gap: 10px; }
 .call-line .mate-tile, .call-line .call-you { --size: 20px; width: 20px; height: 20px; }

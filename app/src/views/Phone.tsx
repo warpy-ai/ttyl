@@ -245,7 +245,7 @@ export function PhoneTab({ bridge }: { bridge: Bridge }) {
                   <b>{t('Scan this with ttyl on your phone.')}</b>
                   <span className="dim">
                     {t('Works once, for {time} more.', {
-                      time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`,
+                      time: t('{n} min', { n: Math.max(1, Math.ceil(left / 60)) }),
                     })}{' '}
                     {tx('Or type the code {code}', { code: <span className="mono phone-code">{pairing.code}</span> })}
                   </span>

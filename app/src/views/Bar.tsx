@@ -1460,7 +1460,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
 
   /** The floating bar's tab: the router, every mate in the workspace, or the call in one of its tones. */
   function pickFloatTab(tab: FloatTab) {
-    if (tab === 'call' || tab === 'unhinged') return void bridge.showCall(tab)
+    // The call has its own line under the transcript, so the bar steps aside.
+    if (tab === 'call' || tab === 'unhinged') return (setSummoned(false), void bridge.showCall(tab))
     if (call) void bridge.hideCall()
     setTarget(tab === 'all' ? [{ kind: 'workspace', n: workspace, ids: callers.map((c) => c.id) }] : [])
     input.current?.focus()
