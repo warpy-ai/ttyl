@@ -193,7 +193,7 @@ test('a stuck run and a stage with no free mate draw as amber cards; Peek opens 
   const review = { id: 'c_rev', number: 3, name: 'review', status: 'running', slot: 2, unread: 0 }
   const lines = [
     { id: 't', role: 'router', text: 'Review it', tasks: [], created_at: 1, kind: 'task', run: 'r_lin66', state: 'running', mate_id: 'c_rev' },
-    { id: 'n1', role: 'router', text: 'review holds the claim, last active 48 min ago.', tasks: [], created_at: 2, kind: 'status', run: 'r_lin66', state: 'stuck' },
+    { id: 'n1', role: 'router', text: 'Review it in review for 2h 05m · limit 1h\nheld by review, last active 48 min ago', tasks: [], created_at: 2, kind: 'status', run: 'r_lin66', state: 'stuck' },
     { id: 'n2', role: 'router', text: 'Review has no free mate.', tasks: [], created_at: 3, kind: 'status', run: 'r_lin67', state: 'proposal' },
   ]
   const bridge = { api: () => Promise.resolve({ workspace: 2, messages: lines }), onEvent: () => () => {} } as unknown as Shell
@@ -207,6 +207,7 @@ test('a stuck run and a stage with no free mate draw as amber cards; Peek opens 
   const cards = [...el.querySelectorAll('.router-alert')]
   expect(cards.map((c) => c.className.includes('stuck'))).toEqual([true, false])
   expect(cards[0]!.textContent).toContain('last active 48 min ago')
+  expect(cards[0]!.querySelector('.router-card-head')!.textContent).toContain('Review it in review for 2h 05m · limit 1h')
   const peek = [...cards[0]!.querySelectorAll('button')].find((b) => b.textContent === 'Peek')!
   await act(async () => peek.dispatchEvent(new MouseEvent('click', { bubbles: true })))
   expect(peeked).toEqual(['c_rev'])
@@ -236,7 +237,7 @@ test('Nudge and Release on a stuck card call the run; a released card has no but
   const btn = (name: string) => [...el.querySelectorAll('.router-alert button')].find((b) => b.textContent === name) as HTMLElement
   await act(async () => btn('Nudge').dispatchEvent(new MouseEvent('click', { bubbles: true })))
   expect(el.querySelector('.router-result')!.textContent).toBe('Nudged #3 review')
-  await act(async () => btn('Release').dispatchEvent(new MouseEvent('click', { bubbles: true })))
+  await act(async () => btn('Release to the queue').dispatchEvent(new MouseEvent('click', { bubbles: true })))
   expect(calls).toEqual(['POST /v1/runs/r_lin66/nudge', 'POST /v1/runs/r_lin66/release'])
   // ttyld re-sends the card as released under the same id: no alert, no buttons.
   messages = [{ ...stuck, state: 'released' }]

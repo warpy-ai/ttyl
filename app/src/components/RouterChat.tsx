@@ -108,6 +108,10 @@ function Delegation({ lines, mates, now }: { lines: RouterChatLine[]; mates: Map
  */
 function Alert({ bridge, line, holder, onPeek }: { bridge: Bridge; line: RouterChatLine; holder?: MateView; onPeek?(id: string): void }) {
   const stuck = line.state === 'stuck'
+  // ttyld writes the stuck note as "<task> in <stage> for 2h 05m · limit 1h",
+  // then the holder on the next line: the first line is the card's title.
+  const [head, ...rest] = stuck ? line.text.split('\n') : [line.text]
+  const body = rest.join('\n').trim()
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
   const act = async (action: 'nudge' | 'release') => {
@@ -131,12 +135,12 @@ function Alert({ bridge, line, holder, onPeek }: { bridge: Bridge; line: RouterC
       <div className="router-card-head">
         <TalkIcon kind={stuck ? 'stuck' : 'propose'} state="waiting" size={14} />
         {line.run && <span className="router-run mono">{runTag(line.run)}</span>}
-        <span>{stuck ? t('stuck in one stage') : t('no free mate')}</span>
+        <span>{stuck ? head || t('stuck in one stage') : t('no free mate')}</span>
         <span className="router-time mono dim" title={new Date(line.created_at).toLocaleString()}>
           {hm(line.created_at)}
         </span>
       </div>
-      <p className="router-text">{line.text}</p>
+      {(!stuck || body) && <p className="router-text">{stuck ? body : line.text}</p>}
       {stuck && (
         <div className="router-actions">
           {holder && onPeek && (
@@ -147,10 +151,10 @@ function Alert({ bridge, line, holder, onPeek }: { bridge: Bridge; line: RouterC
           {line.run && (
             <>
               <button type="button" className="btn" disabled={busy} onClick={() => void act('nudge')}>
-                {t('Nudge')}
+                {holder ? t('Nudge {who}', { who: holder.name ?? `#${holder.number}` }) : t('Nudge')}
               </button>
               <button type="button" className="btn" disabled={busy} onClick={() => void act('release')}>
-                {t('Release')}
+                {t('Release to the queue')}
               </button>
             </>
           )}
