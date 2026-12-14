@@ -60,11 +60,13 @@ fn row_to_routine(r: &rusqlite::Row<'_>) -> rusqlite::Result<RoutineView> {
         last_result: r.get(9)?,
         workspace: r.get(10)?,
         title: r.get(11)?,
+        target: r.get(12)?,
+        stage: r.get(13)?,
     })
 }
 
 const COLUMNS: &str = "id, mate, profile, schedule, prompt, enabled, created_at, next_run_at,
-                       last_run_at, last_result, workspace, title";
+                       last_run_at, last_result, workspace, title, target, stage";
 
 /// A routine's name: trimmed, at most this many characters; empty is none.
 const MAX_TITLE: usize = 80;
@@ -152,14 +154,51 @@ impl Core {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// What a routine's runs go to. A `stage` or `router` target has no mate;
+    /// a `stage` must be in the workspace's crew map. Returns the mate name
+    /// (empty with no mate) and the stage.
+    fn check_target(
+        &self,
+        target: &str,
+        mate: &str,
+        stage: Option<&str>,
+        workspace: u32,
+    ) -> Result<(String, Option<String>)> {
+        match target {
+            "mate" => {
+                let name = validate_name(mate).map_err(|e| CoreError::BadRequest(e.to_string()))?;
+                Ok((name, None))
+            }
+            "router" => Ok((String::new(), None)),
+            "stage" => {
+                let stage = stage
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        CoreError::BadRequest("a stage target needs a `stage`".into())
+                    })?;
+                let inner = self.lock();
+                let map = factory::crew_map(&inner.db, &inner.data_dir, workspace).map;
+                if map.stage(stage).is_none() {
+                    return Err(CoreError::BadRequest(format!(
+                        "the crew map has no stage `{stage}`"
+                    )));
+                }
+                Ok((String::new(), Some(stage.to_owned())))
+            }
+            other => Err(CoreError::BadRequest(format!(
+                "`target` is mate, stage or router, not `{other}`"
+            ))),
+        }
+    }
+
     fn check_routine(
         &self,
-        mate: &str,
+        name: String,
         profile: &str,
         schedule: &str,
         prompt: &str,
     ) -> Result<(String, When)> {
-        let name = validate_name(mate).map_err(|e| CoreError::BadRequest(e.to_string()))?;
         self.profile_dir(profile)?;
         let sched = match super::gh_routines::parse_trigger(schedule) {
             Some(t) => When::Github(t.map_err(CoreError::BadRequest)?),
@@ -178,8 +217,11 @@ impl Core {
 
     pub fn create_routine(&self, req: CreateRoutine) -> Result<RoutineView> {
         let profile = req.profile.unwrap_or_else(|| "default".into());
-        let (mate, sched) = self.check_routine(&req.mate, &profile, &req.schedule, &req.prompt)?;
         workspaces::check_n(req.workspace)?;
+        let target = req.target.as_deref().unwrap_or("mate");
+        let (mate, stage) =
+            self.check_target(target, &req.mate, req.stage.as_deref(), req.workspace)?;
+        let (mate, sched) = self.check_routine(mate, &profile, &req.schedule, &req.prompt)?;
         let enabled = req.enabled.unwrap_or(true);
         let title = title_of(req.title.as_deref())?;
         let now = now_ms();
@@ -188,8 +230,8 @@ impl Core {
         let inner = self.lock();
         inner.db.execute(
             "INSERT INTO routines (id, mate, profile, schedule, prompt, enabled, created_at,
-                                   next_run_at, workspace, title)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                                   next_run_at, workspace, title, target, stage)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 id,
                 mate,
@@ -200,7 +242,9 @@ impl Core {
                 now,
                 next,
                 req.workspace,
-                title
+                title,
+                target,
+                stage
             ],
         )?;
         Self::audit(
@@ -228,13 +272,17 @@ impl Core {
             Some(t) => title_of(Some(t))?,
             None => cur.title,
         };
-        let (mate, sched) = self.check_routine(&mate, &profile, &schedule, &prompt)?;
         workspaces::check_n(workspace)?;
+        let target = req.target.unwrap_or(cur.target);
+        let stage = req.stage.or(cur.stage);
+        let (mate, stage) = self.check_target(&target, &mate, stage.as_deref(), workspace)?;
+        let (mate, sched) = self.check_routine(mate, &profile, &schedule, &prompt)?;
         let next = enabled.then(|| next_run(&sched, now_ms())).flatten();
         let inner = self.lock();
         inner.db.execute(
             "UPDATE routines SET mate = ?2, profile = ?3, workspace = ?4, schedule = ?5,
-                                 prompt = ?6, enabled = ?7, next_run_at = ?8, title = ?9
+                                 prompt = ?6, enabled = ?7, next_run_at = ?8, title = ?9,
+                                 target = ?10, stage = ?11
              WHERE id = ?1",
             params![
                 id,
@@ -245,7 +293,9 @@ impl Core {
                 prompt.trim(),
                 enabled,
                 next,
-                title
+                title,
+                target,
+                stage
             ],
         )?;
         let view = load(&inner.db, id)?;
@@ -350,6 +400,11 @@ impl Core {
             );
             return;
         }
+        match r.target.as_str() {
+            "stage" => return self.fire_in_stage(r, now, news),
+            "router" => return self.fire_in_router(r, now, news),
+            _ => {}
+        }
         let existing = {
             let inner = self.lock();
             by_name(&inner, &r.mate, Some(r.workspace)).map(|l| l.rec.id.clone())
@@ -392,6 +447,45 @@ impl Core {
             Ok(msg) => self.record(r, now, Some(&id), Some(&msg.id), "sent"),
             Err(e) => self.record(r, now, Some(&id), None, &format!("failed: {e}")),
         }
+    }
+
+    /// The routine's prompt as a new run in its stage's queue, sent by the
+    /// router; a free mate of the stage's role takes it.
+    fn fire_in_stage(&self, r: &RoutineView, now: i64, news: Option<&str>) {
+        let task = match news {
+            Some(n) => format!("{}\n\n{n}", r.prompt),
+            None => r.prompt.clone(),
+        };
+        let stage = r.stage.clone().unwrap_or_default();
+        let outcome = {
+            let mut inner = self.lock();
+            if !factory::crew_on(&inner.db, r.workspace) {
+                "skipped: Crew is off in this workspace".to_owned()
+            } else {
+                match self.queue_in_stage(&mut inner, r.workspace, &stage, &task) {
+                    Some(_) => "sent".to_owned(),
+                    None => format!("skipped: the crew map has no stage `{stage}`"),
+                }
+            }
+        };
+        if outcome == "sent" {
+            self.drain_queues();
+        }
+        self.record(r, now, None, None, &outcome);
+    }
+
+    /// The routine's prompt as a line in the workspace's router chat.
+    fn fire_in_router(&self, r: &RoutineView, now: i64, news: Option<&str>) {
+        let text = match news {
+            Some(n) => format!("{}\n\n{n}", r.prompt),
+            None => r.prompt.clone(),
+        };
+        {
+            let inner = self.lock();
+            router_chat::post_text(&inner.db, r.workspace, &text, now);
+        }
+        self.flush_router_chat();
+        self.record(r, now, None, None, "sent");
     }
 
     fn record(

@@ -2801,6 +2801,7 @@ fn routine_in(
         enabled: None,
         workspace,
         title: None,
+        ..Default::default()
     })
     .unwrap()
 }
@@ -2828,6 +2829,7 @@ fn routines_are_validated() {
                 enabled: None,
                 workspace,
                 title: None,
+                ..Default::default()
             })
             .unwrap_err()
     };
@@ -3065,6 +3067,7 @@ fn routine_restarts_archived_mate_in_its_workspace() {
             prompt: "Morning check".into(),
             enabled: None,
             title: None,
+            ..Default::default()
         })
         .unwrap();
 

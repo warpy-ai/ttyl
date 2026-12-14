@@ -381,3 +381,57 @@ async fn crew_debug_shows_queue_stages_claims_and_the_log_tail() {
     assert_eq!(one.events.len(), 1);
     assert_eq!(one.events[0].seq, d.last_seq);
 }
+
+fn routine_to(
+    f: &Fixture,
+    target: &str,
+    stage: Option<&str>,
+) -> Result<ttyl_api::api::RoutineView, CoreError> {
+    f.core.create_routine(ttyl_api::api::CreateRoutine {
+        mate: String::new(),
+        workspace: 1,
+        schedule: "@daily".into(),
+        prompt: "Check the nightly build".into(),
+        target: Some(target.into()),
+        stage: stage.map(Into::into),
+        ..Default::default()
+    })
+}
+
+#[tokio::test]
+async fn a_routine_aimed_at_a_stage_queues_a_run_there() {
+    let f = fixture();
+    team_on(&f);
+    review_profile(&f);
+    let r = named(&f.core, "review", Some("review"));
+    let (_c, _rx) = connect(&f.core, &r.id);
+    busy(&f, &r.id);
+    let routine = routine_to(&f, "stage", Some("review")).unwrap();
+    assert_eq!(
+        (routine.target.as_str(), routine.stage.as_deref()),
+        ("stage", Some("review"))
+    );
+    assert_eq!(routine.mate, "");
+    // The map has no such stage, or the target is nonsense: refused.
+    assert!(routine_to(&f, "stage", Some("nowhere")).is_err());
+    assert!(routine_to(&f, "stage", None).is_err());
+    assert!(routine_to(&f, "elsewhere", None).is_err());
+    let fired = f.core.run_routine(&routine.id).unwrap();
+    assert_eq!(fired.last_result.as_deref(), Some("sent"));
+    assert_eq!(queued(&f), ["Check the nightly build"]);
+}
+
+#[tokio::test]
+async fn a_routine_aimed_at_the_router_posts_to_its_chat() {
+    let f = fixture();
+    let routine = routine_to(&f, "router", None).unwrap();
+    let fired = f.core.run_routine(&routine.id).unwrap();
+    assert_eq!(fired.last_result.as_deref(), Some("sent"));
+    let chat = f.core.router_chat(1).unwrap();
+    assert!(
+        chat.messages
+            .iter()
+            .any(|m| m.text == "Check the nightly build" && m.role == "router"),
+        "{chat:?}"
+    );
+}

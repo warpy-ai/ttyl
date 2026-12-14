@@ -103,6 +103,10 @@ export interface PrLink {
   url: string
   state: 'open' | 'draft' | 'merged' | 'closed'
   title?: string
+  /** Who each run goes to; absent is `mate`. A `stage` or `router` routine has no mate. */
+  target?: 'mate' | 'stage' | 'router'
+  /** The crew stage of a `stage` target. */
+  stage?: string
 }
 
 /** Inbox groups, like t3code's sidebar. */

@@ -1779,6 +1779,7 @@ async fn main() -> anyhow::Result<()> {
                                 enabled: None,
                                 workspace,
                                 title: None,
+                                ..Default::default()
                             },
                         )
                         .await?,
@@ -1904,6 +1905,7 @@ async fn main() -> anyhow::Result<()> {
                     Some(&IntegrationApp {
                         client_id,
                         client_secret: Some(secret.trim().to_owned()).filter(|s| !s.is_empty()),
+                        ..Default::default()
                     }),
                 )
                 .await?;

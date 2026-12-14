@@ -1616,6 +1616,18 @@ pub struct RoutineView {
     /// Its name in Settings → Routines; `None` shows the prompt's first line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// Who each run goes to: `mate` (the default), `stage` (a run in that
+    /// crew stage's queue) or `router` (a line in the workspace's router
+    /// chat). `mate` is empty for the last two.
+    #[serde(default = "routine_target_mate")]
+    pub target: String,
+    /// The crew stage of a `stage` target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
+}
+
+fn routine_target_mate() -> String {
+    "mate".to_owned()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1630,6 +1642,11 @@ pub struct CreateRoutine {
     pub prompt: String,
     #[serde(default)]
     pub enabled: Option<bool>,
+    /// `mate` (default), `stage` or `router`; see [`RoutineView::target`].
+    #[serde(default)]
+    pub target: Option<String>,
+    #[serde(default)]
+    pub stage: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1649,6 +1666,10 @@ pub struct PatchRoutine {
     pub prompt: Option<String>,
     #[serde(default)]
     pub enabled: Option<bool>,
+    #[serde(default)]
+    pub target: Option<String>,
+    #[serde(default)]
+    pub stage: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
