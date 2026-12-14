@@ -231,5 +231,8 @@ test('a merge ask draws as the merge card, in time order between the lines', asy
   const items = [...el.querySelectorAll('.router-lines > li')].map((li) => (li.classList.contains('router-merge') ? 'merge' : 'line'))
   expect(items.slice(0, 3)).toEqual(['line', 'merge', 'line'])
   expect(el.querySelector('.router-merge')!.textContent).toContain('warpy-ai/ttyl#716')
+  const slim = el.querySelector('.router-merge .merge-card.slim')!
+  expect(slim.textContent).toContain('Merge #716 Router panel cards?')
+  expect([...slim.querySelectorAll('.slim-actions .btn')].map((b) => b.textContent)).toEqual(['Merge', 'Not yet', 'Open the diff'])
   await act(async () => (root.unmount(), el.remove()))
 })

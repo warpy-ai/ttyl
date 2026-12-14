@@ -3370,3 +3370,12 @@ h2.crew-run-title { font-size: 20px; }
 .router-merge .merge-card .actions { flex-wrap: wrap; justify-content: flex-start; }
 .router-merge .merge-card .merge-choices { flex: 1 1 100%; justify-content: flex-start; }
 .router-merge .merge-card .merge-method { margin-left: auto; }
+
+/* The slim merge card in the router chat: R3 frame 4, three actions on one row. */
+.merge-card.slim { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 10px; background: var(--p-raised); }
+.merge-card.slim .slim-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.merge-card.slim .slim-q { margin: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.merge-card.slim .slim-line { display: flex; align-items: center; gap: 6px; font-size: 12.5px; flex-wrap: wrap; }
+.merge-card.slim .merge-method { margin: 0; }
+.merge-card.slim .slim-actions { display: flex; gap: 6px; flex-wrap: nowrap; margin-top: 2px; }
+.merge-card.slim .slim-actions .btn { white-space: nowrap; }
