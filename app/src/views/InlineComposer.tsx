@@ -133,14 +133,6 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
     const cap = room > 0 ? Math.floor(room * 0.4) : Infinity
     el.style.height = `${Math.min(el.scrollHeight, cap)}px`
     el.style.overflowY = el.scrollHeight > cap ? 'auto' : 'hidden'
-    // The new lines and the hints cover the conversation's tail instead of resizing its scroller: a negative
-    // margin keeps the line's footprint at one row, so the messages above never reflow or jump.
-    const row = parseFloat(getComputedStyle(el).lineHeight) || 24
-    const root = el.closest<HTMLElement>('.inline-composer')
-    // The key hints that appear with the first character are growth too (their row and its gap).
-    const keys = root?.querySelector<HTMLElement>('.inline-keys')
-    const grown = Math.max(0, Math.round(parseFloat(el.style.height) - row + (keys ? keys.offsetHeight + 8 : 0)))
-    if (root) (root.style.marginTop = grown ? `${-grown}px` : ''), root.classList.toggle('grown', grown > 0)
     if (toEnd.current) {
       toEnd.current = false
       el.focus()
