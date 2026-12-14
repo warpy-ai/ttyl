@@ -521,6 +521,10 @@ impl Core {
                     );
                 }
             }
+            // Told first: a push before its next fenced call must not go through.
+            if let Some(l) = inner.live.get(&mate) {
+                l.claim_lost(Some(epoch));
+            }
             // A turn still running is the one that lost: stop it.
             if is_live {
                 let _ = self.stop_turn(&mut inner, &mate, "its claim was lost", false);

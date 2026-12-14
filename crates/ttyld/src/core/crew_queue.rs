@@ -200,7 +200,28 @@ fn pick_free(
 
 /// `mate_id` took `h` at `stage`: a leased claim, which logs the take.
 fn claim(inner: &Inner, mate_id: &str, h: &Handing, stage: &str, role: &str, task: Option<&str>) {
+    // A claim on this stage that `take` supersedes is lost: its holder hears
+    // it now, not at its next fenced call (#657).
+    let replaced: Vec<(String, i64)> = inner
+        .db
+        .prepare(
+            "SELECT mate_id, epoch FROM crew_claims
+             WHERE workspace = ?1 AND run = ?2 AND stage = ?3 AND state = 'claimed'
+               AND mate_id <> ?4 AND (task_id IS NULL OR ?5 IS NULL OR task_id = ?5)",
+        )
+        .and_then(|mut s| {
+            s.query_map(params![h.workspace, h.run, stage, mate_id, task], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
     crew_claims::take(&inner.db, h, stage, role, mate_id, task);
+    for (old, epoch) in replaced {
+        if let Some(l) = inner.live.get(&old) {
+            l.claim_lost(Some(epoch));
+        }
+    }
 }
 
 /// Work waiting in the queues, counted for the limits.

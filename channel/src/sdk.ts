@@ -41,7 +41,7 @@ import { artifactsRule } from './agent-env.ts'
 import { agentToHelper, agentTracker } from './subagents.ts'
 import { backgroundSet, fileTail } from './background.ts'
 import { memoryAccess, NO_MEMORY, type FileCall, type FileOp, type MemoryRoots } from './memory-access.ts'
-import { ArgsSchemas, TOOLS, callTool, instructionsFor, memoryRules, toolContent, type Hub } from './tools.ts'
+import { ArgsSchemas, TOOLS, callTool, instructionsFor, isGitPush, memoryRules, toolContent, type Hub } from './tools.ts'
 
 /** The bits of the SDK the worker uses; fakes in tests. */
 export interface Sdk {
@@ -784,7 +784,7 @@ export function createWorker(o: WorkerOptions): Worker {
               async (input) => {
                 if (input.hook_event_name !== 'PreToolUse' || !o.hub.claimLost) return {}
                 const cmd = (input.tool_input as { command?: unknown } | undefined)?.command
-                if (typeof cmd !== 'string' || !/\bgit\s+(?:-\S+\s+)*push\b/.test(cmd)) return {}
+                if (!isGitPush(cmd)) return {}
                 return {
                   hookSpecificOutput: {
                     hookEventName: 'PreToolUse',
