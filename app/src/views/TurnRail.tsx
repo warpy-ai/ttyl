@@ -1,13 +1,14 @@
 // The turn rail on a panel's left edge (#685, frame QuietTyping): it maps the
 // whole conversation, with at most eight dashes for the turns that matter,
 // spread by where they sit in it, and a thumb that follows the scroll and
-// drags like a volume slider (#739); the track and thumb fade in on hover (#765). Hovering grows the dashes like the
-// macOS dock and shows a card with the prompt and up to three lines of its
-// answer; a click on a dash or the card scrolls that prompt's heading into
+// drags like a volume slider (#739); the track and thumb fade in on hover
+// (#765). Hovering grows the dashes like the macOS dock and shows a card with
+// the prompt and up to three lines of its answer; a click on a dash or the card scrolls that prompt's heading into
 // view. The conversation still scrolls as one; the rail is only a shortcut.
 // Reference: Vibe src/chat/chrome.rs render_minimap.
 
 import { useEffect, useRef, useState } from 'react'
+import { SLACK } from '../lib/follow.ts'
 import { t } from '../lib/i18n/index.ts'
 import type { MessageView } from '../lib/types.ts'
 
@@ -165,7 +166,8 @@ export function TurnRail({
     const el = scroller.current
     if (!el) return
     el.scrollTop += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * el.clientHeight : e.deltaY
-    if (e.deltaY < 0) onScrub?.()
+    // Only release follow when there is something to scroll back through.
+    if (e.deltaY < 0 && el.scrollHeight - el.clientHeight > SLACK) onScrub?.()
   }
   const scrub = (y: number) => scrubTo(scrubFraction(y, track.current?.getBoundingClientRect().top ?? 0))
   return (
