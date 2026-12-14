@@ -369,7 +369,6 @@ impl Core {
         if live_claims == 0 {
             return;
         }
-        self.stuck_notes(&inner, now);
         if !last.is_some_and(|l| now - l <= LEASE_MS) {
             let _ = inner.db.execute(
                 "UPDATE crew_claims SET lease_until = MAX(lease_until, ?1), renewed_at = ?2
@@ -379,6 +378,8 @@ impl Core {
             tracing::info!("crew claims: tick gap, leases extended");
             return;
         }
+        // After the gap check: a machine that slept hasn't had work stuck.
+        self.stuck_notes(&inner, now);
         type Row = (String, u32, String, String, String, String, i64, i64, i64);
         let rows: Vec<Row> = {
             let Ok(mut stmt) = inner.db.prepare(
@@ -582,16 +583,18 @@ impl Core {
                 .filter_map(|e| e.bounces)
                 .min();
             if let Some(cap) = cap {
-                let claims: i64 = inner
+                // Each claim on the stage that ended by handing on is one the
+                // run left and came back from; a lapsed (canceled) one that was
+                // taken again is not a return.
+                let bounced: i64 = inner
                     .db
                     .query_row(
                         "SELECT COUNT(*) FROM crew_claims WHERE workspace = ?1 AND run = ?2
-                         AND stage = ?3",
+                         AND stage = ?3 AND state = 'completed'",
                         params![ws, run, stage],
                         |r| r.get(0),
                     )
                     .unwrap_or(0);
-                let bounced = (claims - 1).max(0);
                 if bounced > i64::from(cap) {
                     notes.push((
                         format!("bounce:{run}:{stage}:{bounced}"),
