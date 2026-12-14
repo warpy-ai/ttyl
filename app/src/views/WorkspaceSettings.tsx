@@ -21,7 +21,7 @@ import { ChatWithChoice } from '../components/ChatWith.tsx'
 import { rowsToEnv, sameChoices, sourcesOf, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
 import { resolveRepos } from './NewWorkspace.tsx'
 import { WorkspaceTeam } from './Team.tsx'
-import { RoutineForm } from './Routines.tsx'
+import { RoutineForm, WorkspaceRoutines } from './Routines.tsx'
 import { EnvEditor, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
 import { Card, Field, Page, Row, Switch } from '../components/SettingsKit.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
@@ -235,14 +235,16 @@ export function WorkspaceSettings({
         <div className="set-ws-main">
           {current && !composing && (
             <div className="seg set-ws-tabs" role="tablist" aria-label={t('Workspace settings')}>
-              {(['general', 'crew'] as const).map((k) => (
+              {(['general', 'crew', 'routines'] as const).map((k) => (
                 <button key={k} type="button" role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => setTab(k)}>
-                  {k === 'general' ? t('General') : t('Crew map')}
+                  {k === 'general' ? t('General') : k === 'crew' ? t('Crew map') : t('Routines')}
                 </button>
               ))}
             </div>
           )}
-          {current && !composing && shown === 'crew' ? (
+          {current && !composing && shown === 'routines' ? (
+            <WorkspaceRoutines bridge={bridge} mates={mates} workspaces={list} workspace={workspace} />
+          ) : current && !composing && shown === 'crew' ? (
             <CrewSection bridge={bridge} workspace={current} mates={mates} saved={(w) => setList((xs) => [...xs.filter((x) => x.n !== w.n), w].sort((a, b) => a.n - b.n))} />
           ) : composing && current ? (
             <RoutineForm card bridge={bridge} mates={mates} workspaces={list} workspace={workspace} routine={null} from={composing} onDone={() => setComposing(null)} />

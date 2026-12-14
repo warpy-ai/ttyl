@@ -64,7 +64,7 @@ export type Show =
   | { kind: 'arrange' }
 
 /** A tab of one workspace's settings: its form, or its crew map (C8). */
-export type WorkspaceSection = 'general' | 'crew'
+export type WorkspaceSection = 'general' | 'crew' | 'routines'
 
 /** A settings page to open (windows.rs, `SettingsAsk`). */
 export interface SettingsAsk {
