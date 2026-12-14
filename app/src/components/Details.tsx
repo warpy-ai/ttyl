@@ -4,8 +4,10 @@
 // its background tasks. Everything from a mate is plain text.
 
 import { useEffect, useState } from 'react'
+import { Activity, Check, CheckCircle2, ChevronRight, CircleDot, Copy, Folder, GitBranch, GitPullRequest } from 'lucide-react'
+import { AgentIcon } from './AgentIcon.tsx'
 import type { Bridge } from '../lib/bridge.ts'
-import { modelLabel } from '../lib/agents.ts'
+import { agentOf, modelLabel } from '../lib/agents.ts'
 import { backgroundTasks, workedOn, type BackgroundTask, type WorkedRef } from '../lib/details.ts'
 import { checksLine, checkTone, pullPath, type CheckTone } from '../lib/pulls.ts'
 import type { ArtifactView, MateView, PullDetail, SubagentDetail, TurnView } from '../lib/types.ts'
@@ -25,7 +27,10 @@ const TASK_WORD: Record<BackgroundTask['kind'], string> = { monitor: t('Monitor'
 /** Who reviewed a pull request, from its timeline: the latest verdict of each. */
 export function reviewers(pr: PullDetail): { who: string; state: string }[] {
   const last = new Map<string, string>()
-  for (const e of pr.timeline) if (e.kind === 'review' && e.author && e.state && e.state !== 'COMMENTED') last.set(e.author, e.state)
+  for (const e of pr.timeline) {
+    const state = e.state?.toUpperCase()
+    if (e.kind === 'review' && e.author && state && state !== 'COMMENTED') last.set(e.author, state)
+  }
   return [...last].map(([who, state]) => ({ who, state }))
 }
 
@@ -49,11 +54,42 @@ function usePullBrief(bridge: Bridge, r: WorkedRef): PullDetail | null {
   return pr
 }
 
-function Row({ k, children }: { k: string; children: React.ReactNode }) {
+/** One fact: a small coloured icon, then medium-weight text. No label, no divider. */
+function Row({ label, icon, tone, children }: { label: string; icon: React.ReactNode; tone: string; children: React.ReactNode }) {
   return (
-    <div className="det-row">
-      <span className="dim">{k}</span>
-      <span className="det-val">{children}</span>
+    <div className="det-row" title={label}>
+      <span className={`det-ico ${tone}`} aria-hidden>{icon}</span>
+      <span className="det-val" aria-label={label}>{children}</span>
+    </div>
+  )
+}
+
+function Initials({ who }: { who: string }) {
+  return <span className="det-avatar" aria-hidden>{who.slice(0, 1).toUpperCase()}</span>
+}
+
+/** The card a pull request row opens on hover or focus: its title, CI and who reviewed. */
+function PullCard({ r, pr, ci, tone, who, onOpen }: { r: WorkedRef; pr: PullDetail; ci: string | null; tone: CheckTone; who: { who: string; state: string }[]; onOpen(): void }) {
+  return (
+    <div className="det-card" role="tooltip">
+      <span className="det-card-label">{t('Pull request')} #{r.n}</span>
+      <button className="det-card-title" onClick={onOpen}>
+        <span>{pr.title}</span>
+        <ChevronRight size={14} aria-hidden />
+      </button>
+      {ci && <span className={`det-ci ${tone}`}>{ci}</span>}
+      <span className="det-card-label">{t('Reviewers')}</span>
+      {who.length ? (
+        who.map((w) => (
+          <span key={w.who} className="det-reviewer">
+            <Initials who={w.who} />
+            <span className="det-reviewer-name">{w.who}</span>
+            <span className={`det-verdict ${w.state === 'APPROVED' ? 'ok' : w.state === 'CHANGES_REQUESTED' ? 'bad' : ''}`}>{VERDICT[w.state] ?? w.state.toLowerCase()}</span>
+          </span>
+        ))
+      ) : (
+        <span className="dim">{t('None yet.')}</span>
+      )}
     </div>
   )
 }
@@ -64,18 +100,47 @@ function RefRow({ bridge, r, onOpen }: { bridge: Bridge; r: WorkedRef; onOpen(r:
   const ci = pr?.checks.length ? checksLine(pr.checks) : null
   const tone: CheckTone = pr ? (pr.checks.some((c) => checkTone(c) === 'bad') ? 'bad' : pr.checks.some((c) => checkTone(c) === 'running') ? 'running' : 'ok') : 'neutral'
   const who = pr ? reviewers(pr) : []
+  const Icon = r.kind === 'pull' ? GitPullRequest : CircleDot
   return (
-    <button className="det-ref" onClick={() => onOpen(r)} title={`${r.repo}#${r.n}`}>
-      <b>
-        {r.kind === 'pull' ? t('PR') : t('Issue')} #{r.n}
-        {(pr?.title ?? r.title) && <span className="det-title">: {pr?.title ?? r.title}</span>}
-      </b>
-      <span className="dim">
-        {[state, ci && <span key="ci" className={`det-ci ${tone}`}>{ci}</span>, ...who.map((w) => `${w.who} ${VERDICT[w.state] ?? w.state.toLowerCase()}`)]
-          .filter(Boolean)
-          .flatMap((x, i) => (i ? [' · ', x] : [x]))}
-      </span>
-    </button>
+    <div className="det-refwrap">
+      <button className="det-ref" onClick={() => onOpen(r)} title={`${r.repo}#${r.n}`}>
+        <span className={`det-ico ${state === 'merged' ? 'purple' : state === 'closed' ? 'red' : 'green'}`} aria-hidden><Icon size={15} /></span>
+        <span className="det-ref-text">
+          <b>
+            {r.kind === 'pull' ? t('PR') : t('Issue')} #{r.n}
+            {(pr?.title ?? r.title) && <span className="det-title">: {pr?.title ?? r.title}</span>}
+          </b>
+          <span className="dim">
+            {[state, ci && <span key="ci" className={`det-ci ${tone}`}>{ci}</span>].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]))}
+          </span>
+        </span>
+      </button>
+      {pr && r.kind === 'pull' && <PullCard r={r} pr={pr} ci={ci} tone={tone} who={who} onOpen={() => onOpen(r)} />}
+    </div>
+  )
+}
+
+function ArtifactPill({ bridge, a, onOpen }: { bridge: Bridge; a: ArtifactView; onOpen(a: ArtifactView): void }) {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const id = setTimeout(() => setCopied(false), 1400)
+    return () => clearTimeout(id)
+  }, [copied])
+  return (
+    <div className="det-pill">
+      <button className="det-pill-main" onClick={() => onOpen(a)} title={a.name}>
+        <span>{a.title}</span>
+      </button>
+      <button
+        className="det-copy"
+        aria-label={`${t('Copy')} ${a.name}`}
+        title={t('Copy')}
+        onClick={() => bridge.copyText(a.name).then(() => setCopied(true), () => {})}
+      >
+        {copied ? <Check size={13} /> : <Copy size={13} />}
+      </button>
+    </div>
   )
 }
 
@@ -112,28 +177,20 @@ export function DetailsTab({
     <div className="side-details">
       <section>
         <h4>{t('Details')}</h4>
-        <Row k={t('Status')}>{STATUS_LINE[mate.status]}</Row>
-        <Row k={t('Agent')}>{modelLabel(mate.model)}</Row>
-        {folders.length > 0 && <Row k={t('Folder')}><span className="mono">{folders.join(', ')}</span></Row>}
-        {mate.branch && <Row k={t('Branch')}><span className="mono">{mate.branch}</span></Row>}
-        {phase && <Row k={t('Phase')}>{phase}</Row>}
-        {helpers.length > 0 && <Row k={t('Helpers')}>{helpers.length}</Row>}
+        <Row label={t('Status')} tone="blue" icon={<CheckCircle2 size={15} />}>{STATUS_LINE[mate.status]}</Row>
+        <Row label={t('Agent')} tone="plain" icon={<AgentIcon agent={agentOf(mate.model).id} size={15} />}>{modelLabel(mate.model)}</Row>
+        {folders.length > 0 && <Row label={t('Folder')} tone="amber" icon={<Folder size={15} />}><span className="mono">{folders.join(', ')}</span></Row>}
+        {mate.branch && <Row label={t('Branch')} tone="green" icon={<GitBranch size={15} />}><span className="mono">{mate.branch}</span></Row>}
+        {phase && <Row label={t('Phase')} tone="purple" icon={<Activity size={15} />}>{phase}</Row>}
+        {helpers.length > 0 && <Row label={t('Helpers')} tone="plain" icon={<span className="det-count">{helpers.length}</span>}>{t('Helpers')}</Row>}
       </section>
       <section>
-        <h4>{t('Issues and pull requests')}</h4>
+        <h4>{t('Ticket')}</h4>
         {refs.length ? refs.map((r) => <RefRow key={`${r.repo}#${r.n}`} bridge={bridge} r={r} onOpen={onOpenRef} />) : <p className="dim">{t('None yet.')}</p>}
       </section>
       <section>
         <h4>{t('Artifacts')}</h4>
-        {arts.length ? (
-          arts.slice(0, 8).map((a) => (
-            <button key={a.id} className="det-ref" onClick={() => onOpenArtifact(a)}>
-              <b>{a.title}</b>
-            </button>
-          ))
-        ) : (
-          <p className="dim">{t('None yet.')}</p>
-        )}
+        {arts.length ? arts.slice(0, 8).map((a) => <ArtifactPill key={a.id} bridge={bridge} a={a} onOpen={onOpenArtifact} />) : <p className="dim">{t('None yet.')}</p>}
       </section>
       <section>
         <h4>{t('Background tasks')}</h4>
