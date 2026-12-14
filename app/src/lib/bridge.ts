@@ -59,7 +59,7 @@ export type Show =
   | { kind: 'bar' }
   | { kind: 'setup' }
   | { kind: 'huddle' }
-  /** A mate's fresh merge card: the stand-up, when that mate is in the workspace you're in. */
+  /** A mate's fresh merge card: only the pill and badge say so; the stand-up opens when asked for. */
   | { kind: 'merge'; mate_id: string }
   | { kind: 'arrange' }
 
@@ -358,7 +358,8 @@ export interface Bridge extends Shell {
   /** Mod+Shift+F: attach this mate above the input bar and hide the other boxes,
    * or end focus mode. */
   toggleFocus(id: string): Promise<void>
-  showHuddle(): Promise<void>
+  /** `standup`: the team stand-up as a dialog, rather than the group replies. */
+  showHuddle(standup?: boolean): Promise<void>
   hideHuddle(): Promise<void>
   /** `@call`: the workspace's call in place of the boxes; Leave ends it. */
   showCall(mode?: CallMode): Promise<void>

@@ -55,6 +55,8 @@ export interface StageState {
   /** Focus mode (Mod+Shift+F): this box attached above the bar. */
   focus: string | null
   huddle: boolean
+  /** The huddle shows the team stand-up as a modal dialog (#753): asked for by the pill or the menu, never by a run moving. */
+  standup: boolean
   /**
    * `@call`: the workspace's call in place of the boxes. Another workspace,
    * or a box you ask to see, ends it; a box opened for you stays behind it.
@@ -193,6 +195,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     focusAsks: 0,
     focus: null,
     huddle: false,
+    standup: false,
     call: null,
     crew: null,
     workspace: saved?.workspace ?? 1,
@@ -331,12 +334,14 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       if (s.focus) (s.focused = id), (s.call = null), (s.crew = null)
       publish()
     },
-    showHuddle: async () => {
+    showHuddle: async (standup) => {
       s.huddle = true
+      s.standup = !!standup
       publish()
     },
     hideHuddle: async () => {
       s.huddle = false
+      s.standup = false
       publish()
     },
     showCall: async (mode) => {
@@ -562,12 +567,10 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       publish()
       void focusBar()
     }
-    else if (what.kind === 'huddle') void bridge.showHuddle()
-    // Another workspace's merge card doesn't take this one over: its mate
-    // needs you in the badge and the notification.
-    else if (what.kind === 'merge') {
-      if (workspaceOf(what.mate_id) === s.workspace) void bridge.showHuddle()
-    }
+    else if (what.kind === 'huddle') void bridge.showHuddle(true)
+    // A fresh merge card never opens the stand-up on its own (#753): it
+    // shows in the top bar's pill and the mate's badge until you ask.
+    else if (what.kind === 'merge') return
     else if (what.kind === 'arrange') void bridge.arrangeBoxes()
     else void bridge.showOnboarding()
   }

@@ -88,7 +88,7 @@ export function Window({ shell, sheet }: Props) {
   const [s, setS] = useState<StageState>(stage.get())
   useEffect(() => stage.on(setS), [stage])
   const [target, setTarget] = useTarget(bridge)
-  const huddle = useHuddle(bridge, s.workspace)
+  const huddle = useHuddle(bridge, s.workspace, s.standup)
   const hosts = useHosts(shell)
   const update = useUpdateBanner(shell)
   useWindowShortcuts(bridge)
@@ -391,13 +391,14 @@ export function Window({ shell, sheet }: Props) {
             </button>
           )}
           {needing > 0 ? (
-            <button className="needs-pill" title={t('Inbox ({key})', { key: keyLabel('Mod+B') })} onClick={() => void (inbox || bridge.toggleInboxColumn())}>
+            <button className="needs-pill" title={t('Team stand-up')} onClick={() => void (s.standup ? bridge.hideHuddle() : bridge.showHuddle(true))}>
               <span className="dot" aria-hidden />
               {tn(needing, '{n} needs you', '{n} need you')}
-              <kbd>{keyLabel('Mod+B')}</kbd>
             </button>
           ) : (
-            <span className="needs-none">{t('Nothing needs you')}</span>
+            <button className="needs-none" title={t('Team stand-up')} onClick={() => void (s.standup ? bridge.hideHuddle() : bridge.showHuddle(true))}>
+              {t('Nothing needs you')}
+            </button>
           )}
           <button className="icon-btn" title={t('Settings')} aria-label={t('Settings')} onClick={() => void bridge.showManage()}>
             <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
@@ -550,7 +551,7 @@ export function Window({ shell, sheet }: Props) {
           ))
         })}
       {s.huddle && (
-        <div className="window-huddle">
+        <div className={s.standup ? 'window-standup' : 'window-huddle'}>
           <Huddle bridge={bridge} state={state} view={huddle} />
         </div>
       )}

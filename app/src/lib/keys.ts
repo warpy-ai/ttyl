@@ -187,7 +187,7 @@ export const KEYS = [
   { id: 'palette-run', scope: 'palette', keys: ['Enter'], label: 'Run the action' },
   { id: 'palette-close', scope: 'palette', keys: ['Esc'], label: 'Close the palette' },
   { id: 'pick', scope: 'palette', keys: DIGITS, label: 'In a roster (reassign, pick up), on an empty field: that mate' },
-  { id: 'huddle-close', scope: 'huddle', keys: ['Esc'], label: 'Close the huddle' },
+  { id: 'huddle-close', scope: 'huddle', keys: ['Esc'], label: 'Close the huddle or the team stand-up' },
   { id: 'import-move', scope: 'sheet:import', keys: ['↑', '↓'], label: 'Move between projects' },
   { id: 'import-tick', scope: 'sheet:import', keys: ['Space'], label: 'Tick or untick the project' },
   { id: 'import-all', scope: 'sheet:import', keys: ['Mod+A', 'Ctrl+A'], label: 'Tick every project' },

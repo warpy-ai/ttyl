@@ -158,14 +158,17 @@ describe('clicking a workspace brings back the boxes you kept open there', () =>
   })
 })
 
-describe("a fresh merge card (another workspace's doesn't take this one over)", () => {
-  test('the stand-up opens for a mate in the workspace on screen, not for one elsewhere', () => {
+describe('a fresh merge card (#753)', () => {
+  test('never opens the stand-up on its own; the menu and the pill do, as a dialog', () => {
     const stage = createStage(shell, () => [mate('ws1', 1), mate('ws7', 7), mate('h7', 7, 'ws7')])
     stage.setWorkspace(7)
     stage.show({ kind: 'merge', mate_id: 'ws1' })
-    expect(stage.get().huddle).toBe(false)
     stage.show({ kind: 'merge', mate_id: 'h7' })
-    expect(stage.get().huddle).toBe(true)
+    expect(stage.get().huddle).toBe(false)
+    stage.show({ kind: 'huddle' })
+    expect(stage.get()).toMatchObject({ huddle: true, standup: true })
+    void stage.bridge.hideHuddle()
+    expect(stage.get()).toMatchObject({ huddle: false, standup: false })
   })
 })
 

@@ -2351,6 +2351,15 @@ body { background: var(--window-bg); }
    off the top of the window (the 44px title bar plus a gap). */
 .window-huddle > .huddle { max-height: calc(100vh - var(--bar-rest, 90px) - 24px - 52px); overflow-y: auto; overscroll-behavior: contain; }
 .window-huddle > .huddle > * { flex: none; }
+button.needs-none { background: none; border: 0; font-family: inherit; color: inherit; cursor: pointer; padding: 0; }
+/* The team stand-up (#753): a centred dialog over a dimmed backdrop, not a panel over the boxes. */
+.window-standup { position: absolute; inset: 0; z-index: 30; }
+.standup-scrim {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 56px 16px 16px;
+  background: color-mix(in srgb, var(--window-bg) 55%, rgb(0 0 0 / 0.45)); animation: rise 160ms var(--ease);
+}
+.standup-scrim > .huddle { width: min(640px, 100%); max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+.standup-scrim > .huddle > * { flex: none; }
 
 /* The call (views/Call.tsx), in place of the boxes: the seats and their
    controls, and the transcript beside them. The wave runs behind a seat's
