@@ -123,7 +123,7 @@
 .box.pane.glass .card.ask-block .ask-review { height: 30px; padding: 0 12px; border-radius: 999px; background: var(--ask); color: #1a1200; font: 600 12.5px var(--font); }
 /* Whatever sits last in the column (merge, approval, ask, stuck cards) clears the pinned footer: the
    model chip's top is 34px above the pane's bottom, so 40px leaves it free at any width (#759). */
-.box.pane.glass:has(.model-corner) .box-stream > :is(.card, .merge-tray) { margin-bottom: 40px; }
+.box.pane.glass:has(.model-corner) .box-stream > :is(.card, .merge-tray):last-child { margin-bottom: 40px; }
 
 /* ---- the turn rail: one dash per prompt, on the left edge (#685, Vibe render_minimap) ---- */
 /* Eight dashes at most, each at its turn's place on a 132px track, with a thumb that drags (#739). */
