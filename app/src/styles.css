@@ -3291,7 +3291,6 @@ h2.crew-run-title { font-size: 20px; }
 .router-note-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .router-note .router-run { color: var(--text); }
 .router-time { flex: none; font-size: 11px; }
-.router-alert.stuck,
 .router-alert.proposal { background: color-mix(in srgb, var(--ask) 12%, var(--p-card)); }
 .router-alert .router-card-head { color: var(--text); font-weight: 500; }
 .router-alert .router-card-head .talk-icon { color: var(--ask); }
