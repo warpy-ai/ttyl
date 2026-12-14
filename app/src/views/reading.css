@@ -125,14 +125,22 @@
 .box.pane.glass:has(.model-corner) .box-stream > .card { margin-bottom: 60px; }
 
 /* ---- the turn rail: one dash per prompt, on the left edge (#685, Vibe render_minimap) ---- */
-.turn-rail { position: absolute; z-index: 3; left: 18px; top: 34%; width: 30px; display: flex; flex-direction: column; }
-/* An 11px row each, the 2px dash centred: 11px apart. Hover grows them like the dock (--dash-w). */
-.turn-dash { all: unset; cursor: pointer; display: flex; align-items: center; height: 11px; width: 100%; }
+/* Eight dashes at most, each at its turn's place on a 132px track, with a thumb that drags (#739). */
+.turn-rail { position: absolute; z-index: 3; left: 18px; top: 34%; width: 34px; height: 132px; }
+/* A hairline with a small pill that follows the scroll; it brightens on hover and while dragged. */
+.turn-track { position: absolute; left: 0; top: 0; bottom: 0; width: 12px; cursor: grab; touch-action: none; }
+.turn-track::before { content: ''; position: absolute; left: 5px; top: 0; bottom: 0; width: 1px; border-radius: 1px; background: var(--faint); opacity: 0.6; }
+.turn-thumb { position: absolute; left: 3px; width: 5px; height: 20px; border-radius: 3px; background: var(--faint); transition: background-color 120ms; outline: none; }
+.turn-rail:hover .turn-thumb, .turn-thumb:focus-visible { background: var(--text-dim); }
+.turn-rail.dragging .turn-thumb { background: var(--text); }
+.turn-rail.dragging .turn-track { cursor: grabbing; }
+/* An 11px row each, the 2px dash centred. Hover grows them like the dock (--dash-w). */
+.turn-dash { all: unset; cursor: pointer; position: absolute; left: 14px; display: flex; align-items: center; height: 11px; width: 28px; }
 .turn-dash::before { content: ''; width: var(--dash-w, 11px); height: 2px; border-radius: 2px; background: var(--faint); transition: width 120ms ease-out, background-color 120ms; }
 .turn-dash.on::before { background: var(--text-dim); }
 .turn-dash.hover::before, .turn-dash:focus-visible::before { background: var(--text); }
 /* The card: its transparent left padding is the bridge from the rail. */
-.turn-card-holder { position: absolute; left: 24px; padding-left: 10px; cursor: pointer; }
+.turn-card-holder { position: absolute; left: 38px; padding-left: 10px; cursor: pointer; }
 .turn-card {
   width: 300px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px;
   padding: 10px 12px; border-radius: 12px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--edge), 0 12px 32px rgba(0, 0, 0, 0.45);

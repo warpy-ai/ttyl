@@ -36,36 +36,63 @@ describe('the turn rail', () => {
     expect([0, 1, 2].map((i) => dashWidth(i, null, 1))).toEqual([11, 20, 11])
   })
 
-  test('the active dash follows the scroll: the last prompt above a third of the view', async () => {
-    const { inView, TurnRail } = await import('./TurnRail.tsx')
-    const turns = ['a', 'b', 'c'].map((id, index) => ({ id: `m-${id}`, index, title: id, summary: '' }))
-    const scroller = document.createElement('div')
-    Object.defineProperty(scroller, 'clientHeight', { get: () => 300 })
-    scroller.getBoundingClientRect = () => ({ top: 0 }) as DOMRect
-    const tops: Record<string, number> = { 'm-a': -500, 'm-b': 50, 'm-c': 400 }
-    for (const x of turns) {
-      const el = document.body.appendChild(document.createElement('div'))
-      el.id = x.id
-      el.getBoundingClientRect = () => ({ top: tops[x.id]! }) as DOMRect
-    }
-    // 34% of 300px is 102px: b's heading is above it, c's below.
-    expect(inView(turns, scroller)).toBe(1)
-    tops['m-c'] = 90
-    expect(inView(turns, scroller)).toBe(2)
+  test('a long conversation keeps at most eight highlights, spread over the whole history, the newest last', async () => {
+    const { turnRail, highlights, dashTops, MAX_DASHES, TRACK, ROW } = await import('./TurnRail.tsx')
+    const messages: MessageView[] = []
+    for (let i = 0; i < 100; i++) messages.push(msg(`u${i}`, 'user', `prompt ${i}`), msg(`a${i}`, 'mate', i === 37 ? 'x'.repeat(3000) : 'ok'))
+    const turns = turnRail(messages)
+    // The whole history is mapped, not the last 40.
+    expect(turns.length).toBe(100)
+    const picks = highlights(turns)
+    expect(picks.length).toBe(MAX_DASHES)
+    expect(picks.at(-1)).toBe(99)
+    expect(picks[0]! < 13 && picks[3]! >= 37 && picks[3]! < 50).toBe(true)
+    // The long answer is the heaviest of its stretch.
+    expect(picks).toContain(37)
+    expect([...picks].sort((a, b) => a - b)).toEqual(picks)
+    // A short one keeps every turn.
+    expect(highlights(turns.slice(0, 5))).toEqual([0, 1, 2, 3, 4])
+    // On the track by position, a row apart, inside it.
+    const tops = dashTops(picks, 100)
+    expect(tops.every((y, k) => y >= 0 && y <= TRACK - ROW && (k === 0 || y - tops[k - 1]! >= ROW))).toBe(true)
+    expect(dashTops([98, 99], 100)).toEqual([TRACK - 2 * ROW, TRACK - ROW])
+  })
 
-    // The rail draws it, and hovering a dash opens its card, which a click on jumps to.
-    tops['m-c'] = 400
+  test('the thumb follows the scroll and a pointer on the track maps back to it', async () => {
+    const { thumbTop, scrubFraction, TRACK, THUMB } = await import('./TurnRail.tsx')
+    expect([0, 0.5, 1, 2, -1].map(thumbTop)).toEqual([0, (TRACK - THUMB) / 2, TRACK - THUMB, TRACK - THUMB, 0])
+    // The pointer holds the thumb by its middle: the track's ends are the ends.
+    expect(scrubFraction(100 + THUMB / 2, 100)).toBe(0)
+    expect(scrubFraction(100 + TRACK - THUMB / 2, 100)).toBe(1)
+    expect(scrubFraction(100 + TRACK / 2, 100)).toBeCloseTo(0.5)
+    expect(scrubFraction(0, 100)).toBe(0)
+  })
+
+  test('the rail draws the highlights; dragging the thumb scrolls the conversation and lets go of following', async () => {
+    const { TurnRail } = await import('./TurnRail.tsx')
+    const turns = Array.from({ length: 30 }, (_, index) => ({ id: `m-${index}`, index, title: `t${index}`, summary: '', weight: index }))
+    const scroller = document.createElement('div')
+    Object.defineProperty(scroller, 'clientHeight', { get: () => 400 })
+    Object.defineProperty(scroller, 'scrollHeight', { get: () => 2400 })
     const ref = createRef<HTMLElement>()
     ;(ref as { current: HTMLElement }).current = scroller
     const jumps: string[] = []
-    act(() => root.render(createElement(TurnRail, { turns, scroller: ref, onJump: (x) => void jumps.push(x.id), running: true })))
+    let scrubs = 0
+    act(() => root.render(createElement(TurnRail, { turns, scroller: ref, onJump: (x) => void jumps.push(x.id), onScrub: () => void scrubs++ })))
     await act(async () => void (await new Promise((r) => setTimeout(r, 40))))
-    const dashes = () => [...document.querySelectorAll<HTMLElement>('.turn-dash')]
-    expect(dashes().map((d) => d.getAttribute('aria-current'))).toEqual([null, 'true', null])
-    await act(async () => void dashes()[2]!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
-    expect(dashes().map((d) => d.style.getPropertyValue('--dash-w'))).toEqual(['15px', '20px', '26px'])
-    expect(document.querySelector('.turn-card-summary')!.textContent).toBe('Working…')
-    await act(async () => void document.querySelector<HTMLElement>('.turn-card-holder')!.click())
-    expect(jumps).toEqual(['m-c'])
+    const dashes = [...document.querySelectorAll<HTMLElement>('.turn-dash')]
+    expect(dashes.length).toBe(8)
+    // Unscrolled (scrollTop 0), the first highlight is the one in view.
+    expect(dashes.map((d) => d.getAttribute('aria-current'))).toEqual(['true', ...Array(7).fill(null)])
+    await act(async () => dashes[2]!.click())
+    expect(jumps).toEqual([`m-${dashes[2]!.getAttribute('aria-label')!.slice(1)}`])
+    const track = document.querySelector<HTMLElement>('.turn-track')!
+    track.getBoundingClientRect = () => ({ top: 0 }) as DOMRect
+    track.setPointerCapture = () => {}
+    // Halfway down the track is halfway through the 2000px there is to scroll.
+    await act(async () => void track.dispatchEvent(Object.assign(new MouseEvent('pointerdown', { bubbles: true, clientY: 66 }), { pointerId: 1 })))
+    expect(scroller.scrollTop).toBeCloseTo(1000, -1)
+    expect(scrubs).toBe(1)
+    expect(document.querySelector('.turn-thumb')!.getAttribute('aria-valuenow')).toBe('50')
   })
 })

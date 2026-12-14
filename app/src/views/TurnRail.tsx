@@ -1,11 +1,13 @@
-// The turn rail on a panel's left edge (#685, frame QuietTyping): one dash
-// per prompt, the turn in view drawn longer. Hovering grows the dashes like
-// the macOS dock and shows a card with the prompt and up to three lines of
-// its answer; a click on a dash or the card scrolls that prompt's heading
-// into view. The conversation still scrolls as one; the rail is only a
-// shortcut. Reference: Vibe src/chat/chrome.rs render_minimap.
+// The turn rail on a panel's left edge (#685, frame QuietTyping): it maps the
+// whole conversation, with at most eight dashes for the turns that matter,
+// spread by where they sit in it, and a thumb that follows the scroll and
+// drags like a volume slider (#739). Hovering grows the dashes like the
+// macOS dock and shows a card with the prompt and up to three lines of its
+// answer; a click on a dash or the card scrolls that prompt's heading into
+// view. The conversation still scrolls as one; the rail is only a shortcut.
+// Reference: Vibe src/chat/chrome.rs render_minimap.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { t } from '../lib/i18n/index.ts'
 import type { MessageView } from '../lib/types.ts'
 
@@ -17,9 +19,18 @@ export interface RailTurn {
   title: string
   /** The start of the answer, flattened; the card shows up to three lines of it. */
   summary: string
+  /** How much the turn matters, for picking the rail's highlights: its answer's length, plus a bonus for a handoff, a merge, or your own prompt. */
+  weight: number
 }
 
-/** One dash's row, in px: a 2px dash centred in it, so the dashes sit 11px apart. */
+/** The most dashes the rail draws. */
+export const MAX_DASHES = 8
+/** The rail's height in px: the track the dashes and the thumb sit on. */
+export const TRACK = 132
+/** The thumb's height in px. */
+export const THUMB = 20
+
+/** One dash's row, in px: a 2px dash centred in it. */
 export const ROW = 11
 
 /** A dash's width: by its distance from the hovered one (26/20/15, else 11), or 20 for the turn in view. */
@@ -36,86 +47,173 @@ export function cardLines(turn: RailTurn, running: boolean): { title: string; bo
 
 const line = (s: string) => s.replace(/\s+/g, ' ').trim()
 
+const MATTERS = /\b(merge[ds]?|handoff|handed|ship|release|deploy)\b/i
+
 /** Every prompt of the conversation (yours, another mate's, a route's), newest last, with the start of its answer. */
-export function turnRail(messages: MessageView[], max = 40): RailTurn[] {
+export function turnRail(messages: MessageView[]): RailTurn[] {
   const out: RailTurn[] = []
   let open: RailTurn | null = null
   messages.forEach((m, index) => {
     if (m.role === 'user' && !m.search && !m.wrap_up && !m.memory_pass && !(m.artifact && m.from)) {
-      open = { id: `m-${m.id}`, index, title: line(m.file ? m.file.name : m.text.replace(/^Your helper [^\n]{1,80} says:\n+/, '')).slice(0, 160), summary: '' }
+      const title = line(m.file ? m.file.name : m.text.replace(/^Your helper [^\n]{1,80} says:\n+/, '')).slice(0, 160)
+      // Your own prompts and a turn about a handoff or a merge count for more; another mate's route is a handoff itself.
+      const weight = (m.from ? 1500 : 500) + (MATTERS.test(title) ? 1500 : 0)
+      open = { id: `m-${m.id}`, index, title, summary: '', weight }
       out.push(open)
-    } else if (open && !open.summary && m.role === 'mate' && m.text.trim()) {
-      open.summary = line(m.text).slice(0, 400)
+    } else if (open && m.role === 'mate' && m.text.trim()) {
+      if (!open.summary) open.summary = line(m.text).slice(0, 400)
+      open.weight += m.text.length
     }
   })
-  return out.slice(-max)
+  return out
 }
 
-/** The last prompt whose heading sits above a third of the way down the view, else the newest. */
-export function inView(turns: RailTurn[], scroller: HTMLElement): number {
-  const top = scroller.getBoundingClientRect().top + scroller.clientHeight * 0.34
-  let at = turns.length - 1
-  let seen = false
-  for (let i = 0; i < turns.length; i++) {
-    const el = document.getElementById(turns[i]!.id)
-    if (!el) continue
-    if (el.getBoundingClientRect().top <= top) (at = i), (seen = true)
-    else if (!seen) at = Math.max(0, i - 1)
-    else break
+/** The turns the rail draws: all of them up to `max`, else the heaviest of each equal stretch of the conversation (and the newest), so they spread over the whole history. Indexes into `turns`. */
+export function highlights(turns: RailTurn[], max = MAX_DASHES): number[] {
+  const n = turns.length
+  if (n <= max) return turns.map((_, i) => i)
+  const picks: number[] = []
+  for (let b = 0; b < max; b++) {
+    const from = Math.floor((b * n) / max)
+    const to = Math.floor(((b + 1) * n) / max)
+    let best = to - 1
+    if (b < max - 1) for (let i = from; i < to; i++) if (turns[i]!.weight >= turns[best]!.weight) best = i
+    picks.push(best)
   }
-  return at
+  return picks
+}
+
+/** A turn's place on the track, in px from its top: by where the turn sits in the conversation. */
+export function dashTop(index: number, count: number): number {
+  return count < 2 ? 0 : Math.round((index / (count - 1)) * (TRACK - ROW))
+}
+
+/** The thumb's top, in px, for how far the conversation is scrolled (0 to 1). */
+export function thumbTop(fraction: number): number {
+  return Math.round(Math.min(1, Math.max(0, fraction)) * (TRACK - THUMB))
+}
+
+/** How far down the conversation a pointer at `y` (viewport px) means, given the track's top. */
+export function scrubFraction(y: number, trackTop: number): number {
+  return Math.min(1, Math.max(0, (y - trackTop - THUMB / 2) / (TRACK - THUMB)))
+}
+
+/** The dashes' tops in px: each at its turn's place in the conversation, kept a row apart. */
+export function dashTops(picks: number[], count: number): number[] {
+  const tops = picks.map((i) => dashTop(i, count))
+  for (let k = 1; k < tops.length; k++) tops[k] = Math.max(tops[k]!, tops[k - 1]! + ROW)
+  const last = TRACK - ROW
+  if (tops.length && tops.at(-1)! > last) {
+    tops[tops.length - 1] = last
+    for (let k = tops.length - 2; k >= 0; k--) tops[k] = Math.min(tops[k]!, tops[k + 1]! - ROW)
+  }
+  return tops
 }
 
 export function TurnRail({
   turns,
   scroller,
   onJump,
+  onScrub,
   running = false,
 }: {
   turns: RailTurn[]
   scroller: React.RefObject<HTMLElement | null>
   onJump(turn: RailTurn): void
+  /** The thumb was grabbed: the conversation is read back, not followed. */
+  onScrub?(): void
   /** The mate is working: the newest turn's card says so until its answer starts. */
   running?: boolean
 }) {
-  const [current, setCurrent] = useState(turns.length - 1)
+  const [fraction, setFraction] = useState(1)
   const [hover, setHover] = useState<number | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const track = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = scroller.current
     if (!el) return
     let frame = 0
     const update = () => {
       cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => setCurrent(inView(turns, el)))
+      frame = requestAnimationFrame(() => {
+        const room = el.scrollHeight - el.clientHeight
+        setFraction(room > 0 ? el.scrollTop / room : 1)
+      })
     }
     update()
     el.addEventListener('scroll', update, { passive: true })
     return () => (cancelAnimationFrame(frame), el.removeEventListener('scroll', update))
   }, [turns, scroller])
   if (turns.length < 2) return null
-  const on = Math.min(current, turns.length - 1)
-  const shown = hover != null ? turns[hover] : undefined
-  const card = shown && cardLines(shown, running && hover === turns.length - 1)
+  const picks = highlights(turns)
+  const tops = dashTops(picks, turns.length)
+  // The dash for the turn in view: the last highlight at or above where the thumb is.
+  const at = Math.round(fraction * (turns.length - 1))
+  const on = Math.max(0, picks.reduce((k, i, j) => (i <= at ? j : k), 0))
+  const shown = hover != null ? turns[picks[hover]!] : undefined
+  const card = shown && cardLines(shown, running && picks[hover!] === turns.length - 1)
+
+  const scrubTo = (f: number) => {
+    const el = scroller.current
+    if (!el) return
+    el.scrollTop = f * (el.scrollHeight - el.clientHeight)
+    setFraction(f)
+    if (f < 0.98) onScrub?.()
+  }
+  const scrub = (y: number) => scrubTo(scrubFraction(y, track.current?.getBoundingClientRect().top ?? 0))
   return (
     // The card is inside the rail, so moving onto it keeps it open.
-    <nav className="turn-rail" aria-label={t('Turns')} onMouseLeave={() => setHover(null)}>
-      {turns.map((x, i) => (
-        <button
-          key={x.id}
-          type="button"
-          className={`turn-dash${i === on ? ' on' : ''}${i === hover ? ' hover' : ''}`}
-          style={{ ['--dash-w' as string]: `${dashWidth(i, hover, on)}px` }}
-          aria-label={x.title}
-          aria-current={i === on ? 'true' : undefined}
-          onMouseEnter={() => setHover(i)}
-          onFocus={() => setHover(i)}
-          onBlur={() => setHover(null)}
-          onClick={() => onJump(x)}
+    <nav className={`turn-rail${dragging ? ' dragging' : ''}`} aria-label={t('Turns')} onMouseLeave={() => setHover(null)}>
+      <div
+        ref={track}
+        className="turn-track"
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId)
+          setDragging(true)
+          scrub(e.clientY)
+        }}
+        onPointerMove={(e) => dragging && scrub(e.clientY)}
+        onPointerUp={() => setDragging(false)}
+        onPointerCancel={() => setDragging(false)}
+      >
+        <div
+          className="turn-thumb"
+          role="slider"
+          tabIndex={0}
+          aria-label={t('Scroll through the conversation')}
+          aria-orientation="vertical"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(fraction * 100)}
+          style={{ top: thumbTop(fraction) }}
+          onKeyDown={(e) => {
+            const step = e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -0.05 : e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 0.05 : e.key === 'Home' ? -1 : e.key === 'End' ? 1 : 0
+            if (!step) return
+            e.preventDefault()
+            scrubTo(Math.min(1, Math.max(0, Math.abs(step) === 1 ? (step < 0 ? 0 : 1) : fraction + step)))
+          }}
         />
-      ))}
+      </div>
+      {picks.map((turn, k) => {
+        const x = turns[turn]!
+        return (
+          <button
+            key={x.id}
+            type="button"
+            className={`turn-dash${k === on ? ' on' : ''}${k === hover ? ' hover' : ''}`}
+            style={{ top: tops[k], ['--dash-w' as string]: `${dashWidth(k, hover, on)}px` }}
+            aria-label={x.title}
+            aria-current={k === on ? 'true' : undefined}
+            onMouseEnter={() => setHover(k)}
+            onFocus={() => setHover(k)}
+            onBlur={() => setHover(null)}
+            onClick={() => onJump(x)}
+          />
+        )
+      })}
       {shown && card && (
         // Its transparent left padding bridges the rail and the card.
-        <div className="turn-card-holder" style={{ top: hover! * ROW - 12 }} onClick={() => onJump(shown)}>
+        <div className="turn-card-holder" style={{ top: tops[hover!]! - 12 }} onClick={() => onJump(shown)}>
           <div className="turn-card" role="tooltip">
             <div className="turn-card-title">{card.title}</div>
             {card.body && <div className={`turn-card-summary${card.working ? ' working' : ''}`}>{card.body}</div>}

@@ -2384,6 +2384,8 @@ const ptBR: Record<string, string> = {
   '{n} new below': '{n} novas abaixo',
   'Merge method picker': 'Seletor do método de merge',
   'Browser-core race': 'Corrida no núcleo do navegador',
+  // Turn rail (views/TurnRail.tsx)
+  'Scroll through the conversation': 'Rolar pela conversa',
 }
 
 export default ptBR

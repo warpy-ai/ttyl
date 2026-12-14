@@ -1709,7 +1709,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         </div>
       </div>
       {/* One dash per prompt on the left edge: hover to read it, click to go there. */}
-      <TurnRail turns={rail} scroller={list} onJump={jump} running={mate.status === 'running'} />
+      <TurnRail turns={rail} scroller={list} onJump={jump} onScrub={() => follow.current?.release()} running={mate.status === 'running'} />
       {below > 0 && (
         <button type="button" className="new-below" onClick={() => follow.current?.follow()}>
           <span aria-hidden>↓</span> {tn(below, '1 new below', '{n} new below')}
