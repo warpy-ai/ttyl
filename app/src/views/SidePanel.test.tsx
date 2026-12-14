@@ -59,9 +59,27 @@ describe('the side panel', () => {
     await focus(false)
     expect(document.querySelector('.sub-split')).toBeNull()
     await press('Mod+]')
-    expect(tabs()).toEqual(['Simulator *', 'Artifacts', 'Details', 'Crew'])
+    expect(tabs()).toEqual(['Simulator *', 'Details', 'Artifacts', 'Crew'])
     await press('Mod+[')
     expect(document.querySelector('.sub-split')).toBeNull()
+  })
+
+  test("the + menu greys out surfaces ttyl can't back, and every tab can close", async () => {
+    await focus(false)
+    await press('Mod+]')
+    await click(document.querySelector('.sub-plus > button')!)
+    const item = (name: string) => [...document.querySelectorAll('.sub-plus .menu button')].find((b) => b.textContent?.startsWith(name)) as HTMLButtonElement
+    expect(item('Browser').disabled).toBe(true)
+    expect(item('Terminal').disabled).toBe(true)
+    expect(item('Linked items').disabled).toBe(false)
+    await click(document.querySelector('.sub-plus > button')!)
+    await click(document.querySelector('.sub-tab-x[aria-label="Close Details"]')!)
+    expect(tabs()).not.toContain('Details')
+    // It comes back from the menu.
+    await click(document.querySelector('.sub-plus > button')!)
+    await click(item('Details'))
+    expect(tabs()).toContain('Details *')
+    await press('Mod+[')
   })
 
   test('when the Simulator shuts down under its tab, Artifacts shows and its tab is in the strip', async () => {
@@ -72,7 +90,7 @@ describe('the side panel', () => {
     expect(tabs()).toEqual(['Simulator *', sub])
     booted = false
     await settle(5200)
-    expect(tabs()).toEqual(['Artifacts *', 'Details', 'Crew', sub])
+    expect(tabs()).toEqual(['Details *', 'Artifacts', 'Crew', sub])
   }, 10_000)
 })
 
@@ -83,12 +101,12 @@ test('a subagent that leaves closes its own tab, and keeps the Simulator in fron
   expect(keptTabs(['artifacts', 'task_a', 'task_b'], 'task_a', new Set(['task_b']))).toEqual({ tabs: ['artifacts', 'task_b'], active: 'task_b' })
 })
 
-test("the Crew tab sits after Details, and isn't dropped by keptTabs", async () => {
+test("the Crew tab sits after Artifacts, and isn't dropped by keptTabs", async () => {
   const { withArtifacts, keptTabs } = await import('./Box.tsx')
-  expect(withArtifacts(['task_a'])).toEqual(['artifacts', 'details', 'task_a'])
-  expect(withArtifacts(['task_a'], true)).toEqual(['artifacts', 'details', 'crew', 'task_a'])
-  expect(withArtifacts(['artifacts', 'details', 'crew', 'task_a'], false)).toEqual(['artifacts', 'details', 'task_a'])
-  const on = ['artifacts', 'details', 'crew']
+  expect(withArtifacts(['task_a'])).toEqual(['details', 'artifacts', 'task_a'])
+  expect(withArtifacts(['task_a'], true)).toEqual(['details', 'artifacts', 'crew', 'task_a'])
+  expect(withArtifacts(['details', 'artifacts', 'crew', 'task_a'], false)).toEqual(['details', 'artifacts', 'task_a'])
+  const on = ['details', 'artifacts', 'crew']
   expect(withArtifacts(on, true)).toBe(on)
   expect(keptTabs(on, 'crew', new Set()).tabs).toEqual(on)
 })

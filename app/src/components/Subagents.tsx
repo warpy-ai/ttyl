@@ -22,7 +22,9 @@ import { SIM_TAB } from './Simulator.tsx'
 import { DETAILS_TAB } from '../lib/details.ts'
 import { CREW_TAB } from '../lib/crew.ts'
 import { t, tn } from '../lib/i18n/index.ts'
-import { keyLabel } from '../lib/keys.ts'
+import { keyLabel, modDown } from '../lib/keys.ts'
+import { HeaderMenu } from '../views/HeaderMenu.tsx'
+import { SURFACES, parseSurfaceTab, type Dock, type SurfaceBackends, type SurfaceKind } from '../lib/surfaces.ts'
 
 const STATUS_WORD: Record<SubagentStatus, string> = {
   running: t('running'),
@@ -248,6 +250,11 @@ function ArtifactsList({ bridge, artifacts, mateName, onOpen }: { bridge: Bridge
   )
 }
 
+/** A surface's name in the "+" menu and on its tab. */
+export function surfaceName(k: SurfaceKind): string {
+  return { browser: t('Browser'), terminal: t('Terminal'), files: t('Files'), diff: t('Diff'), pr: t('Pull request'), linked: t('Linked items') }[k]
+}
+
 function tabOf(
   id: string,
   agents: SubagentDetail[],
@@ -258,6 +265,11 @@ function tabOf(
   if (id === ARTIFACTS_TAB) return { name: t('Artifacts'), title: t('Everything this mate has made'), icon: 'list', count: artifacts.size, dot: null }
   if (id === DETAILS_TAB) return { name: t('Details'), title: t('Status, issues and pull requests, artifacts and background tasks'), icon: 'list', dot: null }
   if (id === CREW_TAB) return { name: t('Crew'), title: t('How the team is working: its events as they happen'), icon: 'list', dot: null }
+  const surf = parseSurfaceTab(id)
+  if (surf) {
+    const name = surfaceName(surf.kind)
+    return { name: surf.n > 1 ? `${name} ${surf.n}` : name, title: name, icon: 'list', dot: null }
+  }
   if (id === JOURNAL_TAB) return { name: t('Journal'), title: t('One line per session it wrapped up'), icon: 'journal', dot: null }
   const art = parseArtifactTab(id)
   if (art) {
@@ -297,7 +309,28 @@ export function SubagentPanel({
   crew,
   onOpenArtifact,
   simulator,
+  surfaces,
+  onOpenSurface,
+  onOpenTab,
+  dock,
+  onDock,
+  wide,
+  onWide,
+  overflow,
 }: {
+  /** What backs each surface of the "+" menu; a kind without one is greyed out. */
+  surfaces: SurfaceBackends
+  /** The "+" menu picked a surface. */
+  onOpenSurface(kind: SurfaceKind): void
+  /** The "+" menu reopens a built-in tab (Details, Artifacts, Crew, Journal) that was closed. */
+  onOpenTab(id: string): void
+  dock: Dock
+  onDock(d: Dock): void
+  /** The panel is over the whole box. */
+  wide: boolean
+  onWide(w: boolean): void
+  /** The box's commands that used to sit in its header, as the "…" menu's items. */
+  overflow(close: () => void): ReactNode
   /** The Simulator tab's content, while a simulator is booted (components/Simulator.tsx). */
   simulator: ReactNode
   /** Opens one of the mate's artifacts in its own tab. */
@@ -336,6 +369,28 @@ export function SubagentPanel({
   // A #N tab that turns out to be an issue swaps its glyph.
   const [, bump] = useState(0)
   useEffect(() => onIssueMarked(() => bump((x) => x + 1)), [])
+  const [plus, setPlus] = useState(false)
+  const [more, setMore] = useState(false)
+  // The tab in front stays in view when the strip scrolls.
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    list.current?.querySelector('.sub-tab.on')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [active, tabs.length])
+  // With the "+" menu open, a surface's letter opens it (the key shown beside it).
+  useEffect(() => {
+    if (!plus) return
+    const down = (e: KeyboardEvent) => {
+      if (modDown(e) || e.altKey) return
+      const hit = SURFACES.find((s) => s.key.toLowerCase() === e.key.toLowerCase())
+      if (!hit || !surfaces[hit.kind]) return
+      e.preventDefault()
+      e.stopPropagation()
+      setPlus(false)
+      onOpenSurface(hit.kind)
+    }
+    window.addEventListener('keydown', down, true)
+    return () => window.removeEventListener('keydown', down, true)
+  }, [plus, surfaces, onOpenSurface])
   const pull = parsePullTab(active)
   const art = parseArtifactTab(active)
   const artTab = art ? artTabs[art] : undefined
@@ -346,18 +401,22 @@ export function SubagentPanel({
   const detailsOn = active === DETAILS_TAB && details != null
   const crewOn = active === CREW_TAB && crew != null
   const simOn = active === SIM_TAB && simulator != null
-  if (!a && !helper && !pull && !artTab && !journalOn && !listOn && !simOn && !detailsOn && !crewOn) return null
-  const running = pull || artTab || journalOn || listOn || simOn || detailsOn || crewOn ? false : helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
+  const surf = parseSurfaceTab(active)
+  const surfBody = surf ? (surfaces[surf.kind]?.render?.(active) ?? <div className="sub-body"><div className="sub-live">{t('Not available yet')}</div></div>) : undefined
+  if (!a && !helper && !pull && !artTab && !journalOn && !listOn && !simOn && !detailsOn && !crewOn && surfBody == null) return null
+  const running = pull || artTab || journalOn || listOn || simOn || detailsOn || crewOn || surfBody != null ? false : helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
   const stop = () =>
     void bridge.api('POST', helper ? `/v1/mates/${helper.id}/stop` : `/v1/mates/${mateId}/subagents/${a!.id}/stop`).catch(() => {})
 
   return (
     <aside
-      className="sub-panel"
+      className={`sub-panel${wide ? ' wide' : ''}`}
+      data-dock={dock}
       style={{ width }}
-      aria-label={simOn ? t('Simulator') : crewOn ? t('Crew') : detailsOn ? t('Details') : listOn ? t('Artifacts') : journalOn ? t('Journal') : artTab ? t('Artifact {name}', { name: artifacts.get(art!)?.title ?? '' }) : pull ? t('Pull request {ref}', { ref: `${pull.repo}#${pull.n}` }) : helper ? t('Helper {name}', { name: label(helper) }) : t('Subagent {name}', { name: subagentName(a!) })}
+      aria-label={surf ? surfaceName(surf.kind) : simOn ? t('Simulator') : crewOn ? t('Crew') : detailsOn ? t('Details') : listOn ? t('Artifacts') : journalOn ? t('Journal') : artTab ? t('Artifact {name}', { name: artifacts.get(art!)?.title ?? '' }) : pull ? t('Pull request {ref}', { ref: `${pull.repo}#${pull.n}` }) : helper ? t('Helper {name}', { name: label(helper) }) : t('Subagent {name}', { name: subagentName(a!) })}
     >
       <div className="sub-tabs">
+        <div className="sub-tab-list" ref={list}>
         {tabs.map((id) => {
           const tab = tabOf(id, agents, helpers, artifacts)
           if (!tab) return null
@@ -369,7 +428,7 @@ export function SubagentPanel({
                 {tab.count != null && <span className="sub-count">{tab.count}</span>}
                 {tab.dot && <Dot status={tab.dot} />}
               </button>
-              {tabs.length > 1 && id !== SIM_TAB && id !== ARTIFACTS_TAB && id !== DETAILS_TAB && id !== CREW_TAB && (
+              {id !== SIM_TAB && (
                 <button className="sub-tab-x" aria-label={t('Close {name}', { name: tab.name })} onClick={() => onCloseTab(id)}>
                   ×
                 </button>
@@ -377,6 +436,43 @@ export function SubagentPanel({
             </span>
           )
         })}
+        </div>
+        <HeaderMenu
+          open={plus}
+          setOpen={setPlus}
+          className="sub-plus"
+          label={t('Open a surface')}
+          title={t('Open a surface')}
+          button={
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          }
+        >
+          <div className="menu-head">{t('Open a surface')}</div>
+          {SURFACES.map(({ kind, key }) => {
+            const on = surfaces[kind] != null
+            return (
+              <button
+                key={kind}
+                role="menuitem"
+                disabled={!on}
+                title={on ? undefined : t('Not available yet')}
+                onClick={() => (setPlus(false), onOpenSurface(kind))}
+              >
+                {surfaceName(kind)} <kbd className="key">{key}</kbd>
+              </button>
+            )
+          })}
+          {[DETAILS_TAB, ARTIFACTS_TAB, ...(crew != null ? [CREW_TAB] : []), JOURNAL_TAB].some((id) => !tabs.includes(id)) && <hr />}
+          {[DETAILS_TAB, ARTIFACTS_TAB, ...(crew != null ? [CREW_TAB] : []), JOURNAL_TAB]
+            .filter((id) => !tabs.includes(id))
+            .map((id) => (
+              <button key={id} role="menuitem" onClick={() => (setPlus(false), onOpenTab(id))}>
+                {tabOf(id, agents, helpers, artifacts)!.name}
+              </button>
+            ))}
+        </HeaderMenu>
         <span style={{ flex: 1 }} />
         {running && (
           <button className="icon-btn" title={helper ? t('Stop what this helper is doing') : t('Stop this subagent')} aria-label={t('Stop')} onClick={stop}>
@@ -385,13 +481,52 @@ export function SubagentPanel({
             </svg>
           </button>
         )}
-        <button className="icon-btn" title={t('Close the panel ({key})', { key: keyLabel('Mod+[') })} aria-label={t('Close panel')} onClick={onClose}>
-          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
-            <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        <button
+          className={`icon-btn${dock === 'bottom' ? ' on' : ''}`}
+          title={dock === 'bottom' ? t('Dock to the side') : t('Dock to the bottom')}
+          aria-label={dock === 'bottom' ? t('Dock to the side') : t('Dock to the bottom')}
+          onClick={() => onDock(dock === 'bottom' ? 'side' : 'bottom')}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <rect x="3" y="4" width="18" height="16" rx="3" />
+            <path d={dock === 'bottom' ? 'M15 4v16' : 'M3 14h18'} />
           </svg>
         </button>
+        <button
+          className={`icon-btn${wide ? ' on' : ''}`}
+          title={wide ? t('Shrink the panel') : t('Expand the panel')}
+          aria-label={wide ? t('Shrink the panel') : t('Expand the panel')}
+          aria-pressed={wide}
+          onClick={() => onWide(!wide)}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d={wide ? 'M20 10h-6V4M4 14h6v6M14 10l7-7M3 21l7-7' : 'M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7'} />
+          </svg>
+        </button>
+        <HeaderMenu
+          open={more}
+          setOpen={setMore}
+          className="sub-more"
+          label={t('More')}
+          title={t('More')}
+          button={
+            <svg width="15" height="15" viewBox="0 0 12 12" fill="currentColor" aria-hidden>
+              <circle cx="2.5" cy="6" r="1.1" />
+              <circle cx="6" cy="6" r="1.1" />
+              <circle cx="9.5" cy="6" r="1.1" />
+            </svg>
+          }
+        >
+          {overflow(() => setMore(false))}
+          <hr />
+          <button role="menuitem" onClick={() => (setMore(false), onClose())}>
+            {t('Close panel')} <kbd className="key">{keyLabel('Mod+[')}</kbd>
+          </button>
+        </HeaderMenu>
       </div>
-      {simOn ? (
+      {surfBody != null ? (
+        surfBody
+      ) : simOn ? (
         simulator
       ) : detailsOn ? (
         details

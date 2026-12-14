@@ -45,6 +45,7 @@ import { DETAILS_TAB, backgroundTasks, newTab, snapshot, typing, workedOn, type 
 import { DetailsTab } from '../components/Details.tsx'
 import { CrewTab } from '../components/Crew.tsx'
 import { CREW_TAB, type CrewView } from '../lib/crew.ts'
+import { loadDock, loadPanel, nextSurfaceTab, parseSurfaceTab, saveDock, savePanel as savePanelTabs, type Dock, type SurfaceBackends, type SurfaceKind } from '../lib/surfaces.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { editInPanel, queueAction, takeBack } from '../lib/queue.ts'
 import { renameMate } from '../lib/names.ts'
@@ -605,16 +606,18 @@ function savedPanelWidth(): number {
  * holds the ones still here): a tab for one that left closes, and if it was in
  * front, the last tab left takes its place. Every other tab stays. */
 export function keptTabs(tabs: string[], active: string | null, known: Set<string>): { tabs: string[]; active: string | null } {
-  const keep = (t: string) => known.has(t) || t === SIM_TAB || t === JOURNAL_TAB || t === ARTIFACTS_TAB || t === DETAILS_TAB || t === CREW_TAB || parsePullTab(t) != null || parseArtifactTab(t) != null
+  const keep = (t: string) => known.has(t) || t === SIM_TAB || t === JOURNAL_TAB || t === ARTIFACTS_TAB || t === DETAILS_TAB || t === CREW_TAB || parseSurfaceTab(t) != null || parsePullTab(t) != null || parseArtifactTab(t) != null
   const rest = tabs.filter(keep)
   return { tabs: rest, active: active && !keep(active) ? (rest.at(-1) ?? null) : active }
 }
-/** The artifacts and details tabs (and Crew's, where Crew is on) are always in an open side panel's strip, first. */
+/** The tabs a mate's side panel opens with the first time: Details in front, then Artifacts and Crew. Any can close. */
 export const withArtifacts = (tabs: string[], crew = false) => {
-  const front = crew ? [ARTIFACTS_TAB, DETAILS_TAB, CREW_TAB] : [ARTIFACTS_TAB, DETAILS_TAB]
+  const front = crew ? [DETAILS_TAB, ARTIFACTS_TAB, CREW_TAB] : [DETAILS_TAB, ARTIFACTS_TAB]
   const want = [...front, ...tabs.filter((t) => !front.includes(t) && t !== CREW_TAB)]
   return want.length === tabs.length && want.every((t, i) => t === tabs[i]) ? tabs : want
 }
+/** `tabs` with `id` in it, at the end if it was not. */
+const withTab = (tabs: string[], id: string) => (tabs.includes(id) ? tabs : [...tabs, id])
 
 export function clampPanel(w: number, row: number): number {
   return Math.round(Math.max(PANEL_MIN, Math.min(w, row - MAIN_MIN)))
@@ -713,7 +716,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const folders = (wsList.get(mate?.workspace ?? 1)?.resolved ?? []).map((r) => r.label)
   // The Crew tab is always there (C10): where Crew is off it says so and offers the switch.
   const crewOn = wsList.get(mate?.workspace ?? 1)?.crew === true
-  const [subTabs, setSubTabs] = useState<string[]>([])
+  const saved = useRef(loadPanel(mateId))
+  const [subTabs, setSubTabs] = useState<string[]>(() => saved.current.tabs)
   const [subActive, setSubActive] = useState<string | null>(null)
   // The Crew tab's view, kept while the panel shows other tabs; Mod+K sets it.
   const [crewView, setCrewView] = useState<CrewView>('graph')
@@ -737,7 +741,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     () =>
       bridge.onAskCrew(mateId, (v) => {
         setCrewView(v)
-        setSubTabs((t) => withArtifacts(t, true))
+        setSubTabs((t) => withTab(t, CREW_TAB))
         setSubActive(CREW_TAB)
       }),
     [bridge, mateId],
@@ -837,7 +841,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const closeSubTab = (id: string) => {
     const rest = subTabs.filter((t) => t !== id)
     setSubTabs(rest)
-    if (subActive === id) setSubActive(rest[rest.length - 1] ?? null)
+    if (subActive === id) setSubActive(rest[rest.length - 1] ?? (sim ? SIM_TAB : null))
   }
   // A subagent ttyld no longer keeps, or a helper that closed, closes its tab.
   const helperIds = helpers.map((h) => h.id).join(' ')
@@ -856,12 +860,23 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const booted = useSimulator(bridge)
   const sim = booted && usesSimulator(turns) ? booted : null
   const panelOpen = subActive != null
+  // Open tabs are remembered per mate; shut, the panel reopens on the tab it left.
+  useEffect(() => {
+    if (subActive) saved.current.last = subActive
+    savePanelTabs(mateId, subTabs, subActive, saved.current.last)
+  }, [mateId, subTabs, subActive])
+  // Beside the conversation or under it; over the whole box.
+  const [dock, setDockState] = useState<Dock>(loadDock)
+  const setDock = (d: Dock) => (setDockState(d), saveDock(d))
+  const [wide, setWide] = useState(false)
   // The header's side panel button: shut, it opens on the tab you left, else the mate's artifacts.
   const toggleSide = () => {
     if (panelOpen) return setSubActive(null)
-    const back = subTabs.at(-1) ?? (sim ? SIM_TAB : ARTIFACTS_TAB)
-    setSubTabs((t) => withArtifacts(t, true))
-    setSubActive(back)
+    // Shut tabs come back as they were (kept per mate); the first time, Details in front.
+    const tabs = subTabs.length ? subTabs : withArtifacts([], true)
+    const last = saved.current.last
+    setSubTabs(tabs)
+    setSubActive(last && (tabs.includes(last) || last === SIM_TAB) ? last : sim && !subTabs.length ? SIM_TAB : tabs[0]!)
   }
   // When the mate publishes an artifact, links an issue or pull request, starts
   // a background task or boots the simulator, an open panel moves to that tab.
@@ -893,7 +908,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   }, [seenKey])
   // The simulator went away under its tab: the artifacts show instead.
   useEffect(() => {
-    if (!sim && subActive === SIM_TAB) (setSubTabs((t) => withArtifacts(t, true)), setSubActive(ARTIFACTS_TAB))
+    if (!sim && subActive === SIM_TAB) (setSubTabs((t) => ([DETAILS_TAB, ARTIFACTS_TAB, CREW_TAB].some((b) => t.includes(b)) ? withTab(t, DETAILS_TAB) : withArtifacts(t, true))), setSubActive(DETAILS_TAB))
   }, [sim, subActive])
   // Expanded over the other boxes (the app's shell says; the demo passes it).
   const zoomed = expanded
@@ -1241,6 +1256,17 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     if (how?.meta) return void bridge.openUrl(url).catch(() => {})
     showSub(pullTabId(r, n))
   }
+  // The "+" menu's surfaces (lib/surfaces.ts): the ones ttyl can back today. Browser, Terminal, Files and Diff stay greyed out until something draws them.
+  const latestPr = [mate, ...helpers].flatMap((m) => m.prs ?? []).at(-1)
+  const surfaces: SurfaceBackends = {
+    ...(latestPr && { pr: { open: () => openPull(latestPr.repo, latestPr.number, latestPr.url) } }),
+    linked: { open: () => showSub(DETAILS_TAB) },
+  }
+  const openSurface = (kind: SurfaceKind) => {
+    const b = surfaces[kind]
+    if (b?.open) return b.open()
+    if (b?.render) showSub(nextSurfaceTab(subTabs, kind))
+  }
   const refs: Refs = {
     hash(n, inRepo) {
       if (!inRepo) {
@@ -1288,8 +1314,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   return (
     <div
       ref={panel}
-      className={`box glass pane${ringed ? ' focused' : ''}${isIdle(mate, lastTurn) ? ' idle' : ''}`}
-      style={{ '--mate': tintVar(mate.slot) } as React.CSSProperties}
+      className={`box glass pane${ringed ? ' focused' : ''}${isIdle(mate, lastTurn) ? ' idle' : ''}${panelOpen ? ` has-panel dock-${dock}${wide ? ' panel-wide' : ''}` : ''}`}
+      style={{ '--mate': tintVar(mate.slot), '--panel-w': `${clampPanel(panelW, rowW.current || 99999)}px` } as React.CSSProperties}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       data-expanded={zoomed ? 'true' : undefined}
@@ -1901,6 +1927,28 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           onPick={setSubActive}
           onCloseTab={closeSubTab}
           onClose={() => setSubActive(null)}
+          surfaces={surfaces}
+          onOpenSurface={openSurface}
+          onOpenTab={showSub}
+          dock={dock}
+          onDock={setDock}
+          wide={wide}
+          onWide={setWide}
+          overflow={(close) => (
+            <>
+              {!attached && (
+                <button role="menuitem" onClick={() => (close(), bridge.toggleExpand(mateId))}>
+                  {zoomed ? t('Back to its place') : t('Expand over the others')} <kbd className="key">{keyLabel('Mod+Shift+E')}</kbd>
+                </button>
+              )}
+              <button role="menuitem" onClick={() => (close(), bridge.toggleFocus(mateId))}>
+                {attached ? t('Leave focus mode') : t('Focus')} <kbd className="key">{keyLabel('Mod+Shift+F')}</kbd>
+              </button>
+              <button role="menuitem" onClick={() => (close(), bridge.hideBox(mateId))}>
+                {t('Minimize')} <kbd className="key">{keyLabel('Mod+M')}</kbd>
+              </button>
+            </>
+          )}
         />
       )}
       </div>
