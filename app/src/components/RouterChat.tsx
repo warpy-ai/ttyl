@@ -108,7 +108,7 @@ function Alert({ line, holder, onPeek }: { line: RouterChatLine; holder?: MateVi
   return (
     <li className={`router-card router-alert ${stuck ? 'stuck' : 'proposal'}`}>
       <div className="router-card-head">
-        <TalkIcon kind={stuck ? 'stuck' : 'delegate'} state="waiting" size={14} />
+        <TalkIcon kind={stuck ? 'stuck' : 'propose'} state="waiting" size={14} />
         {line.run && <span className="router-run mono">{runTag(line.run)}</span>}
         <span>{stuck ? t('stuck in one stage') : t('no free mate')}</span>
         <span className="router-time mono dim" title={new Date(line.created_at).toLocaleString()}>
@@ -129,8 +129,6 @@ function Alert({ line, holder, onPeek }: { line: RouterChatLine; holder?: MateVi
 
 /** A run's finish (or a handoff) in one line. */
 function Note({ line }: { line: RouterChatLine }) {
-  // A stuck or proposal note is about a run still going: it gets the
-  // handoff icon, not the finished one.
   const ended = line.kind === 'status' && ENDED.has(line.state ?? '')
   const handoff = line.kind === 'handoff'
   const failed = !handoff && line.state !== undefined && ENDED.has(line.state) && line.state !== 'done'
