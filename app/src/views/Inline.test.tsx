@@ -300,8 +300,28 @@ describe('the window: inline lines and the Mod+K bar', () => {
     await until(() => sent.length)
     expect(sent[0]!.body).toMatchObject({ text: 'why is CI red?', targets: { ids: [] } })
     expect(sent[0]!.body.via).not.toBe('box')
-    // A send closes the bar, as Esc does (#684).
+    // A routed send keeps the bar up while its chip has Mod+Z / Mod+R to offer (#691 review).
+    await until(() => $('.window-bar .bar-wrap:not(.away) .route-strip'))
+    await esc($('.window-bar .bar-wrap textarea')!)
     await until(() => $('.window-bar .bar-wrap.away'))
+  })
+
+  test('a send with no route to show closes the bar, as Esc does (#684)', async () => {
+    await act(async () => shell.setTarget([]))
+    await act(async () => bridge.palette())
+    await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
+    const field = $<HTMLTextAreaElement>('.window-bar .bar-wrap textarea')!
+    // All mates: a send to everyone, no route chip.
+    await act(async () => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true })))
+    await until(() => field.placeholder.includes('every mate'))
+    const props = Object.entries(field).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+    await act(async () => props.onChange({ target: { value: 'standup in five' }, currentTarget: field }))
+    sent.length = 0
+    await act(async () => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true })))
+    await until(() => sent.length)
+    await until(() => $('.window-bar .bar-wrap.away'))
+    // The sent line stands in for the field a moment: let it come back for the next test.
+    await until(() => $('.window-bar .bar-wrap textarea'))
   })
 
   test('the floating bar is the workspace card: its tabs, Tab walks them, no + or mic, and attach is in Mod+K', async () => {

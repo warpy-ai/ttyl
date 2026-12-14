@@ -8,6 +8,7 @@ import { Glyph } from '../lib/glyphs.tsx'
 import MatrixOrb from '../components/rare/matrix-orb.tsx'
 import {
   chipped,
+  waits,
   matesIn,
   movable,
   route,
@@ -472,6 +473,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // Mod+K is the palette), or a prompt (Mod+0, a reassign) needs it. Esc
   // or a click outside sends it away.
   const [summoned, setSummoned] = useState(false)
+  /** Up after a routed send for its chip and any proposal, then away (#691 review). */
+  const [routeHold, setRouteHold] = useState(false)
   const summonedRef = useRef(summoned)
   summonedRef.current = summoned
   useEffect(
@@ -479,6 +482,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       bridge.onPalette(() => {
         if (!summonedRef.current) {
           // Up for the workspace: the router, not the box you were in.
+          setRouteHold(false)
           setSlot(closePrompt)
           setTarget([])
           return setSummoned(true)
@@ -501,6 +505,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     if (away && inBar) ((document.activeElement as HTMLElement).blur(), void bridge.focusBar())
   }, [away])
   function sendAway() {
+    setRouteHold(false)
     setSummoned(false)
     setPalette(false)
     setSlot(closePrompt)
@@ -948,6 +953,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   /** The last route while an undo or a reassign may apply to it. */
   const movableRoute = lastRoute && movable(lastRoute.route) ? lastRoute.route : null
   const routeChip = lastRoute && chipped(lastRoute.route) && Date.now() - lastRoute.at < ROUTE_KEYS_MS ? lastRoute.route : null
+  // The routed send's chip is gone and no proposal waits: the bar goes, unless you started typing.
+  useEffect(() => {
+    if (routeHold && !routeChip && !proposal && !text.trim()) (setRouteHold(false), setSummoned(false))
+  })
   const nameOfMate = (id: string) => {
     const c = open.find((x) => x.id === id)
     return c ? label(c) : t('a closed mate')
@@ -1588,7 +1597,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       setLinked([])
       setBarHistory((h) => remember(h, via.text))
       // A send closes the Mod+K bar, as Esc does (#684); the call keeps its line up.
-      if (!call) setSummoned(false)
+      // A routed send keeps it up while its chip (Mod+Z / Mod+R) or a proposal
+      // card has something to say; it closes after that (`routeHold` below).
+      if (!call) res.route && (chipped(res.route) || waits(res.route)) ? setRouteHold(true) : setSummoned(false)
       if (background) {
         // Sent off: tuck away any box that was showing, and free the bar.
         for (const d of res.deliveries) {

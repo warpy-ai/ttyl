@@ -112,9 +112,11 @@ export function InlineComposer({ bridge, mate, working, history = [] }: { bridge
             if (!next) return
             e.preventDefault()
             if (!recall) draft.current = text
-            setText(next.index < 0 ? draft.current : next.text)
+            const to = next.index < 0 ? draft.current : next.text
+            setText(to)
             setRecall(next.index < 0 ? null : next)
-            toEnd.current = true
+            // Only a change re-renders the line; a flag left up would take the caret later.
+            toEnd.current = to !== text
           }
         }}
       />
