@@ -22,13 +22,34 @@ public enum Voice {
     }
 
     public enum State: Equatable, Sendable {
+        /// The transcript so far: `text` as shown and sent, plus how many of
+        /// its trailing words still belong to the segment the recognizer is
+        /// growing. A later result replaces just that trailing part, so a
+        /// word revision or added punctuation never duplicates the words
+        /// committed by an earlier, now-closed segment.
+        public struct Transcript: Equatable, Sendable, ExpressibleByStringLiteral {
+            public let text: String
+            let openWords: Int
+
+            public init(text: String, openWords: Int? = nil) {
+                self.text = text
+                self.openWords = openWords ?? (text.isEmpty ? 0 : text.split(separator: " ").count)
+            }
+
+            public init(stringLiteral value: String) {
+                self.init(text: value)
+            }
+
+            public static func == (lhs: Self, rhs: Self) -> Bool { lhs.text == rhs.text }
+        }
+
         case idle
         /// The microphone and speech permissions, then the microphone starting.
         case asking
         /// Recording since `since`; `heard` is the transcript so far.
-        case recording(since: Date, heard: String)
+        case recording(since: Date, heard: Transcript)
         /// The microphone is off and the recognizer finishes the transcript.
-        case transcribing(heard: String)
+        case transcribing(heard: Transcript)
         case failed(Failure)
     }
 
@@ -39,8 +60,10 @@ public enum Voice {
         case started(at: Date)
         /// A permission refused, or no recognizer or microphone to start.
         case refused(Failure)
-        /// The transcript so far.
-        case heard(String)
+        /// The transcript so far. `startsNew` is true when the recognizer
+        /// just committed the previous utterance, so `String` opens a fresh
+        /// segment rather than growing the one before it.
+        case heard(String, startsNew: Bool)
         /// The send button.
         case send
         /// The recognizer's final transcript; `nil` when it ended without one.
@@ -61,17 +84,17 @@ public extension Voice.State {
         case (.idle, .record), (.failed, .record):
             self = .asking
         case (.asking, .started(let at)):
-            self = .recording(since: at, heard: "")
+            self = .recording(since: at, heard: Transcript(text: ""))
         case (.asking, .refused(let why)):
             self = .failed(why)
-        case (.recording(let since, _), .heard(let words)):
-            self = .recording(since: since, heard: words)
+        case (.recording(let since, let heard), .heard(let words, let startsNew)):
+            self = .recording(since: since, heard: Self.joined(heard, with: words, startsNew: startsNew))
         case (.recording, .broke):
             self = .failed(.broken)
         case (.recording(_, let heard), .send):
             self = .transcribing(heard: heard)
-        case (.transcribing, .heard(let words)):
-            self = .transcribing(heard: words)
+        case (.transcribing(let heard), .heard(let words, let startsNew)):
+            self = .transcribing(heard: Self.joined(heard, with: words, startsNew: startsNew))
         case (.transcribing(let heard), .done(let final)):
             return finish(final, heard: heard)
         case (.transcribing(let heard), .broke):
@@ -85,12 +108,38 @@ public extension Voice.State {
         return nil
     }
 
-    private mutating func finish(_ final: String?, heard: String) -> String? {
-        let words = [final ?? "", heard]
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty }
-        self = words == nil ? .failed(.nothingHeard) : .idle
-        return words
+    private mutating func finish(_ final: String?, heard: Transcript) -> String? {
+        // The final result always covers just the segment still open, same
+        // as any other result that isn't starting a new one; with no final
+        // text at all, what's heard already stands as it is.
+        let text = final.map { Self.joined(heard, with: $0, startsNew: false).text } ?? heard.text
+        self = text.isEmpty ? .failed(.nothingHeard) : .idle
+        return text.isEmpty ? nil : text
+    }
+
+    /// `heard` plus `words`, a later result for the same recording. A result
+    /// normally grows the segment it belongs to, so `words` replaces that
+    /// segment's words in `heard` outright; but recent iOS starts a fresh
+    /// segment after a pause, whose result no longer carries the words said
+    /// before it. The caller tells us which via `startsNew`, since it can't
+    /// be told from the words themselves: the same recognizer can revise an
+    /// earlier word, or add punctuation, on a result that is still growing
+    /// the segment already open. An empty result changes nothing. And even a
+    /// result the caller flags as `startsNew` still grows the open segment,
+    /// not a new one, when its words still start with that segment's words:
+    /// the flag comes from `speechRecognitionMetadata`, which could in
+    /// principle land mid-utterance rather than exactly at its end.
+    private static func joined(_ heard: Transcript, with words: String, startsNew: Bool) -> Transcript {
+        let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return heard }
+        let heardWords = heard.text.split(separator: " ")
+        let open = heardWords.suffix(heard.openWords).map { $0.lowercased() }
+        let incoming = words.split(separator: " ").map { $0.lowercased() }
+        let startsNew = startsNew && !(incoming.count >= open.count && incoming.prefix(open.count).elementsEqual(open))
+        let keep = startsNew ? heardWords.count : max(heardWords.count - heard.openWords, 0)
+        let committed = heardWords.prefix(keep).joined(separator: " ")
+        let text = committed.isEmpty ? words : committed + " " + words
+        return Transcript(text: text, openWords: incoming.count)
     }
 }
 
