@@ -2,7 +2,7 @@
 
 **You own the resume point. Read the trail, don't redo it.**
 
-1. On a crew with stage queues, start from the task you claimed: its brief, then the event log since your cursor (what `next` and your claim return). Otherwise find the trail: `read_box` of the mate that worked on it, `recall` for its sessions and memory, the branch and its PR. Reach for `read_box`/`recall` on a named mate only when its memory matters beyond the log. Read the last messages first, then scan back for decisions. A long trail goes to a subagent that returns a short timeline.
+1. Read the feed digest first — it's the first source of context, before any mate's box. On a crew with stage queues, start from the task you claimed: its brief, then the event log since your cursor (what `next` and your claim return), then `feed` for anything held back since. Otherwise find the trail: the feed digest and `feed`, then the branch and its PR. `read_box` only for an item's details, and `recall` for a named mate's sessions and memory, only when that mate's memory matters beyond the log. Read the last messages first, then scan back for decisions. A long trail goes to a subagent that returns a short timeline.
 2. Rebuild state: branch, worktree, what landed (`git log`, `git diff` against `origin/main`), open todos, decisions made. The trail is authoritative. Don't re-derive it.
    On a crew with stage queues, `crew` also lists the run's claims and tasks: who holds which stage, what waits on what (`needs`), what is blocked. A claim whose holder is gone expires and its work goes back to the queue, so check before you redo a stage someone still holds.
 3. Name the resume point: done versus pending.
