@@ -46,6 +46,7 @@ import { DetailsTab } from '../components/Details.tsx'
 import { CrewTab } from '../components/Crew.tsx'
 import { CREW_TAB, type CrewView } from '../lib/crew.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
+import { editInPanel, queueAction, takeBack } from '../lib/queue.ts'
 import { renameMate } from '../lib/names.ts'
 import { hostTag, moveMate, moveTargets, multiHost, offlineLine, useHosts } from '../lib/hosts.ts'
 import { promptHistory } from '../lib/history.ts'
@@ -218,7 +219,10 @@ export const Message = memo(function Message({
   onRate,
   taskCtx,
   onPlayed,
+  onQueue,
 }: {
+  /** For a queued message: Send now, Steer and Edit; Steer is left out when held for a limit reset. */
+  onQueue?: { now(m: MessageView): void; steer?(m: MessageView): void; edit(m: MessageView): void }
   bridge: Bridge
   /** A reply mounted playing in: the box won't play it again. */
   onPlayed?(id: string): void
@@ -384,6 +388,21 @@ export const Message = memo(function Message({
                       {glyph(a.kind)} {a.name}
                     </span>
                   ))}
+              </div>
+            )}
+            {queued && onQueue && (
+              <div className="queue-actions">
+                <button type="button" onClick={() => onQueue.now(m)} title={t('Stop the current turn and send this next')}>
+                  {t('Send now')}
+                </button>
+                {onQueue.steer && (
+                  <button type="button" onClick={() => onQueue.steer!(m)} title={t('Give it to the current turn without stopping it')}>
+                    {t('Steer')}
+                  </button>
+                )}
+                <button type="button" onClick={() => onQueue.edit(m)}>
+                  {t('Edit')}
+                </button>
               </div>
             )}
           </>
@@ -629,11 +648,27 @@ export function escStops(target: EventTarget | null, panel: HTMLElement | null, 
   return target === document.body || target === panel || !!list?.contains(target)
 }
 
+/** A queued row's Send now, Steer and Edit (#750); a failure shows as the box's other actions' do. */
+export function queueHandlers(bridge: Bridge, mateId: string, steer: boolean) {
+  const fail = (e: unknown) => alert(String((e as Error).message ?? e))
+  return {
+    now: (m: MessageView) => void queueAction(bridge, mateId, m.id, 'now').catch(fail),
+    ...(steer && { steer: (m: MessageView) => void queueAction(bridge, mateId, m.id, 'steer').catch(fail) }),
+    edit: (m: MessageView) =>
+      void takeBack(bridge, mateId, m.id).then(
+        (back) => editInPanel(mateId, back.text, m.attachments?.map((a) => a.path)),
+        fail,
+      ),
+  }
+}
+
 export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey = null, expanded, focusMode, pane }: Props) {
   const mate = state.mates.find((c) => c.id === mateId)
   const all = useMessages(bridge, mateId)
   const queued = mate?.queued
   const queuedIds = useMemo(() => new Set((queued ?? []).map((q) => q.id)), [queued])
+  // A message held for a limit reset can't steer a turn.
+  const heldIds = useMemo(() => new Set((queued ?? []).filter((q) => q.hold_until).map((q) => q.id)), [queued])
   // The box reads as one conversation: what you sent for another of its
   // sessions waits at the end until the mate moves there. Memoized, so an
   // unrelated render doesn't look like new messages and scroll to the end.
@@ -901,6 +936,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       onArtifact: (a: ArtifactRef) => openArtifactRef.current(a),
       onFile: (id: string, name: string, reveal: boolean) => void bridge.openFile(id, name, reveal),
       onOpen: (url: string) => void bridge.openUrl(url).catch(() => {}),
+      queue: queueHandlers(bridge, mateId, true),
+      queueHeld: queueHandlers(bridge, mateId, false),
       onRetry: (asked: MessageView) => void sendToMate(bridge, asked.mate_id, asked.text).catch((e) => alert(String((e as Error).message ?? e))),
       onRate: (id: string, rating: Rating | null) =>
         rateMessage(bridge, id, rating).catch((e) => {
@@ -1621,6 +1658,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
                     onOpen={stable.onOpen}
                     asked={m.reply_to ? byId.get(m.reply_to) : undefined}
                     queued={queuedIds.has(m.id)}
+                    onQueue={queuedIds.has(m.id) ? (heldIds.has(m.id) ? stable.queueHeld : stable.queue) : undefined}
                     bridge={bridge}
                     refs={stable.refs}
                     refsKey={refsKey}

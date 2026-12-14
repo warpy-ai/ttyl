@@ -175,3 +175,9 @@
 }
 .new-below:hover { background: var(--fill); }
 .new-below:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 1px; }
+
+/* ---- a queued message's words (#750): on hover, like Copy and Retry ---- */
+.queue-actions { display: flex; gap: 16px; margin-top: 8px; font-size: 11.5px; line-height: 16px; color: var(--text-dim); }
+.queue-actions button { all: unset; cursor: pointer; }
+.queue-actions button:is(:hover, :focus-visible) { color: var(--text); }
+.msg.queued:not(:hover) .queue-actions:not(:focus-within) { visibility: hidden; }
