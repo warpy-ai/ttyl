@@ -6,8 +6,8 @@
 //! already went through, e.g. bounced from review) beats a task another open
 //! task `needs` (#654: the slices, not the step that waits on them) beats new
 //! work. A bounced run is offered
-//! first to the mate that last held it, for [`AFFINITY_MS`]; after that any
-//! free mate of the role may take it. A mate that still holds a claim is not
+//! first to the mate that last held it, for [`AFFINITY_MS`] and only while that
+//! mate has a free lane; otherwise, or after that, any free mate of the role may take it. A mate that still holds a claim is not
 //! free, even when idle: it completes or hands off first.
 //!
 //! Only a workspace with Crew on routes by stage, so this ships dark. Every
@@ -151,8 +151,18 @@ fn classify(inner: &Inner, run: &str, role: &str) -> (i64, Option<String>) {
     (NEW, None)
 }
 
+/// Whether `id` is open and has a free lane: waiting, holding no claim.
+fn has_free_lane(inner: &Inner, id: &str) -> bool {
+    inner
+        .live
+        .get(id)
+        .is_some_and(|l| !l.closing && l.derived.status == Status::Waiting)
+        && crew_claims::held(&inner.db, id).is_none()
+}
+
 /// The mate to take work of `role`: a free one, not `exclude` or in `taken`.
-/// Until `prefer_until` only `prefer` may, while it is open.
+/// Until `prefer_until` only `prefer` may, while it has a free lane; a busy
+/// preferred mate doesn't hold the run back from idle mates of the role.
 #[allow(clippy::too_many_arguments)]
 fn pick_free(
     inner: &Inner,
@@ -174,8 +184,7 @@ fn pick_free(
         })
         .collect();
     if let Some(p) = prefer.filter(|p| *p != exclude) {
-        let open = inner.live.get(p).is_some_and(|l| !l.closing);
-        if open && now < prefer_until {
+        if now < prefer_until && has_free_lane(inner, p) {
             return free
                 .iter()
                 .find(|l| l.rec.id == p)
@@ -608,7 +617,7 @@ impl Core {
         };
         // The same offers as the drain: not your own handoff back, not work
         // whose claim you just lost, and a bounced run waits for the mate
-        // that held it while that one is open.
+        // that held it only while that one has a free lane.
         let pick = rows
             .into_iter()
             .find(|(_, h, stage, _, prefer, until, avoid, enq, _)| {
@@ -616,9 +625,7 @@ impl Core {
                     && h.from != mate_id
                     && !(avoid.as_deref() == Some(mate_id) && now < enq + AFFINITY_MS)
                     && match prefer.as_deref() {
-                        Some(p) if p != mate_id && now < *until => {
-                            !inner.live.get(p).is_some_and(|l| !l.closing)
-                        }
+                        Some(p) if p != mate_id && now < *until => !has_free_lane(&inner, p),
                         _ => true,
                     }
             });
