@@ -1,237 +1,303 @@
-<!-- The crew plan (2026-12-13): the source for the crew epics #552-#593. The user-facing format reference is docs/crew.md. -->
-# Mates can't see the crew's stages today. Handoffs push work to a name.
+<!-- The crew plan: the source for the crew epics #552-#593. First written 2026-12-10, updated 2026-12-14 with what was built and every decision that changed it. The user-facing reference for what has shipped is docs/crew.md; the UI frames are in the design brief (PR #644, docs/designs/ on branch docs/crew-router-brief). -->
+# Crew: mates hand work to stages, not names
 
-Each mate knows the pipeline only from the prose in its own role prompt. Nothing shared tells every mate the stages, who owns each one, when work moves on, or who is free right now.
+Before the crew, each mate knew the pipeline only from the prose in its own role prompt. Nothing shared told every mate the stages, who owns each one, when work moves on, or who is free right now. So work couldn't wait for "whoever is free at review", a mate couldn't pull the next task, and the choice between a subagent, a helper and another mate was one vague sentence.
 
-So work can't wait for "whoever is free at review", a mate can't pull the next task, and the choice between a subagent, a helper and another mate is one vague sentence. Most of the plumbing for the fix already exists: runs, per-run sessions, handoffs, proposals and helpers.
+The crew fixes that with one map per workspace, stage queues that free mates pull from, a feed that tells each mate what matters to its work, and a router chat where the owner talks to the whole workspace.
 
-[How handoffs work today](#how-a-handoff-works-today) [What's missing](#whats-missing-for-async-crews) [Proposed crew map](#proposed-a-crew-map-every-mate-reads) [For You feed](#each-mate-gets-a-for-you-feed-not-a-broadcast) [Router chat](#the-router-gets-its-own-chat-and-runs-the-crew) [Parallel sessions](#sessions-are-the-backend-one-mate-several-lanes) [Open Factory Spec](#warps-open-factory-spec-vs-our-crew-map) [Review answers](#review-answers-what-changed-in-the-plan) [Build plan](#build-plan)
+[Where it stands](#where-it-stands-2026-12-14) [Before the crew](#before-the-crew) [The crew map](#the-crew-map) [For You feed](#each-mate-gets-a-for-you-feed-not-a-broadcast) [Router chat](#the-router-gets-its-own-chat-and-runs-the-crew) [Parallel sessions](#sessions-are-the-backend-one-mate-several-lanes) [Open Factory Spec](#warps-open-factory-spec-vs-our-crew-map) [Review answers](#review-answers-what-changed-in-the-plan) [Changes since the plan](#changes-since-the-plan) [Build plan](#build-plan)
 
-## How a handoff works today
+## Where it stands (2026-12-14)
 
-Today every arrow is a push to a named mate. The chain of handoffs is one run; each mate keeps a session per run. Drawn from `core/factory.rs`, `channel/src/tools.ts` and the pm, eng and review profiles on main (06d65b8).
-
-### What a mate is told
-
-- Its own role prompt names the other two roles and its next step ("hand off to review"). The three prompts are separate copies, so a fourth mate in the workspace is invisible to them.
-- The workspace context adds one line: which issue tracker the team uses.
-- The handoff tool's description lists `pm, eng, review` as examples. If a name is wrong, the error lists the mates in the workspace, which is the only roster a mate ever sees.
-- The router, which places your un-addressed messages, does get a full roster with roles and sessions. Mates don't.
-
-### What a mate can do about others
-
-- `read_box`, `consult` and `recall`: look at another mate's messages, ask it a question, search everyone's memory.
-- `start_helper`: up to 4 child mates that report back. Claude Code's own subagents run inside the mate, and background ones become helpers.
-- After a handoff the sender's session waits in the run and the sender goes idle. It gets new work only when someone pushes it.
-- One worker per mate, so a mate works one session at a time. A handoff to a busy mate queues behind its turn.
-
-## What's missing for async crews
-
-| What you want | Today | Gap |
+| Phase | Epic | State |
 | --- | --- | --- |
-| Every mate sees the stages and who owns them | No | Stages live as prose in three role prompts. There is no shared map in the workspace. |
-| A mate checks if the next step needs another mate | Partly | Only by its own prompt's fixed next step. No rule says "plan only when it touches more than one service". |
-| Hand to a stage, not a person | No | Handoff targets a name or number. If eng is busy, the task waits for that eng, even if another eng is idle. |
-| Pick up another task while waiting | No | The sender's session parks, but there is no queue to pull from. The mate idles until pushed. |
-| Work on another session in parallel | No | One worker per mate. Switching sessions stops the worker (sessions database gap 3). |
-| Choose subagent, helper or new mate | Vague | One sentence: a helper is "a long or separate piece of work the person may want to watch". |
-| See runs moving through stages | Partly | Runs, handoffs and a stand-up exist, but only for mates named pm, eng or review. |
+| 1. Map and `crew` tool | #553 | Done |
+| 2. Event log, queues and claims | #558 | Done; #722 (ACP touches) left |
+| 3. For You feed | #567 | Engine and view done; #569, #571, #572, #699 left |
+| 4. Router chat | #573 | Chat, stuck note and proposal done; #575-#577, #659/#660 buttons, #663 and #717-#720 left |
+| 5. Map view in the app | #579 | Done (all sub-issues closed) |
+| 6. Sessions as the backend | #582 | Not started: #583-#586 |
+| 7. Crew and feed visualization | #587 | Done |
+| 8. Scorers | #590 | Score store done (#646); #591, #592 left |
+| 9. Factory mode | #593 | Closed, not planned |
+| Adaptive map (new) | #706 | Backlog, after #582 |
 
-## Proposed: a crew map every mate reads
+Crew ships dark: it is off in every workspace until the owner turns it on, and every crew feature checks the same flag.
 
-One map per workspace: stages, the role that works each one, what goes in and out, where work goes next and when, and when to split work off. Handoffs go to a stage. Each stage has a queue, and any free mate with that role pulls from it.
+## Before the crew
 
-Squares are runs waiting in each stage's queue; amber means it came back from review. "pm idle" and "eng busy, eng-2 free" are the live status every mate sees through one tool. The routing rules are the map's, not each prompt's.
+This is how handoffs worked on main at 06d65b8 (December 10), from `core/factory.rs`, `channel/src/tools.ts` and the pm, eng and review profiles. It is still how a workspace behaves with Crew off.
+
+- Every arrow was a push to a named mate. The chain of handoffs is one run; each mate keeps a session per run.
+- A mate's role prompt named the other two roles and its next step ("hand off to review"). The three prompts were separate copies, so a fourth mate was invisible to them.
+- The handoff tool listed `pm, eng, review` as examples. A wrong name returned the workspace's mates, the only roster a mate ever saw. The router, which places the owner's un-addressed messages, had a full roster; mates didn't.
+- `read_box`, `consult` and `recall` let a mate look at another's messages, ask it something, or search everyone's memory. `start_helper` gave up to 4 child mates.
+- After a handoff the sender went idle until someone pushed it. One worker per mate, so a handoff to a busy mate queued behind its turn.
+
+| What you want | Before | Now |
+| --- | --- | --- |
+| Every mate sees the stages and who owns them | Prose in three role prompts | The map in every mate's context, and the `crew` tool |
+| A mate checks if the next step needs another mate | Its prompt's fixed next step | Ordered edges with `when` and enforced `guard` |
+| Hand to a stage, not a person | Name or number only | `handoff(to: "review")` queues for any free mate of the role |
+| Pick up another task while waiting | Idle until pushed | `next` pulls the oldest, highest-priority task |
+| Work on another session in parallel | One worker per mate | Not yet: phase 6 |
+| Choose subagent, helper or another mate | One vague sentence | The stage's `split` rules |
+| See runs moving through stages | Only for pm, eng and review | The Crew tab: graph, lanes, stream, run detail |
+
+## The crew map
+
+One map per workspace: stages, the role that works each one, what goes in and out, where work goes next and when, and when to split work off. Handoffs go to a stage. Each stage has a queue, and any free mate with that role pulls from it. The router is the crew's foreman: it puts new work into the first stage and watches the rest.
 
 ### The map as a file
 
-```
+It lives at `<ttyld data dir>/crew/<workspace>.yml`, in ttyl's own prose-first format (a small YAML subset). This is the default map, which matches the pm, eng and review flow:
+
+```yaml
 stages:
   triage:
     role: pm
     in: an issue, a message or a routine
     out: a spec, or an answer
     to:
-      - stage: plan
-        when: touches more than one service
       - stage: implement
-        when: small and well understood
+        when: the spec is ready
       - stage: end
         when: the answer is the whole deliverable
   implement:
     role: eng
+    in: a spec
+    out: a pull request with passing tests
     split:
       subagent: quick read-only lookups
       helper: long work the owner may watch
     to:
       - stage: review
         when: PR open and tests pass
+  review:
+    role: review
+    in: a pull request
+    out: an approval and a merge card, or changes asked for
+    to:
+      - stage: implement
+        when: changes are needed
+      - stage: end
+        when: approved and the merge card is asked
 ```
 
-The default map is today's pm, eng and review flow, so nothing changes until someone edits it.
+What a map can say, beyond the stages:
 
-### What changes for a mate
+- **Edges:** read top to bottom; the first whose `when` holds wins. `when` is prose for the mate.
+- **`guard`:** deterministic checks ttyld runs before a run enters the next stage: `pr_open`, `ci_green`, `needs_done`, or `cmd: <command>` (exits 0 in the sender's folder, 30 s). A failed guard refuses the handoff with the reason. Guards apply on every way into a stage: a handoff by stage, by a mate's name, `next` and the drain (#655). Other guard text stays prose.
+- **`split`:** when to use a `subagent`, a `helper`, or another `mate` (work that needs that mate's memory).
+- **`stuck_after`** (top level): `30m`, `1h`, `4h` or `off`, default `1h`. A claim held longer posts one amber note in the router chat (#659).
+- **`bounces`** (on an edge): how many times a run may come back to the stage it points at before the router posts the same note (#659).
+- **`gates`:** reserved. It parses, but isn't enforced; ttyld logs that. Merge stays by card.
 
-- **Context:** it joins with the map and a line on which stages its role serves, instead of a hard-coded team description.
-- **crew tool:** the map plus live status: each stage's mates, busy or idle, and its queue.
-- **handoff to a stage:** `handoff(to: "review")` goes to the stage's queue, or straight to a free mate. Names still work.
-- **next tool:** after handing off, or when idle, the mate pulls the oldest run from a stage it serves. Its earlier session stays waiting in its run.
-- **Split rules:** the stage says when to use a subagent, a helper, or hand to another stage, so the choice isn't guessed.
-- **Guards stay:** 12 handoffs a run, 30 an hour, merge only by card.
+A broken or unreadable map never blocks a run: the default applies, and the error is shown in the `crew` tool, the mate's context and the Map view. An unknown key used to reject the whole map; since #659 every key above parses.
 
-### What already exists that this reuses
+### The map fits the project, and changes with it
 
-| Piece | Today | In the crew map |
-| --- | --- | --- |
-| Runs | A chain of handoffs | The squares moving through stages |
-| Sessions per run | A mate keeps one per run, waiting or active | Parked work a mate returns to |
-| Handoffs table | Mate to mate | Edges between stages, counted per stage |
-| Proposal cards | Unknown name, owner accepts a new mate | A stage with no mate asks to start one |
-| Helpers | Up to 4 child mates | The stage's split rule |
-| Router | Places un-addressed owner messages | Puts new tasks into the first stage |
+Decided 2026-12-14 (#706). A fixed pm, eng and review map is only the starting point:
+
+- **From the import.** When the owner imports sessions from a project, ttyl already proposes mates for it. It will also draft a map from what that work actually was (UI, backend, iOS, docs, releases, how often review and CI show up), shown as a proposal next to the mate cards. Nothing applies until the owner accepts.
+- **When the scope shifts.** The router watches the crew log for drift: a new kind of work with no stage, a stage idle for weeks, a role that keeps bouncing or is always the bottleneck, a new repo in the workspace. It proposes a map change as a diff card (accept, edit, not now), at most about once a week unless asked.
+- **The owner's edits win.** Lines the owner edited by hand are pinned; a proposal never undoes them, and nothing applies without a yes.
+
+This comes after the sessions backend (#582), which gives it the data to draft from.
+
+### What a mate gets
+
+- **Context:** with Crew on, a coding team's mates join with the map and the stages their role serves, instead of the fixed team text. A map save reaches live mates right away.
+- **`crew` tool:** the map plus, per stage, its mates (busy or idle, and their run).
+- **Handoff to a stage:** `handoff(to: "review")` goes to the stage's queue, or straight to a free mate. Names still work, and go through the same guards.
+- **`next` tool:** a free mate pulls the oldest, highest-priority task from a stage its role serves. Refused while it still holds a stage; it hands off or calls `complete` first.
+- **`complete` tool:** ends the mate's claim on a stage without handing off.
+- **Limits stay:** 12 handoffs a run, 30 an hour, merges only by card. In code these are "limits"; `guard` only means a condition on an edge.
+
+### Switching it on, and the owner's tools
+
+- Off by default per workspace (`{"crew": true}` on `PUT /v1/workspaces/{n}`). Off, mates get the fixed team text whatever map exists. The Crew tab shows in every workspace so Crew off is visible (C10).
+- `ttyl crew baseline` compares the team flow before and after the switch from data ttyld already keeps: handoffs per run, reply times, delivery waits, errors and merges.
+- `ttyl crew debug` (also `GET /v1/crew/debug`) prints stages, queues in drain order, claims with leases and epochs, and the event log tail. Inside a mate, a bare `ttyl crew` does what the `crew` tool does.
+- The map is edited in the Crew tab's Map view, as a form or as the raw file, checked as you type (`/v1/workspaces/{n}/crew/map` and `.../check`).
 
 ## Each mate gets a "For You" feed, not a broadcast
 
-With dozens of mates, sending every message and status change to everyone bloats each mate's context, breaks prompt caching and gets ignored. With pull only, mates miss the bigger picture. Instead, every change goes into one event log, a fast classifier scores it for each mate in the background, and each mate gets a short ranked feed of what matters to its work.
+With dozens of mates, sending every message and status change to everyone bloats each mate's context, breaks prompt caching and gets ignored. With pull only, mates miss the bigger picture. So every change goes into one event log, ttyld scores it for each mate, and each mate gets a short ranked feed of what matters to its work.
 
-Most events never reach a model: the free filter drops them. The classifier scores only what's left, for the mates it might matter to. What the mate opens or cites feeds back into its ranking.
+### How v1 works (#673)
+
+- **No model call.** The plan had a fast-model score; v1 is a deterministic local scorer in `core/crew_feed.rs`. A free filter drops most events first. What's left is scored on signals: the mate's own run, a mention, references, the stage, a file clash, and words from the task. The weights are constants, to tune with real traffic. Whether a model score (#569) is needed at all is decided after real use.
+- **Urgent (0.9 and up)** arrives as the mate's next message at the turn boundary.
+- **Digest (0.6 and up, 5 slots)** is appended to the next message, one line per item.
+- **Held items** carry a code: `filtered`, `low`, `folded` (ten CI updates on one PR become one line) or `slots` (past the digest's 5). The `feed` tool with `why` shows them, so nothing vanishes silently.
+- The mate's own CI events are skipped, because the PR watcher already wakes it. Stale urgent items fall to the digest.
+- ttyld has no per-lane feed yet: a run filter stands in until phase 6.
 
 ### Why it keeps context and cache healthy
 
-- The crew map and the role prompt sit in the stable, cached part of the prompt. The feed only ever appends at a turn boundary, so the cache survives.
-- A digest has a hard budget (about 5 items, one line each, with ids to open more), so context grows by lines, not by other mates' transcripts.
-- Items decay and are deduplicated per run: ten CI updates on one PR become one line.
+- The crew map and role prompt sit in the stable, cached part of the prompt. The feed only ever appends at a turn boundary, so the cache survives.
+- The digest has a hard budget, so context grows by lines, not by other mates' transcripts.
 
-### How it fits ttyl
+### Still to do
 
-- The event log is the same one stage queues and claims need. Mates keep a cursor, like Vercel Board.
-- The free filter reuses what exists: runs, the recall keyword index, and the session-touches table from the sessions plan.
-- The classifier uses the router's quick-call setup (Claude's fastest model on Auto), batched every few seconds.
-- The router chat is just your own feed: the same scoring, tuned to "needs the owner".
+- `ttyl feed <mate> --why` on the CLI (#571); the `feed` tool and `GET /v1/crew/feed` already exist.
+- The huddle skills read the feed first, and `read_box` only for an item's details (#572).
+- Feed view gaps: a lane filter, a mate chip on each item, translated reason lines (#699).
+- The owner's own feed in the router chat (#575).
 
 ## The router gets its own chat and runs the crew
 
-Today the router is one quick call that places a message and disappears, and a "lead" mate does the rest. Instead, each workspace gets a router chat: you talk to it like a coordinator, it puts work into the crew map, watches the stage queues, and only speaks up when something needs you. The mates stay noisy in their own boxes; the router chat stays quiet.
+Before the crew, the router was one quick call that placed a message and disappeared, and a "lead" mate did the rest. Now each workspace with Crew on has a router chat: the owner talks to it like a coordinator, it puts work into the crew map, and it only speaks up when something needs the owner. The mates stay noisy in their own boxes; the router chat stays quiet.
 
-The router is the crew map's foreman: it feeds the first stage and watches the rest, while mates pull work from their stages. It replaces the "lead" mate.
+### How it works (#574, #649)
 
-### What reaches you there
+- One quick call per message, on the router's agent and model (the owner's pick in Settings, else the fastest installed). It gets the crew map, the latest 20 tasks and the last lines of the chat.
+- It has no mate, no folder and no tools, so it never edits code and never wakes a sleeping mate.
+- An ask for work becomes up to 3 tasks, each a new run in the map's first stage, queued as from "Router". "Where is X" is answered from the listed tasks. A question that needs code read becomes a task.
+- A failed call, or one past 45 s, is said in the chat and queues nothing.
+- Lines are typed: text, task, handoff, status, answer. Rows update in place as a run moves, and the router never posts progress.
+
+### It replaces the lead only where Crew is on (#578)
+
+Decided 2026-12-13: with Crew on, a lead whose role works no stage of the map is retired there. The router no longer places messages with it, and the app leaves it out of the roster and the lead badge. Nothing is stored or deleted. Turning Crew off, or a map where the lead's role works a stage, brings it back. The mate itself stays open with its sessions and memory.
+
+### What reaches the owner there
 
 - Asks a mate can't answer, merge cards and new-mate proposals.
 - One line when a run finishes, with the PR or the answer.
-- A run stuck in a stage too long, or bouncing between implement and review.
-- Nothing about progress: that stays in the mates' boxes, which you open from any run.
+- A run stuck in a stage past `stuck_after`, or bouncing past an edge's `bounces` (#659).
+- A stage with work waiting and every mate of its role busy: "review has no free mate: 2 waiting, the oldest for 5 min. Start review-2?" First after 5 minutes, then only when the wait doubles (#660).
+- Nothing about progress: that stays in the mates' boxes.
 
-### How it fits what exists
+### In the app
 
-- Today's router (fixed rules first, then one quick call) stays as how it places a message no rule can.
-- It reads runs, sessions and stage queues, and acts through the same handoff and proposal paths, with the same limits.
-- It has no worktree and never edits code, so it can run on a fast model.
-- In the app: one chat per workspace above its mates, like a project's main chat over its threads.
+Decisions from the design brief (#644) and the Quiet frames:
+
+- **Closed by default.** The router panel opens only when the owner asks (Mod+0), and the open state is saved per workspace (#688).
+- **Chat with:** a workspace chats with its mates or with the router (`chat_with`), and a new workspace can be Router only (#679).
+- The panel shows delegation rows and finish notes (#677), and amber stuck and no-free-mate cards with Peek (#716).
+- Still to build: Nudge and Release on the stuck card (#659), Start / Send to another mate / Not now on the proposal card (#660), the relayed ask (#717), the merge card (#718), the blocked fanout card (#719), and the header's stage, duration and limit (#720).
+
+### Still to do in ttyld
+
+- The router answers through mates: `recall` and `consult` on the mate that knows, saying whose answer it is (#576).
+- Blocked fanout decisions: retry the slice, continue without it, or cancel the run (#577).
+- A run handed straight to a mate by name never reaches done in the chat (#675).
 
 ## Sessions are the backend: one mate, several lanes
 
-A mate is an identity: role, memory, profile and agent. A session is one piece of work: a claimed task, its conversation, its checkout and, while it runs, its own worker. The crew map routes tasks to roles, a mate with a free lane claims them, and each claim opens or resumes a session. The full gap list is in the sessions database plan, and slots come from the worktree rework. Neither is in the repo yet.
+Not started. A mate is an identity: role, memory, profile and agent. A session is one piece of work: a claimed task, its conversation, its checkout and, while it runs, its own worker. The crew map routes tasks to roles, a mate with a free lane claims them, and each claim opens or resumes a session. The full gap list is in the sessions database plan, and slots come from the worktree rework. Neither document is in the repo yet; both are needed before #582 starts.
 
 A parked session costs nothing but a row and a branch: only running lanes hold a worker and a checkout. Lanes cap per mate, and MAX_RUNNING (9 today) caps the machine.
 
 ### How the pieces line up
 
-- **Claims belong to sessions, not mates.** Phase 2 stores the session on every claim from day one, with one lane per mate. Phase 6 only raises the lane count, so nothing in the queue model changes.
-- **Feed scores per session.** The mate has one feed, but each lane's digest is filtered to its own run and files, so lane 1 never reads lane 2's CI noise.
-- **Memory is the mate's, conversation is the session's.** Lanes share what the mate learned; each keeps its own transcript and cache.
-- **Clash warnings** come from session touches: two lanes, or two mates, editing the same files get flagged in their feeds before they collide.
+- **Claims belong to sessions, not mates.** Phase 2 stores the session on every claim, with one lane per mate. Phase 6 only raises the lane count.
+- **Event cursors are per session** (#704), so a mate that clears doesn't re-read the whole log. Cursors idle for 30 days are dropped so they don't pin retention (#711).
+- **Feed scores per session.** Each lane's digest will be filtered to its own run and files.
+- **Memory is the mate's, conversation is the session's.**
+- **Clash warnings** come from session touches (#714): two lanes or two mates editing the same files get flagged before they collide.
 
 ### Sessions plan gaps, placed in the phases
 
-| Gap | Phase |
-| --- | --- |
-| 1 Session touches table | 2 (feeds the free filter and clash warnings) |
-| 2 Query API, tool, MCP | 2 (the `crew` and `feed` tools read it) |
-| 3 Worker per session | 6 |
-| 4 Checkout per running session (slots) | 6, with the worktree rework |
-| 5 Limits and clash warnings | 3 (warnings in the feed), 6 (lane limits) |
-| 6 App lanes | 7 |
-| 7 Parallel wrap-up | 6 |
-| 8 Knowledge graph edges | after 7 |
+| Gap | Phase | State |
+| --- | --- | --- |
+| 1 Session touches table | 2 | Done (#714); ACP edit paths, subagent branches and the 200-character clip left (#722) |
+| 2 Query API, tool, MCP | 2 | The `crew` and `feed` tools read the log; touches not yet read |
+| 3 Worker per session | 6 | #583 |
+| 4 Checkout per running session (slots) | 6 | #584, with the worktree rework |
+| 5 Limits and clash warnings | 3, 6 | #585 |
+| 6 App lanes | 7 | Lanes view built (#633) for one lane per mate |
+| 7 Parallel wrap-up | 6 | #586 |
+| 8 Knowledge graph edges | after 7 | Not filed |
 
 ## Warp's Open Factory Spec vs our crew map
 
-The [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec) (v0.1, MIT) is the format behind the Blueprint screenshot that started this thread. Its blueprint is almost our crew map: stages, a worker per stage, ordered `to` edges with prose `when`, first match wins. The difference is the runtime: Warp's foreman pushes each stage as a child run in a cloud sandbox; ttyl has persistent mates with memory that pull from queues on your Mac. Decision (Lucas, 11 December): ttyl keeps its own format. The crew map is written for software engineers, prose first, and ttyl aims to be a software factory runtime of its own. We borrow ideas from the spec, not its file layout.
+The [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec) (v0.1, MIT) is almost our crew map: stages, a worker per stage, ordered `to` edges with prose `when`, first match wins. The difference is the runtime: Warp's foreman pushes each stage as a child run in a cloud sandbox; ttyl has persistent mates with memory that pull from queues on your Mac. Decision (Lucas, December 11): ttyl keeps its own format, prose first, written for software engineers. We borrow ideas from the spec, not its file layout.
 
-| Open Factory Spec | ttyl today or in this plan | Borrow the idea? |
+| Open Factory Spec | ttyl | State |
 | --- | --- | --- |
-| `factory.yaml` blueprint: stages, `to`/`when`, nested scopes, `inputs`/`outputs` | The crew map (phase 1); no nested scopes | Already ours, in our own format |
-| Foreman worker, exactly one | Router chat (phase 4) | Yes: router = foreman |
-| `workers/<name>/worker.md`: frontmatter + prompt, model or harness, MCP servers, repos | Profiles: `profiles/<role>/CLAUDE.md` + `ttyl.json`, agent per mate | No, profiles stay as they are |
-| Stage on the same worker runs inline in its session; another worker gets a child run | Not in the plan | Yes: it is session affinity, stated in the map |
-| Human `gates` on a stage, edges can read the answer | Merge cards and asks, outside the map | Yes: a gate shows as an ask or merge card |
-| `skills/` shared + per worker | Shared plugins, huddle | Already ours (SKILL.md) |
-| `automations/`: cron, events, webhooks, target a worker or a stage | Routines target a mate | Yes: let a routine target a stage |
-| `scorers/`: LLM-as-judge rubrics per worker, stage or task | Nothing | Yes, new phase after 3 |
-| `benchmarks/`: replay tasks at pinned SHAs across model configs | Nothing | Later |
-| `runners/`: Linux, macOS, Windows cloud sandboxes | Your Mac, worktree slots, Hosts over Tailscale | Map runners to Hosts later |
-| `networkPolicy`, secret names, cloud identity | Profile settings, Keychain | Partly, when Hosts lands |
-| Nothing: transitions are prose and the foreman pushes | Queues, leased claims, priority and affinity, `needs`, guards, lanes, feed | Ours: the runtime part |
+| `factory.yaml` blueprint: stages, `to`/`when`, nested scopes, `inputs`/`outputs` | The crew map; no nested scopes | Built |
+| Foreman worker, exactly one | The router chat | Built |
+| `workers/<name>/worker.md` | Profiles: `profiles/<role>/CLAUDE.md` + `ttyl.json` | Profiles stay as they are |
+| Same-worker stages run inline; another worker gets a child run | Affinity: a bounced run is offered first to the mate that held it, while that mate is free | Built (#656) |
+| Human `gates` on a stage | Merge cards and asks; `gates:` reserved in the map | Parses, not enforced |
+| `skills/` shared + per worker | Shared plugins, huddle | Built |
+| `automations/`: cron, events, webhooks, target a worker or a stage | Routines can target a mate, a stage or the router | Built (#705, #712) |
+| `scorers/`: LLM-as-judge rubrics per worker, stage or task | Score store, 1-5 per subject (#646) | Rubrics and scoring left (#591, #592) |
+| `benchmarks/`: replay tasks at pinned SHAs | Nothing | Later |
+| `runners/`: cloud sandboxes | Your Mac, worktree slots, Hosts over Tailscale | Map to Hosts later |
+| `networkPolicy`, secrets, cloud identity | Profile settings, Keychain | Partly, when Hosts lands |
+| Transitions are prose and the foreman pushes | Queues, leased claims, priority and affinity, `needs`, guards, feed | Ours: the runtime part |
 
 ## Review answers: what changed in the plan
 
-Each risk raised in the 10 December review, with the decision now built into the phases below.
+Each risk raised in the December 10 review, the decision, and what was built.
 
-| Risk | Decision | Phase |
+| Risk | Decision | Built |
 | --- | --- | --- |
-| FIFO ignores rework and warm context | Queues order by priority, then age: rework first (bounced from review), then runs another task `needs`, then new work. A bounced run is offered first to the session that last held it, for 10 minutes if its mate has a free lane; after that any idle mate of the role can claim it. | 2 |
-| Prose `when:` invites routing drift | Edges are read top to bottom and the first match wins. Prose `when:` stays advisory. A new `guard:` holds deterministic checks ttyld runs itself before a run enters a stage (`pr_open`, `ci_green`, `needs_done`, or a command); a failed guard refuses the handoff with the reason. | 1 (syntax), 2 (enforced) |
-| The feed is a mini recommender | v1 is the free filter (same run, file overlap, mentions, `needs`) plus a static fast-model score, no feedback loop. Every dropped event is logged with its reason, and the digest ends with "N more held, call feed", so nothing vanishes silently. Learned ranking only if noise shows up in real use. | 3 |
-| Urgent vs caching undefined | Urgent means exactly: an @mention, a block or failure on a run this session needs, a file clash with another session, or the owner. It arrives as the next message at the turn boundary, like the digest, so the cache holds. Only the owner's stop or steer interrupts a turn, as today. | 3 |
-| Zombie workers after a lost lease | ttyld renews the lease itself while the session's worker is in a turn, so a slow tool call can't lose it. Each claim has an epoch; push, handoff, complete and `request_merge` carry it, and ttyld refuses a stale one. A lost claim stops the worker and a hook blocks `git push` from that session. | 2 |
-| Fanout deadlock | A slice that fails or blocks makes everything that `needs` it blocked with kind `needs_failed`. The router chat shows it with three choices: retry the slice, continue without it, or cancel the run. | 2, 4 |
-| Router chat feels like a dumb dispatcher | The router answers codebase questions by calling `recall` and `consult` on the mate that knows, and says whose answer it is. Anything that needs code reading becomes a task. | 4 |
-| Observability too late | Phase 2 ships `ttyl crew`: queues, priorities, active leases and epochs, and an event log tail. Phase 3 ships `ttyl feed <mate> --why`: scores, reasons and drop reasons. Phase 7 stays the polished view. | 2, 3 |
+| FIFO ignores rework and warm context | Queues order by priority, then age: rework first (bounced from review), then runs another task `needs`, then new work. A bounced run is offered first to the mate that last held it, for 10 minutes, but only while that mate is free; otherwise any free mate of the role takes it. | #627, #639; `needs` priority fixed in #654; affinity only for a free holder in #656 |
+| Prose `when:` invites routing drift | First match wins; `when` stays advisory; `guard:` holds deterministic checks ttyld runs itself. | #639; enforced on every way into a stage in #655 |
+| The feed is a mini recommender | v1 is the free filter plus a fixed score, no feedback loop and, in the end, no model call. Every held item is logged with its reason. | #673 |
+| Urgent vs caching undefined | Urgent means an @mention, a block or failure on a run this session needs, a file clash, or the owner. It arrives at the turn boundary, so the cache holds. Only the owner's stop or steer interrupts a turn. | #673 |
+| Zombie workers after a lost lease | ttyld renews the lease while the worker is in a turn. Each claim has an epoch that push, handoff, complete and `request_merge` carry; ttyld refuses a stale one. A lost claim tells the worker at once (`claim_lost`) and blocks `git push` for every agent type. | #627; immediate block for Claude, Codex and ACP in #657 |
+| Fanout deadlock | A failed or blocked slice marks what `needs` it as blocked with kind `needs_failed`; the router chat offers retry, continue or cancel. | Blocking in #635; the chat decision is #577 |
+| Router chat feels like a dumb dispatcher | The router answers codebase questions through `recall` and `consult` and says whose answer it is; code reading becomes a task. | #576, not built |
+| Observability too late | `ttyl crew debug` in phase 2, `ttyl feed <mate> --why` in phase 3, the polished view in phase 7. | `ttyl crew debug` (#622); the Crew tab views (#624-#680); the feed CLI is #571 |
+
+## Changes since the plan
+
+Decisions made while building, which the sections above now include:
+
+- **Crew is a per-workspace flag, off by default** (#553), so every phase shipped dark.
+- **The router chat replaces the lead only where Crew is on,** and only a lead whose role works no stage (#578). It was planned as a full replacement.
+- **The feed scorer is deterministic** (#673). The fast-model score is open (#569).
+- **Affinity holds only while the last holder is free** (#656). Planned as a flat 10 minutes, which made idle mates wait for a busy one.
+- **Guards apply to handoffs by name too** (#655). Planned for stage handoffs only, which let a name skip them.
+- **Runs that another task `needs` queue at the `needs` priority** (#654); they had been queued as new work.
+- **A lost claim blocks `git push` at once, for every agent** (#657); it had waited for the next refused call, and only for Claude.
+- **The map gained `stuck_after` and `bounces`** (#659), and the router posts a note past either.
+- **No-free-mate proposals** (#660): the router proposes another mate when a stage's work waits on busy mates, not only when a role has no mate.
+- **Routines target a stage or the router** (#661), from the spec's automations.
+- **The router panel is closed by default** and opens on request (#688), per the Quiet frames.
+- **The map should fit the project** and adapt as its scope shifts, always as a proposal (#706).
+- **Factory mode** (#593) is not planned.
+- **Issue status:** mates set GitHub status to In progress when they start an issue and In review when its PR opens.
 
 ## Build plan
 
-**1. Map and crew tool**
+**1. Map and crew tool (#553): done.** Map in ttyl's own format per workspace, defaulting to pm, eng, review. Edges first match wins, prose `when:`, deterministic `guard:`. Mates get the map in context; the read-only `crew` tool shows stages and who is busy. Plus the Crew flag and `ttyl crew baseline`.
 
-Map in ttyl's own prose-first format, stored per workspace with the pm, eng, review default. Edges read first match wins, with prose `when:` and deterministic `guard:`. Mates get it in context; a read-only `crew` tool shows stages and who is busy. Medium.
+**2. Event log, queues and claims (#558): done.** One event log with per-session cursors. Handoff to a stage, a queue per stage, leased claims held by a session, `needs`, priority (rework first), affinity, epoch fencing with `claim_lost`, `needs_failed`, the `next` and `complete` tools, session touches, enforced guards, and `ttyl crew debug`. Left: #722.
 
-**2. Event log, queues and claims**
+**3. For You feed (#567): engine done.** Free filter plus a fixed score; urgent and digest both land at the turn boundary; the rest via `feed`, with held reasons. Left: #569, #571, #572, #699.
 
-One event log with cursors. Handoff to a stage, a queue per stage, leased claims held by a session, `needs`, priority (rework first) and 10-minute affinity, epoch fencing, `needs_failed`, a `next` tool, session touches, enforced guards, and the `ttyl crew` debug command. Large.
+**4. Router chat (#573): partly done.** A chat per workspace with the router as foreman, typed lines, stuck and bounce notes, no-free-mate proposals, and the lead retired where Crew is on. Left: the owner feed (#575), answers through mates (#576), fanout decisions (#577), the card buttons (#659, #660), the rest of the panel (#663, #717-#720), and #675.
 
-**3. For You feed**
+**5. Map view in the app (#579): done.** The map in the Crew tab with live counts, a form and raw editor, and the workspace's Routines tab.
 
-v1: free filter plus a static fast-model score, no feedback loop. Urgent and digest both land at the turn boundary; the rest via `feed`. Drop reasons logged, `ttyl feed --why`. Medium.
+**6. Sessions as the backend (#582): next after Round 5.** Several lanes per mate: a worker and a warm checkout slot per running session, lane limits, parallel wrap-up (#583-#586). Claims already sit on sessions, so this only raises the lane count. Needs the sessions database plan and the worktree rework in the repo first.
 
-**4. Router chat**
+**7. Crew and feed visualization (#587): done.** The Crew tab: graph, lanes, event stream, feed with scores and reasons, the full view and run detail.
 
-A chat per workspace with the router as foreman, fed by the owner's own feed. Answers questions through `recall` and `consult`, resolves blocked fanouts. Replaces the lead mate. Medium to large.
+**8. Scorers (#590).** Rubrics per stage, mate or run (#591), and scoring finished runs with results shown (#592). The score store exists (#646).
 
-**5. Map view in the app**
+**Adaptive map (#706).** Draft the map from the import and propose changes as the scope shifts. After phase 6.
 
-The blueprint in workspace settings: stages with run counts and queued squares, and an editor for the file. Medium.
-
-**6. Sessions as the backend**
-
-Several lanes per mate: a worker and a warm checkout slot per running session, lane limits, parallel wrap-up. Claims already sit on sessions from phase 2, so this only raises the lane count. Large.
-
-**7. Crew and feed visualization**
-
-A live view of the whole system in the app: the crew graph with runs moving between stages, the event log streaming, and each mate's For You feed with scores and the one-line why, so you can see what every mate knows and tune it. Design first, then build. Medium to large.
-
-Phases 1 and 2 give you async mates: mates hand to stages and idle mates pull. Phase 3 keeps a big crew informed without flooding anyone. Phase 4 is the quiet chat where you talk to the whole workspace. Phase 6 turns sessions into the backend, so one mate runs several runs at once. Phase 7 makes all of it visible and debuggable.
+Remaining order: finish Round 4 (phase 4's buttons and panel), then Round 5 (the rest of phases 3 and 4), Round 6 (phase 6), Round 7 (phase 8 and the adaptive map).
 
 ### What changes in the huddle skills
 
 Each change ships in the same PR as the phase that adds its tool, so a skill never names a tool mates don't have yet.
 
-| Skill | Today | Change | Phase |
-| --- | --- | --- | --- |
-| huddle-mode | Ladder: yourself, subagent, helper, mate by name, knowledge | Read the crew map first. Rung 4 becomes "hand to the next stage"; a named mate only when that mate's memory matters. The stage's split rules decide subagent vs helper. New "when idle" rule: read your feed digest, then `next`. | 1, 2 |
-| relay | Fixed legs pm, eng, review, merge | Legs are the map's stages and edges, so a fourth stage (qa, design) just works. Hand to a stage, not a role name. The "two rounds" rule counts bounces on the map edge. | 1, 2 |
-| fanout | Splitter hands off slices and waits for report messages | Slices become tasks with `needs`; the merge step is a task that becomes ready when all slices finish, so the splitter pulls other work meanwhile instead of waiting. | 2 |
-| worker.md | Report shape PASS, ISSUES, BLOCKED as a message | The same report settles the claim: PASS completes it, ISSUES fails it, BLOCKED blocks it with the kind (needs input, awaiting approval). Renew the lease on long work. | 2 |
-| pickup playbook | Rebuild state from read_box and recall | Start from the claimed task's thread and the event log since its cursor. | 2 |
-| babysit playbook | Hand a ready PR to the review mate | Put it in the review stage's queue. | 2 |
-| New: idle playbook | None: a free mate waits to be pushed | Read the feed, pull `next` from a stage you serve, or pause cleanly when nothing is ready. | 2, 3 |
-| All skills | Pull context with read_box and recall | Treat the feed digest as the first source; read_box only for an item's details. | 3 |
+| Skill | Change | State |
+| --- | --- | --- |
+| huddle-mode | Read the crew map first. Hand to the next stage; a named mate only when that mate's memory matters. The stage's split rules decide subagent vs helper. When idle: read the feed digest, then `next`. | Map and `next` done (#557, #566); the feed step is #572 |
+| relay | Legs are the map's stages and edges, so a fourth stage (qa, design) just works. The "two rounds" rule counts bounces on the map edge. | Done (#557, #566) |
+| fanout | Slices become tasks with `needs`; the merge step becomes ready when all slices finish, so the splitter pulls other work meanwhile. | Done (#566) |
+| worker.md | The PASS, ISSUES, BLOCKED report settles the claim. Renew the lease on long work. | Done (#566) |
+| pickup playbook | Start from the claimed task's thread and the event log since its cursor. | Done (#566) |
+| babysit playbook | Put a ready PR in the review stage's queue. | Done (#566) |
+| idle playbook (new) | Read the feed, pull `next` from a stage you serve, or pause cleanly. | Added (#566); reading the feed is #572 |
+| All skills | Treat the feed digest as the first source; `read_box` only for an item's details. | #572 |

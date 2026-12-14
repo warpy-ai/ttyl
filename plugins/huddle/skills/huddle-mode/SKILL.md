@@ -31,7 +31,7 @@ Climb only as far as the work needs. Each rung costs more context and coordinati
 1. **Do it yourself.** A handful of tool calls, or a lookup whose target you know.
 2. **Subagent** (Claude Code: `Agent`; other harnesses: their subagent tool, or rung 1). Bounded read or edit whose result only you need. Nobody watches it.
 3. **Helper** (`start_helper`). A longer piece the person may want to watch or steer from your box. At most 4. Helpers cannot start helpers, so a helper uses subagents.
-4. **Hand to the next stage** (`handoff`). The map names the next stage; hand to the stage (`to: "review"`), not to a mate: the queue picks a free mate of the role, rework gets priority and the edge's guards run. Name a specific mate only when its memory or worktree matters, or you need another vendor's agent (a named handoff skips the queue and the guards). The stage's `split:` lines say when a subagent or helper is enough instead.
+4. **Hand to the next stage** (`handoff`). The map names the next stage; hand to the stage (`to: "review"`), not to a mate: the queue picks a free mate of the role, rework gets priority and the edge's guards run. Name a specific mate only when its memory or worktree matters, or you need another vendor's agent (a named handoff skips the queue, but the edge's guards still run). The stage's `split:` lines say when a subagent or helper is enough instead.
 5. **Knowledge only** (`recall`, `consult`, `read_box`). You need what a mate knows, not its labour. Try `recall` before asking the person anything.
 
 You own every result you delegate. Read the diff or the evidence yourself before you repeat a claim.
