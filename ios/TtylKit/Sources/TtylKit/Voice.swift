@@ -124,14 +124,22 @@ public extension Voice.State {
     /// before it. The caller tells us which via `startsNew`, since it can't
     /// be told from the words themselves: the same recognizer can revise an
     /// earlier word, or add punctuation, on a result that is still growing
-    /// the segment already open.
+    /// the segment already open. An empty result changes nothing. And even a
+    /// result the caller flags as `startsNew` still grows the open segment,
+    /// not a new one, when its words still start with that segment's words:
+    /// the flag comes from `speechRecognitionMetadata`, which could in
+    /// principle land mid-utterance rather than exactly at its end.
     private static func joined(_ heard: Transcript, with words: String, startsNew: Bool) -> Transcript {
         let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return heard }
         let heardWords = heard.text.split(separator: " ")
+        let open = heardWords.suffix(heard.openWords).map { $0.lowercased() }
+        let incoming = words.split(separator: " ").map { $0.lowercased() }
+        let startsNew = startsNew && !(incoming.count >= open.count && incoming.prefix(open.count).elementsEqual(open))
         let keep = startsNew ? heardWords.count : max(heardWords.count - heard.openWords, 0)
         let committed = heardWords.prefix(keep).joined(separator: " ")
-        let text = committed.isEmpty ? words : (words.isEmpty ? committed : committed + " " + words)
-        return Transcript(text: text, openWords: words.isEmpty ? 0 : words.split(separator: " ").count)
+        let text = committed.isEmpty ? words : committed + " " + words
+        return Transcript(text: text, openWords: incoming.count)
     }
 }
 

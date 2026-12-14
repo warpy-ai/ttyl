@@ -81,6 +81,35 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(s.apply(.done("deploy the API")), "deploy the API")
     }
 
+    func testAnInterruptionRestartOpensANewSegmentTooSoItKeepsWhatCameBefore() {
+        // Same shape as a mid-recording pause: the microphone restarting
+        // after an interruption also starts a fresh recognition task, whose
+        // first result must not overwrite "deploy the" with just "api".
+        var s = recording()
+        s.apply(.heard("deploy the", startsNew: false))
+        s.apply(.heard("api", startsNew: true))
+        XCTAssertEqual(s, .recording(since: at, heard: "deploy the api"))
+    }
+
+    func testAFlaggedResetThatStillGrowsTheOpenSegmentIsNotTreatedAsOne() {
+        // Metadata could in principle land mid-utterance rather than
+        // exactly at its end; if the "reset" result's words still extend
+        // the segment in progress, that's growth, not a real reset.
+        var s = recording()
+        s.apply(.heard("deploy the", startsNew: false))
+        s.apply(.heard("deploy the api", startsNew: true))
+        XCTAssertEqual(s, .recording(since: at, heard: "deploy the api"))
+    }
+
+    func testAnEmptyResultChangesNothing() {
+        var s = recording()
+        s.apply(.heard("deploy the", startsNew: false))
+        s.apply(.heard("  ", startsNew: false))
+        XCTAssertEqual(s, .recording(since: at, heard: "deploy the"))
+        s.apply(.heard("  ", startsNew: true))
+        XCTAssertEqual(s, .recording(since: at, heard: "deploy the"))
+    }
+
     func testSilenceFailsAndSendsNothing() {
         var s = recording()
         s.apply(.send)

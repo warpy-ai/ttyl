@@ -128,7 +128,11 @@ import os
             return .broken
         }
         generation += 1
-        segmentEnded = false
+        // A restart (the first start, or one after an interruption) always
+        // opens a fresh segment: whatever an earlier task had heard, if
+        // any, is done and must not be overwritten by this task's first
+        // result.
+        segmentEnded = true
         recognition = recognizer.recognitionTask(with: request, resultHandler: Self.results(for: self, generation: generation))
         if let interruption {
             NotificationCenter.default.removeObserver(interruption)
