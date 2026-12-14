@@ -1,7 +1,7 @@
 // The turn rail on a panel's left edge (#685, frame QuietTyping): it maps the
 // whole conversation, with at most eight dashes for the turns that matter,
 // spread by where they sit in it, and a thumb that follows the scroll and
-// drags like a volume slider (#739). Hovering grows the dashes like the
+// drags like a volume slider (#739); the track and thumb fade in on hover (#765). Hovering grows the dashes like the
 // macOS dock and shows a card with the prompt and up to three lines of its
 // answer; a click on a dash or the card scrolls that prompt's heading into
 // view. The conversation still scrolls as one; the rail is only a shortcut.
@@ -160,10 +160,17 @@ export function TurnRail({
     setFraction(f)
     if (f < 0.98) onScrub?.()
   }
+  // The rail sits over the conversation, so the wheel or trackpad on it scrolls the conversation (#765).
+  const wheel = (e: React.WheelEvent) => {
+    const el = scroller.current
+    if (!el) return
+    el.scrollTop += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * el.clientHeight : e.deltaY
+    if (e.deltaY < 0) onScrub?.()
+  }
   const scrub = (y: number) => scrubTo(scrubFraction(y, track.current?.getBoundingClientRect().top ?? 0))
   return (
     // The card is inside the rail, so moving onto it keeps it open.
-    <nav className={`turn-rail${dragging ? ' dragging' : ''}`} aria-label={t('Turns')} onMouseLeave={() => setHover(null)}>
+    <nav className={`turn-rail${dragging ? ' dragging' : ''}`} aria-label={t('Turns')} onMouseLeave={() => setHover(null)} onWheel={wheel}>
       <div
         ref={track}
         className="turn-track"

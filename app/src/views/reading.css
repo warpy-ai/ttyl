@@ -128,8 +128,10 @@
 /* ---- the turn rail: one dash per prompt, on the left edge (#685, Vibe render_minimap) ---- */
 /* Eight dashes at most, each at its turn's place on a 132px track, with a thumb that drags (#739). */
 .turn-rail { position: absolute; z-index: 3; left: 18px; top: 34%; width: 34px; height: 132px; }
-/* A hairline with a small pill that follows the scroll; it brightens on hover and while dragged. */
-.turn-track { position: absolute; left: 0; top: 0; bottom: 0; width: 12px; cursor: grab; touch-action: none; }
+/* A hairline with a small pill that follows the scroll; hidden until the rail is hovered (or focused, or dragged), then it fades and slides in (#765). */
+.turn-track { position: absolute; left: 0; top: 0; bottom: 0; width: 12px; cursor: grab; touch-action: none; opacity: 0; transform: translateX(-6px); transition: opacity 160ms ease-out, transform 160ms ease-out; }
+.turn-rail:hover .turn-track, .turn-rail:focus-within .turn-track, .turn-rail.dragging .turn-track { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .turn-track { transition: opacity 160ms; transform: none; } }
 .turn-track::before { content: ''; position: absolute; left: 5px; top: 0; bottom: 0; width: 1px; border-radius: 1px; background: var(--faint); opacity: 0.6; }
 .turn-thumb { position: absolute; left: 3px; width: 5px; height: 20px; border-radius: 3px; background: var(--faint); transition: background-color 120ms; outline: none; }
 .turn-rail:hover .turn-thumb, .turn-thumb:focus-visible { background: var(--text-dim); }
