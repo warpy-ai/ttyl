@@ -87,7 +87,7 @@ describe('New routine…', () => {
     await type(host.querySelector('textarea')!, 'Draft the roadmap.')
     await submit()
     await settle()
-    expect(sent).toEqual([['POST', '/v1/routines', { mate: 'pm', profile: 'default', schedule: '0 9 * * 1-5', prompt: 'Draft the roadmap.', workspace: 2 }]])
+    expect(sent).toEqual([['POST', '/v1/routines', { mate: 'pm', profile: 'default', schedule: '0 9 * * 1-5', prompt: 'Draft the roadmap.', target: 'mate', workspace: 2 }]])
     expect(card()).toBeNull()
     expect(host.querySelector('input[aria-label="Name"]')).not.toBeNull()
   })
@@ -107,7 +107,7 @@ describe('New routine…', () => {
     await type(host.querySelector('textarea')!, 'Fix the build.')
     await submit()
     await settle()
-    expect(sent).toEqual([['POST', '/v1/routines', { mate: 'eng', profile: 'default', schedule: '0 9 * * 1-5', prompt: 'Fix the build.', workspace: 2 }]])
+    expect(sent).toEqual([['POST', '/v1/routines', { mate: 'eng', profile: 'default', schedule: '0 9 * * 1-5', prompt: 'Fix the build.', target: 'mate', workspace: 2 }]])
   })
 
   test('a mate that is not open starts in the profile picked for it', async () => {
@@ -124,7 +124,7 @@ describe('New routine…', () => {
     await type(host.querySelector('textarea')!, 'Check the nightly build.')
     await submit()
     await settle()
-    expect(sent).toEqual([['POST', '/v1/routines', { mate: 'nightly', profile: 'code', schedule: '0 9 * * 1-5', prompt: 'Check the nightly build.', workspace: 2 }]])
+    expect(sent).toEqual([['POST', '/v1/routines', { mate: 'nightly', profile: 'code', schedule: '0 9 * * 1-5', prompt: 'Check the nightly build.', target: 'mate', workspace: 2 }]])
   })
 
   test('from Settings → Routines: both the workspace and the mate can be picked', async () => {

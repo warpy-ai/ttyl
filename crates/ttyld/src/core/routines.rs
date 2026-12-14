@@ -480,9 +480,17 @@ impl Core {
             Some(n) => format!("{}\n\n{n}", r.prompt),
             None => r.prompt.clone(),
         };
-        {
+        let on = {
             let inner = self.lock();
-            router_chat::post_text(&inner.db, r.workspace, &text, now);
+            let on = factory::crew_on(&inner.db, r.workspace);
+            if on {
+                router_chat::post_text(&inner.db, r.workspace, &text, now);
+            }
+            on
+        };
+        if !on {
+            self.record(r, now, None, None, "skipped: Crew is off in this workspace");
+            return;
         }
         self.flush_router_chat();
         self.record(r, now, None, None, "sent");
