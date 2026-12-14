@@ -4,7 +4,7 @@
 // intelligence and the mate's effort and permissions. Setting those leaves
 // the list open; picking a model closes it.
 
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { agentOf, agentView, modelLabel, runningLabel, offeredAgents, say, type AgentView } from '../lib/agents.ts'
 import { EFFORTS, MODES } from '../lib/commands-builtin.ts'
 import { t } from '../lib/i18n/index.ts'
@@ -143,6 +143,28 @@ export function ModelPick({
     return () => window.removeEventListener('pointerdown', away)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
+  // The card grows upward from the chip: cap it to the room above, so a short panel scrolls the
+  // list instead of letting the details draw over it or off the top.
+  const [room, setRoom] = useState<number | undefined>()
+  useLayoutEffect(() => {
+    if (!open) return
+    const fit = () => {
+      const chip = root.current
+      if (!chip) return
+      let top = 0
+      for (let el = chip.parentElement; el; el = el.parentElement) {
+        const o = getComputedStyle(el)
+        if (o.overflowY !== 'visible' || o.overflowX !== 'visible') {
+          top = el.getBoundingClientRect().top
+          break
+        }
+      }
+      setRoom(Math.max(280, chip.getBoundingClientRect().top - top - 34 - 8))
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [open])
   useEffect(() => {
     if (open) root.current?.querySelector(`[data-id="${CSS.escape(shown?.id ?? '')}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [open, shown?.id])
@@ -183,7 +205,7 @@ export function ModelPick({
         {detail && <span className="mp-detail">{detail}</span>}
       </button>
       {open && (
-        <div className="mp-panel" onKeyDown={onKey}>
+        <div className="mp-panel" onKeyDown={onKey} style={room ? { maxHeight: room } : undefined}>
           <label className="mp-search">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
               <circle cx="11" cy="11" r="6.5" />

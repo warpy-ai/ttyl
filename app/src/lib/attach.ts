@@ -107,8 +107,8 @@ export function preview(bridge: Bridge, path: string): Promise<string | null> {
 }
 
 /** A paste longer than this goes as a text file (Mod+Shift+V still pastes it inline). */
-export const LONG_PASTE_CHARS = 16_000
-export const LONG_PASTE_LINES = 300
+export const LONG_PASTE_CHARS = 2_000
+export const LONG_PASTE_LINES = 40
 
 export function isLongPaste(text: string): boolean {
   if (text.length > LONG_PASTE_CHARS) return true
