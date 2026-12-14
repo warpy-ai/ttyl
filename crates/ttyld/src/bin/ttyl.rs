@@ -16,7 +16,7 @@ use ttyl_api::api::{
     PatchMate, PatchProfile, PatchRoutine, PluginView, ProfileMode, ProfileView, Role, RoutineView,
     RunView, SendMessage, SendResult, StreamEvent, Targets, TeamCall, WorkspaceView,
 };
-use ttyl_api::api::{CrewBaseline, CrewDebug, CrewWindow};
+use ttyl_api::api::{CrewBaseline, CrewDebug, CrewFeed, CrewWindow, FeedItem};
 use ttyl_api::channel::Behavior;
 use ttyl_client::Client;
 use ttyld::paths;
@@ -276,6 +276,24 @@ enum Cmd {
     /// Inside a mate: open a mate's box on the person's screen (your own
     /// when no mate is given).
     ShowBox { mate: Option<String> },
+    /// Owner only: a mate's Crew Feed (#667) — what crew events are worth
+    /// to it, with scores, why, and what was held back and why (`filtered`,
+    /// `low`, `folded`, `slots`).
+    Feed {
+        /// The mate's name or number.
+        mate: String,
+        /// Only the events of this run.
+        #[arg(long)]
+        run: Option<String>,
+        /// How many held items to list, up to 200 (0 for counts only).
+        #[arg(long, default_value_t = 100)]
+        held: u32,
+        /// Show why each item scored, or why it was held.
+        #[arg(long)]
+        why: bool,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -1006,6 +1024,88 @@ async fn crew_debug(client: &Client, workspace: u32, tail: u32, json: bool) -> a
     Ok(())
 }
 
+/// `s`, cut to at most `n` chars, with a trailing `…` when it was longer.
+fn trunc(s: &str, n: usize) -> String {
+    if s.chars().count() <= n {
+        return s.to_string();
+    }
+    let mut t: String = s.chars().take(n).collect();
+    t.push('…');
+    t
+}
+
+fn feed_line(i: &FeedItem, why: bool) -> String {
+    let detail = trunc(i.detail.trim(), 160);
+    let prefix = match &i.held {
+        Some(code) => format!("[{code}] "),
+        None => String::new(),
+    };
+    if why {
+        format!("- {prefix}{:.2} {detail} (why: {})", i.score, i.reason)
+    } else {
+        format!("- {prefix}{detail}")
+    }
+}
+
+/// The text of `ttyl feed`.
+fn feed_text(v: &CrewFeed, why: bool) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    let _ = write!(out, "Crew feed, {}", v.mate_id);
+    if let Some(r) = &v.run {
+        let _ = write!(out, ", run {r}");
+    }
+    let _ = writeln!(out);
+    let _ = writeln!(out, "Urgent ({} and up): {}", v.urgent_from, v.urgent.len());
+    for i in &v.urgent {
+        let _ = writeln!(out, "{}", feed_line(i, why));
+    }
+    let _ = writeln!(
+        out,
+        "Digest, next turn ({} of {} slots): {}",
+        v.digest.used,
+        v.digest.of,
+        v.digest.items.len()
+    );
+    for i in &v.digest.items {
+        let _ = writeln!(out, "{}", feed_line(i, why));
+    }
+    let _ = writeln!(out, "Held: {}", v.held.total);
+    for c in &v.held.by_reason {
+        let _ = writeln!(out, "{:>4} {}", c.count, c.label);
+    }
+    for i in &v.held.items {
+        let _ = writeln!(out, "{}", feed_line(i, why));
+    }
+    out
+}
+
+/// `ttyl feed <mate>`.
+async fn crew_feed_cmd(
+    client: &Client,
+    mate: &str,
+    run: Option<String>,
+    held: u32,
+    why: bool,
+    json: bool,
+) -> anyhow::Result<()> {
+    let c = resolve(client, mate).await?;
+    let mut url = format!(
+        "/v1/crew/feed?workspace={}&mate={}&held={held}",
+        c.workspace, c.id
+    );
+    if let Some(r) = run.filter(|r| !r.is_empty()) {
+        url.push_str(&format!("&run={r}"));
+    }
+    let v: CrewFeed = client.get(&url).await?;
+    if json {
+        println!("{}", serde_json::to_string(&v)?);
+    } else {
+        print!("{}", feed_text(&v, why));
+    }
+    Ok(())
+}
+
 async fn status(client: &Client, json: bool, one_line: bool) -> anyhow::Result<()> {
     let all: Vec<MateView> = client.get("/v1/mates").await?;
     if json {
@@ -1383,6 +1483,13 @@ async fn main() -> anyhow::Result<()> {
             };
             shell_tool("show_box", args).await
         }
+        Cmd::Feed {
+            mate,
+            run,
+            held,
+            why,
+            json,
+        } => crew_feed_cmd(&client, &mate, run, held, why, json).await?,
         Cmd::Crew { cmd: None } => shell_tool("crew", serde_json::json!({})).await,
         Cmd::Crew {
             cmd:
@@ -2710,6 +2817,24 @@ mod tests {
         ));
         assert!(!is_mate_shell_cmd(
             &Cli::parse_from(["ttyl", "approvals"]).cmd
+        ));
+        assert!(!is_mate_shell_cmd(
+            &Cli::parse_from(["ttyl", "feed", "eng"]).cmd
+        ));
+    }
+
+    #[test]
+    fn feed_parses_mate_and_flags() {
+        let cmd = Cli::parse_from(["ttyl", "feed", "eng", "--run", "r1", "--why", "--json"]).cmd;
+        assert!(matches!(
+            cmd,
+            Cmd::Feed {
+                ref mate,
+                ref run,
+                held: 100,
+                why: true,
+                json: true,
+            } if mate == "eng" && run.as_deref() == Some("r1")
         ));
     }
 }
