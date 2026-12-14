@@ -1887,6 +1887,8 @@ const ptBR: Record<string, string> = {
   'Your camera': 'Sua câmera',
   'ttyl may not use the camera. Allow it in System Settings, Privacy & Security, Camera.': 'O ttyl não pode usar a câmera. Libere em Ajustes do Sistema, Privacidade e Segurança, Câmera.',
   'Type to everyone in the call…': 'Escreva pra todo mundo na chamada…',
+  'The mate hears and reads this': 'O parça ouve e lê isto',
+  'All {n} mates hear and read this': 'Todos os {n} parças ouvem e leem isto',
   'Leave': 'Sair',
   'Transcript': 'Transcrição',
   "Say a mate's name, then what you need.": 'Diga o nome de um parça e o que você precisa.',

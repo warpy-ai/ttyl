@@ -8,12 +8,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MicOff, User, UserPlus } from 'lucide-react'
 import type { Bridge } from '../lib/bridge.ts'
-import type { CallMode } from '../lib/call.ts'
+import { callTone, type CallMode } from '../lib/call.ts'
 import { tintVar } from '../lib/glyphs.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
 import { label } from '../lib/store.ts'
 import type { CallPointer, CallView, GithubView, MateView } from '../lib/types.ts'
-import { useCallRoom, useFeedFrames, useSaveLines } from '../lib/useCall.ts'
+import { callFrames, useCallRoom, useFeedFrames, useSaveLines } from '../lib/useCall.ts'
 import { meter, type VoiceMode } from '../lib/voice.ts'
 import { CallBoard } from '../components/CallBoard.tsx'
 import { Tile } from '../components/Tile.tsx'
@@ -388,7 +388,60 @@ export function Call({ bridge, mates, workspace, name, mode = 'call', style }: P
           {!lines.length && !partial && !asks.length && <p className="dim">{t("Say a mate's name, then what you need.")}</p>}
           {mode === 'unhinged' && <p className="dim call-roast-note">{t('Roasts stay in this call. Type @call to make them behave again.')}</p>}
         </div>
+        <Composer bridge={bridge} mates={mates} workspace={workspace} mode={mode} onError={setError} />
       </aside>
+    </div>
+  )
+}
+
+/**
+ * The line at the foot of the transcript: what you type goes to every mate in
+ * the call, in the call's tone, with a frame of what you share. Enter sends,
+ * Shift+Enter breaks the line.
+ */
+function Composer({ bridge, mates, workspace, mode, onError }: { bridge: Bridge; mates: MateView[]; workspace: number; mode: CallMode; onError(e: string | null): void }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const send = async () => {
+    const body = text.trim()
+    if (!body || busy || !mates.length) return
+    setBusy(true)
+    onError(null)
+    try {
+      const frames = await callFrames(bridge, workspace, 0)
+      await bridge.api('POST', '/v1/messages', {
+        targets: { all: false, ids: mates.map((c) => c.id), names: [] },
+        text: body,
+        new_name: null,
+        new_workspace: null,
+        attachments: frames.map((path) => ({ path })),
+        tone: callTone(mode),
+      })
+      setText('')
+    } catch (e) {
+      onError(String((e as Error).message ?? e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="call-compose">
+      <textarea
+        rows={1}
+        value={text}
+        placeholder={t('Type to everyone in the call…')}
+        aria-label={t('Type to everyone in the call…')}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+          e.preventDefault()
+          void send()
+        }}
+      />
+      <div className="call-compose-foot">
+        <span className="dim">{tn(mates.length, 'The mate hears and reads this', 'All {n} mates hear and read this')}</span>
+        <span className="mono call-compose-tag">@{mode}</span>
+      </div>
     </div>
   )
 }
