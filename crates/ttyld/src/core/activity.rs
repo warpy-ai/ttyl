@@ -198,18 +198,11 @@ impl Core {
             .filter(|e| !e.text.is_empty())
             .collect();
         // What the steps touched (#564): files edited, branches named.
-        let touched: Vec<_> = entries
+        let mut touched: Vec<_> = entries
             .iter()
             .filter(|e| e.kind == SubagentEntryKind::Tool)
             .flat_map(|e| crew_touches::touches_of(&e.text, e.input.as_deref(), e.tool_kind))
-            .chain(
-                updates
-                    .iter()
-                    .filter_map(|u| u.input.as_deref())
-                    .flat_map(|c| crew_touches::touches_of("", Some(c), None)),
-            )
             .collect();
-        crew_touches::record(&inner.db, mate_id, &touched);
         let added = entries.len();
         a.entries.extend(entries);
         let over = a.entries.len().saturating_sub(MAX_ENTRIES);
@@ -246,9 +239,17 @@ impl Core {
                     step.text = t.clone();
                 }
                 step.input = u.input.clone().or(step.input.take());
+                if step.kind == SubagentEntryKind::Tool {
+                    touched.extend(crew_touches::touches_of(
+                        &step.text,
+                        step.input.as_deref(),
+                        step.tool_kind,
+                    ));
+                }
                 true
             })
             .collect();
+        crew_touches::record(&inner.db, mate_id, &touched);
         // The new steps go out as they stand now, so a step that started and
         // finished within this frame doesn't reach clients still running.
         let entries = a.entries[a.entries.len().saturating_sub(added)..].to_vec();

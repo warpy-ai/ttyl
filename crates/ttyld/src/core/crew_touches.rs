@@ -40,7 +40,11 @@ pub(super) fn touches_of(
     if EDIT_TOOLS.contains(&head) || tool_kind == Some(ToolKind::Edit) {
         match input.map(str::trim).filter(|s| !s.is_empty()) {
             Some(paths) => {
-                for p in paths.lines().map(str::trim).filter(|s| !s.is_empty()) {
+                for p in paths
+                    .lines()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && !s.ends_with('…'))
+                {
                     out.push(("file", truncate(p, MAX_NAME)));
                 }
             }
