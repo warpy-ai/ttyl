@@ -270,6 +270,8 @@ export type Request =
    * and after each switch, so the chip never claims one the agent isn't in.
    */
   | { type: 'mode_applied'; mode: PermissionMode | null }
+  /** The model id the session reported at init (`claude-opus-5-5`), for the footer. */
+  | { type: 'model_applied'; model: string | null }
   /**
    * An id of the agent's own the worker made or took up: Claude's session,
    * Codex's thread or an ACP session. ttyld keeps it, so an import never

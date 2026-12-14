@@ -65,6 +65,10 @@ pub struct MateView {
     /// ask). `None` while they agree or the worker has not said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode_applied: Option<PermissionMode>,
+    /// The model id its session reported running (`claude-opus-5-5`), when
+    /// it has said. `None` before the first turn or for agents that don't.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_running: Option<String>,
     /// Unix milliseconds.
     pub created_at: i64,
     /// Unix milliseconds of the last status change.

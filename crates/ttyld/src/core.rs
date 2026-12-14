@@ -160,6 +160,8 @@ struct Live {
     commands: Vec<String>,
     /// The mode the agent reported it runs in (`ModeApplied`).
     reported_mode: Option<ttyl_api::api::PermissionMode>,
+    /// The model id its session reported at init (`ModelApplied`).
+    reported_model: Option<String>,
     /// Subagents its turns started, oldest first (core/agents.rs).
     subagents: Vec<ttyl_api::api::SubagentDetail>,
     /// Commands its agent left running in the background when a turn
@@ -222,6 +224,7 @@ impl Live {
             waiting: Vec::new(),
             commands: Vec::new(),
             reported_mode: None,
+            reported_model: None,
             subagents: Vec::new(),
             background: Vec::new(),
             background_shown: Vec::new(),
@@ -652,6 +655,7 @@ impl Core {
             queued: Self::queued_of(inner, l),
             commands: l.commands.clone(),
             mode_applied: l.reported_mode.filter(|m| *m != l.rec.permission_mode),
+            model_running: l.reported_model.clone(),
             parent: l.rec.parent.clone(),
             agent_type: l.rec.agent_type.clone(),
             attention: l.inbox.attention,
@@ -3141,6 +3145,7 @@ impl Core {
                     | ChannelFrame::TurnUsage { .. }
                     | ChannelFrame::NativeId { .. }
                     | ChannelFrame::ModeApplied { .. }
+                    | ChannelFrame::ModelApplied { .. }
                     | ChannelFrame::Background { .. }
                     | ChannelFrame::BackgroundDone { .. }
             ) {
@@ -3294,6 +3299,14 @@ impl Core {
                 ChannelFrame::ModeApplied { req, mode } => {
                     inner.live.get_mut(mate_id).unwrap().reported_mode = mode;
                     self.refresh(&mut inner, mate_id, true);
+                    (req, Ok(()))
+                }
+                ChannelFrame::ModelApplied { req, model } => {
+                    let l = inner.live.get_mut(mate_id).unwrap();
+                    if l.reported_model != model {
+                        l.reported_model = model;
+                        self.refresh(&mut inner, mate_id, true);
+                    }
                     (req, Ok(()))
                 }
                 ChannelFrame::NativeId { req, agent, id } => {

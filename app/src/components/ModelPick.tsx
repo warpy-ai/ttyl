@@ -5,7 +5,7 @@
 // the list open; picking a model closes it.
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { agentOf, agentView, modelLabel, offeredAgents, say, type AgentView } from '../lib/agents.ts'
+import { agentOf, agentView, modelLabel, runningLabel, offeredAgents, say, type AgentView } from '../lib/agents.ts'
 import { EFFORTS, MODES } from '../lib/commands-builtin.ts'
 import { t } from '../lib/i18n/index.ts'
 import type { MateView, PermissionMode } from '../lib/types.ts'
@@ -164,6 +164,8 @@ export function ModelPick({
     else if (e.key === 'Enter' && shown) (e.preventDefault(), pick(shown.id))
   }
   const detail = mate ? settingsDetail(effortReaches ? effort : null, mode, mate.mode_applied) : ''
+  // With no pick, the footer names the model the session says it runs.
+  const shownName = !current && mate?.model_running ? runningLabel(mate.model_running) : modelLabel(current)
   const nextMode = MODES[(MODES.findIndex((m) => m.id === mode) + 1) % MODES.length]!
   return (
     <div className="model-pick" ref={root} data-family={familyOf(on)}>
@@ -172,12 +174,12 @@ export function ModelPick({
         className="mp-chip"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={t('Model: {model}', { model: modelLabel(current) })}
+        aria-label={t('Model: {model}', { model: shownName })}
         title={forNew ? t('Model for the next new mate (/model)') : t('Model for this mate (/model). An idle mate restarts on it.')}
         onClick={() => toggle(!open)}
       >
         <span className="mp-dot" data-family={familyOf(on)} aria-hidden />
-        <span className="mp-name">{modelLabel(current)}</span>
+        <span className="mp-name">{shownName}</span>
         {detail && <span className="mp-detail">{detail}</span>}
       </button>
       {open && (

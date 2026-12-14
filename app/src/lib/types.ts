@@ -39,6 +39,8 @@ export interface MateView {
   permission_mode?: PermissionMode
   /** The mode its agent really runs in, when that isn't the chosen one (no Auto of its own, say). Older ttyld builds leave it out. */
   mode_applied?: PermissionMode | null
+  /** The model id its session reported running (`claude-opus-5-5`). Older ttyld builds leave it out. */
+  model_running?: string | null
   created_at: number
   status_since: number
   /** The tool call its session runs, from its worker's beats (the first comes a minute in). Older ttyld builds leave it out. */
