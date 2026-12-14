@@ -3295,7 +3295,9 @@ h2.crew-run-title { font-size: 20px; }
 .router-alert .router-card-head { color: var(--text); font-weight: 500; }
 .router-alert .router-card-head .talk-icon { color: var(--ask); }
 .router-alert .router-run { color: var(--text); }
-.router-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.router-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.router-result { font-size: 12px; }
+.router-result.err { color: var(--error); }
 .router-answer { display: flex; flex-direction: column; gap: 6px; }
 .router-per { margin: 0; }
 .router-end { height: 0; }
