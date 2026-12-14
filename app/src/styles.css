@@ -543,10 +543,12 @@ button { font: inherit; color: inherit; }
   white-space: nowrap;
 }
 /* The messages and the rail beside them. */
-.box-body { flex: 1; min-height: 0; display: flex; position: relative; }
-.box-body > .messages { flex: 1; min-width: 0; }
+.box-body { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+/* The scroller, the rail and the "new below" pill share one frame; the line sits under it (#696). */
+.box-scroll { flex: 1; min-height: 0; display: flex; position: relative; }
+.box-scroll > .messages { flex: 1; min-width: 0; }
 .messages::-webkit-scrollbar { display: none; }
-.box-body > .messages:focus { outline: none; }
+.box-scroll > .messages:focus { outline: none; }
 .quote-btns { position: absolute; z-index: 5; transform: translateX(-50%); display: flex; gap: 4px; }
 .quote-btn { font: 600 12px/1 var(--font, system-ui); padding: 6px 10px; border-radius: 8px; border: 0; background: var(--text); color: var(--solid); cursor: pointer; box-shadow: var(--shadow); }
 .note-pop { position: absolute; z-index: 6; transform: translateX(-50%); padding: 4px; border-radius: 10px; box-shadow: var(--shadow); }
