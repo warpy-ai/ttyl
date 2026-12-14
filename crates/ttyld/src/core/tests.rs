@@ -67,6 +67,7 @@ fn to(ids: &[&str], text: &str) -> SendMessage {
         at_reset: false,
         via: None,
         route: None,
+        backlog: None,
         idempotency_key: None,
         tone: None,
     }
@@ -1498,6 +1499,7 @@ async fn group_messages_carry_group_and_recipients() {
             at_reset: false,
             via: None,
             route: None,
+            backlog: None,
             idempotency_key: None,
             tone: None,
         })
@@ -1584,6 +1586,7 @@ async fn names_by_target_and_unknown_names() {
             at_reset: false,
             via: None,
             route: None,
+            backlog: None,
             idempotency_key: None,
             tone: None,
         })
@@ -1603,6 +1606,7 @@ async fn names_by_target_and_unknown_names() {
         at_reset: false,
         via: None,
         route: None,
+        backlog: None,
         idempotency_key: None,
         tone: None,
     });
@@ -1625,6 +1629,7 @@ async fn no_target_starts_a_new_mate() {
             at_reset: false,
             via: None,
             route: None,
+            backlog: None,
             idempotency_key: None,
             tone: None,
         })

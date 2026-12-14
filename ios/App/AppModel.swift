@@ -698,6 +698,23 @@ final class AppModel: ObservableObject {
         act { try await $0.send(SendMessage(to: [mateId], text: t, atReset: atReset, attachments: files)) }
     }
 
+    /// Puts the message in project `n`'s backlog, for whichever mate picks
+    /// it up; the backlog's list hears of it on the stream.
+    func putInBacklog(_ text: String, project n: Int, attachments: [Attachment] = []) {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty || !attachments.isEmpty, let client else { return }
+        let files = attachments.map { AttachIn(path: $0.path) }
+        let name = board.workspaces[n]?.name ?? t("workspace {n}", ["n": n])
+        Task {
+            do {
+                _ = try await client.send(SendMessage(backlog: words, project: n, attachments: files))
+                show(t("Added to {workspace}'s backlog.", ["workspace": name]))
+            } catch {
+                show(error)
+            }
+        }
+    }
+
     /// Saves a photo or file on the Mac for the next message.
     func upload(_ data: Data, name: String) async throws -> Attachment {
         guard data.count <= maxUploadBytes else {

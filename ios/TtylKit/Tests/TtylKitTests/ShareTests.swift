@@ -104,6 +104,19 @@ final class ShareTests: XCTestCase {
         XCTAssertEqual(direct.targets.ids, ["m1"])
         XCTAssertNil(direct.route)
         XCTAssertEqual(ShareTarget.mate("m1", in: 2).workspace, 2)
+
+        // The backlog: no mate and no route, just the project it waits in.
+        let shelved = ShareTarget.backlog(in: 4).request("look", attachments: [up])
+        XCTAssertEqual(shelved.backlog, 4)
+        XCTAssertTrue(shelved.targets.ids.isEmpty)
+        XCTAssertNil(shelved.route)
+        XCTAssertNil(shelved.newWorkspace)
+        XCTAssertNil(shelved.via)
+        let wire = try json(shelved)
+        XCTAssertTrue(wire.contains(#""backlog":4"#), wire)
+        XCTAssertTrue(wire.contains(#""attachments":[{"path":"\/u\/a.png"}]"#), wire)
+        XCTAssertFalse(try json(ask).contains("backlog"))
+        XCTAssertEqual(ShareTarget.backlog(in: 4).workspace, 4)
     }
 
     // ---- the pairing moves into the shared group -------------------------
