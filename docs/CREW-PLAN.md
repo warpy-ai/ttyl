@@ -14,7 +14,7 @@ The crew fixes that with one map per workspace, stage queues that free mates pul
 | 1. Map and `crew` tool | #553 | Done |
 | 2. Event log, queues and claims | #558 | Done; #722 (ACP touches) left |
 | 3. For You feed | #567 | Engine and view done; #569, #571, #572, #699 left |
-| 4. Router chat | #573 | Chat, stuck note and proposal done; #575-#577, #659/#660 buttons, #663 and #717-#720 left |
+| 4. Router chat | #573 | Chat, stuck note and proposal done; #575-#577, #659/#660 buttons, #663, #717, #719 and #720 left |
 | 5. Map view in the app | #579 | Done (all sub-issues closed) |
 | 6. Sessions as the backend | #582 | Not started: #583-#586 |
 | 7. Crew and feed visualization | #587 | Done |
@@ -87,13 +87,13 @@ stages:
 What a map can say, beyond the stages:
 
 - **Edges:** read top to bottom; the first whose `when` holds wins. `when` is prose for the mate.
-- **`guard`:** deterministic checks ttyld runs before a run enters the next stage: `pr_open`, `ci_green`, `needs_done`, or `cmd: <command>` (exits 0 in the sender's folder, 30 s). A failed guard refuses the handoff with the reason. Guards apply on every way into a stage: a handoff by stage, by a mate's name, `next` and the drain (#655). Other guard text stays prose.
+- **`guard`:** deterministic checks ttyld runs before a run enters the next stage: `pr_open`, `ci_green`, `needs_done`, or `cmd: <command>` (exits 0 in the sender's folder, 30 s). A failed guard refuses the handoff with the reason. Guards apply on every way into a stage: a handoff by stage, by a mate's name or number, and the fallback to a role's own mate (#655). A queued task already passed them, so `next` and the drain don't check again. Other guard text stays prose.
 - **`split`:** when to use a `subagent`, a `helper`, or another `mate` (work that needs that mate's memory).
 - **`stuck_after`** (top level): `30m`, `1h`, `4h` or `off`, default `1h`. A claim held longer posts one amber note in the router chat (#659).
 - **`bounces`** (on an edge): how many times a run may come back to the stage it points at before the router posts the same note (#659).
 - **`gates`:** reserved. It parses, but isn't enforced; ttyld logs that. Merge stays by card.
 
-A broken or unreadable map never blocks a run: the default applies, and the error is shown in the `crew` tool, the mate's context and the Map view. An unknown key used to reject the whole map; since #659 every key above parses.
+A broken or unreadable map never blocks a run: the default applies, and the error is shown in the `crew` tool, the mate's context and the Map view. Every key above parses (`stuck_after` and `bounces` since #659); any other key still makes the map invalid, so the default applies.
 
 ### The map fits the project, and changes with it
 
@@ -176,8 +176,8 @@ Decisions from the design brief (#644) and the Quiet frames:
 
 - **Closed by default.** The router panel opens only when the owner asks (Mod+0), and the open state is saved per workspace (#688).
 - **Chat with:** a workspace chats with its mates or with the router (`chat_with`), and a new workspace can be Router only (#679).
-- The panel shows delegation rows and finish notes (#677), and amber stuck and no-free-mate cards with Peek (#716).
-- Still to build: Nudge and Release on the stuck card (#659), Start / Send to another mate / Not now on the proposal card (#660), the relayed ask (#717), the merge card (#718), the blocked fanout card (#719), and the header's stage, duration and limit (#720).
+- The panel shows delegation rows and finish notes (#677), amber stuck and no-free-mate cards with Peek (#716), and merge asks as the merge card (#721).
+- Still to build: Nudge and Release on the stuck card (#659), Start / Send to another mate / Not now on the proposal card (#660), the relayed ask (#717), the blocked fanout card (#719), and the header's stage, duration and limit (#720).
 
 ### Still to do in ttyld
 
@@ -273,7 +273,7 @@ Decisions made while building, which the sections above now include:
 
 **3. For You feed (#567): engine done.** Free filter plus a fixed score; urgent and digest both land at the turn boundary; the rest via `feed`, with held reasons. Left: #569, #571, #572, #699.
 
-**4. Router chat (#573): partly done.** A chat per workspace with the router as foreman, typed lines, stuck and bounce notes, no-free-mate proposals, and the lead retired where Crew is on. Left: the owner feed (#575), answers through mates (#576), fanout decisions (#577), the card buttons (#659, #660), the rest of the panel (#663, #717-#720), and #675.
+**4. Router chat (#573): partly done.** A chat per workspace with the router as foreman, typed lines, stuck and bounce notes, no-free-mate proposals, and the lead retired where Crew is on. Left: the owner feed (#575), answers through mates (#576), fanout decisions (#577), the card buttons (#659, #660), the rest of the panel (#663, #717, #719, #720), and #675.
 
 **5. Map view in the app (#579): done.** The map in the Crew tab with live counts, a form and raw editor, and the workspace's Routines tab.
 
