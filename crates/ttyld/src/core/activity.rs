@@ -8,7 +8,8 @@
 use super::*;
 use std::collections::HashSet;
 use ttyl_api::api::{
-    DraftAppend, PlanItem, PlanState, StepUpdate, SubagentEntry, TurnDraft, TurnMarks, TurnView,
+    DraftAppend, PlanItem, PlanState, StepUpdate, SubagentEntry, SubagentEntryKind, TurnDraft,
+    TurnMarks, TurnView,
 };
 
 /// Finished turns kept per mate.
@@ -196,6 +197,19 @@ impl Core {
             })
             .filter(|e| !e.text.is_empty())
             .collect();
+        // What the steps touched (#564): files edited, branches named.
+        let touched: Vec<_> = entries
+            .iter()
+            .filter(|e| e.kind == SubagentEntryKind::Tool)
+            .flat_map(|e| crew_touches::touches_of(&e.text, e.input.as_deref(), e.tool_kind))
+            .chain(
+                updates
+                    .iter()
+                    .filter_map(|u| u.input.as_deref())
+                    .flat_map(|c| crew_touches::touches_of("", Some(c), None)),
+            )
+            .collect();
+        crew_touches::record(&inner.db, mate_id, &touched);
         let added = entries.len();
         a.entries.extend(entries);
         let over = a.entries.len().saturating_sub(MAX_ENTRIES);

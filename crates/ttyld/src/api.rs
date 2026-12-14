@@ -214,6 +214,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/runs", get(runs))
         .route("/v1/crew/baseline", get(crew_baseline))
         .route("/v1/crew/events", get(crew_events))
+        .route("/v1/crew/touches", get(crew_touches))
         .route("/v1/crew/debug", get(crew_debug))
         .route("/v1/crew/scores", get(crew_scores).post(put_crew_score))
         .route("/v1/crew/feed", get(crew_feed))
@@ -1295,6 +1296,36 @@ async fn crew_events(
         q.mate.as_deref(),
         q.session.as_deref(),
         q.after,
+        q.limit.unwrap_or(100),
+    )?))
+}
+
+#[derive(Deserialize)]
+struct TouchesQuery {
+    workspace: Option<u32>,
+    session: Option<String>,
+    mate: Option<String>,
+    /// `file` or `branch`.
+    kind: Option<String>,
+    /// A branch name, or a file path or name.
+    name: Option<String>,
+    limit: Option<u32>,
+}
+
+/// The files and branches sessions of a workspace touched (#564).
+async fn crew_touches(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<TouchesQuery>,
+) -> ApiResult<impl IntoResponse> {
+    let filter = crate::core::crew_touches::TouchFilter {
+        session: q.session,
+        mate: q.mate,
+        kind: q.kind,
+        name: q.name,
+    };
+    Ok(Json(core.session_touches(
+        q.workspace.unwrap_or(1),
+        &filter,
         q.limit.unwrap_or(100),
     )?))
 }
