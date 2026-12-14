@@ -2346,6 +2346,10 @@ const ptBR: Record<string, string> = {
   'Editing {file}': 'Editando {file}',
   'Searching {query}': 'Buscando {query}',
   'Fetching {page}': 'Abrindo {page}',
+  // The turn rail's card and the "new below" pill (#685).
+  'Working…': 'Trabalhando…',
+  '1 new below': '1 nova abaixo',
+  '{n} new below': '{n} novas abaixo',
 }
 
 export default ptBR
