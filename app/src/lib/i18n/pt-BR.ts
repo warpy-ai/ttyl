@@ -1770,7 +1770,7 @@ const ptBR: Record<string, string> = {
   'Attach files': 'Anexar arquivos',
   '{key} the workspace': '{key} o workspace',
   'Click a mate above, press {key}–9, or {palette} to start one.': 'Clique num parça acima, aperte {key}–9, ou {palette} para chamar um.',
-  'How mates sit in the window.': 'Como os parças ficam na janela.',
+  'How mates sit in the window. You can also switch from the title bar.': 'Como os parças ficam na janela. Você também troca pela barra de título.',
   'Seamless splits': 'Divisões contínuas',
   'Soft cards': 'Cartões suaves',
   'The merge card has a method picker next to the button.': 'O cartão de merge tem um seletor de método ao lado do botão.',
@@ -2369,6 +2369,8 @@ const ptBR: Record<string, string> = {
   'Working…': 'Trabalhando…',
   '1 new below': '1 nova abaixo',
   '{n} new below': '{n} novas abaixo',
+  'Merge method picker': 'Seletor do método de merge',
+  'Browser-core race': 'Corrida no núcleo do navegador',
 }
 
 export default ptBR
