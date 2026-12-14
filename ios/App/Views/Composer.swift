@@ -1,11 +1,12 @@
 import SwiftUI
 import TtylKit
 
-/// A mate's input, as the project pager shows it: a pill above the switcher
-/// bar with `+`, "Message {name}…", the mic and send. Tapping it opens
-/// it into a card, the text on top and `+`, the model chip, the mic and send
-/// below. Typing `/` lists the mate's commands above the card, filtered as
-/// you type. `+` also holds photos, files, Later and Settle.
+/// A mate's input, as the Mac's inline line has it (#770): flat on the
+/// view's own background, "Add to {name}'s turn" with `+` at the right.
+/// Focused, a row drops below the text: the model chip, then `+` and the mic
+/// (send once there is something to send), `+` still on the right. Typing
+/// `/` lists the mate's commands above it, filtered as you type. `+` holds
+/// photos, files, voice, Later and Settle.
 struct MateComposer: View {
     @EnvironmentObject var model: AppModel
     let mate: Mate
@@ -28,6 +29,7 @@ struct MateComposer: View {
             ForEach(mate.queued) { q in queuedRow(q) }
             if let until = limited { limitChip(until) }
             if open, !matches.isEmpty { slashList }
+            // No pill or card: the line sits on the view's background, as on the Mac.
             VStack(spacing: 0) {
                 AttachTray(files: files)
                 if !voice.isIdle {
@@ -39,8 +41,6 @@ struct MateComposer: View {
                     composer(limited)
                 }
             }
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: open ? 24 : 28, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: open ? 24 : 28, style: .continuous).stroke(Theme.edge))
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)
@@ -53,10 +53,11 @@ struct MateComposer: View {
         .task(id: mate.id) { await model.loadAgents() }
     }
 
-    // ---- the pill and the card -------------------------------------------------
+    // ---- the line and its row ---------------------------------------------------
 
-    /// One field for both shapes, so focus survives the pill opening into the
-    /// card. Docked, `+` and the mic sit on its ends; open, the tools drop below.
+    /// One field for both shapes, so focus survives the line opening. At rest
+    /// `+` sits at its right; open, the tools drop below with `+` still on the
+    /// right, and the mic joins it. The text lines up with the conversation's.
     private func composer(_ limited: Int64?) -> some View {
         VStack(spacing: 0) {
             TextField(placeholder, text: $draft, axis: .vertical)
@@ -64,33 +65,30 @@ struct MateComposer: View {
                 .font(.system(size: Theme.Size.body))
                 .focused(focused)
                 .accessibilityLabel(t("Message {name}…", ["name": mate.label]))
-                .padding(.leading, open ? 16 : 50)
-                .padding(.trailing, open ? 16 : 54)
-                .padding(.top, open ? 14 : 0)
-                .padding(.bottom, open ? 6 : 0)
+                .padding(.leading, 6)
+                .padding(.trailing, open ? 6 : 48)
+                .padding(.top, open ? 12 : 0)
+                .padding(.bottom, open ? 4 : 0)
                 .frame(minHeight: open ? 0 : 52)
             if open {
-                HStack(spacing: 4) {
-                    plusMenu
+                HStack(spacing: 0) {
                     ModelChip(mate: mate)
-                    Spacer(minLength: 0)
+                    Spacer(minLength: 8)
+                    plusMenu
                     if blank {
-                        MicButton { startVoice() }
+                        MicButton { startVoice() }.frame(width: 44, height: 44)
                     } else {
                         sendButton(limited)
                     }
                 }
-                .padding(.horizontal, 4)
-                .padding(.bottom, 4)
             }
         }
-        .overlay(alignment: .leading) { if !open { plusMenu.padding(.leading, 4) } }
-        .overlay(alignment: .trailing) { if !open { MicButton { startVoice() }.padding(.trailing, 8) } }
+        .overlay(alignment: .trailing) { if !open { plusMenu } }
     }
 
     private var placeholder: String {
         if mate.isHelper { return t("Note for {name}", ["name": mate.statusNote ?? mate.label]) }
-        return t("Message {name}…", ["name": mate.label])
+        return t("Add to {name}'s turn", ["name": mate.label])
     }
 
     private func sendButton(_ limited: Int64?) -> some View {
@@ -189,7 +187,7 @@ struct MateComposer: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // ---- `+`: photos, files, Later and Settle -----------------------------------
+    // ---- `+`: photos, files, voice, Later and Settle ----------------------------
 
     private var plusMenu: some View {
         Menu {
@@ -198,6 +196,8 @@ struct MateComposer: View {
                 Button(t("Camera"), systemImage: "camera") { files.takingPhoto = true }.disabled(files.full)
             }
             Button(t("Files"), systemImage: "doc") { files.pickingFiles = true }.disabled(files.full)
+            // The mic lives here at rest (#770); focused, it also sits beside `+`.
+            Button(t("Voice message"), systemImage: "mic") { startVoice() }
             if offersCommands, draft.isEmpty {
                 Button(t("Slash commands"), systemImage: "slash.circle") {
                     draft = "/"
@@ -275,30 +275,29 @@ struct ModelChip: View {
                 Text(verbatim: mate.permissionMode.label)
             }
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "sparkle").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.dim)
-                Text(verbatim: agents.title(of: mate.model)).foregroundStyle(Theme.text)
-                if let detail { Text(verbatim: detail).foregroundStyle(Theme.faint) }
+            // As the Mac's chip: effort · mode first, quieter, then the model (`Medium · Auto · Opus`).
+            HStack(spacing: 5) {
+                (Text(verbatim: "\(detail) · ").foregroundStyle(Theme.dim)
+                    + Text(verbatim: agents.title(of: mate.model)).foregroundStyle(Theme.text))
+                    .lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(Theme.faint)
             }
             .font(.system(size: 13, weight: .medium))
-            .lineLimit(1)
-            .padding(.horizontal, 12)
-            .frame(height: 32)
-            .background(Theme.surface, in: Capsule())
-            .overlay(Capsule().stroke(Theme.edge))
+            .padding(.horizontal, 6)
+            .frame(height: 44)
+            .contentShape(Rectangle())
         }
         .accessibilityLabel(t("Model: {name}", ["name": agents.title(of: mate.model)]))
     }
 
-    /// The quieter words after the model: its effort and, past "Ask first", its mode (`High  Auto`).
-    private var detail: String? {
+    /// The quieter words before the model, as the Mac has them: its effort, when
+    /// it has one, and its mode (`Medium · Auto`).
+    private var detail: String {
         let on = model.agents.agent(of: mate.model)
-        let effort = (on?.effort ?? (on?.id == "claude")) ? mate.effort.map { Effort.label(of: $0) } : nil
-        let mode = mate.permissionMode == .ask ? nil : mate.permissionMode.label
-        let words = [effort, mode].compactMap { $0 }
-        return words.isEmpty ? nil : words.joined(separator: "  ")
+        let effortReaches = on?.effort ?? (on?.id == "claude")
+        let effort = effortReaches ? mate.effort.flatMap { $0.isEmpty ? nil : Effort.label(of: $0) } : nil
+        return [effort, mate.permissionMode.label].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func choice(_ m: ModelView, title: String) -> some View {

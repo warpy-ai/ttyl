@@ -11,7 +11,8 @@ import TtylKit
 /// `-demoSettings` to start in Settings, `-demoOffers` for an import's
 /// offered mates on home, `-demoSettings appearance` in its
 /// Appearance page, `-demoLongAsk` for #3 to ask with a command longer
-/// than its card shows).
+/// than its card shows, `-demoFocusComposer` with `-demoOpen` for its
+/// field focused, keyboard up).
 /// You can edit and comment on the release notes, and #4 answers with a
 /// version of its own. Debug builds only; nothing here talks to a Mac.
 enum Demo {
@@ -21,6 +22,8 @@ enum Demo {
     /// `-demoOffers`: an import's team waits on home as offers (5.7).
     static var offers: Bool { ProcessInfo.processInfo.arguments.contains("-demoOffers") }
     static var longAsk: Bool { ProcessInfo.processInfo.arguments.contains("-demoLongAsk") }
+    /// `-demoFocusComposer`: the conversation opens with its field focused (#770's screenshots).
+    static var focusesComposer: Bool { ProcessInfo.processInfo.arguments.contains("-demoFocusComposer") }
 
     static let pairing = Pairing(address: "studio-mac.example.ts.net", port: 37130,
                                  token: "demo", deviceId: "demo", macName: "studio-mac")
@@ -44,7 +47,8 @@ enum Demo {
                  statusSince: now - 11 * min, attention: .needsYou),
             Mate(id: "m2", number: 2, name: "ios-home", slot: 1, status: .running,
                  statusNote: "Editing HomeView.swift", workspace: 1, model: "opus",
-                 statusSince: now - 4 * min, attention: .working),
+                 statusSince: now - 4 * min, attention: .working,
+                 effort: "medium", permissionMode: .auto),
             Mate(id: "m1", number: 1, name: "triage", slot: 4, status: .running,
                  statusNote: "Reading 14 issues", workspace: 2, statusSince: now - 12 * min,
                  attention: .working, helperAsk: "wants to fetch a page"),
