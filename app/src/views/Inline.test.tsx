@@ -2,7 +2,7 @@
 // floats the workspace's bar up, the browser demo standing in for ttyld.
 
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
-import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Bridge, Shell } from '../lib/bridge.ts'
@@ -15,9 +15,20 @@ type Call = { method: string; path: string; body: any }
 describe('the composer line', () => {
   let root: Root
   const calls: Call[] = []
-  const bridge = { api: async (method: string, path: string, body?: unknown) => void calls.push({ method, path, body }) } as unknown as Bridge
+  const drops: ((ev: { kind: 'over' | 'drop' | 'leave'; paths: string[] }) => void)[] = []
+  const bridge = {
+    api: async (method: string, path: string, body?: unknown) => void calls.push({ method, path, body }),
+    onFileDrop: (cb: (typeof drops)[number]) => (drops.push(cb), () => void drops.splice(drops.indexOf(cb), 1)),
+    onSnapshot: () => () => {},
+  } as unknown as Bridge
   const mate = { id: 'c_1', name: 'eng', number: 1, slot: 0, status: 'idle' } as unknown as MateView
   const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 10))))
+
+  // Each test starts with a fresh line: unmounted, and no draft left for the mate.
+  beforeEach(async () => {
+    act(() => root.render(null))
+    ;(await import('./InlineComposer.tsx')).forgetDrafts()
+  })
 
   beforeAll(() => {
     GlobalRegistrator.register()
@@ -32,19 +43,111 @@ describe('the composer line', () => {
     act(() => root.render(createElement(InlineComposer, { bridge, mate, working })))
   }
 
-  test('while the mate runs the line steps aside: the working row has Stop', async () => {
+  test('while the mate runs the line stays: "Add to eng\'s turn", and a send goes to the mate (#696)', async () => {
     const { InlineComposer } = await import('./InlineComposer.tsx')
+    calls.length = 0
     act(() => root.render(createElement(InlineComposer, { bridge, mate: { ...mate, status: 'running' }, working: true })))
-    expect(document.querySelector('.inline-composer')).toBeNull()
+    const line = document.querySelector<HTMLTextAreaElement>('.inline-composer textarea')!
+    expect(line.placeholder).toBe("Add to eng's turn")
+    // The turn's own working row has Stop (views/Reading.tsx): none doubled here.
+    expect(document.querySelector('.inline-stop')).toBeNull()
+    const props = Object.entries(line).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+    act(() => line.focus())
+    await act(async () => props.onChange({ target: { value: 'and also the docs' } }))
+    await act(async () => void line.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true })))
+    await settle()
+    expect(calls).toEqual([{ method: 'POST', path: '/v1/messages', body: { targets: { ids: ['c_1'] }, text: 'and also the docs', via: 'box' } }])
   })
 
-  test('a stalled mate shows Stop instead, which stops it', async () => {
+  test('a stalled mate adds Stop above the line, which stops it', async () => {
     await show(true)
-    expect(document.querySelector('.inline-composer textarea')).toBeNull()
+    expect(document.querySelector('.inline-composer textarea')).not.toBeNull()
     const stop = document.querySelector<HTMLButtonElement>('.inline-stop')!
     expect(stop.textContent).toBe('Stop · esc')
     await act(async () => stop.click())
     expect(calls).toEqual([{ method: 'POST', path: '/v1/mates/c_1/stop', body: undefined }])
+  })
+
+  // ---- attachments (#697) ----
+  const propsOf = (el: Element) => Object.entries(el).find(([k]) => k.startsWith('__reactProps$'))![1] as Record<string, (e: unknown) => void>
+  const upBridge = {
+    ...bridge,
+    api: async (method: string, path: string, body?: any) => {
+      calls.push({ method, path, body })
+      if (path === '/v1/uploads') return { name: body.name, path: `/up/${body.name}`, kind: /\.png$/.test(body.name) ? 'image' : 'file', size: 2048 }
+      return undefined
+    },
+  } as unknown as Bridge
+  async function showUp(focused = false) {
+    const { InlineComposer } = await import('./InlineComposer.tsx')
+    calls.length = 0
+    act(() => root.render(createElement(InlineComposer, { bridge: upBridge, mate, working: false, focused })))
+  }
+  const png = (name = 'shot.png') => new File([new Uint8Array([137, 80, 78, 71])], name, { type: 'image/png' })
+  const paste = (...files: File[]) =>
+    act(async () => {
+      propsOf(document.querySelector('.inline-composer textarea')!).onPaste!({ clipboardData: { files, getData: () => '' }, preventDefault() {} })
+      await new Promise((r) => setTimeout(r, 20))
+    })
+
+  test('paste an image: a thumbnail chip with a ×, which removes it', async () => {
+    await showUp()
+    await paste(png())
+    const chip = document.querySelector('.inline-chip.image')!
+    expect(chip.querySelector('img.thumb')).not.toBeNull()
+    expect(calls.map((c) => c.path)).toEqual(['/v1/uploads'])
+    await act(async () => chip.querySelector<HTMLButtonElement>('.inline-chip-x')!.click())
+    expect(document.querySelector('.inline-chip')).toBeNull()
+  })
+
+  test('a file shows its name and size; a drop on the focused panel attaches by path', async () => {
+    await showUp(true)
+    await paste(new File(['hello'], 'notes.txt', { type: 'text/plain' }))
+    expect(document.querySelector('.inline-chip.file')!.textContent).toContain('notes.txt')
+    expect(document.querySelector('.inline-chip.file')!.textContent).toContain('2 KB')
+    await act(async () => void drops.forEach((cb) => cb({ kind: 'drop', paths: ['/Users/me/pic.jpg'] })))
+    expect(document.querySelectorAll('.inline-chip').length).toBe(2)
+    expect(document.querySelector('.inline-chip.image')!.getAttribute('title')).toBe('/Users/me/pic.jpg')
+  })
+
+  test('another panel does not take a drop', async () => {
+    await showUp(false)
+    await act(async () => void drops.forEach((cb) => cb({ kind: 'drop', paths: ['/Users/me/pic.jpg'] })))
+    expect(document.querySelector('.inline-chip')).toBeNull()
+  })
+
+  test('send with attachments (and no text) carries their paths, and clears the chips', async () => {
+    await showUp()
+    await paste(png('a.png'), png('b.png'))
+    expect(document.querySelectorAll('.inline-chip').length).toBe(2)
+    calls.length = 0
+    const line = document.querySelector<HTMLTextAreaElement>('.inline-composer textarea')!
+    act(() => line.focus())
+    await act(async () => void line.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true })))
+    await settle()
+    expect(calls).toEqual([{ method: 'POST', path: '/v1/messages', body: { targets: { ids: ['c_1'] }, text: '', via: 'box', attachments: [{ path: '/up/a.png' }, { path: '/up/b.png' }] } }])
+    expect(document.querySelector('.inline-chip')).toBeNull()
+  })
+
+  test('clicking a thumbnail opens the viewer at that image; Esc closes it', async () => {
+    await showUp()
+    await paste(png('a.png'), png('b.png'))
+    const open = document.querySelectorAll<HTMLButtonElement>('.inline-chip-open')
+    await act(async () => open[1]!.click())
+    const viewer = document.querySelector('.viewer')!
+    expect(viewer.getAttribute('aria-label')).toBe('b.png')
+    await act(async () => void viewer.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true })))
+    expect(document.querySelector('.viewer')!.getAttribute('aria-label')).toBe('a.png')
+    await act(async () => void document.querySelector('.viewer')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    expect(document.querySelector('.viewer')).toBeNull()
+  })
+
+  test('the draft keeps its attachments while you are in another panel', async () => {
+    await showUp()
+    await paste(png())
+    act(() => root.render(null))
+    await showUp()
+    expect(document.querySelectorAll('.inline-chip').length).toBe(1)
   })
 
   test('Enter inside an IME composition picks the word and sends nothing', async () => {
@@ -180,17 +283,26 @@ describe('the window: inline lines and the Mod+K bar', () => {
     expect(document.activeElement).toBe(line)
   })
 
-  test('with no line to take the keyboard, sending the bar away lets go of it', async () => {
-    // code is working: its box ends in the working row with Stop, not a line.
+  test('a working box keeps its line, pinned under the working row and outside the scroller; a streamed line never moves it (#696)', async () => {
+    // code is working: its box ends in the working row with Stop, and the line stays below it.
     await act(async () => void (await bridge.openBox('c_demo2', { focus: true })))
-    await until(() => [...document.querySelectorAll('.box')].find((b) => b.querySelector('.working-row') && !b.querySelector('[data-composer]')))
-    await act(async () => bridge.palette())
-    await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
-    expect(document.activeElement).toBe($('.window-bar .bar-wrap textarea'))
-    await esc($('.window-bar .bar-wrap textarea')!)
-    await until(() => $('.window-bar .bar-wrap.away'))
+    await until(() => $('.box [data-composer="c_demo2"]'))
+    const box = $('.box [data-composer="c_demo2"]')!.closest('.box')!
+    const composer = box.querySelector('[data-composer]')!
+    expect(box.querySelector('.working-row')).not.toBeNull()
+    expect(box.querySelector<HTMLTextAreaElement>('[data-composer] textarea')!.placeholder).toBe("Add to code's turn")
+    // Outside the scroller, the last child of the panel's body, after the conversation.
+    expect(composer.closest('.messages')).toBeNull()
+    expect(composer.parentElement!.classList.contains('box-body')).toBe(true)
+    expect(composer.previousElementSibling!.classList.contains('box-scroll')).toBe(true)
+    expect(composer.nextElementSibling).toBeNull()
+    // A line added to the conversation leaves the same element in the same place.
+    const rows = box.querySelectorAll('.msg-row').length
+    await act(async () => void (await bridge.api('POST', '/v1/messages', { targets: { ids: ['c_demo2'] }, text: 'one more line', via: 'box' })))
     await settle(100)
-    expect(document.activeElement?.closest('.bar-wrap')).toBeNull()
+    expect(box.querySelectorAll('.msg-row').length).toBeGreaterThanOrEqual(rows)
+    expect(box.querySelector('[data-composer]')).toBe(composer)
+    expect(composer.parentElement!.lastElementChild).toBe(composer)
   })
 
   test('Esc in a working box stops its mate once, and not when something already took the key', async () => {

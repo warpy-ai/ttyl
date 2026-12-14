@@ -1589,6 +1589,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           />
         </form>
       )}
+      {/* The conversation scrolls above the line; the line is pinned under it, outside the scroller (#696). */}
+      <div className="box-scroll">
       <div className="messages" ref={list} tabIndex={-1}>
         <div className="messages-inner" ref={inner}>
           {shown.length === 0 && waiting.length === 0 && <div className="empty">Say something to {name}.</div>}
@@ -1695,8 +1697,6 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               </div>
             )
           })()}
-          {/* The conversation ends with a follow-up line; the approval card answers instead while there is one. */}
-          {!approval && <InlineComposer bridge={bridge} mate={mate} working={working} history={prompts} />}
         </div>
       </div>
       {/* One dash per prompt on the left edge: hover to read it, click to go there. */}
@@ -1706,6 +1706,9 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           <span aria-hidden>↓</span> {tn(below, '1 new below', '{n} new below')}
         </button>
       )}
+      </div>
+      {/* The approval card answers instead while there is one. */}
+      {!approval && <InlineComposer bridge={bridge} mate={mate} working={working} history={prompts} focused={focused} />}
       </div>
 
       {archiving && (

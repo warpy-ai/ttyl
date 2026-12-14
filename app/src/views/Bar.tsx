@@ -37,6 +37,7 @@ import type { Attention, ArchivedMate, MateView, QueuedMessage, RouterView, Rout
 import { statusLabel } from '../lib/status.ts'
 import { meterOf, resetLabel, windowLabel } from '../lib/usage.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
+import { setBarAway } from '../lib/barState.ts'
 import { addAll, fromPath, fromPaths, isLongPaste, pasteFile, quoteBlock, sizeLabel, upload, type Pending } from '../lib/attach.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
 import { runningOf } from '../lib/commands-builtin.ts'
@@ -155,6 +156,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   useEffect(
     () =>
       bridge.onFileDrop((ev) => {
+        // Away, the focused panel's own line takes the drop (views/InlineComposer.tsx).
+        if (awayRef.current) return
         if (ev.kind === 'over') return setDropOver(true)
         setDropOver(false)
         if (ev.kind === 'drop' && ev.paths.length) {
@@ -169,6 +172,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   useEffect(
     () =>
       bridge.onSnapshot((path) => {
+        if (awayRef.current) return
         setAttached((a) => addAll(a, [fromPath(path)]))
         input.current?.focus()
       }),
@@ -495,6 +499,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   /** Nothing asked for the bar: it is out of sight. */
   const away = !summoned && !palette && !prompt
   awayRef.current = away
+  setBarAway(away)
   const wrap = useRef<HTMLDivElement>(null)
   // Coming up it takes the keyboard (unless a prompt's own field did);
   // going away it lets go first, so with no line to take it (no box, the
