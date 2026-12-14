@@ -143,9 +143,11 @@ export interface Shell {
   /**
    * Files dragged from Finder over the window: `over` while hovering,
    * `drop` with their full paths, `leave` when the drag goes away. The demo
-   * never sends these; the bar takes HTML drops there instead.
+   * never sends these; the bar takes HTML drops there instead. `x`/`y` is
+   * where the pointer is, in CSS px of the window: a panel takes the drop
+   * under it, not the focused one.
    */
-  onFileDrop(cb: (ev: { kind: 'over' | 'drop' | 'leave'; paths: string[] }) => void): () => void
+  onFileDrop(cb: (ev: { kind: 'over' | 'drop' | 'leave'; paths: string[]; x?: number; y?: number }) => void): () => void
   /** A snapshot taken with both ⇧ keys (or the menu): the saved PNG's path. */
   onSnapshot(cb: (path: string) => void): () => void
   /** Copies a file only the app can read into ttyld's uploads (`POST /v1/uploads`). */

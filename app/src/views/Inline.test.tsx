@@ -15,7 +15,7 @@ type Call = { method: string; path: string; body: any }
 describe('the composer line', () => {
   let root: Root
   const calls: Call[] = []
-  const drops: ((ev: { kind: 'over' | 'drop' | 'leave'; paths: string[] }) => void)[] = []
+  const drops: ((ev: { kind: 'over' | 'drop' | 'leave'; paths: string[]; x?: number; y?: number }) => void)[] = []
   const bridge = {
     api: async (method: string, path: string, body?: unknown) => void calls.push({ method, path, body }),
     onFileDrop: (cb: (typeof drops)[number]) => (drops.push(cb), () => void drops.splice(drops.indexOf(cb), 1)),
@@ -114,6 +114,25 @@ describe('the composer line', () => {
     await showUp(false)
     await act(async () => void drops.forEach((cb) => cb({ kind: 'drop', paths: ['/Users/me/pic.jpg'] })))
     expect(document.querySelector('.inline-chip')).toBeNull()
+  })
+
+  test('a drop goes to the panel under the pointer, focused or not', async () => {
+    const { InlineComposer } = await import('./InlineComposer.tsx')
+    const box = document.createElement('div')
+    box.className = 'box'
+    box.getBoundingClientRect = () => ({ left: 0, right: 400, top: 0, bottom: 300 }) as DOMRect
+    document.body.append(box)
+    const mine = createRoot(box)
+    act(() => mine.render(createElement(InlineComposer, { bridge: upBridge, mate, working: false, focused: false })))
+    await act(async () => void drops.forEach((cb) => cb({ kind: 'drop', paths: ['/Users/me/out.jpg'], x: 500, y: 50 })))
+    expect(box.querySelector('.inline-chip')).toBeNull()
+    await act(async () => void drops.forEach((cb) => cb({ kind: 'over', paths: [], x: 100, y: 50 })))
+    expect(box.querySelector('.inline-composer.drop-over')).not.toBeNull()
+    await act(async () => void drops.forEach((cb) => cb({ kind: 'drop', paths: ['/Users/me/in.jpg'], x: 100, y: 50 })))
+    expect(box.querySelector('.inline-chip.image')!.getAttribute('title')).toBe('/Users/me/in.jpg')
+    expect(box.querySelector('.inline-composer.drop-over')).toBeNull()
+    act(() => mine.unmount())
+    box.remove()
   })
 
   test('send with attachments (and no text) carries their paths, and clears the chips', async () => {

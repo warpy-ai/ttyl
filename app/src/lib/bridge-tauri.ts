@@ -73,9 +73,11 @@ export function createTauriBridge(): Shell {
       getCurrentWebview()
         .onDragDropEvent((e) => {
           const p = e.payload
-          if (p.type === 'drop') cb({ kind: 'drop', paths: p.paths })
-          else if (p.type === 'leave') cb({ kind: 'leave', paths: [] })
-          else cb({ kind: 'over', paths: p.type === 'enter' ? p.paths : [] })
+          if (p.type === 'leave') return cb({ kind: 'leave', paths: [] })
+          // Physical px to the CSS px the layout is measured in.
+          const at = { x: p.position.x / window.devicePixelRatio, y: p.position.y / window.devicePixelRatio }
+          if (p.type === 'drop') cb({ kind: 'drop', paths: p.paths, ...at })
+          else cb({ kind: 'over', paths: p.type === 'enter' ? p.paths : [], ...at })
         })
         .then((u) => (dead ? u() : (off = u)))
       return () => {

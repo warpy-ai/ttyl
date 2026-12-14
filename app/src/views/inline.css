@@ -132,3 +132,6 @@
 .look-preview-line { display: flex; align-items: center; gap: 2px; padding-top: 2px; font-size: 13px; color: var(--text-dim); }
 .look-preview-line .caret { width: 1.5px; height: 15px; background: var(--accent); }
 .look-preview-k { align-self: flex-end; padding: 2px 8px 4px; font-size: 12px; color: var(--text-dim); }
+
+/* A Finder drag over a panel lights that panel (#741), the one the drop will go to. */
+.box:has(.inline-composer.drop-over) { outline: 1.5px solid var(--tint-1); outline-offset: -2px; }
