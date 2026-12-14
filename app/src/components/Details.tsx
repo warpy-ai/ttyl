@@ -95,7 +95,7 @@ function PullCard({ r, pr, ci, tone, who, onOpen }: { r: WorkedRef; pr: PullDeta
 }
 
 /** An issue: its state and title, one row under Ticket. */
-function IssueRow({ bridge, r, onOpen }: { bridge: Bridge; r: WorkedRef; onOpen(r: WorkedRef): void }) {
+function IssueRow({ r, onOpen }: { r: WorkedRef; onOpen(r: WorkedRef): void }) {
   const state = r.state
   return (
     <button className="det-ref" onClick={() => onOpen(r)} title={`${r.repo}#${r.n}`}>
@@ -199,7 +199,7 @@ export function DetailsTab({
       </section>
       <section>
         <h4>{t('Ticket')}</h4>
-        {issues.length ? issues.map((r) => <IssueRow key={`${r.repo}#${r.n}`} bridge={bridge} r={r} onOpen={onOpenRef} />) : <p className="dim">{t('None yet.')}</p>}
+        {issues.length ? issues.map((r) => <IssueRow key={`${r.repo}#${r.n}`} r={r} onOpen={onOpenRef} />) : <p className="dim">{t('None yet.')}</p>}
       </section>
       <section>
         <h4>{t('Artifacts')}</h4>
