@@ -39,6 +39,100 @@ fn edits_and_git_commands_are_read_off_steps() {
     assert_eq!(git("git checkout main"), Vec::<String>::new());
 }
 
+#[test]
+fn edit_steps_prefer_their_exact_input_path_over_the_display_line() {
+    // An ACP agent's title is free-form (#722); its step's `input` carries
+    // the location(s) `locations[].path` gave, exact and unclipped.
+    assert_eq!(
+        names(touches_of(
+            "old_path.rs => new_path.rs",
+            Some("/r/src/new_path.rs"),
+            Some(ToolKind::Edit)
+        )),
+        ["file:/r/src/new_path.rs"]
+    );
+    // Several locations, one per line.
+    assert_eq!(
+        names(touches_of(
+            "Edit two files",
+            Some("/r/a.rs\n/r/b.rs"),
+            Some(ToolKind::Edit)
+        )),
+        ["file:/r/a.rs", "file:/r/b.rs"]
+    );
+    // No input (an agent that gives no locations): the line is still read.
+    assert_eq!(
+        names(touches_of("Edit /r/c.rs", None, Some(ToolKind::Edit))),
+        ["file:/r/c.rs"]
+    );
+}
+
+#[tokio::test]
+async fn an_update_to_an_early_edit_step_still_records_its_file() {
+    // Claude's main-turn edits start early (`content_block_start`), so the
+    // step lands as a bare `Edit` entry and its path reaches ttyld only in
+    // the `StepUpdate` once the call's input is known (#736).
+    use ttyl_api::api::{StepUpdate, SubagentEntry, SubagentEntryKind};
+    let f = fixture();
+    let a = new(&f.core);
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO workspaces (n, context, updated_at, team, crew) VALUES (?1, '', 0, 1, 1)
+             ON CONFLICT(n) DO UPDATE SET team = 1, crew = 1",
+            [a.workspace],
+        )
+        .unwrap();
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    while rx.try_recv().is_ok() {}
+    let frame = |req, entries, updates| ChannelFrame::Activity {
+        queued_at: None,
+        req,
+        turn: "m_1".into(),
+        entries,
+        updates,
+        draft: None,
+        plan: None,
+        done: false,
+    };
+    let step = SubagentEntry {
+        kind: SubagentEntryKind::Tool,
+        text: "Edit".into(),
+        at: 1,
+        id: Some("toolu_1".into()),
+        status: None,
+        exit_code: None,
+        ended_at: None,
+        tool_kind: None,
+        input: None,
+        output: None,
+    };
+    f.core
+        .channel_frame(&a.id, conn, frame(1, vec![step], vec![]));
+    let update = StepUpdate {
+        id: "toolu_1".into(),
+        status: None,
+        exit_code: None,
+        ended_at: None,
+        output: None,
+        text: None,
+        input: Some("/r/a.rs".into()),
+    };
+    f.core
+        .channel_frame(&a.id, conn, frame(2, vec![], vec![update]));
+    let touches = f
+        .core
+        .session_touches(a.workspace, &TouchFilter::default(), 100)
+        .unwrap()
+        .touches;
+    let names: Vec<String> = touches
+        .iter()
+        .map(|t| format!("{}:{}", t.kind, t.name))
+        .collect();
+    assert_eq!(names, ["file:/r/a.rs"]);
+}
+
 #[tokio::test]
 async fn a_session_s_touches_are_kept_and_queried() {
     let f = fixture();

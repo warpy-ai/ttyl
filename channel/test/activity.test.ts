@@ -355,6 +355,24 @@ describe('a tool step shows when its call starts (#474)', () => {
     a.feed({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'tu_1', content: 'ok' }] } })
     expect(out.flatMap((f) => f.updates ?? []).at(-1)!.status).toBe('done')
   })
+  test('an edit step that starts early still carries its path for session touches (#722)', () => {
+    const out: Frame[] = []
+    const a = activityTracker((f) => out.push(bare(f)), () => 1, 5)
+    a.begin('m_1')
+    a.feed({
+      type: 'stream_event',
+      parent_tool_use_id: null,
+      event: { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'tu_1', name: 'Edit', input: {} } },
+    })
+    a.feed({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: { content: [{ type: 'tool_use', id: 'tu_1', name: 'Edit', input: { file_path: '/r/src/a.ts' } }] },
+    })
+    const [update] = out.flatMap((f) => f.updates ?? [])
+    expect(update!.id).toBe('tu_1')
+    expect(update!.input).toBe('/r/src/a.ts')
+  })
   const blockEv = (index: number, content_block: unknown) => ({
     type: 'stream_event',
     parent_tool_use_id: null,

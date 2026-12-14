@@ -22,7 +22,12 @@ const MAX_PAGE: u32 = 500;
 
 const EDIT_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 
-/// What a tool step touched: `("file", path)` and `("branch", name)`.
+/// What a tool step touched: `("file", path)` and `("branch", name)`. An
+/// edit step's `input` carries its exact path(s) (one per line) when its
+/// agent gave them — an ACP `locations[].path`, or a Claude Code edit
+/// tool's own path field — which beats parsing `text`, the step's display
+/// line: that is clipped to 200 characters and, for ACP, is the agent's
+/// free-form title.
 pub(super) fn touches_of(
     text: &str,
     input: Option<&str>,
@@ -32,8 +37,20 @@ pub(super) fn touches_of(
     let line = text.trim();
     let (head, rest) = line.split_once(' ').unwrap_or((line, ""));
     let rest = rest.trim();
-    if !rest.is_empty() && (EDIT_TOOLS.contains(&head) || tool_kind == Some(ToolKind::Edit)) {
-        out.push(("file", truncate(rest, MAX_NAME)));
+    if EDIT_TOOLS.contains(&head) || tool_kind == Some(ToolKind::Edit) {
+        match input.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(paths) => {
+                for p in paths
+                    .lines()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && !s.ends_with('…'))
+                {
+                    out.push(("file", truncate(p, MAX_NAME)));
+                }
+            }
+            None if !rest.is_empty() => out.push(("file", truncate(rest, MAX_NAME))),
+            None => {}
+        }
     }
     if let Some(cmd) = input {
         for b in branches_in(cmd) {

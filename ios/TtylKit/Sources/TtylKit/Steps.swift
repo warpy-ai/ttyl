@@ -106,9 +106,11 @@ extension TurnEntry {
         return "\(name) \(path ? (rest.split(separator: "/").last.map(String.init) ?? rest) : rest)"
     }
 
-    /// Whether it opens onto its command and what it printed.
+    /// Whether it opens onto its command and what it printed. `input` also
+    /// carries an edit step's exact path (for session touches), which isn't
+    /// a command to show after a "$": only a run step's input counts here.
     public var isCommand: Bool {
-        kind == .tool && (input != nil || output != nil || stepKind == .run)
+        kind == .tool && (output != nil || stepKind == .run)
     }
 
     /// How it ended, or nil when nothing says (an older ttyld, a step

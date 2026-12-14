@@ -188,6 +188,17 @@ const TOOL_KINDS = new Map<string, ToolKind>([
 ])
 
 /**
+ * The paths an edit, delete or move step names (its `locations`), for
+ * session touches (#564, #722): exact, unlike parsing the agent's free-form
+ * title. Joined by newline since a step's input is one string.
+ */
+function acpEditPaths(u: any): string | undefined {
+  const paths: unknown[] = Array.isArray(u?.locations) ? u.locations.map((l: any) => l?.path) : []
+  const valid = paths.filter((p): p is string => typeof p === 'string' && p !== '')
+  return valid.length ? valid.join('\n') : undefined
+}
+
+/**
  * A shell call's command line. Cursor and OpenCode name it
  * `rawInput.command` (OpenCode only once the call runs, after its step
  * went out), Antigravity `rawInput.CommandLine`. Gemini CLI sends no raw
@@ -431,7 +442,18 @@ export function createAcp(o: AcpOptions): Backend {
       chunks.settle()
       if (line && !shown.has(u.toolCallId)) {
         shown.add(u.toolCallId)
-        live.step({ kind: 'tool', text: line, tool_kind: TOOL_KINDS.get(u.kind), id, input: u.kind === 'execute' ? acpCommand(u) : undefined })
+        live.step({
+          kind: 'tool',
+          text: line,
+          tool_kind: TOOL_KINDS.get(u.kind),
+          id,
+          input:
+            u.kind === 'execute'
+              ? acpCommand(u)
+              : u.kind === 'edit' || u.kind === 'delete' || u.kind === 'move'
+                ? acpEditPaths(u)
+                : undefined,
+        })
       }
       if (id && !ended) live.toolStart?.(id, line ?? 'a tool')
       // An agent may report a call that already ended.

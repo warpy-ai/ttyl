@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { agentTracker, toolLine } from '../src/subagents.ts'
+import { agentTracker, toolInput, toolLine } from '../src/subagents.ts'
 import { searchTracker } from '../src/search.ts'
 
 const sys = (subtype: string, extra: Record<string, unknown>) => ({ type: 'system', subtype, session_id: 's', uuid: 'u', ...extra })
@@ -100,6 +100,35 @@ test('toolLine names the tool and its main argument', () => {
   expect(toolLine('Bash', { command: 'bun   test', description: 'Run tests' })).toBe('Bash Run tests')
   expect(toolLine('mcp__github__get_file', { path: 'a.ts' })).toBe('github get_file a.ts')
   expect(toolLine('TodoWrite', {})).toBe('TodoWrite')
+})
+
+test("toolInput carries a Bash command or an edit tool's path for session touches (#722), unclipped unlike toolLine", () => {
+  const longPath = `/r/src/${'a'.repeat(250)}.rs`
+  expect(toolInput('Bash', { command: 'git checkout -b feat/x' })).toBe('git checkout -b feat/x')
+  expect(toolInput('Edit', { file_path: longPath })).toBe(longPath)
+  expect(toolInput('Write', { path: '/r/new.rs' })).toBe('/r/new.rs')
+  expect(toolInput('NotebookEdit', { notebook_path: '/r/nb.ipynb' })).toBe('/r/nb.ipynb')
+  // A Read's file_path isn't a touch.
+  expect(toolInput('Read', { file_path: '/r/a.rs' })).toBeUndefined()
+  expect(toolInput('Grep', { pattern: 'foo' })).toBeUndefined()
+})
+
+test("a subagent's Bash call carries its command as the step's input, so a branch it creates is still read off it (#722)", () => {
+  const track = agentTracker(() => 1000)
+  track(sys('task_started', { task_id: 't1', tool_use_id: 'tu1', description: 'Branch it', task_type: 'local_agent' }))
+  expect(
+    track({
+      type: 'assistant',
+      parent_tool_use_id: 'tu1',
+      message: { content: [{ type: 'tool_use', id: 'x', name: 'Bash', input: { command: 'git checkout -b feat/sub' } }] },
+    }),
+  ).toEqual([
+    {
+      type: 'subagent',
+      id: 't1',
+      entries: [{ kind: 'tool', text: 'Bash git checkout -b feat/sub', input: 'git checkout -b feat/sub', at: 1000 }],
+    },
+  ])
 })
 
 test("a subagent's web searches stay out of the mate's box", () => {
