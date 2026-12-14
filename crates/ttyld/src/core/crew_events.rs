@@ -132,14 +132,30 @@ impl Core {
         after: Option<i64>,
         limit: u32,
     ) -> Result<CrewEvents> {
+        self.crew_events_in(n, mate, None, after, limit)
+    }
+
+    /// As [`Core::crew_events`], with the cursor of `session` of the mate
+    /// (#658): each session of a mate reads on its own, so one lane doesn't
+    /// consume another's events. No session is the mate's default one.
+    pub fn crew_events_in(
+        &self,
+        n: u32,
+        mate: Option<&str>,
+        session: Option<&str>,
+        after: Option<i64>,
+        limit: u32,
+    ) -> Result<CrewEvents> {
+        let session = session.unwrap_or("");
         let inner = self.lock();
         let db = &inner.db;
         let from = match (after, mate) {
             (Some(a), _) => a.max(0),
             (None, Some(m)) => db
                 .query_row(
-                    "SELECT seq FROM crew_cursors WHERE workspace = ?1 AND mate_id = ?2",
-                    params![n, m],
+                    "SELECT seq FROM crew_cursors
+                     WHERE workspace = ?1 AND mate_id = ?2 AND session = ?3",
+                    params![n, m, session],
                     |r| r.get(0),
                 )
                 .optional()?
@@ -169,11 +185,11 @@ impl Core {
         if let (None, Some(m)) = (after, mate) {
             // Never moves back: a stale read must not undo a newer one.
             db.execute(
-                "INSERT INTO crew_cursors (workspace, mate_id, seq, updated_at)
-                 VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT(workspace, mate_id) DO UPDATE
+                "INSERT INTO crew_cursors (workspace, mate_id, session, seq, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(workspace, mate_id, session) DO UPDATE
                    SET seq = MAX(seq, excluded.seq), updated_at = excluded.updated_at",
-                params![n, m, cursor, now_ms()],
+                params![n, m, session, cursor, now_ms()],
             )?;
         }
         Ok(CrewEvents {

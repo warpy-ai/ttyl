@@ -138,3 +138,49 @@ async fn retention_keeps_what_a_cursor_has_not_passed() {
         .collect();
     assert_eq!(left, [10004, 10005]);
 }
+
+#[tokio::test]
+async fn each_session_of_a_mate_has_its_own_cursor() {
+    let f = fixture();
+    team_on(&f, true);
+    for _ in 0..3 {
+        put(&f, 1, "status", now_ms());
+    }
+    let read = |session: Option<&str>| {
+        f.core
+            .crew_events_in(1, Some("m"), session, None, 100)
+            .unwrap()
+            .events
+            .len()
+    };
+    // Lane 1 reads and moves its cursor; lane 2 and the default still see all.
+    assert_eq!(read(Some("s1")), 3);
+    assert_eq!(read(Some("s1")), 0);
+    assert_eq!(read(Some("s2")), 3);
+    assert_eq!(read(None), 3);
+    put(&f, 1, "ask", now_ms());
+    assert_eq!(read(Some("s1")), 1);
+    assert_eq!(read(None), 1);
+}
+
+#[test]
+fn cursors_from_before_sessions_become_the_default_sessions() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE crew_cursors (workspace INTEGER NOT NULL, mate_id TEXT NOT NULL,
+             seq INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (workspace, mate_id));
+         INSERT INTO crew_cursors VALUES (1, 'a', 7, 100);",
+    )
+    .unwrap();
+    crate::db::migrate_crew_cursors_session(&conn).unwrap();
+    // Again: nothing changes.
+    crate::db::migrate_crew_cursors_session(&conn).unwrap();
+    let row: (String, i64) = conn
+        .query_row(
+            "SELECT session, seq FROM crew_cursors WHERE workspace = 1 AND mate_id = 'a'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(row, (String::new(), 7));
+}

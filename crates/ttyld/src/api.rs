@@ -1277,6 +1277,9 @@ struct EventsQuery {
     workspace: Option<u32>,
     /// Read as this mate: from its cursor, moving it. Without `after`.
     mate: Option<String>,
+    /// With `mate`: the mate's session whose cursor to read and move; the
+    /// mate's default one when absent (#658).
+    session: Option<String>,
     /// Read after this seq without moving any cursor.
     after: Option<i64>,
     limit: Option<u32>,
@@ -1287,9 +1290,10 @@ async fn crew_events(
     State(core): State<Arc<Core>>,
     Query(q): Query<EventsQuery>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.crew_events(
+    Ok(Json(core.crew_events_in(
         q.workspace.unwrap_or(1),
         q.mate.as_deref(),
+        q.session.as_deref(),
         q.after,
         q.limit.unwrap_or(100),
     )?))
