@@ -551,6 +551,8 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE messages ADD COLUMN attachments TEXT",
     "ALTER TABLE messages ADD COLUMN hold_until INTEGER",
     "ALTER TABLE mates ADD COLUMN workspace INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE routines ADD COLUMN target TEXT NOT NULL DEFAULT 'mate'",
+    "ALTER TABLE routines ADD COLUMN stage TEXT",
     "ALTER TABLE mates ADD COLUMN model TEXT",
     "ALTER TABLE mates ADD COLUMN effort TEXT",
     "ALTER TABLE mates ADD COLUMN permission_mode TEXT",
@@ -891,6 +893,16 @@ pub(crate) fn migrate_routines_workspace(conn: &Connection) -> rusqlite::Result<
     if !titled {
         conn.execute("ALTER TABLE routines ADD COLUMN title TEXT", [])?;
     }
+    for add in [
+        "ALTER TABLE routines ADD COLUMN target TEXT NOT NULL DEFAULT 'mate'",
+        "ALTER TABLE routines ADD COLUMN stage TEXT",
+    ] {
+        if let Err(e) = conn.execute(add, []) {
+            if !e.to_string().contains("duplicate column") {
+                return Err(e);
+            }
+        }
+    }
     let tx = conn.unchecked_transaction()?;
     tx.execute_batch(
         "UPDATE routines
@@ -914,15 +926,17 @@ pub(crate) fn migrate_routines_workspace(conn: &Connection) -> rusqlite::Result<
              next_run_at   INTEGER,
              last_run_at   INTEGER,
              last_result   TEXT,
-             title         TEXT
+             title         TEXT,
+             target        TEXT NOT NULL DEFAULT 'mate',
+             stage         TEXT
          );
          INSERT INTO routines_new (
              id, mate, profile, workspace, schedule, prompt, enabled,
-             created_at, next_run_at, last_run_at, last_result, title
+             created_at, next_run_at, last_run_at, last_result, title, target, stage
          )
          SELECT
              id, mate, profile, workspace, schedule, prompt, enabled,
-             created_at, next_run_at, last_run_at, last_result, title
+             created_at, next_run_at, last_run_at, last_result, title, target, stage
          FROM routines;
          DROP TABLE routines;
          ALTER TABLE routines_new RENAME TO routines;",

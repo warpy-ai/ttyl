@@ -45,6 +45,11 @@ export function openMate<M extends Named>(mates: readonly M[], name: string, wor
   return n ? mates.find((m) => !m.parent && m.name === n && (m.workspace ?? 1) === workspace) : undefined
 }
 
+/** The short key a non-mate routine shows beside its target: `stage:review` or `router`. */
+export function targetKey(r: Pick<RoutineView, 'target' | 'stage'>): string {
+  return r.target === 'stage' ? `stage:${r.stage ?? ''}` : r.target === 'router' ? 'router' : 'mate'
+}
+
 /** One line per routine for the mate marker's hover: "Weekdays at 08:00 · next tomorrow 08:00". */
 export function nextRunLines(list: readonly RoutineView[], now: number): string {
   const soonest = [...list].sort((a, b) => (a.next_run_at ?? Infinity) - (b.next_run_at ?? Infinity))

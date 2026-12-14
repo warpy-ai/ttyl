@@ -1779,6 +1779,7 @@ async fn main() -> anyhow::Result<()> {
                                 enabled: None,
                                 workspace,
                                 title: None,
+                                ..Default::default()
                             },
                         )
                         .await?,

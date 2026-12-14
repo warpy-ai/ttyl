@@ -497,6 +497,10 @@ export interface RoutineView {
   last_result: string | null
   /** Its name in Settings → Routines; absent shows the prompt's first line. */
   title?: string
+  /** Where each run goes; absent is `mate`. A `stage` or `router` routine has no mate. */
+  target?: 'mate' | 'stage' | 'router'
+  /** The crew stage of a `stage` target. */
+  stage?: string
 }
 
 /** How a profile's mates run: on the owner's plan, or the Agent SDK with a Console key. */

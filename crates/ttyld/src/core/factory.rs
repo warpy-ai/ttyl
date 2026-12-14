@@ -1622,6 +1622,7 @@ impl Core {
                 prompt: triage_prompt(&self.team_issues(n)),
                 enabled: Some(false),
                 title: Some("Triage new issues".into()),
+                ..Default::default()
             })?;
         }
         // The three show up in the workspace right away; with no room left

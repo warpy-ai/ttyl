@@ -434,6 +434,14 @@ fn post_status(db: &Connection, n: u32, run: &str, text: &str, at: i64, state: &
     }
 }
 
+/// A line the router posts on its own, such as a routine aimed at the router
+/// (#661).
+pub(super) fn post_text(db: &Connection, n: u32, text: &str, at: i64) {
+    if let Err(e) = store(db, n, "router", text, &[], at) {
+        tracing::warn!("couldn't post to the router chat of workspace {n}: {e}");
+    }
+}
+
 /// Posts the finish note of each run whose `task` message just reached an
 /// end state (the update above left it unsent), once per run.
 fn finish_notes(db: &Connection) {
@@ -659,6 +667,32 @@ impl Core {
         else {
             return Vec::new();
         };
+        Self::queue_tasks(inner, n, &first, wanted)
+    }
+
+    /// One new run of `task` in `stage` of workspace `n`'s map, queued with
+    /// the router as its sender (a routine aimed at a stage, #661). `None`
+    /// when the map has no such stage.
+    pub(super) fn queue_in_stage(
+        &self,
+        inner: &mut Inner,
+        n: u32,
+        stage: &str,
+        task: &str,
+    ) -> Option<RouterChatTask> {
+        let st = factory::crew_map(&inner.db, &inner.data_dir, n)
+            .map
+            .stage(stage)
+            .map(|s| (s.name.clone(), s.role.clone()))?;
+        Self::queue_tasks(inner, n, &st, &[task.to_owned()]).pop()
+    }
+
+    fn queue_tasks(
+        inner: &mut Inner,
+        n: u32,
+        first: &(String, String),
+        wanted: &[String],
+    ) -> Vec<RouterChatTask> {
         let mut out = Vec::new();
         for task in wanted {
             let h = Handing {

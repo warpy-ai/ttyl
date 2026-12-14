@@ -9,7 +9,8 @@ import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactN
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import { clock, DAYS, describe, fromCron, GH_EVENTS, isGithub, outcome, toCron, until, type Preset } from '../lib/schedule.ts'
-import { byWorkspace, openMate, useRoutines } from '../lib/routines.ts'
+import { useCrewMap } from '../lib/crewMap.ts'
+import { byWorkspace, openMate, targetKey, useRoutines } from '../lib/routines.ts'
 import type { MateView, ProfileView, RoutineView, WorkspaceView } from '../lib/types.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 import { Card, Field, Menu, Page, Section, Seg, Switch } from '../components/SettingsKit.tsx'
@@ -166,6 +167,9 @@ export function RoutinesOverview({ bridge, mates, workspace, onChange }: { bridg
 /** A routine's name: its title, else its prompt's first line. */
 export const routineTitle = (r: Pick<RoutineView, 'title' | 'prompt'>): string => r.title || r.prompt.split('\n')[0]!
 
+/** What a routine is aimed at, for labels: its mate, its stage or the router. */
+const who = (r: RoutineView): string => (r.target === 'router' ? t('Router') : r.target === 'stage' ? (r.stage ?? '') : r.mate)
+
 /** A routine: its mate, its prompt, when it runs next and how the last run went, and its switch. A click opens its form. */
 function RoutineRow({
   r,
@@ -187,13 +191,14 @@ function RoutineRow({
   const last = o.tone === 'warn' && !failed ? t('skipped: {why}', { why: o.text }) : o.text
   return (
     <div className={`set-row set-rt${open ? ' open' : ''}`} onClick={(e) => !(e.target as HTMLElement).closest('button') && onOpen()}>
-      <MateTile slot={openMate(mates, r.mate, r.workspace)?.slot} size={24} />
+      {(r.target ?? 'mate') === 'mate' ? <MateTile slot={openMate(mates, r.mate, r.workspace)?.slot} size={24} /> : <MateTile size={24} />}
       <span className="set-l">
         <button type="button" className="set-rt-title" aria-expanded={open} onClick={onOpen}>
           {routineTitle(r)}
         </button>
         <span className="dim">
-          <span className="set-rt-mate">{r.mate}</span> · {describe(r.schedule)}
+          <span className="set-rt-mate">{r.target === 'router' ? t('Router') : r.target === 'stage' ? t('Stage {stage}', { stage: r.stage ?? '' }) : r.mate}</span>
+          {r.target && r.target !== 'mate' && <kbd className="set-rt-key" title={t('Where each run goes')}>{targetKey(r)}</kbd>} · {describe(r.schedule)}
         </span>
       </span>
       <span className="dim set-rt-when">
@@ -203,7 +208,7 @@ function RoutineRow({
         </span>
       </span>
       {failed && <span className="set-rt-failed">{t('Failed')}</span>}
-      <Switch on={r.enabled} onChange={onToggle} label={r.enabled ? t('Pause @{mate}', { mate: r.mate }) : t('Resume @{mate}', { mate: r.mate })} />
+      <Switch on={r.enabled} onChange={onToggle} label={r.enabled ? t('Pause @{mate}', { mate: who(r) }) : t('Resume @{mate}', { mate: who(r) })} />
     </div>
   )
 }
@@ -253,6 +258,10 @@ export function RoutineForm({
   const [events, setEvents] = useState<string[]>(initial.kind === 'github' ? initial.events : ['pr_merged'])
   const [workspace, setWorkspace] = useState(initialWorkspace)
   const [mate, setMate] = useState(routine?.mate ?? from?.mate ?? '')
+  const [target, setTarget] = useState<'mate' | 'stage' | 'router'>(routine?.target ?? 'mate')
+  const [stage, setStage] = useState(routine?.stage ?? '')
+  const crewMap = useCrewMap(bridge, workspace, target === 'stage')
+  const stageNames = crewMap.file?.stages.map((x) => x.stage) ?? []
   const [profile, setProfile] = useState(routine?.profile ?? 'default')
   const [profiles, setProfiles] = useState<string[]>([])
   const [prompt, setPrompt] = useState(routine?.prompt ?? '')
@@ -288,7 +297,12 @@ export function RoutineForm({
       setError(t('Pick at least one GitHub event.'))
       return
     }
-    const body: Record<string, unknown> = { mate: mate.trim(), profile: open?.profile ?? profile, schedule, prompt: prompt.trim() }
+    if (target === 'stage' && !stage) {
+      setError(t('Pick a stage.'))
+      return
+    }
+    const body: Record<string, unknown> = { mate: target === 'mate' ? mate.trim() : '', profile: open?.profile ?? profile, schedule, prompt: prompt.trim(), target }
+    if (target === 'stage') body.stage = stage
     if (title.trim() || routine?.title) body.title = title.trim()
     try {
       if (routine) {
@@ -387,6 +401,27 @@ export function RoutineForm({
           />
         )}
       </Field>
+      <Field label={t('Send to')} hint={target === 'stage' ? t("Each run joins the stage's queue; a free mate of its role takes it (Crew only).") : target === 'router' ? t("The prompt is posted in the workspace's router chat.") : undefined}>
+        <Seg<'mate' | 'stage' | 'router'>
+          value={target}
+          label={t('Send to')}
+          options={[
+            { value: 'mate', label: t('A mate') },
+            { value: 'stage', label: t('A stage') },
+            { value: 'router', label: t('The router') },
+          ]}
+          onChange={setTarget}
+        />
+        {target === 'stage' && (
+          <Menu
+            value={stage}
+            label={t('Stage')}
+            options={[...new Set([...(stage ? [stage] : []), ...stageNames])].map((n) => ({ value: n, label: n }))}
+            onChange={setStage}
+          />
+        )}
+      </Field>
+      {target === 'mate' && (
       <Field
         label={t('Mate')}
         hint={
@@ -397,6 +432,7 @@ export function RoutineForm({
       >
         <MateField value={mate} onChange={setMate} own={own} slot={open?.slot} workspace={wsName} locked={mateFixed} autoFocus={!routine && !mateFixed} />
       </Field>
+      )}
       <Field
         label={t('When')}
         hint={
@@ -434,7 +470,7 @@ export function RoutineForm({
         />
       </Field>
       {/* An open mate keeps its own profile; the picker is for one the routine starts. */}
-      {!open && mate.trim() && (
+      {target === 'mate' && !open && mate.trim() && (
         <Field label={t('Profile')} hint={t('The mate starts in this profile when it is not open.')}>
           <Menu
             value={profile}
@@ -459,7 +495,7 @@ export function RoutineForm({
           <span className="set-rt-left">
             {confirmDelete ? (
               <button type="button" className="btn danger" onClick={() => act(() => bridge.api('DELETE', `/v1/routines/${routine.id}`))}>
-                {t("Delete @{mate}'s routine", { mate: routine.mate })}
+                {t("Delete @{mate}'s routine", { mate: who(routine) })}
               </button>
             ) : (
               <button type="button" className="btn danger-text" onClick={() => setConfirmDelete(true)}>
