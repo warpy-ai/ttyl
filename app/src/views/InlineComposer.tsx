@@ -13,7 +13,7 @@ import { loadAgents, useAgents } from '../lib/agents.ts'
 import { ModelPick } from '../components/ModelPick.tsx'
 import { Thumb } from '../components/Thumb.tsx'
 import { ImageViewer, type ViewerImage } from '../components/ImageViewer.tsx'
-import { addAll, fromPath, fromPaths, isLongPaste, pasteFile, preview, sizeLabel, upload, type Pending } from '../lib/attach.ts'
+import { addAll, fromPath, fromPaths, isLongPaste, pasteLabel, preview, sizeLabel, upload, uploadPaste, type Pending } from '../lib/attach.ts'
 import { barAway } from '../lib/barState.ts'
 import { t } from '../lib/i18n/index.ts'
 import './inline.css'
@@ -198,7 +198,7 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
             {attached.map((a) => {
               const at = a.kind === 'image' ? images.indexOf(a) : -1
               return (
-                <span key={a.path} className={`inline-chip ${a.kind}`} title={a.path}>
+                <span key={a.path} className={`inline-chip ${a.kind}`} title={a.paste?.preview ?? a.path}>
                   <button
                     type="button"
                     className="inline-chip-open"
@@ -209,8 +209,9 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
                     <Thumb bridge={bridge} a={a} {...(a.thumb ? { src: a.thumb } : {})} />
                     {a.kind !== 'image' && (
                       <span className="inline-chip-name">
-                        {a.name}
-                        {sizeLabel(a) && <span className="dim"> {sizeLabel(a)}</span>}
+                        {a.paste ? t('Pasted text') : a.name}
+                        {a.paste && <span className="dim"> {pasteLabel(a.paste)}</span>}
+                        {!a.paste && sizeLabel(a) && <span className="dim"> {sizeLabel(a)}</span>}
                       </span>
                     )}
                   </button>
@@ -237,7 +238,7 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
               const files = [...e.clipboardData.files]
               if (files.length) return (e.preventDefault(), attachFiles(files))
               const pasted = e.clipboardData.getData('text/plain')
-              if (isLongPaste(pasted)) (e.preventDefault(), attachFiles([pasteFile(pasted)]))
+              if (isLongPaste(pasted)) (e.preventDefault(), track([uploadPaste(bridge, pasted)]))
             }}
             onKeyDown={(e) => {
               // A key inside an IME composition (Japanese, Chinese, …) belongs to it: Enter picks the word, it doesn't send.

@@ -871,6 +871,8 @@ const ptBR: Record<string, string> = {
   'Remove {name} as context': 'Tirar {name} do contexto',
   'Attached': 'Anexos',
   'Saving {n} pastes…': 'Salvando {n} colagens…',
+  'Pasted text': 'Texto colado',
+  '{lines} lines, {chars} chars': '{lines} linhas, {chars} caracteres',
   'Saving the paste…': 'Salvando a colagem…',
   'Queued for {name}': 'Na fila do {name}',
   'Held until your plan limit resets': 'Segurada até o limite do seu plano renovar',

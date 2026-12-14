@@ -14,6 +14,8 @@ export const MAX_UPLOAD = 25 * 1024 * 1024
 export interface Pending extends Attachment {
   /** A data: URL for the thumbnail, for pasted or dropped image files. */
   thumb?: string
+  /** A pasted text: its first lines and how long it is, for the chip. */
+  paste?: { preview: string; lines: number; chars: number }
 }
 
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i
@@ -106,15 +108,31 @@ export function preview(bridge: Bridge, path: string): Promise<string | null> {
   return p
 }
 
-/** A paste longer than this goes as a text file (Mod+Shift+V still pastes it inline). */
-export const LONG_PASTE_CHARS = 2_000
-export const LONG_PASTE_LINES = 40
+/** A paste of this many characters or lines (or more) goes as a text file (Mod+Shift+V still pastes it inline). */
+export const LONG_PASTE_CHARS = 800
+export const LONG_PASTE_LINES = 6
 
 export function isLongPaste(text: string): boolean {
-  if (text.length > LONG_PASTE_CHARS) return true
+  if (text.length >= LONG_PASTE_CHARS) return true
   let lines = 1
-  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10 && ++lines > LONG_PASTE_LINES) return true
+  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10 && ++lines >= LONG_PASTE_LINES) return true
   return false
+}
+
+/** The chip's facts for a pasted text: a short preview and its size. */
+export function pasteInfo(text: string): NonNullable<Pending['paste']> {
+  const preview = text.trim().split('\n').slice(0, 3).join('\n').slice(0, 160)
+  return { preview, lines: text.split('\n').length, chars: text.length }
+}
+
+/** `47 lines, 1,842 chars` */
+export function pasteLabel(p: NonNullable<Pending['paste']>): string {
+  return t('{lines} lines, {chars} chars', { lines: p.lines, chars: p.chars.toLocaleString('en-US') })
+}
+
+/** Saves a long paste as a text file and keeps what the chip shows. */
+export async function uploadPaste(bridge: Bridge, text: string): Promise<Pending> {
+  return { ...(await upload(bridge, pasteFile(text))), paste: pasteInfo(text) }
 }
 
 /** A long paste as a text file, named like a pasted screenshot. */
