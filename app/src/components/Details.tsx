@@ -71,7 +71,7 @@ function Initials({ who }: { who: string }) {
 /** The card a pull request row opens on hover or focus: its title, CI and who reviewed. */
 function PullCard({ r, pr, ci, tone, who, onOpen }: { r: WorkedRef; pr: PullDetail; ci: string | null; tone: CheckTone; who: { who: string; state: string }[]; onOpen(): void }) {
   return (
-    <div className="det-card" role="tooltip">
+    <div className="det-card" role="group" aria-label={`${t('Pull request')} #${r.n}`}>
       <span className="det-card-label">{t('Pull request')} #{r.n}</span>
       <button className="det-card-title" onClick={onOpen}>
         <span>{pr.title}</span>
@@ -94,33 +94,48 @@ function PullCard({ r, pr, ci, tone, who, onOpen }: { r: WorkedRef; pr: PullDeta
   )
 }
 
-function RefRow({ bridge, r, onOpen }: { bridge: Bridge; r: WorkedRef; onOpen(r: WorkedRef): void }) {
+/** An issue: its state and title, one row under Ticket. */
+function IssueRow({ bridge, r, onOpen }: { bridge: Bridge; r: WorkedRef; onOpen(r: WorkedRef): void }) {
+  const state = r.state
+  return (
+    <button className="det-ref" onClick={() => onOpen(r)} title={`${r.repo}#${r.n}`}>
+      <span className={`det-ico ${state === 'closed' ? 'purple' : 'green'}`} aria-hidden><CircleDot size={15} /></span>
+      <span className="det-ref-text">
+        <b>
+          {t('Issue')} #{r.n}
+          {r.title && <span className="det-title">: {r.title}</span>}
+        </b>
+        {state && <span className="dim">{state}</span>}
+      </span>
+    </button>
+  )
+}
+
+/** A pull request is an artifact of the work: a pill that copies its link, and a card on hover. */
+function PullPill({ bridge, r, onOpen }: { bridge: Bridge; r: WorkedRef; onOpen(r: WorkedRef): void }) {
   const pr = usePullBrief(bridge, r)
   const state = pr?.state ?? r.state
   const ci = pr?.checks.length ? checksLine(pr.checks) : null
   const tone: CheckTone = pr ? (pr.checks.some((c) => checkTone(c) === 'bad') ? 'bad' : pr.checks.some((c) => checkTone(c) === 'running') ? 'running' : 'ok') : 'neutral'
   const who = pr ? reviewers(pr) : []
-  const Icon = r.kind === 'pull' ? GitPullRequest : CircleDot
+  const title = pr?.title ?? r.title
   return (
     <div className="det-refwrap">
-      <button className="det-ref" onClick={() => onOpen(r)} title={`${r.repo}#${r.n}`}>
-        <span className={`det-ico ${state === 'merged' ? 'purple' : state === 'closed' ? 'red' : 'green'}`} aria-hidden><Icon size={15} /></span>
-        <span className="det-ref-text">
-          <b>
-            {r.kind === 'pull' ? t('PR') : t('Issue')} #{r.n}
-            {(pr?.title ?? r.title) && <span className="det-title">: {pr?.title ?? r.title}</span>}
-          </b>
-          <span className="dim">
-            {[state, ci && <span key="ci" className={`det-ci ${tone}`}>{ci}</span>].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]))}
-          </span>
-        </span>
-      </button>
-      {pr && r.kind === 'pull' && <PullCard r={r} pr={pr} ci={ci} tone={tone} who={who} onOpen={() => onOpen(r)} />}
+      <Pill
+        bridge={bridge}
+        icon={<span className={`det-ico ${state === 'merged' ? 'purple' : state === 'closed' ? 'red' : 'green'}`} aria-hidden><GitPullRequest size={15} /></span>}
+        label={`#${r.n}${title ? `: ${title}` : ''}`}
+        hint={`${r.repo}#${r.n}`}
+        copy={r.url}
+        onOpen={() => onOpen(r)}
+      />
+      {pr && <PullCard r={r} pr={pr} ci={ci} tone={tone} who={who} onOpen={() => onOpen(r)} />}
     </div>
   )
 }
 
-function ArtifactPill({ bridge, a, onOpen }: { bridge: Bridge; a: ArtifactView; onOpen(a: ArtifactView): void }) {
+/** A soft rounded row: open on click, copy on the button at the right. */
+function Pill({ bridge, icon, label, hint, copy, onOpen }: { bridge: Bridge; icon?: React.ReactNode; label: string; hint: string; copy: string; onOpen(): void }) {
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
@@ -129,15 +144,11 @@ function ArtifactPill({ bridge, a, onOpen }: { bridge: Bridge; a: ArtifactView; 
   }, [copied])
   return (
     <div className="det-pill">
-      <button className="det-pill-main" onClick={() => onOpen(a)} title={a.name}>
-        <span>{a.title}</span>
+      <button className="det-pill-main" onClick={onOpen} title={hint}>
+        {icon}
+        <span>{label}</span>
       </button>
-      <button
-        className="det-copy"
-        aria-label={`${t('Copy')} ${a.name}`}
-        title={t('Copy')}
-        onClick={() => bridge.copyText(a.name).then(() => setCopied(true), () => {})}
-      >
+      <button className="det-copy" aria-label={`${t('Copy')} ${hint}`} title={t('Copy')} onClick={() => bridge.copyText(copy).then(() => setCopied(true), () => {})}>
         {copied ? <Check size={13} /> : <Copy size={13} />}
       </button>
     </div>
@@ -170,6 +181,8 @@ export function DetailsTab({
   onOpenTask(id: string): void
 }) {
   const refs = workedOn(turns, mate.prs)
+  const issues = refs.filter((r) => r.kind === 'issue')
+  const pulls = refs.filter((r) => r.kind === 'pull')
   const tasks = backgroundTasks(turns, agents)
   const arts = [...artifacts.values()].sort((a, b) => b.updated_at - a.updated_at)
   const phase = mate.status === 'running' ? (mate.busy?.tool ?? mate.status_note) : mate.status_note
@@ -186,11 +199,18 @@ export function DetailsTab({
       </section>
       <section>
         <h4>{t('Ticket')}</h4>
-        {refs.length ? refs.map((r) => <RefRow key={`${r.repo}#${r.n}`} bridge={bridge} r={r} onOpen={onOpenRef} />) : <p className="dim">{t('None yet.')}</p>}
+        {issues.length ? issues.map((r) => <IssueRow key={`${r.repo}#${r.n}`} bridge={bridge} r={r} onOpen={onOpenRef} />) : <p className="dim">{t('None yet.')}</p>}
       </section>
       <section>
         <h4>{t('Artifacts')}</h4>
-        {arts.length ? arts.slice(0, 8).map((a) => <ArtifactPill key={a.id} bridge={bridge} a={a} onOpen={onOpenArtifact} />) : <p className="dim">{t('None yet.')}</p>}
+        {pulls.length || arts.length ? (
+          <>
+            {pulls.map((r) => <PullPill key={`${r.repo}#${r.n}`} bridge={bridge} r={r} onOpen={onOpenRef} />)}
+            {arts.slice(0, 8).map((a) => <Pill key={a.id} bridge={bridge} label={a.title} hint={a.name} copy={a.name} onOpen={() => onOpenArtifact(a)} />)}
+          </>
+        ) : (
+          <p className="dim">{t('None yet.')}</p>
+        )}
       </section>
       <section>
         <h4>{t('Background tasks')}</h4>

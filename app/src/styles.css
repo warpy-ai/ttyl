@@ -2635,13 +2635,15 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .det-ci.ok { color: var(--done); }
 .det-pill { display: flex; align-items: center; border-radius: 999px; }
 .det-pill:hover, .det-pill:focus-within { background: var(--hover); }
-.det-pill-main { flex: 1; min-width: 0; padding: 6px 4px 6px 12px; border: 0; background: none; color: var(--text); text-align: left; font-size: 13.5px; font-weight: 500; }
-.det-pill-main span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.det-refwrap .det-pill-main { gap: 8px; }
+.det-pill-main { display: flex; align-items: center; flex: 1; min-width: 0; padding: 6px 4px 6px 12px; border: 0; background: none; color: var(--text); text-align: left; font-size: 13.5px; font-weight: 500; }
+.det-pill-main span:not(.det-ico) { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .det-copy { flex: none; width: 28px; height: 28px; margin-right: 4px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: none; color: var(--text-dim); opacity: 0; transition: opacity 0.12s var(--ease); }
 .det-pill:hover .det-copy, .det-pill:focus-within .det-copy { opacity: 1; }
 .det-copy:hover { color: var(--text); }
 .det-card { position: absolute; z-index: 5; left: 10px; right: 10px; top: calc(100% + 4px); display: none; flex-direction: column; gap: 8px; padding: 14px; border-radius: 12px; background: var(--solid); box-shadow: 0 0 0 1px var(--edge), 0 8px 28px rgba(20, 20, 30, 0.14), 0 2px 6px rgba(20, 20, 30, 0.06); font-size: 13px; }
 :root.dark .det-card { box-shadow: 0 0 0 1px var(--edge), 0 10px 32px rgba(0, 0, 0, 0.5); }
+.det-card::before { content: ''; position: absolute; left: 0; right: 0; top: -8px; height: 8px; }
 .det-refwrap:hover .det-card, .det-refwrap:focus-within .det-card { display: flex; }
 .det-card-label { font-size: 12px; color: var(--text-dim); }
 .det-card-label + .det-card-title { margin-top: -4px; }
