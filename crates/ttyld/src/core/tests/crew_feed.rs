@@ -30,7 +30,7 @@ fn eng() -> Ctx {
 
 fn scored(v: Verdict) -> (f64, String) {
     match v {
-        Verdict::Scored(s, r) => (s, r),
+        Verdict::Scored(s, r) => (s, r.text),
         other => panic!("not scored: {other:?}"),
     }
 }
@@ -469,4 +469,22 @@ fn only_a_red_ci_event_gets_the_red_bonus() {
         run("ci", "o/r#612 failing but passing"),
         run("ci", "o/r#612 passing")
     );
+}
+
+#[test]
+fn a_reason_comes_with_a_code_and_its_arguments() {
+    let Verdict::Scored(_, w) = judge(
+        &ev(
+            "status",
+            Some("m-eng2"),
+            Some("LIN-9"),
+            "editing Bar.tsx for the paste handler",
+        ),
+        &eng(),
+    ) else {
+        panic!("not scored")
+    };
+    assert_eq!(w.code, "file_clash");
+    assert_eq!(w.args.len(), 2);
+    assert!(w.args[1].to_lowercase().contains("bar.tsx"), "{:?}", w.args);
 }

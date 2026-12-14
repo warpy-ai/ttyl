@@ -97,7 +97,24 @@ pub(super) enum Verdict {
     Skip,
     /// The free filter dropped it.
     Filtered,
-    Scored(f64, String),
+    Scored(f64, Why),
+}
+
+/// Why an event matters (or was held), as a code and arguments an app can
+/// translate, with the English line kept for the CLI and the digest text.
+#[derive(Debug, PartialEq, Clone)]
+pub(super) struct Why {
+    pub code: &'static str,
+    pub args: Vec<String>,
+    pub text: String,
+}
+
+fn why(code: &'static str, args: &[&str], text: impl Into<String>) -> Why {
+    Why {
+        code,
+        args: args.iter().map(|a| (*a).to_string()).collect(),
+        text: text.into(),
+    }
 }
 
 // ---- reading text ------------------------------------------------------
@@ -184,10 +201,16 @@ pub(super) fn judge(ev: &Ev, ctx: &Ctx) -> Verdict {
     if ev.mate_id.as_deref() == Some(ctx.id.as_str()) {
         // The mate's own doing: only what went wrong for it is news.
         let (score, reason) = match ev.kind.as_str() {
-            "claim_lost" => (0.97, "you lost your claim".to_string()),
-            "guard_failed" => (0.93, "a guard check refused your handoff".to_string()),
-            "claim_refused" => (0.9, "your claim was refused".to_string()),
-            "requeue" => (0.7, "your stage went back to the queue".to_string()),
+            "claim_lost" => (0.97, why("claim_lost", &[], "you lost your claim")),
+            "guard_failed" => (
+                0.93,
+                why("guard_failed", &[], "a guard check refused your handoff"),
+            ),
+            "claim_refused" => (0.9, why("claim_refused", &[], "your claim was refused")),
+            "requeue" => (
+                0.7,
+                why("requeue", &[], "your stage went back to the queue"),
+            ),
             // Its own CI states are not news: pr-watch wakes the mate on a failure.
             _ => return Verdict::Skip,
         };
@@ -195,7 +218,7 @@ pub(super) fn judge(ev: &Ev, ctx: &Ctx) -> Verdict {
     }
 
     // (weight, reason), the strongest first once sorted.
-    let mut sig: Vec<(f64, String)> = Vec::new();
+    let mut sig: Vec<(f64, Why)> = Vec::new();
 
     let mentioned = ctx
         .name
@@ -203,24 +226,36 @@ pub(super) fn judge(ev: &Ev, ctx: &Ctx) -> Verdict {
         .is_some_and(|n| n.chars().count() >= 2 && has_word(&ev.detail, n));
     if mentioned {
         if run_mine {
-            sig.push((0.9, "mentions you, on your run".into()));
+            sig.push((0.9, why("mention_run", &[], "mentions you, on your run")));
         } else {
-            sig.push((0.5, "mentions you".into()));
+            sig.push((0.5, why("mention", &[], "mentions you")));
         }
     }
     if run_mine {
         match ev.kind.as_str() {
-            "needs_ready" => sig.push((0.9, "a task your run needs is ready".into())),
-            "needs_failed" => sig.push((0.92, "a task your run needs failed".into())),
-            _ => sig.push((0.4, "on your run".into())),
+            "needs_ready" => sig.push((
+                0.9,
+                why("needs_ready", &[], "a task your run needs is ready"),
+            )),
+            "needs_failed" => sig.push((
+                0.92,
+                why("needs_failed", &[], "a task your run needs failed"),
+            )),
+            _ => sig.push((0.4, why("on_run", &[], "on your run"))),
         }
     }
     let ev_refs = refs_in(&ev.detail);
     if let Some(r) = ctx.refs.iter().filter(|r| ev_refs.contains(*r)).min() {
-        sig.push((0.65, format!("{r} is in your task")));
+        sig.push((
+            0.65,
+            why("ref_in_task", &[r], format!("{r} is in your task")),
+        ));
     }
     if let Some(stage) = ctx.stages.iter().find(|s| has_word(&ev.detail, s)) {
-        sig.push((0.3, format!("in your stage {stage}")));
+        sig.push((
+            0.3,
+            why("in_stage", &[stage], format!("in your stage {stage}")),
+        ));
     }
     let ev_files = files_in(&ev.detail);
     let clash: Option<&String> = ev_files
@@ -236,16 +271,26 @@ pub(super) fn judge(ev: &Ev, ctx: &Ctx) -> Verdict {
                 } else {
                     format!(" on {mine}")
                 };
-                sig.push((0.94, format!("a file clash with your lane{on} ({file})")));
+                sig.push((
+                    0.94,
+                    why(
+                        "file_clash",
+                        &[mine.as_str(), file.as_str()],
+                        format!("a file clash with your lane{on} ({file})"),
+                    ),
+                ));
             }
-            _ => sig.push((0.55, "touches files your lanes edit".into())),
+            _ => sig.push((
+                0.55,
+                why("files_touched", &[], "touches files your lanes edit"),
+            )),
         }
     }
     let shared = words_in(&ev.detail).intersection(&ctx.words).count();
     if shared > 0 {
         sig.push((
             (0.2 + 0.1 * shared as f64).min(0.5),
-            "keyword match on your task".into(),
+            why("keyword", &[], "keyword match on your task"),
         ));
     }
 
@@ -427,13 +472,28 @@ pub(super) fn refresh(db: &Connection, n: u32, mate: &str) -> rusqlite::Result<b
         upto = ev.seq;
         let (score, reason, state) = match judge(ev, &ctx) {
             Verdict::Skip => continue,
-            Verdict::Filtered => (0.0, "not your run, stage or files".to_string(), "filtered"),
+            Verdict::Filtered => (
+                0.0,
+                why("filtered", &[], "not your run, stage or files"),
+                "filtered",
+            ),
             Verdict::Scored(s, r) => (s, r, "scored"),
         };
         db.execute(
-            "INSERT OR REPLACE INTO crew_feed (workspace, mate_id, seq, at, score, reason, state)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![n, mate, ev.seq, ev.at, score, reason, state],
+            "INSERT OR REPLACE INTO crew_feed
+                 (workspace, mate_id, seq, at, score, reason, state, reason_code, reason_args)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                n,
+                mate,
+                ev.seq,
+                ev.at,
+                score,
+                reason.text,
+                state,
+                reason.code,
+                serde_json::to_string(&reason.args).unwrap_or_default()
+            ],
         )?;
         stored = true;
     }
@@ -501,7 +561,8 @@ struct Row {
 fn rows(db: &Connection, n: u32, mate: &str, run: Option<&str>) -> rusqlite::Result<Vec<Row>> {
     db.prepare(
         "SELECT f.seq, f.at, e.kind, e.mate_id, e.run, e.detail, f.score, f.reason, f.state,
-                f.folded_into, f.delivered_at
+                f.folded_into, f.delivered_at, f.reason_code, f.reason_args,
+                (SELECT name FROM mates WHERE id = e.mate_id)
          FROM crew_feed f
          JOIN crew_events e ON e.workspace = f.workspace AND e.seq = f.seq
          WHERE f.workspace = ?1 AND f.mate_id = ?2 AND f.at > ?3
@@ -519,6 +580,12 @@ fn rows(db: &Connection, n: u32, mate: &str, run: Option<&str>) -> rusqlite::Res
                 detail: r.get(5)?,
                 score: r.get(6)?,
                 reason: r.get(7)?,
+                reason_code: r.get::<_, Option<String>>(11)?.unwrap_or_default(),
+                reason_args: r
+                    .get::<_, Option<String>>(12)?
+                    .and_then(|a| serde_json::from_str(&a).ok())
+                    .unwrap_or_default(),
+                mate_name: r.get(13)?,
                 delivered: r.get::<_, Option<i64>>(10)?.is_some(),
                 held: None,
                 folded: 0,
@@ -592,11 +659,17 @@ fn view(
     held.sort_by(|a, b| b.at.cmp(&a.at).then(b.seq.cmp(&a.seq)));
 
     let mut by_reason = Vec::new();
-    for (code, label) in [
-        ("filtered", FILTERED_LABEL.to_string()),
+    for (code, (label, args)) in [
+        ("filtered", (FILTERED_LABEL.to_string(), vec![])),
         ("low", low_label(&held)),
         ("folded", folded_label(&folds, &by_seq)),
-        ("slots", format!("over the digest's {DIGEST_SLOTS} slots")),
+        (
+            "slots",
+            (
+                format!("over the digest's {DIGEST_SLOTS} slots"),
+                vec![DIGEST_SLOTS.to_string()],
+            ),
+        ),
     ] {
         let count = held
             .iter()
@@ -607,6 +680,7 @@ fn view(
                 code: code.into(),
                 count,
                 label,
+                args,
             });
         }
     }
@@ -633,29 +707,44 @@ fn view(
 }
 
 /// "scored under 0.6, such as qa merged #611 (0.31)".
-fn low_label(held: &[FeedItem]) -> String {
+fn low_label(held: &[FeedItem]) -> (String, Vec<String>) {
     let best = held
         .iter()
         .filter(|i| i.held.as_deref() == Some("low"))
         .max_by(|a, b| a.score.total_cmp(&b.score));
     match best {
-        Some(b) => format!(
-            "scored under {DIGEST_FROM}, such as {} ({:.2})",
-            truncate(b.detail.trim(), 50),
-            b.score
+        Some(b) => {
+            let detail = truncate(b.detail.trim(), 50);
+            (
+                format!(
+                    "scored under {DIGEST_FROM}, such as {detail} ({:.2})",
+                    b.score
+                ),
+                vec![
+                    DIGEST_FROM.to_string(),
+                    detail.to_string(),
+                    format!("{:.2}", b.score),
+                ],
+            )
+        }
+        None => (
+            format!("scored under {DIGEST_FROM}"),
+            vec![DIGEST_FROM.to_string()],
         ),
-        None => format!("scored under {DIGEST_FROM}"),
     }
 }
 
 /// "folded: 10 CI updates on #614 became 1 line", for the biggest fold.
-fn folded_label(folds: &HashMap<i64, u32>, by_seq: &HashMap<i64, &FeedItem>) -> String {
+fn folded_label(
+    folds: &HashMap<i64, u32>,
+    by_seq: &HashMap<i64, &FeedItem>,
+) -> (String, Vec<String>) {
     let biggest = folds
         .iter()
         .filter_map(|(seq, n)| by_seq.get(seq).map(|i| (*n, *i)))
         .max_by_key(|(n, i)| (*n, i.seq));
     let Some((n, kept)) = biggest else {
-        return "folded into a newer update".into();
+        return ("folded into a newer update".into(), vec![]);
     };
     let key = fold_key(&kept.kind, &kept.detail).unwrap_or_default();
     let short = key
@@ -671,7 +760,13 @@ fn folded_label(folds: &HashMap<i64, u32>, by_seq: &HashMap<i64, &FeedItem>) -> 
     if more > 0 {
         s.push_str(&format!(" (and {more} more)"));
     }
-    s
+    let args = vec![
+        (n + 1).to_string(),
+        kept.kind.clone(),
+        short,
+        more.to_string(),
+    ];
+    (s, args)
 }
 
 // ---- delivery ------------------------------------------------------------

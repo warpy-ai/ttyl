@@ -614,6 +614,11 @@ export interface FeedItem {
   score: number
   /** The "why:" line, or for a held item why it was held. */
   reason: string
+  /** `reason` as a code (`mention_run`, `file_clash`…) and arguments to translate; absent on rows scored before codes. */
+  reason_code?: string
+  reason_args?: string[]
+  /** The display name of `mate_id`, when it has one. */
+  mate_name?: string
   /** Reached the mate: an urgent as its next message, a digest item with its next turn. */
   delivered: boolean
   /** Held items only: `filtered`, `low`, `folded` or `slots`. */
@@ -627,6 +632,8 @@ export interface FeedHeldCount {
   code: string
   count: number
   label: string
+  /** What `label` was built from (slots; best low item and score; fold size), for the app's own line. */
+  args?: string[]
 }
 
 /** `GET /v1/crew/feed` and the `crew_feed` event: what the crew's events mean to one mate. */

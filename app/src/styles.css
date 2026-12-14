@@ -3056,7 +3056,8 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-seg { display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--p-card); align-self: flex-start; }
 .crew-seg button { height: 26px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; }
 .crew-seg button.on { background: var(--p-active); color: var(--text); font-weight: 500; }
-.crew-filters { display: flex; gap: 6px; padding: 0 10px; }
+.crew-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 10px; }
+.crew-filters .crew-pills { border-radius: 14px; }
 .crew-filters select { min-width: 0; flex: 1; height: 28px; border: 1px solid var(--p-card); border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 12px; }
 .crew-empty { margin: 0; padding: 0 10px; }
 .crew-events { list-style: none; margin: 0; padding: 0; }
@@ -3107,6 +3108,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-pills button { height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; }
 .crew-pills button.mono { font-family: var(--mono); font-size: 11.5px; }
 .crew-pills button.on { background: var(--p-active); color: var(--text); font-weight: 500; }
+.crew-chip { padding: 0 6px; border-radius: 5px; background: var(--p-card); font-weight: 500; }
 .crew-feed { display: flex; flex-direction: column; gap: 12px; }
 .crew-feed.stale .crew-feed-part, .crew-feed.stale .crew-held { opacity: 0.45; filter: grayscale(1); }
 .crew-feed h4 { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 4px; padding: 0 10px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
