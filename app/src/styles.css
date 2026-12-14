@@ -874,7 +874,7 @@ button { font: inherit; color: inherit; }
   width: 18px; height: 18px; border-radius: 9px; background: var(--ask); color: var(--on-ask);
   font: 700 11px/18px var(--font); text-align: center; flex: none;
 }
-.card .call { margin: 8px 0 0 26px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card .call { margin: 8px 0 0 26px; position: static; animation: none; container-type: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card .why { margin: 4px 0 0 26px; font-size: 12px; color: var(--text-dim); }
 .card .details {
   margin: 8px 0 0 26px;
@@ -3362,3 +3362,11 @@ h2.crew-run-title { font-size: 20px; }
 .crew-rail-stages { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--edge); }
 .crew-rail-stages li { display: flex; justify-content: space-between; gap: 8px; padding: 0 8px; font-size: 12px; }
 .crew-rail-stages .mono { font-size: 11px; }
+
+/* The merge card in the router chat: the card as the box draws it, full width of the column (#663). */
+.router-merge { list-style: none; margin: 8px 0; }
+.router-merge .merge-card { margin: 0; }
+/* 452px leaves no room for three controls in a row: let them wrap, the choices on their own line. */
+.router-merge .merge-card .actions { flex-wrap: wrap; justify-content: flex-start; }
+.router-merge .merge-card .merge-choices { flex: 1 1 100%; justify-content: flex-start; }
+.router-merge .merge-card .merge-method { margin-left: auto; }
