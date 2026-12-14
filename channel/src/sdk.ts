@@ -1159,6 +1159,9 @@ export function createWorker(o: WorkerOptions): Worker {
           log(`session init ${Date.now() - fedAt} ms after the first message`)
           writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
           reportId(m.session_id)
+          if (typeof m.model === 'string' && m.model) {
+            o.hub.request({ type: 'model_applied', model: m.model }).catch((e) => log(`model report failed: ${e}`))
+          }
           resuming = false
           const names = m.slash_commands ?? []
           const changed = JSON.stringify(listed) !== JSON.stringify(names)

@@ -247,6 +247,15 @@ pub enum ChannelFrame {
         #[serde(default)]
         mode: Option<crate::api::PermissionMode>,
     },
+    /// The model the agent really runs, as its session reported it at init
+    /// (`claude-opus-5-5`), once per turn. The app's footer names it when
+    /// the owner picked none. Like a search note, it never resolves an open
+    /// approval.
+    ModelApplied {
+        req: u64,
+        #[serde(default)]
+        model: Option<String>,
+    },
     /// The worker made or took up one of its agent's own ids: Claude's
     /// session (at init and after a `/clear`), Codex's thread or an ACP
     /// agent's session. ttyld keeps each in `native_ids`, so an import never
@@ -1205,6 +1214,21 @@ mod tests {
         assert_eq!(entries[0].status, Some(crate::api::StepStatus::Unknown));
         assert_eq!(updates[0].status, Some(crate::api::StepStatus::Unknown));
         assert!(done);
+    }
+
+    #[test]
+    fn model_applied_carries_the_model_id() {
+        let f: ChannelFrame = serde_json::from_value(
+            json!({ "type": "model_applied", "req": 7, "model": "claude-opus-5-5" }),
+        )
+        .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::ModelApplied {
+                req: 7,
+                model: Some("claude-opus-5-5".into())
+            }
+        );
     }
 
     #[test]

@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { AGENT_ICONS } from './agent-icons.ts'
-import { agentOf, modelLabel, offeredAgents, say, setAgents } from './agents.ts'
+import { agentOf, modelLabel, offeredAgents, runningLabel, say, setAgents } from './agents.ts'
 import { parseHelper } from './commands-builtin.ts'
 import { DEMO_AGENTS } from './demo-agents.ts'
 
@@ -46,4 +46,11 @@ test("every agent in ttyld's table has its mark", () => {
   const ids = [...table.matchAll(/^ {8}id: "([a-z]+)",$/gm)].map((m) => m[1]!)
   expect(ids).toEqual(DEMO_AGENTS.map((a) => a.id))
   for (const id of ids) expect(AGENT_ICONS[id]).toContain('<svg')
+})
+
+test('the footer names the model a session reports', () => {
+  expect(runningLabel('claude-opus-5-5')).toBe('Opus 5.5')
+  expect(runningLabel('claude-haiku-4-5-20251001')).toBe('Haiku 4.5')
+  expect(runningLabel('claude-fable-5')).toBe('Fable 5')
+  expect(runningLabel('gpt-9')).toBe('gpt-9')
 })

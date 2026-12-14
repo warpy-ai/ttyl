@@ -79,6 +79,15 @@ export function agentOf(model: string | null | undefined): { id: string; model: 
 }
 
 /** The name shown for a model: `Opus 5.5`, `Codex`, `Codex · gpt-5.5`, `claude-opus-5-5`. */
+/** A Claude model id as the footer names it: `claude-opus-5-5` is `Opus 5.5`,
+ *  `claude-haiku-4-5-20251001` is `Haiku 4.5`. Anything else comes back as it is. */
+export function runningLabel(id: string): string {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[.*\])?$/.exec(id)
+  if (!m) return id
+  const family = m[1]!.charAt(0).toUpperCase() + m[1]!.slice(1)
+  return `${family} ${m[2]}${m[3] ? `.${m[3]}` : ''}`
+}
+
 export function modelLabel(id: string | null | undefined): string {
   const { id: agent, model } = agentOf(id)
   const a = agentView(agent)

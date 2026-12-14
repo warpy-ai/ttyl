@@ -212,3 +212,12 @@ test('a click outside closes the picker where it lands; Escape hands the keyboar
   expect(host.querySelector('[role=listbox]')).toBeNull()
   expect(seen.refocused).toBe(1)
 })
+
+test('with no pick the corner names the model the session reports', async () => {
+  const noop = () => {}
+  const running = { ...mate, model_running: 'claude-opus-5-5' } as unknown as MateView
+  await act(async () =>
+    root.render(<ModelPick agents={AGENTS} current={null} mate={running} forNew={false} onOpenChange={noop} onPick={noop} onSettings={noop} returnFocus={noop} />),
+  )
+  expect(host.querySelector('.mp-name')?.textContent).toBe('Opus 5.5')
+})
