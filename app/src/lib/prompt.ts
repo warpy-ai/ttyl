@@ -13,8 +13,6 @@ export type Prompt =
   | { kind: 'move'; session: SessionView }
   /** Mod+K "Pick up from the backlog…": the list, then the picked session's roster. */
   | { kind: 'pickup'; session: SessionView | null }
-  /** Mod+0: the stack. */
-  | { kind: 'inbox' }
   /** `/hosts`: the fleet, grouped by machine (docs/HOSTS.md, "Hosts panel"). */
   | { kind: 'hosts' }
   /** The @ or / menu over what is typed in the field. */

@@ -38,8 +38,6 @@ export interface PaletteHooks {
   pickUp(): void
   newMate(): void
   everyMate(): void
-  /** The inbox stack: what needs you, working, later, settled. */
-  inbox(): void
   /** The Hosts panel: every machine's mates (docs/HOSTS.md). */
   hosts(): void
   switchWorkspace(n: number): void
@@ -214,9 +212,7 @@ export function paletteActions(
     const key = keyOf(keyed, m.id)
     out.push({ id: `talk:${m.id}`, group: 'Mates', label: t('Talk to {name}', { name }), hint: statusLabel(m.status), keys: key ? hint('mate', key - 1) : undefined, run: () => h.talkTo(m) })
   }
-  // Before the stack, so that "inbox" then ⏎ opens the column.
   out.push({ id: 'inbox-column', group: 'Mates', label: t('Inbox column'), hint: t('every workspace’s mates, by what they need'), keys: hint('inbox-column'), run: h.inboxColumn })
-  out.push({ id: 'inbox', group: 'Mates', label: t('Inbox'), hint: t('what needs you, working, later, settled'), keys: hint('inbox'), run: h.inbox })
   if (o.peers) out.push({ id: 'hosts', group: 'Mates', label: t('Hosts'), hint: t('every machine and the mates it runs'), run: h.hosts })
   out.push({ id: 'new-mate', group: 'Mates', label: t('New mate'), hint: t('ask a new mate anything'), run: h.newMate })
   if (mates.length > 1) out.push({ id: 'all', group: 'Mates', label: t('Message every mate'), run: h.everyMate })

@@ -11,7 +11,6 @@ const KINDS: Prompt[] = [
   { kind: 'move', session },
   { kind: 'pickup', session: null },
   { kind: 'pickup', session },
-  { kind: 'inbox' },
   { kind: 'options', text: '@pa' },
 ]
 
@@ -53,10 +52,10 @@ describe('one prompt over the bar', () => {
     expect(syncOptions(slot, '@pam', true).prompt).toEqual({ kind: 'options', text: '@pam' })
   })
 
-  test('the menu closes with no options, and opens in place of the stack', () => {
+  test('the menu closes with no options, and opens in place of another prompt', () => {
     const menu = syncOptions(EMPTY, '@pa', true)
     expect(syncOptions(menu, '@pa ', false).prompt).toBeNull()
-    expect(syncOptions(open(EMPTY, { kind: 'inbox' }), '@', true).prompt).toEqual({ kind: 'options', text: '@' })
+    expect(syncOptions(open(EMPTY, { kind: 'move', session }), '@', true).prompt).toEqual({ kind: 'options', text: '@' })
   })
 
   test('typing on with the menu open moves it, and leaves no stale shut text', () => {
