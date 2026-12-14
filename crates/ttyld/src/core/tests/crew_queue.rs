@@ -1,7 +1,7 @@
 //! Crew stage queues, priority and affinity (#560).
 
 use super::*;
-use crate::core::crew_queue::{StageTarget, AFFINITY_MS};
+use crate::core::crew_queue::StageTarget;
 use crate::core::factory::Handing;
 
 pub(super) fn team_on(f: &Fixture) {
@@ -256,42 +256,63 @@ async fn a_bounced_run_waits_for_the_mate_that_held_it_then_any_mate() {
     stage_handoff(&f, &eng.id, "r_old", "bounced", now);
     stage_handoff(&f, &eng.id, "r_new", "fresh", now + 1);
 
-    // r2 is free, but the bounce is r1's for now: r2 takes the fresh one.
+    // r1 is r_old's holder but busy: it doesn't hold the bounce back, so the
+    // free r2 takes it (#656).
     free(&f, &r2.0.id, r2.1);
     f.core.drain_queues();
-    assert_eq!(taken_by(&f, "fresh"), Some(r2.0.id.clone()));
-    assert_eq!(taken_by(&f, "bounced"), None);
-
-    // r3 free, r1 still busy: still r1's.
-    free(&f, &r3.0.id, r3.1);
-    f.core.drain_queues();
-    assert_eq!(taken_by(&f, "bounced"), None);
-
-    // r1 frees up: it gets it.
+    assert_eq!(taken_by(&f, "bounced"), Some(r2.0.id.clone()), "r1 is busy");
     free(&f, &r1.0.id, r1.1);
     f.core.drain_queues();
-    assert_eq!(taken_by(&f, "bounced"), Some(r1.0.id.clone()));
+    assert_eq!(taken_by(&f, "fresh"), Some(r1.0.id.clone()));
 
-    // A bounce r1 holds, with r1 busy again, goes to idle r3 once the ten
-    // minutes are up, and not before.
+    // Nobody is free, so it waits in the queue.
     f.core
         .lock()
         .db
         .execute("UPDATE handoffs SET to_id = ?1 WHERE id = 'h1'", [&r1.0.id])
         .unwrap();
     stage_handoff(&f, &eng.id, "r_old", "bounced again", now);
+    assert_eq!(queued(&f), ["bounced again"]);
+    free(&f, &r3.0.id, r3.1);
     f.core.drain_queues();
-    assert_eq!(taken_by(&f, "bounced again"), None);
+    // r1 holds a claim, so it has no free lane: idle r3 takes it at once.
+    assert_eq!(taken_by(&f, "bounced again"), Some(r3.0.id.clone()));
+}
+
+#[tokio::test]
+async fn a_bounced_run_goes_to_its_holder_while_the_holder_is_free() {
+    let f = fixture();
+    team_on(&f);
+    review_profile(&f);
+    let eng = named(&f.core, "eng", None);
+    let (_ec, _erx) = connect(&f.core, &eng.id);
+    let mut rs = Vec::new();
+    for name in ["review", "rev2"] {
+        let r = named(&f.core, name, Some("review"));
+        let (c, rx) = connect(&f.core, &r.id);
+        busy(&f, &r.id);
+        rs.push((r, c, rx));
+    }
+    let (r1, r2) = (&rs[0], &rs[1]);
+    // r2 held r_old before; r1 comes first in the role.
     f.core
         .lock()
         .db
         .execute(
-            "UPDATE crew_queue SET prefer_until = ?1",
-            [now + AFFINITY_MS - AFFINITY_MS - 1],
+            "INSERT INTO handoffs (id, run, from_id, from_label, to_id, to_label, task, msg_id,
+                                   created_at)
+             VALUES ('h1', 'r_old', 'x', 'x', ?1, '#3 review', 't', 'm', 0)",
+            [&r2.0.id],
         )
         .unwrap();
+    let now = now_ms();
+    stage_handoff(&f, &eng.id, "r_old", "bounced", now);
+    stage_handoff(&f, &eng.id, "r_new", "fresh", now + 1);
+    free(&f, &r1.0.id, r1.1);
+    free(&f, &r2.0.id, r2.1);
     f.core.drain_queues();
-    assert_eq!(taken_by(&f, "bounced again"), Some(r3.0.id.clone()));
+    assert_eq!(taken_by(&f, "bounced"), Some(r2.0.id.clone()));
+    assert_eq!(taken_by(&f, "fresh"), Some(r1.0.id.clone()));
 }
 
 #[tokio::test]
