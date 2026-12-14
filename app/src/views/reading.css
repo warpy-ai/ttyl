@@ -116,18 +116,24 @@
 .box.pane.glass .card.ask-block .ask-review { height: 30px; padding: 0 12px; border-radius: 999px; background: var(--ask); color: #1a1200; font: 600 12.5px var(--font); }
 .box-main:has(.model-corner) > .box-stream > .card { margin-bottom: 44px; }
 
-/* ---- the turn rail: one dash per prompt, on the left edge ---- */
-.turn-rail { position: absolute; z-index: 3; left: 18px; top: 34%; display: flex; flex-direction: column; gap: 1px; }
-.turn-dash { all: unset; box-sizing: content-box; cursor: pointer; display: block; width: 11px; height: 2px; padding: 4px 4px 4px 0; border-radius: 2px; background: var(--faint); background-clip: content-box; }
-.turn-dash.on { width: 20px; background-color: var(--text-dim); }
-.turn-dash:hover, .turn-dash:focus-visible { background-color: var(--text); }
+/* ---- the turn rail: one dash per prompt, on the left edge (#685, Vibe render_minimap) ---- */
+.turn-rail { position: absolute; z-index: 3; left: 18px; top: 34%; width: 30px; display: flex; flex-direction: column; }
+/* An 11px row each, the 2px dash centred: 11px apart. Hover grows them like the dock (--dash-w). */
+.turn-dash { all: unset; cursor: pointer; display: flex; align-items: center; height: 11px; width: 100%; }
+.turn-dash::before { content: ''; width: var(--dash-w, 11px); height: 2px; border-radius: 2px; background: var(--faint); transition: width 120ms ease-out, background-color 120ms; }
+.turn-dash.on::before { background: var(--text-dim); }
+.turn-dash.hover::before, .turn-dash:focus-visible::before { background: var(--text); }
+/* The card: its transparent left padding is the bridge from the rail. */
+.turn-card-holder { position: absolute; left: 24px; padding-left: 10px; cursor: pointer; }
 .turn-card {
-  position: absolute; left: 30px; width: 280px; transform: translateY(-50%); box-sizing: border-box;
-  padding: 10px 12px; border-radius: 12px; background: var(--raised); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-  pointer-events: none;
+  width: 300px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px;
+  padding: 10px 12px; border-radius: 12px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--edge), 0 12px 32px rgba(0, 0, 0, 0.45);
+  animation: turn-card-in 140ms ease-out;
 }
-.turn-card-title { font-size: 12.5px; line-height: 18px; font-weight: 500; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.turn-card-summary { margin-top: 2px; font-size: 12px; line-height: 17px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root.light .turn-card { box-shadow: inset 0 0 0 1px var(--edge), var(--shadow); }
+@keyframes turn-card-in { from { opacity: 0; transform: translateX(-8px); } }
+.turn-card-title { font-size: 12.5px; line-height: 18px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.turn-card-summary { font-size: 12px; line-height: 1.45; color: var(--text-dim); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 @container box (max-width: 480px) { .turn-rail { left: 4px; } }
 
 /* ---- helpers and subagents: a quiet line above the conversation ---- */
@@ -144,3 +150,12 @@
 /* Its place, branch and pull requests live in the header's menu now. */
 .box.pane.glass .box-meta > :is(.away-chip, .branch-chip, .pr-chip) { display: none; }
 .box.pane.glass .box-meta:not(:has(.model-corner)) { display: none; }
+
+/* "↓ N new below": while you read back and lines arrive under you (#685). */
+.new-below {
+  all: unset; box-sizing: border-box; cursor: pointer; position: absolute; z-index: 4; left: 50%; bottom: 52px; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 13px; border-radius: 999px;
+  background: var(--raised); color: var(--text); font-size: 12.5px; font-weight: 500; box-shadow: inset 0 0 0 1px var(--edge), 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.new-below:hover { background: var(--fill); }
+.new-below:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 1px; }

@@ -20,13 +20,17 @@ export type Follow = {
   dispose(): void
 }
 
-/** Follows `el`'s bottom while `content` (its one inner wrapper) grows. */
-export function followBottom(el: HTMLElement, content: HTMLElement | null): Follow {
+/** Follows `el`'s bottom while `content` (its one inner wrapper) grows; `onChange` hears it stick and let go. */
+export function followBottom(el: HTMLElement, content: HTMLElement | null, onChange?: (on: boolean) => void): Follow {
   let on = true
   const distance = () => el.scrollHeight - el.scrollTop - el.clientHeight
   let lastTop = el.scrollTop
   let lastDist = distance()
-  const set = (next: boolean) => void (on = next)
+  const set = (next: boolean) => {
+    if (next === on) return
+    on = next
+    onChange?.(on)
+  }
   // Browser scroll anchoring stays off for good: it would fight the jump
   // to the bottom, and the virtualizer already keeps your place when rows
   // above you change size (two corrections would jump twice).
@@ -132,4 +136,15 @@ export function estimateRow(m: { role: string; text: string }, width = 600) {
   const perLine = Math.max(24, Math.floor((m.role === 'user' ? width * 0.8 - 28 : width) / 7.5))
   const lines = Math.ceil(m.text.length / perLine) + (m.text.match(/\n/g)?.length ?? 0) / 2
   return Math.round((m.role === 'user' ? 36 : m.role === 'mate' ? 44 : 20) + Math.min(lines, 80) * 20)
+}
+
+/**
+ * "↓ N new below" (#685): the lines that came in after the last one you
+ * saw, the newest message when you let go of the bottom. Your own sends
+ * follow again, so they never count. Another session: 0.
+ */
+export function newBelow(messages: readonly { id: string }[], seen: string | null): number {
+  if (!seen) return 0
+  const at = messages.findIndex((m) => m.id === seen)
+  return at < 0 ? 0 : messages.length - 1 - at
 }

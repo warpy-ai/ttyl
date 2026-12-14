@@ -278,7 +278,8 @@ test('the rail has one dash per prompt, and a click scrolls to it', async () => 
   expect(dashes.map((d) => d.getAttribute('aria-label'))).toEqual(['fix the scroll', 'and keep the rail in sync'])
   expect(dashes[1]!.classList.contains('on')).toBe(true)
   await act(async () => void dashes[0]!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
-  expect(b.host.querySelector('.turn-card')?.textContent).toBe('fix the scrollFixed.')
+  // The prompt, then the answer for up to three lines (#685), not only its first.
+  expect(b.host.querySelector('.turn-card')?.textContent).toBe('fix the scrollFixed. It holds still now.')
   const scrolled: Element[] = []
   const into = Element.prototype.scrollIntoView
   Element.prototype.scrollIntoView = function (this: Element) {
