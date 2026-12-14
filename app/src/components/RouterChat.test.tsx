@@ -270,3 +270,61 @@ test('a merge ask draws as the merge card, in time order between the lines', asy
   expect([...slim.querySelectorAll('.slim-actions .btn')].map((b) => b.textContent)).toEqual(['Merge', 'Not yet', 'Open the diff'])
   await act(async () => (root.unmount(), el.remove()))
 })
+
+test('a relayed ask draws as an amber card: an option answers it', async () => {
+  const ask = { id: 'k1', role: 'router', text: 'Should link previews fetch private addresses?', tasks: [], created_at: 2, kind: 'ask', run: 'r_lin42abc', state: 'open', from_label: 'eng', mate_id: 'c_eng', options: ['Public only', 'Allow private'] }
+  const calls: unknown[][] = []
+  const bridge = {
+    api: (method: string, path: string, body?: unknown) => {
+      if (method === 'GET') return Promise.resolve({ workspace: 2, messages: [ask] })
+      calls.push([method, path, body])
+      return Promise.resolve({ state: 'answered', mate_id: 'c_eng' })
+    },
+    onEvent: () => () => {},
+  } as unknown as Shell
+  const { RouterPanel } = await import('./RouterChat.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2 } as never)))
+  await tick()
+  const btns = () => [...el.querySelectorAll('.router-ask button')].map((b) => b.textContent)
+  expect(el.querySelector('.router-ask .router-text')!.textContent).toBe(ask.text)
+  expect(btns()).toEqual(['Public only', 'Allow private', 'Answer…'])
+  await act(async () => ([...el.querySelectorAll('.router-ask button')][1] as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })))
+  expect(calls).toEqual([['POST', '/v1/workspaces/2/router/asks/k1', { text: 'Allow private' }]])
+  // Answered: the buttons give way to the answer, before ttyld re-sends the line.
+  expect(btns()).toEqual([])
+  expect(el.querySelector('.router-ask .router-result')!.textContent).toBe('You answered: Allow private')
+  await act(async () => (root.unmount(), el.remove()))
+})
+
+test('an answered ask shows its answer; Answer… posts the typed text and a failure says why', async () => {
+  const open = { id: 'k2', role: 'router', text: 'Which port?', tasks: [], created_at: 2, kind: 'ask', state: 'open', from_label: 'eng' }
+  const calls: unknown[][] = []
+  const bridge = {
+    api: (method: string, path: string, body?: unknown) => {
+      if (method === 'GET') return Promise.resolve({ workspace: 2, messages: [open, { ...open, id: 'k3', state: 'answered', answer: 'Public only' }] })
+      calls.push([path, body])
+      return Promise.reject(new Error('409 not open'))
+    },
+    onEvent: () => () => {},
+  } as unknown as Shell
+  const { RouterPanel } = await import('./RouterChat.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2 } as never)))
+  await tick()
+  const cards = [...el.querySelectorAll('.router-ask')] as HTMLElement[]
+  expect(cards[1]!.querySelector('button')).toBeNull()
+  expect(cards[1]!.textContent).toContain('You answered: Public only')
+  await act(async () => (cards[0]!.querySelector('button') as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })))
+  const input = cards[0]!.querySelector('input')!
+  const key = Object.keys(input).find((k) => k.startsWith('__reactProps$'))!
+  act(() => (input as unknown as Record<string, { onChange: (e: unknown) => void }>)[key].onChange({ target: { value: ' 8080 ' } }))
+  await act(async () => cards[0]!.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(calls).toEqual([['/v1/workspaces/2/router/asks/k2', { text: '8080' }]])
+  expect(cards[0]!.querySelector('.router-result.err')!.textContent).toBe('409 not open')
+  await act(async () => (root.unmount(), el.remove()))
+})

@@ -10,7 +10,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { ENDED, routerRows, useRouterChat, watching, withMerges, type RouterChatLine } from '../lib/routerChat.ts'
+import { ENDED, askPath, routerRows, useRouterChat, watching, withMerges, type RouterChatLine } from '../lib/routerChat.ts'
 import type { MateView, MergeView } from '../lib/types.ts'
 import { label } from '../lib/store.ts'
 import { keyLabel } from '../lib/keys.ts'
@@ -203,6 +203,86 @@ function Answer({ line }: { line: RouterChatLine }) {
   )
 }
 
+/**
+ * A mate's question, relayed by the router (R3, 3): an amber card with the
+ * mate's name and run, the question, and up to three options as buttons plus
+ * "Answer…" for free text. The answer goes to the asking mate (`POST
+ * /router/asks/{id}`); ttyld re-sends the line as `answered`, which turns
+ * the buttons into the answer.
+ */
+function Ask({ bridge, workspace, line }: { bridge: Bridge; workspace: number; line: RouterChatLine }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [typing, setTyping] = useState(false)
+  const [draft, setDraft] = useState('')
+  // Set once the POST lands, before ttyld's re-sent line does.
+  const [given, setGiven] = useState<string | null>(null)
+  const answer = line.answer ?? given
+  const answered = line.state === 'answered' || answer !== null
+  const from = line.from_label ?? ''
+  const send = async (text: string) => {
+    const said = text.trim()
+    if (!said || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      await bridge.api('POST', askPath(workspace, line.id), { text: said })
+      setGiven(said)
+    } catch (e) {
+      // 409: answered elsewhere, or the mate is gone.
+      setError(String((e as Error).message ?? e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <li className="router-card router-alert router-ask">
+      <div className="router-card-head">
+        <TalkIcon kind="ask" state={answered ? 'done' : 'waiting'} size={14} />
+        <span>
+          <b>{from}</b> {t('asks')}
+        </span>
+        {line.run && <span className="router-run mono dim">{runTag(line.run)}</span>}
+        <span className="router-time mono dim" title={new Date(line.created_at).toLocaleString()}>
+          {hm(line.created_at)}
+        </span>
+      </div>
+      <p className="router-text">{line.text}</p>
+      {answered ? (
+        answer && <p className="router-result dim">{t('You answered: {answer}', { answer })}</p>
+      ) : typing ? (
+        <form
+          className="router-actions"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void send(draft)
+          }}
+        >
+          <input className="router-ask-field" value={draft} autoFocus placeholder={t('Your answer')} aria-label={t('Your answer')} onChange={(e) => setDraft(e.target.value)} />
+          <button type="submit" className="btn primary" disabled={busy || !draft.trim()}>
+            {t('Send')}
+          </button>
+          <button type="button" className="btn" onClick={() => setTyping(false)}>
+            {t('Cancel')}
+          </button>
+        </form>
+      ) : (
+        <div className="router-actions">
+          {(line.options ?? []).slice(0, 3).map((o, i) => (
+            <button key={o} type="button" className={`btn${i === 0 ? ' primary' : ''}`} disabled={busy} onClick={() => void send(o)}>
+              {o}
+            </button>
+          ))}
+          <button type="button" className="btn" disabled={busy} onClick={() => setTyping(true)}>
+            {t('Answer…')}
+          </button>
+        </div>
+      )}
+      {error && <span className="router-result err">{error}</span>}
+    </li>
+  )
+}
+
 function Words({ line }: { line: RouterChatLine }) {
   const owner = line.role === 'owner'
   const pending = line.id.startsWith('pending:')
@@ -314,6 +394,8 @@ export function RouterPanel({
               <Note key={r.line.id} line={r.line} />
             ) : r.kind === 'answer' ? (
               <Answer key={r.line.id} line={r.line} />
+            ) : r.kind === 'ask' ? (
+              <Ask key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} />
             ) : (
               <Words key={r.line.id} line={r.line} />
             ),
