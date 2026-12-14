@@ -803,7 +803,7 @@ impl Core {
         }
         // A stage of the crew map goes to its queue or a free mate of its
         // role; a role with no mate at all starts one as a name would.
-        let (stage, to) = {
+        let (stage, to, fallback) = {
             let inner = self.lock();
             match crew_queue::stage_target(&inner, from, to) {
                 Some(st) => {
@@ -815,13 +815,13 @@ impl Core {
                         .iter()
                         .any(|l| l.rec.id != from)
                     {
-                        (Some(st), to.to_owned())
+                        (Some(st), to.to_owned(), None)
                     } else {
                         let role = st.role.clone();
-                        (None, role)
+                        (None, role, Some(st))
                     }
                 }
-                None => (None, to.to_owned()),
+                None => (None, to.to_owned(), None),
             }
         };
         if stage.is_none() && !needs.is_empty() {
@@ -835,6 +835,13 @@ impl Core {
                 return Some(Err(e));
             }
         }
+        // The role fallback lands in that stage too, so its guard runs before
+        // `handoff_target` can start a mate or propose one (#655).
+        if let Some(st) = &fallback {
+            if let Err(e) = self.check_guards(from, st, cwd) {
+                return Some(Err(e));
+            }
+        }
         let receiver = if stage.is_some() {
             None
         } else {
@@ -843,6 +850,17 @@ impl Core {
                 Err(e) => return Some(Err(e)),
             }
         };
+        // A handoff by name or number, or the fallback to a role's own mate,
+        // lands in the stage its receiver's role serves: the guards of the
+        // edge into it apply there too (#655).
+        if let Some(Receiver::Mate(id)) = &receiver {
+            let stages = crew_queue::stages_served_by(&self.lock(), from, id);
+            for st in &stages {
+                if let Err(e) = self.check_guards(from, st, cwd) {
+                    return Some(Err(e));
+                }
+            }
+        }
         let mut inner = self.lock();
         if !live(&inner) {
             return None;
