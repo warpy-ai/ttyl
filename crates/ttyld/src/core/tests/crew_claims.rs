@@ -468,6 +468,76 @@ async fn an_idle_claim_lapses_and_its_work_goes_back_as_rework() {
     assert!(e.contains("claim is lost") && e.contains("no claim"), "{e}");
 }
 
+fn run_of(h: &Held) -> String {
+    h.f.core
+        .lock()
+        .db
+        .query_row("SELECT run FROM crew_claims", [], |r| r.get(0))
+        .unwrap()
+}
+
+/// Release on a stuck note (#659): the claim ends, its work is at the front
+/// of the stage queue and not offered to the one that held it, and the
+/// worker is told.
+#[tokio::test]
+async fn releasing_a_run_ends_the_claim_and_queues_it_at_the_front() {
+    let h = held();
+    let run = run_of(&h);
+    let (_c, mut rx) = connect(&h.f.core, &h.rev.id);
+    while rx.try_recv().is_ok() {}
+    crate::core::router_chat::post_stuck(&h.f.core.lock().db, 1, &run, "PR 1 is stuck", now_ms());
+    let out = h.f.core.release_run(&run).unwrap();
+    let note = h.f.core.router_chat(1).unwrap().messages;
+    assert_eq!(note.last().unwrap().state.as_deref(), Some("released"));
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].1, "review");
+    assert_eq!(rows(&h.f, &h.rev.id), [("canceled".to_string(), 1)]);
+    assert_eq!(queued(&h.f), ["PR 1"]);
+    let (prio, avoid): (i64, Option<String>) =
+        h.f.core
+            .lock()
+            .db
+            .query_row("SELECT priority, avoid_id FROM crew_queue", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+    assert!(prio > crate::core::crew_queue::REWORK, "front of the queue");
+    assert_eq!(avoid.as_deref(), Some(h.rev.id.as_str()));
+    let mut got = vec![];
+    while let Ok(fr) = rx.try_recv() {
+        got.push(fr);
+    }
+    assert!(
+        got.iter()
+            .any(|fr| matches!(fr, DaemonFrame::ClaimLost { epoch: Some(1) })),
+        "{got:?}"
+    );
+    // Nothing left to release.
+    assert!(h.f.core.release_run(&run).is_err());
+}
+
+#[tokio::test]
+async fn nudging_a_run_asks_its_holder_and_a_free_run_is_refused() {
+    let h = held();
+    let run = run_of(&h);
+    let told = h.f.core.nudge_run(&run).unwrap();
+    assert_eq!(told.len(), 1);
+    let said: String =
+        h.f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT text FROM messages WHERE mate_id = ?1 ORDER BY seq DESC LIMIT 1",
+                [&h.rev.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+    assert!(said.contains("nudged") && said.contains("review"), "{said}");
+    // The claim stays.
+    assert_eq!(rows(&h.f, &h.rev.id), [("claimed".to_string(), 1)]);
+    assert!(h.f.core.nudge_run("no-such-run").is_err());
+}
+
 #[tokio::test]
 async fn a_mate_in_a_turn_keeps_its_lease() {
     let h = held();

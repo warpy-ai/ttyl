@@ -889,6 +889,27 @@ pub struct ReassignSession {
     pub mate_id: String,
 }
 
+/// The answer to `POST /v1/runs/{id}/nudge` (#659): the label of each mate
+/// that was asked where the run stands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunNudged {
+    pub nudged: Vec<String>,
+}
+
+/// One claim ended by `POST /v1/runs/{id}/release`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunReleasedClaim {
+    pub mate: String,
+    pub stage: String,
+}
+
+/// The answer to `POST /v1/runs/{id}/release` (#659): the claims that ended;
+/// the run waits at the front of each stage's queue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunReleased {
+    pub released: Vec<RunReleasedClaim>,
+}
+
 /// `POST /v1/sessions/{id}/pickup`: the mate that picks a backlog session
 /// up (docs/PROJECTS-PHASE-5.md, 5.4). The answer is the session, now that
 /// mate's, waiting until the mate moves in.

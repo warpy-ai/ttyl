@@ -20,7 +20,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use super::crew_queue::{AFFINITY_MS, REWORK};
+use super::crew_queue::{AFFINITY_MS, RELEASED, REWORK};
 use super::crew_tasks::{self, Outcome};
 use super::factory::Handing;
 use super::{crew, crew_events, now_ms, truncate, Core, Status};
@@ -32,6 +32,51 @@ pub(super) const IDLE_GRACE_MS: i64 = 10 * 60_000;
 const TICK_KEY: &str = "crew_claims_tick";
 /// When the last tick gap (a sleep, or ttyld down) ended.
 const GAP_KEY: &str = "crew_claims_gap";
+
+/// A claim that ends before its mate finished (`lose_claim`).
+struct Lost<'a> {
+    id: &'a str,
+    ws: u32,
+    run: &'a str,
+    stage: &'a str,
+    role: &'a str,
+    mate: &'a str,
+    epoch: i64,
+    is_live: bool,
+}
+
+/// A claim held on a run, for the owner's buttons.
+struct Held {
+    id: String,
+    ws: u32,
+    stage: String,
+    role: String,
+    mate: String,
+    epoch: i64,
+    task: String,
+}
+
+fn claimed_on(db: &Connection, run: &str) -> Vec<Held> {
+    db.prepare(
+        "SELECT id, workspace, stage, role, mate_id, epoch, task FROM crew_claims
+         WHERE run = ?1 AND state = 'claimed' ORDER BY claimed_at, rowid",
+    )
+    .and_then(|mut s| {
+        s.query_map([run], |r| {
+            Ok(Held {
+                id: r.get(0)?,
+                ws: r.get(1)?,
+                stage: r.get(2)?,
+                role: r.get(3)?,
+                mate: r.get(4)?,
+                epoch: r.get(5)?,
+                task: r.get(6)?,
+            })
+        })
+        .map(|rows| rows.flatten().collect())
+    })
+    .unwrap_or_default()
+}
 
 /// The claim a mate holds now: `(epoch, run, stage)`.
 pub(super) fn held(db: &Connection, mate_id: &str) -> Option<(i64, String, String)> {
@@ -449,87 +494,202 @@ impl Core {
             } else {
                 "its session is gone and the lease ran out"
             };
-            let _ = inner.db.execute(
-                "UPDATE crew_claims SET state = 'canceled', ended_at = ?2, reason = ?3
-                 WHERE id = ?1",
-                params![id, now, why],
-            );
-            type Lapsed = (String, String, String, Option<String>, i64, Option<String>);
-            let task: Option<Lapsed> = inner
-                .db
-                .query_row(
-                    "SELECT from_id, from_label, task, context, handed_at, task_id
-                     FROM crew_claims WHERE id = ?1",
-                    [&id],
-                    |r| {
-                        Ok((
-                            r.get(0)?,
-                            r.get(1)?,
-                            r.get(2)?,
-                            r.get(3)?,
-                            r.get(4)?,
-                            r.get(5)?,
-                        ))
-                    },
-                )
-                .ok();
-            crew_events::record(
-                &inner.db,
+            let lost = Lost {
+                id: &id,
                 ws,
-                "claim_lost",
-                Some(&mate),
-                Some(&run),
-                &format!("{stage} epoch {epoch}: {why}"),
+                run: &run,
+                stage: &stage,
+                role: &role,
+                mate: &mate,
+                epoch,
+                is_live,
+            };
+            self.lose_claim(&mut inner, &lost, why, REWORK, now);
+        }
+    }
+
+    /// Ends a claim that is lost (`why`) and puts its work back at the head of
+    /// its stage queue at `priority`, not offered to the mate that held it for
+    /// the affinity window. The worker is told, and a turn still running stops.
+    fn lose_claim(&self, inner: &mut super::Inner, c: &Lost, why: &str, priority: i64, now: i64) {
+        let Lost {
+            id,
+            ws,
+            run,
+            stage,
+            role,
+            mate,
+            epoch,
+            is_live,
+        } = *c;
+        let _ = inner.db.execute(
+            "UPDATE crew_claims SET state = 'canceled', ended_at = ?2, reason = ?3
+             WHERE id = ?1",
+            params![id, now, why],
+        );
+        type Lapsed = (String, String, String, Option<String>, i64, Option<String>);
+        let task: Option<Lapsed> = inner
+            .db
+            .query_row(
+                "SELECT from_id, from_label, task, context, handed_at, task_id
+                 FROM crew_claims WHERE id = ?1",
+                [id],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
+            )
+            .ok();
+        crew_events::record(
+            &inner.db,
+            ws,
+            "claim_lost",
+            Some(mate),
+            Some(run),
+            &format!("{stage} epoch {epoch}: {why}"),
+        );
+        if let Some((from_id, from_label, task, context, handed_at, task_id)) = task {
+            if let Some(t) = &task_id {
+                crew_tasks::set_state(&inner.db, t, "ready");
+            }
+            let queued = inner.db.execute(
+                "INSERT INTO crew_queue (id, workspace, stage, role, run, from_id, from_label,
+                                         task, context, priority, prefer_id, prefer_until,
+                                         enqueued_at, handed_at, avoid_id, task_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, 0, ?11, ?12, ?13, ?14)",
+                params![
+                    super::new_id("q"),
+                    ws,
+                    stage,
+                    role,
+                    run,
+                    from_id,
+                    from_label,
+                    task,
+                    context,
+                    priority,
+                    now,
+                    handed_at,
+                    mate,
+                    task_id
+                ],
             );
-            if let Some((from_id, from_label, task, context, handed_at, task_id)) = task {
-                if let Some(t) = &task_id {
-                    crew_tasks::set_state(&inner.db, t, "ready");
-                }
-                let queued = inner.db.execute(
-                    "INSERT INTO crew_queue (id, workspace, stage, role, run, from_id, from_label,
-                                             task, context, priority, prefer_id, prefer_until,
-                                             enqueued_at, handed_at, avoid_id, task_id)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, 0, ?11, ?12, ?13, ?14)",
-                    params![
-                        super::new_id("q"),
-                        ws,
-                        stage,
-                        role,
-                        run,
-                        from_id,
-                        from_label,
-                        task,
-                        context,
-                        REWORK,
-                        now,
-                        handed_at,
-                        mate,
-                        task_id
-                    ],
+            if queued.is_ok() {
+                crew_events::record(
+                    &inner.db,
+                    ws,
+                    "requeue",
+                    Some(mate),
+                    Some(run),
+                    &format!(
+                        "{stage} back in the queue {}, not offered to {mate} for {} min",
+                        if priority == RELEASED {
+                            "at the front"
+                        } else {
+                            "as rework"
+                        },
+                        AFFINITY_MS / 60_000
+                    ),
                 );
-                if queued.is_ok() {
-                    crew_events::record(
-                        &inner.db,
-                        ws,
-                        "requeue",
-                        Some(&mate),
-                        Some(&run),
-                        &format!(
-                            "{stage} back in the queue as rework, not offered to {mate} for {} min",
-                            AFFINITY_MS / 60_000
-                        ),
-                    );
-                }
-            }
-            // Told first: a push before its next fenced call must not go through.
-            if let Some(l) = inner.live.get(&mate) {
-                l.claim_lost(Some(epoch));
-            }
-            // A turn still running is the one that lost: stop it.
-            if is_live {
-                let _ = self.stop_turn(&mut inner, &mate, "its claim was lost", false);
             }
         }
+        // Told first: a push before its next fenced call must not go through.
+        if let Some(l) = inner.live.get(mate) {
+            l.claim_lost(Some(epoch));
+        }
+        // A turn still running is the one that lost: stop it.
+        if is_live {
+            let _ = self.stop_turn(inner, mate, "its claim was lost", false);
+        }
+    }
+
+    /// The owner's Nudge on a stuck note (#659): asks each holder of `run`
+    /// where it stands, as a message from the router. Returns the holders'
+    /// labels. A sleeping holder wakes for it.
+    pub fn nudge_run(&self, run: &str) -> super::Result<Vec<String>> {
+        let mut inner = self.lock();
+        let held = claimed_on(&inner.db, run);
+        if held.is_empty() {
+            return Err(super::CoreError::Conflict(format!(
+                "run `{run}` has no claim to nudge"
+            )));
+        }
+        let mut told = vec![];
+        for c in held {
+            let Some(label) = inner
+                .live
+                .get(&c.mate)
+                .filter(|l| !l.closing)
+                .map(super::Live::label)
+            else {
+                continue;
+            };
+            let text = format!(
+                "The owner nudged you: `{}` has sat in {} a while. Say where it stands, hand it \
+                 on, or `complete` it.",
+                truncate(c.task.lines().next().unwrap_or(""), 60),
+                c.stage
+            );
+            if let Err(e) = self.deliver_from(&mut inner, &c.mate, "router", &text) {
+                tracing::warn!("couldn't nudge {}: {e}", c.mate);
+                continue;
+            }
+            self.wake(&mut inner, &c.mate);
+            super::Core::audit(&inner, "claim_nudge", Some(&c.mate), run);
+            told.push(label);
+        }
+        if told.is_empty() {
+            return Err(super::CoreError::Conflict(format!(
+                "no open mate holds run `{run}`"
+            )));
+        }
+        Ok(told)
+    }
+
+    /// The owner's Release on a stuck note (#659): ends the claims on `run`
+    /// and puts the work at the front of its stage queue (ahead of rework).
+    /// Returns what was released, as `(mate label, stage)`.
+    pub fn release_run(&self, run: &str) -> super::Result<Vec<(String, String)>> {
+        let now = now_ms();
+        let mut inner = self.lock();
+        let held = claimed_on(&inner.db, run);
+        if held.is_empty() {
+            return Err(super::CoreError::Conflict(format!(
+                "run `{run}` has no claim to release"
+            )));
+        }
+        let mut out = vec![];
+        for c in &held {
+            let is_live = inner.live.get(&c.mate).is_some_and(|l| !l.closing);
+            let label = inner
+                .live
+                .get(&c.mate)
+                .map_or_else(|| c.mate.clone(), super::Live::label);
+            let lost = Lost {
+                id: &c.id,
+                ws: c.ws,
+                run,
+                stage: &c.stage,
+                role: &c.role,
+                mate: &c.mate,
+                epoch: c.epoch,
+                is_live,
+            };
+            self.lose_claim(&mut inner, &lost, "released by the owner", RELEASED, now);
+            out.push((label, c.stage.clone()));
+        }
+        super::router_chat::release_stuck(&inner.db, run);
+        drop(inner);
+        self.flush_router_chat();
+        // The queue may give it to a free mate of the role at once.
+        self.drain_queues();
+        Ok(out)
     }
 
     /// The router's note, once per claim, when a run has sat in a stage past
