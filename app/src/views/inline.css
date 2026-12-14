@@ -2,16 +2,30 @@
    model in the box's bottom-right corner, and the workspace's bar floating
    up on Mod+K (views/InlineComposer.tsx, views/Bar.tsx). */
 
-/* The follow-up line: plain text after the last answer, no box around it. */
-.inline-composer { flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 0 14px; }
+/* The follow-up line (#696): pinned to the panel's bottom edge, outside the
+   scroller, so a streamed line never moves it. It grows upward as you type.
+   Its foot leaves the corner row to the model; the corner stays clickable. */
+.inline-composer {
+  flex: none; position: relative; z-index: 4; display: flex; justify-content: center; box-sizing: border-box;
+  padding: 0 56px 38px; pointer-events: none;
+}
+@container box (max-width: 480px) { .inline-composer { padding-inline: 28px; } }
+/* The conversation fades out over the line, not under it. */
+.inline-composer::before {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 28px; pointer-events: none;
+  background: linear-gradient(color-mix(in srgb, var(--under) 0%, transparent), var(--under));
+}
+.inline-col { width: min(100%, 580px); min-width: 0; display: flex; flex-direction: column; gap: 8px; pointer-events: auto; }
+.inline-line { display: flex; align-items: flex-end; gap: 8px; }
 .inline-composer textarea {
   all: unset; box-sizing: border-box; flex: 1; min-width: 0; resize: none; overflow: hidden;
-  white-space: pre-wrap; overflow-wrap: anywhere;
+  white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: none;
   font: 15px/1.6 var(--font); color: var(--text); caret-color: var(--tint-1);
 }
+.inline-composer textarea::-webkit-scrollbar { display: none; }
 .inline-composer textarea::placeholder { color: var(--text-dim); }
-/* While the mate works: the working dot, and Stop. */
-.inline-composer.working { font-size: 12.5px; color: var(--text-dim); }
+/* A stalled mate: the dot, and Stop. */
+.inline-stalled { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--text-dim); }
 .inline-dot { flex: none; width: 7px; height: 7px; border-radius: 999px; background: var(--tint-1); box-shadow: 0 0 0 4px color-mix(in srgb, var(--tint-1) 18%, transparent); }
 .inline-stop {
   all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
@@ -20,6 +34,35 @@
 .inline-stop:hover { background: var(--edge-strong); }
 .inline-stop:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 1px; }
 .inline-error { color: var(--error); font-size: 12px; }
+
+/* Attachments (#697): small chips just above the text, on the surface fill. */
+.inline-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.inline-chip { position: relative; display: inline-flex; border-radius: 10px; background: var(--surface, var(--fill)); box-shadow: inset 0 0 0 1px var(--edge); }
+.inline-chip-open { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; border-radius: 10px; }
+.inline-chip-open:disabled { cursor: default; }
+.inline-chip-open:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 1px; }
+.inline-chip.image .inline-chip-open { width: 48px; height: 48px; overflow: hidden; }
+.inline-chip.image .thumb { width: 48px; height: 48px; object-fit: cover; border-radius: 10px; display: block; }
+.inline-chip.image .glyph { width: 48px; text-align: center; }
+.inline-chip:not(.image) .inline-chip-open { height: 48px; padding: 0 28px 0 12px; max-width: 220px; font-size: 12.5px; color: var(--text); }
+.inline-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inline-chip-x {
+  all: unset; box-sizing: border-box; cursor: pointer; position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 999px;
+  display: grid; place-items: center; font-size: 13px; line-height: 1; color: var(--text); background: var(--raised); box-shadow: inset 0 0 0 1px var(--edge-strong);
+  opacity: 0; transition: opacity 0.12s;
+}
+.inline-chip:hover .inline-chip-x, .inline-chip:focus-within .inline-chip-x { opacity: 1; }
+.inline-chip:not(.image) .inline-chip-x { top: 50%; right: 6px; transform: translateY(-50%); box-shadow: none; background: none; opacity: 0.7; }
+.inline-chip-x:focus-visible { outline: 1px solid var(--edge-strong); opacity: 1; }
+.inline-saving { font-size: 12px; }
+/* The + shows only while the line has the keyboard. */
+.inline-plus {
+  all: unset; box-sizing: border-box; cursor: pointer; flex: none; width: 22px; height: 24px; display: grid; place-items: center;
+  border-radius: 6px; font-size: 18px; line-height: 1; color: var(--text-dim); opacity: 0; pointer-events: none;
+}
+.inline-composer:focus-within .inline-plus { opacity: 1; pointer-events: auto; }
+.inline-plus:hover { color: var(--text); background: var(--fill); }
+.inline-composer.drop-over .inline-line { box-shadow: 0 1px 0 var(--tint-1); }
 
 /* The bottom-right corner: model, effort and mode, muted. Its menu opens up
    out of the foot line, so the line lets it through. */
@@ -33,8 +76,6 @@
 /* A key as a chip, in the hint rows under a line. */
 .key-chip { display: inline-block; padding: 1px 6px; border-radius: 6px; background: var(--fill); color: var(--text); font: 11px var(--mono); }
 .inline-keys, .float-keys { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; font-size: 11.5px; color: var(--text-dim); }
-.inline-composer { flex-wrap: wrap; }
-.inline-keys { flex-basis: 100%; }
 
 /* The floating bar: away until Mod+K, then one card centred low over the
    boxes, over a dimmed window under the title bar (E4). */
