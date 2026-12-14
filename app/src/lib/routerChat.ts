@@ -10,7 +10,7 @@ import type { Shell } from './bridge.ts'
 import type { MergeView } from './types.ts'
 
 export type RouterChatTask = { id: string; run: string; stage: string; task: string }
-export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer'
+export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer' | 'ask'
 /** A task's state: the run's, as ttyld reads it from the crew tasks. */
 export type RouterTaskState = 'ready' | 'running' | 'blocked' | 'done' | 'failed' | 'canceled'
 export type RouterChatLine = {
@@ -36,6 +36,10 @@ export type RouterChatLine = {
   needs?: string[]
   /** An `answer`'s consult. */
   talk_id?: string
+  /** An `ask`'s choices, at most three. */
+  options?: string[]
+  /** What the owner answered an `ask` (its `state` is then `answered`). */
+  answer?: string
 }
 export type RouterChat = { workspace: number; messages: RouterChatLine[] }
 
@@ -75,7 +79,8 @@ export const ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'canceled']
  * - `delegation`: the task lines of one answer, one row per run, each
  *   following its run in place;
  * - `note`: one line about a run (its finish, a handoff);
- * - `answer`: the router quoting a mate ("Per review").
+ * - `answer`: the router quoting a mate ("Per review");
+ * - `ask`: a question a mate relayed through the router, for the owner (#717).
  *
  * A run's row leaves the delegation once its finish note is in the chat:
  * the note is the row, turned into one line (brief #644, "Progress in the
@@ -86,6 +91,7 @@ export type RouterRow =
   | { kind: 'delegation'; id: string; lines: RouterChatLine[] }
   | { kind: 'note'; line: RouterChatLine }
   | { kind: 'answer'; line: RouterChatLine }
+  | { kind: 'ask'; line: RouterChatLine }
 
 export function routerRows(lines: RouterChatLine[]): RouterRow[] {
   // Only a status line that ended the run finishes it: a stuck or proposal note doesn't.
@@ -101,6 +107,7 @@ export function routerRows(lines: RouterChatLine[]): RouterRow[] {
       else out.push({ kind: 'delegation', id: l.id, lines: [l] })
     } else if (kind === 'status' || kind === 'handoff') out.push({ kind: 'note', line: l })
     else if (kind === 'answer') out.push({ kind: 'answer', line: l })
+    else if (kind === 'ask') out.push({ kind: 'ask', line: l })
     else out.push({ kind: 'words', line: l })
   }
   return out
@@ -177,7 +184,9 @@ export function useRouterChat(bridge: Shell, workspace: number) {
   return { lines: lines === null && !pending ? null : withPending(lines ?? [], pending), error, busy: pending !== null, say }
 }
 
-/** When a row sits in the chat. */
+/** The path an `ask` is answered at: `POST` it `{text}`. */
+export const askPath = (workspace: number, id: string) => `/v1/workspaces/${workspace}/router/asks/${encodeURIComponent(id)}`
+
 /** A row, or a merge card between rows. */
 export type ChatRow = RouterRow | { kind: 'merge'; id: string; merge: MergeView }
 
