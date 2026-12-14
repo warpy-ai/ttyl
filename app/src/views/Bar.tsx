@@ -954,8 +954,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const movableRoute = lastRoute && movable(lastRoute.route) ? lastRoute.route : null
   const routeChip = lastRoute && chipped(lastRoute.route) && Date.now() - lastRoute.at < ROUTE_KEYS_MS ? lastRoute.route : null
   // The routed send's chip is gone and no proposal waits: the bar goes, unless you started typing.
+  // A send that already `waits()` keeps it up until its card shows or the route moves on.
+  const routeWaits = !!lastRoute && waits(lastRoute.route)
   useEffect(() => {
-    if (routeHold && !routeChip && !proposal && !text.trim()) (setRouteHold(false), setSummoned(false))
+    if (routeHold && !routeChip && !routeWaits && !proposal && !text.trim()) (setRouteHold(false), setSummoned(false))
   })
   const nameOfMate = (id: string) => {
     const c = open.find((x) => x.id === id)
