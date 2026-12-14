@@ -1,7 +1,7 @@
 //! Crew stage queues, priority and affinity (#560).
 
 use super::*;
-use crate::core::crew_queue::{StageTarget, AFFINITY_MS};
+use crate::core::crew_queue::StageTarget;
 use crate::core::factory::Handing;
 
 pub(super) fn team_on(f: &Fixture) {
@@ -256,41 +256,26 @@ async fn a_bounced_run_waits_for_the_mate_that_held_it_then_any_mate() {
     stage_handoff(&f, &eng.id, "r_old", "bounced", now);
     stage_handoff(&f, &eng.id, "r_new", "fresh", now + 1);
 
-    // r2 is free, but the bounce is r1's for now: r2 takes the fresh one.
+    // r1 is r_old's holder but busy: it doesn't hold the bounce back, so the
+    // free r2 takes it (#656).
     free(&f, &r2.0.id, r2.1);
     f.core.drain_queues();
-    assert_eq!(taken_by(&f, "fresh"), Some(r2.0.id.clone()));
-    assert_eq!(taken_by(&f, "bounced"), None);
-
-    // r3 free, r1 still busy: still r1's.
-    free(&f, &r3.0.id, r3.1);
-    f.core.drain_queues();
-    assert_eq!(taken_by(&f, "bounced"), None);
-
-    // r1 frees up: it gets it.
+    assert_eq!(taken_by(&f, "bounced"), Some(r2.0.id.clone()), "r1 is busy");
     free(&f, &r1.0.id, r1.1);
     f.core.drain_queues();
-    assert_eq!(taken_by(&f, "bounced"), Some(r1.0.id.clone()));
+    assert_eq!(taken_by(&f, "fresh"), Some(r1.0.id.clone()));
 
-    // A bounce r1 holds, with r1 busy again, goes to idle r3 once the ten
-    // minutes are up, and not before.
+    // r1, once free, is still offered what it held first; r2 is busy.
     f.core
         .lock()
         .db
         .execute("UPDATE handoffs SET to_id = ?1 WHERE id = 'h1'", [&r1.0.id])
         .unwrap();
     stage_handoff(&f, &eng.id, "r_old", "bounced again", now);
+    assert_eq!(queued(&f), ["bounced again"]);
+    free(&f, &r3.0.id, r3.1);
     f.core.drain_queues();
-    assert_eq!(taken_by(&f, "bounced again"), None);
-    f.core
-        .lock()
-        .db
-        .execute(
-            "UPDATE crew_queue SET prefer_until = ?1",
-            [now + AFFINITY_MS - AFFINITY_MS - 1],
-        )
-        .unwrap();
-    f.core.drain_queues();
+    // r1 holds a claim, so it has no free lane: idle r3 takes it at once.
     assert_eq!(taken_by(&f, "bounced again"), Some(r3.0.id.clone()));
 }
 
