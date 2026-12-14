@@ -241,12 +241,15 @@ CREATE TABLE IF NOT EXISTS crew_event_seq (
     workspace  INTEGER PRIMARY KEY,
     last       INTEGER NOT NULL
 );
+-- One cursor per mate and session; '' is the mate's default session, which
+-- is where a read that names no session lands (#658).
 CREATE TABLE IF NOT EXISTS crew_cursors (
     workspace   INTEGER NOT NULL,
     mate_id     TEXT NOT NULL,
+    session     TEXT NOT NULL DEFAULT '',
     seq         INTEGER NOT NULL,
     updated_at  INTEGER NOT NULL,
-    PRIMARY KEY (workspace, mate_id)
+    PRIMARY KEY (workspace, mate_id, session)
 );
 
 -- The Crew Feed (core/crew_feed.rs): what each crew event is worth to each
@@ -829,8 +832,40 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
         }
     }
     migrate_routines_workspace(conn)?;
+    migrate_crew_cursors_session(conn)?;
     conn.execute_batch(RECALL_STALE)?;
     crate::core::sessions::backfill(conn)
+}
+
+/// Cursors from before they were per session (#658) are keyed by (workspace,
+/// mate) alone: the table is rebuilt with `session`, and each old row becomes
+/// that mate's cursor in its default session (`''`). A table that already has
+/// the column is left alone.
+pub(crate) fn migrate_crew_cursors_session(conn: &Connection) -> rusqlite::Result<()> {
+    let has = conn
+        .prepare("PRAGMA table_info(crew_cursors)")?
+        .query_map([], |r| r.get::<_, String>(1))?
+        .filter_map(|r| r.ok())
+        .any(|name| name == "session");
+    if has {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE crew_cursors_new (
+             workspace   INTEGER NOT NULL,
+             mate_id     TEXT NOT NULL,
+             session     TEXT NOT NULL DEFAULT '',
+             seq         INTEGER NOT NULL,
+             updated_at  INTEGER NOT NULL,
+             PRIMARY KEY (workspace, mate_id, session)
+         );
+         INSERT INTO crew_cursors_new (workspace, mate_id, session, seq, updated_at)
+         SELECT workspace, mate_id, '', seq, updated_at FROM crew_cursors;
+         DROP TABLE crew_cursors;
+         ALTER TABLE crew_cursors_new RENAME TO crew_cursors;",
+    )?;
+    tx.commit()
 }
 
 /// Migrates unscoped routines (from before `routines.workspace` was NOT NULL):
