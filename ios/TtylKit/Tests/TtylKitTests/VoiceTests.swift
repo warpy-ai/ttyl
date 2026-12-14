@@ -39,6 +39,27 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(s, .idle)
     }
 
+    func testAPauseRestartsTheSegmentButKeepsWhatCameBefore() {
+        var s = recording()
+        s.apply(.heard("deploy the"))
+        // A pause: the next result starts a fresh segment, with none of
+        // "deploy the" in it.
+        s.apply(.heard("api"))
+        XCTAssertEqual(s, .recording(since: at, heard: "deploy the api"))
+        // The new segment keeps growing like any other result.
+        s.apply(.heard("api gateway"))
+        XCTAssertEqual(s, .recording(since: at, heard: "deploy the api gateway"))
+    }
+
+    func testAFinalThatOnlyHoldsTheLastSegmentKeepsTheRest() {
+        var s = recording()
+        s.apply(.heard("deploy the"))
+        s.apply(.heard("api"))
+        s.apply(.send)
+        // The recognizer's final transcript covers only the last segment.
+        XCTAssertEqual(s.apply(.done("api gateway")), "deploy the api gateway")
+    }
+
     func testSilenceFailsAndSendsNothing() {
         var s = recording()
         s.apply(.send)

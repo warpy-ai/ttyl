@@ -22,6 +22,7 @@ import os
     @ObservationIgnored private var deliver: (String) -> Void = { _ in }
     /// Counts sends, so a send's time limit can't end a later one.
     @ObservationIgnored private var sends = 0
+    @ObservationIgnored private var interruption: NSObjectProtocol?
 
     /// The voice's level for the wave, 0 to 1.
     func level(at date: Date) -> Double {
@@ -87,6 +88,10 @@ import os
             stopMicrophone()
             recognition?.cancel()
             recognition = nil
+            if let interruption {
+                NotificationCenter.default.removeObserver(interruption)
+                self.interruption = nil
+            }
         }
         if let words { deliver(words) }
     }
@@ -117,7 +122,33 @@ import os
             return .broken
         }
         recognition = recognizer.recognitionTask(with: request, resultHandler: Self.results(for: self))
+        if let interruption {
+            NotificationCenter.default.removeObserver(interruption)
+        }
+        interruption = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            self?.interrupted(note)
+        }
         return nil
+    }
+
+    /// A call or another app took the microphone; restarts it once the
+    /// system says it's free again, keeping the words heard so far.
+    private func interrupted(_ note: Notification) {
+        guard case .recording = state,
+              let info = note.userInfo,
+              let rawType = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              AVAudioSession.InterruptionType(rawValue: rawType) == .ended else { return }
+        let rawOptions = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+        guard AVAudioSession.InterruptionOptions(rawValue: rawOptions).contains(.shouldResume) else {
+            handle(.broke)
+            return
+        }
+        stopMicrophone()
+        recognition?.cancel()
+        recognition = nil
+        if listen() != nil { handle(.broke) }
     }
 
     /// Idempotent: the microphone off, its audio handed to the recognizer.

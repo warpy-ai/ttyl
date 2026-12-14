@@ -64,14 +64,14 @@ public extension Voice.State {
             self = .recording(since: at, heard: "")
         case (.asking, .refused(let why)):
             self = .failed(why)
-        case (.recording(let since, _), .heard(let words)):
-            self = .recording(since: since, heard: words)
+        case (.recording(let since, let heard), .heard(let words)):
+            self = .recording(since: since, heard: Self.joined(heard, with: words))
         case (.recording, .broke):
             self = .failed(.broken)
         case (.recording(_, let heard), .send):
             self = .transcribing(heard: heard)
-        case (.transcribing, .heard(let words)):
-            self = .transcribing(heard: words)
+        case (.transcribing(let heard), .heard(let words)):
+            self = .transcribing(heard: Self.joined(heard, with: words))
         case (.transcribing(let heard), .done(let final)):
             return finish(final, heard: heard)
         case (.transcribing(let heard), .broke):
@@ -86,11 +86,31 @@ public extension Voice.State {
     }
 
     private mutating func finish(_ final: String?, heard: String) -> String? {
-        let words = [final ?? "", heard]
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty }
-        self = words == nil ? .failed(.nothingHeard) : .idle
-        return words
+        let words = Self.joined(heard, with: final ?? "")
+        self = words.isEmpty ? .failed(.nothingHeard) : .idle
+        return words.isEmpty ? nil : words
+    }
+
+    /// `heard` plus `words`, a later result for the same recording. A result
+    /// normally grows what came before it, so `words` replaces `heard`
+    /// outright; but recent iOS starts a fresh segment after a pause, whose
+    /// result no longer carries the words said before it. When `words`
+    /// doesn't pick up where `heard` left off, what's missing from before
+    /// goes first, so a pause never drops words.
+    private static func joined(_ heard: String, with words: String) -> String {
+        let heard = heard.trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !heard.isEmpty else { return words }
+        guard !words.isEmpty else { return heard }
+        let heardWords = heard.split(separator: " ")
+        let a = heardWords.map { $0.lowercased() }
+        let b = words.split(separator: " ").map { $0.lowercased() }
+        var overlap = min(a.count, b.count)
+        while overlap > 0 && a.suffix(overlap) != b.prefix(overlap) {
+            overlap -= 1
+        }
+        guard overlap < a.count else { return words }
+        return heardWords.prefix(a.count - overlap).joined(separator: " ") + " " + words
     }
 }
 
