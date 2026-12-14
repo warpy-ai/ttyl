@@ -39,6 +39,34 @@ fn edits_and_git_commands_are_read_off_steps() {
     assert_eq!(git("git checkout main"), Vec::<String>::new());
 }
 
+#[test]
+fn edit_steps_prefer_their_exact_input_path_over_the_display_line() {
+    // An ACP agent's title is free-form (#722); its step's `input` carries
+    // the location(s) `locations[].path` gave, exact and unclipped.
+    assert_eq!(
+        names(touches_of(
+            "old_path.rs => new_path.rs",
+            Some("/r/src/new_path.rs"),
+            Some(ToolKind::Edit)
+        )),
+        ["file:/r/src/new_path.rs"]
+    );
+    // Several locations, one per line.
+    assert_eq!(
+        names(touches_of(
+            "Edit two files",
+            Some("/r/a.rs\n/r/b.rs"),
+            Some(ToolKind::Edit)
+        )),
+        ["file:/r/a.rs", "file:/r/b.rs"]
+    );
+    // No input (an agent that gives no locations): the line is still read.
+    assert_eq!(
+        names(touches_of("Edit /r/c.rs", None, Some(ToolKind::Edit))),
+        ["file:/r/c.rs"]
+    );
+}
+
 #[tokio::test]
 async fn a_session_s_touches_are_kept_and_queried() {
     let f = fixture();

@@ -19,7 +19,7 @@
 
 import type { ActivityDraft, PlanItem, PlanState, Request, StepUpdate, SubagentEntry } from './protocol.ts'
 import type { SearchRequest } from './search.ts'
-import { AGENT_TOOLS, toolLine } from './subagents.ts'
+import { AGENT_TOOLS, toolLine, toolInput } from './subagents.ts'
 import { BUSY_EVERY_MS, workSampler } from './busy.ts'
 import { frameKind, latencyLine, latencyMeter, queuedAt } from './latency.ts'
 
@@ -671,7 +671,7 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
             if (id && command) commands.add(id)
             const text = AGENT_TOOLS.has(b.name) ? line.replace(/^(Agent|Task)\b/, 'Subagent') : line
             if (id && early.delete(id)) live.retext(id, text, command)
-            else entries.push({ kind: 'tool', text, id, input: command })
+            else entries.push({ kind: 'tool', text, id, input: command ?? toolInput(b.name, b.input) })
           }
         }
         // The text it ends on may be the answer, sent as the reply when the

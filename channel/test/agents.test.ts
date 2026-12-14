@@ -759,6 +759,25 @@ describe("every agent's tool steps reach ttyld with their call id, and commands 
       steps: [{ id: 'call_1', status: 'running', input: undefined }],
       ends: [{ id: 'call_1', status: 'done', exit_code: 0, ended_at: expect.any(Number), output: 'hi' }],
     },
+    {
+      agent: 'gemini',
+      updates: [
+        {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'edit-1',
+          status: 'in_progress',
+          title: 'old_path.rs => new_path.rs',
+          content: [],
+          // An edit step's `locations` carry its exact path (#722), unlike
+          // its free-form title.
+          locations: [{ path: '/w/new_path.rs' }],
+          kind: 'edit',
+        },
+        { sessionUpdate: 'tool_call_update', toolCallId: 'edit-1', status: 'completed', title: 'old_path.rs => new_path.rs', content: [], locations: [{ path: '/w/new_path.rs' }], kind: 'edit' },
+      ],
+      steps: [{ id: 'edit-1', status: 'running', input: '/w/new_path.rs' }],
+      ends: [{ id: 'edit-1', status: 'done', ended_at: expect.any(Number) }],
+    },
   ]
 
   for (const c of ACP) {

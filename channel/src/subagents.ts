@@ -43,6 +43,23 @@ export function toolLine(name: string, input: unknown): string {
   return clip(arg ? `${short} ${arg.replace(/\s+/g, ' ').trim()}` : short, 200)
 }
 
+/** Claude Code's own edit tools: ttyld's `EDIT_TOOLS` (crew_touches.rs). */
+const EDIT_TOOL_NAMES = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+
+/**
+ * A tool call's command or file path, for session touches (#564, #722):
+ * unclipped, unlike `toolLine`'s 200-character display line, so a long path
+ * or branch command still matches by name. Only a Bash command (for
+ * branches) or an edit tool's own path field — not, say, a `Read`'s
+ * `file_path`, which shouldn't count as a touch.
+ */
+export function toolInput(name: string, input: unknown): string | undefined {
+  const i = isRecord(input) ? input : {}
+  if (name === 'Bash') return str(i.command)
+  if (EDIT_TOOL_NAMES.has(name)) return str(i.file_path) ?? str(i.path) ?? str(i.notebook_path)
+  return undefined
+}
+
 interface Known {
   toolUseId?: string
 }
@@ -162,7 +179,7 @@ export function agentTracker(now: () => number = Date.now) {
       if (message.type === 'assistant' && b.type === 'text' && str(b.text)) {
         entries.push({ kind: 'text', text: clip((b.text as string).trim(), MAX_TEXT), at })
       } else if (message.type === 'assistant' && b.type === 'tool_use' && typeof b.name === 'string') {
-        entries.push({ kind: 'tool', text: toolLine(b.name, b.input), at })
+        entries.push({ kind: 'tool', text: toolLine(b.name, b.input), input: toolInput(b.name, b.input), at })
       } else if (message.type === 'user' && b.type === 'tool_result' && b.is_error === true) {
         const t = typeof b.content === 'string' ? b.content : ''
         entries.push({ kind: 'error', text: clip(t.trim() || 'Tool failed', 300), at })
