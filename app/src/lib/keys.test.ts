@@ -318,6 +318,7 @@ for (const platform of ['mac', 'linux'] as const)
     async function type(text: string) {
       // What a move before left in the field (a put-back, a draft) lands first.
       await settle(100)
+      await up()
       await until(field)
       const el = field()
       const props = Object.entries(el).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
@@ -369,6 +370,12 @@ for (const platform of ['mac', 'linux'] as const)
       await until(() => $('.palette-field'))
     }
 
+    /** Mod+K once if the bar is away: a send closes it (#684), and its keys act while it's up. */
+    async function up() {
+      if ($('.bar-wrap.away')) await act(async () => bridge.palette())
+      await settle()
+    }
+
     /** Back to the plain window: no palette, no sheet, no huddle. */
     async function calm() {
       for (const r of cards.splice(0)) await act(async () => emit({ type: 'route', route: { ...r, state: 'undone' } }))
@@ -387,11 +394,13 @@ for (const platform of ['mac', 'linux'] as const)
         case 'bar':
           await inbox(false)
           await target([])
+          await up()
           await type('x')
           // The floating bar's sent line can stand in for the field a moment after a send.
           await until(field)
           return field()
         case 'ask':
+          await up()
           return field()
         case 'proposal':
           await inbox(false)
@@ -424,6 +433,7 @@ for (const platform of ['mac', 'linux'] as const)
           await type('')
           // Mod+L opens it on a mate's row: walk the rows, and the groups, to one.
           for (let i = 0; i < 40 && !$('.ib-later'); i++) {
+            if (!$('.inbox')) await inbox(true)
             await press(field(), 'Mod+L')
             if (!$('.ib-later')) await press(field(), i % 5 === 4 ? 'Tab' : '↓')
           }

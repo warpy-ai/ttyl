@@ -8,6 +8,7 @@ import { Glyph } from '../lib/glyphs.tsx'
 import MatrixOrb from '../components/rare/matrix-orb.tsx'
 import {
   chipped,
+  waits,
   matesIn,
   movable,
   route,
@@ -34,7 +35,7 @@ import { keyOf, mateOnKey, projectRoster } from '../lib/project.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
 import type { Attention, ArchivedMate, MateView, QueuedMessage, RouterView, RouteView, SendResult, SessionView, SubagentView, UndoneRoute, UsageView } from '../lib/types.ts'
 import { statusLabel } from '../lib/status.ts'
-import { resetLabel } from '../lib/usage.ts'
+import { meterOf, resetLabel, windowLabel } from '../lib/usage.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
 import { addAll, fromPath, fromPaths, isLongPaste, pasteFile, quoteBlock, sizeLabel, upload, type Pending } from '../lib/attach.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
@@ -472,6 +473,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // Mod+K is the palette), or a prompt (Mod+0, a reassign) needs it. Esc
   // or a click outside sends it away.
   const [summoned, setSummoned] = useState(false)
+  /** Up after a routed send for its chip and any proposal, then away (#691 review). */
+  const [routeHold, setRouteHold] = useState(false)
   const summonedRef = useRef(summoned)
   summonedRef.current = summoned
   useEffect(
@@ -479,6 +482,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       bridge.onPalette(() => {
         if (!summonedRef.current) {
           // Up for the workspace: the router, not the box you were in.
+          setRouteHold(false)
           setSlot(closePrompt)
           setTarget([])
           return setSummoned(true)
@@ -501,6 +505,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     if (away && inBar) ((document.activeElement as HTMLElement).blur(), void bridge.focusBar())
   }, [away])
   function sendAway() {
+    setRouteHold(false)
     setSummoned(false)
     setPalette(false)
     setSlot(closePrompt)
@@ -948,6 +953,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   /** The last route while an undo or a reassign may apply to it. */
   const movableRoute = lastRoute && movable(lastRoute.route) ? lastRoute.route : null
   const routeChip = lastRoute && chipped(lastRoute.route) && Date.now() - lastRoute.at < ROUTE_KEYS_MS ? lastRoute.route : null
+  // The routed send's chip is gone and no proposal waits: the bar goes, unless you started typing.
+  useEffect(() => {
+    if (routeHold && !routeChip && !proposal && !text.trim()) (setRouteHold(false), setSummoned(false))
+  })
   const nameOfMate = (id: string) => {
     const c = open.find((x) => x.id === id)
     return c ? label(c) : t('a closed mate')
@@ -1587,6 +1596,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       setContextIds([])
       setLinked([])
       setBarHistory((h) => remember(h, via.text))
+      // A send closes the Mod+K bar, as Esc does (#684); the call keeps its line up.
+      // A routed send keeps it up while its chip (Mod+Z / Mod+R) or a proposal
+      // card has something to say; it closes after that (`routeHold` below).
+      if (!call) res.route && (chipped(res.route) || waits(res.route)) ? setRouteHold(true) : setSummoned(false)
       if (background) {
         // Sent off: tuck away any box that was showing, and free the bar.
         for (const d of res.deliveries) {
@@ -2170,7 +2183,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           />
         )}
       </div>
-      <FloatKeys router={routerOn} />
+      <FloatKeys router={routerOn} meter={<UsageMeter usage={usage} atReset={atReset} onToggle={() => setAtReset((v) => !v)} />} />
       </div>
       {modelNote && <div className="voice-note dim">{modelNote}</div>}
       {!state.connected && <div className="bar-offline dim">{t("Can't reach ttyld. Is it running?")}</div>}
@@ -2305,8 +2318,8 @@ function FloatHead({ project, mates, tab, onPick }: { project: string; mates: nu
   )
 }
 
-/** Under the floating bar's line: its keys, and the router's model on the right. */
-function FloatKeys({ router }: { router: RouterView | null }) {
+/** Under the floating bar's line: its keys, and the plan's usage and the router's model on the right. */
+function FloatKeys({ router, meter }: { router: RouterView | null; meter: React.ReactNode }) {
   const on = router ? (router.pick ?? router.auto) : null
   const agent = on ? agentView(on.agent) : undefined
   const model = on ? (agent?.models.find((m) => m.id === on.model)?.label ?? on.model ?? agent?.label ?? on.agent) : null
@@ -2314,13 +2327,52 @@ function FloatKeys({ router }: { router: RouterView | null }) {
   return (
     <p className="float-keys">
       {k(hint('send')!)} {t('send')} {k('tab')} {t('target')} {k('@')} {t('one mate')} {k('esc')} {t('close')}
-      {model && on && (
-        <span className="float-router">
-          <span className="mp-dot" data-family={on.agent} aria-hidden />
-          {t('Router · {model}', { model: say(model) })}
-        </span>
-      )}
+      <span className="float-corner">
+        {meter}
+        {model && on && (
+          <span className="float-router">
+            <span className="mp-dot" data-family={on.agent} aria-hidden />
+            {t('Router · {model}', { model: say(model) })}
+          </span>
+        )}
+      </span>
     </p>
+  )
+}
+
+/**
+ * The plan usage meter, in the Mod+K bar's corner (#684): quiet until a
+ * window is half used. With a limit hit it says when it resets, and
+ * whether a send holds messages until then.
+ */
+export function UsageMeter({ usage, atReset, onToggle }: { usage: UsageView | null; atReset: boolean; onToggle(): void }) {
+  const m = meterOf(usage)
+  if (!m) return null
+  const tip = m.lines.join('\n')
+  if (m.level === 'limited' && usage?.limited_until) {
+    const at = resetLabel(usage.limited_until)
+    return (
+      <button
+        type="button"
+        className={`usage-meter limited${atReset ? ' holding' : ''}`}
+        title={`${tip}\n\n${atReset ? t('Messages wait and go when it resets. Click to send now instead.') : t('Messages go now. Click to hold them until it resets.')}`}
+        aria-pressed={atReset}
+        onMouseDown={(e) => (e.preventDefault(), onToggle())}
+      >
+        <span className="dot" />
+        {atReset ? t('Sends at {time}', { time: at }) : t('Limit until {time}', { time: at })}
+      </button>
+    )
+  }
+  const used = m.used ?? 0
+  return (
+    <span className={`usage-meter ${m.level}`} title={tip} aria-label={t('{window} usage {pct}%', { window: windowLabel(m.window.kind), pct: used })}>
+      <svg width="12" height="12" viewBox="0 0 14 14" aria-hidden>
+        <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeOpacity="0.2" strokeWidth="2" />
+        <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray={`${(used / 100) * 34.56} 34.56`} transform="rotate(-90 7 7)" strokeLinecap="round" />
+      </svg>
+      <span className="mono">{used}%</span>
+    </span>
   )
 }
 

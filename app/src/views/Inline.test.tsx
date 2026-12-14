@@ -67,6 +67,46 @@ describe('the composer line', () => {
     await settle()
     expect(calls).toEqual([{ method: 'POST', path: '/v1/messages', body: { targets: { ids: ['c_1'] }, text: 'にほんご', via: 'box' } }])
   })
+
+  test('↑ on the first line walks back through your prompts, ↓ on the last comes back to the draft (#684)', async () => {
+    const { InlineComposer } = await import('./InlineComposer.tsx')
+    act(() => root.render(createElement(InlineComposer, { bridge, mate, working: false, history: ['newest', 'older'] })))
+    const line = document.querySelector<HTMLTextAreaElement>('.inline-composer textarea')!
+    const props = Object.entries(line).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+    await act(async () => props.onChange({ target: { value: 'my draft' } }))
+    const arrow = (key: 'ArrowUp' | 'ArrowDown', caret: number) => {
+      line.setSelectionRange(caret, caret)
+      return act(async () => void line.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true })))
+    }
+    await arrow('ArrowUp', 0)
+    expect(line.value).toBe('newest')
+    await arrow('ArrowUp', 0)
+    expect(line.value).toBe('older')
+    // Past the oldest: nothing more to recall.
+    await arrow('ArrowUp', 0)
+    expect(line.value).toBe('older')
+    await arrow('ArrowDown', line.value.length)
+    await arrow('ArrowDown', line.value.length)
+    expect(line.value).toBe('my draft')
+    // A caret off the first line moves inside the text instead.
+    await act(async () => props.onChange({ target: { value: 'one\ntwo' } }))
+    await arrow('ArrowUp', 6)
+    expect(line.value).toBe('one\ntwo')
+  })
+
+  test("a stray key the window hands over lands in this mate's line, with its character (#684)", async () => {
+    const { TYPE_EVENT } = await import('../lib/typing.ts')
+    act(() => root.render(null))
+    await show(false)
+    const line = document.querySelector<HTMLTextAreaElement>('.inline-composer textarea')!
+    ;(document.activeElement as HTMLElement | null)?.blur?.()
+    await act(async () => void window.dispatchEvent(new CustomEvent(TYPE_EVENT, { detail: { id: 'c_other', text: 'x' } })))
+    expect(line.value).toBe('')
+    await act(async () => void window.dispatchEvent(new CustomEvent(TYPE_EVENT, { detail: { id: 'c_1', text: 'h' } })))
+    expect(line.value).toBe('h')
+    expect(document.activeElement).toBe(line)
+    expect(line.selectionStart).toBe(1)
+  })
 })
 
 describe('the window: inline lines and the Mod+K bar', () => {
@@ -199,6 +239,26 @@ describe('the window: inline lines and the Mod+K bar', () => {
     await until(() => $('.window-bar .bar-wrap.away'))
   })
 
+  test("a printable key with no field focused goes to the focused box's line; a shortcut doesn't (#684)", async () => {
+    // The focused box's line: a mate that isn't working.
+    let line: HTMLTextAreaElement | null = null
+    for (let i = 1; !line && i <= 12; i++) {
+      await act(async () => void (await bridge.openBox(`c_demo${i}`, { focus: true })))
+      await settle()
+      line = $<HTMLTextAreaElement>(`[data-composer="c_demo${i}"] textarea`)
+    }
+    const props = Object.entries(line!).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+    await act(async () => props.onChange({ target: { value: '' } }))
+    act(() => line!.blur())
+    const press = (init: KeyboardEventInit) => act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })))
+    await press({ key: 'œ', code: 'KeyQ', altKey: true })
+    expect(line!.value).toBe('')
+    await press({ key: 'w', code: 'KeyW' })
+    await until(() => line!.value === 'w')
+    expect(document.activeElement).toBe(line)
+    await act(async () => props.onChange({ target: { value: '' } }))
+  })
+
   test('Mod+K floats the bar up for the workspace, a second Mod+K is the palette, Esc closes each', async () => {
     await act(async () => shell.setTarget([{ kind: 'mate', id: 'c_demo1' }]))
     await act(async () => bridge.palette())
@@ -240,7 +300,28 @@ describe('the window: inline lines and the Mod+K bar', () => {
     await until(() => sent.length)
     expect(sent[0]!.body).toMatchObject({ text: 'why is CI red?', targets: { ids: [] } })
     expect(sent[0]!.body.via).not.toBe('box')
+    // A routed send keeps the bar up while its chip has Mod+Z / Mod+R to offer (#691 review).
+    await until(() => $('.window-bar .bar-wrap:not(.away) .route-strip'))
     await esc($('.window-bar .bar-wrap textarea')!)
+    await until(() => $('.window-bar .bar-wrap.away'))
+  })
+
+  test('a send with no route to show closes the bar, as Esc does (#684)', async () => {
+    await act(async () => shell.setTarget([]))
+    await act(async () => bridge.palette())
+    await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
+    const field = $<HTMLTextAreaElement>('.window-bar .bar-wrap textarea')!
+    // All mates: a send to everyone, no route chip.
+    await act(async () => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true })))
+    await until(() => field.placeholder.includes('every mate'))
+    const props = Object.entries(field).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+    await act(async () => props.onChange({ target: { value: 'standup in five' }, currentTarget: field }))
+    sent.length = 0
+    await act(async () => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true })))
+    await until(() => sent.length)
+    await until(() => $('.window-bar .bar-wrap.away'))
+    // The sent line stands in for the field a moment: let it come back for the next test.
+    await until(() => $('.window-bar .bar-wrap textarea'))
   })
 
   test('the floating bar is the workspace card: its tabs, Tab walks them, no + or mic, and attach is in Mod+K', async () => {
