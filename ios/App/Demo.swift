@@ -12,7 +12,9 @@ import TtylKit
 /// offered mates on home, `-demoSettings appearance` in its
 /// Appearance page, `-demoLongAsk` for #3 to ask with a command longer
 /// than its card shows, `-demoFocusComposer` with `-demoOpen` for its
-/// field focused, keyboard up).
+/// field focused, keyboard up, `-demoMates 12` for the ttyl project to
+/// have twelve mates, or `-demoMates 3` three, for the switcher's wheel
+/// and row).
 /// You can edit and comment on the release notes, and #4 answers with a
 /// version of its own. Debug builds only; nothing here talks to a Mac.
 enum Demo {
@@ -24,6 +26,11 @@ enum Demo {
     static var longAsk: Bool { ProcessInfo.processInfo.arguments.contains("-demoLongAsk") }
     /// `-demoFocusComposer`: the conversation opens with its field focused (#770's screenshots).
     static var focusesComposer: Bool { ProcessInfo.processInfo.arguments.contains("-demoFocusComposer") }
+    /// `-demoMates <n>`: the ttyl project (1) has `n` mates.
+    static var mateCount: Int? {
+        let n = UserDefaults.standard.integer(forKey: "demoMates")
+        return n > 0 ? n : nil
+    }
 
     static let pairing = Pairing(address: "studio-mac.example.ts.net", port: 37130,
                                  token: "demo", deviceId: "demo", macName: "studio-mac")
@@ -170,7 +177,31 @@ enum Demo {
             ], draft: TurnDraft(kind: .thinking, text: "Asks sort before working mates, so the order flips when #3 asks.")),
         ]
         if offers { offer(&b) }
+        if let n = mateCount { resize(&b, to: n, now: now) }
         return b
+    }
+
+    /// Project 1 with `n` mates of its own: fewer of the demo's (#7 goes
+    /// first, then #2 and #3 with their asks, so #4 stays), or made-up ones
+    /// after them, numbered on from #10 in the glyphs' slots in turn.
+    static func resize(_ b: inout Board, to n: Int, now: Int64) {
+        func own() -> Int { b.mates.values.filter { $0.workspace == 1 && $0.parent == nil }.count }
+        for id in ["m7", "m2", "m3"] where own() > n {
+            b.mates[id] = nil
+            b.approvals = b.approvals.filter { $0.value.mateId != id }
+        }
+        let names = ["docs-sweep", "perf-trace", "i18n-pass", "onboarding", "billing-api", "dark-mode",
+                     "search-index", "push-alerts", "crash-triage", "a11y-audit", "e2e-tests", "cache-layer"]
+        var i = 0
+        while own() < n {
+            let number = 10 + i
+            let running = i % 3 == 1
+            b.mates["d\(number)"] = Mate(
+                id: "d\(number)", number: number, name: names[i % names.count], slot: (i + 7) % 9,
+                status: running ? .running : .waiting, workspace: 1,
+                statusSince: now - Int64(i + 1) * 60_000, attention: running ? .working : .settled)
+            i += 1
+        }
     }
 
     /// A command step as ttyld sends it: still running without an exit code.

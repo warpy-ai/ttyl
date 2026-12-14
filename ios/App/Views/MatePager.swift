@@ -151,9 +151,13 @@ struct MatePager: View {
     }
 }
 
-/// The project's mates in a bar under the composer: each as its glyph, with
-/// a dot when it asks (amber), crashed (red) or works (blue). Tap one to
-/// turn to it; `+` starts another mate in the project.
+/// The project's mates under the composer, on the screen's own background:
+/// each as its glyph, with a dot when it asks (amber), crashed (red) or
+/// works (blue). Up to five sit in a row. Past five they turn into a wheel
+/// you spin sideways, five in view: it snaps to a mate, and the one in the
+/// middle is picked and biggest, the others smaller and fainter outward.
+/// Tap one to turn to it; `+`, at the end and outside the wheel, starts
+/// another mate in the project.
 struct MateSwitcher: View {
     @EnvironmentObject var model: AppModel
     let mates: [Mate]
@@ -161,19 +165,40 @@ struct MateSwitcher: View {
     var onAdd: () -> Void
     var onPick: (String) -> Void
     @Namespace private var selection
+    /// The spoke in the middle of the wheel, as it turns.
+    @State private var centered: Spoke.Key?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// A mate's place in the row or on the wheel.
+    private static let cell = CGSize(width: 44, height: 38)
+
+    init(mates: [Mate], current: String, onAdd: @escaping () -> Void, onPick: @escaping (String) -> Void) {
+        self.mates = mates
+        self.current = current
+        self.onAdd = onAdd
+        self.onPick = onPick
+        _centered = State(initialValue: Spoke.Key(mate: current))
+    }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            row
-            ScrollView(.horizontal, showsIndicators: false) { row }
+        HStack(spacing: 0) {
+            if MateWheel.spins(mates.count) {
+                // As wide as `+`, so the wheel's middle is the screen's.
+                Color.clear.frame(width: Self.cell.width, height: Self.cell.height)
+                    .accessibilityHidden(true)
+                wheel
+            } else {
+                row
+            }
+            add
         }
         .padding(.horizontal, 12)
         .padding(.top, 2)
         .padding(.bottom, 4)
-        .animation(Motion.settle, value: current)
-        .sensoryFeedback(.selection, trigger: current)
     }
 
+    /// Up to five mates side by side, the one on screen on a raised capsule
+    /// that slides to the one you pick.
     private var row: some View {
         HStack(spacing: 0) {
             ForEach(mates) { m in
@@ -181,7 +206,7 @@ struct MateSwitcher: View {
                 Button { onPick(m.id) } label: {
                     GlyphTile(slot: m.slot, size: 26)
                         .overlay(alignment: .topTrailing) { dot(m).offset(x: 3, y: -3) }
-                        .frame(width: 44, height: 38)
+                        .frame(width: Self.cell.width, height: Self.cell.height)
                         .background {
                             if on {
                                 Capsule().fill(Theme.raised).matchedGeometryEffect(id: "on", in: selection)
@@ -190,22 +215,107 @@ struct MateSwitcher: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(Text(verbatim: m.label))
-                .accessibilityValue(MateBubble.describe(model.board.bubble(of: m)))
-                .accessibilityAddTraits(on ? .isSelected : [])
+                .described(m, model.board, on: on)
             }
-            Button(action: onAdd) {
-                Image(systemName: "plus").font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.dim)
-                    .frame(width: 44, height: 38)
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Add a mate")
         }
-        .padding(3)
-        .glass(Capsule())
-        .fixedSize()
+        .animation(reduceMotion ? nil : Motion.settle, value: current)
+        .sensoryFeedback(.selection, trigger: current)
+    }
+
+    /// Past five mates: a wheel of them with five in view. It snaps to a
+    /// mate and picks the one it comes to rest on in the middle, on a raised
+    /// capsule that stays put while the spokes turn through it; each spoke
+    /// that reaches the middle ticks. With Reduce Motion the spokes keep one
+    /// size, it turns without animating, and only the pick ticks.
+    private var wheel: some View {
+        let cell = Self.cell
+        let flat = reduceMotion
+        return ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                spokes.scrollTargetLayout()
+            }
+            .scrollIndicators(.hidden)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $centered, anchor: .center)
+            // Two spokes' room each side, so the first and last can reach the middle.
+            .safeAreaPadding(.horizontal, cell.width * CGFloat(MateWheel.visible / 2))
+            // The position's first value doesn't turn a new wheel, so the reader
+            // does; the row (five mates or fewer) left `centered` behind.
+            .onAppear {
+                centered = Spoke.Key(mate: current)
+                reader.scrollTo(Spoke.Key(mate: current), anchor: .center)
+            }
+        }
+        .frame(width: cell.width * CGFloat(MateWheel.visible), height: cell.height)
+        .background { Capsule().fill(Theme.raised).frame(width: cell.width, height: cell.height) }
+        // A swipe of the pager turns the wheel to the mate it lands on.
+        .onChange(of: current) { _, id in
+            guard centered?.mate != id else { return }
+            withAnimation(flat ? nil : Motion.settle) { centered = Spoke.Key(mate: id) }
+        }
+        // It picks the mate it comes to rest on, not each one it spins past.
+        .task(id: centered) {
+            guard let id = centered?.mate, id != current, mates.contains(where: { $0.id == id }) else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            onPick(id)
+        }
+        .sensoryFeedback(.selection, trigger: centered) { _, _ in !flat }
+        .sensoryFeedback(.selection, trigger: current) { _, _ in flat }
+    }
+
+    /// The wheel's spokes: each mate's glyph, full size in the middle and
+    /// smaller and fainter the further it turns from it.
+    private var spokes: some View {
+        let cell = Self.cell
+        let flat = reduceMotion
+        return HStack(spacing: 0) {
+            ForEach(mates.map(Spoke.init)) { spoke in
+                let m = spoke.mate
+                Button { turn(to: m.id) } label: {
+                    GlyphTile(slot: m.slot, size: 30)
+                        .overlay(alignment: .topTrailing) { dot(m).offset(x: 3, y: -3) }
+                        .frame(width: cell.width, height: cell.height)
+                        .contentShape(Capsule())
+                        .visualEffect { content, geo in
+                            // How many spokes from the wheel's middle, fractional as it turns.
+                            let w = max(geo.size.width, 1)
+                            let middle = geo.bounds(of: .scrollView)?.midX ?? w / 2
+                            let lens = MateWheel.lens(offset: Double((w / 2 - middle) / w))
+                            return content.scaleEffect(flat ? 1 : lens.scale).opacity(lens.opacity)
+                        }
+                }
+                .buttonStyle(.plain)
+                .described(m, model.board, on: m.id == current)
+            }
+        }
+    }
+
+    /// A tap on a spoke turns it to the middle and opens it.
+    private func turn(to id: String) {
+        withAnimation(reduceMotion ? nil : Motion.settle) { centered = Spoke.Key(mate: id) }
+        onPick(id)
+    }
+
+    /// `+`: another mate in the project. At the end, outside the wheel, so
+    /// it stays put however far the wheel turns.
+    private var add: some View {
+        Button(action: onAdd) {
+            Image(systemName: "plus").font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.dim)
+                .frame(width: Self.cell.width, height: Self.cell.height)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add a mate")
+    }
+
+    /// A mate on the wheel, under an id of its own type: the pager turns its
+    /// pages with `scrollTo(<mate id>)`, which must leave the wheel alone.
+    private struct Spoke: Identifiable {
+        let mate: Mate
+        var id: Key { Key(mate: mate.id) }
+        struct Key: Hashable { let mate: String }
     }
 
     @ViewBuilder
@@ -220,6 +330,16 @@ struct MateSwitcher: View {
             Circle().fill(color).frame(width: 8, height: 8)
                 .overlay(Circle().stroke(Theme.surface, lineWidth: 1.5))
         }
+    }
+}
+
+private extension View {
+    /// A mate's button in the switcher as VoiceOver reads it: its name, its
+    /// state, and whether it's the one on screen.
+    func described(_ m: Mate, _ board: Board, on: Bool) -> some View {
+        accessibilityLabel(Text(verbatim: m.label))
+            .accessibilityValue(MateBubble.describe(board.bubble(of: m)))
+            .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
