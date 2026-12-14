@@ -32,18 +32,12 @@ export type HuddleView = { kind: 'group'; group: Group } | { kind: 'run'; run: R
 export function useHuddle(bridge: Bridge, workspace?: number, standup = false): HuddleView {
   const [group, setGroup] = useState<Group | null>(null)
   const runs = useRuns(bridge, workspace)
-  const [latest, setLatest] = useState<'group' | 'run'>('run')
   useEffect(
     () =>
       bridge.onEvent((ev) => {
-        if (ev.type === 'handoff') {
-          setLatest('run')
-        } else if (ev.type === 'merge') {
-          if (ev.merge.run) setLatest('run')
-        } else if (ev.type === 'message') {
+        if (ev.type === 'message') {
           const m = ev.message
           if (m.role === 'user' && m.group) {
-            setLatest('group')
             setGroup((g) => {
               const base = g && g.id === m.group ? g : { id: m.group!, text: m.text, rows: [] }
               if (base.rows.some((r) => r.msgId === m.id)) return base
@@ -65,8 +59,7 @@ export function useHuddle(bridge: Bridge, workspace?: number, standup = false): 
     [bridge],
   )
   if (standup) return { kind: 'run', run: runs[0] ?? null }
-  if (latest === 'group' && group) return { kind: 'group', group }
-  if (runs[0]) return { kind: 'run', run: runs[0] }
+  // Without the stand-up asked for, a run moving never replaces the group replies (#753).
   return group ? { kind: 'group', group } : null
 }
 
