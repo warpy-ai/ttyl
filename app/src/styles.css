@@ -1790,7 +1790,7 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .mp-search { display: flex; align-items: center; gap: 8px; flex: none; height: 34px; padding: 0 10px; border-radius: 10px; background: var(--solid); color: var(--text-dim); }
 .mp-search input { all: unset; flex: 1; min-width: 0; color: var(--text); font: inherit; }
 .mp-search input::placeholder { color: var(--text-dim); }
-.mp-list { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; scrollbar-width: none; }
+.mp-list { display: flex; flex-direction: column; gap: 2px; flex: 0 1 auto; min-height: 64px; max-height: 320px; overflow-y: auto; scrollbar-width: none; }
 .mp-group { padding: 8px 10px 2px; font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--text-dim); }
 .mp-row { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; border-radius: 10px; cursor: pointer; }
 .mp-row.active { background: var(--fill-soft); }
@@ -1799,7 +1799,7 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .mp-row-agent { flex: none; font-size: 12px; color: var(--text-dim); }
 .mp-check { margin-left: auto; flex: none; }
 .mp-empty { padding: 8px 10px; font-size: 12px; color: var(--text-dim); }
-.mp-detail-card { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding: 10px; border-radius: 10px; background: var(--solid); }
+.mp-detail-card { flex: none; display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding: 10px; border-radius: 10px; background: var(--solid); }
 .mp-about { color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mp-meter { display: flex; align-items: center; gap: 10px; }
 .mp-meter-label { flex: 0 0 84px; color: var(--text-dim); }
