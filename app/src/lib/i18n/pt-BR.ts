@@ -1176,6 +1176,7 @@ const ptBR: Record<string, string> = {
   'Rebase and merge': 'Rebase and merge',
   'Merging…': 'Fazendo merge…',
   'Merge #{n} {title}?': 'Fazer merge de #{n} {title}?',
+  'Merge #{n}?': 'Fazer merge de #{n}?',
   'asks you to merge': 'pede pra você fazer merge',
   'Open the diff': 'Abrir o diff',
   'Merge into {base}': 'Fazer merge em {base}',

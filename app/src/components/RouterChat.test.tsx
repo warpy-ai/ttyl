@@ -220,7 +220,7 @@ test('a merge ask draws as the merge card, in time order between the lines', asy
     { id: 'a', role: 'owner', text: 'Ship it', tasks: [], created_at: 1 },
     { id: 'b', role: 'router', text: 'Queued.', tasks: [], created_at: 5 },
   ]
-  const merge = { id: 'm1', mate_id: 'c_rev', repo: 'warpy-ai/ttyl', number: 716, url: 'https://x/716', summary: 'Router panel cards', state: 'open', created_at: 3 }
+  const merge = { id: 'm1', mate_id: 'c_rev', repo: 'warpy-ai/ttyl', number: 716, url: 'https://x/716', summary: 'Router panel cards\nCI is red on windows, merge anyway?', state: 'open', created_at: 3 }
   const bridge = { api: () => Promise.resolve({ workspace: 2, messages: lines }), onEvent: () => () => {} } as unknown as Shell
   const { RouterPanel } = await import('./RouterChat.tsx')
   const el = document.createElement('div')
@@ -233,6 +233,7 @@ test('a merge ask draws as the merge card, in time order between the lines', asy
   expect(el.querySelector('.router-merge')!.textContent).toContain('warpy-ai/ttyl#716')
   const slim = el.querySelector('.router-merge .merge-card.slim')!
   expect(slim.textContent).toContain('Merge #716 Router panel cards?')
+  expect(slim.querySelector('.slim-rest')!.textContent).toContain('CI is red on windows')
   expect([...slim.querySelectorAll('.slim-actions .btn')].map((b) => b.textContent)).toEqual(['Merge', 'Not yet', 'Open the diff'])
   await act(async () => (root.unmount(), el.remove()))
 })

@@ -267,7 +267,7 @@ export function RouterPanel({
           {withMerges(routerRows(lines), merges).map((r) =>
             r.kind === 'merge' ? (
               <li key={r.id} className="router-merge">
-                <MergeCard bridge={bridge} merge={r.merge} name={mateName(byId, r.merge.mate_id)} compact />
+                <MergeCard bridge={bridge} merge={r.merge} name={mateName(byId, r.merge.mate_id)} slim />
               </li>
             ) : r.kind === 'delegation' ? (
               <Delegation key={r.id} lines={r.lines} mates={byId} now={now} />

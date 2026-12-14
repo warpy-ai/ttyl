@@ -16,12 +16,15 @@ export function MergeCard({
   merge,
   name,
   compact,
+  slim,
   keys,
 }: {
   bridge: Bridge
   merge: MergeView
   name: string
   compact?: boolean
+  /** The router chat's slim card; `compact` alone (the team stand-up) keeps the full one. */
+  slim?: boolean
   keys?: boolean
 }) {
   const [declining, setDeclining] = useState(false)
@@ -87,8 +90,10 @@ export function MergeCard({
   const merging = merge.state === 'merging'
   // The router chat's card (R3 frame 4): header, one question, one line, one row of
   // three actions. A set of pull requests keeps the full card, which lists them.
-  if (compact && set.length === 0) {
-    const title = merge.summary.split('\n', 1)[0]
+  if (slim && set.length === 0) {
+    const [first = '', ...more] = merge.summary.trim().split('\n')
+    const title = first.trim()
+    const rest = more.join('\n').trim()
     return (
       <div className="card merge-card slim" role="alertdialog" aria-label={t('{name} asks you to merge {pr}', { name, pr })}>
         <div className="slim-head">
@@ -101,7 +106,8 @@ export function MergeCard({
           <b>{name}</b>
           <span className="dim">· {t('asks you to merge')}</span>
         </div>
-        <p className="slim-q">{t('Merge #{n} {title}?', { n: merge.number, title })}</p>
+        <p className="slim-q">{title ? t('Merge #{n} {title}?', { n: merge.number, title }) : t('Merge #{n}?', { n: merge.number })}</p>
+        {rest && <p className="slim-rest dim">{rest}</p>}
         <div className="slim-line dim">
           <button className="pr-link mono" onClick={() => bridge.openUrl(merge.url)} title={t('Open the pull request')}>
             {pr}
@@ -113,7 +119,7 @@ export function MergeCard({
             <option value="rebase">{t('Rebase and merge')}</option>
           </select>
         </div>
-        {merge.note && <div className="why fail">{t("Couldn't merge: {note}", { note: merge.note })}</div>}
+        {merge.state === 'open' && merge.note && <div className="why fail">{t("Couldn't merge: {note}", { note: merge.note })}</div>}
         {error && <div className="why fail">{error}</div>}
         <div className="slim-actions">
           <button className="btn primary" disabled={busy || merging} onClick={() => answer('merge')}>
