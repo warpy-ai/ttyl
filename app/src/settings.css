@@ -473,7 +473,7 @@
   padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 500; cursor: pointer;
   text-decoration: underline; text-underline-offset: 2px;
 }
-.about-reset { color: var(--error); }
+.settings .btn.about-reset { color: var(--set-danger); }
 .settings input.about-reset-input { width: 120px; flex: none; }
 
 /* Settings › Hosts (views/Hosts.tsx): a row per host, led by its status dot;
