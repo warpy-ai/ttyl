@@ -11,11 +11,12 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge, Shell } from '../lib/bridge.ts'
-import type { MateView } from '../lib/types.ts'
+import type { Attention, MateView } from '../lib/types.ts'
 import { createStage, type Sheet, type StageState } from '../lib/stage.ts'
 import { label, useDaemon, useTarget, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import { keyOf, projectRoster } from '../lib/project.ts'
 import { GROUPS, groupMates, rowLine } from '../lib/inbox.ts'
+import { isOpen, loadGroupOpen, saveGroupOpen, type GroupOpen } from '../lib/groupOpen.ts'
 import { askSummary } from '../lib/panel-status.ts'
 import { MIN_W, PANEL_W, SPACING, Tiling, type Edge, type Rect } from '../lib/tiling.ts'
 import { setAppearance, useAppearance } from '../lib/appearance.ts'
@@ -414,6 +415,7 @@ export function Window({ shell, sheet }: Props) {
           state={state}
           hosts={hosts}
           now={now}
+          workspace={s.workspace}
           focused={s.focused}
           style={{ left: margin, top: area.y, width: INBOX_W, height: area.h }}
           onPick={(id) => void bridge.openBox(id, { focus: true })}
@@ -614,6 +616,7 @@ function WindowControls({ bridge }: { bridge: Bridge }) {
 function InboxColumn({
   state,
   now,
+  workspace,
   hosts,
   focused,
   style,
@@ -622,11 +625,20 @@ function InboxColumn({
   state: DaemonState
   hosts: Hosts
   now: number
+  workspace: number
   focused: string | null
   style: React.CSSProperties
   onPick(id: string): void
 }) {
   const groups = groupMates(state.mates, now)
+  const [openMap, setOpenMap] = useState<GroupOpen>(() => loadGroupOpen(workspace))
+  useEffect(() => setOpenMap(loadGroupOpen(workspace)), [workspace])
+  const toggle = (id: Attention) =>
+    setOpenMap((m) => {
+      const next = { ...m, [id]: !isOpen(m, id) }
+      saveGroupOpen(workspace, next)
+      return next
+    })
   const lineOf = (m: MateView) => {
     const ask = m.status === 'ask' ? state.approvals.find((a) => a.mate_id === m.id) : undefined
     return ask ? askSummary(ask) : (offlineLine(hosts, m, now) ?? rowLine(m, now))
@@ -637,9 +649,14 @@ function InboxColumn({
         groups[g.id].length === 0 ? null : (
           <section key={g.id} className={g.id}>
             <h2 className="window-inbox-head">
-              {groups[g.id].length} {g.label}
+              <button className="window-inbox-toggle" aria-expanded={isOpen(openMap, g.id)} onClick={() => toggle(g.id)}>
+                <svg className="chev" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M3.5 2 6.5 5 3.5 8" />
+                </svg>
+                {groups[g.id].length} {g.label}
+              </button>
             </h2>
-            {groups[g.id].map((m) => (
+            {isOpen(openMap, g.id) && groups[g.id].map((m) => (
               <button key={m.id} className={`window-inbox-row${focused === m.id ? ' on' : ''}`} onClick={() => onPick(m.id)}>
                 <Tile mate={m} n={m.workspace ?? 1} emoji={false} shimmer={2} host={hostTag(hosts, m)} />
                 <span className="who">
