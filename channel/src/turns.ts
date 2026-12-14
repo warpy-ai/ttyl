@@ -10,7 +10,7 @@ import type { Attachment, Behavior, Control, EventMeta, PermissionMode, TurnToke
 import { TRUSTED_SENDERS } from './protocol.ts'
 import { serveTools } from './relay.ts'
 import { channelTag, describeTool, preview, type Worker } from './sdk.ts'
-import { callTool, type Hub } from './tools.ts'
+import { callTool, isGitPush, type Hub } from './tools.ts'
 import { isShellToolCommand } from './shell-tools.ts'
 
 /** What the agent wants to do, for the app's approval card. */
@@ -158,7 +158,15 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
   // The running turn, live in the box; never awaited.
   const live = liveTurn(activitySender(o.hub, log), Date.now, o.throttleMs)
   const sink: LiveSink = {
-    step: (...e) => live.step(...e),
+    step: (...e) => {
+      live.step(...e)
+      // Agents that run commands without asking (full access) can't be
+      // refused one: a push after a lost claim ends the turn (#657).
+      if (o.hub.claimLost && e.some((s) => s.kind === 'tool' && isGitPush(s.input))) {
+        log('its claim is lost and it is pushing: stopping the turn')
+        stop(true)
+      }
+    },
     draft: (d) => live.draft(d),
     plan: (items) => live.plan(items),
     toolStart: (id, line) => live.toolStart(id, line),
@@ -197,6 +205,8 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
 
   const ask = (a: Ask): Promise<Behavior> => {
     if (closed || current?.stopped) return Promise.resolve('deny')
+    // Its claim was taken away: no push (#657).
+    if (a.tool === 'Bash' && o.hub.claimLost && isGitPush(a.input.command)) return Promise.resolve('deny')
     // ttyl's own tools need no card, as they don't for a Claude mate.
     if (a.tool === 'Bash' && isShellToolCommand(a.input.command, o.shellSocket)) return Promise.resolve('allow')
     const id = requestId()

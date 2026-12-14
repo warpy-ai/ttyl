@@ -296,6 +296,32 @@ fn tick_through(f: &Fixture, from: i64, to: i64) {
 }
 
 #[tokio::test]
+async fn a_lapsed_claim_tells_its_worker_at_once() {
+    let f = fixture();
+    team_on(&f);
+    review_profile(&f);
+    let eng = named(&f.core, "eng", None);
+    let rev = named(&f.core, "review", None);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (rc, mut rrx) = connect(&f.core, &rev.id);
+    std::mem::forget(_erx);
+    handoff(&f.core, &eng.id, ec, "review", "PR 1").unwrap();
+    free(&f, &rev.id, rc);
+    while rrx.try_recv().is_ok() {}
+    let t0 = now_ms();
+    tick_through(&f, t0, t0 + IDLE_GRACE_MS + 2 * MIN);
+    let mut got = vec![];
+    while let Ok(fr) = rrx.try_recv() {
+        got.push(fr);
+    }
+    assert!(
+        got.iter()
+            .any(|fr| matches!(fr, DaemonFrame::ClaimLost { epoch: Some(1) })),
+        "{got:?}"
+    );
+}
+
+#[tokio::test]
 async fn an_idle_claim_lapses_and_its_work_goes_back_as_rework() {
     let h = held();
     let t0 = now_ms();

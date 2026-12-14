@@ -192,6 +192,8 @@ export type DaemonFrame =
   | { type: 'steer'; msg_id: string }
   /** Stop one of the mate's subagents (its task id). */
   | { type: 'stop_subagent'; task_id: string }
+  /** The mate's claim was taken away: block `git push` until a new claim's event (#657). */
+  | { type: 'claim_lost'; epoch?: number }
   /**
    * Compact the conversation now, while its prompt cache is warm: a turn of
    * its own, behind any running one, with no reply. A `turn_usage` with

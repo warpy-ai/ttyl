@@ -248,6 +248,11 @@ impl Live {
         }
     }
 
+    /// Tells the worker its claim is gone so it stops `git push` at once.
+    fn claim_lost(&self, epoch: Option<i64>) {
+        self.send(DaemonFrame::ClaimLost { epoch });
+    }
+
     fn send(&self, frame: DaemonFrame) -> bool {
         match &self.channel {
             Some((_, tx)) => tx.send(frame).is_ok(),

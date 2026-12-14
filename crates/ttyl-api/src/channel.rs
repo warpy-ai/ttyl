@@ -478,6 +478,14 @@ pub enum DaemonFrame {
     Steer {
         msg_id: String,
     },
+    /// The mate's claim on its work was taken away (lapsed, superseded or the
+    /// run canceled): `git push` is blocked at once, until a new claim's
+    /// event arrives (#657).
+    ClaimLost {
+        /// The epoch that was lost; a worker already on a newer one ignores it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        epoch: Option<i64>,
+    },
     /// Stop one of the mate's subagents. Engines without subagents ignore it.
     StopSubagent {
         task_id: String,
