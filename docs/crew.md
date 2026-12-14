@@ -55,6 +55,20 @@ Inside a mate, `ttyl crew` with no subcommand does what the `crew` tool does
 (the map and who works each stage), for when the MCP server is down. The
 other `crew` subcommands are the owner's and stay blocked in a mate.
 
+## The owner feed
+
+`ttyl feed <mate> [--run R] [--held N] [--why] [--json]` (owner's shell, also
+`GET /v1/crew/feed?mate&run&held`) prints what the Crew Feed (#667) made of
+events for that mate: the urgent ones (reached it as a message), the digest
+(rides with its next turn) and what was held, with the code each held item
+got — `filtered` (the free filter dropped it: not the mate's run, stage or
+files), `low` (scored under the digest's threshold), `folded` (several CI or
+pull-request updates on the same one became a single line) or `slots` (the
+digest was already full). `--held` caps how many held items are listed (up
+to 200; 0 for counts only), `--run` keeps one run's events, and `--why` adds
+each item's one-line reason. Like `ttyl crew`, it is the owner's and stays
+blocked inside a mate; a mate reads its own feed with the `feed` tool.
+
 ## Where it lives
 
 `<ttyld data dir>/crew/<workspace>.yml`. Edit it as a file, or in the app:
