@@ -831,6 +831,9 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE router_chat ADD COLUMN ask_mate TEXT",
     "ALTER TABLE router_chat ADD COLUMN options TEXT",
     "ALTER TABLE router_chat ADD COLUMN answer TEXT",
+    // A blocked-fanout card (#719): the waits last sent (JSON), to tell
+    // when they changed.
+    "ALTER TABLE router_chat ADD COLUMN waits TEXT",
     "CREATE INDEX IF NOT EXISTS router_chat_unsent ON router_chat(created_at) WHERE emitted = 0",
     // The model an ask (core/router.rs) picked for the mate it starts: a
     // routed message waiting for the router keeps it until it lands,

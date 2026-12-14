@@ -78,6 +78,10 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces/{n}/crew/map/check", post(check_crew_map))
         .route("/v1/workspaces/{n}/router/asks/{id}", post(answer_ask))
         .route(
+            "/v1/workspaces/{n}/router/fanouts/{id}",
+            post(decide_fanout),
+        )
+        .route(
             "/v1/workspaces/{n}/router/proposals/{id}",
             post(answer_proposal),
         )
@@ -853,6 +857,18 @@ async fn answer_ask(
     Json(req): Json<ttyl_api::api::RouterAskAnswer>,
 ) -> ApiResult<impl IntoResponse> {
     let done = tokio::task::spawn_blocking(move || core.answer_ask(n, &id, &req.text))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(done))
+}
+
+/// The owner's decision on a blocked-fanout card (#577, #719).
+async fn decide_fanout(
+    State(core): State<Arc<Core>>,
+    Path((n, id)): Path<(u32, String)>,
+    Json(req): Json<ttyl_api::api::RouterFanoutDecision>,
+) -> ApiResult<impl IntoResponse> {
+    let done = tokio::task::spawn_blocking(move || core.decide_fanout(n, &id, req.decision))
         .await
         .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
     Ok(Json(done))

@@ -55,3 +55,38 @@ impl Core {
         })
     }
 }
+
+impl Core {
+    /// The owner's decision on a blocked-fanout card (#577, #719): `retry`,
+    /// `continue` or `cancel`, as `crew_decide` does for the task it is
+    /// about. The card turns `decided` with the decision as its answer.
+    pub fn decide_fanout(
+        &self,
+        n: u32,
+        card: &str,
+        decision: ttyl_api::api::CrewDecision,
+    ) -> Result<ttyl_api::api::RouterFanoutDecided> {
+        use ttyl_api::api::CrewDecision;
+        workspaces::check_n(n)?;
+        let task = {
+            let inner = self.lock();
+            router_chat::open_fanout(&inner.db, n, card)?
+        };
+        let said = self.crew_decide(&task, decision)?;
+        {
+            let inner = self.lock();
+            let word = match decision {
+                CrewDecision::Retry => "retry",
+                CrewDecision::Continue => "continue",
+                CrewDecision::Cancel => "cancel",
+            };
+            router_chat::decide_fanout(&inner.db, card, word);
+            Self::audit(&inner, "router_fanout_decide", None, card);
+        }
+        self.flush_router_chat();
+        Ok(ttyl_api::api::RouterFanoutDecided {
+            state: "decided".into(),
+            said,
+        })
+    }
+}

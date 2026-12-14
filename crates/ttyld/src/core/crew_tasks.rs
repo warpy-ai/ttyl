@@ -270,6 +270,7 @@ fn block(db: &Connection, workspace: u32, id: &str, run: &str, stage: &str, why:
              retry|continue|cancel`"
         ),
     );
+    super::router_chat::post_fanout(db, workspace, id, run, stage, why);
 }
 
 /// A task ended: its dependents move on.
