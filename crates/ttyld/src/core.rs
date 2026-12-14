@@ -1994,6 +1994,16 @@ impl Core {
             return Err(CoreError::BadRequest("the message is empty".into()));
         }
         let named = req.targets.all || !req.targets.ids.is_empty() || !req.targets.names.is_empty();
+        // For the project's backlog: no mate gets it until one picks it up.
+        if let Some(n) = req.backlog.filter(|_| !named) {
+            self.put_owners(n, &text, &attachments)?;
+            return Ok(SendResult {
+                group: None,
+                deliveries: Vec::new(),
+                created: Vec::new(),
+                route: None,
+            });
+        }
         // Checked once, up front: a route that can't place it now still
         // keeps it (`routes.requested_model`) for a mate it starts later,
         // so a bad model must be refused before that row exists, not when

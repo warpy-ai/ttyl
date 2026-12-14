@@ -17,7 +17,8 @@ enum ComposerPanel: Equatable {
 ///
 /// A mate picked directly gets neither: it already has its own agent and
 /// model, and typing `/` there sends a command to its own conversation,
-/// as in a chat.
+/// as in a chat. Nor does a project's backlog: the mate that picks it up
+/// brings its own.
 struct HomeTools: View {
     @EnvironmentObject var model: AppModel
     @Binding var panel: ComposerPanel?
@@ -27,8 +28,14 @@ struct HomeTools: View {
     let text: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Neither targets a mate that already has its own agent and model.
-    private var routed: Bool { if case .mate = mode { return false }; return true }
+    /// Neither targets a mate that already has its own agent and model, or
+    /// will have when it picks the message up from the backlog.
+    private var routed: Bool {
+        switch mode {
+        case .mate, .backlog: return false
+        case .ask, .newMate: return true
+        }
+    }
 
     var body: some View {
         let name = model.agents.title(of: mateModel)

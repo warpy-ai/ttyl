@@ -435,6 +435,7 @@ fn send_to(id: &str, text: &str) -> SendMessage {
         at_reset: false,
         via: None,
         route: None,
+        backlog: None,
         idempotency_key: None,
         tone: None,
     }
@@ -943,6 +944,7 @@ async fn a_message_held_for_several_mates_reaches_each() {
                     ids: ids.to_vec(),
                     ..Default::default()
                 },
+                backlog: None,
                 idempotency_key: Some("k1".into()),
                 ..send_to("", "both of you")
             },
@@ -1384,6 +1386,7 @@ fn send_one(id: &str, text: &str) -> SendMessage {
         at_reset: false,
         via: None,
         route: None,
+        backlog: None,
         idempotency_key: None,
         tone: None,
     }

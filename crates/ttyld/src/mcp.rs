@@ -294,6 +294,7 @@ impl<A: Api> Server<A> {
                         .get("at_reset")
                         .and_then(Value::as_bool)
                         .unwrap_or(false),
+                    backlog: None,
                     idempotency_key: None,
                     tone: None,
                 };

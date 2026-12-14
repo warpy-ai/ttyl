@@ -6,6 +6,8 @@
 //! `imports` row keeps the agent's own id and the transcript it came from,
 //! so a second import skips it or refreshes it. `native_ids` keeps every id
 //! ttyl's own workers made, so an import never takes those for the owner's.
+//! The owner can also put a message there themselves, with no import (#638,
+//! "The owner's own" below).
 
 use std::collections::VecDeque;
 
@@ -360,6 +362,79 @@ fn put_rows(db: &Connection, entry: &Entry, history: &History, now: i64) -> rusq
     Ok(put)
 }
 
+// ---- the owner's own (#638) ---------------------------------------------
+//
+// The owner can put a message straight in a project's backlog, for whichever
+// mate picks it up: a `backlog` session with no mate and no `imports` row,
+// on agent [`OWNERS`], holding the message as the owner sent it, not yet
+// delivered. Nothing ran on it, so a pickup has no conversation to resume
+// and no folder to run in: the mate moves in and gets the message as it
+// would one the router gave it.
+
+/// The agent of a backlog session the owner wrote: no agent has run it, it
+/// came from ttyl itself. A pickup puts the mate's agent there.
+pub(super) const OWNERS: &str = "ttyl";
+
+/// Whether backlog session `id` is one the owner wrote, not an import's.
+fn owners(db: &Connection, id: &str) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT agent = ?2 AND native_id IS NULL FROM sessions WHERE id = ?1",
+        params![id, OWNERS],
+        |r| r.get(0),
+    )
+}
+
+impl Core {
+    /// `POST /v1/messages` with `backlog`: puts the owner's message in
+    /// project `n`'s backlog, titled from it, and tells the app, so the
+    /// project's backlog list shows it at once. Returns the session.
+    pub(super) fn put_owners(
+        &self,
+        n: u32,
+        text: &str,
+        attachments: &[Attachment],
+    ) -> Result<String> {
+        workspaces::check_n(n)?;
+        let inner = self.lock();
+        let id = new_id("se");
+        let now = now_ms();
+        let title = sessions::title_of(text)
+            .or_else(|| {
+                attachments
+                    .first()
+                    .and_then(|a| sessions::title_of(&a.name))
+            })
+            .unwrap_or_else(|| sessions::UNTITLED.into());
+        let files = (!attachments.is_empty())
+            .then(|| serde_json::to_string(attachments).unwrap_or_default());
+        let tx = inner.db.unchecked_transaction()?;
+        workspaces::ensure(&tx, n)?;
+        tx.execute(
+            "INSERT INTO sessions (id, workspace, mate_id, title, state, agent, created_at,
+                                   updated_at)
+             VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?6)",
+            params![id, n, title, SessionState::Backlog.as_str(), OWNERS, now],
+        )?;
+        // Numbered within the session, as an import's history is, and not
+        // delivered: the mate that picks it up gets it then.
+        tx.execute(
+            "INSERT INTO messages (id, seq, mate_id, role, kind, text, attachments, created_at,
+                                   read, session_id)
+             VALUES (?1, 1, '', 'user', 'chat', ?2, ?3, ?4, 1, ?5)",
+            params![new_id("m"), text, files, now, id],
+        )?;
+        tx.commit()?;
+        self.publish_session_id(&inner, &id)?;
+        Self::audit(
+            &inner,
+            "backlog_put",
+            None,
+            &format!("{id} in {n} ({} chars)", text.len()),
+        );
+        Ok(id)
+    }
+}
+
 /// Keeps an id one of ttyl's own workers made or took up (a `native_id`
 /// frame), which the scan never imports.
 pub(super) fn note_native_id(db: &Connection, agent: &str, id: &str) -> Result<(), String> {
@@ -575,10 +650,18 @@ impl Core {
             )));
         }
         sessions::check_target(inner, &s, mate)?;
-        let found = imported(&inner.db, id)?.ok_or_else(|| {
-            CoreError::Internal(anyhow::anyhow!("backlog session {id} has no import"))
-        })?;
-        self.move_to(inner, &s, sessions::Source::Backlog(&found), mate)
+        let found = imported(&inner.db, id)?;
+        let from = match &found {
+            Some(i) => sessions::Source::Backlog(i),
+            // The owner wrote it there: it never had an import.
+            None if owners(&inner.db, id)? => sessions::Source::Owner,
+            None => {
+                return Err(CoreError::Internal(anyhow::anyhow!(
+                    "backlog session {id} has no import"
+                )))
+            }
+        };
+        self.move_to(inner, &s, from, mate)
     }
 
     /// Puts backlog session `id`, which `mate` picked up and hasn't moved

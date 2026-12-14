@@ -2,7 +2,8 @@ import SwiftUI
 import TtylKit
 
 /// The share sheet: what's being shared, where it goes (a workspace, where
-/// ttyld picks the mate, or a new mate), how pictures go, a note, and Send.
+/// ttyld picks the mate, its backlog, one of its mates, or a new mate), how
+/// pictures go, a note, and Send.
 struct ShareView: View {
     @ObservedObject var model: ShareModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -216,6 +217,8 @@ struct ShareView: View {
                     }
                     ForEach(model.workspaces) { w in
                         chip(model.name(of: w.n), on: model.target == .workspace(w.n)) { model.target = .workspace(w.n) }
+                        chip(t("Backlog"), on: model.target == .backlog(in: w.n), icon: "tray") { model.target = .backlog(in: w.n) }
+                            .accessibilityLabel(t("{workspace}'s backlog", ["workspace": model.name(of: w.n)]))
                         ForEach(model.mates(of: w.n)) { m in
                             chip(m.tag, on: model.target == .mate(m.id, in: w.n)) { model.target = .mate(m.id, in: w.n) }
                         }
@@ -243,10 +246,17 @@ struct ShareView: View {
         }
     }
 
-    private func chip(_ title: String, on: Bool, newMate: Bool = false, pick: @escaping () -> Void) -> some View {
+    /// A workspace or mate chip has a dot, a backlog its icon; New mate is
+    /// dashed.
+    private func chip(_ title: String, on: Bool, newMate: Bool = false, icon: String? = nil,
+                      pick: @escaping () -> Void) -> some View {
         Button(action: pick) {
             HStack(spacing: 7) {
-                if !newMate { Circle().fill(on ? Theme.bg : Theme.dim).frame(width: 7, height: 7) }
+                if let icon {
+                    Image(systemName: icon).font(.system(size: 12, weight: .semibold))
+                } else if !newMate {
+                    Circle().fill(on ? Theme.bg : Theme.dim).frame(width: 7, height: 7)
+                }
                 Text(verbatim: title).lineLimit(1)
             }
             .font(.system(size: 13.5, weight: .medium))
@@ -273,6 +283,8 @@ struct ShareView: View {
             return t("ttyl routes it to the mate in {name} that fits, or starts one.", ["name": model.name(of: n)])
         case .mate(let id, _):
             return t("Sends to {mate}.", ["mate": model.tag(id)])
+        case .backlog(let n):
+            return t("Adds it to {workspace}'s backlog.", ["workspace": model.name(of: n)])
         case .newMate(let n):
             return t("Starts a fresh mate in {name} with this as its first message.", ["name": model.name(of: n)])
         case nil:
@@ -329,6 +341,7 @@ struct ShareView: View {
         switch model.target {
         case .workspace(let n): return t("Send to {name}", ["name": model.name(of: n)])
         case .mate(let id, _): return t("Send to {mate}", ["mate": model.tag(id)])
+        case .backlog(let n): return t("Add to {project}'s backlog", ["project": model.name(of: n)])
         case .newMate(let n): return t("Start a mate in {name}", ["name": model.name(of: n)])
         case nil: return t("Send")
         }

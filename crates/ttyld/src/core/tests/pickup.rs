@@ -568,6 +568,134 @@ async fn with_worktrees_on_a_linked_worktree_is_used_and_the_main_checkout_is_no
     );
 }
 
+// ---- the owner's own (#638) ---------------------------------------------
+
+const ASKED: &str = "Fix the login redirect loop";
+
+/// The owner's message put in workspace 1's backlog over the API, as the
+/// phone sends it. Its session.
+async fn owners(f: &Fixture) -> String {
+    let body = format!(r#"{{"targets": {{}}, "text": "{ASKED}", "backlog": 1}}"#);
+    let (status, _, out) = api_with(&f.core, "POST", "/v1/messages", &body).await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&out));
+    let sent: SendResult = serde_json::from_slice(&out).unwrap();
+    assert!(sent.deliveries.is_empty() && sent.created.is_empty() && sent.route.is_none());
+    let listed = f
+        .core
+        .workspace_sessions_in(1, Some(SessionState::Backlog), None, 100)
+        .unwrap();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    listed[0].id.clone()
+}
+
+#[tokio::test]
+async fn the_owners_message_goes_in_the_backlog_with_no_import_and_no_mate() {
+    let f = fixture();
+    let (_, mut stream) = f.core.subscribe();
+    let s = owners(&f).await;
+
+    let view = f.core.workspace_sessions_in(1, None, None, 100).unwrap();
+    assert_eq!(view.len(), 1);
+    let view = &view[0];
+    assert_eq!(view.id, s);
+    assert_eq!(view.title, ASKED);
+    assert_eq!(view.mate_id, None);
+    assert_eq!(view.agent, "ttyl");
+    assert_eq!(view.imported, None);
+    assert_eq!(view.last_message.as_deref(), Some(ASKED));
+    // No mate was started for it, and no import made it.
+    assert!(f.core.list().is_empty());
+    let (imports, undelivered): (i64, i64) = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT (SELECT count(*) FROM imports),
+                    (SELECT count(*) FROM messages
+                     WHERE session_id = ?1 AND mate_id = '' AND role = 'user'
+                       AND delivered_at IS NULL)",
+            [&s],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((imports, undelivered), (0, 1));
+    // The app's backlog list hears of it at once.
+    let mut heard = false;
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::Session { session } = ev {
+            heard |= session.id == s && session.state == SessionState::Backlog;
+        }
+    }
+    assert!(heard);
+
+    // Named targets win, as they do over `route`.
+    let eng = named(&f.core, "eng", None);
+    let sent = f
+        .core
+        .send(SendMessage {
+            backlog: Some(1),
+            ..to(&[&eng.id], "hi")
+        })
+        .unwrap();
+    assert_eq!(sent.deliveries.len(), 1);
+    assert_eq!(
+        f.core
+            .workspace_sessions_in(1, Some(SessionState::Backlog), None, 100)
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_mate_picks_up_the_owners_message_and_gets_it_as_its_work() {
+    let f = fixture();
+    let s = owners(&f).await;
+    let eng = named(&f.core, "eng", None);
+
+    let view = f.core.pick_up(&s, &eng.id).unwrap();
+    assert_eq!(view.mate_id.as_deref(), Some(eng.id.as_str()));
+    assert_eq!(view.imported, None);
+    // It runs on eng's agent: no other agent's conversation to brief on.
+    assert_eq!(view.agent, "claude");
+    assert_eq!(current(&f, &eng.id), s);
+    let line = format!("Picked up “{ASKED}” from the backlog");
+    let all = box_of(&f, &eng.id);
+    assert_eq!(
+        all[all.len() - 2..],
+        [(Role::System, line.clone()), (Role::User, ASKED.into())]
+    );
+    // The line comes as context, then the owner's message as a chat to
+    // answer: no brief and no note.
+    let (_c, mut rx) = connect(&f.core, &eng.id);
+    let heard = events(&mut rx);
+    assert_eq!(heard.len(), 2, "{heard:?}");
+    assert!(heard[0].0.contains(&format!("ttyl: {line}")), "{heard:?}");
+    assert_eq!(heard[1].0, ASKED);
+    assert_eq!(heard[1].1.kind, EventKind::Chat);
+    assert_eq!(heard[1].1.sender, "owner");
+
+    // Once picked up, it isn't in the backlog any more.
+    let review = named(&f.core, "review", None);
+    assert_eq!(
+        refused(f.core.pick_up(&s, &review.id)),
+        format!("“{ASKED}” isn't in the backlog: #1 eng has it")
+    );
+}
+
+#[tokio::test]
+async fn an_imported_session_whose_import_went_missing_is_still_a_fault() {
+    let f = fixture();
+    let (_, shop) = checkout(&f, false);
+    let s = backlog(&f, "codex", &shop, "/nowhere/rollout.jsonl", false);
+    let eng = named(&f.core, "eng", None);
+    f.core.lock().db.execute("DELETE FROM imports", []).unwrap();
+    assert!(matches!(
+        f.core.pick_up(&s, &eng.id),
+        Err(CoreError::Internal(_))
+    ));
+}
+
 /// An engine whose quick calls run `before`, then print `list`, as the
 /// scan's helper prints an ACP agent's sessions.
 #[cfg(unix)]

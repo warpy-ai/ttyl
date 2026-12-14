@@ -544,6 +544,7 @@ mod tests {
             at_reset: false,
             via: None,
             route: None,
+            backlog: None,
             idempotency_key: None,
             tone: None,
         })

@@ -740,6 +740,9 @@ public struct SendMessage: Codable, Equatable, Sendable {
     /// With no targets: ttyld finds its mate in project `n`
     /// (docs/PROJECTS-PHASE-4.md, 4.4). Without it, no targets start a mate.
     public var route: Int?
+    /// With no targets: it goes in project `n`'s backlog, for whichever
+    /// mate picks it up, and no mate gets it now.
+    public var backlog: Int?
     /// Files going with it, uploaded first (`POST /v1/uploads`).
     public var attachments: [AttachIn]?
     /// Client-generated key so retrying a timed-out send returns the first
@@ -774,6 +777,16 @@ public struct SendMessage: Codable, Equatable, Sendable {
         self.targets = Targets(); self.text = text
         self.route = n
         self.newModel = model
+        self.attachments = attachments.isEmpty ? nil : attachments
+        self.idempotencyKey = idempotencyKey
+    }
+
+    /// Puts it in project `n`'s backlog: no mate gets it until one picks
+    /// it up.
+    public init(backlog text: String, project n: Int,
+                attachments: [AttachIn] = [], idempotencyKey: String? = UUID().uuidString) {
+        self.targets = Targets(); self.text = text
+        self.backlog = n
         self.attachments = attachments.isEmpty ? nil : attachments
         self.idempotencyKey = idempotencyKey
     }

@@ -235,6 +235,7 @@ impl Core {
             // The note comes from the subagent panel in the mate's box.
             via: Some(Via::Box),
             route: None,
+            backlog: None,
             idempotency_key: None,
             tone: None,
         })

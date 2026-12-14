@@ -114,6 +114,7 @@ fn say(f: &Fixture, id: &str, text: &str) {
             at_reset: false,
             via: None,
             route: None,
+            backlog: None,
             idempotency_key: None,
             tone: None,
         })
