@@ -102,10 +102,30 @@ function Delegation({ lines, mates, now }: { lines: RouterChatLine[]; mates: Map
 /**
  * A run stuck past its limit, or a stage with no free mate (R3, 9 and 8): an
  * amber card with the router's own words. Peek opens the mate that holds the
- * run's claim; Nudge, Release and the proposal's buttons wait on ttyld.
+ * run's claim; Nudge pings the holders, Release puts the run back at the front
+ * of the queue (ttyld re-sends the card as `released`, which drops the
+ * buttons). The proposal's buttons wait on ttyld.
  */
-function Alert({ line, holder, onPeek }: { line: RouterChatLine; holder?: MateView; onPeek?(id: string): void }) {
+function Alert({ bridge, line, holder, onPeek }: { bridge: Bridge; line: RouterChatLine; holder?: MateView; onPeek?(id: string): void }) {
   const stuck = line.state === 'stuck'
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
+  const act = async (action: 'nudge' | 'release') => {
+    if (!line.run || busy) return
+    setBusy(true)
+    try {
+      const r = await bridge.api<{ nudged?: string[]; released?: { mate: string; stage: string }[] }>('POST', `/v1/runs/${line.run}/${action}`, {})
+      setResult({
+        ok: true,
+        text: action === 'nudge' ? t('Nudged {who}', { who: (r?.nudged ?? []).join(', ') }) : t('Released'),
+      })
+    } catch (e) {
+      // 409: nothing is held any more.
+      setResult({ ok: false, text: String((e as Error).message ?? e) })
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <li className={`router-card router-alert ${stuck ? 'stuck' : 'proposal'}`}>
       <div className="router-card-head">
@@ -117,11 +137,24 @@ function Alert({ line, holder, onPeek }: { line: RouterChatLine; holder?: MateVi
         </span>
       </div>
       <p className="router-text">{line.text}</p>
-      {stuck && holder && onPeek && (
+      {stuck && (
         <div className="router-actions">
-          <button type="button" className="btn" onClick={() => onPeek(holder.id)}>
-            {t('Peek')}
-          </button>
+          {holder && onPeek && (
+            <button type="button" className="btn" onClick={() => onPeek(holder.id)}>
+              {t('Peek')}
+            </button>
+          )}
+          {line.run && (
+            <>
+              <button type="button" className="btn" disabled={busy} onClick={() => void act('nudge')}>
+                {t('Nudge')}
+              </button>
+              <button type="button" className="btn" disabled={busy} onClick={() => void act('release')}>
+                {t('Release')}
+              </button>
+            </>
+          )}
+          {result && <span className={`router-result ${result.ok ? 'dim' : 'err'}`}>{result.text}</span>}
         </div>
       )}
     </li>
@@ -272,7 +305,7 @@ export function RouterPanel({
             ) : r.kind === 'delegation' ? (
               <Delegation key={r.id} lines={r.lines} mates={byId} now={now} />
             ) : r.kind === 'note' && r.line.kind === 'status' && (r.line.state === 'stuck' || r.line.state === 'proposal') ? (
-              <Alert key={r.line.id} line={r.line} holder={holderOf(lines, r.line.run, byId)} onPeek={onPeek} />
+              <Alert key={r.line.id} bridge={bridge} line={r.line} holder={holderOf(lines, r.line.run, byId)} onPeek={onPeek} />
             ) : r.kind === 'note' ? (
               <Note key={r.line.id} line={r.line} />
             ) : r.kind === 'answer' ? (
