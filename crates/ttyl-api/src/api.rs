@@ -4588,6 +4588,37 @@ pub struct RouterChat {
     pub messages: Vec<RouterChatMessage>,
 }
 
+/// `POST /v1/workspaces/{n}/router/proposals/{id}` (#660): the owner's answer
+/// to a "no free mate" card of the router chat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "answer", rename_all = "snake_case")]
+pub enum ProposalAnswer {
+    /// Starts another mate of the stage's role. `model` is as in `POST
+    /// /v1/mates` (Claude, Codex or an ACP agent; left out, the owner's
+    /// default). `profile` must be the role's own, which is the default.
+    Start {
+        #[serde(default)]
+        model: Option<String>,
+        #[serde(default)]
+        profile: Option<String>,
+    },
+    /// Gives the waiting run to another open mate that holds no claim.
+    Send { mate_id: String },
+    /// Dismisses the card; the router asks again when the wait doubles.
+    NotNow,
+}
+
+/// What an answered proposal came to: the card's new state (`started`,
+/// `sent` or `declined`) and the mate it started or sent the run to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProposalAnswered {
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mate_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
 /// `POST /v1/workspaces/{n}/router/chat`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RouterChatSay {

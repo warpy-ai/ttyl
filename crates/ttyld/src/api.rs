@@ -78,6 +78,10 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces/{n}/crew/map/check", post(check_crew_map))
         .route("/v1/workspaces/{n}/router/asks/{id}", post(answer_ask))
         .route(
+            "/v1/workspaces/{n}/router/proposals/{id}",
+            post(answer_proposal),
+        )
+        .route(
             "/v1/workspaces/{n}/router/chat",
             get(router_chat).post(router_say),
         )
@@ -849,6 +853,18 @@ async fn answer_ask(
     Json(req): Json<ttyl_api::api::RouterAskAnswer>,
 ) -> ApiResult<impl IntoResponse> {
     let done = tokio::task::spawn_blocking(move || core.answer_ask(n, &id, &req.text))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(done))
+}
+
+/// The owner's answer to a "no free mate" card (#660).
+async fn answer_proposal(
+    State(core): State<Arc<Core>>,
+    Path((n, id)): Path<(u32, String)>,
+    Json(answer): Json<ttyl_api::api::ProposalAnswer>,
+) -> ApiResult<impl IntoResponse> {
+    let done = tokio::task::spawn_blocking(move || core.answer_proposal(n, &id, answer))
         .await
         .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
     Ok(Json(done))

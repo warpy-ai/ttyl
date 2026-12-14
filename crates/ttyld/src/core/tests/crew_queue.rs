@@ -353,6 +353,137 @@ async fn a_stage_whose_mates_are_all_busy_proposes_another_and_asks_again_when_t
     assert_eq!(proposals(&f).len(), 2);
 }
 
+/// A card of the router chat waiting on `busy` review, with its id.
+fn proposal_card() -> (Fixture, String, MateView, MateView) {
+    let f = fixture();
+    team_on(&f);
+    review_profile(&f);
+    let eng = named(&f.core, "eng", None);
+    let (_ec, _erx) = connect(&f.core, &eng.id);
+    std::mem::forget(_erx);
+    let r = named(&f.core, "review", Some("review"));
+    let (_rc, _rrx) = connect(&f.core, &r.id);
+    std::mem::forget(_rrx);
+    busy(&f, &r.id);
+    let t0 = now_ms();
+    stage_handoff(&f, &eng.id, "r_a", "PR 1", t0);
+    f.core.propose_mates(t0 + 5 * 60_000);
+    let id: String = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT id FROM router_chat WHERE state = 'proposal'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    (f, id, eng, r)
+}
+
+fn card_state(f: &Fixture, id: &str) -> String {
+    f.core
+        .router_chat(1)
+        .unwrap()
+        .messages
+        .into_iter()
+        .find(|m| m.id == id)
+        .and_then(|m| m.state)
+        .unwrap()
+}
+
+#[tokio::test]
+async fn not_now_declines_the_card_once() {
+    use ttyl_api::api::ProposalAnswer;
+    let (f, id, _, _) = proposal_card();
+    let done = f
+        .core
+        .answer_proposal(1, &id, ProposalAnswer::NotNow)
+        .unwrap();
+    assert_eq!(done.state, "declined");
+    assert_eq!(card_state(&f, &id), "declined");
+    assert_eq!(queued(&f), ["PR 1"]);
+    assert!(f
+        .core
+        .answer_proposal(1, &id, ProposalAnswer::NotNow)
+        .is_err());
+    assert!(f
+        .core
+        .answer_proposal(2, &id, ProposalAnswer::NotNow)
+        .is_err());
+}
+
+#[tokio::test]
+async fn send_gives_the_waiting_run_to_another_free_mate() {
+    use ttyl_api::api::ProposalAnswer;
+    let (f, id, eng, r) = proposal_card();
+    // A mate with a claim, or the busy reviewer's own claim-free self, aside:
+    let ops = named(&f.core, "ops", None);
+    let (oc, _orx) = connect(&f.core, &ops.id);
+    std::mem::forget(_orx);
+    free(&f, &ops.id, oc);
+    let done = f
+        .core
+        .answer_proposal(
+            1,
+            &id,
+            ProposalAnswer::Send {
+                mate_id: ops.id.clone(),
+            },
+        )
+        .unwrap();
+    assert_eq!(done.state, "sent");
+    assert_eq!(done.mate_id.as_deref(), Some(ops.id.as_str()));
+    assert!(queued(&f).is_empty());
+    assert_eq!(taken_by(&f, "PR 1"), Some(ops.id.clone()));
+    assert_eq!(card_state(&f, &id), "sent");
+    // The card is answered: a second answer, or a mate that holds a claim, is refused.
+    let again = f.core.answer_proposal(
+        1,
+        &id,
+        ProposalAnswer::Send {
+            mate_id: r.id.clone(),
+        },
+    );
+    assert!(again.is_err());
+    let _ = eng;
+}
+
+#[tokio::test]
+async fn start_adds_a_mate_of_the_role_and_refuses_another_profile() {
+    use ttyl_api::api::ProposalAnswer;
+    let (f, id, _, _) = proposal_card();
+    let e = f.core.answer_proposal(
+        1,
+        &id,
+        ProposalAnswer::Start {
+            model: None,
+            profile: Some("default".into()),
+        },
+    );
+    assert!(matches!(e, Err(CoreError::Conflict(_))), "{e:?}");
+    assert_eq!(card_state(&f, &id), "proposal");
+    let done = f
+        .core
+        .answer_proposal(
+            1,
+            &id,
+            ProposalAnswer::Start {
+                model: None,
+                profile: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(done.state, "started");
+    assert_eq!(done.label.as_deref(), Some("review-2"));
+    assert!(f
+        .core
+        .list()
+        .iter()
+        .any(|m| m.name.as_deref() == Some("review-2") && m.profile == "review"));
+    assert_eq!(card_state(&f, &id), "started");
+}
+
 #[tokio::test]
 async fn a_stage_with_no_mate_starts_one_and_crew_off_changes_nothing() {
     let f = fixture();

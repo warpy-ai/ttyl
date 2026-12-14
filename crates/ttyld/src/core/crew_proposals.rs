@@ -1,0 +1,193 @@
+//! The owner's answers to the router's "no free mate" card (#660): Start
+//! another mate of the stage's role, Send the waiting run to another mate, or
+//! Not now. The card is a `status` message in state `proposal`
+//! (core/router_chat.rs); an answer moves it to `started`, `sent` or
+//! `declined` and sends it again with the same id.
+
+use rusqlite::{params, OptionalExtension};
+use ttyl_api::api::{CreateMate, ProposalAnswer, ProposalAnswered};
+
+use super::crew_queue::{claim, role_mates};
+use super::factory::{self, Handing};
+use super::*;
+
+impl Core {
+    pub fn answer_proposal(
+        &self,
+        n: u32,
+        card: &str,
+        answer: ProposalAnswer,
+    ) -> Result<ProposalAnswered> {
+        workspaces::check_n(n)?;
+        let done = match answer {
+            ProposalAnswer::NotNow => {
+                let inner = self.lock();
+                router_chat::open_proposal(&inner.db, n, card)?;
+                router_chat::answer_proposal(&inner.db, card, "declined");
+                ProposalAnswered {
+                    state: "declined".into(),
+                    mate_id: None,
+                    label: None,
+                }
+            }
+            ProposalAnswer::Start { model, profile } => {
+                self.start_for_proposal(n, card, model, profile)?
+            }
+            ProposalAnswer::Send { mate_id } => self.send_for_proposal(n, card, &mate_id)?,
+        };
+        self.flush_router_chat();
+        self.drain_queues();
+        Ok(done)
+    }
+
+    /// The stage and role the card is about, with its queue row still there.
+    fn proposal_stage(&self, inner: &Inner, n: u32, card: &str) -> Result<(String, String)> {
+        let (run, stage) = router_chat::open_proposal(&inner.db, n, card)?;
+        let stage = if stage.is_empty() {
+            inner
+                .db
+                .query_row(
+                    "SELECT stage FROM crew_queue WHERE workspace = ?1 AND run = ?2 LIMIT 1",
+                    params![n, run],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .unwrap_or_default()
+        } else {
+            stage
+        };
+        let waiting: i64 = inner.db.query_row(
+            "SELECT COUNT(*) FROM crew_queue WHERE workspace = ?1 AND stage = ?2",
+            params![n, stage],
+            |r| r.get(0),
+        )?;
+        if waiting == 0 {
+            return Err(CoreError::Conflict(format!(
+                "nothing waits in `{stage}` any more"
+            )));
+        }
+        let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
+        let role = map
+            .stage(&stage)
+            .map(|s| s.role.clone())
+            .ok_or_else(|| CoreError::Conflict(format!("the crew map has no stage `{stage}`")))?;
+        Ok((stage, role))
+    }
+
+    fn start_for_proposal(
+        &self,
+        n: u32,
+        card: &str,
+        model: Option<String>,
+        profile: Option<String>,
+    ) -> Result<ProposalAnswered> {
+        let (role, first) = {
+            let inner = self.lock();
+            let (_, role) = self.proposal_stage(&inner, n, card)?;
+            (role.clone(), role_mates(&inner, n, &role).len() + 1)
+        };
+        // Only a mate whose profile is the role (or named for it) serves the
+        // stage, so another profile would start a mate that never takes work.
+        if let Some(p) = profile.as_deref().filter(|p| *p != role) {
+            return Err(CoreError::Conflict(format!(
+                "profile `{p}` doesn't serve role `{role}`: a mate takes a stage's work only \
+                 when its profile is `{role}`"
+            )));
+        }
+        let mut started = None;
+        for k in first..first + 20 {
+            match self.create(CreateMate {
+                profile: Some(role.clone()),
+                name: Some(format!("{role}-{k}")),
+                workspace: Some(n),
+                model: model.clone(),
+                ..Default::default()
+            }) {
+                Ok(m) => {
+                    started = Some(m);
+                    break;
+                }
+                Err(CoreError::Conflict(_)) => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        let started = started.ok_or_else(|| {
+            CoreError::Conflict(format!("no free name `{role}-N` in workspace {n}"))
+        })?;
+        let inner = self.lock();
+        router_chat::answer_proposal(&inner.db, card, "started");
+        Self::audit(&inner, "proposal_start", Some(&started.id), card);
+        Ok(ProposalAnswered {
+            state: "started".into(),
+            mate_id: Some(started.id.clone()),
+            label: Some(started.name.clone().unwrap_or(started.id)),
+        })
+    }
+
+    fn send_for_proposal(&self, n: u32, card: &str, mate_id: &str) -> Result<ProposalAnswered> {
+        let mut inner = self.lock();
+        let (run, _) = router_chat::open_proposal(&inner.db, n, card)?;
+        let (stage, role) = self.proposal_stage(&inner, n, card)?;
+        let l = open_live(&inner, mate_id)?;
+        if l.rec.workspace != n {
+            return Err(CoreError::Conflict(format!(
+                "mate `{mate_id}` isn't in workspace {n}"
+            )));
+        }
+        let label = l.label();
+        if crew_claims::held(&inner.db, mate_id).is_some() {
+            return Err(CoreError::Conflict(format!(
+                "{label} holds a claim: pick a mate with none"
+            )));
+        }
+        // The run on the card, else the oldest waiting in the stage.
+        type Row = (String, Handing, Option<String>);
+        let row: Option<Row> = inner
+            .db
+            .query_row(
+                "SELECT id, workspace, run, from_id, from_label, task, context, handed_at, task_id
+                 FROM crew_queue WHERE workspace = ?1 AND stage = ?2
+                 ORDER BY (run = ?3) DESC, priority DESC, enqueued_at, rowid LIMIT 1",
+                params![n, stage, run],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        Handing {
+                            workspace: r.get(1)?,
+                            run: r.get(2)?,
+                            from: r.get(3)?,
+                            from_label: r.get(4)?,
+                            task: r.get(5)?,
+                            context: r.get(6)?,
+                            at: r.get(7)?,
+                        },
+                        r.get(8)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((qid, h, task_id)) = row else {
+            return Err(CoreError::Conflict(format!(
+                "nothing waits in `{stage}` any more"
+            )));
+        };
+        claim(&inner, mate_id, &h, &stage, &role, task_id.as_deref());
+        if let Err(e) = self.receive_handoff(&mut inner, &h, mate_id, None) {
+            crew_claims::cancel(&inner.db, mate_id, &h.run, "the handoff was not delivered");
+            return Err(e);
+        }
+        crew_claims::bind_session(&inner.db, mate_id, &h.run);
+        inner
+            .db
+            .execute("DELETE FROM crew_queue WHERE id = ?1", [&qid])?;
+        router_chat::answer_proposal(&inner.db, card, "sent");
+        Self::audit(&inner, "proposal_send", Some(mate_id), card);
+        drop(inner);
+        self.switch_due(Some(mate_id));
+        Ok(ProposalAnswered {
+            state: "sent".into(),
+            mate_id: Some(mate_id.to_owned()),
+            label: Some(label),
+        })
+    }
+}

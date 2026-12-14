@@ -214,13 +214,45 @@ test('a stuck run and a stage with no free mate draw as amber cards; Peek opens 
   await act(async () => (root.unmount(), el.remove()))
 })
 
+test('Nudge and Release on a stuck card call the run; a released card has no buttons', async () => {
+  const review = { id: 'c_rev', number: 3, name: 'review', status: 'running', slot: 2, unread: 0 }
+  const stuck = { id: 'n1', role: 'router', text: 'review holds the claim.', tasks: [], created_at: 2, kind: 'status', run: 'r_lin66', state: 'stuck' }
+  let messages: unknown[] = [stuck]
+  const calls: string[] = []
+  const bridge = {
+    api: (method: string, path: string) => {
+      if (method === 'GET') return Promise.resolve({ workspace: 2, messages })
+      calls.push(`${method} ${path}`)
+      return Promise.resolve(path.endsWith('nudge') ? { nudged: ['#3 review'] } : { released: [{ mate: 'c_rev', stage: 'review' }] })
+    },
+    onEvent: () => () => {},
+  } as unknown as Shell
+  const { RouterPanel } = await import('./RouterChat.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, mates: [review] } as never)))
+  await tick()
+  const btn = (name: string) => [...el.querySelectorAll('.router-alert button')].find((b) => b.textContent === name) as HTMLElement
+  await act(async () => btn('Nudge').dispatchEvent(new MouseEvent('click', { bubbles: true })))
+  expect(el.querySelector('.router-result')!.textContent).toBe('Nudged #3 review')
+  await act(async () => btn('Release').dispatchEvent(new MouseEvent('click', { bubbles: true })))
+  expect(calls).toEqual(['POST /v1/runs/r_lin66/nudge', 'POST /v1/runs/r_lin66/release'])
+  // ttyld re-sends the card as released under the same id: no alert, no buttons.
+  messages = [{ ...stuck, state: 'released' }]
+  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, mates: [review], key: 'again' } as never)))
+  await tick()
+  expect([el.querySelector('.router-alert'), el.querySelector('.router-lines button')]).toEqual([null, null])
+  await act(async () => (root.unmount(), el.remove()))
+})
+
 test('a merge ask draws as the merge card, in time order between the lines', async () => {
   const review = { id: 'c_rev', number: 3, name: 'review', status: 'running', slot: 2, unread: 0 }
   const lines = [
     { id: 'a', role: 'owner', text: 'Ship it', tasks: [], created_at: 1 },
     { id: 'b', role: 'router', text: 'Queued.', tasks: [], created_at: 5 },
   ]
-  const merge = { id: 'm1', mate_id: 'c_rev', repo: 'warpy-ai/ttyl', number: 716, url: 'https://x/716', summary: 'Router panel cards', state: 'open', created_at: 3 }
+  const merge = { id: 'm1', mate_id: 'c_rev', repo: 'warpy-ai/ttyl', number: 716, url: 'https://x/716', summary: 'Router panel cards\nCI is red on windows, merge anyway?', state: 'open', created_at: 3 }
   const bridge = { api: () => Promise.resolve({ workspace: 2, messages: lines }), onEvent: () => () => {} } as unknown as Shell
   const { RouterPanel } = await import('./RouterChat.tsx')
   const el = document.createElement('div')
@@ -231,5 +263,9 @@ test('a merge ask draws as the merge card, in time order between the lines', asy
   const items = [...el.querySelectorAll('.router-lines > li')].map((li) => (li.classList.contains('router-merge') ? 'merge' : 'line'))
   expect(items.slice(0, 3)).toEqual(['line', 'merge', 'line'])
   expect(el.querySelector('.router-merge')!.textContent).toContain('warpy-ai/ttyl#716')
+  const slim = el.querySelector('.router-merge .merge-card.slim')!
+  expect(slim.textContent).toContain('Merge #716 Router panel cards?')
+  expect(slim.querySelector('.slim-rest')!.textContent).toContain('CI is red on windows')
+  expect([...slim.querySelectorAll('.slim-actions .btn')].map((b) => b.textContent)).toEqual(['Merge', 'Not yet', 'Open the diff'])
   await act(async () => (root.unmount(), el.remove()))
 })
