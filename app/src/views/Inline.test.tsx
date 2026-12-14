@@ -300,7 +300,8 @@ describe('the window: inline lines and the Mod+K bar', () => {
     await until(() => sent.length)
     expect(sent[0]!.body).toMatchObject({ text: 'why is CI red?', targets: { ids: [] } })
     expect(sent[0]!.body.via).not.toBe('box')
-    await esc($('.window-bar .bar-wrap textarea')!)
+    // A send closes the bar, as Esc does (#684).
+    await until(() => $('.window-bar .bar-wrap.away'))
   })
 
   test('the floating bar is the workspace card: its tabs, Tab walks them, no + or mic, and attach is in Mod+K', async () => {
