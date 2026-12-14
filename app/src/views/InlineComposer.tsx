@@ -102,14 +102,29 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
     field.current?.focus()
   }
 
-  // A drop from Finder and a snapshot (both ⇧) go to the focused panel's line while the workspace bar is away.
+  // A drop from Finder goes to the panel under the pointer (the focused one when the pointer's
+  // place is unknown); a snapshot (both ⇧) goes to the focused panel. Both while the workspace bar is away.
   const take = useRef({ attachPaths, focused })
   take.current = { attachPaths, focused }
+  const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const mine = () => take.current.focused && barAway()
+    const under = (ev: { x?: number; y?: number }) => {
+      const box = root.current?.closest('.box')
+      if (!box || ev.x == null || ev.y == null) return take.current.focused
+      const r = box.getBoundingClientRect()
+      return ev.x >= r.left && ev.x < r.right && ev.y >= r.top && ev.y < r.bottom
+    }
+    let over = false
     const off = bridge.onFileDrop((ev) => {
-      if (!mine()) return setDropOver(false)
-      if (ev.kind === 'over') return setDropOver(true)
+      if (!barAway() || ev.kind === 'leave' || !under(ev)) return (over = false), setDropOver(false)
+      if (ev.kind === 'over') {
+        // The drag entering a panel focuses it (once, not on every move), so it is the panel in hand.
+        if (!over) field.current?.focus()
+        over = true
+        return setDropOver(true)
+      }
+      over = false
       setDropOver(false)
       if (ev.kind === 'drop' && ev.paths.length) {
         take.current.attachPaths(ev.paths)
@@ -168,6 +183,7 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
 
   return (
     <div
+      ref={root}
       className={`inline-composer${running ? ' running' : ''}${dropOver ? ' drop-over' : ''}`}
       data-composer={mate.id}
       // In a browser (the demo), files arrive as HTML drops instead.
