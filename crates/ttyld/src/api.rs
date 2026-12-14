@@ -76,6 +76,7 @@ pub fn router(core: Arc<Core>) -> Router {
             get(crew_map_file).put(save_crew_map).delete(reset_crew_map),
         )
         .route("/v1/workspaces/{n}/crew/map/check", post(check_crew_map))
+        .route("/v1/workspaces/{n}/router/asks/{id}", post(answer_ask))
         .route(
             "/v1/workspaces/{n}/router/proposals/{id}",
             post(answer_proposal),
@@ -843,6 +844,18 @@ async fn router_chat(
     Path(n): Path<u32>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.router_chat(n)?))
+}
+
+/// The owner's answer to a mate's relayed ask (#717).
+async fn answer_ask(
+    State(core): State<Arc<Core>>,
+    Path((n, id)): Path<(u32, String)>,
+    Json(req): Json<ttyl_api::api::RouterAskAnswer>,
+) -> ApiResult<impl IntoResponse> {
+    let done = tokio::task::spawn_blocking(move || core.answer_ask(n, &id, &req.text))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(done))
 }
 
 /// The owner's answer to a "no free mate" card (#660).
