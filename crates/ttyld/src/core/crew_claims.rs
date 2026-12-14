@@ -30,6 +30,8 @@ pub(super) const LEASE_MS: i64 = 120_000;
 /// How long a mate may sit idle holding a claim before it is lost.
 pub(super) const IDLE_GRACE_MS: i64 = 10 * 60_000;
 const TICK_KEY: &str = "crew_claims_tick";
+/// When the last tick gap (a sleep, or ttyld down) ended.
+const GAP_KEY: &str = "crew_claims_gap";
 
 /// The claim a mate holds now: `(epoch, run, stage)`.
 pub(super) fn held(db: &Connection, mate_id: &str) -> Option<(i64, String, String)> {
@@ -375,6 +377,12 @@ impl Core {
                  WHERE state = 'claimed'",
                 params![now + LEASE_MS, now],
             );
+            // Time asleep isn't time stuck: stuck notes count from here.
+            let _ = inner.db.execute(
+                "INSERT INTO meta (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![GAP_KEY, now.to_string()],
+            );
             tracing::info!("crew claims: tick gap, leases extended");
             return;
         }
@@ -549,6 +557,14 @@ impl Core {
             .flatten()
             .collect()
         };
+        let gap: i64 = inner
+            .db
+            .query_row("SELECT value FROM meta WHERE key = ?1", [GAP_KEY], |r| {
+                r.get::<_, String>(0)
+            })
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
         let mut maps: std::collections::HashMap<u32, crew::CrewMap> = Default::default();
         for (id, ws, run, stage, mate, task, claimed_at, renewed_at) in rows {
             let map = maps
@@ -562,7 +578,7 @@ impl Core {
             let what = truncate(task.lines().next().unwrap_or(""), 60);
             let mut notes: Vec<(String, String)> = vec![];
             if let Some(limit) = crew::stuck_ms(&map.stuck_after) {
-                let held = now - claimed_at;
+                let held = now - claimed_at.max(gap);
                 if held > limit {
                     notes.push((
                         format!("stuck:{id}"),

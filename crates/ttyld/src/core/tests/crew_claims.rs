@@ -447,8 +447,16 @@ async fn a_machine_that_slept_posts_no_stuck_note() {
     let t0 = now_ms();
     h.f.core.tick_claims(t0);
     // Two hours asleep: the first tick back is a gap.
-    h.f.core.tick_claims(t0 + 120 * MIN);
+    let wake = t0 + 120 * MIN;
+    h.f.core.tick_claims(wake);
     assert!(stuck_notes(&h.f).is_empty());
+    // The next ticks, seconds later, don't count the sleep either...
+    h.f.core.tick_claims(wake + 5_000);
+    h.f.core.tick_claims(wake + MIN);
+    assert!(stuck_notes(&h.f).is_empty());
+    // ...but an hour awake does.
+    tick_through(&h.f, wake + 2 * MIN, wake + 62 * MIN);
+    assert_eq!(stuck_notes(&h.f).len(), 1);
 }
 
 #[tokio::test]
