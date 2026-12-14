@@ -4269,6 +4269,16 @@ pub struct FeedItem {
     /// One line: why it matters ("mentions you, on your run"), or for a
     /// held item why it was held.
     pub reason: String,
+    /// What `reason` says as a code (`mention_run`, `file_clash`, `filtered`
+    /// …) and its arguments, for an app to translate. Empty on rows scored
+    /// before codes existed: show `reason` then.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason_code: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reason_args: Vec<String>,
+    /// The display name of `mate_id`, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mate_name: Option<String>,
     /// Reached the mate: an urgent as its next message, a digest item with
     /// its next turn.
     pub delivered: bool,
@@ -4300,6 +4310,11 @@ pub struct FeedHeldCount {
     pub code: String,
     pub count: u32,
     pub label: String,
+    /// `label` as arguments for the app's own line: the digest's slots, the
+    /// best low item's detail and score, the biggest fold's kind, pull
+    /// request and size.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

@@ -559,6 +559,9 @@ CREATE INDEX IF NOT EXISTS memory_passes_msg ON memory_passes (msg_id);
 /// databases.
 const MIGRATIONS: &[&str] = &[
     "ALTER TABLE messages ADD COLUMN options TEXT",
+    // The Crew Feed's reason as a code and JSON arguments (core/crew_feed.rs).
+    "ALTER TABLE crew_feed ADD COLUMN reason_code TEXT",
+    "ALTER TABLE crew_feed ADD COLUMN reason_args TEXT",
     "ALTER TABLE messages ADD COLUMN routine_id TEXT",
     "ALTER TABLE messages ADD COLUMN speak TEXT",
     "ALTER TABLE messages ADD COLUMN from_label TEXT",

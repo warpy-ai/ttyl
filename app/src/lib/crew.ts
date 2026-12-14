@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
-import type { CrewFeed, FeedHeldCount } from './types.ts'
+import type { CrewFeed, FeedHeldCount, FeedItem } from './types.ts'
 import { t, tn } from './i18n/index.ts'
 
 /** The Crew tab's id among the side panel's tabs. */
@@ -912,16 +912,72 @@ export function mateRuns(events: CrewEvent[], mate: string, max = FEED_RUNS): st
   return out
 }
 
-/** A held reason's line. ttyld's labels are English; the two that name nothing of the log's are said here. */
+/** A held reason's line, from its code and arguments; ttyld's English label when it sent none. */
 export function heldLabel(c: FeedHeldCount, slots: number): string {
+  const a = c.args ?? []
   switch (c.code) {
     case 'filtered':
       return t('dropped by the free filter: not your run, stage or files')
     case 'slots':
-      return t("over the digest's {n} slots", { n: slots })
+      return t("over the digest's {n} slots", { n: a[0] ?? slots })
+    case 'low':
+      return a.length >= 3 ? t('scored under {min}, such as {detail} ({score})', { min: a[0]!, detail: a[1]!, score: a[2]! }) : a.length === 1 ? t('scored under {min}', { min: a[0]! }) : c.label
+    case 'folded': {
+      if (a.length < 4) return c.label
+      const [n, kind, pr, more] = a as [string, string, string, string]
+      const line = kind === 'ci' ? t('folded: {n} CI updates on {pr} became 1 line', { n, pr }) : t('folded: {n} pull request updates on {pr} became 1 line', { n, pr })
+      return Number(more) > 0 ? `${line} ${t('(and {n} more)', { n: more })}` : line
+    }
     default:
       return c.label
   }
+}
+
+/** A feed item's "why", in the app's language from `reason_code`; ttyld's English `reason` for an unknown code. */
+export function reasonLine(i: Pick<FeedItem, 'reason' | 'reason_code' | 'reason_args'>): string {
+  const a = i.reason_args ?? []
+  switch (i.reason_code) {
+    case 'claim_lost':
+      return t('you lost your claim')
+    case 'guard_failed':
+      return t('a guard check refused your handoff')
+    case 'claim_refused':
+      return t('your claim was refused')
+    case 'requeue':
+      return t('your stage went back to the queue')
+    case 'mention_run':
+      return t('mentions you, on your run')
+    case 'mention':
+      return t('mentions you')
+    case 'needs_ready':
+      return t('a task your run needs is ready')
+    case 'needs_failed':
+      return t('a task your run needs failed')
+    case 'on_run':
+      return t('on your run')
+    case 'ref_in_task':
+      return t('{ref} is in your task', { ref: a[0] ?? '' })
+    case 'in_stage':
+      return t('in your stage {stage}', { stage: a[0] ?? '' })
+    case 'file_clash':
+      return a[0] ? t('a file clash with your lane on {run} ({file})', { run: a[0], file: a[1] ?? '' }) : t('a file clash with your lane ({file})', { file: a[1] ?? '' })
+    case 'files_touched':
+      return t('touches files your lanes edit')
+    case 'keyword':
+      return t('keyword match on your task')
+    case 'filtered':
+      return t('not your run, stage or files')
+    default:
+      return i.reason
+  }
+}
+
+/** The mates whose events a feed holds, in the order they first show: its lanes. */
+export function feedLanes(feed: CrewFeed | null): string[] {
+  if (!feed) return []
+  const out: string[] = []
+  for (const i of [...feed.urgent, ...feed.digest.items, ...feed.held.items]) if (i.mate_id && !out.includes(i.mate_id)) out.push(i.mate_id)
+  return out
 }
 
 /** The tag on a held item, by its code. */

@@ -29,6 +29,8 @@ import {
   mapProblems,
   matesIn,
   newestFirst,
+  reasonLine,
+  feedLanes,
   stageRuns,
   useCrewBoard,
   useCrewEvents,
@@ -417,12 +419,12 @@ function FeedRow({ item, who }: { item: FeedItem; who: (id: string) => string })
       </span>
       <span className="crew-feed-text">
         <span>
-          {item.held && <span className={`crew-tag ${item.held}`}>{heldWord(item.held)}</span>} {item.mate_id && <b>{who(item.mate_id)}</b>} {codeSpans(item.detail)}
+          {item.held && <span className={`crew-tag ${item.held}`}>{heldWord(item.held)}</span>} {item.mate_id && <b className="crew-chip">{item.mate_name || who(item.mate_id)}</b>} {codeSpans(item.detail)}
           {item.run && <span className="dim mono"> {item.run}</span>}
           {!!item.folded && <span className="dim"> {t('(+{n} folded)', { n: item.folded })}</span>}
         </span>
         <span className="dim">
-          {t('why: {reason}', { reason: item.reason })}
+          {t('why: {reason}', { reason: reasonLine(item) })}
           {item.delivered && <span className="crew-feed-sent"> · {t('delivered')}</span>}
         </span>
       </span>
@@ -439,11 +441,17 @@ export function Feed({ bridge, workspace, events, roster, own, who, handle }: { 
   const [mate, setMate] = useState(() => (own && roster.includes(own) ? own : (roster[0] ?? own ?? '')))
   const [run, setRun] = useState<string | null>(null)
   const [held, setHeld] = useState(false)
-  const { feed, error, retry } = useCrewFeed(bridge, workspace, mate || null, run, held)
+  const [lane, setLane] = useState<string | null>(null)
+  const { feed: all, error, retry } = useCrewFeed(bridge, workspace, mate || null, run, held)
+  // Lanes are not in ttyld yet (#585): a lane is the mate whose events these are, narrowed here.
+  const lanes = feedLanes(all)
+  if (lane && !lanes.includes(lane)) lanes.unshift(lane)
+  const keep = (i: FeedItem) => !lane || i.mate_id === lane
+  const feed = all && lane ? { ...all, urgent: all.urgent.filter(keep), digest: { ...all.digest, items: all.digest.items.filter(keep) }, held: { ...all.held, items: all.held.items.filter(keep) } } : all
   const runs = mateRuns(events, mate)
   if (run && !runs.includes(run)) runs.unshift(run)
   const name = mate ? handle(mate) : ''
-  const pick = (id: string) => (setMate(id), setRun(null), setHeld(false))
+  const pick = (id: string) => (setMate(id), setRun(null), setLane(null), setHeld(false))
   return (
     <div className={`crew-feed${error && feed ? ' stale' : ''}`}>
       {error && <Unreachable at={null} retry={retry} />}
@@ -465,6 +473,18 @@ export function Feed({ bridge, workspace, events, roster, own, who, handle }: { 
             </button>
           ))}
         </div>
+        {lanes.length > 1 && (
+          <div className="crew-pills" role="group" aria-label={t('Filter by lane')}>
+            <button type="button" className={lane === null ? 'on' : ''} aria-pressed={lane === null} onClick={() => setLane(null)}>
+              {t('All lanes')}
+            </button>
+            {lanes.map((id) => (
+              <button key={id} type="button" className={lane === id ? 'on' : ''} aria-pressed={lane === id} onClick={() => setLane(id)}>
+                {who(id)}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {!feed ? (
         !error && <p className="dim crew-empty">{t('Loading…')}</p>
