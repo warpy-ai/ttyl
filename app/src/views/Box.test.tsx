@@ -280,16 +280,22 @@ test('the rail has one dash per prompt, and a click scrolls to it', async () => 
   await act(async () => void dashes[0]!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
   // The prompt, then the answer for up to three lines (#685), not only its first.
   expect(b.host.querySelector('.turn-card')?.textContent).toBe('fix the scrollFixed. It holds still now.')
+  // The jump scrolls the message list itself, never an ancestor (scrollIntoView slid the input line along, #740).
   const scrolled: Element[] = []
   const into = Element.prototype.scrollIntoView
+  const to = Element.prototype.scrollTo
   Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this)
+  }
+  Element.prototype.scrollTo = function (this: Element) {
     scrolled.push(this)
   }
   try {
     await act(async () => dashes[0]!.click())
-    expect(scrolled.map((el) => el.id)).toEqual(['m-u1'])
+    expect(scrolled).toEqual([b.host.querySelector('.messages')!])
   } finally {
     Element.prototype.scrollIntoView = into
+    Element.prototype.scrollTo = to
   }
   await b.close()
 })
