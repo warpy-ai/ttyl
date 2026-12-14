@@ -107,7 +107,11 @@ export function MergeCard({
           <span className="dim">· {t('asks you to merge')}</span>
         </div>
         <p className="slim-q">{title ? t('Merge #{n} {title}?', { n: merge.number, title }) : t('Merge #{n}?', { n: merge.number })}</p>
-        {rest && <p className="slim-rest dim">{rest}</p>}
+        {rest && (
+          <p className="slim-rest dim" title={merge.summary}>
+            {rest}
+          </p>
+        )}
         <div className="slim-line dim">
           <button className="pr-link mono" onClick={() => bridge.openUrl(merge.url)} title={t('Open the pull request')}>
             {pr}
