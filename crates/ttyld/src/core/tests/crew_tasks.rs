@@ -412,3 +412,81 @@ async fn a_queued_task_another_task_needs_rises_to_needs_priority() {
         [("slice B".to_string(), 1), ("other".to_string(), 0)]
     );
 }
+
+#[tokio::test]
+async fn a_blocked_fanout_is_a_card_in_the_router_chat_the_owner_decides() {
+    use ttyl_api::api::RouterMessageKind::Status;
+    let cards = |t: &Team| -> Vec<ttyl_api::api::RouterChatMessage> {
+        t.f.core
+            .router_chat(1)
+            .unwrap()
+            .messages
+            .into_iter()
+            .filter(|m| {
+                m.kind == Status
+                    && m.run.is_some()
+                    && m.state
+                        .as_deref()
+                        .is_some_and(|s| matches!(s, "fanout" | "decided" | "resolved"))
+            })
+            .collect()
+    };
+    let t = team();
+    fanout(&t);
+    assert!(cards(&t).is_empty());
+    settle_as(&t, &t.rev1.id, t.c1, Some("failed"));
+    t.f.core.flush_router_chat();
+    let card = cards(&t).pop().expect("the blocked merge posts a card");
+    assert_eq!(card.state.as_deref(), Some("fanout"));
+    assert_eq!(card.waits.len(), 2);
+    let state_of = |c: &ttyl_api::api::RouterChatMessage, task: &str| {
+        c.waits
+            .iter()
+            .find(|w| w.task == task)
+            .unwrap()
+            .state
+            .clone()
+    };
+    assert_eq!(state_of(&card, "slice A"), "failed");
+    assert_eq!(state_of(&card, "slice B"), "claimed");
+
+    // A need changing state sends the card again, same id.
+    let mut rx = t.f.core.event_sender().subscribe();
+    settle_as(&t, &t.rev2.id, t.c2, None);
+    t.f.core.flush_router_chat();
+    let card2 = cards(&t).pop().unwrap();
+    assert_eq!(card2.id, card.id);
+    assert_eq!(state_of(&card2, "slice B"), "completed");
+    assert!(rx.try_recv().is_ok(), "the refreshed card went out");
+
+    // The owner retries from the card; it closes and can't be decided twice.
+    let done =
+        t.f.core
+            .decide_fanout(1, &card.id, CrewDecision::Retry)
+            .unwrap();
+    assert_eq!(done.state, "decided");
+    assert_eq!(state(&t, "slice A").0, "ready");
+    let closed = cards(&t).pop().unwrap();
+    assert_eq!(
+        (closed.state.as_deref(), closed.answer.as_deref()),
+        (Some("decided"), Some("retry"))
+    );
+    assert!(matches!(
+        t.f.core.decide_fanout(1, &card.id, CrewDecision::Cancel),
+        Err(CoreError::Conflict(_))
+    ));
+    assert!(matches!(
+        t.f.core.decide_fanout(1, "rc_nope", CrewDecision::Cancel),
+        Err(CoreError::NotFound(_))
+    ));
+
+    // Decided on the command line instead: the card closes as resolved.
+    let t = team();
+    fanout(&t);
+    settle_as(&t, &t.rev1.id, t.c1, Some("failed"));
+    t.f.core.flush_router_chat();
+    let m = task_id(&t, "merge");
+    t.f.core.crew_decide(&m, CrewDecision::Cancel).unwrap();
+    t.f.core.flush_router_chat();
+    assert_eq!(cards(&t).pop().unwrap().state.as_deref(), Some("resolved"));
+}

@@ -18,7 +18,7 @@ use std::time::Duration;
 use rusqlite::{params, Connection};
 use serde_json::Value;
 use ttyl_api::api::{
-    RouterChat, RouterChatMessage, RouterChatTask, RouterMessageKind, StreamEvent,
+    RouterChat, RouterChatMessage, RouterChatTask, RouterMessageKind, RouterWait, StreamEvent,
 };
 
 use super::crew_queue::NEW;
@@ -165,12 +165,21 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<RouterChatMessage> {
             .and_then(|o| serde_json::from_str(&o).ok())
             .unwrap_or_default(),
         answer: r.get(14)?,
+        waits: Vec::new(),
     })
 }
 
 /// Fills what a `task` message reads from the crew: its mate (the latest
 /// claim) and the runs it waits on.
 fn decorate(db: &Connection, m: &mut RouterChatMessage) {
+    if m.kind == RouterMessageKind::Status
+        && matches!(m.state.as_deref(), Some("fanout" | "decided" | "resolved"))
+    {
+        if let Some(task) = fanout_task(db, &m.id) {
+            m.waits = waits_of(db, &task);
+        }
+        return;
+    }
     if m.kind != RouterMessageKind::Task {
         return;
     }
@@ -414,6 +423,163 @@ fn prompt(db: &Connection, data_dir: &Path, n: u32, say: &str) -> rusqlite::Resu
     Ok(out)
 }
 
+/// The task a blocked-fanout card is about.
+fn fanout_task(db: &Connection, card: &str) -> Option<String> {
+    db.query_row(
+        "SELECT task_id FROM router_chat WHERE id = ?1",
+        [card],
+        |r| r.get(0),
+    )
+    .ok()
+    .flatten()
+}
+
+/// The tasks `task` needs and where each stands.
+fn waits_of(db: &Connection, task: &str) -> Vec<RouterWait> {
+    let needs: String = db
+        .query_row("SELECT needs FROM crew_tasks WHERE id = ?1", [task], |r| {
+            r.get(0)
+        })
+        .unwrap_or_default();
+    super::crew_tasks::needs_of(&needs)
+        .into_iter()
+        .filter_map(|id| {
+            db.query_row(
+                "SELECT run, stage, state, task FROM crew_tasks WHERE id = ?1",
+                [&id],
+                |r| {
+                    Ok(RouterWait {
+                        run: r.get(0)?,
+                        task_id: id.clone(),
+                        stage: r.get(1)?,
+                        state: r.get(2)?,
+                        task: truncate(&factory::first_line(&r.get::<_, String>(3)?), LIST_CHARS),
+                    })
+                },
+            )
+            .ok()
+        })
+        .collect()
+}
+
+/// A task of the run is blocked by a need that ended badly (#577, #719): the
+/// router's card, a `status` message in state `fanout` with the task in
+/// `task_id`, the runs it waits on in `waits`. The owner decides `retry`,
+/// `continue` or `cancel` (`POST /v1/workspaces/{n}/router/fanouts/{id}`);
+/// the card closes as `decided`, or `resolved` when the task moved on some
+/// other way (see [`Core::flush_router_chat`]).
+pub(super) fn post_fanout(db: &Connection, n: u32, task: &str, run: &str, stage: &str, why: &str) {
+    let waits = waits_of(db, task);
+    let head = format!(
+        "{stage} task blocked, waiting on {} run(s): {}",
+        waits.len(),
+        truncate(why, 200)
+    );
+    if let Err(e) = store_as(
+        db,
+        n,
+        "router",
+        &head,
+        &[],
+        now_ms(),
+        Extra {
+            kind: Some(RouterMessageKind::Status),
+            run: Some(run),
+            task_id: Some(task),
+            state: Some("fanout"),
+            to_label: Some(stage),
+            ..Default::default()
+        },
+    ) {
+        tracing::warn!("couldn't post the blocked fanout of task {task}: {e}");
+        return;
+    }
+    let _ = db.execute(
+        "UPDATE router_chat SET waits = ?2 WHERE task_id = ?1 AND state = 'fanout'",
+        params![task, serde_json::to_string(&waits).unwrap_or_default()],
+    );
+}
+
+/// The open fanout card `id` of workspace `n`: its task.
+pub(super) fn open_fanout(db: &Connection, n: u32, id: &str) -> Result<String> {
+    let row: Option<(Option<String>, Option<String>)> = db
+        .query_row(
+            "SELECT task_id, state FROM router_chat
+             WHERE id = ?1 AND workspace = ?2 AND kind = 'status' AND task_id IS NOT NULL
+               AND state IN ('fanout', 'decided', 'resolved')",
+            params![id, n],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    match row {
+        None => Err(CoreError::NotFound(format!(
+            "no blocked-fanout card `{id}` in workspace {n}"
+        ))),
+        Some((Some(task), Some(s))) if s == "fanout" => Ok(task),
+        Some(_) => Err(CoreError::Conflict(format!(
+            "card `{id}` is already decided"
+        ))),
+    }
+}
+
+/// The owner decided: the card turns `decided`, `answer` the decision, and
+/// goes out again, same `id`.
+pub(super) fn decide_fanout(db: &Connection, id: &str, decision: &str) {
+    if let Err(e) = db.execute(
+        "UPDATE router_chat SET state = 'decided', answer = ?2, emitted = 0,
+                state_at = CAST(strftime('%s','now') AS INTEGER) * 1000
+         WHERE id = ?1",
+        params![id, decision],
+    ) {
+        tracing::warn!("couldn't close the fanout card {id}: {e}");
+    }
+}
+
+/// Open fanout cards follow their task: one whose task isn't blocked by a
+/// need any more (decided on the command line, or the need was retried)
+/// closes as `resolved`, one whose waits changed goes out again.
+fn follow_fanouts(db: &Connection) {
+    let open: Vec<(String, String, Option<String>)> = db
+        .prepare(
+            "SELECT id, task_id, waits FROM router_chat
+             WHERE kind = 'status' AND state = 'fanout' AND task_id IS NOT NULL",
+        )
+        .and_then(|mut s| {
+            s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    for (id, task, sent) in open {
+        let blocked: bool = db
+            .query_row(
+                "SELECT state = 'blocked' AND block_kind = 'needs_failed'
+                 FROM crew_tasks WHERE id = ?1",
+                [&task],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        let now = serde_json::to_string(&waits_of(db, &task)).unwrap_or_default();
+        let res = if !blocked {
+            db.execute(
+                "UPDATE router_chat SET state = 'resolved', emitted = 0, waits = ?2,
+                        state_at = CAST(strftime('%s','now') AS INTEGER) * 1000
+                 WHERE id = ?1",
+                params![id, now],
+            )
+        } else if sent.as_deref() != Some(now.as_str()) {
+            db.execute(
+                "UPDATE router_chat SET emitted = 0, waits = ?2 WHERE id = ?1",
+                params![id, now],
+            )
+        } else {
+            continue;
+        };
+        if let Err(e) = res {
+            tracing::warn!("couldn't follow the fanout card {id}: {e}");
+        }
+    }
+}
+
 /// The router's one amber note about a run that is stuck or has bounced too
 /// often (#659). It is a `status` message in state `stuck`, which the finish
 /// note of the run doesn't count as its own.
@@ -603,7 +769,7 @@ fn finish_notes(db: &Connection) {
                AND state IN ('done', 'failed', 'canceled')
                AND NOT EXISTS (SELECT 1 FROM router_chat f WHERE f.workspace = router_chat.workspace
                                AND f.run = router_chat.run AND f.kind = 'status'
-                               AND COALESCE(f.state, '') NOT IN ('stuck', 'released', 'proposal', 'started', 'sent', 'declined'))",
+                               AND COALESCE(f.state, '') NOT IN ('stuck', 'released', 'proposal', 'started', 'sent', 'declined', 'fanout', 'decided', 'resolved'))",
         )?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect()
@@ -656,6 +822,7 @@ impl Core {
         if let Err(e) = changed {
             tracing::warn!("couldn't follow the router's runs: {e}");
         }
+        follow_fanouts(db);
         finish_notes(db);
         let pending = (|| -> rusqlite::Result<Vec<(u32, RouterChatMessage)>> {
             let ids = db

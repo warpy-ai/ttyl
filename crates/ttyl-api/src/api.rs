@@ -4563,6 +4563,39 @@ pub struct RouterChatMessage {
     /// What the owner answered an `ask`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<String>,
+    /// A blocked-fanout card's waits (#719): the runs its blocked task needs
+    /// and where each stands, refreshed as they change.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waits: Vec<RouterWait>,
+}
+
+/// One run a blocked task waits on (#719).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouterWait {
+    pub run: String,
+    pub task_id: String,
+    pub stage: String,
+    /// The needed task's state: `waiting`, `ready`, `claimed`, `completed`,
+    /// `failed`, `blocked` or `canceled`.
+    pub state: String,
+    /// The task's first line.
+    pub task: String,
+}
+
+/// `POST /v1/workspaces/{n}/router/fanouts/{id}` (#577, #719): the owner's
+/// decision on a blocked-fanout card, the same three as `POST
+/// /v1/crew/tasks/{id}/decide`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouterFanoutDecision {
+    pub decision: CrewDecision,
+}
+
+/// What a decided card came to: its new state (`decided`) and the line
+/// `crew decide` answered with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouterFanoutDecided {
+    pub state: String,
+    pub said: String,
 }
 
 /// `POST /v1/workspaces/{n}/router/asks/{id}` (#717): the owner's answer to an
