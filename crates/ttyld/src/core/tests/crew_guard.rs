@@ -1,6 +1,6 @@
 //! `next` and the deterministic edge guards (#563).
 
-use super::crew_queue::{busy, queued, review_profile, taken_by, team_on};
+use super::crew_queue::{busy, free, queued, review_profile, taken_by, team_on};
 use super::*;
 use crate::core::crew_guard;
 #[cfg(unix)]
@@ -168,7 +168,8 @@ async fn next_orders_by_priority_and_skips_a_run_bounced_to_another_mate() {
             params![r1.id, now_ms() + 60_000],
         )
         .unwrap();
-    // r2 may take what is open to it; the rework waits for r1 while r1 is open.
+    // r1 is free (#656): r2 may take what is open to it; the rework waits for r1.
+    free(&f, &r1.id, c1);
     assert!(next(&f, &r2.id, c2, None).unwrap().contains("new"));
     assert_eq!(queued(&f), ["newer"]);
     arrive(&f, &r2.id);
