@@ -38,7 +38,7 @@ import { statusLabel } from '../lib/status.ts'
 import { meterOf, resetLabel, windowLabel } from '../lib/usage.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
 import { setBarAway } from '../lib/barState.ts'
-import { addAll, fromPath, fromPaths, isLongPaste, pasteFile, quoteBlock, sizeLabel, upload, type Pending } from '../lib/attach.ts'
+import { addAll, fromPath, fromPaths, isLongPaste, pasteLabel, quoteBlock, sizeLabel, upload, uploadPaste, type Pending } from '../lib/attach.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
 import { runningOf } from '../lib/commands-builtin.ts'
 import { agentView, loadAgents, say } from '../lib/agents.ts'
@@ -2161,7 +2161,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
                 const pasted = e.clipboardData.getData('text/plain')
                 if (isLongPaste(pasted)) {
                   e.preventDefault()
-                  attachFiles([pasteFile(pasted)])
+                  track([uploadPaste(bridge, pasted)])
                 }
               }}
               spellCheck
@@ -2279,8 +2279,15 @@ function AttachStrip({
       {items.map((a) => (
         <span key={a.path} className={a.kind === 'image' ? 'attachment image' : 'attachment'} title={a.path}>
           <Thumb bridge={bridge} a={a} {...(a.thumb ? { src: a.thumb } : {})} />
-          {a.kind !== 'image' && <span className="name">{a.name}</span>}
-          {a.kind !== 'image' && sizeLabel(a) && <span className="dim size">{sizeLabel(a)}</span>}
+          {a.paste ? (
+            <span className="name paste" title={a.paste.preview}>
+              {t('Pasted text')} <span className="dim">{pasteLabel(a.paste)}</span>
+              <span className="paste-preview dim">{a.paste.preview.split('\n')[0]}</span>
+            </span>
+          ) : (
+            a.kind !== 'image' && <span className="name">{a.name}</span>
+          )}
+          {a.kind !== 'image' && !a.paste && sizeLabel(a) && <span className="dim size">{sizeLabel(a)}</span>}
           <button className="icon-btn" aria-label={t('Remove {name}', { name: a.name })} onClick={() => onRemove(a)}>
             ×
           </button>

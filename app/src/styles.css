@@ -1926,6 +1926,7 @@ button.route-chip:hover span { text-decoration: underline; }
 }
 .attach-strip img { width: 36px; height: 24px; object-fit: cover; border-radius: 4px; }
 /* An image is its preview: bigger, with no name beside it. */
+.attach-strip .attachment .paste-preview { display: block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .attach-strip .attachment.image { height: 52px; padding: 2px 2px 2px 2px; gap: 2px; }
 .attach-strip .attachment.image img { width: 64px; height: 48px; border-radius: 6px; }
 .attach-strip .glyph { width: 20px; text-align: center; }

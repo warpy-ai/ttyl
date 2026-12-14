@@ -20,7 +20,7 @@ Images show as previews in the strip and again in the mate's box, and reach Clau
 
 ## Long pastes become a file
 
-A paste over **2,000 characters or 40 lines** is attached as `Pasted text ….txt` instead of flooding the field. [[⌘⇧V]] pastes it inline anyway.
+A paste of **800 characters or 6 lines** is attached as a `Pasted text` chip (a `.txt` file, with a short preview) instead of flooding the field. [[⌘⇧V]] pastes it inline anyway.
 
 ## Quote a reply
 
