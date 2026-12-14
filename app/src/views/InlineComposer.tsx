@@ -16,6 +16,7 @@ import { ImageViewer, type ViewerImage } from '../components/ImageViewer.tsx'
 import { addAll, fromPath, fromPaths, isLongPaste, pasteFile, preview, sizeLabel, upload, type Pending } from '../lib/attach.ts'
 import { barAway } from '../lib/barState.ts'
 import { t } from '../lib/i18n/index.ts'
+import { EDIT_EVENT, type EditDetail } from '../lib/queue.ts'
 import './inline.css'
 
 /** A message from a box to its own mate, as a click on a suggested answer or Retry sends it. */
@@ -24,6 +25,11 @@ export const sendToMate = (bridge: Pick<Bridge, 'api'>, id: string, text: string
 
 /** The drafts left in each panel's line, so a remount or a switch of panels keeps text and attachments (as the bar's `switchDraft` does). */
 const drafts = new Map<string, { text: string; attached: Pending[] }>()
+/** Leaves text and files in a mate's draft while its line isn't mounted, ahead of what is there; the line shows them when it mounts. */
+export function addToDraft(id: string, text: string, attached: Pending[]) {
+  const d = drafts.get(id)
+  drafts.set(id, { text: d?.text.trim() ? `${text}\n${d.text}` : text, attached: addAll(d?.attached ?? [], attached) })
+}
 /** For tests: the next line starts empty. */
 export const forgetDrafts = () => drafts.clear()
 
@@ -59,6 +65,20 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
     }
     window.addEventListener(TYPE_EVENT, onType)
     return () => window.removeEventListener(TYPE_EVENT, onType)
+  }, [mate.id])
+
+  // Edit on a queued row (#750): its words go ahead of what you typed, its files join the line.
+  useEffect(() => {
+    const onEdit = (e: Event) => {
+      const d = (e as CustomEvent<EditDetail>).detail
+      if (d?.id !== mate.id) return
+      d.taken = true
+      toEnd.current = true
+      setText((x) => (x.trim() ? `${d.text}\n${x}` : d.text))
+      setAttached((a) => addAll(a, d.attached))
+    }
+    window.addEventListener(EDIT_EVENT, onEdit)
+    return () => window.removeEventListener(EDIT_EVENT, onEdit)
   }, [mate.id])
 
   // The draft, text and attachments, stays for this mate while you are elsewhere.

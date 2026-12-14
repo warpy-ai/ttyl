@@ -85,6 +85,7 @@ import {
   type VoiceMode,
 } from '../lib/voice.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
+import { queueAction, takeBack } from '../lib/queue.ts'
 import { RESERVED_NAMES } from '../lib/names.ts'
 import { hashQuery, insertLink, linkedFooter, matchLinkables, mateLinkables, subagentLinkables, type Linkable } from '../lib/linkables.ts'
 import { aimedMessage, browserAim, browserTile, onBrowserAim } from '../lib/browser.ts'
@@ -847,7 +848,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     if (!askMate) return
     setError(null)
     try {
-      const back = await bridge.api<QueuedMessage>('DELETE', `/v1/mates/${askMate.id}/queue/${q.id}`)
+      const back = await takeBack(bridge, askMate.id, q.id)
       setText((t) => (t.trim() ? `${back.text}\n${t}` : back.text))
       input.current?.focus()
     } catch (e) {
@@ -855,12 +856,11 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     }
   }
 
-  async function queueAction(q: QueuedMessage, how: 'now' | 'steer' | 'remove') {
+  async function queueAct(q: QueuedMessage, how: 'now' | 'steer' | 'remove') {
     if (!askMate) return
     setError(null)
     try {
-      if (how === 'now' || how === 'steer') await bridge.api('POST', `/v1/mates/${askMate.id}/queue/${q.id}/${how}`)
-      else await bridge.api('DELETE', `/v1/mates/${askMate.id}/queue/${q.id}`)
+      await queueAction(bridge, askMate.id, q.id, how)
     } catch (e) {
       setError(String((e as Error).message ?? e))
     }
@@ -2031,10 +2031,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         <QueueStrip
           items={queued}
           mate={askMate}
-          onNow={(q) => void queueAction(q, 'now')}
-          onSteer={(q) => void queueAction(q, 'steer')}
+          onNow={(q) => void queueAct(q, 'now')}
+          onSteer={(q) => void queueAct(q, 'steer')}
           onEdit={(q) => void editQueued(q)}
-          onRemove={(q) => void queueAction(q, 'remove')}
+          onRemove={(q) => void queueAct(q, 'remove')}
         />
       )}
       {ask && askMate && !menu && !shows(askMate.id) && <AskStrip ask={ask} mate={askMate} onAnswer={answerAsk} />}
