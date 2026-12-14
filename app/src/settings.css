@@ -209,7 +209,7 @@
 .look-preview-panes .topic { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
 .look-preview-panes .topic + .when, .look-preview-panes .topic + .ask { margin-left: auto; white-space: nowrap; }
 .look-preview-ask { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--raised); }
-.look-preview-btn { flex: none; padding: 3px 10px; border-radius: 999px; background: var(--ask); color: #1a1205; font: 600 12px var(--font); }
+.look-preview-btn { flex: none; padding: 3px 10px; border-radius: 999px; background: var(--ask); color: var(--on-ask); font: 600 12px var(--font); }
 .look-preview-panes b { font-weight: 600; }
 .look-preview-panes .when { font-size: 12px; color: var(--text-dim); }
 .look-preview-panes .ask { font-size: 12px; font-weight: 500; }
