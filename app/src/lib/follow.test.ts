@@ -244,3 +244,26 @@ test('a pointer held when the window loses focus stops counting as held', async 
   expect(f.on).toBe(true)
   f.dispose()
 })
+
+test('it says when it lets go of the bottom and when it sticks again (#685)', async () => {
+  const { followBottom } = await import('./follow.ts')
+  const b = box(1000)
+  const heard: boolean[] = []
+  const f = followBottom(b.el, b.content, (on) => heard.push(on))
+  f.resized()
+  b.el.dispatchEvent(new WheelEvent('wheel', { deltaY: -40 }))
+  b.el.dispatchEvent(new WheelEvent('wheel', { deltaY: -40 }))
+  f.follow()
+  expect(heard).toEqual([false, true])
+  f.dispose()
+})
+
+test('"N new below" counts what came in after the last line you saw (#685)', async () => {
+  const { newBelow } = await import('./follow.ts')
+  const ms = ['a', 'b', 'c', 'd'].map((id) => ({ id }))
+  expect(newBelow(ms, 'b')).toBe(2)
+  expect(newBelow(ms, 'd')).toBe(0)
+  // Following (nothing seen) or another session (not in the list): no pill.
+  expect(newBelow(ms, null)).toBe(0)
+  expect(newBelow(ms, 'zz')).toBe(0)
+})

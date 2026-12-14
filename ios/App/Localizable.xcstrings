@@ -261,12 +261,52 @@
         }
       }
     },
+    "Add to {project}'s backlog": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pôr no backlog de {project}"
+          }
+        }
+      }
+    },
+    "Add to {project}'s backlog…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro backlog de {project}…"
+          }
+        }
+      }
+    },
     "Add v{n}’s changes to mine": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Juntar as mudanças da v{n} às minhas"
+          }
+        }
+      }
+    },
+    "Added to {workspace}'s backlog.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foi pro backlog de {workspace}."
+          }
+        }
+      }
+    },
+    "Adds it to {workspace}'s backlog.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vai pro backlog de {workspace}."
           }
         }
       }
@@ -5027,6 +5067,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "{n} trabalhando"
+          }
+        }
+      }
+    },
+    "{workspace}'s backlog": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backlog de {workspace}"
           }
         }
       }

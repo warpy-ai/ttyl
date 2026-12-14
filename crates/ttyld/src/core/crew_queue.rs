@@ -3,8 +3,9 @@
 //! the role pulls from the queue, so a role may have several mates.
 //!
 //! Order is priority, then age: rework (a run that comes back to a role it
-//! already went through, e.g. bounced from review) beats work another task
-//! `needs` (reserved for #562) beats new work. A bounced run is offered
+//! already went through, e.g. bounced from review) beats a task another open
+//! task `needs` (#654: the slices, not the step that waits on them) beats new
+//! work. A bounced run is offered
 //! first to the mate that last held it, for [`AFFINITY_MS`]; after that any
 //! free mate of the role may take it. A mate that still holds a claim is not
 //! free, even when idle: it completes or hands off first.
@@ -87,6 +88,29 @@ pub(super) fn stage_target(inner: &Inner, from: &str, to: &str) -> Option<StageT
         stage: s.name.clone(),
         role: s.role.clone(),
     })
+}
+
+/// The stages of the crew map the mate `to_id` serves by its role, in the
+/// sender's workspace. A handoff by name or number lands in one of these, so
+/// the guards of the edge into it apply as they do to a handoff by stage.
+pub(super) fn stages_served_by(inner: &Inner, from: &str, to_id: &str) -> Vec<StageTarget> {
+    let n = inner
+        .live
+        .get(from)
+        .map_or(1, |l| sessions::runs_in(&inner.db, &l.rec));
+    if !factory::crew_on(&inner.db, n) {
+        return vec![];
+    }
+    factory::crew_map(&inner.db, &inner.data_dir, n)
+        .map
+        .stages
+        .iter()
+        .filter(|s| has_role(&inner.db, inner.live.get(to_id), to_id, &s.role))
+        .map(|s| StageTarget {
+            stage: s.name.clone(),
+            role: s.role.clone(),
+        })
+        .collect()
 }
 
 /// Open mates of `role` in workspace `n`, by number.
@@ -284,6 +308,8 @@ impl Core {
                     truncate(&h.task, 200)
                 ),
             );
+            // The tasks this one waits on now hold it up: they go first.
+            crew_tasks::raise_needed(&inner.db, needs);
             crew_tasks::settle(&inner.db, h.workspace);
             let blocked: Option<String> = inner
                 .db
@@ -302,10 +328,7 @@ impl Core {
         crew_tasks::create(
             &inner.db, &task_id, h, &st.stage, &st.role, needs, "ready", None,
         );
-        let (mut priority, prefer) = classify(inner, &h.run, &st.role);
-        if priority == NEW && !needs.is_empty() {
-            priority = NEEDS;
-        }
+        let (priority, prefer) = classify(inner, &h.run, &st.role);
         let until = h.at + AFFINITY_MS;
         let free = pick_free(
             inner,

@@ -122,6 +122,7 @@ final class ShareModel: ObservableObject {
                 switch target {
                 case .workspace(let n): phase = .sent(t("Sent to {name}", ["name": name(of: n)]))
                 case .mate(let id, _): phase = .sent(t("Sent to {mate}", ["mate": tag(id)]))
+                case .backlog(let n): phase = .sent(t("Added to {workspace}'s backlog.", ["workspace": name(of: n)]))
                 case .newMate(let n): phase = .sent(t("Started a mate in {name}", ["name": name(of: n)]))
                 }
                 try? await Task.sleep(for: .seconds(1.4))

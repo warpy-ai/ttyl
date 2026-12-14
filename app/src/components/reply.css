@@ -94,15 +94,16 @@
 .md details > :not(summary) { margin-left: var(--rp-gutter); }
 .md hr { width: 100%; height: 1px; margin: 4px 0; border: 0; border-radius: 0; background: var(--rp-line); }
 
-/* Callouts: the status tiles and colours, blue note, green tip, amber heads up, red careful. */
-.md .md-alert { --c: var(--tint-1); display: flex; gap: 10px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--c) 8%, transparent); }
+/* Callouts: the status tiles and colours, blue note, green tip, amber heads up, red careful.
+   Signals, not mate tints (QuietPalette, #686); important keeps a tint as no signal fits. */
+.md .md-alert { --c: var(--working); display: flex; gap: 10px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--c) 8%, transparent); }
 .md .md-alert-tile { margin-top: 3px; }
 .md .md-alert-body { flex: 1; min-width: 0; }
 .md .md-alert-body > * + * { margin-top: 10px; }
 .md .md-alert-body > .md-alert-title + * { margin-top: 0; }
 .md .md-alert-title { float: left; margin-right: 0.3em; font-weight: 600; color: var(--c); }
 :root:not(.dark) .md .md-alert-title { color: color-mix(in srgb, var(--c) 65%, var(--text)); }
-.md .md-alert-tip { --c: var(--tint-2); }
+.md .md-alert-tip { --c: var(--done); }
 .md .md-alert-important { --c: var(--tint-5); }
 .md .md-alert-warning { --c: var(--ask); }
 .md .md-alert-caution { --c: var(--error); }

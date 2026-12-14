@@ -580,6 +580,11 @@ pub struct SendMessage {
     /// targets start a new mate, as old clients expect.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route: Option<u32>,
+    /// With no targets: put it in project (workspace) `n`'s backlog for
+    /// whichever mate picks it up, instead of giving it to a mate now
+    /// (core/backlog.rs, "The owner's own"). Wins over `route`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backlog: Option<u32>,
     /// Client-generated key (1..=128 bytes) so retrying a timed-out send
     /// returns the first response instead of delivering a duplicate.
     #[serde(default, skip_serializing_if = "Option::is_none")]

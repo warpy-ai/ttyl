@@ -7,7 +7,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type Keybo
 import { flushSync } from 'react-dom'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Bridge } from '../lib/bridge.ts'
-import { estimateRow, followBottom, replyTurn, sentByYou, streamedLive, type Follow } from '../lib/follow.ts'
+import { estimateRow, followBottom, newBelow, replyTurn, sentByYou, streamedLive, type Follow } from '../lib/follow.ts'
 import { tintVar } from '../lib/glyphs.tsx'
 import { RoutineMark } from '../components/RoutineMark.tsx'
 import { Tile } from '../components/Tile.tsx'
@@ -970,10 +970,11 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   // One observer on the inner wrapper sees every change in height.
   const inner = useRef<HTMLDivElement>(null)
   const follow = useRef<Follow | null>(null)
+  const [following, setFollowing] = useState(true)
   useLayoutEffect(() => {
     const el = list.current
     if (!el) return
-    const f = followBottom(el, inner.current)
+    const f = followBottom(el, inner.current, setFollowing)
     follow.current = f
     f.follow()
     return () => {
@@ -994,6 +995,11 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   useLayoutEffect(() => {
     if (sent) follow.current?.follow()
   }, [sent?.id])
+
+  // "↓ N new below" (#685): what came in since you let go of the bottom.
+  const [lastSeen, setLastSeen] = useState<string | null>(null)
+  useEffect(() => setLastSeen(following ? null : (messages.at(-1)?.id ?? null)), [following])
+  const below = following ? 0 : newBelow(messages, lastSeen)
 
   // A jump from the rail reads back, and its message may not be rendered yet.
   const rows = useRef<RowsHandle>(null)
@@ -1694,7 +1700,12 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
         </div>
       </div>
       {/* One dash per prompt on the left edge: hover to read it, click to go there. */}
-      <TurnRail turns={rail} scroller={list} onJump={jump} />
+      <TurnRail turns={rail} scroller={list} onJump={jump} running={mate.status === 'running'} />
+      {below > 0 && (
+        <button type="button" className="new-below" onClick={() => follow.current?.follow()}>
+          <span aria-hidden>↓</span> {tn(below, '1 new below', '{n} new below')}
+        </button>
+      )}
       </div>
 
       {archiving && (

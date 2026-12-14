@@ -27,6 +27,8 @@
 .model-corner { margin-left: auto; flex: none; }
 .model-corner .mp-chip { height: 20px; padding: 0 6px; font-size: 11.5px; }
 .model-corner .mp-name { color: var(--text-dim); font-weight: 400; }
+/* effort · mode first, then the model, as the frames have it (QSeamless, #686). */
+.model-corner .mp-detail { order: -1; margin-right: 4px; }
 
 /* A key as a chip, in the hint rows under a line. */
 .key-chip { display: inline-block; padding: 1px 6px; border-radius: 6px; background: var(--fill); color: var(--text); font: 11px var(--mono); }

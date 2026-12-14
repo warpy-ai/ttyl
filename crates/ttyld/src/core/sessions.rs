@@ -816,6 +816,9 @@ pub(super) enum Source<'a> {
     Mate(&'a Holder),
     /// The project's backlog: it ran outside ttyl (5.4).
     Backlog(&'a super::backlog::Imported),
+    /// The project's backlog, where the owner wrote it (#638): nothing ran
+    /// on it, and its message is the work.
+    Owner,
 }
 
 pub(super) fn holder(db: &Connection, id: &str) -> rusqlite::Result<Holder> {
@@ -1103,6 +1106,7 @@ impl Core {
         let (action, detail, gave) = match from {
             Source::Mate(h) => ("session_move", h.id.clone(), Some(h.id.as_str())),
             Source::Backlog(i) => ("session_pickup", i.agent.clone(), None),
+            Source::Owner => ("session_pickup", "the owner".into(), None),
         };
         Self::audit(inner, action, Some(to), &format!("{} from {detail}", s.id));
         // Both journals say where each session stands now.
@@ -1173,8 +1177,17 @@ fn move_rows(
     let now = now_ms();
     let gave = match from {
         Source::Mate(h) => Some(h),
-        Source::Backlog(_) => None,
+        Source::Backlog(_) | Source::Owner => None,
     };
+    if let Source::Owner = from {
+        // No agent ran it: it runs on the mate's, which moves in with no
+        // other agent's conversation to brief it on.
+        let agent = crate::agents::agent_of(inner.live[to].rec.model.as_deref()).id;
+        inner.db.execute(
+            "UPDATE sessions SET agent = ?2 WHERE id = ?1",
+            params![s.id, agent],
+        )?;
+    }
     inner.db.execute(
         "UPDATE sessions SET mate_id = ?2, reassign_to = NULL, ran_by = COALESCE(ran_by, ?3),
                 state = ?4, updated_at = ?5, left_seq = 0
@@ -1208,12 +1221,12 @@ fn move_rows(
     let (line, note) = match from {
         Source::Mate(h) => (
             format!("Reassigned from {} by the owner", h.label),
-            format!(
+            Some(format!(
                 "The owner reassigned this session, “{}”, to you from {}. It is yours now: what \
                  was said and done in it so far was {}'s. Carry the work on from where it \
                  stands; if nothing is left to do, say so in one line.",
                 s.title, h.label, h.label
-            ),
+            )),
         ),
         Source::Backlog(i) => {
             let agent = super::backlog::agent_label(&i.agent);
@@ -1223,14 +1236,17 @@ fn move_rows(
                     "Picked up “{}” from the backlog: it ran in {agent} until {until}",
                     s.title
                 ),
-                format!(
+                Some(format!(
                     "The owner gave you this session from the project's backlog. It ran in \
                      {agent}, outside ttyl, in {} until {until}. Carry the work on from where \
                      it stands; if nothing is left to do, say so in one line.",
                     i.folder.display()
-                ),
+                )),
             )
         }
+        // The owner's message, not yet delivered, is all the mate needs:
+        // it gets it once it moves in, as it would a routed one.
+        Source::Owner => (format!("Picked up “{}” from the backlog", s.title), None),
     };
     if gave.is_none() {
         into(inner, Role::System, EventKind::Chat, &line)?;
@@ -1251,11 +1267,15 @@ fn move_rows(
         params![s.id, wrapped_now],
     )?;
     let Some(from) = gave else {
-        into(inner, Role::User, EventKind::System, &note)?;
+        if let Some(note) = &note {
+            into(inner, Role::User, EventKind::System, note)?;
+        }
         return Ok(None);
     };
     into(inner, Role::System, EventKind::Chat, &line)?;
-    into(inner, Role::User, EventKind::System, &note)?;
+    if let Some(note) = &note {
+        into(inner, Role::User, EventKind::System, note)?;
+    }
     insert_message(
         inner,
         &from.id,

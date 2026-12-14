@@ -346,6 +346,8 @@ export interface SendMessage {
   via?: Via
   /** With no targets: route it in this project, where ttyld finds its mate. */
   route?: number
+  /** With no targets: put it in this project's backlog, for whichever mate picks it up. */
+  backlog?: number
   /** The tone of the call it is sent in; each mate's agent reads it, your message keeps only your words. */
   tone?: Tone
 }

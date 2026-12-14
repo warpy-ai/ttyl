@@ -76,16 +76,17 @@ public enum ImagesAs: Equatable, Sendable {
 }
 
 /// Where a share goes: an ask of a workspace, where ttyld picks the mate
-/// (or starts one), one of its mates directly, or a new mate in a
-/// workspace.
+/// (or starts one), one of its mates directly, its backlog, or a new mate
+/// in a workspace.
 public enum ShareTarget: Hashable, Sendable {
     case workspace(Int)
     case mate(String, in: Int)
+    case backlog(in: Int)
     case newMate(in: Int)
 
     public var workspace: Int {
         switch self {
-        case .workspace(let n), .mate(_, let n), .newMate(let n): return n
+        case .workspace(let n), .mate(_, let n), .backlog(let n), .newMate(let n): return n
         }
     }
 
@@ -95,6 +96,7 @@ public enum ShareTarget: Hashable, Sendable {
         switch self {
         case .workspace(let n): m = SendMessage(ask: text, project: n)
         case .mate(let id, _): m = SendMessage(to: [id], text: text)
+        case .backlog(let n): m = SendMessage(backlog: text, project: n)
         case .newMate(let n): m = SendMessage(newMate: text, workspace: n, model: nil)
         }
         m.attachments = attachments.isEmpty ? nil : attachments.map { AttachIn(path: $0.path) }

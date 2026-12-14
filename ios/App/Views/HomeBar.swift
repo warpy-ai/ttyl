@@ -2,15 +2,16 @@ import SwiftUI
 import TtylKit
 
 /// What the field sends: an ask of the project, where ttyld picks the mate,
-/// a specific mate directly, or a new mate (docs/PROJECTS-PHASE-4.md, 4.9).
+/// a specific mate directly, the project's backlog, or a new mate
+/// (docs/PROJECTS-PHASE-4.md, 4.9).
 enum StartMode: Equatable {
-    case ask, newMate, mate(String)
+    case ask, newMate, mate(String), backlog
 }
 
 /// The bar at the bottom of Home: Settings, a search pill with the
 /// needs-you filter, and a button that opens the composer. The composer is
 /// one card: typing opens the field's tools and the Send to row above it: each workspace, where ttyld
-/// routes the message to a mate, or a new mate, with a line that says
+/// routes the message to a mate, its mates, its backlog, or a new mate, with a line that says
 /// where it will go. The agents and their models are the ones the Mac has
 /// (`GET /v1/agents`). After an ask, a strip above the dock says where it
 /// went, with Undo and Reassign.
@@ -46,9 +47,11 @@ struct HomeBar: View {
     /// The project the field sends to.
     private var project: Int { workspace ?? model.board.workspaceGroups.first?.workspace.n ?? 1 }
     /// A project with mates can be asked; one without starts a mate. A
-    /// directly-picked mate always sends to it.
+    /// directly-picked mate always sends to it, and a project's backlog
+    /// takes work whether or not it has mates yet.
     private var mode: StartMode {
         if case .mate = picked { return picked }
+        if backlogOn { return .backlog }
         return model.board.roster(of: project).isEmpty ? .newMate : picked
     }
     private var projectName: String {
@@ -61,9 +64,12 @@ struct HomeBar: View {
     private var target: Int? { picked == .ask && exists ? project : nil }
     /// A mate, not a project or new mate, is picked.
     private var isMate: Bool { if case .mate = picked { return true }; return false }
-    /// Neither a project nor a mate is picked: starts a new mate, whether
-    /// picked explicitly or because the picked project has no roster yet.
-    private var newMateOn: Bool { !isMate && target == nil }
+    /// The project's backlog is picked, and the project is on the Mac.
+    private var backlogOn: Bool { picked == .backlog && exists }
+    /// Neither a project, its backlog nor a mate is picked: starts a new
+    /// mate, whether picked explicitly or because the picked project has no
+    /// roster yet.
+    private var newMateOn: Bool { !isMate && !backlogOn && target == nil }
     /// Your last ask, while its strip shows.
     private var asked: RouteView? { model.asked.flatMap { model.board.routes[$0.id] } }
 
@@ -202,8 +208,7 @@ struct HomeBar: View {
     /// The composer's text, over its tools.
     private var field: some View {
         HStack(spacing: 8) {
-            TextField(mode == .ask ? t("Message {project}…", ["project": projectName]) : t("Start a mate…"),
-                      text: $task, axis: .vertical)
+            TextField(placeholder, text: $task, axis: .vertical)
                 .lineLimit(1...6)
                 .font(.system(size: 16))
                 .focused(composing)
@@ -214,6 +219,14 @@ struct HomeBar: View {
         }
         .padding(.trailing, 8)
         .animation(Motion.fade, value: empty)
+    }
+
+    private var placeholder: String {
+        switch mode {
+        case .ask: return t("Message {project}…", ["project": projectName])
+        case .backlog: return t("Add to {project}'s backlog…", ["project": projectName])
+        case .mate, .newMate: return t("Start a mate…")
+        }
     }
 
     /// Starts a voice message; the keyboard goes away for the recording row.
@@ -231,15 +244,18 @@ struct HomeBar: View {
         HStack(spacing: 6) {
             HomeTools(panel: $panel, mode: mode, mateModel: mateModel, text: task)
             Spacer(minLength: 0)
-            Button { watch.toggle() } label: {
-                Image(systemName: watch ? "eye.fill" : "eye").font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(watch ? Theme.bg : Theme.text)
-                    .frame(width: 36, height: 36)
-                    .background(watch ? Theme.text : Theme.raised, in: Circle())
+            // The backlog has no mate to watch yet.
+            if mode != .backlog {
+                Button { watch.toggle() } label: {
+                    Image(systemName: watch ? "eye.fill" : "eye").font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(watch ? Theme.bg : Theme.text)
+                        .frame(width: 36, height: 36)
+                        .background(watch ? Theme.text : Theme.raised, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(t("Watch"))
+                .accessibilityAddTraits(watch ? .isSelected : [])
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(t("Watch"))
-            .accessibilityAddTraits(watch ? .isSelected : [])
             Button(t("Cancel")) { collapse() }
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Theme.dim)
@@ -269,6 +285,7 @@ struct HomeBar: View {
         switch (mode, watch) {
         case (.mate(let id), true): return t("Send to {mate} and watch", ["mate": model.tag(id)])
         case (.mate(let id), false): return t("Send to {mate}", ["mate": model.tag(id)])
+        case (.backlog, _): return t("Add to {project}'s backlog", ["project": projectName])
         case (.ask, true): return t("Ask {project} and watch", ["project": projectName])
         case (.ask, false): return t("Ask {project}", ["project": projectName])
         case (.newMate, true): return t("Start and watch")
@@ -277,18 +294,24 @@ struct HomeBar: View {
     }
 
     /// Who the message goes to: each workspace by name (ttyld picks its
-    /// mate), one of its mates directly, or a new mate; and under it, one
-    /// line on what will happen.
+    /// mate), its backlog (no mate until one picks it up), one of its mates
+    /// directly, or a new mate; and under it, one line on what will happen.
     private var sendTo: some View {
         VStack(alignment: .leading, spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(model.board.workspaceGroups) { g in
                         let n = g.workspace.n
-                        chip(g.workspace.name ?? t("workspace {n}", ["n": n]), dot: dot(of: n), on: target == n) {
+                        let name = g.workspace.name ?? t("workspace {n}", ["n": n])
+                        chip(name, dot: dot(of: n), on: target == n) {
                             workspace = n
                             picked = .ask
                         }
+                        chip(t("Backlog"), icon: "tray", on: backlogOn && project == n) {
+                            workspace = n
+                            picked = .backlog
+                        }
+                        .accessibilityLabel(t("{workspace}'s backlog", ["workspace": name]))
                         ForEach(g.mates) { m in
                             chip(m.tag, dot: Theme.tint(slot: m.slot), on: isPicked(m)) {
                                 workspace = n
@@ -316,11 +339,14 @@ struct HomeBar: View {
         model.board.roster(of: n).first.map { Theme.tint(slot: $0.slot) } ?? Theme.faint
     }
 
-    /// A workspace chip has its colour's dot; New mate is dashed.
-    private func chip(_ title: String, dot: Color?, on: Bool, pick: @escaping () -> Void) -> some View {
+    /// A workspace chip has its colour's dot, a backlog its icon; New mate
+    /// is dashed.
+    private func chip(_ title: String, dot: Color? = nil, icon: String? = nil, on: Bool,
+                      pick: @escaping () -> Void) -> some View {
         Button(action: pick) {
             HStack(spacing: 7) {
                 if let dot { Circle().fill(dot).frame(width: 7, height: 7) }
+                if let icon { Image(systemName: icon).font(.system(size: 12, weight: .semibold)) }
                 Text(verbatim: title).lineLimit(1)
             }
             .font(.system(size: 13.5, weight: .medium))
@@ -329,7 +355,7 @@ struct HomeBar: View {
             .frame(height: 34)
             .background(on ? Theme.text : Theme.raised, in: Capsule())
             .overlay {
-                if dot == nil {
+                if dot == nil && icon == nil {
                     Capsule().strokeBorder(on ? Theme.text : Theme.faint, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                 }
             }
@@ -370,6 +396,7 @@ struct HomeBar: View {
     private var route: String {
         switch mode {
         case .mate(let id): return t("Sends to {mate}.", ["mate": model.tag(id)])
+        case .backlog: return t("Adds it to {workspace}'s backlog.", ["workspace": projectName])
         case _ where newMateOn && !exists: return t("Skips routing: starts a new mate in a new workspace.")
         case _ where newMateOn: return t("Skips routing: starts a new mate in {workspace}.", ["workspace": projectName])
         case .newMate: return t("No mates in {workspace} yet: starts the first one.", ["workspace": projectName])
@@ -382,6 +409,7 @@ struct HomeBar: View {
         case .ask: model.ask(task, project: project, model: mateModel, watch: watch, attachments: files.sent)
         case .newMate: model.startMate(task, workspace: project, model: mateModel, watch: watch, attachments: files.sent)
         case .mate(let id): model.send(task, to: id, attachments: files.sent, watch: watch)
+        case .backlog: model.putInBacklog(task, project: project, attachments: files.sent)
         }
         task = ""
         files.clear()

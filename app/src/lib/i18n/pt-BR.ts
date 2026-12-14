@@ -2352,6 +2352,10 @@ const ptBR: Record<string, string> = {
   'Sends at {time}': 'Envia às {time}',
   'Limit until {time}': 'Limite até {time}',
   '{window} usage {pct}%': 'Uso {window} {pct}%',
+  // The turn rail's card and the "new below" pill (#685).
+  'Working…': 'Trabalhando…',
+  '1 new below': '1 nova abaixo',
+  '{n} new below': '{n} novas abaixo',
 }
 
 export default ptBR
