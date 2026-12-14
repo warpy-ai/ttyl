@@ -359,34 +359,50 @@ async fn a_lapse_tells_the_old_holder_and_not_the_next_one() {
     assert_eq!(rows(&f, &rev2.id), [("claimed".to_string(), 2)]);
 }
 
-/// The same run handed to the stage again while a mate still holds it: the
-/// new claim supersedes the old, and only the old holder hears it (#657).
+/// A claim with no task of its own, taken over by a queued handoff of the
+/// same run: the new claim supersedes it, and only its holder hears so (#657).
 #[tokio::test]
 async fn superseding_a_live_claim_tells_the_old_holder_only() {
     let f = fixture();
     team_on(&f);
     review_profile(&f);
+    let lead = named(&f.core, "lead", None);
     let eng = named(&f.core, "eng", None);
     let rev = named(&f.core, "review", None);
-    let lead = named(&f.core, "lead", None);
     let (lc, _lrx) = connect(&f.core, &lead.id);
     let (ec, _erx) = connect(&f.core, &eng.id);
     let (_rc, mut rrx) = connect(&f.core, &rev.id);
     std::mem::forget(_lrx);
     std::mem::forget(_erx);
-    // eng works a run its lead gave it, so both its handoffs are in that run.
+    // eng works a run its lead gave it, so its handoffs are in that run.
     handoff(&f.core, &lead.id, lc, "eng", "build it").unwrap();
-    handoff(&f.core, &eng.id, ec, "review", "PR 1").unwrap();
-    assert_eq!(taken_by(&f, "PR 1"), Some(rev.id.clone()));
-    // rev keeps its claim and is busy, so the run's next handoff queues.
+    let run: String = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT run FROM messages WHERE mate_id = ?1 AND kind = 'handoff'",
+            [&eng.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    // rev holds the review stage of that run, busy, with no task of its own.
+    crew_claims::take(
+        &f.core.lock().db,
+        &handing(&eng.id, &run, "PR 1"),
+        "review",
+        "review",
+        &rev.id,
+        None,
+    );
     busy(&f, &rev.id);
     let said = said(&f, &eng.id, ec, "review", "PR 1 again");
     assert!(said.contains("queued"), "{said}");
     let rev2 = named(&f.core, "rev2", Some("review"));
     let (r2c, mut r2rx) = connect(&f.core, &rev2.id);
+    free(&f, &rev2.id, r2c);
     while rrx.try_recv().is_ok() {}
     while r2rx.try_recv().is_ok() {}
-    free(&f, &rev2.id, r2c);
     f.core.drain_queues();
     assert!(queued(&f).is_empty());
     let lost = |rx: &mut mpsc::UnboundedReceiver<DaemonFrame>| {
