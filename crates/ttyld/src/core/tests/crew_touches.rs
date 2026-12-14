@@ -1,0 +1,101 @@
+//! Session touches: the files and branches a session's steps named (#564).
+
+use super::*;
+use crate::core::crew_touches::{touches_of, TouchFilter};
+use ttyl_api::api::ToolKind;
+
+fn names(items: Vec<(&'static str, String)>) -> Vec<String> {
+    items.into_iter().map(|(k, n)| format!("{k}:{n}")).collect()
+}
+
+#[test]
+fn edits_and_git_commands_are_read_off_steps() {
+    assert_eq!(
+        names(touches_of("Edit /r/src/a.rs", None, None)),
+        ["file:/r/src/a.rs"]
+    );
+    assert!(touches_of("Read /r/src/a.rs", None, None).is_empty());
+    assert!(touches_of("Grep foo", None, None).is_empty());
+    assert_eq!(
+        names(touches_of("apply_patch b.ts", None, Some(ToolKind::Edit))),
+        ["file:b.ts"]
+    );
+    let git = |c: &str| names(touches_of("Bash", Some(c), None));
+    assert_eq!(git("git checkout -b feat/x origin/main"), ["branch:feat/x"]);
+    assert_eq!(git("git switch -c fix/y && cargo test"), ["branch:fix/y"]);
+    assert_eq!(
+        git("git worktree add -b feat/z ../wt origin/main"),
+        ["branch:feat/z"]
+    );
+    assert_eq!(git("git -C /r push -u origin feat/x"), ["branch:feat/x"]);
+    assert_eq!(git("git push origin HEAD:feat/q"), ["branch:feat/q"]);
+    assert_eq!(git("git branch -D old"), Vec::<String>::new());
+    assert_eq!(git("git push"), Vec::<String>::new());
+    assert_eq!(git("git checkout main"), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_session_s_touches_are_kept_and_queried() {
+    let f = fixture();
+    let a = new(&f.core);
+    {
+        let inner = f.core.lock();
+        inner
+            .db
+            .execute(
+                "INSERT INTO workspaces (n, context, updated_at, team, crew) VALUES (?1, '', 0, 1, 1)
+                 ON CONFLICT(n) DO UPDATE SET team = 1, crew = 1",
+                [a.workspace],
+            )
+            .unwrap();
+    }
+    let session = f
+        .core
+        .lock()
+        .db
+        .query_row("SELECT session_id FROM mates WHERE id = ?1", [&a.id], |r| {
+            r.get::<_, String>(0)
+        })
+        .unwrap();
+    let put = |items: &[(&'static str, &str)]| {
+        let v: Vec<_> = items.iter().map(|(k, n)| (*k, n.to_string())).collect();
+        crate::core::crew_touches::record(&f.core.lock().db, &a.id, &v);
+    };
+    put(&[("file", "/r/src/a.rs"), ("branch", "feat/x")]);
+    put(&[("file", "/r/src/a.rs")]);
+    let all = f
+        .core
+        .session_touches(a.workspace, &TouchFilter::default(), 100)
+        .unwrap();
+    assert_eq!(all.touches.len(), 2);
+    let file = all.touches.iter().find(|t| t.kind == "file").unwrap();
+    assert_eq!((file.count, file.session.as_str()), (2, session.as_str()));
+    // By file name alone, by branch, and for another session: none.
+    let q = |name: &str, kind: Option<&str>, session: Option<&str>| {
+        f.core
+            .session_touches(
+                a.workspace,
+                &TouchFilter {
+                    name: Some(name.into()),
+                    kind: kind.map(Into::into),
+                    session: session.map(Into::into),
+                    ..Default::default()
+                },
+                100,
+            )
+            .unwrap()
+            .touches
+            .len()
+    };
+    assert_eq!(q("a.rs", None, None), 1);
+    assert_eq!(q("feat/x", Some("branch"), None), 1);
+    assert_eq!(q("a.rs", None, Some("other")), 0);
+    // Crew off: nothing is written.
+    f.core
+        .lock()
+        .db
+        .execute("UPDATE workspaces SET crew = 0", [])
+        .unwrap();
+    put(&[("file", "/r/new.rs")]);
+    assert_eq!(q("new.rs", None, None), 0);
+}

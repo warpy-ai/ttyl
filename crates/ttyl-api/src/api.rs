@@ -4186,6 +4186,26 @@ pub struct CrewEvents {
     pub more: bool,
 }
 
+/// One file or branch a session touched (#564), from `GET /v1/crew/touches`.
+/// `kind` is `file` or `branch`; `count` is how many steps named it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionTouch {
+    pub session: String,
+    pub mate_id: String,
+    pub kind: String,
+    pub name: String,
+    pub first_at: i64,
+    pub last_at: i64,
+    pub count: i64,
+}
+
+/// `GET /v1/crew/touches`: what sessions touched, most recent first.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SessionTouches {
+    pub workspace: u32,
+    pub touches: Vec<SessionTouch>,
+}
+
 /// One evals grade (`GET /v1/crew/scores`, `POST /v1/crew/scores`): `score`
 /// is 1 to 5, `subject` what was graded (`pr:643`, a run id), `scorer` who
 /// graded it (`evals` by default). A repeat of (subject, scorer) replaces.
