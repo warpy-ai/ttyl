@@ -68,8 +68,8 @@ export function HostsPanel({
   }
 
   return (
-    <div className="inbox hosts-fleet glass" role="dialog" aria-label={t('Hosts')}>
-      <div className="ib-list">
+    <div className="hosts-fleet glass" role="dialog" aria-label={t('Hosts')}>
+      <div className="fleet-list">
         {groups.map((g) => {
           const v = g.view
           const share = loadShare(v)
@@ -120,7 +120,7 @@ export function HostsPanel({
                   return (
                     <div
                       key={m.id}
-                      className={`ib-row${m.status === 'unreachable' ? ' offline' : ''}${dragging === m.id ? ' dragging' : ''}${draggable ? ' fleet-row-drag' : ''}`}
+                      className={`fleet-row${m.status === 'unreachable' ? ' offline' : ''}${dragging === m.id ? ' dragging' : ''}${draggable ? ' fleet-row-drag' : ''}`}
                       role="button"
                       tabIndex={-1}
                       draggable={draggable}
@@ -136,17 +136,17 @@ export function HostsPanel({
                       }}
                       onClick={() => onPick(m)}
                     >
-                      <span className="ib-icon">
+                      <span className="fleet-icon">
                         <Tile mate={m} emoji={false} host={hostTag(hosts, m)} />
                       </span>
-                      <span className="ib-text">
-                        <span className="ib-who">
+                      <span className="fleet-text">
+                        <span className="fleet-who">
                           <span className="mono">#{m.number}</span> <b>{m.name ?? t('unnamed')}</b>
-                          <span className="ib-ws mono">{t('ws {n}', { n: m.workspace ?? 1 })}</span>
+                          <span className="fleet-ws mono">{t('ws {n}', { n: m.workspace ?? 1 })}</span>
                         </span>
-                        <span className="ib-line">{offlineLine(hosts, m, now) ?? m.status_note ?? statusLabel(m.status)}</span>
+                        <span className="fleet-line">{offlineLine(hosts, m, now) ?? m.status_note ?? statusLabel(m.status)}</span>
                       </span>
-                      <span className="ib-age mono" title={label(m)}>
+                      <span className="fleet-age mono" title={label(m)}>
                         {statusLabel(m.status)}
                       </span>
                     </div>
