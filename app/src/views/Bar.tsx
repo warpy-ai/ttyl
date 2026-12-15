@@ -50,8 +50,7 @@ import { PluginsSubmenu } from '../components/PluginsSubmenu.tsx'
 import { setClaudeMates } from '../lib/commands-claude.ts'
 import { NewWorkspace } from './NewWorkspace.tsx'
 import { Palette } from './Palette.tsx'
-import { ago, backgroundNote, groupMates, laterChoices, mergeSettled, settledRows, type LaterChoice } from '../lib/inbox.ts'
-import { Inbox, inboxRows, rowId, type InboxRow } from './Inbox.tsx'
+import { ago, backgroundNote } from '../lib/inbox.ts'
 import { paletteActions, type PaletteAction } from '../lib/palette.ts'
 import { useRuns } from '../lib/team.ts'
 import { backlogActions, pickUp, pickupActions, useBacklog } from '../lib/backlog.ts'
@@ -542,165 +541,13 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     bridge.api<RouterView>('GET', '/v1/router').then(setRouterOn, () => setRouterOn(null))
   }, [away, bridge])
 
-  // ---- the inbox stack (Mod+0, docs/DESIGN.md "Inbox") ----
-  const inbox = prompt?.kind === 'inbox'
-  const [expanded, setExpanded] = useState<Set<Attention>>(() => new Set(['needs_you']))
-  const [sel, setSel] = useState<string | null>(null)
-  const [archivedList, setArchivedList] = useState<ArchivedMate[]>([])
-  const [settledList, setSettledList] = useState<SessionView[]>([])
-  useEffect(() => bridge.onEvent((ev) => ev.type === 'session' && setSettledList((l) => mergeSettled(l, ev.session))), [bridge])
-  const [laterMenu, setLaterMenu] = useState<{ choices: LaterChoice[]; active: number } | null>(null)
+  // Clock for the hosts panel's rows.
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000)
     return () => clearInterval(t)
   }, [])
-  const groups = useMemo(() => groupMates(open, now, settledList), [open, now, settledList])
-  const settled = useMemo(() => settledRows(settledList, open), [settledList, open])
-  const rows = useMemo(() => inboxRows(groups, settled, archivedList, expanded), [groups, settled, archivedList, expanded])
-  const selIndex = useRef(0)
 
-  function selectRow(row: InboxRow | undefined) {
-    if (!row) return setSel(null)
-    setSel(rowId(row))
-    if (row.kind !== 'archived') setTarget([{ kind: 'mate', id: row.mate.id }])
-  }
-
-  function openInbox() {
-    setNow(Date.now())
-    setLaterMenu(null)
-    bridge.api<ArchivedMate[]>('GET', '/v1/archived').then(setArchivedList, () => setArchivedList([]))
-    bridge.api<SessionView[]>('GET', '/v1/sessions/settled').then(setSettledList, () => setSettledList([]))
-    const g = groupMates(ctx.current.open, Date.now(), settledList)
-    const first: Attention = g.needs_you.length ? 'needs_you' : g.working.length ? 'working' : 'needs_you'
-    const exp = new Set<Attention>(['needs_you', first])
-    setExpanded(exp)
-    selectRow(inboxRows(g, [], [], exp)[0])
-    show({ kind: 'inbox' })
-    input.current?.focus()
-  }
-
-  function closeInbox() {
-    setSlot((s) => (s.prompt?.kind === 'inbox' ? closePrompt(s) : s))
-    setLaterMenu(null)
-  }
-
-  // Mod+0 from any ttyl window toggles the stack here.
-  const inboxRef = useRef({ inbox, openInbox, closeInbox })
-  inboxRef.current = { inbox, openInbox, closeInbox }
-  useEffect(() => bridge.onInbox(() => (inboxRef.current.inbox ? inboxRef.current.closeInbox() : inboxRef.current.openInbox())), [bridge])
-
-  // A row that leaves the list (answered, read, archived) hands the
-  // selection to the one that took its place.
-  useEffect(() => {
-    if (!inbox) return
-    const i = rows.findIndex((r) => rowId(r) === sel)
-    if (i >= 0) return void (selIndex.current = i)
-    if (rows.length) selectRow(rows[Math.min(selIndex.current, rows.length - 1)])
-    else setSel(null)
-  }, [inbox, rows, sel])
-
-  function moveSel(by: number) {
-    if (!rows.length) return
-    const i = rows.findIndex((r) => rowId(r) === sel)
-    selectRow(rows[Math.max(0, Math.min(rows.length - 1, (i < 0 ? 0 : i) + by))])
-  }
-
-  /** ⇥: on to the next group that has rows, opening it. */
-  function nextGroup(back: boolean) {
-    const order: Attention[] = ['needs_you', 'working', 'later', 'settled']
-    const cur = rows.find((r) => rowId(r) === sel)
-    const at = cur?.kind === 'mate' ? order.indexOf(cur.group) : cur ? 3 : -1
-    for (let k = 1; k <= 4; k++) {
-      const g = order[(at + (back ? -k : k) + 8) % 4]!
-      const has = groups[g].length || (g === 'settled' && settled.length + archivedList.length)
-      if (!has) continue
-      const exp = new Set(expanded).add(g)
-      setExpanded(exp)
-      const first = inboxRows(groups, settled, archivedList, exp).find((r) => (r.kind === 'mate' ? r.group === g : g === 'settled'))
-      return selectRow(first)
-    }
-  }
-
-  function toggleGroup(g: Attention) {
-    const exp = new Set(expanded)
-    if (exp.has(g)) exp.delete(g)
-    else exp.add(g)
-    setExpanded(exp)
-  }
-
-  const selRow = rows.find((r) => rowId(r) === sel)
-
-  async function inboxAction(what: 'open' | 'settle' | 'reopen', row = selRow) {
-    if (!row) return
-    try {
-      if (row.kind === 'archived') {
-        const m = await bridge.api<MateView>('POST', `/v1/mates/${row.archived.id}/reopen`)
-        setArchivedList((l) => l.filter((c) => c.id !== row.archived.id))
-        setTarget([{ kind: 'mate', id: m.id }])
-        return void bridge.openBox(m.id, { focus: false })
-      }
-      if (row.kind === 'session') {
-        // A mate's settled session is its current one: its next message
-        // wakes it there. Any other is resumed first.
-        if (what === 'settle') return
-        if (row.mate.session !== row.session.id) await bridge.api('POST', `/v1/mates/${row.mate.id}/sessions/${row.session.id}/resume`)
-        setTarget([{ kind: 'mate', id: row.mate.id }])
-        return void bridge.openBox(row.mate.id, { focus: false })
-      }
-      const id = row.mate.id
-      if (what === 'open') void bridge.openBox(id, { focus: false })
-      await bridge.api('PATCH', `/v1/mates/${id}`, { read: true, ...(what === 'settle' && row.mate.later_until != null ? { later: 'off' } : {}) })
-    } catch (e) {
-      setError(String((e as Error).message ?? e))
-    }
-  }
-
-  function startLater() {
-    if (selRow?.kind !== 'mate') return
-    const choices = laterChoices(Date.now())
-    if (selRow.mate.later_until != null) choices.unshift({ label: t('Back now'), req: 'off' })
-    setLaterMenu({ choices, active: 0 })
-  }
-
-  async function pickLater(i: number) {
-    const c = laterMenu?.choices[i]
-    setLaterMenu(null)
-    if (!c || selRow?.kind !== 'mate') return
-    try {
-      await bridge.api('PATCH', `/v1/mates/${selRow.mate.id}`, { later: c.req })
-    } catch (e) {
-      setError(String((e as Error).message ?? e))
-    }
-  }
-
-  /** The stack's keys; true when one was used. */
-  function inboxKey(e: React.KeyboardEvent<HTMLTextAreaElement>): boolean {
-    if (laterMenu) {
-      const n = laterMenu.choices.length
-      const pick = keyIndex(e, 'later-pick')
-      if (pick >= 0 && pick < n) return void pickLater(pick), true
-      // → and ↓ move forward, ← and ↑ back.
-      const move = keyIndex(e, 'later-move')
-      if (move >= 0) return setLaterMenu({ ...laterMenu, active: (laterMenu.active + (move < 2 ? 1 : n - 1)) % n }), true
-      if (matches(e, 'later-choose')) return void pickLater(laterMenu.active), true
-      if (matches(e, 'later-close')) return setLaterMenu(null), true
-      return false
-    }
-    const move = keyIndex(e, 'inbox-move')
-    if (move >= 0) return moveSel(move === 1 ? 1 : -1), true
-    const group = keyIndex(e, 'inbox-group')
-    if (group >= 0) return nextGroup(group === 1), true
-    if (matches(e, 'inbox-open')) return void inboxAction('open'), true
-    if (matches(e, 'inbox-settle')) return void inboxAction('settle'), true
-    if (matches(e, 'inbox-later')) return startLater(), true
-    // ⏎ on an empty field opens the row (or reopens an archived mate).
-    if (matches(e, 'inbox-enter') && !hasDraft() && selRow) {
-      return void inboxAction(selRow.kind === 'archived' ? 'reopen' : 'open'), true
-    }
-    if (matches(e, 'inbox-close') && !text) return closeInbox(), true
-    return false
-  }
   useEffect(() => onCommandsChanged(() => setCommandsVersion((v) => v + 1)), [])
   // Plugin commands and skills join the slash menu as /<plugin>:<name>.
   useEffect(() => watchPlugins(bridge), [bridge])
@@ -1358,7 +1205,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         // An explicit new mate: with no target, the router picks one.
         newMate: () => (setTarget([{ kind: 'new', name: '' }]), focus()),
         everyMate: () => (setTarget([{ kind: 'all' }]), focus()),
-        inbox: () => openInbox(),
         hosts: () => show({ kind: 'hosts' }),
         switchWorkspace: (n) => (setWorkspace(n), setCmdNote(t('In workspace {n}: new mates start here.', { n })), focus()),
         newWorkspace: () => void runCommand('/workspace create'),
@@ -1670,7 +1516,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       }
       return
     }
-    if (inbox && inboxKey(e)) return e.preventDefault()
     if (ask) {
       // ⌥1–9 picks an option; Mod+Enter opens an approval's card or merges; Mod+Backspace (on an empty field)
       // denies or sends a merge back. Plain keys always type.
@@ -1744,7 +1589,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         return
       }
     }
-    // Mod+0 (the router panel, or the inbox stack where Crew is off) is the
+    // Mod+0 (the router panel, or the stand-up where Crew is off) is the
     // window's (views/Window.tsx). Mod+1–Mod+9 and Alt+Mod+1–Alt+Mod+9 go on to
     // the window's handler, which hands them back here from anywhere (lib/shortcuts.ts).
     // The box shortcuts act on the addressed mate's box from here too
@@ -1845,22 +1690,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       {/* Menus float above the bar and everything on it: they cover the
           cards for a moment instead of pushing them up. */}
       <div className="bar-float">
-        {inbox && (
-          <Inbox
-            groups={groups}
-            settled={settled}
-            archived={archivedList}
-            expanded={expanded}
-            selected={sel}
-            now={now}
-            later={laterMenu}
-            onSelect={(row) => (selectRow(row), input.current?.focus())}
-            onOpen={(row) => void inboxAction(row.kind === 'archived' ? 'reopen' : 'open', row)}
-            onToggle={toggleGroup}
-            onLater={(i) => void pickLater(i)}
-            hosts={hosts}
-          />
-        )}
         {prompt?.kind === 'hosts' && (
           <HostsPanel
             hosts={hosts}

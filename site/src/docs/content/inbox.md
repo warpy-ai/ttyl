@@ -1,6 +1,6 @@
 ---
 title: Inbox
-description: Every mate sits in one of four groups. ⌘B shows them as a column on the left; ⌘0 opens them above the bar so you can work through them like email.
+description: Every mate sits in one of four groups. ⌘B shows them as a column on the left.
 ---
 
 ## Four groups
@@ -21,29 +21,6 @@ Later mates wear a small sand crescent on their icon. Settled icons fade until y
 [[⌘B]], or the sidebar button in the title bar, shows the Inbox as a column on the left of the window: every workspace's mates, in their four groups. Click one to open its session. The sessions make room while it shows; [[⌘B]] again hides it. It starts closed.
 
 ![The Inbox column on the left of the window: Needs you, Working, Later and Settled, beside three mate sessions](/shots/guide/inbox-groups.webp)
-
-## Open the stack
-
-[[⌘0]], the `2 need you ⌘0` chip at the left of the bar, or **Inbox** in the [[⌘K]] palette. The stack opens directly above the bar with *Needs you* expanded and the other groups folded to one line.
-
-Each row shows the mate, its workspace and one line: the question, the error, or the first line of its reply. **The highlighted row is the bar's target**, so typing replies to it; it then moves to Working and the highlight passes to the next row.
-
-![The inbox stack above the bar with Needs you open and the other groups folded](/shots/guide/inbox-stack.webp)
-
-## Work through it
-
-| Keys | Do |
-| --- | --- |
-| [[↑]] [[↓]] | Move the highlight, and the target with it. |
-| Type, then [[⏎]] | Reply to the highlighted mate. |
-| [[⌘O]] | Open its session and mark it read. [[⏎]] on an empty field does the same, resumes a settled session, and reopens an archived mate. |
-| [[⌘⏎]] / [[⌘⌫]] / [[⌥1]]–[[⌥9]] | Allow, deny or pick an answer, through the ask strip under the stack. |
-| [[⌘E]] | Settle it: mark it read and bring it out of Later. |
-| [[⌘L]] | Put it off until later. |
-| [[⇥]] / [[⇧⇥]] | Next or previous group with rows. |
-| [[Esc]] | Close the stack. |
-
-Click a row to highlight it, double-click to open it, click a group's line to open or fold it. [[↑]] prompt history waits until the stack closes.
 
 ## Talk to you later
 

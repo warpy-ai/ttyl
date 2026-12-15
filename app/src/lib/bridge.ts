@@ -345,9 +345,6 @@ export interface Bridge extends Shell {
   /** Mod+K: the input bar with the command palette open. */
   palette(): void
   onPalette(cb: () => void): () => void
-  /** The input bar with the inbox stack open (or closed): Mod+K "Inbox", or Mod+0 where Crew is off. */
-  inbox(): void
-  onInbox(cb: () => void): () => void
   /** Mod+1–Mod+9 (`mate`) or Alt+Mod+1–Alt+Mod+9 (`project`) from anywhere in the window: the input bar acts on it. */
   numberKey(which: NumberKey, n: number): void
   onNumberKey(cb: (which: NumberKey, n: number) => void): () => void

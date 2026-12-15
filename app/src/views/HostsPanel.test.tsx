@@ -82,7 +82,7 @@ describe('HostsPanel drag-to-move', () => {
       ),
     )
 
-    const row = el.querySelector('.ib-row')!
+    const row = el.querySelector('.fleet-row')!
     expect(row.getAttribute('draggable')).toBe('true')
     const targetSection = el.querySelector('section[aria-label="linux-box"]')!
 
@@ -125,7 +125,7 @@ describe('HostsPanel drag-to-move', () => {
       ),
     )
 
-    const row = el.querySelector('.ib-row')!
+    const row = el.querySelector('.fleet-row')!
     const offlineSection = el.querySelector('section[aria-label="mac-mini"]')!
     const sameSection = el.querySelector('section[aria-label="studio"]')!
 
@@ -166,7 +166,7 @@ describe('HostsPanel drag-to-move', () => {
       ),
     )
 
-    const row = el.querySelector('.ib-row')!
+    const row = el.querySelector('.fleet-row')!
     const targetSection = el.querySelector('section[aria-label="linux-box"]')!
 
     await act(async () => {

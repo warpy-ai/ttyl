@@ -200,11 +200,6 @@ for (const p of PLATFORMS)
       }
     })
 
-    test("the inbox's Mod+L is Later there, and says it shadows Mod+L to the bar", () => {
-      expect(byId.get('inbox-later')).toMatchObject({ keys: ['Mod+L'], scope: 'inbox', shadows: 'focus-bar' })
-      expect(byId.get('focus-bar')).toMatchObject({ keys: ['Mod+L'], scope: 'window' })
-    })
-
     test('a press matches by modifiers exactly, letters and digits by the physical key', () => {
       const mod: Partial<KeyPress> = p === 'mac' ? { metaKey: true } : { ctrlKey: true }
       expect(keys.matches(press('KeyK', 'k', mod), 'palette')).toBe(true)
@@ -354,11 +349,6 @@ for (const platform of ['mac', 'linux'] as const)
       return r
     }
 
-    async function inbox(open: boolean) {
-      if (!!$('.inbox') !== open) await act(async () => bridge.inbox())
-      await settle()
-    }
-
     async function box(id: string) {
       await act(async () => void (await bridge.openBox(id, { focus: true })))
       await settle()
@@ -392,7 +382,6 @@ for (const platform of ['mac', 'linux'] as const)
         case 'window':
           return document.body
         case 'bar':
-          await inbox(false)
           await target([])
           await up()
           await type('x')
@@ -403,14 +392,12 @@ for (const platform of ['mac', 'linux'] as const)
           await up()
           return field()
         case 'proposal':
-          await inbox(false)
           await target([])
           await type('')
           await act(async () => emit({ type: 'route', route: proposed() }))
           await settle()
           return field()
         case 'menu':
-          await inbox(false)
           await target([])
           // The @ menu lists the mates. Esc shuts it for the text it was
           // open over, so each try types a mate's first letter after the @.
@@ -419,23 +406,6 @@ for (const platform of ['mac', 'linux'] as const)
             await type('')
             await type(`@${'rcdsi'[n++ % 5]}`)
             await waited(menu)
-          }
-          return field()
-        case 'inbox':
-          await target([])
-          await inbox(true)
-          await type('')
-          if ($('.ib-later')) await press(field(), 'Esc')
-          return field()
-        case 'later':
-          await target([])
-          await inbox(true)
-          await type('')
-          // Mod+L opens it on a mate's row: walk the rows, and the groups, to one.
-          for (let i = 0; i < 40 && !$('.ib-later'); i++) {
-            if (!$('.inbox')) await inbox(true)
-            await press(field(), 'Mod+L')
-            if (!$('.ib-later')) await press(field(), i % 5 === 4 ? 'Tab' : '↓')
           }
           return field()
         case 'box':
@@ -492,13 +462,11 @@ for (const platform of ['mac', 'linux'] as const)
       switch (k.id as KeyId) {
         case 'ask-yes':
         case 'ask-no':
-          await inbox(false)
           await type('')
           await act(async () => emit({ type: 'approval', approval: approval('c_demo3') }))
           await target(['c_demo3'])
           return field()
         case 'ask-option':
-          await inbox(false)
           await type('')
           await target(['c_demo1'])
           await act(async () => emit({ type: 'message', message: asking('c_demo1') }))
@@ -580,7 +548,6 @@ for (const platform of ['mac', 'linux'] as const)
     async function fresh() {
       await calm()
       await act(async () => void (await Promise.all([...stage.get().open.keys()].map((id) => bridge.hideBox(id)))))
-      await inbox(false)
       await settle()
     }
 

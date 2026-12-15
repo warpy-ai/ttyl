@@ -213,7 +213,6 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   const keep = () => kept.set(s.workspace, [...s.open].map(([id, w]) => [id, w.expanded]))
   const bus = new Bus<StageState>()
   const palettes = new Bus<null>()
-  const inboxes = new Bus<null>()
   const numberKeys = new Bus<{ which: NumberKey; n: number }>()
   const quotes = new Bus<{ mateId: string; text: string; note?: string }>()
   const routeAsks = new Bus<{ route: RouteView; move: RouteMove }>()
@@ -423,8 +422,6 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     },
     palette: () => (palettes.emit(null), void focusBar()),
     onPalette: (cb) => palettes.on(() => cb()),
-    inbox: () => inboxes.emit(null),
-    onInbox: (cb) => inboxes.on(() => cb()),
     numberKey: (which, n) => numberKeys.emit({ which, n }),
     onNumberKey: (cb) => numberKeys.on(({ which, n }) => cb(which, n)),
     quote: (mateId, text, note) => quotes.emit({ mateId, text, ...(note !== undefined ? { note } : {}) }),
