@@ -5,6 +5,17 @@
 import type { PluginView, SkillListing, SkillPreview, SkillView } from './types.ts'
 import { t, tn } from './i18n/index.ts'
 
+/** Plugins ttyl ships in its own repo's marketplace; Settings → Skills → From ttyl offers them next to the starter skills (#781). */
+export const SHIPPED_PLUGINS = [
+  {
+    name: 'huddle',
+    source: 'warpy-ai/ttyl',
+    // The one-line description from plugins/huddle/.claude-plugin/plugin.json (a test keeps them equal).
+    description:
+      'Team workflows for ttyl mates: route a task to a playbook, split it across subagents, helpers and other mates in parallel, hand work along pm -> eng -> review, and verify before anyone calls it done.',
+  },
+] as const
+
 /** Whether what was typed is somewhere to fetch from rather than a search. */
 export function looksLikeSource(text: string): boolean {
   const s = text.trim()
@@ -27,6 +38,12 @@ const hit = (q: string, ...texts: (string | null | undefined)[]) =>
 export function searchListings(list: SkillListing[], query: string): SkillListing[] {
   const q = query.trim().toLowerCase()
   return list.filter((l) => hit(q, l.name, l.description))
+}
+
+/** Shipped plugins matching a search. */
+export function searchShipped(query: string) {
+  const q = query.trim().toLowerCase()
+  return SHIPPED_PLUGINS.filter((p) => hit(q, p.name, p.description))
 }
 
 /** Added skills and plugins matching a search. */
