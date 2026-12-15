@@ -155,6 +155,7 @@ Before the crew, the router was one quick call that placed a message and disappe
 - It has no mate, no folder and no tools, so it never edits code and never wakes a sleeping mate.
 - An ask for work becomes up to 3 tasks, each a new run in the map's first stage, queued as from "Router". "Where is X" is answered from the listed tasks. A question that needs code read becomes a task.
 - A failed call, or one past 45 s, is said in the chat and queues nothing.
+- It answers through the mates (#576): the prompt lists them and what a keyword search of their memory and sessions finds, each hit under its mate. When that doesn't settle it, the router names a mate and a question in `consult` (up to 2); the mate's agent answers from its own memory with no tools, the mate gets a line in its box and stays asleep, and the router replies once more, saying whose answer it is. 20 an hour for the router.
 - Lines are typed: text, task, handoff, status, answer. Rows update in place as a run moves, and the router never posts progress.
 
 ### It replaces the lead only where Crew is on (#578)
@@ -181,7 +182,6 @@ Decisions from the design brief (#644) and the Quiet frames:
 
 ### Still to do in ttyld
 
-- The router answers through mates: `recall` and `consult` on the mate that knows, saying whose answer it is (#576).
 - Blocked fanout decisions: retry the slice, continue without it, or cancel the run (#577).
 - A run handed straight to a mate by name never reaches done in the chat (#675).
 
@@ -243,7 +243,7 @@ Each risk raised in the December 10 review, the decision, and what was built.
 | Urgent vs caching undefined | Urgent means an @mention, a block or failure on a run this session needs, a file clash, or the owner. It arrives at the turn boundary, so the cache holds. Only the owner's stop or steer interrupts a turn. | #673 |
 | Zombie workers after a lost lease | ttyld renews the lease while the worker is in a turn. Each claim has an epoch that push, handoff, complete and `request_merge` carry; ttyld refuses a stale one. A lost claim tells the worker at once (`claim_lost`) and blocks `git push` for every agent type. | #627; immediate block for Claude, Codex and ACP in #657 |
 | Fanout deadlock | A failed or blocked slice marks what `needs` it as blocked with kind `needs_failed`; the router chat offers retry, continue or cancel. | Blocking in #635; the chat decision is #577 |
-| Router chat feels like a dumb dispatcher | The router answers codebase questions through `recall` and `consult` and says whose answer it is; code reading becomes a task. | #576, not built |
+| Router chat feels like a dumb dispatcher | The router answers codebase questions through `recall` and `consult` and says whose answer it is; code reading becomes a task. | #576 |
 | Observability too late | `ttyl crew debug` in phase 2, `ttyl feed <mate> --why` in phase 3, the polished view in phase 7. | `ttyl crew debug` (#622); the Crew tab views (#624-#680); the feed CLI is #571 |
 
 ## Changes since the plan
@@ -273,7 +273,7 @@ Decisions made while building, which the sections above now include:
 
 **3. For You feed (#567): engine done.** Free filter plus a fixed score; urgent and digest both land at the turn boundary; the rest via `feed`, with held reasons. Left: #569, #571, #572, #699.
 
-**4. Router chat (#573): partly done.** A chat per workspace with the router as foreman, typed lines, stuck and bounce notes, no-free-mate proposals, and the lead retired where Crew is on. Left: the owner feed (#575), answers through mates (#576), fanout decisions (#577), the card buttons (#659, #660), the rest of the panel (#663, #717, #719, #720), and #675.
+**4. Router chat (#573): partly done.** A chat per workspace with the router as foreman, typed lines, stuck and bounce notes, no-free-mate proposals, and the lead retired where Crew is on. Left: the owner feed (#575), fanout decisions (#577), the card buttons (#659, #660), the rest of the panel (#663, #717, #719, #720), and #675.
 
 **5. Map view in the app (#579): done.** The map in the Crew tab with live counts, a form and raw editor, and the workspace's Routines tab.
 
