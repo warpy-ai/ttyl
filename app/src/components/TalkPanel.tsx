@@ -1,5 +1,5 @@
 // Talk on a mate's panel (docs/CREW-ROUTER-DESIGN.md, R4): the header's
-// live chips, the strip of the last few under it, and the inline note in
+// live chips and the inline note in
 // the message column. The words and rules are in lib/talks.ts; this file
 // only draws them. A chip opens the other mate's box; hovering any end of
 // a talk outlines its other end, in this box and the other.
@@ -41,7 +41,7 @@ function Chip({ bridge, talk, mateId, now, hovered }: { bridge: Bridge; talk: Ta
   )
 }
 
-/** The header's live talks (at most 2) and the strip of the last 4 others, from one list. */
+/** The header's live talks (at most 2); the rest are inline notes in the column. */
 export function useTalkRows(talks: TalkView[]) {
   const now = useNow(talks)
   return { now, ...panelTalks(talks, now) }
@@ -56,18 +56,6 @@ export function TalkHeader({ bridge, talks, mateId, now }: { bridge: Bridge; tal
         <Chip key={x.id} bridge={bridge} talk={x} mateId={mateId} now={now} hovered={hovered} />
       ))}
     </span>
-  )
-}
-
-export function TalkStrip({ bridge, talks, mateId, now }: { bridge: Bridge; talks: TalkView[]; mateId: string; now: number }) {
-  const hovered = useHoveredTalk()
-  if (!talks.length) return null
-  return (
-    <div className="talk-strip" aria-label={t('Recent talk')}>
-      {talks.map((x) => (
-        <Chip key={x.id} bridge={bridge} talk={x} mateId={mateId} now={now} hovered={hovered} />
-      ))}
-    </div>
   )
 }
 

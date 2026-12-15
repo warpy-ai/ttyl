@@ -33,8 +33,7 @@ button.talk-chip:hover { background: var(--hover); }
 
 /* R4: talk on a mate's panel (components/TalkPanel.tsx). */
 .talk-head { display: inline-flex; flex: none; align-items: center; gap: 4px; }
-.talk-strip { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 4px 16px 6px; }
-.talk-strip .talk-chip, .talk-head .talk-chip { max-width: 160px; }
+.talk-head .talk-chip { max-width: 160px; }
 .msg.talk-note {
   display: flex; align-self: stretch; align-items: center; gap: 8px; margin: 2px 0; padding: 4px 8px;
   border-radius: 8px; color: var(--text-dim); font-size: 12.5px; line-height: 1.4;
