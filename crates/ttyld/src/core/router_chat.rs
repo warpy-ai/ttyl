@@ -15,7 +15,7 @@
 
 use std::time::Duration;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use ttyl_api::api::{
     RouterChat, RouterChatMessage, RouterChatTask, RouterMessageKind, RouterWait, StreamEvent,
@@ -685,11 +685,31 @@ pub(super) fn post_ask(
     let Some((_, run, _)) = super::crew_claims::held(db, mate_id) else {
         return false;
     };
-    let Ok((n, _)) = db.query_row(
-        "SELECT workspace, id FROM router_chat WHERE run = ?1 AND kind = 'task' LIMIT 1",
-        [&run],
-        |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?)),
-    ) else {
+    // The run's workspace: the router's own delegation row when it has one,
+    // else the claim itself, so the owner hears a question from any crew run
+    // (#575), not only those the router started.
+    let Some(n) = db
+        .query_row(
+            "SELECT workspace FROM router_chat WHERE run = ?1 AND kind = 'task' LIMIT 1",
+            [&run],
+            |r| r.get::<_, u32>(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
+        .or_else(|| {
+            db.query_row(
+                "SELECT workspace FROM crew_claims WHERE mate_id = ?1 AND run = ?2
+                   AND state = 'claimed' LIMIT 1",
+                params![mate_id, run],
+                |r| r.get::<_, u32>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .filter(|n| factory::crew_on(db, *n))
+        })
+    else {
         return false;
     };
     match store_as(
@@ -800,6 +820,82 @@ fn finish_notes(db: &Connection) {
     }
 }
 
+/// How far back a run that ended without the router is told to the owner:
+/// a run that finished before this is history, not news (#575).
+const FINISH_LOOKBACK_MS: i64 = 24 * 3_600_000;
+
+/// One line for each run of a workspace with Crew on that the router didn't
+/// start and that has just ended (#575): the owner's feed has every finished
+/// run, one line each, with what its last worker finished with. A run handed
+/// straight to a mate stays open (see [`RUN_STATE`]), and the line is posted
+/// once.
+fn finish_notes_of_other_runs(db: &Connection) {
+    let since = now_ms() - FINISH_LOOKBACK_MS;
+    let ended = (|| -> rusqlite::Result<Vec<(u32, String, String)>> {
+        db.prepare(
+            "SELECT t.workspace, t.run,
+                    CASE WHEN SUM(t.state = 'failed') > 0 THEN 'failed'
+                         WHEN SUM(t.state = 'canceled') > 0 THEN 'canceled'
+                         ELSE 'done' END
+             FROM crew_tasks t
+             WHERE t.run <> ''
+             GROUP BY t.workspace, t.run
+             HAVING SUM(t.state NOT IN ('completed', 'failed', 'canceled')) = 0
+                AND MAX(COALESCE(t.ended_at, t.created_at)) > ?1
+                AND NOT EXISTS (SELECT 1 FROM router_chat r
+                                WHERE r.workspace = t.workspace AND r.run = t.run
+                                  AND (r.kind = 'task'
+                                       OR (r.kind = 'status'
+                                           AND r.state IN ('done', 'failed', 'canceled'))))
+                AND COALESCE((SELECT c.reason FROM crew_claims c
+                              WHERE c.run = t.run AND c.workspace = t.workspace
+                                AND c.state IN ('completed', 'failed')
+                              ORDER BY c.ended_at DESC, c.rowid DESC LIMIT 1), '') <> 'handed off'
+             ORDER BY MAX(COALESCE(t.ended_at, t.created_at))",
+        )?
+        .query_map([since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect()
+    })();
+    let ended = match ended {
+        Ok(list) => list,
+        Err(e) => {
+            tracing::warn!("couldn't look for runs the router didn't start: {e}");
+            return;
+        }
+    };
+    for (n, run, state) in ended {
+        if !factory::crew_on(db, n) {
+            continue;
+        }
+        // The run's first task names it.
+        let task: String = db
+            .query_row(
+                "SELECT task FROM crew_tasks WHERE workspace = ?1 AND run = ?2
+                 ORDER BY created_at, rowid LIMIT 1",
+                params![n, run],
+                |r| r.get(0),
+            )
+            .unwrap_or_default();
+        let text = finish_text(db, n, &run, &factory::first_line(&task), &state);
+        if let Err(e) = store_as(
+            db,
+            n,
+            "router",
+            &text,
+            &[],
+            now_ms(),
+            Extra {
+                kind: Some(RouterMessageKind::Status),
+                run: Some(&run),
+                state: Some(&state),
+                ..Default::default()
+            },
+        ) {
+            tracing::warn!("couldn't post the finish note of run {run}: {e}");
+        }
+    }
+}
+
 impl Core {
     /// Sends what the router chat gained since the last call: each message
     /// not yet sent, and each `task` message whose crew task changed state
@@ -824,6 +920,7 @@ impl Core {
         }
         follow_fanouts(db);
         finish_notes(db);
+        finish_notes_of_other_runs(db);
         let pending = (|| -> rusqlite::Result<Vec<(u32, RouterChatMessage)>> {
             let ids = db
                 .prepare(
