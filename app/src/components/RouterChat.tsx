@@ -12,12 +12,15 @@ import { useEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { ENDED, askPath, fanoutPath, routerRows, useRouterChat, watching, withMerges, type RouterChatLine } from '../lib/routerChat.ts'
 import type { MateView, MergeView } from '../lib/types.ts'
+import type { DaemonState } from '../lib/store.ts'
 import { label } from '../lib/store.ts'
 import { keyLabel } from '../lib/keys.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 import { MergeCard } from './MergeCard.tsx'
 import { RouterMark, TalkIcon, type TalkState } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
+import { RouterComposer, type RouterComposerHandle } from './RouterComposer.tsx'
+import { RouterSide } from './RouterSide.tsx'
 
 const two = (n: number) => String(n).padStart(2, '0')
 const hm = (ms: number) => {
@@ -419,6 +422,9 @@ export function RouterPanel({
   focus = false,
   onFocused,
   onPeek,
+  state,
+  side = false,
+  onSide,
 }: {
   bridge: Bridge
   workspace: number
@@ -432,11 +438,14 @@ export function RouterPanel({
   onFocused?(): void
   /** Peek on a stuck run opens the mate holding its claim. */
   onPeek?(id: string): void
+  /** The daemon's state: with it the header opens the side panel (#767). */
+  state?: DaemonState
+  side?: boolean
+  onSide?(open: boolean): void
 }) {
   const { lines, error, busy, say } = useRouterChat(bridge, workspace)
-  const [draft, setDraft] = useState('')
   const end = useRef<HTMLLIElement>(null)
-  const field = useRef<HTMLTextAreaElement>(null)
+  const field = useRef<RouterComposerHandle>(null)
   const count = lines?.length ?? 0
   const runs = lines ? watching(lines) : 0
   // A line's state changing reads the clock again (the list is a new array each render).
@@ -451,22 +460,27 @@ export function RouterPanel({
     onFocused?.()
   }, [focus, onFocused])
 
-  const send = async () => {
-    const text = draft.trim()
-    if (!text || busy) return
-    setDraft('')
-    // A failed call gives the words back, so nothing typed is lost.
-    if (!(await say(text))) setDraft((d) => d || text)
-  }
+  // What the owner said here, newest first, for ↑ in the empty line.
+  const said = lines ? lines.filter((l) => l.role === 'owner').map((l) => l.text).reverse() : []
 
+  const sideBtn = onSide && state && (
+    <button className={`icon-btn side-btn${side ? ' on' : ''}`} aria-label={t('Side panel')} aria-pressed={side} title={t('Side panel')} onClick={() => onSide(!side)}>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <rect x="3" y="4" width="18" height="16" rx="3" />
+        <path d="M12 4v16" />
+      </svg>
+    </button>
+  )
   return (
-    <section className="router-panel" aria-label={t('Router')}>
+    <section className={`router-panel${side && state ? ' with-side' : ''}`} aria-label={t('Router')}>
+      <div className="router-main">
       <header className="router-head">
         <RouterMark size={20} />
         <b>{t('router')}</b>
         <span className="router-sub dim">{name ? t('{name} · runs the crew', { name }) : t('runs the crew')}</span>
         <span className="router-watch dim">{runs > 0 ? tn(runs, 'Watching {n} run', 'Watching {n} runs') : ''}</span>
         <kbd className="dim">{keyLabel('Mod+0')}</kbd>
+        {sideBtn}
       </header>
       {lines === null ? (
         <p className="dim router-empty">{error ? t("Can't reach ttyld.") : ''}</p>
@@ -499,28 +513,9 @@ export function RouterPanel({
         </ol>
       )}
       {error && lines !== null && <p className="router-error">{error}</p>}
-      <form
-        className="router-compose"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void send()
-        }}
-      >
-        <textarea
-          ref={field}
-          value={draft}
-          rows={2}
-          placeholder={t('Ask the router')}
-          aria-label={t('Ask the router')}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              void send()
-            }
-          }}
-        />
-      </form>
+      <RouterComposer ref={field} bridge={bridge} busy={busy} history={said} onSay={say} />
+      </div>
+      {side && state && <RouterSide bridge={bridge} state={state} workspace={workspace} name={name} runs={runs} />}
     </section>
   )
 }

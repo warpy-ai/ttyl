@@ -97,7 +97,10 @@ export function ModelPick({
   onPick,
   onSettings,
   returnFocus,
+  defaultName,
 }: {
+  /** What the no-model row is called: the router's is Auto. */
+  defaultName?: string
   /** What ttyld lists: every agent, whether this Mac has it, and its models. */
   agents: AgentView[]
   current: string | null
@@ -112,7 +115,7 @@ export function ModelPick({
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const value = current ?? DEFAULT_ROW
-  const rows = useMemo(() => rowsOf(agents, current), [agents, current])
+  const rows = useMemo(() => rowsOf(agents, current).map((r) => (defaultName && r.id === DEFAULT_ROW ? { ...r, name: defaultName } : r)), [agents, current, defaultName])
   const q = query.trim().toLowerCase()
   const found = q ? rows.filter((r) => `${r.name} ${r.agent ?? ''} ${r.keywords}`.toLowerCase().includes(q)) : rows
   const [active, setActive] = useState(value)
@@ -187,7 +190,7 @@ export function ModelPick({
   }
   const detail = mate ? settingsDetail(effortReaches ? effort : null, mode, mate.mode_applied) : ''
   // With no pick, the footer names the model the session says it runs.
-  const shownName = !current && mate?.model_running ? runningLabel(mate.model_running) : modelLabel(current)
+  const shownName = !current && defaultName ? defaultName : !current && mate?.model_running ? runningLabel(mate.model_running) : modelLabel(current)
   const nextMode = MODES[(MODES.findIndex((m) => m.id === mode) + 1) % MODES.length]!
   return (
     <div className="model-pick" ref={root} data-family={familyOf(on)}>

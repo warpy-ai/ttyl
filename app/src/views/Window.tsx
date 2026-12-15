@@ -61,6 +61,8 @@ const MARGIN = 8
 const INBOX_W = 260
 /** The router panel's width (brief #644 R1), less on a narrow window. */
 const ROUTER_W = 452
+/** The router's side panel, beside its chat (#767). */
+const ROUTER_SIDE_W = 380
 
 /**
  * Where the boxes tile: right of the inbox and router columns (`left`),
@@ -150,6 +152,9 @@ export function Window({ shell, sheet }: Props) {
   const routerOnly = crewOn && wsList.get(s.workspace)?.chat_with === 'router'
   // Closed until asked for (#683); once opened it stays open in this workspace.
   const routerOn = crewOn && (s.router.includes(s.workspace) || routerOnly)
+  // The router's side panel: kept for the window, widening the router's place.
+  const [routerSide, setRouterSide] = useState(() => localStorage.getItem('ttyl.router.side') === '1')
+  const toggleRouterSide = (open: boolean) => (setRouterSide(open), localStorage.setItem('ttyl.router.side', open ? '1' : '0'))
   // The stage keeps the peek, so Mod+1–9, the inbox or a notification peeks too, and only it counts as shown.
   const peek = routerOnly ? s.peek : null
   const onlyList = [...wsList.values()].filter((w) => w.crew && w.chat_with === 'router').map((w) => w.n)
@@ -245,7 +250,7 @@ export function Window({ shell, sheet }: Props) {
   const railX = margin + (inbox ? INBOX_W + gap : 0)
   const routerX = railX + (routerOnly ? RAIL_W + gap : 0)
   // Router only: the chat takes all the room the rail leaves.
-  const routerW = routerOnly ? Math.max(300, view.w - routerX - margin) : Math.round(Math.min(ROUTER_W, Math.max(300, view.w * 0.4)))
+  const routerW = routerOnly ? Math.max(300, view.w - routerX - margin) : Math.round(Math.min(ROUTER_W, Math.max(300, view.w * 0.4))) + (routerSide ? ROUTER_SIDE_W : 0)
   const left = routerOnly ? routerX : routerX + (routerOn ? routerW + gap : 0)
   const area = boxArea(view, left, panelStyle)
   // Focus mode: the box is the bar's width, centred, as tall as the boxes.
@@ -445,6 +450,9 @@ export function Window({ shell, sheet }: Props) {
             mates={[...state.mates, ...state.helpers]}
             merges={state.merges.filter((m) => (state.mates.find((x) => x.id === m.mate_id)?.workspace ?? 1) === s.workspace)}
             focus={s.routerFocus}
+            state={state}
+            side={routerSide}
+            onSide={toggleRouterSide}
             onFocused={() => bridge.routerFocused()}
             onPeek={(id) => void bridge.openBox(id, { focus: true })}
           />
