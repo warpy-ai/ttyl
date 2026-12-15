@@ -4116,6 +4116,7 @@ impl Core {
         self.reassign_due();
         self.tick_claims(now);
         self.propose_mates(now);
+        self.tick_crew_maps(now);
         self.feed_tick();
         self.drain_queues();
         self.flush_router_chat();
@@ -5246,7 +5247,9 @@ mod crew_claims;
 mod crew_events;
 mod crew_feed;
 mod crew_guard;
+mod crew_map_apply;
 mod crew_map_edit;
+mod crew_map_pins;
 mod crew_proposals;
 mod crew_queue;
 pub mod crew_scan;

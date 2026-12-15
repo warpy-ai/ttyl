@@ -89,6 +89,9 @@ pub struct Scan {
     pub changed: bool,
     /// Why the current map was returned, when it was.
     pub note: Option<String>,
+    /// Set when the draft was built but did not parse (#783 posts a card
+    /// that names the problem); `note` says the same in a line.
+    pub error: Option<String>,
 }
 
 /// An area of the code a build stage can own.
@@ -322,6 +325,7 @@ fn unchanged(input: &ScanInput, note: String) -> Scan {
         reasons: vec![],
         changed: false,
         note: Some(note),
+        error: None,
     }
 }
 
@@ -480,11 +484,15 @@ pub fn scan(input: &ScanInput) -> Scan {
             map,
             reasons,
             note: None,
+            error: None,
         },
-        Err(e) => unchanged(
-            input,
-            format!("the draft was not valid ({e}), so the map stays"),
-        ),
+        Err(e) => Scan {
+            error: Some(e.clone()),
+            ..unchanged(
+                input,
+                format!("the draft was not valid ({e}), so the map stays"),
+            )
+        },
     }
 }
 

@@ -675,6 +675,74 @@ pub(super) fn answer_proposal(db: &Connection, id: &str, state: &str) {
     }
 }
 
+/// A crew map line or card (#783): a `status` message in state
+/// `map_proposal`, `map_applied` or `map_invalid`. Returns its id.
+pub(super) fn post_map_card(db: &Connection, n: u32, state: &str, text: &str) -> Option<String> {
+    let at = now_ms();
+    if let Err(e) = store_as(
+        db,
+        n,
+        "router",
+        text,
+        &[],
+        at,
+        Extra {
+            kind: Some(RouterMessageKind::Status),
+            state: Some(state),
+            ..Default::default()
+        },
+    ) {
+        tracing::warn!("couldn't post the {state} map card: {e}");
+        return None;
+    }
+    db.query_row(
+        "SELECT id FROM router_chat WHERE workspace = ?1 AND state = ?2
+         ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        params![n, state],
+        |r| r.get(0),
+    )
+    .ok()
+}
+
+/// Moves a map card to `state` and sends it again with the same id.
+pub(super) fn set_map_card(db: &Connection, id: &str, state: &str) {
+    answer_proposal(db, id, state);
+}
+
+/// The map card `id` of workspace `n` when it is in `state`.
+pub(super) fn open_map_card(db: &Connection, n: u32, id: &str, state: &str) -> Result<()> {
+    let row: Option<Option<String>> = db
+        .query_row(
+            "SELECT state FROM router_chat
+             WHERE id = ?1 AND workspace = ?2 AND kind = 'status'",
+            params![id, n],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match row {
+        None => Err(CoreError::NotFound(format!(
+            "no card `{id}` in workspace {n}"
+        ))),
+        Some(Some(s)) if s == state => Ok(()),
+        Some(_) => Err(CoreError::Conflict(format!(
+            "card `{id}` is not an open map proposal"
+        ))),
+    }
+}
+
+/// Whether the owner asked the router to map the workspace again.
+fn wants_rescan(say: &str) -> bool {
+    let s = say.to_lowercase();
+    [
+        "map this workspace again",
+        "rescan the map",
+        "rescan this workspace",
+        "rescan the crew map",
+    ]
+    .iter()
+    .any(|p| s.contains(p))
+}
+
 fn post_status(
     db: &Connection,
     n: u32,
@@ -980,6 +1048,41 @@ impl Core {
     }
 
     /// Workspace `n`'s router chat, the latest lines oldest first.
+    /// "Map this workspace again" (#783): the router rescans the crew map
+    /// itself, in whatever map mode the workspace has, and says what came of
+    /// it. No model turn.
+    fn say_rescan(&self, n: u32, say: &str) -> Result<RouterChat> {
+        {
+            let inner = self.lock();
+            if !factory::crew_on(&inner.db, n) {
+                return Err(CoreError::Conflict(format!(
+                    "workspace {n} has no crew: turn `crew` on to talk to its router"
+                )));
+            }
+            store(&inner.db, n, "owner", say, &[], now_ms())?;
+        }
+        let reply = match self.rescan_crew_map(n) {
+            Ok(r) => match r.outcome.as_str() {
+                "applied" => {
+                    "I scanned the workspace and updated the crew map. The line above has the undo."
+                }
+                "proposed" => "I scanned the workspace and posted a card with the new map.",
+                "invalid" => {
+                    "I scanned the workspace, but the map I drafted isn't valid. The card says why."
+                }
+                _ => "I scanned the workspace and the crew map already fits it.",
+            }
+            .to_string(),
+            Err(e) => format!("I couldn't scan the workspace: {e}"),
+        };
+        {
+            let inner = self.lock();
+            store(&inner.db, n, "router", &reply, &[], now_ms())?;
+        }
+        self.flush_router_chat();
+        self.router_chat(n)
+    }
+
     pub fn router_chat(&self, n: u32) -> Result<RouterChat> {
         workspaces::check_n(n)?;
         let inner = self.lock();
@@ -998,6 +1101,9 @@ impl Core {
             return Err(CoreError::BadRequest("say something to the router".into()));
         }
         let say = truncate(say, SAY_CHARS);
+        if wants_rescan(&say) {
+            return self.say_rescan(n, &say);
+        }
         let (prompt, profile) = {
             let inner = self.lock();
             if !factory::crew_on(&inner.db, n) {

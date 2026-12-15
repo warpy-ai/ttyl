@@ -850,6 +850,25 @@ const MIGRATIONS: &[&str] = &[
     // How the owner talks to a workspace (`ChatWith`, brief #644 R6):
     // `mates` or `router`; NULL reads as `mates`.
     "ALTER TABLE workspaces ADD COLUMN chat_with TEXT",
+    // Crew map mode, pinned lines and scan triggers (#783): `map_mode` is
+    // `auto`, `propose` or `manual` (NULL reads as `propose`); `map_pins` a
+    // JSON list of line keys; `map_undo` the map text before the last auto
+    // apply ('' when there was no file); `map_fp` the roster and repos the
+    // last scan saw, `map_fp_new`/`map_fp_at` a change waiting to settle.
+    "ALTER TABLE workspaces ADD COLUMN map_mode TEXT",
+    "ALTER TABLE workspaces ADD COLUMN map_pins TEXT",
+    "ALTER TABLE workspaces ADD COLUMN map_undo TEXT",
+    "ALTER TABLE workspaces ADD COLUMN map_fp TEXT",
+    "ALTER TABLE workspaces ADD COLUMN map_fp_new TEXT",
+    "ALTER TABLE workspaces ADD COLUMN map_fp_at INTEGER",
+    "ALTER TABLE workspaces ADD COLUMN map_scanned_at INTEGER",
+    // The map a proposal card shows, kept until the owner answers it.
+    "CREATE TABLE IF NOT EXISTS crew_map_proposals (
+        card        TEXT PRIMARY KEY,
+        workspace   INTEGER NOT NULL,
+        text        TEXT NOT NULL,
+        created_at  INTEGER NOT NULL
+    )",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

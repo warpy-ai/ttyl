@@ -12,7 +12,7 @@ use super::{crew, factory, sessions, workspaces, Core, CoreError, Result};
 /// The longest map the editor saves.
 const MAX_TEXT: usize = 64 * 1024;
 
-fn view(n: u32, text: String, stored: bool, roles: Vec<String>) -> CrewMapFile {
+pub(super) fn view(n: u32, text: String, stored: bool, roles: Vec<String>) -> CrewMapFile {
     let mut out = CrewMapFile {
         workspace: n,
         stored,
@@ -101,6 +101,41 @@ impl Core {
     /// Saves workspace `n`'s map when it is valid; an invalid one is refused
     /// with its error and the file is left as it was.
     pub fn save_crew_map(&self, n: u32, text: &str) -> Result<CrewMapFile> {
+        self.save_crew_map_from(n, text, None)
+    }
+
+    /// The owner's save (#783): the lines they changed are pinned, so a scan
+    /// keeps them. They are counted against the file in use, or against the
+    /// map of the proposal card `base_card` when the draft began there.
+    pub fn save_crew_map_from(
+        &self,
+        n: u32,
+        text: &str,
+        base_card: Option<&str>,
+    ) -> Result<CrewMapFile> {
+        let base = match base_card {
+            Some(card) => self.proposal_text(n, card)?,
+            None => {
+                let inner = self.lock();
+                std::fs::read_to_string(crew::map_path(&inner.data_dir, n))
+                    .unwrap_or_else(|_| crew::DEFAULT_MAP.to_string())
+            }
+        };
+        let base = crew::parse(&base, None)
+            .map(|(m, _)| m)
+            .unwrap_or_else(|_| crew::CrewMap::default_map());
+        let out = self.write_crew_map(n, text, Some(&base))?;
+        if let Some(card) = base_card {
+            let inner = self.lock();
+            let _ = inner
+                .db
+                .execute("DELETE FROM crew_map_proposals WHERE card = ?1", [card]);
+        }
+        Ok(out)
+    }
+
+    /// Saves workspace `n`'s map when it is valid, without touching pins.
+    pub(super) fn save_crew_map_raw(&self, n: u32, text: &str) -> Result<CrewMapFile> {
         workspaces::check_n(n)?;
         if text.len() > MAX_TEXT {
             return Err(CoreError::BadRequest(format!(
