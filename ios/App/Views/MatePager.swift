@@ -167,6 +167,11 @@ struct MateSwitcher: View {
     @Namespace private var selection
     /// The spoke in the middle of the wheel, as it turns.
     @State private var centered: Spoke.Key?
+    /// A finger turned the wheel since it last came to rest (iOS 18).
+    @State private var touched = false
+    /// Until when a turn the pager or a tap drove may still be moving the
+    /// wheel (iOS 17, which has no scroll phases to say so).
+    @State private var quietUntil: ContinuousClock.Instant?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// A mate's place in the row or on the wheel.
@@ -223,10 +228,11 @@ struct MateSwitcher: View {
     }
 
     /// Past five mates: a wheel of them with five in view. It snaps to a
-    /// mate and picks the one it comes to rest on in the middle, on a raised
-    /// capsule that stays put while the spokes turn through it; each spoke
-    /// that reaches the middle ticks. With Reduce Motion the spokes keep one
-    /// size, it turns without animating, and only the pick ticks.
+    /// mate, on a raised capsule that stays put while the spokes turn
+    /// through it, and each spoke that reaches the middle ticks. When a
+    /// finger turned it, it picks the mate it comes to rest on; a turn the
+    /// pager or a tap drove never picks. With Reduce Motion the spokes keep
+    /// one size, it turns without animating, and only the pick ticks.
     private var wheel: some View {
         let cell = Self.cell
         let flat = reduceMotion
@@ -237,6 +243,8 @@ struct MateSwitcher: View {
             .scrollIndicators(.hidden)
             .scrollTargetBehavior(.viewAligned)
             .scrollPosition(id: $centered, anchor: .center)
+            .modifier(PicksAtRest(centered: centered, quietUntil: quietUntil, touched: $touched,
+                                  pick: pickCentered))
             // Two spokes' room each side, so the first and last can reach the middle.
             .safeAreaPadding(.horizontal, cell.width * CGFloat(MateWheel.visible / 2))
             // The position's first value doesn't turn a new wheel, so the reader
@@ -251,14 +259,7 @@ struct MateSwitcher: View {
         // A swipe of the pager turns the wheel to the mate it lands on.
         .onChange(of: current) { _, id in
             guard centered?.mate != id else { return }
-            withAnimation(flat ? nil : Motion.settle) { centered = Spoke.Key(mate: id) }
-        }
-        // It picks the mate it comes to rest on, not each one it spins past.
-        .task(id: centered) {
-            guard let id = centered?.mate, id != current, mates.contains(where: { $0.id == id }) else { return }
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
-            onPick(id)
+            spin(to: id)
         }
         .sensoryFeedback(.selection, trigger: centered) { _, _ in !flat }
         .sensoryFeedback(.selection, trigger: current) { _, _ in flat }
@@ -293,8 +294,58 @@ struct MateSwitcher: View {
 
     /// A tap on a spoke turns it to the middle and opens it.
     private func turn(to id: String) {
-        withAnimation(reduceMotion ? nil : Motion.settle) { centered = Spoke.Key(mate: id) }
+        spin(to: id)
         onPick(id)
+    }
+
+    /// Turns the wheel to `id` from code, for a pager swipe or a tap. Such a
+    /// turn picks nothing on the way or where it stops: the mate is already
+    /// picked. On iOS 17 the picks wait out `Motion.settle`'s ~0.6 s.
+    private func spin(to id: String) {
+        quietUntil = .now + .milliseconds(700)
+        withAnimation(reduceMotion ? nil : Motion.settle) { centered = Spoke.Key(mate: id) }
+    }
+
+    /// The wheel came to rest after a finger turned it: it picks the mate
+    /// in its middle, unless that's the one on screen already.
+    private func pickCentered() {
+        guard let id = centered?.mate, id != current, mates.contains(where: { $0.id == id }) else { return }
+        onPick(id)
+    }
+
+    /// When the wheel picks: once it comes to rest after a finger turned it.
+    /// iOS 18 says so with scroll phases; a finger held still mid-drag isn't
+    /// rest, and a turn from code (`.animating`) never picks. iOS 17 has no
+    /// phases, so it picks the middle that holds for 250 ms, once a turn
+    /// from code has run out.
+    private struct PicksAtRest: ViewModifier {
+        let centered: Spoke.Key?
+        let quietUntil: ContinuousClock.Instant?
+        @Binding var touched: Bool
+        let pick: () -> Void
+
+        func body(content: Content) -> some View {
+            if #available(iOS 18, *) {
+                content.onScrollPhaseChange { _, phase in
+                    switch phase {
+                    case .idle:
+                        if touched { touched = false; pick() }
+                    case .animating:
+                        break
+                    default:
+                        // Tracking, interacting or decelerating: a finger turned it.
+                        touched = true
+                    }
+                }
+            } else {
+                content.task(id: centered) {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    if let quietUntil { try? await Task.sleep(until: quietUntil, clock: .continuous) }
+                    guard !Task.isCancelled else { return }
+                    pick()
+                }
+            }
+        }
     }
 
     /// `+`: another mate in the project. At the end, outside the wheel, so
