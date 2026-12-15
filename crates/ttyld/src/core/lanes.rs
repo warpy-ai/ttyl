@@ -174,7 +174,7 @@ impl Core {
                     let down = inner
                         .live
                         .get(m)
-                        .map_or(true, |l| l.asleep.is_some() || l.closing);
+                        .is_none_or(|l| l.asleep.is_some() || l.closing);
                     !active || own || down
                 })
                 .collect()

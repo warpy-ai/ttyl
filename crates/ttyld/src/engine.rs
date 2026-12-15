@@ -262,6 +262,12 @@ impl TmuxEngine {
             cmd.push("-e".into());
             cmd.push(format!("TTYL_MATE_MEMORY={}", dir.display()));
         }
+        // A lane's hello must name its session, or channel_hello would
+        // attach it to the mate's own channel.
+        if let Some(lane) = &spec.lane {
+            cmd.push("-e".into());
+            cmd.push(format!("TTYL_SESSION={lane}"));
+        }
         for (k, v) in &spec.env {
             cmd.push("-e".into());
             cmd.push(format!("{k}={v}"));
@@ -899,6 +905,40 @@ mod tests {
         assert!(cmd.contains("--add-dir /d/c_abc/artifacts"));
         assert!(cmd.contains("--model sonnet"));
         assert!(!cmd.contains("skip-permissions"));
+        assert!(!cmd.contains("TTYL_SESSION"));
+    }
+
+    #[test]
+    fn tmux_command_gives_a_lane_its_session() {
+        let e = TmuxEngine {
+            claude: "claude".into(),
+            extra_args: vec![],
+        };
+        let spec = LaunchSpec {
+            mate_id: "c_abc".into(),
+            lane: Some("s_lane1".into()),
+            profile_dir: "/p/default".into(),
+            workspace: "/p/default/workspaces/c_abc".into(),
+            cwd: "/p/default/workspaces/c_abc".into(),
+            env: vec![],
+            model: None,
+            env_file: "/d/c_abc/env".into(),
+            mcp_config: "/d/c_abc/mcp.json".into(),
+            mode: ProfileMode::Subscription,
+            sdk_home: "/d/c_abc/sdk".into(),
+            repos: vec![],
+            shared: vec![],
+            owner_dir: None,
+            plugins: vec![],
+            plugins_file: "/d/plugins.json".into(),
+            add_dirs: vec![],
+            artifacts: "/d/c_abc/artifacts".into(),
+            project_memory: "/m/projects/1".into(),
+            mate_memory: None,
+            team_memory: vec![],
+        };
+        let cmd = e.command(&spec).join(" ");
+        assert!(cmd.contains("-e TTYL_SESSION=s_lane1 "));
     }
 
     #[derive(Default)]
