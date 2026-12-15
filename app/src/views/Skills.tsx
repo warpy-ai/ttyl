@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { monogram, tileHue, whoText } from '../lib/apps.ts'
 import { pluginSummary } from '../lib/plugins.ts'
-import { looksLikeSource, pluginLine, searchAdded, searchListings, sourceText } from '../lib/skills.ts'
+import { looksLikeSource, pluginLine, searchAdded, searchListings, searchShipped, sourceText, SHIPPED_PLUGINS } from '../lib/skills.ts'
 import type { PluginView, ProfileView, SkillListing, SkillPreview, SkillView } from '../lib/types.ts'
 import { WhoPicker } from '../components/WhoPicker.tsx'
 import { Card, Page, Row, Section } from '../components/SettingsKit.tsx'
@@ -66,6 +66,7 @@ export function SkillsTab({ bridge }: { bridge: Bridge }) {
     [skills, plugins, query, source],
   )
   const starters = useMemo(() => searchListings(catalog, source ? '' : query), [catalog, query, source])
+  const shipped = useMemo(() => searchShipped(source ? '' : query), [query, source])
   const count = (skills?.length ?? 0) + (plugins?.length ?? 0)
 
   const addStarter = async (l: SkillListing) => {
@@ -73,6 +74,16 @@ export function SkillsTab({ bridge }: { bridge: Bridge }) {
     try {
       await bridge.api('POST', '/v1/skills', { source: `ttyl:${l.id}` })
       load()
+    } catch (e) {
+      setError(errText(e))
+    }
+  }
+
+  const addShipped = async (p: (typeof SHIPPED_PLUGINS)[number]) => {
+    setError(null)
+    try {
+      await bridge.api('POST', '/v1/plugins', { source: p.source, plugin: p.name })
+      bridge.api<PluginView[]>('GET', '/v1/plugins').then(setPlugins, () => {})
     } catch (e) {
       setError(errText(e))
     }
@@ -118,7 +129,7 @@ export function SkillsTab({ bridge }: { bridge: Bridge }) {
         </Card>
       </Section>
 
-      {starters.length > 0 && (
+      {(starters.length > 0 || shipped.length > 0) && (
         <Section title={t('From ttyl')}>
           <Card>
             {starters.map((l) => (
@@ -127,6 +138,25 @@ export function SkillsTab({ bridge }: { bridge: Bridge }) {
                   <span className="dim set-skill-added">{t('Added ✓')}</span>
                 ) : (
                   <button type="button" className="btn" onClick={() => void addStarter(l)}>
+                    {t('+ Add')}
+                  </button>
+                )}
+              </Row>
+            ))}
+            {shipped.map((p) => (
+              <Row
+                key={`plugin-${p.name}`}
+                title={
+                  <>
+                    <span className="mono set-skill-name">{p.name}</span> <span className="dim">{t('Plugin')}</span>
+                  </>
+                }
+                hint={p.description}
+              >
+                {plugins?.some((x) => x.name === p.name) ? (
+                  <span className="dim set-skill-added">{t('Added ✓')}</span>
+                ) : (
+                  <button type="button" className="btn" onClick={() => void addShipped(p)}>
                     {t('+ Add')}
                   </button>
                 )}
