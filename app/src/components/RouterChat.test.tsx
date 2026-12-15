@@ -328,3 +328,37 @@ test('an answered ask shows its answer; Answer… posts the typed text and a fai
   expect(cards[0]!.querySelector('.router-result.err')!.textContent).toBe('409 not open')
   await act(async () => (root.unmount(), el.remove()))
 })
+
+test('a blocked fanout is an amber card: the runs it waits on, three decisions, then the outcome', async () => {
+  const card = {
+    id: 'f1', role: 'router', text: 'Wire the share endpoint is blocked: a need failed.', tasks: [], created_at: 5, kind: 'status', run: 'r_abc123', state: 'fanout', task_id: 'k1',
+    waits: [
+      { run: 'r_def456', task_id: 'k0', stage: 'implement', state: 'failed', task: 'Add the table' },
+      { run: 'r_def457', task_id: 'k2', stage: 'implement', state: 'completed', task: 'Add the route' },
+    ],
+  }
+  const calls: unknown[][] = []
+  const bridge = {
+    api: (m: string, p: string, body?: unknown) => (m === 'GET' ? Promise.resolve({ workspace: 2, messages: [card] }) : (calls.push([m, p, body]), Promise.resolve({ state: 'decided', said: 'retry' }))),
+    onEvent: () => () => {},
+  } as unknown as Shell
+  const { el, done } = await mount(bridge)
+  const c = el.querySelector('.router-fanout')!
+  expect(c.querySelector('.router-card-head')!.textContent).toContain('blocked on 2 runs')
+  expect([...c.querySelectorAll('.router-wait')].map((w) => w.textContent)).toEqual(['def456Add the tableFailed', 'def457Add the routeDone'])
+  expect([...c.querySelectorAll('.router-actions button')].map((b) => b.textContent)).toEqual(['Retry', 'Continue', 'Cancel'])
+  await act(async () => c.querySelectorAll('.router-actions button')[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+  expect(calls).toEqual([['POST', '/v1/workspaces/2/router/fanouts/f1', { decision: 'retry' }]])
+  expect(c.querySelector('.router-actions')).toBeNull()
+  expect(c.querySelector('.router-result')!.textContent).toBe('You decided: Retry')
+  await done()
+})
+
+test('a fanout the CLI settled shows as moved on', async () => {
+  const card = { id: 'f2', role: 'router', text: 'Blocked.', tasks: [], created_at: 5, kind: 'status', run: 'r_abc123', state: 'resolved', task_id: 'k1', waits: [] }
+  const bridge = { api: () => Promise.resolve({ workspace: 2, messages: [card] }), onEvent: () => () => {} } as unknown as Shell
+  const { el, done } = await mount(bridge)
+  expect(el.querySelector('.router-fanout .router-actions')).toBeNull()
+  expect(el.querySelector('.router-fanout .router-result')!.textContent).toBe('Moved on without a decision')
+  await done()
+})

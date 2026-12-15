@@ -10,7 +10,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { ENDED, askPath, routerRows, useRouterChat, watching, withMerges, type RouterChatLine } from '../lib/routerChat.ts'
+import { ENDED, askPath, fanoutPath, routerRows, useRouterChat, watching, withMerges, type RouterChatLine } from '../lib/routerChat.ts'
 import type { MateView, MergeView } from '../lib/types.ts'
 import { label } from '../lib/store.ts'
 import { keyLabel } from '../lib/keys.ts'
@@ -283,6 +283,98 @@ function Ask({ bridge, workspace, line }: { bridge: Bridge; workspace: number; l
   )
 }
 
+const DECISIONS = ['retry', 'continue', 'cancel'] as const
+type Decision = (typeof DECISIONS)[number]
+
+/**
+ * A task blocked by a need that ended badly (#719, ttyld #772): an amber card
+ * with the reason, the runs it waits on and their states, and Retry / Continue
+ * / Cancel. The decision goes to ttyld (`POST /router/fanouts/{id}`); it
+ * re-sends the line as `decided` (or `resolved` when the task moved on from
+ * the CLI), which turns the buttons into the outcome.
+ */
+function Fanout({ bridge, workspace, line }: { bridge: Bridge; workspace: number; line: RouterChatLine }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  // Set once the POST lands, before ttyld's re-sent line does.
+  const [given, setGiven] = useState<Decision | null>(null)
+  const decision = line.answer ?? given
+  const closed = line.state === 'decided' || line.state === 'resolved' || decision !== null
+  const decide = async (d: Decision) => {
+    if (busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      await bridge.api('POST', fanoutPath(workspace, line.id), { decision: d })
+      setGiven(d)
+    } catch (e) {
+      // 409: decided elsewhere; 404: the card is gone.
+      setError(String((e as Error).message ?? e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const waits = line.waits ?? []
+  return (
+    <li className="router-card router-alert router-fanout">
+      <div className="router-card-head">
+        <TalkIcon kind="fanout" state={closed ? 'done' : 'waiting'} size={14} />
+        {line.run && <span className="router-run mono">{runTag(line.run)}</span>}
+        <span>{tn(waits.length, 'blocked on {n} run', 'blocked on {n} runs')}</span>
+        <span className="router-time mono dim" title={new Date(line.created_at).toLocaleString()}>
+          {hm(line.created_at)}
+        </span>
+      </div>
+      <p className="router-text">{line.text}</p>
+      {waits.length > 0 && (
+        <ul className="router-waits">
+          {waits.map((w) => (
+            <li key={w.task_id} className={`router-wait ${w.state}`} title={w.task}>
+              <span className="router-run mono dim">{runTag(w.run)}</span>
+              <span className="router-task">{w.task}</span>
+              <span className="router-wait-state">{waitState(w.state)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {closed ? (
+        <p className="router-result dim">
+          {line.state === 'resolved' && !decision ? t('Moved on without a decision') : t('You decided: {decision}', { decision: decisionWord(decision ?? '') })}
+        </p>
+      ) : (
+        <div className="router-actions">
+          {DECISIONS.map((d, i) => (
+            <button key={d} type="button" className={`btn${i === 0 ? ' primary' : ''}`} disabled={busy} onClick={() => void decide(d)}>
+              {decisionWord(d)}
+            </button>
+          ))}
+        </div>
+      )}
+      {error && <span className="router-result err">{error}</span>}
+    </li>
+  )
+}
+
+const decisionWord = (d: string) => (d === 'retry' ? t('Retry') : d === 'continue' ? t('Continue') : d === 'cancel' ? t('Cancel') : d)
+
+/** A needed task's crew state in a word. */
+function waitState(state: string) {
+  switch (state) {
+    case 'completed':
+      return t('Done')
+    case 'failed':
+      return t('Failed')
+    case 'canceled':
+      return t('Canceled')
+    case 'blocked':
+      return t('Blocked')
+    case 'claimed':
+      return t('Working')
+    default:
+      return t('Queued')
+  }
+}
+
 function Words({ line }: { line: RouterChatLine }) {
   const owner = line.role === 'owner'
   const pending = line.id.startsWith('pending:')
@@ -396,6 +488,8 @@ export function RouterPanel({
               <Answer key={r.line.id} line={r.line} />
             ) : r.kind === 'ask' ? (
               <Ask key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} />
+            ) : r.kind === 'fanout' ? (
+              <Fanout key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} />
             ) : (
               <Words key={r.line.id} line={r.line} />
             ),
