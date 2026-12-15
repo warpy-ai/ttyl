@@ -1265,7 +1265,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const surfaces: SurfaceBackends = {
     ...(latestPr && { pr: { open: () => openPull(latestPr.repo, latestPr.number, latestPr.url) } }),
     linked: { open: () => showSub(DETAILS_TAB) },
-    browser: { render: (tabId) => <BrowserSurface key={tabId} bridge={bridge} mate={mateId} tab={tabId} /> },
+    browser: { render: (tabId) => <BrowserSurface key={tabId} bridge={bridge} mate={mateId} tab={tabId} n={home} mates={state.mates} /> },
   }
   const openSurface = (kind: SurfaceKind) => {
     const b = surfaces[kind]

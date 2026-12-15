@@ -7,11 +7,18 @@
 // spot is measured every frame and the page moved only when it moved; when
 // something of the app's covers the spot (a menu, a sheet, the palette) or
 // the view goes away, the page hides, since a native view would draw over it.
+//
+// Mates' `browser_open` tabs (ttyld's shared headless browser, lib/browser.ts)
+// show in the strip too (#794): the panel polls them (no live screencast,
+// `GET /v1/workspaces/{n}/browser/tabs`) and opening one copies its address
+// into a page of its own, since the shared browser's tab isn't a native page.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { addressParts } from '../lib/browser.ts'
+import { addressParts, type BrowserTab } from '../lib/browser.ts'
+import { tintVar } from '../lib/glyphs.tsx'
 import { t } from '../lib/i18n/index.ts'
+import type { MateView } from '../lib/types.ts'
 import {
   BLANK,
   addPage,
@@ -34,7 +41,13 @@ interface Props {
   mate: string
   /** The side panel tab this surface is (`surface:browser[:n]`). */
   tab: string
+  /** The workspace, for the mates' shared `browser_open` tabs shown beside its own. */
+  n: number
+  mates: MateView[]
 }
+
+/** How often the panel checks for mates' `browser_open` tabs. */
+const SHARED_POLL_MS = 4000
 
 /** Whether the app's own page covers any of `el`'s spot: a menu or sheet over it. */
 function covered(el: HTMLElement, r: DOMRect): boolean {
@@ -51,7 +64,7 @@ function covered(el: HTMLElement, r: DOMRect): boolean {
   })
 }
 
-export function BrowserSurface({ bridge, mate, tab }: Props) {
+export function BrowserSurface({ bridge, mate, tab, n, mates }: Props) {
   const pages = bridge.pages
   const [set, setSet] = useState<PageSet>(() => {
     const s = loadPages(mate, tab)
@@ -60,9 +73,27 @@ export function BrowserSurface({ bridge, mate, tab }: Props) {
   const [address, setAddress] = useState('')
   const [editing, setEditing] = useState(false)
   const [more, setMore] = useState(false)
+  const [shared, setShared] = useState<BrowserTab[]>([])
   const spot = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const page = set.pages.find((p) => p.id === set.active) ?? null
+
+  // Mates' browser_open tabs, polled rather than watched: a watch would
+  // start the shared browser's screencast for a strip that never shows it.
+  useEffect(() => {
+    let dead = false
+    const poll = () =>
+      void bridge
+        .api<{ tabs?: BrowserTab[] }>('GET', `/v1/workspaces/${n}/browser/tabs`)
+        .then((p) => dead || setShared(p.tabs?.filter((t) => t.owner_id) ?? []))
+        .catch(() => {})
+    poll()
+    const id = setInterval(poll, SHARED_POLL_MS)
+    return () => {
+      dead = true
+      clearInterval(id)
+    }
+  }, [bridge, n])
 
   const update = (f: (s: PageSet) => PageSet) =>
     setSet((s) => {
@@ -142,6 +173,8 @@ export function BrowserSurface({ bridge, mate, tab }: Props) {
       return next.pages.length ? next : addPage(next, BLANK)
     })
   }
+  // Not the shared browser's own tab: a page of ours, started at the same address.
+  const openShared = (url: string) => update((s) => addPage(s, url))
   const { host, rest } = addressParts(web ? page.url : undefined)
 
   return (
@@ -168,6 +201,28 @@ export function BrowserSurface({ bridge, mate, tab }: Props) {
                   <path d="M6 6l12 12M18 6L6 18" />
                 </svg>
               </button>
+            </div>
+          )
+        })}
+        {shared.length > 0 && <span className="bsurf-sep" aria-hidden />}
+        {shared.map((st) => {
+          const owner = mates.find((m) => m.id === st.owner_id)
+          const icon = faviconUrl(st.url)
+          const name = st.title || st.url
+          return (
+            <div
+              key={st.id}
+              role="tab"
+              className="bsurf-tab shared"
+              title={`${owner?.name ?? st.owner ?? ''}: ${name}\n${st.url}`}
+              style={{ '--who': owner ? tintVar(owner.slot) : '#ececee' } as CSSProperties}
+              onClick={() => openShared(st.url)}
+            >
+              <span className="bsurf-icon" aria-hidden>
+                {icon && <img src={icon} alt="" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />}
+              </span>
+              <span className="bsurf-name">{name}</span>
+              <span className="bsurf-owner-dot" aria-hidden />
             </div>
           )
         })}
@@ -221,6 +276,12 @@ export function BrowserSurface({ bridge, mate, tab }: Props) {
             </button>
           )}
         </label>
+        <button className="browser-nav" aria-label={t('Screenshot')} title={t('Screenshot')} disabled={!web || !pages} onClick={() => page && void pages?.screenshot(page.id).catch(() => {})}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M4 8a2 2 0 0 1 2-2h1l1.2-1.6A2 2 0 0 1 9.8 3.6h4.4a2 2 0 0 1 1.6.8L17 6h1a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />
+            <circle cx="12" cy="13" r="3.5" />
+          </svg>
+        </button>
         <button className="browser-nav" aria-label={t('Open in your browser')} title={t('Open in your browser')} disabled={!web || !page.url.startsWith('https://')} onClick={() => page && void bridge.openUrl(page.url).catch(() => {})}>
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />

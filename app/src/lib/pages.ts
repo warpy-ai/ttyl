@@ -31,6 +31,8 @@ export interface Pages {
   navigate(id: string, url: string): Promise<void>
   go(id: string, to: 'back' | 'forward' | 'reload'): Promise<void>
   close(id: string): Promise<void>
+  /** Screenshots the page as it sits on screen now, into the bar as an attachment. */
+  screenshot(id: string): Promise<void>
   onEvent(cb: (e: PageEvent) => void): () => void
 }
 

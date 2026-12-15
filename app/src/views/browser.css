@@ -148,6 +148,10 @@
 .bsurf-tab:hover .bsurf-x, .bsurf-tab.on .bsurf-x { opacity: 1; }
 .bsurf-x:hover { background: var(--fill-soft); color: var(--text); }
 .bsurf-new { width: 28px; height: 28px; }
+.bsurf-sep { flex: none; width: 1px; height: 18px; margin: 0 4px; background: var(--edge); }
+.bsurf-tab.shared { opacity: 0.85; }
+.bsurf-tab.shared:hover { opacity: 1; }
+.bsurf-owner-dot { width: 6px; height: 6px; flex: none; border-radius: 999px; background: var(--who); }
 .bsurf-bar { padding: 0 8px 6px; }
 .bsurf-more .icon-btn { width: 32px; height: 32px; }
 /* The page fills the panel edge to edge: the native webview lies over this spot. */

@@ -160,6 +160,18 @@ impl Browsers {
         (first, rx)
     }
 
+    /// Just the page message (the shown tab, and every tab with its
+    /// owner): for the side panel's Browser surface, which lists mates'
+    /// `browser_open` tabs in its own strip without casting a screencast
+    /// (`watch`'s, since any viewer keeps the shown tab casting).
+    pub async fn tabs(&self, ws: u32) -> Value {
+        let msg = match self.running(ws).await {
+            Some(b) => b.page_msg().await,
+            None => EMPTY.into(),
+        };
+        serde_json::from_str(&msg).unwrap_or(Value::Null)
+    }
+
     /// A viewer left; with none left, the screencast stops.
     pub async fn unwatch(&self, ws: u32) {
         if let Some(b) = self.running(ws).await {

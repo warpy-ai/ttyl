@@ -207,6 +207,7 @@ export function createTauriBridge(): Shell {
       navigate: (id, url) => invoke('page_navigate', { id, url }),
       go: (id, to) => invoke('page_go', { id, to }),
       close: (id) => invoke('page_close', { id }),
+      screenshot: (id) => invoke('page_screenshot', { id }),
       onEvent: (cb) => {
         let off: (() => void) | null = null
         let dead = false

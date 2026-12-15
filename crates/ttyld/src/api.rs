@@ -149,6 +149,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/terms/{id}/resize", post(resize_term))
         .route("/v1/terms/{id}/io", get(term_io))
         .route("/v1/workspaces/{n}/browser", get(browser_view))
+        .route("/v1/workspaces/{n}/browser/tabs", get(browser_tabs))
         .route("/v1/mates/{id}/steps/{step}/output", get(step_output))
         .route("/v1/mates/{id}/messages", get(messages))
         .route("/v1/messages", post(send))
@@ -2426,6 +2427,13 @@ async fn browser_view(
     Path(n): Path<u32>,
 ) -> Response {
     ws.on_upgrade(move |socket| browser_pump(socket, core, n))
+}
+
+/// The workspace's browser tabs alone, with no screencast started: the
+/// side panel's Browser surface polls this to show mates' `browser_open`
+/// tabs in its own strip.
+async fn browser_tabs(State(core): State<Arc<Core>>, Path(n): Path<u32>) -> impl IntoResponse {
+    Json(core.browsers().tabs(n).await)
 }
 
 async fn browser_pump(mut socket: WebSocket, core: Arc<Core>, n: u32) {

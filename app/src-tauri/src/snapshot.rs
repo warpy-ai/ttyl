@@ -38,7 +38,7 @@ pub fn take(app: &AppHandle) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Some(path) = capture() {
+        if let Some(path) = capture(&["-i"]) {
             let a = app.clone();
             let _ = app.run_on_main_thread(move || windows::show(&a, windows::Show::Bar));
             let _ = app.emit("ttyl://snapshot", path.to_string_lossy().to_string());
@@ -47,7 +47,23 @@ pub fn take(app: &AppHandle) {
     });
 }
 
-fn capture() -> Option<PathBuf> {
+/// Captures `x`,`y`,`w`,`h` (points, top left origin) with no picking: the
+/// Browser surface's screenshot button, for the spot its page sits in. The
+/// bar gets `ttyl://snapshot` as [`take`] does.
+pub fn take_rect(app: &AppHandle, x: f64, y: f64, w: f64, h: f64) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let rect = format!("-R{x},{y},{w},{h}");
+        if let Some(path) = capture(&[&rect]) {
+            let a = app.clone();
+            let _ = app.run_on_main_thread(move || windows::show(&a, windows::Show::Bar));
+            let _ = app.emit("ttyl://snapshot", path.to_string_lossy().to_string());
+        }
+    });
+}
+
+/// `args` picks the area: `-i` for interactive, `-R<x,y,w,h>` for a rect.
+fn capture(args: &[&str]) -> Option<PathBuf> {
     let dir = folder();
     std::fs::create_dir_all(&dir).ok()?;
     prune(&dir);
@@ -56,10 +72,10 @@ fn capture() -> Option<PathBuf> {
         .map(|d| d.as_millis())
         .unwrap_or_default();
     let path = dir.join(format!("snapshot-{stamp}.png"));
-    // -i: pick an area (Space for a window), -x: no shutter sound,
-    // -o: no window shadow.
+    // -x: no shutter sound, -o: no window shadow.
     let ok = std::process::Command::new("/usr/sbin/screencapture")
-        .args(["-i", "-x", "-o"])
+        .args(["-x", "-o"])
+        .args(args)
         .arg(&path)
         .status()
         .is_ok_and(|s| s.success());

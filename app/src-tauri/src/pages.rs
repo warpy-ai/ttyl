@@ -210,6 +210,24 @@ pub fn page_close(app: AppHandle, id: String) -> Result<(), String> {
     }
 }
 
+/// Screenshots the page as it sits on screen now, into the bar as an
+/// attachment ready to send (`crate::snapshot::take_rect`).
+#[tauri::command]
+pub fn page_screenshot(app: AppHandle, id: String) -> Result<(), String> {
+    let p = page(&app, &id)?;
+    let window = app.get_window(MAIN).ok_or("no window")?;
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let origin = window.outer_position().map_err(|e| e.to_string())?;
+    let pos = p.position().map_err(|e| e.to_string())?;
+    let size = p.size().map_err(|e| e.to_string())?;
+    let x = (origin.x + pos.x) as f64 / scale;
+    let y = (origin.y + pos.y) as f64 / scale;
+    let w = size.width as f64 / scale;
+    let h = size.height as f64 / scale;
+    crate::snapshot::take_rect(&app, x, y, w, h);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
