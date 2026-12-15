@@ -671,6 +671,21 @@ export interface MergeView {
   set?: SetPr[]
   /** The owner chose to wait until every one is green. */
   waiting?: boolean
+  /** What GitHub says of the pull request (#733): ttyld fills these in a
+   *  moment after the card shows, and keeps them current; absent until then. */
+  title?: string
+  additions?: number
+  deletions?: number
+  /** Files changed. */
+  files?: number
+  /** The reviews' verdict; absent with no reviews or comments only. */
+  review_state?: 'approved' | 'changes_requested'
+  /** The checks: `red` when one failed, else `pending` while one runs, else `green`. */
+  ci_state?: 'green' | 'red' | 'pending'
+  /** The newest evals grade of the run or pull request, 0 to 1 (the 1–5 grade over 5). */
+  score?: number
+  /** Who gave that grade (`evals` unless it said). */
+  scorer?: string
 }
 
 export interface SetPr {

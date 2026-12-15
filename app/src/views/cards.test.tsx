@@ -69,3 +69,46 @@ describe('a card leaves the input bar alone while you type', () => {
     await p.unmount()
   })
 })
+
+describe("the router chat's slim merge card", () => {
+  const asked = {
+    id: 'g2',
+    mate_id: 'm1',
+    repo: 'warpy-ai/ttyl',
+    number: 603,
+    url: 'https://github.com/warpy-ai/ttyl/pull/603',
+    summary: 'Cold start work\nWarms the worker pool before the first turn.',
+    state: 'open',
+    created_at: 0,
+  } satisfies MergeView
+
+  test('it shows at once with the summary, then fills in what GitHub says (#733)', async () => {
+    const { MergeCard } = await import('../components/MergeCard.tsx')
+    const before = await mount((bridge) => <MergeCard bridge={bridge} merge={asked} name="eng-2" slim />)
+    const card = () => document.querySelector('.merge-card.slim')!
+    expect(card().querySelector('.slim-head')!.textContent).toBe('eng-2· asks you to merge')
+    expect(card().querySelector('.slim-q')!.textContent).toBe('Merge #603 Cold start work?')
+    expect(card().querySelector('.slim-stats')).toBeNull()
+    await before.unmount()
+
+    const filled: MergeView = {
+      ...asked,
+      title: 'Faster cold start for ttyld',
+      additions: 212,
+      deletions: 40,
+      files: 6,
+      review_state: 'approved',
+      ci_state: 'green',
+      score: 0.88,
+      scorer: 'eng-pr',
+    }
+    const after = await mount((bridge) => <MergeCard bridge={bridge} merge={filled} name="eng-2" slim />)
+    expect(card().querySelector('.slim-head')!.textContent).toBe('eng-2· approved by review, CI green')
+    expect(card().querySelector('.slim-q')!.textContent).toBe('Merge #603 Faster cold start for ttyld?')
+    expect(card().querySelector('.slim-stats')!.textContent).toBe('+212 −40 in 6 files · scored 0.88 on eng-pr')
+    // GitHub's title takes the question, so the whole summary shows under it.
+    expect(card().querySelector('.slim-rest')!.textContent).toBe(asked.summary)
+    expect([...card().querySelectorAll('.slim-actions .btn')].map((b) => b.textContent)).toEqual(['Merge', 'Not yet', 'Open the diff'])
+    await after.unmount()
+  })
+})

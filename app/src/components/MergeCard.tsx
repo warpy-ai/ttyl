@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { cardKey } from '../lib/asks.ts'
+import { mergeStats, mergeStatus, mergeTitle } from '../lib/merge-facts.ts'
 import { live as isLive, setChoice, setMark } from '../lib/merge-set.ts'
 import type { MergeMethod, MergeScope, MergeView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
@@ -91,9 +92,9 @@ export function MergeCard({
   // The router chat's card (R3 frame 4): header, one question, one line, one row of
   // three actions. A set of pull requests keeps the full card, which lists them.
   if (slim && set.length === 0) {
-    const [first = '', ...more] = merge.summary.trim().split('\n')
-    const title = first.trim()
-    const rest = more.join('\n').trim()
+    const { title, rest } = mergeTitle(merge)
+    const status = mergeStatus(merge)
+    const stats = mergeStats(merge)
     return (
       <div className="card merge-card slim" role="alertdialog" aria-label={t('{name} asks you to merge {pr}', { name, pr })}>
         <div className="slim-head">
@@ -104,7 +105,7 @@ export function MergeCard({
             <path d="M2.5 3.2v3.6M2.5 4.5c0 2 5 1 5 2.3" />
           </svg>
           <b>{name}</b>
-          <span className="dim">· {t('asks you to merge')}</span>
+          <span className="dim">· {status ?? t('asks you to merge')}</span>
         </div>
         <p className="slim-q">{title ? t('Merge #{n} {title}?', { n: merge.number, title }) : t('Merge #{n}?', { n: merge.number })}</p>
         {rest && (
@@ -117,6 +118,12 @@ export function MergeCard({
             {pr}
           </button>
           <span>·</span>
+          {stats && (
+            <>
+              <span className="slim-stats">{stats}</span>
+              <span>·</span>
+            </>
+          )}
           <select className="merge-method" value={method} disabled={busy || merging} onChange={(e) => setMethod(e.target.value as MergeMethod)} aria-label={t('Merge method')}>
             <option value="merge">{t('Merge commit')}</option>
             <option value="squash">{t('Squash and merge')}</option>

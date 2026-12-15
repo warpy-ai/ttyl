@@ -1,0 +1,279 @@
+//! What a merge card says of its pull request (core/merge_facts.rs, #733).
+
+use super::*;
+use crate::github::{Github, GithubConfig};
+use ttyl_api::api::{CrewScore, MergeView, PullCheckRun, PullDetail, PullEvent};
+
+/// Receivers kept open while a test runs.
+type Conns = (
+    mpsc::UnboundedReceiver<DaemonFrame>,
+    mpsc::UnboundedReceiver<DaemonFrame>,
+);
+
+/// A review mate on a run, asking the owner to merge each of `prs`.
+fn asked(f: &Fixture, prs: &[&str]) -> (MateView, Option<String>, Conns) {
+    let pm = named(&f.core, "pm", None);
+    let review = named(&f.core, "review", None);
+    let (pc, prx) = connect(&f.core, &pm.id);
+    let (rc, mut rrx) = connect(&f.core, &review.id);
+    f.core.send(to(&[&pm.id], "take LIN-42")).unwrap();
+    handoff(&f.core, &pm.id, pc, "review", "Review o/r#7").unwrap();
+    let run = events(&mut rrx)[0].1.run.clone();
+    for pr in prs {
+        let ok = request_merge(&f.core, &review.id, rc, pr);
+        assert!(matches!(ok, Some(DaemonFrame::Ack { ok: true, .. })));
+    }
+    (review, run, (prx, rrx))
+}
+
+fn pull(checks: Vec<PullCheckRun>, timeline: Vec<PullEvent>) -> PullDetail {
+    PullDetail {
+        repo: "o/r".into(),
+        number: 7,
+        url: "https://github.com/o/r/pull/7".into(),
+        title: "Faster cold start for ttyld".into(),
+        body: String::new(),
+        body_html: None,
+        state: PrState::Open,
+        author: None,
+        head: "feat".into(),
+        base: "main".into(),
+        head_sha: "abc".into(),
+        created_at: None,
+        updated_at: None,
+        additions: 212,
+        deletions: 40,
+        changed_files: 6,
+        commits: 3,
+        mergeable: Some(true),
+        mergeable_state: Some("clean".into()),
+        checks,
+        files: vec![],
+        timeline,
+        can_act: true,
+    }
+}
+
+fn check(status: &str, conclusion: Option<&str>) -> PullCheckRun {
+    PullCheckRun {
+        name: "ci".into(),
+        status: status.into(),
+        conclusion: conclusion.map(Into::into),
+        url: None,
+    }
+}
+
+fn approved() -> Vec<PullEvent> {
+    vec![PullEvent {
+        kind: "review".into(),
+        author: Some("rev".into()),
+        state: Some("approved".into()),
+        ..Default::default()
+    }]
+}
+
+fn shown(rx: &mut broadcast::Receiver<StreamEvent>) -> Vec<MergeView> {
+    let mut out = Vec::new();
+    while let Ok(ev) = rx.try_recv() {
+        if let StreamEvent::Merge { merge } = ev {
+            out.push(merge);
+        }
+    }
+    out
+}
+
+#[tokio::test]
+async fn a_merge_card_fills_in_what_github_says_and_shows_each_change() {
+    let f = fixture();
+    let (_review, _run, _conns) = asked(&f, &["o/r#7"]);
+    let m = f.core.merges().unwrap().remove(0);
+    assert_eq!(m.title, None);
+    assert_eq!((m.additions, m.deletions, m.files), (None, None, None));
+    assert_eq!((m.review_state, m.ci_state), (None, None));
+    assert_eq!(m.score, None);
+
+    let mut rx = f.core.event_sender().subscribe();
+    let running = pull(vec![check("in_progress", None)], approved());
+    f.core.record_merge_facts(&running);
+    let cards = shown(&mut rx);
+    assert_eq!(cards.len(), 1, "the owner sees the card fill in");
+    let m = &cards[0];
+    assert_eq!(m.title.as_deref(), Some("Faster cold start for ttyld"));
+    assert_eq!(
+        (m.additions, m.deletions, m.files),
+        (Some(212), Some(40), Some(6))
+    );
+    assert_eq!(m.review_state.as_deref(), Some("approved"));
+    assert_eq!(m.ci_state.as_deref(), Some("pending"));
+    assert_eq!(&f.core.merges().unwrap()[0], m);
+
+    // The same answer again shows nothing new; the checks finishing does.
+    f.core.record_merge_facts(&running);
+    assert!(shown(&mut rx).is_empty());
+    let green = pull(vec![check("completed", Some("success"))], approved());
+    f.core.record_merge_facts(&green);
+    let cards = shown(&mut rx);
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0].ci_state.as_deref(), Some("green"));
+
+    // Another pull request's answer leaves the card alone.
+    let mut other = running.clone();
+    other.number = 8;
+    f.core.record_merge_facts(&other);
+    assert!(shown(&mut rx).is_empty());
+
+    // An answered card keeps what it showed.
+    f.core.decline_merge(&m.id, None).unwrap();
+    shown(&mut rx);
+    f.core.record_merge_facts(&running);
+    assert!(shown(&mut rx).is_empty());
+    let m = f.core.merges().unwrap().remove(0);
+    assert_eq!(m.state, MergeState::Declined);
+    assert_eq!(m.ci_state.as_deref(), Some("green"));
+}
+
+#[tokio::test]
+async fn a_merge_card_carries_the_newest_grade_of_its_run_or_pull_request() {
+    let f = fixture();
+    let (review, run, _conns) = asked(&f, &["o/r#7"]);
+    let run = run.expect("the handoff started a run");
+    let ws = f.core.get(&review.id).unwrap().workspace;
+    let grade = |subject: &str, score: u8, scorer: &str| CrewScore {
+        subject: subject.into(),
+        scorer: scorer.into(),
+        score,
+        reason: "why".into(),
+        ..Default::default()
+    };
+    // Another workspace's grade of the run, and a grade of another pull
+    // request, aren't this card's.
+    f.core.put_crew_score(ws + 1, grade(&run, 5, "")).unwrap();
+    f.core.put_crew_score(ws, grade("pr:8", 5, "")).unwrap();
+    let m = f.core.merges().unwrap().remove(0);
+    assert_eq!((m.score, m.scorer), (None, None));
+
+    f.core.put_crew_score(ws, grade(&run, 4, "")).unwrap();
+    let m = f.core.merges().unwrap().remove(0);
+    assert_eq!(m.score, Some(0.8));
+    assert_eq!(m.scorer.as_deref(), Some("evals"));
+
+    // A newer grade of the pull request itself wins, wherever the card is read.
+    std::thread::sleep(Duration::from_millis(5));
+    f.core
+        .put_crew_score(ws, grade("pr:7", 5, "eng-pr"))
+        .unwrap();
+    let m = f.core.merges().unwrap().remove(0);
+    assert_eq!(m.score, Some(1.0));
+    assert_eq!(m.scorer.as_deref(), Some("eng-pr"));
+    let runs = f.core.runs(10, false, None).unwrap();
+    let card = &runs.iter().find(|r| r.id == run).unwrap().merges[0];
+    assert_eq!(
+        (card.score, card.scorer.as_deref()),
+        (Some(1.0), Some("eng-pr"))
+    );
+    std::thread::sleep(Duration::from_millis(5));
+    f.core.put_crew_score(ws, grade("o/r#7", 3, "")).unwrap();
+    assert_eq!(f.core.merges().unwrap()[0].score, Some(0.6));
+}
+
+/// A pretend api.github.com with one pull request, o/r#7: approved, with
+/// its checks green. Anything else is a 404.
+async fn fake_github() -> String {
+    use axum::routing::get;
+    use axum::{Json, Router};
+    use serde_json::json;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let app = Router::new()
+        .route(
+            "/repos/o/r/pulls/7",
+            get(|| async {
+                Json(json!({
+                    "number": 7, "title": "Faster cold start for ttyld", "state": "open",
+                    "draft": false, "merged": false, "merged_at": null,
+                    "html_url": "https://github.com/o/r/pull/7",
+                    "head": { "ref": "feat", "sha": "abc" }, "base": { "ref": "main" },
+                    "additions": 212, "deletions": 40, "changed_files": 6, "commits": 3
+                }))
+            }),
+        )
+        .route(
+            "/repos/o/r/pulls/7/reviews",
+            get(|| async {
+                Json(json!([{
+                    "user": { "login": "rev" }, "state": "APPROVED", "body": "",
+                    "submitted_at": "2026-12-15T10:00:00Z"
+                }]))
+            }),
+        )
+        .route(
+            "/repos/o/r/commits/abc/check-runs",
+            get(|| async {
+                Json(json!({ "check_runs": [
+                    { "name": "ci", "status": "completed", "conclusion": "success" }
+                ] }))
+            }),
+        );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    base
+}
+
+#[tokio::test]
+async fn a_merge_card_shows_at_once_and_fills_in_once_github_answers() {
+    let f = fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let api = fake_github().await;
+    f.core.set_github(Github::new(
+        GithubConfig {
+            client_id: None,
+            app_slug: None,
+            web: api.clone(),
+            api,
+            clone_base: dir.path().join("remote").display().to_string(),
+            clone_root: dir.path().join("repos"),
+            checkouts_root: dir.path().join("checkouts"),
+        },
+        Arc::new(crate::secrets::MemoryStore::default()),
+        f.core.event_sender(),
+    ));
+    let mut rx = f.core.event_sender().subscribe();
+    // o/r#9 isn't on GitHub: its card stays as the mate filed it.
+    let (_review, _run, _conns) = asked(&f, &["o/r#9", "o/r#7"]);
+    let first = shown(&mut rx);
+    assert_eq!(first.len(), 2, "both cards show before GitHub answers");
+    assert!(first.iter().all(|m| m.title.is_none()));
+
+    let card = |n: u64| {
+        f.core
+            .merges()
+            .unwrap()
+            .into_iter()
+            .find(|m| m.number == n)
+            .unwrap()
+    };
+    let filled = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let m = card(7);
+            if m.title.is_some() {
+                return m;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("GitHub's answer fills the card in");
+    assert_eq!(filled.title.as_deref(), Some("Faster cold start for ttyld"));
+    assert_eq!(
+        (filled.additions, filled.deletions, filled.files),
+        (Some(212), Some(40), Some(6))
+    );
+    assert_eq!(filled.review_state.as_deref(), Some("approved"));
+    assert_eq!(filled.ci_state.as_deref(), Some("green"));
+    assert!(shown(&mut rx)
+        .iter()
+        .any(|m| m.number == 7 && m.title.is_some()));
+
+    let missing = card(9);
+    assert_eq!(missing.state, MergeState::Open);
+    assert_eq!((missing.title, missing.ci_state), (None, None));
+}

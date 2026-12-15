@@ -16,7 +16,7 @@ use ttyl_api::api::{MergeMethod, MergeScope, MergeState, MergeView, PrState, Set
 /// What `begin_set_merge` decided.
 enum Plan {
     /// The card now waits for every pull request to go green.
-    Waiting(MergeView),
+    Waiting(Box<MergeView>),
     /// Merge these, in order, with this profile's GitHub sign-in.
     Merge {
         profile: String,
@@ -131,7 +131,7 @@ impl Core {
             return self.finish_merge(id, result);
         }
         let (profile, targets) = match self.begin_set_merge(id, scope, method)? {
-            Plan::Waiting(view) => return Ok(view),
+            Plan::Waiting(view) => return Ok(*view),
             Plan::Merge { profile, targets } => (profile, targets),
         };
         let mut merged = Vec::new();
@@ -219,7 +219,7 @@ impl Core {
                 self.emit(StreamEvent::Merge {
                     merge: view.clone(),
                 });
-                return Ok(Plan::Waiting(view));
+                return Ok(Plan::Waiting(Box::new(view)));
             }
             Some(MergeScope::Green) => {
                 let g: Vec<&SetPr> = open.into_iter().filter(|p| green(p)).collect();
