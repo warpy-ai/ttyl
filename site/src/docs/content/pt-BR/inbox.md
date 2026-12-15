@@ -1,6 +1,6 @@
 ---
 title: Caixa de entrada
-description: Todo parça fica num de quatro grupos. ⌘B mostra eles numa coluna à esquerda; ⌘0 abre eles acima da barra pra você resolver um por um, como num e-mail.
+description: Todo parça fica num de quatro grupos. ⌘B mostra eles numa coluna à esquerda.
 ---
 
 ## Quatro grupos {#four-groups}
@@ -21,29 +21,6 @@ Parças em Depois ganham uma meia-lua cor de areia no ícone. Ícones resolvidos
 [[⌘B]], ou o botão de barra lateral na barra de título, mostra a Caixa de entrada como uma coluna à esquerda da janela: os parças de todos os workspaces, nos quatro grupos. Clique num pra abrir a sessão dele. As sessões abrem espaço enquanto ela aparece; [[⌘B]] de novo esconde. Ela começa fechada.
 
 ![A coluna da Caixa de entrada à esquerda da janela: Precisa de você, Trabalhando, Depois e Resolvidos, ao lado de três sessões de parças](/shots/guide/inbox-groups.webp)
-
-## Abra a pilha {#open-the-stack}
-
-[[⌘0]], a ficha `2 precisam de você ⌘0` à esquerda da barra, ou **Caixa de entrada** na paleta [[⌘K]]. A pilha abre logo acima da barra com *Precisa de você* aberto e os outros grupos dobrados numa linha.
-
-Cada linha mostra o parça, o workspace dele e uma frase: a pergunta, o erro, ou a primeira linha da resposta. **A linha destacada é o destino da barra**, então o que você digita responde ela; aí ela vai pra Trabalhando e o destaque passa pra próxima linha.
-
-![A pilha da caixa de entrada acima da barra com Precisa de você aberto e os outros grupos dobrados](/shots/guide/inbox-stack.webp)
-
-## Resolva um por um {#work-through-it}
-
-| Teclas | Faz |
-| --- | --- |
-| [[↑]] [[↓]] | Move o destaque, e o destino junto. |
-| Digitar, depois [[⏎]] | Responde o parça destacado. |
-| [[⌘O]] | Abre a sessão dele e marca como lido. [[⏎]] com o campo vazio faz o mesmo, retoma uma sessão resolvida e reabre um parça arquivado. |
-| [[⌘⏎]] / [[⌘⌫]] / [[⌥1]]–[[⌥9]] | Permite, nega ou escolhe uma resposta, pela faixa de pergunta embaixo da pilha. |
-| [[⌘E]] | Resolve: marca como lido e tira de Depois. |
-| [[⌘L]] | Deixa pra depois. |
-| [[⇥]] / [[⇧⇥]] | Próximo grupo com linhas, ou anterior. |
-| [[Esc]] | Fecha a pilha. |
-
-Clique numa linha pra destacar, clique duplo pra abrir, clique na linha de um grupo pra abrir ou dobrar. O histórico de prompts no [[↑]] espera a pilha fechar.
 
 ## Falo com você depois {#talk-to-you-later}
 

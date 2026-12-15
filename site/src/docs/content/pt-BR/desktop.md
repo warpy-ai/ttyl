@@ -33,13 +33,12 @@ Cada parça aberto é uma sessão, lado a lado com as outras: um cabeçalho com 
 
 Centralizada na parte de baixo da janela. Da esquerda pra direita:
 
-1. **`2 precisam de você ⌘0`**: aparece quando tem parça precisando de você, e abre a [pilha da caixa de entrada](/docs/inbox/#open-the-stack).
-2. **Fichas de destino**: pra quem vai a próxima mensagem (`#3 research`, `all` ou `novo`).
-3. **O campo**: até seis linhas, depois rola.
-4. **Parar** `■`: enquanto um parça chamado está trabalhando.
-5. **Uso**: quanto da janela do seu plano já foi usado, depois que passa da metade.
-6. **Seletor de modelo**: agente, modelo, esforço e permissões do parça chamado.
-7. **Microfone**: mostra o modo de [voz](/docs/voice/).
+1. **Fichas de destino**: pra quem vai a próxima mensagem (`#3 research`, `all` ou `novo`).
+2. **O campo**: até seis linhas, depois rola.
+3. **Parar** `■`: enquanto um parça chamado está trabalhando.
+4. **Uso**: quanto da janela do seu plano já foi usado, depois que passa da metade.
+5. **Seletor de modelo**: agente, modelo, esforço e permissões do parça chamado.
+6. **Microfone**: mostra o modo de [voz](/docs/voice/).
 
 Veja [barra de entrada](/docs/input-bar/) pra tudo que o campo faz.
 

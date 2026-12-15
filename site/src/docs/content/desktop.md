@@ -33,13 +33,12 @@ Each open mate is a session, tiled side by side with the others: a header with i
 
 Centred along the bottom of the window. From left to right:
 
-1. **`2 need you ⌘0`**: shows while mates need you, and opens the [inbox stack](/docs/inbox/#open-the-stack).
-2. **Target chips**: who the next message goes to (`#3 research`, `all`, or `new`).
-3. **The field**: up to six lines, then it scrolls.
-4. **Stop** `■`: while an addressed mate is working.
-5. **Usage**: how much of your plan's window is used, once it's past half.
-6. **Model picker**: the addressed mate's agent, model, effort and permissions.
-7. **Mic**: shows the [voice](/docs/voice/) mode.
+1. **Target chips**: who the next message goes to (`#3 research`, `all`, or `new`).
+2. **The field**: up to six lines, then it scrolls.
+3. **Stop** `■`: while an addressed mate is working.
+4. **Usage**: how much of your plan's window is used, once it's past half.
+5. **Model picker**: the addressed mate's agent, model, effort and permissions.
+6. **Mic**: shows the [voice](/docs/voice/) mode.
 
 See [input bar](/docs/input-bar/) for everything the field does.
 
