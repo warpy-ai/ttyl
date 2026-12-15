@@ -156,7 +156,7 @@ Before the crew, the router was one quick call that placed a message and disappe
 - It has no mate, no folder and no tools, so it never edits code and never wakes a sleeping mate.
 - An ask for work becomes up to 3 tasks, each a new run in the map's first stage, queued as from "Router". "Where is X" is answered from the listed tasks. A question that needs code read becomes a task.
 - A failed call, or one past 45 s, is said in the chat and queues nothing.
-- It answers through the mates (#576): the prompt lists them and what a keyword search of their memory and sessions finds, each hit under its mate. When that doesn't settle it, the router names a mate and a question in `consult` (up to 2); the mate's agent answers from its own memory with no tools, the mate gets a line in its box and stays asleep, and the router replies once more, saying whose answer it is. 20 a hour for the router.
+- It answers through the mates (#576): the prompt lists them and what a keyword search of their memory and sessions finds, each hit under its mate. When that doesn't settle it, the router names a mate and a question in `consult` (up to 2); the mate's agent answers from its own memory with no tools, the mate gets a line in its box and stays asleep, and the router replies once more, saying whose answer it is. 20 an hour for the router.
 - Lines are typed: text, task, handoff, status, answer. Rows update in place as a run moves, and the router never posts progress.
 
 ### It replaces the lead only where Crew is on (#578)

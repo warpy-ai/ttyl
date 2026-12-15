@@ -941,10 +941,25 @@ impl Core {
                 let mut a = parse(&raw);
                 if !a.consults.is_empty() {
                     let heard = self.consult_mates(n, &a.consults).await;
+                    let queued_already = if a.tasks.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            "\n\nYou already queued these tasks; don't repeat them in `tasks`:\n{}",
+                            a.tasks
+                                .iter()
+                                .map(|t| format!(
+                                    "- {}",
+                                    truncate(&factory::first_line(t), LIST_CHARS)
+                                ))
+                                .collect::<Vec<_>>()
+                                .join("\n")
+                        )
+                    };
                     let more = format!(
-                        "{}\n\nYou asked the mates; they answered:\n{heard}\n\nReply to the owner \
-                         now, saying whose answer it is, and consult no one else. Say what a mate \
-                         could not answer.\n",
+                        "{}\n\nYou asked the mates; they answered:\n{heard}{queued_already}\n\n\
+                         Reply to the owner now, saying whose answer it is, and consult no one \
+                         else. Say what a mate could not answer.\n",
                         asked_prompt
                     );
                     let second = self
@@ -966,6 +981,9 @@ impl Core {
                             // Tasks it queued in either call count, within the cap.
                             let mut tasks = a.tasks;
                             for t in b.tasks {
+                                if tasks.contains(&t) {
+                                    continue;
+                                }
                                 if tasks.len() < MAX_TASKS {
                                     tasks.push(t);
                                 } else {
@@ -974,7 +992,11 @@ impl Core {
                             }
                             a.dropped += b.dropped;
                             a.tasks = tasks;
-                            a.reply = b.reply;
+                            a.reply = if b.reply.is_empty() {
+                                format!("The mates answered:\n{heard}")
+                            } else {
+                                b.reply
+                            };
                         }
                         Err(e) => {
                             a.reply = format!(

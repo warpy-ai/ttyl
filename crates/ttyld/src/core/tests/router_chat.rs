@@ -517,3 +517,37 @@ async fn consulting_a_mate_that_isnt_there_says_so_and_the_router_still_replies(
     // No consult call was made: the router's two calls only.
     assert_eq!(super::router::calls(&f), 2);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_task_queued_before_a_consult_is_not_queued_again_by_the_second_reply() {
+    let f = routed_fixture();
+    team_on(&f);
+    named(&f.core, "pm", None);
+    sequence(
+        &f,
+        &[
+            r##"{"reply": "", "tasks": [{"task": "write the spec"}], "consult": [{"mate": "pm", "question": "any prior spec?"}]}"##,
+            "None yet.",
+            r##"{"reply": "pm has no prior spec; queued.", "tasks": [{"task": "write the spec"}]}"##,
+        ],
+    );
+    let chat = f.core.router_say(1, "spec it").await.unwrap();
+    let rows: u32 = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM crew_tasks WHERE task = 'write the spec'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(rows, 1);
+    assert_eq!(chat.messages[1].tasks.len(), 1);
+    let last: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(f.core.config().data_dir.join("quick/question.3.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(last["prompt"].as_str().unwrap().contains("already queued"));
+}
