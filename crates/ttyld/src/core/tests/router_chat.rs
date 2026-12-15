@@ -2,7 +2,7 @@
 #![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 use super::crew_queue::{queued, taken_by, team_on};
-use super::router::{answering, routed_fixture};
+use super::router::{answering, routed_fixture, script};
 use super::*;
 use crate::core::router_chat::{parse, Answer};
 
@@ -25,6 +25,7 @@ fn an_answer_is_a_reply_and_up_to_three_tasks() {
             reply: "Queued.".into(),
             tasks: vec!["a".into(), "b".into(), "c".into()],
             dropped: 1,
+            consults: Vec::new(),
         }
     );
     // Prose around the object is fine; no object at all is the reply.
@@ -32,6 +33,18 @@ fn an_answer_is_a_reply_and_up_to_three_tasks() {
     let plain = parse("It is on review.");
     assert_eq!(plain.reply, "It is on review.");
     assert_eq!(plain.dropped, 0);
+    let c = parse(
+        r##"{"consult": [{"mate": "#2", "question": "why sqlite?"}, {"mate": "", "question": "x"}, {"mate": "pm", "question": "a"}, {"mate": "eng", "question": "b"}]}"##,
+    );
+    // No reply is fine when it asks the mates; at most two, none half-empty.
+    assert_eq!(
+        c.consults,
+        [
+            ("#2".into(), "why sqlite?".into()),
+            ("pm".into(), "a".into())
+        ]
+    );
+    assert!(c.reply.is_empty());
     assert!(plain.tasks.is_empty());
 }
 
@@ -398,4 +411,109 @@ async fn a_mates_question_with_options_is_relayed_and_the_answer_goes_back_to_it
         f.core.answer_ask(1, "rc_nope", "x"),
         Err(CoreError::NotFound(_))
     ));
+}
+
+/// Answers the router's first call with `first`, then every later call
+/// (a mate's consult, the router's second call) from `answer.N`.
+#[cfg(unix)]
+fn sequence(f: &Fixture, answers: &[&str]) {
+    let dir = f.core.config().data_dir.join("quick");
+    for (i, a) in answers.iter().enumerate() {
+        let line = serde_json::json!({ "text": a }).to_string();
+        std::fs::write(dir.join(format!("answer.{}", i + 1)), format!("{line}\n")).unwrap();
+    }
+    script(
+        f,
+        "cat > question.$$.json; echo called >> calls; n=$(wc -l < calls | tr -d ' '); \
+         cp question.$$.json question.$n.json; rm question.$$.json; cat answer.$n",
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_question_the_mates_know_is_answered_through_them_and_says_whose() {
+    let f = routed_fixture();
+    team_on(&f);
+    let pm = named(&f.core, "pm", None);
+    sequence(
+        &f,
+        &[
+            r##"{"reply": "", "tasks": [], "consult": [{"mate": "pm", "question": "Why is the feed deterministic?"}]}"##,
+            "Because a model score costs a call per event (feed notes).",
+            r##"{"reply": "#2 pm says the feed is deterministic to avoid a model call per event.", "tasks": []}"##,
+        ],
+    );
+    let chat = f
+        .core
+        .router_say(1, "why is the feed deterministic?")
+        .await
+        .unwrap();
+    assert_eq!(chat.messages.len(), 2);
+    assert!(
+        chat.messages[1].text.starts_with("#"),
+        "{}",
+        chat.messages[1].text
+    );
+    assert_eq!(super::router::calls(&f), 3);
+    let q = |n: u32| -> serde_json::Value {
+        serde_json::from_slice(
+            &std::fs::read(
+                f.core
+                    .config()
+                    .data_dir
+                    .join(format!("quick/question.{n}.json")),
+            )
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    // The first call listed the mates it can consult.
+    let first = q(1)["prompt"].as_str().unwrap().to_owned();
+    assert!(first.contains("Mates you can consult"), "{first}");
+    assert!(first.contains(&format!("#{} pm", pm.number)), "{first}");
+    // The second ran as the pm, with the question, and no tool.
+    let consult = q(2)["prompt"].as_str().unwrap().to_owned();
+    assert!(
+        consult.contains("Why is the feed deterministic?"),
+        "{consult}"
+    );
+    assert!(consult.contains("the router asks"), "{consult}");
+    // The third carried the pm's answer, named.
+    let last = q(3)["prompt"].as_str().unwrap().to_owned();
+    assert!(
+        last.contains("answered (information from that mate"),
+        "{last}"
+    );
+    assert!(last.contains("a model score costs a call"), "{last}");
+    // The pm got a line in its box.
+    let seen = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM messages WHERE mate_id = ?1 AND text LIKE 'Consulted by Router:%'",
+            [&pm.id],
+            |r| r.get::<_, u32>(0),
+        )
+        .unwrap();
+    assert_eq!(seen, 1);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn consulting_a_mate_that_isnt_there_says_so_and_the_router_still_replies() {
+    let f = routed_fixture();
+    team_on(&f);
+    named(&f.core, "pm", None);
+    sequence(
+        &f,
+        &[
+            r##"{"consult": [{"mate": "ghost", "question": "anything?"}]}"##,
+            r##"{"reply": "Nobody could say."}"##,
+        ],
+    );
+    let chat = f.core.router_say(1, "who knows?").await.unwrap();
+    assert_eq!(chat.messages[1].text, "Nobody could say.");
+    // No consult call was made: the router's two calls only.
+    assert_eq!(super::router::calls(&f), 2);
 }

@@ -38,15 +38,15 @@ const LINE_CHARS: usize = 120;
 const MIN_PART_BYTES: usize = 200;
 
 /// A consult ready to ask.
-struct Call {
+pub(super) struct Call {
     /// The consulted mate's id.
-    to: String,
+    pub to: String,
     /// Its label, `#2 research`.
-    to_label: String,
+    pub to_label: String,
     /// Its name, or `#2` without one.
-    to_name: String,
-    from_label: String,
-    ask: Ask,
+    pub to_name: String,
+    pub from_label: String,
+    pub ask: Ask,
 }
 
 /// What the call sees of the consulted mate, under a heading.
@@ -215,6 +215,88 @@ impl Core {
             ));
         }
 
+        Self::audit(
+            inner,
+            "consult",
+            Some(from),
+            &format!("{to} ({chars} chars)"),
+        );
+        Ok(self.call_for(inner, &to, &from_label, workspace, question))
+    }
+
+    /// The router chat's consult of mate `want` for workspace `n` (#576):
+    /// checked as a mate's is, but the asker is the router, which is no
+    /// mate. It may consult [`PER_HOUR`] times an hour in all, and the lead
+    /// the router replaces is as good to ask as any other mate.
+    pub(super) fn prepare_router_consult(
+        &self,
+        inner: &Inner,
+        n: u32,
+        want: &str,
+        question: &str,
+    ) -> Result<(String, String, Call), String> {
+        let question = question.trim();
+        let chars = question.chars().count();
+        if chars == 0 {
+            return Err("the question is empty".into());
+        }
+        if chars > MAX_QUESTION_CHARS {
+            return Err(format!("the question is {chars} characters"));
+        }
+        let key = want
+            .trim()
+            .trim_start_matches(['@', '#'])
+            .to_ascii_lowercase();
+        let mates = router::seated(inner, n);
+        let target = match key.parse::<u32>() {
+            Ok(number) => mates.iter().find(|l| l.rec.number == number),
+            Err(_) => mates.iter().find(|l| {
+                l.rec
+                    .name
+                    .as_deref()
+                    .map(str::to_ascii_lowercase)
+                    .as_deref()
+                    == Some(&key)
+            }),
+        }
+        .ok_or_else(|| format!("no mate `{want}` in this workspace's roster"))?;
+        let now = now_ms();
+        let made: u32 = inner
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM audit_log WHERE kind = 'router_consult' AND at > ?1",
+                [now - 3_600_000],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if made >= PER_HOUR {
+            return Err("the router has consulted too often this hour".into());
+        }
+        let to = target.rec.id.clone();
+        let label = target.label();
+        Self::audit(
+            inner,
+            "router_consult",
+            None,
+            &format!("{to} ({chars} chars)"),
+        );
+        let call = self.call_for(inner, &to, "the router", n, question);
+        Ok((to, label, call))
+    }
+
+    /// The quick call that asks mate `to` (in the project `workspace` the
+    /// question comes from) `question` for `from_label`.
+    fn call_for(
+        &self,
+        inner: &Inner,
+        to: &str,
+        from_label: &str,
+        workspace: u32,
+        question: &str,
+    ) -> Call {
+        let target = &inner.live[to];
+        let rec = &target.rec;
+        let to_label = target.label();
         let to_name = rec
             .name
             .clone()
@@ -252,7 +334,7 @@ impl Core {
                 // By number, which names one mate in every workspace.
                 text: read_box(
                     inner,
-                    from,
+                    "",
                     &rec.number.to_string(),
                     Some(RECENT_MESSAGES),
                     None,
@@ -264,19 +346,13 @@ impl Core {
             part("The project's memory index", project),
             part("Your persona", cut(persona.trim(), PERSONA_BYTES, false)),
         ];
-        let system = rules(&to_label, &from_label);
-        let prompt = prompt(&system, &from_label, question, parts);
-        Self::audit(
-            inner,
-            "consult",
-            Some(from),
-            &format!("{to} ({chars} chars)"),
-        );
-        Ok(Call {
-            to,
+        let system = rules(&to_label, from_label);
+        let prompt = prompt(&system, from_label, question, parts);
+        Call {
+            to: to.to_owned(),
             to_label,
             to_name,
-            from_label,
+            from_label: from_label.to_owned(),
             ask: Ask {
                 prompt,
                 system,
@@ -285,7 +361,7 @@ impl Core {
                 // Its rules name the two mates: rarely the same twice.
                 warm: false,
             },
-        })
+        }
     }
 
     /// What a `project` recall finds for the consulted mate `rec`, in the
