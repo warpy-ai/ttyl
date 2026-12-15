@@ -2025,6 +2025,33 @@ pub struct MergeView {
     /// green; ttyld merges them all then.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub waiting: bool,
+    /// What GitHub says of the pull request (#733). ttyld asks a moment
+    /// after the card is filed and on each watch after; every one is
+    /// `None` until GitHub has answered, and stays so when it couldn't.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Lines added and removed, and files changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub additions: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deletions: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<u64>,
+    /// The reviews' verdict: `approved` or `changes_requested`. `None`
+    /// without one (no reviews, or comments only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_state: Option<String>,
+    /// Its checks on the head commit: `red` when one failed, else
+    /// `pending` while one runs, else `green`. `None` without checks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ci_state: Option<String>,
+    /// The newest evals grade (`crew_scores`) of the card's run or pull
+    /// request in its workspace, as a fraction: the 1 to 5 grade over 5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<f64>,
+    /// Who gave that grade: the score's `scorer`, `evals` by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scorer: Option<String>,
 }
 
 /// One pull request of a merge card's set.

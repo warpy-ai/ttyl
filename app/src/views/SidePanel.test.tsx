@@ -64,12 +64,12 @@ describe('the side panel', () => {
     expect(document.querySelector('.sub-split')).toBeNull()
   })
 
-  test("the + menu greys out surfaces ttyl can't back, and every tab can close", async () => {
+  test("the + menu greys out surfaces ttyl can't back (Browser it can), and every tab can close", async () => {
     await focus(false)
     await press('Mod+]')
     await click(document.querySelector('.sub-plus > button')!)
     const item = (name: string) => [...document.querySelectorAll('.sub-plus .menu button')].find((b) => b.textContent?.startsWith(name)) as HTMLButtonElement
-    expect(item('Browser').disabled).toBe(true)
+    expect(item('Browser').disabled).toBe(false)
     expect(item('Terminal').disabled).toBe(true)
     expect(item('Linked items').disabled).toBe(false)
     await click(document.querySelector('.sub-plus > button')!)

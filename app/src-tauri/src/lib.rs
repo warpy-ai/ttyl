@@ -12,6 +12,7 @@ mod hotkeys;
 mod language;
 mod launch;
 mod menus;
+mod pages;
 mod platform;
 mod reset;
 mod setup;
@@ -95,6 +96,12 @@ pub fn run() {
             browser::browser_attach,
             browser::browser_send,
             browser::browser_detach,
+            pages::page_open,
+            pages::page_place,
+            pages::page_hide,
+            pages::page_navigate,
+            pages::page_go,
+            pages::page_close,
             folders::pick_folder,
             folders::pick_files,
             folders::pick_file,

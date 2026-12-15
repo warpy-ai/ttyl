@@ -20,6 +20,7 @@ describe('the composer line', () => {
     api: async (method: string, path: string, body?: unknown) => void calls.push({ method, path, body }),
     onFileDrop: (cb: (typeof drops)[number]) => (drops.push(cb), () => void drops.splice(drops.indexOf(cb), 1)),
     onSnapshot: () => () => {},
+    onQuote: () => () => {},
   } as unknown as Bridge
   const mate = { id: 'c_1', name: 'eng', number: 1, slot: 0, status: 'idle' } as unknown as MateView
   const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 10))))

@@ -45,6 +45,8 @@ import { DETAILS_TAB, backgroundTasks, newTab, snapshot, typing, workedOn, type 
 import { DetailsTab } from '../components/Details.tsx'
 import { CrewTab } from '../components/Crew.tsx'
 import { CREW_TAB, type CrewView } from '../lib/crew.ts'
+import { BrowserSurface } from './BrowserSurface.tsx'
+import { dropPages } from '../lib/pages.ts'
 import { loadDock, loadPanel, nextSurfaceTab, parseSurfaceTab, saveDock, savePanel as savePanelTabs, type Dock, type SurfaceBackends, type SurfaceKind } from '../lib/surfaces.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 import { editInPanel, queueAction, takeBack } from '../lib/queue.ts'
@@ -839,6 +841,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     return () => ro.disconnect()
   }, [])
   const closeSubTab = (id: string) => {
+    // A Browser tab's pages close with it (lib/pages.ts).
+    if (parseSurfaceTab(id)?.kind === 'browser') dropPages(bridge.pages, mateId, id)
     const rest = subTabs.filter((t) => t !== id)
     setSubTabs(rest)
     if (subActive === id) setSubActive(rest[rest.length - 1] ?? (sim ? SIM_TAB : null))
@@ -1256,11 +1260,12 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     if (how?.meta) return void bridge.openUrl(url).catch(() => {})
     showSub(pullTabId(r, n))
   }
-  // The "+" menu's surfaces (lib/surfaces.ts): the ones ttyl can back today. Browser, Terminal, Files and Diff stay greyed out until something draws them.
+  // The "+" menu's surfaces (lib/surfaces.ts): the ones ttyl can back today. Terminal, Files and Diff stay greyed out until something draws them.
   const latestPr = [mate, ...helpers].flatMap((m) => m.prs ?? []).at(-1)
   const surfaces: SurfaceBackends = {
     ...(latestPr && { pr: { open: () => openPull(latestPr.repo, latestPr.number, latestPr.url) } }),
     linked: { open: () => showSub(DETAILS_TAB) },
+    browser: { render: (tabId) => <BrowserSurface key={tabId} bridge={bridge} mate={mateId} tab={tabId} /> },
   }
   const openSurface = (kind: SurfaceKind) => {
     const b = surfaces[kind]
@@ -1785,7 +1790,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       )}
       </div>
       {/* The approval card answers instead while there is one. */}
-      {!approval && <InlineComposer bridge={bridge} mate={mate} working={working} history={prompts} focused={focused} />}
+      {!approval && <InlineComposer bridge={bridge} mate={mate} working={working} history={prompts} focused={focused} state={state} />}
       </div>
 
       {archiving && (

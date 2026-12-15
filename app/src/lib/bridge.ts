@@ -4,6 +4,7 @@
 
 import type { UpdateBanner, UpdateCheck } from './updates.ts'
 import type { BrowserIn, BrowserOut } from './browser.ts'
+import type { Pages } from './pages.ts'
 import type { CallMode } from './call.ts'
 import type { ArtifactRef, Attachment, RouteView, SessionView, StreamEvent } from './types.ts'
 import type { MemoryOf } from './roster.ts'
@@ -277,6 +278,12 @@ export interface Shell {
   browserAttach(ws: number, onMsg: (m: BrowserOut | null) => void): () => void
   /** The person's input on a watched browser. */
   browserSend(ws: number, msg: BrowserIn): void
+  /**
+   * The side panel Browser surface's native pages (lib/pages.ts,
+   * src-tauri pages.rs). Null in the browser demo, which has no webviews
+   * to lay over the page: the surface says so there.
+   */
+  readonly pages: Pages | null
 }
 
 /**

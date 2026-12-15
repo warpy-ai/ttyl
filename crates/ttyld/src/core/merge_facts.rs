@@ -1,0 +1,314 @@
+//! What a merge card says of its pull request beyond the mate's summary
+//! (#733): GitHub's title, the size of the diff, the reviews' verdict, the
+//! checks, and the evals grade of the work.
+//!
+//! The card shows the moment a mate files it. ttyld asks GitHub off the
+//! caller's thread and fills the rest in when it answers, then again on
+//! each watch of the pull request (core/prs.rs), so checks that were
+//! running turn green or red on the card. A read that fails leaves them
+//! unknown; it never holds the card up. The grade is read from
+//! `crew_scores` each time the card is, so one given later shows too.
+
+use std::collections::HashMap;
+
+use super::prs::check_failed;
+use super::*;
+use ttyl_api::api::{MergeView, PullDetail};
+
+/// What GitHub says of a merge card's pull request.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PrFacts {
+    pub title: Option<String>,
+    pub additions: u64,
+    pub deletions: u64,
+    pub files: u64,
+    pub review: Option<&'static str>,
+    pub ci: Option<&'static str>,
+}
+
+pub(crate) fn pr_facts(pr: &PullDetail) -> PrFacts {
+    let title = pr.title.trim();
+    PrFacts {
+        title: (!title.is_empty()).then(|| title.to_owned()),
+        additions: pr.additions,
+        deletions: pr.deletions,
+        files: pr.changed_files,
+        review: review_state(pr),
+        ci: ci_state(pr),
+    }
+}
+
+/// The reviews' verdict as GitHub counts it: each reviewer's latest
+/// approval or request for changes stands (a comment doesn't change it, a
+/// dismissal drops it), and one request for changes outweighs approvals.
+pub(crate) fn review_state(pr: &PullDetail) -> Option<&'static str> {
+    let mut verdicts: HashMap<&str, &'static str> = HashMap::new();
+    // The timeline is oldest first.
+    for e in pr.timeline.iter().filter(|e| e.kind == "review") {
+        let who = e.author.as_deref().unwrap_or_default();
+        match e.state.as_deref() {
+            Some("approved") => {
+                verdicts.insert(who, "approved");
+            }
+            Some("changes_requested") => {
+                verdicts.insert(who, "changes_requested");
+            }
+            Some("dismissed") => {
+                verdicts.remove(who);
+            }
+            _ => {}
+        }
+    }
+    if verdicts.values().any(|v| *v == "changes_requested") {
+        Some("changes_requested")
+    } else if verdicts.is_empty() {
+        None
+    } else {
+        Some("approved")
+    }
+}
+
+/// `red` when a check failed (as the watch counts one), else `pending`
+/// while one runs, else `green`. `None` without checks.
+pub(crate) fn ci_state(pr: &PullDetail) -> Option<&'static str> {
+    if pr.checks.is_empty() {
+        None
+    } else if pr.checks.iter().any(check_failed) {
+        Some("red")
+    } else if pr.checks.iter().any(|c| c.status != "completed") {
+        Some("pending")
+    } else {
+        Some("green")
+    }
+}
+
+impl Core {
+    /// Asks GitHub about `repo#number` off the caller's thread, and fills
+    /// in its open merge cards when it answers. Without GitHub (sign-in
+    /// off, most tests) or a runtime to run on, the cards keep what they
+    /// have.
+    pub(super) fn fetch_merge_facts(self: &Arc<Self>, repo: String, number: u64) {
+        let Ok(github) = self.github().cloned() else {
+            return;
+        };
+        let Ok(rt) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let core = Arc::clone(self);
+        rt.spawn(async move {
+            match github.pull(&repo, number).await {
+                Ok(pr) => core.record_merge_facts(&pr),
+                Err(e) => tracing::debug!("couldn't read {repo}#{number} for its merge card: {e}"),
+            }
+        });
+    }
+
+    /// Keeps what GitHub said of a pull request on its open merge cards,
+    /// and shows the owner each card that changed.
+    pub(crate) fn record_merge_facts(&self, pr: &PullDetail) {
+        let f = pr_facts(pr);
+        let inner = self.lock();
+        let ids: Vec<String> = inner
+            .db
+            .prepare(
+                "SELECT id FROM merges
+                 WHERE repo = ?1 AND number = ?2 AND state IN ('open', 'merging')",
+            )
+            .and_then(|mut stmt| {
+                stmt.query_map(params![pr.repo, pr.number as i64], |r| {
+                    r.get::<_, String>(0)
+                })
+                .map(|rows| rows.filter_map(|r| r.ok()).collect())
+            })
+            .unwrap_or_default();
+        for id in ids {
+            let changed = inner
+                .db
+                .execute(
+                    "UPDATE merges SET title = ?2, additions = ?3, deletions = ?4, files = ?5,
+                       review_state = ?6, ci_state = ?7
+                     WHERE id = ?1
+                       AND (title IS NOT ?2 OR additions IS NOT ?3 OR deletions IS NOT ?4
+                            OR files IS NOT ?5 OR review_state IS NOT ?6 OR ci_state IS NOT ?7)",
+                    params![
+                        id,
+                        f.title,
+                        f.additions as i64,
+                        f.deletions as i64,
+                        f.files as i64,
+                        f.review,
+                        f.ci
+                    ],
+                )
+                .unwrap_or(0);
+            if changed > 0 {
+                if let Some(m) = Self::merge_row(&inner, &id) {
+                    self.emit(StreamEvent::Merge { merge: m });
+                }
+            }
+        }
+    }
+
+    /// The newest evals grade of the card's work in its mate's workspace,
+    /// over 5. The evals mate names what it grades; a card's work goes by
+    /// its run, `pr:{number}` (the store's own example) or
+    /// `{owner/name}#{number}`.
+    pub(super) fn fill_score(inner: &Inner, m: &mut MergeView) {
+        let found: Option<(i64, String)> = inner
+            .db
+            .query_row(
+                "SELECT score, scorer FROM crew_scores
+                 WHERE workspace = (SELECT workspace FROM mates WHERE id = ?1)
+                   AND subject IN (?2, ?3, ?4)
+                 ORDER BY at DESC LIMIT 1",
+                params![
+                    m.mate_id,
+                    m.run,
+                    format!("pr:{}", m.number),
+                    format!("{}#{}", m.repo, m.number)
+                ],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        if let Some((score, scorer)) = found {
+            m.score = Some(score as f64 / 5.0);
+            m.scorer = Some(scorer);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ttyl_api::api::{PrState, PullCheckRun, PullEvent};
+
+    fn pr(checks: Vec<PullCheckRun>, timeline: Vec<PullEvent>) -> PullDetail {
+        PullDetail {
+            repo: "o/r".into(),
+            number: 7,
+            url: "https://github.com/o/r/pull/7".into(),
+            title: "  Faster cold start  ".into(),
+            body: String::new(),
+            body_html: None,
+            state: PrState::Open,
+            author: None,
+            head: "feat".into(),
+            base: "main".into(),
+            head_sha: "a".into(),
+            created_at: None,
+            updated_at: None,
+            additions: 212,
+            deletions: 40,
+            changed_files: 6,
+            commits: 1,
+            mergeable: Some(true),
+            mergeable_state: Some("clean".into()),
+            checks,
+            files: vec![],
+            timeline,
+            can_act: true,
+        }
+    }
+
+    fn check(status: &str, conclusion: Option<&str>) -> PullCheckRun {
+        PullCheckRun {
+            name: "ci".into(),
+            status: status.into(),
+            conclusion: conclusion.map(Into::into),
+            url: None,
+        }
+    }
+
+    fn review(who: &str, state: &str) -> PullEvent {
+        PullEvent {
+            kind: "review".into(),
+            author: Some(who.into()),
+            state: Some(state.into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn facts_carry_the_title_and_the_size_of_the_diff() {
+        let f = pr_facts(&pr(vec![], vec![]));
+        assert_eq!(f.title.as_deref(), Some("Faster cold start"));
+        assert_eq!((f.additions, f.deletions, f.files), (212, 40, 6));
+        assert_eq!((f.review, f.ci), (None, None));
+        let mut blank = pr(vec![], vec![]);
+        blank.title = " ".into();
+        assert_eq!(pr_facts(&blank).title, None);
+    }
+
+    #[test]
+    fn ci_is_red_on_any_failure_then_pending_while_one_runs() {
+        let ci = |checks| ci_state(&pr(checks, vec![]));
+        assert_eq!(ci(vec![]), None);
+        assert_eq!(ci(vec![check("completed", Some("success"))]), Some("green"));
+        assert_eq!(
+            ci(vec![
+                check("completed", Some("success")),
+                check("completed", Some("skipped")),
+                check("completed", Some("neutral")),
+            ]),
+            Some("green")
+        );
+        assert_eq!(
+            ci(vec![
+                check("completed", Some("success")),
+                check("in_progress", None)
+            ]),
+            Some("pending")
+        );
+        assert_eq!(ci(vec![check("queued", None)]), Some("pending"));
+        for bad in ["failure", "timed_out", "action_required", "cancelled"] {
+            assert_eq!(
+                ci(vec![
+                    check("in_progress", None),
+                    check("completed", Some(bad))
+                ]),
+                Some("red"),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_reviewers_latest_verdict_counts_and_changes_outweigh_approvals() {
+        let verdict = |timeline| review_state(&pr(vec![], timeline));
+        assert_eq!(verdict(vec![]), None);
+        assert_eq!(verdict(vec![review("a", "commented")]), None);
+        assert_eq!(verdict(vec![review("a", "approved")]), Some("approved"));
+        // A comment after an approval keeps it.
+        assert_eq!(
+            verdict(vec![review("a", "approved"), review("a", "commented")]),
+            Some("approved")
+        );
+        // A newer approval from the same reviewer replaces their request.
+        assert_eq!(
+            verdict(vec![
+                review("a", "changes_requested"),
+                review("a", "approved")
+            ]),
+            Some("approved")
+        );
+        // One reviewer still asking for changes outweighs another's approval.
+        assert_eq!(
+            verdict(vec![
+                review("a", "changes_requested"),
+                review("b", "approved")
+            ]),
+            Some("changes_requested")
+        );
+        // A dismissed review drops that reviewer's verdict.
+        assert_eq!(
+            verdict(vec![review("a", "approved"), review("a", "dismissed")]),
+            None
+        );
+        // Comments and line comments aren't reviews.
+        let mut line = review("a", "changes_requested");
+        line.kind = "line".into();
+        assert_eq!(verdict(vec![line]), None);
+    }
+}

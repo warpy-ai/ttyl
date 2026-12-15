@@ -5262,6 +5262,7 @@ mod import;
 mod lanes;
 mod locale;
 mod memory;
+mod merge_facts;
 mod move_mate;
 mod placed;
 mod plugins;

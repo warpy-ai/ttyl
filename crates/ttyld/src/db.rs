@@ -705,6 +705,13 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE workspaces ADD COLUMN pos INTEGER",
     // How a merge card that waits for green merges when it does (core/pr_sets.rs).
     "ALTER TABLE merges ADD COLUMN merge_method TEXT",
+    // What GitHub says of a merge card's pull request (core/merge_facts.rs, #733); NULL until it answers.
+    "ALTER TABLE merges ADD COLUMN title TEXT",
+    "ALTER TABLE merges ADD COLUMN additions INTEGER",
+    "ALTER TABLE merges ADD COLUMN deletions INTEGER",
+    "ALTER TABLE merges ADD COLUMN files INTEGER",
+    "ALTER TABLE merges ADD COLUMN review_state TEXT",
+    "ALTER TABLE merges ADD COLUMN ci_state TEXT",
     // Where a mate's box left a session (core/sessions.rs, `arrive`): what
     // lands in it after this `seq` waits to show until the mate moves back
     // in. 0 for one it hasn't been in; NULL for its current one, and ones

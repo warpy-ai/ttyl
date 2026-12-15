@@ -94,9 +94,13 @@ pub async fn set_language(
     // setLanguageChoice); the others reload here, and read the choice
     // from the storage they share.
     if i18n::locale() != before {
-        for (label, w) in app.webview_windows() {
+        // ttyl's own pages only: not the Browser surface's (pages.rs), and
+        // `webview_windows` misses the main window once it holds those.
+        for label in [crate::windows::MAIN, crate::windows::SETTINGS] {
             if label != window.label() {
-                let _ = w.reload();
+                if let Some(w) = app.get_webview(label) {
+                    let _ = w.reload();
+                }
             }
         }
     }

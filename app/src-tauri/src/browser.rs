@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, Webview};
 use tokio::sync::mpsc;
 use ttyl_client::WsMessage;
 
@@ -78,7 +78,7 @@ struct Msg {
     closed: bool,
 }
 
-fn key(window: &WebviewWindow, ws: u32) -> Key {
+fn key(window: &Webview, ws: u32) -> Key {
     (window.label().to_owned(), ws)
 }
 
@@ -87,7 +87,7 @@ fn key(window: &WebviewWindow, ws: u32) -> Key {
 #[tauri::command]
 pub async fn browser_attach(
     app: AppHandle,
-    window: WebviewWindow,
+    window: Webview,
     daemon: tauri::State<'_, Arc<Daemon>>,
     attached: tauri::State<'_, Attached>,
     ws: u32,
@@ -155,7 +155,7 @@ pub async fn browser_attach(
 /// The person's input for the browser this window attached to, as JSON.
 #[tauri::command]
 pub fn browser_send(
-    window: WebviewWindow,
+    window: Webview,
     attached: tauri::State<'_, Attached>,
     ws: u32,
     msg: String,
@@ -166,12 +166,7 @@ pub fn browser_send(
 
 /// Drops attachment `id`; the browser keeps running in ttyld.
 #[tauri::command]
-pub fn browser_detach(
-    window: WebviewWindow,
-    attached: tauri::State<'_, Attached>,
-    ws: u32,
-    id: u64,
-) {
+pub fn browser_detach(window: Webview, attached: tauri::State<'_, Attached>, ws: u32, id: u64) {
     attached.release(&key(&window, ws), id);
 }
 

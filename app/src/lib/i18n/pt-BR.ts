@@ -1165,6 +1165,15 @@ const ptBR: Record<string, string> = {
   'Merge #{n} {title}?': 'Fazer merge de #{n} {title}?',
   'Merge #{n}?': 'Fazer merge de #{n}?',
   'asks you to merge': 'pede pra você fazer merge',
+  // The merge card's facts (lib/merge-facts.ts, #733)
+  'approved by review': 'aprovado no review',
+  'review asked for changes': 'o review pediu mudanças',
+  'CI green': 'CI verde',
+  'CI pending': 'CI pendente',
+  'in {n} file': 'em {n} arquivo',
+  'in {n} files': 'em {n} arquivos',
+  'scored {score} on {scorer}': 'nota {score} em {scorer}',
+  'scored {score}': 'nota {score}',
   'Open the diff': 'Abrir o diff',
   'Merge into {base}': 'Fazer merge em {base}',
   'cancel': 'cancelar',
@@ -1813,6 +1822,7 @@ const ptBR: Record<string, string> = {
   'Add folder': 'Adicionar pasta',
   'Your draft is stashed. {key} on an empty field brings it back.': 'Seu rascunho foi guardado. {key} com o campo vazio traz ele de volta.',
   'Slash commands': 'Comandos de barra',
+  'That form opens in the workspace bar: {key}.': 'Esse formulário abre na barra do workspace: {key}.',
   'Plugins': 'Plugins',
   'Add to the message': 'Adicionar à mensagem',
   'Plugins and apps': 'Plugins e apps',
@@ -2417,6 +2427,14 @@ const ptBR: Record<string, string> = {
   'Browser-core race': 'Corrida no núcleo do navegador',
   // Turn rail (views/TurnRail.tsx)
   'Scroll through the conversation': 'Rolar pela conversa',
+  // Browser surface in the side panel (views/BrowserSurface.tsx)
+  'Pages': 'Páginas',
+  'New tab': 'Nova aba',
+  'Close tab': 'Fechar aba',
+  'Copy link': 'Copiar link',
+  'Open in your browser': 'Abrir no seu navegador',
+  'Pages open here in the ttyl app.': 'As páginas abrem aqui no app do ttyl.',
+  'Type an address above to open a page.': 'Digite um endereço acima para abrir uma página.',
 }
 
 export default ptBR

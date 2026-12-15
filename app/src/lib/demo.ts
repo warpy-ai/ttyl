@@ -856,7 +856,8 @@ export function createDemoBridge(): Shell {
     handoffs.push(h)
     events.emit({ type: 'handoff', handoff: h })
   }
-  const askMerge = (review: MateView, number: number, summary: string, run: string, ago = 0) => {
+  /** `facts`: what GitHub says of the pull request. A card filed now gets them a beat later, as from ttyld. */
+  const askMerge = (review: MateView, number: number, summary: string, run: string, ago = 0, facts?: Partial<MergeView>) => {
     const m: MergeView = {
       id: id('pr'),
       mate_id: review.id,
@@ -867,11 +868,18 @@ export function createDemoBridge(): Shell {
       summary,
       state: 'open',
       created_at: now() - ago,
+      ...(ago > 0 ? facts : undefined),
     }
     merges.set(m.id, m)
     note(review, `Asked you to merge ${REPO}#${number}`, run, ago)
     events.emit({ type: 'merge', merge: { ...m } })
     setStatus(review, 'ask', 'waiting for your merge')
+    if (facts && ago === 0) {
+      setTimeout(() => {
+        Object.assign(m, facts)
+        events.emit({ type: 'merge', merge: { ...m } })
+      }, 1200)
+    }
   }
   const runsView = (): RunView[] => {
     const ids = [...new Set(handoffs.map((h) => h.run))]
@@ -906,7 +914,16 @@ export function createDemoBridge(): Shell {
       setStatus(review, 'running', 'reading the diff')
     }, 5600)
     setTimeout(() => {
-      askMerge(review, pr, 'Shows each routine\'s last run time. CI green, 214 passed locally; migration is additive.', run)
+      askMerge(review, pr, 'Shows each routine\'s last run time. CI green, 214 passed locally; migration is additive.', run, 0, {
+        title: 'Show the run time on each routine',
+        additions: 86,
+        deletions: 4,
+        files: 3,
+        review_state: 'approved',
+        ci_state: 'green',
+        score: 0.8,
+        scorer: 'evals',
+      })
       events.emit({ type: 'message', message: (() => { const m = msg(review.id, 'mate', `PR #${pr} looks good. Asked you to merge.`); messages.get(review.id)!.push(m); return m })() })
     }, 8200)
   }
@@ -1964,6 +1981,7 @@ export function createDemoBridge(): Shell {
     merges.set('pr_done', {
       id: 'pr_done', mate_id: review.id, run: done, repo: REPO, number: 54, url: `https://github.com/${REPO}/pull/54`,
       summary: 'Retries rate-limited runs once.', state: 'merged', note: '9f3c2a1d', created_at: now() - 5_500_000, resolved_at: now() - 5_400_000,
+      title: 'Retry rate-limited routine runs once', additions: 48, deletions: 6, files: 2, review_state: 'approved', ci_state: 'green', score: 0.8, scorer: 'evals',
     })
     const run = 'r_now'
     messages.get(pm.id)!.push(msg(pm.id, 'user', 'take LIN-42', 1_900_000))
@@ -1979,7 +1997,14 @@ export function createDemoBridge(): Shell {
     messages.get(eng.id)!.push(msg(eng.id, 'mate', 'PR #57 is up: CSV export on reports. 212 passed, 1 skipped.', 600_000))
     handoff(eng, review, `Review https://github.com/${REPO}/pull/57`, 'Adds an Export CSV button that reuses the report query. Risk: large reports stream in memory. 212 passed.', run, 590_000)
     messages.get(review.id)!.push(msg(review.id, 'mate', 'One round of changes (escape commas in names), now good. CI green. Asked you to merge.', 120_000))
-    askMerge(review, 57, 'CSV export on the reports page, respecting filters, with the API endpoint it calls in acme/api#31. I ran 212 tests on the branch and exported a 40k-row report.', run, 110_000)
+    askMerge(review, 57, 'CSV export on the reports page, respecting filters, with the API endpoint it calls in acme/api#31. I ran 212 tests on the branch and exported a 40k-row report.', run, 110_000, {
+      title: 'Export CSV on reports',
+      additions: 212,
+      deletions: 40,
+      files: 6,
+      review_state: 'approved',
+      ci_state: 'green',
+    })
     talk('recall', eng, null, 'report export', 1_700_000)
     talk('consult', eng, pm, 'Should the CSV keep the filters the page shows?', 1_500_000)
     talk('read_box', review, eng, 'LIN-42', 500_000)
@@ -2905,6 +2930,8 @@ export function createDemoBridge(): Shell {
     termWrite: (tid, data) => demoTerms.write(tid, data),
     browserAttach: (ws, onMsg) => demoBrowser.attach(ws, onMsg),
     browserSend: (ws, msg) => demoBrowser.send(ws, msg),
+    // No native webviews in a browser: the Browser surface says the pages open in the app.
+    pages: null,
     ...demoSetup(voice),
   }
 }

@@ -13,7 +13,7 @@
 use super::*;
 use crate::github::PullCheck;
 use serde::{Deserialize, Serialize};
-use ttyl_api::api::{PrLink, PrState, PullDetail};
+use ttyl_api::api::{PrLink, PrState, PullCheckRun, PullDetail};
 
 /// The most pull requests remembered per mate; the oldest go first.
 const MAX_PRS_PER_MATE: usize = 10;
@@ -71,6 +71,14 @@ fn quote(text: &str) -> String {
     format!("{cut}…")
 }
 
+/// A check that failed, for the watch and the merge card's CI state.
+pub(super) fn check_failed(c: &PullCheckRun) -> bool {
+    matches!(
+        c.conclusion.as_deref(),
+        Some("failure" | "timed_out" | "action_required" | "cancelled")
+    )
+}
+
 /// What changed since the last watch, as lines for the mate, and the new
 /// watch to keep. The first look only records: a mate is woken by news.
 pub(crate) fn watch_news(prev: Option<&Watch>, pr: &PullDetail) -> (Watch, Vec<String>) {
@@ -78,12 +86,7 @@ pub(crate) fn watch_news(prev: Option<&Watch>, pr: &PullDetail) -> (Watch, Vec<S
         let mut f: Vec<String> = pr
             .checks
             .iter()
-            .filter(|c| {
-                matches!(
-                    c.conclusion.as_deref(),
-                    Some("failure" | "timed_out" | "action_required" | "cancelled")
-                )
-            })
+            .filter(|c| check_failed(c))
             .map(|c| c.name.clone())
             .collect();
         f.sort();
@@ -261,6 +264,8 @@ impl Core {
             for (mate_id, repo, number, prev) in self.prs_to_watch(now_ms()) {
                 if let Ok(pr) = github.pull(&repo, number).await {
                     self.record_watch(&mate_id, &pr, prev.as_ref());
+                    // Its merge card's checks and reviews stay current.
+                    self.record_merge_facts(&pr);
                 }
             }
             self.merge_waiting().await;

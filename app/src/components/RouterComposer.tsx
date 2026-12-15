@@ -10,6 +10,7 @@ import { hint, keyIndex, matches } from '../lib/keys.ts'
 import { step, type Recall } from '../lib/history.ts'
 import { t } from '../lib/i18n/index.ts'
 import { ModelPick } from './ModelPick.tsx'
+import { useSlashMenu } from './SlashMenu.tsx'
 import '../views/inline.css'
 
 /** A pick as a mate's `model` names it: `haiku`, `codex/gpt-5.5`; null is Auto. */
@@ -58,7 +59,22 @@ export const RouterComposer = forwardRef<RouterComposerHandle, { bridge: Bridge;
   const field = useRef<HTMLTextAreaElement>(null)
   const [recall, setRecall] = useState<Recall | null>(null)
   const draft = useRef('')
+  const [error, setError] = useState<string | null>(null)
   useImperativeHandle(ref, () => ({ focus: () => field.current?.focus() }))
+  // `/` opens the same command menu as the bar (#780); the router has no mate to act on, so /model sets its own pick.
+  const slash = useSlashMenu(
+    text,
+    setText,
+    {
+      bridge,
+      targets: [],
+      send: async () => {},
+      chooseModel: (model) => bridge.api('PATCH', '/v1/router', { pick: modelPick(model) }).then(() => {}),
+    },
+    setError,
+    () => field.current?.focus(),
+  )
+  useEffect(() => setError(null), [text])
   // The line grows with what you type.
   useEffect(() => {
     const el = field.current
@@ -69,6 +85,7 @@ export const RouterComposer = forwardRef<RouterComposerHandle, { bridge: Bridge;
   const send = async () => {
     const said = text.trim()
     if (!said || busy) return
+    if (said.startsWith('/') && (await slash.run(said))) return
     setText('')
     setRecall(null)
     // A failed call gives the words back, so nothing typed is lost.
@@ -82,6 +99,7 @@ export const RouterComposer = forwardRef<RouterComposerHandle, { bridge: Bridge;
         void send()
       }}
     >
+      <div className="slash-anchor">{slash.menu}</div>
       <div className="inline-line">
         <textarea
           ref={field}
@@ -93,6 +111,7 @@ export const RouterComposer = forwardRef<RouterComposerHandle, { bridge: Bridge;
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing || e.keyCode === 229) return
+            if (slash.onKeyDown(e)) return
             if (matches(e, 'newline')) return
             if (matches(e, 'send')) return (e.preventDefault(), void send())
             // ↑ on the first line, ↓ on the last: the previous or the next thing you said.
@@ -110,6 +129,8 @@ export const RouterComposer = forwardRef<RouterComposerHandle, { bridge: Bridge;
           }}
         />
       </div>
+      {error && <span className="inline-error" role="alert">{error}</span>}
+      {slash.note && <span className="dim inline-note">{slash.note}</span>}
       <div className="router-foot">
         {text ? (
           <p className="inline-keys">
