@@ -9552,8 +9552,11 @@ fn the_crew_flag_gates_the_map_in_a_teams_context() {
     db.execute("UPDATE workspaces SET crew = 0 WHERE n = 1", [])
         .unwrap();
     assert_eq!(text(db), off);
-    // A workspace with no team has no crew even when the flag is set.
+    // #788: Crew depends on the `crew` flag alone, not the legacy `team` one.
     db.execute("UPDATE workspaces SET team = 0, crew = 1 WHERE n = 1", [])
+        .unwrap();
+    assert!(factory::crew_on(db, 1));
+    db.execute("UPDATE workspaces SET team = 1, crew = 0 WHERE n = 1", [])
         .unwrap();
     assert!(!factory::crew_on(db, 1));
 }

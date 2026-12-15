@@ -89,11 +89,12 @@ pub(super) fn known_roles(db: &Connection, n: u32) -> Vec<String> {
     known
 }
 
-/// Whether workspace `n` is a coding team with the `crew` flag on (#603).
-/// Every Crew feature checks this, so each ships dark.
+/// Whether workspace `n` has the `crew` flag on (#603, #788). It does not
+/// depend on the legacy `team` flag. Every Crew feature checks this, so each
+/// ships dark.
 pub(super) fn crew_on(db: &Connection, n: u32) -> bool {
     let s = workspaces::load(db, n);
-    s.crew && s.team_issues.is_some()
+    s.crew
 }
 
 /// The role a mate fills in `map`: its name when that is one of the map's
