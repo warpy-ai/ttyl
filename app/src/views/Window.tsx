@@ -64,6 +64,12 @@ const ROUTER_W = 452
 /** The router's side panel, beside its chat (#767). */
 const ROUTER_SIDE_W = 380
 
+/** The router's width: its side panel adds ROUTER_SIDE_W only when the boxes keep MIN_W beside it (#767). */
+export function routerWidth(view: { w: number }, x: number, base: number, side: boolean, gap: number, margin: number): { w: number; side: boolean } {
+  const room = view.w - x - base - ROUTER_SIDE_W - gap - margin >= MIN_W
+  return room && side ? { w: base + ROUTER_SIDE_W, side: true } : { w: base, side: false }
+}
+
 /**
  * Where the boxes tile: right of the inbox and router columns (`left`),
  * under the title bar, down to the window's bottom edge less the style's
@@ -250,7 +256,9 @@ export function Window({ shell, sheet }: Props) {
   const railX = margin + (inbox ? INBOX_W + gap : 0)
   const routerX = railX + (routerOnly ? RAIL_W + gap : 0)
   // Router only: the chat takes all the room the rail leaves.
-  const routerW = routerOnly ? Math.max(300, view.w - routerX - margin) : Math.round(Math.min(ROUTER_W, Math.max(300, view.w * 0.4))) + (routerSide ? ROUTER_SIDE_W : 0)
+  const routerBase = routerOnly ? Math.max(300, view.w - routerX - margin) : Math.round(Math.min(ROUTER_W, Math.max(300, view.w * 0.4)))
+  const sized = routerOnly ? { w: routerBase, side: routerSide } : routerWidth(view, routerX, routerBase, routerSide, gap, margin)
+  const routerW = sized.w
   const left = routerOnly ? routerX : routerX + (routerOn ? routerW + gap : 0)
   const area = boxArea(view, left, panelStyle)
   // Focus mode: the box is the bar's width, centred, as tall as the boxes.
@@ -451,7 +459,7 @@ export function Window({ shell, sheet }: Props) {
             merges={state.merges.filter((m) => (state.mates.find((x) => x.id === m.mate_id)?.workspace ?? 1) === s.workspace)}
             focus={s.routerFocus}
             state={state}
-            side={routerSide}
+            side={sized.side}
             onSide={toggleRouterSide}
             onFocused={() => bridge.routerFocused()}
             onPeek={(id) => void bridge.openBox(id, { focus: true })}

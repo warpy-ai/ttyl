@@ -461,7 +461,7 @@ export function RouterPanel({
   }, [focus, onFocused])
 
   // What the owner said here, newest first, for ↑ in the empty line.
-  const said = lines ? lines.filter((l) => l.role === 'owner').map((l) => l.text).reverse() : []
+  const said = lines ? [...new Set(lines.filter((l) => l.role === 'owner').map((l) => l.text).reverse())].slice(0, 50) : []
 
   const sideBtn = onSide && state && (
     <button className={`icon-btn side-btn${side ? ' on' : ''}`} aria-label={t('Side panel')} aria-pressed={side} title={t('Side panel')} onClick={() => onSide(!side)}>
