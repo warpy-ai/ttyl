@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { boxArea } from './Window.tsx'
+import { boxArea, routerWidth } from './Window.tsx'
 
 const VIEW = { w: 1440, h: 900 }
 
@@ -18,5 +18,14 @@ describe('boxArea', () => {
     const a = boxArea(VIEW, 6 + 452 + 6, 'cards')
     expect(a.x).toBe(464)
     expect(a.y + a.h).toBe(894)
+  })
+})
+
+describe('routerWidth', () => {
+  test('the side panel widens the router only while the boxes keep their minimum beside it (#767)', () => {
+    expect(routerWidth({ w: 1440 }, 6, 452, true, 6, 6)).toEqual({ w: 832, side: true, fits: true })
+    // 1280 with the inbox open: 272 + 452 + 380 + 6 + 6 leaves 164 < MIN_W.
+    expect(routerWidth({ w: 1280 }, 272, 452, true, 6, 6)).toEqual({ w: 452, side: false, fits: false })
+    expect(routerWidth({ w: 1440 }, 6, 452, false, 6, 6)).toEqual({ w: 452, side: false, fits: true })
   })
 })

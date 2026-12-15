@@ -53,7 +53,7 @@ test('says a line: shows it at once, then the router answer', async () => {
   expect(el.textContent).toContain('Ask the router for work')
   type(el, '  where is the dock fix? ')
   await act(async () => el.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-  expect(calls[1]).toEqual(['POST', '/v1/workspaces/2/router/chat', { text: 'where is the dock fix?' }])
+  expect(calls.filter((c) => c[0] === 'POST')).toEqual([['POST', '/v1/workspaces/2/router/chat', { text: 'where is the dock fix?' }]])
   expect(texts(el)).toEqual(['where is the dock fix?'])
   expect(el.textContent).toContain('The router is thinking…')
   expect(el.querySelector('textarea')!.value).toBe('')
@@ -361,4 +361,39 @@ test('a fanout the CLI settled shows as moved on', async () => {
   expect(el.querySelector('.router-fanout .router-actions')).toBeNull()
   expect(el.querySelector('.router-fanout .router-result')!.textContent).toBe('Moved on without a decision')
   await done()
+})
+
+test('the input carries the router model picker: Auto until you pick, a pick saves to /v1/router', async () => {
+  const calls: [string, string, unknown][] = []
+  const bridge = {
+    api: (m: string, p: string, body?: unknown) => {
+      calls.push([m, p, body])
+      if (p === '/v1/router') return Promise.resolve({ pick: { agent: 'claude', model: 'haiku' }, auto: null, answer_ms: {}, ask: false })
+      if (p === '/v1/agents') return Promise.resolve([])
+      return Promise.resolve({ workspace: 2, messages: [] })
+    },
+  } as unknown as Shell
+  const { el, done } = await mount(bridge)
+  expect(el.querySelector('.router-compose .router-model')).not.toBeNull()
+  expect(el.querySelector('.router-compose .mp-chip')!.textContent).toContain('haiku')
+  await done()
+})
+
+test('the header opens a side panel with Details, Artifacts and Crew when the daemon state is passed', async () => {
+  const bridge = { api: () => Promise.resolve({ workspace: 2, messages: [] }), onEvent: () => () => {} } as unknown as Shell
+  const { RouterPanel } = await import('./RouterChat.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  const state = { mates: [{ id: 'c_a', number: 1, name: 'eng', status: 'running', slot: 1, unread: 0, workspace: 2 }], helpers: [] }
+  const sides: boolean[] = []
+  const render = (side: boolean) => act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, state, side, onSide: (o: boolean) => sides.push(o) } as never)))
+  await render(false)
+  expect(el.querySelector('.router-side')).toBeNull()
+  await act(async () => el.querySelector('.side-btn')!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+  expect(sides).toEqual([true])
+  await render(true)
+  expect([...el.querySelectorAll('.router-side [role=tab]')].map((b) => b.textContent)).toEqual(['Details', 'Artifacts', 'Crew'])
+  expect(el.querySelector('.router-details')!.textContent).toContain('eng')
+  await act(async () => (root.unmount(), el.remove()))
 })
