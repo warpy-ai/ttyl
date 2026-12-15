@@ -405,21 +405,38 @@ impl Core {
 
     /// The gate passes a held group message for `mate_id`, as the mate's
     /// own `pass` would.
-    fn pass_held(
+    pub(super) fn pass_held(
         &self,
         inner: &mut Inner,
         mate_id: &str,
         msg_id: String,
         why: Option<String>,
     ) -> Result<(), String> {
-        inner
+        // Delivered and answered in one step, only this row: the mate never
+        // sees it, so neither the flush nor the wake queue sends it later,
+        // and its earlier unanswered messages stay as they were.
+        let now = now_ms();
+        let n = inner
             .db
             .execute(
-                "UPDATE messages SET hold_until = NULL WHERE id = ?1 AND mate_id = ?2",
-                params![msg_id, mate_id],
+                "UPDATE messages SET hold_until = NULL, delivered_at = ?3, answered_at = ?3
+                 WHERE id = ?1 AND mate_id = ?2 AND role = 'user' AND delivered_at IS NULL",
+                params![msg_id, mate_id, now],
             )
             .map_err(|e| e.to_string())?;
-        self.on_pass(inner, mate_id, msg_id, why)
+        if n == 1 {
+            Self::audit(
+                inner,
+                "pass",
+                Some(mate_id),
+                why.as_deref().unwrap_or("gate"),
+            );
+            self.emit(StreamEvent::Passed {
+                mate_id: mate_id.into(),
+                msg_id,
+            });
+        }
+        Ok(())
     }
 }
 

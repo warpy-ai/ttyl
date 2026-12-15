@@ -1469,6 +1469,83 @@ async fn blocked_shows_ask_until_the_owner_answers() {
 }
 
 #[tokio::test]
+async fn a_message_the_gate_passes_is_never_delivered() {
+    let f = fixture();
+    let a = new(&f.core);
+    let b = new(&f.core);
+    // Neither channel is connected, so both copies wait undelivered.
+    let r = f
+        .core
+        .send(SendMessage {
+            targets: Targets {
+                all: true,
+                ..Default::default()
+            },
+            text: "status?".into(),
+            new_name: None,
+            new_workspace: None,
+            new_model: None,
+            attachments: Vec::new(),
+            steer: false,
+            at_reset: false,
+            via: None,
+            route: None,
+            backlog: None,
+            idempotency_key: None,
+            tone: None,
+        })
+        .unwrap();
+    let mine = |id: &str| {
+        r.deliveries
+            .iter()
+            .find(|d| d.mate_id == id)
+            .unwrap()
+            .msg_id
+            .clone()
+    };
+    let (ma, mb) = (mine(&a.id), mine(&b.id));
+    {
+        let mut inner = f.core.lock();
+        inner
+            .db
+            .execute(
+                "UPDATE messages SET hold_until = ?1 WHERE id IN (?2, ?3)",
+                params![now_ms() + 60_000, ma, mb],
+            )
+            .unwrap();
+        f.core
+            .pass_held(&mut inner, &a.id, ma.clone(), Some("chatter".into()))
+            .unwrap();
+        let (held, delivered, answered): (Option<i64>, Option<i64>, Option<i64>) = inner
+            .db
+            .query_row(
+                "SELECT hold_until, delivered_at, answered_at FROM messages WHERE id = ?1",
+                [&ma],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert!(held.is_none() && delivered.is_some() && answered.is_some());
+        // The other mate's copy is untouched.
+        let (held, delivered): (Option<i64>, Option<i64>) = inner
+            .db
+            .query_row(
+                "SELECT hold_until, delivered_at FROM messages WHERE id = ?1",
+                [&mb],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert!(held.is_some() && delivered.is_none());
+        // A second pass changes nothing.
+        f.core
+            .pass_held(&mut inner, &a.id, ma.clone(), None)
+            .unwrap();
+    }
+    // When a's channel connects, the passed message isn't sent.
+    let (_ca, mut ra) = connect(&f.core, &a.id);
+    assert!(events(&mut ra).iter().all(|e| e.1.msg_id != ma));
+}
+
+#[tokio::test]
 async fn group_messages_carry_group_and_recipients() {
     let f = fixture();
     let a = f
