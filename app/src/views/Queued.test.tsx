@@ -19,6 +19,7 @@ describe('a queued row', () => {
     },
     onFileDrop: () => () => {},
     onSnapshot: () => () => {},
+    onQuote: () => () => {},
   } as unknown as Bridge
   const mate = { id: 'c_1', name: 'eng', number: 1, slot: 0, status: 'running' } as unknown as MateView
   const m = {

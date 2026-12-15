@@ -28,11 +28,11 @@ export const sendToMate = (bridge: Pick<Bridge, 'api'>, id: string, text: string
   bridge.api('POST', '/v1/messages', { targets: { ids: [id] }, text, via: 'box', ...(attachments.length ? { attachments } : {}) })
 
 /** The drafts left in each panel's line, so a remount or a switch of panels keeps text and attachments (as the bar's `switchDraft` does). */
-const drafts = new Map<string, { text: string; attached: Pending[] }>()
+const drafts = new Map<string, { text: string; attached: Pending[]; notes?: Note[] }>()
 /** Leaves text and files in a mate's draft while its line isn't mounted, ahead of what is there; the line shows them when it mounts. */
 export function addToDraft(id: string, text: string, attached: Pending[]) {
   const d = drafts.get(id)
-  drafts.set(id, { text: d?.text.trim() ? `${text}\n${d.text}` : text, attached: addAll(d?.attached ?? [], attached) })
+  drafts.set(id, { ...d, text: d?.text.trim() ? `${text}\n${d.text}` : text, attached: addAll(d?.attached ?? [], attached) })
 }
 /** For tests: the next line starts empty. */
 export const forgetDrafts = () => drafts.clear()
@@ -72,7 +72,7 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
   }, [mate.id])
 
   // Quote and Note on text selected in this mate's reply land here, as chips that go with the next message (#787).
-  const [notes, setNotes] = useState<Note[]>([])
+  const [notes, setNotes] = useState<Note[]>(() => drafts.get(mate.id)?.notes ?? [])
   useEffect(() => {
     const release = claimQuotes(mate.id)
     const off = bridge.onQuote(({ mateId, text: q, note }) => {
@@ -99,9 +99,9 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
 
   // The draft, text and attachments, stays for this mate while you are elsewhere.
   useEffect(() => {
-    if (text || attached.length) drafts.set(mate.id, { text, attached })
+    if (text || attached.length || notes.length) drafts.set(mate.id, { text, attached, notes })
     else drafts.delete(mate.id)
-  }, [mate.id, text, attached])
+  }, [mate.id, text, attached, notes])
 
   // ---- attachments: Finder drops by path, pastes saved by ttyld (lib/attach.ts) ----
   /** Pastes still being saved; a send waits for them. */

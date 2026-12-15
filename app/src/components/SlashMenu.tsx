@@ -48,7 +48,7 @@ export interface SlashMenu {
 
 /** The shared menu for one input: its text, how to change it, and where commands act. */
 export function useSlashMenu(text: string, setText: (t: string) => void, panel: PanelCommands, onError: (message: string | null) => void, focus: () => void): SlashMenu {
-  const [, bump] = useState(0)
+  const [version, bump] = useState(0)
   useEffect(() => onCommandsChanged(() => bump((v) => v + 1)), [])
   const [active, setActive] = useState(0)
   // Esc shuts the menu until the text changes.
@@ -95,7 +95,7 @@ export function useSlashMenu(text: string, setText: (t: string) => void, panel: 
     }
     return []
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text])
+  }, [text, version])
 
   useEffect(() => setActive(0), [rows.length])
   useEffect(() => setShut((s) => (s === text ? s : null)), [text])

@@ -17,6 +17,7 @@ describe('the slash menu in panel inputs', () => {
     api: async (method: string, path: string, body?: unknown) => (calls.push({ method, path, body }), path === '/v1/router' && method === 'GET' ? { pick: null } : undefined),
     onFileDrop: () => () => {},
     onSnapshot: () => () => {},
+    onQuote: () => () => {},
   } as unknown as Bridge
   const mate = { id: 'c_1', name: 'eng', number: 1, slot: 0, status: 'idle' } as unknown as MateView
 
