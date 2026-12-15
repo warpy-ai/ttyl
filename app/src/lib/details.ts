@@ -4,9 +4,30 @@
 
 import type { ArtifactView, PrLink, SubagentDetail, TurnView } from './types.ts'
 import { githubRef } from './pulls.ts'
+import { t } from './i18n/index.ts'
 
 /** The Details tab's id among the side panel's tabs. */
 export const DETAILS_TAB = 'details'
+
+/** How many rows a Details group shows before its "Show all N" (#800). */
+export const GROUP_CAP = 3
+
+/** The first `cap` of `items`, or every one once the owner asked for all. */
+export function capped<T>(items: T[], all: boolean, cap = GROUP_CAP): T[] {
+  return all ? items : items.slice(0, cap)
+}
+
+const two = (n: number) => String(n).padStart(2, '0')
+
+/** A row's time, short: the clock today, "yesterday", else the day. */
+export function when(ms: number, now = Date.now()): string {
+  const d = new Date(ms)
+  const day = new Date(now)
+  if (d.toDateString() === day.toDateString()) return `${two(d.getHours())}:${two(d.getMinutes())}`
+  day.setDate(day.getDate() - 1)
+  if (d.toDateString() === day.toDateString()) return t('yesterday')
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
 
 export interface WorkedRef {
   repo: string
@@ -21,7 +42,7 @@ export interface WorkedRef {
 const MAX_REFS = 10
 const URL_RE = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)\/\d+/g
 
-/** Issues and pull requests the mate linked or its steps named, oldest first, each once. */
+/** Issues and pull requests the mate linked or its steps named, oldest first, each once. The Details tab reverses them. */
 export function workedOn(turns: TurnView[], prs: PrLink[] = []): WorkedRef[] {
   const seen = new Map<string, WorkedRef>()
   const add = (r: WorkedRef) => {

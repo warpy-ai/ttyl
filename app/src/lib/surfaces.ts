@@ -74,10 +74,16 @@ export interface SavedPanel {
   last: string | null
 }
 
+/** Saves before #800 hold the Details, Artifacts and Crew tabs every panel
+ * used to open with; read once, those drop, and they come back only when asked. */
+const VERSION = 2
+const OLD_DEFAULTS = ['details', 'artifacts', 'crew']
+
 export function loadPanel(mate: string): SavedPanel {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY(mate)) ?? 'null')
-    const tabs = Array.isArray(raw?.tabs) ? raw.tabs.filter((t: unknown): t is string => typeof t === 'string') : []
+    const saved: string[] = Array.isArray(raw?.tabs) ? raw.tabs.filter((t: unknown): t is string => typeof t === 'string') : []
+    const tabs = raw?.v === VERSION ? saved : saved.filter((t) => !OLD_DEFAULTS.includes(t))
     const last = typeof raw?.last === 'string' && tabs.includes(raw.last) ? raw.last : null
     return { tabs, last }
   } catch {
@@ -89,7 +95,7 @@ export function savePanel(mate: string, tabs: string[], active: string | null, l
   try {
     const keep = tabs.filter(persistable)
     const front = active ?? last
-    localStorage.setItem(KEY(mate), JSON.stringify({ tabs: keep, last: front && keep.includes(front) ? front : null }))
+    localStorage.setItem(KEY(mate), JSON.stringify({ v: VERSION, tabs: keep, last: front && keep.includes(front) ? front : null }))
   } catch {}
 }
 

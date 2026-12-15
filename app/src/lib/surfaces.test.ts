@@ -29,3 +29,13 @@ test('open tabs are remembered per mate, only the ones that can come back on the
   savePanel('m1', ['details', 'surface:browser'], null, 'details')
   expect(loadPanel('m1').last).toBe('details')
 })
+
+test('a save from before #800 drops the Details, Artifacts and Crew tabs every panel opened with', () => {
+  store.set('ttyl.panel-tabs.m1', JSON.stringify({ tabs: ['details', 'artifacts', 'crew', 'pr:a/b#4'], last: 'details' }))
+  expect(loadPanel('m1')).toEqual({ tabs: ['pr:a/b#4'], last: null })
+  store.set('ttyl.panel-tabs.m2', JSON.stringify({ tabs: ['details', 'artifacts', 'crew'], last: 'crew' }))
+  expect(loadPanel('m2')).toEqual({ tabs: [], last: null })
+  // Saved since, a tab the owner opened stays.
+  savePanel('m3', ['crew'], 'crew', null)
+  expect(loadPanel('m3')).toEqual({ tabs: ['crew'], last: 'crew' })
+})

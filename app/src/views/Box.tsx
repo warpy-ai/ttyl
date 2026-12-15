@@ -611,11 +611,16 @@ export function keptTabs(tabs: string[], active: string | null, known: Set<strin
   const rest = tabs.filter(keep)
   return { tabs: rest, active: active && !keep(active) ? (rest.at(-1) ?? null) : active }
 }
-/** The tabs a mate's side panel opens with the first time: Details in front, then Artifacts and Crew. Any can close. */
-export const withArtifacts = (tabs: string[], crew = false) => {
-  const front = crew ? [DETAILS_TAB, ARTIFACTS_TAB, CREW_TAB] : [DETAILS_TAB, ARTIFACTS_TAB]
-  const want = [...front, ...tabs.filter((t) => !front.includes(t) && t !== CREW_TAB)]
-  return want.length === tabs.length && want.every((t, i) => t === tabs[i]) ? tabs : want
+/** The side panel's one view when the header button opens it with no tabs
+ * kept (#800): the Simulator a mate drives, else Details alone. Artifacts,
+ * Crew and the rest open only when asked. */
+export function firstTab(sim: boolean): { tabs: string[]; active: string } {
+  return sim ? { tabs: [], active: SIM_TAB } : { tabs: [DETAILS_TAB], active: DETAILS_TAB }
+}
+/** What shows when the Simulator goes away under its tab: the last tab
+ * still open, as closing a tab does, else Details alone. */
+export function afterSim(tabs: string[]): { tabs: string[]; active: string } {
+  return tabs.length ? { tabs, active: tabs.at(-1)! } : { tabs: [DETAILS_TAB], active: DETAILS_TAB }
 }
 /** `tabs` with `id` in it, at the end if it was not. */
 const withTab = (tabs: string[], id: string) => (tabs.includes(id) ? tabs : [...tabs, id])
@@ -715,7 +720,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const wsList = useWorkspaceList(bridge)
   const github = wsList.get(mate?.workspace ?? 1)?.github ?? []
   const folders = (wsList.get(mate?.workspace ?? 1)?.resolved ?? []).map((r) => r.label)
-  // The Crew tab is always there (C10): where Crew is off it says so and offers the switch.
+  // The Crew tab opens when asked (the "+" menu or Mod+K, #800); where Crew is off it says so and offers the switch (C10).
   const crewOn = wsList.get(mate?.workspace ?? 1)?.crew === true
   const saved = useRef(loadPanel(mateId))
   const [subTabs, setSubTabs] = useState<string[]>(() => saved.current.tabs)
@@ -872,14 +877,15 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const [dock, setDockState] = useState<Dock>(loadDock)
   const setDock = (d: Dock) => (setDockState(d), saveDock(d))
   const [wide, setWide] = useState(false)
-  // The header's side panel button: shut, it opens on the tab you left, else the mate's artifacts.
+  // The header's side panel button: shut, it opens on the tab you left, else on one view (#800).
   const toggleSide = () => {
     if (panelOpen) return setSubActive(null)
-    // Shut tabs come back as they were (kept per mate); the first time, Details in front.
-    const tabs = subTabs.length ? subTabs : withArtifacts([], true)
+    // Shut tabs come back as they were (kept per mate).
     const last = saved.current.last
-    setSubTabs(tabs)
-    setSubActive(last && (tabs.includes(last) || last === SIM_TAB) ? last : sim && !subTabs.length ? SIM_TAB : tabs[0]!)
+    if (subTabs.length) return setSubActive(last && (subTabs.includes(last) || last === SIM_TAB) ? last : subTabs[0]!)
+    const first = firstTab(sim != null)
+    setSubTabs(first.tabs)
+    setSubActive(first.active)
   }
   // When the mate publishes an artifact, links an issue or pull request, starts
   // a background task or boots the simulator, an open panel moves to that tab.
@@ -909,9 +915,12 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     })
     if (tab && tab !== subActive) showSub(tab)
   }, [seenKey])
-  // The simulator went away under its tab: the artifacts show instead.
+  // The simulator went away under its tab: the last tab left shows, else Details alone.
   useEffect(() => {
-    if (!sim && subActive === SIM_TAB) (setSubTabs((t) => ([DETAILS_TAB, ARTIFACTS_TAB, CREW_TAB].some((b) => t.includes(b)) ? withTab(t, DETAILS_TAB) : withArtifacts(t, true))), setSubActive(DETAILS_TAB))
+    if (sim || subActive !== SIM_TAB) return
+    const next = afterSim(subTabs)
+    setSubTabs(next.tabs)
+    setSubActive(next.active)
   }, [sim, subActive])
   // Expanded over the other boxes (the app's shell says; the demo passes it).
   const zoomed = expanded
@@ -1917,7 +1926,6 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               folders={folders}
               turns={turns}
               agents={subagents}
-              helpers={helpers}
               artifacts={artifacts}
               onOpenRef={(r) => openPull(r.repo, r.n, r.url)}
               onOpenArtifact={(a) => openArtifact({ id: a.id, title: a.title, kind: a.kind, version: a.latest })}

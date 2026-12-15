@@ -176,7 +176,7 @@ function IssueGlyph() {
   )
 }
 
-/** The side panel's first tab: everything the mate has made. */
+/** The side panel's Artifacts tab: everything the mate has made, opened from the "+" menu. */
 export const ARTIFACTS_TAB = 'artifacts'
 
 const KIND_WORD: Record<ArtifactKind, string> = {
@@ -322,7 +322,7 @@ export function SubagentPanel({
   surfaces: SurfaceBackends
   /** The "+" menu picked a surface. */
   onOpenSurface(kind: SurfaceKind): void
-  /** The "+" menu reopens a built-in tab (Details, Artifacts, Crew, Journal) that was closed. */
+  /** The "+" menu opens a built-in tab (Details, Artifacts, Crew, Journal) that isn't open. */
   onOpenTab(id: string): void
   dock: Dock
   onDock(d: Dock): void
@@ -407,6 +407,13 @@ export function SubagentPanel({
   const running = pull || artTab || journalOn || listOn || simOn || detailsOn || crewOn || surfBody != null ? false : helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
   const stop = () =>
     void bridge.api('POST', helper ? `/v1/mates/${helper.id}/stop` : `/v1/mates/${mateId}/subagents/${a!.id}/stop`).catch(() => {})
+  // One view open (#800, the Quiet frame's side panel): its name and a close
+  // at the far right, no pills. Two or more: the strip of tabs.
+  const shown = tabs.flatMap((id) => {
+    const tab = tabOf(id, agents, helpers, artifacts)
+    return tab ? [{ id, tab }] : []
+  })
+  const only = shown.length === 1 ? shown[0]! : null
 
   return (
     <aside
@@ -415,32 +422,28 @@ export function SubagentPanel({
       style={{ width }}
       aria-label={surf ? surfaceName(surf.kind) : simOn ? t('Simulator') : crewOn ? t('Crew') : detailsOn ? t('Details') : listOn ? t('Artifacts') : journalOn ? t('Journal') : artTab ? t('Artifact {name}', { name: artifacts.get(art!)?.title ?? '' }) : pull ? t('Pull request {ref}', { ref: `${pull.repo}#${pull.n}` }) : helper ? t('Helper {name}', { name: label(helper) }) : t('Subagent {name}', { name: subagentName(a!) })}
     >
-      <div className="sub-tabs">
+      <div className={`sub-tabs${only ? ' single' : ''}`}>
         <div className="sub-tab-list" ref={list}>
-        {tabs.map((id) => {
-          const tab = tabOf(id, agents, helpers, artifacts)
-          if (!tab) return null
-          return (
-            <span key={id} className={`sub-tab${id === active ? ' on' : ''}`}>
-              <button className="sub-tab-pick" onClick={() => onPick(id)} title={tab.title}>
-                {tab.icon === 'list' ? null : tab.kind ? <ArtifactGlyph kind={tab.kind} size={12} /> : tab.icon === 'journal' ? <JournalGlyph /> : tab.icon === 'pr' ? <PrGlyph /> : tab.icon === 'issue' ? <IssueGlyph /> : <AgentIcon agent={tab.icon} size={12} />}
-                <span className="sub-name">{tab.name}</span>
-                {tab.count != null && <span className="sub-count">{tab.count}</span>}
-                {tab.dot && <Dot status={tab.dot} />}
+        {shown.map(({ id, tab }) => (
+          <span key={id} className={`sub-tab${id === active ? ' on' : ''}`}>
+            <button className="sub-tab-pick" onClick={() => onPick(id)} title={tab.title}>
+              {tab.icon === 'list' ? null : tab.kind ? <ArtifactGlyph kind={tab.kind} size={12} /> : tab.icon === 'journal' ? <JournalGlyph /> : tab.icon === 'pr' ? <PrGlyph /> : tab.icon === 'issue' ? <IssueGlyph /> : <AgentIcon agent={tab.icon} size={12} />}
+              <span className="sub-name">{tab.name}</span>
+              {tab.count != null && <span className="sub-count">{tab.count}</span>}
+              {tab.dot && <Dot status={tab.dot} />}
+            </button>
+            {id !== SIM_TAB && !only && (
+              <button className="sub-tab-x" aria-label={t('Close {name}', { name: tab.name })} onClick={() => onCloseTab(id)}>
+                ×
               </button>
-              {id !== SIM_TAB && (
-                <button className="sub-tab-x" aria-label={t('Close {name}', { name: tab.name })} onClick={() => onCloseTab(id)}>
-                  ×
-                </button>
-              )}
-            </span>
-          )
-        })}
+            )}
+          </span>
+        ))}
         </div>
         <HeaderMenu
           open={plus}
           setOpen={setPlus}
-          className="sub-plus"
+          className="sub-plus sub-tool"
           label={t('Open a surface')}
           title={t('Open a surface')}
           button={
@@ -482,7 +485,7 @@ export function SubagentPanel({
           </button>
         )}
         <button
-          className={`icon-btn${dock === 'bottom' ? ' on' : ''}`}
+          className={`icon-btn sub-tool${dock === 'bottom' ? ' on' : ''}`}
           title={dock === 'bottom' ? t('Dock to the side') : t('Dock to the bottom')}
           aria-label={dock === 'bottom' ? t('Dock to the side') : t('Dock to the bottom')}
           onClick={() => onDock(dock === 'bottom' ? 'side' : 'bottom')}
@@ -493,7 +496,7 @@ export function SubagentPanel({
           </svg>
         </button>
         <button
-          className={`icon-btn${wide ? ' on' : ''}`}
+          className={`icon-btn sub-tool${wide ? ' on' : ''}`}
           title={wide ? t('Shrink the panel') : t('Expand the panel')}
           aria-label={wide ? t('Shrink the panel') : t('Expand the panel')}
           aria-pressed={wide}
@@ -506,7 +509,7 @@ export function SubagentPanel({
         <HeaderMenu
           open={more}
           setOpen={setMore}
-          className="sub-more"
+          className="sub-more sub-tool"
           label={t('More')}
           title={t('More')}
           button={
@@ -523,6 +526,18 @@ export function SubagentPanel({
             {t('Close panel')} <kbd className="key">{keyLabel('Mod+[')}</kbd>
           </button>
         </HeaderMenu>
+        {only && (
+          <button
+            className="icon-btn sub-close"
+            aria-label={t('Close {name}', { name: only.tab.name })}
+            title={t('Close {name}', { name: only.tab.name })}
+            onClick={() => (only.id === SIM_TAB ? onClose() : onCloseTab(only.id))}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        )}
       </div>
       {surfBody != null ? (
         surfBody

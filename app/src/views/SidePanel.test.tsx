@@ -55,16 +55,20 @@ describe('the side panel', () => {
     GlobalRegistrator.unregister()
   })
 
-  test('Mod+] opens it on a box with no subagents, and Mod+[ closes it', async () => {
+  test('Mod+] opens it on one view, the Simulator the mate drives, and Mod+[ closes it', async () => {
     await focus(false)
     expect(document.querySelector('.sub-split')).toBeNull()
     await press('Mod+]')
-    expect(tabs()).toEqual(['Simulator *', 'Details', 'Artifacts', 'Crew'])
+    expect(tabs()).toEqual(['Simulator *'])
+    // One view: its name in a quiet header and a close at the far right, no pills.
+    expect(document.querySelector('.sub-tabs.single')).not.toBeNull()
+    expect(document.querySelector('.sub-tab-x')).toBeNull()
+    expect(document.querySelector('.sub-close')!.getAttribute('aria-label')).toBe('Close Simulator')
     await press('Mod+[')
     expect(document.querySelector('.sub-split')).toBeNull()
   })
 
-  test("the + menu greys out surfaces ttyl can't back (Browser it can), and every tab can close", async () => {
+  test("the + menu greys out surfaces ttyl can't back (Browser it can), opens Details, Artifacts and Crew when asked, and every tab can close", async () => {
     await focus(false)
     await press('Mod+]')
     await click(document.querySelector('.sub-plus > button')!)
@@ -72,17 +76,17 @@ describe('the side panel', () => {
     expect(item('Browser').disabled).toBe(false)
     expect(item('Terminal').disabled).toBe(true)
     expect(item('Linked items').disabled).toBe(false)
-    await click(document.querySelector('.sub-plus > button')!)
-    await click(document.querySelector('.sub-tab-x[aria-label="Close Details"]')!)
-    expect(tabs()).not.toContain('Details')
-    // It comes back from the menu.
-    await click(document.querySelector('.sub-plus > button')!)
+    expect(['Details', 'Artifacts', 'Crew'].every((n) => item(n) != null)).toBe(true)
     await click(item('Details'))
-    expect(tabs()).toContain('Details *')
+    // Two views: the strip of tabs, each with its own close.
+    expect(tabs()).toEqual(['Simulator', 'Details *'])
+    expect(document.querySelector('.sub-tabs.single')).toBeNull()
+    await click(document.querySelector('.sub-tab-x[aria-label="Close Details"]')!)
+    expect(tabs()).toEqual(['Simulator *'])
     await press('Mod+[')
   })
 
-  test('when the Simulator shuts down under its tab, Artifacts shows and its tab is in the strip', async () => {
+  test('when the Simulator shuts down under its tab, the last tab left shows', async () => {
     await focus(true)
     await click(document.querySelector('.sub-strip .sub-chip-pick, .sub-strip button.sub-chip:not(.more)')!)
     const sub = tabs()[1]!.replace(' *', '')
@@ -90,8 +94,18 @@ describe('the side panel', () => {
     expect(tabs()).toEqual(['Simulator *', sub])
     booted = false
     await settle(5200)
-    expect(tabs()).toEqual(['Details *', 'Artifacts', 'Crew', sub])
+    expect(tabs()).toEqual([`${sub} *`])
+    await press('Mod+[')
   }, 10_000)
+
+  test('with no Simulator and nothing kept, it opens on Details alone, and its close shuts the panel', async () => {
+    await focus(false)
+    await press('Mod+]')
+    expect(tabs()).toEqual(['Details *'])
+    expect(document.querySelector('.side-details .det-facts')).not.toBeNull()
+    await click(document.querySelector('.sub-close[aria-label="Close Details"]')!)
+    expect(document.querySelector('.sub-split')).toBeNull()
+  })
 })
 
 test('a subagent that leaves closes its own tab, and keeps the Simulator in front', async () => {
@@ -101,12 +115,13 @@ test('a subagent that leaves closes its own tab, and keeps the Simulator in fron
   expect(keptTabs(['artifacts', 'task_a', 'task_b'], 'task_a', new Set(['task_b']))).toEqual({ tabs: ['artifacts', 'task_b'], active: 'task_b' })
 })
 
-test("the Crew tab sits after Artifacts, and isn't dropped by keptTabs", async () => {
-  const { withArtifacts, keptTabs } = await import('./Box.tsx')
-  expect(withArtifacts(['task_a'])).toEqual(['details', 'artifacts', 'task_a'])
-  expect(withArtifacts(['task_a'], true)).toEqual(['details', 'artifacts', 'crew', 'task_a'])
-  expect(withArtifacts(['details', 'artifacts', 'crew', 'task_a'], false)).toEqual(['details', 'artifacts', 'task_a'])
+test('the panel opens on one view (#800), falls back to the last tab when the Simulator goes, and keptTabs keeps Details, Artifacts and Crew', async () => {
+  const { firstTab, afterSim, keptTabs } = await import('./Box.tsx')
+  const { SIM_TAB } = await import('../components/Simulator.tsx')
+  expect(firstTab(true)).toEqual({ tabs: [], active: SIM_TAB })
+  expect(firstTab(false)).toEqual({ tabs: ['details'], active: 'details' })
+  expect(afterSim([])).toEqual({ tabs: ['details'], active: 'details' })
+  expect(afterSim(['crew', 'task_a'])).toEqual({ tabs: ['crew', 'task_a'], active: 'task_a' })
   const on = ['details', 'artifacts', 'crew']
-  expect(withArtifacts(on, true)).toBe(on)
   expect(keptTabs(on, 'crew', new Set()).tabs).toEqual(on)
 })
