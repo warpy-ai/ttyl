@@ -74,13 +74,13 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
   // Quote and Note on text selected in this mate's reply land here, as chips that go with the next message (#787).
   const [notes, setNotes] = useState<Note[]>(() => drafts.get(mate.id)?.notes ?? [])
   useEffect(() => {
-    const release = claimQuotes(mate.id)
+    const claim = claimQuotes(mate.id)
     const off = bridge.onQuote(({ mateId, text: q, note }) => {
-      if (mateId !== mate.id) return
+      if (mateId !== mate.id || !claim.mine()) return
       setNotes((l) => addNote(l, { mateId, quote: q, note: note ?? '' }))
       requestAnimationFrame(() => field.current?.focus())
     })
-    return () => (off(), release())
+    return () => (off(), claim.release())
   }, [bridge, mate.id])
 
   // Edit on a queued row (#750): its words go ahead of what you typed, its files join the line.
@@ -214,7 +214,11 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
   const send = async () => {
     const body = text.trim()
     if (!body && !attached.length && !notes.length && !uploads.current.size) return
-    if (body.startsWith('/') && !attached.length && (await slash.run(body))) return
+    if (body.startsWith('/') && !attached.length && (await slash.run(body))) {
+      setRecall(null)
+      draft.current = ''
+      return
+    }
     // A paste still saving goes with the message once it is saved.
     if (uploads.current.size) await Promise.all([...uploads.current])
     const files = attachedNow.current

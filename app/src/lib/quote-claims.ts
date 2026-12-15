@@ -1,14 +1,20 @@
 // A quote or note on selected text belongs to the panel it was selected in: that
 // panel's own input picks it up (#787). While one is mounted, the workspace bar leaves it alone.
-const claimed = new Map<string, number>()
+// With two inputs for one mate, only the newest takes it.
+const claims = new Map<string, symbol[]>()
 
-export function claimQuotes(mateId: string): () => void {
-  claimed.set(mateId, (claimed.get(mateId) ?? 0) + 1)
-  return () => {
-    const n = (claimed.get(mateId) ?? 1) - 1
-    if (n > 0) claimed.set(mateId, n)
-    else claimed.delete(mateId)
+/** Claims a mate's quotes; `mine()` says whether this claim is the one to take them. */
+export function claimQuotes(mateId: string): { mine(): boolean; release(): void } {
+  const token = Symbol(mateId)
+  claims.set(mateId, [...(claims.get(mateId) ?? []), token])
+  return {
+    mine: () => claims.get(mateId)?.at(-1) === token,
+    release: () => {
+      const rest = (claims.get(mateId) ?? []).filter((x) => x !== token)
+      if (rest.length) claims.set(mateId, rest)
+      else claims.delete(mateId)
+    },
   }
 }
 
-export const quoteClaimed = (mateId: string): boolean => claimed.has(mateId)
+export const quoteClaimed = (mateId: string): boolean => claims.has(mateId)
