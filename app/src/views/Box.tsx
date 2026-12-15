@@ -10,7 +10,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import { estimateRow, followBottom, newBelow, replyTurn, sentByYou, streamedLive, type Follow } from '../lib/follow.ts'
 import { tintVar } from '../lib/glyphs.tsx'
 import { RoutineMark } from '../components/RoutineMark.tsx'
-import { HandoffCard } from '../components/HandoffCard.tsx'
+import { HandoffCard, MateCard, fromNumber } from '../components/HandoffCard.tsx'
 import { Tile } from '../components/Tile.tsx'
 import { HeaderMenu } from './HeaderMenu.tsx'
 import { ago, label, useArtifactComments, useArtifacts, useMessages, useSubagents, useTurns, useWorkspaceList, type DaemonState } from '../lib/store.ts'
@@ -223,6 +223,7 @@ export const Message = memo(function Message({
   onRate,
   taskCtx,
   mates,
+  live,
   onPlayed,
   onQueue,
 }: {
@@ -237,8 +238,10 @@ export const Message = memo(function Message({
   onRate?(id: string, rating: Rating | null): void | Promise<unknown>
   /** What the turn's plan rows need from the box: the mates and helpers a step can name. */
   taskCtx?: TurnContext
-  /** For a handoff card: the mates it can name. */
+  /** For a handoff or mate card: the mates and helpers it can name. */
   mates?: MateView[]
+  /** For a handoff or mate card: the newest one for its mate, so its ring shows the mate's status now. */
+  live?: boolean
   /** Changes when what `refs` and `nameOf` resolve to does, so the memoized message renders again. */
   refsKey?: string
   /** A mate's label, for a route chip. */
@@ -312,7 +315,10 @@ export const Message = memo(function Message({
         </div>
       ) : m.role === 'system' && m.run ? (
         // A handoff this mate made, or a merge it asked for.
-        <HandoffCard bridge={bridge} text={m.text} time={time} mates={mates ?? []} />
+        <HandoffCard bridge={bridge} text={m.text} time={time} mates={mates ?? []} live={live} />
+      ) : m.from && !page && m.role !== 'mate' && !m.file && !m.attachments?.length && cardOf(m.from, mates) ? (
+        // A helper's reply or another mate's message: the sender's card.
+        <MateCard bridge={bridge} from={m.from} text={fromText(m.text)} time={time} mates={mates ?? []} live={live} />
       ) : m.memory_pass && m.role === 'user' ? (
         // ttyld asked the project's lead to tidy its memory; the diff waits
         // for you in a card at the foot of the box.
@@ -571,6 +577,27 @@ function Divider({ d }: { d: SessionDivider }) {
       <span>{d.back != null ? t('saved “{saved}”, back to “{back}”', { saved, back: d.back || '…' }) : t('saved as “{title}”', { title: saved })}</span>
     </div>
   )
+}
+
+/** Whether a card can name this sender. */
+function cardOf(from: string, mates?: MateView[]): boolean {
+  const n = fromNumber(from)
+  return n != null && !!mates?.some((c) => c.number === n)
+}
+
+/** The ids of the newest card for each mate: only those show the mate's status now. */
+export function liveCards(messages: MessageView[]): Set<string> {
+  const last = new Map<string, string>()
+  for (const m of messages) {
+    if (m.role === 'system' && m.run) {
+      const n = /^Handed to #(\d+)/.exec(m.text.trim())?.[1]
+      if (n) last.set(`to:${n}`, m.id)
+    } else if (m.from && m.role !== 'mate') {
+      const n = fromNumber(m.from)
+      if (n != null) last.set(`from:${n}`, m.id)
+    }
+  }
+  return new Set(last.values())
 }
 
 /** A helper's report without ttyld's "Your helper #10 says:" line: the
@@ -980,6 +1007,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   )
   // What a plan's rows resolve: the helper a step went to.
   const taskCtx = useMemo<TurnContext>(() => ({ mates: [...state.mates, ...state.helpers] }), [state.mates, state.helpers])
+  const liveIds = useMemo(() => liveCards(shown), [shown])
   const list = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   // Replies newer than the box play in; older ones are history.
@@ -1715,7 +1743,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
                     onRetry={stable.onRetry}
                     onRate={stable.onRate}
                     taskCtx={ctxFor(turnOf(m)?.plan, taskCtx)}
-                    mates={m.role === 'system' && m.run ? state.mates : undefined}
+                    mates={m.role === 'system' && m.run ? state.mates : m.from ? taskCtx.mates : undefined}
+                    live={liveIds.has(m.id)}
                   />
                 </>
               )
