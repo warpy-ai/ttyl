@@ -429,6 +429,20 @@ fn sequence(f: &Fixture, answers: &[&str]) {
     );
 }
 
+/// A crew task of `run` the router didn't queue.
+fn other_task(f: &Fixture, id: &str, run: &str, state: &str, ended: Option<i64>) {
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO crew_tasks (id, workspace, run, stage, role, state, from_id, from_label,
+                task, handed_at, created_at, ended_at)
+             VALUES (?1, 1, ?2, 'review', 'review', ?3, 'm', 'pm', 'Review the feed PR\nmore', 0, ?4, ?5)",
+            params![id, run, state, ended.unwrap_or(1), ended],
+        )
+        .unwrap();
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_question_the_mates_know_is_answered_through_them_and_says_whose() {
@@ -501,6 +515,63 @@ async fn a_question_the_mates_know_is_answered_through_them_and_says_whose() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn a_run_the_router_didnt_start_gets_one_finish_line_when_it_ends() {
+    use ttyl_api::api::RouterMessageKind::Status;
+    let f = routed_fixture();
+    team_on(&f);
+    let now = now_ms();
+    let end_claim = |id: &str, run: &str, reason: &str| {
+        f.core
+            .lock()
+            .db
+            .execute(
+                "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                    lease_until, claimed_at, renewed_at, ended_at, reason, from_id, from_label,
+                    task, handed_at)
+                 VALUES (?1, 1, ?2, 'review', 'review', 'm', 'completed', 1, 0, 0, 0, ?3, ?4,
+                         'f', 'f', 'x', 0)",
+                params![id, run, now, reason],
+            )
+            .unwrap();
+    };
+    // Still running: nothing. Ended long ago: history, nothing.
+    other_task(&f, "t_open", "r_open", "claimed", None);
+    other_task(
+        &f,
+        "t_old",
+        "r_old",
+        "completed",
+        Some(now - 3 * 86_400_000),
+    );
+    // Ended into a direct hand-off: the run goes on, nothing.
+    other_task(&f, "t_hand", "r_hand", "completed", Some(now));
+    end_claim("c_hand", "r_hand", "handed off");
+    f.core.flush_router_chat();
+    assert!(f.core.router_chat(1).unwrap().messages.is_empty());
+
+    // Ended now with a note: one line, once, with the note.
+    other_task(&f, "t_end", "r_end", "completed", Some(now));
+    end_claim("c_end", "r_end", "merged #612");
+    for _ in 0..3 {
+        f.core.flush_router_chat();
+    }
+    let chat = f.core.router_chat(1).unwrap();
+    assert_eq!(chat.messages.len(), 1);
+    let m = &chat.messages[0];
+    assert_eq!((m.kind, m.state.as_deref()), (Status, Some("done")));
+    assert_eq!(m.run.as_deref(), Some("r_end"));
+    assert_eq!(m.text, "Review the feed PR: merged #612");
+
+    // A failed run says so.
+    other_task(&f, "t_bad", "r_bad", "failed", Some(now));
+    f.core.flush_router_chat();
+    let chat = f.core.router_chat(1).unwrap();
+    assert_eq!(chat.messages.len(), 2);
+    assert_eq!(chat.messages[1].state.as_deref(), Some("failed"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn consulting_a_mate_that_isnt_there_says_so_and_the_router_still_replies() {
     let f = routed_fixture();
     team_on(&f);
@@ -550,4 +621,43 @@ async fn a_task_queued_before_a_consult_is_not_queued_again_by_the_second_reply(
     )
     .unwrap();
     assert!(last["prompt"].as_str().unwrap().contains("already queued"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_question_from_a_run_the_router_didnt_start_still_reaches_the_owner() {
+    use ttyl_api::api::RouterMessageKind::Ask;
+    let f = routed_fixture();
+    team_on(&f);
+    let eng = named(&f.core, "eng", None);
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                lease_until, claimed_at, renewed_at, from_id, from_label, task, handed_at)
+             VALUES ('c1', 1, 'r_pm', 'implement', 'eng', ?1, 'claimed', 1, 9999999999999, 0, 0,
+                     'pm', 'pm', 'x', 0)",
+            [&eng.id],
+        )
+        .unwrap();
+    let posted = {
+        let inner = f.core.lock();
+        crate::core::router_chat::post_ask(
+            &inner.db,
+            &eng.id,
+            "#3 eng",
+            "Which db?",
+            &["sqlite".into(), "postgres".into()],
+        )
+    };
+    assert!(posted);
+    let chat = f.core.router_chat(1).unwrap();
+    assert_eq!(chat.messages.len(), 1);
+    assert_eq!(chat.messages[0].kind, Ask);
+    assert_eq!(chat.messages[0].run.as_deref(), Some("r_pm"));
+    // A mate with no claim still asks in its own box.
+    let pm = named(&f.core, "pm", None);
+    let none = crate::core::router_chat::post_ask(&f.core.lock().db, &pm.id, "#4 pm", "q", &[]);
+    assert!(!none);
 }

@@ -2321,6 +2321,10 @@ const ptBR: Record<string, string> = {
   'runs the crew': 'coordena o Crew',
   'Ask the router': 'Pergunte ao roteador',
   'Watching {n} run': 'Acompanhando {n} execução',
+  'blocked on {n} run': 'bloqueada por {n} execução',
+  'blocked on {n} runs': 'bloqueada por {n} execuções',
+  'You decided: {decision}': 'Você decidiu: {decision}',
+  'Moved on without a decision': 'Seguiu sem decisão',
   'Watching {n} runs': 'Acompanhando {n} execuções',
   // Crew full view (C2) and run detail (C6), #666
   'guard {name}': 'guard {name}',

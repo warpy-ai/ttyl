@@ -261,6 +261,16 @@
         }
       }
     },
+    "Add to {name}'s turn": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acrescente ao turno de {name}"
+          }
+        }
+      }
+    },
     "Add to {project}'s backlog": {
       "localizations": {
         "pt-BR": {
@@ -1547,16 +1557,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fazendo merge…"
-          }
-        }
-      }
-    },
-    "Message {name}…": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mensagem pro {name}…"
           }
         }
       }
@@ -3737,6 +3737,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Violeta"
+          }
+        }
+      }
+    },
+    "Voice message": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mensagem de voz"
           }
         }
       }

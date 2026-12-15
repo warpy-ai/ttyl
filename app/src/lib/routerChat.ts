@@ -38,9 +38,14 @@ export type RouterChatLine = {
   talk_id?: string
   /** An `ask`'s choices, at most three. */
   options?: string[]
-  /** What the owner answered an `ask` (its `state` is then `answered`). */
+  /** What the owner answered an `ask` (its `state` is then `answered`), or decided on a `fanout` card (`retry`, `continue`, `cancel`). */
   answer?: string
+  /** A `fanout` card's blocked task, and the runs it waits on (#719). */
+  task_id?: string
+  waits?: RouterWait[]
 }
+/** One run a blocked task waits on: `state` is the crew task's (`failed`, `canceled`, `completed`, ...). */
+export type RouterWait = { run: string; task_id: string; stage: string; state: string; task: string }
 export type RouterChat = { workspace: number; messages: RouterChatLine[] }
 
 const path = (workspace: number) => `/v1/workspaces/${workspace}/router/chat`
@@ -71,6 +76,9 @@ export function mergeLine(lines: RouterChatLine[], line: RouterChatLine): Router
   return [...lines.slice(0, at), line, ...lines.slice(at)]
 }
 
+/** A blocked-fanout card's states: open, decided by the owner here, closed because the task moved on (#719). */
+export const FANOUT_STATES: ReadonlySet<string> = new Set(['fanout', 'decided', 'resolved'])
+
 export const ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'canceled'])
 
 /**
@@ -92,6 +100,7 @@ export type RouterRow =
   | { kind: 'note'; line: RouterChatLine }
   | { kind: 'answer'; line: RouterChatLine }
   | { kind: 'ask'; line: RouterChatLine }
+  | { kind: 'fanout'; line: RouterChatLine }
 
 export function routerRows(lines: RouterChatLine[]): RouterRow[] {
   // Only a status line that ended the run finishes it: a stuck or proposal note doesn't.
@@ -105,7 +114,8 @@ export function routerRows(lines: RouterChatLine[]): RouterRow[] {
       // The tasks one answer queued share its time: they make one card.
       if (last?.kind === 'delegation' && last.lines[0]!.created_at === l.created_at) last.lines.push(l)
       else out.push({ kind: 'delegation', id: l.id, lines: [l] })
-    } else if (kind === 'status' || kind === 'handoff') out.push({ kind: 'note', line: l })
+    } else if (kind === 'status' && l.state && FANOUT_STATES.has(l.state)) out.push({ kind: 'fanout', line: l })
+    else if (kind === 'status' || kind === 'handoff') out.push({ kind: 'note', line: l })
     else if (kind === 'answer') out.push({ kind: 'answer', line: l })
     else if (kind === 'ask') out.push({ kind: 'ask', line: l })
     else out.push({ kind: 'words', line: l })
@@ -186,6 +196,9 @@ export function useRouterChat(bridge: Shell, workspace: number) {
 
 /** The path an `ask` is answered at: `POST` it `{text}`. */
 export const askPath = (workspace: number, id: string) => `/v1/workspaces/${workspace}/router/asks/${encodeURIComponent(id)}`
+
+/** The path a blocked-fanout card is decided at: `POST` it `{decision: 'retry' | 'continue' | 'cancel'}`. */
+export const fanoutPath = (workspace: number, id: string) => `/v1/workspaces/${workspace}/router/fanouts/${encodeURIComponent(id)}`
 
 /** A row, or a merge card between rows. */
 export type ChatRow = RouterRow | { kind: 'merge'; id: string; merge: MergeView }

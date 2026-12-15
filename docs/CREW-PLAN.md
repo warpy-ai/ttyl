@@ -144,7 +144,6 @@ With dozens of mates, sending every message and status change to everyone bloats
 - `ttyl feed <mate> --why` on the CLI (#571); the `feed` tool and `GET /v1/crew/feed` already exist.
 - The huddle skills read the feed first, and `read_box` only for an item's details (#572).
 - Feed view gaps: a lane filter, a mate chip on each item, translated reason lines (#699).
-- The owner's own feed in the router chat (#575).
 
 ## The router gets its own chat and runs the crew
 
@@ -167,6 +166,7 @@ Decided 2026-12-13: with Crew on, a lead whose role works no stage of the map is
 
 - Asks a mate can't answer, merge cards and new-mate proposals.
 - One line when a run finishes, with the PR or the answer.
+- Both cover every crew run of the workspace, not only those the router started (#575): an ask from a mate holding any claim is relayed, and a run that ended without a router row gets its finish line once, if it ended within the day and wasn't handed straight to a mate.
 - A run stuck in a stage past `stuck_after`, or bouncing past an edge's `bounces` (#659).
 - A stage with work waiting and every mate of its role busy: "review has no free mate: 2 waiting, the oldest for 5 min. Start review-2?" First after 5 minutes, then only when the wait doubles (#660).
 - Nothing about progress: that stays in the mates' boxes.
