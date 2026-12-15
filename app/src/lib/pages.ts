@@ -135,6 +135,9 @@ export const sameRect = (a: Rect | null, b: Rect | null) =>
 const KEY = (mate: string, tab: string) => `ttyl.browser-pages.${mate}.${tab}`
 const held = new Map<string, PageSet>()
 
+/** Test-only: `bun test` shares this module across files, so a previous file's held pages would otherwise leak in. */
+export const __resetHeldPagesForTests = () => held.clear()
+
 export function loadPages(mate: string, tab: string): PageSet {
   const k = KEY(mate, tab)
   const mem = held.get(k)

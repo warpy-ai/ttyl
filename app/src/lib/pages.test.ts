@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
-import { BLANK, addPage, applyEvent, dropPages, faviconUrl, loadPages, pageLabel, removePage, sameRect, savePages, toUrl, type Pages } from './pages.ts'
+import { BLANK, __resetHeldPagesForTests, addPage, applyEvent, dropPages, faviconUrl, loadPages, pageLabel, removePage, sameRect, savePages, toUrl, type Pages } from './pages.ts'
 
 describe('toUrl', () => {
   test('keeps a typed URL', () => {
@@ -85,7 +85,10 @@ describe('remembered pages', () => {
     if (had) Object.defineProperty(globalThis, 'localStorage', had)
     else delete (globalThis as { localStorage?: unknown }).localStorage
   })
-  beforeEach(() => store.clear())
+  beforeEach(() => {
+    store.clear()
+    __resetHeldPagesForTests()
+  })
   test('a tab keeps its pages per mate, and forgets them when it closes', () => {
     const s = addPage(addPage({ pages: [], active: null }, 'https://a.dev/'), 'https://b.dev/')
     savePages('m1', 'surface:browser', s)
