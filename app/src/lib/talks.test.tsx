@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { TalkHeader, TalkNote } from '../components/TalkPanel.tsx'
 import type { Bridge } from './bridge.ts'
-import { HEADER_MAX, LIVE_MS, STRIP_MAX, mergeTalk, nextChange, noteText, panelTalks, shortLabel, talkSide, withTalks } from './talks.ts'
+import { HEADER_MAX, LIVE_MS, mergeTalk, nextChange, noteText, panelTalks, shortLabel, talkSide, withTalks } from './talks.ts'
 import type { MessageView, TalkView } from './types.ts'
 
 const NOW = 1_000_000_000
@@ -60,13 +60,11 @@ test('a talk is live for a while after it ends, failed when it failed, then done
   expect(nextChange([talk()], NOW + LIVE_MS)).toBeNull()
 })
 
-test('the header holds at most 2 live talks; the strip the last 4 others', () => {
+test('the header holds at most 2 live talks', () => {
   const list = Array.from({ length: 8 }, (_, i) => talk({ id: `t${i}`, at: i < 3 ? NOW - i : NOW - LIVE_MS - i }))
-  const { header, strip } = panelTalks(list, NOW)
+  const { header } = panelTalks(list, NOW)
   expect(header.map((x) => x.id)).toEqual(['t0', 't1'])
   expect(header.length).toBe(HEADER_MAX)
-  expect(strip.map((x) => x.id)).toEqual(['t2', 't3', 't4', 't5'])
-  expect(strip.length).toBe(STRIP_MAX)
 })
 
 test('each note reads from its box’s side', () => {

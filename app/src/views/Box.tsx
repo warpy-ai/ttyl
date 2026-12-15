@@ -1706,7 +1706,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
                     onRetry={stable.onRetry}
                     onRate={stable.onRate}
                     taskCtx={ctxFor(turnOf(m)?.plan, taskCtx)}
-                    mates={state.mates}
+                    mates={m.role === 'system' && m.run ? state.mates : undefined}
                   />
                 </>
               )
