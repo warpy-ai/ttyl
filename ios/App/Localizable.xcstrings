@@ -1561,16 +1561,6 @@
         }
       }
     },
-    "Message {name}…": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mensagem pro {name}…"
-          }
-        }
-      }
-    },
     "Message {project}…": {
       "localizations": {
         "pt-BR": {

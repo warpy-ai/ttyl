@@ -64,7 +64,7 @@ struct MateComposer: View {
                 .lineLimit(1...(open ? 6 : 1))
                 .font(.system(size: Theme.Size.body))
                 .focused(focused)
-                .accessibilityLabel(t("Message {name}…", ["name": mate.label]))
+                .accessibilityLabel(placeholder)
                 .padding(.leading, 6)
                 .padding(.trailing, open ? 6 : 48)
                 .padding(.top, open ? 12 : 0)
