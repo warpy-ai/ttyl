@@ -10,6 +10,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import { estimateRow, followBottom, newBelow, replyTurn, sentByYou, streamedLive, type Follow } from '../lib/follow.ts'
 import { tintVar } from '../lib/glyphs.tsx'
 import { RoutineMark } from '../components/RoutineMark.tsx'
+import { HandoffCard } from '../components/HandoffCard.tsx'
 import { Tile } from '../components/Tile.tsx'
 import { HeaderMenu } from './HeaderMenu.tsx'
 import { ago, label, useArtifactComments, useArtifacts, useMessages, useSubagents, useTurns, useWorkspaceList, type DaemonState } from '../lib/store.ts'
@@ -54,7 +55,7 @@ import { renameMate } from '../lib/names.ts'
 import { hostTag, moveMate, moveTargets, multiHost, offlineLine, useHosts } from '../lib/hosts.ts'
 import { promptHistory } from '../lib/history.ts'
 import { addToDraft, InlineComposer, ModelCorner, sendToMate, stopMate } from './InlineComposer.tsx'
-import { TalkHeader, TalkNote, TalkStrip, useTalkRows } from '../components/TalkPanel.tsx'
+import { TalkHeader, TalkNote, useTalkRows } from '../components/TalkPanel.tsx'
 import { useTalks, withTalks } from '../lib/talks.ts'
 
 const TEN_MIN = 10 * 60_000
@@ -221,6 +222,7 @@ export const Message = memo(function Message({
   onRetry,
   onRate,
   taskCtx,
+  mates,
   onPlayed,
   onQueue,
 }: {
@@ -235,6 +237,8 @@ export const Message = memo(function Message({
   onRate?(id: string, rating: Rating | null): void | Promise<unknown>
   /** What the turn's plan rows need from the box: the mates and helpers a step can name. */
   taskCtx?: TurnContext
+  /** For a handoff card: the mates it can name. */
+  mates?: MateView[]
   /** Changes when what `refs` and `nameOf` resolve to does, so the memoized message renders again. */
   refsKey?: string
   /** A mate's label, for a route chip. */
@@ -308,12 +312,7 @@ export const Message = memo(function Message({
         </div>
       ) : m.role === 'system' && m.run ? (
         // A handoff this mate made, or a merge it asked for.
-        <div className="msg handoff-note" title={time}>
-          <span className="arrow" aria-hidden>
-            →
-          </span>
-          {m.text}
-        </div>
+        <HandoffCard bridge={bridge} text={m.text} time={time} mates={mates ?? []} />
       ) : m.memory_pass && m.role === 'user' ? (
         // ttyld asked the project's lead to tidy its memory; the diff waits
         // for you in a card at the foot of the box.
@@ -1619,7 +1618,6 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
 
       <div className="box-stream" style={{ display: pane.stream ? 'contents' : 'none' }}>
 
-      <TalkStrip bridge={bridge} talks={talkRows.strip} mateId={mateId} now={talkRows.now} />
       {/* Helpers and subagents: a quiet line above the conversation, so the panel's foot keeps to its corner. */}
       <SubagentStrip bridge={bridge} agents={subagents} helpers={helpers} open={subActive} onOpen={openSub} />
       <div className="box-body">
@@ -1708,6 +1706,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
                     onRetry={stable.onRetry}
                     onRate={stable.onRate}
                     taskCtx={ctxFor(turnOf(m)?.plan, taskCtx)}
+                    mates={m.role === 'system' && m.run ? state.mates : undefined}
                   />
                 </>
               )

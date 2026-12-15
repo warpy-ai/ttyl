@@ -1447,6 +1447,27 @@ button { font: inherit; color: inherit; }
   text-overflow: ellipsis;
 }
 .msg.handoff-note .arrow { margin-right: 6px; }
+/* A handoff as a card (components/HandoffCard.tsx): tile in a status ring, bold title, one muted line. */
+.msg.handoff-card {
+  flex: none; align-self: stretch; display: flex; align-items: center; gap: 10px; margin: 4px 0; padding: 8px 10px;
+  border: 0; border-radius: 12px; background: var(--fill-soft); box-shadow: inset 0 0 0 1px var(--edge);
+  font: inherit; text-align: left; color: var(--body); cursor: pointer;
+}
+.msg.handoff-card.plain { cursor: default; font-size: 12px; color: var(--text-dim); }
+.msg.handoff-card:not(.plain):hover { background: var(--hover); }
+.handoff-ring { --ring: var(--text-dim); position: relative; flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ring); }
+.handoff-ring .mate-tile { --size: 22px; }
+.handoff-ring.working { --ring: var(--working); }
+.handoff-ring.working::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid transparent; border-top-color: var(--working); animation: handoff-spin 1s linear infinite; }
+.handoff-ring.ask { --ring: var(--ask); }
+.handoff-ring.error { --ring: var(--error); }
+.handoff-ring.done { --ring: var(--ok, var(--text-dim)); }
+.handoff-check { position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; padding: 1px; border-radius: 50%; box-sizing: border-box; background: var(--ring); color: var(--solid); }
+@keyframes handoff-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .handoff-ring.working::after { animation: none; } }
+.handoff-body { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.handoff-title { font-weight: 600; font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.handoff-line { font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .merge-card .merge-q { background: var(--tint-2); color: white; display: grid; place-items: center; }
 .merge-card .pr-link, .merge-done .pr-link {
@@ -2515,6 +2536,8 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .session-switch .view-cmd { margin-left: auto; font: 11px var(--mono); color: var(--text-dim); }
 /* A terminal or nvim sits inset on the deep ground. */
 .box.pane .session-body { margin: 0 6px 6px; border-radius: 10px; overflow: hidden; background: var(--p-deep); }
+/* A terminal takes the panel's own colour: no well of its own (#799). */
+.box.pane .session-body:has(> .term-view) { background: transparent; }
 /* An ask waiting on you: the command, then details, Deny and Allow. Details opens the full card. */
 .card.ask-block { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 var(--pane-x) 16px; padding: 10px 12px; border-radius: 12px; background: var(--p-raised); box-shadow: none; }
 /* Allow answers for every character here, so nothing is cut: a long command wraps, then scrolls. */

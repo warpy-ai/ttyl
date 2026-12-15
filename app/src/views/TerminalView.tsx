@@ -18,7 +18,8 @@ function css(name: string, fallback = ''): string {
 function theme() {
   const dark = paintedScheme() === 'dark'
   return {
-    background: css('--solid'),
+    // Clear, so the panel's own surface shows through and the terminal has no slab of its own.
+    background: 'rgba(0, 0, 0, 0)',
     foreground: css('--text'),
     cursor: css('--text'),
     selectionBackground: dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.14)',
@@ -61,6 +62,7 @@ export function TerminalView({ bridge, term, visible, focus }: Props) {
       lineHeight: 1.15,
       cursorBlink: true,
       allowProposedApi: true,
+      allowTransparency: true,
       scrollback: 5000,
       theme: theme(),
       macOptionIsMeta: true,

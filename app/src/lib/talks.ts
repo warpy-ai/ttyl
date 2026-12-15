@@ -1,7 +1,7 @@
 // Talk on mate panels (docs/CREW-ROUTER-DESIGN.md, R4): each consult,
 // box read and recall a mate made or was the target of shows on its panel.
-// The header holds what is live (at most 2 chips), a strip under it the
-// last 4 others, and the message column a note at the time it happened.
+// The header holds what is live (at most 2 chips), and the message column
+// a note at the time it happened.
 // Hovering one end of a talk outlines the other end, in any box.
 //
 // ttyld stores a talk once it ended (#648): there is no start event and no
@@ -18,8 +18,6 @@ import type { MessageView, TalkView } from './types.ts'
 export const LIVE_MS = 90_000
 /** At most this many chips in the header. */
 export const HEADER_MAX = 2
-/** The strip keeps this many. */
-export const STRIP_MAX = 4
 /** Talks loaded per box. */
 const PAGE = 50
 /** A consult's system line within this of its talk is the same event: the note replaces it. */
@@ -80,11 +78,9 @@ export function talkSide(talk: TalkView, mateId: string, now: number): TalkSide 
   return { kind: talk.kind, state: talkState(talk, now), dir: out ? 'out' : 'in', party }
 }
 
-/** The header's live talks (at most 2) and the strip's last 4 others. */
-export function panelTalks(talks: TalkView[], now: number): { header: TalkView[]; strip: TalkView[] } {
-  const header = talks.filter((x) => talkState(x, now) === 'live').slice(0, HEADER_MAX)
-  const strip = talks.filter((x) => !header.includes(x)).slice(0, STRIP_MAX)
-  return { header, strip }
+/** The header's live talks (at most 2). */
+export function panelTalks(talks: TalkView[], now: number): { header: TalkView[] } {
+  return { header: talks.filter((x) => talkState(x, now) === 'live').slice(0, HEADER_MAX) }
 }
 
 /** When the next talk stops being live, so the panel can redraw then; null when none is. */

@@ -2273,7 +2273,6 @@ const ptBR: Record<string, string> = {
   'Recall “{query}”': 'Busca na memória “{query}”',
   '{text} · failed': '{text} · falhou',
   'Talking now': 'Conversando agora',
-  'Recent talk': 'Conversas recentes',
   'Recall': 'Busca na memória',
   'Merge card': 'Card de merge',
   'Fanout': 'Divisão',
