@@ -8,7 +8,7 @@ export type Behavior = 'allow' | 'deny' | 'always'
 export type EventKind = 'chat' | 'routine' | 'system' | 'handoff'
 
 export type ChannelFrame =
-  | { type: 'hello'; mate_id: string; secret: string; version: number }
+  | { type: 'hello'; mate_id: string; secret: string; version: number; session?: string }
   | { type: 'reply'; req: number; text: string; msg_id?: string; options?: string[]; speak?: string }
   | { type: 'set_status'; req: number; state: ChannelState; note?: string; emoji?: string }
   | { type: 'pass'; req: number; msg_id: string; reason?: string }

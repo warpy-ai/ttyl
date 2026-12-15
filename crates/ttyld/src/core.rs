@@ -310,6 +310,8 @@ pub struct Core {
     agents: Arc<crate::agents::Catalog>,
     /// Free places for quick calls (core/quick.rs).
     quick_slots: tokio::sync::Semaphore,
+    /// Each mate's extra workers, one per running session (core/lanes.rs).
+    lanes: Mutex<lanes::Lanes>,
     /// Quick-call workers started ahead for the router (core/quick.rs).
     warm: quick::Warm,
     /// How long the router waits for its answer (core/router.rs), in ms.
@@ -460,6 +462,7 @@ impl Core {
             artifact_files: Mutex::new(HashMap::new()),
             agents,
             quick_slots: tokio::sync::Semaphore::new(quick::SLOTS),
+            lanes: Mutex::new(HashMap::new()),
             warm: quick::Warm::default(),
             router_deadline_ms: router::deadline_from_env().into(),
             importing: tokio::sync::Mutex::new(()),
@@ -1225,6 +1228,7 @@ impl Core {
         };
         Ok(LaunchSpec {
             mate_id: rec.id.clone(),
+            lane: None,
             mode,
             add_dirs: layout
                 .add_dirs
@@ -1678,6 +1682,7 @@ impl Core {
             // mate left the roster.
             self.step_outputs.forget(id);
             let ws_repos = ws.all_repos();
+            self.park_lanes(id);
             self.engine.stop(id);
             let profile_dir = self.cfg.profiles_dir.join(profile);
             let mut repos = factory::profile_repos(&profile_dir);
@@ -1822,6 +1827,7 @@ impl Core {
         if let Some(s) = settled {
             self.engine.stop(&s);
         }
+        self.park_lanes(id);
         self.engine.stop(id);
         self.publish_folders(id);
         let context = {
@@ -4097,6 +4103,7 @@ impl Core {
     /// `error` if it stalls again after that.
     pub fn tick(&self) {
         let now = now_ms();
+        self.reap_lanes();
         self.settle_wrap_ups(now);
         self.settle_memory_passes(now);
         self.tick_routines(now);
@@ -5252,6 +5259,7 @@ mod grants;
 mod helpers;
 mod host;
 mod import;
+mod lanes;
 mod locale;
 mod memory;
 mod move_mate;

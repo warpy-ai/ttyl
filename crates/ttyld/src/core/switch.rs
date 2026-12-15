@@ -229,6 +229,7 @@ mod tests {
         std::fs::write(sdk.join("tools.jsonl"), journal + "not json\n").unwrap();
         let spec = crate::engine::LaunchSpec {
             mate_id: "c_1".into(),
+            lane: None,
             profile_dir: tmp.path().into(),
             workspace: tmp.path().join("ws"),
             cwd: cwd.clone(),

@@ -51,6 +51,7 @@ async fn handle(socket: WebSocket, core: Arc<Core>) {
         mate_id,
         secret,
         version,
+        session,
     }) = serde_json::from_str::<ChannelFrame>(&text)
     else {
         return;
@@ -61,6 +62,32 @@ async fn handle(socket: WebSocket, core: Arc<Core>) {
     }
 
     let (tx, mut rx) = mpsc::unbounded_channel::<DaemonFrame>();
+    // A lane's worker (core/lanes.rs) is its own connection: its frames
+    // aren't routed yet, so it is only kept while it is connected.
+    if let Some(session) = session {
+        let Some(conn) = core.channel_lane_hello(&mate_id, &session, &secret, tx.clone()) else {
+            tracing::warn!(%mate_id, %session, "lane failed authentication");
+            return;
+        };
+        tracing::info!(%mate_id, %session, conn, "lane connected");
+        let writer = tokio::spawn(async move {
+            while let Some(frame) = rx.recv().await {
+                let text = serde_json::to_string(&frame).expect("frames serialize");
+                if sink.send(Message::Text(text.into())).await.is_err() {
+                    break;
+                }
+            }
+        });
+        while let Some(Ok(msg)) = stream.next().await {
+            if matches!(msg, Message::Close(_)) {
+                break;
+            }
+        }
+        writer.abort();
+        core.channel_lane_closed(&mate_id, &session, conn);
+        tracing::info!(%mate_id, %session, conn, "lane disconnected");
+        return;
+    }
     let Some(conn) = core.channel_hello(&mate_id, &secret, tx.clone()) else {
         tracing::warn!(%mate_id, "channel failed authentication");
         return;

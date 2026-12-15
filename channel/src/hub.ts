@@ -177,6 +177,8 @@ export class HubClient {
         mate_id: env.mateId,
         secret: env.secret,
         version: PROTOCOL_VERSION,
+        // A lane's worker (ttyld core/lanes.rs) names its session.
+        ...(process.env.TTYL_SESSION ? { session: process.env.TTYL_SESSION } : {}),
       }
       ws.send(JSON.stringify(hello))
     }
