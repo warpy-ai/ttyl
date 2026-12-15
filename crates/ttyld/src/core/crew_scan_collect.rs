@@ -96,17 +96,13 @@ impl Core {
                 ))
             });
             for (id, name, profile, role) in rows.into_iter().flatten().flatten() {
-                let memory = read_small(
-                    &self
-                        .cfg
-                        .memory_dir
-                        .join("mates")
-                        .join(&id)
-                        .join("memory")
-                        .join("MEMORY.md"),
-                )
-                .map(|t| t.lines().take(MEMORY_LINES).map(String::from).collect())
-                .unwrap_or_default();
+                // The mate's own index; its CLAUDE.md lists the same subjects
+                // when MEMORY.md has not been written yet.
+                let dir = self.cfg.memory_dir.join("mates").join(&id);
+                let memory = read_small(&dir.join("memory").join("MEMORY.md"))
+                    .or_else(|| read_small(&dir.join("CLAUDE.md")))
+                    .map(|t| t.lines().take(MEMORY_LINES).map(String::from).collect())
+                    .unwrap_or_default();
                 mates.push(ScanMate {
                     name: name.unwrap_or_else(|| profile.clone()),
                     profile,

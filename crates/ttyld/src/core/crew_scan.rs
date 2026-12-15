@@ -157,13 +157,11 @@ fn words_of(s: &str) -> BTreeSet<String> {
 }
 
 impl ScanMate {
-    /// The words that identify what the mate does.
+    /// The words in the mate's name and profile. Its free-text role is not
+    /// here: "plans and reviews" must not make a builder a planner.
     fn identity(&self) -> BTreeSet<String> {
         let mut w = words_of(&self.name);
         w.extend(words_of(&self.profile));
-        if let Some(r) = &self.role {
-            w.extend(words_of(r));
-        }
         w
     }
 
@@ -244,15 +242,60 @@ fn area_signal(area: &Area, input: &ScanInput) -> Option<(String, bool)> {
     }
 }
 
-/// The check command the docs name for `area`, if one does.
+/// Whether a markdown heading opens a section that lists check commands.
+fn checks_heading(line: &str) -> bool {
+    let t = line.trim_start();
+    if !t.starts_with('#') {
+        return false;
+    }
+    let t = t.trim_start_matches('#').trim().to_lowercase();
+    ["check", "test", "verify", "ci"]
+        .iter()
+        .any(|w| t.starts_with(w))
+}
+
+/// Whether `s` looks like a shell command rather than a path or a name.
+fn looks_like_command(s: &str) -> bool {
+    const TOOLS: &[&str] = &[
+        "cargo",
+        "cd",
+        "bun",
+        "npm",
+        "pnpm",
+        "yarn",
+        "swift",
+        "make",
+        "go",
+        "pytest",
+        "python",
+        "python3",
+        "uv",
+        "just",
+        "xcodebuild",
+        "gradle",
+        "./gradlew",
+        "deno",
+        "mix",
+        "dotnet",
+    ];
+    let first = s.split_whitespace().next().unwrap_or("");
+    s.contains(' ') && TOOLS.contains(&first)
+}
+
+/// The check command the docs name for `area`, read only from the lines of
+/// a Checks/Testing section.
 fn check_for(area: &Area, docs: &[String]) -> Option<String> {
     for doc in docs {
+        let mut in_checks = false;
         for line in doc.lines() {
-            let Some(cmd) = line
-                .split('`')
-                .nth(1)
-                .filter(|c| !c.is_empty() && line.trim_start().starts_with('-'))
-            else {
+            if line.trim_start().starts_with('#') {
+                in_checks = checks_heading(line);
+                continue;
+            }
+            if !in_checks || !line.trim_start().starts_with('-') {
+                continue;
+            }
+            let Some(cmd) = line.split('`').nth(1).filter(|c| looks_like_command(c)) else {
                 continue;
             };
             let c = cmd.to_lowercase();
@@ -329,7 +372,7 @@ pub fn scan(input: &ScanInput) -> Scan {
             .iter()
             .map(|m| (m.score(area), **m))
             .filter(|(s, _)| *s > 0)
-            .max_by_key(|(s, _)| *s);
+            .max_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.name.cmp(&a.1.name)));
         if let Some((_, mate)) = best {
             builds.push(Build {
                 area,

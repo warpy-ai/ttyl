@@ -13,16 +13,16 @@ fn mate(name: &str, profile: &str, role: &str, memory: &[&str]) -> ScanMate {
 fn ttyl() -> ScanInput {
     ScanInput {
         mates: vec![
-            mate("lead", "pm", "plans and routes the work", &[]),
-            mate("desktop-ui", "eng", "the React and Tauri app", &["Quiet look for the app UI"]),
-            mate("agents-runtime", "eng", "ttyld, the Rust runtime", &["Rust test gotchas in ttyld"]),
-            mate("ios", "eng", "the iPhone app in Swift", &[]),
-            mate("review", "review", "reviews pull requests", &[]),
-            mate("evals", "eng", "runs evals", &[]),
-            mate("docs-site", "eng", "writes the docs", &[]),
-            mate("security", "review", "", &[]),
-            mate("infra", "eng", "ci and releases", &[]),
-            mate("research", "pm", "", &[]),
+            mate("lead", "default", "plans and routes the work", &[]),
+            mate("desktop-ui", "default", "the React and Tauri app", &["Quiet look for the app UI"]),
+            mate("agents-runtime", "default", "ttyld, the Rust runtime", &["Rust test gotchas in ttyld"]),
+            mate("ios", "default", "the iPhone app in Swift", &[]),
+            mate("review", "default", "reviews pull requests", &[]),
+            mate("evals", "default", "runs evals", &[]),
+            mate("docs-site", "default", "writes the docs", &[]),
+            mate("security-review", "default", "", &[]),
+            mate("infra", "default", "ci and releases", &[]),
+            mate("research", "default", "", &[]),
         ],
         repos: vec![ScanRepo {
             name: "ttyl".into(),
@@ -35,7 +35,7 @@ fn ttyl() -> ScanInput {
         prs: vec![],
         log: ScanLog::default(),
         docs: vec![
-            "## Checks\n\n- `cargo test --workspace && cargo fmt --all --check`\n- `cd app && bun run typecheck && bun test src`\n- `cd ios/TtylKit && swift test`\n".into(),
+            "## Layout\n\n- `crates/`: Rust crates (`ttyl-api`, `ttyld`)\n- `app/`: Tauri shell and React UI\n- `ios/`: iPhone app and `TtylKit`\n\n## Checks\n\n- `cargo test --workspace && cargo fmt --all --check`\n- `cd app && bun run typecheck && bun test src`\n- `cd ios/TtylKit && swift test`\n".into(),
         ],
         current: crew::DEFAULT_MAP.to_string(),
     }
@@ -179,4 +179,42 @@ fn a_mate_whose_name_is_not_a_plain_role_token_gets_no_stage() {
     let s = scan(&input);
     assert!(s.map.stages.iter().all(|st| st.role != "Desktop UI"));
     assert!(s.map.stage("ttyld").is_some());
+}
+
+#[test]
+fn guards_ignore_layout_bullets_and_non_commands() {
+    let mut input = ttyl();
+    input.docs = vec![
+        "## Layout\n\n- `crates/`: Rust crates\n- `app/`: the app\n- `cd app && bun test`\n".into(),
+    ];
+    let s = scan(&input);
+    assert!(s.changed);
+    for st in &s.map.stages {
+        assert!(st.to.iter().all(|e| e.guard.is_none()), "{}", st.name);
+    }
+    assert!(!looks_like_command("crates/"));
+    assert!(looks_like_command("cargo test"));
+}
+
+#[test]
+fn a_role_text_does_not_make_a_builder_a_planner_or_reviewer() {
+    let mut input = ttyl();
+    input.mates[1].role = Some("plans, routes and reviews the app".into());
+    let s = scan(&input);
+    assert_eq!(stage(&s, "app").role, "desktop-ui");
+    assert_eq!(stage(&s, "triage").role, "lead");
+    assert_eq!(stage(&s, "review").role, "review");
+}
+
+#[test]
+fn a_tie_goes_to_the_name_that_sorts_first() {
+    let mut input = ttyl();
+    input.mates.push(mate("app-b", "default", "the app", &[]));
+    input.mates.push(mate("app-a", "default", "the app", &[]));
+    input.mates.retain(|m| m.name != "desktop-ui");
+    let first = scan(&input);
+    input.mates.reverse();
+    let second = scan(&input);
+    assert_eq!(stage(&first, "app").role, "app-a");
+    assert_eq!(stage(&second, "app").role, "app-a");
 }
