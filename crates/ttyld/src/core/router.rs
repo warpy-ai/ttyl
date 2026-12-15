@@ -124,6 +124,8 @@ pub(super) enum Why {
     Overtaken,
     /// The backlog session it picked left the backlog while it decided.
     LeftBacklog,
+    /// The should-I-answer gate (core/gate.rs) said nobody should answer.
+    Quiet(String),
 }
 
 impl std::fmt::Display for Why {
@@ -141,6 +143,7 @@ impl std::fmt::Display for Why {
             Why::LeftBacklog => {
                 f.write_str("that session left the backlog while the router decided")
             }
+            Why::Quiet(why) => write!(f, "the gate stayed quiet: {why}"),
         }
     }
 }
@@ -668,6 +671,34 @@ impl Core {
         let Some(call) = call else {
             return self.land_new(n, route, None, None);
         };
+        // The gate (core/gate.rs), when on: a quiet answer parks the route
+        // with the owner instead of delivering it. A gate that failed or
+        // is off changes nothing.
+        if gate::enabled() {
+            let state = {
+                let inner = self.lock();
+                let ids = routable_ids(&inner, n);
+                self.gate_state(&inner, &ids, &route.text)
+            };
+            let began = Instant::now();
+            if let Some(d) = self.gate(&state, &call.lead).await.filter(|d| !d.respond) {
+                let called = Called {
+                    pick: RouterPick {
+                        agent: "claude".into(),
+                        model: Some(gate::MODEL.into()),
+                    },
+                    ms: began.elapsed().as_millis() as i64,
+                };
+                let inner = self.lock();
+                Self::audit(
+                    &inner,
+                    "gate",
+                    Some(&call.lead),
+                    &format!("route {}: quiet ({:.2}) {}", route.id, d.confidence, d.why),
+                );
+                return self.ask_owner(&inner, route, Why::Quiet(d.why), &called);
+            }
+        }
         let pick = self.router_agent(call.lead_model.as_deref()).await;
         let deadline = Duration::from_millis(
             self.router_deadline_ms

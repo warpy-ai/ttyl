@@ -2140,10 +2140,20 @@ impl Core {
         });
         let mut deliveries = Vec::new();
         let now = now_ms();
+        // A group message the gate may quiet, when there is a runtime to
+        // run it on (core/gate.rs).
+        let gate_me = (group.is_some() && !req.at_reset && gate::enabled())
+            .then(|| self.me.get().and_then(std::sync::Weak::upgrade))
+            .flatten()
+            .filter(|_| tokio::runtime::Handle::try_current().is_ok());
         let hold_until = if req.at_reset {
             self.usage()
                 .limited_until
                 .map(|t| t + usage::RESET_MARGIN_MS)
+        } else if gate_me.is_some() {
+            // Held while the gate looks at it; the hold is also the
+            // fail-open.
+            Some(now + (gate::DEADLINE + gate::HOLD_MARGIN).as_millis() as i64)
         } else {
             None
         };
@@ -2181,6 +2191,9 @@ impl Core {
             None,
             &format!("to {} ({} chars)", targets.join(","), text.len()),
         );
+        if let (Some(me), Some(g)) = (gate_me, group.clone()) {
+            tokio::spawn(me.gate_group(g, targets.clone(), text.clone()));
+        }
         Ok(SendResult {
             group,
             deliveries,
@@ -5256,6 +5269,7 @@ mod crew_tasks;
 pub mod crew_touches;
 mod defaults;
 mod factory;
+mod gate;
 mod gh_routines;
 mod grants;
 mod helpers;
