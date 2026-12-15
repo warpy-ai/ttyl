@@ -10,18 +10,64 @@
 //!
 //! This is the worker identity only. Routing messages, status and claims
 //! per lane is the next step, so a lane's frames are not dispatched yet.
+//!
+//! A lane also leases a warm worktree slot (#584): its own
+//! `workspace/lanes/<slot>` checkout, separate from the mate's own and
+//! from any other lane, so two running lanes never share a working tree.
+//! Parking a lane frees its slot back to the mate's pool instead of
+//! removing it, so the next lane to start reuses it warm, the same way a
+//! resumed session reuses the mate's own worktree (`ensure_worktrees`):
+//! the agent fetches and branches itself.
 
 use super::*;
 use crate::engine::worker_key;
 
 /// A lane's hub connection, once its worker has said hello.
-#[derive(Default)]
 pub(super) struct LaneConn {
     pub channel: Option<(u64, mpsc::UnboundedSender<DaemonFrame>)>,
+    /// The worktree slot leased to this lane (`lane_dir`).
+    pub slot: u32,
 }
 
 /// Every mate's lanes: `(mate, session)` to its connection.
 pub(super) type Lanes = HashMap<(String, String), LaneConn>;
+
+/// A mate's warm worktree slots: the next slot never leased, and slots a
+/// parked lane freed, still on disk, ready to lease again.
+#[derive(Default)]
+pub(super) struct SlotPool {
+    next: u32,
+    free: Vec<u32>,
+}
+
+/// Every mate's slot pool.
+pub(super) type Slots = HashMap<String, SlotPool>;
+
+impl SlotPool {
+    fn lease(&mut self) -> u32 {
+        self.free.pop().unwrap_or_else(|| {
+            let slot = self.next;
+            self.next += 1;
+            slot
+        })
+    }
+}
+
+/// Where lane `slot` of a mate whose own folder is `workspace` checks out
+/// its repositories.
+fn lane_dir(workspace: &Path, slot: u32) -> PathBuf {
+    workspace.join("lanes").join(slot.to_string())
+}
+
+/// `p`, under `to` instead of `from`, when it was under `from` at all: a
+/// path outside the mate's own folder (a shared folder, a repo's `.git`)
+/// needs no lane of its own.
+fn remap_from_workspace(p: PathBuf, from: &Path, to: &Path) -> PathBuf {
+    match p.strip_prefix(from) {
+        Ok(rest) => to.join(rest),
+        Err(_) => p,
+    }
+}
 
 impl Core {
     /// The sessions of `mate_id` that hold a worker as a lane, sorted.
@@ -41,7 +87,7 @@ impl Core {
     /// Starts a worker for `session`, an active session of mate `mate_id`
     /// other than its current one. A lane that already runs is left alone.
     pub fn start_lane(&self, mate_id: &str, session: &str) -> Result<()> {
-        let spec = {
+        let mut spec = {
             let inner = self.lock();
             let Some(l) = inner.live.get(mate_id) else {
                 return Err(CoreError::NotFound(format!("no mate {mate_id}")));
@@ -100,36 +146,65 @@ impl Core {
             spec
         };
         let key = (mate_id.to_owned(), session.to_owned());
+        if self.engine.alive(&spec.key()) == Some(true)
+            && self.lanes.lock().unwrap().contains_key(&key)
         {
-            let mut lanes = self.lanes.lock().unwrap();
-            if lanes.contains_key(&key) && self.engine.alive(&spec.key()) == Some(true) {
-                return Ok(());
-            }
-            lanes.insert(key, LaneConn::default());
+            return Ok(());
         }
+        // A stale lane (its worker died without parking): free its old
+        // slot first, so replacing it below doesn't leak one.
+        self.park_lane(mate_id, session);
+        // A warm slot of the mate's own, leased for this lane alone: its
+        // own worktree, separate from any other lane's or the mate's own.
+        let slot = self
+            .lane_slots
+            .lock()
+            .unwrap()
+            .entry(mate_id.to_owned())
+            .or_default()
+            .lease();
+        let old_workspace = spec.workspace.clone();
+        spec.workspace = lane_dir(&old_workspace, slot);
+        spec.cwd = remap_from_workspace(spec.cwd, &old_workspace, &spec.workspace);
+        spec.add_dirs = spec
+            .add_dirs
+            .into_iter()
+            .map(|p| remap_from_workspace(p, &old_workspace, &spec.workspace))
+            .collect();
+        self.lanes.lock().unwrap().insert(
+            key,
+            LaneConn {
+                channel: None,
+                slot,
+            },
+        );
         std::fs::create_dir_all(&spec.sdk_home).map_err(anyhow::Error::from)?;
         factory::ensure_worktrees(&spec);
         if let Err(e) = self.engine.start(&spec) {
-            self.lanes
-                .lock()
-                .unwrap()
-                .remove(&(mate_id.to_owned(), session.to_owned()));
+            self.park_lane(mate_id, session);
             return Err(CoreError::Internal(e));
         }
         Ok(())
     }
 
-    /// Stops the worker of `session`'s lane and forgets it. Nothing runs
-    /// for a session that has no lane.
+    /// Stops the worker of `session`'s lane and forgets it, freeing its
+    /// worktree slot back to the mate's pool (warm: still on disk, not
+    /// removed). Nothing runs for a session that has no lane.
     pub fn park_lane(&self, mate_id: &str, session: &str) {
-        let had = self
+        let lane = self
             .lanes
             .lock()
             .unwrap()
-            .remove(&(mate_id.to_owned(), session.to_owned()))
-            .is_some();
-        if had {
+            .remove(&(mate_id.to_owned(), session.to_owned()));
+        if let Some(lane) = lane {
             self.engine.stop(&worker_key(mate_id, Some(session)));
+            self.lane_slots
+                .lock()
+                .unwrap()
+                .entry(mate_id.to_owned())
+                .or_default()
+                .free
+                .push(lane.slot);
         }
     }
 

@@ -174,3 +174,60 @@ async fn a_lane_says_hello_with_its_session_and_the_mates_secret() {
     core.channel_lane_closed(&a.id, &s, conn);
     assert!(!core.lane_connected(&a.id, &s));
 }
+
+/// Each lane's worktree, from the spec its worker started with.
+fn lane_worktree(engine: &Keyed, session: &str) -> std::path::PathBuf {
+    engine
+        .specs
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|s| s.lane.as_deref() == Some(session))
+        .unwrap()
+        .cwd
+        .clone()
+}
+
+#[tokio::test]
+async fn two_running_lanes_hold_separate_worktree_slots() {
+    let (core, engine, _dir) = setup();
+    let a = new(&core);
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
+    let (s1, s2) = (extra_session(&core, &a.id), extra_session(&core, &a.id));
+
+    core.start_lane(&a.id, &s1).unwrap();
+    core.start_lane(&a.id, &s2).unwrap();
+
+    let (w1, w2) = (lane_worktree(&engine, &s1), lane_worktree(&engine, &s2));
+    assert_ne!(w1, w2, "each lane leases its own slot");
+    let own = engine
+        .specs
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|s| s.lane.is_none())
+        .unwrap()
+        .cwd
+        .clone();
+    assert_ne!(w1, own, "a lane never shares the mate's own worktree");
+    assert_ne!(w2, own);
+}
+
+#[tokio::test]
+async fn a_parked_lanes_slot_is_warm_for_the_next_lane() {
+    let (core, engine, _dir) = setup();
+    let a = new(&core);
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
+    let s1 = extra_session(&core, &a.id);
+    core.start_lane(&a.id, &s1).unwrap();
+    let w1 = lane_worktree(&engine, &s1);
+
+    // Parking frees the slot; it isn't removed from disk.
+    set_state(&core, &s1, "waiting");
+    core.tick();
+
+    let s2 = extra_session(&core, &a.id);
+    core.start_lane(&a.id, &s2).unwrap();
+    let w2 = lane_worktree(&engine, &s2);
+    assert_eq!(w1, w2, "the next lane reuses the freed, warm slot");
+}

@@ -312,6 +312,9 @@ pub struct Core {
     quick_slots: tokio::sync::Semaphore,
     /// Each mate's extra workers, one per running session (core/lanes.rs).
     lanes: Mutex<lanes::Lanes>,
+    /// Each mate's warm worktree slots: leased to a running lane, freed
+    /// (but kept on disk) when it parks (core/lanes.rs, #584).
+    lane_slots: Mutex<lanes::Slots>,
     /// Quick-call workers started ahead for the router (core/quick.rs).
     warm: quick::Warm,
     /// How long the router waits for its answer (core/router.rs), in ms.
@@ -463,6 +466,7 @@ impl Core {
             agents,
             quick_slots: tokio::sync::Semaphore::new(quick::SLOTS),
             lanes: Mutex::new(HashMap::new()),
+            lane_slots: Mutex::new(HashMap::new()),
             warm: quick::Warm::default(),
             router_deadline_ms: router::deadline_from_env().into(),
             importing: tokio::sync::Mutex::new(()),
@@ -1683,6 +1687,7 @@ impl Core {
             self.step_outputs.forget(id);
             let ws_repos = ws.all_repos();
             self.park_lanes(id);
+            self.lane_slots.lock().unwrap().remove(id);
             self.engine.stop(id);
             let profile_dir = self.cfg.profiles_dir.join(profile);
             let mut repos = factory::profile_repos(&profile_dir);

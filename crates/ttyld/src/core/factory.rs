@@ -455,8 +455,21 @@ pub fn ensure_worktrees(spec: &LaunchSpec) {
 }
 
 /// Removes a closed mate's worktrees when nothing would be lost: no
-/// uncommitted changes, and HEAD is on a branch or already in one.
+/// uncommitted changes, and HEAD is on a branch or already in one. Also
+/// sweeps its parked lanes' warm slots (`workspace/lanes/*`, #584): none
+/// of them will ever be leased again.
 pub fn remove_worktrees(workspace: &Path, repos: &[PathBuf]) {
+    remove_worktrees_in(workspace, repos);
+    let lanes = workspace.join("lanes");
+    let Ok(entries) = std::fs::read_dir(&lanes) else {
+        return;
+    };
+    for slot in entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
+        remove_worktrees_in(&slot, repos);
+    }
+}
+
+fn remove_worktrees_in(workspace: &Path, repos: &[PathBuf]) {
     for repo in repos {
         let dest = worktree_path(workspace, repos, repo);
         if !dest.exists() {
