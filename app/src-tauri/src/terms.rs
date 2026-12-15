@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, WebviewWindow};
+use tauri::{AppHandle, Emitter, Webview};
 use tokio::sync::mpsc;
 use ttyl_client::WsMessage;
 
@@ -32,7 +32,7 @@ struct Chunk<'a> {
     closed: bool,
 }
 
-fn key(window: &WebviewWindow, id: &str) -> (String, String) {
+fn key(window: &Webview, id: &str) -> (String, String) {
     (window.label().to_owned(), id.to_owned())
 }
 
@@ -52,7 +52,7 @@ fn valid(id: &str) -> Result<(), String> {
 #[tauri::command]
 pub async fn term_attach(
     app: AppHandle,
-    window: WebviewWindow,
+    window: Webview,
     daemon: tauri::State<'_, Arc<Daemon>>,
     attached: tauri::State<'_, Attached>,
     id: String,
@@ -111,7 +111,7 @@ pub async fn term_attach(
 /// Sends keystrokes (or pasted text) to a terminal this window attached to.
 #[tauri::command]
 pub fn term_write(
-    window: WebviewWindow,
+    window: Webview,
     attached: tauri::State<'_, Attached>,
     id: String,
     data: String,
@@ -124,6 +124,6 @@ pub fn term_write(
 
 /// Drops this window's attachment; the terminal keeps running in ttyld.
 #[tauri::command]
-pub fn term_detach(window: WebviewWindow, attached: tauri::State<'_, Attached>, id: String) {
+pub fn term_detach(window: Webview, attached: tauri::State<'_, Attached>, id: String) {
     attached.all.lock().unwrap().remove(&key(&window, &id));
 }

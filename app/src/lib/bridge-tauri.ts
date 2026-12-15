@@ -1,6 +1,7 @@
 import { getVersion } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
 import type { BrowserOut } from './browser.ts'
+import type { PageEvent } from './pages.ts'
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
@@ -199,5 +200,22 @@ export function createTauriBridge(): Shell {
       }
     },
     browserSend: (ws, msg) => void invoke('browser_send', { ws, msg: JSON.stringify(msg) }).catch(() => {}),
+    pages: {
+      open: (id, url, r) => invoke('page_open', { id, url, ...r }),
+      place: (id, r) => invoke('page_place', { id, ...r }),
+      hide: (id) => invoke('page_hide', { id }),
+      navigate: (id, url) => invoke('page_navigate', { id, url }),
+      go: (id, to) => invoke('page_go', { id, to }),
+      close: (id) => invoke('page_close', { id }),
+      onEvent: (cb) => {
+        let off: (() => void) | null = null
+        let dead = false
+        listen<PageEvent>('ttyl://page', (e) => cb(e.payload)).then((u) => (dead ? u() : (off = u)))
+        return () => {
+          dead = true
+          off?.()
+        }
+      },
+    },
   }
 }

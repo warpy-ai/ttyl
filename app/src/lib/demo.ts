@@ -2905,6 +2905,8 @@ export function createDemoBridge(): Shell {
     termWrite: (tid, data) => demoTerms.write(tid, data),
     browserAttach: (ws, onMsg) => demoBrowser.attach(ws, onMsg),
     browserSend: (ws, msg) => demoBrowser.send(ws, msg),
+    // No native webviews in a browser: the Browser surface says the pages open in the app.
+    pages: null,
     ...demoSetup(voice),
   }
 }
