@@ -462,8 +462,9 @@ describe('the window: inline lines and the Mod+K bar', () => {
     await act(async () => bridge.palette())
     await until(() => $('.window-bar .bar-wrap.floating:not(.away)'))
     const tabs = () => [...document.querySelectorAll<HTMLButtonElement>('.float-tabs [role=tab]')]
-    expect(tabs().map((b) => b.textContent)).toEqual(['Router', 'All mates', '@call', '@unhinged'])
-    expect(tabs()[0]!.getAttribute('aria-selected')).toBe('true')
+    expect(tabs().map((b) => b.textContent)).toEqual(['All mates', '@call', '@unhinged'])
+    // No Router tab (#767): with none picked the router routes.
+    expect(tabs().every((b) => b.getAttribute('aria-selected') === 'false')).toBe(true)
     expect($('.float-head .float-name')!.textContent).toBe('Workspace')
     expect($('.window-bar .plus-btn')).toBeNull()
     expect($('.window-bar .mic')).toBeNull()
@@ -471,10 +472,11 @@ describe('the window: inline lines and the Mod+K bar', () => {
     expect($('.float-keys')!.textContent).toContain('tab target')
     const field = $<HTMLTextAreaElement>('.window-bar .bar-wrap textarea')!
     await act(async () => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true })))
-    await until(() => tabs()[1]!.getAttribute('aria-selected') === 'true')
-    expect(field.placeholder).toContain('every mate in workspace')
-    await act(async () => tabs()[0]!.click())
     await until(() => tabs()[0]!.getAttribute('aria-selected') === 'true')
+    expect(field.placeholder).toContain('every mate in workspace')
+    // Clicking the picked tab lets go of it.
+    await act(async () => tabs()[0]!.click())
+    await until(() => tabs().every((b) => b.getAttribute('aria-selected') === 'false'))
     await act(async () => bridge.palette())
     await until(() => $('.palette-field'))
     expect(document.querySelector('.palette')!.textContent).toContain('Add files or photos')

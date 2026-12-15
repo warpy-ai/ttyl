@@ -3314,7 +3314,9 @@ h2.crew-run-title { font-size: 20px; }
 .router-watch { margin-left: auto; white-space: nowrap; font-size: 12px; }
 .router-head kbd { font: 11px var(--mono); }
 .router-empty { margin: 0; padding: 8px 14px; font-size: 13px; }
-.router-lines { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 4px 14px; display: flex; flex-direction: column; gap: 12px; }
+.router-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.router-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.router-lines { list-style: none; margin: 0; padding: 4px 14px; display: flex; flex-direction: column; gap: 12px; }
 .router-line { display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .router-line.owner .router-text { color: var(--text); font-size: 17px; font-weight: 600; line-height: 1.4; }
 .router-line.pending { opacity: 0.7; }

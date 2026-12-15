@@ -39,6 +39,7 @@ import { CrewFull } from '../components/CrewFull.tsx'
 import { Workspaces } from './Workspaces.tsx'
 import { Tile } from '../components/Tile.tsx'
 import { RouterPanel } from '../components/RouterChat.tsx'
+import { SIDE_KEY, readSides, sideOf, withSide, writeSides, type SideState } from '../lib/routerSide.ts'
 import { CrewRail, RAIL_W } from '../components/CrewRail.tsx'
 import { hostTag, offlineLine, useHosts, type Hosts } from '../lib/hosts.ts'
 import { moveLocalRatings } from '../lib/ratings.ts'
@@ -159,8 +160,17 @@ export function Window({ shell, sheet }: Props) {
   // Closed until asked for (#683); once opened it stays open in this workspace.
   const routerOn = crewOn && (s.router.includes(s.workspace) || routerOnly)
   // The router's side panel: kept for the window, widening the router's place.
-  const [routerSide, setRouterSide] = useState(() => localStorage.getItem('ttyl.router.side') === '1')
-  const toggleRouterSide = (open: boolean) => (setRouterSide(open), localStorage.setItem('ttyl.router.side', open ? '1' : '0'))
+  // Per workspace (#767): each keeps its own open state and tab.
+  const [sides, setSides] = useState(() => readSides(localStorage.getItem(SIDE_KEY)))
+  const sideNow = sideOf(sides, s.workspace)
+  const routerSide = sideNow.open
+  const patchSide = (patch: Partial<SideState>) =>
+    setSides((cur) => {
+      const next = withSide(cur, s.workspace, patch)
+      localStorage.setItem(SIDE_KEY, writeSides(next))
+      return next
+    })
+  const toggleRouterSide = (open: boolean) => patchSide({ open })
   // The stage keeps the peek, so Mod+1–9, the inbox or a notification peeks too, and only it counts as shown.
   const peek = routerOnly ? s.peek : null
   const onlyList = [...wsList.values()].filter((w) => w.crew && w.chat_with === 'router').map((w) => w.n)
@@ -462,6 +472,8 @@ export function Window({ shell, sheet }: Props) {
             side={sized.side}
             sideFits={sized.fits}
             onSide={toggleRouterSide}
+            sideTab={sideNow.tab}
+            onSideTab={(tab) => patchSide({ tab })}
             onFocused={() => bridge.routerFocused()}
             onPeek={(id) => void bridge.openBox(id, { focus: true })}
           />

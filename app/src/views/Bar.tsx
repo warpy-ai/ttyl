@@ -1306,8 +1306,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     input.current?.focus()
   }
 
-  /** The floating bar's tab: the router, every mate in the workspace, or the call in one of its tones. */
-  function pickFloatTab(tab: FloatTab) {
+  /** The floating bar's tab: none (the router picks), every mate in the workspace, or the call in one of its tones. */
+  function pickFloatTab(tab: FloatTab | null) {
     // The call has its own line under the transcript, so the bar steps aside.
     if (tab === 'call' || tab === 'unhinged') return (setSummoned(false), void bridge.showCall(tab))
     if (call) void bridge.hideCall()
@@ -1554,11 +1554,12 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         return pick(options[active]!)
       }
     }
-    // Tab walks the bar's targets: Router, All mates, @call, @unhinged.
+    // Tab walks the bar's targets: none (the router picks, #767), All mates, @call, @unhinged.
     if (matches(e, 'bar-target')) {
       e.preventDefault()
-      const at = FLOAT_TABS.indexOf(floatTab)
-      return pickFloatTab(FLOAT_TABS[(at + (e.shiftKey ? FLOAT_TABS.length - 1 : 1)) % FLOAT_TABS.length]!)
+      const order = [null, ...FLOAT_TABS]
+      const at = order.indexOf(floatTab)
+      return pickFloatTab(order[(at + (e.shiftKey ? order.length - 1 : 1)) % order.length]!)
     }
     // Mod+U: files or photos for the next message, as the `+` menu's first row.
     if (matches(e, 'attach-files')) return (e.preventDefault(), void pickAttachments(false))
@@ -1655,7 +1656,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const first = r.targets[0]
   const wsOnly = r.targets.length === 1 && first?.kind === 'workspace' ? first : null
   // The floating bar's tabs: which one the bar is on.
-  const floatTab: FloatTab = call ?? (target.some((x) => x.kind === 'all' || x.kind === 'workspace') ? 'all' : 'router')
+  const floatTab: FloatTab | null = call ?? (target.some((x) => x.kind === 'all' || x.kind === 'workspace') ? 'all' : null)
   const placeholder = aimed
     ? 'thread' in aimed
       ? t('Reply on comment {n}…', { n: aimed.thread.n })
@@ -2136,12 +2137,12 @@ const QUEUE_SHOWN = 3
 /** A re-aim's `@` after the draft, a space apart, so the @ menu opens on it. */
 const withAim = (draft: string, aim: string) => (draft && !/\s$/.test(draft) ? `${draft} ${aim}` : draft + aim)
 
-const FLOAT_TABS = ['router', 'all', 'call', 'unhinged'] as const
+const FLOAT_TABS = ['all', 'call', 'unhinged'] as const
 type FloatTab = (typeof FLOAT_TABS)[number]
 
 /** The floating bar's header: the workspace, and where the line goes as text tabs. */
-function FloatHead({ project, mates, tab, onPick }: { project: string; mates: number; tab: FloatTab; onPick(tab: FloatTab): void }) {
-  const labels: Record<FloatTab, string> = { router: t('Router'), all: t('All mates'), call: '@call', unhinged: '@unhinged' }
+function FloatHead({ project, mates, tab, onPick }: { project: string; mates: number; tab: FloatTab | null; onPick(tab: FloatTab | null): void }) {
+  const labels: Record<FloatTab, string> = { all: t('All mates'), call: '@call', unhinged: '@unhinged' }
   return (
     <div className="float-head">
       <span className="float-tile" aria-hidden>
@@ -2155,7 +2156,7 @@ function FloatHead({ project, mates, tab, onPick }: { project: string; mates: nu
       </span>
       <span className="float-tabs" role="tablist" aria-label={t('Send to')}>
         {FLOAT_TABS.map((x) => (
-          <button key={x} type="button" role="tab" aria-selected={x === tab} className={x === tab ? 'on' : ''} onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(x)}>
+          <button key={x} type="button" role="tab" aria-selected={x === tab} className={x === tab ? 'on' : ''} onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(x === tab ? null : x)}>
             {labels[x]}
           </button>
         ))}

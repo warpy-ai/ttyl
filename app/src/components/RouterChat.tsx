@@ -8,7 +8,7 @@
 // - answers that say whose they are ("Per review").
 // Mod+0 opens it and puts the caret in its field; again closes it.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { ENDED, askPath, fanoutPath, routerRows, useRouterChat, watching, withMerges, type RouterChatLine } from '../lib/routerChat.ts'
 import type { MateView, MergeView } from '../lib/types.ts'
@@ -20,7 +20,9 @@ import { MergeCard } from './MergeCard.tsx'
 import { RouterMark, TalkIcon, type TalkState } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
 import { RouterComposer, type RouterComposerHandle } from './RouterComposer.tsx'
-import { RouterSide } from './RouterSide.tsx'
+import { RouterSide, type SideTab } from './RouterSide.tsx'
+import { TurnRail, type RailTurn } from '../views/TurnRail.tsx'
+import { followBottom, newBelow, type Follow } from '../lib/follow.ts'
 
 const two = (n: number) => String(n).padStart(2, '0')
 const hm = (ms: number) => {
@@ -58,8 +60,12 @@ export function stateWords(line: RouterChatLine, now: number): string {
   switch (line.state) {
     case 'running':
       return t('Working · {time}', { time: lasted(now - since) })
-    case 'blocked':
-      return t('Blocked')
+    case 'blocked': {
+      // The stage it sits in and for how long (#720); the limit it crossed needs ttyld.
+      const stage = line.tasks[0]?.stage
+      const how = lasted(now - since)
+      return stage ? t('Blocked · {stage} · {time}', { stage, time: how }) : t('Blocked · {time}', { time: how })
+    }
     case 'done':
       return t('Done')
     case 'failed':
@@ -382,7 +388,7 @@ function Words({ line }: { line: RouterChatLine }) {
   const owner = line.role === 'owner'
   const pending = line.id.startsWith('pending:')
   return (
-    <li className={`router-line ${owner ? 'owner' : 'router'}${pending ? ' pending' : ''}`} title={`${owner ? t('You') : t('Router')} ${new Date(line.created_at).toLocaleString()}`}>
+    <li id={lineId(line.id)} className={`router-line ${owner ? 'owner' : 'router'}${pending ? ' pending' : ''}`} title={`${owner ? t('You') : t('Router')} ${new Date(line.created_at).toLocaleString()}`}>
       <p className="router-text">{line.text}</p>
     </li>
   )
@@ -398,6 +404,25 @@ function useNow(on: boolean, changed: string) {
     return () => clearInterval(tick)
   }, [on])
   return now
+}
+
+/** The element id of a chat line, for the rail to scroll to. */
+export const lineId = (id: string) => `router-line-${id}`
+
+const flat = (s: string) => s.replace(/\s+/g, ' ').trim()
+
+/** The router chat's turns for the rail: each thing the owner said, with the start of what came back before they spoke again. */
+export function routerTurns(lines: RouterChatLine[]): RailTurn[] {
+  const out: RailTurn[] = []
+  lines.forEach((l, index) => {
+    if (l.role === 'owner') out.push({ id: lineId(l.id), index, title: flat(l.text).slice(0, 160), summary: '', weight: 500 })
+    else if (out.length && l.role === 'router' && l.kind !== 'task' && l.text.trim()) {
+      const open = out[out.length - 1]!
+      if (!open.summary) open.summary = flat(l.text).slice(0, 400)
+      open.weight += l.text.length
+    }
+  })
+  return out
 }
 
 /** The mate that holds (or last held) a run's claim, from its task line. */
@@ -426,6 +451,8 @@ export function RouterPanel({
   side = false,
   sideFits = true,
   onSide,
+  sideTab,
+  onSideTab,
 }: {
   bridge: Bridge
   workspace: number
@@ -445,6 +472,9 @@ export function RouterPanel({
   /** False on a window too narrow for the boxes beside the panel: the button is off. */
   sideFits?: boolean
   onSide?(open: boolean): void
+  /** The side panel's tab, kept for the workspace by the window. */
+  sideTab?: SideTab
+  onSideTab?(tab: SideTab): void
 }) {
   const { lines, error, busy, say } = useRouterChat(bridge, workspace)
   const end = useRef<HTMLLIElement>(null)
@@ -454,9 +484,39 @@ export function RouterPanel({
   // A line's state changing reads the clock again (the list is a new array each render).
   const now = useNow(runs > 0, lines ? lines.map((l) => `${l.id}:${l.state ?? ''}`).join() : '')
   const byId = new Map(mates.map((m) => [m.id, m]))
+  // The chat sticks to its newest line while you are at the bottom and lets go
+  // when you scroll up, as a mate's box does (lib/follow.ts, #409).
+  const list = useRef<HTMLDivElement>(null)
+  const inner = useRef<HTMLOListElement>(null)
+  const follow = useRef<Follow | null>(null)
+  const [following, setFollowing] = useState(true)
+  const ready = lines !== null
   useEffect(() => {
-    end.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [count, busy])
+    const el = list.current
+    if (!el) return
+    const f = followBottom(el, inner.current, setFollowing)
+    follow.current = f
+    f.follow()
+    return () => {
+      f.dispose()
+      follow.current = null
+    }
+  }, [ready])
+  // "↓ N new below": what came in since you let go of the bottom.
+  const [lastSeen, setLastSeen] = useState<string | null>(null)
+  useEffect(() => setLastSeen(following ? null : (lines?.at(-1)?.id ?? null)), [following])
+  const below = following || !lines ? 0 : newBelow(lines, lastSeen)
+  const turns = useMemo(() => routerTurns(lines ?? []), [lines])
+  const jump = (turn: RailTurn) => {
+    follow.current?.release()
+    const el = document.getElementById(turn.id)
+    const scroller = list.current
+    if (!el || !scroller) return
+    scroller.scrollTo?.({ top: scroller.scrollTop + el.getBoundingClientRect().top - scroller.getBoundingClientRect().top, behavior: 'smooth' })
+  }
+  const owned = lines?.filter((l) => l.role === 'owner').length ?? 0
+  // Saying something follows the chat again.
+  useEffect(() => follow.current?.follow(), [owned])
   useEffect(() => {
     if (!focus) return
     field.current?.focus()
@@ -488,7 +548,9 @@ export function RouterPanel({
       {lines === null ? (
         <p className="dim router-empty">{error ? t("Can't reach ttyld.") : ''}</p>
       ) : (
-        <ol className="router-lines" aria-live="polite">
+        <div className="router-body">
+        <div className="router-scroll" ref={list}>
+        <ol className="router-lines" aria-live="polite" ref={inner}>
           {lines.length === 0 && <li className="dim router-empty">{t('Ask the router for work, or where something is. It queues work for the crew and never touches the code itself.')}</li>}
           {withMerges(routerRows(lines), merges).map((r) =>
             r.kind === 'merge' ? (
@@ -514,11 +576,19 @@ export function RouterPanel({
           {busy && <li className="router-line router pending dim">{t('The router is thinking…')}</li>}
           <li ref={end} aria-hidden className="router-end" />
         </ol>
+        </div>
+        <TurnRail turns={turns} scroller={list} onJump={jump} onScrub={() => follow.current?.release()} running={busy || runs > 0} />
+        {below > 0 && (
+          <button type="button" className="new-below" onClick={() => follow.current?.follow()}>
+            <span aria-hidden>↓</span> {tn(below, '1 new below', '{n} new below')}
+          </button>
+        )}
+        </div>
       )}
       {error && lines !== null && <p className="router-error">{error}</p>}
       <RouterComposer ref={field} bridge={bridge} busy={busy} history={said} onSay={say} />
       </div>
-      {side && state && <RouterSide bridge={bridge} state={state} workspace={workspace} name={name} runs={runs} />}
+      {side && state && <RouterSide bridge={bridge} state={state} workspace={workspace} name={name} runs={runs} tab={sideTab} onTab={onSideTab} />}
     </section>
   )
 }

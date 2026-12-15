@@ -397,3 +397,24 @@ test('the header opens a side panel with Details, Artifacts and Crew when the da
   expect(el.querySelector('.router-details')!.textContent).toContain('eng')
   await act(async () => (root.unmount(), el.remove()))
 })
+
+test('the turn rail maps what the owner said, with the start of each answer (#767)', async () => {
+  const { routerTurns, lineId } = await import('./RouterChat.tsx')
+  const turns = routerTurns([
+    { id: 'a', role: 'owner', text: 'Rate limit it', tasks: [], created_at: 1 },
+    { id: 'b', role: 'router', text: 'Queued in\nimplement.', tasks: [], created_at: 2 },
+    { id: 'c', role: 'router', text: 'Second line', tasks: [], created_at: 3 },
+    { id: 'd', role: 'owner', text: 'And docs', tasks: [], created_at: 4 },
+  ])
+  expect(turns.map((x) => [x.id, x.title, x.summary])).toEqual([
+    [lineId('a'), 'Rate limit it', 'Queued in implement.'],
+    [lineId('d'), 'And docs', ''],
+  ])
+})
+
+test('a blocked delegation row says its stage and how long (#720)', async () => {
+  const { stateWords } = await import('./RouterChat.tsx')
+  const line = { id: 't', role: 'router', text: 'x', tasks: [{ id: 'k', run: 'r_a', stage: 'review', task: 'x' }], created_at: 0, kind: 'task', state: 'blocked', since: 0 } as never
+  expect(stateWords(line, 12 * 60_000)).toBe('Blocked · review · 12m')
+  expect(stateWords({ ...(line as object), tasks: [] } as never, 5 * 60_000)).toBe('Blocked · 5m')
+})

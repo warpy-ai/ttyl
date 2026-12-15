@@ -2253,6 +2253,8 @@ const ptBR: Record<string, string> = {
   'Drag to swap places': 'Arraste para trocar de lugar',
   'Turns': 'Turnos',
   'Working · {time}': 'Trabalhando · {time}',
+  'Blocked · {stage} · {time}': 'Bloqueado · {stage} · {time}',
+  'Blocked · {time}': 'Bloqueado · {time}',
   '1 step ·': '1 passo ·',
   '{n} steps ·': '{n} passos ·',
   '1 file': '1 arquivo',
