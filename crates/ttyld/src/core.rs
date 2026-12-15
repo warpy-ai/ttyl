@@ -5249,6 +5249,8 @@ mod crew_guard;
 mod crew_map_edit;
 mod crew_proposals;
 mod crew_queue;
+pub mod crew_scan;
+mod crew_scan_collect;
 mod crew_scores;
 mod crew_tasks;
 pub mod crew_touches;
