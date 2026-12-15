@@ -424,6 +424,7 @@ export function RouterPanel({
   onPeek,
   state,
   side = false,
+  sideFits = true,
   onSide,
 }: {
   bridge: Bridge
@@ -441,6 +442,8 @@ export function RouterPanel({
   /** The daemon's state: with it the header opens the side panel (#767). */
   state?: DaemonState
   side?: boolean
+  /** False on a window too narrow for the boxes beside the panel: the button is off. */
+  sideFits?: boolean
   onSide?(open: boolean): void
 }) {
   const { lines, error, busy, say } = useRouterChat(bridge, workspace)
@@ -464,7 +467,7 @@ export function RouterPanel({
   const said = lines ? [...new Set(lines.filter((l) => l.role === 'owner').map((l) => l.text).reverse())].slice(0, 50) : []
 
   const sideBtn = onSide && state && (
-    <button className={`icon-btn side-btn${side ? ' on' : ''}`} aria-label={t('Side panel')} aria-pressed={side} title={t('Side panel')} onClick={() => onSide(!side)}>
+    <button className={`icon-btn side-btn${side ? ' on' : ''}`} aria-label={t('Side panel')} aria-pressed={side} disabled={!sideFits} title={sideFits ? t('Side panel') : t('Not enough room beside the boxes')} onClick={() => onSide(!side)}>
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <rect x="3" y="4" width="18" height="16" rx="3" />
         <path d="M12 4v16" />

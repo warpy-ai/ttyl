@@ -23,9 +23,9 @@ describe('boxArea', () => {
 
 describe('routerWidth', () => {
   test('the side panel widens the router only while the boxes keep their minimum beside it (#767)', () => {
-    expect(routerWidth({ w: 1440 }, 6, 452, true, 6, 6)).toEqual({ w: 832, side: true })
+    expect(routerWidth({ w: 1440 }, 6, 452, true, 6, 6)).toEqual({ w: 832, side: true, fits: true })
     // 1280 with the inbox open: 272 + 452 + 380 + 6 + 6 leaves 164 < MIN_W.
-    expect(routerWidth({ w: 1280 }, 272, 452, true, 6, 6)).toEqual({ w: 452, side: false })
-    expect(routerWidth({ w: 1440 }, 6, 452, false, 6, 6)).toEqual({ w: 452, side: false })
+    expect(routerWidth({ w: 1280 }, 272, 452, true, 6, 6)).toEqual({ w: 452, side: false, fits: false })
+    expect(routerWidth({ w: 1440 }, 6, 452, false, 6, 6)).toEqual({ w: 452, side: false, fits: true })
   })
 })

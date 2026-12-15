@@ -3306,7 +3306,7 @@ h2.crew-run-title { font-size: 20px; }
 .router-details-mate { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .router-details-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .router-details-state { flex: none; font-size: 12px; color: var(--text-dim); }
-.router-details-state.running { color: var(--tint-1); }
+.router-details-state.running { color: var(--text); }
 .router-details-state.error, .router-details-state.unreachable { color: var(--ask); }
 .router-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 14px; font-size: 13px; }
 .router-head b { color: var(--text); font-weight: 600; }

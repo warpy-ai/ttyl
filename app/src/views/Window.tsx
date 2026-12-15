@@ -65,9 +65,9 @@ const ROUTER_W = 452
 const ROUTER_SIDE_W = 380
 
 /** The router's width: its side panel adds ROUTER_SIDE_W only when the boxes keep MIN_W beside it (#767). */
-export function routerWidth(view: { w: number }, x: number, base: number, side: boolean, gap: number, margin: number): { w: number; side: boolean } {
+export function routerWidth(view: { w: number }, x: number, base: number, side: boolean, gap: number, margin: number): { w: number; side: boolean; fits: boolean } {
   const room = view.w - x - base - ROUTER_SIDE_W - gap - margin >= MIN_W
-  return room && side ? { w: base + ROUTER_SIDE_W, side: true } : { w: base, side: false }
+  return room && side ? { w: base + ROUTER_SIDE_W, side: true, fits: true } : { w: base, side: false, fits: room }
 }
 
 /**
@@ -257,7 +257,7 @@ export function Window({ shell, sheet }: Props) {
   const routerX = railX + (routerOnly ? RAIL_W + gap : 0)
   // Router only: the chat takes all the room the rail leaves.
   const routerBase = routerOnly ? Math.max(300, view.w - routerX - margin) : Math.round(Math.min(ROUTER_W, Math.max(300, view.w * 0.4)))
-  const sized = routerOnly ? { w: routerBase, side: routerSide } : routerWidth(view, routerX, routerBase, routerSide, gap, margin)
+  const sized = routerOnly ? { w: routerBase, side: routerSide, fits: true } : routerWidth(view, routerX, routerBase, routerSide, gap, margin)
   const routerW = sized.w
   const left = routerOnly ? routerX : routerX + (routerOn ? routerW + gap : 0)
   const area = boxArea(view, left, panelStyle)
@@ -460,6 +460,7 @@ export function Window({ shell, sheet }: Props) {
             focus={s.routerFocus}
             state={state}
             side={sized.side}
+            sideFits={sized.fits}
             onSide={toggleRouterSide}
             onFocused={() => bridge.routerFocused()}
             onPeek={(id) => void bridge.openBox(id, { focus: true })}
