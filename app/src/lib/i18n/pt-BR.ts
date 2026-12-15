@@ -2325,6 +2325,8 @@ const ptBR: Record<string, string> = {
   'blocked on {n} runs': 'bloqueada por {n} execuções',
   'You decided: {decision}': 'Você decidiu: {decision}',
   'Moved on without a decision': 'Seguiu sem decisão',
+  'No mates in this workspace yet.': 'Nenhum parça neste workspace ainda.',
+  'Not enough room beside the boxes': 'Sem espaço ao lado das janelas',
   'Watching {n} runs': 'Acompanhando {n} execuções',
   // Crew full view (C2) and run detail (C6), #666
   'guard {name}': 'guard {name}',

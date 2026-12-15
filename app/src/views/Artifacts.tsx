@@ -87,12 +87,13 @@ function Well({ bridge, a }: { bridge: Bridge; a: ArtifactView }) {
   )
 }
 
-export function ArtifactsTab({ bridge }: { bridge: Bridge }) {
+/** `workspace` starts the filter on one workspace's artifacts (the router's side panel). */
+export function ArtifactsTab({ bridge, workspace = null }: { bridge: Bridge; workspace?: number | null }) {
   const [all, setAll] = useState<Map<string, ArtifactView> | null>(null)
   const [mates, setMates] = useState<MateView[]>([])
   const [archived, setArchived] = useState<ArchivedMate[]>([])
   const [workspaces, setWorkspaces] = useState<WorkspaceView[]>([])
-  const [filter, setFilter] = useState<ArtifactFilter>({ workspace: null, query: '' })
+  const [filter, setFilter] = useState<ArtifactFilter>({ workspace, query: '' })
   const [confirm, setConfirm] = useState<string | null>(null)
   const [viewing, setViewing] = useState<ArtifactView | null>(null)
   const [error, setError] = useState<string | null>(null)

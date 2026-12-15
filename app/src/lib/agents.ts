@@ -41,7 +41,9 @@ export function setAgents(list: AgentView[]) {
 
 /** Asks ttyld again; when it can't answer, the last list stays. */
 export function loadAgents(ttyld: { api<T>(method: string, path: string): Promise<T> }): Promise<void> {
-  return ttyld.api<AgentView[]>('GET', '/v1/agents').then(setAgents, () => {})
+  return ttyld.api<AgentView[]>('GET', '/v1/agents').then((l) => {
+    if (Array.isArray(l)) setAgents(l)
+  }, () => {})
 }
 
 const subscribe = (l: () => void) => {
