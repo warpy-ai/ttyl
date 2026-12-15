@@ -37,9 +37,9 @@ export function cardTitle(text: string): string {
   return line.replace(/^\s*(?:#{1,6}\s+|[-*>]\s+)/, '').replace(/[*_`]/g, '').trim()
 }
 
-function Card({ bridge, mate, ring, title, line, time }: { bridge: Bridge; mate: MateView; ring: ReturnType<typeof ringOf>; title: string; line: string; time: string }) {
+function Card({ bridge, mate, ring, title, line, time, inline }: { bridge: Bridge; mate: MateView; ring: ReturnType<typeof ringOf>; title: string; line: string; time: string; inline?: boolean }) {
   return (
-    <button className="msg handoff-card" title={time} onClick={() => bridge.openBox(mate.id, { focus: true })}>
+    <button className={inline ? 'handoff-card inline' : 'msg handoff-card'} title={time} onClick={() => bridge.openBox(mate.id, { focus: true })}>
       <span className={`handoff-ring ${ring}`} aria-label={ring}>
         <Tile mate={mate} emoji={false} />
         {ring === 'done' && (
@@ -71,11 +71,18 @@ export function HandoffCard({ bridge, text, time, mates, live = true }: { bridge
   return <Card bridge={bridge} mate={mate} ring={ringOf(mate.status, live)} title={first || label(mate)} line={line} time={time} />
 }
 
-/** A helper's reply or a mate's message to this one: the sender's card. Null when the sender is not known. */
+/** The text under a card whose title is the message's first line. */
+export function cardBody(text: string): string {
+  const lines = text.split('\n')
+  const at = lines.findIndex((l) => l.trim())
+  return at < 0 ? '' : lines.slice(at + 1).join('\n').trim()
+}
+
+/** A helper's reply or a mate's message to this one: the sender's card, as the header over the message. Null when the sender is not known. */
 export function MateCard({ bridge, from, text, time, mates, live = true }: { bridge: Bridge; from: string; text: string; time: string; mates: MateView[]; live?: boolean }) {
   const n = fromNumber(from)
   const mate = n == null ? undefined : mates.find((c) => c.number === n)
   if (!mate) return null
   const title = cardTitle(text) || label(mate)
-  return <Card bridge={bridge} mate={mate} ring={ringOf(mate.status, live)} title={title} line={t('From {name}', { name: label(mate) })} time={time} />
+  return <Card bridge={bridge} mate={mate} ring={ringOf(mate.status, live)} title={title} line={t('From {name}', { name: label(mate) })} time={time} inline />
 }

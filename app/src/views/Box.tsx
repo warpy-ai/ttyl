@@ -10,7 +10,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import { estimateRow, followBottom, newBelow, replyTurn, sentByYou, streamedLive, type Follow } from '../lib/follow.ts'
 import { tintVar } from '../lib/glyphs.tsx'
 import { RoutineMark } from '../components/RoutineMark.tsx'
-import { HandoffCard, MateCard, fromNumber } from '../components/HandoffCard.tsx'
+import { HandoffCard, MateCard, cardBody, fromNumber } from '../components/HandoffCard.tsx'
 import { Tile } from '../components/Tile.tsx'
 import { HeaderMenu } from './HeaderMenu.tsx'
 import { ago, label, useArtifactComments, useArtifacts, useMessages, useSubagents, useTurns, useWorkspaceList, type DaemonState } from '../lib/store.ts'
@@ -280,6 +280,9 @@ export const Message = memo(function Message({
   // A page's message to its mate (docs/ARTIFACTS-PHASE-3.md, C8): plain text, from the page.
   // Your own edit or comment on a doc (C6) carries the artifact too, but no sender.
   const page = m.role === 'user' && !!m.artifact && !!m.from
+  const card = hasSenderCard(m) && !!m.from && cardOf(m.from, mates)
+  // With the card on top, its title is the first line: the body is what follows.
+  const fromBody = card ? cardBody(fromText(m.text)) : fromText(m.text)
   const worked = asked ? workedFor(m, asked) : null
   const steps = turn?.entries.length ?? 0
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -316,9 +319,6 @@ export const Message = memo(function Message({
       ) : m.role === 'system' && m.run ? (
         // A handoff this mate made, or a merge it asked for.
         <HandoffCard bridge={bridge} text={m.text} time={time} mates={mates ?? []} live={live} />
-      ) : m.from && !page && m.role !== 'mate' && !m.file && !m.attachments?.length && cardOf(m.from, mates) ? (
-        // A helper's reply or another mate's message: the sender's card.
-        <MateCard bridge={bridge} from={m.from} text={fromText(m.text)} time={time} mates={mates ?? []} live={live} />
       ) : m.memory_pass && m.role === 'user' ? (
         // ttyld asked the project's lead to tidy its memory; the diff waits
         // for you in a card at the foot of the box.
@@ -339,6 +339,9 @@ export const Message = memo(function Message({
           <button className="to link" onClick={() => onArtifact(m.artifact!)} title={t('Open it beside the chat')}>
             {t('from the page {title}', { title: m.artifact!.title })}
           </button>
+        ) : m.role === 'user' && m.from && card ? (
+          // A helper's reply or another mate's message: the sender's card heads it.
+          <MateCard bridge={bridge} from={m.from} text={fromText(m.text)} time={time} mates={mates ?? []} live={live} />
         ) : (
           m.role === 'user' && m.from && <div className="to">{t('from {name}', { name: m.from })}</div>
         )}
@@ -377,9 +380,11 @@ export const Message = memo(function Message({
           </>
         ) : m.from && !page ? (
           // Another mate's words (a helper's report, a handoff): the turn's prompt, in markdown.
-          <Prompt>
-            <Reply text={fromText(m.text)} fresh={false} refs={refs} className="from-reply" />
-          </Prompt>
+          fromBody && (
+            <Prompt>
+              <Reply text={fromBody} fresh={false} refs={refs} className="from-reply" />
+            </Prompt>
+          )
         ) : (
           <>
             {m.role === 'user' ? <Prompt heading>{m.withdrawn ? <s>{m.text}</s> : m.text}</Prompt> : m.text}
@@ -579,6 +584,11 @@ function Divider({ d }: { d: SessionDivider }) {
   )
 }
 
+/** A message from another mate that the sender's card heads: not a reply of this mate's own, and not a page's. */
+export function hasSenderCard(m: MessageView): boolean {
+  return !!m.from && m.role === 'user' && !m.artifact
+}
+
 /** Whether a card can name this sender. */
 function cardOf(from: string, mates?: MateView[]): boolean {
   const n = fromNumber(from)
@@ -592,8 +602,8 @@ export function liveCards(messages: MessageView[]): Set<string> {
     if (m.role === 'system' && m.run) {
       const n = /^Handed to #(\d+)/.exec(m.text.trim())?.[1]
       if (n) last.set(`to:${n}`, m.id)
-    } else if (m.from && m.role !== 'mate') {
-      const n = fromNumber(m.from)
+    } else if (hasSenderCard(m)) {
+      const n = fromNumber(m.from!)
       if (n != null) last.set(`from:${n}`, m.id)
     }
   }
