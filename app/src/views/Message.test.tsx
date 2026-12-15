@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
 import { setLocaleForTests } from '../lib/i18n/index.ts'
 import type { Refs } from '../lib/refs.ts'
-import type { MessageView, TurnView } from '../lib/types.ts'
+import type { MateView, MessageView, TurnView } from '../lib/types.ts'
 
 // A reply in the box's history, and the turn running at the box's foot.
 
@@ -278,5 +278,30 @@ test("a link in a helper's clamped report opens without opening the report", asy
   expect(prompt.classList.contains('open')).toBe(false)
   await act(async () => prompt.click())
   expect(prompt.classList.contains('open')).toBe(true)
+  await box.unmount()
+})
+
+test("a helper's report keeps its anchor, its state and its whole text under the sender's card", async () => {
+  const { Message } = await import('./Box.tsx')
+  const mate = { id: 'c10', number: 10, name: 'tray-repro', slot: 0, status: 'idle' } as unknown as MateView
+  const m = { id: 'u4', mate_id: 'c1', role: 'user', from: '#10 tray-repro', text: 'Your helper #10 tray-repro says:\n\nRepro is up.\nRun it with the flag.', created_at: Date.now(), group: null, recipients: null, reply_to: null, file: null, withdrawn: true } as MessageView
+  const box = await mount(<Message {...base} mates={[mate]} live={false} m={m} />)
+  const row = box.host.querySelector('#m-u4')!
+  expect(row.classList.contains('withdrawn')).toBe(true)
+  expect(row.querySelector('.handoff-card.inline .handoff-title')?.textContent).toBe('Repro is up.')
+  expect(row.querySelector('.handoff-ring.done')).not.toBeNull()
+  expect(row.querySelector('.prompt')?.textContent).toContain('Run it with the flag.')
+  await box.unmount()
+})
+
+test("a helper's one long line stays whole in the body under the sender's label", async () => {
+  const { Message } = await import('./Box.tsx')
+  const mate = { id: 'c10', number: 10, name: 'tray-repro', slot: 0, status: 'idle' } as unknown as MateView
+  const text = 'The repro is up as #82 and every one of the twenty double clicks opened a single menu, so the bug is gone.'
+  const m = { id: 'u5', mate_id: 'c1', role: 'user', from: '#10 tray-repro', text, created_at: Date.now(), group: null, recipients: null, reply_to: null, file: null } as MessageView
+  const box = await mount(<Message {...base} mates={[mate]} m={m} />)
+  const row = box.host.querySelector('#m-u5')!
+  expect(row.querySelector('.handoff-title')?.textContent).toBe('#10 tray-repro')
+  expect(row.querySelector('.prompt')?.textContent).toContain('single menu')
   await box.unmount()
 })

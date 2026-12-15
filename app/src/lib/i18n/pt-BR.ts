@@ -2345,6 +2345,7 @@ const ptBR: Record<string, string> = {
   'Back to {stage} as rework': 'De volta para {stage} como retrabalho',
   'Handed on: done': 'Passado adiante: pronto',
   'Handed to {stage}': 'Passado para {stage}',
+  'From {name}': 'De {name}',
   'Lease lost at {time}': 'Lease perdido às {time}',
   'epoch {n}': 'época {n}',
   'Rework: it went first in the queue.': 'Retrabalho: entrou primeiro na fila.',
