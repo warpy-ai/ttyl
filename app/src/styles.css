@@ -3438,5 +3438,6 @@ h2.crew-run-title { font-size: 20px; }
 .merge-card.slim .slim-rest { margin: 0; font-size: 12.5px; white-space: pre-line; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .merge-card.slim .slim-line { display: flex; align-items: center; gap: 6px; font-size: 12.5px; flex-wrap: wrap; }
 .merge-card.slim .merge-method { margin: 0; }
+.merge-card.slim .slim-stats { white-space: nowrap; }
 .merge-card.slim .slim-actions { display: flex; gap: 6px; flex-wrap: nowrap; margin-top: 2px; }
 .merge-card.slim .slim-actions .btn { white-space: nowrap; }

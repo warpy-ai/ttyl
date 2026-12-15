@@ -512,12 +512,16 @@ pub(super) fn merge_state_str(s: MergeState) -> &'static str {
 }
 
 pub(super) const MERGE_COLUMNS: &str =
-    "id, mate_id, run, repo, number, summary, state, note, created_at, resolved_at";
+    "id, mate_id, run, repo, number, summary, state, note, created_at, resolved_at,
+     title, additions, deletions, files, review_state, ci_state";
 
 pub(super) fn row_to_merge(r: &rusqlite::Row<'_>) -> rusqlite::Result<MergeView> {
     let repo: String = r.get(3)?;
     let number = r.get::<_, i64>(4)? as u64;
     let state: String = r.get(6)?;
+    let count = |i: usize| -> rusqlite::Result<Option<u64>> {
+        Ok(r.get::<_, Option<i64>>(i)?.map(|n| n.max(0) as u64))
+    };
     Ok(MergeView {
         id: r.get(0)?,
         mate_id: r.get(1)?,
@@ -537,6 +541,15 @@ pub(super) fn row_to_merge(r: &rusqlite::Row<'_>) -> rusqlite::Result<MergeView>
         resolved_at: r.get(9)?,
         set: Vec::new(),
         waiting: false,
+        title: r.get(10)?,
+        additions: count(11)?,
+        deletions: count(12)?,
+        files: count(13)?,
+        review_state: r.get(14)?,
+        ci_state: r.get(15)?,
+        // Read from `crew_scores` by `fill_score`.
+        score: None,
+        scorer: None,
     })
 }
 
@@ -1155,9 +1168,11 @@ impl Core {
         ))
     }
 
-    /// The `request_merge` tool: files a merge card for the owner.
+    /// The `request_merge` tool: files a merge card for the owner. It shows
+    /// at once; what GitHub says of the pull request fills in once it
+    /// answers (core/merge_facts.rs).
     pub(super) fn on_request_merge(
-        &self,
+        self: &Arc<Self>,
         inner: &mut Inner,
         mate_id: &str,
         pr: &str,
@@ -1198,7 +1213,8 @@ impl Core {
                 inner
                     .db
                     .execute(
-                        &format!("INSERT INTO merges ({MERGE_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'open', NULL, ?7, NULL)"),
+                        "INSERT INTO merges (id, mate_id, run, repo, number, summary, state, created_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'open', ?7)",
                         params![id, mate_id, run, repo, number as i64, summary, now],
                     )
                     .map_err(|e| e.to_string())?;
@@ -1231,6 +1247,7 @@ impl Core {
         if let Some(m) = Self::merge_row(inner, &id) {
             self.emit(StreamEvent::Merge { merge: m });
         }
+        self.fetch_merge_facts(repo, number);
         Ok(())
     }
 
@@ -1246,6 +1263,7 @@ impl Core {
             .ok()
             .flatten()?;
         Self::fill_set(inner, &mut m);
+        Self::fill_score(inner, &mut m);
         Some(m)
     }
 
@@ -1261,6 +1279,7 @@ impl Core {
         let mut out: Vec<MergeView> = rows.collect::<rusqlite::Result<_>>()?;
         for m in &mut out {
             Self::fill_set(&inner, m);
+            Self::fill_score(&inner, m);
         }
         Ok(out)
     }
@@ -1365,6 +1384,7 @@ impl Core {
                 .collect::<rusqlite::Result<_>>()?;
             for m in &mut merges {
                 Self::fill_set(&inner, m);
+                Self::fill_score(&inner, m);
                 updated_at = updated_at.max(m.resolved_at.unwrap_or(m.created_at));
             }
             let active = sessions::active_step_view(&inner.db, &id)?;

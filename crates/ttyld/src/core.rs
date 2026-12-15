@@ -5254,6 +5254,7 @@ mod host;
 mod import;
 mod locale;
 mod memory;
+mod merge_facts;
 mod move_mate;
 mod placed;
 mod plugins;
