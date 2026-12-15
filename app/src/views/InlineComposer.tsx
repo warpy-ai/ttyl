@@ -12,6 +12,8 @@ import { TYPE_EVENT, type TypeDetail } from '../lib/typing.ts'
 import { loadAgents, useAgents } from '../lib/agents.ts'
 import { ModelPick } from '../components/ModelPick.tsx'
 import { Thumb } from '../components/Thumb.tsx'
+import { useSlashMenu } from '../components/SlashMenu.tsx'
+import type { DaemonState } from '../lib/store.ts'
 import { ImageViewer, type ViewerImage } from '../components/ImageViewer.tsx'
 import { addAll, fromPath, fromPaths, isLongPaste, pasteLabel, preview, sizeLabel, upload, uploadPaste, type Pending } from '../lib/attach.ts'
 import { barAway } from '../lib/barState.ts'
@@ -42,7 +44,7 @@ export const stopMate = (bridge: Pick<Bridge, 'api'>, id: string) => bridge.api(
  * the dot and Stop here. Esc in the box stops it too (views/Box.tsx).
  * Attachments (#697) go through lib/attach.ts like the bar's.
  */
-export function InlineComposer({ bridge, mate, working, history = [], focused = false }: { bridge: Bridge; mate: MateView; working: boolean; history?: string[]; focused?: boolean }) {
+export function InlineComposer({ bridge, mate, working, history = [], focused = false, state }: { bridge: Bridge; mate: MateView; working: boolean; history?: string[]; focused?: boolean; state?: DaemonState }) {
   const [text, setText] = useState(() => drafts.get(mate.id)?.text ?? '')
   const [attached, setAttached] = useState<Pending[]>(() => drafts.get(mate.id)?.attached ?? [])
   const [error, setError] = useState<string | null>(null)
@@ -176,12 +178,29 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
   }, [text, working])
   useEffect(() => setError(null), [text])
 
+  // `/` opens the same command menu as the bar (#780), acting on this box's mate.
+  const slash = useSlashMenu(
+    text,
+    setText,
+    {
+      bridge,
+      state,
+      workspace: mate.workspace ?? 1,
+      targets: [mate.id],
+      send: (line) => sendToMate(bridge, mate.id, line).then(() => {}),
+      chooseModel: (model) => bridge.api('PATCH', `/v1/mates/${mate.id}`, { model: model ?? '' }).then(() => {}),
+    },
+    setError,
+    () => field.current?.focus(),
+  )
+
   const running = mate.status === 'running'
   const name = mate.name ?? label(mate)
   const placeholder = running ? t("Add to {name}'s turn", { name }) : t('Ask {name} a follow-up', { name })
   const send = async () => {
     const body = text.trim()
     if (!body && !attached.length && !uploads.current.size) return
+    if (body.startsWith('/') && !attached.length && (await slash.run(body))) return
     // A paste still saving goes with the message once it is saved.
     if (uploads.current.size) await Promise.all([...uploads.current])
     const files = attachedNow.current
@@ -260,6 +279,7 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
             {saving > 0 && <span className="dim inline-saving">{saving > 1 ? t('Saving {n} pastes…', { n: saving }) : t('Saving the paste…')}</span>}
           </div>
         )}
+        <div className="slash-anchor">{slash.menu}</div>
         <div className="inline-line">
           <textarea
             ref={field}
@@ -279,6 +299,7 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
             onKeyDown={(e) => {
               // A key inside an IME composition (Japanese, Chinese, …) belongs to it: Enter picks the word, it doesn't send.
               if (e.nativeEvent.isComposing || e.keyCode === 229) return
+              if (slash.onKeyDown(e)) return
               // @ on an empty line re-aims it: the workspace bar takes it with its @ menu (views/Bar.tsx, `ttyl:aim`).
               if (e.key === '@' && !text) return (e.preventDefault(), void window.dispatchEvent(new CustomEvent('ttyl:aim', { detail: '@' })))
               if (matches(e, 'attach-files')) return (e.preventDefault(), void pick())
@@ -313,6 +334,7 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
           </p>
         )}
         {error && <span className="inline-error" role="alert">{error}</span>}
+        {slash.note && <span className="dim inline-note">{slash.note}</span>}
       </div>
       {bridge.demo && (
         <input

@@ -1785,7 +1785,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       )}
       </div>
       {/* The approval card answers instead while there is one. */}
-      {!approval && <InlineComposer bridge={bridge} mate={mate} working={working} history={prompts} focused={focused} />}
+      {!approval && <InlineComposer bridge={bridge} mate={mate} working={working} history={prompts} focused={focused} state={state} />}
       </div>
 
       {archiving && (
