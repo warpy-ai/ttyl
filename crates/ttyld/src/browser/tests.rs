@@ -531,6 +531,44 @@ async fn the_person_and_a_mate_use_the_same_page() {
     drop(rx2);
 }
 
+/// `tabs()` gives the same tab list `watch()` would, but starts no
+/// screencast: a workspace with none running stays idle.
+#[tokio::test(flavor = "multi_thread")]
+async fn tabs_lists_without_casting() {
+    let data = tempfile::tempdir().unwrap();
+    assert_eq!(
+        Browsers::new(data.path()).tabs(1).await,
+        json!({"kind": "page", "tab": null, "tabs": []})
+    );
+    if std::env::var_os("CI").is_some() || find::chromium(data.path()).is_err() {
+        eprintln!("skipped: no Chromium browser here");
+        return;
+    }
+    let browsers = Browsers::new(data.path());
+    let mate = Caller {
+        id: "m1".into(),
+        label: "#1 ui".into(),
+    };
+    browsers
+        .call(
+            1,
+            &mate,
+            BrowserCall::Open {
+                url: "data:text/html,<title>Pad</title>".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let page = browsers.tabs(1).await;
+    assert_eq!(page["tabs"][0]["owner"], "#1 ui");
+    let b = browsers.running(1).await.unwrap();
+    assert_eq!(
+        frames_over(&b, 300).await,
+        0,
+        "tabs() alone shouldn't have started a screencast"
+    );
+}
+
 /// Frames keep coming after the page settles and takes a key, and for a viewer that comes
 /// back after every viewer left.
 #[tokio::test(flavor = "multi_thread")]

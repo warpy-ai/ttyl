@@ -102,6 +102,7 @@ pub fn run() {
             pages::page_navigate,
             pages::page_go,
             pages::page_close,
+            pages::page_screenshot,
             folders::pick_folder,
             folders::pick_files,
             folders::pick_file,

@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
 import type { PageEvent, Pages, Rect } from '../lib/pages.ts'
+import type { MateView } from '../lib/types.ts'
 import { BrowserSurface } from './BrowserSurface.tsx'
 
 // The surface against a stand-in for the app's native pages, its spot
@@ -34,6 +35,7 @@ function fakePages() {
     navigate: async (id, url) => void calls.push(`navigate ${id} ${url}`),
     go: async (id, to) => void calls.push(`go ${id} ${to}`),
     close: async (id) => void calls.push(`close ${id}`),
+    screenshot: async (id) => void calls.push(`screenshot ${id}`),
     onEvent: (cb) => ((emit = cb), () => {}),
   }
   return { pages, calls, emit: (e: PageEvent) => emit(e) }
@@ -48,10 +50,10 @@ function type(input: HTMLInputElement, value: string) {
 
 test('a new tab waits for an address, then lays its page over the spot', async () => {
   const f = fakePages()
-  const bridge = { pages: f.pages, openUrl: async () => {}, copyText: async () => {} } as unknown as Bridge
+  const bridge = { pages: f.pages, openUrl: async () => {}, copyText: async () => {}, api: async () => ({ tabs: [] }) } as unknown as Bridge
   const host = document.body.appendChild(document.createElement('div'))
   const root = createRoot(host)
-  await act(async () => root.render(<BrowserSurface bridge={bridge} mate="m1" tab="surface:browser" />))
+  await act(async () => root.render(<BrowserSurface bridge={bridge} mate="m1" tab="surface:browser" n={1} mates={[]} />))
   await frames()
   expect(f.calls).toEqual([])
   expect(host.textContent).toContain('Type an address above')
@@ -77,10 +79,42 @@ test('a new tab waits for an address, then lays its page over the spot', async (
   expect(f.calls.at(-1)).toBe(`hide ${second}`)
 })
 
+test('a mate\'s browser_open tab shows in the strip, and the screenshot button fires', async () => {
+  const f = fakePages()
+  const calls: string[] = []
+  const bridge = {
+    pages: f.pages,
+    openUrl: async () => {},
+    copyText: async () => {},
+    api: async (method: string, path: string) => (calls.push(`${method} ${path}`), { tabs: [{ id: 'bt1', title: 'A shared page', url: 'https://example.com/shared', owner: '#1 eng', owner_id: 'm1' }] }),
+  } as unknown as Bridge
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  const mates = [{ id: 'm1', name: 'Eng', slot: 2 } as unknown as MateView]
+  await act(async () => root.render(<BrowserSurface bridge={bridge} mate="m2" tab="surface:browser" n={3} mates={mates} />))
+  await frames()
+  expect(calls).toEqual(['GET /v1/workspaces/3/browser/tabs'])
+  const shared = host.querySelector<HTMLElement>('.bsurf-tab.shared')!
+  expect(shared.textContent).toContain('A shared page')
+
+  await act(async () => void shared.click())
+  await frames()
+  const id = f.calls.at(-1)!.split(' ')[1]!
+  expect(f.calls.at(-1)).toBe(`open ${id} https://example.com/shared 600,80 400x500`)
+
+  const shot = host.querySelector<HTMLButtonElement>('button[title="Screenshot"]')!
+  expect(shot.disabled).toBe(false)
+  await act(async () => void shot.click())
+  await frames()
+  expect(f.calls.at(-1)).toBe(`screenshot ${id}`)
+
+  await act(async () => root.unmount())
+})
+
 test('the browser demo has no native pages and says so', async () => {
   const host = document.body.appendChild(document.createElement('div'))
   const root = createRoot(host)
-  await act(async () => root.render(<BrowserSurface bridge={{ pages: null } as unknown as Bridge} mate="m2" tab="surface:browser" />))
+  await act(async () => root.render(<BrowserSurface bridge={{ pages: null, api: async () => ({ tabs: [] }) } as unknown as Bridge} mate="m2" tab="surface:browser" n={1} mates={[]} />))
   expect(host.textContent).toContain('Pages open here in the ttyl app.')
   await act(async () => root.unmount())
 })
