@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { backgroundTasks, newTab, snapshot, typing, workedOn } from './details.ts'
+import { GROUP_CAP, backgroundTasks, capped, newTab, snapshot, typing, when, workedOn } from './details.ts'
 import type { TurnView } from './types.ts'
 
 const turn = (...entries: TurnView['entries']): TurnView[] => [{ turn: 't', started_at: 0, entries }]
@@ -38,6 +38,21 @@ describe('newTab', () => {
     expect(newTab(empty, snapshot(new Map(), [{ repo: 'o/r', n: 3, kind: 'pull', url: '' }], [], false), pick)).toBe('pr:o/r#3')
     expect(newTab(empty, snapshot(new Map(), [], [{ id: 'x', kind: 'monitor', label: '', state: 'running', at: 1 }], false), pick)).toBe('details')
     expect(newTab(empty, snapshot(new Map(), [], [], true), pick)).toBe('sim')
+  })
+})
+
+describe('groups (#800)', () => {
+  test('a group shows the first few until the owner asks for all', () => {
+    const items = [1, 2, 3, 4, 5]
+    expect(capped(items, false)).toEqual(items.slice(0, GROUP_CAP))
+    expect(capped(items, true)).toEqual(items)
+    expect(capped([1], false)).toEqual([1])
+  })
+  test('a row says the clock today, "yesterday", else the day', () => {
+    const now = new Date(2026, 11, 15, 21, 30).getTime()
+    expect(when(new Date(2026, 11, 15, 9, 5).getTime(), now)).toBe('09:05')
+    expect(when(new Date(2026, 11, 14, 23, 0).getTime(), now)).toBe('yesterday')
+    expect(when(new Date(2026, 10, 2, 12, 0).getTime(), now)).toBe(new Date(2026, 10, 2).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))
   })
 })
 
