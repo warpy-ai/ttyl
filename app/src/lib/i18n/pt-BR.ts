@@ -2418,6 +2418,14 @@ const ptBR: Record<string, string> = {
   'Browser-core race': 'Corrida no núcleo do navegador',
   // Turn rail (views/TurnRail.tsx)
   'Scroll through the conversation': 'Rolar pela conversa',
+  // Browser surface in the side panel (views/BrowserSurface.tsx)
+  'Pages': 'Páginas',
+  'New tab': 'Nova aba',
+  'Close tab': 'Fechar aba',
+  'Copy link': 'Copiar link',
+  'Open in your browser': 'Abrir no seu navegador',
+  'Pages open here in the ttyl app.': 'As páginas abrem aqui no app do ttyl.',
+  'Type an address above to open a page.': 'Digite um endereço acima para abrir uma página.',
 }
 
 export default ptBR

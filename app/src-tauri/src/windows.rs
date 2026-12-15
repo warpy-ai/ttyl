@@ -73,9 +73,12 @@ pub struct Shown {
     huddle: Mutex<bool>,
 }
 
-/// The window on screen, creating it (hidden) the first time.
-fn main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    if let Some(w) = app.get_webview_window(MAIN) {
+/// The window on screen, creating it (hidden) the first time. Looked up as
+/// a `Window`, not a `WebviewWindow`: once the Browser surface adds its
+/// pages to it (pages.rs) Tauri no longer counts it as a webview window,
+/// and `get_webview_window` finds nothing.
+fn main_window(app: &AppHandle) -> tauri::Result<Window> {
+    if let Some(w) = app.get_window(MAIN) {
         return Ok(w);
     }
     let (x, y, w, h) = work_area(app);
@@ -118,7 +121,7 @@ fn main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let window = builder.build()?;
     #[cfg(not(target_os = "macos"))]
     let _ = window.remove_menu();
-    Ok(window)
+    Ok(window.as_ref().window())
 }
 
 /// The primary screen's work area (without the menu bar and Dock), in
@@ -167,7 +170,7 @@ fn visible(app: &AppHandle) -> bool {
 }
 
 fn on_screen(app: &AppHandle, label: &str) -> bool {
-    app.get_webview_window(label)
+    app.get_window(label)
         .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
 }
 
@@ -175,7 +178,7 @@ fn on_screen(app: &AppHandle, label: &str) -> bool {
 /// ready, or, when it already has the keyboard, away.
 pub fn toggle(app: &AppHandle) {
     let focused = app
-        .get_webview_window(MAIN)
+        .get_window(MAIN)
         .is_some_and(|w| w.is_focused().unwrap_or(false));
     if visible(app) && focused {
         // Hiding the app, not just the window, hands the keyboard back to
@@ -184,7 +187,7 @@ pub fn toggle(app: &AppHandle) {
         #[cfg(target_os = "macos")]
         let _ = app.hide();
         #[cfg(not(target_os = "macos"))]
-        if let Some(w) = app.get_webview_window(MAIN) {
+        if let Some(w) = app.get_window(MAIN) {
             let _ = w.hide();
         }
     } else {
