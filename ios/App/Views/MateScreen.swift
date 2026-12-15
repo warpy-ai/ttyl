@@ -51,6 +51,12 @@ struct MateScreen: View {
                 model.open(new)
             }
             .onChange(of: typing) { _, on in onTyping(on) }
+            .task {
+                // `-demo -demoFocusComposer`: start typing, for screenshots of the open field.
+                guard Self.focusesComposer, isCurrent else { return }
+                try? await Task.sleep(for: .milliseconds(600))
+                typing = true
+            }
             .onDisappear {
                 guard isCurrent else { return }
                 model.close(shownId)
@@ -75,6 +81,15 @@ struct MateScreen: View {
             .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
         }
+    }
+
+    /// `-demo -demoFocusComposer` starts with the field focused.
+    private static var focusesComposer: Bool {
+        #if DEBUG
+        return Demo.isOn && Demo.focusesComposer
+        #else
+        return false
+        #endif
     }
 
     // ---- header and tabs ---------------------------------------------------
