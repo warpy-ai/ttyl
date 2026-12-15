@@ -135,3 +135,16 @@
 
 /* A Finder drag over a panel lights that panel (#741), the one the drop will go to. */
 .box:has(.inline-composer.drop-over) { outline: 1.5px solid var(--tint-1); outline-offset: -2px; }
+
+/* The slash menu (#780): above the line, inside the panel, never over another one. */
+.slash-anchor { position: relative; height: 0; margin-bottom: -8px; }
+.popover.slash-menu {
+  position: absolute; left: 0; right: 0; bottom: 6px; width: auto; margin: 0; z-index: 40;
+  max-height: min(260px, 45vh); overflow-y: auto; box-sizing: border-box; animation: rise 140ms var(--ease);
+}
+.slash-menu .row { white-space: nowrap; min-width: 0; }
+.slash-menu .row > .mono:first-child { flex: none; }
+.slash-menu .row .dim { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.slash-menu .row .usage { flex: 0 1 auto; max-width: 45%; }
+.slash-menu .row .dim:last-child { margin-left: auto; }
+.inline-note { font-size: 12.5px; }

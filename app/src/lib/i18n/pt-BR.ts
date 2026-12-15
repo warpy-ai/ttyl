@@ -1813,6 +1813,7 @@ const ptBR: Record<string, string> = {
   'Add folder': 'Adicionar pasta',
   'Your draft is stashed. {key} on an empty field brings it back.': 'Seu rascunho foi guardado. {key} com o campo vazio traz ele de volta.',
   'Slash commands': 'Comandos de barra',
+  'That form opens in the workspace bar: {key}.': 'Esse formulário abre na barra do workspace: {key}.',
   'Plugins': 'Plugins',
   'Add to the message': 'Adicionar à mensagem',
   'Plugins and apps': 'Plugins e apps',
