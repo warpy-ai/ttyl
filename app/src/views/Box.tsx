@@ -10,7 +10,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import { estimateRow, followBottom, newBelow, replyTurn, sentByYou, streamedLive, type Follow } from '../lib/follow.ts'
 import { tintVar } from '../lib/glyphs.tsx'
 import { RoutineMark } from '../components/RoutineMark.tsx'
-import { HandoffCard, MateCard, cardBody, fromNumber } from '../components/HandoffCard.tsx'
+import { HandoffCard, MateCard, cardSplit, fromNumber } from '../components/HandoffCard.tsx'
 import { Tile } from '../components/Tile.tsx'
 import { HeaderMenu } from './HeaderMenu.tsx'
 import { ago, label, useArtifactComments, useArtifacts, useMessages, useSubagents, useTurns, useWorkspaceList, type DaemonState } from '../lib/store.ts'
@@ -282,7 +282,7 @@ export const Message = memo(function Message({
   const page = m.role === 'user' && !!m.artifact && !!m.from
   const card = hasSenderCard(m) && !!m.from && cardOf(m.from, mates)
   // With the card on top, its title is the first line: the body is what follows.
-  const fromBody = card ? cardBody(fromText(m.text)) : fromText(m.text)
+  const fromBody = card ? (cardSplit(fromText(m.text))?.body ?? fromText(m.text)) : fromText(m.text)
   const worked = asked ? workedFor(m, asked) : null
   const steps = turn?.entries.length ?? 0
   // eslint-disable-next-line react-hooks/exhaustive-deps

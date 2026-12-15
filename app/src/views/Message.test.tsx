@@ -293,3 +293,15 @@ test("a helper's report keeps its anchor, its state and its whole text under the
   expect(row.querySelector('.prompt')?.textContent).toContain('Run it with the flag.')
   await box.unmount()
 })
+
+test("a helper's one long line stays whole in the body under the sender's label", async () => {
+  const { Message } = await import('./Box.tsx')
+  const mate = { id: 'c10', number: 10, name: 'tray-repro', slot: 0, status: 'idle' } as unknown as MateView
+  const text = 'The repro is up as #82 and every one of the twenty double clicks opened a single menu, so the bug is gone.'
+  const m = { id: 'u5', mate_id: 'c1', role: 'user', from: '#10 tray-repro', text, created_at: Date.now(), group: null, recipients: null, reply_to: null, file: null } as MessageView
+  const box = await mount(<Message {...base} mates={[mate]} m={m} />)
+  const row = box.host.querySelector('#m-u5')!
+  expect(row.querySelector('.handoff-title')?.textContent).toBe('#10 tray-repro')
+  expect(row.querySelector('.prompt')?.textContent).toContain('single menu')
+  await box.unmount()
+})

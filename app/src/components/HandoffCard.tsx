@@ -49,7 +49,7 @@ function Card({ bridge, mate, ring, title, line, time, inline }: { bridge: Bridg
         )}
       </span>
       <span className="handoff-body">
-        <span className="handoff-title">{title}</span>
+        <span className="handoff-title" title={title}>{title}</span>
         <span className="handoff-line">{line}</span>
       </span>
     </button>
@@ -71,11 +71,16 @@ export function HandoffCard({ bridge, text, time, mates, live = true }: { bridge
   return <Card bridge={bridge} mate={mate} ring={ringOf(mate.status, live)} title={first || label(mate)} line={line} time={time} />
 }
 
-/** The text under a card whose title is the message's first line. */
-export function cardBody(text: string): string {
+/** What a card heads: the first line as its title when it is a heading or short and holds no link or #ref; else null (the sender's label heads it and the whole text stays in the body). */
+export function cardSplit(text: string): { title: string; body: string } | null {
   const lines = text.split('\n')
   const at = lines.findIndex((l) => l.trim())
-  return at < 0 ? '' : lines.slice(at + 1).join('\n').trim()
+  if (at < 0) return null
+  const first = lines[at]!
+  const heading = /^\s*#{1,6}\s/.test(first)
+  const title = cardTitle(first)
+  if (!title || /https?:\/\/|\]\(|(^|\s)#\d/.test(first) || (!heading && title.length > 60)) return null
+  return { title, body: lines.slice(at + 1).join('\n').trim() }
 }
 
 /** A helper's reply or a mate's message to this one: the sender's card, as the header over the message. Null when the sender is not known. */
@@ -83,6 +88,6 @@ export function MateCard({ bridge, from, text, time, mates, live = true }: { bri
   const n = fromNumber(from)
   const mate = n == null ? undefined : mates.find((c) => c.number === n)
   if (!mate) return null
-  const title = cardTitle(text) || label(mate)
+  const title = cardSplit(text)?.title ?? label(mate)
   return <Card bridge={bridge} mate={mate} ring={ringOf(mate.status, live)} title={title} line={t('From {name}', { name: label(mate) })} time={time} inline />
 }
