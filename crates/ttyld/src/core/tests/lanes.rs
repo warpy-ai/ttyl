@@ -1,0 +1,176 @@
+//! A mate's extra workers, one per running session (core/lanes.rs, #583).
+
+use super::*;
+use crate::engine::{Engine, LaunchSpec};
+
+/// Records each worker by the key it is started and stopped under.
+#[derive(Default)]
+struct Keyed {
+    up: std::sync::Mutex<Vec<String>>,
+    specs: std::sync::Mutex<Vec<LaunchSpec>>,
+}
+
+impl Engine for Keyed {
+    fn start(&self, spec: &LaunchSpec) -> anyhow::Result<()> {
+        self.up.lock().unwrap().push(spec.key());
+        self.specs.lock().unwrap().push(spec.clone());
+        Ok(())
+    }
+    fn stop(&self, key: &str) {
+        self.up.lock().unwrap().retain(|k| k != key);
+    }
+    fn alive(&self, key: &str) -> Option<bool> {
+        Some(self.up.lock().unwrap().iter().any(|k| k == key))
+    }
+}
+
+fn setup() -> (Arc<Core>, Arc<Keyed>, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Arc::new(Keyed::default());
+    let core = Core::new(
+        Config {
+            data_dir: dir.path().join("data"),
+            profiles_dir: dir.path().join("profiles"),
+            memory_dir: dir.path().join("memory"),
+            channel_command: vec!["bun".into(), "channel.ts".into()],
+        },
+        engine.clone(),
+        crate::db::open_memory().unwrap(),
+    )
+    .unwrap();
+    core.set_hub_url("ws://127.0.0.1:1/channel".into()).unwrap();
+    core.set_secrets(Arc::new(crate::secrets::MemoryStore::default()));
+    (core, engine, dir)
+}
+
+/// A second active session of the mate's, which isn't its current one.
+fn extra_session(core: &Core, id: &str) -> String {
+    let inner = core.lock();
+    let rec = inner.live.get(id).unwrap().rec.clone();
+    sessions::start(&inner.db, &rec, 1, now_ms(), sessions::Start::Current).unwrap()
+}
+
+fn set_state(core: &Core, session: &str, state: &str) {
+    core.lock()
+        .db
+        .execute(
+            "UPDATE sessions SET state = ?2 WHERE id = ?1",
+            [session, state],
+        )
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_mate_runs_one_worker_per_running_session() {
+    let (core, engine, _dir) = setup();
+    let a = new(&core);
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
+    let (s1, s2) = (extra_session(&core, &a.id), extra_session(&core, &a.id));
+
+    core.start_lane(&a.id, &s1).unwrap();
+    core.start_lane(&a.id, &s2).unwrap();
+    // Starting a running lane again starts nothing.
+    core.start_lane(&a.id, &s1).unwrap();
+
+    let up = engine.up.lock().unwrap().clone();
+    assert!(up.contains(&a.id), "the mate's own worker: {up:?}");
+    assert!(up.contains(&format!("{}#{s1}", a.id)));
+    assert!(up.contains(&format!("{}#{s2}", a.id)));
+    assert_eq!(up.len(), 3);
+    let mut want = vec![s1.clone(), s2.clone()];
+    want.sort();
+    assert_eq!(core.lanes_of(&a.id), want);
+
+    // Each lane has its own SDK folder, so its own conversation, and says
+    // which session it is.
+    let specs = engine.specs.lock().unwrap().clone();
+    let lane = specs
+        .iter()
+        .find(|s| s.lane.as_deref() == Some(&s1))
+        .unwrap();
+    assert!(
+        lane.sdk_home.ends_with(format!("lanes/{s1}/sdk")),
+        "{:?}",
+        lane.sdk_home
+    );
+    let own = specs.iter().find(|s| s.lane.is_none()).unwrap();
+    assert_ne!(lane.sdk_home, own.sdk_home);
+}
+
+#[tokio::test]
+async fn a_parked_session_holds_no_worker() {
+    let (core, engine, _dir) = setup();
+    let a = new(&core);
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
+    let s = extra_session(&core, &a.id);
+    core.start_lane(&a.id, &s).unwrap();
+
+    // The session parks: the next tick takes its worker away, and the
+    // mate's own worker stays.
+    set_state(&core, &s, "waiting");
+    core.tick();
+    assert!(core.lanes_of(&a.id).is_empty());
+    assert_eq!(*engine.up.lock().unwrap(), vec![a.id.clone()]);
+
+    // A parked session can't take one.
+    let err = core.start_lane(&a.id, &s).unwrap_err();
+    assert!(matches!(err, CoreError::Conflict(_)), "{err}");
+}
+
+#[tokio::test]
+async fn only_another_sessions_of_the_same_mate_gets_a_lane() {
+    let (core, engine, _dir) = setup();
+    let a = new(&core);
+    let b = new(&core);
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
+    let own = core.get(&a.id).unwrap().session.unwrap();
+    // The current session is served by the mate's own worker.
+    assert!(matches!(
+        core.start_lane(&a.id, &own),
+        Err(CoreError::Conflict(_))
+    ));
+    // Another mate's session, and one that doesn't exist.
+    let other = extra_session(&core, &b.id);
+    assert!(matches!(
+        core.start_lane(&a.id, &other),
+        Err(CoreError::NotFound(_))
+    ));
+    assert!(matches!(
+        core.start_lane(&a.id, "se_nope"),
+        Err(CoreError::NotFound(_))
+    ));
+    assert!(!engine.up.lock().unwrap().iter().any(|k| k.contains('#')));
+}
+
+#[tokio::test]
+async fn a_lane_says_hello_with_its_session_and_the_mates_secret() {
+    let (core, _engine, _dir) = setup();
+    let a = new(&core);
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
+    let s = extra_session(&core, &a.id);
+    let (tx, mut rx) = mpsc::unbounded_channel();
+
+    // Nothing to connect to until the lane has started.
+    assert!(core
+        .channel_lane_hello(&a.id, &s, &secret(&core, &a.id), tx.clone())
+        .is_none());
+    core.start_lane(&a.id, &s).unwrap();
+    assert!(core
+        .channel_lane_hello(&a.id, &s, "nope", tx.clone())
+        .is_none());
+    let conn = core
+        .channel_lane_hello(&a.id, &s, &secret(&core, &a.id), tx)
+        .unwrap();
+    assert!(matches!(rx.try_recv(), Ok(DaemonFrame::Welcome { .. })));
+    assert!(core.lane_connected(&a.id, &s));
+    // The mate's own channel is untouched.
+    assert!(core.lock().live.get(&a.id).unwrap().channel.is_none());
+
+    core.channel_lane_closed(&a.id, &s, conn + 100);
+    assert!(
+        core.lane_connected(&a.id, &s),
+        "a stale close changes nothing"
+    );
+    core.channel_lane_closed(&a.id, &s, conn);
+    assert!(!core.lane_connected(&a.id, &s));
+}

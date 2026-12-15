@@ -182,6 +182,7 @@ impl Core {
             }
             self.fall_asleep(&mut inner, id, now, "idle");
         }
+        self.park_lanes(id);
         self.engine.stop(id);
     }
 

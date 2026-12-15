@@ -19,6 +19,10 @@ pub enum ChannelFrame {
         mate_id: String,
         secret: String,
         version: u32,
+        /// The session this worker runs when it is one of a mate's extra
+        /// lanes; absent for the mate's own worker.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
     },
     Reply {
         req: u64,
