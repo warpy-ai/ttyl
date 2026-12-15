@@ -15,6 +15,8 @@ import { Thumb } from '../components/Thumb.tsx'
 import { useSlashMenu } from '../components/SlashMenu.tsx'
 import type { DaemonState } from '../lib/store.ts'
 import { ImageViewer, type ViewerImage } from '../components/ImageViewer.tsx'
+import { addNote, compose, type Note } from '../lib/drafts.ts'
+import { claimQuotes } from '../lib/quote-claims.ts'
 import { addAll, fromPath, fromPaths, isLongPaste, pasteLabel, preview, sizeLabel, upload, uploadPaste, type Pending } from '../lib/attach.ts'
 import { barAway } from '../lib/barState.ts'
 import { t } from '../lib/i18n/index.ts'
@@ -68,6 +70,18 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
     window.addEventListener(TYPE_EVENT, onType)
     return () => window.removeEventListener(TYPE_EVENT, onType)
   }, [mate.id])
+
+  // Quote and Note on text selected in this mate's reply land here, as chips that go with the next message (#787).
+  const [notes, setNotes] = useState<Note[]>([])
+  useEffect(() => {
+    const release = claimQuotes(mate.id)
+    const off = bridge.onQuote(({ mateId, text: q, note }) => {
+      if (mateId !== mate.id) return
+      setNotes((l) => addNote(l, { mateId, quote: q, note: note ?? '' }))
+      requestAnimationFrame(() => field.current?.focus())
+    })
+    return () => (off(), release())
+  }, [bridge, mate.id])
 
   // Edit on a queued row (#750): its words go ahead of what you typed, its files join the line.
   useEffect(() => {
@@ -199,17 +213,19 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
   const placeholder = running ? t("Add to {name}'s turn", { name }) : t('Ask {name} a follow-up', { name })
   const send = async () => {
     const body = text.trim()
-    if (!body && !attached.length && !uploads.current.size) return
+    if (!body && !attached.length && !notes.length && !uploads.current.size) return
     if (body.startsWith('/') && !attached.length && (await slash.run(body))) return
     // A paste still saving goes with the message once it is saved.
     if (uploads.current.size) await Promise.all([...uploads.current])
     const files = attachedNow.current
-    if (!body && !files.length) return
+    if (!body && !files.length && !notes.length) return
+    const sent = notes
     setText('')
     setAttached([])
+    setNotes([])
     setRecall(null)
     draft.current = ''
-    sendToMate(bridge, mate.id, body, files.map((a) => ({ path: a.path }))).catch((e) => (setText(body), setAttached(files), setError(String((e as Error).message ?? e))))
+    sendToMate(bridge, mate.id, compose(body, sent, []), files.map((a) => ({ path: a.path }))).catch((e) => (setText(body), setAttached(files), setNotes(sent), setError(String((e as Error).message ?? e))))
   }
   const attachedNow = useRef(attached)
   attachedNow.current = attached
@@ -246,6 +262,20 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
             <button type="button" className="inline-stop" onClick={() => void stopMate(bridge, mate.id).catch((e) => setError(String((e as Error).message ?? e)))}>
               {t('Stop')} <span className="dim">· esc</span>
             </button>
+          </div>
+        )}
+        {notes.length > 0 && (
+          <div className="inline-chips" aria-label={t('Goes with your next message')}>
+            {notes.map((n) => (
+              <span key={n.id} className="inline-chip note" title={n.quote}>
+                <span className="inline-chip-name">
+                  “{n.quote.length > 40 ? `${n.quote.slice(0, 38)}…` : n.quote}”{n.note ? ` ${n.note}` : ''}
+                </span>
+                <button type="button" className="inline-chip-x" aria-label={t('Remove this note')} onClick={() => setNotes((l) => l.filter((x) => x.id !== n.id))}>
+                  ×
+                </button>
+              </span>
+            ))}
           </div>
         )}
         {(attached.length > 0 || saving > 0) && (

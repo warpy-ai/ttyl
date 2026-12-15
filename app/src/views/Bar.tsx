@@ -38,6 +38,7 @@ import { statusLabel } from '../lib/status.ts'
 import { meterOf, resetLabel, windowLabel } from '../lib/usage.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
 import { setBarAway } from '../lib/barState.ts'
+import { quoteClaimed } from '../lib/quote-claims.ts'
 import { addAll, fromPath, fromPaths, isLongPaste, pasteLabel, quoteBlock, sizeLabel, upload, uploadPaste, type Pending } from '../lib/attach.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
 import { runningOf } from '../lib/commands-builtin.ts'
@@ -183,6 +184,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   useEffect(
     () =>
       bridge.onQuote(({ mateId, text: q, note }) => {
+        if (quoteClaimed(mateId)) return
         const m = ctx.current.open.find((c) => c.id === mateId)
         const mine = lastKey.current === `mate:${mateId}`
         if (note !== undefined) {
