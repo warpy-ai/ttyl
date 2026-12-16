@@ -41,7 +41,9 @@ fn row(db: &Connection, scope: &str, key: &str) -> (Option<u64>, Option<u64>) {
 fn mate_caps(db: &Connection, l: &Live) -> (Option<u64>, Option<u64>) {
     let own = row(db, "mate", &l.rec.id);
     let profile = row(db, "profile", &l.rec.profile);
-    (own.0.or(profile.0), own.1.or(profile.1))
+    let (soft, hard) = (own.0.or(profile.0), own.1.or(profile.1));
+    // Values mixed from two rows can cross: the soft one never passes the hard.
+    (soft.zip(hard).map_or(soft, |(s, h)| Some(s.min(h))), hard)
 }
 
 fn state_of(bytes: u64, (soft, hard): (Option<u64>, Option<u64>)) -> MemState {
@@ -185,18 +187,29 @@ impl Core {
         self.enforce_soft_caps(now);
     }
 
-    /// Reads every awake mate's process tree. The process table is read
-    /// outside the lock.
-    fn sample_footprints(&self) {
-        let pids: Vec<(String, u32)> = {
+    /// Reads every awake mate's process tree: its worker and the workers of
+    /// its lanes (`mate#session`). The process table is read outside the
+    /// lock.
+    pub(super) fn sample_footprints(&self) {
+        let mates: Vec<String> = {
             let inner = self.lock();
             inner
                 .live
                 .values()
                 .filter(|l| !l.closing && l.asleep.is_none())
-                .filter_map(|l| Some((l.rec.id.clone(), self.engine.pid(&l.rec.id)?)))
+                .map(|l| l.rec.id.clone())
                 .collect()
         };
+        let pids: Vec<(String, Vec<u32>)> = mates
+            .into_iter()
+            .filter_map(|id| {
+                let mut roots: Vec<u32> = self.engine.pid(&id).into_iter().collect();
+                for s in self.lanes_of(&id) {
+                    roots.extend(self.engine.pid(&format!("{id}#{s}")));
+                }
+                (!roots.is_empty()).then_some((id, roots))
+            })
+            .collect();
         if pids.is_empty() {
             self.lock().footprints.clear();
             return;
@@ -212,16 +225,29 @@ impl Core {
             .collect();
         let read: HashMap<String, u64> = pids
             .into_iter()
-            .filter_map(|(id, pid)| {
-                Some((id, procstats::tree_usage(pid, &table, &broker)?.footprint))
+            .filter_map(|(id, roots)| {
+                let sum: Vec<u64> = roots
+                    .into_iter()
+                    .filter_map(|r| Some(procstats::tree_usage(r, &table, &broker)?.footprint))
+                    .collect();
+                (!sum.is_empty()).then(|| (id, sum.iter().sum()))
             })
             .collect();
         self.lock().footprints = read;
     }
 
     /// Puts the idlest mate to sleep for each soft cap that is past: one
-    /// per mate over its own, one per workspace over its total.
+    /// per mate over its own, one per workspace over its total. A hard cap
+    /// is past the soft one too, so it sleeps mates the same way. A mate
+    /// with a lane running is left awake: its own channel may be idle while
+    /// a lane is mid-turn, and sleeping it would park the lane.
     pub(super) fn enforce_soft_caps(&self, now: i64) {
+        let with_lanes: HashSet<String> = {
+            let ids: Vec<String> = self.lock().live.keys().cloned().collect();
+            ids.into_iter()
+                .filter(|id| !self.lanes_of(id).is_empty())
+                .collect()
+        };
         let mut scopes: Vec<HashSet<String>> = Vec::new();
         {
             let inner = self.lock();
@@ -248,7 +274,11 @@ impl Core {
                 }
             }
         }
-        for within in scopes {
+        for mut within in scopes {
+            within.retain(|id| !with_lanes.contains(id));
+            if within.is_empty() {
+                continue;
+            }
             // Whoever is idle goes, however recently it was used: the cap,
             // not the idle timer, says it is time.
             self.hibernate_within(now, 0, 0, 0, 1, Some(&within));

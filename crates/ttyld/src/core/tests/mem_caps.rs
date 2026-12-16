@@ -135,3 +135,131 @@ async fn a_workspace_soft_cap_sleeps_the_idlest_one_at_a_time() {
     let s = states(&f, &[a, b]);
     assert_eq!(s.chars().filter(|c| *c == 'w').count(), 1, "{s}");
 }
+
+// ---- lanes (#843 review) ------------------------------------------------
+
+mod lanes {
+    use super::*;
+    use crate::engine::{Engine, LaunchSpec};
+
+    /// Every worker, mate or lane, is a process of this test's own.
+    #[derive(Default)]
+    struct Workers(std::sync::Mutex<Vec<String>>);
+
+    impl Engine for Workers {
+        fn start(&self, spec: &LaunchSpec) -> anyhow::Result<()> {
+            self.0.lock().unwrap().push(spec.key());
+            Ok(())
+        }
+        fn stop(&self, key: &str) {
+            self.0.lock().unwrap().retain(|k| k != key);
+        }
+        fn alive(&self, key: &str) -> Option<bool> {
+            Some(self.0.lock().unwrap().iter().any(|k| k == key))
+        }
+        fn pid(&self, key: &str) -> Option<u32> {
+            self.0
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|k| k == key)
+                .then(std::process::id)
+        }
+    }
+
+    fn setup() -> (Arc<Core>, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::new(
+            Config {
+                data_dir: dir.path().join("data"),
+                profiles_dir: dir.path().join("profiles"),
+                memory_dir: dir.path().join("memory"),
+                channel_command: vec!["bun".into(), "channel.ts".into()],
+            },
+            Arc::new(Workers::default()),
+            crate::db::open_memory().unwrap(),
+        )
+        .unwrap();
+        core.set_hub_url("ws://127.0.0.1:1/channel".into()).unwrap();
+        core.set_secrets(Arc::new(crate::secrets::MemoryStore::default()));
+        (core, dir)
+    }
+
+    fn idle(core: &Arc<Core>) -> (String, mpsc::UnboundedReceiver<DaemonFrame>) {
+        let m = new(core);
+        core.wait_started(&m.id, std::time::Duration::from_secs(10));
+        let (conn, mut rx) = connect(core, &m.id);
+        core.send(to(&[&m.id], "hi")).unwrap();
+        reply(core, &m.id, conn, "Hi.");
+        read(core, &m.id);
+        events(&mut rx);
+        (m.id, rx)
+    }
+
+    fn session(core: &Core, id: &str) -> String {
+        let inner = core.lock();
+        let rec = inner.live.get(id).unwrap().rec.clone();
+        sessions::start(&inner.db, &rec, 1, now_ms(), sessions::Start::Current).unwrap()
+    }
+
+    fn lane(core: &Core, id: &str) {
+        let s = session(core, id);
+        core.start_lane(id, &s).unwrap();
+    }
+
+    fn footprint(core: &Core, id: &str) -> u64 {
+        core.sample_footprints();
+        core.lock().footprints[id]
+    }
+
+    #[tokio::test]
+    async fn a_lanes_worker_counts_toward_the_mates_footprint() {
+        let (core, _dir) = setup();
+        let (id, _rx) = idle(&core);
+        let alone = footprint(&core, &id);
+        lane(&core, &id);
+        let with = footprint(&core, &id);
+        assert!(with as f64 > alone as f64 * 1.5, "{alone} -> {with}");
+    }
+
+    #[tokio::test]
+    async fn a_hard_cap_counts_lanes_so_they_cant_pile_up() {
+        let (core, _dir) = setup();
+        let (id, _rx) = idle(&core);
+        let one = footprint(&core, &id) >> 20;
+        core.put_mem_cap(MemCap {
+            scope: "mate".into(),
+            key: id.clone(),
+            soft_mb: None,
+            hard_mb: Some(one + one / 2),
+        })
+        .unwrap();
+        lane(&core, &id);
+        core.sample_footprints();
+        let next = session(&core, &id);
+        let err = core.start_lane(&id, &next).unwrap_err().to_string();
+        assert!(err.contains("memory cap"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_mate_with_a_lane_is_not_slept_by_a_soft_cap() {
+        let (core, _dir) = setup();
+        let (id, _rx) = idle(&core);
+        let (other, _rx2) = idle(&core);
+        lane(&core, &id);
+        for m in [&id, &other] {
+            core.put_mem_cap(MemCap {
+                scope: "mate".into(),
+                key: m.clone(),
+                soft_mb: Some(1),
+                hard_mb: None,
+            })
+            .unwrap();
+            core.lock().footprints.insert(m.clone(), 600 * MB);
+        }
+        core.enforce_soft_caps(now_ms());
+        let inner = core.lock();
+        assert!(inner.live[&id].asleep.is_none() && inner.live[&id].wrap_up.is_none());
+        assert!(inner.live[&other].wrap_up.is_some() || inner.live[&other].asleep.is_some());
+    }
+}
