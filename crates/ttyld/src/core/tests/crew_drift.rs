@@ -20,15 +20,23 @@ fn event(f: &Fixture, at: i64, kind: &str, detail: &str) {
 }
 
 fn task(f: &Fixture, id: &str, run: &str, stage: &str, state: &str) {
+    let ended = state == "done";
     let now = now_ms();
     f.core
         .lock()
         .db
         .execute(
             "INSERT INTO crew_tasks (id, workspace, run, stage, role, state, from_id, from_label,
-                                     task, handed_at, created_at)
-             VALUES (?1, 1, ?2, ?3, 'r', ?4, 'm', 'm', 't', ?5, ?5)",
-            params![id, run, stage, state, now - 2 * DAY],
+                                     task, handed_at, created_at, ended_at)
+             VALUES (?1, 1, ?2, ?3, 'r', ?4, 'm', 'm', 't', ?5, ?5, ?6)",
+            params![
+                id,
+                run,
+                stage,
+                state,
+                now - 2 * DAY,
+                ended.then_some(now - 2 * DAY)
+            ],
         )
         .unwrap();
 }
@@ -184,4 +192,25 @@ fn a_manual_workspace_is_skipped_by_the_tick() {
     set_drift_at(&f, 0);
     f.core.tick_crew_drift(now_ms());
     assert!(drift_cards(&f).is_empty());
+}
+
+#[test]
+fn slices_of_one_run_sent_to_a_stage_together_are_not_a_bounce() {
+    let f = fixture();
+    team_on(&f);
+    for i in 0..3 {
+        for k in 0..3 {
+            task(
+                &f,
+                &format!("f{i}{k}"),
+                &format!("fan{i}"),
+                "review",
+                "claimed",
+            );
+        }
+    }
+    let out = f.core.crew_drift(1).unwrap();
+    let text = drift_cards(&f).pop().unwrap_or_default();
+    assert!(!text.contains("came back"), "{text}");
+    let _ = out;
 }

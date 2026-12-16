@@ -60,9 +60,13 @@ pub(super) fn findings(db: &Connection, n: u32, stages: &[String], now: i64) -> 
     // A stage that keeps getting the same run again: rework bouncing back.
     for (stage, c) in rows(
         "SELECT stage, COUNT(*) AS c FROM (
-           SELECT stage FROM crew_tasks
-           WHERE workspace = ?1 AND created_at >= ?2
-           GROUP BY run, stage HAVING COUNT(*) > 1)
+           SELECT t2.stage AS stage FROM crew_tasks t2
+           WHERE t2.workspace = ?1 AND t2.created_at >= ?2
+             AND EXISTS (SELECT 1 FROM crew_tasks t1
+                         WHERE t1.workspace = t2.workspace AND t1.run = t2.run
+                           AND t1.stage = t2.stage AND t1.id != t2.id
+                           AND t1.ended_at IS NOT NULL AND t1.ended_at <= t2.created_at)
+           GROUP BY t2.run, t2.stage)
          GROUP BY stage HAVING c >= ?3 ORDER BY c DESC",
         &[&n, &week, &PATTERN],
     ) {
