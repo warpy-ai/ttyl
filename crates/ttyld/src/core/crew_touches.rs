@@ -10,15 +10,15 @@
 //! the step's line, so it is a good guess, not a record of the disk.
 //!
 //! Clash warnings (#585, gap 5): the first time a session touches a file,
-//! [`warn_clash`] checks whether another session touched it recently too —
-//! another lane of the same mate, or another mate entirely — and, if so,
-//! logs a `lane_clash` event for each mate's own feed (core/crew_feed.rs),
-//! before the two collide on a push or a PR. Recency, not a live state
-//! check, decides "still working": simpler, and the same heuristic the
-//! feed's own context already uses for what a mate said lately.
+//! [`warn_clash`] checks whether another still-active session touched it
+//! recently too — another lane of the same mate, or another mate
+//! entirely — and, if so, logs a `lane_clash` event for each mate's own
+//! feed (core/crew_feed.rs), before the two collide on a push or a PR.
+//! Both recency and the other session's own state matter: a done session
+//! parked long ago can still have a touch row inside the window.
 
 use rusqlite::{params, Connection, OptionalExtension};
-use ttyl_api::api::{SessionTouch, SessionTouches, ToolKind};
+use ttyl_api::api::{SessionState, SessionTouch, SessionTouches, ToolKind};
 
 use super::{crew_events, factory, now_ms, truncate, Core, Result};
 
@@ -187,16 +187,25 @@ pub(super) fn record(db: &Connection, mate_id: &str, items: &[(&'static str, Str
 }
 
 /// The first time `session` touches `file`, flags it to both mates' feeds
-/// when another session touched it recently too (within [`CLASH_WINDOW_MS`]):
-/// one of the mate's own other lanes, or another mate altogether.
+/// when another still-active session touched it recently too (within
+/// [`CLASH_WINDOW_MS`]): one of the mate's own other lanes, or another
+/// mate altogether. A session long done, even if its touch row is still
+/// inside the window, is past colliding with anyone.
 fn warn_clash(db: &Connection, n: u32, mate_id: &str, session: &str, file: &str, now: i64) {
     let found: Option<(String, String)> = db
         .query_row(
-            "SELECT session_id, mate_id FROM session_touches
-             WHERE workspace = ?1 AND kind = 'file' AND name = ?2
-               AND session_id != ?3 AND last_at > ?4
-             ORDER BY last_at DESC LIMIT 1",
-            params![n, file, session, now - CLASH_WINDOW_MS],
+            "SELECT st.session_id, st.mate_id FROM session_touches st
+             JOIN sessions s ON s.id = st.session_id
+             WHERE st.workspace = ?1 AND st.kind = 'file' AND st.name = ?2
+               AND st.session_id != ?3 AND st.last_at > ?4 AND s.state = ?5
+             ORDER BY st.last_at DESC LIMIT 1",
+            params![
+                n,
+                file,
+                session,
+                now - CLASH_WINDOW_MS,
+                SessionState::Active.as_str()
+            ],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()

@@ -99,12 +99,22 @@ impl Core {
     /// Starts a worker for `session`, an active session of mate `mate_id`
     /// other than its current one. A lane that already runs is left alone.
     pub fn start_lane(&self, mate_id: &str, session: &str) -> Result<()> {
+        let key = (mate_id.to_owned(), session.to_owned());
+        if self.engine.alive(&worker_key(mate_id, Some(session))) == Some(true)
+            && self.lanes.lock().unwrap().contains_key(&key)
+        {
+            return Ok(());
+        }
         let existing = self.lanes_of(mate_id);
         if !existing.iter().any(|s| s == session) && existing.len() >= MAX_LANES_PER_MATE {
             return Err(CoreError::Conflict(format!(
                 "{mate_id} already runs {MAX_LANES_PER_MATE} lanes, its cap"
             )));
         }
+        // A stale lane (its worker died without parking): free its old
+        // slot, and its place in the running count, before the cap below
+        // counts it as still running and before replacing it leaks a slot.
+        self.park_lane(mate_id, session);
         let mut spec = {
             let mut inner = self.lock();
             let Some(l) = inner.live.get(mate_id) else {
@@ -177,15 +187,6 @@ impl Core {
             spec.lane = Some(session.to_owned());
             spec
         };
-        let key = (mate_id.to_owned(), session.to_owned());
-        if self.engine.alive(&spec.key()) == Some(true)
-            && self.lanes.lock().unwrap().contains_key(&key)
-        {
-            return Ok(());
-        }
-        // A stale lane (its worker died without parking): free its old
-        // slot first, so replacing it below doesn't leak one.
-        self.park_lane(mate_id, session);
         // A warm slot of the mate's own, leased for this lane alone: its
         // own worktree, separate from any other lane's or the mate's own.
         let slot = self

@@ -169,25 +169,56 @@ async fn a_lane_settles_another_idle_mate_to_fit_the_running_cap() {
     let (core, engine, _dir) = setup();
     let a = new(&core);
     let b = new(&core);
-    core.wait_started(&a.id, std::time::Duration::from_secs(10));
-    core.wait_started(&b.id, std::time::Duration::from_secs(10));
-    // A tiny, pressed machine: only as many run as are already running.
+    let c = new(&core);
+    for m in [&a, &b, &c] {
+        core.wait_started(&m.id, std::time::Duration::from_secs(10));
+    }
+    // Normal pressure, but no memory to grow past the floor (3): a fixed
+    // cap, not one that tracks whatever running count is handed to it
+    // (as a tiny machine under critical pressure would, masking a bug in
+    // the count itself).
     core.simulate_memory(crate::host::Memory {
-        free: Some(1),
-        total: Some(1 << 30),
-        pressure: Some(crate::host::Pressure::Critical),
+        free: Some(0),
+        total: Some(8 << 30),
+        pressure: Some(crate::host::Pressure::Normal),
     });
     let s = extra_session(&core, &a.id);
 
     core.start_lane(&a.id, &s).unwrap();
 
-    // B, idle and uninvolved, settled to make room for A's lane; A itself
-    // is excluded from both the count and the candidates, since settling
-    // it wouldn't make room for its own lane.
-    assert!(core.get(&b.id).unwrap().asleep);
+    // A, B and C were already at the floor; A itself must still count
+    // toward it (just not be a settle candidate), or the lane overshoots
+    // it by one instead of settling B or C first.
+    let settled = [&b, &c]
+        .iter()
+        .filter(|m| core.get(&m.id).unwrap().asleep)
+        .count();
+    assert_eq!(settled, 1, "exactly one of the other two should settle");
     assert!(!core.get(&a.id).unwrap().asleep);
     assert!(engine.up.lock().unwrap().contains(&a.id));
     assert!(engine.up.lock().unwrap().contains(&format!("{}#{s}", a.id)));
+}
+
+#[tokio::test]
+async fn restarting_an_already_alive_lane_settles_nothing() {
+    let (core, _engine, _dir) = setup();
+    let a = new(&core);
+    let b = new(&core);
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
+    core.wait_started(&b.id, std::time::Duration::from_secs(10));
+    let s = extra_session(&core, &a.id);
+    core.start_lane(&a.id, &s).unwrap();
+
+    // Now at a tight cap: a second call for the same, already-alive lane
+    // must return early (it already runs), before counting itself and
+    // settling the otherwise-idle B for nothing.
+    core.simulate_memory(crate::host::Memory {
+        free: Some(0),
+        total: Some(1 << 30),
+        pressure: Some(crate::host::Pressure::Critical),
+    });
+    core.start_lane(&a.id, &s).unwrap();
+    assert!(!core.get(&b.id).unwrap().asleep);
 }
 
 #[tokio::test]

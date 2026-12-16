@@ -253,3 +253,54 @@ async fn a_shared_file_clashes_on_both_mates_feeds() {
         .count();
     assert_eq!(count, 1);
 }
+
+#[tokio::test]
+async fn a_done_sessions_old_touch_doesnt_clash() {
+    // A session long parked is past colliding with anyone, even though
+    // its touch row is still inside the clash window.
+    let f = fixture();
+    let a = new(&f.core);
+    let b = new(&f.core);
+    {
+        let inner = f.core.lock();
+        inner
+            .db
+            .execute(
+                "INSERT INTO workspaces (n, context, updated_at, team, crew)
+                 VALUES (?1, '', 0, 1, 1)
+                 ON CONFLICT(n) DO UPDATE SET team = 1, crew = 1",
+                [a.workspace],
+            )
+            .unwrap();
+    }
+    let put = |mate: &str, items: &[(&'static str, &str)]| {
+        let v: Vec<_> = items.iter().map(|(k, n)| (*k, n.to_string())).collect();
+        crate::core::crew_touches::record(&f.core.lock().db, mate, &v);
+    };
+    put(&b.id, &[("file", "/r/src/shared.rs")]);
+    let b_session: String = f
+        .core
+        .lock()
+        .db
+        .query_row("SELECT session_id FROM mates WHERE id = ?1", [&b.id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    f.core
+        .lock()
+        .db
+        .execute(
+            "UPDATE sessions SET state = 'done' WHERE id = ?1",
+            [&b_session],
+        )
+        .unwrap();
+
+    put(&a.id, &[("file", "/r/src/shared.rs")]);
+
+    let a_events = f.core.crew_events(a.workspace, None, Some(0), 100).unwrap();
+    assert!(
+        !a_events.events.iter().any(|e| e.kind == "lane_clash"),
+        "{:?}",
+        a_events.events
+    );
+}
