@@ -2186,8 +2186,9 @@ async fn main() -> anyhow::Result<()> {
                         match p.team {
                             None => String::new(),
                             Some(TeamCall::Asking) => "; asking for a team".into(),
-                            Some(TeamCall::Proposed { mates }) => {
-                                format!("; proposed {mates} mate(s)")
+                            Some(TeamCall::Proposed { mates, map }) => {
+                                let map = if map { " and a crew map" } else { "" };
+                                format!("; proposed {mates} mate(s){map}")
                             }
                             Some(TeamCall::Failed { why }) => format!("; no team: {why}"),
                         }

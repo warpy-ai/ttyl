@@ -5252,8 +5252,13 @@ pub enum ImportState {
 pub enum TeamCall {
     /// The call runs.
     Asking,
-    /// It proposed this many mates.
-    Proposed { mates: u32 },
+    /// It proposed this many mates, and a crew map for them when `map`
+    /// (a card the owner takes or leaves apart from the mates).
+    Proposed {
+        mates: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        map: bool,
+    },
     /// It proposed nothing: no JSON in the answer, an error, the deadline.
     Failed { why: String },
 }

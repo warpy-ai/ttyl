@@ -15,8 +15,8 @@ use crate::core::routes::{transition, Effect, Move, Refused, Stage};
 use crate::core::scan::Listed;
 use crate::core::team;
 use ttyl_api::api::{
-    ImportProgress, ImportState, PatchRouter, RouteDecision, RouteState, RouteView, RouterPick,
-    TeamCall,
+    ImportProgress, ImportState, MapProposalAnswer, PatchRouter, RouteDecision, RouteState,
+    RouteView, RouterPick, TeamCall,
 };
 
 /// The live check's subjects: three sessions about the CSS, three about
@@ -134,7 +134,10 @@ async fn a_calls_three_mates_become_three_offers_and_nothing_starts() {
         vec![
             None,
             Some(TeamCall::Asking),
-            Some(TeamCall::Proposed { mates: 3 })
+            Some(TeamCall::Proposed {
+                mates: 3,
+                map: false
+            })
         ]
     );
     let end = &progress[k - 1];
@@ -202,7 +205,10 @@ async fn a_project_with_a_mate_or_few_sessions_gets_no_call() {
     assert_eq!(progress[0].workspace, Some(n));
     assert_eq!(
         progress.last().unwrap().team,
-        Some(TeamCall::Proposed { mates: 3 })
+        Some(TeamCall::Proposed {
+            mates: 3,
+            map: false
+        })
     );
     assert_eq!((asks(&fx), offers(&fx).len()), (1, 3));
 
@@ -248,7 +254,13 @@ async fn untitled_sessions_neither_count_nor_reach_the_prompt() {
     // A fifth with a title is enough, and only the titled ones are sent.
     fx.claude(&shop, ASKED[4]);
     let end = fx.import(&[(&shop, None)]).await.pop().unwrap();
-    assert_eq!(end.team, Some(TeamCall::Proposed { mates: 3 }));
+    assert_eq!(
+        end.team,
+        Some(TeamCall::Proposed {
+            mates: 3,
+            map: false
+        })
+    );
     let q = asked(&fx);
     let prompt = q["prompt"].as_str().unwrap();
     let mut sent: Vec<&str> = prompt
@@ -419,7 +431,16 @@ async fn a_mate_or_offers_that_come_while_the_call_runs_stand() {
     let (a, b) = tokio::join!(fx.core.propose_team(n), fx.core.propose_team(n));
     let mut got = vec![a, b];
     got.sort_by_key(|t| matches!(t, TeamCall::Failed { .. }));
-    assert_eq!(got, [TeamCall::Proposed { mates: 3 }, overtaken.clone()]);
+    assert_eq!(
+        got,
+        [
+            TeamCall::Proposed {
+                mates: 3,
+                map: false
+            },
+            overtaken.clone()
+        ]
+    );
     assert_eq!(offers(&fx).len(), 3);
 
     // Declined, they leave the project open. The owner starts a mate while
@@ -561,4 +582,76 @@ fn an_offer_starts_its_mate_or_is_declined_and_has_nothing_to_give() {
     for by in [Move::Accept, Move::Undo, Move::Reassign] {
         assert_eq!(transition(Stage::Started, by), Err(Refused::Started));
     }
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn an_import_posts_a_map_for_the_proposed_mates_apart_from_them() {
+    let fx = fx();
+    let shop = fx.repo("shop");
+    for d in ["app", "crates"] {
+        std::fs::create_dir_all(shop.join(d)).unwrap();
+    }
+    for ask in ASKED {
+        fx.claude(&shop, ask);
+    }
+    answering(
+        &fx,
+        r#"{"mates": [
+          {"name": "app", "role": "desktop views"},
+          {"name": "backend", "role": "the rust daemon api"}
+        ]}"#,
+    );
+
+    let progress = fx.import(&[(&shop, None)]).await;
+
+    let n = progress[0].workspace.unwrap();
+    assert_eq!(
+        progress.last().unwrap().team,
+        Some(TeamCall::Proposed {
+            mates: 2,
+            map: true
+        })
+    );
+    // The mates are offers of their own; the map is one card.
+    assert_eq!(offers(&fx).len(), 2);
+    let cards: Vec<(String, String)> = {
+        let inner = fx.core.lock();
+        let mut stmt = inner
+            .db
+            .prepare(
+                "SELECT id, text FROM router_chat WHERE workspace = ?1 AND state = 'map_proposal'",
+            )
+            .unwrap();
+        let rows: Vec<(String, String)> = stmt
+            .query_map([n], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .flatten()
+            .collect();
+        rows
+    };
+    assert_eq!(cards.len(), 1, "{cards:?}");
+    assert!(cards[0].1.contains("proposed"), "{}", cards[0].1);
+
+    // The map can't start before the mates it names are on the project.
+    let why = refused(
+        fx.core
+            .answer_map_proposal(n, &cards[0].0, MapProposalAnswer::Accept),
+    );
+    assert!(why.contains("app") && why.contains("backend"), "{why}");
+    // The card stays open: the owner can take the mates and come back.
+    for name in ["app", "backend"] {
+        fx.core
+            .create(CreateMate {
+                workspace: Some(n),
+                name: Some(name.into()),
+                ..Default::default()
+            })
+            .unwrap();
+    }
+    let done = fx
+        .core
+        .answer_map_proposal(n, &cards[0].0, MapProposalAnswer::Accept)
+        .unwrap();
+    assert_eq!(done.state, "accepted");
 }

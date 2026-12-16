@@ -104,7 +104,7 @@ fn pin_views(keys: &[String], map: &CrewMap) -> Vec<CrewMapPin> {
 }
 
 /// What changed between two maps, in a line.
-fn summary(old: &CrewMap, new: &CrewMap) -> String {
+pub(super) fn summary(old: &CrewMap, new: &CrewMap) -> String {
     let mut parts = vec![];
     let added: Vec<String> = new
         .stages
@@ -536,37 +536,7 @@ impl Core {
                     }
                     MapMode::Propose | MapMode::Manual => {
                         let inner = self.lock();
-                        // One open proposal per workspace: a newer scan
-                        // replaces it, and the same draft is not posted twice.
-                        let open: Vec<(String, String)> = inner
-                            .db
-                            .prepare(
-                                "SELECT c.id, p.text FROM router_chat c
-                                 JOIN crew_map_proposals p ON p.card = c.id
-                                 WHERE c.workspace = ?1 AND c.state = 'map_proposal'",
-                            )
-                            .and_then(|mut s| {
-                                s.query_map([n], |r| Ok((r.get(0)?, r.get(1)?)))
-                                    .map(|rows| rows.flatten().collect())
-                            })
-                            .unwrap_or_default();
-                        if let Some((id, _)) = open.iter().find(|(_, t)| *t == text) {
-                            return Ok(CrewMapRescan {
-                                outcome: "proposed".into(),
-                                card: Some(id.clone()),
-                            });
-                        }
-                        for (id, _) in &open {
-                            router_chat::set_map_card(&inner.db, id, "map_superseded");
-                        }
-                        let card = router_chat::post_map_card(&inner.db, n, "map_proposal", &line);
-                        if let Some(id) = &card {
-                            inner.db.execute(
-                                "INSERT INTO crew_map_proposals (card, workspace, text, created_at)
-                                 VALUES (?1, ?2, ?3, ?4)",
-                                params![id, n, text, super::now_ms()],
-                            )?;
-                        }
+                        let card = post_proposal(&inner.db, n, &line, &text)?;
                         CrewMapRescan {
                             outcome: "proposed".into(),
                             card,
@@ -638,6 +608,15 @@ impl Core {
         };
         let (state, map) = match answer {
             MapProposalAnswer::Accept => {
+                let missing = self.missing_roles(n, &text);
+                if !missing.is_empty() {
+                    return Err(CoreError::Conflict(format!(
+                        "this map needs {} on the project first: accept {} from the team \
+                         proposal, then accept the map",
+                        missing.join(", "),
+                        if missing.len() == 1 { "it" } else { "them" },
+                    )));
+                }
                 let map = self.write_crew_map(n, &text, None)?;
                 ("accepted", map)
             }
@@ -677,6 +656,20 @@ impl Core {
             state: state.into(),
             map,
         })
+    }
+
+    /// Roles `text` names that no mate or built-in role of workspace `n`
+    /// has yet (an import's proposed mates the owner hasn't accepted).
+    fn missing_roles(&self, n: u32, text: &str) -> Vec<String> {
+        let Ok((map, _)) = crew::parse(text, None) else {
+            return Vec::new();
+        };
+        let known = factory::known_roles(&self.lock().db, n);
+        map.roles()
+            .into_iter()
+            .filter(|r| !known.iter().any(|k| k == r))
+            .map(String::from)
+            .collect()
     }
 
     /// The map a proposal card holds, to count an edit against it.
@@ -821,6 +814,43 @@ impl Core {
         }
         Ok(saved)
     }
+}
+
+/// Posts `text` as workspace `n`'s one open map proposal, with `line` on
+/// its card. A newer draft replaces the open one, and the same draft is not
+/// posted twice. Returns the card's id.
+pub(super) fn post_proposal(
+    db: &Connection,
+    n: u32,
+    line: &str,
+    text: &str,
+) -> Result<Option<String>> {
+    let open: Vec<(String, String)> = db
+        .prepare(
+            "SELECT c.id, p.text FROM router_chat c
+             JOIN crew_map_proposals p ON p.card = c.id
+             WHERE c.workspace = ?1 AND c.state = 'map_proposal'",
+        )
+        .and_then(|mut s| {
+            s.query_map([n], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    if let Some((id, _)) = open.iter().find(|(_, t)| t == text) {
+        return Ok(Some(id.clone()));
+    }
+    for (id, _) in &open {
+        router_chat::set_map_card(db, id, "map_superseded");
+    }
+    let card = router_chat::post_map_card(db, n, "map_proposal", line);
+    if let Some(id) = &card {
+        db.execute(
+            "INSERT INTO crew_map_proposals (card, workspace, text, created_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![id, n, text, super::now_ms()],
+        )?;
+    }
+    Ok(card)
 }
 
 /// A map was written or dropped by someone else: proposals made against the
