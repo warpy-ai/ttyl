@@ -23,16 +23,17 @@ test('surface tab ids round-trip, and a second tab of a kind gets a number', () 
 
 test('open tabs are remembered per mate, only the ones that can come back on their own', () => {
   savePanel('m1', ['details', 'task_x', 'surface:browser', 'pr:a/b#4', 'artifact:z'], 'surface:browser', null)
-  expect(loadPanel('m1')).toEqual({ tabs: ['details', 'surface:browser', 'pr:a/b#4'], last: 'surface:browser' })
+  // Details is the base view, never a tab (#850).
+  expect(loadPanel('m1')).toEqual({ tabs: ['surface:browser', 'pr:a/b#4'], last: 'surface:browser' })
   expect(loadPanel('m2')).toEqual({ tabs: [], last: null })
   // Shut (no active tab): the tab it left is kept.
-  savePanel('m1', ['details', 'surface:browser'], null, 'details')
-  expect(loadPanel('m1').last).toBe('details')
+  savePanel('m1', ['surface:browser'], null, 'details')
+  expect(loadPanel('m1')).toEqual({ tabs: ['surface:browser'], last: 'details' })
 })
 
 test('a save from before #800 drops the Details, Artifacts and Crew tabs every panel opened with', () => {
   store.set('ttyl.panel-tabs.m1', JSON.stringify({ tabs: ['details', 'artifacts', 'crew', 'pr:a/b#4'], last: 'details' }))
-  expect(loadPanel('m1')).toEqual({ tabs: ['pr:a/b#4'], last: null })
+  expect(loadPanel('m1')).toEqual({ tabs: ['pr:a/b#4'], last: 'details' })
   store.set('ttyl.panel-tabs.m2', JSON.stringify({ tabs: ['details', 'artifacts', 'crew'], last: 'crew' }))
   expect(loadPanel('m2')).toEqual({ tabs: [], last: null })
   // Saved since, a tab the owner opened stays.

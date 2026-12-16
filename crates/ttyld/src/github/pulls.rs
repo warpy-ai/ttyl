@@ -11,15 +11,25 @@ use ttyl_api::api::{IssueDetail, PrState, PullCheckRun, PullDetail, PullEvent, P
 use super::{bad, split_full_name, Github};
 use crate::core::{CoreError, Result};
 
+/// What the panel shows when GitHub limits requests: never GitHub's own
+/// text, which names the owner's IP address.
+pub(super) const RATE_LIMITED: &str =
+    "GitHub is limiting requests right now. Sign in to GitHub in Settings, or try again in a few minutes.";
+
 /// GitHub lists up to 3000 files; three pages is plenty for review here.
 const FILE_PAGES: u32 = 3;
 
 impl Github {
-    /// The owner's token when signed in and still good.
+    /// The owner's token when signed in and still good, else the one the
+    /// `gh` CLI holds. Without either, reads go out unauthenticated, which
+    /// GitHub rate limits per address.
     async fn maybe_token(&self) -> Option<String> {
         match self.saved() {
-            Some(_) => self.token().await.ok(),
-            None => None,
+            Some(_) => match self.token().await.ok() {
+                Some(t) => Some(t),
+                None => self.gh_cli_token().await,
+            },
+            None => self.gh_cli_token().await,
         }
     }
 
@@ -56,10 +66,24 @@ impl Github {
         if status == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
         }
-        if status == reqwest::StatusCode::UNAUTHORIZED && token.is_some() {
+        if status == reqwest::StatusCode::UNAUTHORIZED && token.is_some() && self.saved().is_some()
+        {
             return Err(self.expired());
         }
+        let drained = res
+            .headers()
+            .get("x-ratelimit-remaining")
+            .is_some_and(|v| v == "0");
         let value: Value = res.json().await.unwrap_or(Value::Null);
+        let limited = status == reqwest::StatusCode::TOO_MANY_REQUESTS
+            || (status == reqwest::StatusCode::FORBIDDEN
+                && (drained
+                    || value["message"]
+                        .as_str()
+                        .is_some_and(|m| m.to_lowercase().contains("rate limit"))));
+        if limited {
+            return Err(bad(RATE_LIMITED));
+        }
         if !status.is_success() {
             let why = value["message"].as_str().unwrap_or("GitHub said no");
             return Err(

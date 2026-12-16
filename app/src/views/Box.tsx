@@ -49,6 +49,7 @@ import { DetailsTab } from '../components/Details.tsx'
 import { CrewTab } from '../components/Crew.tsx'
 import { CREW_TAB, type CrewView } from '../lib/crew.ts'
 import { BrowserSurface } from './BrowserSurface.tsx'
+import { PullPicker } from '../components/PullPicker.tsx'
 import { dropPages } from '../lib/pages.ts'
 import { loadDock, loadPanel, nextSurfaceTab, parseSurfaceTab, saveDock, savePanel as savePanelTabs, type Dock, type SurfaceBackends, type SurfaceKind } from '../lib/surfaces.ts'
 import { t, tn, tx } from '../lib/i18n/index.ts'
@@ -651,15 +652,15 @@ export function keptTabs(tabs: string[], active: string | null, known: Set<strin
   return { tabs: rest, active: active && !keep(active) ? (rest.at(-1) ?? null) : active }
 }
 /** The side panel's one view when the header button opens it with no tabs
- * kept (#800): the Simulator a mate drives, else Details alone. Artifacts,
- * Crew and the rest open only when asked. */
+ * kept (#800): the Simulator a mate drives, else Details, the base view that
+ * is not a tab (#850). Artifacts, Crew and the rest open only when asked. */
 export function firstTab(sim: boolean): { tabs: string[]; active: string } {
-  return sim ? { tabs: [], active: SIM_TAB } : { tabs: [DETAILS_TAB], active: DETAILS_TAB }
+  return { tabs: [], active: sim ? SIM_TAB : DETAILS_TAB }
 }
 /** What shows when the Simulator goes away under its tab: the last tab
  * still open, as closing a tab does, else Details alone. */
 export function afterSim(tabs: string[]): { tabs: string[]; active: string } {
-  return tabs.length ? { tabs, active: tabs.at(-1)! } : { tabs: [DETAILS_TAB], active: DETAILS_TAB }
+  return { tabs, active: tabs.at(-1) ?? DETAILS_TAB }
 }
 /** `tabs` with `id` in it, at the end if it was not. */
 const withTab = (tabs: string[], id: string) => (tabs.includes(id) ? tabs : [...tabs, id])
@@ -778,6 +779,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   }
   // A #N in the conversation opens that helper's tab, and never closes it.
   const showSub = (id: string) => {
+    // Details is the base view: it shows with no tab in front, and is never one.
+    if (id === DETAILS_TAB) return setSubActive(DETAILS_TAB)
     setSubTabs((t) => (t.includes(id) ? t : [...t, id]))
     setSubActive(id)
   }
@@ -945,7 +948,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     if (parseSurfaceTab(id)?.kind === 'browser') dropPages(bridge.pages, mateId, id)
     const rest = subTabs.filter((t) => t !== id)
     setSubTabs(rest)
-    if (subActive === id) setSubActive(rest[rest.length - 1] ?? (sim ? SIM_TAB : null))
+    if (subActive === id) setSubActive(rest[rest.length - 1] ?? (sim ? SIM_TAB : DETAILS_TAB))
   }
   // A subagent ttyld no longer keeps, or a helper that closed, closes its tab.
   const helperIds = helpers.map((h) => h.id).join(' ')
@@ -978,7 +981,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     if (panelOpen) return setSubActive(null)
     // Shut tabs come back as they were (kept per mate).
     const last = saved.current.last
-    if (subTabs.length) return setSubActive(last && (subTabs.includes(last) || last === SIM_TAB) ? last : subTabs[0]!)
+    if (subTabs.length) return setSubActive(last && (subTabs.includes(last) || last === SIM_TAB || last === DETAILS_TAB) ? last : subTabs[0]!)
     const first = firstTab(sim != null)
     setSubTabs(first.tabs)
     setSubActive(first.active)
@@ -1368,7 +1371,18 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   // The "+" menu's surfaces (lib/surfaces.ts): the ones ttyl can back today. Terminal, Files and Diff stay greyed out until something draws them.
   const latestPr = [mate, ...helpers].flatMap((m) => m.prs ?? []).at(-1)
   const surfaces: SurfaceBackends = {
-    ...(latestPr && { pr: { open: () => openPull(latestPr.repo, latestPr.number, latestPr.url) } }),
+    pr: {
+      render: (tabId) => (
+        <PullPicker
+          key={tabId}
+          repo={repo ?? latestPr?.repo ?? null}
+          onOpen={(r, n) => {
+            closeSubTab(tabId)
+            showSub(pullTabId(r, n))
+          }}
+        />
+      ),
+    },
     linked: { open: () => showSub(DETAILS_TAB) },
     browser: { render: (tabId) => <BrowserSurface key={tabId} bridge={bridge} mate={mateId} tab={tabId} n={home} mates={state.mates} /> },
   }

@@ -44,6 +44,17 @@ export function githubRef(url: string): { repo: string; n: number; kind: 'pull' 
   return m ? { repo: m[1]!, n: Number(m[3]), kind: m[2] === 'pull' ? 'pull' : 'issue' } : null
 }
 
+/** What the "+" menu's picker was given: `12`, `#12`, `owner/name#12` or a
+ * github.com link. A bare number is in `fallback`'s repository. */
+export function parseRefInput(text: string, fallback: string | null): { repo: string; n: number } | null {
+  const v = text.trim()
+  const url = githubRef(v)
+  if (url) return { repo: url.repo, n: url.n }
+  const m = v.match(/^(?:([\w.-]+\/[\w.-]+))?#?(\d+)$/)
+  const repo = m?.[1] ?? (m && !v.includes('/') ? fallback : null)
+  return m && repo && Number(m[2]) > 0 ? { repo, n: Number(m[2]) } : null
+}
+
 /** The API path of an issue. */
 export function issuePath(repo: string, n: number, action?: 'comment' | 'state'): string {
   return `/v1/github/issues/${repo}/${n}${action ? `/${action}` : ''}`

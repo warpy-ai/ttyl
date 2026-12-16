@@ -128,6 +128,8 @@ pub struct Github {
     refresh: tokio::sync::Mutex<()>,
     /// One clone of a folder at a time.
     cloning: tokio::sync::Mutex<()>,
+    /// The `gh` binary, whose `auth token` stands in for the sign-in on reads.
+    gh_cli: Mutex<Option<PathBuf>>,
 }
 
 fn now_ms() -> i64 {
@@ -168,7 +170,30 @@ impl Github {
             error: Mutex::new(None),
             refresh: tokio::sync::Mutex::new(()),
             cloning: tokio::sync::Mutex::new(()),
+            gh_cli: Mutex::new(None),
         })
+    }
+
+    /// Lets reads fall back to `gh auth token` when the owner isn't signed in.
+    pub fn set_gh_cli(&self, gh: Option<PathBuf>) {
+        *self.gh_cli.lock().unwrap() = gh;
+    }
+
+    /// The token `gh auth token` prints, if `gh` is installed and signed in.
+    async fn gh_cli_token(&self) -> Option<String> {
+        let gh = self.gh_cli.lock().unwrap().clone()?;
+        let out = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            tokio::process::Command::new(gh)
+                .args(["auth", "token"])
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .ok()?
+        .ok()?;
+        let token = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        (out.status.success() && !token.is_empty()).then_some(token)
     }
 
     fn saved(&self) -> Option<Saved> {

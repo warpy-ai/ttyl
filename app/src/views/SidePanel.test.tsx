@@ -60,11 +60,10 @@ describe('the side panel', () => {
     expect(document.querySelector('.sub-split')).toBeNull()
     await press('Mod+]')
     expect(tabs()).toEqual(['Simulator *'])
-    // One view: its name in a quiet header and a close at the far right, no pills.
-    expect(document.querySelector('.sub-tabs.single')).not.toBeNull()
-    expect(document.querySelector('.sub-tab-x')).toBeNull()
-    expect(document.querySelector('.sub-close')!.getAttribute('aria-label')).toBe('Close Simulator')
-    await press('Mod+[')
+    // A lone tab has its own × like any other (#850).
+    expect(document.querySelector('.sub-tab-x')!.getAttribute('aria-label')).toBe('Close Simulator')
+    await click(document.querySelector('.sub-tab-x')!)
+    expect(document.querySelector('.sub-split')).toBeNull()
     expect(document.querySelector('.sub-split')).toBeNull()
   })
 
@@ -77,13 +76,20 @@ describe('the side panel', () => {
     expect(item('Terminal').disabled).toBe(true)
     expect(item('Linked items').disabled).toBe(false)
     expect(['Details', 'Artifacts', 'Crew'].every((n) => item(n) != null)).toBe(true)
+    // Details is the base view, not a tab (#850): the Simulator tab loses focus, no tab is added.
     await click(item('Details'))
-    // Two views: the strip of tabs, each with its own close.
-    expect(tabs()).toEqual(['Simulator', 'Details *'])
-    expect(document.querySelector('.sub-tabs.single')).toBeNull()
-    await click(document.querySelector('.sub-tab-x[aria-label="Close Details"]')!)
+    expect(tabs()).toEqual(['Simulator'])
+    expect(document.querySelector('.sub-base')!.textContent).toBe('Details')
+    expect(document.querySelector('.side-details .det-facts')).not.toBeNull()
+    // The Pull request surface opens a picker in a tab of its own (PullPicker.test.tsx types in it).
+    await click(document.querySelector('.sub-plus > button')!)
+    await click(item('Issue or pull request'))
+    expect(tabs()).toEqual(['Simulator', 'Issue or pull request *'])
+    expect(document.querySelector('.pr-pick input')).not.toBeNull()
+    await click(document.querySelector('.sub-tab-x[aria-label="Close Issue or pull request"]')!)
     expect(tabs()).toEqual(['Simulator *'])
-    await press('Mod+[')
+    await click(document.querySelector('.sub-tab-x[aria-label="Close Simulator"]')!)
+    expect(document.querySelector('.sub-split')).toBeNull()
   })
 
   test('when the Simulator shuts down under its tab, the last tab left shows', async () => {
@@ -98,12 +104,21 @@ describe('the side panel', () => {
     await press('Mod+[')
   }, 10_000)
 
-  test('with no Simulator and nothing kept, it opens on Details alone, and its close shuts the panel', async () => {
+  test('with no Simulator and nothing kept, it opens on Details as the base view, and closing every tab comes back to it', async () => {
     await focus(false)
     await press('Mod+]')
-    expect(tabs()).toEqual(['Details *'])
+    expect(tabs()).toEqual([])
+    expect(document.querySelector('.sub-base')!.textContent).toBe('Details')
     expect(document.querySelector('.side-details .det-facts')).not.toBeNull()
-    await click(document.querySelector('.sub-close[aria-label="Close Details"]')!)
+    await click(document.querySelector('.sub-plus > button')!)
+    const browser = [...document.querySelectorAll('.sub-plus .menu button')].find((b) => b.textContent?.startsWith('Browser')) as HTMLElement
+    await click(browser)
+    expect(tabs()).toEqual(['Browser *'])
+    expect(document.querySelector('.sub-base')).toBeNull()
+    await click(document.querySelector('.sub-tab-x[aria-label="Close Browser"]')!)
+    expect(tabs()).toEqual([])
+    expect(document.querySelector('.side-details .det-facts')).not.toBeNull()
+    await click(document.querySelector('.sub-close[aria-label="Close panel"]')!)
     expect(document.querySelector('.sub-split')).toBeNull()
   })
 })
@@ -119,8 +134,8 @@ test('the panel opens on one view (#800), falls back to the last tab when the Si
   const { firstTab, afterSim, keptTabs } = await import('./Box.tsx')
   const { SIM_TAB } = await import('../components/Simulator.tsx')
   expect(firstTab(true)).toEqual({ tabs: [], active: SIM_TAB })
-  expect(firstTab(false)).toEqual({ tabs: ['details'], active: 'details' })
-  expect(afterSim([])).toEqual({ tabs: ['details'], active: 'details' })
+  expect(firstTab(false)).toEqual({ tabs: [], active: 'details' })
+  expect(afterSim([])).toEqual({ tabs: [], active: 'details' })
   expect(afterSim(['crew', 'task_a'])).toEqual({ tabs: ['crew', 'task_a'], active: 'task_a' })
   const on = ['details', 'artifacts', 'crew']
   expect(keptTabs(on, 'crew', new Set()).tabs).toEqual(on)

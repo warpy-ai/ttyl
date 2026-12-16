@@ -639,3 +639,47 @@ async fn reads_comments_on_and_closes_an_issue() {
         "open"
     );
 }
+
+/// #850: signed out, a read borrows the token `gh auth token` prints; with
+/// none, the rate limit shows plain words and never GitHub's text or the IP.
+#[tokio::test]
+async fn issue_reads_use_the_gh_token_and_hide_the_rate_limit_text() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let app = Router::new().route(
+        "/repos/o/r/issues/9",
+        get(|h: HeaderMap| async move {
+            if h.get("authorization").and_then(|v| v.to_str().ok()) == Some("Bearer gh-token") {
+                return (
+                    StatusCode::OK,
+                    Json(json!({ "number": 9, "title": "Hi", "state": "open", "user": { "login": "l" } })),
+                );
+            }
+            (
+                StatusCode::FORBIDDEN,
+                Json(json!({ "message": "API rate limit exceeded for 203.0.113.7." })),
+            )
+        }),
+    )
+    .route("/repos/o/r/issues/9/comments", get(|| async { Json(json!([])) }));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, _rx) = github(&base, None, tmp.path());
+
+    let err = gh.issue("o/r", 9).await.unwrap_err().to_string();
+    assert!(
+        !err.contains("203.0.113.7") && !err.contains("API rate limit"),
+        "{err}"
+    );
+    assert!(err.contains("limiting requests"), "{err}");
+
+    let script = tmp.path().join("gh");
+    std::fs::write(&script, "#!/bin/sh\necho gh-token\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    gh.set_gh_cli(Some(script));
+    assert_eq!(gh.issue("o/r", 9).await.unwrap().number, 9);
+}
