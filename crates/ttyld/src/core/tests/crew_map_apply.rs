@@ -170,6 +170,31 @@ fn edit_hands_back_the_proposal_and_pins_only_what_the_owner_changed() {
 }
 
 #[test]
+fn settings_carry_the_open_proposal_and_whether_undo_is_there() {
+    let f = scanned();
+    let s = f.core.crew_map_settings(1).unwrap();
+    assert!(s.proposal.is_none() && !s.can_undo);
+
+    let card = f.core.rescan_crew_map(1).unwrap().card.unwrap();
+    let p = f.core.crew_map_settings(1).unwrap().proposal.unwrap();
+    assert_eq!(p.card, card);
+    assert!(p.text.contains("app:"));
+
+    // An owner's save against the card, without answering it first, settles it.
+    let text = p.text.replacen("a spec, or an answer", "a short spec", 1);
+    f.core.save_crew_map_from(1, &text, Some(&card)).unwrap();
+    assert!(f.core.crew_map_settings(1).unwrap().proposal.is_none());
+
+    // Auto: the change can be undone, once.
+    let g = scanned();
+    mode(&g, MapMode::Auto);
+    g.core.rescan_crew_map(1).unwrap();
+    assert!(g.core.crew_map_settings(1).unwrap().can_undo);
+    g.core.undo_crew_map(1).unwrap();
+    assert!(!g.core.crew_map_settings(1).unwrap().can_undo);
+}
+
+#[test]
 fn auto_applies_posts_one_undoable_line_and_undo_restores_the_default() {
     let f = scanned();
     mode(&f, MapMode::Auto);

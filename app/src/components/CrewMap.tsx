@@ -8,10 +8,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { END, stageCounts, type CrewBoard, type StageCount } from '../lib/crew.ts'
-import { SPLITS, STUCK_AFTER, STUCK_DEFAULT, hasComments, mapText, move, newStage, renameStage, useCrewMap, type CrewMapFile, type CrewMapStage } from '../lib/crewMap.ts'
+import { MAP_MODES, SPLITS, STUCK_AFTER, STUCK_DEFAULT, hasComments, lineDiff, mapText, move, newStage, renameStage, useCrewMap, useCrewMapPlan, type CrewMapFile, type CrewMapPin, type CrewMapStage, type MapMode } from '../lib/crewMap.ts'
 import type { MateView } from '../lib/types.ts'
 import { Tile } from './Tile.tsx'
-import { t } from '../lib/i18n/index.ts'
+import { t, tn } from '../lib/i18n/index.ts'
 
 const CHECK_MS = 300
 
@@ -61,9 +61,38 @@ function Counts({ c }: { c: StageCount | undefined }) {
 /** A rule's guard as its checks, each in mono: `pr_open, ci_green` → two. */
 const guards = (g: string) => g.split(/[\s,]+/).filter(Boolean)
 
+/** The pin on a line the owner wrote: scans keep it; a click lets it go. */
+function Pinned({ keys, unpin }: { keys: string[]; unpin: (keys: string[]) => void }) {
+  return (
+    <button className="crew-pin" title={t('Pinned: scans keep this line. Click to let it go.')} aria-label={t('Unpin {line}', { line: keys[0]! })} onClick={() => unpin(keys)}>
+      <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden>
+        <path d="M6 1.5h4l-.6 4 2.1 2.2v1H8.6V14h-1.2V8.7H4.5v-1l2.1-2.2z" fill="currentColor" />
+      </svg>
+    </button>
+  )
+}
+
 /** The map as written, stage by stage (C8), with live counts when the board has them. */
-function MapRead({ stages, board, mates }: { stages: CrewMapStage[]; board: CrewBoard | null; mates: Map<string, MateView> }) {
+function MapRead({
+  stages,
+  board,
+  mates,
+  pins,
+  reasons,
+  unpin,
+}: {
+  stages: CrewMapStage[]
+  board: CrewBoard | null
+  mates: Map<string, MateView>
+  pins: Map<string, CrewMapPin>
+  reasons: Map<string, string>
+  unpin: (keys: string[]) => void
+}) {
   const counts = stageCounts(board)
+  const pin = (...keys: string[]) => {
+    const held = keys.filter((k) => pins.has(k))
+    return held.length ? <Pinned keys={held} unpin={unpin} /> : null
+  }
   const who = new Map((board?.stages ?? []).map((s) => [s.stage, s.mates]))
   return (
     <>
@@ -80,7 +109,10 @@ function MapRead({ stages, board, mates }: { stages: CrewMapStage[]; board: Crew
             <div className="crew-map-head">
               <div>
                 <b>{s.stage}</b>
-                <div className="dim">{t('role {role}', { role: s.role })}</div>
+                <div className="dim">
+                  {t('role {role}', { role: s.role })}
+                  {pin(`${s.stage}.role`)}
+                </div>
               </div>
               <span className="crew-map-mates">
                 {(who.get(s.stage) ?? []).map((m) => {
@@ -98,8 +130,19 @@ function MapRead({ stages, board, mates }: { stages: CrewMapStage[]; board: Crew
               </span>
               <Counts c={counts.get(s.stage)} />
             </div>
-            {s.in && <div className="dim">{t('In: {text}', { text: s.in })}</div>}
-            {s.out && <div className="dim">{t('Out: {text}', { text: s.out })}</div>}
+            {reasons.get(s.stage) && <div className="dim crew-map-reason">{reasons.get(s.stage)}</div>}
+            {s.in && (
+              <div className="dim">
+                {t('In: {text}', { text: s.in })}
+                {pin(`${s.stage}.in`)}
+              </div>
+            )}
+            {s.out && (
+              <div className="dim">
+                {t('Out: {text}', { text: s.out })}
+                {pin(`${s.stage}.out`)}
+              </div>
+            )}
             <ol className="crew-map-edges">
               {s.to.map((e, i) => (
                 <li key={i} className="dim">
@@ -114,12 +157,14 @@ function MapRead({ stages, board, mates }: { stages: CrewMapStage[]; board: Crew
                       ))}
                     </>
                   )}
+                  {pin(`${s.stage}.to.${e.stage}.when`, `${s.stage}.to.${e.stage}.guard`, `${s.stage}.to.${e.stage}.bounces`)}
                 </li>
               ))}
             </ol>
             {SPLITS.filter((k) => s.split[k]).map((k) => (
               <div key={k} className="dim">
                 {t('Split to {kind}: {text}', { kind: splitName(k), text: s.split[k]! })}
+                {pin(`${s.stage}.split.${k}`)}
               </div>
             ))}
           </li>
@@ -221,13 +266,16 @@ function MapEdit({
   save,
   done,
   raw = false,
+  card,
 }: {
   file: CrewMapFile
   check: (text: string) => Promise<CrewMapFile>
-  save: (text: string) => Promise<CrewMapFile>
+  save: (text: string, card?: string) => Promise<CrewMapFile>
   done: () => void
   /** Open on the raw file ("Raw file"), not the form. */
   raw?: boolean
+  /** The proposal card this draft began as (its Edit): its lines are counted against the proposal, and `file` is the proposal. */
+  card?: string
 }) {
   const [text, setText] = useState(file.text)
   const [result, setResult] = useState<CrewMapFile>(file)
@@ -275,13 +323,13 @@ function MapEdit({
     setStuck(result.stuck_after || STUCK_DEFAULT)
     setMode('form')
   }
-  const changed = text !== file.text
+  const changed = text !== file.text || !!card
   const canSave = changed && !checking && !saving && !result.error
   const onSave = async () => {
     setSaving(true)
     setSaveError(null)
     try {
-      await save(text)
+      await save(text, card)
       done()
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e))
@@ -350,51 +398,220 @@ function MapEdit({
   )
 }
 
+const modeName = (m: MapMode) => (m === 'auto' ? t('Auto') : m === 'propose' ? t('Propose') : t('Manual'))
+const modeHint = (m: MapMode) =>
+  m === 'auto'
+    ? t('A scan that finds a better map applies it and says so in the router chat, with an undo.')
+    : m === 'propose'
+      ? t('A scan that finds a better map shows you the change: Accept, Edit or Not now.')
+      : t('Nothing scans on its own. Rescan still does.')
+
+/** Where the map came from, in one line: the scan and its date, or a default that is still provisional. */
+function sourceLine(file: CrewMapFile, scannedAt: number | undefined, pins: number): string {
+  const kept = pins > 0 ? ` · ${tn(pins, '{n} pinned line', '{n} pinned lines')}` : ''
+  if (!file.stored) return t('Default, provisional') + kept
+  if (scannedAt) return t('From scan, {date}', { date: new Date(scannedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) }) + kept
+  return t("This project's own map.") + kept
+}
+
+/** A proposal's change: the lines it drops and adds against the map in use. */
+function ProposalCard({ from, to, kept, busy, answer }: { from: string; to: string; kept: number; busy: boolean; answer: (a: 'accept' | 'edit' | 'not_now') => void }) {
+  const diff = lineDiff(from, to)
+  return (
+    <div className="crew-proposal" role="group" aria-label={t('Proposed map')}>
+      <div className="crew-proposal-head">
+        <b>{t('A better map')}</b>
+        {kept > 0 && <span className="dim">{tn(kept, '{n} pinned line kept', '{n} pinned lines kept')}</span>}
+      </div>
+      {diff.length > 0 && (
+        <pre className="crew-diff mono" aria-label={t('The change')}>
+          {diff.map((d, i) => (
+            <span key={i} className={d.op === '+' ? 'add' : 'del'}>
+              {d.op} {d.text}
+              {'\n'}
+            </span>
+          ))}
+        </pre>
+      )}
+      <div className="crew-map-row">
+        <button className="btn pri" disabled={busy} onClick={() => answer('accept')}>
+          {t('Accept')}
+        </button>
+        <button className="btn" disabled={busy} onClick={() => answer('edit')}>
+          {t('Edit')}
+        </button>
+        <button className="btn" disabled={busy} onClick={() => answer('not_now')}>
+          {t('Not now')}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** The … menu: what is rare or heavy sits behind it, not beside Rescan. */
+function MoreMenu({ items, onClose }: { items: { label: string; run: () => void; stay?: boolean }[]; onClose: () => void }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e: Event) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false)
+    document.addEventListener('pointerdown', away)
+    // Closing the menu, however it closes, disarms what it left armed.
+    return () => {
+      document.removeEventListener('pointerdown', away)
+      onClose()
+    }
+  }, [open])
+  return (
+    <span className="crew-more" ref={ref}>
+      <button className="btn" aria-haspopup="menu" aria-expanded={open} aria-label={t('More')} onClick={() => setOpen(!open)}>
+        …
+      </button>
+      {open && (
+        <div className="menu glass" role="menu">
+          {items.map((it) => (
+            <button
+              key={it.label}
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                if (!it.stay) setOpen(false)
+                it.run()
+              }}
+            >
+              {it.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  )
+}
+
 /**
- * Settings › Workspaces › Crew map (C8): the map as written with each
- * stage's live counts, and its editor, as a form or the raw file.
+ * Settings › Workspaces › Crew map (C8, #785): the map's mode and source,
+ * Rescan, the pending proposal, and the map as written with each stage's
+ * mates, live counts, the scan's reason and the lines the owner pinned; and
+ * its editor, as a form or the raw file.
  */
 export function CrewMap({ bridge, workspace, board = null, mates = [] }: { bridge: Bridge; workspace: number; board?: CrewBoard | null; mates?: MateView[] }) {
-  const { file, error, check, save, reset } = useCrewMap(bridge, workspace)
-  const [editing, setEditing] = useState<'form' | 'raw' | null>(null)
+  const { file, error, check, save, reset, reload, setFile } = useCrewMap(bridge, workspace)
+  const plan = useCrewMapPlan(bridge, workspace)
+  const [editing, setEditing] = useState<{ kind: 'form' | 'raw'; file?: CrewMapFile; card?: string } | null>(null)
   const [confirmReset, setConfirmReset] = useState(false)
-  const [resetError, setResetError] = useState(false)
+  const [failed, setFailed] = useState(false)
+  // What is in flight: a Rescan says so on its own button; anything else only holds the controls.
+  const [busy, setBusy] = useState<'scan' | 'other' | null>(null)
+  const [note, setNote] = useState<string | null>(null)
   if (error && !file) return <p className="dim crew-empty">{t("Can't reach ttyld.")}</p>
   if (!file) return null
-  if (editing) return <MapEdit file={file} check={check} save={save} raw={editing === 'raw'} done={() => setEditing(null)} />
-  const onReset = async () => {
-    if (!confirmReset) return setConfirmReset(true)
-    setConfirmReset(false)
+  const stop = () => {
+    setEditing(null)
+    void plan.refresh()
+  }
+  if (editing) return <MapEdit file={editing.file ?? file} check={check} save={save} raw={editing.kind === 'raw'} card={editing.card} done={stop} />
+  const run = async (f: () => Promise<void>, as: 'scan' | 'other' = 'other') => {
+    setBusy(as)
+    setFailed(false)
     try {
-      await reset()
-      setResetError(false)
+      await f()
     } catch {
-      setResetError(true)
+      setFailed(true)
+    } finally {
+      setBusy(null)
     }
   }
+  const rescan = () =>
+    run(async () => {
+      const r = await plan.rescan()
+      setNote(
+        r.outcome === 'applied'
+          ? t('Scanned: the map is updated.')
+          : r.outcome === 'proposed'
+            ? t('Scanned: a better map is waiting below.')
+            : r.outcome === 'invalid'
+              ? t("Scanned, but the draft isn't a valid map, so nothing changed. The router chat says why.")
+              : t('Scanned: the map is already right.'),
+      )
+      await reload()
+      await plan.refresh()
+    }, 'scan')
+  const proposal = plan.proposal
+  const answer = (a: 'accept' | 'edit' | 'not_now') =>
+    run(async () => {
+      if (!proposal) return
+      // Edit opens the editor on the proposal and leaves the card open: a Cancel keeps it, a save settles it.
+      if (a === 'edit') return setEditing({ kind: 'form', file: await check(proposal.text), card: proposal.card })
+      const r = await plan.answer(proposal.card, a)
+      setNote(a === 'accept' ? t('Map updated.') : null)
+      if (a === 'accept') setFile(r.map)
+      await plan.refresh()
+    })
+  const onReset = () => {
+    if (!confirmReset) return setConfirmReset(true)
+    setConfirmReset(false)
+    void run(async () => {
+      await reset()
+      await plan.refresh()
+    })
+  }
+  const pins = new Map((plan.settings?.pins ?? []).map((p) => [p.key, p]))
+  const reasons = new Map((plan.scan?.reasons ?? []).map((r) => [r.stage, r.reason]))
+  const mode = plan.settings?.mode ?? 'propose'
+  const menu = [
+    { label: t('Raw file'), run: () => setEditing({ kind: 'raw' }) },
+    ...(plan.canUndo
+      ? [
+          {
+            label: t('Undo the last automatic change'),
+            run: () =>
+              void run(async () => {
+                setFile(await plan.undo())
+                setNote(t('Put back the map from before the last automatic change.'))
+                await plan.refresh()
+              }),
+          },
+        ]
+      : []),
+    ...(file.stored ? [{ label: confirmReset ? t('Click again to reset') : t('Reset to default'), run: onReset, stay: !confirmReset }] : []),
+  ]
   return (
     <div className="crew-map">
       <div className="crew-map-row crew-map-top">
         <span className="dim">
-          {file.stored ? t("This project's own map.") : t('The default map: pm, eng, review.')}
+          {sourceLine(file, plan.settings?.scanned_at, plan.settings?.pins.length ?? 0)}
           {board?.crew && ` · ${t('live')}`}
         </span>
-        {file.stored && (
-          <button className="btn" onClick={onReset} onBlur={() => setConfirmReset(false)}>
-            {confirmReset ? t('Click again to reset') : t('Reset to default')}
-          </button>
-        )}
-        <button className="btn" onClick={() => setEditing('raw')}>
-          {t('Raw file')}
+        <button className="btn pri" disabled={busy !== null} onClick={() => void rescan()}>
+          {busy === 'scan' ? t('Scanning…') : t('Rescan')}
         </button>
-        <button className="btn pri" onClick={() => setEditing('form')}>
+        <button className="btn" onClick={() => setEditing({ kind: 'form' })}>
           {t('Edit map')}
         </button>
+        <MoreMenu items={menu} onClose={() => setConfirmReset(false)} />
       </div>
+      <div className="crew-map-row crew-mode">
+        <div className="crew-seg" role="radiogroup" aria-label={t('When a scan finds a better map')}>
+          {MAP_MODES.map((m) => (
+            <button key={m} role="radio" aria-checked={mode === m} className={mode === m ? 'on' : ''} disabled={busy !== null} onClick={() => void run(() => plan.putSettings({ mode: m }))}>
+              {modeName(m)}
+            </button>
+          ))}
+        </div>
+        <span className="dim">{modeHint(mode)}</span>
+      </div>
+      {note && (
+        <p className="dim crew-empty" role="status">
+          {note}
+        </p>
+      )}
+      {proposal && <ProposalCard from={file.text} to={proposal.text} kept={plan.settings?.pins.length ?? 0} busy={busy !== null} answer={(a) => void answer(a)} />}
       {file.error && <p className="crew-map-error">{t('The saved map is broken, so the default map runs instead: {error}', { error: file.error })}</p>}
       {file.warnings.length > 0 && <Problems error={null} warnings={file.warnings} />}
-      {resetError && <p className="crew-map-error">{t("Can't reach ttyld.")}</p>}
-      {file.stages.length > 0 && <MapRead stages={file.stages} board={board} mates={new Map(mates.map((m) => [m.id, m]))} />}
+      {failed && <p className="crew-map-error">{t("Can't reach ttyld.")}</p>}
+      {file.stages.length > 0 && (
+        <MapRead stages={file.stages} board={board} mates={new Map(mates.map((m) => [m.id, m]))} pins={pins} reasons={reasons} unpin={(keys) => void run(() => plan.putSettings({ unpin: keys }))} />
+      )}
     </div>
   )
 }

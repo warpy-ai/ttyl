@@ -118,14 +118,27 @@ without doing anything; `POST .../crew/map/apply` saves it (or a given text).
 A role left with no mate keeps its waiting runs in the queue; the card says
 so.
 
+The app shows all of this in Settings, Workspaces, Crew map: an Auto / Propose /
+Manual picker, a source line ("From scan, 15 Dec 2026 · 2 pinned lines" or
+"Default, provisional"), Rescan and Edit map, and a … menu with Raw file, Undo
+the last automatic change and Reset to default. Each stage shows the mates who
+fill its role and the scan's reason; a pin marks a pinned line, and a click on
+it lets the line go. A waiting proposal shows as a diff card with Accept,
+Edit and Not now; Edit opens the editor on the proposal without answering
+the card (Cancel keeps it) and its save passes `base_card`.
+`GET .../crew/map/settings` also returns `proposal: {card, text}` (the open
+card and the map it holds, however far the router chat has moved on) and
+`can_undo`.
+
 An import into a project with no mate (the call for its team) also drafts a
 map: the scanner reads the repos as if the proposed mates were open, with the
 built-in `pm` and `review` standing in when the call proposed no planner or
 reviewer. With crew on and the map mode not Manual, it posts one map
-proposal card beside the mate offers, and the import's `team` progress says `map: true`. The owner takes the
-mates with or without it. Accepting the map before the mates it names are on
-the project is refused (409) with the names to accept first. A scan with too
-little signal posts no card; the `team_map` audit line says why.
+proposal card beside the mate offers, and the import's `team` progress says
+`map: true`. The owner takes the mates with or without it. Accepting the map
+before the mates it names are on the project is refused (409) with the names
+to accept first. A scan with too little signal posts no card; the `team_map`
+audit line says why.
 
 ## Syntax
 
