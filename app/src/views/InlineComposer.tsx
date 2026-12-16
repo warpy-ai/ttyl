@@ -193,13 +193,17 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
   useEffect(() => setError(null), [text])
 
   // `/` opens the same command menu as the bar (#780), acting on this box's mate.
+  const home = mate.workspace ?? 1
   const slash = useSlashMenu(
     text,
     setText,
     {
       bridge,
       state,
-      workspace: mate.workspace ?? 1,
+      workspace: home,
+      workspaces: [...new Set([1, home, ...(state?.rosters.keys() ?? [])])].sort((a, b) => a - b),
+      setWorkspace: (n) => bridge.setWorkspace(n),
+      openHosts: () => void bridge.showManage('hosts'),
       targets: [mate.id],
       send: (line) => sendToMate(bridge, mate.id, line).then(() => {}),
       chooseModel: (model) => bridge.api('PATCH', `/v1/mates/${mate.id}`, { model: model ?? '' }).then(() => {}),
