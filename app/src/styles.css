@@ -1456,16 +1456,17 @@ button { font: inherit; color: inherit; }
 .msg.handoff-card.plain { cursor: default; font-size: 12px; color: var(--text-dim); }
 .handoff-card.inline { margin: 0 0 6px; width: 100%; box-sizing: border-box; }
 .msg.handoff-card:not(.plain):hover, .handoff-card.inline:hover { background: var(--hover); }
-.handoff-ring { --ring: var(--text-dim); position: relative; flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ring); }
+/* The ring follows the tile's rounded square: tile radius (30% of 22px) plus the 5px gap. */
+.handoff-ring { --ring: var(--text-dim); position: relative; flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: calc(22px * 0.3 + 5px); box-shadow: inset 0 0 0 1.5px var(--ring); }
 .handoff-ring .mate-tile { --size: 22px; }
 .handoff-ring.working { --ring: var(--working); }
-.handoff-ring.working::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid transparent; border-top-color: var(--working); animation: handoff-spin 1s linear infinite; }
+.handoff-ring.working { animation: handoff-pulse 1.2s ease-in-out infinite; }
 .handoff-ring.ask { --ring: var(--ask); }
 .handoff-ring.error { --ring: var(--error); }
 .handoff-ring.done { --ring: var(--ok, var(--text-dim)); }
 .handoff-check { position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; padding: 1px; border-radius: 50%; box-sizing: border-box; background: var(--ring); color: var(--solid); }
-@keyframes handoff-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .handoff-ring.working::after { animation: none; } }
+@keyframes handoff-pulse { 50% { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ring) 35%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .handoff-ring.working { animation: none; } }
 .handoff-body { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
 .handoff-title { font-weight: 600; font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .handoff-line { font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
