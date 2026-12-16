@@ -253,3 +253,31 @@ async fn the_artifact_tool_draws_its_content_and_commits_what_it_published() {
     assert_eq!(end.last().unwrap().4, Some(DraftEnd::Committed));
     assert_eq!(end.last().unwrap().1.as_deref(), Some(list[0].id.as_str()));
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_dotfile_or_a_link_in_the_folder_is_not_published_on_completion() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let (_, mut stream) = f.core.subscribe();
+    let dir = artifacts_of(&f.core, &a.id);
+    let secret = f._dir.path().join("secret.md");
+    std::fs::write(&secret, "private").unwrap();
+    let link = dir.join("link.md");
+    std::os::unix::fs::symlink(&secret, &link).unwrap();
+    let dot = dir.join(".scratch.md");
+    std::fs::write(&dot, "scratch").unwrap();
+    for (id, path) in [("t1", &link), ("t2", &dot)] {
+        f.core
+            .channel_frame(&a.id, conn, input(id, "Write", path, "content", "x", None));
+        f.core.channel_frame(
+            &a.id,
+            conn,
+            input(id, "Write", path, "", "", Some(StepInputEnd::Done)),
+        );
+    }
+    assert!(f.core.artifacts(None, Some(&a.id)).unwrap().is_empty());
+    let seen = drafts(&mut stream);
+    assert!(seen.iter().all(|s| s.0 != "t2"), "a dotfile is never drawn");
+}

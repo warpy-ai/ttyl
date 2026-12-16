@@ -94,6 +94,13 @@ export function inputStreamer(send: (f: StepInputRequest) => void, now: () => nu
     /** A tool call began streaming its input. Only the tools in STREAMED do anything. */
     start(id: string, tool: string) {
       if (!STREAMED[tool]) return
+      // A call still streaming is parked: its message lands after this one began.
+      if (current) {
+        if (timer) clearTimeout(timer)
+        timer = null
+        flushCall(current.id, current.call)
+        open.set(current.id, current.call)
+      }
       current = { id, call: { tool, json: '', path: null, pathSent: false, sent: {} } }
     },
     /** More of its JSON, sent within `throttleMs`. */

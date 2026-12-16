@@ -109,9 +109,10 @@ export function activitySender(hub: { request(r: LiveRequest): Promise<unknown> 
     // A ttyld from before `busy` refuses it; that's no reason to stop
     // showing the turn's steps.
     if (f.type === 'busy') return void hub.request(f).catch(() => {})
-    if (now() < pausedUntil) return
-    // The same for the text of a file being written: a ttyld that doesn't know it is no reason to stop the steps.
+    // The same for the text of a file being written: a ttyld that doesn't know it is no reason to stop the steps,
+    // and a frame dropped while paused would leave a hole in the text.
     if (f.type === 'step_input') return void hub.request(f).catch(() => {})
+    if (now() < pausedUntil) return
     const sentAt = now()
     hub.request(f).then(
       () => {

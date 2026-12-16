@@ -64,11 +64,14 @@ impl Core {
         if is_artifact_tool(tool) {
             // `content` and `patch` name a file in the artifacts folder.
             let name = Path::new(path).file_name()?;
+            if name.to_string_lossy().starts_with('.') {
+                return None;
+            }
             let workspace = sessions::workspace_of(&self.lock().db, mate_id).ok()??;
             return Some(self.artifact_folder(mate_id, workspace).ok()?.join(name));
         }
         let path = Path::new(path);
-        if !path.is_absolute() {
+        if !path.is_absolute() || path.file_name()?.to_string_lossy().starts_with('.') {
             return None;
         }
         // The file may not exist yet; its folder does.
@@ -254,6 +257,10 @@ impl Core {
     /// Publishes the file a `Write`/`Edit`/`MultiEdit` just wrote, as the
     /// next version of its artifact. Its id, when there is one.
     fn publish_written(&self, mate_id: &str, path: &Path) -> Option<String> {
+        // Not followed, as the folder's own publish doesn't.
+        if !std::fs::symlink_metadata(path).ok()?.is_file() {
+            return None;
+        }
         let mut bytes = Vec::new();
         std::fs::File::open(path)
             .and_then(|f| {

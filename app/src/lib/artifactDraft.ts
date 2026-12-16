@@ -96,5 +96,7 @@ export function cutDraft(kind: ArtifactKind, text: string): Cut {
 /** A page being written, as a document a frame with no scripts and no network may show. */
 export function pageSrcdoc(html: string): string {
   const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">`
-  return csp + html
+  // After the doctype, so the page keeps its standards mode.
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(html)
+  return doctype ? doctype[0] + csp + html.slice(doctype[0].length) : csp + html
 }

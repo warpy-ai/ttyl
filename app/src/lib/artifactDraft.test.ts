@@ -47,3 +47,11 @@ describe('cutDraft', () => {
     expect(cutDraft('page', '<p>hi</p>\n')).toEqual({ head: '', tail: '<p>hi</p>\n' })
   })
 })
+
+describe('pageSrcdoc', () => {
+  test('the policy goes after the doctype, so the page keeps standards mode', async () => {
+    const { pageSrcdoc } = await import('./artifactDraft.ts')
+    expect(pageSrcdoc('<!DOCTYPE html><p>a')).toMatch(/^<!DOCTYPE html><meta http-equiv="Content-Security-Policy"[^>]*><p>a$/)
+    expect(pageSrcdoc('<p>a')).toMatch(/^<meta/)
+  })
+})

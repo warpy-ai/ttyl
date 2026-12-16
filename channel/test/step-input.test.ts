@@ -163,3 +163,25 @@ describe('artifact tool with content or patch', () => {
     }
   })
 })
+
+describe('two calls in one message', () => {
+  test('a second call starting parks the first: landing sends nothing twice', () => {
+    const { a, out } = tracker()
+    a.feed(toolStart('t1', 'Write'))
+    a.feed(json('{"file_path":"/art/a.md","content":"AAA'))
+    a.feed(json('BBB'))
+    a.feed(toolStart('t2', 'Write'))
+    a.feed(json('{"file_path":"/art/b.md","content":"CCC'))
+    a.feed({ type: 'assistant', parent_tool_use_id: null, message: { content: [
+      { type: 'tool_use', id: 't1', name: 'Write', input: { file_path: '/art/a.md', content: 'AAABBB' } },
+      { type: 'tool_use', id: 't2', name: 'Write', input: { file_path: '/art/b.md', content: 'CCC' } },
+    ] } })
+    const of = (id: string) => out.filter((f) => f.id === id && f.field === 'content').map((f) => f.append).join('')
+    expect(of('t1')).toBe('AAABBB')
+    expect(of('t2')).toBe('CCC')
+    expect(out.filter((f) => f.field === 'path')).toHaveLength(2)
+    a.feed(result('t1'))
+    a.feed(result('t2'))
+    expect(out.filter((f) => f.end).map((f) => f.id)).toEqual(['t1', 't2'])
+  })
+})

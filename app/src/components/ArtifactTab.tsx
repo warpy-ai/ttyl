@@ -157,7 +157,7 @@ export function ArtifactTab({
   if (isProvisional(id)) {
     return (
       <div className="sub-body art-body">
-        {draft?.content ? <LiveCanvas draft={draft} /> : <div className="sub-live">{t('Loading…')}</div>}
+        {draft?.content ? <LiveCanvas draft={draft} /> : draft?.change ? <LiveChange draft={draft} /> : <div className="sub-live">{t('Loading…')}</div>}
       </div>
     )
   }

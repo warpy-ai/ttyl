@@ -811,6 +811,9 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       if (ev.type !== 'artifact_draft') return
       const known = draftKeys.current.get(ev.id)
       const key = known ?? (ev.artifact ?? `draft:${ev.id}`)
+      // Another call is already writing this artifact: its draft is the one shown.
+      if (!known && [...draftKeys.current.values()].includes(key)) return
+      if (!known && ev.end) return
       if (ev.end) {
         draftKeys.current.delete(ev.id)
         setDrafts((d) => {
