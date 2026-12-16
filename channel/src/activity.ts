@@ -17,11 +17,12 @@
 // src/acp.ts). Only the mate's own thread: subagents have their
 // transcripts already (src/subagents.ts).
 
-import type { ActivityDraft, PlanItem, PlanState, Request, StepUpdate, SubagentEntry } from './protocol.ts'
+import type { ActivityDraft, PlanItem, PlanState, Request, StepEdit, StepUpdate, SubagentEntry } from './protocol.ts'
 import type { SearchRequest } from './search.ts'
 import { AGENT_TOOLS, toolLine, toolInput } from './subagents.ts'
 import { BUSY_EVERY_MS, workSampler } from './busy.ts'
 import { frameKind, latencyLine, latencyMeter, queuedAt } from './latency.ts'
+import { editOf } from './edit-diff.ts'
 import { inputStreamer, STREAMED, type StepInputRequest } from './step-input.ts'
 
 type ActivityRequest = Extract<Request, { type: 'activity' }>
@@ -154,7 +155,7 @@ export type LazyDraft = () => ActivityDraft | null
  * step carries its call's `id` (it goes out running) and, for a command,
  * the whole command line as `input`.
  */
-export type LiveStep = Pick<SubagentEntry, 'kind' | 'text' | 'tool_kind' | 'id' | 'input'>
+export type LiveStep = Pick<SubagentEntry, 'kind' | 'text' | 'tool_kind' | 'id' | 'input' | 'edit'>
 
 /** How a tool call ended, as its agent says: `output` only for a command. */
 export interface ToolEnd {
@@ -270,6 +271,7 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
         ...(e.id ? { id: e.id, status: 'running' as const } : {}),
         ...(e.tool_kind ? { tool_kind: e.tool_kind } : {}),
         ...(input ? { input: head(input, MAX_INPUT) } : {}),
+        ...(e.edit ? { edit: e.edit } : {}),
       })
       if (e.id) running.add(e.id)
     }
@@ -379,12 +381,12 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
      * A step that went out running, as only its tool's name, gets its line
      * and command once the call's whole input has streamed.
      */
-    retext(id: string, text: string, input?: string) {
+    retext(id: string, text: string, input?: string, edit?: StepEdit) {
       if (!turn || !running.has(id)) return
       const line = clip(text.trim(), MAX_TEXT)
       const command = input?.trim()
       if (!line) return
-      flush([], [{ id, text: line, ...(command ? { input: head(command, MAX_INPUT) } : {}) }])
+      flush([], [{ id, text: line, ...(command ? { input: head(command, MAX_INPUT) } : {}), ...(edit ? { edit } : {}) }])
     },
     /** Steps and a cleared draft in one frame, as a whole message lands; with `keep`, the draft as it stands instead. */
     land(steps: LiveStep[], keep = false) {
@@ -659,8 +661,9 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
             if (id) pending.push([id, line])
             if (id && command) commands.add(id)
             const text = AGENT_TOOLS.has(b.name) ? line.replace(/^(Agent|Task)\b/, 'Subagent') : line
-            if (id && early.delete(id)) live.retext(id, text, command ?? toolInput(b.name, b.input))
-            else entries.push({ kind: 'tool', text, id, input: command ?? toolInput(b.name, b.input) })
+            const edit = editOf(b.name, b.input)
+            if (id && early.delete(id)) live.retext(id, text, command ?? toolInput(b.name, b.input), edit)
+            else entries.push({ kind: 'tool', text, id, input: command ?? toolInput(b.name, b.input), ...(edit ? { edit } : {}) })
           }
         }
         // The text it ends on may be the answer, sent as the reply when the

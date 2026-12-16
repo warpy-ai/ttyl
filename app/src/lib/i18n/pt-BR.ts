@@ -2467,6 +2467,23 @@ const ptBR: Record<string, string> = {
   'Writing a change to {name}…': 'Escrevendo uma mudança em {name}…',
   'The image shows when it is finished.': 'A imagem aparece quando ficar pronta.',
   'The diagram draws when it is finished.': 'O diagrama é desenhado quando ficar pronto.',
+  '1 more file not shown': 'mais 1 arquivo não mostrado',
+  '{n} more files not shown': 'mais {n} arquivos não mostrados',
+  '1 more line': 'mais 1 linha',
+  '{n} more lines': 'mais {n} linhas',
+  'Binary file': 'Arquivo binário',
+  'Cut to fit; the file has the rest': 'Cortado para caber; o arquivo tem o resto',
+  'Delete {path}? The turn made it.': 'Apagar {path}? Foi criado neste turno.',
+  'Keep it': 'Manter',
+  'No lines changed': 'Nenhuma linha mudou',
+  'No snapshot of this turn: it began before ttyl started watching.': 'Sem snapshot deste turno: ele começou antes de o ttyl passar a observar.',
+  'Put {path} back as it was before this turn?': 'Voltar {path} ao que era antes deste turno?',
+  'Reading…': 'Lendo…',
+  'Revert': 'Reverter',
+  'So far this turn: ': 'Até agora neste turno: ',
+  'This turn changed no files.': 'Este turno não mudou arquivos.',
+  'Too large to show here': 'Grande demais para mostrar aqui',
+  'What this turn changed': 'O que este turno mudou',
 }
 
 export default ptBR

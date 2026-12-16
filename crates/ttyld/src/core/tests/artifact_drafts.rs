@@ -281,3 +281,93 @@ async fn a_dotfile_or_a_link_in_the_folder_is_not_published_on_completion() {
     let seen = drafts(&mut stream);
     assert!(seen.iter().all(|s| s.0 != "t2"), "a dotfile is never drawn");
 }
+
+/// The step cards (#840): the text of an edit streams to the app as
+/// `StepInput`, up to a cap per field, for any file, artifact or not.
+#[tokio::test]
+async fn an_edits_text_streams_to_its_step_card_up_to_the_cap() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let (_, mut stream) = f.core.subscribe();
+    let file = Path::new("/not/ours/main.rs");
+    let send = |field: &str, append: &str| {
+        f.core
+            .channel_frame(&a.id, conn, input("t9", "Edit", file, field, append, None));
+    };
+    send("path", "/not/ours/main.rs");
+    send("old_string", "fn a() {}");
+    send("new_string", &"x".repeat(10 * 1024));
+    send("new_string", &"y".repeat(10 * 1024));
+    send("new_string", "never");
+    let mut seen: Vec<(String, usize)> = Vec::new();
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::StepInput {
+            id, field, append, ..
+        } = ev
+        {
+            assert_eq!(id, "t9");
+            seen.push((field, append.chars().count()));
+        }
+    }
+    assert_eq!(seen[0], ("old_string".into(), 9));
+    let new: usize = seen
+        .iter()
+        .filter(|s| s.0 == "new_string")
+        .map(|s| s.1)
+        .sum();
+    assert_eq!(new, 16 * 1024, "cut at the cap, later text dropped");
+}
+
+/// An edit step's change is capped by ttyld whatever the worker sent.
+#[tokio::test]
+async fn an_edit_step_keeps_its_change_within_the_caps() {
+    use ttyl_api::api::{EditPair, StepEdit, StepStatus, SubagentEntry, SubagentEntryKind};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let step = SubagentEntry {
+        kind: SubagentEntryKind::Tool,
+        text: "Edit a.rs".into(),
+        at: 1,
+        id: Some("t1".into()),
+        status: Some(StepStatus::Running),
+        exit_code: None,
+        ended_at: None,
+        tool_kind: None,
+        input: None,
+        output: None,
+        edit: Some(StepEdit {
+            write: false,
+            edits: (0..20)
+                .map(|_| EditPair {
+                    old: "o".repeat(9000),
+                    new: "n".into(),
+                })
+                .collect(),
+            cut: false,
+        }),
+    };
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::Activity {
+            queued_at: None,
+            req: 1,
+            turn: "m_1".into(),
+            entries: vec![step],
+            updates: vec![],
+            draft: None,
+            plan: None,
+            done: false,
+        },
+    );
+    let e = f.core.turns(&a.id).unwrap()[0].entries[0]
+        .edit
+        .clone()
+        .unwrap();
+    assert!(e.cut);
+    assert!(e.edits.len() <= 8);
+    let total: usize = e.edits.iter().map(|p| p.old.len() + p.new.len()).sum();
+    assert!(total <= 16000, "{total}");
+}

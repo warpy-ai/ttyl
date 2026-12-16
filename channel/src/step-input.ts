@@ -17,7 +17,7 @@ export type StepInputRequest = Extract<Request, { type: 'step_input' }>
 /** The tools whose input streams: the field naming their file, and the text fields. */
 export const STREAMED: Record<string, { path: string; fields: string[] }> = {
   Write: { path: 'file_path', fields: ['content'] },
-  Edit: { path: 'file_path', fields: ['new_string'] },
+  Edit: { path: 'file_path', fields: ['old_string', 'new_string'] },
   // Its edits are a list of objects: the path is all that shows early.
   MultiEdit: { path: 'file_path', fields: [] },
   mcp__ttyl__artifact: { path: 'path', fields: ['content', 'patch'] },

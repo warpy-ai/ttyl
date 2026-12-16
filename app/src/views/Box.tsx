@@ -27,9 +27,12 @@ import { TurnRail, turnRail } from './TurnRail.tsx'
 import { artifactTabId, onLatest, openAt, parseArtifactTab, reopen, type ArtifactTab } from '../lib/artifacts.ts'
 import { applyDraft, draftTabKey, isProvisional, provisional, type ArtifactDraft } from '../lib/artifactDraft.ts'
 import { onMateEvent } from '../lib/mateEvents.ts'
+import { applyStepInput, StepEditsContext, type ChangeTotals, type LiveEdit, type StepEditsValue } from '../lib/stepEdit.ts'
+import { changesTabId, parseChangesTab } from '../lib/changes.ts'
 import { isOpen } from '../lib/docEdit.ts'
 import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
 import { TurnSteps } from '../components/TurnSteps.tsx'
+import { ChangesChip } from '../components/ChangesChip.tsx'
 import { ctxFor, TaskList, tasksOf, type TurnContext, type TurnPhase } from '../components/TaskList.tsx'
 import { ARTIFACTS_TAB, SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
 import type { ApprovalView, ArtifactGrant, ArtifactRef, BusyView, MateView, MessageView, Rating, RouteView, SessionView, TurnView } from '../lib/types.ts'
@@ -302,6 +305,7 @@ export const Message = memo(function Message({
           <TaskList tasks={tasksOf(turn.plan, asking ? 'asking' : 'ended', { ...taskCtx, started: turn.started_at })} ended worked={worked}>
             {steps > 0 && <TurnSteps turn={turn} refs={refs} onCopy={(text) => bridge.copyText(text)} />}
           </TaskList>
+          <ChangesChip turn={turn.turn} />
         </div>
       ) : (
         // Everything the turn did, folded to one muted row that opens in place.
@@ -646,7 +650,7 @@ function savedPanelWidth(): number {
  * holds the ones still here): a tab for one that left closes, and if it was in
  * front, the last tab left takes its place. Every other tab stays. */
 export function keptTabs(tabs: string[], active: string | null, known: Set<string>): { tabs: string[]; active: string | null } {
-  const keep = (t: string) => known.has(t) || t === SIM_TAB || t === JOURNAL_TAB || t === ARTIFACTS_TAB || t === DETAILS_TAB || t === CREW_TAB || parseSurfaceTab(t) != null || parsePullTab(t) != null || parseArtifactTab(t) != null
+  const keep = (t: string) => known.has(t) || t === SIM_TAB || t === JOURNAL_TAB || t === ARTIFACTS_TAB || t === DETAILS_TAB || t === CREW_TAB || parseSurfaceTab(t) != null || parsePullTab(t) != null || parseArtifactTab(t) != null || parseChangesTab(t) != null
   const rest = tabs.filter(keep)
   return { tabs: rest, active: active && !keep(active) ? (rest.at(-1) ?? null) : active }
 }
@@ -845,6 +849,22 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       showSubRef.current(artifactTabId(key))
     })
   }, [bridge, mateId])
+  // Live code (#840): the text of edits as it streams, for their steps' diff cards, and
+  // what each finished turn changed, for its Changes chip. The tab opens only on a click.
+  const [liveEdits, setLiveEdits] = useState<Record<string, LiveEdit>>({})
+  const [turnChanges, setTurnChanges] = useState<Record<string, ChangeTotals>>({})
+  useEffect(() => {
+    setLiveEdits({})
+    setTurnChanges({})
+    return onMateEvent(bridge, mateId, (ev) => {
+      if (ev.type === 'step_input') setLiveEdits((l) => applyStepInput(l, ev))
+      else if (ev.type === 'turn_changes') setTurnChanges((c) => ({ ...c, [ev.turn]: { files: ev.files, additions: ev.additions, deletions: ev.deletions } }))
+    })
+  }, [bridge, mateId])
+  const stepEdits = useMemo<StepEditsValue>(
+    () => ({ live: liveEdits, changes: turnChanges, openChanges: (turn) => showSubRef.current(changesTabId(turn)) }),
+    [liveEdits, turnChanges],
+  )
   // A draft with no artifact yet has a tab to be shown in, from its first words.
   const artifactsShown = useMemo(() => {
     const keys = Object.keys(drafts).filter(isProvisional)
@@ -1422,6 +1442,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const working = mate.status === 'running' || mate.status === 'stalled'
 
   return (
+    <StepEditsContext.Provider value={stepEdits}>
     <div
       ref={panel}
       className={`box glass pane${ringed ? ' focused' : ''}${isIdle(mate, lastTurn) ? ' idle' : ''}${panelOpen ? ` has-panel dock-${dock}${wide ? ' panel-wide' : ''}` : ''}`}
@@ -2065,6 +2086,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       )}
       </div>
     </div>
+    </StepEditsContext.Provider>
   )
 }
 

@@ -3492,3 +3492,20 @@ h2.crew-run-title { font-size: 20px; }
 .merge-card.slim .slim-stats { white-space: nowrap; }
 .merge-card.slim .slim-actions { display: flex; gap: 6px; flex-wrap: nowrap; margin-top: 2px; }
 .merge-card.slim .slim-actions .btn { white-space: nowrap; }
+/* Live code and Changes this turn (#840): a step's inline diff, the chip
+   under a turn that changed files, and the Changes tab. Quiet: muted text,
+   the diff colours the pull request tab already has. */
+.turn-row-stat { flex: none; font-size: 11px; display: inline-flex; gap: 4px; }
+.turn-row-stat .add { color: var(--pr-add); }
+.turn-row-stat .del { color: var(--pr-del); }
+.edit-card { margin: 4px 0; max-height: calc(17px * 22); overflow: auto; box-shadow: inset 0 0 0 1px var(--edge); font-size: 11.5px; line-height: 17px; }
+.edit-card[data-streaming] { max-height: calc(17px * 12); }
+.edit-card .pr-sign { padding-left: 6px; }
+.edit-more { all: unset; cursor: pointer; padding: 2px 8px; font-size: 11px; color: var(--text-dim); }
+.edit-more:hover, .edit-more:focus-visible { color: var(--text); }
+.changes-chip { all: unset; cursor: pointer; display: inline-flex; gap: 6px; align-items: baseline; margin-top: 4px; padding: 2px 6px; border-radius: 6px; font-size: 12px; color: var(--text-dim); }
+.changes-chip:hover, .changes-chip:focus-visible { background: var(--fill); color: var(--text); }
+.changes-chip:focus-visible { outline: 1px solid var(--edge); }
+.changes { gap: 8px; }
+.changes-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 8px; border-top: 1px solid var(--edge); font-size: 12px; color: var(--text-dim); }
+.changes-error { color: var(--error); }

@@ -2373,6 +2373,30 @@ pub enum StreamEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         end: Option<DraftEnd>,
     },
+    /// The text of a file edit still streaming, for the step's inline diff
+    /// card (#840). Never stored: the step's `edit` replaces it once the
+    /// call's input is whole. Capped per call by ttyld.
+    StepInput {
+        mate_id: String,
+        /// The tool call (the step's `id`).
+        id: String,
+        /// The file it edits.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        /// `old_string`, `new_string` or `content`.
+        field: String,
+        /// The text since the last event of this call.
+        append: String,
+    },
+    /// A turn ended having changed files (#840): its totals; the files are
+    /// `GET /v1/mates/{id}/turns/{turn}/changes`.
+    TurnChanges {
+        mate_id: String,
+        turn: String,
+        files: u32,
+        additions: u32,
+        deletions: u32,
+    },
     /// A comment on an artifact was added, sent to the mate or resolved.
     ArtifactComment {
         comment: ArtifactComment,
@@ -3440,6 +3464,82 @@ pub struct SubagentEntry {
     /// them, once the call ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
+    /// An edit step's change, capped: what the inline diff card shows (#840).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit: Option<StepEdit>,
+}
+
+/// One replaced piece of a file; `old` is empty for text written whole.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditPair {
+    #[serde(default)]
+    pub old: String,
+    #[serde(default)]
+    pub new: String,
+}
+
+/// How a file differs between a turn's start and its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeStatus {
+    Added,
+    Modified,
+    Deleted,
+}
+
+/// One file a turn changed (`GET /v1/mates/{id}/turns/{turn}/changes`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileChange {
+    /// The folder of the mate's worktree it is in, as the mate's folder names it.
+    pub root: String,
+    /// The path inside it.
+    pub path: String,
+    pub status: ChangeStatus,
+    pub additions: u32,
+    pub deletions: u32,
+    /// A binary file has no patch.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub binary: bool,
+    /// The unified diff, cut at the cap; empty when `binary` or past the file cap.
+    #[serde(default)]
+    pub patch: String,
+    /// The patch was cut.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+}
+
+/// What a turn changed in the mate's worktrees: a git snapshot at its start
+/// against one at its end (or now, while it runs). Capped in files and bytes.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnChanges {
+    pub turn: String,
+    pub files: Vec<FileChange>,
+    /// Files past the cap, listed in neither `files` nor the totals below.
+    #[serde(default)]
+    pub more: u32,
+    pub additions: u32,
+    pub deletions: u32,
+    /// The turn is still running: the end is now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub running: bool,
+    /// ttyld has no start snapshot for this turn (it began before ttyld did,
+    /// or its folders aren't git's).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unknown: bool,
+}
+
+/// What an edit step changed, as far as it fits the caps (the worker's
+/// `edit-diff.ts` caps it; ttyld caps it again).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepEdit {
+    /// The call wrote the whole file: its one pair has no `old`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub write: bool,
+    #[serde(default)]
+    pub edits: Vec<EditPair>,
+    /// Edits left out, or text cut, to fit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
 }
 
 /// What a tool step does, in ttyl's words.
@@ -3489,6 +3589,9 @@ pub struct StepUpdate {
     /// A command step's whole command, sent with `text`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
+    /// An edit step's change, sent with `text` once the call's input is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit: Option<StepEdit>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
