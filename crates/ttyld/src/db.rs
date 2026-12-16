@@ -132,6 +132,17 @@ CREATE TABLE IF NOT EXISTS artifact_versions (
     PRIMARY KEY (artifact_id, n)
 );
 
+-- Memory caps in MB (core/mem_caps.rs, #825): a default per profile, a
+-- total per workspace, an override per mate. Soft puts the idlest mates to
+-- sleep; hard refuses new lanes and helpers.
+CREATE TABLE IF NOT EXISTS mem_caps (
+    scope    TEXT NOT NULL,
+    key      TEXT NOT NULL,
+    soft_mb  INTEGER,
+    hard_mb  INTEGER,
+    PRIMARY KEY (scope, key)
+);
+
 CREATE TABLE IF NOT EXISTS routines (
     id            TEXT PRIMARY KEY,
     mate          TEXT NOT NULL,

@@ -22,7 +22,10 @@ fn at(pressure: Pressure) -> Memory {
 
 /// A mate on `model` that answered a message and sits idle and read, with
 /// its connection and the receiving end of its channel.
-fn idle_mate(f: &Fixture, model: &str) -> (String, u64, mpsc::UnboundedReceiver<DaemonFrame>) {
+pub(super) fn idle_mate(
+    f: &Fixture,
+    model: &str,
+) -> (String, u64, mpsc::UnboundedReceiver<DaemonFrame>) {
     let m = f
         .core
         .create(CreateMate {
@@ -41,7 +44,7 @@ fn idle_mate(f: &Fixture, model: &str) -> (String, u64, mpsc::UnboundedReceiver<
 
 /// A mate busy with a message it hasn't answered, with its connection and
 /// channel.
-fn busy_mate(f: &Fixture) -> (String, u64, mpsc::UnboundedReceiver<DaemonFrame>) {
+pub(super) fn busy_mate(f: &Fixture) -> (String, u64, mpsc::UnboundedReceiver<DaemonFrame>) {
     let m = new(&f.core);
     f.core.wait_started(&m.id, Duration::from_secs(10));
     let (conn, rx) = connect(&f.core, &m.id);
@@ -50,7 +53,7 @@ fn busy_mate(f: &Fixture) -> (String, u64, mpsc::UnboundedReceiver<DaemonFrame>)
 }
 
 /// Each mate as a letter: `z` asleep, `w` wrapping up to sleep, `.` loaded.
-fn states<'a>(f: &Fixture, ids: impl IntoIterator<Item = &'a String>) -> String {
+pub(super) fn states<'a>(f: &Fixture, ids: impl IntoIterator<Item = &'a String>) -> String {
     let inner = f.core.lock();
     ids.into_iter()
         .map(|id| {

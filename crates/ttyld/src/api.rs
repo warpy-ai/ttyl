@@ -84,6 +84,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces/{n}/crew/map/apply", post(apply_crew_map))
         .route("/v1/workspaces/{n}/crew/map/rescan", post(rescan_crew_map))
         .route("/v1/workspaces/{n}/crew/map/undo", post(undo_crew_map))
+        .route("/v1/caps/memory", get(mem_caps).put(put_mem_cap))
         .route(
             "/v1/workspaces/{n}/router/map/{id}",
             post(answer_map_proposal),
@@ -2636,4 +2637,23 @@ fn content_type(name: &str) -> &'static str {
         ) => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
+}
+
+/// Every memory cap set (#825).
+async fn mem_caps(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.mem_caps())
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
+}
+
+/// Sets or clears one memory cap row.
+async fn put_mem_cap(
+    State(core): State<Arc<Core>>,
+    Json(cap): Json<ttyl_api::api::MemCap>,
+) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.put_mem_cap(cap))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
 }

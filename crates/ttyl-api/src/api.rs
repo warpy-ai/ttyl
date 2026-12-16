@@ -11,6 +11,10 @@ use crate::Status;
 /// One open mate as the app sees it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MateView {
+    /// What the mate's process tree weighs and how that sits against its
+    /// memory caps (#825). Absent until the first sample.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mem: Option<MemUse>,
     pub id: String,
     /// 1-based number, the lowest free one when it started; `⌘N` reaches
     /// 1 to 9, and higher numbers go by name.
@@ -5482,4 +5486,53 @@ mod turn_tests {
             .get("tool_kind")
             .is_none());
     }
+}
+
+/// Where a footprint stands against its caps (#825).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MemState {
+    /// Under both caps, or none set.
+    #[default]
+    Ok,
+    /// Past the soft cap: the idlest mates are put to sleep.
+    Soft,
+    /// Past the hard cap: no new lanes or helpers.
+    Hard,
+}
+
+/// A mate's memory use against its caps and its workspace's.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemUse {
+    /// Bytes: its worker, agent and what they started.
+    pub footprint_bytes: u64,
+    /// The caps that apply to the mate, in MB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soft_mb: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hard_mb: Option<u64>,
+    /// The mate's own state against those.
+    pub state: MemState,
+    /// Its workspace's state against the workspace caps; `hard` there also
+    /// refuses the mate's new lanes and helpers.
+    pub workspace_state: MemState,
+}
+
+/// A memory cap row (`GET/PUT /v1/caps/memory`): `scope` is `profile` (the
+/// default for each mate of that profile, `key` its name), `workspace` (the
+/// total of its mates, `key` its number) or `mate` (an override, `key` its
+/// id). Leaving a value out clears it; a row with neither is removed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemCap {
+    pub scope: String,
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soft_mb: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hard_mb: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemCaps {
+    pub caps: Vec<MemCap>,
 }
