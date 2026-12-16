@@ -1126,23 +1126,28 @@ impl Core {
         self.flush_router_chat();
         let pick = self.router_agent(None).await;
         let asked_prompt = prompt.clone();
-        let answer = self
-            .quick_ask(
-                &profile,
-                n,
-                Ask {
-                    prompt,
-                    system: SYSTEM.to_owned(),
-                    model: Some(model_of(&pick)),
-                    deadline: deadline(),
-                    warm: true,
-                },
-            )
-            .await;
+        let answer = match &pick {
+            Some(pick) => {
+                self.quick_ask(
+                    &profile,
+                    n,
+                    Ask {
+                        prompt,
+                        system: SYSTEM.to_owned(),
+                        model: Some(model_of(pick)),
+                        deadline: deadline(),
+                        warm: true,
+                    },
+                )
+                .await
+            }
+            None => Err(CoreError::Conflict("no router agent is available".into())),
+        };
         let (reply, wanted, dropped) = match answer {
             Ok(raw) => {
                 let mut a = parse(&raw);
                 if !a.consults.is_empty() {
+                    let pick = pick.as_ref().expect("a router answer ran a call");
                     let heard = self.consult_mates(n, &a.consults).await;
                     let queued_already = if a.tasks.is_empty() {
                         String::new()
@@ -1172,7 +1177,7 @@ impl Core {
                             Ask {
                                 prompt: more,
                                 system: SYSTEM.to_owned(),
-                                model: Some(model_of(&pick)),
+                                model: Some(model_of(pick)),
                                 deadline: deadline(),
                                 warm: true,
                             },
@@ -1258,8 +1263,8 @@ impl Core {
                 None,
                 &serde_json::json!({
                     "workspace": n,
-                    "agent": pick.agent,
-                    "model": pick.model,
+                    "agent": pick.as_ref().map(|p| p.agent.as_str()),
+                    "model": pick.as_ref().and_then(|p| p.model.as_deref()),
                     "tasks": queued.len(),
                 })
                 .to_string(),

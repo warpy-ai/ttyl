@@ -4022,6 +4022,10 @@ pub struct AgentView {
     /// the agent's own history.
     #[serde(default)]
     pub keeps_history: bool,
+    /// Whether ttyl may use this agent for internal router and classifier
+    /// quick calls.
+    #[serde(default = "default_true")]
+    pub router: bool,
 }
 
 /// One model an agent offers.

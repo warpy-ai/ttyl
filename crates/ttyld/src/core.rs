@@ -412,6 +412,32 @@ impl Idempotency {
 
 impl Core {
     pub fn new(cfg: Config, engine: Arc<dyn Engine>, db: Connection) -> Result<Arc<Self>> {
+        let agents = crate::agents::Catalog::new(
+            &cfg.data_dir,
+            crate::agents::search_dirs(&crate::paths::home()),
+            std::env::var("TTYL_CLAUDE").unwrap_or_else(|_| "claude".into()),
+            std::env::var_os("TTYL_AGENT_MODELS").is_none_or(|v| v != "off"),
+            crate::agents::skipped(&std::env::var("TTYL_SCAN_SKIP").unwrap_or_default()),
+        );
+        Self::new_with_catalog(cfg, engine, db, agents)
+    }
+
+    #[cfg(all(test, unix))]
+    pub(crate) fn new_with_agents(
+        cfg: Config,
+        engine: Arc<dyn Engine>,
+        db: Connection,
+        agents: Arc<crate::agents::Catalog>,
+    ) -> Result<Arc<Self>> {
+        Self::new_with_catalog(cfg, engine, db, agents)
+    }
+
+    fn new_with_catalog(
+        cfg: Config,
+        engine: Arc<dyn Engine>,
+        db: Connection,
+        agents: Arc<crate::agents::Catalog>,
+    ) -> Result<Arc<Self>> {
         std::fs::create_dir_all(&cfg.data_dir)?;
         let seq: i64 = db.query_row("SELECT COALESCE(MAX(seq), 0) FROM messages", [], |r| {
             r.get(0)
@@ -439,13 +465,6 @@ impl Core {
         )?;
         consolidate::end_at_start(&db, &cfg.memory_dir, now)?;
         let (events, _) = broadcast::channel(1024);
-        let agents = crate::agents::Catalog::new(
-            &cfg.data_dir,
-            crate::agents::search_dirs(&crate::paths::home()),
-            std::env::var("TTYL_CLAUDE").unwrap_or_else(|_| "claude".into()),
-            std::env::var_os("TTYL_AGENT_MODELS").is_none_or(|v| v != "off"),
-            crate::agents::skipped(&std::env::var("TTYL_SCAN_SKIP").unwrap_or_default()),
-        );
         let browsers = crate::browser::Browsers::new(&cfg.data_dir);
         let core = Arc::new(Core {
             inner: Mutex::new(Inner {

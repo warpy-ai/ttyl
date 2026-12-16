@@ -267,7 +267,23 @@ impl Core {
         };
         let (system, prompt) = prompt(&project, &titles);
         let bytes = system.len() + prompt.len();
-        let pick = self.router_agent(None).await;
+        let Some(pick) = self.router_agent(None).await else {
+            let why = Why::Failed("no router agent is available".into());
+            let detail = serde_json::json!({
+                "project": n,
+                "agent": serde_json::Value::Null,
+                "model": serde_json::Value::Null,
+                "ms": 0,
+                "titles": titles.len(),
+                "prompt_bytes": bytes,
+                "mates": serde_json::Value::Null,
+                "why": why.to_string(),
+            });
+            Self::audit(&self.lock(), "team", None, &detail.to_string());
+            return TeamCall::Failed {
+                why: why.to_string(),
+            };
+        };
         let ask = Ask {
             prompt,
             system,
