@@ -5,7 +5,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import type { RouterPick, RouterView } from '../lib/types.ts'
-import { agentOf, loadAgents, useAgents } from '../lib/agents.ts'
+import { agentOf, loadAgents, routerAgents, useAgents } from '../lib/agents.ts'
 import { hint, keyIndex, matches } from '../lib/keys.ts'
 import { step, type Recall } from '../lib/history.ts'
 import { t } from '../lib/i18n/index.ts'
@@ -46,7 +46,7 @@ function RouterModel({ bridge, returnFocus }: { bridge: Bridge; returnFocus(): v
   }
   return (
     <span className="model-corner router-model" title={error ?? undefined}>
-      <ModelPick defaultName={t('Auto')} agents={agents} current={pickModel(view?.pick)} forNew={false} mate={null} onOpenChange={setOpen} onPick={(m) => save(modelPick(m))} onSettings={() => {}} returnFocus={returnFocus} />
+      <ModelPick defaultName={t('Auto')} agents={routerAgents(agents)} current={pickModel(view?.pick)} forNew={false} mate={null} onOpenChange={setOpen} onPick={(m) => save(modelPick(m))} onSettings={() => {}} returnFocus={returnFocus} />
       {error && <span className="inline-error" role="alert">{error}</span>}
     </span>
   )

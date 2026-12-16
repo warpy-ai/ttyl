@@ -148,6 +148,13 @@ impl Core {
     /// `quick_call` with no mate.
     pub(super) async fn quick_ask(&self, profile: &str, n: u32, ask: Ask) -> Result<String> {
         let model = ask.model.clone();
+        let agent = crate::agents::agent_of(model.as_deref());
+        if !agent.router {
+            return Err(CoreError::BadRequest(format!(
+                "{} can't run the router; use it for mates instead",
+                agent.label
+            )));
+        }
         self.ask_on(profile, model, n, None, ask).await
     }
 

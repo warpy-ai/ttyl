@@ -237,8 +237,8 @@ pub(super) fn ask(
     db: &Connection,
     id: &str,
     why: &str,
-    call_ms: i64,
-    agent: &str,
+    call_ms: Option<i64>,
+    agent: Option<&str>,
     model: Option<&str>,
 ) -> rusqlite::Result<RouteView> {
     db.execute(
