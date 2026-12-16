@@ -121,8 +121,8 @@ so.
 Once a week the router also checks the map against the crew log and tasks
 (#786) and posts at most one card, state `map_drift`, with what it found:
 handoffs sent straight to a mate outside any stage, a stage nothing entered
-for 3 weeks, a stage that bounced work 3 or more times, or one with 3 or
-more tasks open for over a day. It only proposes; it never edits the map. It
+for 3 weeks, a stage 3 or more runs came back to more than once, or one with 3 or
+more ready or claimed tasks over a day old. It only proposes; it never edits the map. It
 skips a workspace in `manual` mode. Ask for it any time with
 `POST .../crew/map/drift`.
 

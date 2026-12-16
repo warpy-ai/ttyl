@@ -19,6 +19,20 @@ fn event(f: &Fixture, at: i64, kind: &str, detail: &str) {
         .unwrap();
 }
 
+fn task(f: &Fixture, id: &str, run: &str, stage: &str, state: &str) {
+    let now = now_ms();
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO crew_tasks (id, workspace, run, stage, role, state, from_id, from_label,
+                                     task, handed_at, created_at)
+             VALUES (?1, 1, ?2, ?3, 'r', ?4, 'm', 'm', 't', ?5, ?5)",
+            params![id, run, stage, state, now - 2 * DAY],
+        )
+        .unwrap();
+}
+
 fn drift_cards(f: &Fixture) -> Vec<String> {
     f.core
         .router_chat(1)
@@ -53,14 +67,10 @@ fn work_sent_straight_to_a_mate_and_bounces_are_named() {
     let f = fixture();
     team_on(&f);
     let now = now_ms();
-    for _ in 0..3 {
+    for i in 0..3 {
         event(&f, now - DAY, "handoff", "to qa: check the beta");
-        event(
-            &f,
-            now - DAY,
-            "requeue",
-            "review back in the queue as rework, not offered",
-        );
+        task(&f, &format!("t{i}a"), &format!("r{i}"), "review", "done");
+        task(&f, &format!("t{i}b"), &format!("r{i}"), "review", "ready");
     }
     // Staged handoffs and old events don't count.
     for _ in 0..5 {
@@ -77,7 +87,7 @@ fn work_sent_straight_to_a_mate_and_bounces_are_named() {
         cards[0]
     );
     assert!(
-        cards[0].contains("`review` bounced work back 3 times"),
+        cards[0].contains("3 runs came back to `review` more than once"),
         "{}",
         cards[0]
     );
@@ -134,6 +144,43 @@ fn the_tick_starts_the_clock_then_posts_once_a_week() {
 fn crew_off_is_never_checked() {
     let f = fixture();
     assert!(f.core.crew_drift(1).is_err());
+    set_drift_at(&f, 0);
+    f.core.tick_crew_drift(now_ms());
+    assert!(drift_cards(&f).is_empty());
+}
+
+#[test]
+fn blocked_and_waiting_tasks_are_not_a_pile_up_and_ready_ones_are() {
+    let f = fixture();
+    team_on(&f);
+    for i in 0..3 {
+        task(&f, &format!("b{i}"), &format!("rb{i}"), "review", "blocked");
+        task(&f, &format!("w{i}"), &format!("rw{i}"), "review", "waiting");
+    }
+    assert_eq!(f.core.crew_drift(1).unwrap().outcome, "unchanged");
+    for i in 0..3 {
+        task(&f, &format!("q{i}"), &format!("rq{i}"), "review", "ready");
+    }
+    assert_eq!(f.core.crew_drift(1).unwrap().outcome, "proposed");
+}
+
+#[test]
+fn a_manual_workspace_is_skipped_by_the_tick() {
+    use ttyl_api::api::{MapMode, PutCrewMapSettings};
+    let f = fixture();
+    team_on(&f);
+    f.core
+        .put_crew_map_settings(
+            1,
+            PutCrewMapSettings {
+                mode: Some(MapMode::Manual),
+                unpin: vec![],
+            },
+        )
+        .unwrap();
+    for _ in 0..3 {
+        event(&f, now_ms(), "handoff", "to qa: x");
+    }
     set_drift_at(&f, 0);
     f.core.tick_crew_drift(now_ms());
     assert!(drift_cards(&f).is_empty());

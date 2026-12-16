@@ -6,7 +6,7 @@
 //! Signals, all from `crew_events` and `crew_tasks`:
 //! - work with no stage: handoffs sent straight to a mate, outside any stage;
 //! - a stage idle: no task entered it for [`IDLE_MS`];
-//! - a stage that keeps bouncing work back to its queue;
+//! - a stage that runs come back to again and again (rework);
 //! - a stage where tasks pile up: open for over a day.
 //!
 //! Like the rest of the crew map work it ships dark: nothing runs unless
@@ -57,17 +57,18 @@ pub(super) fn findings(db: &Connection, n: u32, stages: &[String], now: i64) -> 
         ));
     }
 
-    // A stage that keeps sending work back to its queue.
+    // A stage that keeps getting the same run again: rework bouncing back.
     for (stage, c) in rows(
-        "SELECT substr(detail, 1, instr(detail, ' ') - 1) AS stage, COUNT(*) AS c
-         FROM crew_events
-         WHERE workspace = ?1 AND kind = 'requeue' AND at >= ?2 AND instr(detail, ' ') > 0
+        "SELECT stage, COUNT(*) AS c FROM (
+           SELECT stage FROM crew_tasks
+           WHERE workspace = ?1 AND created_at >= ?2
+           GROUP BY run, stage HAVING COUNT(*) > 1)
          GROUP BY stage HAVING c >= ?3 ORDER BY c DESC",
         &[&n, &week, &PATTERN],
     ) {
         if stages.contains(&stage) {
             out.push(format!(
-                "`{stage}` bounced work back {c} times this week. \
+                "{c} runs came back to `{stage}` more than once this week. \
                  Is its role the right one, or is the stage too broad?"
             ));
         }
@@ -77,7 +78,7 @@ pub(super) fn findings(db: &Connection, n: u32, stages: &[String], now: i64) -> 
     let old = now - OPEN_MS;
     for (stage, c) in rows(
         "SELECT stage, COUNT(*) AS c FROM crew_tasks
-         WHERE workspace = ?1 AND state IN ('waiting', 'ready', 'claimed', 'blocked')
+         WHERE workspace = ?1 AND state IN ('ready', 'claimed')
            AND handed_at < ?2
          GROUP BY stage HAVING c >= ?3 ORDER BY c DESC",
         &[&n, &old, &PATTERN],
