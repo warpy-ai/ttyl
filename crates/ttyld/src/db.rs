@@ -862,6 +862,8 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE workspaces ADD COLUMN map_fp_new TEXT",
     "ALTER TABLE workspaces ADD COLUMN map_fp_at INTEGER",
     "ALTER TABLE workspaces ADD COLUMN map_scanned_at INTEGER",
+    // The last weekly drift pass (core/crew_drift.rs, #786).
+    "ALTER TABLE workspaces ADD COLUMN drift_at INTEGER",
     // The map a proposal card shows, kept until the owner answers it.
     "CREATE TABLE IF NOT EXISTS crew_map_proposals (
         card        TEXT PRIMARY KEY,

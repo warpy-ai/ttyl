@@ -4122,6 +4122,7 @@ impl Core {
         self.tick_claims(now);
         self.propose_mates(now);
         self.tick_crew_maps(now);
+        self.tick_crew_drift(now);
         self.feed_tick();
         self.drain_queues();
         self.flush_router_chat();
@@ -5249,6 +5250,7 @@ mod consult;
 pub mod crew;
 mod crew_baseline;
 mod crew_claims;
+mod crew_drift;
 mod crew_events;
 mod crew_feed;
 mod crew_guard;
