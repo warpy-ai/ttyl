@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { Window } from 'happy-dom'
 import { matches, platform, setPlatformForTests } from './keys.ts'
 import { readFileSync } from 'node:fs'
-import { MENU_KEY_EVENT, parseAccelerator, replayAccelerator, runMenuAction, runMenuKey } from './menuKey.ts'
+import { MENU_KEY_EVENT, keyboardIn, parseAccelerator, replayAccelerator, runMenuAction, runMenuKey } from './menuKey.ts'
 
 describe('menu bar shortcuts', () => {
   const desktop = platform
@@ -84,6 +84,29 @@ describe('menu bar items act on the current box', () => {
     expect(runMenuAction('CmdOrCtrl+Shift+E', target)).toBe(true)
     expect(runMenuAction('CmdOrCtrl+Shift+F', target)).toBe(true)
     expect(seen).toEqual([])
+  })
+
+  test('with the keyboard inside the box, its box items are replayed so the box decides (terminal close, switcher toggle)', () => {
+    for (const accel of ['CmdOrCtrl+Shift+W', 'CmdOrCtrl+Shift+S', 'CmdOrCtrl+Shift+E', 'CmdOrCtrl+Shift+F', 'CmdOrCtrl+W']) {
+      const { seen, target } = calls('c1')
+      expect(runMenuAction(accel, { ...target, inBox: true })).toBe(false)
+      expect(seen).toEqual([])
+    }
+    const { seen, target } = calls('c1')
+    expect(runMenuAction('Alt+CmdOrCtrl+A', { ...target, inBox: true })).toBe(true)
+    expect(seen).toEqual(['arrange'])
+  })
+
+  test('keyboardIn finds the box that holds the focus', () => {
+    const win = new Window()
+    const doc = win.document as unknown as Document
+    doc.body.innerHTML = '<div data-box="c1"><input id="a"></div><input id="b">'
+    ;(doc.getElementById('a') as HTMLElement).focus()
+    expect(keyboardIn('c1', doc)).toBe(true)
+    expect(keyboardIn('c2', doc)).toBe(false)
+    ;(doc.getElementById('b') as HTMLElement).focus()
+    expect(keyboardIn('c1', doc)).toBe(false)
+    expect(keyboardIn(null, doc)).toBe(false)
   })
 
   test('Router and Inbox have no direct action: their key is replayed', () => {

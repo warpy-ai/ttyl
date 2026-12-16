@@ -37,6 +37,8 @@ export const MENU_KEY_EVENT = 'ttyl:menu-key'
 export interface MenuTarget {
   bridge: Pick<Bridge, 'toggleExpand' | 'toggleFocus' | 'hideBox' | 'askSessions' | 'askArchive' | 'arrangeBoxes' | 'minimizeAll' | 'cycleBoxes' | 'palette'>
   box: string | null
+  /** The keyboard is inside that box: its own handlers decide, so the key is replayed (terminal Mod+Shift+W closes the terminal, Mod+Shift+S toggles the switcher). */
+  inBox?: boolean
 }
 
 /**
@@ -45,11 +47,12 @@ export interface MenuTarget {
  * keyboard is mostly in the box's input line or the bar. False when the
  * item has no direct action (the window's own handlers take its key).
  */
-export function runMenuAction(accel: string, { bridge, box }: MenuTarget): boolean {
+export function runMenuAction(accel: string, { bridge, box, inBox }: MenuTarget): boolean {
   const press = parseAccelerator(accel)
   if (!press) return false
   const run = (act: () => unknown) => (void act(), true)
-  const onBox = (act: (id: string) => unknown) => run(() => box && act(box))
+  // With the keyboard in the box, a replayed key reaches it: let its handlers (and their shadows) answer.
+  const onBox = (act: (id: string) => unknown) => (inBox && box ? false : run(() => box && act(box)))
   if (matches(press, 'box-expand')) return onBox((id) => bridge.toggleExpand(id))
   if (matches(press, 'box-focus')) return onBox((id) => bridge.toggleFocus(id))
   if (matches(press, 'box-sessions')) return onBox((id) => bridge.askSessions(id))
@@ -60,6 +63,11 @@ export function runMenuAction(accel: string, { bridge, box }: MenuTarget): boole
   if (matches(press, 'cycle')) return run(() => bridge.cycleBoxes())
   if (matches(press, 'palette')) return run(() => bridge.palette())
   return false
+}
+
+/** Whether the keyboard sits inside the box `id` (the box root carries data-box). */
+export function keyboardIn(id: string | null, doc: Document = document): boolean {
+  return !!id && doc.activeElement?.closest('[data-box]')?.getAttribute('data-box') === id
 }
 
 /** A menu bar item arrived: the window acts on it, else its key is replayed (a settings window, Router, Inbox). */

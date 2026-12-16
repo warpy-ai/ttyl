@@ -22,7 +22,7 @@ import { MIN_W, PANEL_W, SPACING, Tiling, type Edge, type Rect } from '../lib/ti
 import { setAppearance, useAppearance } from '../lib/appearance.ts'
 import type { Appearance } from '../lib/theme.ts'
 import { useWindowShortcuts } from '../lib/shortcuts.ts'
-import { MENU_KEY_EVENT, runMenuAction } from '../lib/menuKey.ts'
+import { MENU_KEY_EVENT, keyboardIn, runMenuAction } from '../lib/menuKey.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 import { Bar } from './Bar.tsx'
 import { Call } from './Call.tsx'
@@ -181,7 +181,7 @@ export function Window({ shell, sheet }: Props) {
   const currentBox = useRef<string | null>(null)
   useEffect(() => {
     const onMenu = (e: Event) => {
-      if (runMenuAction((e as CustomEvent<string>).detail, { bridge, box: currentBox.current })) e.preventDefault()
+      if (runMenuAction((e as CustomEvent<string>).detail, { bridge, box: currentBox.current, inBox: keyboardIn(currentBox.current) })) e.preventDefault()
     }
     window.addEventListener(MENU_KEY_EVENT, onMenu)
     return () => window.removeEventListener(MENU_KEY_EVENT, onMenu)
