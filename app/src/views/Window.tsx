@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge, Shell } from '../lib/bridge.ts'
 import type { Attention, MateView } from '../lib/types.ts'
+import { menuAction, type MenuDeps } from '../lib/menuAction.ts'
 import { createStage, type Sheet, type StageState } from '../lib/stage.ts'
 import { label, useDaemon, useTarget, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import { keyOf, projectRoster } from '../lib/project.ts'
@@ -181,19 +182,33 @@ export function Window({ shell, sheet }: Props) {
   // Mod+0: the router panel and its field; again from the panel closes it.
   // Where Crew is off there is no router: the stand-up dialog opens, or closes if it is up.
   // The key acts on this window's current workspace only (#766).
+  const toggleRouter = () => {
+    const r = routerRef.current
+    if (!r.crewOn) void (stage.get().standup ? bridge.hideHuddle() : bridge.showHuddle(true))
+    // Router only has no other chat to go back to: Mod+0 only brings the caret back.
+    else if (r.routerOn && !r.routerOnly && (document.activeElement as HTMLElement | null)?.closest?.('.router-panel')) bridge.hideRouter()
+    else bridge.showRouter()
+  }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (terminalKeeps(e) || !matches(e, 'router')) return
       e.preventDefault()
-      const r = routerRef.current
-      if (!r.crewOn) void (stage.get().standup ? bridge.hideHuddle() : bridge.showHuddle(true))
-      // Router only has no other chat to go back to: Mod+0 only brings the caret back.
-      else if (r.routerOn && !r.routerOnly && (document.activeElement as HTMLElement | null)?.closest?.('.router-panel')) bridge.hideRouter()
-      else bridge.showRouter()
+      toggleRouter()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [bridge, stage])
+  // A menu bar item runs on the current box or the window, not through the focus (lib/menuAction.ts).
+  const menuDeps = useRef<MenuDeps>(null as unknown as MenuDeps)
+  menuDeps.current = {
+    bridge,
+    current: () => {
+      const st = stage.get()
+      return st.focused ?? [...st.open.keys()].pop() ?? null
+    },
+    router: toggleRouter,
+  }
+  useEffect(() => shell.onMenuKey((accel) => void menuAction(accel, menuDeps.current)), [shell])
   // Esc from a peek goes back to the router's chat, unless something in the box took it or a field has the caret.
   useEffect(() => {
     if (!peek) return

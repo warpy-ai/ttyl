@@ -11,7 +11,6 @@ import type { StreamEvent } from './types.ts'
 import type { Target } from './routing.ts'
 import type { UpdateBanner } from './updates.ts'
 import type { VoiceEvent } from './voice.ts'
-import { replayAccelerator } from './menuKey.ts'
 
 /**
  * Hears `event` emitted to every window, or with `mine` only what is sent
@@ -38,8 +37,6 @@ function sub<T>(event: string, cb: (payload: T) => void, mine = false, ready?: (
 let nextAttach = Date.now()
 
 export function createTauriBridge(): Shell {
-  // Menu bar items replay their shortcut here (lib/menuKey.ts).
-  sub<string>('ttyl://menu-key', (accel) => void replayAccelerator(accel), true)
   return {
     demo: false,
     api: (method, path, body) => invoke('api', { method, path, body: body ?? null }),
@@ -48,6 +45,8 @@ export function createTauriBridge(): Shell {
     launchMark: (label) => void invoke('launch_mark', { label }).catch(() => {}),
     setTarget: (targets) => void emit('ttyl://target', targets),
     onTarget: (cb) => sub<Target[]>('ttyl://target', cb),
+    // Menu bar items send their shortcut; the window runs it (lib/menuAction.ts).
+    onMenuKey: (cb) => sub<string>('ttyl://menu-key', cb, true),
     onShow: (cb) => sub<Show>('ttyl://show', cb, true),
     openSettings: (ask) => invoke('open_settings', { ask }).then(() => true),
     // A page asked while this one loaded was sent before it listened.

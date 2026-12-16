@@ -2783,6 +2783,7 @@ export function createDemoBridge(): Shell {
     },
     setTarget: (t) => targets.emit(t),
     onTarget: (cb) => targets.on(cb),
+    onMenuKey: () => () => {},
     onShow: () => () => {},
     openSettings: async () => false,
     onSettings: () => () => {},

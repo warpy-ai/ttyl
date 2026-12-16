@@ -96,6 +96,8 @@ export interface Shell {
   setTarget(targets: Target[]): void
   onTarget(cb: (targets: Target[]) => void): () => void
 
+  /** A menu bar item with a shortcut was chosen (or its key pressed): its accelerator, e.g. `CmdOrCtrl+Shift+E`. */
+  onMenuKey(cb: (accel: string) => void): () => void
   /** The shell asked the window to show something. */
   onShow(cb: (what: Show) => void): () => void
   /**
