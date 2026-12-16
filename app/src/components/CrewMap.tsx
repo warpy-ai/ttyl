@@ -62,9 +62,9 @@ function Counts({ c }: { c: StageCount | undefined }) {
 const guards = (g: string) => g.split(/[\s,]+/).filter(Boolean)
 
 /** The pin on a line the owner wrote: scans keep it; a click lets it go. */
-function Pinned({ k, unpin }: { k: string; unpin: (key: string) => void }) {
+function Pinned({ keys, unpin }: { keys: string[]; unpin: (keys: string[]) => void }) {
   return (
-    <button className="crew-pin" title={t('Pinned: scans keep this line. Click to let it go.')} aria-label={t('Unpin {line}', { line: k })} onClick={() => unpin(k)}>
+    <button className="crew-pin" title={t('Pinned: scans keep this line. Click to let it go.')} aria-label={t('Unpin {line}', { line: keys[0]! })} onClick={() => unpin(keys)}>
       <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden>
         <path d="M6 1.5h4l-.6 4 2.1 2.2v1H8.6V14h-1.2V8.7H4.5v-1l2.1-2.2z" fill="currentColor" />
       </svg>
@@ -86,12 +86,12 @@ function MapRead({
   mates: Map<string, MateView>
   pins: Map<string, CrewMapPin>
   reasons: Map<string, string>
-  unpin: (key: string) => void
+  unpin: (keys: string[]) => void
 }) {
   const counts = stageCounts(board)
   const pin = (...keys: string[]) => {
-    const key = keys.find((k) => pins.has(k))
-    return key ? <Pinned k={key} unpin={unpin} /> : null
+    const held = keys.filter((k) => pins.has(k))
+    return held.length ? <Pinned keys={held} unpin={unpin} /> : null
   }
   const who = new Map((board?.stages ?? []).map((s) => [s.stage, s.mates]))
   return (
@@ -415,8 +415,8 @@ function sourceLine(file: CrewMapFile, scannedAt: number | undefined, pins: numb
 }
 
 /** A proposal's change: the lines it drops and adds against the map in use. */
-function ProposalCard({ from, to, kept, busy, answer }: { from: string; to: string | null; kept: number; busy: boolean; answer: (a: 'accept' | 'edit' | 'not_now') => void }) {
-  const diff = to === null ? [] : lineDiff(from, to)
+function ProposalCard({ from, to, kept, busy, answer }: { from: string; to: string; kept: number; busy: boolean; answer: (a: 'accept' | 'edit' | 'not_now') => void }) {
+  const diff = lineDiff(from, to)
   return (
     <div className="crew-proposal" role="group" aria-label={t('Proposed map')}>
       <div className="crew-proposal-head">
@@ -449,14 +449,18 @@ function ProposalCard({ from, to, kept, busy, answer }: { from: string; to: stri
 }
 
 /** The … menu: what is rare or heavy sits behind it, not beside Rescan. */
-function MoreMenu({ items }: { items: { label: string; run: () => void }[] }) {
+function MoreMenu({ items, onClose }: { items: { label: string; run: () => void; stay?: boolean }[]; onClose: () => void }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     if (!open) return
     const away = (e: Event) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false)
     document.addEventListener('pointerdown', away)
-    return () => document.removeEventListener('pointerdown', away)
+    // Closing the menu, however it closes, disarms what it left armed.
+    return () => {
+      document.removeEventListener('pointerdown', away)
+      onClose()
+    }
   }, [open])
   return (
     <span className="crew-more" ref={ref}>
@@ -471,7 +475,7 @@ function MoreMenu({ items }: { items: { label: string; run: () => void }[] }) {
               role="menuitem"
               className="menu-item"
               onClick={() => {
-                setOpen(false)
+                if (!it.stay) setOpen(false)
                 it.run()
               }}
             >
@@ -491,12 +495,13 @@ function MoreMenu({ items }: { items: { label: string; run: () => void }[] }) {
  * its editor, as a form or the raw file.
  */
 export function CrewMap({ bridge, workspace, board = null, mates = [] }: { bridge: Bridge; workspace: number; board?: CrewBoard | null; mates?: MateView[] }) {
-  const { file, error, check, save, reset, setFile } = useCrewMap(bridge, workspace)
+  const { file, error, check, save, reset, reload, setFile } = useCrewMap(bridge, workspace)
   const plan = useCrewMapPlan(bridge, workspace)
   const [editing, setEditing] = useState<{ kind: 'form' | 'raw'; file?: CrewMapFile; card?: string } | null>(null)
   const [confirmReset, setConfirmReset] = useState(false)
   const [failed, setFailed] = useState(false)
-  const [busy, setBusy] = useState(false)
+  // What is in flight: a Rescan says so on its own button; anything else only holds the controls.
+  const [busy, setBusy] = useState<'scan' | 'other' | null>(null)
   const [note, setNote] = useState<string | null>(null)
   if (error && !file) return <p className="dim crew-empty">{t("Can't reach ttyld.")}</p>
   if (!file) return null
@@ -505,15 +510,15 @@ export function CrewMap({ bridge, workspace, board = null, mates = [] }: { bridg
     void plan.refresh()
   }
   if (editing) return <MapEdit file={editing.file ?? file} check={check} save={save} raw={editing.kind === 'raw'} card={editing.card} done={stop} />
-  const run = async (f: () => Promise<void>) => {
-    setBusy(true)
+  const run = async (f: () => Promise<void>, as: 'scan' | 'other' = 'other') => {
+    setBusy(as)
     setFailed(false)
     try {
       await f()
     } catch {
       setFailed(true)
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
   const rescan = () =>
@@ -528,21 +533,24 @@ export function CrewMap({ bridge, workspace, board = null, mates = [] }: { bridg
               ? t("Scanned, but the draft isn't a valid map, so nothing changed. The router chat says why.")
               : t('Scanned: the map is already right.'),
       )
-      setFile(await bridge.api<CrewMapFile>('GET', `/v1/workspaces/${workspace}/crew/map`))
+      await reload()
       await plan.refresh()
-    })
+    }, 'scan')
+  const proposal = plan.proposal
   const answer = (a: 'accept' | 'edit' | 'not_now') =>
     run(async () => {
-      const r = await plan.answer(plan.card!, a)
-      if (a === 'edit') return setEditing({ kind: 'form', file: r.map, card: plan.card! })
+      if (!proposal) return
+      // Edit opens the editor on the proposal and leaves the card open: a Cancel keeps it, a save settles it.
+      if (a === 'edit') return setEditing({ kind: 'form', file: await check(proposal.text), card: proposal.card })
+      const r = await plan.answer(proposal.card, a)
       setNote(a === 'accept' ? t('Map updated.') : null)
       if (a === 'accept') setFile(r.map)
       await plan.refresh()
     })
-  const onReset = async () => {
+  const onReset = () => {
     if (!confirmReset) return setConfirmReset(true)
     setConfirmReset(false)
-    await run(async () => {
+    void run(async () => {
       await reset()
       await plan.refresh()
     })
@@ -565,7 +573,7 @@ export function CrewMap({ bridge, workspace, board = null, mates = [] }: { bridg
           },
         ]
       : []),
-    ...(file.stored ? [{ label: confirmReset ? t('Click again to reset') : t('Reset to default'), run: () => void onReset() }] : []),
+    ...(file.stored ? [{ label: confirmReset ? t('Click again to reset') : t('Reset to default'), run: onReset, stay: !confirmReset }] : []),
   ]
   return (
     <div className="crew-map">
@@ -574,18 +582,18 @@ export function CrewMap({ bridge, workspace, board = null, mates = [] }: { bridg
           {sourceLine(file, plan.settings?.scanned_at, plan.settings?.pins.length ?? 0)}
           {board?.crew && ` · ${t('live')}`}
         </span>
-        <button className="btn pri" disabled={busy} onClick={() => void rescan()}>
-          {busy ? t('Scanning…') : t('Rescan')}
+        <button className="btn pri" disabled={busy !== null} onClick={() => void rescan()}>
+          {busy === 'scan' ? t('Scanning…') : t('Rescan')}
         </button>
         <button className="btn" onClick={() => setEditing({ kind: 'form' })}>
           {t('Edit map')}
         </button>
-        <MoreMenu items={menu} />
+        <MoreMenu items={menu} onClose={() => setConfirmReset(false)} />
       </div>
       <div className="crew-map-row crew-mode">
         <div className="crew-seg" role="radiogroup" aria-label={t('When a scan finds a better map')}>
           {MAP_MODES.map((m) => (
-            <button key={m} role="radio" aria-checked={mode === m} className={mode === m ? 'on' : ''} onClick={() => void run(() => plan.putSettings({ mode: m }))}>
+            <button key={m} role="radio" aria-checked={mode === m} className={mode === m ? 'on' : ''} disabled={busy !== null} onClick={() => void run(() => plan.putSettings({ mode: m }))}>
               {modeName(m)}
             </button>
           ))}
@@ -597,12 +605,12 @@ export function CrewMap({ bridge, workspace, board = null, mates = [] }: { bridg
           {note}
         </p>
       )}
-      {plan.card && <ProposalCard from={file.text} to={plan.scan?.valid ? plan.scan.text : null} kept={plan.scan?.pinned.length ?? 0} busy={busy} answer={(a) => void answer(a)} />}
+      {proposal && <ProposalCard from={file.text} to={proposal.text} kept={plan.settings?.pins.length ?? 0} busy={busy !== null} answer={(a) => void answer(a)} />}
       {file.error && <p className="crew-map-error">{t('The saved map is broken, so the default map runs instead: {error}', { error: file.error })}</p>}
       {file.warnings.length > 0 && <Problems error={null} warnings={file.warnings} />}
       {failed && <p className="crew-map-error">{t("Can't reach ttyld.")}</p>}
       {file.stages.length > 0 && (
-        <MapRead stages={file.stages} board={board} mates={new Map(mates.map((m) => [m.id, m]))} pins={pins} reasons={reasons} unpin={(k) => void run(() => plan.putSettings({ unpin: [k] }))} />
+        <MapRead stages={file.stages} board={board} mates={new Map(mates.map((m) => [m.id, m]))} pins={pins} reasons={reasons} unpin={(keys) => void run(() => plan.putSettings({ unpin: keys }))} />
       )}
     </div>
   )

@@ -30,16 +30,15 @@ const file = (over: Partial<CrewMapFile> = {}): CrewMapFile => ({
 
 type Call = [string, string, unknown]
 /** What the map tab's other calls answer (#785); a test sets what it needs. */
-type Plan = { settings?: unknown; scan?: unknown; chat?: { id: string; state: string }[]; rescan?: unknown; answered?: unknown }
+type Plan = { settings?: unknown; scan?: unknown; proposal?: { card: string; text: string }; undo?: boolean; rescan?: unknown; answered?: unknown }
 const SCAN_TEXT = TEXT.replace('role: eng', 'role: review')
 function bridgeWith(calls: Call[], checkError: (text: string) => string | null = () => null, plan: Plan = {}) {
   return {
     api: async (method: string, path: string, body?: { text: string }) => {
       calls.push([method, path, body])
-      if (path.endsWith('/crew/map/settings')) return plan.settings ?? { workspace: 1, mode: 'propose', pins: [] }
+      if (path.endsWith('/crew/map/settings')) return plan.settings ?? { workspace: 1, mode: 'propose', pins: [], proposal: plan.proposal ?? null, can_undo: !!plan.undo }
       if (path.endsWith('/crew/map/scan')) return plan.scan ?? { workspace: 1, text: TEXT, changed: false, valid: true, error: null, stages: [], reasons: [], pinned: [] }
       if (path.endsWith('/crew/map/rescan')) return plan.rescan ?? { outcome: 'unchanged' }
-      if (path.endsWith('/router/chat')) return { workspace: 1, messages: plan.chat ?? [] }
       if (path.includes('/router/map/')) return plan.answered ?? { state: 'accepted', map: file({ text: SCAN_TEXT }) }
       if (method === 'GET') return file()
       if (method === 'DELETE') return file({ stored: false, text: 'default', stages: [] })
@@ -150,7 +149,6 @@ test('reset to default takes a second click', async () => {
   await more(el)
   await click(item(el, 'Reset to default'))
   expect(calls.some(([m]) => m === 'DELETE')).toBe(false)
-  await more(el)
   await click(item(el, 'Click again to reset'))
   expect(last(calls, 'DELETE')).toEqual(['DELETE', '/v1/workspaces/1/crew/map', undefined])
   expect(el.textContent).toContain('Default, provisional')
@@ -201,9 +199,8 @@ test('Rescan says what came of it', async () => {
 test('a proposal shows its change and Accept saves it through the router card', async () => {
   const calls: Call[] = []
   const scan = { workspace: 1, text: SCAN_TEXT, changed: true, valid: true, error: null, stages: [], reasons: [], pinned: [PIN] }
-  const { el, done } = await mount(bridgeWith(calls, () => null, { scan, chat: [{ id: 'c1', state: 'map_proposal' }] }))
+  const { el, done } = await mount(bridgeWith(calls, () => null, { scan, proposal: { card: 'c1', text: SCAN_TEXT } }))
   const card = el.querySelector('.crew-proposal')!
-  expect(card.textContent).toContain('1 pinned line kept')
   expect(card.querySelector('.del')!.textContent).toContain('- ')
   expect(card.querySelector('.del')!.textContent).toContain('role: eng')
   expect(card.querySelector('.add')!.textContent).toContain('+ ')
@@ -213,23 +210,58 @@ test('a proposal shows its change and Accept saves it through the router card', 
   await done()
 })
 
-test('Edit opens the proposal in the editor, and its save names the card', async () => {
+test('Edit opens the editor on the proposal without answering it, so Cancel keeps the card', async () => {
   const calls: Call[] = []
-  const scan = { workspace: 1, text: SCAN_TEXT, changed: true, valid: true, error: null, stages: [], reasons: [], pinned: [] }
-  const answered = { state: 'edited', map: file({ text: SCAN_TEXT }) }
-  const { el, done } = await mount(bridgeWith(calls, () => null, { scan, answered, chat: [{ id: 'c1', state: 'map_proposal' }] }))
+  const scan = { workspace: 1, text: TEXT, changed: false, valid: true, error: null, stages: [], reasons: [], pinned: [] }
+  const { el, done } = await mount(bridgeWith(calls, () => null, { scan, proposal: { card: 'c1', text: SCAN_TEXT } }))
   await click(button(el, 'Edit'))
   expect(el.querySelector('.crew-map-edit')).not.toBeNull()
+  expect(calls.some(([, p]) => p.includes('/router/map/'))).toBe(false)
+  await click(button(el, 'Cancel'))
+  expect(el.querySelector('.crew-proposal')).not.toBeNull()
+  await click(button(el, 'Edit'))
   expect(button(el, 'Save').disabled).toBe(false)
   await click(button(el, 'Save'))
   expect(last(calls, 'PUT')).toEqual(['PUT', '/v1/workspaces/1/crew/map', { text: SCAN_TEXT, base_card: 'c1' }])
   await done()
 })
 
+test('Undo shows when ttyld says there is a change to undo', async () => {
+  const { el, done } = await mount(bridgeWith([], () => null, { undo: true }))
+  await more(el)
+  expect(item(el, 'Undo the last automatic change')).toBeTruthy()
+  await done()
+})
+
+test('unpinning an edge lets go of every pinned line on it', async () => {
+  const calls: Call[] = []
+  const pins = [
+    { key: 'build.to.end.when', stage: 'build', line: 'when: done' },
+    { key: 'build.to.end.guard', stage: 'build', line: 'guard: ci_green' },
+  ]
+  const { el, done } = await mount(bridgeWith(calls, () => null, { settings: { workspace: 1, mode: 'propose', pins } }))
+  await click(el.querySelector<HTMLButtonElement>('.crew-map-edges .crew-pin')!)
+  expect(calls.find(([m, p]) => m === 'PUT' && p.endsWith('/settings'))![2]).toEqual({ unpin: ['build.to.end.when', 'build.to.end.guard'] })
+  await done()
+})
+
+test('Reset arms in the menu and disarms when the menu closes', async () => {
+  const calls: Call[] = []
+  const { el, done } = await mount(bridgeWith(calls))
+  await more(el)
+  await click(item(el, 'Reset to default'))
+  expect(item(el, 'Click again to reset')).toBeTruthy()
+  await more(el)
+  await more(el)
+  expect(item(el, 'Reset to default')).toBeTruthy()
+  expect(calls.some(([m]) => m === 'DELETE')).toBe(false)
+  await done()
+})
+
 test('Not now answers the card and drops it', async () => {
   const calls: Call[] = []
   const scan = { workspace: 1, text: SCAN_TEXT, changed: true, valid: true, error: null, stages: [], reasons: [], pinned: [] }
-  const { el, done } = await mount(bridgeWith(calls, () => null, { scan, chat: [{ id: 'c1', state: 'map_proposal' }] }))
+  const { el, done } = await mount(bridgeWith(calls, () => null, { scan, proposal: { card: 'c1', text: SCAN_TEXT } }))
   await click(button(el, 'Not now'))
   expect(calls.find(([, p]) => p === '/v1/workspaces/1/router/map/c1')![2]).toEqual({ answer: 'not_now' })
   await done()

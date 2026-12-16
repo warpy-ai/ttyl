@@ -171,6 +171,10 @@ export interface CrewMapSettings {
   pins: CrewMapPin[]
   /** When a trigger or a Rescan last scanned, in ms. */
   scanned_at?: number
+  /** The proposal card still open, with the map it holds. */
+  proposal?: { card: string; text: string } | null
+  /** An automatic change can be undone. */
+  can_undo?: boolean
 }
 
 /** `POST .../crew/map/scan`: the draft, read only. */
@@ -218,37 +222,31 @@ export function lineDiff(from: string, to: string): DiffLine[] {
 
 const settingsPath = (workspace: number) => `${path(workspace)}/settings`
 
-/** What the router chat says about the map: the open proposal card, and whether an automatic change can be undone. */
-function mapCards(lines: { id: string; state?: string }[]): { card: string | null; undo: boolean } {
-  const card = [...lines].reverse().find((l) => l.state === 'map_proposal')
-  return { card: card?.id ?? null, undo: lines.some((l) => l.state === 'map_applied') }
-}
+/** Settings with what an older ttyld leaves out filled in. */
+const settingsOf = (s: CrewMapSettings): CrewMapSettings => ({ ...s, mode: s.mode ?? 'propose', pins: s.pins ?? [], proposal: s.proposal ?? null, can_undo: !!s.can_undo })
 
 /**
  * The Crew map tab's other half (#785): the workspace's map mode and pinned
- * lines, a read-only scan for the stages' reasons and the proposal's diff,
- * and the proposal card waiting in the router chat. `refresh` after the map
- * changes under it.
+ * lines, the proposal waiting and whether an automatic change can be undone
+ * (both from the settings, however far the router chat has moved on), and a
+ * read-only scan for the stages' reasons. `refresh` after the map changes
+ * under it.
  */
 export function useCrewMapPlan(bridge: Shell, workspace: number, on = true) {
   const [settings, setSettings] = useState<CrewMapSettings | null>(null)
   const [scan, setScan] = useState<CrewMapScan | null>(null)
-  const [cards, setCards] = useState<{ card: string | null; undo: boolean }>({ card: null, undo: false })
   const load = useCallback(async () => {
-    const [s, c, d] = await Promise.all([
+    const [s, d] = await Promise.all([
       bridge.api<CrewMapSettings>('GET', settingsPath(workspace)).catch(() => null),
-      bridge.api<{ messages?: { id: string; state?: string }[] }>('GET', `/v1/workspaces/${workspace}/router/chat`).catch(() => null),
       bridge.api<CrewMapScan>('POST', `${path(workspace)}/scan`, {}).catch(() => null),
     ])
-    if (s) setSettings({ mode: s.mode ?? 'propose', pins: s.pins ?? [], scanned_at: s.scanned_at })
-    if (c) setCards(mapCards(c.messages ?? []))
+    if (s) setSettings(settingsOf(s))
     setScan(d && d.text !== undefined ? d : null)
   }, [bridge, workspace])
   useEffect(() => {
     if (!on) return
     setSettings(null)
     setScan(null)
-    setCards({ card: null, undo: false })
     void load()
     // A card posted or answered meanwhile (a trigger scanned, the router chat answered it).
     return bridge.onEvent?.((ev) => {
@@ -257,8 +255,7 @@ export function useCrewMapPlan(bridge: Shell, workspace: number, on = true) {
   }, [on, load, bridge, workspace])
   const putSettings = useCallback(
     async (body: { mode?: MapMode; unpin?: string[] }) => {
-      const s = await bridge.api<CrewMapSettings>('PUT', settingsPath(workspace), body)
-      setSettings({ mode: s.mode ?? 'propose', pins: s.pins ?? [], scanned_at: s.scanned_at })
+      setSettings(settingsOf(await bridge.api<CrewMapSettings>('PUT', settingsPath(workspace), body)))
     },
     [bridge, workspace],
   )
@@ -268,5 +265,5 @@ export function useCrewMapPlan(bridge: Shell, workspace: number, on = true) {
     [bridge, workspace],
   )
   const undo = useCallback(() => bridge.api<CrewMapFile>('POST', `${path(workspace)}/undo`, {}), [bridge, workspace])
-  return { settings, scan, card: cards.card, canUndo: cards.undo, refresh: load, putSettings, rescan, answer, undo }
+  return { settings, scan, proposal: settings?.proposal ?? null, canUndo: !!settings?.can_undo, refresh: load, putSettings, rescan, answer, undo }
 }

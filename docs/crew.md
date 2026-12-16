@@ -124,7 +124,11 @@ Manual picker, a source line ("From scan, 15 Dec 2026 · 2 pinned lines" or
 the last automatic change and Reset to default. Each stage shows the mates who
 fill its role and the scan's reason; a pin marks a pinned line, and a click on
 it lets the line go. A waiting proposal shows as a diff card with Accept,
-Edit and Not now; Edit opens the editor and its save passes `base_card`.
+Edit and Not now; Edit opens the editor on the proposal without answering
+the card (Cancel keeps it) and its save passes `base_card`.
+`GET .../crew/map/settings` also returns `proposal: {card, text}` (the open
+card and the map it holds, however far the router chat has moved on) and
+`can_undo`.
 
 ## Syntax
 
