@@ -11,12 +11,21 @@ test('cargo and xcodebuild count as heavy, however they are started', () => {
     'xcodebuild -scheme App build',
     'make && cargo check',
     '(cargo run)',
+    '~/.cargo/bin/cargo test',
+    '$HOME/.cargo/bin/cargo test -p ttyld',
+    '"$HOME/.cargo/bin/cargo" build',
+    'time cargo test',
+    'nice -n 10 cargo build',
+    'env FOO=1 cargo check',
+    'sudo nice cargo test',
+    'bun run tauri build',
+    'npx tauri build',
   ])
     expect(isHeavyBuild(c)).toBe(true)
 })
 
 test('cheap cargo subcommands, other commands and non-commands are left alone', () => {
-  for (const c of ['cargo fmt --all', 'cargo --version', 'cargo metadata', 'echo cargo', 'ls cargo-target', 'bun test', 'git log', '', undefined, 7])
+  for (const c of ['cargo fmt --all', '~/.cargo/bin/cargo fmt', 'time cargo --version', 'tauri dev', 'cargo metadata', 'echo cargo', 'ls cargo-target', 'bun test', 'git log', '', undefined, 7])
     expect(isHeavyBuild(c)).toBe(false)
 })
 

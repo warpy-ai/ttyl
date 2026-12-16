@@ -6,8 +6,14 @@ import type { Request } from './protocol.ts'
  * The Bash hook asks here; ttyld holds the limit (`TTYL_MAX_BUILDS`, default 2).
  */
 
-/** `cargo` (anything but the cheap subcommands) or `xcodebuild`, as a command of the line. */
-const HEAVY = /(?:^|[;&|(\n]\s*)(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:cargo|xcodebuild)\b(?!\s+(?:fmt|--version|-V|version|help|metadata|tree|locate-project|verify-project)\b)/
+/**
+ * What may come before the program: `VAR=x` assignments and wrappers like
+ * `env`, `time`, `nice -n 10`, `sudo`, `nohup`.
+ */
+const WRAP = String.raw`(?:(?:[A-Za-z_]\w*=\S*|(?:env|time|nice|ionice|nohup|exec|command|sudo|caffeinate)(?:\s+-\S+(?:\s+\d+)?)*)\s+)*`
+/** `cargo` or `xcodebuild`, bare or by path (`~/.cargo/bin/cargo`, `$HOME/.cargo/bin/cargo`), except cheap subcommands; or `tauri build`. */
+const PROG = String.raw`(?:["']?(?:[^\s;&|"']*/)?(?:cargo|xcodebuild)["']?\b(?!\s+(?:fmt|--version|-V|version|help|metadata|tree|locate-project|verify-project)\b)|(?:(?:bun|npm|pnpm|yarn|npx)\s+(?:run\s+)?)?tauri\s+build\b)`
+const HEAVY = new RegExp(String.raw`(?:^|[;&|(\n]\s*)${WRAP}${PROG}`)
 
 export const isHeavyBuild = (cmd: unknown): boolean => typeof cmd === 'string' && HEAVY.test(cmd)
 
