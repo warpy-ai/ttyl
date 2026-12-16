@@ -375,8 +375,7 @@ impl Core {
     /// The fallback outcome, with no turn, for a mate that falls asleep to
     /// make room for another session.
     pub(super) fn wrap_up_without_a_turn(&self, inner: &Inner, id: &str) {
-        let helper = inner.live.get(id).is_none_or(|l| l.rec.parent.is_some());
-        if helper {
+        if !inner.live.contains_key(id) {
             return;
         }
         let stored = (|| -> Result<()> {
@@ -392,7 +391,12 @@ impl Core {
 
     /// Records `session`'s outcome and refreshes the mate's memory from its
     /// transcript, if anything happened there since its last wrap-up.
+    /// Helpers have no wrap-up or journal of their own, so they are skipped
+    /// by both `wrap_up_without_a_turn` and `wrap_up_lane`.
     fn wrap_up_session_if_new(&self, inner: &Inner, id: &str, session: &str) -> Result<()> {
+        if is_helper(inner, id) {
+            return Ok(());
+        }
         if new_work(&inner.db, session)? {
             self.record_outcome(inner, id, session, None)?;
         }
@@ -478,6 +482,21 @@ fn journal_of(db: &Connection, id: &str) -> rusqlite::Result<memory::Journal> {
         entries,
         total: total as usize,
     })
+}
+
+/// Whether `id` is a helper (which has no journal or wrap-up of its own).
+fn is_helper(inner: &Inner, id: &str) -> bool {
+    match inner.live.get(id) {
+        Some(l) => l.rec.parent.is_some(),
+        None => inner
+            .db
+            .query_row(
+                "SELECT parent_id IS NOT NULL FROM mates WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .unwrap_or(false),
+    }
 }
 
 /// The mate's current session.
