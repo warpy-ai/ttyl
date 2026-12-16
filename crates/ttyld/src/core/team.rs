@@ -15,10 +15,12 @@ use std::time::{Duration, Instant};
 
 use ttyl_api::api::{RouteDecision, RouteRule, RouteView, RouterPick, TeamCall};
 
+use super::crew_scan::ScanMate;
 use super::quick::Ask;
 use super::router::{self, Why, MAX_PROMPT_BYTES, ROLE_CHARS};
 use super::routes::{self, Decided};
 use super::*;
+use super::{crew, factory};
 
 /// Backlog sessions with a title a project with no mate needs before an
 /// import asks for its team (Question 5).
@@ -154,7 +156,95 @@ fn offer_all(
     Ok(offered)
 }
 
+/// The planner and reviewer a drafted map falls back on when the call
+/// proposed none: built-in roles (core/factory.rs), so the map's roles
+/// stand without the owner taking another mate.
+fn stand_ins(proposed: &[(String, String)]) -> Vec<ScanMate> {
+    let has = |m: &ScanMate, names: &[&str]| names.iter().any(|n| m.name == *n);
+    let mut mates: Vec<ScanMate> = proposed
+        .iter()
+        .map(|(name, role)| ScanMate {
+            name: name.clone(),
+            profile: name.clone(),
+            role: Some(role.clone()),
+            memory: Vec::new(),
+        })
+        .collect();
+    for (name, alias) in [
+        ("pm", &["pm", "lead", "triage"][..]),
+        ("review", &["review", "qa"][..]),
+    ] {
+        if !mates.iter().any(|m| has(m, alias)) {
+            mates.push(ScanMate {
+                name: name.into(),
+                profile: name.into(),
+                role: None,
+                memory: Vec::new(),
+            });
+        }
+    }
+    mates
+}
+
 impl Core {
+    /// Drafts a crew map for project `n` as if `proposed` were its mates,
+    /// from its repos, and posts it as a map proposal beside the offers
+    /// (#784). The owner takes the mates with or without it; it can only be
+    /// accepted once the mates it names are on the project. Returns whether
+    /// a map was posted. A scan that finds too little, or fails, posts
+    /// nothing and the audit says why.
+    fn propose_map(&self, n: u32, proposed: &[(String, String)]) -> bool {
+        {
+            // Crew ships dark, and Manual promises no scan the owner
+            // didn't ask for.
+            let inner = self.lock();
+            if !factory::crew_on(&inner.db, n)
+                || super::crew_map_apply::load_mode(&inner.db, n) == ttyl_api::api::MapMode::Manual
+            {
+                return false;
+            }
+        }
+        let scan = match self.scan_crew_map_with(n, stand_ins(proposed)) {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::warn!("couldn't draft a crew map for project {n}: {e}");
+                return false;
+            }
+        };
+        let why = if let Some(e) = &scan.error {
+            Some(format!("the draft was not valid: {e}"))
+        } else if !scan.changed {
+            Some(scan.note.clone().unwrap_or_else(|| "no change".into()))
+        } else {
+            None
+        };
+        let posted = match why {
+            Some(_) => None,
+            None => {
+                let inner = self.lock();
+                let line = format!(
+                    "I drafted a crew map for the mates I proposed. It {}. It can start once the mates it names are on the project; take the mates with or without it.{}",
+                    super::crew_map_apply::summary(&crew::CrewMap::default_map(), &scan.map),
+                    super::crew_map_apply::empty_note(&inner.db, n, &scan.map)
+                );
+                match super::crew_map_apply::post_proposal(&inner.db, n, &line, &scan.text) {
+                    Ok(card) => card,
+                    Err(e) => {
+                        tracing::warn!("couldn't post the map proposal of project {n}: {e}");
+                        None
+                    }
+                }
+            }
+        };
+        {
+            let inner = self.lock();
+            let detail = serde_json::json!({ "project": n, "card": posted, "why": why });
+            Self::audit(&inner, "team_map", None, &detail.to_string());
+        }
+        self.flush_router_chat();
+        posted.is_some()
+    }
+
     /// Whether project `n` gets a call for its team now: it has no open
     /// mate, no offer still waiting from an earlier call, and at least
     /// [`MIN_SESSIONS`] titles to send.
@@ -194,6 +284,7 @@ impl Core {
             Err(e) if e.is_timeout() => Err(Why::Timeout),
             Err(e) => Err(Why::Failed(e.to_string())),
         };
+        let proposed = mates.clone().unwrap_or_default();
         let inner = self.lock();
         let failed = |e: rusqlite::Error| Why::Failed(e.to_string());
         let offered = mates
@@ -222,8 +313,12 @@ impl Core {
             "why": offered.as_ref().err().map(Why::to_string),
         });
         Self::audit(&inner, "team", None, &detail.to_string());
+        drop(inner);
         match offered {
-            Ok(mates) => TeamCall::Proposed { mates },
+            Ok(mates) => {
+                let map = self.propose_map(n, &proposed);
+                TeamCall::Proposed { mates, map }
+            }
             Err(why) => TeamCall::Failed {
                 why: why.to_string(),
             },

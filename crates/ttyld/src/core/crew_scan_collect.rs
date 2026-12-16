@@ -68,6 +68,12 @@ impl Core {
     /// Scans workspace `n` and drafts a crew map for it (`scan` of #782).
     /// Reads only; applying the draft is #783's job.
     pub fn scan_crew_map(&self, n: u32) -> Result<Scan> {
+        self.scan_crew_map_with(n, Vec::new())
+    }
+
+    /// [`Self::scan_crew_map`] with `extra` mates counted as if they were
+    /// open: the mates an import proposes and the owner hasn't taken yet.
+    pub(super) fn scan_crew_map_with(&self, n: u32, extra: Vec<ScanMate>) -> Result<Scan> {
         workspaces::check_n(n)?;
         let inner = self.lock();
         let settings = workspaces::load(&inner.db, n);
@@ -111,6 +117,7 @@ impl Core {
                 });
             }
         }
+        mates.extend(extra);
         let current = std::fs::read_to_string(crew::map_path(&inner.data_dir, n))
             .unwrap_or_else(|_| crew::DEFAULT_MAP.to_string());
         let input = ScanInput {

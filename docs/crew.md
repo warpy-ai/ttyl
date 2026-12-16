@@ -130,6 +130,16 @@ the card (Cancel keeps it) and its save passes `base_card`.
 card and the map it holds, however far the router chat has moved on) and
 `can_undo`.
 
+An import into a project with no mate (the call for its team) also drafts a
+map: the scanner reads the repos as if the proposed mates were open, with the
+built-in `pm` and `review` standing in when the call proposed no planner or
+reviewer. With crew on and the map mode not Manual, it posts one map
+proposal card beside the mate offers, and the import's `team` progress says
+`map: true`. The owner takes the mates with or without it. Accepting the map
+before the mates it names are on the project is refused (409) with the names
+to accept first. A scan with too little signal posts no card; the `team_map`
+audit line says why.
+
 ## Syntax
 
 ```yaml
