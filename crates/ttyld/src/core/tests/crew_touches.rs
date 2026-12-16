@@ -198,3 +198,58 @@ async fn a_session_s_touches_are_kept_and_queried() {
     put(&[("file", "/r/new.rs")]);
     assert_eq!(q("new.rs", None, None), 0);
 }
+
+#[tokio::test]
+async fn a_shared_file_clashes_on_both_mates_feeds() {
+    // Gap 5 (#585): two mates editing the same file each get a
+    // `lane_clash` event naming the other's lane, not just their own.
+    let f = fixture();
+    let a = new(&f.core);
+    let b = new(&f.core);
+    {
+        let inner = f.core.lock();
+        for ws in [a.workspace, b.workspace] {
+            inner
+                .db
+                .execute(
+                    "INSERT INTO workspaces (n, context, updated_at, team, crew)
+                     VALUES (?1, '', 0, 1, 1)
+                     ON CONFLICT(n) DO UPDATE SET team = 1, crew = 1",
+                    [ws],
+                )
+                .unwrap();
+        }
+    }
+    let put = |mate: &str, items: &[(&'static str, &str)]| {
+        let v: Vec<_> = items.iter().map(|(k, n)| (*k, n.to_string())).collect();
+        crate::core::crew_touches::record(&f.core.lock().db, mate, &v);
+    };
+    put(&a.id, &[("file", "/r/src/shared.rs")]);
+    put(&b.id, &[("file", "/r/src/shared.rs")]);
+
+    let a_events = f.core.crew_events(a.workspace, None, Some(0), 100).unwrap();
+    let got_a = a_events
+        .events
+        .iter()
+        .find(|e| e.kind == "lane_clash" && e.mate_id.as_deref() == Some(a.id.as_str()));
+    assert!(got_a.is_some(), "{:?}", a_events.events);
+    assert!(got_a.unwrap().detail.contains("/r/src/shared.rs"));
+
+    let b_events = f.core.crew_events(b.workspace, None, Some(0), 100).unwrap();
+    let got_b = b_events
+        .events
+        .iter()
+        .find(|e| e.kind == "lane_clash" && e.mate_id.as_deref() == Some(b.id.as_str()));
+    assert!(got_b.is_some(), "{:?}", b_events.events);
+
+    // A second touch of the same file by the mate that already has it
+    // doesn't spam another clash (only a new touch checks).
+    put(&a.id, &[("file", "/r/src/shared.rs")]);
+    let again = f.core.crew_events(a.workspace, None, Some(0), 100).unwrap();
+    let count = again
+        .events
+        .iter()
+        .filter(|e| e.kind == "lane_clash" && e.mate_id.as_deref() == Some(a.id.as_str()))
+        .count();
+    assert_eq!(count, 1);
+}

@@ -224,7 +224,8 @@ impl Core {
     /// Room for one more running session beside `except`, the mate about
     /// to start or wake: `None` when fewer run than the cap (core/cap.rs),
     /// else the idle mate that has been quiet longest, which settles to
-    /// make room.
+    /// make room. A running lane (core/lanes.rs, #585) counts toward the
+    /// cap too, but holds no idle mate of its own to settle in its place.
     pub(super) fn room(
         &self,
         inner: &Inner,
@@ -237,20 +238,21 @@ impl Core {
             .filter(|l| l.rec.parent.is_none() && !l.closing && l.asleep.is_none())
             .filter(|l| Some(l.rec.id.as_str()) != except)
             .collect();
+        let lanes_running = self.lanes.lock().unwrap().len() as u32;
         let loading = running
             .iter()
             .filter(|l| now - l.started_at < cap::LOADING_MS)
             .count();
         let cap = cap::cap(
             &self.memory(),
-            running.len() as u32,
+            running.len() as u32 + lanes_running,
             loading as u32,
             cap::setting(),
         );
-        if (running.len() as u32) < cap.n {
+        if (running.len() as u32 + lanes_running) < cap.n {
             return Ok(None);
         }
-        let n = running.len() as u32;
+        let n = running.len() as u32 + lanes_running;
         running
             .into_iter()
             .filter(|l| self.idle(inner, l, now))

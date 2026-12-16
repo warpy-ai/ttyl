@@ -143,6 +143,54 @@ async fn only_another_sessions_of_the_same_mate_gets_a_lane() {
 }
 
 #[tokio::test]
+async fn a_mate_cant_run_past_its_lane_cap() {
+    use crate::core::lanes::MAX_LANES_PER_MATE;
+    let (core, engine, _dir) = setup();
+    let a = new(&core);
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
+    let sessions: Vec<String> = (0..=MAX_LANES_PER_MATE)
+        .map(|_| extra_session(&core, &a.id))
+        .collect();
+    for s in &sessions[..MAX_LANES_PER_MATE] {
+        core.start_lane(&a.id, s).unwrap();
+    }
+    let err = core
+        .start_lane(&a.id, &sessions[MAX_LANES_PER_MATE])
+        .unwrap_err();
+    assert!(matches!(err, CoreError::Conflict(_)), "{err}");
+    assert_eq!(core.lanes_of(&a.id).len(), MAX_LANES_PER_MATE);
+    // Restarting one already running is left alone by the cap.
+    core.start_lane(&a.id, &sessions[0]).unwrap();
+    assert_eq!(engine.up.lock().unwrap().len(), MAX_LANES_PER_MATE + 1);
+}
+
+#[tokio::test]
+async fn a_lane_settles_another_idle_mate_to_fit_the_running_cap() {
+    let (core, engine, _dir) = setup();
+    let a = new(&core);
+    let b = new(&core);
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
+    core.wait_started(&b.id, std::time::Duration::from_secs(10));
+    // A tiny, pressed machine: only as many run as are already running.
+    core.simulate_memory(crate::host::Memory {
+        free: Some(1),
+        total: Some(1 << 30),
+        pressure: Some(crate::host::Pressure::Critical),
+    });
+    let s = extra_session(&core, &a.id);
+
+    core.start_lane(&a.id, &s).unwrap();
+
+    // B, idle and uninvolved, settled to make room for A's lane; A itself
+    // is excluded from both the count and the candidates, since settling
+    // it wouldn't make room for its own lane.
+    assert!(core.get(&b.id).unwrap().asleep);
+    assert!(!core.get(&a.id).unwrap().asleep);
+    assert!(engine.up.lock().unwrap().contains(&a.id));
+    assert!(engine.up.lock().unwrap().contains(&format!("{}#{s}", a.id)));
+}
+
+#[tokio::test]
 async fn a_lane_says_hello_with_its_session_and_the_mates_secret() {
     let (core, _engine, _dir) = setup();
     let a = new(&core);
