@@ -138,6 +138,7 @@ async fn a_workspace_soft_cap_sleeps_the_idlest_one_at_a_time() {
 
 // ---- lanes (#843 review) ------------------------------------------------
 
+#[cfg(unix)]
 mod lanes {
     use super::*;
     use crate::engine::{Engine, LaunchSpec};
