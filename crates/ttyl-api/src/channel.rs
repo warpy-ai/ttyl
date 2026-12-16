@@ -387,6 +387,20 @@ pub enum ChannelFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         agent_type: Option<String>,
     },
+    /// A slot to run a heavy build (`cargo`, `xcodebuild`): the worker asks
+    /// before it runs one and gives the slot back after. Answered with
+    /// [`DaemonFrame::Answer`]: `granted:<token>`, or `wait:<running>/<most>`
+    /// when the machine is full (core/builds.rs, #825).
+    BuildSlot {
+        req: u64,
+        /// `acquire` or `release`.
+        action: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        command: Option<String>,
+        /// The token an `acquire` was granted, to release.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token: Option<String>,
+    },
     /// Cut one branch in every worktree the mate has (core/set.rs).
     StartBranch {
         req: u64,

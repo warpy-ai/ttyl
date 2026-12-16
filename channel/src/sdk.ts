@@ -41,6 +41,7 @@ import { artifactsRule } from './agent-env.ts'
 import { agentToHelper, agentTracker } from './subagents.ts'
 import { backgroundSet, fileTail } from './background.ts'
 import { memoryAccess, NO_MEMORY, type FileCall, type FileOp, type MemoryRoots } from './memory-access.ts'
+import { acquireBuildSlot, isHeavyBuild, releaseBuildSlot } from './build-slot.ts'
 import { ArgsSchemas, TOOLS, callTool, instructionsFor, isGitPush, memoryRules, toolContent, type Hub } from './tools.ts'
 
 /** The bits of the SDK the worker uses; fakes in tests. */
@@ -525,6 +526,8 @@ export function createWorker(o: WorkerOptions): Worker {
   /** The main session's shell tasks that haven't ended, by task id. */
   const shells = new Map<string, { command: string; startedAt: number; background: boolean }>()
   /** Bash commands by tool call id, until their task starts. */
+  /** The build slot each running heavy Bash call holds, by its tool use id (#825). */
+  const buildSlots = new Map<string, string>()
   const bashCalls = new Map<string, string>()
   const bg = backgroundSet((r) => o.hub.request(r), log)
   /** Endings no turn has taken up yet, by msg id with their text. */
@@ -797,6 +800,24 @@ export function createWorker(o: WorkerOptions): Worker {
             ],
           },
           {
+            // A heavy build waits for a machine-wide slot (#825); it runs
+            // anyway if ttyld can't say or the wait runs out.
+            matcher: 'Bash',
+            hooks: [
+              async (input, toolUseID, { signal }) => {
+                if (input.hook_event_name !== 'PreToolUse') return {}
+                const cmd = (input.tool_input as { command?: unknown } | undefined)?.command
+                if (typeof cmd !== 'string' || !isHeavyBuild(cmd)) return {}
+                const token = await acquireBuildSlot(hub, cmd, {
+                  signal,
+                  onWait: (running) => log(`build waits for a slot (${running} running): ${cmd.slice(0, 80)}`),
+                })
+                if (token && toolUseID) buildSlots.set(toolUseID, token)
+                return {}
+              },
+            ],
+          },
+          {
             matcher: 'Agent|Task',
             hooks: [
               async (input) => {
@@ -816,6 +837,25 @@ export function createWorker(o: WorkerOptions): Worker {
             ],
           },
         ],
+        // The slot goes back when the command ends, however it ended.
+        ...Object.fromEntries(
+          (['PostToolUse', 'PostToolUseFailure'] as const).map((ev) => [
+            ev,
+            [
+              {
+                matcher: 'Bash',
+                hooks: [
+                  async (_input: unknown, toolUseID: string | undefined) => {
+                    const token = toolUseID ? buildSlots.get(toolUseID) : undefined
+                    if (toolUseID) buildSlots.delete(toolUseID)
+                    if (token) await releaseBuildSlot(hub, token)
+                    return {}
+                  },
+                ],
+              },
+            ],
+          ]),
+        ),
       },
       agentProgressSummaries: true,
       env: { ...env, CLAUDE_CODE_ENABLE_TASKS: 'false' },

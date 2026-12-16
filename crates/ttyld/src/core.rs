@@ -271,6 +271,8 @@ struct Inner {
     seq: i64,
     /// Projects whose deciding routes are being decided (core/router.rs).
     routing: HashSet<u32>,
+    /// The heavy builds running now, machine-wide (core/builds.rs).
+    builds: builds::Builds,
     /// ttyld's data dir, where crew maps live (core/crew.rs).
     data_dir: PathBuf,
 }
@@ -443,6 +445,7 @@ impl Core {
                 next_conn: 1,
                 seq,
                 routing: HashSet::new(),
+                builds: Default::default(),
                 data_dir: cfg.data_dir.clone(),
             }),
             started: std::sync::Condvar::new(),
@@ -2786,6 +2789,22 @@ impl Core {
         if let ChannelFrame::StartBranch { req, name } = frame {
             return Some(self.on_start_branch(mate_id, conn, req, &name));
         }
+        if let ChannelFrame::BuildSlot {
+            req,
+            action,
+            command,
+            token,
+        } = frame
+        {
+            return Some(self.on_build_slot(
+                mate_id,
+                conn,
+                req,
+                &action,
+                command.as_deref(),
+                token.as_deref(),
+            ));
+        }
         // Command output comes often: it takes the lock only to check the
         // worker, and skips the refresh a state change needs.
         if let ChannelFrame::StepOutput { req, id, chunk } = frame {
@@ -3181,6 +3200,7 @@ impl Core {
                 | ChannelFrame::Consult { .. }
                 | ChannelFrame::StartHelper { .. }
                 | ChannelFrame::StartBranch { .. }
+                | ChannelFrame::BuildSlot { .. }
                 | ChannelFrame::StepOutput { .. }
                 | ChannelFrame::MessageHelper { .. }
                 | ChannelFrame::CloseHelper { .. } => return None,
@@ -5240,6 +5260,7 @@ mod attention;
 mod background;
 pub mod backlog;
 mod browse;
+mod builds;
 mod call;
 mod cap;
 mod cleanup;
