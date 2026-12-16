@@ -14,7 +14,7 @@ import { t, tn } from '../lib/i18n/index.ts'
 
 const WORD = { added: 'A', modified: 'M', deleted: 'D' } as const
 
-function File({ f, onRevert }: { f: FileChange; onRevert: (f: FileChange) => Promise<string | null> }) {
+function File({ f, running, onRevert }: { f: FileChange; running?: boolean; onRevert: (f: FileChange) => Promise<string | null> }) {
   const [open, setOpen] = useState(f.additions + f.deletions <= 120)
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -74,7 +74,7 @@ function File({ f, onRevert }: { f: FileChange; onRevert: (f: FileChange) => Pro
                   {f.status === 'added' ? t('Delete') : t('Put back')}
                 </button>
               </>
-            ) : (
+            ) : running ? null : (
               <button className="btn" onClick={() => (setError(null), setConfirming(true))}>
                 {t('Revert')}
               </button>
@@ -133,7 +133,7 @@ export function ChangesTab({ bridge, mateId, turn }: { bridge: Bridge; mateId: s
             : t('This turn changed no files.')}
       </div>
       {files.map((f) => (
-        <File key={fileKey(f)} f={f} onRevert={revert} />
+        <File key={fileKey(f)} f={f} running={data.running} onRevert={revert} />
       ))}
       {data.more > 0 && <div className="art-changes-head">{tn(data.more, '1 more file not shown', '{n} more files not shown')}</div>}
     </div>

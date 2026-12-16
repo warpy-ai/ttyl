@@ -33,13 +33,46 @@ pub(super) struct Snaps {
     pub(super) end: Option<Vec<(PathBuf, String)>>,
 }
 
-/// Each mate's turns (oldest first) and their snapshots.
+type Job = Box<dyn FnOnce() + Send>;
+
+/// Each mate's turns (oldest first) and their snapshots, and the snapshot
+/// jobs waiting per mate: one runs at a time, in the order they were queued,
+/// so a turn's end always sees its start.
 #[derive(Default)]
 pub(super) struct Store {
     turns: HashMap<String, Vec<(String, Snaps)>>,
+    queues: HashMap<String, std::collections::VecDeque<Job>>,
+    running: std::collections::HashSet<String>,
 }
 
 pub(super) type Shared = Arc<Mutex<Store>>;
+
+/// Runs `job` after the jobs already queued for `mate`.
+fn enqueue(store: &Shared, mate: &str, job: Job) {
+    let spawn = {
+        let mut s = store.lock().unwrap_or_else(|e| e.into_inner());
+        s.queues.entry(mate.to_owned()).or_default().push_back(job);
+        s.running.insert(mate.to_owned())
+    };
+    if !spawn {
+        return;
+    }
+    let (store, mate) = (store.clone(), mate.to_owned());
+    std::thread::spawn(move || loop {
+        let job = {
+            let mut s = store.lock().unwrap_or_else(|e| e.into_inner());
+            match s.queues.get_mut(&mate).and_then(|q| q.pop_front()) {
+                Some(j) => j,
+                None => {
+                    s.queues.remove(&mate);
+                    s.running.remove(&mate);
+                    return;
+                }
+            }
+        };
+        job();
+    });
+}
 
 /// The git folders of a mate's own folder: itself, and its worktrees.
 fn roots_of(workspace: &Path) -> Vec<PathBuf> {
@@ -66,6 +99,8 @@ fn git(root: &Path, index: Option<&Path>, args: &[&str]) -> Option<String> {
         .args(["-c", "core.quotepath=off"])
         .args(args)
         .env("GIT_OPTIONAL_LOCKS", "0")
+        // A path is a path: no globs or `:(magic)`.
+        .env("GIT_LITERAL_PATHSPECS", "1")
         .stdin(Stdio::null())
         .stderr(Stdio::null());
     if let Some(i) = index {
@@ -88,8 +123,14 @@ fn tree_of(root: &Path) -> Option<String> {
             .map(|d| d.as_nanos())
             .unwrap_or_default()
     ));
-    // A repository with no commit yet has no HEAD to start from.
-    let _ = git(root, Some(&index), &["read-tree", "HEAD"]);
+    // Seeded from the real index, whose stat cache saves hashing every file
+    // again; a repository with no index yet starts from HEAD, or from nothing.
+    let seeded = git(root, None, &["rev-parse", "--git-path", "index"])
+        .map(|p| root.join(p.trim()))
+        .is_some_and(|real| std::fs::copy(real, &index).is_ok());
+    if !seeded {
+        let _ = git(root, Some(&index), &["read-tree", "HEAD"]);
+    }
     let tree = git(root, Some(&index), &["add", "-A"])
         .and_then(|_| git(root, Some(&index), &["write-tree"]))
         .map(|t| t.trim().to_owned());
@@ -212,13 +253,12 @@ fn diff(
 }
 
 /// Totals only, for the event that says a turn changed something.
-fn totals(workspace: &Path, pairs: &[(PathBuf, String, String)]) -> (u32, u32, u32) {
+fn totals(pairs: &[(PathBuf, String, String)]) -> (u32, u32, u32) {
     let (mut n, mut add, mut del) = (0, 0, 0);
     for (root, a, b) in pairs {
         if a == b {
             continue;
         }
-        let _ = workspace;
         let stat = git(
             root,
             None,
@@ -279,17 +319,23 @@ impl Core {
             let over = list.len().saturating_sub(KEPT_TURNS);
             list.drain(..over);
         }
-        std::thread::spawn(move || {
-            let start = snapshot(&roots_of(&workspace));
-            let mut s = store.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some((_, snaps)) = s
-                .turns
-                .get_mut(&mate)
-                .and_then(|l| l.iter_mut().find(|(t, _)| *t == turn))
-            {
-                snaps.start = start;
-            }
-        });
+        let queue = store.clone();
+        let who = mate.clone();
+        enqueue(
+            &queue,
+            &who,
+            Box::new(move || {
+                let start = snapshot(&roots_of(&workspace));
+                let mut s = store.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some((_, snaps)) = s
+                    .turns
+                    .get_mut(&mate)
+                    .and_then(|l| l.iter_mut().find(|(t, _)| *t == turn))
+                {
+                    snaps.start = start;
+                }
+            }),
+        );
     }
 
     /// A turn ended: snapshot again, then say how much it changed.
@@ -298,31 +344,37 @@ impl Core {
         let store = self.turn_changes.clone();
         let events = self.events.clone();
         let (mate, turn) = (mate_id.to_owned(), turn.to_owned());
-        std::thread::spawn(move || {
-            let end = snapshot(&roots_of(&workspace));
-            let start = {
-                let mut s = store.lock().unwrap_or_else(|e| e.into_inner());
-                let Some((_, snaps)) = s
-                    .turns
-                    .get_mut(&mate)
-                    .and_then(|l| l.iter_mut().find(|(t, _)| *t == turn))
-                else {
-                    return;
+        let queue = store.clone();
+        let who = mate.clone();
+        enqueue(
+            &queue,
+            &who,
+            Box::new(move || {
+                let end = snapshot(&roots_of(&workspace));
+                let start = {
+                    let mut s = store.lock().unwrap_or_else(|e| e.into_inner());
+                    let Some((_, snaps)) = s
+                        .turns
+                        .get_mut(&mate)
+                        .and_then(|l| l.iter_mut().find(|(t, _)| *t == turn))
+                    else {
+                        return;
+                    };
+                    snaps.end = Some(end.clone());
+                    snaps.start.clone()
                 };
-                snaps.end = Some(end.clone());
-                snaps.start.clone()
-            };
-            let (files, additions, deletions) = totals(&workspace, &pairs(&start, &end));
-            if files > 0 {
-                let _ = events.send(StreamEvent::TurnChanges {
-                    mate_id: mate,
-                    turn,
-                    files,
-                    additions,
-                    deletions,
-                });
-            }
-        });
+                let (files, additions, deletions) = totals(&pairs(&start, &end));
+                if files > 0 {
+                    let _ = events.send(StreamEvent::TurnChanges {
+                        mate_id: mate,
+                        turn,
+                        files,
+                        additions,
+                        deletions,
+                    });
+                }
+            }),
+        );
     }
 
     pub(super) fn snaps_of(&self, mate_id: &str, turn: &str) -> Option<Snaps> {
@@ -378,9 +430,10 @@ impl Core {
         let rel = Path::new(path);
         if path.is_empty()
             || rel.is_absolute()
-            || rel
-                .components()
-                .any(|c| !matches!(c, std::path::Component::Normal(_)))
+            || rel.components().any(|c| match c {
+                std::path::Component::Normal(n) => n.eq_ignore_ascii_case(".git"),
+                _ => true,
+            })
         {
             return Err(bad("a path inside the folder"));
         }
@@ -422,30 +475,35 @@ impl Core {
         if file.is_symlink() {
             return Err(bad("not a link"));
         }
-        // Still what the turn left?
-        if let Some(end) = &end {
-            let left = git(
-                &dir,
-                None,
-                &["rev-parse", "--verify", "-q", &format!("{end}:{path}")],
-            )
-            .map(|s| s.trim().to_owned());
-            let now = file
-                .is_file()
-                .then(|| git(&dir, None, &["hash-object", "--", path]).map(|s| s.trim().to_owned()))
-                .flatten();
-            if left != now {
-                return Err(CoreError::Conflict(
-                    "the file changed since the turn ended".into(),
-                ));
-            }
+        // Only a file the turn changed: a blob in the start or the end tree
+        // (not a folder, not something neither has), and different between them.
+        let Some(end) = end else {
+            return Err(CoreError::Conflict(
+                "the turn is still running; revert when it ends".into(),
+            ));
+        };
+        let blob = |tree: &str| {
+            let spec = format!("{tree}:{path}");
+            git(&dir, None, &["cat-file", "-t", &spec])
+                .filter(|t| t.trim() == "blob")
+                .and_then(|_| git(&dir, None, &["rev-parse", "--verify", "-q", &spec]))
+                .map(|s| s.trim().to_owned())
+        };
+        let (was, left) = (blob(&start), blob(&end));
+        if (was.is_none() && left.is_none()) || was == left {
+            return Err(bad("not a file this turn changed"));
         }
-        let existed = git(
-            &dir,
-            None,
-            &["rev-parse", "--verify", "-q", &format!("{start}:{path}")],
-        )
-        .is_some();
+        // Still what the turn left?
+        let now = file
+            .is_file()
+            .then(|| git(&dir, None, &["hash-object", "--", path]).map(|s| s.trim().to_owned()))
+            .flatten();
+        if left != now {
+            return Err(CoreError::Conflict(
+                "the file changed since the turn ended".into(),
+            ));
+        }
+        let existed = was.is_some();
         if existed {
             git(
                 &dir,

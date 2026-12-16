@@ -166,3 +166,63 @@ async fn a_turn_that_began_before_ttyld_has_unknown_changes() {
     let c = f.core.turn_changes(&a.id, "m_old").unwrap();
     assert!(c.unknown && c.files.is_empty());
 }
+
+/// Revert only touches a file the turn changed, as a literal path.
+#[tokio::test]
+async fn revert_refuses_what_the_turn_did_not_change() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let ws = {
+        let l = f.core.lock();
+        f.core.workspace_of_live(l.live.get(&a.id).unwrap())
+    };
+    std::fs::create_dir_all(ws.join("src")).unwrap();
+    git(&ws, &["init", "-q"]);
+    for n in ["a.txt", "b.txt", "src/c.txt"] {
+        std::fs::write(ws.join(n), "one\n").unwrap();
+    }
+    std::fs::write(ws.join(".gitignore"), "secret\n").unwrap();
+    std::fs::write(ws.join("secret"), "keep me\n").unwrap();
+    git(&ws, &["add", "-A"]);
+    git(&ws, &["commit", "-q", "-m", "init"]);
+    f.core.channel_frame(&a.id, conn, activity("m_1", false));
+    until(|| {
+        f.core
+            .snaps_of(&a.id, "m_1")
+            .is_some_and(|s| !s.start.is_empty())
+    });
+    for n in ["a.txt", "b.txt", "src/c.txt"] {
+        std::fs::write(ws.join(n), "two\n").unwrap();
+    }
+    std::fs::write(ws.join("[ab].txt"), "glob\n").unwrap();
+
+    // Still running: no end tree, so nothing is reverted.
+    let e = f
+        .core
+        .revert_change(&a.id, "m_1", ".", "a.txt")
+        .unwrap_err();
+    assert!(matches!(e, CoreError::Conflict(_)), "{e}");
+
+    f.core.channel_frame(&a.id, conn, activity("m_1", true));
+    until(|| {
+        f.core
+            .snaps_of(&a.id, "m_1")
+            .is_some_and(|s| s.end.is_some())
+    });
+    let bad = |p: &str| f.core.revert_change(&a.id, "m_1", ".", p).is_err();
+    assert!(bad("src"), "a folder");
+    assert!(bad("secret"), "an ignored file");
+    assert!(bad(".git/config"));
+    assert!(bad("nope.txt"));
+    assert!(ws.join("secret").exists());
+    // A glob names one file, not the three it matches.
+    f.core.revert_change(&a.id, "m_1", ".", "[ab].txt").unwrap();
+    assert!(!ws.join("[ab].txt").exists());
+    assert_eq!(std::fs::read_to_string(ws.join("a.txt")).unwrap(), "two\n");
+    assert_eq!(std::fs::read_to_string(ws.join("b.txt")).unwrap(), "two\n");
+    assert_eq!(
+        std::fs::read_to_string(ws.join("src/c.txt")).unwrap(),
+        "two\n"
+    );
+}
