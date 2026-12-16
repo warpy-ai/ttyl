@@ -8,6 +8,7 @@ pub mod browser;
 pub mod core;
 pub mod cron;
 pub mod db;
+pub mod direct;
 pub mod engine;
 pub mod federation;
 pub mod github;

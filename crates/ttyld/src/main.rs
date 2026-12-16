@@ -273,6 +273,16 @@ async fn main() -> anyhow::Result<()> {
         _ => sdk_engine(),
     };
     let engine: Arc<dyn Engine> = Arc::new(ModeEngine::new(subscription, api_key));
+    // A profile with `"claude_in_ttyld": true` in its ttyl.json runs its Claude
+    // mates inside this process, with no Bun worker (issue #827, a spike).
+    // Off by default; under `--engine tmux` or `manual` it is never used.
+    let engine: Arc<dyn Engine> = match args.engine {
+        EngineKind::Sdk => Arc::new(ttyld::direct::DirectEngine::new(
+            engine,
+            args.claude.clone(),
+        )),
+        _ => engine,
+    };
 
     // Each startup step logs at debug, so a start that stalls (as the
     // channel's end-to-end test once saw on CI) shows where.
