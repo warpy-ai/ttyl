@@ -86,6 +86,38 @@ invalid, the default map applies too, and the error is logged and kept with
 the loaded map for the `crew` tool, the mate's context and the Map view to
 show. A broken map never blocks a run.
 
+## Map mode, pinned lines and scans
+
+A scan drafts a map from the workspace's mates, repos, CLAUDE.md and
+AGENTS.md (`Core::scan_crew_map`). What happens to the draft is the
+workspace's **map mode** (`GET`/`PUT /v1/workspaces/{n}/crew/map/settings`):
+
+- **propose** (the default) posts a card in the router chat: Accept, Edit or
+  Not now (`POST /v1/workspaces/{n}/router/map/{id}`).
+- **auto** saves a valid draft and posts one line with an undo
+  (`POST .../crew/map/undo`).
+- **manual** never scans on its own.
+
+An invalid draft is never applied, in any mode: it becomes a card that names
+the problem.
+
+Lines the owner edits by hand are **pinned**: a scan keeps them and says how
+many on its card. A save in the editor pins the lines it changed (against the
+file in use, or against the proposal for Edit); applying a draft pins
+nothing. `PUT .../settings {"unpin": ["triage.out"]}` lets a line go. A
+deleted line or a removed stage is not pinned, so a scan may bring it back.
+On first sight, a hand-written map has every line that differs from the
+default pinned and is not scanned over.
+
+A scan runs when crew is on and the workspace still has the default map
+(the first time, which is also the one-off backfill), when a mate is added,
+removed or renamed or a repo is added or removed (after the change has
+settled for 10 s), and on a Rescan: `POST .../crew/map/rescan`, or "map this
+workspace again" to the router. `POST .../crew/map/scan` returns the draft
+without doing anything; `POST .../crew/map/apply` saves it (or a given text).
+A role left with no mate keeps its waiting runs in the queue; the card says
+so.
+
 ## Syntax
 
 ```yaml

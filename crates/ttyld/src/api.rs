@@ -76,6 +76,18 @@ pub fn router(core: Arc<Core>) -> Router {
             get(crew_map_file).put(save_crew_map).delete(reset_crew_map),
         )
         .route("/v1/workspaces/{n}/crew/map/check", post(check_crew_map))
+        .route(
+            "/v1/workspaces/{n}/crew/map/settings",
+            get(crew_map_settings).put(put_crew_map_settings),
+        )
+        .route("/v1/workspaces/{n}/crew/map/scan", post(scan_crew_map))
+        .route("/v1/workspaces/{n}/crew/map/apply", post(apply_crew_map))
+        .route("/v1/workspaces/{n}/crew/map/rescan", post(rescan_crew_map))
+        .route("/v1/workspaces/{n}/crew/map/undo", post(undo_crew_map))
+        .route(
+            "/v1/workspaces/{n}/router/map/{id}",
+            post(answer_map_proposal),
+        )
         .route("/v1/workspaces/{n}/router/asks/{id}", post(answer_ask))
         .route(
             "/v1/workspaces/{n}/router/fanouts/{id}",
@@ -912,7 +924,83 @@ async fn save_crew_map(
     Path(n): Path<u32>,
     Json(req): Json<CrewMapText>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.save_crew_map(n, &req.text)?))
+    Ok(Json(core.save_crew_map_from(
+        n,
+        &req.text,
+        req.base_card.as_deref(),
+    )?))
+}
+
+/// Workspace `n`'s map mode and pinned lines (#783).
+async fn crew_map_settings(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.crew_map_settings(n)?))
+}
+
+async fn put_crew_map_settings(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+    Json(req): Json<ttyl_api::api::PutCrewMapSettings>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.put_crew_map_settings(n, req)?))
+}
+
+/// A scan's draft with the pinned lines kept. Reads only.
+async fn scan_crew_map(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.draft_crew_map(n))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
+}
+
+/// Saves a map (the given text, or a fresh scan's) without pinning it.
+async fn apply_crew_map(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+    Json(req): Json<ttyl_api::api::ApplyCrewMap>,
+) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.apply_crew_map(n, req))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
+}
+
+/// Rescans and handles the draft by the workspace's map mode.
+async fn rescan_crew_map(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.rescan_crew_map(n))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
+}
+
+async fn undo_crew_map(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.undo_crew_map(n))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
+}
+
+/// The owner's answer to a map proposal card (#783).
+async fn answer_map_proposal(
+    State(core): State<Arc<Core>>,
+    Path((n, id)): Path<(u32, String)>,
+    Json(req): Json<ttyl_api::api::MapProposalDecision>,
+) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.answer_map_proposal(n, &id, req.answer))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
 }
 
 /// Drops the map file: the default map applies again.

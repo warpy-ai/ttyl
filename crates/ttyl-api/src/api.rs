@@ -4464,6 +4464,136 @@ pub struct CrewMapFile {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CrewMapText {
     pub text: String,
+    /// Saving a draft that began as a proposal card's map (its Edit button,
+    /// #783): the lines the owner changed are counted against that map, not
+    /// against the file, so the scan's own lines are not pinned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_card: Option<String>,
+}
+
+/// What a scan does when it finds a better map (#783). Per workspace;
+/// `propose` is the default.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MapMode {
+    /// Applies a valid scan and posts one undoable line in the router chat.
+    Auto,
+    /// Posts a diff card: Accept, Edit or Not now.
+    #[default]
+    Propose,
+    /// Never scans on its own; only a Rescan the owner asks for does.
+    Manual,
+}
+
+/// A line of the map the owner edited by hand. Scans keep it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrewMapPin {
+    /// `stage.role`, `stage.in`, `stage.out`, `stage.split.helper`,
+    /// `stage.to.<target>.when` (or `guard`, `bounces`) or `stuck_after`.
+    pub key: String,
+    /// The stage the line is in; empty for `stuck_after`.
+    pub stage: String,
+    /// The line as written, e.g. `role: eng`.
+    pub line: String,
+}
+
+/// `GET`/`PUT /v1/workspaces/{n}/crew/map/settings`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewMapSettings {
+    pub workspace: u32,
+    pub mode: MapMode,
+    pub pins: Vec<CrewMapPin>,
+    /// When the map was last scanned by a trigger or a Rescan, in ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scanned_at: Option<i64>,
+}
+
+/// The body of `PUT .../crew/map/settings`: what is left out stays.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PutCrewMapSettings {
+    #[serde(default)]
+    pub mode: Option<MapMode>,
+    /// Pin keys to let go of, so the next scan may change those lines.
+    #[serde(default)]
+    pub unpin: Vec<String>,
+}
+
+/// One stage's one-line reason for being in a scanned map.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrewMapReason {
+    pub stage: String,
+    pub reason: String,
+}
+
+/// `POST /v1/workspaces/{n}/crew/map/scan`: the draft a scan makes, with the
+/// owner's pinned lines kept in it. Reads only.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewMapScan {
+    pub workspace: u32,
+    pub text: String,
+    /// Whether `text` differs from the map in use.
+    pub changed: bool,
+    /// Whether `text` can be applied; an invalid draft never is.
+    pub valid: bool,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub stages: Vec<CrewMapStage>,
+    #[serde(default)]
+    pub reasons: Vec<CrewMapReason>,
+    /// The pinned lines the draft kept.
+    #[serde(default)]
+    pub pinned: Vec<CrewMapPin>,
+    /// Pinned lines that could not fit the draft, each with why, e.g.
+    /// "`implement.role`: stage `implement` hands to unknown stage `review`".
+    #[serde(default)]
+    pub dropped: Vec<String>,
+    /// Why the current map was kept, when the scan had too little to go on.
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// The body of `POST .../crew/map/apply`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ApplyCrewMap {
+    /// The map to save; left out, a fresh scan's.
+    #[serde(default)]
+    pub text: Option<String>,
+}
+
+/// What a Rescan came to (`POST .../crew/map/rescan`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrewMapRescan {
+    /// `applied` (auto), `proposed` (a card), `invalid` (a card naming the
+    /// problem) or `unchanged`.
+    pub outcome: String,
+    /// The router chat card or line it posted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<String>,
+}
+
+/// The owner's answer to a map proposal card
+/// (`POST /v1/workspaces/{n}/router/map/{id}`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MapProposalAnswer {
+    Accept,
+    /// Opens the proposal in the editor; the card closes as `edited`.
+    Edit,
+    NotNow,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MapProposalDecision {
+    pub answer: MapProposalAnswer,
+}
+
+/// What an answered map card came to: the card's new state (`accepted`,
+/// `edited` or `declined`) and the map as saved or proposed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MapProposalAnswered {
+    pub state: String,
+    pub map: CrewMapFile,
 }
 
 /// A stage of the crew map and who works it now.
