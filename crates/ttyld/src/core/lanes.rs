@@ -26,6 +26,15 @@
 //! (`Core::make_room`). A file two sessions both touch gets a `lane_clash`
 //! event for each of their mates (core/crew_touches.rs), scored urgent by
 //! the feed (core/crew_feed.rs).
+//!
+//! Parallel wrap-up (#586, gap 7): a lane has no message routing yet, so
+//! it can't be asked anything the way a mate's own session is. When one
+//! parks on its own, or loses its worker to the mate sleeping or closing,
+//! `reap_lanes` gives it the same no-turn fallback (core/wrap_up.rs):
+//! its outcome is recorded and the mate's memory refreshed from its
+//! transcript. Several lanes finishing in the same tick each file their
+//! own outcome, since memory stays the mate's but the transcript is each
+//! session's own.
 
 use super::*;
 use crate::engine::worker_key;
@@ -251,6 +260,13 @@ impl Core {
 
     /// Parks each lane whose session is no longer active, or became its
     /// mate's current one, or whose mate is gone. Run on every tick.
+    ///
+    /// One that finished on its own, or lost its worker to the mate
+    /// sleeping or closing, gets its outcome recorded first, the same
+    /// fallback its mate's own session gets with no turn possible (gap 7,
+    /// #586): memory stays the mate's, the outcome its session's. One that
+    /// is only becoming the mate's own current session is still going, so
+    /// it is left for that session's own wrap-up later.
     pub(super) fn reap_lanes(&self) {
         let held: Vec<(String, String)> = self.lanes.lock().unwrap().keys().cloned().collect();
         if held.is_empty() {
@@ -284,6 +300,9 @@ impl Core {
                         .live
                         .get(m)
                         .is_none_or(|l| l.asleep.is_some() || l.closing);
+                    if (!active || down) && !own {
+                        self.wrap_up_lane(&inner, m, s);
+                    }
                     !active || own || down
                 })
                 .collect()

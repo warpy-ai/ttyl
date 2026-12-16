@@ -293,6 +293,77 @@ async fn two_running_lanes_hold_separate_worktree_slots() {
 }
 
 #[tokio::test]
+async fn a_parked_lanes_outcome_is_recorded_from_its_own_transcript() {
+    let (core, _engine, _dir) = setup();
+    let a = new(&core);
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
+    let s = extra_session(&core, &a.id);
+    core.start_lane(&a.id, &s).unwrap();
+
+    // Lanes have no message routing yet (#585): this stands in for a
+    // reply on the lane's own worker, in its own session.
+    core.lock()
+        .db
+        .execute(
+            "INSERT INTO messages (id, seq, mate_id, role, kind, text, created_at, session_id)
+             VALUES ('m_lane_1', 1, ?1, 'mate', 'chat', 'Fixed the flaky lane test.', ?2, ?3)",
+            params![a.id, now_ms(), s],
+        )
+        .unwrap();
+
+    // The session parks on its own: the next tick records its outcome
+    // (gap 7, #586) before taking its worker away.
+    set_state(&core, &s, "waiting");
+    core.tick();
+
+    assert!(core.lanes_of(&a.id).is_empty());
+    let saved = core
+        .mate_sessions(&a.id)
+        .unwrap()
+        .into_iter()
+        .find(|v| v.id == s)
+        .unwrap();
+    assert_eq!(saved.outcome.as_deref(), Some("Fixed the flaky lane test."));
+}
+
+#[tokio::test]
+async fn a_lane_taken_over_as_the_mates_own_session_keeps_its_wrap_up_for_later() {
+    let (core, _engine, _dir) = setup();
+    let a = new(&core);
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
+    let s = extra_session(&core, &a.id);
+    core.start_lane(&a.id, &s).unwrap();
+    core.lock()
+        .db
+        .execute(
+            "INSERT INTO messages (id, seq, mate_id, role, kind, text, created_at, session_id)
+             VALUES ('m_lane_2', 1, ?1, 'mate', 'chat', 'Still working on it.', ?2, ?3)",
+            params![a.id, now_ms(), s],
+        )
+        .unwrap();
+
+    // The session becomes the mate's own current one: it keeps running,
+    // so it must not get an outcome yet.
+    core.lock()
+        .db
+        .execute(
+            "UPDATE mates SET session_id = ?2 WHERE id = ?1",
+            params![a.id, s],
+        )
+        .unwrap();
+    core.tick();
+
+    assert!(core.lanes_of(&a.id).is_empty(), "its lane still parks");
+    let saved = core
+        .mate_sessions(&a.id)
+        .unwrap()
+        .into_iter()
+        .find(|v| v.id == s)
+        .unwrap();
+    assert_eq!(saved.outcome, None, "still going, not wrapped up yet");
+}
+
+#[tokio::test]
 async fn a_parked_lanes_slot_is_warm_for_the_next_lane() {
     let (core, engine, _dir) = setup();
     let a = new(&core);
