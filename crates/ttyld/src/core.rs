@@ -266,6 +266,10 @@ impl Live {
 
 struct Inner {
     db: Connection,
+    /// Each open mate's footprint in bytes at the last sample, and when that
+    /// was (core/mem_caps.rs).
+    footprints: HashMap<String, u64>,
+    sampled_at: i64,
     live: HashMap<String, Live>,
     next_conn: u64,
     seq: i64,
@@ -441,6 +445,8 @@ impl Core {
         let browsers = crate::browser::Browsers::new(&cfg.data_dir);
         let core = Arc::new(Core {
             inner: Mutex::new(Inner {
+                footprints: HashMap::new(),
+                sampled_at: 0,
                 db,
                 live,
                 next_conn: 1,
@@ -637,6 +643,7 @@ impl Core {
             )
             .unwrap_or_default();
         MateView {
+            mem: Self::mem_use_of(inner, l),
             id: l.rec.id.clone(),
             number: l.rec.number,
             name: l.rec.name.clone(),
@@ -4148,6 +4155,7 @@ impl Core {
         self.tick_claims(now);
         self.propose_mates(now);
         self.tick_crew_maps(now);
+        self.tick_mem_caps(now);
         self.feed_tick();
         self.drain_queues();
         self.flush_router_chat();
@@ -5298,6 +5306,7 @@ mod host;
 mod import;
 mod lanes;
 mod locale;
+mod mem_caps;
 mod memory;
 mod merge_facts;
 mod move_mate;

@@ -124,6 +124,7 @@ impl Core {
             if l.asleep.is_some() || l.closing {
                 return Err(CoreError::Conflict(format!("{mate_id} is not awake")));
             }
+            Self::mem_room(&inner, l)?;
             let rec = l.rec.clone();
             let n: u32 = inner
                 .db

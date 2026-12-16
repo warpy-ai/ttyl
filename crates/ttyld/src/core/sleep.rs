@@ -94,6 +94,21 @@ impl Core {
         keep: usize,
         at_once: usize,
     ) {
+        self.hibernate_within(now, mate_ms, helper_ms, keep, at_once, None);
+    }
+
+    /// As [`Core::hibernate_older_than`], with only the mates in `within`
+    /// to choose from when it is given (a memory cap names whose memory it
+    /// is about, core/mem_caps.rs).
+    pub(super) fn hibernate_within(
+        &self,
+        now: i64,
+        mate_ms: i64,
+        helper_ms: i64,
+        keep: usize,
+        at_once: usize,
+        within: Option<&std::collections::HashSet<String>>,
+    ) {
         let (ids, going) = {
             let inner = self.lock();
             let mut recent: Vec<(i64, &str)> = inner
@@ -119,6 +134,7 @@ impl Core {
                 .live
                 .values()
                 .filter(|l| !kept.contains(l.rec.id.as_str()))
+                .filter(|l| within.is_none_or(|w| w.contains(&l.rec.id)))
                 .filter(|l| {
                     let idle = if l.rec.parent.is_some() {
                         helper_ms
