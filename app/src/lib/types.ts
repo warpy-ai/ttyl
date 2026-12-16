@@ -756,6 +756,14 @@ export type StreamEvent =
   | { type: 'session'; session: SessionView }
   /** An artifact got a new version or a new title. */
   | { type: 'artifact'; artifact: ArtifactView }
+  /**
+   * The mate is writing an artifact now (#839): `append` is more of its
+   * tool call's `field` (`content` is the whole file; `new_string` and
+   * `patch` change one). `artifact` is set when it makes the next version of
+   * one. `end` once: `committed` (its version is the artifact's latest) or
+   * `dropped` (the tool failed or the turn stopped).
+   */
+  | { type: 'artifact_draft'; mate_id: string; id: string; artifact?: string; name: string; kind: ArtifactKind; field: string; append: string; end?: 'committed' | 'dropped' }
   /** A comment on a doc was added, sent to the mate or resolved. */
   | { type: 'artifact_comment'; comment: ArtifactComment }
   | { type: 'message_deleted'; id: string; mate_id: string }

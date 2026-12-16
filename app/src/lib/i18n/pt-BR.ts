@@ -2461,6 +2461,10 @@ const ptBR: Record<string, string> = {
   'Map updated.': 'Mapa atualizado.',
   'Undo the last automatic change': 'Desfazer a última mudança automática',
   'Put back the map from before the last automatic change.': 'Voltei o mapa de antes da última mudança automática.',
+  'Writing {name}…': 'Escrevendo {name}…',
+  'Writing a change to {name}…': 'Escrevendo uma mudança em {name}…',
+  'The image shows when it is finished.': 'A imagem aparece quando ficar pronta.',
+  'The diagram draws when it is finished.': 'O diagrama é desenhado quando ficar pronto.',
 }
 
 export default ptBR

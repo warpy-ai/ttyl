@@ -713,6 +713,7 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         StreamEvent::Workspace { .. }
         | StreamEvent::WorkspaceRemoved { .. }
         | StreamEvent::Artifact { .. }
+        | StreamEvent::ArtifactDraft { .. }
         | StreamEvent::ArtifactComment { .. } => {}
         StreamEvent::Plugins { .. }
         | StreamEvent::Skills { .. }

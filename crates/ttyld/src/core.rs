@@ -306,6 +306,9 @@ pub struct Core {
     /// Each artifacts-folder file's size and mtime when last looked at
     /// (core/artifacts.rs).
     artifact_files: Mutex<HashMap<PathBuf, (u64, std::time::SystemTime)>>,
+    /// Tool calls that may be writing an artifact, by mate and call id
+    /// (core/artifact_drafts.rs).
+    artifact_drafts: Mutex<HashMap<(String, String), artifact_drafts::Draft>>,
     /// The coding agents and their models (agents.rs).
     agents: Arc<crate::agents::Catalog>,
     /// Free places for quick calls (core/quick.rs).
@@ -463,6 +466,7 @@ impl Core {
             terms: crate::terms::Terms::default(),
             step_outputs: crate::step_output::StepOutputs::default(),
             artifact_files: Mutex::new(HashMap::new()),
+            artifact_drafts: Mutex::new(HashMap::new()),
             agents,
             quick_slots: tokio::sync::Semaphore::new(quick::SLOTS),
             lanes: Mutex::new(HashMap::new()),
@@ -2806,6 +2810,27 @@ impl Core {
                 artifact: None,
             });
         }
+        // A call's input as the model writes it: the live canvas draws it.
+        if let ChannelFrame::StepInput {
+            req,
+            id,
+            tool,
+            path,
+            field,
+            append,
+            end,
+        } = frame
+        {
+            let input = artifact_drafts::StepInput {
+                id,
+                tool,
+                path,
+                field,
+                append,
+                end,
+            };
+            return self.on_step_input(mate_id, conn, req, input);
+        }
         // Helpers (core/helpers.rs) start and close mates, so they run
         // without the lock held.
         if matches!(
@@ -3182,6 +3207,7 @@ impl Core {
                 | ChannelFrame::StartHelper { .. }
                 | ChannelFrame::StartBranch { .. }
                 | ChannelFrame::StepOutput { .. }
+                | ChannelFrame::StepInput { .. }
                 | ChannelFrame::MessageHelper { .. }
                 | ChannelFrame::CloseHelper { .. } => return None,
                 ChannelFrame::ShowBox { req, mate } => {
@@ -5234,6 +5260,7 @@ fn row_to_approval(r: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalView> {
 
 mod activity;
 mod appearance;
+mod artifact_drafts;
 mod artifact_edits;
 mod artifacts;
 mod attention;

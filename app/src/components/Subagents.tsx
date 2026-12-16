@@ -16,6 +16,7 @@ import type { Refs } from '../lib/refs.ts'
 import { isIssue, onIssueMarked, parsePullTab } from '../lib/pulls.ts'
 import { PullTab } from './PullTab.tsx'
 import { ArtifactGlyph, ArtifactTab } from './ArtifactTab.tsx'
+import type { ArtifactDraft } from '../lib/artifactDraft.ts'
 import { imageType, parseArtifactTab, type ArtifactTab as ArtTab } from '../lib/artifacts.ts'
 import { JOURNAL_TAB, JournalGlyph } from './Journal.tsx'
 import { SIM_TAB } from './Simulator.tsx'
@@ -302,6 +303,7 @@ export function SubagentPanel({
   refs,
   artifacts,
   artTabs,
+  drafts,
   onArtTab,
   comments,
   journal,
@@ -344,6 +346,8 @@ export function SubagentPanel({
   /** The mate's artifacts at their newest, and what each artifact tab shows. */
   artifacts: Map<string, ArtifactView>
   artTabs: Record<string, ArtTab>
+  /** What the mate is writing now, by the artifact tab's id (lib/artifactDraft.ts). */
+  drafts: Record<string, ArtifactDraft>
   onArtTab(id: string, tab: SetStateAction<ArtTab>): void
   /** The comments on the mate's docs, by artifact id. */
   comments: Map<string, ArtifactComment[]>
@@ -552,7 +556,7 @@ export function SubagentPanel({
       ) : journalOn ? (
         journal
       ) : art && artTab ? (
-        <ArtifactTab key={active} bridge={bridge} id={art} view={artifacts.get(art)} tab={artTab} onTab={(next) => onArtTab(art, next)} comments={comments.get(art)} />
+        <ArtifactTab key={active} bridge={bridge} id={art} view={artifacts.get(art)} tab={artTab} onTab={(next) => onArtTab(art, next)} comments={comments.get(art)} draft={drafts[art]} />
       ) : pull ? (
         <PullTab key={active} bridge={bridge} repo={pull.repo} n={pull.n} mateId={mateId} mateName={mateName} refs={refs} />
       ) : helper ? (

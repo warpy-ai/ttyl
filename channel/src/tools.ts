@@ -2,8 +2,8 @@
 // mode) lists them over stdio, the Agent SDK worker (API-key mode) serves
 // them in process. Either way each call becomes one acked hub frame.
 
-import { existsSync, realpathSync, readFileSync, statSync } from 'node:fs'
-import { basename, resolve, sep } from 'node:path'
+import { existsSync, realpathSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { basename, join, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import type { ArtifactAck, ArtifactGrant, BrowserAnswer, BrowserCall, CallAction, CallAnswer, ChannelFrame, PreviewAnswer, Request } from './protocol.ts'
 
@@ -253,13 +253,23 @@ export const TOOLS = [
     name: 'artifact',
     description:
       'Publish a file from your workspace as an artifact. It shows in your box as a card the person can open again on the Mac and on the phone. Use it for anything they will reopen, read on the phone, or that is longer than a short reply, like a doc or plan as .md, a table as .csv, a diagram as .mmd, a page as .html, or code to keep. Write the file with your own tools first. To revise it, edit the same file and call artifact again with the same path, which makes the next version of the same artifact. The person can edit a doc and comment on its lines too: you get their message with the diff or the comments, and you make the next version from their text, keeping their edit. Text and images only, 25 MB at most. For a zip, a PDF or another binary file, use send_file. ' +
+      ' To write one without a file of your own, pass content (the whole text) or patch (an edit of the version you last wrote); ttyl makes the file in your artifacts folder and the person watches it appear as you write. ' +
       PAGE_RULES +
       ' ' +
       BRIDGE_RULES,
     inputSchema: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'Path inside your workspace.' },
+        path: { type: 'string', description: 'Path inside your workspace. With content or patch: the file name, like "plan.md".' },
+        content: {
+          type: 'string',
+          description: 'The whole file as text. Creates the artifact, or its next version. Write it after path so it streams.',
+        },
+        patch: {
+          type: 'string',
+          description:
+            'Changes to the version you last wrote, as blocks: "<<<<<<< SEARCH", the exact old text, "=======", the new text, ">>>>>>> REPLACE". Each old text must appear once in the file.',
+        },
         title: {
           type: 'string',
           description: 'A short title, like "Meal plan". Made from the file name when left out; pass it again to rename.',
@@ -676,7 +686,7 @@ export const ArgsSchemas = {
   pass: z.object({ msg_id: z.string(), reason: z.string().optional() }),
   suggest_name: z.object({ name: z.string().regex(/^[a-zA-Z][a-zA-Z0-9-]{0,15}$/) }),
   send_file: z.object({ path: z.string() }),
-  artifact: z.object({ path: z.string(), title: z.string().optional() }),
+  artifact: z.object({ path: z.string(), title: z.string().optional(), content: z.string().optional(), patch: z.string().optional() }),
   preview: z.object({ path: z.string(), theme: z.enum(['light', 'dark']).optional() }),
   notify: z.object({ title: z.string().optional(), body: z.string().min(1) }),
   show_box: z.object({ mate: z.string().optional() }),
@@ -753,6 +763,43 @@ export function isOneEmoji(s: string): boolean {
 }
 
 /**
+ * Applies an `artifact` tool's `patch` to `text`: blocks of `<<<<<<< SEARCH`,
+ * the old text, `=======`, the new text and `>>>>>>> REPLACE`, in order. Each
+ * old text must appear exactly once, so an edit lands where the mate meant.
+ */
+export function applyPatch(text: string, patch: string): string {
+  const lines = patch.split('\n')
+  let out = text
+  let n = 0
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trim() === '') continue
+    if (lines[i].trim() !== '<<<<<<< SEARCH') throw new Error(`patch: expected "<<<<<<< SEARCH" at line ${i + 1}`)
+    n++
+    const old: string[] = []
+    const next: string[] = []
+    let into = old
+    let closed = false
+    for (i++; i < lines.length; i++) {
+      const l = lines[i]
+      if (into === old && l.trim() === '=======') into = next
+      else if (into === next && l.trim() === '>>>>>>> REPLACE') {
+        closed = true
+        break
+      } else into.push(l)
+    }
+    if (!closed || into === old) throw new Error(`patch: block ${n} is not closed with "=======" and ">>>>>>> REPLACE"`)
+    const find = old.join('\n')
+    if (!find) throw new Error(`patch: block ${n} has no old text; use content to write a whole file`)
+    const at = out.indexOf(find)
+    if (at < 0) throw new Error(`patch: block ${n}'s old text isn't in the file; read it again`)
+    if (out.indexOf(find, at + 1) >= 0) throw new Error(`patch: block ${n}'s old text appears more than once; add the lines around it`)
+    out = out.slice(0, at) + next.join('\n') + out.slice(at + find.length)
+  }
+  if (!n) throw new Error('patch: no "<<<<<<< SEARCH" block')
+  return out
+}
+
+/**
  * Reads a file inside the workspace, or inside `artifacts` when given (the
  * folder ttyld publishes from, where a mate may write its page): its
  * resolved path and its bytes. A relative path is the workspace's.
@@ -813,6 +860,26 @@ args: unknown,
     }
     case 'artifact': {
       const a = ArgsSchemas.artifact.parse(args)
+      if (a.content !== undefined || a.patch !== undefined) {
+        // The text comes with the call, so it streams while the model writes it: the file is made here.
+        if (a.content !== undefined && a.patch !== undefined) throw new Error('give content or patch, not both')
+        const dir = process.env.TTYL_ARTIFACTS
+        const name = basename(a.path)
+        if (!dir || !existsSync(dir)) throw new Error('there is no artifacts folder here; write the file yourself and pass its path')
+        if (!name || name.startsWith('.')) throw new Error('path must be a file name, like "plan.md"')
+        const file = join(realpathSync(dir), name)
+        let text = a.content
+        if (a.patch !== undefined) {
+          if (!existsSync(file)) throw new Error(`there is no ${name} to patch yet; send it with content first`)
+          text = applyPatch(readFileSync(file, 'utf8'), a.patch)
+        }
+        const data = Buffer.from(text ?? '', 'utf8')
+        if (data.length > MAX_FILE_BYTES) throw new Error('files are limited to 25 MB')
+        writeFileSync(file, data)
+        const title = a.title?.trim()
+        const v = await hub.publish({ type: 'artifact', path: file, data_b64: data.toString('base64'), ...(title ? { title } : {}) })
+        return `Published ${v.title} (v${v.version}, artifact ${v.id}). It's in the chat as a card the person can open on the Mac and phone.`
+      }
       const f = workspaceFile(a.path, workspace, process.env.TTYL_ARTIFACTS)
       const root = realpathSync(workspace)
       if (f.path !== root && !f.path.startsWith(root + sep)) {

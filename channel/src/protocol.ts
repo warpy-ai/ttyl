@@ -303,6 +303,13 @@ export type Request =
    */
   | { type: 'step_output'; id: string; chunk: string }
   /**
+   * A tool call's input as the model writes it (src/step-input.ts, #839):
+   * `append` is what `field` gained since the last frame, `path` the file
+   * the call is for once it is known; `field: 'path'` is that alone. `end`
+   * comes once, when the call's result came or the turn stopped before it.
+   */
+  | { type: 'step_input'; id: string; tool: string; path?: string; field: string; append: string; end?: 'done' | 'failed' }
+  /**
    * A tool call is running (src/busy.ts): sent every minute while one is
    * open, `tool` the oldest open one, `since` when it started (Unix ms),
    * `working` whether its processes used CPU since the last beat. `tool:

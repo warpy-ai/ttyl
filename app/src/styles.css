@@ -2117,6 +2117,15 @@ button.route-chip:hover span { text-decoration: underline; }
 .sub-meta .link.art-newer { color: var(--text); font-weight: 600; }
 .art-image { max-width: 100%; height: auto; align-self: flex-start; border-radius: 6px; background: var(--fill-soft); }
 .art-frame { flex: none; display: block; width: 100%; border: 0; border-radius: 6px; background: transparent; }
+/* The live canvas: what the mate is writing right now (components/LiveCanvas.tsx). */
+.live { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.live-status { flex: none; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); }
+.live-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ask); animation: sub-pulse 1.6s ease-in-out infinite; }
+.live-tail { margin: 0; font-size: 13px; color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
+.live-src { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--fill-soft); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.live-frame { height: 480px; background: var(--fill-soft); }
+.live-change { flex: none; display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; max-height: 14em; overflow: auto; }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
 /* What a page may do, each revocable, and a page asking for more. */
 .art-grants { padding-top: 0; padding-bottom: 6px; }
 .art-grant { display: inline-flex; gap: 6px; align-items: baseline; }

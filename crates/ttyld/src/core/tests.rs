@@ -9135,6 +9135,7 @@ fn artifact_folder_lives_under_data_dir_not_workspace() {
     );
 }
 
+mod artifact_drafts;
 mod background;
 mod backlog;
 mod call;
