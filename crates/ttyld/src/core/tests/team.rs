@@ -15,8 +15,8 @@ use crate::core::routes::{transition, Effect, Move, Refused, Stage};
 use crate::core::scan::Listed;
 use crate::core::team;
 use ttyl_api::api::{
-    ImportProgress, ImportState, MapProposalAnswer, PatchRouter, RouteDecision, RouteState,
-    RouteView, RouterPick, TeamCall,
+    ImportProgress, ImportState, MapMode, MapProposalAnswer, PatchRouter, PutCrewMapSettings,
+    RouteDecision, RouteState, RouteView, RouterPick, TeamCall,
 };
 
 /// The live check's subjects: three sessions about the CSS, three about
@@ -584,10 +584,9 @@ fn an_offer_starts_its_mate_or_is_declined_and_has_nothing_to_give() {
     }
 }
 
-#[tokio::test]
-#[cfg(unix)]
-async fn an_import_posts_a_map_for_the_proposed_mates_apart_from_them() {
-    let fx = fx();
+/// Workspace 2 with crew on in `mode`, and a checkout with an `app/` and a
+/// `crates/` folder and the six sessions.
+fn mapped(fx: &Fx, crew: bool, mode: Option<MapMode>) -> PathBuf {
     let shop = fx.repo("shop");
     for d in ["app", "crates"] {
         std::fs::create_dir_all(shop.join(d)).unwrap();
@@ -596,16 +595,77 @@ async fn an_import_posts_a_map_for_the_proposed_mates_apart_from_them() {
         fx.claude(&shop, ask);
     }
     answering(
-        &fx,
+        fx,
         r#"{"mates": [
           {"name": "app", "role": "desktop views"},
           {"name": "backend", "role": "the rust daemon api"}
         ]}"#,
     );
+    fx.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO workspaces (n, context, updated_at, crew) VALUES (2, '', 0, ?1)
+             ON CONFLICT(n) DO UPDATE SET crew = ?1",
+            [crew],
+        )
+        .unwrap();
+    if let Some(mode) = mode {
+        fx.core
+            .put_crew_map_settings(
+                2,
+                PutCrewMapSettings {
+                    mode: Some(mode),
+                    unpin: vec![],
+                },
+            )
+            .unwrap();
+    }
+    shop
+}
 
-    let progress = fx.import(&[(&shop, None)]).await;
+fn map_cards(fx: &Fx, n: u32) -> Vec<(String, String)> {
+    let inner = fx.core.lock();
+    let mut stmt = inner
+        .db
+        .prepare("SELECT id, text FROM router_chat WHERE workspace = ?1 AND state = 'map_proposal'")
+        .unwrap();
+    let rows: Vec<(String, String)> = stmt
+        .query_map([n], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .flatten()
+        .collect();
+    rows
+}
 
-    let n = progress[0].workspace.unwrap();
+#[tokio::test]
+#[cfg(unix)]
+async fn a_crew_off_or_manual_import_posts_no_map() {
+    for (crew, mode) in [(false, None), (true, Some(MapMode::Manual))] {
+        let fx = fx();
+        let shop = mapped(&fx, crew, mode);
+        let progress = fx.import(&[(&shop, Some(2))]).await;
+        assert_eq!(
+            progress.last().unwrap().team,
+            Some(TeamCall::Proposed {
+                mates: 2,
+                map: false
+            })
+        );
+        assert_eq!(offers(&fx).len(), 2);
+        assert!(map_cards(&fx, 2).is_empty(), "crew {crew}, mode {mode:?}");
+    }
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn an_import_posts_a_map_for_the_proposed_mates_apart_from_them() {
+    let fx = fx();
+    let shop = mapped(&fx, true, None);
+
+    let progress = fx.import(&[(&shop, Some(2))]).await;
+
+    let n = 2;
     assert_eq!(
         progress.last().unwrap().team,
         Some(TeamCall::Proposed {
@@ -615,23 +675,18 @@ async fn an_import_posts_a_map_for_the_proposed_mates_apart_from_them() {
     );
     // The mates are offers of their own; the map is one card.
     assert_eq!(offers(&fx).len(), 2);
-    let cards: Vec<(String, String)> = {
-        let inner = fx.core.lock();
-        let mut stmt = inner
-            .db
-            .prepare(
-                "SELECT id, text FROM router_chat WHERE workspace = ?1 AND state = 'map_proposal'",
-            )
-            .unwrap();
-        let rows: Vec<(String, String)> = stmt
-            .query_map([n], |r| Ok((r.get(0)?, r.get(1)?)))
-            .unwrap()
-            .flatten()
-            .collect();
-        rows
-    };
+    let cards = map_cards(&fx, n);
     assert_eq!(cards.len(), 1, "{cards:?}");
     assert!(cards[0].1.contains("proposed"), "{}", cards[0].1);
+    // The built-in stand-ins have no mate: the card says so.
+    assert!(cards[0].1.contains("No open mate fills"), "{}", cards[0].1);
+    assert!(cards[0].1.contains("`pm`"), "{}", cards[0].1);
+
+    // The first tick's scan sees no open mate and leaves the card be.
+    let later = crate::util::now_ms() + 60_000;
+    fx.core.tick_crew_maps(later);
+    fx.core.tick_crew_maps(later + 20_000);
+    assert_eq!(map_cards(&fx, n), cards);
 
     // The map can't start before the mates it names are on the project.
     let why = refused(

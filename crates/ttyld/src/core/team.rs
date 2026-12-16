@@ -15,12 +15,12 @@ use std::time::{Duration, Instant};
 
 use ttyl_api::api::{RouteDecision, RouteRule, RouteView, RouterPick, TeamCall};
 
-use super::crew;
 use super::crew_scan::ScanMate;
 use super::quick::Ask;
 use super::router::{self, Why, MAX_PROMPT_BYTES, ROLE_CHARS};
 use super::routes::{self, Decided};
 use super::*;
+use super::{crew, factory};
 
 /// Backlog sessions with a title a project with no mate needs before an
 /// import asks for its team (Question 5).
@@ -194,6 +194,16 @@ impl Core {
     /// a map was posted. A scan that finds too little, or fails, posts
     /// nothing and the audit says why.
     fn propose_map(&self, n: u32, proposed: &[(String, String)]) -> bool {
+        {
+            // Crew ships dark, and Manual promises no scan the owner
+            // didn't ask for.
+            let inner = self.lock();
+            if !factory::crew_on(&inner.db, n)
+                || super::crew_map_apply::load_mode(&inner.db, n) == ttyl_api::api::MapMode::Manual
+            {
+                return false;
+            }
+        }
         let scan = match self.scan_crew_map_with(n, stand_ins(proposed)) {
             Ok(s) => s,
             Err(e) => {
@@ -213,8 +223,9 @@ impl Core {
             None => {
                 let inner = self.lock();
                 let line = format!(
-                    "I drafted a crew map for the mates I proposed. It {}. It can start once the mates it names are on the project; take the mates with or without it.",
-                    super::crew_map_apply::summary(&crew::CrewMap::default_map(), &scan.map)
+                    "I drafted a crew map for the mates I proposed. It {}. It can start once the mates it names are on the project; take the mates with or without it.{}",
+                    super::crew_map_apply::summary(&crew::CrewMap::default_map(), &scan.map),
+                    super::crew_map_apply::empty_note(&inner.db, n, &scan.map)
                 );
                 match super::crew_map_apply::post_proposal(&inner.db, n, &line, &scan.text) {
                     Ok(card) => card,

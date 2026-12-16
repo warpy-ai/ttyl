@@ -246,7 +246,7 @@ fn empty_roles(db: &Connection, n: u32, map: &CrewMap) -> Vec<(String, u32)> {
     out
 }
 
-fn empty_note(db: &Connection, n: u32, map: &CrewMap) -> String {
+pub(super) fn empty_note(db: &Connection, n: u32, map: &CrewMap) -> String {
     let gone = empty_roles(db, n, map);
     if gone.is_empty() {
         return String::new();
