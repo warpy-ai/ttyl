@@ -37,6 +37,8 @@ function fakeTtyld(crew: boolean) {
         if (path.startsWith('/v1/crew/debug')) return Promise.resolve({ crew, stages: [], queue: [], warnings: [] })
         return Promise.reject(new Error('not here'))
       }
+      // The map tab's read-only scan (#785) isn't a change.
+      if (path.endsWith('/crew/map/scan')) return Promise.reject(new Error('not here'))
       sent.push([method, path, body])
       return Promise.resolve({ workspace: ws((body as { crew: boolean }).crew), restarted: [], pending: [] })
     },

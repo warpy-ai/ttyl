@@ -4506,6 +4506,22 @@ pub struct CrewMapSettings {
     /// When the map was last scanned by a trigger or a Rescan, in ms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scanned_at: Option<i64>,
+    /// The proposal card still open in the router chat, with the map it
+    /// holds, so the app can show its diff however far the chat has moved on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposal: Option<CrewMapProposal>,
+    /// Whether `POST .../crew/map/undo` has an automatic change to put back.
+    #[serde(default)]
+    pub can_undo: bool,
+}
+
+/// A map proposal the owner has not answered.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrewMapProposal {
+    /// The router chat card; answer it at `POST .../router/map/{id}`.
+    pub card: String,
+    /// The map the card proposes.
+    pub text: String,
 }
 
 /// The body of `PUT .../crew/map/settings`: what is left out stays.

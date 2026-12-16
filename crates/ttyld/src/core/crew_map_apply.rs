@@ -20,8 +20,9 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 use ttyl_api::api::{
-    ApplyCrewMap, CrewMapFile, CrewMapPin, CrewMapReason, CrewMapRescan, CrewMapScan,
-    CrewMapSettings, MapMode, MapProposalAnswer, MapProposalAnswered, PutCrewMapSettings,
+    ApplyCrewMap, CrewMapFile, CrewMapPin, CrewMapProposal, CrewMapReason, CrewMapRescan,
+    CrewMapScan, CrewMapSettings, MapMode, MapProposalAnswer, MapProposalAnswered,
+    PutCrewMapSettings,
 };
 
 use super::crew::{self, CrewMap};
@@ -337,11 +338,38 @@ impl Core {
             )
             .optional()?
             .flatten();
+        let proposal = inner
+            .db
+            .query_row(
+                "SELECT c.id, p.text FROM router_chat c
+                 JOIN crew_map_proposals p ON p.card = c.id
+                 WHERE c.workspace = ?1 AND c.state = 'map_proposal'
+                 ORDER BY c.created_at DESC LIMIT 1",
+                [n],
+                |r| {
+                    Ok(CrewMapProposal {
+                        card: r.get(0)?,
+                        text: r.get(1)?,
+                    })
+                },
+            )
+            .optional()?;
+        let can_undo = inner
+            .db
+            .query_row(
+                "SELECT map_undo IS NOT NULL FROM workspaces WHERE n = ?1",
+                [n],
+                |r| r.get::<_, bool>(0),
+            )
+            .optional()?
+            .unwrap_or(false);
         Ok(CrewMapSettings {
             workspace: n,
             mode: load_mode(&inner.db, n),
             pins: pin_views(&keys, &current),
             scanned_at,
+            proposal,
+            can_undo,
         })
     }
 
