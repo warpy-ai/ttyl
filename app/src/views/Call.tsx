@@ -1,4 +1,4 @@
-// The call (docs/DESKTOP-REDESIGN.md, C2): `@call` turns the workspace into
+// The call (docs/DESKTOP-REDESIGN.md): `@call` turns the workspace into
 // a call, shown in place of the boxes. One seat per mate of the workspace
 // plus you, and the dithered voice wave on the seat that is talking. You
 // talk on open mic, routed as open mic routes (lib/voice.ts); mates answer
