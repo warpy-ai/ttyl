@@ -125,6 +125,11 @@ struct Record {
 
 struct Live {
     rec: Record,
+    /// Held for a daily budget (core/budget.rs): new messages wait until the
+    /// owner resumes it or the day ends: the day it was held, and the card
+    /// that says so. Then the day the owner said to carry on.
+    budget_paused: Option<(i64, Option<String>)>,
+    budget_resumed_day: Option<i64>,
     started_at: i64,
     session_dead: Option<String>,
     ever_connected: bool,
@@ -199,6 +204,8 @@ struct Live {
 impl Live {
     fn new(rec: Record, now: i64) -> Self {
         Live {
+            budget_paused: None,
+            budget_resumed_day: None,
             rec,
             started_at: now,
             session_dead: None,
@@ -269,6 +276,9 @@ struct Inner {
     live: HashMap<String, Live>,
     next_conn: u64,
     seq: i64,
+    /// Workspaces whose owner said to carry on past their daily budget, by
+    /// the day (core/budget.rs).
+    budget_resumed: HashMap<u32, i64>,
     /// Projects whose deciding routes are being decided (core/router.rs).
     routing: HashSet<u32>,
     /// ttyld's data dir, where crew maps live (core/crew.rs).
@@ -442,6 +452,7 @@ impl Core {
                 live,
                 next_conn: 1,
                 seq,
+                budget_resumed: HashMap::new(),
                 routing: HashSet::new(),
                 data_dir: cfg.data_dir.clone(),
             }),
@@ -3329,7 +3340,11 @@ impl Core {
                     context,
                     cache_ttl_ms,
                     compaction,
+                    cost_usd,
                 } => {
+                    if let Some(usd) = cost_usd {
+                        self.record_spend(&mut inner, mate_id, usd, now);
+                    }
                     let u = compact::Usage {
                         tokens,
                         context,
@@ -4122,6 +4137,7 @@ impl Core {
         self.tick_claims(now);
         self.propose_mates(now);
         self.tick_crew_maps(now);
+        self.tick_budget(now);
         self.feed_tick();
         self.drain_queues();
         self.flush_router_chat();
@@ -4520,7 +4536,7 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
         return Ok(());
     };
     // A wrap-up holds the rest until it ends (core/wrap_up.rs).
-    if l.channel.is_none() || l.wrap_up.is_some() {
+    if l.channel.is_none() || l.wrap_up.is_some() || l.budget_paused.is_some() {
         return Ok(());
     }
     type Pending = (
@@ -5240,6 +5256,7 @@ mod attention;
 mod background;
 pub mod backlog;
 mod browse;
+mod budget;
 mod call;
 mod cap;
 mod cleanup;

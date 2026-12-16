@@ -473,6 +473,9 @@ export function createWorker(o: WorkerOptions): Worker {
   const sessionFile = join(o.home, 'session')
   /** The running query resumes a saved session it hasn't started yet, and Claude Code said it's gone. */
   let resuming = false
+  /** The running total the SDK last reported: its `total_cost_usd` is cumulative for the session. */
+  let lastTotalCost = 0
+  let baselineCost = false
   let gone = false
   /** Counts queries; a query's prompts stop once a newer one starts. */
   let generation = 0
@@ -714,6 +717,9 @@ export function createWorker(o: WorkerOptions): Worker {
     const cfg = readProfileConfig(o.profileDir)
     const resume = existsSync(sessionFile) ? readFileSync(sessionFile, 'utf8').trim() : ''
     resuming = !!resume
+    // A resumed session's first total holds the turns before it: that one only sets the baseline.
+    lastTotalCost = 0
+    baselineCost = !!resume
     gone = false
     abort = new AbortController()
     const outside = o.mcpServers?.() ?? {}
@@ -1053,13 +1059,16 @@ export function createWorker(o: WorkerOptions): Worker {
    * Tells ttyld what the turn read and wrote, and what is left of the
    * conversation (core/compact.rs). Not gated: it is no answer to an approval.
    */
-  function reportUsage(usage: unknown) {
+  function reportUsage(usage: unknown, totalCost?: number) {
     // Only a compaction asked for counts as one: Claude Code's own, mid-turn,
     // leaves an owner's turn an owner's turn.
     const asked = current?.compaction || current?.command === 'compact'
     const compaction = asked ? (compactedTo !== null ? 'done' : 'failed') : undefined
     const size = current?.command === 'clear' ? 0 : (context ?? compactedTo)
-    const frame = turnUsageFrame(usage, size, compaction)
+    const cost = baselineCost ? undefined : costOfTurn(lastTotalCost, totalCost)
+    if (typeof totalCost === 'number') baselineCost = false
+    if (typeof totalCost === 'number' && Number.isFinite(totalCost)) lastTotalCost = totalCost
+    const frame = turnUsageFrame(usage, size, compaction, cost)
     context = null
     compactedTo = null
     if (frame) o.hub.request(frame).catch((e) => log(`usage report failed: ${e}`))
@@ -1195,7 +1204,7 @@ export function createWorker(o: WorkerOptions): Worker {
             log('a turn of its own for background work ended inside ours')
             continue
           }
-          reportUsage(m.usage)
+          reportUsage(m.usage, m.total_cost_usd)
           const answered = m.user_message_uuids ?? (m.user_message_uuid ? [m.user_message_uuid] : undefined)
           if (m.subtype === 'success') await onResult(m.is_error ? null : m.result, m.is_error ? m.result : null, answered)
           else await onResult(null, m.errors?.join('; ') || m.subtype.replace(/_/g, ' '), answered)
@@ -1418,9 +1427,10 @@ export function turnUsageFrame(
   usage: unknown,
   context: number | null,
   compaction?: 'done' | 'failed',
+  costUsd?: number,
 ): Extract<Request, { type: 'turn_usage' }> | null {
   // A compaction's end is news with no usage too: ttyld waits for it.
-  if ((!usage || typeof usage !== 'object') && !compaction) return null
+  if ((!usage || typeof usage !== 'object') && !compaction && !costUsd) return null
   const u = (usage ?? {}) as Record<string, unknown>
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : 0)
   const writes = (u.cache_creation ?? {}) as Record<string, unknown>
@@ -1434,7 +1444,19 @@ export function turnUsageFrame(
     ...(context !== null ? { context } : {}),
     ...(ttl ? { cache_ttl_ms: ttl } : {}),
     ...(compaction ? { compaction } : {}),
+    ...(costUsd && costUsd > 0 ? { cost_usd: costUsd } : {}),
   }
+}
+
+/**
+ * What one turn cost, from the SDK's running total: the difference from the
+ * last total, or the whole of it when the total went back (a `/clear`, a new
+ * query). Nothing when the SDK didn't say.
+ */
+export function costOfTurn(last: number, total: number | undefined): number | undefined {
+  if (typeof total !== 'number' || !Number.isFinite(total) || total < 0) return undefined
+  const d = total >= last ? total - last : total
+  return d > 0 ? d : undefined
 }
 
 /**

@@ -9,6 +9,7 @@ import {
   commandDone,
   contextOf,
   rateLimitFrame,
+  costOfTurn,
   turnUsageFrame,
   createWorker,
   reachesOf,
@@ -1327,5 +1328,23 @@ describe('thinkingFor', () => {
     for (const m of ['claude-3-5-sonnet-20241022', 'claude-sonnet-4-5', 'claude-opus-4-1-20250805', 'claude-sonnet-4',
       'us.anthropic.claude-sonnet-4-5-20250929-v1:0', 'claude-sonnet-4-5@20250929', 'claude-sonnet-4-5[1m]'])
       expect(thinkingFor(m)).toBeNull()
+  })
+})
+
+describe('what a turn cost (#825)', () => {
+  test('the SDK’s running total gives the turn its difference, and the whole after a reset', () => {
+    expect(costOfTurn(0, 0.5)).toBe(0.5)
+    expect(costOfTurn(0.5, 0.8)).toBeCloseTo(0.3)
+    expect(costOfTurn(0.8, 0.2)).toBe(0.2)
+    expect(costOfTurn(0.8, 0.8)).toBeUndefined()
+    expect(costOfTurn(0, undefined)).toBeUndefined()
+    expect(costOfTurn(0, Number.NaN)).toBeUndefined()
+  })
+
+  test('the frame carries it only when there was some', () => {
+    const u = { input_tokens: 1, output_tokens: 2 }
+    expect(turnUsageFrame(u, null, undefined, 0.25)).toMatchObject({ type: 'turn_usage', cost_usd: 0.25 })
+    expect(turnUsageFrame(u, null, undefined, undefined)).not.toHaveProperty('cost_usd')
+    expect(turnUsageFrame(undefined, null, undefined, 0.25)).toMatchObject({ cost_usd: 0.25 })
   })
 })

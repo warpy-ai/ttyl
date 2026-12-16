@@ -51,6 +51,7 @@ fn used(
             context: Some(context),
             cache_ttl_ms: Some(HOUR as u64),
             compaction,
+            cost_usd: None,
         },
     );
     assert!(

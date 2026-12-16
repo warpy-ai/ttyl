@@ -54,6 +54,12 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates/{id}/subagents/{task}/stop", post(stop_subagent))
         .route("/v1/mates/{id}/subagents/{task}/note", post(note_subagent))
         .route("/v1/mates/{id}/helpers", post(start_helper))
+        .route("/v1/budget", get(budget).put(put_budget))
+        .route("/v1/mates/{id}/budget/resume", post(resume_mate_budget))
+        .route(
+            "/v1/workspaces/{n}/budget/resume",
+            post(resume_workspace_budget),
+        )
         .route("/v1/mates/{id}/reopen", post(reopen))
         .route("/v1/mates/{id}/set", get(mate_set))
         .route("/v1/mates/{id}/branch", post(start_branch))
@@ -2636,4 +2642,45 @@ fn content_type(name: &str) -> &'static str {
         ) => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
+}
+
+/// The daily budgets set, and today's spend against them (#825).
+async fn budget(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.budget())
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
+}
+
+/// Sets or clears one budget row.
+async fn put_budget(
+    State(core): State<Arc<Core>>,
+    Json(cap): Json<ttyl_api::api::BudgetCap>,
+) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.put_budget(cap))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
+}
+
+/// Lets a mate paused for its budget carry on until the day ends.
+async fn resume_mate_budget(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.resume_budget(Some(&id), None))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
+}
+
+/// Lets every mate of a workspace paused for a budget carry on until the day ends.
+async fn resume_workspace_budget(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.resume_budget(None, Some(n)))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
 }

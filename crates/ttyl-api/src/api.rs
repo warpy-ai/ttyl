@@ -5483,3 +5483,39 @@ mod turn_tests {
             .is_none());
     }
 }
+
+/// A daily spend limit in US dollars (`PUT /v1/budget`, #825): `scope` is
+/// `profile` (the default for each mate of that profile, `key` its name),
+/// `workspace` (all its mates together, `key` its number) or `mate` (an
+/// override, `key` its id). No `budget_usd` removes the row.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BudgetCap {
+    pub scope: String,
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_usd: Option<f64>,
+}
+
+/// One mate's or workspace's spend today against its budget.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BudgetLine {
+    /// `mate` or `workspace`.
+    pub scope: String,
+    pub key: String,
+    pub spent_usd: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_usd: Option<f64>,
+    /// New messages are held until the owner resumes it (or tomorrow).
+    #[serde(default)]
+    pub paused: bool,
+}
+
+/// `GET /v1/budget`: the limits set and what each mate and workspace spent
+/// today (UTC day).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BudgetView {
+    /// Days since 1970-01-01, UTC.
+    pub day: i64,
+    pub caps: Vec<BudgetCap>,
+    pub today: Vec<BudgetLine>,
+}
