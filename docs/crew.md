@@ -118,6 +118,14 @@ without doing anything; `POST .../crew/map/apply` saves it (or a given text).
 A role left with no mate keeps its waiting runs in the queue; the card says
 so.
 
+The app shows all of this in Settings, Workspaces, Crew map: an Auto / Propose /
+Manual picker, a source line ("From scan, 15 Dec 2026 · 2 pinned lines" or
+"Default, provisional"), Rescan and Edit map, and a … menu with Raw file, Undo
+the last automatic change and Reset to default. Each stage shows the mates who
+fill its role and the scan's reason; a pin marks a pinned line, and a click on
+it lets the line go. A waiting proposal shows as a diff card with Accept,
+Edit and Not now; Edit opens the editor and its save passes `base_card`.
+
 ## Syntax
 
 ```yaml

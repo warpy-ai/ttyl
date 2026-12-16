@@ -141,8 +141,8 @@ export function useCrewMap(bridge: Shell, workspace: number, on = true) {
   }, [on, reload])
   const check = useCallback((text: string) => bridge.api<CrewMapFile>('POST', `${path(workspace)}/check`, { text }), [bridge, workspace])
   const save = useCallback(
-    async (text: string) => {
-      const saved = await bridge.api<CrewMapFile>('PUT', path(workspace), { text })
+    async (text: string, baseCard?: string) => {
+      const saved = await bridge.api<CrewMapFile>('PUT', path(workspace), baseCard ? { text, base_card: baseCard } : { text })
       setFile(saved)
       return saved
     },
@@ -151,5 +151,122 @@ export function useCrewMap(bridge: Shell, workspace: number, on = true) {
   const reset = useCallback(async () => {
     setFile(await bridge.api<CrewMapFile>('DELETE', path(workspace)))
   }, [bridge, workspace])
-  return { file, error, reload, check, save, reset }
+  return { file, error, reload, check, save, reset, setFile }
+}
+
+// ---- map mode, pinned lines, scans (#785, API #783) --------------------------
+
+export type MapMode = 'auto' | 'propose' | 'manual'
+export const MAP_MODES: readonly MapMode[] = ['auto', 'propose', 'manual']
+
+/** A line the owner wrote by hand; scans keep it. `key` is `stage.role`, `stage.to.<target>.when` and so on. */
+export interface CrewMapPin {
+  key: string
+  stage: string
+  line: string
+}
+
+export interface CrewMapSettings {
+  mode: MapMode
+  pins: CrewMapPin[]
+  /** When a trigger or a Rescan last scanned, in ms. */
+  scanned_at?: number
+}
+
+/** `POST .../crew/map/scan`: the draft, read only. */
+export interface CrewMapScan {
+  text: string
+  changed: boolean
+  valid: boolean
+  error: string | null
+  stages: CrewMapStage[]
+  reasons: { stage: string; reason: string }[]
+  pinned: CrewMapPin[]
+  dropped?: string[]
+  note?: string | null
+}
+
+export type RescanOutcome = 'applied' | 'proposed' | 'invalid' | 'unchanged'
+export type ProposalAnswer = 'accept' | 'edit' | 'not_now'
+
+export type DiffLine = { op: '+' | '-'; text: string }
+
+/**
+ * The lines `to` adds and drops against `from`, in order: a longest common
+ * subsequence, so a moved line shows as one drop and one add. Blank lines
+ * and a trailing newline don't count.
+ */
+export function lineDiff(from: string, to: string): DiffLine[] {
+  const a = from.split('\n').filter((l) => l.trim())
+  const b = to.split('\n').filter((l) => l.trim())
+  const m = a.length
+  const n = b.length
+  const lcs: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0))
+  for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) lcs[i]![j] = a[i] === b[j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!)
+  const out: DiffLine[] = []
+  let i = 0
+  let j = 0
+  while (i < m && j < n) {
+    if (a[i] === b[j]) (i++, j++)
+    else if (lcs[i + 1]![j]! >= lcs[i]![j + 1]!) out.push({ op: '-', text: a[i++]! })
+    else out.push({ op: '+', text: b[j++]! })
+  }
+  while (i < m) out.push({ op: '-', text: a[i++]! })
+  while (j < n) out.push({ op: '+', text: b[j++]! })
+  return out
+}
+
+const settingsPath = (workspace: number) => `${path(workspace)}/settings`
+
+/** What the router chat says about the map: the open proposal card, and whether an automatic change can be undone. */
+function mapCards(lines: { id: string; state?: string }[]): { card: string | null; undo: boolean } {
+  const card = [...lines].reverse().find((l) => l.state === 'map_proposal')
+  return { card: card?.id ?? null, undo: lines.some((l) => l.state === 'map_applied') }
+}
+
+/**
+ * The Crew map tab's other half (#785): the workspace's map mode and pinned
+ * lines, a read-only scan for the stages' reasons and the proposal's diff,
+ * and the proposal card waiting in the router chat. `refresh` after the map
+ * changes under it.
+ */
+export function useCrewMapPlan(bridge: Shell, workspace: number, on = true) {
+  const [settings, setSettings] = useState<CrewMapSettings | null>(null)
+  const [scan, setScan] = useState<CrewMapScan | null>(null)
+  const [cards, setCards] = useState<{ card: string | null; undo: boolean }>({ card: null, undo: false })
+  const load = useCallback(async () => {
+    const [s, c, d] = await Promise.all([
+      bridge.api<CrewMapSettings>('GET', settingsPath(workspace)).catch(() => null),
+      bridge.api<{ messages?: { id: string; state?: string }[] }>('GET', `/v1/workspaces/${workspace}/router/chat`).catch(() => null),
+      bridge.api<CrewMapScan>('POST', `${path(workspace)}/scan`, {}).catch(() => null),
+    ])
+    if (s) setSettings({ mode: s.mode ?? 'propose', pins: s.pins ?? [], scanned_at: s.scanned_at })
+    if (c) setCards(mapCards(c.messages ?? []))
+    setScan(d && d.text !== undefined ? d : null)
+  }, [bridge, workspace])
+  useEffect(() => {
+    if (!on) return
+    setSettings(null)
+    setScan(null)
+    setCards({ card: null, undo: false })
+    void load()
+    // A card posted or answered meanwhile (a trigger scanned, the router chat answered it).
+    return bridge.onEvent?.((ev) => {
+      if (ev?.type === 'router_chat' && ev.workspace === workspace && String((ev.message as { state?: string } | undefined)?.state ?? '').startsWith('map_')) void load()
+    })
+  }, [on, load, bridge, workspace])
+  const putSettings = useCallback(
+    async (body: { mode?: MapMode; unpin?: string[] }) => {
+      const s = await bridge.api<CrewMapSettings>('PUT', settingsPath(workspace), body)
+      setSettings({ mode: s.mode ?? 'propose', pins: s.pins ?? [], scanned_at: s.scanned_at })
+    },
+    [bridge, workspace],
+  )
+  const rescan = useCallback(() => bridge.api<{ outcome: RescanOutcome; card?: string }>('POST', `${path(workspace)}/rescan`, {}), [bridge, workspace])
+  const answer = useCallback(
+    (card: string, a: ProposalAnswer) => bridge.api<{ state: string; map: CrewMapFile }>('POST', `/v1/workspaces/${workspace}/router/map/${encodeURIComponent(card)}`, { answer: a }),
+    [bridge, workspace],
+  )
+  const undo = useCallback(() => bridge.api<CrewMapFile>('POST', `${path(workspace)}/undo`, {}), [bridge, workspace])
+  return { settings, scan, card: cards.card, canUndo: cards.undo, refresh: load, putSettings, rescan, answer, undo }
 }

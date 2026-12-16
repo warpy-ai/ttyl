@@ -29,10 +29,18 @@ const file = (over: Partial<CrewMapFile> = {}): CrewMapFile => ({
 })
 
 type Call = [string, string, unknown]
-function bridgeWith(calls: Call[], checkError: (text: string) => string | null = () => null) {
+/** What the map tab's other calls answer (#785); a test sets what it needs. */
+type Plan = { settings?: unknown; scan?: unknown; chat?: { id: string; state: string }[]; rescan?: unknown; answered?: unknown }
+const SCAN_TEXT = TEXT.replace('role: eng', 'role: review')
+function bridgeWith(calls: Call[], checkError: (text: string) => string | null = () => null, plan: Plan = {}) {
   return {
     api: async (method: string, path: string, body?: { text: string }) => {
       calls.push([method, path, body])
+      if (path.endsWith('/crew/map/settings')) return plan.settings ?? { workspace: 1, mode: 'propose', pins: [] }
+      if (path.endsWith('/crew/map/scan')) return plan.scan ?? { workspace: 1, text: TEXT, changed: false, valid: true, error: null, stages: [], reasons: [], pinned: [] }
+      if (path.endsWith('/crew/map/rescan')) return plan.rescan ?? { outcome: 'unchanged' }
+      if (path.endsWith('/router/chat')) return { workspace: 1, messages: plan.chat ?? [] }
+      if (path.includes('/router/map/')) return plan.answered ?? { state: 'accepted', map: file({ text: SCAN_TEXT }) }
       if (method === 'GET') return file()
       if (method === 'DELETE') return file({ stored: false, text: 'default', stages: [] })
       const error = checkError(body!.text)
@@ -57,6 +65,9 @@ async function mount(bridge: Bridge, board: CrewBoard | null = null) {
 
 const button = (el: HTMLElement, name: string) => [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === name)!
 const click = (b: HTMLElement) => act(async () => b.click())
+const last = (calls: Call[], method: string) => calls.filter(([m]) => m === method).at(-1)
+const more = (el: HTMLElement) => click(el.querySelector<HTMLButtonElement>('button[aria-label="More"]')!)
+const item = (el: HTMLElement, name: string) => [...el.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === name)!
 // happy-dom doesn't raise React's onChange for text fields, so call the
 // handler React put on the node with the value typed.
 async function type(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
@@ -114,7 +125,7 @@ test('a form edit is checked by ttyld, then saved with PUT', async () => {
   expect(calls.at(-1)).toEqual(['POST', '/v1/workspaces/1/crew/map/check', { text: sent }])
   expect(el.textContent).toContain('Looks good.')
   await click(button(el, 'Save'))
-  expect(calls.at(-1)).toEqual(['PUT', '/v1/workspaces/1/crew/map', { text: sent }])
+  expect(last(calls, 'PUT')).toEqual(['PUT', '/v1/workspaces/1/crew/map', { text: sent }])
   expect(el.querySelector('.crew-map-edit')).toBeNull()
   await done()
 })
@@ -136,10 +147,90 @@ test('a broken raw draft shows the error, blocks Save and the form', async () =>
 test('reset to default takes a second click', async () => {
   const calls: Call[] = []
   const { el, done } = await mount(bridgeWith(calls))
-  await click(button(el, 'Reset to default'))
+  await more(el)
+  await click(item(el, 'Reset to default'))
   expect(calls.some(([m]) => m === 'DELETE')).toBe(false)
-  await click(button(el, 'Click again to reset'))
-  expect(calls.at(-1)).toEqual(['DELETE', '/v1/workspaces/1/crew/map', undefined])
-  expect(el.textContent).toContain('The default map: pm, eng, review.')
+  await more(el)
+  await click(item(el, 'Click again to reset'))
+  expect(last(calls, 'DELETE')).toEqual(['DELETE', '/v1/workspaces/1/crew/map', undefined])
+  expect(el.textContent).toContain('Default, provisional')
+  await done()
+})
+
+const PIN = { key: 'build.role', stage: 'build', line: 'role: eng' }
+
+test('the mode picker saves, and the source line counts the pins and dates the scan', async () => {
+  const calls: Call[] = []
+  const at = new Date(2026, 11, 15, 12).getTime()
+  const { el, done } = await mount(bridgeWith(calls, () => null, { settings: { workspace: 1, mode: 'propose', pins: [PIN, { ...PIN, key: 'build.out' }], scanned_at: at } }))
+  expect(el.textContent).toContain('From scan, ')
+  expect(el.textContent).toContain('2 pinned lines')
+  const radio = (n: string) => [...el.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === n)!
+  expect(radio('Propose').getAttribute('aria-checked')).toBe('true')
+  await click(radio('Auto'))
+  expect(last(calls, 'PUT')).toEqual(['PUT', '/v1/workspaces/1/crew/map/settings', { mode: 'auto' }])
+  await done()
+})
+
+test('a pinned line shows its pin, and a click lets it go', async () => {
+  const calls: Call[] = []
+  const { el, done } = await mount(bridgeWith(calls, () => null, { settings: { workspace: 1, mode: 'propose', pins: [PIN] } }))
+  const pin = el.querySelector<HTMLButtonElement>('.crew-pin')!
+  expect(pin.closest('.crew-map-head')!.textContent).toContain('role eng')
+  await click(pin)
+  expect(calls.find(([m, p]) => m === 'PUT' && p.endsWith('/settings'))![2]).toEqual({ unpin: ['build.role'] })
+  await done()
+})
+
+test('each stage shows the scan\'s reason', async () => {
+  const scan = { workspace: 1, text: TEXT, changed: false, valid: true, error: null, stages: [], reasons: [{ stage: 'build', reason: 'Two repos, one eng.' }], pinned: [] }
+  const { el, done } = await mount(bridgeWith([], () => null, { scan }))
+  expect(el.querySelector('.crew-map-reason')!.textContent).toBe('Two repos, one eng.')
+  await done()
+})
+
+test('Rescan says what came of it', async () => {
+  const calls: Call[] = []
+  const { el, done } = await mount(bridgeWith(calls, () => null, { rescan: { outcome: 'invalid' } }))
+  await click(button(el, 'Rescan'))
+  expect(calls.some(([m, p]) => m === 'POST' && p === '/v1/workspaces/1/crew/map/rescan')).toBe(true)
+  expect(el.querySelector('[role="status"]')!.textContent).toContain("isn't a valid map")
+  await done()
+})
+
+test('a proposal shows its change and Accept saves it through the router card', async () => {
+  const calls: Call[] = []
+  const scan = { workspace: 1, text: SCAN_TEXT, changed: true, valid: true, error: null, stages: [], reasons: [], pinned: [PIN] }
+  const { el, done } = await mount(bridgeWith(calls, () => null, { scan, chat: [{ id: 'c1', state: 'map_proposal' }] }))
+  const card = el.querySelector('.crew-proposal')!
+  expect(card.textContent).toContain('1 pinned line kept')
+  expect(card.querySelector('.del')!.textContent).toContain('- ')
+  expect(card.querySelector('.del')!.textContent).toContain('role: eng')
+  expect(card.querySelector('.add')!.textContent).toContain('+ ')
+  expect(card.querySelector('.add')!.textContent).toContain('role: review')
+  await click(button(el, 'Accept'))
+  expect(calls.find(([, p]) => p === '/v1/workspaces/1/router/map/c1')![2]).toEqual({ answer: 'accept' })
+  await done()
+})
+
+test('Edit opens the proposal in the editor, and its save names the card', async () => {
+  const calls: Call[] = []
+  const scan = { workspace: 1, text: SCAN_TEXT, changed: true, valid: true, error: null, stages: [], reasons: [], pinned: [] }
+  const answered = { state: 'edited', map: file({ text: SCAN_TEXT }) }
+  const { el, done } = await mount(bridgeWith(calls, () => null, { scan, answered, chat: [{ id: 'c1', state: 'map_proposal' }] }))
+  await click(button(el, 'Edit'))
+  expect(el.querySelector('.crew-map-edit')).not.toBeNull()
+  expect(button(el, 'Save').disabled).toBe(false)
+  await click(button(el, 'Save'))
+  expect(last(calls, 'PUT')).toEqual(['PUT', '/v1/workspaces/1/crew/map', { text: SCAN_TEXT, base_card: 'c1' }])
+  await done()
+})
+
+test('Not now answers the card and drops it', async () => {
+  const calls: Call[] = []
+  const scan = { workspace: 1, text: SCAN_TEXT, changed: true, valid: true, error: null, stages: [], reasons: [], pinned: [] }
+  const { el, done } = await mount(bridgeWith(calls, () => null, { scan, chat: [{ id: 'c1', state: 'map_proposal' }] }))
+  await click(button(el, 'Not now'))
+  expect(calls.find(([, p]) => p === '/v1/workspaces/1/router/map/c1')![2]).toEqual({ answer: 'not_now' })
   await done()
 })

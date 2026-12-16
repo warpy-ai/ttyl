@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { hasComments, mapText, move, newStage, renameStage, type CrewMapStage } from './crewMap.ts'
+import { hasComments, lineDiff, mapText, move, newStage, renameStage, type CrewMapStage } from './crewMap.ts'
 
 // The form writes the file back in the layout ttyld's parser reads
 // (crates/ttyld/src/core/crew.rs); ttyld still does the validating.
@@ -98,4 +98,12 @@ test('mapText writes stuck_after and bounces, and leaves the defaults out', () =
   expect(mapText(stages, 'off').startsWith('stuck_after: off\n')).toBe(true)
   expect(mapText(stages, 'bogus').startsWith('stages:')).toBe(true)
   expect(mapText([st('a', 'eng', [{ stage: 'end', bounces: 0 }])])).toContain('bounces: 0')
+})
+
+test('lineDiff lists what a draft drops and adds, in order', () => {
+  expect(lineDiff('a\nb\nc\n', 'a\nc\nd\n')).toEqual([
+    { op: '-', text: 'b' },
+    { op: '+', text: 'd' },
+  ])
+  expect(lineDiff('a\n', 'a\n')).toEqual([])
 })
