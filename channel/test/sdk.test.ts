@@ -10,6 +10,8 @@ import {
   contextOf,
   rateLimitFrame,
   costOfTurn,
+  readSavedCost,
+  writeSavedCost,
   turnUsageFrame,
   createWorker,
   reachesOf,
@@ -1339,6 +1341,20 @@ describe('what a turn cost (#825)', () => {
     expect(costOfTurn(0.8, 0.8)).toBeUndefined()
     expect(costOfTurn(0, undefined)).toBeUndefined()
     expect(costOfTurn(0, Number.NaN)).toBeUndefined()
+  })
+
+  test('a resumed query counts from the saved total: the turn after it if the CLI kept the cost, the whole of it if not', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cost-'))
+    const f = join(dir, 'session-cost')
+    expect(readSavedCost(f)).toBe(0)
+    writeSavedCost(f, 0.5)
+    expect(readSavedCost(f)).toBe(0.5)
+    // The CLI restored the running total: only the new turn counts.
+    expect(costOfTurn(readSavedCost(f), 0.8)).toBeCloseTo(0.3)
+    // It started from zero: the whole first turn counts, and nothing earlier twice.
+    expect(costOfTurn(readSavedCost(f), 0.2)).toBe(0.2)
+    writeFileSync(f, 'junk')
+    expect(readSavedCost(f)).toBe(0)
   })
 
   test('the frame carries it only when there was some', () => {

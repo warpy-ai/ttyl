@@ -10,7 +10,9 @@
 //! messages wait undelivered, the running turn is never cut, and a card in
 //! the router chat tells the owner. The owner resumes it for the rest of
 //! the day (`POST /v1/mates/{id}/budget/resume`, or the workspace's), or
-//! tomorrow does. Nothing is limited until a row is set.
+//! tomorrow does. A message already handed to the worker before the hold
+//! still runs; the hold is in memory, so a ttyld restart lifts it until the
+//! next turn's cost trips it again. Nothing is limited until a row is set.
 
 use rusqlite::{params, Connection, OptionalExtension};
 use ttyl_api::api::{BudgetCap, BudgetLine, BudgetView};
@@ -197,8 +199,12 @@ impl Core {
                 (None, None) => Vec::new(),
             };
             for id in ids {
-                if let Some(l) = inner.live.get_mut(&id) {
-                    l.budget_resumed_day = Some(day);
+                // A mate's own resume lifts its own limits for the day; a
+                // workspace's lifts only the workspace's.
+                if mate.is_some() {
+                    if let Some(l) = inner.live.get_mut(&id) {
+                        l.budget_resumed_day = Some(day);
+                    }
                 }
                 self.release_budget_hold(&mut inner, &id, "budget_resumed");
             }

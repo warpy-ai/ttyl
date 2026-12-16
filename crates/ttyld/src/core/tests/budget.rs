@@ -183,3 +183,18 @@ async fn a_turns_cost_on_its_usage_frame_counts_toward_the_day() {
     let v = f.core.budget().unwrap();
     assert!((v.today[0].spent_usd - 1.4).abs() < 1e-9);
 }
+
+#[tokio::test]
+async fn a_workspace_resume_leaves_a_mates_own_limit_in_force() {
+    let f = fixture();
+    let (a, _rx) = mate(&f);
+    cap(&f, "workspace", "1", Some(2.0));
+    cap(&f, "mate", &a, Some(0.5));
+    let now = now_ms();
+    spend(&f, &a, 2.5, now);
+    assert!(paused(&f, &a));
+    f.core.resume_budget(None, Some(1)).unwrap();
+    assert!(!paused(&f, &a));
+    spend(&f, &a, 0.1, now);
+    assert!(paused(&f, &a), "its own 0.50 limit still holds");
+}

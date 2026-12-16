@@ -475,7 +475,8 @@ export function createWorker(o: WorkerOptions): Worker {
   let resuming = false
   /** The running total the SDK last reported: its `total_cost_usd` is cumulative for the session. */
   let lastTotalCost = 0
-  let baselineCost = false
+  /** The last total, kept beside the session: a resumed query's first total may or may not hold the earlier turns. */
+  const costFile = join(o.home, 'session-cost')
   let gone = false
   /** Counts queries; a query's prompts stop once a newer one starts. */
   let generation = 0
@@ -717,9 +718,8 @@ export function createWorker(o: WorkerOptions): Worker {
     const cfg = readProfileConfig(o.profileDir)
     const resume = existsSync(sessionFile) ? readFileSync(sessionFile, 'utf8').trim() : ''
     resuming = !!resume
-    // A resumed session's first total holds the turns before it: that one only sets the baseline.
-    lastTotalCost = 0
-    baselineCost = !!resume
+    // The first total of a resumed query counts from what was saved with the session.
+    lastTotalCost = resume ? readSavedCost(costFile) : 0
     gone = false
     abort = new AbortController()
     const outside = o.mcpServers?.() ?? {}
@@ -1065,9 +1065,11 @@ export function createWorker(o: WorkerOptions): Worker {
     const asked = current?.compaction || current?.command === 'compact'
     const compaction = asked ? (compactedTo !== null ? 'done' : 'failed') : undefined
     const size = current?.command === 'clear' ? 0 : (context ?? compactedTo)
-    const cost = baselineCost ? undefined : costOfTurn(lastTotalCost, totalCost)
-    if (typeof totalCost === 'number') baselineCost = false
-    if (typeof totalCost === 'number' && Number.isFinite(totalCost)) lastTotalCost = totalCost
+    const cost = costOfTurn(lastTotalCost, totalCost)
+    if (typeof totalCost === 'number' && Number.isFinite(totalCost)) {
+      lastTotalCost = totalCost
+      writeSavedCost(costFile, totalCost)
+    }
     const frame = turnUsageFrame(usage, size, compaction, cost)
     context = null
     compactedTo = null
@@ -1264,6 +1266,8 @@ export function createWorker(o: WorkerOptions): Worker {
   function startOver(why: string) {
     log(`couldn't resume, starting fresh: ${why}`)
     rmSync(sessionFile, { force: true })
+    rmSync(costFile, { force: true })
+    lastTotalCost = 0
     resuming = false
     generation++
     if (current) {
@@ -1453,6 +1457,23 @@ export function turnUsageFrame(
  * last total, or the whole of it when the total went back (a `/clear`, a new
  * query). Nothing when the SDK didn't say.
  */
+export function readSavedCost(file: string): number {
+  try {
+    const v = Number.parseFloat(readFileSync(file, 'utf8'))
+    return Number.isFinite(v) && v > 0 ? v : 0
+  } catch {
+    return 0
+  }
+}
+
+export function writeSavedCost(file: string, total: number): void {
+  try {
+    writeFileSync(file, String(total), { mode: 0o600 })
+  } catch {
+    // Without it the next wake counts its first total whole, which can only overcount.
+  }
+}
+
 export function costOfTurn(last: number, total: number | undefined): number | undefined {
   if (typeof total !== 'number' || !Number.isFinite(total) || total < 0) return undefined
   const d = total >= last ? total - last : total
