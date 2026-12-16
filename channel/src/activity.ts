@@ -22,11 +22,12 @@ import type { SearchRequest } from './search.ts'
 import { AGENT_TOOLS, toolLine, toolInput } from './subagents.ts'
 import { BUSY_EVERY_MS, workSampler } from './busy.ts'
 import { frameKind, latencyLine, latencyMeter, queuedAt } from './latency.ts'
+import { inputStreamer, STREAMED, type StepInputRequest } from './step-input.ts'
 
 type ActivityRequest = Extract<Request, { type: 'activity' }>
 type BusyRequest = Extract<Request, { type: 'busy' }>
 /** What the live turn sends ttyld. */
-type LiveRequest = ActivityRequest | BusyRequest
+type LiveRequest = ActivityRequest | BusyRequest | StepInputRequest
 
 /** Characters kept per entry. The draft goes whole: the app only ever appends to it. */
 const MAX_TEXT = 4000
@@ -77,38 +78,8 @@ export function planItems(list: unknown, textKey: string): PlanItem[] {
   })
 }
 
-const ESCAPES: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' }
-
-/**
- * The value of a top-level string field in JSON that is still being
- * written, as far as it goes: `{"text": "Hel` gives `Hel`. Null until the
- * field starts. An escape cut off at the end is left out until it is whole.
- */
-export function partialJsonString(json: string, key: string): string | null {
-  const m = new RegExp(`[{,]\\s*"${key}"\\s*:\\s*"`).exec(json)
-  if (!m) return null
-  let out = ''
-  for (let i = m.index + m[0].length; i < json.length; i++) {
-    const c = json[i]
-    if (c === '"') break
-    if (c !== '\\') {
-      out += c
-      continue
-    }
-    const e = json[i + 1]
-    if (e === undefined) break
-    if (e === 'u') {
-      const hex = json.slice(i + 2, i + 6)
-      if (hex.length < 4) break
-      out += String.fromCharCode(parseInt(hex, 16))
-      i += 5
-    } else {
-      out += ESCAPES[e] ?? e
-      i += 1
-    }
-  }
-  return out
-}
+import { partialJsonString } from './partial-json.ts'
+export { partialJsonString }
 
 /** How long the steps pause after a ttyld that never took one fails one. */
 export const STEPS_RETRY_MS = 5_000
@@ -139,6 +110,8 @@ export function activitySender(hub: { request(r: LiveRequest): Promise<unknown> 
     // showing the turn's steps.
     if (f.type === 'busy') return void hub.request(f).catch(() => {})
     if (now() < pausedUntil) return
+    // The same for the text of a file being written: a ttyld that doesn't know it is no reason to stop the steps.
+    if (f.type === 'step_input') return void hub.request(f).catch(() => {})
     const sentAt = now()
     hub.request(f).then(
       () => {
@@ -489,10 +462,11 @@ export function chunkedDraft(live: LiveSink) {
   }
 }
 
-type StreamBlock = { kind: 'text' | 'thinking'; text: string } | { kind: 'reply'; id: string | null; json: string }
+type StreamBlock = { kind: 'text' | 'thinking'; text: string } | { kind: 'reply'; id: string | null; json: string } | { kind: 'input' }
 
 /** Reads a streamed block as a draft; the reply tool's text is parsed out of its JSON only then. */
 function readDraft(b: StreamBlock): LazyDraft {
+  if (b.kind === 'input') return () => null
   if (b.kind !== 'reply') return () => ({ kind: b.kind, text: b.text })
   return () => {
     const text = partialJsonString(b.json, 'text')
@@ -522,6 +496,8 @@ function claudeEnd(failed: boolean, printed: string | undefined): ToolEnd {
  */
 export function activityTracker(send: (f: LiveRequest) => void, now: () => number = Date.now, throttleMs = THROTTLE_MS, busy: BusyOptions = {}) {
   const live = liveTurn(send, now, throttleMs, busy)
+  /** The text of files being written, sent as it streams (src/step-input.ts). */
+  const inputs = inputStreamer(send, now, throttleMs)
   /** Tool calls in the message landing now, started once it has. */
   const pending: [string, string][] = []
   /** The block being streamed: text, thinking, or the reply tool's input. */
@@ -550,6 +526,7 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
 
   return {
     begin(id: string) {
+      inputs.abort()
       block = null
       early.clear()
       finished = []
@@ -562,6 +539,7 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
     },
 
     end() {
+      inputs.abort()
       block = null
       early.clear()
       finished = []
@@ -596,11 +574,16 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
                 ? { kind: 'thinking', text: '' }
                 : b.type === 'tool_use' && typeof b.name === 'string' && REPLY_TOOLS.test(b.name)
                   ? { kind: 'reply', id: typeof b.id === 'string' ? b.id : null, json: '' }
-                  : null
+                  : b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string' && STREAMED[b.name]
+                    ? { kind: 'input' }
+                    : null
           lazy = block && readDraft(block)
-          if (!block && wasThinking) live.draft(null)
+          if (block?.kind === 'input') inputs.start(b.id as string, b.name as string)
+          // A tool's input streams on its own; it is no text to show.
+          const tool = !block || block.kind === 'input'
+          if (tool && wasThinking) live.draft(null)
           if (
-            !block &&
+            tool &&
             b.type === 'tool_use' &&
             typeof b.id === 'string' &&
             typeof b.name === 'string' &&
@@ -623,6 +606,10 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
           }
         } else if (ev.type === 'content_block_delta' && isRecord(ev.delta) && block) {
           const d = ev.delta
+          if (block.kind === 'input') {
+            if (d.type === 'input_json_delta' && typeof d.partial_json === 'string') inputs.delta(d.partial_json)
+            return
+          }
           if (block.kind === 'reply') {
             if (d.type !== 'input_json_delta' || typeof d.partial_json !== 'string') return
             block.json += d.partial_json
@@ -648,6 +635,7 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
         finished = []
         sentEarly = 0
         for (const b of blocks(message)) {
+          if (b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string') inputs.land(b.id, b.name, b.input)
           const isText = b.type === 'text' && typeof b.text === 'string' && b.text.trim()
           const isThinking = b.type === 'thinking' && typeof b.thinking === 'string' && b.thinking.trim()
           if ((isText || isThinking) && skip > 0) {
@@ -690,6 +678,7 @@ export function activityTracker(send: (f: LiveRequest) => void, now: () => numbe
           if (b.type !== 'tool_result') continue
           const id = typeof b.tool_use_id === 'string' ? b.tool_use_id : undefined
           const failed = b.is_error === true
+          if (id) inputs.end(id, failed)
           if (id) live.toolEnd(id, claudeEnd(failed, commands.has(id) ? resultText(b.content, '\n') : undefined))
           if (id && replying !== null && id === replying) {
             replying = null

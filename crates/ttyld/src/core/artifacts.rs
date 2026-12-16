@@ -18,7 +18,7 @@ pub const MAX_ARTIFACT_VERSIONS: u32 = 50;
 const MAX_TITLE_CHARS: usize = 120;
 
 /// The extension of `path`, lowercased, when it's a plain one.
-fn extension(path: &Path) -> String {
+pub(super) fn extension(path: &Path) -> String {
     path.extension()
         .and_then(|e| e.to_str())
         .filter(|e| e.len() <= 16 && e.chars().all(|c| c.is_ascii_alphanumeric()))
@@ -26,16 +26,23 @@ fn extension(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn kind_of(path: &Path, ext: &str, bytes: &[u8]) -> Result<ArtifactKind> {
-    let kind = match ext {
-        "png" | "jpg" | "jpeg" | "gif" | "webp" => return Ok(ArtifactKind::Image),
-        "svg" => ArtifactKind::Image,
+/// What a file with this extension holds, before its bytes are looked at.
+pub(super) fn ext_kind(ext: &str) -> ArtifactKind {
+    match ext {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" => ArtifactKind::Image,
         "md" | "markdown" => ArtifactKind::Doc,
         "csv" | "tsv" => ArtifactKind::Table,
         "html" | "htm" => ArtifactKind::Page,
         "mmd" | "mermaid" => ArtifactKind::Diagram,
         _ => ArtifactKind::Code,
-    };
+    }
+}
+
+fn kind_of(path: &Path, ext: &str, bytes: &[u8]) -> Result<ArtifactKind> {
+    let kind = ext_kind(ext);
+    if matches!(ext, "png" | "jpg" | "jpeg" | "gif" | "webp") {
+        return Ok(kind);
+    }
     if std::str::from_utf8(bytes).is_err() || bytes.contains(&0) {
         return Err(CoreError::BadRequest(format!(
             "`{}` isn't text or an image; send it with send_file instead",
@@ -122,7 +129,7 @@ impl Core {
     /// Each of the mate's artifacts folders. A worker keeps the folder it
     /// started with when its mate moves without a restart, so all of them
     /// are published.
-    fn artifact_folders(&self, mate_id: &str) -> Vec<PathBuf> {
+    pub(super) fn artifact_folders(&self, mate_id: &str) -> Vec<PathBuf> {
         let Ok(root) = self.artifacts_root(mate_id).canonicalize() else {
             return Vec::new();
         };
@@ -150,6 +157,7 @@ impl Core {
             .get_mut(mate_id)
             .is_some_and(|l| std::mem::take(&mut l.turn_ended));
         if ended {
+            self.drop_drafts(mate_id);
             self.publish_folders(mate_id);
         }
     }

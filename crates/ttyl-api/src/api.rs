@@ -1309,6 +1309,16 @@ impl ArtifactKind {
     }
 }
 
+/// How a live artifact draft ended (`StreamEvent::ArtifactDraft`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DraftEnd {
+    /// The tool completed and its version is the artifact's latest.
+    Committed,
+    /// The tool failed or the turn was interrupted: no version was made.
+    Dropped,
+}
+
 /// The artifact version a message announced. Its bytes are
 /// `GET /v1/artifacts/{id}/v/{version}/raw`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2330,6 +2340,34 @@ pub enum StreamEvent {
     /// An artifact got a new version or a new title.
     Artifact {
         artifact: ArtifactView,
+    },
+    /// The mate is writing an artifact right now (live canvas, #839): the
+    /// text of one field of its tool call as it streams, before any version
+    /// exists. Never stored: a viewer that misses it sees the version when the
+    /// tool completes (the `artifact` event).
+    ArtifactDraft {
+        mate_id: String,
+        /// The tool call writing it (the draft's key); the same for every
+        /// event of one draft.
+        id: String,
+        /// The artifact this will be the next version of, when its path
+        /// was published before.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        artifact: Option<String>,
+        /// The file's name, which says its kind.
+        name: String,
+        kind: ArtifactKind,
+        /// What `append` is of: `content` (the whole file), or `new_string`
+        /// / `patch` (a change to the file). Empty on `end`.
+        #[serde(default)]
+        field: String,
+        /// The text since the last event of this draft.
+        #[serde(default)]
+        append: String,
+        /// Set when the draft is over: the tool's version is in (`artifact`
+        /// has it), or the draft was dropped (error, interrupt).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end: Option<DraftEnd>,
     },
     /// A comment on an artifact was added, sent to the mate or resolved.
     ArtifactComment {

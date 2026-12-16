@@ -2249,6 +2249,8 @@ async fn main() -> anyhow::Result<()> {
                         "[{}] artifact {} v{}: {}",
                         a.mate_id, a.id, a.latest, a.title
                     ),
+                    // A draft is text still being written: the version follows as `artifact`.
+                    StreamEvent::ArtifactDraft { .. } => {}
                     StreamEvent::ArtifactComment { comment: c } => println!(
                         "artifact {} v{} line {}: {}{}",
                         c.artifact_id,

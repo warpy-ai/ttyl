@@ -14,6 +14,8 @@ import type { ArtifactChanges, ArtifactComment, ArtifactGrant, ArtifactKind, Art
 import { frameHost, type FramePort } from '../lib/frameHost.ts'
 import { editDoc, VIEWING, type DocEditEvent } from '../lib/docEdit.ts'
 import { DocEditor, DocView } from './DocEditor.tsx'
+import { LiveCanvas, LiveChange, TableView } from './LiveCanvas.tsx'
+import { isProvisional, type ArtifactDraft } from '../lib/artifactDraft.ts'
 import {
   afterRestore,
   available,
@@ -57,6 +59,7 @@ export function ArtifactTab({
   tab,
   onTab,
   comments = NO_COMMENTS,
+  draft,
 }: {
   bridge: Bridge
   id: string
@@ -65,6 +68,8 @@ export function ArtifactTab({
   onTab(next: SetStateAction<Tab>): void
   /** A doc's comments, oldest first. */
   comments?: readonly ArtifactComment[]
+  /** The mate is writing this artifact right now (components/LiveCanvas.tsx). */
+  draft?: ArtifactDraft
 }) {
   // The box keeps every artifact of its mate; one it doesn't know yet is read here.
   const [own, setOwn] = useState<ArtifactView | { error: string } | null>(null)
@@ -96,6 +101,8 @@ export function ArtifactTab({
 
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   useEffect(() => {
+    // An artifact still being written has no version to read yet.
+    if (isProvisional(id)) return
     let live = true
     bridge
       .artifactBytes(id, tab.version)
@@ -146,6 +153,14 @@ export function ArtifactTab({
     )
   }
 
+  // Being written for the first time: no versions, nothing but what is on the page so far.
+  if (isProvisional(id)) {
+    return (
+      <div className="sub-body art-body">
+        {draft?.content ? <LiveCanvas draft={draft} /> : <div className="sub-live">{t('Loading…')}</div>}
+      </div>
+    )
+  }
   const newer = available(tab, a.latest)
   const toggles = hasSource(a.kind, a.name)
   const offered = panes(a, tab.version)
@@ -280,7 +295,10 @@ export function ArtifactTab({
       )}
       <div className="sub-body art-body">
         {actError && <div className="sub-error">{actError}</div>}
-        {edit.at !== 'viewing' ? (
+        {draft && edit.at === 'viewing' && draft.change && !draft.content && <LiveChange draft={draft} />}
+        {draft?.content && edit.at === 'viewing' ? (
+          <LiveCanvas draft={draft} />
+        ) : edit.at !== 'viewing' ? (
           <DocEditor bridge={bridge} id={id} edit={edit} author={(n) => a.versions.find((v) => v.n === n)?.author} update={update} save={(base, body) => void save(base, body)} />
         ) : pane === 'changes' && from !== null ? (
           <Changes bridge={bridge} id={id} from={from} to={tab.version} />
@@ -473,33 +491,7 @@ function Version({ a, bytes, source, onExpand }: { a: ArtifactView; bytes: Uint8
     ) : (
       <img className="art-image" src={url} alt={a.title} />
     )
-  if (a.kind === 'table' && !source) {
-    const [head = [], ...rows] = parseTable(text, extOf(a.name) === 'tsv' ? '\t' : ',')
-    return (
-      <div className="md">
-        <div className="md-table">
-          <table>
-            <thead>
-              <tr>
-                {head.map((c, i) => (
-                  <th key={i}>{c}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, i) => (
-                <tr key={i}>
-                  {r.map((c, j) => (
-                    <td key={j}>{c}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    )
-  }
+  if (a.kind === 'table' && !source) return <TableView text={text} sep={extOf(a.name) === 'tsv' ? '\t' : ','} />
   const ext = extOf(a.name)
   const language = a.kind === 'page' ? 'markup' : a.kind === 'doc' ? 'markdown' : a.kind === 'table' || a.kind === 'diagram' ? 'text' : prismLanguage(ext || 'text')
   return (
