@@ -51,6 +51,11 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates/{id}/queue/{msg}/steer", post(steer))
         .route("/v1/mates/{id}/subagents", get(subagents))
         .route("/v1/mates/{id}/turns", get(turns))
+        .route("/v1/mates/{id}/turns/{turn}/changes", get(turn_changes))
+        .route(
+            "/v1/mates/{id}/turns/{turn}/changes/revert",
+            post(revert_change),
+        )
         .route("/v1/mates/{id}/subagents/{task}/stop", post(stop_subagent))
         .route("/v1/mates/{id}/subagents/{task}/note", post(note_subagent))
         .route("/v1/mates/{id}/helpers", post(start_helper))
@@ -465,6 +470,34 @@ async fn turns(
     Path(id): Path<String>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.turns(&id)?))
+}
+
+async fn turn_changes(
+    State(core): State<Arc<Core>>,
+    Path((id, turn)): Path<(String, String)>,
+) -> ApiResult<impl IntoResponse> {
+    // Git runs here, off the async threads.
+    let changes = tokio::task::spawn_blocking(move || core.turn_changes(&id, &turn))
+        .await
+        .map_err(|e| CoreError::Internal(e.into()))??;
+    Ok(Json(changes))
+}
+
+#[derive(serde::Deserialize)]
+struct RevertChange {
+    root: String,
+    path: String,
+}
+
+async fn revert_change(
+    State(core): State<Arc<Core>>,
+    Path((id, turn)): Path<(String, String)>,
+    Json(body): Json<RevertChange>,
+) -> ApiResult<impl IntoResponse> {
+    tokio::task::spawn_blocking(move || core.revert_change(&id, &turn, &body.root, &body.path))
+        .await
+        .map_err(|e| CoreError::Internal(e.into()))??;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn stop_subagent(

@@ -8,8 +8,8 @@
 use super::*;
 use std::collections::HashSet;
 use ttyl_api::api::{
-    DraftAppend, PlanItem, PlanState, StepUpdate, SubagentEntry, SubagentEntryKind, TurnDraft,
-    TurnMarks, TurnView,
+    DraftAppend, EditPair, PlanItem, PlanState, StepEdit, StepUpdate, SubagentEntry,
+    SubagentEntryKind, TurnDraft, TurnMarks, TurnView,
 };
 
 /// Finished turns kept per mate.
@@ -28,6 +28,39 @@ const MAX_PLAN_TEXT: usize = 500;
 const MAX_INPUT: usize = 2000;
 /// Characters kept of what a command step printed, from its end.
 const MAX_OUTPUT: usize = 4000;
+/// Characters of one old or new string of an edit step, and of all of a step's.
+const MAX_EDIT_SIDE: usize = 6000;
+const MAX_EDIT_TOTAL: usize = 16000;
+/// Edits kept of one step.
+const MAX_EDITS: usize = 8;
+
+/// An edit step's change within the caps, whatever the worker sent.
+pub(super) fn capped_edit(e: StepEdit) -> StepEdit {
+    let mut cut = e.cut || e.edits.len() > MAX_EDITS;
+    let mut room = MAX_EDIT_TOTAL;
+    let mut edits = Vec::new();
+    for p in e.edits.into_iter().take(MAX_EDITS) {
+        if room == 0 {
+            cut = true;
+            break;
+        }
+        let old = truncate_chars(&p.old, MAX_EDIT_SIDE.min(room));
+        room -= old.chars().count();
+        let new = truncate_chars(&p.new, MAX_EDIT_SIDE.min(room));
+        room -= new.chars().count();
+        cut |= old.len() < p.old.len() || new.len() < p.new.len();
+        edits.push(EditPair { old, new });
+    }
+    StepEdit {
+        write: e.write,
+        edits,
+        cut,
+    }
+}
+
+fn truncate_chars(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
 
 /// A command line as clients get it: its first [`MAX_INPUT`] characters,
 /// `…` after them when cut. None when blank.
@@ -175,6 +208,7 @@ impl Core {
             });
             let over = l.turns.len().saturating_sub(KEPT + 1);
             l.turns.drain(..over);
+            self.snapshot_turn_start(l, mate_id, &turn);
         }
         let a = l.turns.last_mut().unwrap();
         if a.ended_at.is_some() {
@@ -193,6 +227,7 @@ impl Core {
                 id: e.id.filter(|id| !id.is_empty() && id.len() <= MAX_ID),
                 input: e.input.as_deref().and_then(command_line),
                 output: e.output.as_deref().and_then(printed),
+                edit: e.edit.map(capped_edit),
                 ..e
             })
             .filter(|e| !e.text.is_empty())
@@ -220,6 +255,7 @@ impl Core {
                     .map(|t| truncate(t.trim(), MAX_TEXT))
                     .filter(|t| !t.is_empty()),
                 input: u.input.as_deref().and_then(command_line),
+                edit: u.edit.map(capped_edit),
                 ..u
             })
             .filter(|u| {
@@ -239,6 +275,7 @@ impl Core {
                     step.text = t.clone();
                 }
                 step.input = u.input.clone().or(step.input.take());
+                step.edit = u.edit.clone().or(step.edit.take());
                 if step.kind == SubagentEntryKind::Tool {
                     touched.extend(crew_touches::touches_of(
                         &step.text,
@@ -328,6 +365,9 @@ impl Core {
             queued_at,
         });
         l.turn_ended |= done;
+        if done {
+            self.snapshot_turn_end(l, mate_id, &turn);
+        }
         if first_output {
             // Content, not just activity: the same moment the turn's own
             // `first_output_at` mark takes.
@@ -456,6 +496,7 @@ impl Core {
         }
         a.ended_at = Some(now);
         a.draft = None;
+        let turn = a.turn.clone();
         self.emit(StreamEvent::Turn {
             mate_id: mate_id.into(),
             turn: a.turn.clone(),
@@ -470,6 +511,7 @@ impl Core {
             queued_at: None,
         });
         l.turn_ended = true;
+        self.snapshot_turn_end(l, mate_id, &turn);
     }
 
     /// The mate's recent turns, oldest first; the last may still be running.

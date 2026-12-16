@@ -7,6 +7,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { TurnSteps } from '../components/TurnSteps.tsx'
+import { ChangesChip } from '../components/ChangesChip.tsx'
 import { duration } from '../components/Subagents.tsx'
 import { AiStatus } from '../components/rare/ai-status.tsx'
 import { liveRow } from '../lib/activity.ts'
@@ -101,6 +102,7 @@ export function StepsRow({
           <TurnSteps turn={turn} live={live} busy={busy} refs={refs} onCopy={onCopy} />
         </div>
       )}
+      {!live && <ChangesChip turn={turn.turn} />}
     </div>
   )
 }

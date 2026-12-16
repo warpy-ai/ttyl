@@ -313,6 +313,8 @@ pub struct Core {
     /// Tool calls that may be writing an artifact, by mate and call id
     /// (core/artifact_drafts.rs).
     artifact_drafts: Mutex<HashMap<(String, String), artifact_drafts::Draft>>,
+    /// Git snapshots at each turn's start and end (core/turn_changes.rs, #840).
+    turn_changes: turn_changes::Shared,
     /// The coding agents and their models (agents.rs).
     agents: Arc<crate::agents::Catalog>,
     /// Free places for quick calls (core/quick.rs).
@@ -473,6 +475,7 @@ impl Core {
             step_outputs: crate::step_output::StepOutputs::default(),
             artifact_files: Mutex::new(HashMap::new()),
             artifact_drafts: Mutex::new(HashMap::new()),
+            turn_changes: Default::default(),
             agents,
             quick_slots: tokio::sync::Semaphore::new(quick::SLOTS),
             lanes: Mutex::new(HashMap::new()),
@@ -5336,6 +5339,7 @@ mod talks;
 mod team;
 #[cfg(test)]
 mod tests;
+mod turn_changes;
 mod usage;
 mod workspaces;
 mod wrap_up;

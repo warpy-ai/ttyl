@@ -107,6 +107,7 @@ async fn an_update_to_an_early_edit_step_still_records_its_file() {
         tool_kind: None,
         input: None,
         output: None,
+        edit: None,
     };
     f.core
         .channel_frame(&a.id, conn, frame(1, vec![step], vec![]));
@@ -118,6 +119,7 @@ async fn an_update_to_an_early_edit_step_still_records_its_file() {
         output: None,
         text: None,
         input: Some("/r/a.rs".into()),
+        edit: None,
     };
     f.core
         .channel_frame(&a.id, conn, frame(2, vec![], vec![update]));

@@ -401,6 +401,23 @@ export interface SubagentEntry {
   input?: string
   /** What a command step printed, stdout and stderr as its agent gives them, once the call ended. */
   output?: string
+  /** An edit step's change, capped: what the inline diff card shows (#840). */
+  edit?: StepEdit
+}
+
+/** One replaced piece of a file: `old` is empty for text written whole. */
+export interface EditPair {
+  old: string
+  new: string
+}
+
+/** What an edit step changed, as far as it fits the caps (src/edit-diff.ts). */
+export interface StepEdit {
+  /** The call wrote the whole file (`Write`): its one pair has no `old`. */
+  write?: boolean
+  edits: EditPair[]
+  /** Edits left out, or text cut, to fit. */
+  cut?: boolean
 }
 
 /** What a tool step does, in ttyl's words. */
@@ -421,6 +438,8 @@ export interface StepUpdate {
   text?: string
   /** A command step's whole command, with `text`. */
   input?: string
+  /** An edit step's change, once its call's whole input is known (#840). */
+  edit?: StepEdit
 }
 
 /** One item of the plan an agent keeps for its turn: a Claude todo, a Codex plan step, an ACP plan entry. */

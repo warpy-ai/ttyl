@@ -42,6 +42,20 @@ pub(super) struct Draft {
     opened: bool,
     /// The artifact it makes a new version of, when it exists.
     artifact: Option<String>,
+    /// Characters of each field already sent on for the step's diff card.
+    forwarded: HashMap<String, usize>,
+}
+
+/// Characters of one field sent to the app for a step's diff card (#840);
+/// the step's own `edit` carries the capped whole when the call lands.
+const MAX_CARD_FIELD: usize = 16 * 1024;
+
+/// Whether `field` of this edit tool's input draws in the step's diff card.
+fn is_card_field(tool: &str, field: &str) -> bool {
+    matches!(
+        (tool, field),
+        ("Write", "content") | ("Edit", "old_string" | "new_string")
+    )
 }
 
 /// Whether this tool is ttyl's `artifact`.
@@ -182,9 +196,11 @@ impl Core {
                         tool: f.tool.clone(),
                         opened: false,
                         artifact: None,
+                        forwarded: HashMap::new(),
                     },
                 );
         }
+        self.forward_card_text(mate_id, id, &f);
         if f.append.is_empty() || !is_text(&f.tool, &f.field) {
             return;
         }
@@ -222,6 +238,38 @@ impl Core {
             artifact = d.artifact.clone();
         }
         self.emit_draft(mate_id, id, &target, artifact, (&f.field, f.append), None);
+    }
+
+    /// The call's text, for its step's diff card, up to the cap per field.
+    fn forward_card_text(&self, mate_id: &str, id: &str, f: &StepInput) {
+        if f.append.is_empty() || !is_card_field(&f.tool, &f.field) {
+            return;
+        }
+        let key = (mate_id.to_owned(), id.to_owned());
+        let take = {
+            let mut drafts = self
+                .artifact_drafts
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let Some(d) = drafts.get_mut(&key) else {
+                return;
+            };
+            let sent = d.forwarded.entry(f.field.clone()).or_insert(0);
+            let room = MAX_CARD_FIELD.saturating_sub(*sent);
+            let part: String = f.append.chars().take(room).collect();
+            *sent += part.chars().count();
+            part
+        };
+        if take.is_empty() {
+            return;
+        }
+        self.emit(StreamEvent::StepInput {
+            mate_id: mate_id.to_owned(),
+            id: id.to_owned(),
+            path: f.path.clone(),
+            field: f.field.clone(),
+            append: take,
+        });
     }
 
     /// The call ended: its version is made, or its draft goes.
