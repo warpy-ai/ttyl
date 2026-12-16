@@ -28,6 +28,7 @@ export type ChannelFrame =
   | { type: 'feed'; req: number; why?: boolean }
   | { type: 'complete'; req: number; epoch?: number; note?: string; outcome?: 'done' | 'failed' | 'blocked' }
   | { type: 'start_branch'; req: number; name: string }
+  | { type: 'build_slot'; req: number; action: 'acquire' | 'release'; command?: string; token?: string }
   | { type: 'browser'; req: number; call: BrowserCall }
   | { type: 'call'; req: number; call: CallAction }
   | {
@@ -252,6 +253,8 @@ export type Request =
   | { type: 'complete'; note?: string; outcome?: 'done' | 'failed' | 'blocked' }
   /** One branch across every worktree the mate has. */
   | { type: 'start_branch'; name: string }
+  /** A machine-wide slot for a heavy build (#825): `granted:<token>` or `wait:<running>/<most>`. */
+  | { type: 'build_slot'; action: 'acquire' | 'release'; command?: string; token?: string }
   /** Drives the workspace's shared browser. */
   | { type: 'browser'; call: BrowserCall }
   /** Looks at or marks the call in the mate's workspace. */
