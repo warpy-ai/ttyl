@@ -22,6 +22,7 @@ import { MIN_W, PANEL_W, SPACING, Tiling, type Edge, type Rect } from '../lib/ti
 import { setAppearance, useAppearance } from '../lib/appearance.ts'
 import type { Appearance } from '../lib/theme.ts'
 import { useWindowShortcuts } from '../lib/shortcuts.ts'
+import { MENU_KEY_EVENT, keyboardIn, runMenuAction } from '../lib/menuKey.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 import { Bar } from './Bar.tsx'
 import { Call } from './Call.tsx'
@@ -176,6 +177,15 @@ export function Window({ shell, sheet }: Props) {
   const onlyList = [...wsList.values()].filter((w) => w.crew && w.chat_with === 'router').map((w) => w.n)
   const onlyKey = onlyList.join()
   useEffect(() => bridge.setRouterOnly(onlyList), [bridge, onlyKey])
+  // The View menu acts on the current box itself (lib/menuKey.ts): the box the bar addresses, else the focused one.
+  const currentBox = useRef<string | null>(null)
+  useEffect(() => {
+    const onMenu = (e: Event) => {
+      if (runMenuAction((e as CustomEvent<string>).detail, { bridge, box: currentBox.current, inBox: keyboardIn(currentBox.current) })) e.preventDefault()
+    }
+    window.addEventListener(MENU_KEY_EVENT, onMenu)
+    return () => window.removeEventListener(MENU_KEY_EVENT, onMenu)
+  }, [bridge])
   const routerRef = useRef({ crewOn, routerOn, routerOnly })
   routerRef.current = { crewOn, routerOn, routerOnly }
   // Mod+0: the router panel and its field; again from the panel closes it.
@@ -301,6 +311,7 @@ export function Window({ shell, sheet }: Props) {
   // even while the caret stays in the bar; else to the focused box.
   const addressed = target.length === 1 && target[0]!.kind === 'mate' && here.includes(target[0]!.id) ? target[0]!.id : null
   const ringed = s.sheet ? null : (addressed ?? s.focused)
+  currentBox.current = ringed
   // Each box shows the Mod key that addresses its mate in this project.
   const roster = projectRoster(s.workspace, wsList.get(s.workspace)?.lead, state.mates, wsList.get(s.workspace)?.retired_lead)
 

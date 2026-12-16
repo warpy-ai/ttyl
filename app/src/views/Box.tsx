@@ -1428,6 +1428,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       style={{ '--mate': tintVar(mate.slot), '--panel-w': `${clampPanel(panelW, rowW.current || 99999)}px` } as React.CSSProperties}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      data-box={mateId}
       data-expanded={zoomed ? 'true' : undefined}
       data-attached={attached ? 'true' : undefined}
     >
