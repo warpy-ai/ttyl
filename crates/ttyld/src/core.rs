@@ -422,7 +422,7 @@ impl Core {
         Self::new_with_catalog(cfg, engine, db, agents)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn new_with_agents(
         cfg: Config,
         engine: Arc<dyn Engine>,
