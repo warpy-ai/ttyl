@@ -363,3 +363,67 @@ async fn the_router_rescans_when_asked_to_map_the_workspace_again() {
         .iter()
         .any(|m| m.role == "router" && m.text.contains("posted a card")));
 }
+
+fn file_text(f: &Fixture) -> String {
+    std::fs::read_to_string(crate::core::crew::map_path(&f.core.lock().data_dir, 1))
+        .unwrap_or_default()
+}
+
+#[test]
+fn accepting_a_stale_proposal_cannot_undo_a_later_hand_edit() {
+    let f = scanned();
+    let id = f.core.rescan_crew_map(1).unwrap().card.unwrap();
+    let edited =
+        crate::core::crew::DEFAULT_MAP.replacen("when: the spec is ready", "when: tiny", 1);
+    f.core.save_crew_map(1, &edited).unwrap();
+    // The card was superseded by the owner's save.
+    assert_eq!(cards(&f)[0].0, "map_superseded");
+    assert!(f
+        .core
+        .answer_map_proposal(1, &id, MapProposalAnswer::Accept)
+        .is_err());
+    assert!(file_text(&f).contains("when: tiny"));
+}
+
+#[test]
+fn undo_is_gone_once_anything_else_wrote_the_map() {
+    let f = scanned();
+    mode(&f, MapMode::Auto);
+    assert_eq!(f.core.rescan_crew_map(1).unwrap().outcome, "applied");
+    let cur = file_text(&f);
+    f.core
+        .save_crew_map(
+            1,
+            &cur.replacen("out: a spec, or an answer", "out: a spec", 1),
+        )
+        .unwrap();
+    assert!(matches!(
+        f.core.undo_crew_map(1),
+        Err(CoreError::Conflict(_))
+    ));
+    assert!(file_text(&f).contains("out: a spec\n"));
+    assert_eq!(cards(&f)[0].0, "map_kept");
+}
+
+#[test]
+fn a_pin_the_scan_cannot_fit_is_named_not_fatal() {
+    let f = scanned();
+    f.core.apply_crew_map(1, ApplyCrewMap::default()).unwrap();
+    // The owner pins a line in a stage a later scan no longer drafts.
+    let text = f.core.crew_map_file(1).unwrap().text;
+    let with_extra = format!(
+        "{}  extra:\n    role: lead\n    to:\n      - stage: end\n",
+        text.replacen(
+            "      - stage: end\n        when: the answer",
+            "      - stage: extra\n        when: odd\n      - stage: end\n        when: the answer",
+            1
+        )
+    );
+    f.core.save_crew_map(1, &with_extra).unwrap();
+    assert!(!f.core.crew_map_settings(1).unwrap().pins.is_empty());
+    let d = f.core.draft_crew_map(1).unwrap();
+    assert!(d.valid, "{d:?}");
+    assert!(!d.dropped.is_empty(), "{d:?}");
+    let r = f.core.rescan_crew_map(1).unwrap();
+    assert_ne!(r.outcome, "invalid");
+}

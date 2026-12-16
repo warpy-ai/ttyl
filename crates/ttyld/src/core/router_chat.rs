@@ -1047,7 +1047,6 @@ impl Core {
         }
     }
 
-    /// Workspace `n`'s router chat, the latest lines oldest first.
     /// "Map this workspace again" (#783): the router rescans the crew map
     /// itself, in whatever map mode the workspace has, and says what came of
     /// it. No model turn.
@@ -1083,6 +1082,7 @@ impl Core {
         self.router_chat(n)
     }
 
+    /// Workspace `n`'s router chat, the latest lines oldest first.
     pub fn router_chat(&self, n: u32) -> Result<RouterChat> {
         workspaces::check_n(n)?;
         let inner = self.lock();

@@ -152,6 +152,17 @@ fn summary(old: &CrewMap, new: &CrewMap) -> String {
     }
 }
 
+fn unfit_note(unfit: &[(String, String)]) -> String {
+    if unfit.is_empty() {
+        return String::new();
+    }
+    let parts: Vec<String> = unfit
+        .iter()
+        .map(|(k, why)| format!("`{k}` ({why})"))
+        .collect();
+    format!(" Couldn't keep {}.", parts.join(", "))
+}
+
 fn pinned_note(kept: usize) -> String {
     match kept {
         0 => String::new(),
@@ -262,6 +273,7 @@ enum Draft {
         text: String,
         map: CrewMap,
         kept: Vec<String>,
+        unfit: Vec<(String, String)>,
         reasons: Vec<CrewMapReason>,
     },
 }
@@ -291,7 +303,7 @@ impl Core {
             return Ok((Draft::Same(scan.note), current, wanted));
         }
         let mut map = scan.map;
-        let kept = pins::keep(&mut map, &current, &wanted);
+        let (kept, unfit) = pins::keep(&mut map, &current, &wanted);
         let text = pins::to_text(&map);
         match crew::parse(&text, Some(&roles)) {
             Err(e) => Ok((Draft::Invalid(e), current, wanted)),
@@ -301,6 +313,7 @@ impl Core {
                     text,
                     map,
                     kept,
+                    unfit,
                     reasons,
                 },
                 current,
@@ -395,9 +408,14 @@ impl Core {
             Draft::Ready {
                 text,
                 kept,
+                unfit,
                 reasons,
                 ..
             } => {
+                out.dropped = unfit
+                    .iter()
+                    .map(|(k, why)| format!("`{k}`: {why}"))
+                    .collect();
                 let (stages, error) = show(&text);
                 out.valid = error.is_none();
                 out.error = error;
@@ -453,24 +471,41 @@ impl Core {
             },
             Draft::Invalid(e) => {
                 let inner = self.lock();
-                let card = router_chat::post_map_card(
-                    &inner.db,
-                    n,
-                    "map_invalid",
-                    &format!("{why} The crew map I drafted isn't valid, so it stays as it is: {e}"),
-                );
+                let text =
+                    format!("{why} The crew map I drafted isn't valid, so it stays as it is: {e}");
+                // The same problem is not posted again until something else is.
+                let last: Option<(String, String)> = inner
+                    .db
+                    .query_row(
+                        "SELECT id, text FROM router_chat WHERE workspace = ?1
+                           AND kind = 'status' AND state LIKE 'map_%'
+                         ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                        [n],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?;
+                let same = last.as_ref().is_some_and(|(_, t)| t.ends_with(&e));
+                let card = match last {
+                    Some((id, _)) if same => Some(id),
+                    _ => router_chat::post_map_card(&inner.db, n, "map_invalid", &text),
+                };
                 CrewMapRescan {
                     outcome: "invalid".into(),
                     card,
                 }
             }
             Draft::Ready {
-                text, map, kept, ..
+                text,
+                map,
+                kept,
+                unfit,
+                ..
             } => {
                 let line = format!(
-                    "{why} The new crew map {}.{}{}",
+                    "{why} The new crew map {}.{}{}{}",
                     summary(&current, &map),
                     pinned_note(kept.len()),
+                    unfit_note(&unfit),
                     {
                         let inner = self.lock();
                         empty_note(&inner.db, n, &map)
@@ -562,22 +597,19 @@ impl Core {
                 "there is no automatic change to undo".into(),
             ));
         };
-        if prev.is_empty() {
-            self.reset_crew_map(n)?;
-        } else {
-            self.write_crew_map(n, &prev, None)?;
-        }
         {
             let inner = self.lock();
-            inner
-                .db
-                .execute("UPDATE workspaces SET map_undo = NULL WHERE n = ?1", [n])?;
             let _ = inner.db.execute(
                 "UPDATE router_chat SET state = 'map_undone', emitted = 0,
                         state_at = CAST(strftime('%s','now') AS INTEGER) * 1000
                  WHERE workspace = ?1 AND state = 'map_applied'",
                 [n],
             );
+        }
+        if prev.is_empty() {
+            self.reset_crew_map(n)?;
+        } else {
+            self.write_crew_map(n, &prev, None)?;
         }
         self.flush_router_chat();
         self.crew_map_file(n)
@@ -744,6 +776,11 @@ impl Core {
                 );
                 if backfill {
                     if let Some(text) = stored_text(&inner, n) {
+                        // A file that doesn't parse is the owner's work in
+                        // progress: not scanned over either.
+                        if crew::parse(&text, None).is_err() {
+                            continue;
+                        }
                         let cur = current_map(Some(&text));
                         let keys = pins::changed_keys(&CrewMap::default_map(), &cur);
                         if !keys.is_empty() {
@@ -784,4 +821,28 @@ impl Core {
         }
         Ok(saved)
     }
+}
+
+/// A map was written or dropped by someone else: proposals made against the
+/// old one are stale, and an undo would throw the new one away (#783).
+pub(super) fn settle_after_write(db: &Connection, n: u32) {
+    let now = "CAST(strftime('%s','now') AS INTEGER) * 1000";
+    for (from, to) in [
+        ("map_proposal", "map_superseded"),
+        ("map_applied", "map_kept"),
+    ] {
+        let _ = db.execute(
+            &format!(
+                "UPDATE router_chat SET state = ?3, emitted = 0, state_at = {now}
+                 WHERE workspace = ?1 AND state = ?2"
+            ),
+            params![n, from, to],
+        );
+    }
+    let _ = db.execute("UPDATE workspaces SET map_undo = NULL WHERE n = ?1", [n]);
+    let _ = db.execute(
+        "DELETE FROM crew_map_proposals WHERE workspace = ?1 AND card IN
+           (SELECT id FROM router_chat WHERE state IN ('map_superseded', 'map_accepted', 'map_declined'))",
+        [n],
+    );
 }

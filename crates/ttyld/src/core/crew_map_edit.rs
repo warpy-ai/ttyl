@@ -155,6 +155,7 @@ impl Core {
         }
         let path = crew::map_path(&inner.data_dir, n);
         write_atomic(&path, text).map_err(|e| CoreError::Internal(e.into()))?;
+        super::crew_map_apply::settle_after_write(&inner.db, n);
         Self::audit(&inner, "crew_map", None, &n.to_string());
         Self::resend_context(&mut inner, n);
         drop(inner);
@@ -173,6 +174,7 @@ impl Core {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(CoreError::Internal(e.into())),
             }
+            super::crew_map_apply::settle_after_write(&inner.db, n);
             Self::audit(&inner, "crew_map_reset", None, &n.to_string());
             Self::resend_context(&mut inner, n);
         }

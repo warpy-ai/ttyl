@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 use ttyl_api::api::CrewMapPin;
 
-use super::crew::{CrewMap, Edge, Stage, END, STUCK_DEFAULT};
+use super::crew::{self, CrewMap, Edge, Stage, END, STUCK_DEFAULT};
 
 /// Every line of `map` by key.
 pub fn lines(map: &CrewMap) -> BTreeMap<String, String> {
@@ -99,9 +99,7 @@ fn set_edge(edge: &mut Edge, field: &str, from: &Edge) {
     }
 }
 
-/// Lays the `pins` that `current` still has over `draft`. Returns the
-/// pins kept, in key order; a pin `current` no longer has is dropped.
-pub fn keep(draft: &mut CrewMap, current: &CrewMap, pins: &[String]) -> Vec<String> {
+fn keep_one(draft: &mut CrewMap, current: &CrewMap, pins: &[String]) -> Vec<String> {
     let have = lines(current);
     let mut kept = vec![];
     for key in pins {
@@ -174,6 +172,36 @@ pub fn keep(draft: &mut CrewMap, current: &CrewMap, pins: &[String]) -> Vec<Stri
     kept.sort();
     kept.dedup();
     kept
+}
+
+/// Lays the `pins` that `current` still has over `draft`, one at a time.
+/// A pin that would leave the draft unparseable (its stage is gone from the
+/// scan, or an edge points at one that is) is left out and named with the
+/// reason. Returns the pins kept in key order and those that did not fit.
+/// A pin `current` no longer has is dropped without a word.
+pub fn keep(
+    draft: &mut CrewMap,
+    current: &CrewMap,
+    pins: &[String],
+) -> (Vec<String>, Vec<(String, String)>) {
+    let mut kept = vec![];
+    let mut unfit = vec![];
+    for key in pins {
+        let mut trial = draft.clone();
+        if keep_one(&mut trial, current, std::slice::from_ref(key)).is_empty() {
+            continue;
+        }
+        match crew::parse(&to_text(&trial), None) {
+            Ok(_) => {
+                *draft = trial;
+                kept.push(key.clone());
+            }
+            Err(e) => unfit.push((key.clone(), e)),
+        }
+    }
+    kept.sort();
+    kept.dedup();
+    (kept, unfit)
 }
 
 fn put(out: &mut String, indent: usize, key: &str, value: &str) {
@@ -270,7 +298,7 @@ mod tests {
             "triage.to.implement.when".to_string(),
             "gone.role".to_string(),
         ];
-        let kept = keep(&mut draft, &current, &pins);
+        let (kept, _) = keep(&mut draft, &current, &pins);
         assert_eq!(kept, vec!["triage.to.implement.when"]);
         assert_eq!(
             draft.stage("triage").unwrap().to[0].when.as_deref(),
@@ -279,12 +307,14 @@ mod tests {
     }
 
     #[test]
-    fn keep_brings_back_a_stage_the_scan_dropped() {
+    fn keep_leaves_out_a_pin_that_cannot_fit_the_draft() {
         let current = map(DEFAULT_MAP);
         let mut draft = map("stages:\n  triage:\n    role: pm\n    to:\n      - stage: end\n");
-        let kept = keep(&mut draft, &current, &["implement.role".to_string()]);
-        assert_eq!(kept, vec!["implement.role"]);
-        assert!(draft.stage("implement").is_some());
+        let (kept, unfit) = keep(&mut draft, &current, &["implement.role".to_string()]);
+        // Its edge to `review` has nowhere to go in the draft: not kept.
+        assert!(kept.is_empty());
+        assert_eq!(unfit.len(), 1);
+        assert!(crew::parse(&to_text(&draft), None).is_ok());
     }
 
     #[test]

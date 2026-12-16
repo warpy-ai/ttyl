@@ -4544,6 +4544,10 @@ pub struct CrewMapScan {
     /// The pinned lines the draft kept.
     #[serde(default)]
     pub pinned: Vec<CrewMapPin>,
+    /// Pinned lines that could not fit the draft, each with why, e.g.
+    /// "`implement.role`: stage `implement` hands to unknown stage `review`".
+    #[serde(default)]
+    pub dropped: Vec<String>,
     /// Why the current map was kept, when the scan had too little to go on.
     #[serde(default)]
     pub note: Option<String>,
