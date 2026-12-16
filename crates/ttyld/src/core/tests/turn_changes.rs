@@ -9,7 +9,14 @@ fn git(dir: &Path, args: &[&str]) {
     let ok = Command::new("git")
         .arg("-C")
         .arg(dir)
-        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "core.autocrlf=false",
+        ])
         .args(args)
         .output()
         .unwrap()
@@ -53,6 +60,8 @@ async fn a_turn_reports_what_it_changed_and_a_file_can_be_put_back() {
     };
     std::fs::create_dir_all(&ws).unwrap();
     git(&ws, &["init", "-q"]);
+    // The restore in the code under test reads the repo's config: no CRLF rewrite.
+    git(&ws, &["config", "core.autocrlf", "false"]);
     std::fs::write(ws.join("a.txt"), "one\ntwo\n").unwrap();
     git(&ws, &["add", "-A"]);
     git(&ws, &["commit", "-q", "-m", "init"]);
@@ -133,6 +142,8 @@ async fn a_file_edited_after_the_turn_is_not_put_back() {
     };
     std::fs::create_dir_all(&ws).unwrap();
     git(&ws, &["init", "-q"]);
+    // The restore in the code under test reads the repo's config: no CRLF rewrite.
+    git(&ws, &["config", "core.autocrlf", "false"]);
     std::fs::write(ws.join("a.txt"), "one\n").unwrap();
     git(&ws, &["add", "-A"]);
     git(&ws, &["commit", "-q", "-m", "init"]);
@@ -179,6 +190,8 @@ async fn revert_refuses_what_the_turn_did_not_change() {
     };
     std::fs::create_dir_all(ws.join("src")).unwrap();
     git(&ws, &["init", "-q"]);
+    // The restore in the code under test reads the repo's config: no CRLF rewrite.
+    git(&ws, &["config", "core.autocrlf", "false"]);
     for n in ["a.txt", "b.txt", "src/c.txt"] {
         std::fs::write(ws.join(n), "one\n").unwrap();
     }

@@ -70,7 +70,8 @@ fn enqueue(store: &Shared, mate: &str, job: Job) {
                 }
             }
         };
-        job();
+        // A panicking job must not leave the mate's queue marked running.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
     });
 }
 
