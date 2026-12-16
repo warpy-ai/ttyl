@@ -428,7 +428,7 @@ export function SubagentPanel({
       className={`sub-panel${wide ? ' wide' : ''}`}
       data-dock={dock}
       style={{ width }}
-      aria-label={surf ? surfaceName(surf.kind) : simOn ? t('Simulator') : crewOn ? t('Crew') : detailsOn ? t('Details') : listOn ? t('Artifacts') : journalOn ? t('Journal') : artTab ? t('Artifact {name}', { name: artifacts.get(art!)?.title ?? '' }) : pull ? t('Pull request {ref}', { ref: `${pull.repo}#${pull.n}` }) : helper ? t('Helper {name}', { name: label(helper) }) : t('Subagent {name}', { name: subagentName(a!) })}
+      aria-label={surf ? surfaceName(surf.kind) : simOn ? t('Simulator') : crewOn ? t('Crew') : detailsOn ? t('Details') : listOn ? t('Artifacts') : journalOn ? t('Journal') : artTab ? t('Artifact {name}', { name: artifacts.get(art!)?.title ?? '' }) : changesTurn ? t('Changes') : pull ? t('Pull request {ref}', { ref: `${pull.repo}#${pull.n}` }) : helper ? t('Helper {name}', { name: label(helper) }) : t('Subagent {name}', { name: subagentName(a!) })}
     >
       <div className={`sub-tabs${only ? ' single' : ''}`}>
         <div className="sub-tab-list" ref={list}>
