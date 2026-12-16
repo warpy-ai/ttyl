@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { Window } from 'happy-dom'
 import { matches, platform, setPlatformForTests } from './keys.ts'
-import { parseAccelerator, replayAccelerator } from './menuKey.ts'
+import { readFileSync } from 'node:fs'
+import { MENU_KEY_EVENT, parseAccelerator, replayAccelerator, runMenuAction, runMenuKey } from './menuKey.ts'
 
 describe('menu bar shortcuts', () => {
   const desktop = platform
@@ -38,6 +39,89 @@ describe('menu bar shortcuts', () => {
       ;(win as unknown as globalThis.Window).addEventListener('keydown', (e) => seen.push(`${e.metaKey ? '⌘' : ''}${e.ctrlKey ? '⌃' : ''}${e.code}`), true)
       expect(replayAccelerator('CmdOrCtrl+W', doc)).toBe(true)
       expect(seen).toEqual([held])
+    }
+  })
+})
+
+describe('menu bar items act on the current box', () => {
+  const desktop = platform
+  afterEach(() => setPlatformForTests(desktop))
+
+  const calls = (box: string | null) => {
+    const seen: string[] = []
+    const rec = (name: string) => (...a: unknown[]) => (seen.push([name, ...a].join(' ')), Promise.resolve())
+    const bridge = {
+      toggleExpand: rec('expand'), toggleFocus: rec('focus'), hideBox: rec('hide'), askSessions: rec('sessions'), askArchive: rec('archive'),
+      arrangeBoxes: rec('arrange'), minimizeAll: rec('minimize-all'), cycleBoxes: rec('cycle'), palette: rec('palette'),
+    }
+    return { seen, target: { bridge, box } }
+  }
+
+  const items: [string, string][] = [
+    ['CmdOrCtrl+Shift+E', 'expand c1'],
+    ['CmdOrCtrl+Shift+F', 'focus c1'],
+    ['CmdOrCtrl+Shift+S', 'sessions c1'],
+    ['CmdOrCtrl+W', 'hide c1'],
+    ['CmdOrCtrl+Shift+W', 'archive c1'],
+    ['Alt+CmdOrCtrl+A', 'arrange'],
+    ['Alt+CmdOrCtrl+M', 'minimize-all'],
+    ['CmdOrCtrl+`', 'cycle'],
+    ['CmdOrCtrl+K', 'palette'],
+  ]
+  for (const [accel, done] of items) {
+    test(`${accel} runs "${done}", on every platform, without a key press`, () => {
+      for (const p of ['mac', 'linux', 'windows'] as const) {
+        setPlatformForTests(p)
+        const { seen, target } = calls('c1')
+        expect(runMenuAction(accel, target)).toBe(true)
+        expect(seen).toEqual([done])
+      }
+    })
+  }
+
+  test('a box item with no current box does nothing, and says it took the key', () => {
+    const { seen, target } = calls(null)
+    expect(runMenuAction('CmdOrCtrl+Shift+E', target)).toBe(true)
+    expect(runMenuAction('CmdOrCtrl+Shift+F', target)).toBe(true)
+    expect(seen).toEqual([])
+  })
+
+  test('Router and Inbox have no direct action: their key is replayed', () => {
+    const { target } = calls('c1')
+    expect(runMenuAction('CmdOrCtrl+0', target)).toBe(false)
+    expect(runMenuAction('CmdOrCtrl+B', target)).toBe(false)
+  })
+
+  test('the window hears the item first; unhandled, the key is replayed in the focused element', () => {
+    const win = new Window()
+    const doc = win.document as unknown as Document
+    const g = win as unknown as globalThis.Window
+    const keys: string[] = []
+    g.addEventListener('keydown', (e) => keys.push(e.code), true)
+    const heard: string[] = []
+    g.addEventListener(MENU_KEY_EVENT, (e) => (heard.push((e as CustomEvent<string>).detail), e.preventDefault()))
+    expect(runMenuKey('CmdOrCtrl+Shift+E', g)).toBe(true)
+    expect(heard).toEqual(['CmdOrCtrl+Shift+E'])
+    expect(keys).toEqual([])
+    const bare = new Window()
+    const bareKeys: string[] = []
+    ;(bare as unknown as globalThis.Window).addEventListener('keydown', (e) => bareKeys.push(e.code), true)
+    expect(runMenuKey('CmdOrCtrl+0', bare as unknown as globalThis.Window)).toBe(true)
+    expect(bareKeys).toEqual(['Digit0'])
+    expect(doc).toBeDefined()
+  })
+
+  test('every shortcut item in the menu bar is run directly or replayed as a key the window knows', () => {
+    const src = readFileSync(new URL('../../src-tauri/src/menus.rs', import.meta.url), 'utf8')
+    const accels = [...src.matchAll(/key\(app, [^,]+, "([^"]+)"\)/g)].map((m) => m[1]!)
+    expect(accels.length).toBeGreaterThan(8)
+    const replayed = new Set(['CmdOrCtrl+0', 'CmdOrCtrl+B', 'CmdOrCtrl+T'])
+    for (const accel of accels) {
+      const { seen, target } = calls('c1')
+      const ran = runMenuAction(accel, target)
+      expect(parseAccelerator(accel)).not.toBeNull()
+      expect(ran || replayed.has(accel)).toBe(true)
+      if (ran) expect(seen.length).toBe(1)
     }
   })
 })

@@ -11,7 +11,7 @@ import type { StreamEvent } from './types.ts'
 import type { Target } from './routing.ts'
 import type { UpdateBanner } from './updates.ts'
 import type { VoiceEvent } from './voice.ts'
-import { replayAccelerator } from './menuKey.ts'
+import { runMenuKey } from './menuKey.ts'
 
 /**
  * Hears `event` emitted to every window, or with `mine` only what is sent
@@ -39,7 +39,7 @@ let nextAttach = Date.now()
 
 export function createTauriBridge(): Shell {
   // Menu bar items replay their shortcut here (lib/menuKey.ts).
-  sub<string>('ttyl://menu-key', (accel) => void replayAccelerator(accel), true)
+  sub<string>('ttyl://menu-key', (accel) => void runMenuKey(accel), true)
   return {
     demo: false,
     api: (method, path, body) => invoke('api', { method, path, body: body ?? null }),
