@@ -58,3 +58,17 @@ test('Mod+0 on a second workspace brings in nothing from the first', async () =>
   await settle()
   expect($('.router-panel')).not.toBeNull()
 })
+
+test('View › Router menu click toggles the Router panel closed even when focus is outside it', async () => {
+  const { runMenuKey } = await import('../lib/menuKey.ts')
+  // Focus is outside .router-panel (on document.body), and Router is currently open.
+  ;(document.activeElement as HTMLElement | null)?.blur?.()
+  expect($('.router-panel')).not.toBeNull()
+  await act(async () => void runMenuKey('CmdOrCtrl+0'))
+  await settle()
+  expect($('.router-panel')).toBeNull()
+  // Picking View › Router again opens it back up.
+  await act(async () => void runMenuKey('CmdOrCtrl+0'))
+  await settle()
+  expect($('.router-panel')).not.toBeNull()
+})

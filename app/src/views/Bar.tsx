@@ -485,13 +485,14 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   summonedRef.current = summoned
   useEffect(
     () =>
-      bridge.onPalette(() => {
+      bridge.onPalette((open) => {
         if (!summonedRef.current) {
           // Up for the workspace: the router, not the box you were in.
           setRouteHold(false)
           setSlot(closePrompt)
           setTarget([])
-          return setSummoned(true)
+          setSummoned(true)
+          if (!open) return
         }
         if (!paletteOpen.current) setSlot(closePrompt)
         setPalette(!paletteOpen.current)
@@ -508,7 +509,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // mate working, a browser tile) typing never lands in the hidden field.
   useEffect(() => {
     const inBar = !!wrap.current?.contains(document.activeElement)
-    if (!away && !inBar) input.current?.focus()
+    if (!away && !inBar && !paletteOpen.current) input.current?.focus()
     if (away && inBar) ((document.activeElement as HTMLElement).blur(), void bridge.focusBar())
   }, [away])
   function sendAway() {

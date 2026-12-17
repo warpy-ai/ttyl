@@ -54,7 +54,7 @@ describe('menu bar items act on the current box', () => {
       toggleExpand: rec('expand'), toggleFocus: rec('focus'), hideBox: rec('hide'), askSessions: rec('sessions'), askArchive: rec('archive'),
       arrangeBoxes: rec('arrange'), minimizeAll: rec('minimize-all'), cycleBoxes: rec('cycle'), palette: rec('palette'),
     }
-    return { seen, target: { bridge, box } }
+    return { seen, target: { bridge, box, toggleRouter: rec('router') } }
   }
 
   const items: [string, string][] = [
@@ -66,7 +66,8 @@ describe('menu bar items act on the current box', () => {
     ['Alt+CmdOrCtrl+A', 'arrange'],
     ['Alt+CmdOrCtrl+M', 'minimize-all'],
     ['CmdOrCtrl+`', 'cycle'],
-    ['CmdOrCtrl+K', 'palette'],
+    ['CmdOrCtrl+K', 'palette true'],
+    ['CmdOrCtrl+0', 'router'],
   ]
   for (const [accel, done] of items) {
     test(`${accel} runs "${done}", on every platform, without a key press`, () => {
@@ -109,10 +110,10 @@ describe('menu bar items act on the current box', () => {
     expect(keyboardIn(null, doc)).toBe(false)
   })
 
-  test('Router and Inbox have no direct action: their key is replayed', () => {
+  test('Inbox has no direct action and Router replays when no toggleRouter handler is given', () => {
     const { target } = calls('c1')
-    expect(runMenuAction('CmdOrCtrl+0', target)).toBe(false)
     expect(runMenuAction('CmdOrCtrl+B', target)).toBe(false)
+    expect(runMenuAction('CmdOrCtrl+0', { bridge: target.bridge, box: target.box })).toBe(false)
   })
 
   test('the window hears the item first; unhandled, the key is replayed in the focused element', () => {
@@ -138,7 +139,7 @@ describe('menu bar items act on the current box', () => {
     const src = readFileSync(new URL('../../src-tauri/src/menus.rs', import.meta.url), 'utf8')
     const accels = [...src.matchAll(/key\(app, [^,]+, "([^"]+)"\)/g)].map((m) => m[1]!)
     expect(accels.length).toBeGreaterThan(8)
-    const replayed = new Set(['CmdOrCtrl+0', 'CmdOrCtrl+B', 'CmdOrCtrl+T'])
+    const replayed = new Set(['CmdOrCtrl+B', 'CmdOrCtrl+T'])
     for (const accel of accels) {
       const { seen, target } = calls('c1')
       const ran = runMenuAction(accel, target)

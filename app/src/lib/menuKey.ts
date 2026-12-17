@@ -39,6 +39,8 @@ export interface MenuTarget {
   box: string | null
   /** The keyboard is inside that box: its own handlers decide, so the key is replayed (terminal Mod+Shift+W closes the terminal, Mod+Shift+S toggles the switcher). */
   inBox?: boolean
+  /** Toggles the Router panel (or Stand-up when Crew is off) directly from View › Router. */
+  toggleRouter?: () => unknown
 }
 
 /**
@@ -47,7 +49,7 @@ export interface MenuTarget {
  * keyboard is mostly in the box's input line or the bar. False when the
  * item has no direct action (the window's own handlers take its key).
  */
-export function runMenuAction(accel: string, { bridge, box, inBox }: MenuTarget): boolean {
+export function runMenuAction(accel: string, { bridge, box, inBox, toggleRouter }: MenuTarget): boolean {
   const press = parseAccelerator(accel)
   if (!press) return false
   const run = (act: () => unknown) => (void act(), true)
@@ -61,7 +63,8 @@ export function runMenuAction(accel: string, { bridge, box, inBox }: MenuTarget)
   if (matches(press, 'arrange')) return run(() => bridge.arrangeBoxes())
   if (matches(press, 'minimize-all')) return run(() => bridge.minimizeAll())
   if (matches(press, 'cycle')) return run(() => bridge.cycleBoxes())
-  if (matches(press, 'palette')) return run(() => bridge.palette())
+  if (matches(press, 'palette')) return run(() => bridge.palette(true))
+  if (matches(press, 'router')) return toggleRouter ? run(toggleRouter) : false
   return false
 }
 
