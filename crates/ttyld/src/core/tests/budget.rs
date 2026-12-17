@@ -323,3 +323,225 @@ async fn paused_mates_skip_wake_due_and_wrap_up_turns() {
     f.core.wake_due();
     assert!(f.core.lock().live[&m.id].asleep.is_some());
 }
+
+#[tokio::test]
+async fn queued_messages_on_a_budget_paused_mate_do_not_stall_or_block_sleep() {
+    let f = fixture();
+    let (id, mut rx) = mate(&f);
+    cap(&f, "mate", &id, Some(1.0));
+    spend(&f, &id, 1.5, now_ms());
+    assert!(paused(&f, &id));
+
+    // Queued message waits undelivered, does not flip status to Running, and
+    // does not count as pending for sleep.
+    f.core.send(to(&[&id], "queued while paused")).unwrap();
+    assert!(!delivered(&f, &id));
+    assert_eq!(f.core.get(&id).unwrap().status, Status::Waiting);
+    assert!(!sleep::pending(&f.core.lock(), &id, now_ms()));
+
+    // Aging past STALL_AFTER_MS must not flip to Stalled or send a nudge turn.
+    f.core.age(&id, 11 * 60_000);
+    f.core.tick();
+    assert_eq!(f.core.get(&id).unwrap().status, Status::Waiting);
+    assert!(f.core.lock().live[&id].nudged_at.is_none());
+    assert!(rx.try_recv().is_err(), "no nudge frame sent while paused");
+
+    // sleep_now puts the paused mate to sleep despite the undelivered message.
+    f.core.sleep_now(&id);
+    assert!(f.core.lock().live[&id].asleep.is_some());
+
+    // Resuming the budget wakes the sleeping mate immediately.
+    f.core.resume_budget(Some(&id), None).unwrap();
+    assert!(!paused(&f, &id));
+    assert!(f.core.lock().live[&id].asleep.is_none());
+}
+
+#[tokio::test]
+async fn restart_preserves_budget_state_and_switch_due_skips_paused_mates() {
+    let f = fixture();
+    let (id, _rx) = mate(&f);
+    let orig_session: String = f
+        .core
+        .lock()
+        .db
+        .query_row("SELECT session_id FROM mates WHERE id = ?1", [&id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+
+    // Pause the mate on its own cap.
+    cap(&f, "mate", &id, Some(1.0));
+    let now = now_ms();
+    spend(&f, &id, 1.5, now);
+    assert!(paused(&f, &id));
+
+    // Restart preserves the mate's budget hold and card.
+    f.core.restart(&id).unwrap();
+    f.core.wait_started(&id, Duration::from_secs(10));
+    assert!(paused(&f, &id));
+    assert_eq!(cards(&f), ["budget_paused"]);
+
+    // Queue a message for a different session while paused: switch_due skips it.
+    let other_session = "s_other_budget".to_string();
+    {
+        let inner = f.core.lock();
+        inner
+            .db
+            .execute(
+                "INSERT INTO sessions (id, mate_id, workspace, title, state, agent, created_at, updated_at)
+                 VALUES (?1, ?2, 1, 'other', 'open', 'claude', ?3, ?3)",
+                params![other_session, id, now],
+            )
+            .unwrap();
+        inner
+            .db
+            .execute(
+                "INSERT INTO messages (id, seq, mate_id, role, kind, text, created_at, session_id)
+                 VALUES ('m_other', 999, ?1, 'user', 'chat', 'switch me', ?2, ?3)",
+                params![id, now, other_session],
+            )
+            .unwrap();
+    }
+    f.core.switch_due(None);
+    let current: String = f
+        .core
+        .lock()
+        .db
+        .query_row("SELECT session_id FROM mates WHERE id = ?1", [&id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(current, orig_session, "switch_due skipped paused mate");
+
+    // Resuming lifts the hold and runs switch_due, moving to the waiting session.
+    f.core.resume_budget(Some(&id), None).unwrap();
+    f.core.wait_started(&id, Duration::from_secs(10));
+    let current: String = f
+        .core
+        .lock()
+        .db
+        .query_row("SELECT session_id FROM mates WHERE id = ?1", [&id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(current, other_session);
+
+    // Restart also preserves budget_resumed_day so further spend today doesn't re-pause.
+    f.core.restart(&id).unwrap();
+    f.core.wait_started(&id, Duration::from_secs(10));
+    spend(&f, &id, 5.0, now);
+    assert!(!paused(&f, &id));
+}
+
+#[tokio::test]
+async fn crew_stage_routing_skips_budget_paused_mates_and_drains_on_unpause() {
+    let f = fixture();
+    crew_queue::team_on(&f);
+    crew_queue::review_profile(&f);
+
+    let sender = new(&f.core);
+    f.core.wait_started(&sender.id, Duration::from_secs(10));
+    let (sender_conn, _srx) = connect(&f.core, &sender.id);
+
+    let r1 = f
+        .core
+        .create(CreateMate {
+            name: Some("rev-1".into()),
+            profile: Some("review".into()),
+            workspace: Some(1),
+            ..Default::default()
+        })
+        .unwrap();
+    f.core.wait_started(&r1.id, Duration::from_secs(10));
+    let (_c1, _rx1) = connect(&f.core, &r1.id);
+
+    let r2 = f
+        .core
+        .create(CreateMate {
+            name: Some("rev-2".into()),
+            profile: Some("review".into()),
+            workspace: Some(1),
+            ..Default::default()
+        })
+        .unwrap();
+    f.core.wait_started(&r2.id, Duration::from_secs(10));
+    let (_c2, _rx2) = connect(&f.core, &r2.id);
+
+    // Pause rev-1 on its per-mate cap; stage handoff must skip rev-1 and pick rev-2.
+    cap(&f, "mate", &r1.id, Some(1.0));
+    spend(&f, &r1.id, 1.5, now_ms());
+    assert!(paused(&f, &r1.id));
+
+    crew_queue::said(&f, &sender.id, sender_conn, "review", "task-1");
+    assert_eq!(
+        crew_queue::taken_by(&f, "task-1").as_deref(),
+        Some(r2.id.as_str())
+    );
+
+    // Now rev-2 is busy and rev-1 is paused: a second task queues instead of going to rev-1.
+    crew_queue::said(&f, &sender.id, sender_conn, "review", "task-2");
+    assert_eq!(crew_queue::taken_by(&f, "task-2"), None);
+    assert_eq!(crew_queue::queued(&f), vec!["task-2"]);
+
+    // Resuming rev-1 drains the queue and delivers task-2 to rev-1.
+    f.core.resume_budget(Some(&r1.id), None).unwrap();
+    assert_eq!(
+        crew_queue::taken_by(&f, "task-2").as_deref(),
+        Some(r1.id.as_str())
+    );
+    assert!(crew_queue::queued(&f).is_empty());
+}
+
+#[tokio::test]
+async fn turn_usage_pause_flushes_router_chat_and_unpause_revives_dead_mate() {
+    use ttyl_api::channel::{ChannelFrame, TurnTokens};
+    let f = fixture();
+    let m = new(&f.core);
+    f.core.wait_started(&m.id, Duration::from_secs(10));
+    let (conn, _rx) = connect(&f.core, &m.id);
+    cap(&f, "mate", &m.id, Some(1.0));
+
+    // TurnUsage crossing the cap flushes router chat immediately (emitted = 1).
+    f.core.channel_frame(
+        &m.id,
+        conn,
+        ChannelFrame::TurnUsage {
+            req: 1,
+            tokens: TurnTokens::default(),
+            context: None,
+            cache_ttl_ms: None,
+            compaction: None,
+            cost_usd: Some(1.5),
+        },
+    );
+    assert!(paused(&f, &m.id));
+    let emitted: i64 = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT emitted FROM router_chat WHERE state = 'budget_paused' LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(emitted, 1, "budget_paused card emitted immediately");
+
+    // Simulate a dead session with an undelivered message while paused.
+    {
+        let mut inner = f.core.lock();
+        let l = inner.live.get_mut(&m.id).unwrap();
+        l.channel = None;
+        l.session_dead = Some(SESSION_ENDED.into());
+    }
+    f.core.send(to(&[&m.id], "revive me on unpause")).unwrap();
+    assert_eq!(
+        f.core.lock().live[&m.id].session_dead.as_deref(),
+        Some(SESSION_ENDED)
+    );
+
+    // Raising the cap revives the dead mate immediately.
+    cap(&f, "mate", &m.id, Some(5.0));
+    assert!(!paused(&f, &m.id));
+    assert!(f.core.lock().live[&m.id].session_dead.is_none());
+}

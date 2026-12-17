@@ -170,6 +170,10 @@ impl Core {
         if still_paused {
             return;
         }
+        if super::sleep::pending(inner, id, now_ms()) {
+            self.wake(inner, id);
+            self.revive(inner, id);
+        }
         let _ = flush(inner, id);
         self.refresh(inner, id, true);
     }
@@ -246,7 +250,9 @@ impl Core {
                 (None, None) => {}
             }
         }
+        self.drain_queues();
         self.flush_router_chat();
+        self.switch_due(None);
         self.budget()
     }
 
@@ -367,7 +373,9 @@ impl Core {
                 self.release_mate_hold(&mut inner, &id, "budget_resumed");
             }
         }
+        self.drain_queues();
         self.flush_router_chat();
+        self.switch_due(None);
         self.budget()
     }
 }

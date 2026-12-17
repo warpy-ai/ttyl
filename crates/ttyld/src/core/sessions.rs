@@ -565,6 +565,7 @@ impl Core {
                     !l.closing
                         && !l.starting
                         && l.wrap_up.is_none()
+                        && !inner.is_mate_budget_paused(l)
                         && only.is_none_or(|m| m == l.rec.id)
                 })
                 .filter_map(|l| {

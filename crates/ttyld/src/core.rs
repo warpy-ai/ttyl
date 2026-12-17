@@ -917,12 +917,20 @@ impl Core {
             )
             .unwrap_or(0);
         let pending_merges = Self::open_merges_of(inner, id);
+        let paused = inner.is_mate_budget_paused(l);
         let unanswered: usize = inner
             .db
             .query_row(
-                "SELECT COUNT(*) FROM messages
-                 WHERE mate_id = ?1 AND role = 'user' AND answered_at IS NULL
-                   AND (hold_until IS NULL OR hold_until <= ?2)",
+                if paused {
+                    "SELECT COUNT(*) FROM messages
+                     WHERE mate_id = ?1 AND role = 'user'
+                       AND delivered_at IS NOT NULL AND answered_at IS NULL
+                       AND (hold_until IS NULL OR hold_until <= ?2)"
+                } else {
+                    "SELECT COUNT(*) FROM messages
+                     WHERE mate_id = ?1 AND role = 'user' AND answered_at IS NULL
+                       AND (hold_until IS NULL OR hold_until <= ?2)"
+                },
                 params![id, now],
                 |r| r.get(0),
             )
@@ -1728,14 +1736,23 @@ impl Core {
                 Some(l) if l.closing => {
                     self.wrap_up_lanes(&inner, id);
                     inner.live.remove(id).map(|l| {
+                        let settled_card = if let Some((_, Some(card))) = l.budget_paused {
+                            router_chat::set_map_card(&inner.db, &card, "budget_ended");
+                            true
+                        } else {
+                            false
+                        };
                         let ws = workspaces::load(&inner.db, sessions::runs_in(&inner.db, &l.rec));
-                        (l.rec.profile, ws)
+                        (l.rec.profile, ws, settled_card)
                     })
                 }
                 _ => None,
             }
         };
-        if let Some((profile, ws)) = removed {
+        if let Some((profile, ws, settled_card)) = removed {
+            if settled_card {
+                self.flush_router_chat();
+            }
             // Only now: the wrap-up turn may still have printed after the
             // mate left the roster.
             self.step_outputs.forget(id);
@@ -1877,7 +1894,11 @@ impl Core {
             // dropped here.
             self.end_turn(l, id, now);
             let channel = l.channel.take();
+            let budget_paused = l.budget_paused.take();
+            let budget_resumed_day = l.budget_resumed_day;
             *l = Live::new(rec, now);
+            l.budget_paused = budget_paused;
+            l.budget_resumed_day = budget_resumed_day;
             l.starting = true;
             drop(channel);
             Self::audit(&inner, "mate_restart", Some(id), "");
@@ -3226,7 +3247,7 @@ impl Core {
                 },
             });
         }
-        let (req, result) = {
+        let ((req, result), flush_router) = {
             let mut inner = self.lock();
             let current = inner
                 .live
@@ -3263,6 +3284,13 @@ impl Core {
                 // search itself waits for approval.)
                 self.resolve_in_terminal(&mut inner, mate_id);
             }
+            let flush_router = matches!(
+                &frame,
+                ChannelFrame::TurnUsage {
+                    cost_usd: Some(_),
+                    ..
+                }
+            );
             let out = match frame {
                 ChannelFrame::Hello { .. }
                 | ChannelFrame::Busy { .. }
@@ -3562,8 +3590,11 @@ impl Core {
                 }
             };
             self.refresh(&mut inner, mate_id, false);
-            out
+            (out, flush_router)
         };
+        if flush_router {
+            self.flush_router_chat();
+        }
         self.publish_artifact_folder(mate_id);
         self.settle_wrap_up(mate_id, now_ms());
         Some(DaemonFrame::Ack {

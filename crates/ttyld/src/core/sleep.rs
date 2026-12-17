@@ -41,12 +41,22 @@ fn idle_after() -> Option<(i64, i64)> {
 /// Whether an owner message is on its way to the mate, or delivered and
 /// not answered yet.
 pub(super) fn pending(inner: &Inner, id: &str, now: i64) -> bool {
+    let paused = inner
+        .live
+        .get(id)
+        .is_some_and(|l| inner.is_mate_budget_paused(l));
     inner
         .db
         .query_row(
-            "SELECT EXISTS (SELECT 1 FROM messages WHERE mate_id = ?1 AND role = 'user'
-                              AND (delivered_at IS NULL OR answered_at IS NULL)
-                              AND (hold_until IS NULL OR hold_until <= ?2))",
+            if paused {
+                "SELECT EXISTS (SELECT 1 FROM messages WHERE mate_id = ?1 AND role = 'user'
+                                  AND delivered_at IS NOT NULL AND answered_at IS NULL
+                                  AND (hold_until IS NULL OR hold_until <= ?2))"
+            } else {
+                "SELECT EXISTS (SELECT 1 FROM messages WHERE mate_id = ?1 AND role = 'user'
+                                  AND (delivered_at IS NULL OR answered_at IS NULL)
+                                  AND (hold_until IS NULL OR hold_until <= ?2))"
+            },
             params![id, now],
             |r| r.get(0),
         )
