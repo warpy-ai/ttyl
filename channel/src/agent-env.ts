@@ -101,7 +101,7 @@ function shellToolsRule(socket?: string): string {
 export function artifactsRule(dir: string | undefined, named = true): string[] {
   if (!dir) return []
   return [
-    `To make something the person will open again (a doc, table, diagram or page, as the artifact tool says), you can write it into ${named ? `the folder in $TTYL_ARTIFACTS (${dir})` : dir} instead of calling artifact; each file there is published as an artifact when your turn ends, and writing the same file again makes the next version.`,
+    `To make something the person will open again (a doc, table, diagram or page, as the artifact tool says), you can write it into ${named ? `the folder in $TTYL_ARTIFACTS (${dir})` : dir} instead of calling artifact; each file there is published as an artifact when the write completes (at the latest when your turn ends), and writing the same file again makes the next version.`,
   ]
 }
 

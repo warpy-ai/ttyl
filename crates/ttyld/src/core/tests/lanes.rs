@@ -143,6 +143,85 @@ async fn only_another_sessions_of_the_same_mate_gets_a_lane() {
 }
 
 #[tokio::test]
+async fn a_mate_cant_run_past_its_lane_cap() {
+    use crate::core::lanes::MAX_LANES_PER_MATE;
+    let (core, engine, _dir) = setup();
+    let a = new(&core);
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
+    let sessions: Vec<String> = (0..=MAX_LANES_PER_MATE)
+        .map(|_| extra_session(&core, &a.id))
+        .collect();
+    for s in &sessions[..MAX_LANES_PER_MATE] {
+        core.start_lane(&a.id, s).unwrap();
+    }
+    let err = core
+        .start_lane(&a.id, &sessions[MAX_LANES_PER_MATE])
+        .unwrap_err();
+    assert!(matches!(err, CoreError::Conflict(_)), "{err}");
+    assert_eq!(core.lanes_of(&a.id).len(), MAX_LANES_PER_MATE);
+    // Restarting one already running is left alone by the cap.
+    core.start_lane(&a.id, &sessions[0]).unwrap();
+    assert_eq!(engine.up.lock().unwrap().len(), MAX_LANES_PER_MATE + 1);
+}
+
+#[tokio::test]
+async fn a_lane_settles_another_idle_mate_to_fit_the_running_cap() {
+    let (core, engine, _dir) = setup();
+    let a = new(&core);
+    let b = new(&core);
+    let c = new(&core);
+    for m in [&a, &b, &c] {
+        core.wait_started(&m.id, std::time::Duration::from_secs(10));
+    }
+    // Normal pressure, but no memory to grow past the floor (3): a fixed
+    // cap, not one that tracks whatever running count is handed to it
+    // (as a tiny machine under critical pressure would, masking a bug in
+    // the count itself).
+    core.simulate_memory(crate::host::Memory {
+        free: Some(0),
+        total: Some(8 << 30),
+        pressure: Some(crate::host::Pressure::Normal),
+    });
+    let s = extra_session(&core, &a.id);
+
+    core.start_lane(&a.id, &s).unwrap();
+
+    // A, B and C were already at the floor; A itself must still count
+    // toward it (just not be a settle candidate), or the lane overshoots
+    // it by one instead of settling B or C first.
+    let settled = [&b, &c]
+        .iter()
+        .filter(|m| core.get(&m.id).unwrap().asleep)
+        .count();
+    assert_eq!(settled, 1, "exactly one of the other two should settle");
+    assert!(!core.get(&a.id).unwrap().asleep);
+    assert!(engine.up.lock().unwrap().contains(&a.id));
+    assert!(engine.up.lock().unwrap().contains(&format!("{}#{s}", a.id)));
+}
+
+#[tokio::test]
+async fn restarting_an_already_alive_lane_settles_nothing() {
+    let (core, _engine, _dir) = setup();
+    let a = new(&core);
+    let b = new(&core);
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
+    core.wait_started(&b.id, std::time::Duration::from_secs(10));
+    let s = extra_session(&core, &a.id);
+    core.start_lane(&a.id, &s).unwrap();
+
+    // Now at a tight cap: a second call for the same, already-alive lane
+    // must return early (it already runs), before counting itself and
+    // settling the otherwise-idle B for nothing.
+    core.simulate_memory(crate::host::Memory {
+        free: Some(0),
+        total: Some(1 << 30),
+        pressure: Some(crate::host::Pressure::Critical),
+    });
+    core.start_lane(&a.id, &s).unwrap();
+    assert!(!core.get(&b.id).unwrap().asleep);
+}
+
+#[tokio::test]
 async fn a_lane_says_hello_with_its_session_and_the_mates_secret() {
     let (core, _engine, _dir) = setup();
     let a = new(&core);
@@ -211,6 +290,77 @@ async fn two_running_lanes_hold_separate_worktree_slots() {
         .clone();
     assert_ne!(w1, own, "a lane never shares the mate's own worktree");
     assert_ne!(w2, own);
+}
+
+#[tokio::test]
+async fn a_parked_lanes_outcome_is_recorded_from_its_own_transcript() {
+    let (core, _engine, _dir) = setup();
+    let a = new(&core);
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
+    let s = extra_session(&core, &a.id);
+    core.start_lane(&a.id, &s).unwrap();
+
+    // Lanes have no message routing yet (#585): this stands in for a
+    // reply on the lane's own worker, in its own session.
+    core.lock()
+        .db
+        .execute(
+            "INSERT INTO messages (id, seq, mate_id, role, kind, text, created_at, session_id)
+             VALUES ('m_lane_1', 1, ?1, 'mate', 'chat', 'Fixed the flaky lane test.', ?2, ?3)",
+            params![a.id, now_ms(), s],
+        )
+        .unwrap();
+
+    // The session parks on its own: the next tick records its outcome
+    // (gap 7, #586) before taking its worker away.
+    set_state(&core, &s, "waiting");
+    core.tick();
+
+    assert!(core.lanes_of(&a.id).is_empty());
+    let saved = core
+        .mate_sessions(&a.id)
+        .unwrap()
+        .into_iter()
+        .find(|v| v.id == s)
+        .unwrap();
+    assert_eq!(saved.outcome.as_deref(), Some("Fixed the flaky lane test."));
+}
+
+#[tokio::test]
+async fn a_lane_taken_over_as_the_mates_own_session_keeps_its_wrap_up_for_later() {
+    let (core, _engine, _dir) = setup();
+    let a = new(&core);
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
+    let s = extra_session(&core, &a.id);
+    core.start_lane(&a.id, &s).unwrap();
+    core.lock()
+        .db
+        .execute(
+            "INSERT INTO messages (id, seq, mate_id, role, kind, text, created_at, session_id)
+             VALUES ('m_lane_2', 1, ?1, 'mate', 'chat', 'Still working on it.', ?2, ?3)",
+            params![a.id, now_ms(), s],
+        )
+        .unwrap();
+
+    // The session becomes the mate's own current one: it keeps running,
+    // so it must not get an outcome yet.
+    core.lock()
+        .db
+        .execute(
+            "UPDATE mates SET session_id = ?2 WHERE id = ?1",
+            params![a.id, s],
+        )
+        .unwrap();
+    core.tick();
+
+    assert!(core.lanes_of(&a.id).is_empty(), "its lane still parks");
+    let saved = core
+        .mate_sessions(&a.id)
+        .unwrap()
+        .into_iter()
+        .find(|v| v.id == s)
+        .unwrap();
+    assert_eq!(saved.outcome, None, "still going, not wrapped up yet");
 }
 
 #[tokio::test]

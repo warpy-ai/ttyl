@@ -60,7 +60,7 @@ export function RouterSettings({ bridge }: { bridge: Bridge }) {
   }
   const choose = (pick: RouterPick | null) => patch({ pick })
   const picks = offeredAgents(agents)
-    .filter((a) => a.installed)
+    .filter((a) => a.installed && a.router !== false)
     .flatMap((a) => a.models.map((m) => ({ pick: { agent: a.id, model: m.id } as RouterPick, label: `${a.label} · ${say(m.label)}` })))
   const now = view ? (view.pick ?? view.auto) : null
 

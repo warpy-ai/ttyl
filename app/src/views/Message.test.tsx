@@ -262,22 +262,34 @@ test('a turn that only thought still opens', async () => {
   await box.unmount()
 })
 
-test("a link in a helper's clamped report opens without opening the report", async () => {
+test("a helper's report is never clamped: no cap, no Show more", async () => {
   const { Message } = await import('./Box.tsx')
-  const opened: string[] = []
-  const refs: Refs = { hash: () => null, url: (url) => ({ title: url, open: () => void opened.push(url) }) }
+  const refs: Refs = { hash: () => null, url: (url) => ({ title: url, open: () => {} }) }
   const m = { id: 'u3', mate_id: 'c1', role: 'user', from: '#10 tray-repro', text: 'Your helper #10 tray-repro says:\n\nSee [the PR](https://github.com/o/r/pull/1).', created_at: Date.now(), group: null, recipients: null, reply_to: null, file: null } as MessageView
   const box = await mount(<Message {...base} refs={refs} m={m} />)
   const prompt = box.host.querySelector<HTMLElement>('#m-u3 .prompt')!
-  // happy-dom lays nothing out: make the report read as clamped.
-  Object.defineProperty(prompt, 'scrollHeight', { configurable: true, value: 200 })
+  Object.defineProperty(prompt, 'scrollHeight', { configurable: true, value: 400 })
   await box.render(<Message {...base} refs={refs} m={{ ...m }} />)
-  expect(prompt.classList.contains('long')).toBe(true)
-  await act(async () => prompt.querySelector<HTMLAnchorElement>('a.ref-link')!.click())
-  expect(opened).toEqual(['https://github.com/o/r/pull/1'])
-  expect(prompt.classList.contains('open')).toBe(false)
-  await act(async () => prompt.click())
+  expect(prompt.classList.contains('from')).toBe(true)
+  expect(box.host.querySelector('#m-u3 .prompt-more')).toBeNull()
+  await box.unmount()
+})
+
+test("a long owner prompt clamps with an explicit Show more / Show less", async () => {
+  const { Message } = await import('./Box.tsx')
+  const m = { id: 'u5', mate_id: 'c1', role: 'user', text: 'a long prompt', created_at: Date.now(), group: null, recipients: null, reply_to: null, file: null } as MessageView
+  const box = await mount(<Message {...base} m={m} />)
+  const prompt = box.host.querySelector<HTMLElement>('#m-u5 .prompt')!
+  expect(box.host.querySelector('#m-u5 .prompt-more')).toBeNull()
+  Object.defineProperty(prompt, 'scrollHeight', { configurable: true, value: 200 })
+  await box.render(<Message {...base} m={{ ...m }} />)
+  const more = box.host.querySelector<HTMLButtonElement>('#m-u5 .prompt-more')!
+  expect(more.textContent).toBe('Show more')
+  await act(async () => more.click())
   expect(prompt.classList.contains('open')).toBe(true)
+  expect(more.textContent).toBe('Show less')
+  await act(async () => more.click())
+  expect(prompt.classList.contains('open')).toBe(false)
   await box.unmount()
 })
 

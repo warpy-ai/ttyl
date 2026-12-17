@@ -24,6 +24,15 @@ export interface PanelCommands {
   chooseModel(model: string | null): Promise<void>
   state?: DaemonState | undefined
   workspace?: number | undefined
+  /** Workspaces that exist, for /workspace <n> and remove; the panel's own when not given. */
+  workspaces?: number[] | undefined
+  /** Moves the window to a workspace. */
+  setWorkspace?: ((n: number) => void) | undefined
+  /** The hub's peers and this machine's name, for /host and /hosts. */
+  hosts?: CommandContext['hosts']
+  hereName?: string | undefined
+  /** Opens the Hosts panel. */
+  openHosts?: (() => void) | undefined
 }
 
 interface Row {
@@ -62,6 +71,8 @@ export function useSlashMenu(text: string, setText: (t: string) => void, panel: 
   const panelRef = useRef(panel)
   panelRef.current = panel
 
+  // A command that wants one of the bar's forms: this input has none, so it says where it is.
+  const formAsked = useRef<string | null>(null)
   const context = (): CommandContext => {
     const p = panelRef.current
     const ws = p.workspace ?? 1
@@ -70,11 +81,14 @@ export function useSlashMenu(text: string, setText: (t: string) => void, panel: 
       state: p.state ?? NO_STATE,
       targets: p.targets,
       send: p.send,
-      openForm: () => onError(t('That form opens in the workspace bar: {key}.', { key: 'Mod+K' })),
-      workspaces: [ws],
+      openForm: () => void (formAsked.current = t('That form opens in the workspace bar: {key}.', { key: 'Mod+K' })),
+      workspaces: p.workspaces?.length ? p.workspaces : [ws],
       active: ws,
-      setWorkspace: () => {},
+      setWorkspace: p.setWorkspace ?? (() => {}),
       chooseModel: p.chooseModel,
+      ...(p.hosts ? { hosts: p.hosts } : {}),
+      ...(p.hereName ? { hereName: p.hereName } : {}),
+      ...(p.openHosts ? { openHosts: p.openHosts } : {}),
     }
   }
 
@@ -145,6 +159,7 @@ export function useSlashMenu(text: string, setText: (t: string) => void, panel: 
       if (!parsed) return false
       const cmd = allCommands().find((c) => c.name === parsed.name)
       onError(null)
+      formAsked.current = null
       if (!cmd) {
         onError(t("There's no /{name} command. Type / to see them, or start with \\ to send the line as text.", { name: parsed.name }))
         return true
@@ -156,7 +171,8 @@ export function useSlashMenu(text: string, setText: (t: string) => void, panel: 
         onError(String((e as Error).message ?? e))
         return true
       }
-      // A refused command keeps the line, so it can be fixed and sent again.
+      // A refused command keeps the line, so it can be fixed and sent again; so does one whose form isn't here.
+      if (!out?.error && formAsked.current) return (onError(formAsked.current), true)
       if (out?.error) return (onError(out.error), true)
       if (text) keepNote.current = true
       setText('')

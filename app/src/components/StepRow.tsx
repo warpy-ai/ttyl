@@ -10,6 +10,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import type { SubagentEntry } from '../lib/types.ts'
 import { kindOf, title } from '../lib/steps.ts'
+import { editOf, useStepEdits } from '../lib/stepEdit.ts'
+import { EditCard, editTotals } from './EditCard.tsx'
 import { t } from '../lib/i18n/index.ts'
 
 /** How a step ended badly: its exit code, else that it failed. */
@@ -69,7 +71,55 @@ function Output({ text }: { text: string }) {
   )
 }
 
+/** An edit step: its title, and under it the change as a small diff, open while it is still being written. */
+function EditStep({ e, live }: { e: SubagentEntry; live?: boolean }) {
+  const streams = useStepEdits().live
+  const edit = editOf(e.edit, e.id ? streams[e.id] : undefined)
+  const writing = !!live && e.status === 'running' && !e.edit
+  const [open, setOpen] = useState<boolean | null>(null)
+  const failed = failure(e)
+  const line = (
+    <>
+      <span className="turn-row-title">{title(e)}</span>
+      {edit && <EditStat edit={edit} />}
+      {failed && <span className="turn-row-failed">· {failed}</span>}
+    </>
+  )
+  if (!edit)
+    return (
+      <div className="turn-row" title={e.text}>
+        {line}
+      </div>
+    )
+  const shown = open ?? writing
+  return (
+    <div className="turn-cmd">
+      <button type="button" className={`turn-row-toggle${shown ? ' open' : ''}`} aria-expanded={shown} title={e.text} onClick={() => setOpen(!shown)}>
+        {line}
+        <svg className="chev" width="8" height="8" viewBox="0 0 8 8" aria-hidden>
+          <path d="M2.5 1.5 5.5 4l-3 2.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {shown && <EditCard edit={edit} streaming={writing} />}
+    </div>
+  )
+}
+
+function EditStat({ edit }: { edit: NonNullable<SubagentEntry['edit']> }) {
+  const { add, del } = editTotals(edit)
+  return (
+    <span className="turn-row-stat mono">
+      {add > 0 && <span className="add">+{add}</span>} {del > 0 && <span className="del">−{del}</span>}
+    </span>
+  )
+}
+
 export function StepRow({ e, live, onCopy }: { e: SubagentEntry; live?: boolean; onCopy?: (text: string) => Promise<void> }) {
+  if (e.kind === 'tool' && (e.edit || kindOf(e) === 'edit')) return <EditStep e={e} live={live} />
+  return <CommandRow e={e} live={live} onCopy={onCopy} />
+}
+
+function CommandRow({ e, live, onCopy }: { e: SubagentEntry; live?: boolean; onCopy?: (text: string) => Promise<void> }) {
   const [open, setOpen] = useState(false)
   const failed = failure(e)
   const running = !!live && e.status === 'running'

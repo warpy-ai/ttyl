@@ -756,6 +756,18 @@ export type StreamEvent =
   | { type: 'session'; session: SessionView }
   /** An artifact got a new version or a new title. */
   | { type: 'artifact'; artifact: ArtifactView }
+  /**
+   * The mate is writing an artifact now (#839): `append` is more of its
+   * tool call's `field` (`content` is the whole file; `new_string` and
+   * `patch` change one). `artifact` is set when it makes the next version of
+   * one. `end` once: `committed` (its version is the artifact's latest) or
+   * `dropped` (the tool failed or the turn stopped).
+   */
+  | { type: 'artifact_draft'; mate_id: string; id: string; artifact?: string; name: string; kind: ArtifactKind; field: string; append: string; end?: 'committed' | 'dropped' }
+  /** The text of a file edit still streaming, for its step's diff card (#840). `field` is `old_string`, `new_string` or `content`. */
+  | { type: 'step_input'; mate_id: string; id: string; path?: string; field: string; append: string }
+  /** A turn ended having changed files: its totals. The files are `GET /v1/mates/{id}/turns/{turn}/changes`. */
+  | { type: 'turn_changes'; mate_id: string; turn: string; files: number; additions: number; deletions: number }
   /** A comment on a doc was added, sent to the mate or resolved. */
   | { type: 'artifact_comment'; comment: ArtifactComment }
   | { type: 'message_deleted'; id: string; mate_id: string }
@@ -1318,6 +1330,51 @@ export interface SubagentEntry {
   input?: string
   /** What a command step printed, stdout and stderr together (its last 4000 characters, `…` before them when cut), once the call ended. */
   output?: string
+  /** An edit step's change, capped: what its inline diff card shows (#840). */
+  edit?: StepEdit
+}
+
+/** One replaced piece of a file; `old` is empty for text written whole. */
+export interface EditPair {
+  old: string
+  new: string
+}
+
+/** What an edit step changed, as far as it fits the caps. */
+export interface StepEdit {
+  /** The call wrote the whole file: its one pair has no `old`. */
+  write?: boolean
+  edits: EditPair[]
+  /** Edits left out, or text cut, to fit. */
+  cut?: boolean
+}
+
+/** One file a turn changed (`GET /v1/mates/{id}/turns/{turn}/changes`). */
+export interface FileChange {
+  /** The mate's folder it is in: the worktree's name, or `.` for the folder itself. */
+  root: string
+  path: string
+  status: 'added' | 'modified' | 'deleted'
+  additions: number
+  deletions: number
+  binary?: boolean
+  /** Unified diff from the first hunk, cut at 24 KB. */
+  patch: string
+  cut?: boolean
+}
+
+/** What a turn changed in the mate's worktrees: a git snapshot at its start against its end (or now). */
+export interface TurnChanges {
+  turn: string
+  files: FileChange[]
+  /** Files past the cap. */
+  more: number
+  additions: number
+  deletions: number
+  /** The turn still runs: the end is now. */
+  running?: boolean
+  /** ttyld has no snapshot of this turn's start. */
+  unknown?: boolean
 }
 
 /** What a tool step does, in ttyl's words. */
@@ -1338,6 +1395,8 @@ export interface StepUpdate {
   text?: string
   /** A command step's whole command, with `text`. */
   input?: string
+  /** An edit step's change, with `text`. */
+  edit?: StepEdit
 }
 
 /** The text or thinking a mate is writing right now. */

@@ -11,6 +11,10 @@ use crate::Status;
 /// One open mate as the app sees it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MateView {
+    /// What the mate's process tree weighs and how that sits against its
+    /// memory caps (#825). Absent until the first sample.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mem: Option<MemUse>,
     pub id: String,
     /// 1-based number, the lowest free one when it started; `⌘N` reaches
     /// 1 to 9, and higher numbers go by name.
@@ -1309,6 +1313,16 @@ impl ArtifactKind {
     }
 }
 
+/// How a live artifact draft ended (`StreamEvent::ArtifactDraft`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DraftEnd {
+    /// The tool completed and its version is the artifact's latest.
+    Committed,
+    /// The tool failed or the turn was interrupted: no version was made.
+    Dropped,
+}
+
 /// The artifact version a message announced. Its bytes are
 /// `GET /v1/artifacts/{id}/v/{version}/raw`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2330,6 +2344,58 @@ pub enum StreamEvent {
     /// An artifact got a new version or a new title.
     Artifact {
         artifact: ArtifactView,
+    },
+    /// The mate is writing an artifact right now (live canvas, #839): the
+    /// text of one field of its tool call as it streams, before any version
+    /// exists. Never stored: a viewer that misses it sees the version when the
+    /// tool completes (the `artifact` event).
+    ArtifactDraft {
+        mate_id: String,
+        /// The tool call writing it (the draft's key); the same for every
+        /// event of one draft.
+        id: String,
+        /// The artifact this will be the next version of, when its path
+        /// was published before.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        artifact: Option<String>,
+        /// The file's name, which says its kind.
+        name: String,
+        kind: ArtifactKind,
+        /// What `append` is of: `content` (the whole file), or `new_string`
+        /// / `patch` (a change to the file). Empty on `end`.
+        #[serde(default)]
+        field: String,
+        /// The text since the last event of this draft.
+        #[serde(default)]
+        append: String,
+        /// Set when the draft is over: the tool's version is in (`artifact`
+        /// has it), or the draft was dropped (error, interrupt).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end: Option<DraftEnd>,
+    },
+    /// The text of a file edit still streaming, for the step's inline diff
+    /// card (#840). Never stored: the step's `edit` replaces it once the
+    /// call's input is whole. Capped per call by ttyld.
+    StepInput {
+        mate_id: String,
+        /// The tool call (the step's `id`).
+        id: String,
+        /// The file it edits.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        /// `old_string`, `new_string` or `content`.
+        field: String,
+        /// The text since the last event of this call.
+        append: String,
+    },
+    /// A turn ended having changed files (#840): its totals; the files are
+    /// `GET /v1/mates/{id}/turns/{turn}/changes`.
+    TurnChanges {
+        mate_id: String,
+        turn: String,
+        files: u32,
+        additions: u32,
+        deletions: u32,
     },
     /// A comment on an artifact was added, sent to the mate or resolved.
     ArtifactComment {
@@ -3398,6 +3464,82 @@ pub struct SubagentEntry {
     /// them, once the call ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
+    /// An edit step's change, capped: what the inline diff card shows (#840).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit: Option<StepEdit>,
+}
+
+/// One replaced piece of a file; `old` is empty for text written whole.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditPair {
+    #[serde(default)]
+    pub old: String,
+    #[serde(default)]
+    pub new: String,
+}
+
+/// How a file differs between a turn's start and its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeStatus {
+    Added,
+    Modified,
+    Deleted,
+}
+
+/// One file a turn changed (`GET /v1/mates/{id}/turns/{turn}/changes`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileChange {
+    /// The folder of the mate's worktree it is in, as the mate's folder names it.
+    pub root: String,
+    /// The path inside it.
+    pub path: String,
+    pub status: ChangeStatus,
+    pub additions: u32,
+    pub deletions: u32,
+    /// A binary file has no patch.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub binary: bool,
+    /// The unified diff, cut at the cap; empty when `binary` or past the file cap.
+    #[serde(default)]
+    pub patch: String,
+    /// The patch was cut.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+}
+
+/// What a turn changed in the mate's worktrees: a git snapshot at its start
+/// against one at its end (or now, while it runs). Capped in files and bytes.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnChanges {
+    pub turn: String,
+    pub files: Vec<FileChange>,
+    /// Files past the cap, listed in neither `files` nor the totals below.
+    #[serde(default)]
+    pub more: u32,
+    pub additions: u32,
+    pub deletions: u32,
+    /// The turn is still running: the end is now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub running: bool,
+    /// ttyld has no start snapshot for this turn (it began before ttyld did,
+    /// or its folders aren't git's).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unknown: bool,
+}
+
+/// What an edit step changed, as far as it fits the caps (the worker's
+/// `edit-diff.ts` caps it; ttyld caps it again).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepEdit {
+    /// The call wrote the whole file: its one pair has no `old`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub write: bool,
+    #[serde(default)]
+    pub edits: Vec<EditPair>,
+    /// Edits left out, or text cut, to fit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
 }
 
 /// What a tool step does, in ttyl's words.
@@ -3447,6 +3589,9 @@ pub struct StepUpdate {
     /// A command step's whole command, sent with `text`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
+    /// An edit step's change, sent with `text` once the call's input is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit: Option<StepEdit>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -3877,6 +4022,10 @@ pub struct AgentView {
     /// the agent's own history.
     #[serde(default)]
     pub keeps_history: bool,
+    /// Whether ttyl may use this agent for internal router and classifier
+    /// quick calls.
+    #[serde(default = "default_true")]
+    pub router: bool,
 }
 
 /// One model an agent offers.
@@ -5518,4 +5667,53 @@ pub struct BudgetView {
     pub day: i64,
     pub caps: Vec<BudgetCap>,
     pub today: Vec<BudgetLine>,
+}
+
+/// Where a footprint stands against its caps (#825).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MemState {
+    /// Under both caps, or none set.
+    #[default]
+    Ok,
+    /// Past the soft cap: the idlest mates are put to sleep.
+    Soft,
+    /// Past the hard cap: no new lanes or helpers.
+    Hard,
+}
+
+/// A mate's memory use against its caps and its workspace's.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemUse {
+    /// Bytes: its worker, agent and what they started.
+    pub footprint_bytes: u64,
+    /// The caps that apply to the mate, in MB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soft_mb: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hard_mb: Option<u64>,
+    /// The mate's own state against those.
+    pub state: MemState,
+    /// Its workspace's state against the workspace caps; `hard` there also
+    /// refuses the mate's new lanes and helpers.
+    pub workspace_state: MemState,
+}
+
+/// A memory cap row (`GET/PUT /v1/caps/memory`): `scope` is `profile` (the
+/// default for each mate of that profile, `key` its name), `workspace` (the
+/// total of its mates, `key` its number) or `mate` (an override, `key` its
+/// id). Leaving a value out clears it; a row with neither is removed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemCap {
+    pub scope: String,
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soft_mb: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hard_mb: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemCaps {
+    pub caps: Vec<MemCap>,
 }

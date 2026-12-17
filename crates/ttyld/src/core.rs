@@ -273,6 +273,10 @@ impl Live {
 
 struct Inner {
     db: Connection,
+    /// Each open mate's footprint in bytes at the last sample, and when that
+    /// was (core/mem_caps.rs).
+    footprints: HashMap<String, u64>,
+    sampled_at: i64,
     live: HashMap<String, Live>,
     next_conn: u64,
     seq: i64,
@@ -281,6 +285,8 @@ struct Inner {
     budget_resumed: HashMap<u32, i64>,
     /// Projects whose deciding routes are being decided (core/router.rs).
     routing: HashSet<u32>,
+    /// The heavy builds running now, machine-wide (core/builds.rs).
+    builds: builds::Builds,
     /// ttyld's data dir, where crew maps live (core/crew.rs).
     data_dir: PathBuf,
 }
@@ -316,6 +322,11 @@ pub struct Core {
     /// Each artifacts-folder file's size and mtime when last looked at
     /// (core/artifacts.rs).
     artifact_files: Mutex<HashMap<PathBuf, (u64, std::time::SystemTime)>>,
+    /// Tool calls that may be writing an artifact, by mate and call id
+    /// (core/artifact_drafts.rs).
+    artifact_drafts: Mutex<HashMap<(String, String), artifact_drafts::Draft>>,
+    /// Git snapshots at each turn's start and end (core/turn_changes.rs, #840).
+    turn_changes: turn_changes::Shared,
     /// The coding agents and their models (agents.rs).
     agents: Arc<crate::agents::Catalog>,
     /// Free places for quick calls (core/quick.rs).
@@ -411,6 +422,32 @@ impl Idempotency {
 
 impl Core {
     pub fn new(cfg: Config, engine: Arc<dyn Engine>, db: Connection) -> Result<Arc<Self>> {
+        let agents = crate::agents::Catalog::new(
+            &cfg.data_dir,
+            crate::agents::search_dirs(&crate::paths::home()),
+            std::env::var("TTYL_CLAUDE").unwrap_or_else(|_| "claude".into()),
+            std::env::var_os("TTYL_AGENT_MODELS").is_none_or(|v| v != "off"),
+            crate::agents::skipped(&std::env::var("TTYL_SCAN_SKIP").unwrap_or_default()),
+        );
+        Self::new_with_catalog(cfg, engine, db, agents)
+    }
+
+    #[cfg(all(test, unix))]
+    pub(crate) fn new_with_agents(
+        cfg: Config,
+        engine: Arc<dyn Engine>,
+        db: Connection,
+        agents: Arc<crate::agents::Catalog>,
+    ) -> Result<Arc<Self>> {
+        Self::new_with_catalog(cfg, engine, db, agents)
+    }
+
+    fn new_with_catalog(
+        cfg: Config,
+        engine: Arc<dyn Engine>,
+        db: Connection,
+        agents: Arc<crate::agents::Catalog>,
+    ) -> Result<Arc<Self>> {
         std::fs::create_dir_all(&cfg.data_dir)?;
         let seq: i64 = db.query_row("SELECT COALESCE(MAX(seq), 0) FROM messages", [], |r| {
             r.get(0)
@@ -438,22 +475,18 @@ impl Core {
         )?;
         consolidate::end_at_start(&db, &cfg.memory_dir, now)?;
         let (events, _) = broadcast::channel(1024);
-        let agents = crate::agents::Catalog::new(
-            &cfg.data_dir,
-            crate::agents::search_dirs(&crate::paths::home()),
-            std::env::var("TTYL_CLAUDE").unwrap_or_else(|_| "claude".into()),
-            std::env::var_os("TTYL_AGENT_MODELS").is_none_or(|v| v != "off"),
-            crate::agents::skipped(&std::env::var("TTYL_SCAN_SKIP").unwrap_or_default()),
-        );
         let browsers = crate::browser::Browsers::new(&cfg.data_dir);
         let core = Arc::new(Core {
             inner: Mutex::new(Inner {
+                footprints: HashMap::new(),
+                sampled_at: 0,
                 db,
                 live,
                 next_conn: 1,
                 seq,
                 budget_resumed: HashMap::new(),
                 routing: HashSet::new(),
+                builds: Default::default(),
                 data_dir: cfg.data_dir.clone(),
             }),
             started: std::sync::Condvar::new(),
@@ -474,6 +507,8 @@ impl Core {
             terms: crate::terms::Terms::default(),
             step_outputs: crate::step_output::StepOutputs::default(),
             artifact_files: Mutex::new(HashMap::new()),
+            artifact_drafts: Mutex::new(HashMap::new()),
+            turn_changes: Default::default(),
             agents,
             quick_slots: tokio::sync::Semaphore::new(quick::SLOTS),
             lanes: Mutex::new(HashMap::new()),
@@ -644,6 +679,7 @@ impl Core {
             )
             .unwrap_or_default();
         MateView {
+            mem: Self::mem_use_of(inner, l),
             id: l.rec.id.clone(),
             number: l.rec.number,
             name: l.rec.name.clone(),
@@ -2797,6 +2833,22 @@ impl Core {
         if let ChannelFrame::StartBranch { req, name } = frame {
             return Some(self.on_start_branch(mate_id, conn, req, &name));
         }
+        if let ChannelFrame::BuildSlot {
+            req,
+            action,
+            command,
+            token,
+        } = frame
+        {
+            return Some(self.on_build_slot(
+                mate_id,
+                conn,
+                req,
+                &action,
+                command.as_deref(),
+                token.as_deref(),
+            ));
+        }
         // Command output comes often: it takes the lock only to check the
         // worker, and skips the refresh a state change needs.
         if let ChannelFrame::StepOutput { req, id, chunk } = frame {
@@ -2816,6 +2868,27 @@ impl Core {
                 error: result.err(),
                 artifact: None,
             });
+        }
+        // A call's input as the model writes it: the live canvas draws it.
+        if let ChannelFrame::StepInput {
+            req,
+            id,
+            tool,
+            path,
+            field,
+            append,
+            end,
+        } = frame
+        {
+            let input = artifact_drafts::StepInput {
+                id,
+                tool,
+                path,
+                field,
+                append,
+                end,
+            };
+            return self.on_step_input(mate_id, conn, req, input);
         }
         // Helpers (core/helpers.rs) start and close mates, so they run
         // without the lock held.
@@ -3192,7 +3265,9 @@ impl Core {
                 | ChannelFrame::Consult { .. }
                 | ChannelFrame::StartHelper { .. }
                 | ChannelFrame::StartBranch { .. }
+                | ChannelFrame::BuildSlot { .. }
                 | ChannelFrame::StepOutput { .. }
+                | ChannelFrame::StepInput { .. }
                 | ChannelFrame::MessageHelper { .. }
                 | ChannelFrame::CloseHelper { .. } => return None,
                 ChannelFrame::ShowBox { req, mate } => {
@@ -4138,6 +4213,7 @@ impl Core {
         self.propose_mates(now);
         self.tick_crew_maps(now);
         self.tick_budget(now);
+        self.tick_mem_caps(now);
         self.feed_tick();
         self.drain_queues();
         self.flush_router_chat();
@@ -5250,6 +5326,7 @@ fn row_to_approval(r: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalView> {
 
 mod activity;
 mod appearance;
+mod artifact_drafts;
 mod artifact_edits;
 mod artifacts;
 mod attention;
@@ -5257,6 +5334,7 @@ mod background;
 pub mod backlog;
 mod browse;
 mod budget;
+mod builds;
 mod call;
 mod cap;
 mod cleanup;
@@ -5288,6 +5366,7 @@ mod host;
 mod import;
 mod lanes;
 mod locale;
+mod mem_caps;
 mod memory;
 mod merge_facts;
 mod move_mate;
@@ -5317,6 +5396,7 @@ mod talks;
 mod team;
 #[cfg(test)]
 mod tests;
+mod turn_changes;
 mod usage;
 mod workspaces;
 mod wrap_up;

@@ -50,6 +50,10 @@ pub struct Agent {
     /// (docs/PROJECTS-PHASE-4.md, 4.2). Claude saves none, and Codex's
     /// thread is ephemeral.
     pub keeps_history: bool,
+    /// Whether ttyl may use this agent for internal router and classifier
+    /// quick calls. Antigravity's ACP server is reserved for interactive mates
+    /// rather than tool-denied one-shot classification.
+    pub router: bool,
     /// Where the import's scan finds the sessions it ran outside ttyl.
     pub sessions: Sessions,
 }
@@ -146,6 +150,7 @@ pub const AGENTS: &[Agent] = &[
         ],
         ask: Ask::Claude,
         keeps_history: false,
+        router: true,
         sessions: Sessions::Files,
     },
     Agent {
@@ -157,6 +162,7 @@ pub const AGENTS: &[Agent] = &[
         models: &[model("codex", "Codex", DEFAULT)],
         ask: Ask::Codex,
         keeps_history: false,
+        router: true,
         sessions: Sessions::Files,
     },
     Agent {
@@ -168,6 +174,7 @@ pub const AGENTS: &[Agent] = &[
         models: &[model("antigravity", "Antigravity", DEFAULT)],
         ask: Ask::Command(&["models"], Format::Tabbed),
         keeps_history: true,
+        router: false,
         sessions: Sessions::Acp,
     },
     Agent {
@@ -179,6 +186,7 @@ pub const AGENTS: &[Agent] = &[
         models: &[model("gemini", "Gemini", DEFAULT)],
         ask: Ask::Command(&["models", "-o", "json"], Format::GeminiJson),
         keeps_history: true,
+        router: true,
         sessions: Sessions::Files,
     },
     Agent {
@@ -190,6 +198,7 @@ pub const AGENTS: &[Agent] = &[
         models: &[model("opencode", "OpenCode", CONFIGURED)],
         ask: Ask::Command(&["models", "--verbose"], Format::OpenCode),
         keeps_history: true,
+        router: true,
         sessions: Sessions::Acp,
     },
     Agent {
@@ -202,6 +211,7 @@ pub const AGENTS: &[Agent] = &[
         // `--list-models` names variants its ACP server refuses.
         ask: Ask::Acp(&["acp"]),
         keeps_history: true,
+        router: true,
         sessions: Sessions::Acp,
     },
     Agent {
@@ -213,6 +223,7 @@ pub const AGENTS: &[Agent] = &[
         models: &[model("copilot", "Copilot", DEFAULT)],
         ask: Ask::Acp(&["--acp"]),
         keeps_history: true,
+        router: true,
         sessions: Sessions::Acp,
     },
     Agent {
@@ -224,6 +235,7 @@ pub const AGENTS: &[Agent] = &[
         models: &[model("goose", "Goose", CONFIGURED)],
         ask: Ask::Acp(&["acp"]),
         keeps_history: true,
+        router: true,
         sessions: Sessions::Acp,
     },
     Agent {
@@ -235,6 +247,7 @@ pub const AGENTS: &[Agent] = &[
         models: &[model("qwen", "Qwen", DEFAULT)],
         ask: Ask::Acp(&["--acp"]),
         keeps_history: true,
+        router: true,
         sessions: Sessions::Acp,
     },
     Agent {
@@ -246,6 +259,7 @@ pub const AGENTS: &[Agent] = &[
         models: &[model("kimi", "Kimi", DEFAULT)],
         ask: Ask::Acp(&["acp"]),
         keeps_history: true,
+        router: true,
         sessions: Sessions::Acp,
     },
 ];
@@ -575,6 +589,7 @@ impl Catalog {
                     effort: a.effort,
                     models: offered(a, said),
                     keeps_history: a.keeps_history,
+                    router: a.router,
                 }
             })
             .collect()

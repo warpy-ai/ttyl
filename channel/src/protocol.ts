@@ -28,6 +28,7 @@ export type ChannelFrame =
   | { type: 'feed'; req: number; why?: boolean }
   | { type: 'complete'; req: number; epoch?: number; note?: string; outcome?: 'done' | 'failed' | 'blocked' }
   | { type: 'start_branch'; req: number; name: string }
+  | { type: 'build_slot'; req: number; action: 'acquire' | 'release'; command?: string; token?: string }
   | { type: 'browser'; req: number; call: BrowserCall }
   | { type: 'call'; req: number; call: CallAction }
   | {
@@ -252,6 +253,8 @@ export type Request =
   | { type: 'complete'; note?: string; outcome?: 'done' | 'failed' | 'blocked' }
   /** One branch across every worktree the mate has. */
   | { type: 'start_branch'; name: string }
+  /** A machine-wide slot for a heavy build (#825): `granted:<token>` or `wait:<running>/<most>`. */
+  | { type: 'build_slot'; action: 'acquire' | 'release'; command?: string; token?: string }
   /** Drives the workspace's shared browser. */
   | { type: 'browser'; call: BrowserCall }
   /** Looks at or marks the call in the mate's workspace. */
@@ -303,6 +306,13 @@ export type Request =
    * the event stream.
    */
   | { type: 'step_output'; id: string; chunk: string }
+  /**
+   * A tool call's input as the model writes it (src/step-input.ts, #839):
+   * `append` is what `field` gained since the last frame, `path` the file
+   * the call is for once it is known; `field: 'path'` is that alone. `end`
+   * comes once, when the call's result came or the turn stopped before it.
+   */
+  | { type: 'step_input'; id: string; tool: string; path?: string; field: string; append: string; end?: 'done' | 'failed' }
   /**
    * A tool call is running (src/busy.ts): sent every minute while one is
    * open, `tool` the oldest open one, `since` when it started (Unix ms),
@@ -395,6 +405,23 @@ export interface SubagentEntry {
   input?: string
   /** What a command step printed, stdout and stderr as its agent gives them, once the call ended. */
   output?: string
+  /** An edit step's change, capped: what the inline diff card shows (#840). */
+  edit?: StepEdit
+}
+
+/** One replaced piece of a file: `old` is empty for text written whole. */
+export interface EditPair {
+  old: string
+  new: string
+}
+
+/** What an edit step changed, as far as it fits the caps (src/edit-diff.ts). */
+export interface StepEdit {
+  /** The call wrote the whole file (`Write`): its one pair has no `old`. */
+  write?: boolean
+  edits: EditPair[]
+  /** Edits left out, or text cut, to fit. */
+  cut?: boolean
 }
 
 /** What a tool step does, in ttyl's words. */
@@ -415,6 +442,8 @@ export interface StepUpdate {
   text?: string
   /** A command step's whole command, with `text`. */
   input?: string
+  /** An edit step's change, once its call's whole input is known (#840). */
+  edit?: StepEdit
 }
 
 /** One item of the plan an agent keeps for its turn: a Claude todo, a Codex plan step, an ACP plan entry. */

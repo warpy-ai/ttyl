@@ -24,10 +24,15 @@ import { sessionDividers, splitWaiting, useSessions, type SessionDivider } from 
 import { Switcher } from './Switcher.tsx'
 import { editedFiles, Prompt, ReplyActions, StepsRow, WorkingRow, WorkingStatus } from './Reading.tsx'
 import { TurnRail, turnRail } from './TurnRail.tsx'
-import { artifactTabId, onLatest, parseArtifactTab, reopen, type ArtifactTab } from '../lib/artifacts.ts'
+import { artifactTabId, onLatest, openAt, parseArtifactTab, reopen, type ArtifactTab } from '../lib/artifacts.ts'
+import { applyDraft, draftTabKey, isProvisional, provisional, type ArtifactDraft } from '../lib/artifactDraft.ts'
+import { onMateEvent } from '../lib/mateEvents.ts'
+import { applyStepInput, StepEditsContext, type ChangeTotals, type LiveEdit, type StepEditsValue } from '../lib/stepEdit.ts'
+import { changesTabId, parseChangesTab } from '../lib/changes.ts'
 import { isOpen } from '../lib/docEdit.ts'
 import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
 import { TurnSteps } from '../components/TurnSteps.tsx'
+import { ChangesChip } from '../components/ChangesChip.tsx'
 import { ctxFor, TaskList, tasksOf, type TurnContext, type TurnPhase } from '../components/TaskList.tsx'
 import { ARTIFACTS_TAB, SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
 import type { ApprovalView, ArtifactGrant, ArtifactRef, BusyView, MateView, MessageView, Rating, RouteView, SessionView, TurnView } from '../lib/types.ts'
@@ -300,6 +305,7 @@ export const Message = memo(function Message({
           <TaskList tasks={tasksOf(turn.plan, asking ? 'asking' : 'ended', { ...taskCtx, started: turn.started_at })} ended worked={worked}>
             {steps > 0 && <TurnSteps turn={turn} refs={refs} onCopy={(text) => bridge.copyText(text)} />}
           </TaskList>
+          <ChangesChip turn={turn.turn} />
         </div>
       ) : (
         // Everything the turn did, folded to one muted row that opens in place.
@@ -644,7 +650,7 @@ function savedPanelWidth(): number {
  * holds the ones still here): a tab for one that left closes, and if it was in
  * front, the last tab left takes its place. Every other tab stays. */
 export function keptTabs(tabs: string[], active: string | null, known: Set<string>): { tabs: string[]; active: string | null } {
-  const keep = (t: string) => known.has(t) || t === SIM_TAB || t === JOURNAL_TAB || t === ARTIFACTS_TAB || t === DETAILS_TAB || t === CREW_TAB || parseSurfaceTab(t) != null || parsePullTab(t) != null || parseArtifactTab(t) != null
+  const keep = (t: string) => known.has(t) || t === SIM_TAB || t === JOURNAL_TAB || t === ARTIFACTS_TAB || t === DETAILS_TAB || t === CREW_TAB || parseSurfaceTab(t) != null || parsePullTab(t) != null || parseArtifactTab(t) != null || parseChangesTab(t) != null
   const rest = tabs.filter(keep)
   return { tabs: rest, active: active && !keep(active) ? (rest.at(-1) ?? null) : active }
 }
@@ -779,6 +785,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     setSubTabs((t) => (t.includes(id) ? t : [...t, id]))
     setSubActive(id)
   }
+  const showSubRef = useRef(showSub)
+  showSubRef.current = showSub
   // Mod+K "Crew" or "Router chat": the Crew tab, on that view.
   useEffect(
     () =>
@@ -794,6 +802,77 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
     setArtTabs((tabs) => ({ ...tabs, [a.id]: reopen(tabs[a.id], a.version, artifacts.get(a.id)?.latest) }))
     showSub(artifactTabId(a.id))
   }
+  // The live canvas (#839): what the mate is writing opens its tab on the first words, and
+  // goes when its tool completes, the new version taking its place.
+  const [drafts, setDrafts] = useState<Record<string, ArtifactDraft>>({})
+  const draftKeys = useRef(new Map<string, string>())
+  const artifactsRef = useRef(artifacts)
+  artifactsRef.current = artifacts
+  useEffect(() => {
+    setDrafts({})
+    draftKeys.current.clear()
+    return onMateEvent(bridge, mateId, (ev) => {
+      if (ev.type !== 'artifact_draft') return
+      const known = draftKeys.current.get(ev.id)
+      const key = known ?? (ev.artifact ?? `draft:${ev.id}`)
+      // Another call is already writing this artifact: its draft is the one shown.
+      if (!known && [...draftKeys.current.values()].includes(key)) return
+      if (!known && ev.end) return
+      if (ev.end) {
+        draftKeys.current.delete(ev.id)
+        setDrafts((d) => {
+          if (!(key in d)) return d
+          const { [key]: _, ...rest } = d
+          return rest
+        })
+        if (!isProvisional(key)) return
+        const tab = artifactTabId(key)
+        const real = ev.end === 'committed' ? ev.artifact : undefined
+        const now = real ? artifactTabId(real) : null
+        // Its version is made: the tab carries on as that artifact's, in the same place.
+        setSubTabs((t) => (now && !t.includes(now) ? t.map((x) => (x === tab ? now : x)) : t.filter((x) => x !== tab)))
+        setSubActive((a) => (a === tab ? now : a))
+        if (real) setArtTabs((tabs) => ({ ...tabs, [real]: tabs[real] ?? openAt(artifactsRef.current.get(real)?.latest ?? 1) }))
+        return
+      }
+      setDrafts((d) => {
+        const next = applyDraft(d[key], ev)
+        return next ? { ...d, [key]: next } : d
+      })
+      if (known) return
+      draftKeys.current.set(ev.id, key)
+      // The first words: its tab opens, on the latest version, or on none yet.
+      setArtTabs((tabs) => {
+        const latest = artifactsRef.current.get(key)?.latest
+        return { ...tabs, [key]: latest ? reopen(tabs[key], latest, latest) : (tabs[key] ?? openAt(0)) }
+      })
+      showSubRef.current(artifactTabId(key))
+    })
+  }, [bridge, mateId])
+  // Live code (#840): the text of edits as it streams, for their steps' diff cards, and
+  // what each finished turn changed, for its Changes chip. The tab opens only on a click.
+  const [liveEdits, setLiveEdits] = useState<Record<string, LiveEdit>>({})
+  const [turnChanges, setTurnChanges] = useState<Record<string, ChangeTotals>>({})
+  useEffect(() => {
+    setLiveEdits({})
+    setTurnChanges({})
+    return onMateEvent(bridge, mateId, (ev) => {
+      if (ev.type === 'step_input') setLiveEdits((l) => applyStepInput(l, ev))
+      else if (ev.type === 'turn_changes') setTurnChanges((c) => ({ ...c, [ev.turn]: { files: ev.files, additions: ev.additions, deletions: ev.deletions } }))
+    })
+  }, [bridge, mateId])
+  const stepEdits = useMemo<StepEditsValue>(
+    () => ({ live: liveEdits, changes: turnChanges, openChanges: (turn) => showSubRef.current(changesTabId(turn)) }),
+    [liveEdits, turnChanges],
+  )
+  // A draft with no artifact yet has a tab to be shown in, from its first words.
+  const artifactsShown = useMemo(() => {
+    const keys = Object.keys(drafts).filter(isProvisional)
+    if (!keys.length) return artifacts
+    const all = new Map(artifacts)
+    for (const k of keys) all.set(k, provisional(drafts[k]!, mateId))
+    return all
+  }, [artifacts, drafts, mateId])
   // Manage's Artifacts asked this box to show one; the ref keeps `artifacts` current.
   const openArtifactRef = useRef(openArtifact)
   openArtifactRef.current = openArtifact
@@ -1363,12 +1442,14 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   const working = mate.status === 'running' || mate.status === 'stalled'
 
   return (
+    <StepEditsContext.Provider value={stepEdits}>
     <div
       ref={panel}
       className={`box glass pane${ringed ? ' focused' : ''}${isIdle(mate, lastTurn) ? ' idle' : ''}${panelOpen ? ` has-panel dock-${dock}${wide ? ' panel-wide' : ''}` : ''}`}
       style={{ '--mate': tintVar(mate.slot), '--panel-w': `${clampPanel(panelW, rowW.current || 99999)}px` } as React.CSSProperties}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      data-box={mateId}
       data-expanded={zoomed ? 'true' : undefined}
       data-attached={attached ? 'true' : undefined}
     >
@@ -1947,8 +2028,9 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
               keys={focused && !approval}
               onDeny={() => document.getElementById(`helper-note-${a.mate_id}`)?.focus()}
             />}
-          artifacts={artifacts}
+          artifacts={artifactsShown}
           artTabs={artTabs}
+          drafts={drafts}
           onArtTab={(id, next) =>
             setArtTabs((tabs) => {
               const tab = typeof next === 'function' ? tabs[id] && next(tabs[id]) : next
@@ -2004,6 +2086,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       )}
       </div>
     </div>
+    </StepEditsContext.Provider>
   )
 }
 

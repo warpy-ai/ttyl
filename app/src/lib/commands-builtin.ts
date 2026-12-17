@@ -313,6 +313,8 @@ const host: SlashCommand = {
   },
   run(args, ctx) {
     const peers = ctx.hosts ?? []
+    // A box (no host list) has no next new mate to place: that is the workspace bar's.
+    if (!ctx.hosts) return { error: t('The next new mate is placed from the workspace bar: {key}, then /host.', { key: keyLabel('Mod+K') }) }
     if (!peers.length) return { error: t('Only this machine runs mates. Add a host in Settings › Hosts.') }
     const ref = args.trim().toLowerCase()
     if (!ref) return { error: t('Which host? /host here, or one of: {hosts}', { hosts: peers.map((h) => h.id).join(', ') }) }
@@ -334,7 +336,8 @@ const hosts: SlashCommand = {
   description: t('Show every host and the mates it runs'),
   source: 'builtin',
   run(_args, ctx) {
-    if (!ctx.hosts?.length) return { error: t('Only this machine runs mates. Add a host in Settings › Hosts.') }
+    // A box has no host list of its own (hosts unset): the panel it opens says what there is.
+    if (!ctx.openHosts || (ctx.hosts && !ctx.hosts.length)) return { error: t('Only this machine runs mates. Add a host in Settings › Hosts.') }
     ctx.openHosts?.()
   },
 }

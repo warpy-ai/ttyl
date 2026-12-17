@@ -381,14 +381,34 @@ impl Core {
         }
         let stored = (|| -> Result<()> {
             if let Some(session) = current_session(&inner.db, id)? {
-                if new_work(&inner.db, &session)? {
-                    self.record_outcome(inner, id, &session, None)?;
-                }
+                self.wrap_up_session_if_new(inner, id, &session)?;
             }
             Ok(())
         })();
         if let Err(e) = stored {
             tracing::warn!("couldn't store {id}'s outcome: {e}");
+        }
+    }
+
+    /// Records `session`'s outcome and refreshes the mate's memory from its
+    /// transcript, if anything happened there since its last wrap-up.
+    fn wrap_up_session_if_new(&self, inner: &Inner, id: &str, session: &str) -> Result<()> {
+        if new_work(&inner.db, session)? {
+            self.record_outcome(inner, id, session, None)?;
+        }
+        Ok(())
+    }
+
+    /// Wraps up a lane's session once it parks on its own (#586): with no
+    /// turn, the same fallback a mate's own session gets when it sleeps
+    /// mid-turn, since a lane has no message routing yet (#585) to ask it
+    /// anything. Memory stays the mate's, written once from whichever of
+    /// its sessions last filed it; the outcome and transcript stay this
+    /// session's alone. Several lanes finishing together each get their
+    /// own call, so none of their outcomes is lost to the others'.
+    pub(super) fn wrap_up_lane(&self, inner: &Inner, mate_id: &str, session: &str) {
+        if let Err(e) = self.wrap_up_session_if_new(inner, mate_id, session) {
+            tracing::warn!("couldn't wrap up {mate_id}'s lane {session}: {e}");
         }
     }
 

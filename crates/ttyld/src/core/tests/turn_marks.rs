@@ -65,6 +65,7 @@ fn step(text: &str) -> SubagentEntry {
         tool_kind: None,
         input: None,
         output: None,
+        edit: None,
     }
 }
 

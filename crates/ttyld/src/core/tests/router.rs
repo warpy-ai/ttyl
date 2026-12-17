@@ -700,6 +700,7 @@ fn agent(
             })
             .collect(),
         keeps_history,
+        router: id != "antigravity",
     }
 }
 
@@ -753,27 +754,58 @@ fn auto_picks_claude_else_an_agent_that_keeps_no_history_else_the_leads() {
     let all = [claude(true), codex(true), gemini.clone(), cursor.clone()];
     assert_eq!(
         router::resolve(None, &all, Some("gemini")),
-        pick("claude", Some("haiku"))
+        Some(pick("claude", Some("haiku")))
     );
     let no_claude = [claude(false), codex(true), gemini.clone()];
     assert_eq!(
         router::resolve(None, &no_claude, None),
-        pick("codex", Some("codex/gpt-5.5-mini"))
+        Some(pick("codex", Some("codex/gpt-5.5-mini")))
     );
     // An agent that keeps history is never Auto's: the lead's agent is.
     let neither = [claude(false), codex(false), gemini.clone(), cursor.clone()];
     assert_eq!(router::auto(&neither), None);
     assert_eq!(
         router::resolve(None, &neither, Some("gemini/gemini-3-pro")),
-        pick("gemini", Some("gemini"))
+        Some(pick("gemini", Some("gemini")))
     );
     assert_eq!(
         router::resolve(None, &neither, Some("cursor")),
-        pick("cursor", Some("cursor/auto"))
+        Some(pick("cursor", Some("cursor/auto")))
     );
     // A saved pick wins over Auto.
     let saved = pick("gemini", Some("gemini/gemini-3.5-flash-lite"));
-    assert_eq!(router::resolve(Some(&saved), &all, None), saved);
+    assert_eq!(router::resolve(Some(&saved), &all, None), Some(saved));
+
+    // Antigravity is never picked for the router: a saved pick is ignored,
+    // an Antigravity lead falls back to another installed router-eligible
+    // agent, and when only Antigravity is installed resolve returns None.
+    let agy = agent(
+        "antigravity",
+        true,
+        true,
+        &[(Some("antigravity"), "its default model")],
+    );
+    let agy_pick = pick("antigravity", Some("antigravity"));
+    assert_eq!(
+        router::resolve(Some(&agy_pick), &[claude(true), agy.clone()], None),
+        Some(pick("claude", Some("haiku")))
+    );
+    assert_eq!(
+        router::resolve(
+            None,
+            &[claude(false), codex(false), agy.clone(), gemini.clone()],
+            Some("antigravity"),
+        ),
+        Some(pick("gemini", Some("gemini")))
+    );
+    assert_eq!(
+        router::resolve(
+            None,
+            &[claude(false), codex(false), agy],
+            Some("antigravity"),
+        ),
+        None
+    );
 }
 
 // ---- routing -----------------------------------------------------------
@@ -1270,6 +1302,113 @@ async fn a_sleeping_lead_stays_asleep_and_the_saved_pick_decides() {
     let view = f.core.router();
     assert!(!view.ask, "a refused PATCH turned ask on");
     assert!(view.pick.is_none());
+
+    // Antigravity can't be picked as the router, and a legacy saved pick is ignored.
+    let agy = f.core.set_router(PatchRouter {
+        pick: Some(Some(RouterPick {
+            agent: "antigravity".into(),
+            model: Some("antigravity".into()),
+        })),
+        ..Default::default()
+    });
+    assert!(matches!(agy, Err(CoreError::BadRequest(_))));
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO meta (key, value) VALUES ('router', '{\"agent\":\"antigravity\",\"model\":\"antigravity\"}')
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [],
+        )
+        .unwrap();
+    assert!(f.core.router().pick.is_none());
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn an_antigravity_lead_never_runs_a_router_call_when_no_other_agent_is_installed() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let agy_bin = bin.join("agy");
+    std::fs::write(&agy_bin, "#!/bin/sh\nexit 0\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&agy_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let data_dir = dir.path().join("data");
+    let catalog = crate::agents::Catalog::new(
+        &data_dir,
+        vec![bin],
+        "/nonexistent/claude".into(),
+        false,
+        Vec::new(),
+    );
+    let core = Core::new_with_agents(
+        Config {
+            data_dir,
+            profiles_dir: dir.path().join("profiles"),
+            memory_dir: dir.path().join("memory"),
+            channel_command: vec!["bun".into(), "channel.ts".into()],
+        },
+        Arc::new(Scripted(dir.path().join("quick.sh"))),
+        crate::db::open_memory().unwrap(),
+        catalog,
+    )
+    .unwrap();
+    core.set_hub_url("ws://127.0.0.1:1/channel".into()).unwrap();
+    std::fs::create_dir_all(quick(&core)).unwrap();
+    let f = Fixture { core, _dir: dir };
+    script(
+        &f,
+        "cat > question.json; echo called >> calls; echo 'no answer set' >&2; exit 1",
+    );
+
+    let lead = f
+        .core
+        .create(CreateMate {
+            workspace: Some(1),
+            name: Some("pm".into()),
+            model: Some("antigravity".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    f.core
+        .create(CreateMate {
+            workspace: Some(1),
+            name: Some("eng".into()),
+            model: Some("antigravity".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    answering(&f, r#"{"mate": "eng"}"#);
+    // With only Antigravity mates and no installed router-capable agent,
+    // routing skips the quick call and falls back cleanly to the lead.
+    let route = decided(&f, &routed(&f, 1, "check the deploy")).await;
+    assert_eq!(calls(&f), 0);
+    assert_eq!(route.rule, RouteRule::Lead);
+    assert_eq!(message_of(&f, &route.id).0, lead.id);
+    assert_eq!(
+        route.why.as_deref(),
+        Some("error: no router agent is available")
+    );
+    // Mate-less internal quick_ask calls also reject Antigravity directly.
+    let direct = f
+        .core
+        .quick_ask(
+            "default",
+            1,
+            crate::core::quick::Ask {
+                prompt: "hi".into(),
+                system: "sys".into(),
+                model: Some("antigravity".into()),
+                deadline: Duration::from_secs(5),
+                warm: false,
+            },
+        )
+        .await;
+    assert!(matches!(direct, Err(CoreError::BadRequest(_))));
 }
 
 #[tokio::test]
