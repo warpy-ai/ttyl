@@ -175,7 +175,7 @@ export function acpFileCall(call: any): FileCall | null {
  * fetch, run without a card. A path outside the folder, or an edit that
  * names no path, still asks.
  */
-export function autoAllows(mode: PermissionMode, call: any, cwd: string): boolean {
+export function autoAllows(mode: PermissionMode | null, call: any, cwd: string): boolean {
   if (mode !== 'auto') return false
   const kind = call?.kind
   if (kind === 'execute' || kind === 'fetch') return true
@@ -504,7 +504,10 @@ export function createAcp(o: AcpOptions): Backend {
     const input = typeof raw.command !== 'string' && typeof raw.CommandLine === 'string' ? { ...raw, command: raw.CommandLine } : raw
     const tool = call.kind === 'execute' ? 'Bash' : call.kind === 'edit' ? 'Edit' : call.kind === 'fetch' ? 'WebFetch' : (call.kind ?? 'tool')
     // ttyl's own tools and the mate's memory (memory-access.ts) need no card.
-    const free = isTtylTool(call, servers, otherServers) || memoryAccess(o.memory ?? NO_MEMORY, acpFileCall(call), o.cwd) === 'allow' || autoAllows(mode, call, o.cwd)
+    const free =
+      isTtylTool(call, servers, otherServers) ||
+      memoryAccess(o.memory ?? NO_MEMORY, acpFileCall(call), o.cwd) === 'allow' ||
+      autoAllows(appliedMode(currentMode, modes, startedMode, mode), call, o.cwd)
     // What it wrote before asking shows while the question waits.
     chunks.flush()
     // An edit naming no location could reach anywhere (acpFileCall's own

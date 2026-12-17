@@ -1107,6 +1107,92 @@ describe('acp', () => {
     expect(reports).toEqual(['auto', 'auto'])
   })
 
+  test('gemini saved as Auto lands on autoEdit and still asks for an execute', async () => {
+    const gemini = [{ id: 'default', name: 'Default' }, { id: 'autoEdit', name: 'Auto Edit' }, { id: 'yolo', name: 'YOLO' }, { id: 'plan', name: 'Plan' }]
+    const asked: string[] = []
+    const reports: (string | null)[] = []
+    let outcome = ''
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1', modes: { currentModeId: 'default', availableModes: gemini } } })
+      if (m.method === 'session/set_mode') return out.send({ jsonrpc: '2.0', id: m.id, result: {} })
+      if (m.method === 'session/prompt') {
+        void (async () => {
+          const r = await out.ask('session/request_permission', {
+            sessionId: 's1',
+            toolCall: { toolCallId: 'x', title: 'Run tests', kind: 'execute', rawInput: { command: 'bun test' } },
+            options: [{ optionId: 'ok', kind: 'allow_once' }, { optionId: 'no', kind: 'reject_once' }],
+          })
+          outcome = r.outcome.optionId
+          out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+        })()
+      }
+    })
+    const acp = createAcp({
+      rpc: new Rpc(a.t, { jsonrpc: true }),
+      agent: agentById('gemini')!,
+      ask: async (req) => {
+        asked.push(req.tool)
+        return 'deny'
+      },
+      cwd: '/w',
+      instructions: '',
+      home: home(),
+      version: '0',
+      modeApplied: (m) => reports.push(m),
+    })
+    acp.settings(null, 'auto')
+    await acp.turn({ text: 'run tests', images: [] })
+    expect(reports).toEqual(['accept_edits'])
+    expect(asked).toEqual(['Bash'])
+    expect(outcome).toBe('no')
+  })
+
+  test('Auto skips execute card for Cursor in agent, not Antigravity still on default', async () => {
+    const cursor = [{ id: 'agent', name: 'Agent' }, { id: 'plan', name: 'Plan' }, { id: 'ask', name: 'Ask' }]
+    const agy = [{ id: 'default', name: 'Default' }, { id: 'auto', name: 'Auto' }]
+    const run = async (agentId: string, modes: { id: string; name: string }[], currentModeId: string, failSetMode = false) => {
+      const asked: string[] = []
+      let outcome = ''
+      const a = fakeAgent((m, out) => {
+        if (m.method === 'initialize') return out.send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+        if (m.method === 'session/new') return out.send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1', modes: { currentModeId, availableModes: modes } } })
+        if (m.method === 'session/set_mode') {
+          if (failSetMode) return out.send({ jsonrpc: '2.0', id: m.id, error: { code: -32000, message: 'busy' } })
+          return out.send({ jsonrpc: '2.0', id: m.id, result: {} })
+        }
+        if (m.method === 'session/prompt') {
+          void (async () => {
+            const r = await out.ask('session/request_permission', {
+              sessionId: 's1',
+              toolCall: { toolCallId: 'x', title: 'Run tests', kind: 'execute', rawInput: { command: 'bun test' } },
+              options: [{ optionId: 'ok', kind: 'allow_once' }, { optionId: 'no', kind: 'reject_once' }],
+            })
+            outcome = r.outcome.optionId
+            out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+          })()
+        }
+      })
+      const acp = createAcp({
+        rpc: new Rpc(a.t, { jsonrpc: true }),
+        agent: agentById(agentId)!,
+        ask: async (req) => {
+          asked.push(req.tool)
+          return 'deny'
+        },
+        cwd: '/w',
+        instructions: '',
+        home: home(),
+        version: '0',
+      })
+      acp.settings(null, 'auto')
+      await acp.turn({ text: 'run tests', images: [] })
+      return { asked, outcome }
+    }
+    expect(await run('cursor', cursor, 'agent')).toEqual({ asked: [], outcome: 'ok' })
+    expect(await run('antigravity', agy, 'default', true)).toEqual({ asked: ['Bash'], outcome: 'no' })
+  })
+
   test('antigravity: Auto then Ask picked quickly ends in Ask (#470)', async () => {
     const hub = new FakeHub()
     const agy = [{ id: 'default', name: 'Default' }, { id: 'auto', name: 'Auto' }]
