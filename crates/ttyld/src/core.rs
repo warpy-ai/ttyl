@@ -280,6 +280,9 @@ struct Inner {
     live: HashMap<String, Live>,
     next_conn: u64,
     seq: i64,
+    /// Workspaces currently held for exceeding their daily budget:
+    /// `workspace -> (utc_day, router_card_id)` (core/budget.rs).
+    budget_ws_paused: HashMap<u32, (i64, Option<String>)>,
     /// Workspaces whose owner said to carry on past their daily budget, by
     /// the day (core/budget.rs).
     budget_resumed: HashMap<u32, i64>,
@@ -484,6 +487,7 @@ impl Core {
                 live,
                 next_conn: 1,
                 seq,
+                budget_ws_paused: HashMap::new(),
                 budget_resumed: HashMap::new(),
                 routing: HashSet::new(),
                 builds: Default::default(),
@@ -2370,7 +2374,11 @@ impl Core {
             self.name_session(inner, id, text)?;
         }
         self.unsettle(inner, id)?;
-        if hold_until.is_none() {
+        let paused = inner
+            .live
+            .get(id)
+            .is_some_and(|l| inner.is_mate_budget_paused(l));
+        if hold_until.is_none() && !paused {
             self.wake(inner, id);
             self.revive(inner, id);
         }
@@ -4612,7 +4620,7 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
         return Ok(());
     };
     // A wrap-up holds the rest until it ends (core/wrap_up.rs).
-    if l.channel.is_none() || l.wrap_up.is_some() || l.budget_paused.is_some() {
+    if l.channel.is_none() || l.wrap_up.is_some() || inner.is_mate_budget_paused(l) {
         return Ok(());
     }
     type Pending = (

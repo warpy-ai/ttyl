@@ -1341,20 +1341,26 @@ describe('what a turn cost (#825)', () => {
     expect(costOfTurn(0.8, 0.8)).toBeUndefined()
     expect(costOfTurn(0, undefined)).toBeUndefined()
     expect(costOfTurn(0, Number.NaN)).toBeUndefined()
+    expect(costOfTurn(0.5, -1)).toBeUndefined()
   })
 
-  test('a resumed query counts from the saved total: the turn after it if the CLI kept the cost, the whole of it if not', () => {
+  test('a resumed query counts from the saved total only when the session ID matches', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cost-'))
     const f = join(dir, 'session-cost')
-    expect(readSavedCost(f)).toBe(0)
-    writeSavedCost(f, 0.5)
-    expect(readSavedCost(f)).toBe(0.5)
+    expect(readSavedCost(f, 's1')).toBe(0)
+    writeSavedCost(f, 's1', 0.5)
+    expect(readSavedCost(f, 's1')).toBe(0.5)
+    // A different session ignores the previous session's saved total.
+    expect(readSavedCost(f, 's2')).toBe(0)
     // The CLI restored the running total: only the new turn counts.
-    expect(costOfTurn(readSavedCost(f), 0.8)).toBeCloseTo(0.3)
+    expect(costOfTurn(readSavedCost(f, 's1'), 0.8)).toBeCloseTo(0.3)
     // It started from zero: the whole first turn counts, and nothing earlier twice.
-    expect(costOfTurn(readSavedCost(f), 0.2)).toBe(0.2)
+    expect(costOfTurn(readSavedCost(f, 's1'), 0.2)).toBe(0.2)
+    // Negative totals are not saved.
+    writeSavedCost(f, 's1', -0.5)
+    expect(readSavedCost(f, 's1')).toBe(0.5)
     writeFileSync(f, 'junk')
-    expect(readSavedCost(f)).toBe(0)
+    expect(readSavedCost(f, 's1')).toBe(0)
   })
 
   test('the frame carries it only when there was some', () => {
@@ -1362,5 +1368,96 @@ describe('what a turn cost (#825)', () => {
     expect(turnUsageFrame(u, null, undefined, 0.25)).toMatchObject({ type: 'turn_usage', cost_usd: 0.25 })
     expect(turnUsageFrame(u, null, undefined, undefined)).not.toHaveProperty('cost_usd')
     expect(turnUsageFrame(undefined, null, undefined, 0.25)).toMatchObject({ cost_usd: 0.25 })
+  })
+
+  test('createWorker resets session cost on /clear and ignores stale cost after session swap', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-cost-e2e-'))
+    const profileDir = join(dir, 'profile')
+    const workspace = join(profileDir, 'workspaces', 'c_1')
+    const home = join(dir, 'home')
+    mkdirSync(workspace, { recursive: true })
+    mkdirSync(home)
+    writeFileSync(join(profileDir, 'ttyl.json'), '{"mode":"api_key"}')
+
+    const scriptedResults: { session_id: string; total_cost_usd?: number }[] = [
+      // Turn 1 in sess-A: total 1.00 -> cost 1.00
+      { session_id: 'sess-A', total_cost_usd: 1.0 },
+      // Turn 2: /clear switches to sess-B with undefined cost -> must reset lastTotalCost & session-cost
+      { session_id: 'sess-B', total_cost_usd: undefined },
+      // Turn 3 in sess-B: negative total ignored; next turn 0.40 -> cost 0.40
+      { session_id: 'sess-B', total_cost_usd: -0.5 },
+      { session_id: 'sess-B', total_cost_usd: 0.4 },
+      // Turn 5 (after worker restart with swapped session file to sess-C): total 0.30 -> full 0.30, not delta from sess-B's 0.40
+      { session_id: 'sess-C', total_cost_usd: 0.3 },
+    ]
+    let idx = 0
+    const sdk = {
+      tool: (name: string, _d: string, _s: unknown, handler: (a: unknown) => Promise<unknown>) => ({ name, handler }),
+      createSdkMcpServer: (o: { tools: { name: string; handler: (a: unknown) => Promise<unknown> }[] }) => ({
+        type: 'sdk',
+        name: 'ttyl',
+        tools: o.tools,
+      }),
+      query: ({ prompt }: { prompt: AsyncIterable<any> }) => {
+        const gen = (async function* () {
+          let inited = false
+          for await (const m of prompt) {
+            const next = scriptedResults[idx++]!
+            if (!inited) {
+              inited = true
+              yield { type: 'system', subtype: 'init', session_id: next.session_id, slash_commands: [] }
+            }
+            yield {
+              type: 'result',
+              subtype: 'success',
+              is_error: false,
+              result: 'ok',
+              session_id: next.session_id,
+              usage: { input_tokens: 1, output_tokens: 1 },
+              total_cost_usd: next.total_cost_usd,
+              user_message_uuid: m.uuid,
+            }
+          }
+        })()
+        return Object.assign(gen, { interrupt: async () => {} })
+      },
+    } as unknown as Sdk
+
+    const hub = new FakeHub()
+    const makeWorker = () =>
+      createWorker({
+        hub,
+        sdk,
+        profileDir,
+        workspace,
+        home,
+        apiKey: () => ({ ok: true, key: 'sk-ant-test' }),
+        claudePath: '/usr/local/bin/claude',
+      })
+
+    const w1 = makeWorker()
+    w1.deliver('first', meta('m_1'))
+    await w1.idle()
+    w1.deliver('/clear', meta('m_2'))
+    await w1.idle()
+    // session-cost was cleared by session change when total_cost_usd was undefined
+    expect(readSavedCost(join(home, 'session-cost'), 'sess-A')).toBe(0)
+    w1.deliver('neg', meta('m_3'))
+    await w1.idle()
+    w1.deliver('after clear', meta('m_4'))
+    await w1.idle()
+    w1.close()
+
+    // Simulate sessions::swap replacing home/session without touching home/session-cost
+    writeFileSync(join(home, 'session'), 'sess-C')
+    const w2 = makeWorker()
+    w2.deliver('swapped', meta('m_5'))
+    await w2.idle()
+    w2.close()
+
+    const costs = hub.requests
+      .filter((r): r is Extract<Request, { type: 'turn_usage' }> => r.type === 'turn_usage')
+      .map((r) => r.cost_usd)
+    expect(costs).toEqual([1.0, undefined, undefined, 0.4, 0.3])
   })
 })

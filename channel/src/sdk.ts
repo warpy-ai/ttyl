@@ -474,6 +474,8 @@ export function createWorker(o: WorkerOptions): Worker {
   const sessionFile = join(o.home, 'session')
   /** The running query resumes a saved session it hasn't started yet, and Claude Code said it's gone. */
   let resuming = false
+  /** The session ID currently active in the worker (or being resumed). */
+  let currentSessionId = ''
   /** The running total the SDK last reported: its `total_cost_usd` is cumulative for the session. */
   let lastTotalCost = 0
   /** The last total, kept beside the session: a resumed query's first total may or may not hold the earlier turns. */
@@ -724,8 +726,9 @@ export function createWorker(o: WorkerOptions): Worker {
     const cfg = readProfileConfig(o.profileDir)
     const resume = existsSync(sessionFile) ? readFileSync(sessionFile, 'utf8').trim() : ''
     resuming = !!resume
-    // The first total of a resumed query counts from what was saved with the session.
-    lastTotalCost = resume ? readSavedCost(costFile) : 0
+    currentSessionId = resume
+    // The first total of a resumed query counts from what was saved with the same session.
+    lastTotalCost = resume ? readSavedCost(costFile, resume) : 0
     gone = false
     abort = new AbortController()
     const outside = o.mcpServers?.() ?? {}
@@ -1132,9 +1135,9 @@ export function createWorker(o: WorkerOptions): Worker {
     const compaction = asked ? (compactedTo !== null ? 'done' : 'failed') : undefined
     const size = current?.command === 'clear' ? 0 : (context ?? compactedTo)
     const cost = costOfTurn(lastTotalCost, totalCost)
-    if (typeof totalCost === 'number' && Number.isFinite(totalCost)) {
+    if (typeof totalCost === 'number' && Number.isFinite(totalCost) && totalCost >= 0) {
       lastTotalCost = totalCost
-      writeSavedCost(costFile, totalCost)
+      if (currentSessionId) writeSavedCost(costFile, currentSessionId, totalCost)
     }
     const frame = turnUsageFrame(usage, size, compaction, cost)
     context = null
@@ -1200,6 +1203,16 @@ export function createWorker(o: WorkerOptions): Worker {
     }
   }
 
+  function noteSession(sessionId: string) {
+    if (currentSessionId && sessionId !== currentSessionId) {
+      lastTotalCost = 0
+      rmSync(costFile, { force: true })
+    }
+    currentSessionId = sessionId
+    writeFileSync(sessionFile, sessionId, { mode: 0o600 })
+    reportId(sessionId)
+  }
+
   async function run(auth: Auth) {
     const q = o.sdk.query({ prompt: prompts(++generation), options: options(auth) })
     activeQuery = 'setMcpServers' in q ? (q as Query) : null
@@ -1234,8 +1247,7 @@ export function createWorker(o: WorkerOptions): Worker {
           // Claude Code reports init only once it reads the first message,
           // so time it from that message, not from a warm start.
           log(`session init ${Date.now() - fedAt} ms after the first message`)
-          writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
-          reportId(m.session_id)
+          noteSession(m.session_id)
           if (typeof m.model === 'string' && m.model) {
             o.hub.request({ type: 'model_applied', model: m.model }).catch((e) => log(`model report failed: ${e}`))
           }
@@ -1263,8 +1275,7 @@ export function createWorker(o: WorkerOptions): Worker {
           }
           // /clear starts a new conversation: resume that one after a restart.
           if (m.session_id) {
-            writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
-            reportId(m.session_id)
+            noteSession(m.session_id)
           }
           // The end of a turn Claude Code started itself, run while one of
           // ours was already on its way: that one isn't over.
@@ -1333,6 +1344,7 @@ export function createWorker(o: WorkerOptions): Worker {
     log(`couldn't resume, starting fresh: ${why}`)
     rmSync(sessionFile, { force: true })
     rmSync(costFile, { force: true })
+    currentSessionId = ''
     lastTotalCost = 0
     resuming = false
     generation++
@@ -1523,18 +1535,30 @@ export function turnUsageFrame(
  * last total, or the whole of it when the total went back (a `/clear`, a new
  * query). Nothing when the SDK didn't say.
  */
-export function readSavedCost(file: string): number {
+export function readSavedCost(file: string, sessionId: string): number {
+  if (!sessionId) return 0
   try {
-    const v = Number.parseFloat(readFileSync(file, 'utf8'))
-    return Number.isFinite(v) && v > 0 ? v : 0
+    const parsed = JSON.parse(readFileSync(file, 'utf8')) as { session_id?: unknown; total?: unknown }
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      parsed.session_id === sessionId &&
+      typeof parsed.total === 'number' &&
+      Number.isFinite(parsed.total) &&
+      parsed.total > 0
+    ) {
+      return parsed.total
+    }
+    return 0
   } catch {
     return 0
   }
 }
 
-export function writeSavedCost(file: string, total: number): void {
+export function writeSavedCost(file: string, sessionId: string, total: number): void {
+  if (!sessionId || !Number.isFinite(total) || total < 0) return
   try {
-    writeFileSync(file, String(total), { mode: 0o600 })
+    writeFileSync(file, JSON.stringify({ session_id: sessionId, total }), { mode: 0o600 })
   } catch {
     // Without it the next wake counts its first total whole, which can only overcount.
   }

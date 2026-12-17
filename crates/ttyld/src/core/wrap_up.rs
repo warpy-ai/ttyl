@@ -84,7 +84,7 @@ impl Core {
         if l.rec.parent.is_some() {
             return Ok(false);
         }
-        let connected = l.channel.is_some();
+        let connected = l.channel.is_some() && !inner.is_mate_budget_paused(l);
         let Some(session) = current_session(&inner.db, id)? else {
             return Ok(false);
         };

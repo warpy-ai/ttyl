@@ -53,7 +53,8 @@ fn cards(f: &Fixture) -> Vec<String> {
 }
 
 fn paused(f: &Fixture, id: &str) -> bool {
-    f.core.lock().live[id].budget_paused.is_some()
+    let inner = f.core.lock();
+    inner.is_mate_budget_paused(&inner.live[id])
 }
 
 #[tokio::test]
@@ -154,6 +155,20 @@ async fn nothing_is_held_without_a_budget_and_bad_rows_are_refused() {
     assert!(bad("team", Some(1.0)));
     assert!(bad("mate", Some(0.0)));
     assert!(bad("mate", Some(f64::NAN)));
+    // Non-canonical or non-numeric workspace keys are refused.
+    for ws_key in ["abc", "01", "0", "-1"] {
+        assert!(f
+            .core
+            .put_budget(BudgetCap {
+                scope: "workspace".into(),
+                key: ws_key.into(),
+                budget_usd: Some(1.0),
+            })
+            .is_err());
+    }
+    // Resuming workspace 0 or a nonexistent workspace is refused.
+    assert!(f.core.resume_budget(None, Some(0)).is_err());
+    assert!(f.core.resume_budget(None, Some(999)).is_err());
     let v = f.core.budget().unwrap();
     assert!(v.caps.is_empty());
     assert_eq!(v.today[0].spent_usd, 500.0);
@@ -188,13 +203,123 @@ async fn a_turns_cost_on_its_usage_frame_counts_toward_the_day() {
 async fn a_workspace_resume_leaves_a_mates_own_limit_in_force() {
     let f = fixture();
     let (a, _rx) = mate(&f);
+    let (b, _rx2) = mate(&f);
     cap(&f, "workspace", "1", Some(2.0));
     cap(&f, "mate", &a, Some(0.5));
     let now = now_ms();
     spend(&f, &a, 2.5, now);
     assert!(paused(&f, &a));
+    assert!(paused(&f, &b));
+    // Resuming workspace 1 lifts b's hold, but a stays held on its own 0.50 cap.
     f.core.resume_budget(None, Some(1)).unwrap();
-    assert!(!paused(&f, &a));
-    spend(&f, &a, 0.1, now);
+    assert!(!paused(&f, &b));
     assert!(paused(&f, &a), "its own 0.50 limit still holds");
+    // Resuming a itself lifts its own hold.
+    f.core.resume_budget(Some(&a), None).unwrap();
+    assert!(!paused(&f, &a));
+}
+
+#[tokio::test]
+async fn resuming_one_mate_under_a_workspace_hold_keeps_the_workspace_card_and_hold() {
+    let f = fixture();
+    let (a, _rx) = mate(&f);
+    let (b, _rx2) = mate(&f);
+    cap(&f, "workspace", "1", Some(2.0));
+    let now = now_ms();
+    spend(&f, &a, 1.2, now);
+    spend(&f, &b, 1.2, now);
+    assert!(paused(&f, &a) && paused(&f, &b));
+    assert_eq!(cards(&f), ["budget_paused"]);
+    let v = f.core.budget().unwrap();
+    assert!(v
+        .today
+        .iter()
+        .any(|l| l.scope == "workspace" && l.key == "1" && l.paused));
+
+    // Resuming a single mate does not settle the shared workspace card or lift the workspace hold.
+    f.core.resume_budget(Some(&a), None).unwrap();
+    assert_eq!(cards(&f), ["budget_paused"]);
+    assert!(paused(&f, &a) && paused(&f, &b));
+    let v = f.core.budget().unwrap();
+    assert!(v
+        .today
+        .iter()
+        .any(|l| l.scope == "workspace" && l.key == "1" && l.paused));
+
+    // Resuming the workspace lifts both and settles the card.
+    let v = f.core.resume_budget(None, Some(1)).unwrap();
+    assert!(!paused(&f, &a) && !paused(&f, &b));
+    assert_eq!(cards(&f), ["budget_resumed"]);
+    assert!(v
+        .today
+        .iter()
+        .any(|l| l.scope == "workspace" && l.key == "1" && !l.paused));
+}
+
+#[tokio::test]
+async fn raising_or_clearing_a_budget_unpauses_held_mates_and_workspaces() {
+    let f = fixture();
+    let (a, _rx) = mate(&f);
+    let (b, _rx2) = mate(&f);
+    cap(&f, "mate", &a, Some(1.0));
+    let now = now_ms();
+    spend(&f, &a, 1.5, now);
+    assert!(paused(&f, &a));
+    f.core.send(to(&[&a], "waiting on higher cap")).unwrap();
+    assert!(!delivered(&f, &a));
+
+    // Raising the mate cap above today's spend unpauses, settles the card, and delivers.
+    cap(&f, "mate", &a, Some(2.0));
+    assert!(!paused(&f, &a));
+    assert!(delivered(&f, &a));
+    assert_eq!(cards(&f), ["budget_resumed"]);
+
+    // Workspace cap: clearing it unpauses all mates in the workspace.
+    cap(&f, "workspace", "1", Some(1.0));
+    spend(&f, &b, 0.5, now);
+    assert!(paused(&f, &a) && paused(&f, &b));
+    f.core.send(to(&[&b], "waiting on ws clear")).unwrap();
+    assert!(!delivered(&f, &b));
+
+    cap(&f, "workspace", "1", None);
+    assert!(!paused(&f, &a) && !paused(&f, &b));
+    assert!(delivered(&f, &b));
+    assert_eq!(cards(&f), ["budget_resumed", "budget_resumed"]);
+}
+
+#[tokio::test]
+async fn paused_mates_skip_wake_due_and_wrap_up_turns() {
+    use ttyl_api::channel::ChannelFrame;
+    let f = fixture();
+    let m = new(&f.core);
+    f.core.wait_started(&m.id, Duration::from_secs(10));
+    let (conn, _rx) = connect(&f.core, &m.id);
+    // Give the session an answered message so wrap_up would normally ask for a wrap-up turn.
+    let sent = f.core.send(to(&[&m.id], "work done")).unwrap();
+    assert!(delivered(&f, &m.id));
+    f.core.channel_frame(
+        &m.id,
+        conn,
+        ChannelFrame::Reply {
+            req: 1,
+            text: "done".into(),
+            msg_id: Some(sent.deliveries[0].msg_id.clone()),
+            options: vec![],
+            speak: None,
+        },
+    );
+    cap(&f, "mate", &m.id, Some(1.0));
+    spend(&f, &m.id, 1.5, now_ms());
+    assert!(paused(&f, &m.id));
+
+    // wrap_up skips the LLM turn when paused and runs the After::Sleep action directly.
+    f.core.wrap_up(&m.id, wrap_up::After::Sleep).unwrap();
+    assert!(f.core.lock().live[&m.id].wrap_up.is_none());
+    assert!(f.core.lock().live[&m.id].asleep.is_some());
+
+    // Queue a new message while asleep and paused: neither send nor wake_due wakes it.
+    f.core.send(to(&[&m.id], "still paused")).unwrap();
+    assert!(f.core.lock().live[&m.id].asleep.is_some());
+    f.core.wake_due();
+    assert!(f.core.lock().live[&m.id].asleep.is_some());
 }

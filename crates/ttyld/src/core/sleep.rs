@@ -302,7 +302,7 @@ impl Core {
         let asleep: Vec<String> = inner
             .live
             .values()
-            .filter(|l| l.asleep.is_some() && !l.closing)
+            .filter(|l| l.asleep.is_some() && !l.closing && !inner.is_mate_budget_paused(l))
             .map(|l| l.rec.id.clone())
             .collect();
         let mut due: Vec<(i64, String)> = Vec::new();
