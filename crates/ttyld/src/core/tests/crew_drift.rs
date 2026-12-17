@@ -1,6 +1,6 @@
 //! The weekly drift pass (#786).
 
-use super::crew_queue::team_on;
+use super::crew_queue::{review_profile, team_on};
 use super::*;
 use ttyl_api::api::RouterMessageKind;
 
@@ -20,7 +20,7 @@ fn event(f: &Fixture, at: i64, kind: &str, detail: &str) {
 }
 
 fn task(f: &Fixture, id: &str, run: &str, stage: &str, state: &str) {
-    let ended = state == "done";
+    let ended = state == "completed";
     let now = now_ms();
     f.core
         .lock()
@@ -77,7 +77,13 @@ fn work_sent_straight_to_a_mate_and_bounces_are_named() {
     let now = now_ms();
     for i in 0..3 {
         event(&f, now - DAY, "handoff", "to qa: check the beta");
-        task(&f, &format!("t{i}a"), &format!("r{i}"), "review", "done");
+        task(
+            &f,
+            &format!("t{i}a"),
+            &format!("r{i}"),
+            "review",
+            "completed",
+        );
         task(&f, &format!("t{i}b"), &format!("r{i}"), "review", "ready");
     }
     // Staged handoffs and old events don't count.
@@ -89,6 +95,11 @@ fn work_sent_straight_to_a_mate_and_bounces_are_named() {
     assert_eq!(out.outcome, "proposed");
     let cards = drift_cards(&f);
     assert_eq!(cards.len(), 1);
+    assert!(
+        cards[0].starts_with("Weekly check of the crew map.\n- "),
+        "{}",
+        cards[0]
+    );
     assert!(
         cards[0].contains("3 handoffs this week went straight to qa"),
         "{}",
@@ -198,8 +209,10 @@ fn a_manual_workspace_is_skipped_by_the_tick() {
 fn slices_of_one_run_sent_to_a_stage_together_are_not_a_bounce() {
     let f = fixture();
     team_on(&f);
+    let now = now_ms();
     for i in 0..3 {
         for k in 0..3 {
+            // In-flight fan-out slices.
             task(
                 &f,
                 &format!("f{i}{k}"),
@@ -207,10 +220,119 @@ fn slices_of_one_run_sent_to_a_stage_together_are_not_a_bounce() {
                 "review",
                 "claimed",
             );
+            // Completed fan-out slices created together and finished later.
+            f.core
+                .lock()
+                .db
+                .execute(
+                    "INSERT INTO crew_tasks (id, workspace, run, stage, role, state, from_id,
+                                             from_label, task, handed_at, created_at, ended_at)
+                     VALUES (?1, 1, ?2, 'implement', 'r', 'completed', 'm', 'm', 't', ?3, ?3, ?4)",
+                    params![
+                        format!("c{i}{k}"),
+                        format!("done_fan{i}"),
+                        now - 2 * DAY,
+                        now - DAY,
+                    ],
+                )
+                .unwrap();
         }
     }
-    let out = f.core.crew_drift(1).unwrap();
+    let _ = f.core.crew_drift(1).unwrap();
     let text = drift_cards(&f).pop().unwrap_or_default();
     assert!(!text.contains("came back"), "{text}");
-    let _ = out;
+}
+
+#[tokio::test]
+async fn staged_handoffs_through_receive_handoff_are_not_flagged_as_outside_stage() {
+    let f = fixture();
+    team_on(&f);
+    review_profile(&f);
+    let eng = named(&f.core, "eng", None);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+
+    // 3 immediate staged deliveries via hand_to_stage -> receive_handoff.
+    let mut _rxs = Vec::new();
+    for i in 0..3 {
+        let rev = named(&f.core, &format!("rev{i}"), Some("review"));
+        let (_rc, rrx) = connect(&f.core, &rev.id);
+        _rxs.push(rrx);
+        handoff(&f.core, &eng.id, ec, "review", &format!("PR {i}")).unwrap();
+    }
+    // 4th queues because every review mate is busy, then drains via receive_handoff.
+    handoff(&f.core, &eng.id, ec, "review", "PR 3").unwrap();
+    let rev4 = named(&f.core, "rev3", Some("review"));
+    let (_r4c, _r4rx) = connect(&f.core, &rev4.id);
+    f.core.drain_queues();
+
+    let events = f.core.crew_events(1, None, None, 100).unwrap().events;
+    let handoffs: Vec<_> = events.iter().filter(|e| e.kind == "handoff").collect();
+    assert!(handoffs.len() >= 4, "{handoffs:?}");
+    assert!(
+        handoffs.iter().all(|e| e.detail.starts_with("to stage ")),
+        "{handoffs:?}"
+    );
+
+    let out = f.core.crew_drift(1).unwrap();
+    assert_eq!(out.outcome, "unchanged");
+    assert!(drift_cards(&f).is_empty());
+}
+
+#[test]
+fn idle_stage_gate_holds_after_crew_events_pruned_using_crew_tasks() {
+    let f = fixture();
+    team_on(&f);
+    let now = now_ms();
+    // Recent crew_events only (as after pruning), but an old crew_tasks row.
+    event(&f, now - 2 * DAY, "claim", "x");
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO crew_tasks (id, workspace, run, stage, role, state, from_id, from_label,
+                                     task, handed_at, created_at, ended_at)
+             VALUES ('old1', 1, 'r_old', 'implement', 'r', 'completed', 'm', 'm', 't', ?1, ?1, ?1)",
+            [now - 25 * DAY],
+        )
+        .unwrap();
+
+    let out = f.core.crew_drift(1).unwrap();
+    assert_eq!(out.outcome, "proposed");
+    let text = drift_cards(&f).pop().unwrap();
+    assert!(
+        text.contains("Nothing has entered `triage` in 3 weeks"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Nothing has entered `review` in 3 weeks"),
+        "{text}"
+    );
+}
+
+#[test]
+fn tasks_that_waited_on_needs_are_not_immediately_piled_up_when_settled() {
+    let f = fixture();
+    team_on(&f);
+    let now = now_ms();
+    task(&f, "dep", "r_dep", "implement", "claimed");
+    for i in 0..3 {
+        f.core
+            .lock()
+            .db
+            .execute(
+                "INSERT INTO crew_tasks (id, workspace, run, stage, role, state, needs, from_id,
+                                         from_label, task, handed_at, created_at)
+                 VALUES (?1, 1, ?2, 'review', 'review', 'waiting', '[\"dep\"]', 'm', 'm', 't',
+                         ?3, ?3)",
+                params![format!("w{i}"), format!("rw{i}"), now - 2 * DAY],
+            )
+            .unwrap();
+    }
+    {
+        let inner = f.core.lock();
+        crate::core::crew_tasks::ended(&inner.db, 1, "dep", "completed", "done");
+    }
+    let out = f.core.crew_drift(1).unwrap();
+    assert_eq!(out.outcome, "unchanged");
+    assert!(drift_cards(&f).is_empty());
 }

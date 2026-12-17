@@ -78,13 +78,19 @@ pub(super) fn findings(db: &Connection, n: u32, stages: &[String], now: i64) -> 
         }
     }
 
-    // A stage where work sits open: the bottleneck.
+    // A stage where work sits open: the bottleneck. Use the time the task
+    // became ready (enqueued) or claimed when known so waiting on `needs`
+    // doesn't count as sitting open in its stage.
     let old = now - OPEN_MS;
     for (stage, c) in rows(
-        "SELECT stage, COUNT(*) AS c FROM crew_tasks
-         WHERE workspace = ?1 AND state IN ('ready', 'claimed')
-           AND handed_at < ?2
-         GROUP BY stage HAVING c >= ?3 ORDER BY c DESC",
+        "SELECT t.stage, COUNT(*) AS c FROM crew_tasks t
+         WHERE t.workspace = ?1 AND t.state IN ('ready', 'claimed')
+           AND COALESCE(
+                 (SELECT MAX(q.enqueued_at) FROM crew_queue q WHERE q.task_id = t.id),
+                 (SELECT MAX(c.claimed_at) FROM crew_claims c WHERE c.task_id = t.id),
+                 t.handed_at
+               ) < ?2
+         GROUP BY t.stage HAVING c >= ?3 ORDER BY c DESC",
         &[&n, &old, &PATTERN],
     ) {
         if stages.contains(&stage) {
@@ -95,10 +101,15 @@ pub(super) fn findings(db: &Connection, n: u32, stages: &[String], now: i64) -> 
         }
     }
 
-    // A stage idle for IDLE_MS, once the log is old enough to say so.
+    // A stage idle for IDLE_MS, once the log or tasks are old enough to say so
+    // (`crew_events` is pruned, `crew_tasks` is not).
     let first: Option<i64> = db
         .query_row(
-            "SELECT MIN(at) FROM crew_events WHERE workspace = ?1",
+            "SELECT MIN(at) FROM (
+               SELECT MIN(at) AS at FROM crew_events WHERE workspace = ?1
+               UNION ALL
+               SELECT MIN(created_at) AS at FROM crew_tasks WHERE workspace = ?1
+             )",
             [n],
             |r| r.get(0),
         )
@@ -159,7 +170,7 @@ impl Core {
             None
         } else {
             let text = format!(
-                "Weekly check of the crew map. {}\nSay \"map this workspace again\" to \
+                "Weekly check of the crew map.\n{}\nSay \"map this workspace again\" to \
                  draft a new map.",
                 found
                     .iter()

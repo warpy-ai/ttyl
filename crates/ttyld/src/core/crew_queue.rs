@@ -389,7 +389,7 @@ impl Core {
             // The claim comes first: the event that delivers the work carries
             // its epoch, so the worker can be fenced by it.
             claim(inner, &to, h, &st.stage, &st.role, Some(&task_id));
-            if let Err(e) = self.receive_handoff(inner, h, &to, None) {
+            if let Err(e) = self.receive_handoff(inner, h, &to, None, Some(&st.stage)) {
                 crew_claims::cancel(&inner.db, &to, &h.run, "the handoff was not delivered");
                 crew_tasks::ended(
                     &inner.db,
@@ -605,7 +605,7 @@ impl Core {
                     continue;
                 };
                 claim(&inner, &to, &h, &stage, &role, task_id.as_deref());
-                if let Err(e) = self.receive_handoff(&mut inner, &h, &to, None) {
+                if let Err(e) = self.receive_handoff(&mut inner, &h, &to, None, Some(&stage)) {
                     tracing::warn!("queued handoff {id} for {to}: {e}");
                     crew_claims::cancel(&inner.db, &to, &h.run, "the handoff was not delivered");
                     continue;
@@ -734,7 +734,7 @@ impl Core {
             ));
         };
         claim(&inner, mate_id, &h, &stage, &role, task_id.as_deref());
-        if let Err(e) = self.receive_handoff(&mut inner, &h, mate_id, None) {
+        if let Err(e) = self.receive_handoff(&mut inner, &h, mate_id, None, Some(&stage)) {
             crew_claims::cancel(&inner.db, mate_id, &h.run, "the handoff was not delivered");
             return Err(e.to_string());
         }
