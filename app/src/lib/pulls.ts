@@ -44,6 +44,30 @@ export function githubRef(url: string): { repo: string; n: number; kind: 'pull' 
   return m ? { repo: m[1]!, n: Number(m[3]), kind: m[2] === 'pull' ? 'pull' : 'issue' } : null
 }
 
+function validRepo(repo: string): boolean {
+  const parts = repo.split('/')
+  return parts.length === 2 && parts.every((s) => /^[\w.-]+$/.test(s) && s !== '.' && s !== '..')
+}
+
+/** What the "+" menu's picker was given: `12`, `#12`, `owner/name#12` or a
+ * github.com link. A bare number is in `fallback`'s repository. */
+export function parseRefInput(text: string, fallback: string | null): { repo: string; n: number } | null {
+  const v = text.trim()
+  const url = githubRef(v)
+  if (url) return validRepo(url.repo) && url.n > 0 ? { repo: url.repo, n: url.n } : null
+  const full = v.match(/^([\w.-]+\/[\w.-]+)#(\d+)$/)
+  if (full) {
+    const n = Number(full[2])
+    return validRepo(full[1]!) && n > 0 ? { repo: full[1]!, n } : null
+  }
+  const bare = v.match(/^#?(\d+)$/)
+  if (bare && fallback && validRepo(fallback)) {
+    const n = Number(bare[1])
+    return n > 0 ? { repo: fallback, n } : null
+  }
+  return null
+}
+
 /** The API path of an issue. */
 export function issuePath(repo: string, n: number, action?: 'comment' | 'state'): string {
   return `/v1/github/issues/${repo}/${n}${action ? `/${action}` : ''}`

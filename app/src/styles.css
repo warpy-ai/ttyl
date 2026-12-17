@@ -2585,12 +2585,19 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .box.pane .sub-tabs > .icon-btn, .box.pane .sub-tabs .header-menu > .icon-btn { width: 28px; height: 28px; border-radius: 999px; color: var(--text-dim); }
 .box.pane .sub-tabs .icon-btn.on { background: var(--p-active); color: var(--text); }
 .sub-tabs .header-menu { position: relative; flex: none; }
-.sub-tabs .sub-plus .menu { right: 0; left: auto; }
+/* The "+" menu hangs from the strip's left edge, so it never reaches past the panel however far right its button sits. */
+.sub-tabs { position: relative; }
+.sub-tabs .sub-plus { position: static; }
+.sub-tabs .sub-plus .menu { left: 10px; right: auto; top: calc(100% - 4px); }
+/* The "+" and "…" menus hang below the strip: `.sub-tool` clips its overflow, which hid them (#850). */
+.sub-tabs .header-menu.sub-tool { overflow: visible; }
+.sub-base { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; }
+.pr-pick { display: flex; flex-direction: column; gap: 8px; }
+.pr-pick input { height: 28px; border: 1px solid var(--edge); border-radius: 7px; padding: 0 9px; background: var(--fill-soft); color: var(--text); font: 12.5px var(--mono); outline: none; }
+.pr-pick input:focus { border-color: var(--text-dim); }
 .sub-tabs .sub-more .menu { right: 0; left: auto; }
 /* One view open (#800): its name in a quiet header and a close at the far
    right, no pills; the panel's tools show under the pointer or with focus. */
-.box.pane .sub-tabs.single .sub-tab.on { background: none; }
-.box.pane .sub-tabs.single .sub-tab-pick { padding: 0 6px; font-weight: 600; cursor: default; }
 .sub-tabs .sub-tool { transition: opacity 120ms var(--ease); }
 .sub-panel:not(:hover):not(:focus-within) .sub-tool:not(:has(> .menu)) { opacity: 0; }
 .menu button:disabled { opacity: 0.4; cursor: default; }
