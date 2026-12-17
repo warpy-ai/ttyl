@@ -1725,10 +1725,13 @@ impl Core {
         let removed = {
             let mut inner = self.lock();
             match inner.live.get(id) {
-                Some(l) if l.closing => inner.live.remove(id).map(|l| {
-                    let ws = workspaces::load(&inner.db, sessions::runs_in(&inner.db, &l.rec));
-                    (l.rec.profile, ws)
-                }),
+                Some(l) if l.closing => {
+                    self.wrap_up_lanes(&inner, id);
+                    inner.live.remove(id).map(|l| {
+                        let ws = workspaces::load(&inner.db, sessions::runs_in(&inner.db, &l.rec));
+                        (l.rec.profile, ws)
+                    })
+                }
                 _ => None,
             }
         };
@@ -1883,6 +1886,9 @@ impl Core {
         if let Some(s) = settled {
             self.engine.stop(&s);
         }
+        // Restarting stops lane workers without wrapping their sessions up:
+        // the sessions aren't ending, and `between` may be switching the
+        // mate's own session to one of those lanes.
         self.park_lanes(id);
         self.engine.stop(id);
         self.publish_folders(id);
@@ -4220,6 +4226,7 @@ impl Core {
         self.tick_claims(now);
         self.propose_mates(now);
         self.tick_crew_maps(now);
+        self.tick_crew_drift(now);
         self.tick_budget(now);
         self.tick_mem_caps(now);
         self.feed_tick();
@@ -5352,6 +5359,7 @@ mod consult;
 pub mod crew;
 mod crew_baseline;
 mod crew_claims;
+mod crew_drift;
 mod crew_events;
 mod crew_feed;
 mod crew_guard;

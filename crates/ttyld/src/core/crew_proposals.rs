@@ -172,7 +172,7 @@ impl Core {
             )));
         };
         claim(&inner, mate_id, &h, &stage, &role, task_id.as_deref());
-        if let Err(e) = self.receive_handoff(&mut inner, &h, mate_id, None) {
+        if let Err(e) = self.receive_handoff(&mut inner, &h, mate_id, None, Some(&stage)) {
             crew_claims::cancel(&inner.db, mate_id, &h.run, "the handoff was not delivered");
             return Err(e);
         }

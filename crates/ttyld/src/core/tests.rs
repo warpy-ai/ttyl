@@ -9153,6 +9153,7 @@ mod call;
 mod compact;
 mod consolidate;
 mod crew_claims;
+mod crew_drift;
 mod crew_events;
 mod crew_feed;
 mod crew_guard;

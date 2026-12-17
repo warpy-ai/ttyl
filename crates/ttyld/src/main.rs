@@ -329,6 +329,7 @@ async fn main() -> anyhow::Result<()> {
         store,
         core.event_sender(),
     );
+    github.set_gh_cli(ttyl_setup::Env::current().find("gh"));
     // The GitHub integration rides on the owner's GitHub App sign-in.
     if let Ok(integrations) = core.integrations() {
         integrations.set_github(Arc::clone(&github));

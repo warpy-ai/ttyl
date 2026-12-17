@@ -94,6 +94,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces/{n}/crew/map/scan", post(scan_crew_map))
         .route("/v1/workspaces/{n}/crew/map/apply", post(apply_crew_map))
         .route("/v1/workspaces/{n}/crew/map/rescan", post(rescan_crew_map))
+        .route("/v1/workspaces/{n}/crew/map/drift", post(crew_drift))
         .route("/v1/workspaces/{n}/crew/map/undo", post(undo_crew_map))
         .route("/v1/caps/memory", get(mem_caps).put(put_mem_cap))
         .route(
@@ -1016,6 +1017,17 @@ async fn rescan_crew_map(
     Path(n): Path<u32>,
 ) -> ApiResult<impl IntoResponse> {
     let out = tokio::task::spawn_blocking(move || core.rescan_crew_map(n))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
+}
+
+/// Runs the weekly drift check now, without waiting for the week.
+async fn crew_drift(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.crew_drift(n))
         .await
         .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
     Ok(Json(out))

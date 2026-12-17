@@ -255,7 +255,7 @@ function ArtifactsList({ bridge, artifacts, mateName, onOpen }: { bridge: Bridge
 
 /** A surface's name in the "+" menu and on its tab. */
 export function surfaceName(k: SurfaceKind): string {
-  return { browser: t('Browser'), terminal: t('Terminal'), files: t('Files'), diff: t('Diff'), pr: t('Pull request'), linked: t('Linked items') }[k]
+  return { browser: t('Browser'), terminal: t('Terminal'), files: t('Files'), diff: t('Diff'), pr: t('Issue or pull request'), linked: t('Linked items') }[k]
 }
 
 function tabOf(
@@ -417,11 +417,12 @@ export function SubagentPanel({
     void bridge.api('POST', helper ? `/v1/mates/${helper.id}/stop` : `/v1/mates/${mateId}/subagents/${a!.id}/stop`).catch(() => {})
   // One view open (#800, the Quiet frame's side panel): its name and a close
   // at the far right, no pills. Two or more: the strip of tabs.
+  // Details is the base view, never a tab (#850): it shows when no tab is in front.
   const shown = tabs.flatMap((id) => {
-    const tab = tabOf(id, agents, helpers, artifacts)
+    const tab = id === DETAILS_TAB ? null : tabOf(id, agents, helpers, artifacts)
     return tab ? [{ id, tab }] : []
   })
-  const only = shown.length === 1 ? shown[0]! : null
+  const builtins = [DETAILS_TAB, ARTIFACTS_TAB, ...(crew != null ? [CREW_TAB] : []), JOURNAL_TAB].filter((id) => (id === DETAILS_TAB ? active !== DETAILS_TAB : !tabs.includes(id)))
 
   return (
     <aside
@@ -430,8 +431,9 @@ export function SubagentPanel({
       style={{ width }}
       aria-label={surf ? surfaceName(surf.kind) : simOn ? t('Simulator') : crewOn ? t('Crew') : detailsOn ? t('Details') : listOn ? t('Artifacts') : journalOn ? t('Journal') : artTab ? t('Artifact {name}', { name: artifacts.get(art!)?.title ?? '' }) : changesTurn ? t('Changes') : pull ? t('Pull request {ref}', { ref: `${pull.repo}#${pull.n}` }) : helper ? t('Helper {name}', { name: label(helper) }) : t('Subagent {name}', { name: subagentName(a!) })}
     >
-      <div className={`sub-tabs${only ? ' single' : ''}`}>
+      <div className="sub-tabs">
         <div className="sub-tab-list" ref={list}>
+        {detailsOn && <span className="sub-base">{t('Details')}</span>}
         {shown.map(({ id, tab }) => (
           <span key={id} className={`sub-tab${id === active ? ' on' : ''}`}>
             <button className="sub-tab-pick" onClick={() => onPick(id)} title={tab.title}>
@@ -440,11 +442,9 @@ export function SubagentPanel({
               {tab.count != null && <span className="sub-count">{tab.count}</span>}
               {tab.dot && <Dot status={tab.dot} />}
             </button>
-            {id !== SIM_TAB && !only && (
-              <button className="sub-tab-x" aria-label={t('Close {name}', { name: tab.name })} onClick={() => onCloseTab(id)}>
-                ×
-              </button>
-            )}
+            <button className="sub-tab-x" aria-label={t('Close {name}', { name: tab.name })} onClick={() => (id === SIM_TAB ? onClose() : onCloseTab(id))}>
+              ×
+            </button>
           </span>
         ))}
         </div>
@@ -475,14 +475,12 @@ export function SubagentPanel({
               </button>
             )
           })}
-          {[DETAILS_TAB, ARTIFACTS_TAB, ...(crew != null ? [CREW_TAB] : []), JOURNAL_TAB].some((id) => !tabs.includes(id)) && <hr />}
-          {[DETAILS_TAB, ARTIFACTS_TAB, ...(crew != null ? [CREW_TAB] : []), JOURNAL_TAB]
-            .filter((id) => !tabs.includes(id))
-            .map((id) => (
-              <button key={id} role="menuitem" onClick={() => (setPlus(false), onOpenTab(id))}>
-                {tabOf(id, agents, helpers, artifacts)!.name}
-              </button>
-            ))}
+          {builtins.length > 0 && <hr />}
+          {builtins.map((id) => (
+            <button key={id} role="menuitem" onClick={() => (setPlus(false), onOpenTab(id))}>
+              {tabOf(id, agents, helpers, artifacts)!.name}
+            </button>
+          ))}
         </HeaderMenu>
         <span style={{ flex: 1 }} />
         {running && (
@@ -534,13 +532,8 @@ export function SubagentPanel({
             {t('Close panel')} <kbd className="key">{keyLabel('Mod+[')}</kbd>
           </button>
         </HeaderMenu>
-        {only && (
-          <button
-            className="icon-btn sub-close"
-            aria-label={t('Close {name}', { name: only.tab.name })}
-            title={t('Close {name}', { name: only.tab.name })}
-            onClick={() => (only.id === SIM_TAB ? onClose() : onCloseTab(only.id))}
-          >
+        {detailsOn && (
+          <button className="icon-btn sub-close" aria-label={t('Close panel')} title={t('Close panel')} onClick={onClose}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>

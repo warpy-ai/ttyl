@@ -961,7 +961,7 @@ impl Core {
             .map(|l| now - l.last_activity_at);
         let sent = self
             .hand_over_from(&mut inner, &h, &format!("Handed to {to_label}"))
-            .and_then(|()| self.receive_handoff(&mut inner, &h, &to_id, None));
+            .and_then(|()| self.receive_handoff(&mut inner, &h, &to_id, None, None));
         if let Err(e) = sent {
             return Some(Err(e.to_string()));
         }
@@ -1028,6 +1028,7 @@ impl Core {
         h: &Handing,
         to: &str,
         route: Option<About>,
+        stage: Option<&str>,
     ) -> Result<MessageView> {
         let Some((to_label, to_rec)) = inner.live.get(to).map(|l| (l.label(), l.rec.clone()))
         else {
@@ -1111,13 +1112,15 @@ impl Core {
             l.last_activity_at = now;
             l.nudged_at = None;
         }
-        crew_events::record_for(
-            &inner.db,
-            &h.from,
-            "handoff",
-            Some(&h.run),
-            &format!("to {}: {}", handoff.to_label, truncate(&h.task, 200)),
-        );
+        let detail = match stage {
+            Some(st) => format!(
+                "to stage {st} ({}): {}",
+                handoff.to_label,
+                truncate(&h.task, 200)
+            ),
+            None => format!("to {}: {}", handoff.to_label, truncate(&h.task, 200)),
+        };
+        crew_events::record_for(&inner.db, &h.from, "handoff", Some(&h.run), &detail);
         Self::audit(
             inner,
             "handoff",

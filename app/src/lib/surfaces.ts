@@ -66,7 +66,7 @@ const DOCK_KEY = 'ttyl.panel-dock'
 
 /** Tabs whose content the panel can bring back on its own: the others (artifacts, subagents, helpers) need live state. */
 export const persistable = (id: string) =>
-  id === 'details' || id === 'artifacts' || id === 'crew' || id === 'journal' || parseSurfaceTab(id) != null || parsePullTab(id) != null
+  id === 'artifacts' || id === 'crew' || id === 'journal' || parseSurfaceTab(id) != null || parsePullTab(id) != null
 
 export interface SavedPanel {
   tabs: string[]
@@ -84,8 +84,10 @@ export function loadPanel(mate: string): SavedPanel {
     const raw = JSON.parse(localStorage.getItem(KEY(mate)) ?? 'null')
     const saved: string[] = Array.isArray(raw?.tabs) ? raw.tabs.filter((t: unknown): t is string => typeof t === 'string') : []
     const tabs = raw?.v === VERSION ? saved : saved.filter((t) => !OLD_DEFAULTS.includes(t))
-    const last = typeof raw?.last === 'string' && tabs.includes(raw.last) ? raw.last : null
-    return { tabs, last }
+    // Details is the base view, not a tab (#850): saves that listed it drop it.
+    const open = tabs.filter((t) => t !== 'details')
+    const last = typeof raw?.last === 'string' && (open.includes(raw.last) || raw.last === 'details') ? raw.last : null
+    return { tabs: open, last }
   } catch {
     return { tabs: [], last: null }
   }
@@ -95,7 +97,7 @@ export function savePanel(mate: string, tabs: string[], active: string | null, l
   try {
     const keep = tabs.filter(persistable)
     const front = active ?? last
-    localStorage.setItem(KEY(mate), JSON.stringify({ v: VERSION, tabs: keep, last: front && keep.includes(front) ? front : null }))
+    localStorage.setItem(KEY(mate), JSON.stringify({ v: VERSION, tabs: keep, last: front && (keep.includes(front) || front === 'details') ? front : null }))
   } catch {}
 }
 

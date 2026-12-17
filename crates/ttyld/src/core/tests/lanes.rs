@@ -364,6 +364,99 @@ async fn a_lane_taken_over_as_the_mates_own_session_keeps_its_wrap_up_for_later(
 }
 
 #[tokio::test]
+async fn idle_sleep_wraps_up_a_running_lane() {
+    let (core, _engine, _dir) = setup();
+    let a = new(&core);
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
+    let s = extra_session(&core, &a.id);
+    core.start_lane(&a.id, &s).unwrap();
+    core.lock()
+        .db
+        .execute(
+            "INSERT INTO messages (id, seq, mate_id, role, kind, text, created_at, session_id)
+             VALUES ('m_lane_sleep', 1, ?1, 'mate', 'chat', 'Lane done.', ?2, ?3)",
+            params![a.id, now_ms(), s],
+        )
+        .unwrap();
+
+    // Idle sleep parks lanes directly instead of leaving them for
+    // `reap_lanes`: it must still record the lane's outcome first.
+    core.sleep_now(&a.id);
+    core.tick();
+
+    assert!(core.lanes_of(&a.id).is_empty());
+    let saved = core
+        .mate_sessions(&a.id)
+        .unwrap()
+        .into_iter()
+        .find(|v| v.id == s)
+        .unwrap();
+    assert_eq!(saved.outcome.as_deref(), Some("Lane done."));
+}
+
+#[tokio::test]
+async fn closing_a_mate_wraps_up_a_running_lane() {
+    let (core, _engine, _dir) = setup();
+    let a = new(&core);
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
+    let s = extra_session(&core, &a.id);
+    core.start_lane(&a.id, &s).unwrap();
+    core.lock()
+        .db
+        .execute(
+            "INSERT INTO messages (id, seq, mate_id, role, kind, text, created_at, session_id)
+             VALUES ('m_lane_close', 1, ?1, 'mate', 'chat', 'Wrapped before archive.', ?2, ?3)",
+            params![a.id, now_ms(), s],
+        )
+        .unwrap();
+
+    // With no channel connected, `archive` goes straight to `finish_close`
+    // without waiting for a wrap-up turn or a tick.
+    core.archive(&a.id).unwrap();
+
+    assert!(core.lanes_of(&a.id).is_empty());
+    let outcome: Option<String> = core
+        .lock()
+        .db
+        .query_row("SELECT outcome FROM sessions WHERE id = ?1", [&s], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(outcome.as_deref(), Some("Wrapped before archive."));
+}
+
+#[tokio::test]
+async fn restarting_a_mate_parks_lanes_without_wrapping_them_up() {
+    let (core, _engine, _dir) = setup();
+    let a = new(&core);
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
+    let s = extra_session(&core, &a.id);
+    core.start_lane(&a.id, &s).unwrap();
+    core.lock()
+        .db
+        .execute(
+            "INSERT INTO messages (id, seq, mate_id, role, kind, text, created_at, session_id)
+             VALUES ('m_lane_restart', 1, ?1, 'mate', 'chat', 'Mid-task note.', ?2, ?3)",
+            params![a.id, now_ms(), s],
+        )
+        .unwrap();
+
+    // Restarting a mate stops its lane workers without ending their
+    // sessions, so their outcomes stay unset until they actually finish.
+    core.mark_dead(&a.id, "boom".into());
+    core.restart(&a.id).unwrap();
+
+    assert!(core.lanes_of(&a.id).is_empty());
+    let saved = core
+        .mate_sessions(&a.id)
+        .unwrap()
+        .into_iter()
+        .find(|v| v.id == s)
+        .unwrap();
+    assert_eq!(saved.outcome, None);
+}
+
+#[tokio::test]
 async fn a_parked_lanes_slot_is_warm_for_the_next_lane() {
     let (core, engine, _dir) = setup();
     let a = new(&core);
