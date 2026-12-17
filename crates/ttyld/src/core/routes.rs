@@ -830,7 +830,10 @@ impl Core {
         about: About,
     ) -> Result<(RouteView, bool)> {
         let (msg, handed) = match factory::held_handoff(inner, id)? {
-            Some(h) => (self.receive_handoff(inner, &h, to, Some(about))?, true),
+            Some(h) => (
+                self.receive_handoff(inner, &h, to, Some(about), None)?,
+                true,
+            ),
             None => {
                 Self::engage(inner, to);
                 let msg = self.deliver(
