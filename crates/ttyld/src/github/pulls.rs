@@ -404,9 +404,14 @@ impl Github {
         };
         let token = self.must_token().await?;
         let path = format!("/repos/{repo}/issues/{number}");
-        self.call(reqwest::Method::PATCH, Auth::Saved(&token), &path, Some(&body))
-            .await?
-            .ok_or_else(|| CoreError::NotFound(format!("{repo}#{number} isn't there")))?;
+        self.call(
+            reqwest::Method::PATCH,
+            Auth::Saved(&token),
+            &path,
+            Some(&body),
+        )
+        .await?
+        .ok_or_else(|| CoreError::NotFound(format!("{repo}#{number} isn't there")))?;
         self.issue(repo, number).await
     }
 }
