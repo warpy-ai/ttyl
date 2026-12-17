@@ -29,12 +29,12 @@
 //!
 //! Parallel wrap-up (#586, gap 7): a lane has no message routing yet, so
 //! it can't be asked anything the way a mate's own session is. When one
-//! parks on its own, or loses its worker to the mate sleeping or closing,
-//! `reap_lanes` gives it the same no-turn fallback (core/wrap_up.rs):
-//! its outcome is recorded and the mate's memory refreshed from its
-//! transcript. Several lanes finishing in the same tick each file their
-//! own outcome, since memory stays the mate's but the transcript is each
-//! session's own.
+//! parks on its own (`reap_lanes`), or loses its worker to the mate
+//! sleeping or closing (`wrap_up_lanes` before `park_lanes`), it gets the
+//! same no-turn fallback (core/wrap_up.rs): its outcome is recorded and
+//! the mate's memory refreshed from its transcript. Several lanes
+//! finishing together each file their own outcome, since memory stays the
+//! mate's but the transcript is each session's own.
 
 use super::*;
 use crate::engine::worker_key;
@@ -248,6 +248,23 @@ impl Core {
                 .or_default()
                 .free
                 .push(lane.slot);
+        }
+    }
+
+    /// Wraps up every lane of `mate_id` whose session isn't the mate's
+    /// current one, before `park_lanes` stops their workers (gap 7, #586).
+    /// Called on sleep and close, where `park_lanes` removes the lanes
+    /// before `reap_lanes` can see them.
+    pub(super) fn wrap_up_lanes(&self, inner: &Inner, mate_id: &str) {
+        let lanes = self.lanes_of(mate_id);
+        if lanes.is_empty() {
+            return;
+        }
+        let own = wrap_up::current_session(&inner.db, mate_id).ok().flatten();
+        for s in lanes {
+            if own.as_deref() != Some(s.as_str()) {
+                self.wrap_up_lane(inner, mate_id, &s);
+            }
         }
     }
 
