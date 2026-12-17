@@ -211,6 +211,9 @@ pub(super) fn judge(ev: &Ev, ctx: &Ctx) -> Verdict {
                 0.7,
                 why("requeue", &[], "your stage went back to the queue"),
             ),
+            // A file another session also touches (core/crew_touches.rs,
+            // #585): the detail already names it for this mate.
+            "lane_clash" => (0.95, why("lane_clash", &[], ev.detail.clone())),
             // Its own CI states are not news: pr-watch wakes the mate on a failure.
             _ => return Verdict::Skip,
         };

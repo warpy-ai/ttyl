@@ -388,10 +388,11 @@ pub(super) fn valid_name(name: &str) -> bool {
 // ---- the router's agent ------------------------------------------------
 
 /// What Auto picks without a project: Claude's fastest model when Claude
-/// is installed, else the fastest of another installed agent whose quick
-/// calls leave no history. `None` leaves it to each project's lead.
+/// is installed, else the fastest of another installed router-eligible agent
+/// whose quick calls leave no history. `None` leaves it to each project's
+/// lead.
 pub(super) fn auto(agents: &[AgentView]) -> Option<RouterPick> {
-    let installed = || agents.iter().filter(|a| a.installed);
+    let installed = || agents.iter().filter(|a| a.installed && a.router);
     installed()
         .find(|a| a.id == "claude")
         .or_else(|| installed().find(|a| !a.keeps_history))
@@ -399,22 +400,37 @@ pub(super) fn auto(agents: &[AgentView]) -> Option<RouterPick> {
 }
 
 /// What the router runs on in a project whose lead runs `lead_model`: the
-/// owner's pick, else Auto, else the lead's agent on its fastest model.
+/// owner's pick (if router-eligible), else Auto, else the lead's agent (if
+/// router-eligible), else another installed router-eligible agent on its
+/// fastest model. `None` when no router-eligible agent is available.
 pub(super) fn resolve(
     pick: Option<&RouterPick>,
     agents: &[AgentView],
     lead_model: Option<&str>,
-) -> RouterPick {
-    pick.cloned().or_else(|| auto(agents)).unwrap_or_else(|| {
-        let lead = crate::agents::agent_of(lead_model).id;
-        agents.iter().find(|a| a.id == lead).map_or_else(
+) -> Option<RouterPick> {
+    let eligible = |id: &str| {
+        agents.iter().find(|a| a.id == id).map_or_else(
+            || crate::agents::by_id(id).is_some_and(|a| a.router),
+            |a| a.router,
+        )
+    };
+    if let Some(p) = pick.filter(|p| eligible(&p.agent)) {
+        return Some(p.clone());
+    }
+    if let Some(p) = auto(agents) {
+        return Some(p);
+    }
+    let lead = crate::agents::agent_of(lead_model).id;
+    if eligible(lead) {
+        return Some(agents.iter().find(|a| a.id == lead).map_or_else(
             || RouterPick {
                 agent: lead.into(),
                 model: None,
             },
             fastest,
-        )
-    })
+        ));
+    }
+    agents.iter().find(|a| a.installed && a.router).map(fastest)
 }
 
 /// An agent's fastest model: the one whose hint says "fastest", else its
@@ -668,33 +684,39 @@ impl Core {
         let Some(call) = call else {
             return self.land_new(n, route, None, None);
         };
-        let pick = self.router_agent(call.lead_model.as_deref()).await;
         let deadline = Duration::from_millis(
             self.router_deadline_ms
                 .load(std::sync::atomic::Ordering::Relaxed),
         );
-        let began = Instant::now();
-        let answer = self
-            .quick_call(
-                &call.lead,
-                Ask {
-                    prompt: call.prompt,
-                    system: call.system,
-                    model: Some(model_of(&pick)),
-                    deadline,
-                    // Its model and rules are the same each call.
-                    warm: true,
-                },
-            )
-            .await;
-        let called = Called {
-            pick,
-            ms: began.elapsed().as_millis() as i64,
+        let (answer, called) = match self.router_agent(call.lead_model.as_deref()).await {
+            Some(pick) => {
+                let began = Instant::now();
+                let answer = self
+                    .quick_call(
+                        &call.lead,
+                        Ask {
+                            prompt: call.prompt,
+                            system: call.system,
+                            model: Some(model_of(&pick)),
+                            deadline,
+                            // Its model and rules are the same each call.
+                            warm: true,
+                        },
+                    )
+                    .await;
+                let called = Called {
+                    pick,
+                    ms: began.elapsed().as_millis() as i64,
+                };
+                (Some(answer), Some(called))
+            }
+            None => (None, None),
         };
         let decided = match &answer {
-            Ok(raw) => parse(raw, &call.seats, &call.backlog),
-            Err(e) if e.is_timeout() => Err(Why::Timeout),
-            Err(e) => Err(Why::Failed(e.to_string())),
+            Some(Ok(raw)) => parse(raw, &call.seats, &call.backlog),
+            Some(Err(e)) if e.is_timeout() => Err(Why::Timeout),
+            Some(Err(e)) => Err(Why::Failed(e.to_string())),
+            None => Err(Why::Failed("no router agent is available".into())),
         };
         let mut inner = self.lock();
         // A mate picked the session up while the router decided.
@@ -709,11 +731,14 @@ impl Core {
         };
         let detail = serde_json::json!({
             "route": route.id,
-            "agent": called.pick.agent,
-            "model": called.pick.model,
-            "ms": called.ms,
+            "agent": called.as_ref().map(|c| c.pick.agent.as_str()),
+            "model": called.as_ref().and_then(|c| c.pick.model.as_deref()),
+            "ms": called.as_ref().map(|c| c.ms),
             "backlog": call.backlog.len(),
-            "answer": answer.as_ref().ok().map(|a| truncate(a.trim(), 300)),
+            "answer": answer
+                .as_ref()
+                .and_then(|r| r.as_ref().ok())
+                .map(|a| truncate(a.trim(), 300)),
             "why": decided.as_ref().err().map(Why::to_string),
         });
         Self::audit(&inner, "router", Some(&call.lead), &detail.to_string());
@@ -734,9 +759,12 @@ impl Core {
             }
         });
         match placed {
-            Ok(decision @ RouteDecision::Propose { .. }) => {
-                self.propose(&inner, route, &decision, &called)
-            }
+            Ok(decision @ RouteDecision::Propose { .. }) => self.propose(
+                &inner,
+                route,
+                &decision,
+                called.as_ref().expect("a router proposal ran a call"),
+            ),
             Ok(decision) => self.land(
                 &mut inner,
                 n,
@@ -744,10 +772,10 @@ impl Core {
                 RouteRule::Router,
                 decision,
                 None,
-                Some(&called),
+                called.as_ref(),
             ),
             Err(why) if Self::router_asks(&inner) && !ids.is_empty() => {
-                self.ask_owner(&inner, route, why, &called)
+                self.ask_owner(&inner, route, why, called.as_ref())
             }
             Err(why) => match last_used(&inner, &ids)?
                 .map(|m| (RouteRule::LastUsed, m))
@@ -762,12 +790,12 @@ impl Core {
                         rule,
                         decision,
                         Some(why),
-                        Some(&called),
+                        called.as_ref(),
                     )
                 }
                 None => {
                     drop(inner);
-                    self.land_new(n, route, Some(why), Some(&called))
+                    self.land_new(n, route, Some(why), called.as_ref())
                 }
             },
         }
@@ -810,7 +838,7 @@ impl Core {
         inner: &Inner,
         route: &Deciding,
         why: Why,
-        called: &Called,
+        called: Option<&Called>,
     ) -> Result<Option<String>> {
         if !routes::still_deciding(&inner.db, &route.id)? {
             return Ok(None);
@@ -819,9 +847,9 @@ impl Core {
             &inner.db,
             &route.id,
             &why.to_string(),
-            called.ms,
-            &called.pick.agent,
-            called.pick.model.as_deref(),
+            called.map(|c| c.ms),
+            called.map(|c| c.pick.agent.as_str()),
+            called.and_then(|c| c.pick.model.as_deref()),
         )?;
         Self::audit(inner, "route_asking", None, &route.id);
         self.emit(StreamEvent::Route { route: view });
@@ -1041,7 +1069,7 @@ impl Core {
 
     /// What the router's calls run on now, beside a lead on `lead_model`
     /// ([`resolve`]). Finding the agents touches the disk.
-    pub(super) async fn router_agent(&self, lead_model: Option<&str>) -> RouterPick {
+    pub(super) async fn router_agent(&self, lead_model: Option<&str>) -> Option<RouterPick> {
         let agents = Arc::clone(&self.agents);
         let agents = tokio::task::spawn_blocking(move || agents.list())
             .await
@@ -1050,6 +1078,8 @@ impl Core {
     }
 
     /// The owner's pick of the router's agent and model; `None` is Auto.
+    /// Any legacy pick pointing at an agent that can't run the router is
+    /// ignored so it falls back to Auto.
     fn router_pick(&self) -> Option<RouterPick> {
         let raw: Option<String> = self
             .lock()
@@ -1060,7 +1090,8 @@ impl Core {
             .optional()
             .ok()
             .flatten();
-        raw.and_then(|r| serde_json::from_str(&r).ok())
+        raw.and_then(|r| serde_json::from_str::<RouterPick>(&r).ok())
+            .filter(|p| crate::agents::by_id(&p.agent).is_some_and(|a| a.router))
     }
 
     /// Whether a route the router can't decide waits for the owner.
@@ -1093,6 +1124,12 @@ impl Core {
                 let agent = crate::agents::by_id(&pick.agent).ok_or_else(|| {
                     CoreError::BadRequest(format!("`{}` isn't an agent ttyl knows", pick.agent))
                 })?;
+                if !agent.router {
+                    return Err(CoreError::BadRequest(format!(
+                        "{} can't run the router; use it for mates instead",
+                        agent.label
+                    )));
+                }
                 if let Some(m) = &pick.model {
                     let m = check_model(m)?;
                     if crate::agents::agent_of(Some(&m)).id != agent.id {

@@ -41,6 +41,7 @@ import { artifactsRule } from './agent-env.ts'
 import { agentToHelper, agentTracker } from './subagents.ts'
 import { backgroundSet, fileTail } from './background.ts'
 import { memoryAccess, NO_MEMORY, type FileCall, type FileOp, type MemoryRoots } from './memory-access.ts'
+import { acquireBuildSlot, isHeavyBuild, releaseBuildSlot } from './build-slot.ts'
 import { ArgsSchemas, TOOLS, callTool, instructionsFor, isGitPush, memoryRules, toolContent, type Hub } from './tools.ts'
 
 /** The bits of the SDK the worker uses; fakes in tests. */
@@ -525,6 +526,11 @@ export function createWorker(o: WorkerOptions): Worker {
   /** The main session's shell tasks that haven't ended, by task id. */
   const shells = new Map<string, { command: string; startedAt: number; background: boolean }>()
   /** Bash commands by tool call id, until their task starts. */
+  /** The build slot each running heavy Bash call holds, by its tool use id (#825). */
+  const buildSlots = new Map<string, string>()
+  /** The shell task each Bash call started, so a slot held for a background shell is found when it ends. */
+  const toolTask = new Map<string, string>()
+  const taskTool = new Map<string, string>()
   const bashCalls = new Map<string, string>()
   const bg = backgroundSet((r) => o.hub.request(r), log)
   /** Endings no turn has taken up yet, by msg id with their text. */
@@ -797,6 +803,26 @@ export function createWorker(o: WorkerOptions): Worker {
             ],
           },
           {
+            // A heavy build waits for a machine-wide slot (#825); it runs
+            // anyway if ttyld can't say or the wait runs out.
+            matcher: 'Bash',
+            // The wait (20 min at most) must not be cut short by the hook's own limit.
+            timeout: 25 * 60,
+            hooks: [
+              async (input, toolUseID, { signal }) => {
+                if (input.hook_event_name !== 'PreToolUse') return {}
+                const cmd = (input.tool_input as { command?: unknown } | undefined)?.command
+                if (typeof cmd !== 'string' || !isHeavyBuild(cmd)) return {}
+                const token = await acquireBuildSlot(hub, cmd, {
+                  signal,
+                  onWait: (running) => log(`build waits for a slot (${running} running): ${cmd.slice(0, 80)}`),
+                })
+                if (token && toolUseID) buildSlots.set(toolUseID, token)
+                return {}
+              },
+            ],
+          },
+          {
             matcher: 'Agent|Task',
             hooks: [
               async (input) => {
@@ -816,6 +842,34 @@ export function createWorker(o: WorkerOptions): Worker {
             ],
           },
         ],
+        // The slot goes back when the command ends, however it ended.
+        ...Object.fromEntries(
+          (['PostToolUse', 'PostToolUseFailure'] as const).map((ev) => [
+            ev,
+            [
+              {
+                matcher: 'Bash',
+                hooks: [
+                  async (input: { tool_input?: unknown }, toolUseID: string | undefined) => {
+                    const token = toolUseID ? buildSlots.get(toolUseID) : undefined
+                    if (!toolUseID || !token) return {}
+                    // A shell in the background runs on: its slot goes back when it ends.
+                    const task = toolTask.get(toolUseID)
+                    const background =
+                      (input.tool_input as { run_in_background?: unknown } | undefined)?.run_in_background === true ||
+                      (task !== undefined && shells.get(task)?.background === true)
+                    if (background && ev === 'PostToolUse') return {}
+                    buildSlots.delete(toolUseID)
+                    if (task) taskTool.delete(task)
+                    toolTask.delete(toolUseID)
+                    await releaseBuildSlot(hub, token)
+                    return {}
+                  },
+                ],
+              },
+            ],
+          ]),
+        ),
       },
       agentProgressSummaries: true,
       env: { ...env, CLAUDE_CODE_ENABLE_TASKS: 'false' },
@@ -1013,12 +1067,24 @@ export function createWorker(o: WorkerOptions): Worker {
     if (m.subtype === 'task_started') {
       if (m.task_type !== 'local_bash' || m.parent_task_id) return
       const command = (m.tool_use_id && bashCalls.get(m.tool_use_id)) || m.description
-      if (m.tool_use_id) bashCalls.delete(m.tool_use_id)
+      if (m.tool_use_id) {
+        bashCalls.delete(m.tool_use_id)
+        toolTask.set(m.tool_use_id, m.task_id)
+        taskTool.set(m.task_id, m.tool_use_id)
+      }
       shells.set(m.task_id, { command, startedAt: Date.now(), background: !!m.is_backgrounded })
     } else if (m.subtype === 'task_updated') {
       const s = shells.get(m.task_id)
       if (s && m.patch.is_backgrounded) s.background = true
     } else if (m.subtype === 'task_notification') {
+      const tool = taskTool.get(m.task_id)
+      if (tool) {
+        taskTool.delete(m.task_id)
+        toolTask.delete(tool)
+        const held = buildSlots.get(tool)
+        buildSlots.delete(tool)
+        if (held) void releaseBuildSlot(hub, held)
+      }
       if (!shells.delete(m.task_id)) return
       const ending = bg.end(m.task_id, { status: m.status, exit_code: exitCode(m.summary), tail: fileTail(m.output_file) })
       if (!ending) return

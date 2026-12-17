@@ -1,7 +1,7 @@
 //! The Crew Feed engine (#667): scoring, tiers, folding and delivery.
 
 use super::*;
-use crate::core::crew_feed::{judge, Ctx, Ev, Verdict, DIGEST_SLOTS};
+use crate::core::crew_feed::{judge, Ctx, Ev, Verdict, DIGEST_SLOTS, URGENT_FROM};
 
 fn ev(kind: &str, mate: Option<&str>, run: Option<&str>, detail: &str) -> Ev {
     Ev {
@@ -48,6 +48,23 @@ fn a_file_clash_in_another_run_is_urgent() {
     ));
     assert!(s >= 0.9, "{s}");
     assert!(why.starts_with("a file clash with your lane"), "{why}");
+}
+
+#[test]
+fn a_lane_clash_event_is_urgent_with_its_own_detail() {
+    // Targeted at this mate (core/crew_touches.rs, #585): read as its own
+    // doing, like `claim_lost`, not matched against its files or run.
+    let (s, why) = scored(judge(
+        &ev(
+            "lane_clash",
+            Some("m-eng"),
+            None,
+            "rev's lane also touches lib/bar.tsx",
+        ),
+        &eng(),
+    ));
+    assert!(s >= URGENT_FROM, "{s}");
+    assert_eq!(why, "rev's lane also touches lib/bar.tsx");
 }
 
 #[test]

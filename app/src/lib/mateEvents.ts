@@ -14,6 +14,9 @@ type Listener = (ev: StreamEvent) => void
 export function eventMate(ev: StreamEvent): string | undefined {
   switch (ev.type) {
     case 'turn':
+    case 'artifact_draft':
+    case 'step_input':
+    case 'turn_changes':
     case 'subagent':
     case 'message_deleted':
     case 'message_rated':

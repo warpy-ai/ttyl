@@ -44,8 +44,10 @@
 /* A new prompt starts a new turn: 14px more above it. */
 .box.pane.glass .msg-row:has(> .msg.user) { padding-top: 24px; }
 .box.pane.glass .msg-row[data-index='0'] { padding-top: 0; }
+/* Narrow: the 34px rail has no gutter left, so it steps aside. */
 @container box (max-width: 480px) {
-  .box.pane.glass .messages { padding: 0 28px 16px; }
+  .box.pane.glass .messages { padding: 0 24px 16px; }
+  .turn-rail { display: none; }
 }
 
 /* Under the header, the conversation fades in. */
@@ -64,9 +66,11 @@
   white-space: pre-wrap; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
 }
-.box.pane.glass .msg .prompt.from { display: block; max-height: calc(3 * 22px); font-size: 14px; font-weight: 400; color: var(--body, var(--text)); }
+.box.pane.glass .msg .prompt.from { display: block; font-size: 14px; font-weight: 400; color: var(--body, var(--text)); }
 .box.pane.glass .msg .prompt.open { display: block; -webkit-line-clamp: none; max-height: none; }
-.box.pane.glass .msg .prompt.long { cursor: pointer; }
+.box.pane.glass .msg .prompt-more { all: unset; cursor: pointer; display: block; margin-top: 4px; font-size: 12px; line-height: 18px; color: var(--text-dim); }
+.box.pane.glass .msg .prompt-more:is(:hover, :focus-visible) { color: var(--text); }
+.box.pane.glass .msg .prompt-more:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 2px; }
 .box.pane.glass .msg.user .to { margin-bottom: 4px; font-size: 11.5px; line-height: 16px; color: var(--text-dim); }
 .box.pane.glass .msg.user.queued { opacity: 0.55; }
 .box.pane.glass .msg.user.withdrawn { opacity: 0.6; }
@@ -127,7 +131,7 @@
 
 /* ---- the turn rail: one dash per prompt, on the left edge (#685, Vibe render_minimap) ---- */
 /* Eight dashes at most, each at its turn's place on a 132px track, with a thumb that drags (#739). */
-.turn-rail { position: absolute; z-index: 3; left: 18px; top: 34%; width: 34px; height: 132px; }
+.turn-rail { position: absolute; z-index: 3; left: max(18px, calc(50% - 330px)); top: 34%; width: 34px; height: 132px; }
 /* A hairline with a small pill that follows the scroll; hidden until the rail is hovered (or focused, or dragged), then it fades and slides in (#765). */
 .turn-track { position: absolute; left: 0; top: 0; bottom: 0; width: 12px; cursor: grab; touch-action: none; opacity: 0; transform: translateX(-6px); transition: opacity 160ms ease-out, transform 160ms ease-out; }
 .turn-rail:hover .turn-track, .turn-rail:focus-within .turn-track, .turn-rail.dragging .turn-track { opacity: 1; transform: none; }
@@ -153,7 +157,7 @@
 @keyframes turn-card-in { from { opacity: 0; transform: translateX(-8px); } }
 .turn-card-title { font-size: 12.5px; line-height: 18px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .turn-card-summary { font-size: 12px; line-height: 1.45; color: var(--text-dim); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-@container box (max-width: 480px) { .turn-rail { left: 4px; } }
+
 
 /* ---- helpers and subagents: a quiet line above the conversation ---- */
 .box.pane.glass .box-stream > .sub-strip { justify-content: center; padding: 2px 16px 6px; border-top: 0; }

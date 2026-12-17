@@ -18,9 +18,30 @@
 //! removing it, so the next lane to start reuses it warm, the same way a
 //! resumed session reuses the mate's own worktree (`ensure_worktrees`):
 //! the agent fetches and branches itself.
+//!
+//! Limits and clash warnings (#585, gap 5): a mate's lanes are capped
+//! ([`MAX_LANES_PER_MATE`]), and a lane counts toward `TTYL_MAX_RUNNING`
+//! (core/cap.rs) the same as a mate's own session — starting one past the
+//! cap settles the idle mate quiet longest, the same as waking one does
+//! (`Core::make_room`). A file two sessions both touch gets a `lane_clash`
+//! event for each of their mates (core/crew_touches.rs), scored urgent by
+//! the feed (core/crew_feed.rs).
+//!
+//! Parallel wrap-up (#586, gap 7): a lane has no message routing yet, so
+//! it can't be asked anything the way a mate's own session is. When one
+//! parks on its own, or loses its worker to the mate sleeping or closing,
+//! `reap_lanes` gives it the same no-turn fallback (core/wrap_up.rs):
+//! its outcome is recorded and the mate's memory refreshed from its
+//! transcript. Several lanes finishing in the same tick each file their
+//! own outcome, since memory stays the mate's but the transcript is each
+//! session's own.
 
 use super::*;
 use crate::engine::worker_key;
+
+/// Lanes a single mate may run at once, beside its own session: past this
+/// its claims just queue behind the lanes it already has.
+pub(super) const MAX_LANES_PER_MATE: usize = 4;
 
 /// A lane's hub connection, once its worker has said hello.
 pub(super) struct LaneConn {
@@ -87,8 +108,24 @@ impl Core {
     /// Starts a worker for `session`, an active session of mate `mate_id`
     /// other than its current one. A lane that already runs is left alone.
     pub fn start_lane(&self, mate_id: &str, session: &str) -> Result<()> {
+        let key = (mate_id.to_owned(), session.to_owned());
+        if self.engine.alive(&worker_key(mate_id, Some(session))) == Some(true)
+            && self.lanes.lock().unwrap().contains_key(&key)
+        {
+            return Ok(());
+        }
+        let existing = self.lanes_of(mate_id);
+        if !existing.iter().any(|s| s == session) && existing.len() >= MAX_LANES_PER_MATE {
+            return Err(CoreError::Conflict(format!(
+                "{mate_id} already runs {MAX_LANES_PER_MATE} lanes, its cap"
+            )));
+        }
+        // A stale lane (its worker died without parking): free its old
+        // slot, and its place in the running count, before the cap below
+        // counts it as still running and before replacing it leaks a slot.
+        self.park_lane(mate_id, session);
         let mut spec = {
-            let inner = self.lock();
+            let mut inner = self.lock();
             let Some(l) = inner.live.get(mate_id) else {
                 return Err(CoreError::NotFound(format!("no mate {mate_id}")));
             };
@@ -124,7 +161,22 @@ impl Core {
             if l.asleep.is_some() || l.closing {
                 return Err(CoreError::Conflict(format!("{mate_id} is not awake")));
             }
+            Self::mem_room(&inner, l)?;
             let rec = l.rec.clone();
+            // A lane counts toward TTYL_MAX_RUNNING the same as a mate's
+            // own session: full, some other idle mate, quiet longest,
+            // settles to make room, the same as waking one does
+            // (core/sleep.rs). The mate starting the lane is excluded, so
+            // the cap never settles a mate's own session just to make
+            // room for its own lane.
+            match self.make_room(&mut inner, Some(mate_id)) {
+                Ok(Some(settled)) => {
+                    let engine = Arc::clone(&self.engine);
+                    std::thread::spawn(move || engine.stop(&settled));
+                }
+                Ok(None) => {}
+                Err(full) => return Err(full.into()),
+            }
             let n: u32 = inner
                 .db
                 .query_row(
@@ -145,15 +197,6 @@ impl Core {
             spec.lane = Some(session.to_owned());
             spec
         };
-        let key = (mate_id.to_owned(), session.to_owned());
-        if self.engine.alive(&spec.key()) == Some(true)
-            && self.lanes.lock().unwrap().contains_key(&key)
-        {
-            return Ok(());
-        }
-        // A stale lane (its worker died without parking): free its old
-        // slot first, so replacing it below doesn't leak one.
-        self.park_lane(mate_id, session);
         // A warm slot of the mate's own, leased for this lane alone: its
         // own worktree, separate from any other lane's or the mate's own.
         let slot = self
@@ -217,6 +260,13 @@ impl Core {
 
     /// Parks each lane whose session is no longer active, or became its
     /// mate's current one, or whose mate is gone. Run on every tick.
+    ///
+    /// One that finished on its own, or lost its worker to the mate
+    /// sleeping or closing, gets its outcome recorded first, the same
+    /// fallback its mate's own session gets with no turn possible (gap 7,
+    /// #586): memory stays the mate's, the outcome its session's. One that
+    /// is only becoming the mate's own current session is still going, so
+    /// it is left for that session's own wrap-up later.
     pub(super) fn reap_lanes(&self) {
         let held: Vec<(String, String)> = self.lanes.lock().unwrap().keys().cloned().collect();
         if held.is_empty() {
@@ -250,6 +300,9 @@ impl Core {
                         .live
                         .get(m)
                         .is_none_or(|l| l.asleep.is_some() || l.closing);
+                    if (!active || down) && !own {
+                        self.wrap_up_lane(&inner, m, s);
+                    }
                     !active || own || down
                 })
                 .collect()

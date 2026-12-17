@@ -202,6 +202,7 @@ impl Core {
                     "a helper can't start helpers of its own".into(),
                 ));
             }
+            Self::mem_room(&inner, p)?;
             let live = inner
                 .live
                 .values()

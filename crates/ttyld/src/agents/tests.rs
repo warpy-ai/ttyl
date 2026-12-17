@@ -70,6 +70,12 @@ fn an_agent_this_mac_lacks_offers_the_table() {
             "kimi"
         ]
     );
+    let no_router: Vec<&str> = l
+        .iter()
+        .filter(|a| !a.router)
+        .map(|a| a.id.as_str())
+        .collect();
+    assert_eq!(no_router, ["antigravity"]);
     for a in &l {
         assert!(!a.models.is_empty(), "{}", a.id);
         for m in a.models.iter().filter_map(|m| m.id.as_deref()) {

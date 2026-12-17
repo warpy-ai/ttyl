@@ -7,6 +7,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { TurnSteps } from '../components/TurnSteps.tsx'
+import { ChangesChip } from '../components/ChangesChip.tsx'
 import { duration } from '../components/Subagents.tsx'
 import { AiStatus } from '../components/rare/ai-status.tsx'
 import { liveRow } from '../lib/activity.ts'
@@ -18,8 +19,9 @@ import type { BusyView, MateView, MessageView, Rating, TurnView } from '../lib/t
 import './reading.css'
 
 /**
- * The turn's prompt as a heading. A long one clamps to three lines and a
- * click opens it; a click on a link or one that ends a selection leaves it be.
+ * The turn's prompt as a heading. A long one clamps to three lines at a
+ * line end, with an explicit Show more / Show less under it. Another mate's
+ * words (`heading` off: a report, a handoff) are a reply, so they never clamp.
  */
 export function Prompt({ children, heading = false }: { children: ReactNode; heading?: boolean }) {
   const ref = useRef<HTMLHeadingElement & HTMLDivElement>(null)
@@ -27,23 +29,20 @@ export function Prompt({ children, heading = false }: { children: ReactNode; hea
   const [long, setLong] = useState(false)
   useLayoutEffect(() => {
     const el = ref.current
-    if (el && !open) setLong(el.scrollHeight > el.clientHeight + 1)
+    if (el && heading && !open) setLong(el.scrollHeight > el.clientHeight + 1)
   })
-  const toggle = (e: React.MouseEvent) => {
-    // A link inside (a helper's report) opens itself; a selection is being read.
-    if ((e.target as Element).closest('a') || document.getSelection()?.toString()) return
-    if (long || open) setOpen(!open)
-  }
   const Tag = heading ? 'h3' : 'div'
   return (
-    <Tag
-      ref={ref}
-      className={`prompt${heading ? '' : ' from'}${open ? ' open' : ''}${long ? ' long' : ''}`}
-      title={long && !open ? t('Show all of it') : undefined}
-      onClick={toggle}
-    >
-      {children}
-    </Tag>
+    <>
+      <Tag ref={ref} className={`prompt${heading ? '' : ' from'}${open ? ' open' : ''}`}>
+        {children}
+      </Tag>
+      {heading && (long || open) && (
+        <button type="button" className="prompt-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? t('Show less') : t('Show more')}
+        </button>
+      )}
+    </>
   )
 }
 
@@ -101,6 +100,7 @@ export function StepsRow({
           <TurnSteps turn={turn} live={live} busy={busy} refs={refs} onCopy={onCopy} />
         </div>
       )}
+      {!live && <ChangesChip turn={turn.turn} />}
     </div>
   )
 }

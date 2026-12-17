@@ -8,11 +8,23 @@
 //! one a `git checkout/switch -b`, `git branch`, `git worktree add -b` or
 //! `git push` command names. Reads and searches don't count. This reads
 //! the step's line, so it is a good guess, not a record of the disk.
+//!
+//! Clash warnings (#585, gap 5): the first time a session touches a file,
+//! [`warn_clash`] checks whether another still-active session touched it
+//! recently too — another lane of the same mate, or another mate
+//! entirely — and, if so, logs a `lane_clash` event for each mate's own
+//! feed (core/crew_feed.rs), before the two collide on a push or a PR.
+//! Both recency and the other session's own state matter: a done session
+//! parked long ago can still have a touch row inside the window.
 
-use rusqlite::{params, Connection};
-use ttyl_api::api::{SessionTouch, SessionTouches, ToolKind};
+use rusqlite::{params, Connection, OptionalExtension};
+use ttyl_api::api::{SessionState, SessionTouch, SessionTouches, ToolKind};
 
-use super::{crew_events::KEEP_MS, factory, now_ms, truncate, Core, Result};
+use super::{crew_events, factory, now_ms, truncate, Core, Result};
+
+/// A clash is only worth flagging while the other side's touch is this
+/// recent; an older one is probably already merged or abandoned.
+const CLASH_WINDOW_MS: i64 = 6 * 3_600_000;
 
 /// Most touches kept for one session; further new ones are dropped.
 const MAX_PER_SESSION: i64 = 200;
@@ -159,21 +171,91 @@ pub(super) fn record(db: &Connection, mate_id: &str, items: &[(&'static str, Str
         if bumped > 0 {
             continue;
         }
-        let _ = db.execute(
-            "INSERT INTO session_touches
-               (workspace, session_id, mate_id, kind, name, first_at, last_at, n)
-             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6, 1
-             WHERE (SELECT COUNT(*) FROM session_touches WHERE session_id = ?2) < ?7",
-            params![n, session, mate_id, kind, name, now, MAX_PER_SESSION],
-        );
+        let inserted = db
+            .execute(
+                "INSERT INTO session_touches
+                   (workspace, session_id, mate_id, kind, name, first_at, last_at, n)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6, 1
+                 WHERE (SELECT COUNT(*) FROM session_touches WHERE session_id = ?2) < ?7",
+                params![n, session, mate_id, kind, name, now, MAX_PER_SESSION],
+            )
+            .unwrap_or(0);
+        if inserted > 0 && *kind == "file" {
+            warn_clash(db, n, mate_id, &session, name, now);
+        }
     }
+}
+
+/// The first time `session` touches `file`, flags it to both mates' feeds
+/// when another still-active session touched it recently too (within
+/// [`CLASH_WINDOW_MS`]): one of the mate's own other lanes, or another
+/// mate altogether. A session long done, even if its touch row is still
+/// inside the window, is past colliding with anyone.
+fn warn_clash(db: &Connection, n: u32, mate_id: &str, session: &str, file: &str, now: i64) {
+    let found: Option<(String, String)> = db
+        .query_row(
+            "SELECT st.session_id, st.mate_id FROM session_touches st
+             JOIN sessions s ON s.id = st.session_id
+             WHERE st.workspace = ?1 AND st.kind = 'file' AND st.name = ?2
+               AND st.session_id != ?3 AND st.last_at > ?4 AND s.state = ?5
+             ORDER BY st.last_at DESC LIMIT 1",
+            params![
+                n,
+                file,
+                session,
+                now - CLASH_WINDOW_MS,
+                SessionState::Active.as_str()
+            ],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .unwrap_or(None);
+    let Some((_, other_mate)) = found else {
+        return;
+    };
+    let name_of = |id: &str| -> String {
+        db.query_row("SELECT name FROM mates WHERE id = ?1", [id], |r| r.get(0))
+            .optional()
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| id.to_owned())
+    };
+    if other_mate == mate_id {
+        crew_events::record(
+            db,
+            n,
+            "lane_clash",
+            Some(mate_id),
+            None,
+            &format!("two of your lanes both touch {file}"),
+        );
+        return;
+    }
+    let acting_name = name_of(mate_id);
+    let other_name = name_of(&other_mate);
+    crew_events::record(
+        db,
+        n,
+        "lane_clash",
+        Some(mate_id),
+        None,
+        &format!("{other_name}'s lane also touches {file}"),
+    );
+    crew_events::record(
+        db,
+        n,
+        "lane_clash",
+        Some(&other_mate),
+        None,
+        &format!("{acting_name}'s lane also touches {file}"),
+    );
 }
 
 /// Drops touches older than retention in workspace `n`.
 pub(super) fn prune(db: &Connection, n: u32, now: i64) {
     let _ = db.execute(
         "DELETE FROM session_touches WHERE workspace = ?1 AND last_at < ?2",
-        params![n, now - KEEP_MS],
+        params![n, now - crew_events::KEEP_MS],
     );
 }
 

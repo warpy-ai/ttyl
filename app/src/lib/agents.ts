@@ -18,6 +18,8 @@ export interface AgentView {
   models: ModelView[]
   /** A quick call (the router's, a consult) leaves a session in its own history. */
   keeps_history?: boolean
+  /** Whether ttyl may use this agent for internal router and classifier quick calls. */
+  router?: boolean
 }
 
 export interface ModelView {
@@ -58,6 +60,9 @@ export const agentView = (id: string): AgentView | undefined => agents.find((a) 
 
 /** The agents to offer, each once: what this Mac has, Claude always, and `current` even when it is gone. */
 export const offeredAgents = (list: AgentView[] = agents, current?: string): AgentView[] => list.filter((a) => a.installed || a.id === 'claude' || a.id === current)
+
+/** The agents ttyl may use for internal router and classifier quick calls. */
+export const routerAgents = (list: AgentView[] = agents): AgentView[] => list.filter((a) => a.router !== false)
 
 /** ttyld's own labels and hints in the page's language; an agent's own words stay as it said them. */
 const BUILT_IN: Record<string, string> = {

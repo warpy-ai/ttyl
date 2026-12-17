@@ -41,7 +41,7 @@ export const DEMO_AGENTS: AgentView[] = [
       { id: 'codex/gpt-5.5-codex-mini', label: 'GPT-5.5 Codex Mini', hint: 'Cheaper, faster, less capable', speed: 5, intelligence: 2 },
     ],
   },
-  { ...other('antigravity', 'Antigravity', 'Google', 'Antigravity') },
+  { ...other('antigravity', 'Antigravity', 'Google', 'Antigravity'), router: false },
   {
     ...other('gemini', 'Gemini CLI', 'Google', 'Gemini', true),
     models: [

@@ -317,11 +317,8 @@ fn sign_in_uncached(env: &Env, a: &CodingAgent, bin: &Path) -> SignInOutcome {
             Some(o) => parse_cursor_status(&format!("{}\n{}", o.stdout, o.stderr)),
             None => (State::Unknown, None, None),
         },
-        // agy keeps its token in the keychain, and in this file only when the
-        // keychain won't take it. Asking agy costs a network round trip.
-        "antigravity" if exists(".gemini/antigravity-cli/antigravity-oauth-token") => {
-            (State::Ok, None, None)
-        }
+        // Always ask `agy usage` directly instead of checking internal token
+        // file paths (positive verdicts are cached for SIGN_IN_CACHE_TTL).
         "antigravity" => match env.run(bin, &["usage"], limit) {
             Some(o) => parse_agy_usage(o.success, &format!("{}\n{}", o.stdout, o.stderr)),
             None => (State::Unknown, None, None),
@@ -877,9 +874,8 @@ mod tests {
             check_coding_agent(&env, a, false, Npm::Missing).signed_in
         };
         let signed_out = "echo 'Error: not signed in; run `agy` to sign in first' >&2; exit 1";
-        // The token file agy writes when the keychain won't take it.
-        assert_eq!(signed_in("exit 1", true), State::Ok);
-        // The token in the keychain: agy answers for itself.
+        // Internal token files are ignored; `agy usage` is always the source of truth.
+        assert_eq!(signed_in(signed_out, true), State::Missing);
         let usage = r#"[ "$1" = usage ] || exit 2; echo 'Weekly Limit Remaining 100%'"#;
         assert_eq!(signed_in(usage, false), State::Ok);
         assert_eq!(signed_in(signed_out, false), State::Missing);

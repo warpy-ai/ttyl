@@ -152,6 +152,6 @@ describe('/host', () => {
   })
 
   test('with one host it says how to add one', async () => {
-    expect(((await host().run('x', ctx())) as { error: string }).error).toContain('Settings › Hosts')
+    expect(((await host().run('x', ctx({ hosts: [] }))) as { error: string }).error).toContain('Settings › Hosts')
   })
 })

@@ -316,6 +316,26 @@ pub enum ChannelFrame {
         id: String,
         chunk: String,
     },
+    /// A tool call's input as the model writes it (#839): the text that
+    /// `field` gained since the last frame, `path` once the call's file is
+    /// known. `field: "path"` carries the path alone. Sent at most every
+    /// 120 ms, and `end` once when the call's result came or the turn
+    /// stopped before it. Never a stream event by itself: ttyld turns the
+    /// ones for artifacts into `ArtifactDraft` and drops the rest.
+    StepInput {
+        req: u64,
+        id: String,
+        #[serde(default)]
+        tool: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        #[serde(default)]
+        field: String,
+        #[serde(default)]
+        append: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end: Option<StepInputEnd>,
+    },
     /// A tool call is running: sent every minute while one is open. `tool`
     /// is the oldest open one, `since` when it started (Unix ms), `working`
     /// whether its processes used CPU since the last beat; `tool: None`
@@ -386,6 +406,20 @@ pub enum ChannelFrame {
         model: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         agent_type: Option<String>,
+    },
+    /// A slot to run a heavy build (`cargo`, `xcodebuild`): the worker asks
+    /// before it runs one and gives the slot back after. Answered with
+    /// [`DaemonFrame::Answer`]: `granted:<token>`, or `wait:<running>/<most>`
+    /// when the machine is full (core/builds.rs, #825).
+    BuildSlot {
+        req: u64,
+        /// `acquire` or `release`.
+        action: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        command: Option<String>,
+        /// The token an `acquire` was granted, to release.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token: Option<String>,
     },
     /// Cut one branch in every worktree the mate has (core/set.rs).
     StartBranch {
@@ -726,6 +760,16 @@ pub enum RecallScope {
     /// every session in the project.
     #[default]
     Team,
+}
+
+/// How a call whose input streamed ended (`ChannelFrame::StepInput`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepInputEnd {
+    /// Its result came back without an error.
+    Done,
+    /// Its result was an error, or the turn stopped before it.
+    Failed,
 }
 
 /// The artifact version a publish made, or the latest one when the file
@@ -1203,6 +1247,40 @@ mod tests {
                 chunk: "ok\n".into()
             }
         );
+    }
+
+    #[test]
+    fn step_input_frames_match_wire_format() {
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "step_input", "req": 3, "id": "toolu_1", "tool": "Write",
+            "path": "/a/plan.md", "field": "content", "append": "# Pl"
+        }))
+        .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::StepInput {
+                req: 3,
+                id: "toolu_1".into(),
+                tool: "Write".into(),
+                path: Some("/a/plan.md".into()),
+                field: "content".into(),
+                append: "# Pl".into(),
+                end: None,
+            }
+        );
+        // The end of a call carries no text.
+        let end: ChannelFrame = serde_json::from_value(json!({
+            "type": "step_input", "req": 4, "id": "toolu_1", "tool": "Write",
+            "field": "", "append": "", "end": "failed"
+        }))
+        .unwrap();
+        assert!(matches!(
+            end,
+            ChannelFrame::StepInput {
+                end: Some(StepInputEnd::Failed),
+                ..
+            }
+        ));
     }
 
     #[test]

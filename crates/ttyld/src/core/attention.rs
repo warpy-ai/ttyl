@@ -221,10 +221,14 @@ impl Core {
             && self.engine.attach_command(&l.rec.id).is_none()
     }
 
-    /// Room for one more running session beside `except`, the mate about
-    /// to start or wake: `None` when fewer run than the cap (core/cap.rs),
-    /// else the idle mate that has been quiet longest, which settles to
-    /// make room.
+    /// Room for one more running session, the mate about to start or
+    /// wake: `None` when fewer run than the cap (core/cap.rs), else the
+    /// idle mate that has been quiet longest, which settles to make room.
+    /// `except` is left out of the candidates, not the count: it is
+    /// already running (or, woken, about to be), so it still costs
+    /// memory, but settling it to make room for itself wouldn't help. A
+    /// running lane (core/lanes.rs, #585) counts toward the cap too, but
+    /// holds no idle mate of its own to settle in its place.
     pub(super) fn room(
         &self,
         inner: &Inner,
@@ -235,24 +239,20 @@ impl Core {
             .live
             .values()
             .filter(|l| l.rec.parent.is_none() && !l.closing && l.asleep.is_none())
-            .filter(|l| Some(l.rec.id.as_str()) != except)
             .collect();
+        let lanes_running = self.lanes.lock().unwrap().len() as u32;
         let loading = running
             .iter()
             .filter(|l| now - l.started_at < cap::LOADING_MS)
             .count();
-        let cap = cap::cap(
-            &self.memory(),
-            running.len() as u32,
-            loading as u32,
-            cap::setting(),
-        );
-        if (running.len() as u32) < cap.n {
+        let n = running.len() as u32 + lanes_running;
+        let cap = cap::cap(&self.memory(), n, loading as u32, cap::setting());
+        if n < cap.n {
             return Ok(None);
         }
-        let n = running.len() as u32;
         running
             .into_iter()
+            .filter(|l| Some(l.rec.id.as_str()) != except)
             .filter(|l| self.idle(inner, l, now))
             .min_by_key(|l| (l.last_activity_at, l.rec.number))
             .map(|l| Some(l.rec.id.clone()))

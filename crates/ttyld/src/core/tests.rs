@@ -599,6 +599,7 @@ async fn a_turn_streams_live_and_is_kept_after_it_ends() {
         tool_kind: Some(ToolKind::Run),
         input: None,
         output: None,
+        edit: None,
     };
     f.core
         .channel_frame(&a.id, conn, frame(3, vec![step], Some(None), false));
@@ -1018,6 +1019,7 @@ async fn a_step_is_updated_by_its_id() {
         tool_kind: None,
         input: None,
         output: None,
+        edit: None,
     };
     f.core
         .channel_frame(&a.id, conn, frame(1, vec![step], vec![]));
@@ -1030,6 +1032,7 @@ async fn a_step_is_updated_by_its_id() {
         output: None,
         text: None,
         input: None,
+        edit: None,
     };
     let stray = StepUpdate {
         id: "toolu_gone".into(),
@@ -1039,6 +1042,7 @@ async fn a_step_is_updated_by_its_id() {
         output: None,
         text: None,
         input: None,
+        edit: None,
     };
     f.core
         .channel_frame(&a.id, conn, frame(2, vec![], vec![done.clone(), stray]));
@@ -1084,6 +1088,7 @@ async fn a_command_step_keeps_the_start_of_its_command_and_the_end_of_its_output
         tool_kind: None,
         input: Some(input.into()),
         output: None,
+        edit: None,
     };
     // Two-byte characters, so a cut on a byte rather than a char would panic.
     let command = format!("echo {}", "é".repeat(2495));
@@ -1105,6 +1110,7 @@ async fn a_command_step_keeps_the_start_of_its_command_and_the_end_of_its_output
         output: Some(output.into()),
         text: None,
         input: None,
+        edit: None,
     };
     let printed = format!("{}\nlast line\n", "ü".repeat(5000));
     f.core.channel_frame(
@@ -1159,6 +1165,7 @@ async fn a_step_and_its_update_in_one_frame_go_out_updated() {
         tool_kind: None,
         input: None,
         output: None,
+        edit: None,
     };
     let done = |id: &str| StepUpdate {
         id: id.into(),
@@ -1168,6 +1175,7 @@ async fn a_step_and_its_update_in_one_frame_go_out_updated() {
         output: None,
         text: None,
         input: None,
+        edit: None,
     };
     let frame = |req, entries, updates, done| ChannelFrame::Activity {
         queued_at: None,
@@ -1377,6 +1385,7 @@ async fn subagents_are_tracked_stopped_and_sent_notes() {
                     tool_kind: None,
                     input: None,
                     output: None,
+                    edit: None,
                 }],
                 ..Default::default()
             },
@@ -9135,8 +9144,10 @@ fn artifact_folder_lives_under_data_dir_not_workspace() {
     );
 }
 
+mod artifact_drafts;
 mod background;
 mod backlog;
+mod builds;
 mod call;
 mod compact;
 mod consolidate;
@@ -9158,6 +9169,7 @@ mod lanes;
 mod launch;
 mod lead;
 mod mate_busy;
+mod mem_caps;
 mod merge_facts;
 mod pickup;
 mod placed;
@@ -9171,6 +9183,7 @@ mod router;
 mod router_chat;
 mod routes;
 mod team;
+mod turn_changes;
 mod turn_marks;
 mod undo;
 #[cfg(unix)]
@@ -9430,6 +9443,7 @@ async fn a_step_that_started_as_a_tool_name_takes_its_line_and_command_later() {
         tool_kind: None,
         input: None,
         output: None,
+        edit: None,
     };
     f.core
         .channel_frame(&a.id, conn, frame(1, vec![step], vec![]));
@@ -9441,6 +9455,7 @@ async fn a_step_that_started_as_a_tool_name_takes_its_line_and_command_later() {
         output: None,
         text: Some("Bash ls -la".into()),
         input: Some("ls -la".into()),
+        edit: None,
     };
     f.core
         .channel_frame(&a.id, conn, frame(2, vec![], vec![retext]));

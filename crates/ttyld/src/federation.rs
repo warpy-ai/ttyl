@@ -1892,6 +1892,9 @@ fn forwarded(ev: &StreamEvent) -> bool {
         | Github { .. }
         | Remote { .. }
         | Hosts { .. }
+        | ArtifactDraft { .. }
+        | StepInput { .. }
+        | TurnChanges { .. }
         | Appearance { .. }
         | Import { .. }
         | Scan { .. }

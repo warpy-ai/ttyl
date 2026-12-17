@@ -15,7 +15,10 @@ import { Reply } from './Reply.tsx'
 import type { Refs } from '../lib/refs.ts'
 import { isIssue, onIssueMarked, parsePullTab } from '../lib/pulls.ts'
 import { PullTab } from './PullTab.tsx'
+import { ChangesTab } from './ChangesTab.tsx'
+import { parseChangesTab } from '../lib/changes.ts'
 import { ArtifactGlyph, ArtifactTab } from './ArtifactTab.tsx'
+import type { ArtifactDraft } from '../lib/artifactDraft.ts'
 import { imageType, parseArtifactTab, type ArtifactTab as ArtTab } from '../lib/artifacts.ts'
 import { JOURNAL_TAB, JournalGlyph } from './Journal.tsx'
 import { SIM_TAB } from './Simulator.tsx'
@@ -276,6 +279,7 @@ function tabOf(
     const a = artifacts.get(art)
     return { name: a?.title ?? t('Artifact'), title: a?.title ?? t('Artifact'), icon: 'artifact', kind: a?.kind ?? 'doc', dot: null }
   }
+  if (parseChangesTab(id)) return { name: t('Changes'), title: t('What this turn changed'), icon: 'list', dot: null }
   const pr = parsePullTab(id)
   if (pr) return { name: `#${pr.n}`, title: `${pr.repo}#${pr.n}`, icon: isIssue(`${pr.repo}#${pr.n}`) ? 'issue' : 'pr', dot: null }
   const h = helpers.find((x) => x.id === id)
@@ -302,6 +306,7 @@ export function SubagentPanel({
   refs,
   artifacts,
   artTabs,
+  drafts,
   onArtTab,
   comments,
   journal,
@@ -344,6 +349,8 @@ export function SubagentPanel({
   /** The mate's artifacts at their newest, and what each artifact tab shows. */
   artifacts: Map<string, ArtifactView>
   artTabs: Record<string, ArtTab>
+  /** What the mate is writing now, by the artifact tab's id (lib/artifactDraft.ts). */
+  drafts: Record<string, ArtifactDraft>
   onArtTab(id: string, tab: SetStateAction<ArtTab>): void
   /** The comments on the mate's docs, by artifact id. */
   comments: Map<string, ArtifactComment[]>
@@ -392,6 +399,7 @@ export function SubagentPanel({
     return () => window.removeEventListener('keydown', down, true)
   }, [plus, surfaces, onOpenSurface])
   const pull = parsePullTab(active)
+  const changesTurn = parseChangesTab(active)
   const art = parseArtifactTab(active)
   const artTab = art ? artTabs[art] : undefined
   const helper = helpers.find((x) => x.id === active)
@@ -403,8 +411,8 @@ export function SubagentPanel({
   const simOn = active === SIM_TAB && simulator != null
   const surf = parseSurfaceTab(active)
   const surfBody = surf ? (surfaces[surf.kind]?.render?.(active) ?? <div className="sub-body"><div className="sub-live">{t('Not available yet')}</div></div>) : undefined
-  if (!a && !helper && !pull && !artTab && !journalOn && !listOn && !simOn && !detailsOn && !crewOn && surfBody == null) return null
-  const running = pull || artTab || journalOn || listOn || simOn || detailsOn || crewOn || surfBody != null ? false : helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
+  if (!a && !helper && !pull && !changesTurn && !artTab && !journalOn && !listOn && !simOn && !detailsOn && !crewOn && surfBody == null) return null
+  const running = pull || changesTurn || artTab || journalOn || listOn || simOn || detailsOn || crewOn || surfBody != null ? false : helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
   const stop = () =>
     void bridge.api('POST', helper ? `/v1/mates/${helper.id}/stop` : `/v1/mates/${mateId}/subagents/${a!.id}/stop`).catch(() => {})
   // One view open (#800, the Quiet frame's side panel): its name and a close
@@ -420,7 +428,7 @@ export function SubagentPanel({
       className={`sub-panel${wide ? ' wide' : ''}`}
       data-dock={dock}
       style={{ width }}
-      aria-label={surf ? surfaceName(surf.kind) : simOn ? t('Simulator') : crewOn ? t('Crew') : detailsOn ? t('Details') : listOn ? t('Artifacts') : journalOn ? t('Journal') : artTab ? t('Artifact {name}', { name: artifacts.get(art!)?.title ?? '' }) : pull ? t('Pull request {ref}', { ref: `${pull.repo}#${pull.n}` }) : helper ? t('Helper {name}', { name: label(helper) }) : t('Subagent {name}', { name: subagentName(a!) })}
+      aria-label={surf ? surfaceName(surf.kind) : simOn ? t('Simulator') : crewOn ? t('Crew') : detailsOn ? t('Details') : listOn ? t('Artifacts') : journalOn ? t('Journal') : artTab ? t('Artifact {name}', { name: artifacts.get(art!)?.title ?? '' }) : changesTurn ? t('Changes') : pull ? t('Pull request {ref}', { ref: `${pull.repo}#${pull.n}` }) : helper ? t('Helper {name}', { name: label(helper) }) : t('Subagent {name}', { name: subagentName(a!) })}
     >
       <div className={`sub-tabs${only ? ' single' : ''}`}>
         <div className="sub-tab-list" ref={list}>
@@ -552,7 +560,9 @@ export function SubagentPanel({
       ) : journalOn ? (
         journal
       ) : art && artTab ? (
-        <ArtifactTab key={active} bridge={bridge} id={art} view={artifacts.get(art)} tab={artTab} onTab={(next) => onArtTab(art, next)} comments={comments.get(art)} />
+        <ArtifactTab key={active} bridge={bridge} id={art} view={artifacts.get(art)} tab={artTab} onTab={(next) => onArtTab(art, next)} comments={comments.get(art)} draft={drafts[art]} />
+      ) : changesTurn ? (
+        <ChangesTab key={active} bridge={bridge} mateId={mateId} turn={changesTurn} />
       ) : pull ? (
         <PullTab key={active} bridge={bridge} repo={pull.repo} n={pull.n} mateId={mateId} mateName={mateName} refs={refs} />
       ) : helper ? (
