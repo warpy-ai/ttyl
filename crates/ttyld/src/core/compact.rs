@@ -419,6 +419,9 @@ impl Core {
                 continue;
             }
             let l = &inner.live[&id];
+            if inner.is_mate_budget_paused(l) {
+                continue;
+            }
             let h = holds(&inner, l, now, memory_short);
             let verdict = decide(l.cache.clock.as_ref(), now, min, compacts(agent), h);
             let l = inner.live.get_mut(&id).unwrap();
@@ -452,6 +455,9 @@ impl Core {
     /// its channel is up.
     fn start_compaction(&self, inner: &mut Inner, id: &str, now: i64) {
         let l = &inner.live[id];
+        if inner.is_mate_budget_paused(l) {
+            return;
+        }
         let woke = l.asleep.is_some();
         let activity_before = l.last_activity_at;
         // No room to wake it: the next pass tries again, while it is due.

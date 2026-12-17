@@ -132,6 +132,23 @@ CREATE TABLE IF NOT EXISTS artifact_versions (
     PRIMARY KEY (artifact_id, n)
 );
 
+-- Daily spend in US dollars (core/budget.rs, #825): per mate per UTC day,
+-- and the limits: a default per profile, a total per workspace, an
+-- override per mate.
+CREATE TABLE IF NOT EXISTS spend (
+    day       INTEGER NOT NULL,
+    mate_id   TEXT NOT NULL,
+    workspace INTEGER NOT NULL,
+    usd       REAL NOT NULL,
+    PRIMARY KEY (day, mate_id)
+);
+CREATE TABLE IF NOT EXISTS budgets (
+    scope      TEXT NOT NULL,
+    key        TEXT NOT NULL,
+    budget_usd REAL NOT NULL,
+    PRIMARY KEY (scope, key)
+);
+
 -- Memory caps in MB (core/mem_caps.rs, #825): a default per profile, a
 -- total per workspace, an override per mate. Soft puts the idlest mates to
 -- sleep; hard refuses new lanes and helpers.

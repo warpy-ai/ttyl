@@ -125,6 +125,11 @@ struct Record {
 
 struct Live {
     rec: Record,
+    /// Held for a daily budget (core/budget.rs): new messages wait until the
+    /// owner resumes it or the day ends: the day it was held, and the card
+    /// that says so. Then the day the owner said to carry on.
+    budget_paused: Option<(i64, Option<String>)>,
+    budget_resumed_day: Option<i64>,
     started_at: i64,
     session_dead: Option<String>,
     ever_connected: bool,
@@ -199,6 +204,8 @@ struct Live {
 impl Live {
     fn new(rec: Record, now: i64) -> Self {
         Live {
+            budget_paused: None,
+            budget_resumed_day: None,
             rec,
             started_at: now,
             session_dead: None,
@@ -273,6 +280,12 @@ struct Inner {
     live: HashMap<String, Live>,
     next_conn: u64,
     seq: i64,
+    /// Workspaces currently held for exceeding their daily budget:
+    /// `workspace -> (utc_day, router_card_id)` (core/budget.rs).
+    budget_ws_paused: HashMap<u32, (i64, Option<String>)>,
+    /// Workspaces whose owner said to carry on past their daily budget, by
+    /// the day (core/budget.rs).
+    budget_resumed: HashMap<u32, i64>,
     /// Projects whose deciding routes are being decided (core/router.rs).
     routing: HashSet<u32>,
     /// The heavy builds running now, machine-wide (core/builds.rs).
@@ -474,6 +487,8 @@ impl Core {
                 live,
                 next_conn: 1,
                 seq,
+                budget_ws_paused: HashMap::new(),
+                budget_resumed: HashMap::new(),
                 routing: HashSet::new(),
                 builds: Default::default(),
                 data_dir: cfg.data_dir.clone(),
@@ -902,12 +917,20 @@ impl Core {
             )
             .unwrap_or(0);
         let pending_merges = Self::open_merges_of(inner, id);
+        let paused = inner.is_mate_budget_paused(l);
         let unanswered: usize = inner
             .db
             .query_row(
-                "SELECT COUNT(*) FROM messages
-                 WHERE mate_id = ?1 AND role = 'user' AND answered_at IS NULL
-                   AND (hold_until IS NULL OR hold_until <= ?2)",
+                if paused {
+                    "SELECT COUNT(*) FROM messages
+                     WHERE mate_id = ?1 AND role = 'user'
+                       AND delivered_at IS NOT NULL AND answered_at IS NULL
+                       AND (hold_until IS NULL OR hold_until <= ?2)"
+                } else {
+                    "SELECT COUNT(*) FROM messages
+                     WHERE mate_id = ?1 AND role = 'user' AND answered_at IS NULL
+                       AND (hold_until IS NULL OR hold_until <= ?2)"
+                },
                 params![id, now],
                 |r| r.get(0),
             )
@@ -1713,14 +1736,23 @@ impl Core {
                 Some(l) if l.closing => {
                     self.wrap_up_lanes(&inner, id);
                     inner.live.remove(id).map(|l| {
+                        let settled_card = if let Some((_, Some(card))) = l.budget_paused {
+                            router_chat::set_map_card(&inner.db, &card, "budget_ended");
+                            true
+                        } else {
+                            false
+                        };
                         let ws = workspaces::load(&inner.db, sessions::runs_in(&inner.db, &l.rec));
-                        (l.rec.profile, ws)
+                        (l.rec.profile, ws, settled_card)
                     })
                 }
                 _ => None,
             }
         };
-        if let Some((profile, ws)) = removed {
+        if let Some((profile, ws, settled_card)) = removed {
+            if settled_card {
+                self.flush_router_chat();
+            }
             // Only now: the wrap-up turn may still have printed after the
             // mate left the roster.
             self.step_outputs.forget(id);
@@ -1862,7 +1894,11 @@ impl Core {
             // dropped here.
             self.end_turn(l, id, now);
             let channel = l.channel.take();
+            let budget_paused = l.budget_paused.take();
+            let budget_resumed_day = l.budget_resumed_day;
             *l = Live::new(rec, now);
+            l.budget_paused = budget_paused;
+            l.budget_resumed_day = budget_resumed_day;
             l.starting = true;
             drop(channel);
             Self::audit(&inner, "mate_restart", Some(id), "");
@@ -2365,7 +2401,11 @@ impl Core {
             self.name_session(inner, id, text)?;
         }
         self.unsettle(inner, id)?;
-        if hold_until.is_none() {
+        let paused = inner
+            .live
+            .get(id)
+            .is_some_and(|l| inner.is_mate_budget_paused(l));
+        if hold_until.is_none() && !paused {
             self.wake(inner, id);
             self.revive(inner, id);
         }
@@ -3207,7 +3247,7 @@ impl Core {
                 },
             });
         }
-        let (req, result) = {
+        let ((req, result), flush_router) = {
             let mut inner = self.lock();
             let current = inner
                 .live
@@ -3244,6 +3284,13 @@ impl Core {
                 // search itself waits for approval.)
                 self.resolve_in_terminal(&mut inner, mate_id);
             }
+            let flush_router = matches!(
+                &frame,
+                ChannelFrame::TurnUsage {
+                    cost_usd: Some(_),
+                    ..
+                }
+            );
             let out = match frame {
                 ChannelFrame::Hello { .. }
                 | ChannelFrame::Busy { .. }
@@ -3410,7 +3457,11 @@ impl Core {
                     context,
                     cache_ttl_ms,
                     compaction,
+                    cost_usd,
                 } => {
+                    if let Some(usd) = cost_usd {
+                        self.record_spend(&mut inner, mate_id, usd, now);
+                    }
                     let u = compact::Usage {
                         tokens,
                         context,
@@ -3539,8 +3590,11 @@ impl Core {
                 }
             };
             self.refresh(&mut inner, mate_id, false);
-            out
+            (out, flush_router)
         };
+        if flush_router {
+            self.flush_router_chat();
+        }
         self.publish_artifact_folder(mate_id);
         self.settle_wrap_up(mate_id, now_ms());
         Some(DaemonFrame::Ack {
@@ -4204,6 +4258,7 @@ impl Core {
         self.propose_mates(now);
         self.tick_crew_maps(now);
         self.tick_crew_drift(now);
+        self.tick_budget(now);
         self.tick_mem_caps(now);
         self.feed_tick();
         self.drain_queues();
@@ -4603,7 +4658,7 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
         return Ok(());
     };
     // A wrap-up holds the rest until it ends (core/wrap_up.rs).
-    if l.channel.is_none() || l.wrap_up.is_some() {
+    if l.channel.is_none() || l.wrap_up.is_some() || inner.is_mate_budget_paused(l) {
         return Ok(());
     }
     type Pending = (
@@ -5324,6 +5379,7 @@ mod attention;
 mod background;
 pub mod backlog;
 mod browse;
+mod budget;
 mod builds;
 mod call;
 mod cap;

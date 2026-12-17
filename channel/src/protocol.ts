@@ -287,9 +287,10 @@ export type Request =
    * What a turn's model requests read and wrote, when the turn ends: the
    * conversation's size after it (`context`) and how long the agent's
    * prompt cache keeps it (`cache_ttl_ms`), when the agent says. ttyld
-   * compacts a long idle conversation before that cache lapses.
+   * compacts a long idle conversation before that cache lapses. `cost_usd`
+   * is what the turn cost in dollars, when the agent says: the daily budget's input (#825).
    */
-  | ({ type: 'turn_usage'; context?: number; cache_ttl_ms?: number; compaction?: 'done' | 'failed' } & TurnTokens)
+  | ({ type: 'turn_usage'; context?: number; cache_ttl_ms?: number; compaction?: 'done' | 'failed'; cost_usd?: number } & TurnTokens)
   /** A web search the mate ran; sent again with the same id when it ends. */
   | { type: 'search'; id: string; query: string; status: 'searching' | 'done'; sources?: { title: string; url: string }[] }
   /**

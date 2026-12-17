@@ -157,13 +157,12 @@ fn classify(inner: &Inner, run: &str, role: &str) -> (i64, Option<String>) {
     (NEW, None)
 }
 
-/// Whether `id` is open and has a free lane: waiting, holding no claim.
+/// Whether `id` is open and has a free lane: waiting, not budget-paused,
+/// holding no claim.
 fn has_free_lane(inner: &Inner, id: &str) -> bool {
-    inner
-        .live
-        .get(id)
-        .is_some_and(|l| !l.closing && l.derived.status == Status::Waiting)
-        && crew_claims::held(&inner.db, id).is_none()
+    inner.live.get(id).is_some_and(|l| {
+        !l.closing && l.derived.status == Status::Waiting && !inner.is_mate_budget_paused(l)
+    }) && crew_claims::held(&inner.db, id).is_none()
 }
 
 /// The mate to take work of `role`: a free one, not `exclude` or in `taken`.
@@ -186,6 +185,7 @@ fn pick_free(
             l.rec.id != exclude
                 && !taken.contains(&l.rec.id)
                 && l.derived.status == Status::Waiting
+                && !inner.is_mate_budget_paused(l)
                 && crew_claims::held(&inner.db, &l.rec.id).is_none()
         })
         .collect();

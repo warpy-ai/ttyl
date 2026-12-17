@@ -394,6 +394,11 @@ pub enum ChannelFrame {
         /// `context` is then what is left of the conversation.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         compaction: Option<CompactionEnd>,
+        /// What the turn cost in US dollars, when the agent says (#825). Any
+        /// engine may fill it: a gateway's cost tracking (#835) feeds the
+        /// same budget.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cost_usd: Option<f64>,
     },
     /// Start a helper: a mate of its own that takes part of this mate's
     /// work. Answered with [`DaemonFrame::Answer`].
@@ -1378,6 +1383,7 @@ mod tests {
                 context: Some(181_420),
                 cache_ttl_ms: Some(3_600_000),
                 compaction: Some(CompactionEnd::Done),
+                cost_usd: None,
             }
         );
         // What an agent doesn't say is left out.
