@@ -64,7 +64,6 @@ describe('the side panel', () => {
     expect(document.querySelector('.sub-tab-x')!.getAttribute('aria-label')).toBe('Close Simulator')
     await click(document.querySelector('.sub-tab-x')!)
     expect(document.querySelector('.sub-split')).toBeNull()
-    expect(document.querySelector('.sub-split')).toBeNull()
   })
 
   test("the + menu greys out surfaces ttyl can't back (Browser it can), opens Details, Artifacts and Crew when asked, and every tab can close", async () => {

@@ -44,9 +44,15 @@ test('a number opens in the conversation\'s repository, owner/name#N and a link 
   await act(async () => root.unmount())
 })
 
-test('a bare number needs a repository to be in', async () => {
+test('a bare number needs a repository to be in, and owner/name requires # and valid segments', async () => {
   const { parseRefInput } = await import('../lib/pulls.ts')
   expect(parseRefInput('7', null)).toBeNull()
   expect(parseRefInput('o/r#7', null)).toEqual({ repo: 'o/r', n: 7 })
   expect(parseRefInput('0', 'o/r')).toBeNull()
+  expect(parseRefInput('warpy-ai/ttyl2', 'o/r')).toBeNull()
+  expect(parseRefInput('warpy-ai/ttyl2', null)).toBeNull()
+  expect(parseRefInput('./r#1', null)).toBeNull()
+  expect(parseRefInput('o/..#1', null)).toBeNull()
+  expect(parseRefInput('https://github.com/o/r/issues/0', null)).toBeNull()
+  expect(parseRefInput('https://github.com/../r/pull/5', null)).toBeNull()
 })

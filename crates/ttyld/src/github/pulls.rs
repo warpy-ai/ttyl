@@ -19,25 +19,59 @@ pub(super) const RATE_LIMITED: &str =
 /// GitHub lists up to 3000 files; three pages is plenty for review here.
 const FILE_PAGES: u32 = 3;
 
+enum ReadToken {
+    Saved(String),
+    Gh(String),
+}
+
+impl ReadToken {
+    fn as_auth(&self) -> Auth<'_> {
+        match self {
+            Self::Saved(t) => Auth::Saved(t),
+            Self::Gh(t) => Auth::Gh(t),
+        }
+    }
+
+    fn is_saved(&self) -> bool {
+        matches!(self, Self::Saved(_))
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Auth<'a> {
+    None,
+    Saved(&'a str),
+    Gh(&'a str),
+}
+
+impl<'a> Auth<'a> {
+    fn token(self) -> Option<&'a str> {
+        match self {
+            Self::None => None,
+            Self::Saved(t) | Self::Gh(t) => Some(t),
+        }
+    }
+}
+
 impl Github {
     /// The owner's token when signed in and still good, else the one the
     /// `gh` CLI holds. Without either, reads go out unauthenticated, which
     /// GitHub rate limits per address.
-    async fn maybe_token(&self) -> Option<String> {
-        match self.saved() {
-            Some(_) => match self.token().await.ok() {
-                Some(t) => Some(t),
-                None => self.gh_cli_token().await,
-            },
-            None => self.gh_cli_token().await,
+    async fn maybe_token(&self) -> Option<ReadToken> {
+        if self.saved().is_some() {
+            if let Ok(t) = self.token().await {
+                return Some(ReadToken::Saved(t));
+            }
         }
+        self.gh_cli_token().await.map(ReadToken::Gh)
     }
 
-    /// One request to the REST API. `Ok(None)` is a 404.
+    /// One request to the REST API. `Ok(None)` is a 404 (or a 401 from a
+    /// stale `gh` fallback token, so `read` retries unauthenticated).
     async fn call(
         &self,
         method: reqwest::Method,
-        token: Option<&str>,
+        auth: Auth<'_>,
         path: &str,
         body: Option<&Value>,
     ) -> Result<Option<Value>> {
@@ -52,7 +86,7 @@ impl Github {
             .request(method, &url)
             .header(reqwest::header::ACCEPT, accept)
             .header("X-GitHub-Api-Version", "2022-11-28");
-        if let Some(t) = token {
+        if let Some(t) = auth.token() {
             req = req.bearer_auth(t);
         }
         if let Some(b) = body {
@@ -66,9 +100,12 @@ impl Github {
         if status == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
         }
-        if status == reqwest::StatusCode::UNAUTHORIZED && token.is_some() && self.saved().is_some()
-        {
-            return Err(self.expired());
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            match auth {
+                Auth::Saved(_) => return Err(self.expired()),
+                Auth::Gh(_) => return Ok(None),
+                Auth::None => {}
+            }
         }
         let drained = res
             .headers()
@@ -99,20 +136,24 @@ impl Github {
         Ok(Some(value))
     }
 
-    /// A read: with the owner's token, and again without it when the app
-    /// can't see the repository (it may be public).
-    async fn read(&self, token: Option<&str>, path: &str) -> Result<Option<Value>> {
-        let first = self.call(reqwest::Method::GET, token, path, None).await;
+    /// A read: with the available token, and again without it when the
+    /// token can't see the repository (404) or a `gh` fallback token is
+    /// stale (401) — it may be public.
+    async fn read(&self, auth: Auth<'_>, path: &str) -> Result<Option<Value>> {
+        let first = self.call(reqwest::Method::GET, auth, path, None).await;
         match first {
-            Ok(None) if token.is_some() => self.call(reqwest::Method::GET, None, path, None).await,
+            Ok(None) if auth.token().is_some() => {
+                self.call(reqwest::Method::GET, Auth::None, path, None)
+                    .await
+            }
             other => other,
         }
     }
 
     /// A list read; anything but a list (a 404, a permission the app
     /// lacks) reads as empty, so one missing part doesn't hide the rest.
-    async fn read_list(&self, token: Option<&str>, path: &str, key: Option<&str>) -> Vec<Value> {
-        match self.read(token, path).await {
+    async fn read_list(&self, auth: Auth<'_>, path: &str, key: Option<&str>) -> Vec<Value> {
+        match self.read(auth, path).await {
             Ok(Some(v)) => {
                 let v = match key {
                     Some(k) => v[k].clone(),
@@ -130,7 +171,8 @@ impl Github {
             return Err(bad(format!("{repo} isn't owner/name")));
         }
         let token = self.maybe_token().await;
-        let t = token.as_deref();
+        let t = token.as_ref().map_or(Auth::None, ReadToken::as_auth);
+        let can_act = token.as_ref().is_some_and(ReadToken::is_saved);
         let base = format!("/repos/{repo}");
         let Some(pr) = self.read(t, &format!("{base}/pulls/{number}")).await? else {
             return Err(CoreError::NotFound(format!(
@@ -195,7 +237,7 @@ impl Github {
                 runs,
                 statuses,
             },
-            token.is_some(),
+            can_act,
         ))
     }
 
@@ -219,7 +261,7 @@ impl Github {
         let path = format!("/repos/{repo}/issues/{number}/comments");
         self.call(
             reqwest::Method::POST,
-            Some(&token),
+            Auth::Saved(&token),
             &path,
             Some(&json!({ "body": body })),
         )
@@ -254,7 +296,7 @@ impl Github {
         let path = format!("/repos/{repo}/pulls/{number}/reviews");
         self.call(
             reqwest::Method::POST,
-            Some(&token),
+            Auth::Saved(&token),
             &path,
             Some(&json!({ "event": event, "body": body })),
         )
@@ -280,7 +322,7 @@ impl Github {
         let path = format!("/repos/{repo}/pulls/{number}/merge");
         self.call(
             reqwest::Method::PUT,
-            Some(&token),
+            Auth::Saved(&token),
             &path,
             Some(&json!({ "merge_method": method })),
         )
@@ -298,7 +340,8 @@ impl Github {
             return Err(bad(format!("{repo} isn't owner/name")));
         }
         let token = self.maybe_token().await;
-        let t = token.as_deref();
+        let t = token.as_ref().map_or(Auth::None, ReadToken::as_auth);
+        let can_act = token.as_ref().is_some_and(ReadToken::is_saved);
         let Some(issue) = self
             .read(t, &format!("/repos/{repo}/issues/{number}"))
             .await?
@@ -314,7 +357,7 @@ impl Github {
                 None,
             )
             .await;
-        Ok(issue_detail(repo, &issue, &comments, token.is_some()))
+        Ok(issue_detail(repo, &issue, &comments, can_act))
     }
 
     /// Comments on the issue as the owner.
@@ -327,7 +370,7 @@ impl Github {
         let path = format!("/repos/{repo}/issues/{number}/comments");
         self.call(
             reqwest::Method::POST,
-            Some(&token),
+            Auth::Saved(&token),
             &path,
             Some(&json!({ "body": body })),
         )
@@ -361,7 +404,7 @@ impl Github {
         };
         let token = self.must_token().await?;
         let path = format!("/repos/{repo}/issues/{number}");
-        self.call(reqwest::Method::PATCH, Some(&token), &path, Some(&body))
+        self.call(reqwest::Method::PATCH, Auth::Saved(&token), &path, Some(&body))
             .await?
             .ok_or_else(|| CoreError::NotFound(format!("{repo}#{number} isn't there")))?;
         self.issue(repo, number).await

@@ -2,11 +2,12 @@
 // by number (`12`, `#12`, `owner/name#12` or a github.com link) and it opens
 // in a tab of its own, in place of this one.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { parseRefInput } from '../lib/pulls.ts'
 import { t } from '../lib/i18n/index.ts'
 
 export function PullPicker({ repo, onOpen }: { repo: string | null; onOpen(repo: string, n: number): void }) {
+  const id = useId()
   const [bad, setBad] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => input.current?.focus(), [])
@@ -17,9 +18,9 @@ export function PullPicker({ repo, onOpen }: { repo: string | null; onOpen(repo:
   }
   return (
     <div className="sub-body pr-pick">
-      <label htmlFor="pr-pick-input">{t('Issue or pull request')}</label>
+      <label htmlFor={id}>{t('Issue or pull request')}</label>
       <input
-        id="pr-pick-input"
+        id={id}
         ref={input}
         placeholder={repo ? `#12, ${repo}#12` : 'owner/name#12'}
         onChange={() => setBad(false)}

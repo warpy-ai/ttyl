@@ -185,7 +185,7 @@ impl Github {
         let out = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             tokio::process::Command::new(gh)
-                .args(["auth", "token"])
+                .args(["auth", "token", "--hostname", "github.com"])
                 .kill_on_drop(true)
                 .output(),
         )

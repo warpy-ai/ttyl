@@ -640,28 +640,47 @@ async fn reads_comments_on_and_closes_an_issue() {
     );
 }
 
-/// #850: signed out, a read borrows the token `gh auth token` prints; with
-/// none, the rate limit shows plain words and never GitHub's text or the IP.
+fn fake_gh(dir: &Path, token: &str) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let script = dir.join("gh.cmd");
+        std::fs::write(&script, format!("@echo off\r\necho {token}\r\n")).unwrap();
+        script
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let script = dir.join("gh");
+        std::fs::write(&script, format!("#!/bin/sh\necho {token}\n")).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script
+    }
+}
+
+/// #850: signed out, a read borrows the token `gh auth token` prints (without
+/// enabling writes); with none, the rate limit shows plain words and never
+/// GitHub's text or the IP.
 #[tokio::test]
 async fn issue_reads_use_the_gh_token_and_hide_the_rate_limit_text() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
-    let app = Router::new().route(
-        "/repos/o/r/issues/9",
-        get(|h: HeaderMap| async move {
-            if h.get("authorization").and_then(|v| v.to_str().ok()) == Some("Bearer gh-token") {
-                return (
-                    StatusCode::OK,
-                    Json(json!({ "number": 9, "title": "Hi", "state": "open", "user": { "login": "l" } })),
-                );
-            }
-            (
-                StatusCode::FORBIDDEN,
-                Json(json!({ "message": "API rate limit exceeded for 203.0.113.7." })),
-            )
-        }),
-    )
-    .route("/repos/o/r/issues/9/comments", get(|| async { Json(json!([])) }));
+    let app = Router::new()
+        .route(
+            "/repos/o/r/issues/9",
+            get(|h: HeaderMap| async move {
+                if h.get("authorization").and_then(|v| v.to_str().ok()) == Some("Bearer gh-token") {
+                    return (
+                        StatusCode::OK,
+                        Json(json!({ "number": 9, "title": "Hi", "state": "open", "user": { "login": "l" } })),
+                    );
+                }
+                (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({ "message": "API rate limit exceeded for 203.0.113.7." })),
+                )
+            }),
+        )
+        .route("/repos/o/r/issues/9/comments", get(|| async { Json(json!([])) }));
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let tmp = tempfile::tempdir().unwrap();
     let (gh, _rx) = github(&base, None, tmp.path());
@@ -673,13 +692,70 @@ async fn issue_reads_use_the_gh_token_and_hide_the_rate_limit_text() {
     );
     assert!(err.contains("limiting requests"), "{err}");
 
-    let script = tmp.path().join("gh");
-    std::fs::write(&script, "#!/bin/sh\necho gh-token\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    gh.set_gh_cli(Some(script));
-    assert_eq!(gh.issue("o/r", 9).await.unwrap().number, 9);
+    gh.set_gh_cli(Some(fake_gh(tmp.path(), "gh-token")));
+    let issue = gh.issue("o/r", 9).await.unwrap();
+    assert_eq!(issue.number, 9);
+    assert!(!issue.can_act);
+}
+
+/// #850: a 401 from a stale `gh` fallback token never wipes a saved sign-in
+/// and retries unauthenticated so public repositories still load.
+#[tokio::test]
+async fn stale_gh_token_retries_unauthenticated_and_keeps_saved_signin() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let app = Router::new()
+        .route(
+            "/repos/o/r/issues/9",
+            get(|h: HeaderMap| async move {
+                if h.get("authorization").is_some() {
+                    return (
+                        StatusCode::UNAUTHORIZED,
+                        Json(json!({ "message": "Bad credentials" })),
+                    );
+                }
+                (
+                    StatusCode::OK,
+                    Json(json!({ "number": 9, "title": "Public", "state": "open", "user": { "login": "l" } })),
+                )
+            }),
+        )
+        .route("/repos/o/r/issues/9/comments", get(|| async { Json(json!([])) }));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let tmp = tempfile::tempdir().unwrap();
+    let (tx, _rx) = broadcast::channel(64);
+    // Unreachable `web` makes the refresh fail transiently without calling
+    // `expired()`, so `maybe_token` falls back to `gh` while `saved()` stays.
+    let gh = Github::new(
+        GithubConfig {
+            client_id: Some("Iv1.test".into()),
+            app_slug: Some("ttyl-app".into()),
+            web: "http://127.0.0.1:1".into(),
+            api: base,
+            clone_base: tmp.path().join("remote").display().to_string(),
+            clone_root: tmp.path().join("repos"),
+            checkouts_root: tmp.path().join("checkouts"),
+        },
+        Arc::new(MemoryStore::default()),
+        tx,
+    );
+    gh.store
+        .set(
+            ACCOUNT,
+            &serde_json::to_string(&Saved {
+                access_token: "old-saved".into(),
+                refresh_token: Some("refresh".into()),
+                expires_at: Some(1),
+                login: "lucas".into(),
+                avatar_url: None,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+    gh.set_gh_cli(Some(fake_gh(tmp.path(), "stale-gh")));
+
+    let issue = gh.issue("o/r", 9).await.unwrap();
+    assert_eq!(issue.number, 9);
+    assert!(!issue.can_act);
+    assert!(gh.signed_in());
 }
