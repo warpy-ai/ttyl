@@ -35,12 +35,13 @@ async fn unset_a_new_mate_runs_claude_on_its_profiles_model_in_auto() {
 #[tokio::test]
 async fn auto_falls_back_to_ask_on_an_agent_with_no_auto() {
     let f = fixture();
-    // Claude, Codex and Antigravity run in Auto; Cursor has no such mode.
+    // Claude, Codex, Antigravity and Cursor start in Auto. Gemini has no
+    // Auto of its own, so it stays on Ask.
     for (model, want) in [
         ("opus", PermissionMode::Auto),
         ("codex", PermissionMode::Auto),
         ("antigravity", PermissionMode::Auto),
-        ("cursor", PermissionMode::Ask),
+        ("cursor", PermissionMode::Auto),
         ("gemini", PermissionMode::Ask),
     ] {
         assert_eq!(on(&f, model).permission_mode, want, "{model}");

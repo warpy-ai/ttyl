@@ -375,12 +375,13 @@ pub fn agent_of(model: Option<&str>) -> &'static Agent {
     head.and_then(by_id).unwrap_or(&AGENTS[0])
 }
 
-/// Whether the agent really runs in Auto: Claude Code and Codex have the
-/// mode themselves, and `agy acp` lists `auto` (channel/src/acp.ts
-/// `pickMode`). The other ACP agents have no such mode, so a mate on one
-/// asks as it always has.
+/// Whether a new mate on this agent starts in Auto. Claude Code and Codex
+/// have the mode themselves. Antigravity lists `auto`. Cursor has no mode
+/// of that name; its working mode stays put and ttyl approves the requests
+/// (channel/src/acp.ts `autoAllows`). The other ACP agents have neither, so
+/// a mate on one asks as it always has.
 pub fn supports_auto(a: &Agent) -> bool {
-    matches!(a.id, "claude" | "codex" | "antigravity")
+    matches!(a.id, "claude" | "codex" | "antigravity" | "cursor")
 }
 
 /// Whether a mate's model runs on an agent other than Claude Code.

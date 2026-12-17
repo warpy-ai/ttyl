@@ -79,14 +79,22 @@ export function pickMode(mode: PermissionMode, available: { id: string; name?: s
  * The ttyl mode the agent's current session mode stands for, or null when it
  * is a mode ttyl has no name for. Only a mode of the agent's own counts for
  * plan, accept-edits and auto (never `pickMode`'s fall back to another one);
- * what is left is ask, the agent's working mode.
+ * what is left is ask, the agent's working mode. Cursor has no mode named
+ * auto: when ttyl asked for Auto and the session is in its working mode,
+ * that is Auto, because the permission requests are approved here.
  */
-export function appliedMode(current: string | null, available: { id: string; name?: string }[], started?: string | null): PermissionMode | null {
+export function appliedMode(
+  current: string | null,
+  available: { id: string; name?: string }[],
+  started?: string | null,
+  wanted?: PermissionMode | null,
+): PermissionMode | null {
   if (!current) return null
   const find = (re: RegExp) => available.find((m) => re.test(m.id) || re.test(m.name ?? ''))?.id ?? null
   if (find(/plan/i) === current) return 'plan'
   if (find(/^auto$|auto.?(mode|approve)/i) === current) return 'auto'
   if (find(/accept|auto.?edit/i) === current) return 'accept_edits'
+  if (wanted === 'auto' && pickMode('auto', available, started) === current) return 'auto'
   return pickMode('ask', available, started) === current ? 'ask' : null
 }
 
@@ -161,15 +169,19 @@ export function acpFileCall(call: any): FileCall | null {
 }
 
 /**
- * Auto's own policy for an agent that asks anyway: a read or a search that
- * stays inside the mate's working folder runs without a card. Antigravity's
- * Auto still asks "#1 wants to use read" for these. Anything outside the
- * folder, a write, a command or a fetch goes to the owner as before.
+ * Auto's own policy for an agent that asks anyway. Antigravity's `auto` and
+ * Cursor's working mode still send `session/request_permission`. A read, a
+ * search, an edit or a delete inside the working folder, and a command or a
+ * fetch, run without a card. A path outside the folder, or an edit that
+ * names no path, still asks.
  */
-export function autoAllows(mode: PermissionMode, call: any, cwd: string): boolean {
+export function autoAllows(mode: PermissionMode | null, call: any, cwd: string): boolean {
   if (mode !== 'auto') return false
+  const kind = call?.kind
+  if (kind === 'execute' || kind === 'fetch') return true
   const root = realPath(cwd)
-  return !!root && memoryAccess({ write: [], read: [root] }, acpFileCall(call), cwd) === 'allow' && acpFileCall(call)?.op === 'read'
+  const file = acpFileCall(call)
+  return !!root && !!file && memoryAccess({ write: [root], read: [root] }, file, cwd) === 'allow'
 }
 
 /**
@@ -492,7 +504,10 @@ export function createAcp(o: AcpOptions): Backend {
     const input = typeof raw.command !== 'string' && typeof raw.CommandLine === 'string' ? { ...raw, command: raw.CommandLine } : raw
     const tool = call.kind === 'execute' ? 'Bash' : call.kind === 'edit' ? 'Edit' : call.kind === 'fetch' ? 'WebFetch' : (call.kind ?? 'tool')
     // ttyl's own tools and the mate's memory (memory-access.ts) need no card.
-    const free = isTtylTool(call, servers, otherServers) || memoryAccess(o.memory ?? NO_MEMORY, acpFileCall(call), o.cwd) === 'allow' || autoAllows(mode, call, o.cwd)
+    const free =
+      isTtylTool(call, servers, otherServers) ||
+      memoryAccess(o.memory ?? NO_MEMORY, acpFileCall(call), o.cwd) === 'allow' ||
+      autoAllows(appliedMode(currentMode, modes, startedMode, mode), call, o.cwd)
     // What it wrote before asking shows while the question waits.
     chunks.flush()
     // An edit naming no location could reach anywhere (acpFileCall's own
@@ -570,7 +585,7 @@ export function createAcp(o: AcpOptions): Backend {
   /** Tells ttyld the mode the agent is really in, once per change. */
   let reported: PermissionMode | null | undefined
   function reportMode() {
-    const now = appliedMode(currentMode, modes, startedMode)
+    const now = appliedMode(currentMode, modes, startedMode, mode)
     if (now === reported) return
     reported = now
     o.modeApplied?.(now)
