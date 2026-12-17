@@ -215,19 +215,23 @@ describe('agents', () => {
     expect(pickMode('accept_edits', [{ id: 'default' }, { id: 'acceptEdits' }])).toBe('acceptEdits')
   })
 
-  test('Auto runs a read inside the working folder without a card, and nothing else', () => {
+  test('Auto runs in-folder work and commands without a card', () => {
     const cwd = mkdtempSync(join(tmpdir(), 'auto-'))
-    const read = (path: string, kind = 'read') => ({ kind, title: 'read', locations: [{ path }], rawInput: {} })
-    expect(autoAllows('auto', read(join(cwd, 'a.ts')), cwd)).toBe(true)
-    expect(autoAllows('auto', read(join(cwd, 'a.ts'), 'search'), cwd)).toBe(true)
+    const call = (path: string, kind = 'read') => ({ kind, title: kind, locations: [{ path }], rawInput: {} })
+    expect(autoAllows('auto', call(join(cwd, 'a.ts')), cwd)).toBe(true)
+    expect(autoAllows('auto', call(join(cwd, 'a.ts'), 'search'), cwd)).toBe(true)
+    expect(autoAllows('auto', call(join(cwd, 'a.ts'), 'edit'), cwd)).toBe(true)
+    expect(autoAllows('auto', call(join(cwd, 'a.ts'), 'delete'), cwd)).toBe(true)
+    expect(autoAllows('auto', { kind: 'execute', rawInput: { command: 'bun test' } }, cwd)).toBe(true)
+    expect(autoAllows('auto', { kind: 'fetch', rawInput: { url: 'https://example.com' } }, cwd)).toBe(true)
     // Ask, and every other mode, keep their cards.
-    for (const m of ['ask', 'accept_edits', 'plan'] as const) expect(autoAllows(m, read(join(cwd, 'a.ts')), cwd)).toBe(false)
-    // Outside the folder, through `..`, a write, a command, or no path at all.
-    expect(autoAllows('auto', read('/etc/hosts'), cwd)).toBe(false)
-    expect(autoAllows('auto', read(join(cwd, '..', 'x')), cwd)).toBe(false)
-    expect(autoAllows('auto', read(join(cwd, 'a.ts'), 'edit'), cwd)).toBe(false)
-    expect(autoAllows('auto', read(join(cwd, 'a.ts'), 'execute'), cwd)).toBe(false)
+    for (const m of ['ask', 'accept_edits', 'plan'] as const) expect(autoAllows(m, call(join(cwd, 'a.ts')), cwd)).toBe(false)
+    // Outside the folder, through `..`, a move, or a read that names no path.
+    expect(autoAllows('auto', call('/etc/hosts'), cwd)).toBe(false)
+    expect(autoAllows('auto', call(join(cwd, '..', 'x')), cwd)).toBe(false)
+    expect(autoAllows('auto', call(join(cwd, 'a.ts'), 'move'), cwd)).toBe(false)
     expect(autoAllows('auto', { kind: 'read', rawInput: {} }, cwd)).toBe(false)
+    expect(autoAllows('auto', { kind: 'edit', rawInput: {} }, cwd)).toBe(false)
   })
 
   test("each ACP agent's modes, as they list them, map to one that can do the work", () => {
@@ -257,9 +261,10 @@ describe('agents', () => {
     expect(appliedMode('default', agy, 'default')).toBe('ask')
     // Gemini has no Auto of its own: Auto lands on Auto Edit, which is accept-edits.
     expect(appliedMode('autoEdit', gemini, 'default')).toBe('accept_edits')
-    // Cursor has one working mode: asked for Auto, it is in Ask.
+    // Cursor has no mode named auto. Asked for Auto, its working mode is Auto.
+    expect(appliedMode('agent', cursor, 'agent', 'auto')).toBe('auto')
     expect(appliedMode('agent', cursor, 'agent')).toBe('ask')
-    expect(appliedMode('plan', cursor, 'agent')).toBe('plan')
+    expect(appliedMode('plan', cursor, 'agent', 'auto')).toBe('plan')
     // A mode ttyl has no name for, or none at all.
     expect(appliedMode('yolo', gemini, 'default')).toBeNull()
     expect(appliedMode(null, [], null)).toBeNull()
@@ -1095,11 +1100,11 @@ describe('acp', () => {
     const acp = createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('cursor')!, ask: async () => 'deny' as const, cwd: '/w', instructions: '', home: home(), version: '0', modeApplied: (m) => reports.push(m) })
     acp.settings(null, 'auto')
     await acp.turn({ text: 'hi', images: [] })
-    expect(reports).toEqual(['ask'])
-    // ttyld forgets the report when the owner picks, so Cursor says "ask" again for Accept edits.
-    acp.settings(null, 'accept_edits')
+    expect(reports).toEqual(['auto'])
+    // ttyld forgets the report when the owner picks, so Cursor says "auto" again.
+    acp.settings(null, 'auto')
     await Bun.sleep(20)
-    expect(reports).toEqual(['ask', 'ask'])
+    expect(reports).toEqual(['auto', 'auto'])
   })
 
   test('antigravity: Auto then Ask picked quickly ends in Ask (#470)', async () => {
