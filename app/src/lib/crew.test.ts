@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { FULL_GRAPH, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, runJourney, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
+import { FULL_GRAPH, axisTicks, laneTotals, laneClashes, packRows, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, runJourney, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
 
 const ev = (seq: number, kind = 'handoff', mate_id: string | null = 'c_1'): CrewEvent => ({ seq, at: seq * 1000, kind, mate_id, run: null, detail: `d${seq}` })
 
@@ -132,7 +132,7 @@ test('buildLanes turns statuses and claims into stretches, coloured by how they 
     [55, 60, 'running', '#588 lanes', null],
   ])
   expect(one.segs[2].epoch).toBe(1)
-  expect(one.marks).toEqual([{ at: 45 * 60_000, kind: 'ci', detail: 'warpy-ai/ttyl#1 failing: test', failed: true }])
+  expect(one.marks).toEqual([{ at: 45 * 60_000, kind: 'ci', detail: 'warpy-ai/ttyl#1 failing: test', run: null, failed: true }])
   // A mate on the roster with no events still gets its lane; others follow.
   expect(idle).toEqual({ mate: 'c_3', segs: [], marks: [] })
   expect(two.mate).toBe('c_2')
@@ -406,4 +406,42 @@ test('layoutGraph puts a stage below every stage that feeds it, so a shortcut sk
   const y = (id: string) => g.nodes.find((n) => n.id === id)!.y
   expect(y('plan')).toBeLessThan(y('implement'))
   expect(y('triage')).toBeLessThan(y('plan'))
+})
+
+test('packRows puts overlapping stretches on separate lanes and reuses a freed one', () => {
+  const seg = (from: number, to: number) => ({ from, to, state: 'done' as const, label: '', run: null, epoch: null })
+  const rows = packRows([seg(0, 10), seg(5, 15), seg(10, 20), seg(16, 30)])
+  expect(rows.map((r) => r.map((s) => [s.from, s.to]))).toEqual([
+    [[0, 10], [10, 20]],
+    [[5, 15], [16, 30]],
+  ])
+  expect(packRows([])).toEqual([])
+})
+
+test('laneClashes folds the two events of a pair into one per file, newest first', () => {
+  const ev = (seq: number, at: number, mate: string, detail: string) => ({ seq, at, kind: 'lane_clash', mate_id: mate, run: mate === 'b' ? 'LIN-9' : null, detail })
+  const got = laneClashes([
+    ev(1, 100, 'a', "b's lane also touches Bar.tsx"),
+    ev(2, 100, 'b', "a's lane also touches Bar.tsx"),
+    ev(3, 200, 'a', 'two of your lanes both touch x.rs'),
+  ])
+  expect(got).toEqual([
+    { file: 'x.rs', at: 200, mates: ['a'], own: true, runs: new Map([['a', new Set()]]) },
+    { file: 'Bar.tsx', at: 100, mates: ['a', 'b'], own: false, runs: new Map([['a', new Set()], ['b', new Set(['LIN-9'])]]) },
+  ])
+})
+
+test('axisTicks rounds to the quarter hour for a two-hour window', () => {
+  const now = new Date(2026, 11, 18, 14, 40).getTime()
+  const ticks = axisTicks(now - 120 * 60_000, now)
+  expect(ticks.map((x) => new Date(x).getMinutes() % 15)).toEqual(ticks.map(() => 0))
+  expect(ticks.length).toBe(8)
+})
+
+test('laneTotals counts staged mates once: ttyld lanes, else one each; mates off the map are not summed', () => {
+  const m = (mate_id: string, busy: boolean, lanes?: { open: number; busy: number }) => ({ mate_id, label: mate_id, busy, run: null, lanes })
+  const board = { crew: true, warnings: [], queue: [], stages: [{ stage: 'implement', role: 'eng', queued: 0, mates: [m('eng', true, { open: 2, busy: 1 }), m('eng-2', false)] }] }
+  const r = laneTotals([], ['eng', 'eng-2', 'perf'], board, new Map(), 1_000_000)
+  expect([r.total, r.running]).toEqual([3, 1])
+  expect(r.by.get('perf')?.staged).toBe(false)
 })

@@ -231,10 +231,10 @@ test('Lanes gives each mate of the workspace a lane, with its stretches', async 
   const { el, done } = await mount(bridgeWith({ crew: true, events, last_seq: 2, stages: [], queue: [], warnings: [] }))
   await tab(el, 'Lanes')
   const lanes = [...el.querySelectorAll('.crew-lane')]
-  expect(lanes.map((l) => l.querySelector('b')!.textContent)).toEqual(['#1 lead', '#2 desktop-ui'])
-  // A lost claim reads as its run and epoch, then the run sits parked.
+  expect(lanes.map((l) => l.querySelector('b')!.textContent)).toEqual(['lead', 'desktop-ui'])
+  // A lost claim reads as its run (a short bar drops the epoch before it cuts the id), then the run sits parked.
   expect([...lanes[0].querySelectorAll('.crew-seg-bar')].map((b) => [b.className, b.textContent])).toEqual([
-    ['crew-seg-bar failed', 'LIN-42 · e2'],
+    ['crew-seg-bar failed', 'LIN-42'],
     ['crew-seg-bar parked', 'parked, waiting'],
   ])
   const bar = lanes[1].querySelector<HTMLElement>('.crew-seg-bar.running')!
@@ -242,6 +242,7 @@ test('Lanes gives each mate of the workspace a lane, with its stretches', async 
   expect(parseFloat(bar.style.left)).toBeCloseTo(75, 0)
   expect(lanes[1].querySelectorAll('.crew-mark.merge')).toHaveLength(1)
   expect(lanes[1].querySelectorAll('.crew-mark.ci.green')).toHaveLength(1)
+  expect(lanes[0].querySelector('.crew-lane-who p')!.textContent).toBe('0 of 1 lane running')
   expect([...el.querySelectorAll('.crew-ticks span')].map((s) => s.textContent)).toEqual(['handoff', 'ask or sent back', 'merge or CI green', 'CI red'])
   await done()
 })

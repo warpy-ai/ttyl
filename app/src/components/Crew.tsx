@@ -8,8 +8,9 @@
 // The tab is always there. Its states (C10): Crew off, with the switch; no runs yet, under an idle map; ttyld out of reach, the last board
 // greyed with Retry; map problems on top, their stage or edge marked.
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
+import { railModel } from '../lib/agents.ts'
 import { ChipSelect } from './CrewChip.tsx'
 import { RouterMark } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
@@ -18,7 +19,11 @@ import {
   END,
   POLL_SECONDS,
   LANE_WINDOWS,
+  axisTicks,
   buildLanes,
+  laneClashes,
+  laneTotals,
+  packRows,
   heldLabel,
   heldWord,
   mateRuns,
@@ -172,9 +177,12 @@ function segWord(s: LaneSeg['state']): string {
 }
 
 /** What a stretch says on its bar: a claim's run and epoch (`LIN-42 · e2`), else its status words. */
-function segText(s: LaneSeg): string {
+function segText(s: LaneSeg, px = Infinity): string {
   if (!s.run || s.label !== s.run) return s.label
-  return s.epoch === null ? s.run : `${s.run} · e${s.epoch}`
+  if (s.epoch === null) return s.run
+  const full = `${s.run} · e${s.epoch}`
+  // On a short bar the epoch goes first, so the id stays whole (about 6.2 px a character).
+  return px < full.length * 6.2 + 10 ? s.run : full
 }
 
 /** The tick kinds the legend explains, as C3 colours them. */
@@ -188,13 +196,47 @@ const TICKS = [
 const mins = (ms: number) => Math.max(1, Math.round(ms / 60_000))
 
 /**
- * One lane per mate, time left to right over the chosen window: a stretch
- * per turn or claim, coloured by how it ended, ticks for handoffs, merges,
- * asks and CI. Hover a stretch for its run and length.
+ * C3: one block per mate, a sub-row per lane, time left to right over the chosen
+ * window: a stretch per turn or claim, coloured by how it ended, ticks with pin
+ * heads for handoffs, merges, asks and CI. The head counts the lanes running
+ * against MAX_RUNNING; a file two lanes both touch gets a banner. Hover a
+ * stretch for its run and length.
  */
-export function Lanes({ events, mates, idle, who, avatar = () => null }: { events: CrewEvent[]; mates: string[]; idle: Map<string, number>; who: (id: string) => string; avatar?: (id: string) => ReactNode }) {
+export function Lanes({
+  events,
+  mates,
+  idle,
+  who,
+  avatar = () => null,
+  board = null,
+  modelOf = () => null,
+  openMates,
+}: {
+  events: CrewEvent[]
+  mates: string[]
+  idle: Map<string, number>
+  who: (id: string) => string
+  avatar?: (id: string) => ReactNode
+  /** The crew board, for how many lanes each mate has open and the cap. */
+  board?: CrewBoard | null
+  modelOf?: (id: string) => { name: string; family: string } | null
+  openMates?(ids: string[]): void
+}) {
   const [win, setWin] = useState<number>(120)
+  const [run, setRun] = useState('')
   const [now, setNow] = useState(() => Date.now())
+  // How wide the axis is, so its labels thin out rather than overlap.
+  const axis = useRef<HTMLDivElement>(null)
+  const [axisW, setAxisW] = useState(600)
+  const measure = () => {
+    const w = axis.current?.getBoundingClientRect().width
+    if (w && Math.abs(w - axisW) > 8) setAxisW(w)
+  }
+  useEffect(measure)
+  useEffect(() => {
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  })
   // Open stretches grow with the clock, not only when an event lands.
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30_000)
@@ -208,6 +250,41 @@ export function Lanes({ events, mates, idle, who, avatar = () => null }: { event
   const cover = lanesCoverFrom(events, since)
   const pct = (at: number) => `${(((at - since) / span) * 100).toFixed(2)}%`
   const wide = (a: number, b: number) => `${(((b - a) / span) * 100).toFixed(2)}%`
+  const hm = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+  // One count for the head and this view: staged mates' lanes, running now.
+  const totals = laneTotals(events, mates, board, idle, now)
+  // "All runs" keeps the stretches and ticks of one run.
+  const blocks = lanes.map((l) => {
+    const segs = run ? l.segs.filter((s) => s.run === run) : l.segs
+    const rows = packRows(segs)
+    const mine = totals.by.get(l.mate) ?? { total: 1, running: 0, staged: true }
+    return { ...l, segs, rows, total: Math.max(mine.total, rows.length), running: mine.running, marks: run ? l.marks.filter((m) => m.run === run) : l.marks }
+  })
+  const totalLanes = totals.total
+  const totalRunning = totals.running
+  const cap = board?.max_running
+  const atLimit = cap !== undefined && totalRunning >= cap
+  const clashes = laneClashes(events)
+  // A stretch is outlined when it is one of the runs the clash names, from the moment it began.
+  const clashing = (mate: string, s: LaneSeg) => clashes.slice(0, 2).some((c) => c.runs.has(mate) && s.to >= c.at && (c.runs.get(mate)!.size === 0 || c.runs.get(mate)!.has(s.run ?? '')))
+  // A run waiting on a lane, for the mate whose stage holds it.
+  const waiting = (mate: string) => {
+    const stage = board?.stages.find((s) => s.mates.some((m) => m.mate_id === mate))
+    return stage ? board?.queue.find((q) => q.stage === stage.stage) : undefined
+  }
+  // A free lane of a staged mate takes its next run from the queue of the stage it serves.
+  const freeText = (mate: string) => {
+    const mine = board?.stages.find((s) => s.mates.some((m) => m.mate_id === mate))
+    return mine ? t('free · pulls from {stage} when a run is ready for it', { stage: mine.stage }) : t('free')
+  }
+  // "eng lane 1 (LIN-42)": which lane of a mate holds a run, for the clash banner.
+  const party = (mate: string, c: { runs: Map<string, Set<string>> }) => {
+    const b = blocks.find((x) => x.mate === mate)
+    const r = [...(c.runs.get(mate) ?? [])][0]
+    const n = b && r ? b.rows.findIndex((row) => row.some((sg) => sg.run === r)) : -1
+    if (n < 0 || !r) return who(mate)
+    return t('{mate} lane {n} ({run})', { mate: who(mate), n: n + 1, run: r })
+  }
   return (
     <div className="crew-lanes">
       <div className="crew-filters">
@@ -221,52 +298,130 @@ export function Lanes({ events, mates, idle, who, avatar = () => null }: { event
             return { value: String(m), label: text, text }
           })}
         />
-        {cover !== null && <span className="dim">{t('Loaded from {time}', { time: new Date(cover).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })}</span>}
-      </div>
-      {lanes.length === 0 ? (
-        <p className="dim crew-empty">{t('Nothing yet.')}</p>
-      ) : (
-        <ul className="crew-lane-list">
-          {lanes.map((l) => (
-            <li key={l.mate} className="crew-lane">
-              <span className="crew-lane-who">
-                {avatar(l.mate)}
-                <b title={who(l.mate)}>{who(l.mate)}</b>
-              </span>
-              <div className="crew-track">
-                {cover !== null && <span className="crew-unloaded" style={{ width: wide(since, cover) }} />}
-                {l.segs.map((s, i) => (
-                  <div
-                    key={i}
-                    className={`crew-seg-bar ${s.state}`}
-                    style={{ left: pct(s.from), width: wide(s.from, s.to) }}
-                    title={`${s.label || segWord(s.state)}${s.run && s.run !== s.label ? ` · ${s.run}` : ''}${s.epoch !== null ? ` · e${s.epoch}` : ''} · ${segWord(s.state)} · ${t('{n} min', { n: mins(s.to - s.from) })}`}
-                  >
-                    {s.state === 'parked' ? t('parked, waiting') : segText(s)}
-                  </div>
-                ))}
-                {l.marks.map((m, i) => (
-                  <i key={i} className={`crew-mark ${m.kind}${m.failed ? ' failed' : m.kind === 'ci' ? ' green' : ''}`} style={{ left: pct(m.at) }} title={`${when(m.at)} ${kindWord(m.kind)}: ${m.detail}`} />
-                ))}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="crew-legend dim">
-        {(['running', 'done', 'waiting', 'parked', 'failed'] as const).map((s) => (
+        <ChipSelect
+          label={t('Filter by run')}
+          value={run}
+          onChange={setRun}
+          options={[{ value: '', label: t('All runs'), text: t('All runs') }, ...runsIn(events).map((r) => ({ value: r, label: r, text: r }))]}
+        />
+        <span className="dim crew-lanes-count">
+          {t('{n} of {of} lanes running on this Mac', { n: totalRunning, of: totalLanes })}
+          {cap !== undefined && <> · <span className="mono">MAX_RUNNING {cap}</span></>}
+        </span>
+        {atLimit && <span className="crew-chip-limit">{t('At limit')}</span>}
+        {cover !== null && <span className="dim">{t('Loaded from {time}', { time: hm(cover) })}</span>}
+        <p className="crew-legend crew-legend-states">
+        {(['running', 'done', 'parked', 'failed'] as const).map((s) => (
           <span key={s} className={s}>
-            {segWord(s)}
+            {s === 'running' ? t('running, holds a claim and a slot') : s === 'parked' ? t('parked, no worker') : segWord(s)}
           </span>
         ))}
-      </p>
-      <p className="crew-legend crew-ticks dim">
+        </p>
+      </div>
+      <p className="crew-legend crew-ticks">
         {TICKS.map((k) => (
           <span key={k.cls} className={k.cls}>
             {k.name()}
           </span>
         ))}
       </p>
+      {lanes.length === 0 ? (
+        <p className="dim crew-empty">{t('Nothing yet.')}</p>
+      ) : (
+        <>
+          <div className="crew-axis" aria-hidden ref={axis}>
+            {axisTicks(since, now, axisW).map((at) => (
+              <span key={at} className="mono" style={{ left: pct(at) }}>
+                {hm(at)}
+              </span>
+            ))}
+            <span className="crew-axis-now mono">{t('now')}</span>
+          </div>
+          <ul className="crew-lane-list">
+            {blocks.map((l) => {
+              const idleAt = idle.get(l.mate)
+              const model = modelOf(l.mate)
+              const queued = l.running >= l.total ? waiting(l.mate) : undefined
+              return (
+                <li key={l.mate} className="crew-lane">
+                  <div className="crew-lane-who">
+                    {avatar(l.mate)}
+                    <div>
+                      <b title={who(l.mate)}>{who(l.mate)}</b>
+                      <p className="dim">
+                        {idleAt !== undefined && l.running === 0
+                          ? l.total === 1
+                            ? t('idle since {time} · 1 lane', { time: hm(idleAt) })
+                            : t('idle since {time} · {n} lanes', { time: hm(idleAt), n: l.total })
+                          : l.total === 1
+                            ? t('{n} of 1 lane running', { n: l.running })
+                            : t('{n} of {of} lanes running', { n: l.running, of: l.total })}
+                      </p>
+                      {queued && (
+                        <p className="crew-lane-limit">
+                          <span className="crew-chip-limit">{t('At limit')}</span> {t('{run} waits for a lane', { run: queued.run_tag ?? queued.run })}
+                        </p>
+                      )}
+                      {model && (
+                        <p className="dim crew-lane-model">
+                          <i className={`crew-vendor ${model.family}`} aria-hidden />
+                          {model.name}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="crew-lane-rows">
+                    {Array.from({ length: l.total }, (_, n) => {
+                      const row = l.rows[n] ?? []
+                      return (
+                        <div key={n} className="crew-lane-row">
+                          <span className="crew-lane-no mono dim">{t('lane {n}', { n: n + 1 })}</span>
+                          <div className={`crew-track${row.length === 0 ? ' free' : ''}`}>
+                            {cover !== null && <span className="crew-unloaded" style={{ width: wide(since, cover) }} />}
+                            {row.length === 0 && <span className="crew-lane-free dim">{freeText(l.mate)}</span>}
+                            {row.map((s, i) => (
+                              <div
+                                key={i}
+                                className={`crew-seg-bar ${s.state}${clashing(l.mate, s) ? ' clash' : ''}`}
+                                style={{ left: pct(s.from), width: wide(s.from, s.to) }}
+                                title={`${s.label || segWord(s.state)}${s.run && s.run !== s.label ? ` · ${s.run}` : ''}${s.epoch !== null ? ` · e${s.epoch}` : ''} · ${segWord(s.state)} · ${t('{n} min', { n: mins(s.to - s.from) })}`}
+                              >
+                                {s.state === 'parked' ? t('parked, waiting') : segText(s, (axisW * (s.to - s.from)) / span)}
+                              </div>
+                            ))}
+                            {n === 0 &&
+                              l.marks.map((m, i) => (
+                                <i key={i} className={`crew-mark ${m.kind}${m.failed ? ' failed' : m.kind === 'ci' ? ' green' : ''}`} style={{ left: pct(m.at) }} title={`${when(m.at)} ${kindWord(m.kind)}: ${m.detail}`} />
+                              ))}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      )}
+      {clashes.slice(0, 2).map((c) => (
+        <div key={c.file} className="crew-clash" role="status">
+          <i aria-hidden />
+          <div>
+            <b>
+              {t('Clash since {time} on', { time: hm(c.at) })} <span className="mono">{c.file}</span>
+            </b>
+            <p className="dim">
+              {c.own ? t('Two of {mate}\'s lanes both edit it.', { mate: who(c.mates[0]!) }) : t('{a} and {b} both edit it. Both feeds have it as urgent.', { a: party(c.mates[0]!, c), b: party(c.mates[1] ?? c.mates[0]!, c) })} {t('Outlined in amber above.')}
+            </p>
+          </div>
+          {openMates && (
+            <button type="button" className="btn" onClick={() => openMates(c.mates)}>
+              {t('Open both')}
+            </button>
+          )}
+        </div>
+      ))}
     </div>
   )
 }
@@ -799,7 +954,7 @@ export function CrewTab({ bridge, state, workspace, mate, on, view, onView }: { 
 
 function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { bridge: Bridge; state: DaemonState; workspace: number; mate?: string; view: CrewView; setView(v: CrewView): void; reload(): void }) {
   const { events, crew, error, retry: retryEvents } = useCrewEvents(bridge, workspace)
-  const { board, error: boardError, at, retry: retryBoard } = useCrewBoard(bridge, workspace, view === 'graph')
+  const { board, error: boardError, at, retry: retryBoard } = useCrewBoard(bridge, workspace, view === 'graph' || view === 'lanes')
   const mates = new Map([...state.mates, ...state.helpers].map((m) => [m.id, m]))
   // This workspace's own mates, so an idle one still gets its (empty) lane.
   const roster = [...state.mates]
@@ -818,6 +973,11 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
   const handle = (id: string) => mates.get(id)?.name || who(id)
   // A mate's tile, as the frames show it beside its name.
   const avatar = (id: string) => mateAvatar(mates.get(id))
+  const modelOf = (id: string) => {
+    const m = mates.get(id)
+    const r = m && railModel(m)
+    return r ?? null
+  }
   const crewMap = () => void bridge.showManage('workspaces', workspace, undefined, 'crew').catch(() => {})
   const retry = () => (retryEvents(), retryBoard())
   const down = view === 'graph' ? boardError : error
@@ -852,7 +1012,7 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
               <Graph board={board} who={who} mateOf={(id) => mates.get(id)} problems={problems} stale={down} foot={!down && noRuns(board, events) ? <NoRuns chat={() => bridge.showRouter()} /> : undefined} />
             </>
           )}
-          {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} avatar={avatar} />}
+          {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={handle} avatar={avatar} board={board} modelOf={modelOf} openMates={(ids) => ids.forEach((id) => void bridge.openBox(id).catch(() => {}))} />}
           {view === 'stream' && <Stream events={events} who={who} live={!down} />}
           {view === 'feed' && <Feed key={workspace} bridge={bridge} workspace={workspace} events={events} roster={roster} own={mate} who={who} handle={handle} avatar={avatar} />}
         </>

@@ -91,7 +91,7 @@ test('the map writes each edge rule, rings the selected run and draws its path; 
   expect(labels).toEqual(['small, well understood', 'guard ci_green', 'changes asked'])
   expect(el.querySelector('.crew-run.sel')).not.toBeNull()
   expect(el.querySelectorAll('.crew-edge.path').length).toBe(3)
-  expect(el.querySelector('.crew-full-counts')!.textContent).toBe('3 mates · 1 run live · 1 of 3 busy')
+  expect(el.querySelector('.crew-full-counts')!.textContent).toBe('3 mates · 1 run live · 1 of 3 lanes running')
   const side = el.querySelector('.crew-full-side')!
   expect(side.querySelector('.crew-run-title')!.textContent).toBe('LIN-42 Link previews in the bar')
   expect(side.textContent).toContain('1 bounce')

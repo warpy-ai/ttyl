@@ -13,6 +13,7 @@ import {
   pickableRuns,
   runJourney,
   runScores,
+  laneTotals,
   stageRuns,
   useCrewBoard,
   useCrewEvents,
@@ -23,7 +24,7 @@ import {
   type RunStep,
 } from '../lib/crew.ts'
 import { label, type DaemonState } from '../lib/store.ts'
-import { modelLabel } from '../lib/agents.ts'
+import { modelLabel, railModel } from '../lib/agents.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 import { CrewOff, Feed, Graph, Lanes, Stream, Unreachable, codeSpans, mateAvatar, when } from './Crew.tsx'
 
@@ -253,13 +254,12 @@ function RunDetail({ bridge, workspace, repos, j, roles, who, agent }: { bridge:
   )
 }
 
-/** The head's counts: mates on the map, runs live, mates busy. */
-function counts(board: CrewBoard | null): string {
+/** The head's counts: mates on the map, runs live, lanes running (the same numbers the Lanes view shows). */
+function counts(board: CrewBoard | null, lanes: { total: number; running: number }): string {
   if (!board?.crew) return ''
   const mates = new Set(board.stages.flatMap((s) => s.mates.map((m) => m.mate_id)))
-  const busy = new Set(board.stages.flatMap((s) => s.mates.filter((m) => m.busy).map((m) => m.mate_id)))
   const runs = new Set(board.stages.flatMap((s) => stageRuns(s, board.queue, board.leases).map((d) => d.run)))
-  return [tn(mates.size, '{n} mate', '{n} mates'), tn(runs.size, '{n} run live', '{n} runs live'), t('{n} of {of} busy', { n: busy.size, of: mates.size })].join(' · ')
+  return [tn(mates.size, '{n} mate', '{n} mates'), tn(runs.size, '{n} run live', '{n} runs live'), t('{n} of {of} lanes running', { n: lanes.running, of: lanes.total })].join(' · ')
 }
 
 export function CrewFull({
@@ -359,7 +359,7 @@ export function CrewFull({
             </button>
           ))}
         </div>
-        <span className="dim crew-full-counts">{counts(board)}</span>
+        <span className="dim crew-full-counts">{counts(board, laneTotals(events, roster, board, idle, Date.now()))}</span>
         <button type="button" className="icon-btn" title={t('Close ({key})', { key: 'Esc' })} aria-label={t('Close')} onClick={close}>
           ×
         </button>
@@ -415,7 +415,7 @@ export function CrewFull({
             </div>
           ) : (
             <div className="crew-full-body one">
-              {tab === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} avatar={avatar} />}
+              {tab === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={handle} avatar={avatar} board={board} modelOf={(id) => railModel(all.get(id) ?? {})} openMates={(ids) => ids.forEach(openMate)} />}
               {tab === 'stream' && <Stream events={events} who={who} />}
               {tab === 'feed' && <Feed key={workspace} bridge={bridge} workspace={workspace} events={events} roster={roster} who={who} handle={handle} avatar={avatar} />}
             </div>
