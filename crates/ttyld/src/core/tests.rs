@@ -9586,6 +9586,15 @@ fn the_crew_flag_gates_the_map_in_a_teams_context() {
 #[test]
 fn the_crew_baseline_measures_the_flow_before_and_with_the_flag() {
     let f = fixture();
+    // Crew is on by default (#868); this one starts from an explicit off.
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO workspaces (n, updated_at, crew) VALUES (1, 0, 0)",
+            [],
+        )
+        .unwrap();
     let pm = named(&f.core, "pm", None);
     let eng = named(&f.core, "eng", None);
     let t0 = now_ms() - 10 * 86_400_000;
@@ -9892,4 +9901,28 @@ fn crew_is_on_by_default_and_the_backfill_keeps_an_explicit_off() {
         .unwrap();
     crate::db::migrate_crew_default_on(db).unwrap();
     assert!(!workspaces::load(db, 2).crew);
+}
+
+/// #868: a workspace created after the backfill, with no `crew` field, is
+/// saved with Crew on (not an explicit off).
+#[test]
+fn a_new_workspace_saved_without_a_crew_field_is_on() {
+    let f = fixture();
+    f.core
+        .put_workspace(
+            7,
+            PutWorkspace {
+                context: Some("hi".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let db = &f.core.lock().db;
+    assert!(workspaces::load(db, 7).crew);
+    let off: Option<i64> = db
+        .query_row("SELECT crew_off_at FROM workspaces WHERE n = 7", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert!(off.is_none());
 }

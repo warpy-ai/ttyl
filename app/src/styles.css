@@ -3125,9 +3125,9 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 :root { --body-ink: color-mix(in srgb, var(--text) 80%, var(--text-dim)); }
 /* The Crew tab (#588): a segmented control over views of the team's event log. */
 .side-crew { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 2px; }
-.crew-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.crew-head { display: flex; align-items: center; justify-content: flex-start; gap: 8px; }
 .crew-map-link { font-size: 12px; }
-.crew-expand { font-size: 14px; line-height: 1; }
+.crew-expand { margin-left: auto; font-size: 14px; line-height: 1; }
 .crew-seg { display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--p-card); align-self: flex-start; }
 .crew-seg button { height: 26px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; }
 .crew-seg button.on { background: var(--p-active); color: var(--text); font-weight: 500; }

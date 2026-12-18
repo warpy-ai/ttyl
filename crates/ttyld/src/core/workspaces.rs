@@ -613,7 +613,19 @@ impl Core {
         }
         let (before, after, ids) = {
             let inner = self.lock();
-            let before = load(&inner.db, n);
+            let mut before = load(&inner.db, n);
+            // A workspace with no row yet starts with Crew on (#868), so a first
+            // save that doesn't mention the flag doesn't write an explicit off.
+            let existed = inner
+                .db
+                .query_row("SELECT 1 FROM workspaces WHERE n = ?1", params![n], |_| {
+                    Ok(())
+                })
+                .optional()?
+                .is_some();
+            if !existed {
+                before.crew = true;
+            }
             let mut s = before.clone();
             if let Some(name) = &req.name {
                 let name = name.trim();
