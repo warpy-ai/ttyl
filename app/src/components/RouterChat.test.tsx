@@ -570,7 +570,8 @@ test('Peek on a delegation row opens the mate inline; Esc closes it and the chat
   const eng = { id: 'c_eng', number: 2, name: 'eng', status: 'running', slot: 1, unread: 0, workspace: 2 }
   const task = { id: 't1', role: 'router', text: 'Rate limit', tasks: [], created_at: 2, kind: 'task', run: 'r_73', run_tag: 'LIN-73', state: 'running', mate_id: 'c_eng', since: Date.now() }
   const msgs = [{ id: 'm1', mate_id: 'c_eng', role: 'mate', text: 'The bucket is in.', group: null, recipients: null, reply_to: null, file: null, created_at: 1 }]
-  const { bridge, calls } = serve([task], (m, path) => (m === 'GET' && path.includes('/v1/mates/c_eng/messages') ? msgs : undefined))
+  const turns = [{ turn: 'u1', started_at: 1, entries: [{ kind: 'tool', text: 'Read a.rs', at: 1 }, { kind: 'text', text: 'hm', at: 2 }, { kind: 'tool', text: 'Bash cargo test -p ttyld share', at: 3 }] }]
+  const { bridge, calls } = serve([task], (m, path) => (m === 'GET' && path.includes('/v1/mates/c_eng/messages') ? msgs : m === 'GET' && path.includes('/v1/mates/c_eng/turns') ? turns : undefined))
   const opened: string[] = []
   const { RouterPanel } = await import('./RouterChat.tsx')
   const el = document.createElement('div')
@@ -583,6 +584,9 @@ test('Peek on a delegation row opens the mate inline; Esc closes it and the chat
   await tick()
   const peek = el.querySelector('.router-peek')!
   expect(peek.textContent).toContain('The bucket is in.')
+  // R3 7: the run tag in the header, and the steps line under it.
+  expect(peek.querySelector('.router-peek-head .router-run')!.textContent).toBe('LIN-73')
+  expect(peek.querySelector('.router-peek-steps')!.textContent).toBe('2 steps · cargo test -p ttyld share')
   expect(peek.querySelector('input')!.getAttribute('aria-label')).toBe('Reply to eng')
   // Open box hands the mate to the window; the reply is a plain message to it.
   await click(buttonNamed(peek, 'Open box'))

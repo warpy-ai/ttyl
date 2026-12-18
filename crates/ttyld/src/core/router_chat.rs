@@ -370,6 +370,23 @@ fn stage_of(detail: &str) -> Option<&str> {
     Some(&rest[..end]).filter(|s| !s.is_empty())
 }
 
+/// The `bounces:` limit the workspace's crew map sets on the edges into
+/// `stage` (the lowest, as the stuck note reads it), if any. The map lives
+/// beside the database (`<data dir>/crew/<n>.yml`), and this runs where only
+/// the connection is at hand, so the data dir is the database file's folder;
+/// an in-memory database has none and reads no limit.
+pub(super) fn bounce_limit(db: &Connection, n: u32, stage: &str) -> Option<u32> {
+    let file = db.path().filter(|p| !p.is_empty())?;
+    let data_dir = std::path::Path::new(file).parent()?;
+    let map = super::factory::crew_map(db, data_dir, n).map;
+    map.stages
+        .iter()
+        .flat_map(|s| &s.to)
+        .filter(|e| e.stage == stage)
+        .filter_map(|e| e.bounces)
+        .min()
+}
+
 /// A handoff of `run` into a stage the run already left is a bounce (#874,
 /// R3): the router says so, in a `bounce` message. The run's claim on that
 /// stage must have ended, else the handoff is a reassign inside the stage.
@@ -398,8 +415,11 @@ fn post_bounce(db: &Connection, n: u32, from: Option<&str>, run: &str, detail: &
             .ok()
     });
     let tag = super::live_talks::run_tag(db, run);
+    let limit = bounce_limit(db, n, stage)
+        .map(|l| format!(". Limit is {l}."))
+        .unwrap_or_default();
     let text = format!(
-        "{tag} came back to {stage} · {} time",
+        "{tag} came back to {stage} · {} time{limit}",
         match back + 1 {
             2 => "2nd".to_owned(),
             3 => "3rd".to_owned(),

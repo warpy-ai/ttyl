@@ -80,7 +80,7 @@ export function stateWords(line: RouterChatLine, now: number): string {
 }
 
 /** What a card draws under itself when the owner peeks into a mate from it. */
-type PeekFor = (at: string, mate: MateView | undefined, task?: string, words?: string) => ReactNode
+type PeekFor = (at: string, mate: MateView | undefined, task?: string, words?: string, tag?: string) => ReactNode
 
 function Delegation({ lines, mates, now, peekAt, peekFor, onHover }: { lines: RouterChatLine[]; mates: Map<string, MateView>; now: number; peekAt(at: string, mate: string | null): void; peekFor: PeekFor; onHover(row: { at: string; mate: string } | null): void }) {
   return (
@@ -113,7 +113,7 @@ function Delegation({ lines, mates, now, peekAt, peekFor, onHover }: { lines: Ro
                 {stateWords(l, now)}
               </span>
             </div>
-            {peekFor(l.id, mate, l.text, stateWords(l, now))}
+            {peekFor(l.id, mate, l.text, stateWords(l, now), tagOf(l))}
           </div>
         )
       })}
@@ -565,8 +565,8 @@ export function RouterPanel({
   const [peek, setPeek] = useState<{ at: string; mate: string } | null>(null)
   const hover = useRef<{ at: string; mate: string } | null>(null)
   const peekAt = (at: string, mate: string | null) => setPeek((p) => (mate === null || (p?.at === at && p.mate === mate) ? null : { at, mate }))
-  const peekFor: PeekFor = (at, mate, task, words = '') =>
-    peek?.at === at && mate && peek.mate === mate.id ? <InlinePeek bridge={bridge} mate={mate} task={task} words={words} onClose={() => setPeek(null)} onOpen={(id) => onPeek?.(id)} /> : null
+  const peekFor: PeekFor = (at, mate, task, words = '', tag) =>
+    peek?.at === at && mate && peek.mate === mate.id ? <InlinePeek bridge={bridge} mate={mate} tag={tag} task={task} words={words} onClose={() => setPeek(null)} onOpen={(id) => onPeek?.(id)} /> : null
   // The chat sticks to its newest line while you are at the bottom and lets go
   // when you scroll up, as a mate's box does (lib/follow.ts, #409).
   const list = useRef<HTMLDivElement>(null)
