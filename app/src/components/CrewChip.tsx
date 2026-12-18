@@ -14,9 +14,11 @@ export interface ChipOption {
 /**
  * One chip filter. `options` lists every choice, the unfiltered one included
  * (value `''` by convention); the chip reads `on` once another is picked.
- * `label` names the filter for assistive tech and the tooltip.
+ * `label` names the filter for assistive tech and the tooltip. `chip` replaces
+ * what the chip itself shows (the Feed's picker adds "2 lanes"), and `plain`
+ * keeps it from reading `on`: a choice that is never "no filter".
  */
-export function ChipSelect({ value, options, label, onChange, plain }: { value: string; options: ChipOption[]; label: string; onChange(value: string): void; plain?: boolean }) {
+export function ChipSelect({ value, options, label, onChange, chip, plain }: { value: string; options: ChipOption[]; label: string; onChange(value: string): void; chip?: ReactNode; plain?: boolean }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const current = options.find((o) => o.value === value) ?? options[0]
@@ -44,7 +46,7 @@ export function ChipSelect({ value, options, label, onChange, plain }: { value: 
         title={`${label}: ${current?.text ?? ''}`}
         onClick={() => setOpen(!open)}
       >
-        <span className="crew-chip-val">{current?.label}</span>
+        <span className="crew-chip-val">{chip ?? current?.label}</span>
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
           <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
