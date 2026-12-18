@@ -83,3 +83,23 @@ test('a refused complete keeps the epoch, and a newer claim’s event is not cle
   await expect(a.hub.request({ type: 'complete' } as never)).rejects.toThrow('nope')
   expect(a.h.epoch).toBe(3)
 })
+
+// A worker restarted mid-claim missed the event with its epoch; ttyld sends the
+// current one on connect and the hub adopts it (#910).
+test('a claim frame replaces a stale epoch, so the next handoff carries the current one', async () => {
+  const { hub, h, sent } = sendingHub()
+  h.epoch = 1
+  h.handle({ type: 'claim', epoch: 5 }, 'm1')
+  expect(h.epoch).toBe(5)
+  await hub.request({ type: 'handoff', to: 'eng', task: 't' } as never)
+  expect(sent.map((f) => f.epoch)).toEqual([5])
+})
+
+test('a claim frame clears a lost claim', () => {
+  const { hub, event, lost } = hubWithEpoch(1)
+  lost(1)
+  expect(hub.claimLost).toBe(true)
+  ;(hub as unknown as { handle(f: unknown, m: string): void }).handle({ type: 'claim', epoch: 2 }, 'm1')
+  expect(hub.claimLost).toBe(false)
+  void event
+})

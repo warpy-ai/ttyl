@@ -1047,3 +1047,43 @@ async fn a_direct_claim_ends_with_its_session_and_queues_nothing() {
     assert_eq!(rows(&h.f, &h.eng.id), [("completed".to_string(), 2)]);
     assert!(queued(&h.f).is_empty());
 }
+
+/// A worker restarted mid-claim missed the event with its epoch (#910): ttyld
+/// tells it the current one on connect, and a mate with no claim hears nothing.
+#[tokio::test]
+async fn a_restarted_worker_is_told_the_epoch_it_holds() {
+    let h = held();
+    h.f.core.channel_closed(&h.rev.id, h.rc);
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let sec = secret(&h.f.core, &h.rev.id);
+    let conn = h.f.core.channel_hello(&h.rev.id, &sec, tx).unwrap();
+    let mut claims = vec![];
+    while let Ok(fr) = rx.try_recv() {
+        if let DaemonFrame::Claim { epoch } = fr {
+            claims.push(epoch);
+        }
+    }
+    assert_eq!(claims, [1]);
+    // The engineer holds no claim: a reconnect brings no `Claim`.
+    h.f.core.channel_closed(&h.eng.id, h.ec);
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let sec = secret(&h.f.core, &h.eng.id);
+    h.f.core.channel_hello(&h.eng.id, &sec, tx).unwrap();
+    while let Ok(fr) = rx.try_recv() {
+        assert!(!matches!(fr, DaemonFrame::Claim { .. }));
+    }
+    // Its next handoff, carrying that epoch, goes through.
+    let go = ChannelFrame::Handoff {
+        req: 9,
+        to: "eng".into(),
+        task: "fix".into(),
+        context: None,
+        needs: vec![],
+        epoch: Some(1),
+        cwd: None,
+    };
+    assert!(matches!(
+        h.f.core.channel_frame(&h.rev.id, conn, go),
+        Some(DaemonFrame::Ack { ok: true, .. })
+    ));
+}

@@ -287,6 +287,13 @@ export class HubClient {
         }
         this.handlers.onEvent(frame.content, frame.meta, frame.attachments)
         return
+      case 'claim':
+        // The claim held now, sent on connect: adopt it (#910).
+        if (Number.isFinite(frame.epoch)) {
+          this.epoch = frame.epoch
+          this.lost = false
+        }
+        return
       case 'claim_lost':
         // A newer claim's event already arrived: this one is old news.
         if (frame.epoch === undefined || this.epoch === undefined || frame.epoch >= this.epoch) this.lost = true
