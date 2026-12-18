@@ -71,19 +71,6 @@ function MateTile({ slot, size }: { slot?: number; size: number }) {
   )
 }
 
-/** A routine row's leading tile: a stage gets its own square tile, the router gets RouterMark, a mate gets its MateTile. */
-function TargetTile({ r, mates }: { r: RoutineView; mates: MateView[] }) {
-  if (r.target === 'router') return <RouterMark size={24} />
-  if (r.target === 'stage') {
-    return (
-      <span className="mate-tile set-rt-stage-tile" style={{ '--size': '24px' } as CSSProperties} aria-hidden>
-        {stageSquare}
-      </span>
-    )
-  }
-  return <MateTile slot={openMate(mates, r.mate, r.workspace)?.slot} size={24} />
-}
-
 /** "Three kinds of target" explainer card (C12). */
 function ThreeKindsCard() {
   return (
@@ -287,7 +274,6 @@ function RoutineRow({
   const targetLabel = r.target === 'router' ? t('router') : r.target === 'stage' ? (r.stage ?? '') : r.mate
   return (
     <div className={`set-row set-rt${open ? ' open' : ''}`} onClick={(e) => !(e.target as HTMLElement).closest('button') && onOpen()}>
-      <TargetTile r={r} mates={mates} />
       <span className="set-l">
         <button type="button" className="set-rt-title" aria-expanded={open} onClick={onOpen}>
           {routineTitle(r)}
@@ -531,9 +517,9 @@ export function RoutineForm({
           onChange={setTarget}
         />
         {target === 'stage' && (
-          <ul role="listbox" className="set-rt-stages" aria-label={t('Stage')}>
+          <div role="group" className="set-rt-stages" aria-label={t('Stage')}>
             {stages.length === 0 ? (
-              <li className="dim set-rt-stage-empty">{t('No stages in this workspace yet.')}</li>
+              <span className="dim set-rt-stage-empty">{t('No stages in this workspace yet.')}</span>
             ) : (
               stages.map((s) => {
                 const { total, free } = stageCountsFor(s.stage, s.role)
@@ -545,16 +531,16 @@ export function RoutineForm({
                       ? t('{mates} · {free} free', { mates: tn(total, '{n} mate', '{n} mates'), free })
                       : tn(total, '{n} mate', '{n} mates')
                 return (
-                  <li key={s.stage} role="option" aria-selected={selected} className={`set-rt-stage-opt${selected ? ' on' : ''}`} onClick={() => setStage(s.stage)}>
+                  <button type="button" key={s.stage} aria-pressed={selected} className={`set-rt-stage-opt${selected ? ' on' : ''}`} onClick={() => setStage(s.stage)}>
                     {stageSquare}
                     <b>{s.stage}</b>
                     {s.role && <span className="dim">{s.role}</span>}
                     <span className="set-rt-stage-count dim">{countText}</span>
-                  </li>
+                  </button>
                 )
               })
             )}
-          </ul>
+          </div>
         )}
       </Field>
       {target === 'mate' && (

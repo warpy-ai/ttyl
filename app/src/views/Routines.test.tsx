@@ -227,7 +227,9 @@ describe('C12: routine sent to a stage (#876)', () => {
     // Row target chips and tiles (stage gets stage tile, router gets RouterMark)
     const chips = [...host.querySelectorAll('.set-rt-target-chip')].map((c) => c.getAttribute('data-target'))
     expect(chips).toEqual(['stage:implement', 'router', 'mate'])
-    expect(host.querySelector('.set-rt-stage-tile')).not.toBeNull()
+    // the target shows once per row, as the chip (no leading tile), and the switch stays on the row line
+    expect(host.querySelector('.set-rt-stage-tile')).toBeNull()
+    expect(host.querySelector('.set-rt > .mate-tile')).toBeNull()
     expect(host.querySelector('.set-rt .router-mark')).not.toBeNull()
     expect(host.querySelector('.set-rt-kinds')!.textContent).toContain('Three kinds of target')
 
@@ -238,7 +240,9 @@ describe('C12: routine sent to a stage (#876)', () => {
     await settle()
     const opts = [...host.querySelectorAll('.set-rt-stage-opt')]
     expect(opts.map((o) => o.textContent)).toEqual(['triagepm1 mate', 'implementeng2 mates · 1 free'])
+    expect(opts.every((o) => o.tagName === 'BUTTON')).toBe(true)
     await act(async () => (opts[1] as HTMLElement).click())
+    expect(opts[1]!.getAttribute('aria-pressed')).toBe('true')
     expect(host.querySelector('.set-rt-summary')!.textContent).toContain('Each run goes into the implement queue. The first free mate with the eng role takes it')
     await type(host.querySelector('textarea')!, 'Bump Dependabot PRs.')
     await submit()

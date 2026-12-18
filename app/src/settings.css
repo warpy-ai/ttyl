@@ -363,7 +363,9 @@
 .set-rt-ws { align-self: flex-start; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
 .set-rt-ws:hover { text-decoration: underline; }
 .settings .btn.set-rt-add { height: 28px; }
-.set-rt { cursor: pointer; }
+.set-rt { cursor: pointer; flex-wrap: nowrap; }
+.set-rt .set-l { flex: 1 1 0; }
+.set-rt .set-rt-when { flex: 0 1 190px; }
 .set-rt:hover { background: var(--set-hover); }
 .set-rt .mate-tile { --under: var(--card); }
 .set-rt-form .set-field-body > .set-menu, .set-rt-new .set-field-body > .set-menu { flex: none; }
@@ -388,8 +390,10 @@
 }
 .set-rt-stage-opt {
   display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px;
+  border: 0; background: none; color: inherit; font: inherit; text-align: left; width: 100%;
   border-radius: 8px; cursor: pointer; font-size: 13px;
 }
+.set-rt-stage-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .set-rt-stage-opt:hover { background: var(--set-hover); }
 .set-rt-stage-opt.on { background: var(--set-chip-on); color: var(--text); }
 .set-rt-stage-opt.on .set-rt-sq { color: var(--text); }
