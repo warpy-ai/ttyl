@@ -158,8 +158,8 @@ export function Window({ shell, sheet }: Props) {
   // Chat with › Router only (R2, #668): the router's chat is the only chat,
   // the mates sit in a rail, and a box shows only while you peek into it.
   const routerOnly = crewOn && wsList.get(s.workspace)?.chat_with === 'router'
-  // Closed until asked for (#683); once opened it stays open in this workspace.
-  const routerOn = crewOn && (s.router.includes(s.workspace) || routerOnly)
+  // Open wherever Crew is on (#868) until the owner closes it here.
+  const routerOn = crewOn && (!s.routerClosed.includes(s.workspace) || routerOnly)
   // The router's side panel: kept for the window, widening the router's place.
   // Per workspace (#767): each keeps its own open state and tab.
   const [sides, setSides] = useState(() => readSides(localStorage.getItem(SIDE_KEY)))

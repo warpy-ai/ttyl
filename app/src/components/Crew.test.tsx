@@ -149,6 +149,11 @@ test('the views are Graph, Lanes, Stream and Feed (the router chat has its own p
   expect(el.querySelector('.crew-seg button.on')!.textContent).toBe('Graph')
   await act(async () => el.querySelector<HTMLButtonElement>('.crew-map-link')!.click())
   expect(asked).toEqual([['workspaces', 1, undefined, 'crew']])
+  // ↗ opens the full view (C1 → C2, #868).
+  const full: unknown[][] = []
+  ;(bridge as unknown as { showCrew: (...a: unknown[]) => Promise<void> }).showCrew = async (...a: unknown[]) => void full.push(a)
+  await act(async () => el.querySelector<HTMLButtonElement>('.crew-expand')!.click())
+  expect(full).toEqual([[]])
   await done()
 })
 

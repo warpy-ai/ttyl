@@ -690,6 +690,9 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
         <button type="button" className="link crew-map-link" title={t('Settings › Workspaces › Crew map')} onClick={crewMap}>
           {t('Crew map')}
         </button>
+        <button type="button" className="link crew-expand" aria-label={t('Open the full view')} title={t('Open the full view')} onClick={() => void bridge.showCrew().catch(() => {})}>
+          ↗
+        </button>
       </div>
       {crew === false ? (
         <CrewOff bridge={bridge} workspace={workspace} on={reload} />

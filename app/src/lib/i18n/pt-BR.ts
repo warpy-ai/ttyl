@@ -2292,6 +2292,7 @@ const ptBR: Record<string, string> = {
   'guard': 'condição',
   'Every mate here reads this map. Edges read top to bottom and the first match wins; a guard is a check ttyld runs before a run may enter.': 'Todo mate daqui lê este mapa. As arestas valem de cima para baixo e a primeira que bate vence; uma condição é uma checagem que o ttyld roda antes de uma execução entrar.',
   'Crew map': 'Mapa do Crew',
+  'Open the full view': 'Abrir a visão completa',
   // Crew tab states (C10) and their Mod+K rows.
   'Crew is off for this project': 'O Crew está desligado neste projeto',
   'Mates hand work to each other by name. Turn Crew on to give them a shared map with stages and queues.': 'Os parças passam trabalho uns aos outros pelo nome. Ligue o Crew para dar a eles um mapa compartilhado, com etapas e filas.',

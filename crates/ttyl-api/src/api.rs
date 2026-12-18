@@ -4199,7 +4199,7 @@ pub struct WorkspaceView {
     #[serde(default)]
     pub worktrees: bool,
     /// Crew is on here (#603): the crew map drives the mates' context and
-    /// the `crew` tool. Off by default.
+    /// the `crew` tool. On by default (#868).
     #[serde(default)]
     pub crew: bool,
     /// How the owner talks to the workspace (brief #644, R2/R6): a panel per

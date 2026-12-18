@@ -918,8 +918,36 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
     }
     migrate_routines_workspace(conn)?;
     migrate_crew_cursors_session(conn)?;
+    migrate_crew_default_on(conn)?;
     conn.execute_batch(RECALL_STALE)?;
     crate::core::sessions::backfill(conn)
+}
+
+/// Crew is on by default (#868). Once, every workspace whose flag was never
+/// set, or was saved off without the owner ever switching it off (no
+/// `crew_off_at`), goes on. An explicit off keeps its `crew_off_at` and stays.
+pub(crate) fn migrate_crew_default_on(conn: &Connection) -> rusqlite::Result<()> {
+    let done: bool = conn
+        .query_row(
+            "SELECT 1 FROM meta WHERE key = 'crew_default_on'",
+            [],
+            |_| Ok(true),
+        )
+        .unwrap_or(false);
+    if done {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "UPDATE workspaces SET crew = 1, crew_on_at = COALESCE(crew_on_at, strftime('%s','now') * 1000)
+         WHERE crew IS NULL OR (crew = 0 AND crew_off_at IS NULL)",
+        [],
+    )?;
+    tx.execute(
+        "INSERT OR IGNORE INTO meta (key, value) VALUES ('crew_default_on', '1')",
+        [],
+    )?;
+    tx.commit()
 }
 
 /// Cursors from before they were per session (#658) are keyed by (workspace,

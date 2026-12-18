@@ -813,6 +813,15 @@ fn auto_picks_claude_else_an_agent_that_keeps_no_history_else_the_leads() {
 #[tokio::test]
 async fn a_project_with_no_mate_starts_one_and_a_lone_mate_takes_it_with_no_call() {
     let f = routed_fixture();
+    // Crew is on by default (#868); this is the plain router path, Crew off.
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO workspaces (n, updated_at, crew) VALUES (2, 0, 0)",
+            [],
+        )
+        .unwrap();
     answering(&f, r#"{"mate": "nobody"}"#);
     let r = routed(&f, 2, "sort my invoices");
     let new = r.created[0].clone();
