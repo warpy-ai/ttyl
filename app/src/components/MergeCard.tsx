@@ -6,9 +6,31 @@ import type { Bridge } from '../lib/bridge.ts'
 import { cardKey } from '../lib/asks.ts'
 import { mergeStats, mergeStatus, mergeTitle } from '../lib/merge-facts.ts'
 import { live as isLive, setChoice, setMark } from '../lib/merge-set.ts'
-import type { MergeMethod, MergeScope, MergeView } from '../lib/types.ts'
+import type { MergeMethod, MergeScope, MergeView, SetPr } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
 import { keyLabel } from '../lib/keys.ts'
+
+/** The pull requests of a merge set, each with its green dot. */
+function SetList({ bridge, set }: { bridge: Bridge; set: SetPr[] }) {
+  return (
+    <ul className="merge-set" aria-label={t('Pull requests in this set')}>
+      {set.map((p) => {
+        const mark = setMark(p)
+        return (
+          <li key={`${p.repo}#${p.number}`}>
+            <span className={`dot ${mark.tone}`} title={mark.label} aria-label={mark.label}>
+              {mark.glyph}
+            </span>
+            <button className="pr-link mono" onClick={() => bridge.openUrl(p.url)}>
+              {p.repo}#{p.number}
+            </button>
+            {p.title && <span className="dim">{p.title}</span>}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
 
 /** `keys`: this card owns Mod+Enter (merge) and Mod+Backspace (not yet) in its window.
  * "Not yet" declines in one step; "Send back with a note…" opens the field. */
@@ -89,9 +111,10 @@ export function MergeCard({
   }
 
   const merging = merge.state === 'merging'
-  // The router chat's card (R3 frame 4): header, one question, one line, one row of
-  // three actions. A set of pull requests keeps the full card, which lists them.
-  if (slim && set.length === 0) {
+  // The router chat's card (R3 frame 4): header, one question, the pull requests of a set,
+  // one line with the method, one row of three actions. A set's other choices sit on a quiet
+  // line under the row, so the column never wraps into four rows of buttons.
+  if (slim) {
     const { title, rest } = mergeTitle(merge)
     const status = mergeStatus(merge)
     const stats = mergeStats(merge)
@@ -107,18 +130,29 @@ export function MergeCard({
           <b>{name}</b>
           <span className="dim">· {status ?? t('asks you to merge')}</span>
         </div>
-        <p className="slim-q">{title ? t('Merge #{n} {title}?', { n: merge.number, title }) : t('Merge #{n}?', { n: merge.number })}</p>
-        {rest && (
+        <p className="slim-q">
+          {set.length > 0
+            ? t('Merge {n} pull requests together?', { n: set.length })
+            : title
+              ? t('Merge #{n} {title}?', { n: merge.number, title })
+              : t('Merge #{n}?', { n: merge.number })}
+        </p>
+        {set.length === 0 && rest && (
           <p className="slim-rest dim" title={merge.summary}>
             {rest}
           </p>
         )}
+        {set.length > 0 && <SetList bridge={bridge} set={set} />}
         <div className="slim-line dim">
-          <button className="pr-link mono" onClick={() => bridge.openUrl(merge.url)} title={t('Open the pull request')}>
-            {pr}
-          </button>
-          <span>·</span>
-          {stats && (
+          {set.length === 0 && (
+            <>
+              <button className="pr-link mono" onClick={() => bridge.openUrl(merge.url)} title={t('Open the pull request')}>
+                {pr}
+              </button>
+              <span>·</span>
+            </>
+          )}
+          {set.length === 0 && stats && (
             <>
               <span className="slim-stats">{stats}</span>
               <span>·</span>
@@ -130,12 +164,19 @@ export function MergeCard({
             <option value="rebase">{t('Rebase and merge')}</option>
           </select>
         </div>
-        {merge.state === 'open' && merge.note && <div className="why fail">{t("Couldn't merge: {note}", { note: merge.note })}</div>}
+        {merge.state === 'open' && merge.note && (
+          <div className={`why${set.length > 0 && !merge.note.includes('refused') ? ' dim' : ' fail'}`}>
+            {set.length > 0 ? merge.note : t("Couldn't merge: {note}", { note: merge.note })}
+          </div>
+        )}
+        {choice === 'waiting' && merge.state === 'open' && <div className="why dim">{t('Waiting until every one is green. ttyl merges them all then.')}</div>}
         {error && <div className="why fail">{error}</div>}
         <div className="slim-actions">
-          <button className="btn primary" disabled={busy || merging} onClick={() => answer('merge')}>
-            {merging ? t('Merging…') : t('Merge')}
-          </button>
+          {primary || set.length === 0 ? (
+            <button className="btn primary" disabled={busy || merging} onClick={() => answer('merge', primary)}>
+              {merging ? t('Merging…') : choice === 'ready' ? t('Merge all {n}', { n: open }) : choice === 'lone' ? t('Merge') : t('Wait until all are green')}
+            </button>
+          ) : null}
           <button className="btn" disabled={busy || merging} onClick={() => answer('decline')}>
             {t('Not yet')}
           </button>
@@ -143,6 +184,18 @@ export function MergeCard({
             {t('Open the diff')}
           </button>
         </div>
+        {set.length > 0 && !merging && choice !== 'ready' && (
+          <div className="slim-more dim">
+            {choice === 'mixed' && (
+              <button className="btn link" disabled={busy} onClick={() => answer('merge', 'green')}>
+                {t('Merge the green ones now')}
+              </button>
+            )}
+            <button className="btn link" disabled={busy} onClick={() => answer('merge', 'all')}>
+              {t('Merge all anyway')}
+            </button>
+          </div>
+        )}
       </div>
     )
   }
@@ -166,24 +219,7 @@ export function MergeCard({
       </div>
       {/* Plain text only: the summary comes from the session. */}
       <div className="why">{merge.summary}</div>
-      {set.length > 0 && (
-        <ul className="merge-set" aria-label={t('Pull requests in this set')}>
-          {set.map((p) => {
-            const mark = setMark(p)
-            return (
-              <li key={`${p.repo}#${p.number}`}>
-                <span className={`dot ${mark.tone}`} title={mark.label} aria-label={mark.label}>
-                  {mark.glyph}
-                </span>
-                <button className="pr-link mono" onClick={() => bridge.openUrl(p.url)}>
-                  {p.repo}#{p.number}
-                </button>
-                {p.title && <span className="dim">{p.title}</span>}
-              </li>
-            )
-          })}
-        </ul>
-      )}
+      {set.length > 0 && <SetList bridge={bridge} set={set} />}
       {merge.note && merge.state === 'open' && (
         // A set's note says what merged and what is left; red only when
         // GitHub refused one.

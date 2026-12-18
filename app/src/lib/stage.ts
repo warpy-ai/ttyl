@@ -83,6 +83,12 @@ export interface StageState {
    * (Mod+0 from the panel); it stays closed there across launches.
    */
   routerClosed: number[]
+  /**
+   * The workspaces whose router panel is expanded over the boxes (Mod+Shift+E
+   * from the router, #915), as a mate's box is. Kept per workspace for the
+   * session; an expanded box, hiding the router or Router only ends it.
+   */
+  routerExpanded: number[]
   /** Mod+0 asked for the caret in the router panel's field: one shot, cleared once the field has it. */
   routerFocus: boolean
   /** Workspaces set to Chat with › Router only, with Crew on (R2, #668): their boxes stay hidden but for `peek`. */
@@ -204,6 +210,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     sheet: first,
     inboxColumn: false,
     routerClosed: (saved?.routerClosed ?? []).filter((n) => Number.isInteger(n)),
+    routerExpanded: [],
     routerFocus: false,
     routerOnly: [],
     peek: null,
@@ -290,11 +297,14 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       if (s.focus && s.focus !== id) s.focus = id
       const prev = s.open.get(id)
       s.open.set(id, { ...prev, expanded: opts?.expand ? !prev?.expanded : (prev?.expanded ?? false) })
+      if (s.open.get(id)?.expanded) s.routerExpanded = s.routerExpanded.filter((n) => n !== s.workspace)
       if (opts?.focus !== false) {
         s.focused = id
         s.focusAsks++
         s.call = null
         s.crew = null
+        // A box you ask to see ends the router's expansion.
+        s.routerExpanded = s.routerExpanded.filter((n) => n !== s.workspace)
         // Router only: a box you ask to see shows over the router's chat.
         if (routerOnlyHere()) s.peek = id
       }
@@ -319,6 +329,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       const w = s.open.get(id)
       if (w) w.expanded = !w.expanded
       for (const [other, ow] of s.open) if (other !== id) ow.expanded = false
+      if (w?.expanded) s.routerExpanded = s.routerExpanded.filter((n) => n !== s.workspace)
       if (routerOnlyHere() && w?.expanded) (s.peek = id), (s.focused = id)
       publish()
     },
@@ -332,6 +343,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       if (!s.open.has(id)) return
       s.focus = s.focus === id ? null : id
       if (s.focus) {
+        s.routerExpanded = s.routerExpanded.filter((n) => n !== s.workspace)
         s.focused = id
         s.call = null
         s.crew = null
@@ -352,6 +364,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     showCall: async (mode) => {
       s.call = mode ?? s.call ?? 'call'
       s.crew = null
+      s.routerExpanded = s.routerExpanded.filter((n) => n !== s.workspace)
       publish()
     },
     hideCall: async () => {
@@ -362,6 +375,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     showCrew: async (run = null) => {
       s.crew = { run }
       s.call = null
+      s.routerExpanded = s.routerExpanded.filter((n) => n !== s.workspace)
       s.sheet = null
       publish()
     },
@@ -471,6 +485,21 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       s.routerFocus = true
       publish()
     },
+    toggleRouterExpand: () => {
+      const on = s.routerExpanded.includes(s.workspace)
+      s.routerExpanded = on ? s.routerExpanded.filter((n) => n !== s.workspace) : [...s.routerExpanded, s.workspace].sort((a, b) => a - b)
+      if (!on) {
+        // It covers the boxes, the focus box and the full views, so none of them stays expanded behind it.
+        s.routerClosed = s.routerClosed.filter((n) => n !== s.workspace)
+        for (const w of s.open.values()) w.expanded = false
+        s.focus = null
+        s.call = null
+        s.crew = null
+        s.peek = null
+        s.routerFocus = true
+      }
+      publish()
+    },
     routerFocused: () => {
       if (!s.routerFocus) return
       s.routerFocus = false
@@ -479,6 +508,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     hideRouter: () => {
       if (s.routerClosed.includes(s.workspace)) return
       s.routerClosed = [...s.routerClosed, s.workspace].sort((a, b) => a - b)
+      s.routerExpanded = s.routerExpanded.filter((n) => n !== s.workspace)
       publish()
       void focusBar()
     },

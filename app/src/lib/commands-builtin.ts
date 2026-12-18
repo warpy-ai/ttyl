@@ -138,6 +138,7 @@ const settings: SlashCommand = {
 
 const stop: SlashCommand = {
   name: 'stop',
+  needsMate: true,
   description: t('Stop what the addressed mate is doing ({key}). Messages queued behind it still run.', { key: keyLabel('Mod+.') }),
   source: 'builtin',
   async run(_args, ctx) {
@@ -162,6 +163,7 @@ export function parseHelper(args: string): { model?: string; task: string } {
 
 const helper: SlashCommand = {
   name: 'helper',
+  needsMate: true,
   description: t('Start a helper for the addressed mate: its own session, in the side panel on its box'),
   usage: '[model] <task>',
   source: 'builtin',
@@ -199,6 +201,7 @@ export function branchNote(r: { branch: string; repos: { folder: string; outcome
 
 const branch: SlashCommand = {
   name: 'branch',
+  needsMate: true,
   description: t('Cut one branch across every repository the addressed mate has a worktree of'),
   usage: '<name>',
   source: 'builtin',
@@ -218,6 +221,7 @@ const branch: SlashCommand = {
 /** `/rename <name>` names the addressed mate; `/rename -` takes its name away. */
 const rename: SlashCommand = {
   name: 'rename',
+  needsMate: true,
   description: t('Rename the addressed mate'),
   usage: '<name> | -',
   source: 'builtin',
@@ -248,6 +252,7 @@ const rename: SlashCommand = {
  */
 const clear: SlashCommand = {
   name: 'clear',
+  needsMate: true,
   description: t('Save the session and start a fresh one. {key} in the box resumes it.', { key: keyLabel('Mod+Shift+S') }),
   source: 'builtin',
   async run(_args, ctx) {
@@ -275,6 +280,7 @@ export function parseView(args: string): PaneView | null {
 /** `/view`: the same switch as the box header's menu, with the keyboard left in the input bar. */
 const view: SlashCommand = {
   name: 'view',
+  needsMate: true,
   description: t("Show the addressed mate's stream, terminal or Neovim in its box"),
   usage: 'chat | term | nvim',
   source: 'builtin',

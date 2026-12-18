@@ -41,6 +41,9 @@ export interface MenuTarget {
   inBox?: boolean
   /** Toggles the Router panel (or Stand-up when Crew is off) directly from View › Router. */
   toggleRouter?: () => unknown
+  /** The keyboard is in the router panel: View › Expand acts on it (#915). */
+  inRouter?: boolean
+  toggleRouterExpand?: () => unknown
 }
 
 /**
@@ -49,12 +52,13 @@ export interface MenuTarget {
  * keyboard is mostly in the box's input line or the bar. False when the
  * item has no direct action (the window's own handlers take its key).
  */
-export function runMenuAction(accel: string, { bridge, box, inBox, toggleRouter }: MenuTarget): boolean {
+export function runMenuAction(accel: string, { bridge, box, inBox, toggleRouter, inRouter, toggleRouterExpand }: MenuTarget): boolean {
   const press = parseAccelerator(accel)
   if (!press) return false
   const run = (act: () => unknown) => (void act(), true)
   // With the keyboard in the box, a replayed key reaches it: let its handlers (and their shadows) answer.
   const onBox = (act: (id: string) => unknown) => (inBox && box ? false : run(() => box && act(box)))
+  if (matches(press, 'box-expand') && inRouter && toggleRouterExpand) return run(toggleRouterExpand)
   if (matches(press, 'box-expand')) return onBox((id) => bridge.toggleExpand(id))
   if (matches(press, 'box-focus')) return onBox((id) => bridge.toggleFocus(id))
   if (matches(press, 'box-sessions')) return onBox((id) => bridge.askSessions(id))

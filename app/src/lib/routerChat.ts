@@ -7,12 +7,14 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
-import type { MergeView } from './types.ts'
+import type { Attachment, MergeView } from './types.ts'
 
 export type RouterChatTask = { id: string; run: string; stage: string; task: string }
 export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer' | 'ask' | 'bounce' | 'recall'
 /** A task's state: the run's, as ttyld reads it from the crew tasks. */
 export type RouterTaskState = 'ready' | 'running' | 'blocked' | 'done' | 'failed' | 'canceled'
+/** An attachment on an owner line: `path` is the contract; ttyld adds the rest when it knows it. */
+export type RouterChatAttachment = { path: string } & Partial<Omit<Attachment, 'path'>>
 export type RouterChatLine = {
   id: string
   role: 'owner' | 'router' | string
@@ -42,6 +44,8 @@ export type RouterChatLine = {
   options?: string[]
   /** What the owner answered an `ask` (its `state` is then `answered`), or decided on a `fanout` card (`retry`, `continue`, `cancel`). */
   answer?: string
+  /** What an owner line carried (#914): the files and images the owner attached. */
+  attachments?: RouterChatAttachment[]
   /** A `fanout` card's blocked task, and the runs it waits on (#719). */
   task_id?: string
   waits?: RouterWait[]
@@ -53,7 +57,7 @@ export type RouterChat = { workspace: number; messages: RouterChatLine[] }
 const path = (workspace: number) => `/v1/workspaces/${workspace}/router/chat`
 
 /** The line the owner just sent, shown until the router's answer replaces the chat. */
-export const pendingLine = (text: string, at = Date.now()): RouterChatLine => ({ id: `pending:${at}`, role: 'owner', text, tasks: [], created_at: at })
+export const pendingLine = (text: string, at = Date.now(), attachments: RouterChatAttachment[] = []): RouterChatLine => ({ id: `pending:${at}`, role: 'owner', text, tasks: [], created_at: at, ...(attachments.length ? { attachments } : {}) })
 
 /** How far before the pending copy ttyld's own stamp of the same line may be. */
 const SAME_SAY_MS = 5_000
@@ -168,19 +172,19 @@ export function useRouterChat(bridge: Shell, workspace: number) {
     }
   }, [bridge, workspace])
 
-  /** Says `text`; resolves true once the router answered, false if the call failed. */
+  /** Says `text` with `attachments` (by path); resolves true once the router answered, false if the call failed. */
   const say = useCallback(
-    async (text: string): Promise<boolean> => {
+    async (text: string, attachments: { path: string }[] = []): Promise<boolean> => {
       const said = text.trim()
-      if (!said) return false
+      if (!said && !attachments.length) return false
       const n = workspace
       setError(null)
-      const mine = pendingLine(said)
+      const mine = pendingLine(said, Date.now(), attachments)
       setPending(mine)
       // Only this call's own line is cleared: a later call's stays.
       const clear = () => setPending((p) => (p?.id === mine.id ? null : p))
       try {
-        const c = await bridge.api<RouterChat>('POST', path(n), { text: said })
+        const c = await bridge.api<RouterChat>('POST', path(n), { text: said, ...(attachments.length ? { attachments: attachments.map((a) => ({ path: a.path })) } : {}) })
         if (ws.current !== n) return true
         answered.current = true
         setLines(c.messages ?? [])

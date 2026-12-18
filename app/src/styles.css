@@ -547,7 +547,7 @@ button { font: inherit; color: inherit; }
 /* The scroller, the rail and the "new below" pill share one frame; the line sits under it (#696). */
 .box-scroll { flex: 1; min-height: 0; display: flex; position: relative; }
 .box-scroll > .messages { flex: 1; min-width: 0; }
-.messages::-webkit-scrollbar { display: none; }
+.messages::-webkit-scrollbar, .router-scroll::-webkit-scrollbar { display: none; }
 .box-scroll > .messages:focus { outline: none; }
 .quote-btns { position: absolute; z-index: 5; transform: translateX(-50%); display: flex; gap: 4px; }
 .quote-btn { font: 600 12px/1 var(--font, system-ui); padding: 6px 10px; border-radius: 8px; border: 0; background: var(--text); color: var(--solid); cursor: pointer; box-shadow: var(--shadow); }
@@ -3494,8 +3494,10 @@ h2.crew-run-title { font-size: 20px; }
 .router-per { margin: 0; }
 .router-end { height: 0; }
 /* Router only (R2): the chat is the whole panel, so its column stays a readable width, centred. */
-.router-panel.only .router-lines, .router-panel.only .router-compose, .router-panel.only .router-error { box-sizing: border-box; width: 100%; max-width: 742px; margin-inline: auto; }
+.router-panel.only .router-lines, .router-panel.only .router-compose, .router-panel.only .router-error, .router-panel.expanded .router-lines, .router-panel.expanded .router-compose, .router-panel.expanded .router-error { box-sizing: border-box; width: 100%; max-width: 742px; margin-inline: auto; }
 .router-panel.only .turn-rail { left: max(18px, calc(50% - 415px)); }
+.router-panel.expanded .turn-rail { left: max(18px, calc((100% - 380px) / 2 - 415px)); }
+.router-panel.expanded:not(.with-side) .turn-rail { left: max(18px, calc(50% - 415px)); }
 .router-talking { color: var(--working); font-size: 12px; }
 .router-recall { list-style: none; padding: 0 14px; }
 .router-recall .router-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
@@ -3628,6 +3630,9 @@ h2.crew-run-title { font-size: 20px; }
 .merge-card.slim .slim-rest { margin: 0; font-size: 12.5px; white-space: pre-line; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .merge-card.slim .slim-line { display: flex; align-items: center; gap: 6px; font-size: 12.5px; flex-wrap: wrap; }
 .merge-card.slim .merge-method { margin: 0; }
+.merge-card.slim .merge-set { margin: 2px 0; }
+.merge-card.slim .slim-more { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
+.merge-card.slim .slim-more .btn.link { padding: 0; font-size: 12px; }
 .merge-card.slim .slim-stats { white-space: nowrap; }
 .merge-card.slim .slim-actions { display: flex; gap: 6px; flex-wrap: nowrap; margin-top: 2px; }
 .merge-card.slim .slim-actions .btn { white-space: nowrap; }

@@ -2,7 +2,7 @@
 // model picker sits in the box's bottom-right corner. The workspace's bar
 // is Mod+K (views/Bar.tsx), floating over the boxes when it is up.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import type { MateView } from '../lib/types.ts'
 import { label } from '../lib/store.ts'
@@ -11,14 +11,12 @@ import { step, type Recall } from '../lib/history.ts'
 import { TYPE_EVENT, type TypeDetail } from '../lib/typing.ts'
 import { loadAgents, useAgents } from '../lib/agents.ts'
 import { ModelPick } from '../components/ModelPick.tsx'
-import { Thumb } from '../components/Thumb.tsx'
 import { useSlashMenu } from '../components/SlashMenu.tsx'
 import type { DaemonState } from '../lib/store.ts'
-import { ImageViewer, type ViewerImage } from '../components/ImageViewer.tsx'
+import { useAttach } from '../lib/useAttach.tsx'
 import { addNote, compose, type Note } from '../lib/drafts.ts'
 import { claimQuotes } from '../lib/quote-claims.ts'
-import { addAll, fromPath, fromPaths, isLongPaste, pasteLabel, preview, sizeLabel, upload, uploadPaste, type Pending } from '../lib/attach.ts'
-import { barAway } from '../lib/barState.ts'
+import { addAll, type Pending } from '../lib/attach.ts'
 import { t } from '../lib/i18n/index.ts'
 import { EDIT_EVENT, type EditDetail } from '../lib/queue.ts'
 import './inline.css'
@@ -48,12 +46,11 @@ export const stopMate = (bridge: Pick<Bridge, 'api'>, id: string) => bridge.api(
  */
 export function InlineComposer({ bridge, mate, working, history = [], focused = false, state }: { bridge: Bridge; mate: MateView; working: boolean; history?: string[]; focused?: boolean; state?: DaemonState }) {
   const [text, setText] = useState(() => drafts.get(mate.id)?.text ?? '')
-  const [attached, setAttached] = useState<Pending[]>(() => drafts.get(mate.id)?.attached ?? [])
   const [error, setError] = useState<string | null>(null)
-  const [dropOver, setDropOver] = useState(false)
-  const [viewing, setViewing] = useState<number | null>(null)
   const field = useRef<HTMLTextAreaElement>(null)
-  const fileInput = useRef<HTMLInputElement>(null)
+  // Files, pastes and drops (lib/useAttach.tsx), shared with the router's line.
+  const attach = useAttach({ bridge, initial: drafts.get(mate.id)?.attached ?? [], panel: '.box', focused, focus: () => field.current?.focus(), onError: setError })
+  const { attached, setAttached } = attach
   // ↑ and ↓ walk your earlier prompts to this mate, newest first; back past
   // the newest is the draft you had (lib/history.ts).
   const [recall, setRecall] = useState<Recall | null>(null)
@@ -103,78 +100,6 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
     else drafts.delete(mate.id)
   }, [mate.id, text, attached, notes])
 
-  // ---- attachments: Finder drops by path, pastes saved by ttyld (lib/attach.ts) ----
-  /** Pastes still being saved; a send waits for them. */
-  const uploads = useRef(new Set<Promise<unknown>>())
-  const [saving, setSaving] = useState(0)
-  const track = (saves: Promise<Pending>[]) => {
-    for (const save of saves) {
-      const p = save
-        .then((a) => setAttached((list) => addAll(list, [a])))
-        .catch((e) => setError(String((e as Error).message ?? e)))
-        .finally(() => {
-          uploads.current.delete(p)
-          setSaving(uploads.current.size)
-        })
-      uploads.current.add(p)
-    }
-    setSaving(uploads.current.size)
-  }
-  const attachFiles = (files: File[]) => track(files.map((f) => upload(bridge, f)))
-  const attachPaths = (paths: string[]) => {
-    const { ready, copying } = fromPaths(bridge, paths)
-    setAttached((a) => addAll(a, ready))
-    track(copying)
-  }
-  const pick = async () => {
-    // A browser only opens its picker inside the click (the demo has no native one).
-    if (bridge.demo) return fileInput.current?.click()
-    try {
-      const paths = await bridge.pickFiles(false)
-      if (paths?.length) attachPaths(paths)
-    } catch (e) {
-      setError(String((e as Error).message ?? e))
-    }
-    field.current?.focus()
-  }
-
-  // A drop from Finder goes to the panel under the pointer (the focused one when the pointer's
-  // place is unknown); a snapshot (both ⇧) goes to the focused panel. Both while the workspace bar is away.
-  const take = useRef({ attachPaths, focused })
-  take.current = { attachPaths, focused }
-  const root = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const mine = () => take.current.focused && barAway()
-    const under = (ev: { x?: number; y?: number }) => {
-      const box = root.current?.closest('.box')
-      if (!box || ev.x == null || ev.y == null) return take.current.focused
-      const r = box.getBoundingClientRect()
-      return ev.x >= r.left && ev.x < r.right && ev.y >= r.top && ev.y < r.bottom
-    }
-    let over = false
-    const off = bridge.onFileDrop((ev) => {
-      if (!barAway() || ev.kind === 'leave' || !under(ev)) return (over = false), setDropOver(false)
-      if (ev.kind === 'over') {
-        // The drag entering a panel focuses it (once, not on every move), so it is the panel in hand.
-        if (!over) field.current?.focus()
-        over = true
-        return setDropOver(true)
-      }
-      over = false
-      setDropOver(false)
-      if (ev.kind === 'drop' && ev.paths.length) {
-        take.current.attachPaths(ev.paths)
-        field.current?.focus()
-      }
-    })
-    const snap = bridge.onSnapshot((path) => {
-      if (!mine()) return
-      setAttached((a) => addAll(a, [fromPath(path)]))
-      field.current?.focus()
-    })
-    return () => (off(), snap())
-  }, [bridge])
-
   // The field grows upward with what you type, to 40% of the panel, then scrolls inside itself.
   useLayoutEffect(() => {
     const el = field.current
@@ -217,15 +142,14 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
   const placeholder = running ? t("Add to {name}'s turn", { name }) : t('Ask {name} a follow-up', { name })
   const send = async () => {
     const body = text.trim()
-    if (!body && !attached.length && !notes.length && !uploads.current.size) return
+    if (!body && !attached.length && !notes.length && !attach.busy()) return
     if (body.startsWith('/') && !attached.length && (await slash.run(body))) {
       setRecall(null)
       draft.current = ''
       return
     }
     // A paste still saving goes with the message once it is saved.
-    if (uploads.current.size) await Promise.all([...uploads.current])
-    const files = attachedNow.current
+    const files = await attach.settle()
     if (!body && !files.length && !notes.length) return
     const sent = notes
     setText('')
@@ -235,31 +159,13 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
     draft.current = ''
     sendToMate(bridge, mate.id, compose(body, sent, []), files.map((a) => ({ path: a.path }))).catch((e) => (setText(body), setAttached(files), setNotes(sent), setError(String((e as Error).message ?? e))))
   }
-  const attachedNow = useRef(attached)
-  attachedNow.current = attached
-
-  const images = useMemo(() => attached.filter((a) => a.kind === 'image'), [attached])
-  const viewable = useMemo<ViewerImage[]>(
-    () => images.map((a) => ({ name: a.name, title: a.path, ...(a.thumb ? { url: a.thumb } : { load: () => preview(bridge, a.path) }) })),
-    [bridge, images],
-  )
 
   return (
     <div
-      ref={root}
-      className={`inline-composer${running ? ' running' : ''}${dropOver ? ' drop-over' : ''}`}
+      className={`inline-composer${running ? ' running' : ''}${attach.dropOver ? ' drop-over' : ''}`}
       data-composer={mate.id}
       // In a browser (the demo), files arrive as HTML drops instead.
-      onDragOver={(e) => {
-        if (e.dataTransfer.types.includes('Files')) (e.preventDefault(), setDropOver(true))
-      }}
-      onDragLeave={() => setDropOver(false)}
-      onDrop={(e) => {
-        if (!e.dataTransfer.files.length) return
-        e.preventDefault()
-        setDropOver(false)
-        attachFiles([...e.dataTransfer.files])
-      }}
+      {...attach.rootProps}
     >
       <div className="inline-col">
         {/* A stalled mate has no working row in the conversation: its dot and Stop sit here. */}
@@ -286,37 +192,7 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
             ))}
           </div>
         )}
-        {(attached.length > 0 || saving > 0) && (
-          <div className="inline-chips" aria-label={t('Attached')}>
-            {attached.map((a) => {
-              const at = a.kind === 'image' ? images.indexOf(a) : -1
-              return (
-                <span key={a.path} className={`inline-chip ${a.kind}`} title={a.paste?.preview ?? a.path}>
-                  <button
-                    type="button"
-                    className="inline-chip-open"
-                    disabled={at < 0}
-                    aria-label={t('Open {name}', { name: a.name })}
-                    onClick={() => setViewing(at)}
-                  >
-                    <Thumb bridge={bridge} a={a} {...(a.thumb ? { src: a.thumb } : {})} />
-                    {a.kind !== 'image' && (
-                      <span className="inline-chip-name">
-                        {a.paste ? t('Pasted text') : a.name}
-                        {a.paste && <span className="dim"> {pasteLabel(a.paste)}</span>}
-                        {!a.paste && sizeLabel(a) && <span className="dim"> {sizeLabel(a)}</span>}
-                      </span>
-                    )}
-                  </button>
-                  <button type="button" className="inline-chip-x" aria-label={t('Remove {name}', { name: a.name })} onClick={() => setAttached((l) => l.filter((x) => x.path !== a.path))}>
-                    ×
-                  </button>
-                </span>
-              )
-            })}
-            {saving > 0 && <span className="dim inline-saving">{saving > 1 ? t('Saving {n} pastes…', { n: saving }) : t('Saving the paste…')}</span>}
-          </div>
-        )}
+        {attach.chips}
         <div className="slash-anchor">{slash.menu}</div>
         <div className="inline-line">
           <textarea
@@ -327,20 +203,14 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
             aria-label={placeholder}
             spellCheck
             onChange={(e) => setText(e.target.value)}
-            onPaste={(e) => {
-              // A screenshot or copied file attaches; text pastes as usual, except a very long paste, which goes as a text file.
-              const files = [...e.clipboardData.files]
-              if (files.length) return (e.preventDefault(), attachFiles(files))
-              const pasted = e.clipboardData.getData('text/plain')
-              if (isLongPaste(pasted)) (e.preventDefault(), track([uploadPaste(bridge, pasted)]))
-            }}
+            onPaste={attach.onPaste}
             onKeyDown={(e) => {
               // A key inside an IME composition (Japanese, Chinese, …) belongs to it: Enter picks the word, it doesn't send.
               if (e.nativeEvent.isComposing || e.keyCode === 229) return
               if (slash.onKeyDown(e)) return
               // @ on an empty line re-aims it: the workspace bar takes it with its @ menu (views/Bar.tsx, `ttyl:aim`).
               if (e.key === '@' && !text) return (e.preventDefault(), void window.dispatchEvent(new CustomEvent('ttyl:aim', { detail: '@' })))
-              if (matches(e, 'attach-files')) return (e.preventDefault(), void pick())
+              if (matches(e, 'attach-files')) return (e.preventDefault(), void attach.pick())
               if (matches(e, 'newline')) return
               if (matches(e, 'send')) return (e.preventDefault(), void send())
               // ↑ on the first line, ↓ on the last: the previous or the next prompt.
@@ -361,9 +231,7 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
             }}
           />
           {/* Quiet, and only while the line has the keyboard; the mouse keeps the field's focus. */}
-          <button type="button" className="inline-plus" aria-label={t('Attach files')} title={`${t('Attach files')} · ${keyLabel('Mod+U')}`} onMouseDown={(e) => e.preventDefault()} onClick={() => void pick()}>
-            +
-          </button>
+          {attach.plus}
         </div>
         {text && (
           <p className="inline-keys">
@@ -374,19 +242,7 @@ export function InlineComposer({ bridge, mate, working, history = [], focused = 
         {error && <span className="inline-error" role="alert">{error}</span>}
         {slash.note && <span className="dim inline-note">{slash.note}</span>}
       </div>
-      {bridge.demo && (
-        <input
-          ref={fileInput}
-          type="file"
-          multiple
-          hidden
-          onChange={(e) => {
-            attachFiles([...(e.target.files ?? [])])
-            e.target.value = ''
-          }}
-        />
-      )}
-      {viewing !== null && viewing >= 0 && <ImageViewer images={viewable} start={viewing} onClose={() => setViewing(null)} />}
+      {attach.input}
     </div>
   )
 }
