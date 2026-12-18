@@ -1,12 +1,13 @@
 // Talk on mate panels (docs/CREW-ROUTER-DESIGN.md, R4): each consult,
 // box read and recall a mate made or was the target of shows on its panel.
-// The header holds what is live (at most 2 chips), and the message column
-// a note at the time it happened.
+// The header holds what is live (at most 2 chips), a strip under it the
+// latest four, and the message column a note at the time it happened.
 // Hovering one end of a talk outlines the other end, in any box.
 //
-// ttyld stores a talk once it ended (#648): there is no start event and no
-// state yet. Until there is, a talk counts as live for LIVE_MS after it
-// ended, failed when it failed, and done after that.
+// ttyld stores a talk once it ended (#648). Whether one is live comes from
+// ttyld's own state (#874): a consult, box read or handoff in flight is a
+// LiveTalk until it ends (`useLiveTalks`, below). A stored talk is done, or
+// failed when it failed.
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { TalkKind, TalkState, TalkDir } from '../components/TalkIcon.tsx'
@@ -14,10 +15,10 @@ import type { Shell } from './bridge.ts'
 import { t } from './i18n/index.ts'
 import type { LiveTalk, MessageView, TalkView } from './types.ts'
 
-/** How long a finished talk stays live in the header. */
-export const LIVE_MS = 90_000
 /** At most this many chips in the header. */
 export const HEADER_MAX = 2
+/** The strip under the header shows this many of the latest talks (R4). */
+export const STRIP_MAX = 4
 /** Talks loaded per box. */
 const PAGE = 50
 /** A consult's system line within this of its talk is the same event: the note replaces it. */
@@ -67,26 +68,69 @@ export interface TalkSide {
 /** "#3 review" reads as "review" on a chip; a bare "#3" stays. */
 export const shortLabel = (label: string) => label.replace(/^#\d+\s+(?=\S)/, '')
 
-export function talkState(talk: TalkView, now: number): TalkState {
-  if (!talk.ok) return 'failed'
-  return now - talk.at < LIVE_MS ? 'live' : 'done'
-}
+/** A stored talk has ended: done, or failed when it failed. Live is ttyld's (a `LiveTalk` still open). */
+export const talkState = (talk: TalkView): TalkState => (talk.ok ? 'done' : 'failed')
 
-export function talkSide(talk: TalkView, mateId: string, now: number): TalkSide {
+export function talkSide(talk: TalkView, mateId: string): TalkSide {
   const out = talk.from_id === mateId
   const party = talk.kind === 'recall' ? `“${talk.summary}”` : shortLabel((out ? talk.to_label : talk.from_label) ?? '')
-  return { kind: talk.kind, state: talkState(talk, now), dir: out ? 'out' : 'in', party }
+  return { kind: talk.kind, state: talkState(talk), dir: out ? 'out' : 'in', party }
 }
 
-/** The header's live talks (at most 2). */
-export function panelTalks(talks: TalkView[], now: number): { header: TalkView[] } {
-  return { header: talks.filter((x) => talkState(x, now) === 'live').slice(0, HEADER_MAX) }
+/** One chip of the header or the strip: a stored talk or a live one, from this box's side. */
+export interface TalkRow extends TalkSide {
+  id: string
+  /** What hovering it pairs with: the other box's chip and the inline note share it. */
+  pair: string
+  /** The other mate, for a click to open; none for a recall or the router. */
+  other?: string
+  title: string
+  at: number
 }
 
-/** When the next talk stops being live, so the panel can redraw then; null when none is. */
-export function nextChange(talks: TalkView[], now: number): number | null {
-  const ends = talks.filter((x) => talkState(x, now) === 'live').map((x) => x.at + LIVE_MS - now)
-  return ends.length ? Math.max(0, Math.min(...ends)) : null
+const storedRow = (x: TalkView, mateId: string): TalkRow => {
+  const side = talkSide(x, mateId)
+  const other = side.dir === 'out' ? x.to_id : x.from_id
+  return { ...side, id: x.id, pair: x.id, other: other && other !== 'router' ? other : undefined, title: noteText(x, mateId), at: x.at }
+}
+
+/** A live talk this mate is part of (open, or ended a moment ago); null for someone else's. */
+export function liveRow(x: LiveTalk, mateId: string): TalkRow | null {
+  if (x.from_id !== mateId && x.to_id !== mateId) return null
+  const out = x.from_id === mateId
+  const named = shortLabel((out ? x.to_label : x.from_label) ?? '')
+  const state: TalkState = x.ended_at === undefined ? 'live' : x.ok === false ? 'failed' : 'done'
+  const other = out ? x.to_id : x.from_id
+  return {
+    id: x.id,
+    kind: x.kind,
+    state,
+    dir: out ? 'out' : 'in',
+    party: x.kind === 'handoff' ? x.run_tag || named : named,
+    pair: x.talk_id ?? x.id,
+    other: other && other !== 'router' ? other : undefined,
+    title: x.summary ? `${named}: ${x.summary}` : named,
+    at: x.started_at,
+  }
+}
+
+/**
+ * This mate's talks, newest first: the stored ones and ttyld's live ones. A
+ * live consult or box read that ended is its stored talk by then, so it is
+ * listed once; a handoff has no stored talk and stays as the live one.
+ */
+export function talkRows(talks: TalkView[], live: LiveTalk[], mateId: string): TalkRow[] {
+  const stored = new Set(talks.map((x) => x.id))
+  const rows = [
+    ...talks.map((x) => storedRow(x, mateId)),
+    ...live.filter((x) => !(x.talk_id && stored.has(x.talk_id))).flatMap((x) => liveRow(x, mateId) ?? []),
+  ]
+  return rows.sort((a, b) => b.at - a.at)
+}
+
+/** The header's live talks (at most 2) and the strip of the latest four (R4). */
+export function panelTalks(rows: TalkRow[]): { header: TalkRow[]; strip: TalkRow[] } {
+  return { header: rows.filter((x) => x.state === 'live').slice(0, HEADER_MAX), strip: rows.slice(0, STRIP_MAX) }
 }
 
 /** The inline note's words, from this box's side. */

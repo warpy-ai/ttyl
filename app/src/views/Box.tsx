@@ -61,8 +61,8 @@ import { renameMate } from '../lib/names.ts'
 import { hostTag, moveMate, moveTargets, multiHost, offlineLine, useHosts } from '../lib/hosts.ts'
 import { promptHistory } from '../lib/history.ts'
 import { addToDraft, InlineComposer, ModelCorner, sendToMate, stopMate } from './InlineComposer.tsx'
-import { TalkHeader, TalkNote, useTalkRows } from '../components/TalkPanel.tsx'
-import { useTalks, withTalks } from '../lib/talks.ts'
+import { TalkHeader, TalkNote, TalkStrip, useTalkRows } from '../components/TalkPanel.tsx'
+import { useLiveTalks, useTalks, withTalks } from '../lib/talks.ts'
 
 const TEN_MIN = 10 * 60_000
 
@@ -736,7 +736,9 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
   // Its consults, box reads and recalls (R4): live chips in the header, the
   // last few in a strip, and a note in the column where each happened.
   const talks = useTalks(bridge, mateId, mate?.workspace ?? 1)
-  const talkRows = useTalkRows(talks)
+  const liveTalks = useLiveTalks(bridge, mate?.workspace ?? 1)
+  const talkRows = useTalkRows(talks, liveTalks, mateId)
+  const talkMates = useMemo(() => new Map([...state.mates, ...state.helpers].map((m) => [m.id, m])), [state.mates, state.helpers])
   const shown = useMemo(() => withTalks(messages, talks, mateId), [messages, talks, mateId])
   // Your earlier prompts, for ↑ and ↓ in the box's line (#684).
   const prompts = useMemo(() => promptHistory(messages), [messages])
@@ -1550,7 +1552,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           </span>
         )}
         <span className="box-info">
-          <TalkHeader bridge={bridge} talks={talkRows.header} mateId={mateId} now={talkRows.now} />
+          <TalkHeader bridge={bridge} rows={talkRows.header} mates={talkMates} />
           <RoutineMark bridge={bridge} mate={mate} />
           {mate.suggested_name && !mate.name && (
             <span style={{ display: 'flex', gap: 2 }}>
@@ -1754,6 +1756,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           </kbd>
         )}
       </div>
+      <TalkStrip bridge={bridge} rows={talkRows.strip} mates={talkMates} />
       <div className={`box-row${dragging ? ' splitting' : ''}`} ref={row}>
       <div className="box-main">
       {pane.body}

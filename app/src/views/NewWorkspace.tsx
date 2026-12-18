@@ -122,8 +122,10 @@ export function NewWorkspace({ bridge, name: initial, onDone }: { bridge: Bridge
     >
       <header>
         {created != null && <span className="mono num">{created}</span>}
-        <b>{t('New workspace')}</b>
-        <span className="dim">{t('{key} to create · Esc to cancel', { key: keyLabel('Mod+Enter') })}</span>
+        <div className="new-ws-title">
+          <b>{t('New workspace')}</b>
+          <span className="dim">{t('A folder, the mates that work in it, and how you talk to them.')}</span>
+        </div>
       </header>
       <div className="grid">
         <label>
@@ -146,6 +148,12 @@ export function NewWorkspace({ bridge, name: initial, onDone }: { bridge: Bridge
           <span>{t('Context')}</span>
           <textarea rows={2} value={context} placeholder={t('What this workspace is about, conventions, where things live…')} onChange={(e) => setContext(e.target.value)} />
         </label>
+        {withTeam && teamReady && (
+          <div className="field wide">
+            <span>{t('Crew')}</span>
+            <span className="crew-line">{t('pm, eng, review · from the default crew map')}</span>
+          </div>
+        )}
         <div className="field wide">
           <span>{t('How do you want to talk to it?')}</span>
           <ChatWithChoice compact value={chatWith} onChange={setChatWith} />
@@ -173,7 +181,7 @@ export function NewWorkspace({ bridge, name: initial, onDone }: { bridge: Bridge
         <button type="button" className="btn" onClick={() => onDone(created)}>
           {t('Cancel')}
         </button>
-        <button type="submit" className="btn primary" disabled={!!busy}>
+        <button type="submit" className="btn primary" disabled={!!busy} title={t('{key} to create · Esc to cancel', { key: keyLabel('Mod+Enter') })}>
           {busy ?? (created != null ? t('Set up the team') : t('Create workspace'))}
         </button>
       </footer>

@@ -16,7 +16,7 @@ import { CrewMap } from '../components/CrewMap.tsx'
 import { cleanupLine, keptIn, shortPath } from '../lib/cleanup.ts'
 import { label } from '../lib/store.ts'
 import { useRoutines } from '../lib/routines.ts'
-import type { ChatWith, CleanupView, MateView, MemoryFolder, PutWorkspace, WorkspaceUpdate, WorkspaceView } from '../lib/types.ts'
+import type { ChatWith, CleanupView, MateView, MemoryFolder, PutWorkspace, RouterView, WorkspaceUpdate, WorkspaceView } from '../lib/types.ts'
 import { ChatWithChoice } from '../components/ChatWith.tsx'
 import { rowsToEnv, sameChoices, sourcesOf, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
 import { resolveRepos } from './NewWorkspace.tsx'
@@ -24,7 +24,11 @@ import { WorkspaceTeam } from './Team.tsx'
 import { RoutineForm, WorkspaceRoutines } from './Routines.tsx'
 import { EnvEditor, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
 import { Card, Field, Page, Row, Switch } from '../components/SettingsKit.tsx'
-import { t, tn } from '../lib/i18n/index.ts'
+import { t, tn, tx } from '../lib/i18n/index.ts'
+import { keyLabel } from '../lib/keys.ts'
+import { modelLabel } from '../lib/agents.ts'
+import { pickModel } from '../components/RouterComposer.tsx'
+import { RouterMark } from '../components/TalkIcon.tsx'
 
 interface Draft {
   name: string
@@ -57,6 +61,30 @@ const toDraft = (w: WorkspaceView): Draft => ({
   context: w.context,
   env: {},
 })
+
+/** Which model the router answers on (R6): Auto's fast model, or the pick, with the way to Settings › Router. */
+function RouterRow({ bridge }: { bridge: Bridge }) {
+  const [view, setView] = useState<RouterView | null>(null)
+  useEffect(() => {
+    let live = true
+    bridge.api<RouterView>('GET', '/v1/router').then((v) => live && setView(v), () => live && setView(null))
+    return () => {
+      live = false
+    }
+  }, [bridge])
+  const model = view?.pick ? modelLabel(pickModel(view.pick)) : t('Fast model · Auto')
+  return (
+    <Field label={t('Router')}>
+      <span className="set-router-row">
+        <RouterMark size={16} />
+        <span>{model}</span>
+        <button type="button" className="set-link" onClick={() => void bridge.showManage('router')}>
+          {t('Settings › Router')}
+        </button>
+      </span>
+    </Field>
+  )
+}
 
 export function WorkspaceSettings({
   bridge,
@@ -293,11 +321,12 @@ export function WorkspaceSettings({
                 hint={
                   current && !current.crew
                     ? t('The router needs Crew: turn it on in the Crew map tab. Until then every mate keeps its own panel.')
-                    : t('Mates keep their runs either way. You can switch here any time.')
+                    : tx('Mates keep their runs either way. Switch any time with {key}.', { key: <kbd className="set-kbd">{keyLabel('Mod+Shift+0')}</kbd> })
                 }
               >
                 <ChatWithChoice value={draft.chatWith} onChange={(chatWith) => set({ chatWith })} />
               </Field>
+              <RouterRow bridge={bridge} />
               <Field label={t('Context')} hint={t('Every mate here reads this first, and again when it changes.')}>
                 <textarea
                   rows={3}

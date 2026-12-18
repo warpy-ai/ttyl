@@ -9,6 +9,7 @@
 // first). Setup opens as a sheet over the sessions; Settings has its own
 // window (views/SettingsWindow.tsx), a sheet here only in the browser demo.
 
+import { toggleChatWith } from '../lib/chatWith.ts'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge, Shell } from '../lib/bridge.ts'
 import type { Attention, MateView } from '../lib/types.ts'
@@ -206,6 +207,19 @@ export function Window({ shell, sheet }: Props) {
       if (terminalKeeps(e) || !matches(e, 'router')) return
       e.preventDefault()
       routerKeyRef.current()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
+  // Mod+Shift+0: Chat with, the other way for this workspace (R6); Router only turns Crew on.
+  const chatWithKey = () => void toggleChatWith(bridge, s.workspace, wsList.get(s.workspace))
+  const chatWithKeyRef = useRef(chatWithKey)
+  chatWithKeyRef.current = chatWithKey
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (terminalKeeps(e) || !matches(e, 'chat-with')) return
+      e.preventDefault()
+      chatWithKeyRef.current()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
