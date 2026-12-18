@@ -173,11 +173,11 @@ describe('a fresh merge card (#753)', () => {
 })
 
 describe('the router panel (Mod+0, #663)', () => {
-  test('closed at first (#683); Mod+0 opens it here and asks for the caret once', () => {
+  test('open at first (#868); closing it sticks per workspace, Mod+0 reopens it and asks for the caret once', () => {
     const stage = createStage(shell, () => [])
-    expect(stage.get()).toMatchObject({ router: [], routerFocus: false })
+    expect(stage.get()).toMatchObject({ routerClosed: [], routerFocus: false })
     stage.bridge.showRouter()
-    expect(stage.get()).toMatchObject({ router: [1], routerFocus: true })
+    expect(stage.get()).toMatchObject({ routerClosed: [], routerFocus: true })
     stage.bridge.routerFocused()
     expect(stage.get().routerFocus).toBe(false)
     stage.bridge.routerFocused()
@@ -191,15 +191,15 @@ describe('the router panel (Mod+0, #663)', () => {
     if (!doc) Object.defineProperty(globalThis, 'document', { configurable: true, value: { querySelector: () => null, querySelectorAll: () => [] } })
     if (!real) Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k), clear: () => mem.clear() } })
     const stage = createStage(shell, () => [])
-    stage.bridge.showRouter()
-    await stage.setWorkspace(2)
-    expect(stage.get().router).toEqual([1])
-    stage.bridge.showRouter()
-    expect(stage.get().router).toEqual([1, 2])
     stage.bridge.hideRouter()
-    expect(stage.get().router).toEqual([1])
+    await stage.setWorkspace(2)
+    expect(stage.get().routerClosed).toEqual([1])
+    stage.bridge.hideRouter()
+    expect(stage.get().routerClosed).toEqual([1, 2])
+    stage.bridge.showRouter()
+    expect(stage.get().routerClosed).toEqual([1])
     try {
-      expect(createStage(shell, () => []).get().router).toEqual([1])
+      expect(createStage(shell, () => []).get().routerClosed).toEqual([1])
     } finally {
       if (!real) delete (globalThis as { localStorage?: unknown }).localStorage
       if (!doc) delete (globalThis as { document?: unknown }).document

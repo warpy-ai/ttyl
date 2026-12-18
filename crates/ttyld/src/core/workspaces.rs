@@ -46,9 +46,9 @@ pub(crate) struct Settings {
     /// Each mate gets its own worktree of every repository instead of
     /// working in the directories themselves.
     pub worktrees: bool,
-    /// Crew rollout flag (#603), off by default: the workspace's crew map
+    /// Crew flag (#603), on by default (#868): the workspace's crew map
     /// drives its mates' context and the `crew` tool, and later Crew
-    /// features switch on with it. Off, a coding team gets today's fixed
+    /// features switch on with it. Off (an explicit choice), a coding team gets today's fixed
     /// pm / eng / review text.
     pub crew: bool,
     /// Mates and router, or Router only (brief #644, R6).
@@ -260,7 +260,8 @@ pub(crate) fn load(db: &Connection, n: u32) -> Settings {
                 // Unset until saved with the toggle: a coding team kept
                 // its worktrees, everyone else works in the directories.
                 worktrees: r.get::<_, Option<i64>>(8)?.map_or(team, |w| w != 0),
-                crew: r.get::<_, Option<i64>>(9)?.is_some_and(|c| c != 0),
+                // Unset is on (#868); an explicit 0 stays off.
+                crew: r.get::<_, Option<i64>>(9)?.is_none_or(|c| c != 0),
                 chat_with: r
                     .get::<_, Option<String>>(10)?
                     .map_or(ChatWith::Mates, |c| ChatWith::parse(&c)),
@@ -612,7 +613,19 @@ impl Core {
         }
         let (before, after, ids) = {
             let inner = self.lock();
-            let before = load(&inner.db, n);
+            let mut before = load(&inner.db, n);
+            // A workspace with no row yet starts with Crew on (#868), so a first
+            // save that doesn't mention the flag doesn't write an explicit off.
+            let existed = inner
+                .db
+                .query_row("SELECT 1 FROM workspaces WHERE n = ?1", params![n], |_| {
+                    Ok(())
+                })
+                .optional()?
+                .is_some();
+            if !existed {
+                before.crew = true;
+            }
             let mut s = before.clone();
             if let Some(name) = &req.name {
                 let name = name.trim();
