@@ -372,11 +372,13 @@ export interface GraphSize {
   /** The widest a stage gets. */
   node: number
   row: number
+  /** A stage's height; the full view's cards carry a lanes line and a row of dots. */
+  h?: number
 }
 
 const SIDE: GraphSize = { width: GRAPH_W, left: 0, right: 0, node: 250, row: ROW }
 /** The full view's map (C2). */
-export const FULL_GRAPH: GraphSize = { width: 860, left: 190, right: 150, node: 430, row: 102 }
+export const FULL_GRAPH: GraphSize = { width: 860, left: 190, right: 150, node: 430, row: 102, h: 62 }
 
 /**
  * Lays the map out top to bottom: each stage on the row of its shortest
@@ -436,9 +438,10 @@ export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE): GraphL
     const left = first + (inner - first - span) / 2
     row.forEach((id, i) => {
       const end = id === END && hasEnd
-      const h = end ? END_H : NODE_H
+      const nodeH = size.h ?? NODE_H
+      const h = end ? END_H : nodeH
       const ew = end ? Math.min(w, 72) : w
-      nodes.push({ id, x: left + i * (w + GAP) + (w - ew) / 2, y: PAD + d * size.row + (NODE_H - h) / 2, w: ew, h })
+      nodes.push({ id, x: left + i * (w + GAP) + (w - ew) / 2, y: PAD + d * size.row + (nodeH - h) / 2, w: ew, h })
     })
   }
   const at = new Map(nodes.map((n) => [n.id, n]))
@@ -482,9 +485,13 @@ export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE): GraphL
         edges.push({ ...base, back: false, d: `M${r(x1)},${r(y1)} C${r(x1)},${r(m)} ${r(x2)},${r(m)} ${r(x2)},${r(y2)}`, label: x2 < x1 - 1 ? { x: r(x2 - 8), y: r(m + 4), anchor: 'end' } : { x: r(x2 + 10), y: r(m + 4), anchor: 'start' } })
       } else {
         const x = inner + 6 + lane++ * backStep
-        const y1 = a.y + a.h / 2
-        const y2 = b.y + b.h / 2 + (b === a ? 0 : 6)
-        edges.push({ ...base, back: true, d: `M${r(a.x + a.w)},${r(y1)} H${r(x)} V${r(y2)} H${r(b.x + b.w)}`, label: { x: r(x + 8), y: r((y1 + y2) / 2 + 4), anchor: 'start' } })
+        // Two rules between the same stages (changes asked, checks fail) leave and land a little apart, with their labels one above the other.
+        const twins = (stages.find((o) => o.stage === s.stage)?.to ?? []).filter((o) => o.stage === e.stage)
+        const k = twins.indexOf(e)
+        const off = k * 9
+        const y1 = a.y + a.h / 2 + off
+        const y2 = b.y + b.h / 2 + (b === a ? 0 : 6) + off
+        edges.push({ ...base, back: true, d: `M${r(a.x + a.w)},${r(y1)} H${r(x)} V${r(y2)} H${r(b.x + b.w)}`, label: { x: r(x + 8), y: r((y1 + y2) / 2 + 4 + k * 10 - (twins.length - 1) * 5), anchor: 'start' } })
       }
     }
   }
@@ -908,6 +915,10 @@ export interface RunStep {
   next: string | null
   /** A bounce sent it here: rework. */
   rework: boolean
+  /** The slot (worktree) the claim took, `A`, when ttyld's claim line names one. */
+  slot: string | null
+  /** Why a bounce sent it back: the handoff's task (`Changes asked: …`). */
+  reason: string | null
   notes: RunNote[]
 }
 
@@ -927,6 +938,8 @@ export interface RunJourney {
   /** Handoffs a guard refused. */
   refused: number
   merged: boolean
+  /** The merge card's settling, when the run merged: when, and the PR. */
+  merge: { at: number; ref: string } | null
   /** The stage it waits at with no claim yet, if any. */
   waiting: string | null
   /** The edges it took, as `from>to`, for the graph to draw. */
@@ -936,14 +949,16 @@ export interface RunJourney {
 }
 
 const STAGE_OF_HANDOFF = /^(?:router )?to stage ([^,:\s]+)/
-const CLAIM = /^took stage (\S+), epoch (\d+)/
+const CLAIM = /^took stage (\S+), epoch (\d+)(?:, slot (\S+))?/
 const GUARD = /^to stage [^:]+: (\S+) failed: (.*)$/
 const LOST = /^\S+ epoch \d+: (.*)$/
 const PR_REF = /(\S+#\d+)/
+const PR_NUM = /#\d+/
 const TASK = /(?:queued|waits on [^:]+): (.+)$/s
 
 /** What a step's mate did meanwhile, though ttyld logs it with no run: CI, merge cards, PR wakes. */
 const BY_MATE = new Set(['ci', 'merge', 'pr'])
+const MERGE_GRACE = 15 * 60_000
 
 /**
  * Reads run `run`'s journey from the log: each `claim` opens a step, a
@@ -955,7 +970,7 @@ export function runJourney(events: CrewEvent[], run: string, order: string[]): R
   const mine = events.filter((e) => e.run === run).sort((a, b) => a.seq - b.seq)
   if (mine.length === 0) return null
   const rank = (s: string) => (s === END ? Infinity : order.indexOf(s))
-  const j: RunJourney = { run, task: null, steps: [], start: mine[0]!.at, last: mine.at(-1)!.at, handoffs: 0, bounces: 0, epochs: 0, refused: 0, merged: false, waiting: null, path: new Set(), prs: [] }
+  const j: RunJourney = { run, task: null, steps: [], start: mine[0]!.at, last: mine.at(-1)!.at, handoffs: 0, bounces: 0, epochs: 0, refused: 0, merged: false, merge: null, waiting: null, path: new Set(), prs: [] }
   // In a holder: TypeScript would narrow a plain `let` to null across `close`.
   const cur: { open: RunStep | null } = { open: null }
   let prev: string | null = null
@@ -976,7 +991,7 @@ export function runJourney(events: CrewEvent[], run: string, order: string[]): R
         if (cur.open) close(e.at, 'handed')
         const stage = m[1]!
         if (prev && prev !== stage) j.path.add(`${prev}>${stage}`)
-        cur.open = { stage, mate: e.mate_id, epoch: Number(m[2]), from: e.at, to: null, end: 'running', next: null, rework: back, notes: [] }
+        cur.open = { stage, mate: e.mate_id, epoch: Number(m[2]), from: e.at, to: null, end: 'running', next: null, rework: back, slot: m[3] ?? null, reason: null, notes: [] }
         j.steps.push(cur.open)
         j.epochs++
         j.waiting = null
@@ -997,6 +1012,7 @@ export function runJourney(events: CrewEvent[], run: string, order: string[]): R
         const bounce: boolean = from != null && rank(to) >= 0 && rank(from) >= 0 && rank(to) < rank(from)
         if (bounce) j.bounces++
         if (from) j.path.add(`${from}>${to}`)
+        if (bounce && cur.open) cur.open.reason = /queued: (.+)$/s.exec(e.detail)?.[1] ?? null
         if (cur.open) close(e.at, bounce ? 'back' : 'handed', to)
         else if (j.steps.at(-1)) j.steps.at(-1)!.next = to
         prev = to
@@ -1035,7 +1051,11 @@ export function runJourney(events: CrewEvent[], run: string, order: string[]): R
   // CI, merge cards and PR wakes carry no run: they belong to the step whose mate made them while it held the claim.
   for (const e of events) {
     if (e.run || !e.mate_id || !BY_MATE.has(e.kind)) continue
-    const step = j.steps.find((s) => s.mate === e.mate_id && e.at >= s.from && e.at <= (s.to ?? Infinity))
+    // The step that held the claim when it happened. A merge card settles a little after the hand-on, so failing that: the mate's latest step that ended just before, if it started no claim since.
+    const held = j.steps.find((s) => s.mate === e.mate_id && e.at >= s.from && e.at <= (s.to ?? Infinity))
+    const ended = e.kind === 'merge' ? j.steps.filter((s) => s.mate === e.mate_id && s.to != null && s.to < e.at && e.at - s.to <= MERGE_GRACE).at(-1) : undefined
+    const later = ended ? events.some((o) => o.mate_id === e.mate_id && o.kind === 'claim' && o.at >= ended.to! && o.at <= e.at) : false
+    const step = held ?? (ended && !later ? ended : undefined)
     if (!step) continue
     const ref = PR_REF.exec(e.detail)?.[1] ?? ''
     if (ref && !j.prs.includes(ref)) j.prs.push(ref)
@@ -1043,13 +1063,80 @@ export function runJourney(events: CrewEvent[], run: string, order: string[]): R
       const state = e.detail.slice(ref.length).trim()
       step.notes.push({ at: e.at, tone: state.startsWith('failing') ? 'fail' : state === 'passing' ? 'ok' : 'info', what: ref, text: state })
     } else {
-      if (e.kind === 'merge' && e.detail.startsWith('merged')) j.merged = true
+      if (e.kind === 'merge' && e.detail.startsWith('merged')) {
+        j.merged = true
+        j.merge ??= { at: e.at, ref: PR_NUM.exec(e.detail)?.[0] ?? ref }
+      }
       step.notes.push({ at: e.at, tone: e.kind === 'merge' && /^merge_(declined|failed)/.test(e.detail) ? 'fail' : 'info', what: '', text: e.detail })
     }
     j.last = Math.max(j.last, e.at)
   }
   for (const s of j.steps) s.notes.sort((a, b) => a.at - b.at)
   return j
+}
+
+/** Which of its mate's lanes a step ran on (1 first): the stretch the Lanes view draws for that claim, packed with the mate's others. */
+export function stepLane(events: CrewEvent[], step: RunStep, run: string, now: number): number | null {
+  if (!step.mate) return null
+  const l = buildLanes(events, [step.mate], 0, now)[0]
+  if (!l) return null
+  const i = packRows(l.segs).findIndex((row) => row.some((g) => g.run === run && g.epoch === step.epoch))
+  return i < 0 ? null : i + 1
+}
+
+/** Why a run went where it did: the rule of the edge it took, and the rules listed before it that didn't match (first match wins). */
+export function firstMatch(edges: CrewEdge[] | undefined, next: string | null): { when: string; skipped: CrewEdge[] } | null {
+  if (!edges || !next) return null
+  const i = edges.findIndex((e) => e.stage === next)
+  const when = i < 0 ? null : edges[i]!.when
+  if (!when) return null
+  return { when, skipped: edges.slice(0, i).filter((e) => e.when) }
+}
+
+/** The branch a mate had checked out or pushed while it held a step (`GET /v1/crew/touches?kind=branch`). */
+export function stepBranch(touches: SessionTouch[], step: RunStep): string | null {
+  const end = step.to ?? Infinity
+  const hit = touches.filter((x) => x.kind === 'branch' && x.mate_id === step.mate && x.last_at >= step.from && x.first_at <= end)
+  return hit.sort((a, b) => b.count - a.count)[0]?.name ?? null
+}
+
+/** A file or branch a session touched (`ttyl_api::SessionTouch`). */
+export interface SessionTouch {
+  session: string
+  mate_id: string
+  kind: string
+  name: string
+  first_at: number
+  last_at: number
+  count: number
+}
+
+/** One criterion of a rubric score: 0 to 1, with the judge's one-line note. */
+export interface RubricCriterion {
+  id: string
+  label: string
+  hint: string
+  score: number
+}
+
+/** A rubric's result: the mean of its criteria against its passing score. */
+export interface RubricResult {
+  rubric: string
+  score: number
+  passing: number
+  pass: boolean
+  criteria: RubricCriterion[]
+}
+
+/** `GET /v1/crew/runs/{run}/score` (#592): the run's rubric and each stage's, 0 to 1. 404 until the run is scored. */
+export interface RunRubricScore {
+  workspace: number
+  run: string
+  scored_at: number
+  /** `every`, or `1 in 4`: how often finished runs are scored. */
+  sampling: string
+  run_score: RubricResult | null
+  stages: (RubricResult & { stage: string })[]
 }
 
 /** The runs worth picking in the full view: live on the board first, then the newest in the log. */

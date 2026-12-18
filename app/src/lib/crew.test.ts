@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { FULL_GRAPH, axisTicks, laneTotals, laneClashes, packRows, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, runJourney, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
+import { FULL_GRAPH, axisTicks, laneTotals, laneClashes, packRows, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, firstMatch, stepBranch, runJourney, type RunStep, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
 
 const ev = (seq: number, kind = 'handoff', mate_id: string | null = 'c_1'): CrewEvent => ({ seq, at: seq * 1000, kind, mate_id, run: null, detail: `d${seq}` })
 
@@ -444,4 +444,76 @@ test('laneTotals counts staged mates once: ttyld lanes, else one each; mates off
   const r = laneTotals([], ['eng', 'eng-2', 'perf'], board, new Map(), 1_000_000)
   expect([r.total, r.running]).toEqual([3, 1])
   expect(r.by.get('perf')?.staged).toBe(false)
+})
+
+test('firstMatch names the rule that took the run and the rules listed before it that did not', () => {
+  const edges = [{ stage: 'plan', when: 'touches 2+ services' }, { stage: 'implement', when: 'small, well understood' }, { stage: 'end' }]
+  expect(firstMatch(edges, 'implement')).toEqual({ when: 'small, well understood', skipped: [edges[0]] })
+  expect(firstMatch(edges, 'plan')).toEqual({ when: 'touches 2+ services', skipped: [] })
+  // A guard-only edge has no rule to quote; an unknown stage matches nothing.
+  expect(firstMatch(edges, 'end')).toBeNull()
+  expect(firstMatch(edges, 'qa')).toBeNull()
+  expect(firstMatch(undefined, 'plan')).toBeNull()
+})
+
+test('stepBranch picks the branch its mate worked on while it held the step', () => {
+  const step = { stage: 'implement', mate: 'eng', epoch: 1, from: 100, to: 200, end: 'handed', next: 'review', rework: false, slot: null, reason: null, notes: [] } as RunStep
+  const t = (mate_id: string, name: string, first_at: number, last_at: number, count = 1) => ({ session: 's', mate_id, kind: 'branch', name, first_at, last_at, count })
+  expect(stepBranch([t('eng', 'ttyl/a', 120, 150), t('eng', 'ttyl/b', 130, 140, 5), t('rev', 'ttyl/c', 120, 150), t('eng', 'ttyl/d', 300, 400)], step)).toBe('ttyl/b')
+  expect(stepBranch([], step)).toBeNull()
+})
+
+test('layoutGraph puts the labels of two rules between the same stages one above the other', () => {
+  const two = stage('review', 'review', ['implement', 'implement'])
+  two.to = [{ stage: 'implement', when: 'changes asked' }, { stage: 'implement', when: 'checks fail' }]
+  const g = layoutGraph([stage('implement', 'eng', ['review']), two], FULL_GRAPH)
+  const back = g.edges.filter((e) => e.back)
+  expect(back.length).toBe(2)
+  expect(back[1]!.label.y - back[0]!.label.y).toBeGreaterThanOrEqual(14)
+})
+
+test('layoutGraph draws a qa rule back to implement past the review card, reaching down to qa', () => {
+  const review = stage('review', 'review', ['qa', 'implement'])
+  review.to = [{ stage: 'qa' }, { stage: 'implement', when: 'changes asked' }]
+  const qa = stage('qa', 'qa', ['implement'])
+  qa.to = [{ stage: 'implement', when: 'checks fail' }]
+  const g = layoutGraph([stage('implement', 'eng', ['review']), review, qa], FULL_GRAPH)
+  const back = g.edges.filter((e) => e.back)
+  expect(back.map((e) => e.from)).toEqual(['review', 'qa'])
+  const qaNode = g.nodes.find((n) => n.id === 'qa')!
+  const loop = back.find((e) => e.from === 'qa')!
+  expect(loop.to).toBe('implement')
+  // It leaves qa's own row, not review's.
+  expect(Number(loop.d.match(/^M[\d.]+,([\d.]+)/)![1])).toBeGreaterThan(qaNode.y)
+})
+
+test('a merge attaches to the run whose step held the claim, not to another run the same mate took since', () => {
+  let seq = 0
+  const ev = (at: number, kind: string, mate_id: string | null, run: string | null, detail: string) => ({ seq: ++seq, at: at * 60_000, kind, mate_id, run, detail })
+  const events = [
+    ev(1, 'claim', 'rev', 'LIN-48', 'took stage review, epoch 1'),
+    ev(5, 'handoff', 'rev', 'LIN-48', 'to stage qa, queued: approved'),
+    ev(6, 'claim', 'rev', 'LIN-50', 'took stage review, epoch 1'),
+    ev(10, 'merge', 'rev', null, 'merged: acme/app#650'),
+  ]
+  expect(runJourney(events, 'LIN-48', ['review', 'qa'])!.merge).toBeNull()
+  expect(runJourney(events, 'LIN-50', ['review', 'qa'])!.merge).toEqual({ at: 600_000, ref: '#650' })
+  // With no later claim, the merge that settles after the hand-on is still the run's.
+  expect(runJourney(events.slice(0, 2).concat(ev(8, 'merge', 'rev', null, 'merged: acme/app#611')), 'LIN-48', ['review', 'qa'])!.merge?.ref).toBe('#611')
+})
+
+test('two runs on one mate: a claim made the instant the first run was handed on keeps the merge off the first run', () => {
+  let seq = 0
+  const ev = (at: number, kind: string, mate_id: string | null, run: string | null, detail: string) => ({ seq: ++seq, at: at * 60_000, kind, mate_id, run, detail })
+  const events = [
+    ev(1, 'claim', 'rev', 'LIN-48', 'took stage review, epoch 1'),
+    ev(5, 'handoff', 'rev', 'LIN-48', 'to stage qa, queued: approved'),
+    ev(5, 'claim', 'rev', 'LIN-50', 'took stage review, epoch 1'),
+    ev(8, 'merge', 'rev', null, 'merged: acme/app#650'),
+  ]
+  const a = runJourney(events, 'LIN-48', ['review', 'qa'])!
+  const b = runJourney(events, 'LIN-50', ['review', 'qa'])!
+  expect(a.merged).toBe(false)
+  expect(a.prs).toEqual([])
+  expect(b.merge).toEqual({ at: 480_000, ref: '#650' })
 })

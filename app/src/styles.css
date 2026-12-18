@@ -3323,6 +3323,8 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-full-legend .crew-full-hint::before { display: none; }
 .crew-full-runs { align-self: flex-start; }
 .crew-full-actions { margin-top: auto; padding-top: 8px; }
+.crew-full-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
+.crew-full-actions .btn .mate-tile { width: 16px; height: 16px; }
 .crew-run-title { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 15px; font-weight: 400; }
 .crew-run-title b { font-weight: 600; }
 h2.crew-run-title { font-size: 20px; }
@@ -3330,6 +3332,7 @@ h2.crew-run-title { font-size: 20px; }
 .crew-badge.ok { color: var(--done); background: color-mix(in srgb, var(--done) 16%, transparent); }
 .crew-badge.run { color: var(--working); background: color-mix(in srgb, var(--working) 16%, transparent); }
 .crew-badge.wait { color: var(--text-dim); }
+.crew-badge.fail { color: var(--error); background: color-mix(in srgb, var(--error) 14%, transparent); }
 .crew-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
 .crew-chips span { padding: 1px 7px; border-radius: 5px; background: var(--raised); font-size: 11.5px; font-weight: 500; }
 .crew-chips .rework { color: var(--ask); background: color-mix(in srgb, var(--ask) 16%, transparent); }
@@ -3347,7 +3350,10 @@ h2.crew-run-title { font-size: 20px; }
 .crew-step-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .crew-step-head b { font-weight: 600; }
 .crew-step-head .mono { font-size: 11.5px; white-space: nowrap; }
-.crew-step-agent { font-size: 11.5px; }
+.crew-step-agent { display: flex; align-items: center; gap: 6px; font-size: 11.5px; }
+.crew-step-claim { font-size: 12.5px; }
+.crew-step-claim code, .crew-run-foot code, .crew-step p code { font-family: var(--mono); font-size: 11.5px; }
+.crew-step em, .crew-step p em { font-style: italic; }
 .crew-step-end { font-size: 12.5px; }
 .crew-step-end.rework { color: var(--ask); }
 .crew-step-end.fail { color: var(--error); }
@@ -3358,7 +3364,7 @@ h2.crew-run-title { font-size: 20px; }
 .crew-run-notes .rework .mark { color: var(--ask); }
 .crew-run-notes code { font-family: var(--mono); font-size: 11.5px; }
 .crew-score-big { display: flex; align-items: baseline; gap: 10px; }
-.crew-score-big .mono { font-size: 28px; font-weight: 500; }
+.crew-score-big .mono { font-family: var(--mono); font-size: 32px; font-weight: 500; }
 .crew-scores { list-style: none; margin: 0; padding: 0; }
 .crew-scores li { display: grid; grid-template-columns: minmax(0, 1fr) 90px 34px; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--edge); font-size: 12.5px; }
 .crew-score-why { display: block; overflow-wrap: anywhere; }
@@ -3366,6 +3372,20 @@ h2.crew-run-title { font-size: 20px; }
 .crew-score-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--text); }
 .crew-score-n { text-align: right; color: var(--done); }
 .crew-score-n.low { color: var(--error); }
+.crew-score-big .crew-badge { align-self: center; }
+.crew-crit { list-style: none; margin: 0; padding: 0; }
+.crew-crit li { display: grid; grid-template-columns: minmax(0, 1fr) 120px 34px; gap: 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--edge); font-size: 12.5px; }
+.crew-crit li b { font-weight: 500; }
+.crew-crit-bar { position: relative; height: 4px; border-radius: 2px; background: var(--hover); }
+.crew-crit-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: color-mix(in srgb, var(--text) 70%, transparent); }
+.crew-crit-bar u { position: absolute; top: -3px; bottom: -3px; width: 1.5px; background: var(--text); text-decoration: none; }
+.crew-crit-n { text-align: right; color: var(--done); }
+.crew-crit-n.low { color: var(--error); }
+.crew-score-note { font-size: 12px; margin-top: 8px; }
+.crew-stage-rubric { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+.crew-full-capr { float: right; }
+.crew-full-key { padding: 2px 5px; border-radius: 4px; background: var(--fill-soft); font: 500 10.5px/1 var(--mono); }
+.crew-full-head .crew-full-split { margin-left: 0; }
 .crew-run-foot { margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
 .crew-run-foot p { display: flex; flex-wrap: wrap; gap: 10px; }
 @container (max-width: 720px) { .crew-full-body { grid-template-columns: minmax(0, 1fr); } .crew-full-side { border-left: 0; border-top: 1px solid var(--edge); } }

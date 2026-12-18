@@ -490,6 +490,29 @@ function GraphLegend() {
   )
 }
 
+/** C2's line under a stage: `pm busy on LIN-60 · 1 queued`, `eng, eng-2 busy · 3 queued · 1 rework`, `qa idle · 1 queued`. */
+function fullLine(s: CrewStage, who: (id: string) => string, board: CrewBoard, rework: number): string {
+  const busy = s.mates.filter((m) => m.busy)
+  const names = busy.map((m) => (who(m.mate_id) === m.mate_id ? m.label : who(m.mate_id)))
+  const runs = [...new Set(busy.flatMap((m) => stageMateRuns(s, m, board.leases)))]
+  const head = busy.length === 0 ? (s.mates[0] ? t('{who} idle', { who: names[0] ?? (who(s.mates[0].mate_id) === s.mates[0].mate_id ? s.mates[0].label : who(s.mates[0].mate_id)) }) : t('idle')) : busy.length === 1 && runs.length === 1 ? t('{who} busy on {run}', { who: names[0]!, run: runs[0]! }) : t('{who} busy', { who: names.join(', ') })
+  const parts = [head, t('{n} queued', { n: s.queued })]
+  if (rework > 0) parts.push(t('{n} rework', { n: rework }))
+  return parts.join(' · ')
+}
+
+/** Top right of a stage in C2: each mate's lanes, `eng 2 of 3 lanes · eng-2 1 of 2`. Empty until ttyld sends them. */
+function mateLanes(s: CrewStage, who: (id: string) => string): string {
+  const withLanes = s.mates.filter((m) => m.lanes)
+  if (withLanes.length === 0) return ''
+  return withLanes
+    .map((m, i) => {
+      const name = who(m.mate_id) === m.mate_id ? m.label : who(m.mate_id)
+      return i === 0 ? t('{who} {busy} of {open} lanes', { who: name, busy: m.lanes!.busy, open: m.lanes!.open }) : t('{who} {busy} of {open}', { who: name, busy: m.lanes!.busy, open: m.lanes!.open })
+    })
+    .join(' · ')
+}
+
 /** What a stage says under its name: who is busy and what waits. */
 function stageLine(busy: number, queued: number, rework: number): string {
   const parts = [busy > 0 ? t('{n} busy', { n: busy }) : t('idle'), t('{n} queued', { n: queued })]
@@ -551,13 +574,13 @@ export function Graph({
   for (const s of board.stages) {
     const n = at.get(s.stage)
     if (!n) continue
-    // Top right, beside the stage name, filling leftward from the edge as in C1.
-    const fit = Math.max(3, Math.floor((n.w - 120) / DOT))
+    // Top right, beside the stage name, filling leftward from the edge as in C1; the full view's taller card (C2) keeps them in a row under its text.
+    const fit = Math.max(3, Math.floor((n.w - (size?.h ? 40 : 120)) / DOT))
     const runs = stageRuns(s, board.queue, board.leases).filter((d) => !placed.has(d.run) && !flying.has(d.run))
     const shown = runs.slice(0, fit)
     shown.forEach((d, i) => {
       placed.add(d.run)
-      dots.push({ ...d, x: n.x + n.w - 14 - (shown.length - 1 - i) * DOT, y: n.y + 15 })
+      dots.push(size?.h ? { ...d, x: n.x + 16 + i * DOT, y: n.y + n.h - 13 } : { ...d, x: n.x + n.w - 14 - (shown.length - 1 - i) * DOT, y: n.y + 15 })
     })
     if (runs.length > fit) more.set(s.stage, runs.length - fit)
   }
@@ -612,7 +635,8 @@ export function Graph({
           const extra = more.get(s.stage)
           const fault = badStage.has(s.stage)
           // A stage no mate can work says so instead of its counts.
-          const line = fault && s.mates.length === 0 ? t('no mate has this role') : stageLine(busy, s.queued, rework)
+          const line = fault && s.mates.length === 0 ? t('no mate has this role') : size?.h ? fullLine(s, who, board, rework) : stageLine(busy, s.queued, rework)
+          const lanes = size?.h ? mateLanes(s, who) : ''
           return (
             <g
               key={n.id}
@@ -628,6 +652,11 @@ export function Graph({
                 {s.stage}
                 <tspan className="dim"> {s.role}</tspan>
               </text>
+              {lanes && (
+                <text x={n.x + n.w - 10} y={n.y + 17} textAnchor="end" className="dim small">
+                  {lanes}
+                </text>
+              )}
               <text x={n.x + 10} y={n.y + 32} className="dim small">
                 {line}
               </text>
@@ -659,7 +688,7 @@ export function Graph({
           </circle>
         ))}
       </svg>
-      <GraphLegend />
+      {!size && <GraphLegend />}
       {sel ? (
         <div className="crew-stage">
           <div className="crew-stage-head">
@@ -702,7 +731,7 @@ export function Graph({
           )}
         </div>
       ) : (
-        (foot ?? <p className="dim crew-empty">{t('Click a stage for its mates and queue.')}</p>)
+        (foot ?? (size ? null : <p className="dim crew-empty">{t('Click a stage for its mates and queue.')}</p>))
       )}
     </div>
   )
