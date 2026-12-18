@@ -3373,11 +3373,13 @@ h2.crew-run-title { font-size: 20px; }
 .crew-map, .crew-map-edit { display: flex; flex-direction: column; gap: 8px; padding: 0 6px; font-size: 12.5px; }
 .crew-map-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .crew-map-error { margin: 0; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--error) 14%, transparent); color: var(--text); overflow-wrap: anywhere; }
-.crew-map-stages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.crew-map-stage { padding: 8px 10px; border-radius: 9px; background: var(--p-card); overflow-wrap: anywhere; }
+.crew-map-stages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--set-line, var(--edge)); }
+.crew-map-stage { padding: 14px 4px; border-bottom: 1px solid var(--set-line, var(--edge)); overflow-wrap: anywhere; }
 .crew-map-live { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 12px; }
 .crew-map-live .on::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--working); vertical-align: 1px; }
-.crew-map-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 14px; align-items: center; }
+.crew-map-head { display: grid; grid-template-columns: 170px 90px 120px minmax(60px, 1fr); gap: 4px 14px; align-items: center; }
+.crew-map-head b { font-weight: 600; font-size: 13.5px; }
+.crew-map-live { display: contents; }
 .crew-map-mates { display: inline-flex; gap: 4px; }
 .crew-map-mates .mate-tile { width: 18px; height: 18px; }
 .crew-map-live > span:first-child { min-width: 84px; }
@@ -3388,19 +3390,18 @@ h2.crew-run-title { font-size: 20px; }
 .crew-map-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; font-size: 12px; }
 .crew-map-legend .crew-sq { margin-right: 4px; vertical-align: -1px; }
 .crew-map-edges code { margin-left: 4px; font: 11.5px var(--mono); color: var(--text); }
-.crew-map-top .btn:first-of-type { margin-left: auto; }
+.crew-map-top { align-items: center; }
+.crew-map-source { flex: 1 1 auto; min-width: 0; font-size: 12.5px; }
+.crew-map-source code { font: 12px var(--mono); }
+.crew-map-top .btn { height: 34px; padding: 0 16px; border-radius: 999px; font-weight: 600; }
+.crew-mode { padding-top: 12px; }
+.crew-mode-hint { flex: 1 1 240px; min-width: 0; }
 .crew-map-foot { margin: 0; font-size: 12px; }
-.crew-map-edges { list-style: none; margin: 4px 0 2px; padding: 0 0 0 4px; }
-.crew-map-form-stage { display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 8px 10px; border: 1px solid var(--p-card); border-radius: 9px; }
-.crew-map-form-stage legend { padding: 0 4px; color: var(--text-dim); font-size: 11.5px; }
+.crew-map-edges { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; }
 .crew-map-edit input, .crew-map-edit select { min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--p-card); border-radius: 7px; background: none; color: var(--text); font: inherit; }
-.crew-map-row input { flex: 1; }
-.crew-map-edge { display: flex; flex-direction: column; gap: 4px; padding-left: 10px; border-left: 2px solid var(--p-card); }
-.crew-map-edge select { flex: 1; }
 .crew-map-label { margin-top: 4px; font-size: 11.5px; }
 .crew-map-edit .btn { align-self: flex-start; }
 .crew-map-edit .crew-seg button:disabled { opacity: 0.45; cursor: default; }
-.crew-map-raw { min-height: 320px; resize: vertical; padding: 8px; border: 1px solid var(--p-card); border-radius: 8px; background: none; color: var(--text); font: 12px/1.5 var(--mono); white-space: pre; tab-size: 2; }
 
 /* The router panel, pinned leftmost while Crew is on (components/RouterChat.tsx,
    brief #644 R1/R3/R7, #663). Signals only for status, never a mate hue. */
@@ -3651,3 +3652,70 @@ h2.crew-run-title { font-size: 20px; }
 .crew-vendor.claude { background: var(--ask); }
 .crew-vendor.codex { background: var(--text); }
 .crew-vendor.acp { background: var(--working); }
+
+/* The crew map editor (C9, #873): the form, one stage at a time, and the raw file beside it. */
+.set-head-sub { margin-left: 10px; font-size: 18px; font-weight: 400; letter-spacing: 0; }
+.set-head-slot { display: contents; }
+.crew-edit { padding: 0; gap: 12px; }
+.crew-edit-actions { display: flex; align-items: center; gap: 8px; }
+.crew-edit .crew-edit-actions { align-self: flex-end; }
+.set-head .crew-edit-actions { margin-left: auto; }
+.crew-edit-warn { color: var(--ask); font-size: 12.5px; margin-right: 2px; }
+.crew-edit-problems { color: var(--error); font-size: 12.5px; margin-right: 2px; }
+.crew-edit-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 8px; align-items: start; }
+.crew-edit-grid.one { grid-template-columns: minmax(0, 1fr); }
+.crew-edit-grid > .set-card { margin: 0; }
+.crew-edit-form, .crew-edit-raw { padding: 16px 18px; gap: 14px; }
+.crew-edit-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.crew-edit-cap { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); margin-right: 8px; }
+.crew-edit-tabs button { height: 26px; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: var(--text-dim); font: inherit; font-size: 12.5px; cursor: pointer; }
+.crew-edit-tabs button.on { background: var(--raised); color: var(--text); font-weight: 600; }
+.crew-edit-add { color: var(--text-dim); }
+.crew-edit-stage { display: flex; flex-direction: column; gap: 10px; }
+.crew-fr { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; align-items: center; }
+.crew-fr.top { align-items: start; }
+.crew-fr.top > .crew-fr-label { padding-top: 10px; }
+.crew-fr.small { grid-template-columns: 52px minmax(0, 1fr); }
+.crew-fr-label { color: var(--text-dim); font-size: 12.5px; }
+.crew-fr-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.crew-fr-field > .crew-seg { align-self: flex-start; }
+.crew-fr-field.inline { flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 8px 14px; }
+.crew-fr-field.inline > .crew-seg { align-self: center; flex: none; }
+.crew-fr-field.inline > .dim { font-size: 12px; min-width: 0; }
+.crew-edit input { width: 100%; box-sizing: border-box; }
+.crew-edit-hint { margin: 0; padding-top: 10px; font-size: 12.5px; }
+.crew-edge-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--raised); }
+.crew-edge-card.drag { opacity: 0.5; }
+.crew-edge-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.crew-edge-pill { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; background: var(--fill); font-weight: 600; cursor: pointer; }
+.crew-edge-pill select { position: absolute; inset: 0; width: 100% !important; height: 100%; min-height: 0 !important; opacity: 0; cursor: pointer; }
+.crew-edge-pill svg { color: var(--text-dim); }
+.crew-grip { padding: 0 2px; border: 0; background: none; color: var(--text-dim); letter-spacing: -2px; cursor: grab; font-size: 12px; }
+.crew-x { margin-left: auto; width: 24px; height: 24px; border: 0; border-radius: 6px; background: none; color: var(--text-dim); font-size: 16px; line-height: 1; cursor: pointer; }
+.crew-x:disabled { opacity: 0.3; cursor: default; }
+.crew-edge-card input { background: var(--fill) !important; border-radius: 8px !important; }
+.crew-edge-card input.mono { font-family: var(--mono) !important; font-size: 12px !important; }
+.crew-edge-card input.bad { box-shadow: inset 0 0 0 1.5px var(--error) !important; }
+.crew-guard-error { margin: 0; color: var(--error); font-size: 12.5px; line-height: 1.45; }
+.crew-guard-error .link { color: inherit; text-decoration: underline; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+.crew-edit-stage .btn { align-self: flex-start; }
+.crew-role { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 12px; border-radius: 10px; background: var(--set-chip, var(--raised)); cursor: pointer; }
+.crew-role select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.crew-role svg { margin-left: auto; color: var(--text-dim); }
+.crew-role-badge { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: color-mix(in srgb, var(--accent, var(--working)) 25%, transparent); font-style: normal; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.crew-edit-foot { display: flex; justify-content: flex-end; }
+.crew-edit-rawhead { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.crew-edit-rawhead code { font: 12.5px var(--mono); font-weight: 600; }
+.crew-edit-toggle { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.crew-edit-toggle input { position: absolute; opacity: 0; width: 0 !important; }
+.crew-edit-toggle .sw { position: relative; width: 34px; height: 20px; border-radius: 999px; background: var(--working); }
+.crew-edit-toggle .sw::after { content: ''; position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 50%; background: white; }
+.crew-edit-showraw { align-self: flex-end; }
+.crew-raw { position: relative; display: flex; overflow: hidden; border-radius: 10px; background: var(--set-chip, var(--raised)); font: 12px/20px var(--mono); }
+.crew-raw-lines { position: absolute; left: 0; top: 0; width: 44px; padding: 8px 0; color: var(--text-dim); text-align: right; }
+.crew-raw-lines > div { position: relative; height: 20px; padding-right: 10px; }
+.crew-raw-lines > div.bad { color: var(--error); }
+.crew-raw-lines > div.bad i { position: absolute; left: 8px; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: var(--error); }
+.crew-raw-hl { position: absolute; left: 0; width: 100000px; background: color-mix(in srgb, var(--error) 14%, transparent); pointer-events: none; }
+.crew-raw textarea { flex: 1; min-width: 0; margin-left: 44px; padding: 8px 8px 8px 4px !important; border: 0; border-radius: 0 !important; background: none !important; resize: none !important; font: 12px/20px var(--mono) !important; white-space: pre-wrap; overflow-x: hidden; overflow-y: auto; tab-size: 2; min-height: 0 !important; position: relative; z-index: 1; }
+.crew-raw textarea::-webkit-resizer { display: none; }
