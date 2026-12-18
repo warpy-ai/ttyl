@@ -472,6 +472,21 @@ test('layoutGraph puts the labels of two rules between the same stages one above
   expect(back[1]!.label.y - back[0]!.label.y).toBeGreaterThanOrEqual(14)
 })
 
+test('layoutGraph draws a qa rule back to implement past the review card, reaching down to qa', () => {
+  const review = stage('review', 'review', ['qa', 'implement'])
+  review.to = [{ stage: 'qa' }, { stage: 'implement', when: 'changes asked' }]
+  const qa = stage('qa', 'qa', ['implement'])
+  qa.to = [{ stage: 'implement', when: 'checks fail' }]
+  const g = layoutGraph([stage('implement', 'eng', ['review']), review, qa], FULL_GRAPH)
+  const back = g.edges.filter((e) => e.back)
+  expect(back.map((e) => e.from)).toEqual(['review', 'qa'])
+  const qaNode = g.nodes.find((n) => n.id === 'qa')!
+  const loop = back.find((e) => e.from === 'qa')!
+  expect(loop.to).toBe('implement')
+  // It leaves qa's own row, not review's.
+  expect(Number(loop.d.match(/^M[\d.]+,([\d.]+)/)![1])).toBeGreaterThan(qaNode.y)
+})
+
 test('a merge attaches to the run whose step held the claim, not to another run the same mate took since', () => {
   let seq = 0
   const ev = (at: number, kind: string, mate_id: string | null, run: string | null, detail: string) => ({ seq: ++seq, at: at * 60_000, kind, mate_id, run, detail })
