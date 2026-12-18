@@ -586,7 +586,7 @@ test('Peek on a delegation row opens the mate inline; Esc closes it and the chat
   expect(peek.textContent).toContain('The bucket is in.')
   // R3 7: the run tag in the header, and the steps line under it.
   expect(peek.querySelector('.router-peek-head .router-run')!.textContent).toBe('LIN-73')
-  expect(peek.querySelector('.router-peek-steps')!.textContent).toBe('2 steps · Bash cargo test -p ttyld share')
+  expect(peek.querySelector('.router-peek-steps')!.textContent).toBe('2 steps · cargo test -p ttyld share')
   expect(peek.querySelector('input')!.getAttribute('aria-label')).toBe('Reply to eng')
   // Open box hands the mate to the window; the reply is a plain message to it.
   await click(buttonNamed(peek, 'Open box'))

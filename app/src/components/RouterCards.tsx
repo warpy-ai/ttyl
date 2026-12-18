@@ -64,7 +64,8 @@ export function InlinePeek({ bridge, mate, tag, task, words, onClose, onOpen }: 
   // The steps line (R3 7): the tool steps of its last turn that took any, and the one it is on.
   const turns = useTurns(bridge, mate.id)
   const steps = (turns.map((x) => x.entries.filter((e) => e.kind === 'tool')).filter((x) => x.length).pop() ?? [])
-  const lastStep = steps[steps.length - 1]?.text.split('\n')[0]
+  // The frame shows the command, not the tool word ("cargo test…", not "Bash cargo test…").
+  const lastStep = steps[steps.length - 1]?.text.split('\n')[0].replace(/^\S+\s+/, '')
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const field = useRef<HTMLInputElement>(null)
