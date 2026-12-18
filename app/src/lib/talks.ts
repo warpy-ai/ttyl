@@ -84,14 +84,25 @@ export interface TalkRow extends TalkSide {
   pair: string
   /** The other mate, for a click to open; none for a recall or the router. */
   other?: string
+  /** What happened, in a word, for the strip: "asked", "reading", "#13 failed". */
+  word: string
   title: string
   at: number
+}
+
+/** The strip chip's word: what this box did or had done to it, and how it stands. */
+function chipWord(kind: TalkKind | 'handoff', state: TalkState, out: boolean, tag?: string): string {
+  if (kind === 'handoff') return state === 'failed' ? t('{tag} failed', { tag: tag ?? '' }).trim() : tag || t('handed off')
+  if (state === 'failed') return t('failed')
+  if (kind === 'read_box') return state === 'live' ? (out ? t('reading') : t('being read')) : out ? t('read') : t('read by')
+  if (kind === 'recall') return t('recalled')
+  return out ? t('asked') : state === 'live' ? t('answering') : t('asked you')
 }
 
 const storedRow = (x: TalkView, mateId: string): TalkRow => {
   const side = talkSide(x, mateId)
   const other = side.dir === 'out' ? x.to_id : x.from_id
-  return { ...side, id: x.id, pair: x.id, other: other && other !== 'router' ? other : undefined, title: noteText(x, mateId), at: x.at }
+  return { ...side, id: x.id, pair: x.id, other: other && other !== 'router' ? other : undefined, word: chipWord(x.kind, side.state, side.dir === 'out'), title: noteText(x, mateId), at: x.at }
 }
 
 /** A live talk this mate is part of (open, or ended a moment ago); null for someone else's. */
@@ -109,6 +120,7 @@ export function liveRow(x: LiveTalk, mateId: string): TalkRow | null {
     party: x.kind === 'handoff' ? x.run_tag || named : named,
     pair: x.talk_id ?? x.id,
     other: other && other !== 'router' ? other : undefined,
+    word: chipWord(x.kind, state, out, x.run_tag),
     title: x.summary ? `${named}: ${x.summary}` : named,
     at: x.started_at,
   }
@@ -231,25 +243,60 @@ export const talkingNow = (list: LiveTalk[], workspace: number): LiveTalk[] => l
  * replaces its talk by `id`; ended ones stay a while for the consult's start.
  */
 export function useLiveTalks(bridge: Shell, workspace: number): LiveTalk[] {
-  const [talks, setTalks] = useState<LiveTalk[]>([])
-  useEffect(() => {
-    setTalks([])
+  return useSyncExternalStore(
+    (notify) => subscribeLive(bridge, workspace, notify),
+    () => liveSnapshot(bridge, workspace),
+  )
+}
+
+// One feed per workspace, shared by every box and the rail: one
+// `GET /v1/crew/debug` per `hello` and one event subscription, however many
+// panels are open. It starts with the first subscriber and stops with the last.
+interface LiveFeed {
+  talks: LiveTalk[]
+  subs: Set<() => void>
+  stop: () => void
+}
+const feeds = new WeakMap<Shell, Map<number, LiveFeed>>()
+const NO_TALKS: LiveTalk[] = []
+
+const liveSnapshot = (bridge: Shell, workspace: number): LiveTalk[] => feeds.get(bridge)?.get(workspace)?.talks ?? NO_TALKS
+
+function subscribeLive(bridge: Shell, workspace: number, notify: () => void): () => void {
+  let byWs = feeds.get(bridge)
+  if (!byWs) feeds.set(bridge, (byWs = new Map()))
+  let feed = byWs.get(workspace)
+  if (!feed) {
+    const f: LiveFeed = { talks: NO_TALKS, subs: new Set(), stop: () => {} }
+    const set = (next: LiveTalk[]) => {
+      f.talks = next
+      f.subs.forEach((n) => n())
+    }
     let live = true
     const load = () =>
       bridge
         .api<{ talking?: LiveTalk[] }>('GET', `/v1/crew/debug?workspace=${workspace}&tail=1`)
-        .then((d) => live && setTalks((l) => (d.talking ?? []).reduce((acc, x) => mergeLive(acc, x), l)))
+        .then((d) => live && set((d.talking ?? []).reduce((acc, x) => mergeLive(acc, x), f.talks)))
         .catch(() => {})
     const off = bridge.onEvent?.((ev) => {
       if (!ev) return
       if (ev.type === 'hello') void load()
-      else if (ev.type === 'talking' && ev.talk.workspace === workspace) setTalks((l) => mergeLive(l, ev.talk))
+      else if (ev.type === 'talking' && ev.talk.workspace === workspace) set(mergeLive(f.talks, ev.talk))
     })
     void load()
-    return () => {
+    f.stop = () => {
       live = false
       off?.()
     }
-  }, [bridge, workspace])
-  return talks
+    byWs.set(workspace, (feed = f))
+  }
+  const f = feed
+  f.subs.add(notify)
+  return () => {
+    f.subs.delete(notify)
+    if (!f.subs.size) {
+      f.stop()
+      byWs!.delete(workspace)
+    }
+  }
 }

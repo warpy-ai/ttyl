@@ -212,7 +212,13 @@ export function Window({ shell, sheet }: Props) {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
   // Mod+Shift+0: Chat with, the other way for this workspace (R6); Router only turns Crew on.
-  const chatWithKey = () => void toggleChatWith(bridge, s.workspace, wsList.get(s.workspace))
+  const [chatWithError, setChatWithError] = useState<string | null>(null)
+  const chatWithKey = () => {
+    setChatWithError(null)
+    toggleChatWith(bridge, s.workspace, wsList.get(s.workspace)).catch((e: unknown) =>
+      setChatWithError(t("Couldn't switch Chat with: {reason}", { reason: e instanceof Error ? e.message : String(e) })),
+    )
+  }
   const chatWithKeyRef = useRef(chatWithKey)
   chatWithKeyRef.current = chatWithKey
   useEffect(() => {
@@ -415,6 +421,11 @@ export function Window({ shell, sheet }: Props) {
               </button>
             ))}
           </div>
+          {chatWithError && (
+            <button type="button" className="update-pill" role="alert" title={t('Dismiss')} onClick={() => setChatWithError(null)}>
+              {chatWithError}
+            </button>
+          )}
           {update.banner && (
             <button
               type="button"

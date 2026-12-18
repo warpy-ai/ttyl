@@ -151,7 +151,7 @@ export function NewWorkspace({ bridge, name: initial, onDone }: { bridge: Bridge
         {withTeam && teamReady && (
           <div className="field wide">
             <span>{t('Crew')}</span>
-            <span className="crew-line">{t('pm, eng, review · from the default crew map')}</span>
+            <span className="crew-line">{t('The router proposes the first mates from your recent sessions')}</span>
           </div>
         )}
         <div className="field wide">

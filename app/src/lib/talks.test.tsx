@@ -139,3 +139,12 @@ test('the panel draws live chips, the strip and a note, in theme tokens', () => 
   expect(note).toContain('msg talk-note')
   expect(note).toContain('14:51')
 })
+
+test('the strip chip says what happened, not who: asked, reading, a failed run', () => {
+  const word = (rows: ReturnType<typeof talkRows>) => rows[0]!.word
+  expect(word(talkRows([talk()], [], 'eng'))).toBe('asked')
+  expect(word(talkRows([talk({ kind: 'read_box' })], [], 'eng'))).toBe('read')
+  expect(word(talkRows([talk({ ok: false })], [], 'eng'))).toBe('failed')
+  expect(word(talkRows([], [live({ kind: 'read_box' })], 'eng'))).toBe('reading')
+  expect(word(talkRows([], [live({ id: 'h1', kind: 'handoff', to_id: 'eng', to_label: '#2 eng', from_id: 'router', run_tag: '#13', started_at: NOW, ended_at: NOW + 1, ok: false })], 'eng'))).toBe('#13 failed')
+})

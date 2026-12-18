@@ -38,6 +38,8 @@ button.talk-chip:hover { background: var(--hover); }
 /* The strip under the header: the latest four talks, wrapping to two rows in a narrow panel. */
 .talk-strip { flex: none; display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 0 var(--pane-x) 6px; }
 .talk-strip .talk-chip { max-width: 100%; }
+.talk-strip .talk-party { display: inline-flex; align-items: center; gap: 5px; }
+.talk-strip .talk-chip .mate-tile { --tile: 14px; }
 .talk-chip.live { color: var(--text); }
 .msg.talk-note {
   display: flex; align-self: stretch; align-items: center; gap: 8px; margin: 2px 0; padding: 4px 8px;

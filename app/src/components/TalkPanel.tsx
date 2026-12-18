@@ -19,7 +19,12 @@ function Chip({ bridge, row, hovered, mates }: { bridge: Bridge; row: TalkRow; h
       kind={row.kind}
       state={row.state}
       dir={row.dir}
-      party={row.party}
+      party={
+        <>
+          {other && <Tile mate={other} emoji={false} />}
+          <span className="talk-word">{other ? row.word : `${row.party} · ${row.word}`}</span>
+        </>
+      }
       paired={hovered === row.pair}
       title={row.title}
       onPair={(on) => hoverTalk(on ? row.pair : null)}
