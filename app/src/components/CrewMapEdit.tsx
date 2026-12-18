@@ -184,13 +184,19 @@ function StageForm({
                 </button>
                 <span className="dim">{k + 1}</span>
                 <span className="dim">{t('to')}</span>
-                <select aria-label={t('Next stage')} value={e.stage} onChange={(ev) => patchEdge(k, { stage: ev.target.value })}>
-                  {(targets.includes(e.stage) ? targets : [e.stage, ...targets]).map((n) => (
-                    <option key={n} value={n}>
-                      {n === END ? t('Done') : n}
-                    </option>
-                  ))}
-                </select>
+                <label className="crew-edge-pill">
+                  {e.stage === END ? t('Done') : e.stage}
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                  <select aria-label={t('Next stage')} value={e.stage} onChange={(ev) => patchEdge(k, { stage: ev.target.value })}>
+                    {(targets.includes(e.stage) ? targets : [e.stage, ...targets]).map((n) => (
+                      <option key={n} value={n}>
+                        {n === END ? t('Done') : n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <button type="button" className="crew-x" aria-label={t('Remove rule')} disabled={s.to.length === 1} onClick={() => edges(s.to.filter((_, j) => j !== k))}>
                   ×
                 </button>
@@ -210,7 +216,7 @@ function StageForm({
                   <button type="button" className="link" onClick={() => patchEdge(k, { guard: (e.guard ?? '').split(/([\s,]+)/).map((w) => (w === bad.word ? bad.suggest : w)).join('') })}>
                     {bad.suggest}
                   </button>
-                  {t('? Guards: pr_open, ci_green, needs_done, approved, or a command.')}
+                  {t('? Guards: pr_open, ci_green, needs_done, approved, or a command. Leave it to keep it as prose.')}
                 </p>
               )}
             </div>
@@ -344,7 +350,8 @@ export function MapEdit({
   const at = Math.min(sel, Math.max(0, stages.length - 1))
   const lint = guardProblems(form ?? result.stages, text)
   const changed = text !== file.text || !!card
-  const problems = (result.error ? 1 : 0) + lint.length
+  // A guard that looks like a typo is a warning: ttyld reads it as prose and saves it, and it may be meant.
+  const problems = result.error ? 1 : 0
   const canSave = changed && !checking && !saving && problems === 0
   const onSave = async () => {
     setSaving(true)
@@ -363,6 +370,10 @@ export function MapEdit({
       {problems > 0 ? (
         <span className="crew-edit-problems" role="status">
           {tn(problems, '{n} problem to fix before saving', '{n} problems to fix before saving')}
+        </span>
+      ) : lint.length > 0 ? (
+        <span className="crew-edit-warn" role="status">
+          {tn(lint.length, '{n} guard reads as prose', '{n} guards read as prose')}
         </span>
       ) : (
         <span className="dim">{checking ? t('Checking…') : changed ? t('Looks good.') : ''}</span>

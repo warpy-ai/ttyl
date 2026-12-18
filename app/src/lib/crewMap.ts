@@ -165,7 +165,9 @@ export function guardProblems(stages: CrewMapStage[], text = ''): GuardProblem[]
         const head = word.includes('_') ? word.split('_')[0] : null
         const near = KNOWN_GUARDS.map((k) => ({ k, d: distance(word, k), same: head !== null && k.startsWith(`${head}_`) })).sort((a, b) => Number(b.same) - Number(a.same) || a.d - b.d)[0]!
         if ((near.d > 2 && !near.same) || word.length < 4) continue
-        const at = lines.findIndex((l) => /guard\s*:/.test(l) && l.includes(word))
+        // The word's line within this stage's block, not the first stage that has the same slip.
+        const from = Math.max(0, lines.findIndex((l) => l.trim() === `${s.stage}:`))
+        const at = lines.findIndex((l, n) => n >= from && /guard\s*:/.test(l) && l.includes(word))
         out.push({ stage: s.stage, edge, word, suggest: near.k, line: at < 0 ? null : at + 1 })
       }
     })

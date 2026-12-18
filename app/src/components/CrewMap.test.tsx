@@ -194,7 +194,7 @@ test('bounces are a segmented control on the stage, set on its rework rules', as
   await done()
 })
 
-test('a guard one slip from a real check is flagged on its field, offers the fix and blocks Save', async () => {
+test('a guard one slip from a real check is flagged on its field, offers the fix and still saves', async () => {
   const { el, done } = await mount(bridgeWith([], () => null, { file: TWO }))
   await click(button(el, 'Edit map'))
   await click([...el.querySelectorAll<HTMLButtonElement>('.crew-edit-tabs [role="tab"]')][1]!)
@@ -202,13 +202,25 @@ test('a guard one slip from a real check is flagged on its field, offers the fix
   await type(guard, 'ci_pass')
   await settle()
   expect(el.querySelector('.crew-guard-error')!.textContent).toContain("ci_pass isn't a guard. Did you mean ci_green?")
-  expect(el.querySelector('.crew-edit-problems')!.textContent).toBe('1 problem to fix before saving')
-  expect(button(el, 'Save').disabled).toBe(true)
+  expect(el.querySelector('.crew-edit-problems')).toBeNull()
+  expect(el.querySelector('.crew-edit-warn')!.textContent).toBe('1 guard reads as prose')
+  expect(button(el, 'Save').disabled).toBe(false)
   await click(el.querySelector<HTMLButtonElement>('.crew-guard-error .link')!)
   await settle()
   expect(el.querySelector('.crew-guard-error')).toBeNull()
-  expect(el.querySelector('.crew-edit-problems')).toBeNull()
+  expect(el.querySelector('.crew-edit-warn')).toBeNull()
   expect(el.querySelector<HTMLInputElement>('.crew-edge-card input.mono')!.value || [...el.querySelectorAll<HTMLInputElement>('input[aria-label="Guard"]')][1]!.value).toBe('ci_green')
+  await done()
+})
+
+test('a prose guard that only looks like a check still saves', async () => {
+  const { el, done } = await mount(bridgeWith([], () => null, { file: TWO }))
+  await click(button(el, 'Edit map'))
+  await click([...el.querySelectorAll<HTMLButtonElement>('.crew-edit-tabs [role="tab"]')][1]!)
+  await type([...el.querySelectorAll<HTMLInputElement>('input[aria-label="Guard"]')][1]!, 'pr_merged')
+  await settle()
+  expect(el.querySelector('.crew-guard-error')).not.toBeNull()
+  expect(button(el, 'Save').disabled).toBe(false)
   await done()
 })
 
