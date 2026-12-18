@@ -3139,7 +3139,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-chip-btn.on { background: var(--p-active); font-weight: 500; }
 .crew-chip-btn:hover, .crew-chip-btn[aria-expanded='true'] { background: var(--p-active); }
 .crew-chip-btn:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 1px; }
-.crew-chip-val { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.crew-chip-val { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 180px; overflow: hidden; white-space: nowrap; }
 .crew-pick-list { position: absolute; z-index: 20; top: 30px; left: 0; min-width: 100%; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; padding: 4px; border-radius: 12px; background: var(--card); box-shadow: inset 0 0 0 1px var(--edge), 0 8px 24px rgba(0, 0, 0, 0.4); animation: rise 140ms var(--ease); }
 .crew-pick-list button { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 12px; text-align: left; white-space: nowrap; cursor: pointer; }
 .crew-pick-list button:hover, .crew-pick-list button:focus-visible { background: var(--hover); outline: none; }
