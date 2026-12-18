@@ -2826,6 +2826,13 @@ impl Core {
         inner.next_conn += 1;
         Self::audit(&inner, "channel_connect", Some(mate_id), "");
         self.mark_step(&mut inner, mate_id, stats::Step::Connected);
+        // A restarted worker may have missed the event that carried its claim's
+        // epoch; tell it the current one so its fenced calls aren't refused (#910).
+        if let Some((epoch, _, _)) = crew_claims::held(&inner.db, mate_id) {
+            if let Some(l) = inner.live.get(mate_id) {
+                l.send(DaemonFrame::Claim { epoch });
+            }
+        }
         // The workspace's context goes first, before any queued message.
         workspaces::push_context(&mut inner, mate_id);
         let _ = flush(&mut inner, mate_id);

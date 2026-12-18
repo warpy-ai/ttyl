@@ -195,6 +195,8 @@ export type DaemonFrame =
   | { type: 'stop_subagent'; task_id: string }
   /** The mate's claim was taken away: block `git push` until a new claim's event (#657). */
   | { type: 'claim_lost'; epoch?: number }
+  /** The claim held now, sent on connect so a restarted worker learns its epoch (#910). */
+  | { type: 'claim'; epoch: number }
   /**
    * Compact the conversation now, while its prompt cache is warm: a turn of
    * its own, behind any running one, with no reply. A `turn_usage` with

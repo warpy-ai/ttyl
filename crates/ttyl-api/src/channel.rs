@@ -538,6 +538,12 @@ pub enum DaemonFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         epoch: Option<i64>,
     },
+    /// The claim the mate holds now, sent when its worker connects (#910): a
+    /// restarted worker may have missed the event that carried the epoch, and
+    /// would keep sending an old one. The worker adopts it.
+    Claim {
+        epoch: i64,
+    },
     /// Stop one of the mate's subagents. Engines without subagents ignore it.
     StopSubagent {
         task_id: String,
