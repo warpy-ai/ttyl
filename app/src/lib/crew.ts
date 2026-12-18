@@ -1054,7 +1054,7 @@ export function runJourney(events: CrewEvent[], run: string, order: string[]): R
     // The step that held the claim when it happened. A merge card settles a little after the hand-on, so failing that: the mate's latest step that ended just before, if it started no claim since.
     const held = j.steps.find((s) => s.mate === e.mate_id && e.at >= s.from && e.at <= (s.to ?? Infinity))
     const ended = e.kind === 'merge' ? j.steps.filter((s) => s.mate === e.mate_id && s.to != null && s.to < e.at && e.at - s.to <= MERGE_GRACE).at(-1) : undefined
-    const later = ended ? events.some((o) => o.mate_id === e.mate_id && o.kind === 'claim' && o.at > ended.to! && o.at < e.at) : false
+    const later = ended ? events.some((o) => o.mate_id === e.mate_id && o.kind === 'claim' && o.at >= ended.to! && o.at <= e.at) : false
     const step = held ?? (ended && !later ? ended : undefined)
     if (!step) continue
     const ref = PR_REF.exec(e.detail)?.[1] ?? ''

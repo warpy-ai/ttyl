@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { AGENT_ICONS } from './agent-icons.ts'
-import { agentOf, modelLabel, offeredAgents, runningLabel, say, setAgents } from './agents.ts'
+import { agentOf, modelLabel, offeredAgents, railModel, runningLabel, say, setAgents } from './agents.ts'
 import { parseHelper } from './commands-builtin.ts'
 import { DEMO_AGENTS } from './demo-agents.ts'
 
@@ -53,4 +53,8 @@ test('the footer names the model a session reports', () => {
   expect(runningLabel('claude-haiku-4-5-20251001')).toBe('Haiku 4.5')
   expect(runningLabel('claude-fable-5')).toBe('Fable 5')
   expect(runningLabel('gpt-9')).toBe('gpt-9')
+})
+
+test('railModel names a Gemini model by its words', () => {
+  expect(railModel({ model: 'gemini/gemini-3' })?.name).toBe('Gemini 3 · ACP')
 })

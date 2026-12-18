@@ -486,3 +486,19 @@ test('a merge attaches to the run whose step held the claim, not to another run 
   // With no later claim, the merge that settles after the hand-on is still the run's.
   expect(runJourney(events.slice(0, 2).concat(ev(8, 'merge', 'rev', null, 'merged: acme/app#611')), 'LIN-48', ['review', 'qa'])!.merge?.ref).toBe('#611')
 })
+
+test('two runs on one mate: a claim made the instant the first run was handed on keeps the merge off the first run', () => {
+  let seq = 0
+  const ev = (at: number, kind: string, mate_id: string | null, run: string | null, detail: string) => ({ seq: ++seq, at: at * 60_000, kind, mate_id, run, detail })
+  const events = [
+    ev(1, 'claim', 'rev', 'LIN-48', 'took stage review, epoch 1'),
+    ev(5, 'handoff', 'rev', 'LIN-48', 'to stage qa, queued: approved'),
+    ev(5, 'claim', 'rev', 'LIN-50', 'took stage review, epoch 1'),
+    ev(8, 'merge', 'rev', null, 'merged: acme/app#650'),
+  ]
+  const a = runJourney(events, 'LIN-48', ['review', 'qa'])!
+  const b = runJourney(events, 'LIN-50', ['review', 'qa'])!
+  expect(a.merged).toBe(false)
+  expect(a.prs).toEqual([])
+  expect(b.merge).toEqual({ at: 480_000, ref: '#650' })
+})
