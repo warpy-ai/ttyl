@@ -101,7 +101,11 @@ test('the map writes each edge rule, rings the selected run and draws its path; 
   expect(side.querySelector('.crew-run-title')!.textContent).toBe('LIN-42 Link previews in the bar')
   expect(side.textContent).toContain('1 bounce')
   expect(side.textContent).toContain('eng is on it now')
-  expect([...side.querySelectorAll('.crew-step b')].map((b) => b.textContent)).toEqual(['triage', 'implement', 'review', 'implement'])
+  expect([...side.querySelectorAll('.crew-step b')].map((b) => b.textContent)).toEqual(['triage', 'implement', 'review', 'implement', 'review'])
+  // What follows the running step: the stages ahead, and what ends the run.
+  const ahead = side.querySelector('.crew-step.next')!
+  expect(ahead.textContent).toBe('reviewnextThen Done after review.')
+  expect(side.querySelector('.crew-full-actions .btn .mate-tile')).not.toBeNull()
   expect(side.querySelector('.crew-step-end.rework')!.textContent).toBe('Back to implement as rework')
   // The side keeps failed checks only; the detail has them all.
   expect(side.querySelector('.crew-run-notes .fail')!.textContent).toContain('ci_green')

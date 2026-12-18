@@ -123,7 +123,7 @@ function Match({ m, next, full }: { m: { when: string; skipped: CrewEdge[] }; ne
 }
 
 /** One step of the journey: stage, role, lane, its times, the rule that sent it on, who ran it and its checks. */
-function Step({ step, role, mate, lane, branch, edges, round, agent, family, full }: { step: RunStep; role: string; mate: string | null; lane: number | null; branch: string | null; edges: CrewEdge[] | undefined; round: { n: number; max: number } | null; agent: (id: string) => string; family: (id: string) => string | null; full: boolean }) {
+function Step({ step, role, mate, lane, branch, edges, round, agent, family, full, merged }: { step: RunStep; role: string; mate: string | null; lane: number | null; branch: string | null; edges: CrewEdge[] | undefined; round: { n: number; max: number } | null; agent: (id: string) => string; family: (id: string) => string | null; full: boolean; merged: boolean }) {
   const end = endLine(step)
   const state = step.end === 'running' ? 'running' : step.end === 'back' || step.rework ? 'rework' : step.end === 'lost' ? 'lost' : 'done'
   const match = step.end === 'handed' ? firstMatch(edges, step.next) : null
@@ -168,7 +168,7 @@ function Step({ step, role, mate, lane, branch, edges, round, agent, family, ful
         </p>
       )}
       {step.reason && <p>{step.reason}</p>}
-      <Notes notes={(full ? step.notes : step.notes.filter((n) => n.tone !== 'info')).filter((n) => !lostNote(step, n))} />
+      <Notes notes={(full ? step.notes : step.notes.filter((n) => n.tone !== 'info')).filter((n) => !lostNote(step, n) && !(merged && n.text.startsWith('merged')))} />
       {step.end === 'lost' && (
         <p className="crew-step-end fail">
           {end?.text} <span className="dim">{step.notes.find((n) => lostNote(step, n))?.text}</span>
@@ -194,11 +194,27 @@ function runLine(j: RunJourney, who: (id: string) => string): string {
   return parts.join(' · ')
 }
 
+/** The stages a run goes through after `stage`, following each one's first forward edge, and what ends it (`Done when ci_green passes`). */
+export function nextChain(edges: Map<string, CrewEdge[]>, stage: string): { stages: string[]; last: string; cond: string | null } | null {
+  const stages: string[] = []
+  let at = stage
+  let cond: string | null = null
+  for (;;) {
+    const e = edges.get(at)?.find((o) => !o.bounces && o.stage !== at && !stages.includes(o.stage) && o.stage !== stage)
+    cond = e ? (e.guard ? t('{guard} passes', { guard: e.guard }) : (e.when ?? null)) : null
+    if (!e || e.stage === 'end') break
+    stages.push(e.stage)
+    at = e.stage
+  }
+  return stages.length ? { stages, last: at, cond } : null
+}
+
 /** What the journey views read about a step beyond the log: roles, the map's rules, mates' agents, lanes and branches. */
 interface StepCtx {
   roles: Map<string, string>
   edges: Map<string, CrewEdge[]>
   who: (id: string) => string
+  avatar: (id: string) => ReactNode
   agent: (id: string) => string
   family: (id: string) => string | null
   lane: (s: RunStep, run: string) => number | null
@@ -212,7 +228,7 @@ function Steps({ j, x, full }: { j: RunJourney; x: StepCtx; full: boolean }) {
         // "round 1 of 2": how many times it came back to that stage, against the rule's limit.
         const max = s.end === 'back' ? x.edges.get(s.stage)?.find((e) => e.stage === s.next && e.bounces)?.bounces : null
         const n = j.steps.slice(0, i + 1).filter((o) => o.end === 'back' && o.stage === s.stage && o.next === s.next).length
-        return <Step key={i} step={s} role={x.roles.get(s.stage) ?? ''} mate={s.mate ? x.who(s.mate) : null} lane={x.lane(s, j.run)} branch={x.branch(s)} edges={x.edges.get(s.stage)} round={max ? { n, max } : null} agent={x.agent} family={x.family} full={full} />
+        return <Step key={i} step={s} role={x.roles.get(s.stage) ?? ''} mate={s.mate ? x.who(s.mate) : null} lane={x.lane(s, j.run)} branch={x.branch(s)} edges={x.edges.get(s.stage)} round={max ? { n, max } : null} agent={x.agent} family={x.family} full={full} merged={full && j.merge != null} />
       })}
     </>
   )
@@ -220,7 +236,9 @@ function Steps({ j, x, full }: { j: RunJourney; x: StepCtx; full: boolean }) {
 
 /** C2's right side: the selected run's steps, short, with the way to its detail and its mate. */
 function SelectedRun({ j, x, open, openMate }: { j: RunJourney; x: StepCtx; open(): void; openMate(id: string): void }) {
-  const now = j.steps.find((s) => s.end === 'running')?.mate ?? null
+  const stepNow = j.steps.find((s) => s.end === 'running')
+  const now = stepNow?.mate ?? null
+  const ahead = stepNow ? nextChain(x.edges, stepNow.stage) : null
   return (
     <>
       <div className="crew-run-title">
@@ -238,6 +256,16 @@ function SelectedRun({ j, x, open, openMate }: { j: RunJourney; x: StepCtx; open
             </div>
           </li>
         )}
+        {ahead && (
+          <li className="crew-step next">
+            <i className="crew-step-dot" aria-hidden />
+            <div className="crew-step-head">
+              <b>{ahead.stages.join(', ')}</b>
+              <span className="mono dim">{t('next')}</span>
+            </div>
+            <p className="dim">{ahead.cond ? t('Then Done when {cond} after {stage}.', { cond: ahead.cond, stage: ahead.last }) : t('Then Done after {stage}.', { stage: ahead.last })}</p>
+          </li>
+        )}
       </ol>
       <div className="crew-card-actions crew-full-actions">
         <button type="button" className="btn" onClick={open}>
@@ -245,6 +273,7 @@ function SelectedRun({ j, x, open, openMate }: { j: RunJourney; x: StepCtx; open
         </button>
         {now && (
           <button type="button" className="btn" onClick={() => openMate(now)}>
+            {x.avatar(now)}
             {t('Open {name}', { name: x.who(now) })}
           </button>
         )}
@@ -503,6 +532,7 @@ export function CrewFull({
     roles,
     edges: new Map(board?.stages.map((st) => [st.stage, st.to ?? []]) ?? []),
     who: handle,
+    avatar,
     agent,
     family: (id) => railModel(all.get(id) ?? {})?.family ?? null,
     lane: (st, r) => stepLane(events, st, r, Date.now()),

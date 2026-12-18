@@ -3323,6 +3323,8 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-full-legend .crew-full-hint::before { display: none; }
 .crew-full-runs { align-self: flex-start; }
 .crew-full-actions { margin-top: auto; padding-top: 8px; }
+.crew-full-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
+.crew-full-actions .btn .mate-tile { width: 16px; height: 16px; }
 .crew-run-title { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 15px; font-weight: 400; }
 .crew-run-title b { font-weight: 600; }
 h2.crew-run-title { font-size: 20px; }
