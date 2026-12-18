@@ -181,35 +181,35 @@ export function Window({ shell, sheet }: Props) {
   const currentBox = useRef<string | null>(null)
   const routerRef = useRef({ crewOn, routerOn, routerOnly })
   routerRef.current = { crewOn, routerOn, routerOnly }
+  // Mod+0: the router panel and its field; again from the panel closes it.
+  // Where Crew is off there is no router: the stand-up dialog opens, or closes if it is up.
+  // The key acts on this window's current workspace only (#766). The key press and the
+  // View › Router menu item (macOS takes the accelerator natively) share this one rule.
+  const routerKey = () => {
+    const r = routerRef.current
+    if (!r.crewOn) void (stage.get().standup ? bridge.hideHuddle() : bridge.showHuddle(true))
+    // Router only has no other chat to go back to: Mod+0 only brings the caret back.
+    else if (r.routerOn && !r.routerOnly && (document.activeElement as HTMLElement | null)?.closest?.('.router-panel')) bridge.hideRouter()
+    else bridge.showRouter()
+  }
+  const routerKeyRef = useRef(routerKey)
+  routerKeyRef.current = routerKey
   useEffect(() => {
     const onMenu = (e: Event) => {
-      const toggleRouter = () => {
-        const r = routerRef.current
-        if (!r.crewOn) void (stage.get().standup ? bridge.hideHuddle() : bridge.showHuddle(true))
-        else if (r.routerOn && !r.routerOnly) bridge.hideRouter()
-        else bridge.showRouter()
-      }
-      if (runMenuAction((e as CustomEvent<string>).detail, { bridge, box: currentBox.current, inBox: keyboardIn(currentBox.current), toggleRouter })) e.preventDefault()
+      if (runMenuAction((e as CustomEvent<string>).detail, { bridge, box: currentBox.current, inBox: keyboardIn(currentBox.current), toggleRouter: () => routerKeyRef.current() })) e.preventDefault()
     }
     window.addEventListener(MENU_KEY_EVENT, onMenu)
     return () => window.removeEventListener(MENU_KEY_EVENT, onMenu)
-  }, [bridge, stage])
-  // Mod+0: the router panel and its field; again from the panel closes it.
-  // Where Crew is off there is no router: the stand-up dialog opens, or closes if it is up.
-  // The key acts on this window's current workspace only (#766).
+  }, [bridge])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (terminalKeeps(e) || !matches(e, 'router')) return
       e.preventDefault()
-      const r = routerRef.current
-      if (!r.crewOn) void (stage.get().standup ? bridge.hideHuddle() : bridge.showHuddle(true))
-      // Router only has no other chat to go back to: Mod+0 only brings the caret back.
-      else if (r.routerOn && !r.routerOnly && (document.activeElement as HTMLElement | null)?.closest?.('.router-panel')) bridge.hideRouter()
-      else bridge.showRouter()
+      routerKeyRef.current()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [bridge, stage])
+  }, [])
   // Esc from a peek goes back to the router's chat, unless something in the box took it or a field has the caret.
   useEffect(() => {
     if (!peek) return

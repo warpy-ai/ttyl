@@ -59,15 +59,22 @@ test('Mod+0 on a second workspace brings in nothing from the first', async () =>
   expect($('.router-panel')).not.toBeNull()
 })
 
-test('View › Router menu click toggles the Router panel closed even when focus is outside it', async () => {
+test('View › Router menu click follows the Mod+0 rule: caret outside the panel keeps it open, inside closes it', async () => {
   const { runMenuKey } = await import('../lib/menuKey.ts')
-  // Focus is outside .router-panel (on document.body), and Router is currently open.
+  // Router is open, the caret is outside .router-panel (a menu click moves no DOM focus): it stays open.
   ;(document.activeElement as HTMLElement | null)?.blur?.()
   expect($('.router-panel')).not.toBeNull()
   await act(async () => void runMenuKey('CmdOrCtrl+0'))
   await settle()
+  expect($('.router-panel')).not.toBeNull()
+  // With the caret in the panel, the same click closes it, as the key does.
+  const field = $('.router-panel')!.querySelector<HTMLElement>('textarea, input, [tabindex]')
+  expect(field).not.toBeNull()
+  await act(async () => void field!.focus())
+  await act(async () => void runMenuKey('CmdOrCtrl+0'))
+  await settle()
   expect($('.router-panel')).toBeNull()
-  // Picking View › Router again opens it back up.
+  // And it opens again.
   await act(async () => void runMenuKey('CmdOrCtrl+0'))
   await settle()
   expect($('.router-panel')).not.toBeNull()
