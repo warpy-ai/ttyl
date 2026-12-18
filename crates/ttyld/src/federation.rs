@@ -1885,6 +1885,7 @@ fn forwarded(ev: &StreamEvent) -> bool {
         | Workspace { .. }
         | RouterChat { .. }
         | Talk { .. }
+        | Talking { .. }
         | CrewFeed { .. }
         | Plugins { .. }
         | Skills { .. }

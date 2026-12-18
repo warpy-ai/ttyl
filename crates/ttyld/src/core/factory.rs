@@ -1130,6 +1130,7 @@ impl Core {
         let _ = flush(inner, to);
         self.refresh(inner, to, false);
         let _ = self.publish_session(inner, to);
+        self.handoff_talk(inner, h, &handoff);
         self.emit(StreamEvent::Handoff { handoff });
         Ok(msg)
     }

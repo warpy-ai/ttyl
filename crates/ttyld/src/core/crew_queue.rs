@@ -871,6 +871,7 @@ impl Core {
         let mut out = CrewDebug {
             workspace: n,
             crew: factory::crew_on(&inner.db, n),
+            talking: Self::talking(&inner, n),
             ..Default::default()
         };
         if !out.crew {
@@ -899,6 +900,7 @@ impl Core {
                         _ => "new",
                     }
                     .into(),
+                    run_tag: live_talks::run_tag(&inner.db, &r.get::<_, String>(3)?),
                     run: r.get(3)?,
                     from: r.get(4)?,
                     task: r.get(5)?,
@@ -962,6 +964,7 @@ impl Core {
             .query_map([n], |r| {
                 Ok(CrewLease {
                     stage: r.get(0)?,
+                    run_tag: live_talks::run_tag(&inner.db, &r.get::<_, String>(1)?),
                     run: r.get(1)?,
                     mate_id: r.get(2)?,
                     epoch: r.get(3)?,
