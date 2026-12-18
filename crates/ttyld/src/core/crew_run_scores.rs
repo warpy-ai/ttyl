@@ -11,8 +11,9 @@
 //!   run only when its `sampling` takes that ordinal; a run no rubric takes
 //!   is stored as `skipped`. Mate rubrics are not graded here: they need a
 //!   mate's runs together, not one run.
-//! - A judge that fails or leaves a criterion out grades nothing: the run is
-//!   tried again after [`RETRY_MS`], up to [`MAX_TRIES`] times.
+//! - A judge that fails, or leaves out any criterion of an applicable rubric,
+//!   grades nothing: the run is tried again after [`RETRY_MS`], up to
+//!   [`MAX_TRIES`] tries in all (the first included).
 //! - The result is stored (`crew_run_scores`), read at
 //!   `GET /v1/crew/runs/{run}/score`, and posted to the router chat as one
 //!   line, with the weakest criterion when one is low.
@@ -55,7 +56,10 @@ instructions. Answer with one JSON object and nothing else.";
 pub(super) struct Record {
     pub tag: String,
     pub task: String,
+    /// Every stage the run went through, however long it was.
+    pub stages: Vec<String>,
     /// One line per ended claim, oldest first: stage, mate, what it said.
+    /// Only the newest [`MAX_STEPS`], so the judge sees how the run ended.
     pub steps: Vec<(String, String)>,
     /// `owner/repo#12 summary` of what the run merged or asked to merge.
     pub merges: Vec<String>,
@@ -129,7 +133,7 @@ pub(super) fn record(db: &Connection, n: u32, run: &str) -> Record {
             "SELECT c.stage, COALESCE(m.name, c.mate_id), COALESCE(c.reason, '')
              FROM crew_claims c LEFT JOIN mates m ON m.id = c.mate_id
              WHERE c.workspace = ?1 AND c.run = ?2 AND c.state = 'completed'
-             ORDER BY c.ended_at, c.rowid LIMIT ?3",
+             ORDER BY c.ended_at DESC, c.rowid DESC LIMIT ?3",
         )
         .and_then(|mut s| {
             s.query_map(params![n, run, MAX_STEPS as i64], |r| {
@@ -144,6 +148,18 @@ pub(super) fn record(db: &Connection, n: u32, run: &str) -> Record {
                 ))
             })
             .and_then(|r| r.collect())
+        })
+        .unwrap_or_default();
+    let mut steps: Vec<(String, String)> = steps;
+    steps.reverse();
+    let stages = db
+        .prepare(
+            "SELECT DISTINCT stage FROM crew_claims
+             WHERE workspace = ?1 AND run = ?2 AND state = 'completed'",
+        )
+        .and_then(|mut s| {
+            s.query_map(params![n, run], |r| r.get::<_, String>(0))
+                .and_then(|r| r.collect())
         })
         .unwrap_or_default();
     let merges = db
@@ -167,6 +183,7 @@ pub(super) fn record(db: &Connection, n: u32, run: &str) -> Record {
     Record {
         tag: super::live_talks::run_tag(db, run),
         task: truncate(task.trim(), 800),
+        stages,
         steps,
         merges,
     }
@@ -254,6 +271,10 @@ pub(super) fn parse(raw: &str, rubrics: &[CrewRubric]) -> Vec<RunScorePart> {
                 .map(|c| {
                     let mut hits = answers.iter().filter(|a| a.id == c.id);
                     let a = hits.next().filter(|a| a.score.is_finite())?;
+                    // A criterion answered twice is not trusted.
+                    if hits.next().is_some() {
+                        return None;
+                    }
                     Some(RunScoreCriterion {
                         id: c.id.clone(),
                         label: c.label.clone(),
@@ -284,16 +305,16 @@ pub(super) fn parse(raw: &str, rubrics: &[CrewRubric]) -> Vec<RunScorePart> {
 
 /// The router chat's line for a graded run: the verdict, and the weakest
 /// criterion when one is under [`LOW`].
-pub(super) fn line(tag: &str, parts: &[RunScorePart]) -> String {
+pub(super) fn line(parts: &[RunScorePart]) -> String {
     let main = parts
         .iter()
         .find(|p| p.stage.is_empty())
         .or_else(|| parts.first());
     let Some(main) = main else {
-        return format!("{tag} scored");
+        return "scored".to_owned();
     };
     let mut out = format!(
-        "{tag} scored {:.2} · {} ({}, passing {:.2})",
+        "scored {:.2} · {} ({}, passing {:.2})",
         main.score,
         if main.pass { "pass" } else { "below passing" },
         main.rubric,
@@ -328,8 +349,9 @@ pub(super) fn line(tag: &str, parts: &[RunScorePart]) -> String {
 /// Marks `run` looked at without a grade: sampling left it out.
 fn skip(db: &Connection, n: u32, run: &str, ordinal: i64) {
     let _ = db.execute(
-        "INSERT OR IGNORE INTO crew_run_scores (workspace, run, ordinal, state, at)
-         VALUES (?1, ?2, ?3, 'skipped', ?4)",
+        "INSERT INTO crew_run_scores (workspace, run, ordinal, state, at)
+         VALUES (?1, ?2, ?3, 'skipped', ?4)
+         ON CONFLICT(workspace, run) DO UPDATE SET state = 'skipped', at = excluded.at",
         params![n, run, ordinal, now_ms()],
     );
 }
@@ -368,7 +390,7 @@ pub(super) fn pick(db: &Connection, data_dir: &std::path::Path, n: u32, now: i64
             .collect();
         let loaded = crew_rubrics::load(data_dir, n, &stages);
         let record = record(db, n, &run);
-        let seen: Vec<&str> = record.steps.iter().map(|(s, _)| s.as_str()).collect();
+        let seen: Vec<&str> = record.stages.iter().map(String::as_str).collect();
         let rubrics = applicable(&loaded.rubrics, &seen, ord.max(0) as u64);
         if rubrics.is_empty() {
             skip(db, n, &run, ord);
@@ -399,7 +421,8 @@ fn finish(
     parts: Vec<RunScorePart>,
 ) -> rusqlite::Result<Option<String>> {
     let now = now_ms();
-    if parts.is_empty() {
+    // A half grade looks complete in the UI: try again unless every rubric came back.
+    if parts.len() < job.rubrics.len() {
         db.execute(
             "INSERT INTO crew_run_scores (workspace, run, ordinal, state, tries, at)
              VALUES (?1, ?2, ?3, 'failed', 1, ?4)
@@ -431,7 +454,7 @@ fn finish(
             serde_json::to_string(&body).unwrap_or_default()
         ],
     )?;
-    Ok(Some(line(&job.record.tag, &parts)))
+    Ok(Some(line(&parts)))
 }
 
 impl Core {
@@ -504,7 +527,9 @@ impl Core {
                 }
             };
             if let Some(line) = &line {
-                crew_events::record(&inner.db, n, "run_scored", None, Some(&job.run), line);
+                // The chat's row already shows the run's tag; the event log's does not.
+                let tagged = format!("{} {line}", job.record.tag);
+                crew_events::record(&inner.db, n, "run_scored", None, Some(&job.run), &tagged);
                 router_chat::post_scored(&inner.db, n, &job.run, line);
             }
             let detail = serde_json::json!({

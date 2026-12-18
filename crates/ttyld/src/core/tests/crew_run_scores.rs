@@ -15,6 +15,7 @@ fn record() -> Record {
     Record {
         tag: "LIN-48".into(),
         task: "Add the share sheet".into(),
+        stages: vec!["review".into()],
         steps: vec![("review".into(), "rev: LGTM".into())],
         merges: vec![],
     }
@@ -83,9 +84,9 @@ fn a_rubric_missing_a_criterion_is_not_graded_and_junk_grades_nothing() {
 #[test]
 fn the_line_names_the_verdict_and_the_weakest_low_criterion() {
     let parts = parse(ANSWER, &rubrics());
-    let text = line("LIN-48", &parts);
+    let text = line(&parts);
     assert!(
-        text.starts_with("LIN-48 scored 0.70 · pass (eng-pr, passing 0.70)"),
+        text.starts_with("scored 0.70 · pass (eng-pr, passing 0.70)"),
         "{text}"
     );
     assert!(text.contains("review 0.75 pass"), "{text}");
@@ -94,7 +95,7 @@ fn the_line_names_the_verdict_and_the_weakest_low_criterion() {
         "{text}"
     );
     let good = parse(&ANSWER.replace("0.2,", "0.9,"), &rubrics());
-    assert!(!line("LIN-48", &good).contains("low:"));
+    assert!(!line(&good).contains("low:"));
 }
 
 #[test]
@@ -213,4 +214,110 @@ fn a_graded_run_is_read_back_and_posts_one_router_line() {
     assert_eq!(s.stages.len(), 1);
     assert_eq!(s.stages[0].stage, "review");
     assert_eq!(pick_one(&f), None);
+}
+
+fn claims(f: &Fixture, run: &str, stages: &[&str]) {
+    let inner = f.core.lock();
+    for (i, stage) in stages.iter().enumerate() {
+        inner
+            .db
+            .execute(
+                "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                                          lease_until, claimed_at, renewed_at, ended_at, reason,
+                                          from_id, from_label, task, handed_at)
+                 VALUES (?1, 1, ?2, ?3, 'eng', 'm', 'completed', 1, 0, ?4, ?4, ?4, 'ok', '', '', 't', ?4)",
+                rusqlite::params![format!("c{i}"), run, stage, 1000 + i as i64],
+            )
+            .unwrap();
+    }
+}
+
+#[test]
+fn a_long_run_keeps_its_last_stages_and_shows_the_judge_the_newest_steps() {
+    let f = fixture();
+    team_on(&f);
+    task(&f, "t1", "r_long", "completed", 5 * MIN);
+    let mut stages = vec!["implement"; 14];
+    stages.push("review");
+    claims(&f, "r_long", &stages);
+    let job = {
+        let inner = f.core.lock();
+        pick(&inner.db, &inner.data_dir, 1, now_ms()).unwrap()
+    };
+    assert!(job.record.stages.contains(&"review".to_owned()));
+    assert_eq!(job.record.steps.len(), 12);
+    assert_eq!(job.record.steps.last().unwrap().0, "review");
+    assert!(job.rubrics.iter().any(|r| r.applies_to == "review"));
+}
+
+#[test]
+fn a_failed_run_that_samples_to_nothing_is_set_aside_not_picked_again() {
+    let f = fixture();
+    team_on(&f);
+    task(&f, "t1", "r_a", "completed", 5 * MIN);
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO crew_run_scores (workspace, run, ordinal, state, tries, at)
+             VALUES (1, 'r_a', 0, 'failed', 1, ?1)",
+            [now_ms() - 11 * MIN],
+        )
+        .unwrap();
+    let dir = f.core.lock().data_dir.join("crew");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("1.rubrics.yml"),
+        "sampling: off\nrubrics:\n  eng-pr:\n    target: run\n    criteria:\n      - id: scope\n        label: Scope\n",
+    )
+    .unwrap();
+    assert_eq!(pick_one(&f), None);
+    let state: String = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT state FROM crew_run_scores WHERE run = 'r_a'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(state, "skipped");
+}
+
+#[test]
+fn a_half_grade_is_tried_again() {
+    let f = fixture();
+    team_on(&f);
+    task(&f, "t1", "r_a", "completed", 5 * MIN);
+    let mut job = {
+        let inner = f.core.lock();
+        pick(&inner.db, &inner.data_dir, 1, now_ms()).unwrap()
+    };
+    job.rubrics = rubrics();
+    let mut parts = parse(ANSWER, &job.rubrics);
+    parts.pop();
+    let said = {
+        let inner = f.core.lock();
+        crate::core::crew_run_scores::store_for_test(&inner.db, 1, &job, parts)
+    };
+    assert!(said.is_none());
+    let state: String = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT state FROM crew_run_scores WHERE run = 'r_a'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(state, "failed");
+}
+
+#[test]
+fn a_criterion_answered_twice_leaves_its_rubric_out() {
+    let twice = r#"{"rubrics": {"eng-review": [{"id": "real", "score": 0.8},
+        {"id": "real", "score": 0.1}, {"id": "missed", "score": 0.7}]}}"#;
+    assert!(parse(twice, &rubrics()).is_empty());
 }
