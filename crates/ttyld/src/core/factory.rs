@@ -1484,6 +1484,7 @@ impl Core {
                     params![id, sha, now],
                 )?;
                 Self::audit(&inner, "merged", Some(&m.mate_id), &pr);
+                Self::drop_settled_tasks(&inner, &m.mate_id, &m.repo, m.number);
                 let tell = format!(
                     "The owner approved and ttyl merged {pr} ({}). Don't merge it again. \
                      Reply with one line for the team stand-up.",
@@ -1574,6 +1575,7 @@ impl Core {
         )?;
         let pr = format!("{}#{}", m.repo, m.number);
         Self::audit(&inner, "merge_closed", Some(&m.mate_id), &pr);
+        Self::drop_settled_tasks(&inner, &m.mate_id, &m.repo, m.number);
         let tell = format!(
             "{pr} was closed on GitHub without merging, so its merge request is over. Don't merge it."
         );
@@ -1582,6 +1584,14 @@ impl Core {
         self.emit(StreamEvent::Merge { merge: out.clone() });
         self.refresh(&mut inner, &m.mate_id, false);
         Ok(out)
+    }
+
+    /// A pull request merged or closed (#906): the queued tasks that name
+    /// only it have no work left.
+    pub(super) fn drop_settled_tasks(inner: &Inner, mate_id: &str, repo: &str, number: u64) {
+        if let Ok(Some(ws)) = super::sessions::workspace_of(&inner.db, mate_id) {
+            super::crew_tasks::drop_for_pr(&inner.db, ws, repo, number);
+        }
     }
 
     /// The mate that started a run.

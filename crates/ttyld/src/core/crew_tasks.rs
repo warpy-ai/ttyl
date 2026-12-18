@@ -304,6 +304,108 @@ pub(super) fn ended(db: &Connection, workspace: u32, id: &str, state: &str, why:
     settle(db, workspace);
 }
 
+/// The pull requests a task's text names, as `(repo, number)`: `#12`,
+/// `owner/name#12`, `.../owner/name/pull/12` and `PR 12`.
+fn pr_refs(text: &str) -> Vec<(Option<String>, u64)> {
+    let b = text.as_bytes();
+    let is_name = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.');
+    let digits = |from: usize| -> Option<(u64, usize)> {
+        let n = b[from..].iter().take_while(|c| c.is_ascii_digit()).count();
+        (n > 0)
+            .then(|| text[from..from + n].parse().ok().map(|v| (v, from + n)))
+            .flatten()
+    };
+    // `owner/name` ending right before `end`.
+    let repo_before = |end: usize| -> Option<String> {
+        let mut start = end;
+        while start > 0 && (is_name(b[start - 1]) || b[start - 1] == b'/') {
+            start -= 1;
+        }
+        let parts: Vec<&str> = text[start..end].split('/').collect();
+        match parts.as_slice() {
+            [.., o, n] if !o.is_empty() && !n.is_empty() => Some(format!("{o}/{n}")),
+            _ => None,
+        }
+    };
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'#' {
+            if let Some((n, _)) = digits(i + 1) {
+                let repo = repo_before(i).filter(|r| !r.contains("//"));
+                out.push((repo, n));
+            }
+        } else if text[i..].starts_with("/pull/") {
+            if let Some((n, _)) = digits(i + 6) {
+                out.push((repo_before(i), n));
+            }
+        } else if text[i..].starts_with("PR ")
+            && (i == 0 || !b[i - 1].is_ascii_alphanumeric())
+            && b.get(i + 3).is_some_and(|c| c.is_ascii_digit())
+        {
+            if let Some((n, _)) = digits(i + 3) {
+                out.push((None, n));
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Whether `text` names `repo#number` and no other pull request or issue.
+pub(super) fn names_only(text: &str, repo: &str, number: u64) -> bool {
+    let refs = pr_refs(text);
+    !refs.is_empty()
+        && refs
+            .iter()
+            .all(|(r, n)| *n == number && r.as_deref().is_none_or(|r| r.eq_ignore_ascii_case(repo)))
+}
+
+/// The pull request `repo#number` merged or closed: queued tasks in
+/// `workspace` whose text names only it are dropped from the queue and marked
+/// done (their dependents go on), and each drop is in the crew log. Returns
+/// how many. A task a mate already holds is left alone.
+pub(super) fn drop_for_pr(db: &Connection, workspace: u32, repo: &str, number: u64) -> usize {
+    let queued: Vec<(String, Option<String>, String, String, String)> = db
+        .prepare("SELECT id, task_id, task, run, stage FROM crew_queue WHERE workspace = ?1")
+        .and_then(|mut s| {
+            s.query_map([workspace], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
+            .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    let mut dropped = 0;
+    for (qid, task_id, task, run, stage) in queued {
+        if !names_only(&task, repo, number) {
+            continue;
+        }
+        if db
+            .execute("DELETE FROM crew_queue WHERE id = ?1", [&qid])
+            .unwrap_or(0)
+            == 0
+        {
+            continue;
+        }
+        dropped += 1;
+        if let Some(t) = &task_id {
+            ended(db, workspace, t, "completed", "its pull request is settled");
+        }
+        crew_events::record(
+            db,
+            workspace,
+            "task_dropped",
+            None,
+            Some(&run),
+            &format!(
+                "dropped queued task ({stage}): {repo}#{number} is settled: {}",
+                truncate(&task, 120)
+            ),
+        );
+    }
+    dropped
+}
+
 /// Counts for the limits: tasks that wait or are blocked are not in the
 /// queue, but they are work handed off all the same.
 pub(super) fn parked_count(

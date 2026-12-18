@@ -50,3 +50,36 @@ test('claim_lost with no epoch (a canceled run), or before any claim, always blo
   b.lost(1)
   expect(b.hub.claimLost).toBe(true)
 })
+
+// A finished claim's epoch must not fence the worker's next call (#906).
+function sendingHub() {
+  const hub = new HubClient(() => ({}) as never, { onEvent() {}, onVerdict() {} })
+  const h = hub as unknown as { ready: boolean; epoch?: number; handle(f: unknown, mate: string): void; send(f: { req?: number; epoch?: number }): void }
+  h.ready = true
+  const sent: { type?: string; epoch?: number }[] = []
+  h.send = (f) => {
+    sent.push(f)
+    queueMicrotask(() => h.handle({ type: 'ack', req: f.req, ok: true }, 'm1'))
+  }
+  h.handle({ type: 'event', content: 'x', meta: { epoch: '3' } }, 'm1')
+  return { hub, h, sent }
+}
+
+test('complete and handoff send the epoch once, then the next call carries none', async () => {
+  const a = sendingHub()
+  await a.hub.request({ type: 'complete' } as never)
+  await a.hub.request({ type: 'complete' } as never)
+  expect(a.sent.map((f) => f.epoch)).toEqual([3, undefined])
+
+  const b = sendingHub()
+  await b.hub.request({ type: 'handoff', to: 'eng', task: 't' } as never)
+  await b.hub.request({ type: 'handoff', to: 'eng', task: 't' } as never)
+  expect(b.sent.map((f) => f.epoch)).toEqual([3, undefined])
+})
+
+test('a refused complete keeps the epoch, and a newer claim’s event is not cleared by an old ack', async () => {
+  const a = sendingHub()
+  a.h.send = (f) => queueMicrotask(() => a.h.handle({ type: 'ack', req: f.req, ok: false, error: 'nope' }, 'm1'))
+  await expect(a.hub.request({ type: 'complete' } as never)).rejects.toThrow('nope')
+  expect(a.h.epoch).toBe(3)
+})

@@ -490,3 +490,71 @@ async fn a_blocked_fanout_is_a_card_in_the_router_chat_the_owner_decides() {
     t.f.core.flush_router_chat();
     assert_eq!(cards(&t).pop().unwrap().state.as_deref(), Some("resolved"));
 }
+
+#[test]
+fn a_task_names_only_one_pull_request() {
+    use crate::core::crew_tasks::names_only;
+    for t in [
+        "re-review #904",
+        "Re-review PR #904 at f5e05e1",
+        "review o/r#904, CI green",
+        "see https://github.com/o/r/pull/904",
+        "PR 904",
+    ] {
+        assert!(names_only(t, "o/r", 904), "{t}");
+    }
+    for t in [
+        "re-review #904 and #905",
+        "#592 (review): PR #904",
+        "review other/repo#904",
+        "no pull request here",
+        "re-review #9041",
+    ] {
+        assert!(!names_only(t, "o/r", 904), "{t}");
+    }
+}
+
+/// A merged (or closed) pull request takes its queued re-review tasks with
+/// it (#906); a task naming something else, and one a mate holds, stay.
+#[tokio::test]
+async fn a_merged_pull_request_drops_the_queued_tasks_that_name_only_it() {
+    let t = team();
+    for id in [&t.rev1.id, &t.rev2.id] {
+        t.f.core.send(to(&[id], "busy")).unwrap();
+    }
+    for task in [
+        "re-review o/r#7",
+        "re-review o/r#7 again",
+        "re-review o/r#8",
+        "fix #592 in o/r#7",
+    ] {
+        handoff_needs(&t, "review", task, &[]).unwrap();
+    }
+    let dep = task_id(&t, "re-review o/r#7 again");
+    handoff_needs(&t, "implement", "merge after", &[&dep]).unwrap();
+    assert_eq!(queue_tasks(&t).len(), 4);
+
+    let card = "pr_card";
+    t.f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO merges (id, mate_id, run, repo, number, summary, state, created_at)
+             VALUES (?1, ?2, NULL, 'o/r', 7, 's', 'open', 0)",
+            rusqlite::params![card, t.pm.id],
+        )
+        .unwrap();
+    t.f.core.finish_merge(card, Ok("abc".into())).unwrap();
+
+    let left: Vec<String> = queue_tasks(&t).into_iter().map(|(t, _)| t).collect();
+    assert!(left.contains(&"re-review o/r#8".to_string()), "{left:?}");
+    assert!(left.contains(&"fix #592 in o/r#7".to_string()), "{left:?}");
+    assert!(
+        !left.iter().any(|t| t.starts_with("re-review o/r#7")),
+        "{left:?}"
+    );
+    assert_eq!(state(&t, "re-review o/r#7").0, "completed");
+    // A task that needed a dropped one moves on instead of blocking.
+    assert_ne!(state(&t, "merge after").0, "blocked");
+    assert_eq!(kinds(&t).iter().filter(|k| *k == "task_dropped").count(), 2);
+}

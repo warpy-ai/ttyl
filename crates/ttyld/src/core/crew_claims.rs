@@ -371,6 +371,13 @@ pub(super) fn fence(
     if now_held.as_ref().is_some_and(|(e, _, _)| *e == mine) {
         return Ok(());
     }
+    // The mate's own claim at that epoch ended by its own hand (`complete`, a
+    // handoff, or it failed or blocked): nothing was taken from it, so its
+    // next call is not fenced (#906). A canceled claim (expired, superseded
+    // or released) stays refused.
+    if now_held.is_none() && ended_by_mate(db, mate_id, run, mine) {
+        return Ok(());
+    }
     let (current, run) = match &now_held {
         Some((e, run, stage)) => (format!("epoch {e} on {stage}"), Some(run.clone())),
         None => ("no claim".to_owned(), None),
@@ -386,6 +393,22 @@ pub(super) fn fence(
         "{what} refused: your claim is lost (yours is epoch {mine}, now {current}). \
          Stop, don't push or merge, and tell the owner"
     ))
+}
+
+/// Whether `mate_id`'s claim at `epoch` ended as completed or failed, not
+/// canceled (`run` narrows it when the call names one).
+fn ended_by_mate(db: &Connection, mate_id: &str, run: Option<&str>, epoch: i64) -> bool {
+    db.query_row(
+        "SELECT 1 FROM crew_claims WHERE mate_id = ?1 AND epoch = ?2
+           AND state IN ('completed', 'failed') AND (?3 IS NULL OR run = ?3)
+         LIMIT 1",
+        params![mate_id, epoch, run],
+        |_| Ok(()),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .is_some()
 }
 
 /// The mate finished with its claim: `completed` by the `complete` tool or a
