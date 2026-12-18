@@ -1071,14 +1071,6 @@ export function reasonLine(i: Pick<FeedItem, 'reason' | 'reason_code' | 'reason_
   }
 }
 
-/** The mates whose events a feed holds, in the order they first show: its lanes. */
-export function feedLanes(feed: CrewFeed | null): string[] {
-  if (!feed) return []
-  const out: string[] = []
-  for (const i of [...feed.urgent, ...feed.digest.items, ...feed.held.items]) if (i.mate_id && !out.includes(i.mate_id)) out.push(i.mate_id)
-  return out
-}
-
 /** The tag on a held item, by its code. */
 export function heldWord(code: string | undefined): string {
   switch (code) {

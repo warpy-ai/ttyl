@@ -37,7 +37,6 @@ import {
   matesIn,
   newestFirst,
   reasonLine,
-  feedLanes,
   stageMateRuns,
   stageRuns,
   useCrewBoard,
@@ -62,6 +61,11 @@ export function when(ms: number, now = Date.now()): string {
   const d = new Date(ms)
   const hm = `${two(d.getHours())}:${two(d.getMinutes())}`
   return d.toDateString() === new Date(now).toDateString() ? hm : `${d.toLocaleDateString()} ${hm}`
+}
+
+/** A mate's tile, as the frames show it beside its name; nothing for one the roster no longer has. */
+export function mateAvatar(m: MateView | undefined): ReactNode {
+  return m ? <Tile mate={m} emoji={false} /> : null
 }
 
 /** A view's name on the control. */
@@ -188,7 +192,7 @@ const mins = (ms: number) => Math.max(1, Math.round(ms / 60_000))
  * per turn or claim, coloured by how it ended, ticks for handoffs, merges,
  * asks and CI. Hover a stretch for its run and length.
  */
-export function Lanes({ events, mates, idle, who }: { events: CrewEvent[]; mates: string[]; idle: Map<string, number>; who: (id: string) => string }) {
+export function Lanes({ events, mates, idle, who, avatar = () => null }: { events: CrewEvent[]; mates: string[]; idle: Map<string, number>; who: (id: string) => string; avatar?: (id: string) => ReactNode }) {
   const [win, setWin] = useState<number>(120)
   const [now, setNow] = useState(() => Date.now())
   // Open stretches grow with the clock, not only when an event lands.
@@ -207,13 +211,16 @@ export function Lanes({ events, mates, idle, who }: { events: CrewEvent[]; mates
   return (
     <div className="crew-lanes">
       <div className="crew-filters">
-        <select value={win} onChange={(e) => setWin(Number(e.target.value))} aria-label={t('Time window')}>
-          {LANE_WINDOWS.map((m) => (
-            <option key={m} value={m}>
-              {m < 60 ? t('Last {n} min', { n: m }) : t('Last {n} h', { n: m / 60 })}
-            </option>
-          ))}
-        </select>
+        <ChipSelect
+          label={t('Time window')}
+          value={String(win)}
+          onChange={(v) => setWin(Number(v))}
+          plain
+          options={LANE_WINDOWS.map((m) => {
+            const text = m < 60 ? t('Last {n} min', { n: m }) : t('Last {n} h', { n: m / 60 })
+            return { value: String(m), label: text, text }
+          })}
+        />
         {cover !== null && <span className="dim">{t('Loaded from {time}', { time: new Date(cover).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })}</span>}
       </div>
       {lanes.length === 0 ? (
@@ -222,7 +229,10 @@ export function Lanes({ events, mates, idle, who }: { events: CrewEvent[]; mates
         <ul className="crew-lane-list">
           {lanes.map((l) => (
             <li key={l.mate} className="crew-lane">
-              <b title={who(l.mate)}>{who(l.mate)}</b>
+              <span className="crew-lane-who">
+                {avatar(l.mate)}
+                <b title={who(l.mate)}>{who(l.mate)}</b>
+              </span>
               <div className="crew-track">
                 {cover !== null && <span className="crew-unloaded" style={{ width: wide(since, cover) }} />}
                 {l.segs.map((s, i) => (
@@ -562,7 +572,7 @@ function FeedRow({ item, who }: { item: FeedItem; who: (id: string) => string })
       <span className="crew-feed-text">
         <span>
           {item.held && <span className={`crew-tag ${item.held}`}>{heldWord(item.held)}</span>} {item.mate_id && <b className="crew-chip">{item.mate_name || who(item.mate_id)}</b>} {codeSpans(item.detail)}
-          {item.run && <span className="dim mono"> {item.run}</span>}
+          {item.run && <>{' '}<span className="dim mono crew-run-tag">{item.run}</span></>}
           {!!item.folded && <span className="dim"> {t('(+{n} folded)', { n: item.folded })}</span>}
         </span>
         <span className="dim">
@@ -579,54 +589,44 @@ function FeedRow({ item, who }: { item: FeedItem; who: (id: string) => string })
  * message, the digest goes out with its next turn, the rest is held with the
  * reason, for the mate's `feed` tool. Narrowed to one of its runs.
  */
-export function Feed({ bridge, workspace, events, roster, own, who, handle }: { bridge: Bridge; workspace: number; events: CrewEvent[]; roster: string[]; own?: string; who: (id: string) => string; handle: (id: string) => string }) {
+export function Feed({ bridge, workspace, events, roster, own, who, handle, avatar = () => null }: { bridge: Bridge; workspace: number; events: CrewEvent[]; roster: string[]; own?: string; who: (id: string) => string; handle: (id: string) => string; avatar?: (id: string) => ReactNode }) {
   const [mate, setMate] = useState(() => (own && roster.includes(own) ? own : (roster[0] ?? own ?? '')))
   const [run, setRun] = useState<string | null>(null)
   const [held, setHeld] = useState(false)
-  const [lane, setLane] = useState<string | null>(null)
-  const { feed: all, error, retry } = useCrewFeed(bridge, workspace, mate || null, run, held)
-  // Lanes are not in ttyld yet (#585): a lane is the mate whose events these are, narrowed here.
-  const lanes = feedLanes(all)
-  if (lane && !lanes.includes(lane)) lanes.unshift(lane)
-  const keep = (i: FeedItem) => !lane || i.mate_id === lane
-  const feed = all && lane ? { ...all, urgent: all.urgent.filter(keep), digest: { ...all.digest, items: all.digest.items.filter(keep) }, held: { ...all.held, items: all.held.items.filter(keep) } } : all
-  const runs = mateRuns(events, mate)
-  if (run && !runs.includes(run)) runs.unshift(run)
+  const { feed, error, retry } = useCrewFeed(bridge, workspace, mate || null, run, held)
+  // A lane is one of the mate's runs (the claims it holds, #585).
+  const lanes = mateRuns(events, mate)
+  if (run && !lanes.includes(run)) lanes.unshift(run)
   const name = mate ? handle(mate) : ''
-  const pick = (id: string) => (setMate(id), setRun(null), setLane(null), setHeld(false))
+  const pick = (id: string) => (setMate(id), setRun(null), setHeld(false))
   return (
     <div className={`crew-feed${error && feed ? ' stale' : ''}`}>
       {error && <Unreachable at={null} retry={retry} />}
       <div className="crew-filters">
-        <select value={mate} onChange={(e) => pick(e.target.value)} aria-label={t('Whose feed')}>
-          {roster.map((id) => (
-            <option key={id} value={id}>
-              {who(id)}
-            </option>
-          ))}
-        </select>
-        <div className="crew-pills" role="group" aria-label={t('Filter by run')}>
+        <ChipSelect
+          label={t('Whose feed')}
+          value={mate}
+          onChange={pick}
+          plain
+          options={roster.map((id) => ({ value: id, label: <>{avatar(id)}<span>{who(id)}</span></>, text: who(id) }))}
+          chip={
+            <>
+              {mate && avatar(mate)}
+              <b>{name}</b>
+              <span className="dim">{tn(lanes.length, '{n} lane', '{n} lanes')}</span>
+            </>
+          }
+        />
+        <div className="crew-pills" role="group" aria-label={t('Filter by lane')}>
           <button type="button" className={run === null ? 'on' : ''} aria-pressed={run === null} onClick={() => setRun(null)}>
-            {t('All runs')}
+            {t('All lanes')}
           </button>
-          {runs.map((r) => (
+          {lanes.map((r) => (
             <button key={r} type="button" className={`mono${run === r ? ' on' : ''}`} aria-pressed={run === r} onClick={() => setRun(r)}>
               {r}
             </button>
           ))}
         </div>
-        {lanes.length > 1 && (
-          <div className="crew-pills" role="group" aria-label={t('Filter by lane')}>
-            <button type="button" className={lane === null ? 'on' : ''} aria-pressed={lane === null} onClick={() => setLane(null)}>
-              {t('All lanes')}
-            </button>
-            {lanes.map((id) => (
-              <button key={id} type="button" className={lane === id ? 'on' : ''} aria-pressed={lane === id} onClick={() => setLane(id)}>
-                {who(id)}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
       {!feed ? (
         !error && <p className="dim crew-empty">{t('Loading…')}</p>
@@ -673,7 +673,8 @@ export function Feed({ bridge, workspace, events, roster, own, who, handle }: { 
                   .filter((c) => c.count > 0)
                   .map((c) => (
                     <li key={c.code}>
-                      <b className="mono">{c.count}</b> {heldLabel(c, feed.digest.of)}
+                      <b className="mono">{c.count}</b>{' '}
+                      <span>{heldLabel(c, feed.digest.of)}</span>
                     </li>
                   ))}
               </ul>
@@ -815,6 +816,8 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
   }
   // A mate's bare name, as the `feed` tool line reads (`feed eng --why`).
   const handle = (id: string) => mates.get(id)?.name || who(id)
+  // A mate's tile, as the frames show it beside its name.
+  const avatar = (id: string) => mateAvatar(mates.get(id))
   const crewMap = () => void bridge.showManage('workspaces', workspace, undefined, 'crew').catch(() => {})
   const retry = () => (retryEvents(), retryBoard())
   const down = view === 'graph' ? boardError : error
@@ -846,9 +849,9 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
               <Graph board={board} who={who} mateOf={(id) => mates.get(id)} problems={problems} stale={down} foot={!down && noRuns(board, events) ? <NoRuns chat={() => bridge.showRouter()} /> : undefined} />
             </>
           )}
-          {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} />}
+          {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} avatar={avatar} />}
           {view === 'stream' && <Stream events={events} who={who} live={!down} />}
-          {view === 'feed' && <Feed key={workspace} bridge={bridge} workspace={workspace} events={events} roster={roster} own={mate} who={who} handle={handle} />}
+          {view === 'feed' && <Feed key={workspace} bridge={bridge} workspace={workspace} events={events} roster={roster} own={mate} who={who} handle={handle} avatar={avatar} />}
         </>
       )}
     </div>

@@ -25,7 +25,7 @@ import {
 import { label, type DaemonState } from '../lib/store.ts'
 import { modelLabel } from '../lib/agents.ts'
 import { t, tn } from '../lib/i18n/index.ts'
-import { CrewOff, Feed, Graph, Lanes, Stream, Unreachable, codeSpans, when } from './Crew.tsx'
+import { CrewOff, Feed, Graph, Lanes, Stream, Unreachable, codeSpans, mateAvatar, when } from './Crew.tsx'
 
 /** The full view's tabs: the side tab's, less Chat, which has its own panel. */
 const TABS = ['graph', 'lanes', 'stream', 'feed'] as const
@@ -295,6 +295,7 @@ export function CrewFull({
     return m ? label(m) : id
   }
   const handle = (id: string) => all.get(id)?.name || who(id)
+  const avatar = (id: string) => mateAvatar(all.get(id))
   const agent = (id: string) => modelLabel(all.get(id)?.model)
   const roster = [...state.mates]
     .filter((m) => (m.workspace ?? 1) === workspace)
@@ -414,9 +415,9 @@ export function CrewFull({
             </div>
           ) : (
             <div className="crew-full-body one">
-              {tab === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} />}
+              {tab === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} avatar={avatar} />}
               {tab === 'stream' && <Stream events={events} who={who} />}
-              {tab === 'feed' && <Feed key={workspace} bridge={bridge} workspace={workspace} events={events} roster={roster} who={who} handle={handle} />}
+              {tab === 'feed' && <Feed key={workspace} bridge={bridge} workspace={workspace} events={events} roster={roster} who={who} handle={handle} avatar={avatar} />}
             </div>
           )}
         </>

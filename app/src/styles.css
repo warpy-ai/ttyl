@@ -3245,14 +3245,19 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-held { gap: 8px; }
 .crew-held h4 { padding: 0; margin: 0; }
 .crew-held ul { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.crew-held ul b { display: inline-block; min-width: 22px; text-align: right; margin-right: 6px; }
+.crew-held { background: var(--p-raised); }
+.crew-held ul li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; }
+.crew-held ul b { text-align: right; }
+.crew-held .btn { background: var(--p-active); }
 .crew-held .crew-feed-item { padding: 6px 0; border-top-color: var(--p-active); }
 .crew-held .crew-tag { background: var(--p-active); }
-.crew-feed-foot { margin: 0; padding: 0 10px; font-size: 11.5px; }
+.crew-feed-foot { position: sticky; bottom: -4px; margin: 0; padding: 8px 10px; background: var(--card); font-size: 11.5px; }
+.crew-chip-val b { font-weight: 600; }
 .crew-lanes { display: flex; flex-direction: column; gap: 8px; }
 .crew-lane-list { list-style: none; margin: 0; padding: 0 10px; }
-.crew-lane { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; align-items: center; padding: 5px 0; border-top: 1px solid var(--p-card); font-size: 12px; }
+.crew-lane { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 8px; align-items: center; padding: 5px 0; border-top: 1px solid var(--p-card); font-size: 12px; }
 .crew-lane:first-child { border-top: 0; }
+.crew-lane-who { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .crew-lane b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .crew-track { position: relative; height: 22px; border-radius: 6px; background: var(--p-card); overflow: hidden; }
 .crew-seg-bar { --c: var(--working); position: absolute; top: 2px; bottom: 2px; min-width: 3px; box-sizing: border-box; padding: 0 4px; border-left: 2px solid var(--c); border-radius: 4px; background: color-mix(in srgb, var(--c) 30%, transparent); color: var(--text); font-size: 10.5px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

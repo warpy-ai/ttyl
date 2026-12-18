@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { FULL_GRAPH, buildLanes, feedLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, runJourney, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
+import { FULL_GRAPH, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, runJourney, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
 
 const ev = (seq: number, kind = 'handoff', mate_id: string | null = 'c_1'): CrewEvent => ({ seq, at: seq * 1000, kind, mate_id, run: null, detail: `d${seq}` })
 
@@ -365,13 +365,6 @@ test('reasonLine and heldLabel build the line from codes, and fall back to ttyld
   expect(heldLabel({ code: 'low', count: 3, label: 'en', args: ['0.6', 'qa merged #611', '0.31'] }, 5)).toBe('scored under 0.6, such as qa merged #611 (0.31)')
   expect(heldLabel({ code: 'folded', count: 9, label: 'en', args: ['10', 'ci', '#614', '2'] }, 5)).toBe('folded: 10 CI updates on #614 became 1 line (and 2 more)')
   expect(heldLabel({ code: 'folded', count: 9, label: 'en' }, 5)).toBe('en')
-})
-
-test('feedLanes lists the acting mates in the order they first show', () => {
-  const i = (seq: number, mate_id: string | null) => ({ seq, at: 0, kind: 'reply', mate_id, detail: '', score: 0.5, reason: '', delivered: false })
-  const feed = { workspace: 1, mate_id: 'a', urgent_from: 0.9, digest_from: 0.6, urgent: [i(1, 'c_2')], digest: { of: 5, used: 1, items: [i(2, null), i(3, 'c_1'), i(4, 'c_2')] }, held: { total: 0, by_reason: [], items: [] } }
-  expect(feedLanes(feed)).toEqual(['c_2', 'c_1'])
-  expect(feedLanes(null)).toEqual([])
 })
 
 test('minuteGroups shows each minute once, and tagOf colours by what happened', async () => {
