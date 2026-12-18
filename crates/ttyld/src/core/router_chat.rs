@@ -368,6 +368,16 @@ const RUN_STATE: &str = "(SELECT CASE
               WHERE c.run = router_chat.run AND c.workspace = router_chat.workspace
                 AND c.state IN ('completed', 'failed')
               ORDER BY c.ended_at DESC, c.rowid DESC LIMIT 1) = 'handed off' THEN 'running'
+        -- A direct receiver that finished `failed` or `blocked` has no task
+        -- of its own: its claim says how the run ended.
+        WHEN (SELECT c.state FROM crew_claims c
+              WHERE c.run = router_chat.run AND c.workspace = router_chat.workspace
+                AND c.state IN ('completed', 'failed')
+              ORDER BY c.ended_at DESC, c.rowid DESC LIMIT 1) = 'failed'
+             AND (SELECT c.stage FROM crew_claims c
+              WHERE c.run = router_chat.run AND c.workspace = router_chat.workspace
+                AND c.state IN ('completed', 'failed')
+              ORDER BY c.ended_at DESC, c.rowid DESC LIMIT 1) = 'direct' THEN 'failed'
         WHEN SUM(t.state = 'failed') > 0 THEN 'failed'
         WHEN SUM(t.state = 'canceled') > 0 THEN 'canceled'
         ELSE 'done' END

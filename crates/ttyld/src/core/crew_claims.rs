@@ -83,6 +83,20 @@ pub(super) fn held(db: &Connection, mate_id: &str) -> Option<(i64, String, Strin
     held_on(db, mate_id, None)
 }
 
+/// Whether `mate_id` holds a claim on a stage of the map. One from a direct
+/// handoff (#675) doesn't keep the mate from taking queued work.
+pub(super) fn holds_stage(db: &Connection, mate_id: &str) -> bool {
+    db.query_row(
+        "SELECT 1 FROM crew_claims WHERE mate_id = ?1 AND state = 'claimed' AND stage <> ?2",
+        params![mate_id, DIRECT],
+        |_| Ok(()),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .is_some()
+}
+
 /// The claim a mate holds on `run` (any run when `None`).
 pub(super) fn held_on(
     db: &Connection,
@@ -514,6 +528,29 @@ impl Core {
                     let _ = inner.db.execute(
                         "UPDATE crew_claims SET lease_until = ?2 WHERE id = ?1",
                         params![id, until],
+                    );
+                }
+                continue;
+            }
+            // A claim from a direct handoff has no queue to return to, and
+            // its mate may only have replied: while it is open it keeps the
+            // claim quietly (no `ClaimLost`, nothing stopped, so it can
+            // still push, complete or hand off), and the claim ends when its
+            // session is gone (#675).
+            if stage == DIRECT {
+                if !is_live {
+                    let _ = inner.db.execute(
+                        "UPDATE crew_claims SET state = 'completed', ended_at = ?2,
+                                reason = 'completed'
+                         WHERE id = ?1 AND state = 'claimed'",
+                        params![id, now],
+                    );
+                    crew_events::record_for(
+                        &inner.db,
+                        &mate,
+                        "claim_done",
+                        Some(&run),
+                        "direct handoff ended with its session",
                     );
                 }
                 continue;

@@ -162,7 +162,7 @@ fn classify(inner: &Inner, run: &str, role: &str) -> (i64, Option<String>) {
 fn has_free_lane(inner: &Inner, id: &str) -> bool {
     inner.live.get(id).is_some_and(|l| {
         !l.closing && l.derived.status == Status::Waiting && !inner.is_mate_budget_paused(l)
-    }) && crew_claims::held(&inner.db, id).is_none()
+    }) && !crew_claims::holds_stage(&inner.db, id)
 }
 
 /// The mate to take work of `role`: a free one, not `exclude` or in `taken`.
@@ -186,7 +186,7 @@ fn pick_free(
                 && !taken.contains(&l.rec.id)
                 && l.derived.status == Status::Waiting
                 && !inner.is_mate_budget_paused(l)
-                && crew_claims::held(&inner.db, &l.rec.id).is_none()
+                && !crew_claims::holds_stage(&inner.db, &l.rec.id)
         })
         .collect();
     if let Some(p) = prefer.filter(|p| *p != exclude) {
