@@ -9159,6 +9159,7 @@ mod crew_feed;
 mod crew_guard;
 mod crew_map_apply;
 mod crew_queue;
+mod crew_rubrics;
 mod crew_scores;
 mod crew_tasks;
 mod crew_touches;

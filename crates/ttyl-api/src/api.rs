@@ -4476,6 +4476,47 @@ pub struct CrewScores {
     pub mean: Option<f64>,
 }
 
+/// One criterion of a scorer rubric (#591): what the judge grades, 0 to 1.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RubricCriterion {
+    pub id: String,
+    /// The line shown over the bar ("Scope matches the issue").
+    pub label: String,
+    /// What the judge is asked, when it needs more than the label.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ask: String,
+}
+
+/// One scorer rubric: what it grades (a whole `run`, one `stage` or one
+/// `mate`), the score that passes, and how often a finished run is scored.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewRubric {
+    pub id: String,
+    /// `run`, `stage` or `mate`.
+    pub target: String,
+    /// The stage or the mate (name or role) a `stage` or `mate` rubric
+    /// applies to; empty for `run`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub applies_to: String,
+    /// 0 to 1: the mean of the criteria that counts as a pass.
+    pub passing: f64,
+    /// `every`, `1 in N` or `off`.
+    pub sampling: String,
+    pub criteria: Vec<RubricCriterion>,
+}
+
+/// `GET /v1/crew/rubrics`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewRubrics {
+    pub workspace: u32,
+    pub rubrics: Vec<CrewRubric>,
+    /// Whether the rubrics come from the workspace's file (false: defaults).
+    pub stored: bool,
+    /// Why the file was not used; the defaults stand in for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
 /// One crew event as the Crew Feed scored it for one mate (#667).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct FeedItem {

@@ -252,6 +252,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/crew/touches", get(crew_touches))
         .route("/v1/crew/debug", get(crew_debug))
         .route("/v1/crew/scores", get(crew_scores).post(put_crew_score))
+        .route("/v1/crew/rubrics", get(crew_rubrics))
         .route("/v1/crew/feed", get(crew_feed))
         .route("/v1/talks", get(talks))
         .route("/v1/crew/tasks/{id}/decide", post(crew_decide))
@@ -1536,6 +1537,19 @@ async fn crew_scores(
         q.mate.as_deref(),
         q.limit.unwrap_or(100),
     )?))
+}
+
+#[derive(Deserialize)]
+struct RubricsQuery {
+    workspace: Option<u32>,
+}
+
+/// The scorer rubrics of a workspace (#591): the stored file, or the defaults.
+async fn crew_rubrics(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<RubricsQuery>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.crew_rubrics(q.workspace.unwrap_or(1))?))
 }
 
 #[derive(Deserialize)]

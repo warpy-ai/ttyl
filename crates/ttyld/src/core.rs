@@ -5410,6 +5410,7 @@ mod crew_map_edit;
 mod crew_map_pins;
 mod crew_proposals;
 mod crew_queue;
+mod crew_rubrics;
 pub mod crew_scan;
 mod crew_scan_collect;
 mod crew_scores;
