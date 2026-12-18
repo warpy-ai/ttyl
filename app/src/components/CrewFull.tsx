@@ -96,6 +96,9 @@ function Notes({ notes }: { notes: RunNote[] }) {
   )
 }
 
+/** The note ttyld's `claim_lost` left on a step: it is read with the step's red end line. */
+const lostNote = (step: RunStep, n: RunNote) => step.end === 'lost' && n.tone === 'fail' && !n.what && n.at === step.to
+
 /** What the map's rules said at a handoff (C2/C6): the rule that matched, and the ones before it that didn't. */
 function Match({ m, next, full }: { m: { when: string; skipped: CrewEdge[] }; next: string; full: boolean }) {
   const [skip] = m.skipped
@@ -164,8 +167,14 @@ function Step({ step, role, mate, lane, branch, edges, round, agent, family, ful
           {agent(step.mate)}
         </p>
       )}
-      <Notes notes={full ? step.notes : step.notes.filter((n) => n.tone !== 'info')} />
-      {end && !(match && end.tone === 'info') && (
+      {step.reason && <p>{step.reason}</p>}
+      <Notes notes={(full ? step.notes : step.notes.filter((n) => n.tone !== 'info')).filter((n) => !lostNote(step, n))} />
+      {step.end === 'lost' && (
+        <p className="crew-step-end fail">
+          {end?.text} <span className="dim">{step.notes.find((n) => lostNote(step, n))?.text}</span>
+        </p>
+      )}
+      {end && step.end !== 'lost' && !(match && end.tone === 'info') && (
         <p className={`crew-step-end ${end.tone}`}>
           {end.text}
           {step.end === 'back' && round && ` · ${t('round {n} of {max}', round)}`}
@@ -310,7 +319,6 @@ function RunScores({ rubric, scores, who }: { rubric: RunRubricScore | null | un
   const run = rubric.run_score
   return (
     <>
-      <div className="crew-score-when dim">{t('scored {time} · {how}', { time: when(rubric.scored_at), how: samplingLine(rubric.sampling) })}</div>
       {run ? (
         <>
           <div className="crew-score-big">
@@ -405,7 +413,10 @@ function RunDetail({ bridge, workspace, repos, j, x }: { bridge: Bridge; workspa
         </ol>
       </section>
       <aside className="crew-full-side">
-        <h4 className="crew-full-cap">{t('Scores')}</h4>
+        <h4 className="crew-full-cap">
+          {t('Scores')}
+          {rubric && <span className="dim crew-full-capr">{t('scored {time} · {how}', { time: when(rubric.scored_at), how: samplingLine(rubric.sampling) })}</span>}
+        </h4>
         <RunScores rubric={rubric} scores={scores} who={x.who} />
         <div className="crew-run-foot">
           <h4 className="crew-full-cap">{t('Run')}</h4>

@@ -105,6 +105,9 @@ export function modelLabel(id: string | null | undefined): string {
   return `${name} · ${known?.label ?? model}`
 }
 
+/** `gemini-3` read as a name: `Gemini 3`. */
+const words = (id: string) => id.replace(/[-_]+/g, ' ').replace(/\b[a-z]/g, (c) => c.toUpperCase())
+
 /** A mate's model as the Router only rail words it: `Opus 5.5` for what it runs now, `GPT-5.5 · Codex`, `Gemini 3 · ACP`, with its family for the dot. */
 export function railModel(m: { model?: string | null; model_running?: string | null }): { name: string; family: 'claude' | 'codex' | 'acp' } | null {
   const id = m.model_running || m.model
@@ -112,6 +115,6 @@ export function railModel(m: { model?: string | null; model_running?: string | n
   const { id: agent, model } = agentOf(id)
   if (agent === 'claude') return { name: m.model_running ? runningLabel(m.model_running) : modelLabel(id), family: 'claude' }
   const a = agentView(agent)
-  const name = model ? (a?.models.find((x) => x.id === id)?.label ?? model) : (a?.models[0]?.label ?? a?.label ?? agent)
+  const name = model ? (a?.models.find((x) => x.id === id)?.label ?? words(model)) : (a?.models[0]?.label ?? a?.label ?? agent)
   return { name: `${name} · ${agent === 'codex' ? 'Codex' : 'ACP'}`, family: agent === 'codex' ? 'codex' : 'acp' }
 }

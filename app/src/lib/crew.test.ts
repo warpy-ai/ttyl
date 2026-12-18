@@ -457,7 +457,7 @@ test('firstMatch names the rule that took the run and the rules listed before it
 })
 
 test('stepBranch picks the branch its mate worked on while it held the step', () => {
-  const step = { stage: 'implement', mate: 'eng', epoch: 1, from: 100, to: 200, end: 'handed', next: 'review', rework: false, slot: null, notes: [] } as RunStep
+  const step = { stage: 'implement', mate: 'eng', epoch: 1, from: 100, to: 200, end: 'handed', next: 'review', rework: false, slot: null, reason: null, notes: [] } as RunStep
   const t = (mate_id: string, name: string, first_at: number, last_at: number, count = 1) => ({ session: 's', mate_id, kind: 'branch', name, first_at, last_at, count })
   expect(stepBranch([t('eng', 'ttyl/a', 120, 150), t('eng', 'ttyl/b', 130, 140, 5), t('rev', 'ttyl/c', 120, 150), t('eng', 'ttyl/d', 300, 400)], step)).toBe('ttyl/b')
   expect(stepBranch([], step)).toBeNull()
@@ -470,4 +470,19 @@ test('layoutGraph puts the labels of two rules between the same stages one above
   const back = g.edges.filter((e) => e.back)
   expect(back.length).toBe(2)
   expect(back[1]!.label.y - back[0]!.label.y).toBeGreaterThanOrEqual(14)
+})
+
+test('a merge attaches to the run whose step held the claim, not to another run the same mate took since', () => {
+  let seq = 0
+  const ev = (at: number, kind: string, mate_id: string | null, run: string | null, detail: string) => ({ seq: ++seq, at: at * 60_000, kind, mate_id, run, detail })
+  const events = [
+    ev(1, 'claim', 'rev', 'LIN-48', 'took stage review, epoch 1'),
+    ev(5, 'handoff', 'rev', 'LIN-48', 'to stage qa, queued: approved'),
+    ev(6, 'claim', 'rev', 'LIN-50', 'took stage review, epoch 1'),
+    ev(10, 'merge', 'rev', null, 'merged: acme/app#650'),
+  ]
+  expect(runJourney(events, 'LIN-48', ['review', 'qa'])!.merge).toBeNull()
+  expect(runJourney(events, 'LIN-50', ['review', 'qa'])!.merge).toEqual({ at: 600_000, ref: '#650' })
+  // With no later claim, the merge that settles after the hand-on is still the run's.
+  expect(runJourney(events.slice(0, 2).concat(ev(8, 'merge', 'rev', null, 'merged: acme/app#611')), 'LIN-48', ['review', 'qa'])!.merge?.ref).toBe('#611')
 })

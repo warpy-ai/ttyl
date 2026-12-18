@@ -917,6 +917,8 @@ export interface RunStep {
   rework: boolean
   /** The slot (worktree) the claim took, `A`, when ttyld's claim line names one. */
   slot: string | null
+  /** Why a bounce sent it back: the handoff's task (`Changes asked: …`). */
+  reason: string | null
   notes: RunNote[]
 }
 
@@ -989,7 +991,7 @@ export function runJourney(events: CrewEvent[], run: string, order: string[]): R
         if (cur.open) close(e.at, 'handed')
         const stage = m[1]!
         if (prev && prev !== stage) j.path.add(`${prev}>${stage}`)
-        cur.open = { stage, mate: e.mate_id, epoch: Number(m[2]), from: e.at, to: null, end: 'running', next: null, rework: back, slot: m[3] ?? null, notes: [] }
+        cur.open = { stage, mate: e.mate_id, epoch: Number(m[2]), from: e.at, to: null, end: 'running', next: null, rework: back, slot: m[3] ?? null, reason: null, notes: [] }
         j.steps.push(cur.open)
         j.epochs++
         j.waiting = null
@@ -1010,6 +1012,7 @@ export function runJourney(events: CrewEvent[], run: string, order: string[]): R
         const bounce: boolean = from != null && rank(to) >= 0 && rank(from) >= 0 && rank(to) < rank(from)
         if (bounce) j.bounces++
         if (from) j.path.add(`${from}>${to}`)
+        if (bounce && cur.open) cur.open.reason = /queued: (.+)$/s.exec(e.detail)?.[1] ?? null
         if (cur.open) close(e.at, bounce ? 'back' : 'handed', to)
         else if (j.steps.at(-1)) j.steps.at(-1)!.next = to
         prev = to
@@ -1048,9 +1051,11 @@ export function runJourney(events: CrewEvent[], run: string, order: string[]): R
   // CI, merge cards and PR wakes carry no run: they belong to the step whose mate made them while it held the claim.
   for (const e of events) {
     if (e.run || !e.mate_id || !BY_MATE.has(e.kind)) continue
-    // A merge card settles a little after the mate handed the run on.
-    const grace = e.kind === 'merge' ? MERGE_GRACE : 0
-    const step = j.steps.find((s) => s.mate === e.mate_id && e.at >= s.from && e.at <= (s.to ?? Infinity) + grace)
+    // The step that held the claim when it happened. A merge card settles a little after the hand-on, so failing that: the mate's latest step that ended just before, if it started no claim since.
+    const held = j.steps.find((s) => s.mate === e.mate_id && e.at >= s.from && e.at <= (s.to ?? Infinity))
+    const ended = e.kind === 'merge' ? j.steps.filter((s) => s.mate === e.mate_id && s.to != null && s.to < e.at && e.at - s.to <= MERGE_GRACE).at(-1) : undefined
+    const later = ended ? events.some((o) => o.mate_id === e.mate_id && o.kind === 'claim' && o.at > ended.to! && o.at < e.at) : false
+    const step = held ?? (ended && !later ? ended : undefined)
     if (!step) continue
     const ref = PR_REF.exec(e.detail)?.[1] ?? ''
     if (ref && !j.prs.includes(ref)) j.prs.push(ref)

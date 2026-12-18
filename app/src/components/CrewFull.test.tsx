@@ -144,7 +144,7 @@ test("C6 reads the run's 0-1 rubric score, the first-match line, the lane and th
   const { el, done } = await mount(bridge, 'LIN-42')
   const side = el.querySelector('.crew-full-side')!
   expect(side.querySelector('.crew-score-big')!.textContent).toBe('0.84Passrubric eng-pr · passing 0.70')
-  expect(side.querySelector('.crew-score-when')!.textContent).toContain('every finished run')
+  expect(side.querySelector('.crew-full-capr')!.textContent).toContain('every finished run')
   expect([...side.querySelectorAll('.crew-crit-n')].map((n) => [n.textContent, n.className.includes('low')])).toEqual([
     ['0.92', false],
     ['0.62', true],
