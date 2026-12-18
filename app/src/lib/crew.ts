@@ -205,6 +205,8 @@ export interface CrewStageMate {
   label: string
   busy: boolean
   run: string | null
+  /** Lanes it has open and how many hold a claim; ttyld doesn't send these yet, so the card falls back to busy or idle. */
+  lanes?: { open: number; busy: number }
 }
 
 export interface CrewStage {
@@ -224,6 +226,9 @@ export interface CrewQueued {
   from: string
   task: string
   enqueued_at: number
+  /** The mate offered the work first, and until when (ms). */
+  prefer?: string | null
+  prefer_until?: number | null
 }
 
 /** `GET /v1/crew/debug`, the parts the graph reads. */
@@ -270,9 +275,9 @@ export interface GraphLayout {
 }
 
 export const GRAPH_W = 320
-const NODE_H = 58
+const NODE_H = 50
 const END_H = 26
-const ROW = 92
+const ROW = 64
 const GAP = 10
 const PAD = 8
 /** Room on the right for the edges that go back up. */
@@ -290,7 +295,7 @@ export interface GraphSize {
   row: number
 }
 
-const SIDE: GraphSize = { width: GRAPH_W, left: 0, right: 0, node: 210, row: ROW }
+const SIDE: GraphSize = { width: GRAPH_W, left: 0, right: 0, node: 270, row: ROW }
 /** The full view's map (C2). */
 export const FULL_GRAPH: GraphSize = { width: 860, left: 190, right: 150, node: 430, row: 102 }
 

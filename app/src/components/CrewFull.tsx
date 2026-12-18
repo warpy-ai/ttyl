@@ -381,7 +381,7 @@ export function CrewFull({
                   {t('Crew map · live')} <span className="dim">{t('Edges read top to bottom, first match wins. Dashed edges have a guard ttyld checks.')}</span>
                 </h4>
                 {board?.crew ? (
-                  <Graph board={board} who={who} problems={problems} stale={boardError} size={FULL_GRAPH} run={selected} path={journey?.path} onRun={setPicked} />
+                  <Graph board={board} who={who} mateOf={(id) => all.get(id)} problems={problems} stale={boardError} size={FULL_GRAPH} run={selected} path={journey?.path} onRun={setPicked} />
                 ) : (
                   !boardError && <p className="dim crew-empty">{t('Loading…')}</p>
                 )}
