@@ -414,10 +414,11 @@ async fn superseding_a_live_claim_tells_the_old_holder_only() {
         }
         v
     };
-    assert_eq!(lost(&mut rrx), [Some(1)]);
+    // Epoch 1 is eng's, from the lead's direct handoff (#675).
+    assert_eq!(lost(&mut rrx), [Some(2)]);
     assert!(lost(&mut r2rx).is_empty());
-    assert_eq!(rows(&f, &rev.id), [("canceled".to_string(), 1)]);
-    assert_eq!(rows(&f, &rev2.id), [("claimed".to_string(), 2)]);
+    assert_eq!(rows(&f, &rev.id), [("canceled".to_string(), 2)]);
+    assert_eq!(rows(&f, &rev2.id), [("claimed".to_string(), 3)]);
 }
 
 #[tokio::test]
@@ -830,4 +831,38 @@ async fn a_direct_handoff_does_not_end_the_run_in_the_router_chat() {
             )
             .unwrap();
     assert_eq!((state.as_str(), notes), ("running", 0));
+
+    // The receiver holds the run from the handoff (#675), so its `complete`
+    // ends it: the row reads done and the note is the finish note.
+    assert_eq!(rows(&h.f, &h.eng.id), [("claimed".to_string(), 2)]);
+    assert!(matches!(
+        frame(
+            &h,
+            &h.eng.id,
+            h.ec,
+            ChannelFrame::Complete {
+                req: 5,
+                epoch: Some(2),
+                note: Some("merged #612".into()),
+                outcome: None,
+            },
+        ),
+        Some(DaemonFrame::Ack { ok: true, .. })
+    ));
+    for _ in 0..2 {
+        h.f.core.flush_router_chat();
+    }
+    let (state, note): (String, String) =
+        h.f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT (SELECT state FROM router_chat WHERE id = 'rc_t'),
+                    (SELECT text FROM router_chat WHERE kind = 'status' AND state = 'done')",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+    assert_eq!(state, "done");
+    assert!(note.contains("merged #612"), "{note}");
 }

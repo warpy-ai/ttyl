@@ -1040,6 +1040,12 @@ impl Core {
         // is in the run's workspace when the receiver is in its roster.
         let run_workspace = sessions::run_workspace(&inner.db, &h.run)?.unwrap_or(h.workspace);
         let session = sessions::of_run(&inner.db, &to_rec, &h.run, run_workspace, &h.task, now)?;
+        // Straight to a mate: it holds the run from here, so its `complete`
+        // ends it (#675). Before the message, which carries the epoch.
+        if stage.is_none() {
+            crew_claims::take_direct(&inner.db, h, &to_rec.profile, to);
+            crew_claims::bind_session(&inner.db, to, &h.run);
+        }
         let content = match &h.context {
             Some(c) => format!("{}\n\n{c}", h.task),
             None => h.task.clone(),

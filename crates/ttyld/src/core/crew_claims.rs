@@ -231,6 +231,35 @@ pub(super) fn take(
             crew_tasks::ended(db, ws, &old, "canceled", "superseded");
         }
     }
+    write(db, h, stage, role, mate_id, task_id)
+}
+
+/// The stage of a claim opened for work handed straight to a mate (#675):
+/// no stage of the map, no task.
+pub(super) const DIRECT: &str = "direct";
+
+/// `h` was handed straight to `mate_id` (by name or number, or to a stage
+/// with one live mate): a claim without a task, so `complete` and the next
+/// handoff end it like any other and the run can finish (#675). What the
+/// mate holds on other runs stays, and a mate already holding this run keeps
+/// that claim. Returns the epoch, `None` when Crew is off or nothing opened.
+pub(super) fn take_direct(db: &Connection, h: &Handing, role: &str, mate_id: &str) -> Option<i64> {
+    if !super::factory::crew_on(db, h.workspace) || held_on(db, mate_id, Some(&h.run)).is_some() {
+        return None;
+    }
+    write(db, h, DIRECT, role, mate_id, None)
+}
+
+/// The claim row itself, with the next epoch of the run.
+fn write(
+    db: &Connection,
+    h: &Handing,
+    stage: &str,
+    role: &str,
+    mate_id: &str,
+    task_id: Option<&str>,
+) -> Option<i64> {
+    let now = now_ms();
     db.execute(
         "INSERT INTO crew_epoch (workspace, run, last) VALUES (?1, ?2, 1)
          ON CONFLICT(workspace, run) DO UPDATE SET last = last + 1",
@@ -527,6 +556,9 @@ impl Core {
              WHERE id = ?1",
             params![id, now, why],
         );
+        // A claim opened for a direct handoff has no stage queue to go back
+        // to: it ends, and the owner sees the run stall.
+        let direct = stage == DIRECT;
         type Lapsed = (String, String, String, Option<String>, i64, Option<String>);
         let task: Option<Lapsed> = inner
             .db
@@ -545,7 +577,8 @@ impl Core {
                     ))
                 },
             )
-            .ok();
+            .ok()
+            .filter(|_| !direct);
         crew_events::record(
             &inner.db,
             ws,
