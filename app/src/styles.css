@@ -3376,8 +3376,8 @@ h2.crew-run-title { font-size: 20px; }
 .crew-crit li { display: grid; grid-template-columns: minmax(0, 1fr) 120px 34px; gap: 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--edge); font-size: 12.5px; }
 .crew-crit li b { font-weight: 500; }
 .crew-crit-bar { position: relative; height: 4px; border-radius: 2px; background: var(--hover); }
-.crew-crit-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--text); }
-.crew-crit-bar u { position: absolute; top: -3px; bottom: -3px; width: 1.5px; background: var(--text-dim); text-decoration: none; }
+.crew-crit-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: color-mix(in srgb, var(--text) 45%, transparent); }
+.crew-crit-bar u { position: absolute; top: -3px; bottom: -3px; width: 1.5px; background: var(--text); text-decoration: none; }
 .crew-crit-n { text-align: right; color: var(--done); }
 .crew-crit-n.low { color: var(--error); }
 .crew-score-note { font-size: 12px; margin-top: 8px; }

@@ -485,9 +485,13 @@ export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE): GraphL
         edges.push({ ...base, back: false, d: `M${r(x1)},${r(y1)} C${r(x1)},${r(m)} ${r(x2)},${r(m)} ${r(x2)},${r(y2)}`, label: x2 < x1 - 1 ? { x: r(x2 - 8), y: r(m + 4), anchor: 'end' } : { x: r(x2 + 10), y: r(m + 4), anchor: 'start' } })
       } else {
         const x = inner + 6 + lane++ * backStep
-        const y1 = a.y + a.h / 2
-        const y2 = b.y + b.h / 2 + (b === a ? 0 : 6)
-        edges.push({ ...base, back: true, d: `M${r(a.x + a.w)},${r(y1)} H${r(x)} V${r(y2)} H${r(b.x + b.w)}`, label: { x: r(x + 8), y: r((y1 + y2) / 2 + 4), anchor: 'start' } })
+        // Two rules between the same stages (changes asked, checks fail) leave and land a little apart, with their labels one above the other.
+        const twins = (stages.find((o) => o.stage === s.stage)?.to ?? []).filter((o) => o.stage === e.stage)
+        const k = twins.indexOf(e)
+        const off = k * 9
+        const y1 = a.y + a.h / 2 + off
+        const y2 = b.y + b.h / 2 + (b === a ? 0 : 6) + off
+        edges.push({ ...base, back: true, d: `M${r(a.x + a.w)},${r(y1)} H${r(x)} V${r(y2)} H${r(b.x + b.w)}`, label: { x: r(x + 8), y: r((y1 + y2) / 2 + 4 + k * 10 - (twins.length - 1) * 5), anchor: 'start' } })
       }
     }
   }
@@ -952,6 +956,7 @@ const TASK = /(?:queued|waits on [^:]+): (.+)$/s
 
 /** What a step's mate did meanwhile, though ttyld logs it with no run: CI, merge cards, PR wakes. */
 const BY_MATE = new Set(['ci', 'merge', 'pr'])
+const MERGE_GRACE = 15 * 60_000
 
 /**
  * Reads run `run`'s journey from the log: each `claim` opens a step, a
@@ -1043,7 +1048,9 @@ export function runJourney(events: CrewEvent[], run: string, order: string[]): R
   // CI, merge cards and PR wakes carry no run: they belong to the step whose mate made them while it held the claim.
   for (const e of events) {
     if (e.run || !e.mate_id || !BY_MATE.has(e.kind)) continue
-    const step = j.steps.find((s) => s.mate === e.mate_id && e.at >= s.from && e.at <= (s.to ?? Infinity))
+    // A merge card settles a little after the mate handed the run on.
+    const grace = e.kind === 'merge' ? MERGE_GRACE : 0
+    const step = j.steps.find((s) => s.mate === e.mate_id && e.at >= s.from && e.at <= (s.to ?? Infinity) + grace)
     if (!step) continue
     const ref = PR_REF.exec(e.detail)?.[1] ?? ''
     if (ref && !j.prs.includes(ref)) j.prs.push(ref)

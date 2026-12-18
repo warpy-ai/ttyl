@@ -2458,7 +2458,6 @@ const ptBR: Record<string, string> = {
   "selected run's path": 'caminho da run escolhida',
   'Click a run for its path, a stage for its queue': 'Clique numa run para ver o caminho, num estágio para ver a fila',
   'Selected run': 'Run escolhida',
-  'Pick a run': 'Escolha uma run',
   'Click a run on the map.': 'Clique numa run no mapa.',
   '{n} bounce': '{n} devolução',
   '{n} bounces': '{n} devoluções',
@@ -2596,6 +2595,7 @@ const ptBR: Record<string, string> = {
   'merge card': 'cartão de merge',
   'owner': 'dono',
   'You merged {pr}.': 'Você fez o merge de {pr}.',
+  'round {n} of {max}': 'rodada {n} de {max}',
 }
 
 export default ptBR

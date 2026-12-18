@@ -120,12 +120,13 @@ function Match({ m, next, full }: { m: { when: string; skipped: CrewEdge[] }; ne
 }
 
 /** One step of the journey: stage, role, lane, its times, the rule that sent it on, who ran it and its checks. */
-function Step({ step, role, lane, branch, edges, agent, family, full }: { step: RunStep; role: string; lane: number | null; branch: string | null; edges: CrewEdge[] | undefined; agent: (id: string) => string; family: (id: string) => string | null; full: boolean }) {
+function Step({ step, role, mate, lane, branch, edges, round, agent, family, full }: { step: RunStep; role: string; mate: string | null; lane: number | null; branch: string | null; edges: CrewEdge[] | undefined; round: { n: number; max: number } | null; agent: (id: string) => string; family: (id: string) => string | null; full: boolean }) {
   const end = endLine(step)
   const state = step.end === 'running' ? 'running' : step.end === 'back' || step.rework ? 'rework' : step.end === 'lost' ? 'lost' : 'done'
   const match = step.end === 'handed' ? firstMatch(edges, step.next) : null
   const claim: ReactNode[] = []
-  if (step.epoch != null) claim.push(t('Claim epoch {n}', { n: step.epoch }))
+  // A claim line says something once there is a slot or a branch to name, or it is not the first claim.
+  if (step.epoch != null && (step.slot || branch || step.epoch > 1)) claim.push(t('Claim epoch {n}', { n: step.epoch }))
   if (step.slot) claim.push(t('slot {slot}', { slot: step.slot }))
   if (branch)
     claim.push(
@@ -139,7 +140,7 @@ function Step({ step, role, lane, branch, edges, agent, family, full }: { step: 
       <i className="crew-step-dot" aria-hidden />
       <div className="crew-step-head">
         <span>
-          <b>{step.stage}</b> <span className="dim">{[role, lane != null && t('lane {n}', { n: lane })].filter(Boolean).join(' · ')}</span>
+          <b>{step.stage}</b> <span className="dim">{[mate ?? role, lane != null && t('lane {n}', { n: lane })].filter(Boolean).join(' · ')}</span>
         </span>
         <span className="mono dim">
           {when(step.from)} → {step.to == null ? t('now') : when(step.to)}
@@ -164,7 +165,12 @@ function Step({ step, role, lane, branch, edges, agent, family, full }: { step: 
         </p>
       )}
       <Notes notes={full ? step.notes : step.notes.filter((n) => n.tone !== 'info')} />
-      {end && <p className={`crew-step-end ${end.tone}`}>{end.text}</p>}
+      {end && !(match && end.tone === 'info') && (
+        <p className={`crew-step-end ${end.tone}`}>
+          {end.text}
+          {step.end === 'back' && round && ` · ${t('round {n} of {max}', round)}`}
+        </p>
+      )}
     </li>
   )
 }
@@ -193,9 +199,12 @@ interface StepCtx {
 function Steps({ j, x, full }: { j: RunJourney; x: StepCtx; full: boolean }) {
   return (
     <>
-      {j.steps.map((s, i) => (
-        <Step key={i} step={s} role={x.roles.get(s.stage) ?? ''} lane={x.lane(s, j.run)} branch={x.branch(s)} edges={x.edges.get(s.stage)} agent={x.agent} family={x.family} full={full} />
-      ))}
+      {j.steps.map((s, i) => {
+        // "round 1 of 2": how many times it came back to that stage, against the rule's limit.
+        const max = s.end === 'back' ? x.edges.get(s.stage)?.find((e) => e.stage === s.next && e.bounces)?.bounces : null
+        const n = j.steps.slice(0, i + 1).filter((o) => o.end === 'back' && o.stage === s.stage && o.next === s.next).length
+        return <Step key={i} step={s} role={x.roles.get(s.stage) ?? ''} mate={s.mate ? x.who(s.mate) : null} lane={x.lane(s, j.run)} branch={x.branch(s)} edges={x.edges.get(s.stage)} round={max ? { n, max } : null} agent={x.agent} family={x.family} full={full} />
+      })}
     </>
   )
 }
@@ -461,7 +470,7 @@ export function CrewFull({
   }
   const handle = (id: string) => all.get(id)?.name || who(id)
   const avatar = (id: string) => mateAvatar(all.get(id))
-  const agent = (id: string) => modelLabel(all.get(id)?.model)
+  const agent = (id: string) => railModel(all.get(id) ?? {})?.name ?? modelLabel(all.get(id)?.model)
   const roster = [...state.mates]
     .filter((m) => (m.workspace ?? 1) === workspace)
     .sort((a, b) => a.number - b.number)
@@ -482,7 +491,7 @@ export function CrewFull({
   const x: StepCtx = {
     roles,
     edges: new Map(board?.stages.map((st) => [st.stage, st.to ?? []]) ?? []),
-    who,
+    who: handle,
     agent,
     family: (id) => railModel(all.get(id) ?? {})?.family ?? null,
     lane: (st, r) => stepLane(events, st, r, Date.now()),
@@ -570,7 +579,7 @@ export function CrewFull({
                   {t('Crew map · live')} <span className="dim">{t('Edges read top to bottom, first match wins. Dashed edges have a guard ttyld checks.')}</span>
                 </h4>
                 {board?.crew ? (
-                  <Graph board={board} who={who} mateOf={(id) => all.get(id)} problems={problems} stale={boardError} size={FULL_GRAPH} run={selected} path={journey?.path} onRun={setPicked} />
+                  <Graph board={board} who={handle} mateOf={(id) => all.get(id)} problems={problems} stale={boardError} size={FULL_GRAPH} run={selected} path={journey?.path} onRun={setPicked} />
                 ) : (
                   !boardError && <p className="dim crew-empty">{t('Loading…')}</p>
                 )}
@@ -585,15 +594,6 @@ export function CrewFull({
               </section>
               <aside className="crew-full-side">
                 <h4 className="crew-full-cap">{t('Selected run')}</h4>
-                {runs.length > 1 && (
-                  <div className="crew-pills crew-full-runs" role="group" aria-label={t('Pick a run')}>
-                    {runs.map((r) => (
-                      <button key={r} type="button" className={`mono${r === selected ? ' on' : ''}`} aria-pressed={r === selected} onClick={() => setPicked(r)}>
-                        {r}
-                      </button>
-                    ))}
-                  </div>
-                )}
                 {journey ? (
                   <SelectedRun j={journey} x={x} open={() => openRun(journey.run)} openMate={openMate} />
                 ) : (

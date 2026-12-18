@@ -688,7 +688,7 @@ export function Graph({
           </circle>
         ))}
       </svg>
-      <GraphLegend />
+      {!size && <GraphLegend />}
       {sel ? (
         <div className="crew-stage">
           <div className="crew-stage-head">
@@ -731,7 +731,7 @@ export function Graph({
           )}
         </div>
       ) : (
-        (foot ?? <p className="dim crew-empty">{t('Click a stage for its mates and queue.')}</p>)
+        (foot ?? (size ? null : <p className="dim crew-empty">{t('Click a stage for its mates and queue.')}</p>))
       )}
     </div>
   )

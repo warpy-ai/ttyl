@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { FULL_GRAPH, axisTicks, laneTotals, laneClashes, packRows, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, runJourney, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
+import { FULL_GRAPH, axisTicks, laneTotals, laneClashes, packRows, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, firstMatch, stepBranch, runJourney, type RunStep, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
 
 const ev = (seq: number, kind = 'handoff', mate_id: string | null = 'c_1'): CrewEvent => ({ seq, at: seq * 1000, kind, mate_id, run: null, detail: `d${seq}` })
 
@@ -444,4 +444,30 @@ test('laneTotals counts staged mates once: ttyld lanes, else one each; mates off
   const r = laneTotals([], ['eng', 'eng-2', 'perf'], board, new Map(), 1_000_000)
   expect([r.total, r.running]).toEqual([3, 1])
   expect(r.by.get('perf')?.staged).toBe(false)
+})
+
+test('firstMatch names the rule that took the run and the rules listed before it that did not', () => {
+  const edges = [{ stage: 'plan', when: 'touches 2+ services' }, { stage: 'implement', when: 'small, well understood' }, { stage: 'end' }]
+  expect(firstMatch(edges, 'implement')).toEqual({ when: 'small, well understood', skipped: [edges[0]] })
+  expect(firstMatch(edges, 'plan')).toEqual({ when: 'touches 2+ services', skipped: [] })
+  // A guard-only edge has no rule to quote; an unknown stage matches nothing.
+  expect(firstMatch(edges, 'end')).toBeNull()
+  expect(firstMatch(edges, 'qa')).toBeNull()
+  expect(firstMatch(undefined, 'plan')).toBeNull()
+})
+
+test('stepBranch picks the branch its mate worked on while it held the step', () => {
+  const step = { stage: 'implement', mate: 'eng', epoch: 1, from: 100, to: 200, end: 'handed', next: 'review', rework: false, slot: null, notes: [] } as RunStep
+  const t = (mate_id: string, name: string, first_at: number, last_at: number, count = 1) => ({ session: 's', mate_id, kind: 'branch', name, first_at, last_at, count })
+  expect(stepBranch([t('eng', 'ttyl/a', 120, 150), t('eng', 'ttyl/b', 130, 140, 5), t('rev', 'ttyl/c', 120, 150), t('eng', 'ttyl/d', 300, 400)], step)).toBe('ttyl/b')
+  expect(stepBranch([], step)).toBeNull()
+})
+
+test('layoutGraph puts the labels of two rules between the same stages one above the other', () => {
+  const two = stage('review', 'review', ['implement', 'implement'])
+  two.to = [{ stage: 'implement', when: 'changes asked' }, { stage: 'implement', when: 'checks fail' }]
+  const g = layoutGraph([stage('implement', 'eng', ['review']), two], FULL_GRAPH)
+  const back = g.edges.filter((e) => e.back)
+  expect(back.length).toBe(2)
+  expect(back[1]!.label.y - back[0]!.label.y).toBeGreaterThanOrEqual(14)
 })

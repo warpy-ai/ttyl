@@ -100,13 +100,13 @@ test('the map writes each edge rule, rings the selected run and draws its path; 
   const side = el.querySelector('.crew-full-side')!
   expect(side.querySelector('.crew-run-title')!.textContent).toBe('LIN-42 Link previews in the bar')
   expect(side.textContent).toContain('1 bounce')
-  expect(side.textContent).toContain('#2 eng is on it now')
+  expect(side.textContent).toContain('eng is on it now')
   expect([...side.querySelectorAll('.crew-step b')].map((b) => b.textContent)).toEqual(['triage', 'implement', 'review', 'implement'])
   expect(side.querySelector('.crew-step-end.rework')!.textContent).toBe('Back to implement as rework')
   // The side keeps failed checks only; the detail has them all.
   expect(side.querySelector('.crew-run-notes .fail')!.textContent).toContain('ci_green')
   await click(button(el, 'Open the run'))
-  await click(button(el, 'Open #2 eng'))
+  await click(button(el, 'Open eng'))
   expect(calls).toEqual(['showCrew:LIN-42', 'openBox:eng'])
   await done()
 })
