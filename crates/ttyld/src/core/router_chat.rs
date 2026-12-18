@@ -400,16 +400,19 @@ fn ordinal(k: i64) -> String {
 }
 
 /// The stages `run` has been claimed in, in order, a stage taken again at
-/// once (a reassign) counted once and a direct handoff left out.
-fn stage_path(db: &Connection, n: u32, run: &str) -> Vec<String> {
+/// once (a reassign) counted once and a direct handoff left out. The claim
+/// the sender's own handoff just made (`from` is the sender) is left out
+/// too: it is the transition being counted, not one before it.
+fn stage_path(db: &Connection, n: u32, run: &str, from: Option<&str>) -> Vec<String> {
     let Ok(mut q) = db.prepare(
         "SELECT stage FROM crew_claims WHERE workspace = ?1 AND run = ?2 AND stage <> ?3
+         AND NOT (state = 'claimed' AND ?4 IS NOT NULL AND from_id = ?4)
          ORDER BY claimed_at, rowid",
     ) else {
         return Vec::new();
     };
     let rows = q
-        .query_map(params![n, run, super::crew_claims::DIRECT], |r| {
+        .query_map(params![n, run, super::crew_claims::DIRECT, from], |r| {
             r.get::<_, String>(0)
         })
         .map(|r| r.flatten().collect::<Vec<_>>())
@@ -469,7 +472,7 @@ fn post_bounce(db: &Connection, n: u32, from: Option<&str>, run: &str, detail: &
         Some(left) => {
             // How many times the run went exactly `left` → `stage`: this one,
             // and each earlier entry into `stage` straight from `left`.
-            let seen = stage_path(db, n, run);
+            let seen = stage_path(db, n, run, from);
             let times = 1 + seen
                 .windows(2)
                 .filter(|w| w[0] == left && w[1] == stage)

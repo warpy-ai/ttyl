@@ -466,7 +466,7 @@ function Words({ line }: { line: RouterChatLine }) {
   )
 }
 
-/** The clock "Working · 4m" reads: read again when the lines change, ticking while a run works . */
+/** The clock "Working · 4m" reads: read again when the lines change, ticking while a run works. */
 function useNow(on: boolean, changed: string, every = 30_000) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => setNow(Date.now()), [changed])

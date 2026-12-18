@@ -786,6 +786,47 @@ fn a_handoff_back_into_a_stage_the_run_left_posts_one_bounce() {
 }
 
 #[test]
+fn a_bounce_does_not_count_the_claim_the_senders_handoff_just_made() {
+    use ttyl_api::api::RouterMessageKind::Bounce;
+    let f = routed_fixture();
+    team_on(&f);
+    let inner = f.core.lock();
+    let db = &inner.db;
+    // implement → review → implement, then the sender (`snd`) hands it to
+    // review and a free mate takes it at once: that claim is not a 3rd visit.
+    let visit = |id: &str, stage: &str, state: &str, at: i64, from: &str| {
+        db.execute(
+            "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                                      lease_until, claimed_at, renewed_at, ended_at, from_id,
+                                      from_label, task, handed_at)
+             VALUES (?1, 1, 'r_bnc', ?2, 'eng', 'm', ?3, 0, 0, ?4, 0, ?4, ?5, 'M',
+                     'Fix #77', 0)",
+            rusqlite::params![id, stage, state, at, from],
+        )
+        .unwrap();
+    };
+    visit("c1", "implement", "completed", 10, "m");
+    visit("c2", "review", "completed", 20, "m");
+    visit("c3", "implement", "completed", 30, "m");
+    visit("c4", "review", "claimed", 40, "snd");
+    crate::core::router_chat::note_event(
+        db,
+        1,
+        "handoff",
+        Some("snd"),
+        Some("r_bnc"),
+        "to stage review (#2 review): again",
+    );
+    let b: Vec<_> = crate::core::router_chat::messages(db, 1, 50, false)
+        .unwrap()
+        .into_iter()
+        .filter(|m| m.kind == Bounce)
+        .collect();
+    assert_eq!(b.len(), 1, "{b:?}");
+    assert_eq!(b[0].text, "#77 went implement → review 2 times");
+}
+
+#[test]
 fn a_bounce_note_names_the_limit_the_crew_map_sets() {
     let dir = tempfile::tempdir().unwrap();
     let db = crate::db::open(&dir.path().join("ttyl.db")).unwrap();
