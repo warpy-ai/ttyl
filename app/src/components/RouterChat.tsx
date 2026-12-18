@@ -185,7 +185,8 @@ function Alert({ bridge, line, holder, onPeek }: { bridge: Bridge; line: RouterC
 
 /** A run's finish, a handoff or a bounce in one line. A bounce is amber and links to the run. */
 function Note({ line, bridge }: { line: RouterChatLine; bridge: Bridge }) {
-  const ended = line.kind === 'status' && ENDED.has(line.state ?? '')
+  // A graded run's line (#592) sits under its finish note with the done icon.
+  const ended = line.kind === 'status' && (ENDED.has(line.state ?? '') || line.state === 'scored')
   const handoff = line.kind === 'handoff'
   const bounce = line.kind === 'bounce'
   const failed = !handoff && !bounce && line.state !== undefined && ENDED.has(line.state) && line.state !== 'done'

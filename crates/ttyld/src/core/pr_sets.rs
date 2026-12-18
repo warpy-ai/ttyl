@@ -268,6 +268,7 @@ impl Core {
             params![m.mate_id, repo, n],
         );
         Self::audit(&inner, "merged", Some(&m.mate_id), &pr_name(repo, number));
+        Self::drop_settled_tasks(&inner, &m.mate_id, repo, number);
         if m.repo == repo && m.number == number {
             return;
         }

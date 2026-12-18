@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { hasComments, lineDiff, mapText, move, newStage, renameStage, type CrewMapStage } from './crewMap.ts'
+import { backEdges, errorLine, guardProblems, hasComments, lineDiff, mapText, move, newStage, renameStage, setStageBounces, stageBounces, type CrewMapStage } from './crewMap.ts'
 
 // The form writes the file back in the layout ttyld's parser reads
 // (crates/ttyld/src/core/crew.rs); ttyld still does the validating.
@@ -106,4 +106,28 @@ test('lineDiff lists what a draft drops and adds, in order', () => {
     { op: '+', text: 'd' },
   ])
   expect(lineDiff('a\n', 'a\n')).toEqual([])
+})
+
+test('guardProblems flags a word that nearly names a check, and leaves prose and commands alone', () => {
+  const to = (guard: string | null) => [{ stage: 'end', when: null, guard }]
+  const stage = (guard: string | null) => ({ stage: 'qa', role: 'qa', in: null, out: null, to: to(guard), split: { subagent: null, helper: null, mate: null } })
+  expect(guardProblems([stage('ci_pass')], 'a\n  guard: ci_pass\n')).toEqual([{ stage: 'qa', edge: 0, word: 'ci_pass', suggest: 'ci_green', line: 2 }])
+  expect(guardProblems([stage('pr_open, ci_gren')]).map((p) => [p.word, p.suggest])).toEqual([['ci_gren', 'ci_green']])
+  expect(guardProblems([stage('pr_open, ci_green'), stage('approved'), stage('the owner is happy'), stage('cmd: make check'), stage(null)])).toEqual([])
+  // Backticked commands and a later `cmd:` hold the command's words; `approved` is not a check ttyld runs.
+  expect(guardProblems([stage('`bun run ci_lint` passes'), stage('pr_open, cmd: ci_lint'), stage('owner will approve')])).toEqual([])
+})
+
+test('errorLine reads the line ttyld names; stageBounces reads and sets the limit on the rework rules', () => {
+  expect(errorLine('line 28: `bounces` is a whole number of times, like 2')).toBe(28)
+  expect(errorLine('stage `x` needs a role')).toBeNull()
+  const s = (stage: string, to: { stage: string; bounces?: number | null }[]) => ({ stage, role: 'r', in: null, out: null, to: to.map((e) => ({ when: null, guard: null, ...e })), split: { subagent: null, helper: null, mate: null } })
+  const stages = [s('plan', [{ stage: 'build' }]), s('build', [{ stage: 'plan' }, { stage: 'end' }])]
+  expect(backEdges(stages, 1)).toEqual([0])
+  expect(stageBounces(stages, 1)).toBeNull()
+  const set = setStageBounces(stages, 1, 2)
+  expect(stageBounces(set, 1)).toBe(2)
+  expect(set[1]!.to[1]!.bounces).toBeUndefined()
+  expect(stageBounces(setStageBounces(set, 1, null), 1)).toBeNull()
+  expect(backEdges(stages, 0)).toEqual([])
 })

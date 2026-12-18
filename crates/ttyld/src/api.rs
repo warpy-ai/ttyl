@@ -253,6 +253,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/crew/debug", get(crew_debug))
         .route("/v1/crew/scores", get(crew_scores).post(put_crew_score))
         .route("/v1/crew/rubrics", get(crew_rubrics))
+        .route("/v1/crew/runs/{run}/score", get(crew_run_score))
         .route("/v1/crew/feed", get(crew_feed))
         .route("/v1/talks", get(talks))
         .route("/v1/crew/tasks/{id}/decide", post(crew_decide))
@@ -1550,6 +1551,15 @@ async fn crew_rubrics(
     Query(q): Query<RubricsQuery>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.crew_rubrics(q.workspace.unwrap_or(1))?))
+}
+
+/// The 0 to 1 grade of a finished run (#592); 404 until it is scored.
+async fn crew_run_score(
+    State(core): State<Arc<Core>>,
+    Path(run): Path<String>,
+    Query(q): Query<RubricsQuery>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.crew_run_score(q.workspace.unwrap_or(1), &run)?))
 }
 
 #[derive(Deserialize)]
