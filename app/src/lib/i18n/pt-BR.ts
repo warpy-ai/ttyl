@@ -2527,6 +2527,10 @@ const ptBR: Record<string, string> = {
   'This turn changed no files.': 'Este turno não mudou arquivos.',
   'Too large to show here': 'Grande demais para mostrar aqui',
   'What this turn changed': 'O que este turno mudou',
+  'Answering the router': 'Respondendo ao roteador',
+  'Picking up {run}': 'Assumindo {run}',
+  'Idle · {n} waiting': 'Ocioso · {n} na fila',
+  'Fast model · Auto': 'Modelo rápido · Automático',
 }
 
 export default ptBR
