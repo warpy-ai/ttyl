@@ -505,6 +505,17 @@ describe('the router panel expanded over the boxes (Mod+Shift+E, #915)', () => {
     expect(stage.get().routerExpanded).toEqual([])
   })
 
+  test('opening the call or the Crew view ends it, so they are not hidden behind the router', async () => {
+    noDoc()
+    const stage = createStage(shell, () => [])
+    stage.bridge.toggleRouterExpand()
+    await stage.bridge.showCrew()
+    expect(stage.get().routerExpanded).toEqual([])
+    stage.bridge.toggleRouterExpand()
+    await stage.bridge.showCall()
+    expect(stage.get().routerExpanded).toEqual([])
+  })
+
   test('hiding the router ends it; expanding opens a closed one', () => {
     noDoc()
     const stage = createStage(shell, () => [])

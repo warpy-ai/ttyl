@@ -1234,7 +1234,7 @@ const ptBR: Record<string, string> = {
   'Merge all {n}': 'Fazer merge dos {n}',
   'Merge {n} pull requests together?': 'Fazer merge dos {n} pull requests juntos?',
   'Hide the router': 'Esconder o roteador',
-  "/{name} acts on a mate: use it in the mate's box, or address one in the workspace bar.": '/{name} age sobre um mate: use na caixa dele, ou endereçe um na barra do workspace.',
+  "/{name} acts on a mate: use it in the mate's box, or address one in the workspace bar.": '/{name} age sobre um mate: use na caixa dele, ou enderece um na barra do workspace.',
   'Merge the green ones now': 'Fazer merge dos verdes agora',
   'Merge all anyway': 'Fazer merge de todos mesmo assim',
   'Wait until all are green': 'Esperar todos ficarem verdes',

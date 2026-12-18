@@ -364,6 +364,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     showCall: async (mode) => {
       s.call = mode ?? s.call ?? 'call'
       s.crew = null
+      s.routerExpanded = s.routerExpanded.filter((n) => n !== s.workspace)
       publish()
     },
     hideCall: async () => {
@@ -374,6 +375,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     showCrew: async (run = null) => {
       s.crew = { run }
       s.call = null
+      s.routerExpanded = s.routerExpanded.filter((n) => n !== s.workspace)
       s.sheet = null
       publish()
     },
