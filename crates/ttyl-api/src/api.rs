@@ -5000,6 +5000,10 @@ pub enum RouterMessageKind {
     /// it back, `to_label` the stage it returned to, `text` the router's
     /// line ("… came back to build · 2nd time").
     Bounce,
+    /// The router searched the mates' memory for the owner's words (R2): `text`
+    /// is the query in one short line, `to_label` the mate the best hit is
+    /// from (absent for the project's memory), `state` the number of hits.
+    Recall,
 }
 
 /// One line of a workspace's router chat: what the owner said (`owner`) or

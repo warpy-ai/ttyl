@@ -2146,7 +2146,9 @@ export function createDemoBridge(): Shell {
       const lines = [
         { id: 'rc1', role: 'owner', text: 'Is the rate limit going to be in Friday’s build?', tasks: [], created_at: t - 300_000 },
         { id: 'rc2', role: 'router', text: 'Rate limit /share', tasks: [], created_at: t - 240_000, kind: 'task', run: 'r_73', run_tag: 'LIN-73', state: 'running', mate_id: eng?.id, since: t - 240_000 },
-        { id: 'rc3', role: 'router', text: 'LIN-57 came back to review · 3rd time. Limit is 2.', tasks: [], created_at: t - 60_000, kind: 'bounce', run: 'r_57', run_tag: 'LIN-57', from_label: 'eng', to_label: 'review' },
+        { id: 'rc2r', role: 'router', text: 'queued writes', tasks: [], created_at: t - 200_000, kind: 'recall', to_label: 'eng', state: '1' },
+        { id: 'rc2p', role: 'router', text: 'review has no free mate: 2 waiting, the oldest for 14 min. Start review-2?', tasks: [], created_at: t - 100_000, kind: 'status', state: 'proposal', to_label: 'review' },
+        { id: 'rc3', role: 'router', text: 'LIN-57 went implement → review 3 times. Limit is 2.', tasks: [], created_at: t - 60_000, kind: 'bounce', run: 'r_57', run_tag: 'LIN-57', from_label: 'eng', to_label: 'review' },
       ]
       return { workspace: 1, messages: lines } as T
     }

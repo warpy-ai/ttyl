@@ -552,7 +552,7 @@ test('a proposal: pick an agent, Start, Send to another mate…, or Not now, eac
   const c = el.querySelector('.router-alert.proposal')!
   expect(c.querySelector('.router-card-head')!.textContent).toContain('review stage')
   expect(c.querySelector('.router-card-head')!.textContent).toContain('2 runs waiting 14 min')
-  expect(c.querySelector('.router-chip')!.textContent).toBe('Profile · review')
+  expect(c.querySelector('.router-chip')!.textContent).toBe('Profile · review ⌄')
   // No Codex or ACP agent installed here: only Claude can be picked.
   expect([...c.querySelectorAll('[role=radio]')].map((r) => [r.textContent, (r as HTMLButtonElement).disabled])).toEqual([['Claude', false], ['Codex', true], ['ACP', true]])
   const posts = () => calls.filter((x) => x[0] === 'POST')
@@ -586,7 +586,9 @@ test('Peek on a delegation row opens the mate inline; Esc closes it and the chat
   expect(peek.textContent).toContain('The bucket is in.')
   // R3 7: the run tag in the header, and the steps line under it.
   expect(peek.querySelector('.router-peek-head .router-run')!.textContent).toBe('LIN-73')
-  expect(peek.querySelector('.router-peek-steps')!.textContent).toBe('2 steps · cargo test -p ttyld share')
+  expect(peek.querySelector('.router-peek-steps')!.textContent).toBe('› 2 steps · cargo test -p ttyld share')
+  // R3 7: "Working · 4m" with Stop · esc under the text.
+  expect(peek.querySelector('.inline-stalled')!.textContent).toMatch(/^Working · \dm\s*Stop · esc$/)
   expect(peek.querySelector('input')!.getAttribute('aria-label')).toBe('Reply to eng')
   // Open box hands the mate to the window; the reply is a plain message to it.
   await click(buttonNamed(peek, 'Open box'))
@@ -599,5 +601,42 @@ test('Peek on a delegation row opens the mate inline; Esc closes it and the chat
   await act(async () => peek.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
   expect(el.querySelector('.router-peek')).toBeNull()
   expect(el.querySelector('.router-row')).not.toBeNull()
+  await act(async () => (root.unmount(), el.remove()))
+})
+
+test('a recall is a chip: the query, the hits and the mate the best one is from (R2)', async () => {
+  const pm = { id: 'c_pm', number: 1, name: 'pm', status: 'idle', slot: 1, unread: 0, workspace: 2 }
+  const line = { id: 'rr1', role: 'router', text: 'queued writes', tasks: [], created_at: 2, kind: 'recall', to_label: 'pm', state: '1' }
+  const { bridge } = serve([line])
+  const { RouterPanel } = await import('./RouterChat.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, mates: [pm] } as never)))
+  await tick()
+  const chip = el.querySelector('.router-recall .router-chip')!
+  expect(chip.textContent).toContain('\u201cqueued writes\u201d · 1 hit')
+  expect(chip.querySelector('.mate-tile')).not.toBeNull()
+  await act(async () => (root.unmount(), el.remove()))
+})
+
+test('a consult in flight shows in the chat as Asking, and one mate asking another does not (R2)', async () => {
+  const rev = { id: 'c_rev', number: 3, name: 'review', status: 'running', slot: 1, unread: 0, workspace: 2 }
+  const talk = { id: 'lt1', kind: 'consult', workspace: 2, from_id: 'router', from_label: 'router', to_id: 'c_rev', to_label: '#3 review', summary: 'which reviewed #588', started_at: Date.now() - 12_000 }
+  const other = { ...talk, id: 'lt2', from_id: 'c_pm', from_label: '#2 pm' }
+  const { bridge, emit } = serve([], () => undefined, [talk, other])
+  const { RouterPanel } = await import('./RouterChat.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, mates: [rev] } as never)))
+  await tick()
+  expect(el.querySelectorAll('.router-asking').length).toBe(1)
+  const row = el.querySelector('.router-asking')!
+  expect(row.textContent).toMatch(/^Asking\s*review, which reviewed #588\s*· \d+s$/)
+  expect(row.querySelector('button')).toBeNull()
+  // It goes when ttyld ends the talk.
+  await act(async () => emit({ type: 'talking', talk: { ...talk, ended_at: Date.now(), ok: true } }))
+  expect(el.querySelector('.router-asking')).toBeNull()
   await act(async () => (root.unmount(), el.remove()))
 })

@@ -10,7 +10,7 @@ import type { Shell } from './bridge.ts'
 import type { MergeView } from './types.ts'
 
 export type RouterChatTask = { id: string; run: string; stage: string; task: string }
-export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer' | 'ask' | 'bounce'
+export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer' | 'ask' | 'bounce' | 'recall'
 /** A task's state: the run's, as ttyld reads it from the crew tasks. */
 export type RouterTaskState = 'ready' | 'running' | 'blocked' | 'done' | 'failed' | 'canceled'
 export type RouterChatLine = {
@@ -24,11 +24,11 @@ export type RouterChatLine = {
   run?: string
   /** `run` as a person reads it (`#613`, `LIN-73`, a slug); ttyld sets it, older builds leave it out. */
   run_tag?: string
-  /** A `task`'s state, or the state a `status` line closed its run with. */
+  /** A `task`'s state, or the state a `status` line closed its run with; a `recall`'s number of hits. */
   state?: RouterTaskState | string
   /** A `handoff`'s sender, an `answer`'s mate. */
   from_label?: string
-  /** A `handoff`'s stage. */
+  /** A `handoff`'s stage; a `recall`'s mate (the best hit's). */
   to_label?: string
   /** A `task`'s mate: the one that holds or last held its claim. */
   mate_id?: string
@@ -102,6 +102,7 @@ export type RouterRow =
   | { kind: 'note'; line: RouterChatLine }
   | { kind: 'answer'; line: RouterChatLine }
   | { kind: 'ask'; line: RouterChatLine }
+  | { kind: 'recall'; line: RouterChatLine }
   | { kind: 'fanout'; line: RouterChatLine }
 
 export function routerRows(lines: RouterChatLine[]): RouterRow[] {
@@ -120,6 +121,7 @@ export function routerRows(lines: RouterChatLine[]): RouterRow[] {
     else if (kind === 'status' || kind === 'handoff' || kind === 'bounce') out.push({ kind: 'note', line: l })
     else if (kind === 'answer') out.push({ kind: 'answer', line: l })
     else if (kind === 'ask') out.push({ kind: 'ask', line: l })
+    else if (kind === 'recall') out.push({ kind: 'recall', line: l })
     else out.push({ kind: 'words', line: l })
   }
   return out
