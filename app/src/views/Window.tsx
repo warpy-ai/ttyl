@@ -85,6 +85,16 @@ export function boxArea(view: { w: number; h: number }, left: number, style: App
   return { x: left, y: top, w: Math.max(MIN_W, view.w - left - margin), h: Math.max(200, view.h - top - margin) }
 }
 
+/**
+ * The router's place beside the boxes (#915): 452px (plus its side panel when the boxes keep
+ * their room) while boxes are open; with none open and no call or Crew view it grows into the
+ * freed space, as Router only does, and the side panel always fits.
+ */
+export function routerLayout(view: { w: number }, x: number, o: { base: number; side: boolean; gap: number; margin: number; boxes: number; away: boolean }): { w: number; side: boolean; fits: boolean; alone: boolean } {
+  if (o.boxes === 0 && !o.away) return { w: Math.max(300, view.w - x - o.margin), side: o.side, fits: true, alone: true }
+  return { ...routerWidth(view, x, o.base, o.side, o.gap, o.margin), alone: false }
+}
+
 interface Props {
   shell: Shell
   /** The sheet to open with (the browser demo's `?sheet=`). */
@@ -307,7 +317,9 @@ export function Window({ shell, sheet }: Props) {
   const routerX = railX + (routerOnly ? RAIL_W + gap : 0)
   // Router only: the chat takes all the room the rail leaves.
   const routerBase = routerOnly ? Math.max(300, view.w - routerX - margin) : Math.round(Math.min(ROUTER_W, Math.max(300, view.w * 0.4)))
-  const sized = routerOnly ? { w: routerBase, side: routerSide, fits: true } : routerWidth(view, routerX, routerBase, routerSide, gap, margin)
+  const sized = routerOnly ? { w: routerBase, side: routerSide, fits: true, alone: false } : routerLayout(view, routerX, { base: routerBase, side: routerSide, gap, margin, boxes: s.open.size, away: !!(s.call || s.crew) })
+  // Alone, or expanded over the boxes: the router is the window, its lines a centred column.
+  const routerFill = routerExpanded || (routerOn && sized.alone)
   const routerW = sized.w
   const left = routerOnly ? routerX : routerX + (routerOn ? routerW + gap : 0)
   const area = boxArea(view, left, panelStyle)
@@ -508,7 +520,7 @@ export function Window({ shell, sheet }: Props) {
       )}
       {routerOn && (
         <div
-          className={`tile router-tile${routerExpanded ? ' expanded' : ''}`}
+          className={`tile router-tile${routerFill ? ' expanded' : ''}`}
           style={routerExpanded ? { position: 'absolute', left: routerFull.x, top: routerFull.y, width: routerFull.w, height: routerFull.h, zIndex: 6 } : { position: 'absolute', left: routerX, top: area.y, width: routerW, height: area.h, zIndex: 2 }}
         >
           <RouterPanel
@@ -523,6 +535,7 @@ export function Window({ shell, sheet }: Props) {
             side={routerExpanded ? routerSide : sized.side}
             sideFits={routerExpanded || sized.fits}
             expanded={routerExpanded}
+            fill={routerFill}
             onSide={toggleRouterSide}
             sideTab={sideNow.tab}
             onSideTab={(tab) => patchSide({ tab })}
@@ -554,7 +567,7 @@ export function Window({ shell, sheet }: Props) {
           style={{ left: area.x, top: area.y, width: area.w, height: area.h }}
         />
       )}
-      {here.length === 0 && !s.call && !s.crew && !routerOnly && (
+      {here.length === 0 && !s.call && !s.crew && !routerOnly && !(routerOn && sized.alone) && (
         <div className="window-empty" style={{ top: area.y, height: area.h }}>
           <div className="head">{t('No boxes open')}</div>
           <div className="dim">

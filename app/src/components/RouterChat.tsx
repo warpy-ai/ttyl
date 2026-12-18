@@ -609,6 +609,7 @@ export function RouterPanel({
   side = false,
   sideFits = true,
   expanded = false,
+  fill = expanded,
   onSide,
   sideTab,
   onSideTab,
@@ -634,6 +635,8 @@ export function RouterPanel({
   sideFits?: boolean
   /** Expanded over the other panels (Mod+Shift+E, #915). */
   expanded?: boolean
+  /** The panel has the whole window (expanded, or no boxes open): its lines sit in a centred column. */
+  fill?: boolean
   onSide?(open: boolean): void
   /** The side panel's tab, kept for the workspace by the window. */
   sideTab?: SideTab
@@ -742,7 +745,7 @@ export function RouterPanel({
   )
   return (
     <section
-      className={`router-panel${side && state ? ' with-side' : ''}${routerOnly ? ' only' : ''}${expanded ? ' expanded' : ''}`}
+      className={`router-panel${side && state ? ' with-side' : ''}${routerOnly ? ' only' : ''}${fill ? ' expanded' : ''}`}
       aria-label={t('Router')}
       onKeyDown={(e) => {
         if (!routerOnly && matches(e, 'box-expand')) return (e.preventDefault(), bridge.toggleRouterExpand())

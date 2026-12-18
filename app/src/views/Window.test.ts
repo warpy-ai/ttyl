@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { boxArea, routerWidth } from './Window.tsx'
+import { boxArea, routerLayout, routerWidth } from './Window.tsx'
 
 const VIEW = { w: 1440, h: 900 }
 
@@ -27,5 +27,25 @@ describe('routerWidth', () => {
     // 1280 with the inbox open: 272 + 452 + 380 + 6 + 6 leaves 164 < MIN_W.
     expect(routerWidth({ w: 1280 }, 272, 452, true, 6, 6)).toEqual({ w: 452, side: false, fits: false })
     expect(routerWidth({ w: 1440 }, 6, 452, false, 6, 6)).toEqual({ w: 452, side: false, fits: true })
+  })
+})
+
+describe('routerLayout: the router grows into the room the boxes leave (#915)', () => {
+  const o = { base: 452, side: false, gap: 6, margin: 6, away: false }
+  test('with one or two boxes open it keeps its 452px, side panel only when the boxes keep their room', () => {
+    for (const boxes of [1, 2]) expect(routerLayout(VIEW, 6, { ...o, boxes })).toEqual({ w: 452, side: false, fits: true, alone: false })
+    expect(routerLayout(VIEW, 6, { ...o, boxes: 2, side: true })).toMatchObject({ w: 832, side: true, alone: false })
+    expect(routerLayout({ w: 900 }, 6, { ...o, boxes: 1, side: true })).toMatchObject({ w: 452, side: false, fits: false })
+  })
+
+  test('with none open it takes the window, and the side panel always fits; closing the last box does that, opening one goes back', () => {
+    expect(routerLayout(VIEW, 6, { ...o, boxes: 0 })).toEqual({ w: 1428, side: false, fits: true, alone: true })
+    expect(routerLayout({ w: 900 }, 6, { ...o, boxes: 0, side: true })).toMatchObject({ w: 888, side: true, fits: true, alone: true })
+    expect(routerLayout(VIEW, 272, { ...o, boxes: 0 }).w).toBe(1440 - 272 - 6)
+    expect(routerLayout(VIEW, 6, { ...o, boxes: 1 }).w).toBe(452)
+  })
+
+  test('a call or the Crew view keeps its own room beside the router', () => {
+    expect(routerLayout(VIEW, 6, { ...o, boxes: 0, away: true })).toMatchObject({ w: 452, alone: false })
   })
 })
