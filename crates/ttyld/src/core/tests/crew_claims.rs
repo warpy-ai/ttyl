@@ -286,6 +286,68 @@ async fn complete_releases_the_claim() {
     assert!(kinds(&h.f).contains(&"claim_done".to_string()));
 }
 
+#[tokio::test]
+async fn a_completed_claim_does_not_fence_the_next_call() {
+    let h = held();
+    let ack = |r| matches!(r, Some(DaemonFrame::Ack { ok: true, .. }));
+    assert!(ack(frame(
+        &h,
+        &h.rev.id,
+        h.rc,
+        ChannelFrame::Complete {
+            req: 2,
+            epoch: Some(1),
+            note: None,
+            outcome: None,
+        },
+    )));
+    // `next` still carries epoch 1: its own finished claim, not a lost one (#906).
+    crew_claims::fence(&h.f.core.lock().db, &h.rev.id, None, Some(1), "next").unwrap();
+    assert!(!kinds(&h.f).contains(&"claim_refused".to_string()));
+}
+
+#[tokio::test]
+async fn a_second_handoff_after_the_first_ended_the_claim_goes_through() {
+    let h = held();
+    let go = |req| ChannelFrame::Handoff {
+        req,
+        to: "eng".into(),
+        task: format!("fix {req}"),
+        context: None,
+        needs: vec![],
+        epoch: Some(1),
+        cwd: None,
+    };
+    for req in [4, 5] {
+        assert!(
+            matches!(
+                frame(&h, &h.rev.id, h.rc, go(req)),
+                Some(DaemonFrame::Ack { ok: true, .. })
+            ),
+            "handoff {req}"
+        );
+    }
+    assert_eq!(rows(&h.f, &h.rev.id), [("completed".to_string(), 1)]);
+}
+
+#[tokio::test]
+async fn a_failed_claim_does_not_fence_but_a_canceled_one_still_does() {
+    let h = held();
+    let run = run_of(&h);
+    h.f.core.release_run(&run).unwrap();
+    assert_eq!(rows(&h.f, &h.rev.id), [("canceled".to_string(), 1)]);
+    let e = crew_claims::fence(&h.f.core.lock().db, &h.rev.id, None, Some(1), "next").unwrap_err();
+    assert!(e.contains("claim is lost") && e.contains("no claim"), "{e}");
+
+    let h = held();
+    h.f.core
+        .lock()
+        .db
+        .execute("UPDATE crew_claims SET state = 'failed'", [])
+        .unwrap();
+    crew_claims::fence(&h.f.core.lock().db, &h.rev.id, None, Some(1), "next").unwrap();
+}
+
 /// Ticks every minute (under the lease, so no gap) from `from` to `to`.
 fn tick_through(f: &Fixture, from: i64, to: i64) {
     let mut t = from;

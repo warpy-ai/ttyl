@@ -130,10 +130,11 @@ export class HubClient {
     const n = this.nextReq++
     const fenced = req.type === 'handoff' || req.type === 'request_merge' || req.type === 'complete' || req.type === 'next'
     // A handoff carries the worker's folder, where the map's guard checks run (#563).
+    const sent = fenced ? this.epoch : undefined
     const frame = {
       ...req,
       req: n,
-      ...(fenced && this.epoch !== undefined ? { epoch: this.epoch } : {}),
+      ...(sent !== undefined ? { epoch: sent } : {}),
       ...(req.type === 'handoff' ? { cwd: process.cwd() } : {}),
     } as ChannelFrame
     return new Promise<Reply>((resolve, reject) => {
@@ -141,7 +142,13 @@ export class HubClient {
         this.pending.delete(n)
         reject(new Error('the ttyl app did not answer; it may not be running'))
       }, timeoutMs)
-      this.pending.set(n, { resolve, reject, timer })
+      // A finished claim (complete or a handoff) is over: its epoch must not fence the next call (#906).
+      const ends = sent !== undefined && (req.type === 'complete' || req.type === 'handoff')
+      const done = (r: Reply) => {
+        if (ends && this.epoch === sent) this.epoch = undefined
+        resolve(r)
+      }
+      this.pending.set(n, { resolve: done, reject, timer })
       this.send(frame)
     })
   }
