@@ -811,6 +811,8 @@ export interface LaneClash {
   mates: string[]
   /** One mate's own two lanes, not two mates'. */
   own: boolean
+  /** Per mate, the runs the events name (empty when none did), so Lanes can outline those stretches. */
+  runs: Map<string, Set<string>>
 }
 
 const CLASH_FILE = /(?:also touches|both touch) (.+)$/
@@ -822,9 +824,12 @@ export function laneClashes(events: CrewEvent[]): LaneClash[] {
     if (e.kind !== 'lane_clash' || !e.mate_id) continue
     const file = CLASH_FILE.exec(e.detail)?.[1]?.trim()
     if (!file) continue
-    const c = byFile.get(file) ?? { file, at: e.at, mates: [], own: false }
+    const c: LaneClash = byFile.get(file) ?? { file, at: e.at, mates: [], own: false, runs: new Map<string, Set<string>>() }
     c.at = Math.max(c.at, e.at)
     if (!c.mates.includes(e.mate_id)) c.mates.push(e.mate_id)
+    const runs = c.runs.get(e.mate_id) ?? new Set<string>()
+    if (e.run) runs.add(e.run)
+    c.runs.set(e.mate_id, runs)
     if (e.detail.startsWith('two of your')) c.own = true
     byFile.set(file, c)
   }
@@ -835,7 +840,7 @@ export function laneClashes(events: CrewEvent[]): LaneClash[] {
 export function axisTicks(since: number, now: number, width = 600): number[] {
   const span = now - since
   const room = Math.max(2, Math.floor(width / 56))
-  const step = ([5, 10, 15, 30, 60, 120, 240].find((m) => span / (m * 60_000) <= room) ?? 240) * 60_000
+  const step = ([15, 30, 60, 120, 240].find((m) => span / (m * 60_000) <= room) ?? 240) * 60_000
   const out: number[] = []
   // Round to the local clock, so the labels read :00, :15, :30.
   const off = new Date(since).getTimezoneOffset() * 60_000

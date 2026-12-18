@@ -231,7 +231,7 @@ test('Lanes gives each mate of the workspace a lane, with its stretches', async 
   const { el, done } = await mount(bridgeWith({ crew: true, events, last_seq: 2, stages: [], queue: [], warnings: [] }))
   await tab(el, 'Lanes')
   const lanes = [...el.querySelectorAll('.crew-lane')]
-  expect(lanes.map((l) => l.querySelector('b')!.textContent)).toEqual(['#1 lead', '#2 desktop-ui'])
+  expect(lanes.map((l) => l.querySelector('b')!.textContent)).toEqual(['lead', 'desktop-ui'])
   // A lost claim reads as its run and epoch, then the run sits parked.
   expect([...lanes[0].querySelectorAll('.crew-seg-bar')].map((b) => [b.className, b.textContent])).toEqual([
     ['crew-seg-bar failed', 'LIN-42 · e2'],

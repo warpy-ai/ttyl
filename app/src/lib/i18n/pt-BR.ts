@@ -2445,7 +2445,7 @@ const ptBR: Record<string, string> = {
   'Scores': 'Notas',
   'Run': 'Run',
   '{m} mates, {a} agents': '{m} parças, {a} agentes',
-  '{n} of {of} busy': '{n} de {of} ocupados',
+  'Outlined in amber above.': 'Destacados em âmbar acima.',
   'Crew, full view': 'Crew, tela cheia',
   'Where you are': 'Onde você está',
   'Close ({key})': 'Fechar ({key})',

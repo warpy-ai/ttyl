@@ -257,9 +257,12 @@ function RunDetail({ bridge, workspace, repos, j, roles, who, agent }: { bridge:
 function counts(board: CrewBoard | null): string {
   if (!board?.crew) return ''
   const mates = new Set(board.stages.flatMap((s) => s.mates.map((m) => m.mate_id)))
-  const busy = new Set(board.stages.flatMap((s) => s.mates.filter((m) => m.busy).map((m) => m.mate_id)))
+  // Lanes: what ttyld says each mate has open and busy, else one lane that is busy or not.
+  const ms = board.stages.flatMap((s) => s.mates)
+  const lanes = ms.reduce((n, m) => n + (m.lanes?.open ?? 1), 0)
+  const busy = ms.reduce((n, m) => n + (m.lanes?.busy ?? (m.busy ? 1 : 0)), 0)
   const runs = new Set(board.stages.flatMap((s) => stageRuns(s, board.queue, board.leases).map((d) => d.run)))
-  return [tn(mates.size, '{n} mate', '{n} mates'), tn(runs.size, '{n} run live', '{n} runs live'), t('{n} of {of} busy', { n: busy.size, of: mates.size })].join(' · ')
+  return [tn(mates.size, '{n} mate', '{n} mates'), tn(runs.size, '{n} run live', '{n} runs live'), t('{n} of {of} lanes running', { n: busy, of: lanes })].join(' · ')
 }
 
 export function CrewFull({
@@ -415,7 +418,7 @@ export function CrewFull({
             </div>
           ) : (
             <div className="crew-full-body one">
-              {tab === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} avatar={avatar} board={board} modelOf={(id) => railModel(all.get(id) ?? {})?.name ?? null} openMates={(ids) => ids.forEach(openMate)} />}
+              {tab === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={handle} avatar={avatar} board={board} modelOf={(id) => railModel(all.get(id) ?? {})} openMates={(ids) => ids.forEach(openMate)} />}
               {tab === 'stream' && <Stream events={events} who={who} />}
               {tab === 'feed' && <Feed key={workspace} bridge={bridge} workspace={workspace} events={events} roster={roster} who={who} handle={handle} avatar={avatar} />}
             </div>

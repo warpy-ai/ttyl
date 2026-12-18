@@ -419,15 +419,15 @@ test('packRows puts overlapping stretches on separate lanes and reuses a freed o
 })
 
 test('laneClashes folds the two events of a pair into one per file, newest first', () => {
-  const ev = (seq: number, at: number, mate: string, detail: string) => ({ seq, at, kind: 'lane_clash', mate_id: mate, run: null, detail })
+  const ev = (seq: number, at: number, mate: string, detail: string) => ({ seq, at, kind: 'lane_clash', mate_id: mate, run: mate === 'b' ? 'LIN-9' : null, detail })
   const got = laneClashes([
     ev(1, 100, 'a', "b's lane also touches Bar.tsx"),
     ev(2, 100, 'b', "a's lane also touches Bar.tsx"),
     ev(3, 200, 'a', 'two of your lanes both touch x.rs'),
   ])
   expect(got).toEqual([
-    { file: 'x.rs', at: 200, mates: ['a'], own: true },
-    { file: 'Bar.tsx', at: 100, mates: ['a', 'b'], own: false },
+    { file: 'x.rs', at: 200, mates: ['a'], own: true, runs: new Map([['a', new Set()]]) },
+    { file: 'Bar.tsx', at: 100, mates: ['a', 'b'], own: false, runs: new Map([['a', new Set()], ['b', new Set(['LIN-9'])]]) },
   ])
 })
 

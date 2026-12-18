@@ -215,7 +215,7 @@ export function Lanes({
   avatar?: (id: string) => ReactNode
   /** The crew board, for how many lanes each mate has open and the cap. */
   board?: CrewBoard | null
-  modelOf?: (id: string) => string | null
+  modelOf?: (id: string) => { name: string; family: string } | null
   openMates?(ids: string[]): void
 }) {
   const [win, setWin] = useState<number>(120)
@@ -261,6 +261,8 @@ export function Lanes({
   const cap = board?.max_running
   const atLimit = cap !== undefined && totalRunning >= cap
   const clashes = laneClashes(events)
+  // A stretch is outlined when it is one of the runs the clash names, from the moment it began.
+  const clashing = (mate: string, s: LaneSeg) => clashes.slice(0, 2).some((c) => c.runs.has(mate) && s.to >= c.at && (c.runs.get(mate)!.size === 0 || c.runs.get(mate)!.has(s.run ?? '')))
   // A run waiting on a lane, for the mate whose stage holds it.
   const waiting = (mate: string) => {
     const stage = board?.stages.find((s) => s.mates.some((m) => m.mate_id === mate))
@@ -291,14 +293,14 @@ export function Lanes({
         </span>
         {atLimit && <span className="crew-chip-limit">{t('At limit')}</span>}
         {cover !== null && <span className="dim">{t('Loaded from {time}', { time: hm(cover) })}</span>}
-      </div>
-      <p className="crew-legend">
+        <p className="crew-legend crew-legend-states">
         {(['running', 'done', 'parked', 'failed'] as const).map((s) => (
           <span key={s} className={s}>
             {s === 'running' ? t('running, holds a claim and a slot') : s === 'parked' ? t('parked, no worker') : segWord(s)}
           </span>
         ))}
-      </p>
+        </p>
+      </div>
       <p className="crew-legend crew-ticks">
         {TICKS.map((k) => (
           <span key={k.cls} className={k.cls}>
@@ -343,7 +345,12 @@ export function Lanes({
                           <span className="crew-chip-limit">{t('At limit')}</span> {t('{run} waits for a lane', { run: queued.run_tag ?? queued.run })}
                         </p>
                       )}
-                      {model && <p className="dim">{model}</p>}
+                      {model && (
+                        <p className="dim crew-lane-model">
+                          <i className={`crew-vendor ${model.family}`} aria-hidden />
+                          {model.name}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div className="crew-lane-rows">
@@ -358,7 +365,7 @@ export function Lanes({
                             {row.map((s, i) => (
                               <div
                                 key={i}
-                                className={`crew-seg-bar ${s.state}`}
+                                className={`crew-seg-bar ${s.state}${clashing(l.mate, s) ? ' clash' : ''}`}
                                 style={{ left: pct(s.from), width: wide(s.from, s.to) }}
                                 title={`${s.label || segWord(s.state)}${s.run && s.run !== s.label ? ` · ${s.run}` : ''}${s.epoch !== null ? ` · e${s.epoch}` : ''} · ${segWord(s.state)} · ${t('{n} min', { n: mins(s.to - s.from) })}`}
                               >
@@ -388,7 +395,7 @@ export function Lanes({
               {t('Clash since {time} on', { time: hm(c.at) })} <span className="mono">{c.file}</span>
             </b>
             <p className="dim">
-              {c.own ? t('Two of {mate}\'s lanes both edit it.', { mate: who(c.mates[0]!) }) : t('{a} and {b} both edit it. Both feeds have it as urgent.', { a: who(c.mates[0]!), b: who(c.mates[1] ?? c.mates[0]!) })}
+              {c.own ? t('Two of {mate}\'s lanes both edit it.', { mate: who(c.mates[0]!) }) : t('{a} and {b} both edit it. Both feeds have it as urgent.', { a: who(c.mates[0]!), b: who(c.mates[1] ?? c.mates[0]!) })} {t('Outlined in amber above.')}
             </p>
           </div>
           {openMates && (
@@ -952,7 +959,7 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
   const modelOf = (id: string) => {
     const m = mates.get(id)
     const r = m && railModel(m)
-    return r ? r.name : null
+    return r ?? null
   }
   const crewMap = () => void bridge.showManage('workspaces', workspace, undefined, 'crew').catch(() => {})
   const retry = () => (retryEvents(), retryBoard())
@@ -988,7 +995,7 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
               <Graph board={board} who={who} mateOf={(id) => mates.get(id)} problems={problems} stale={down} foot={!down && noRuns(board, events) ? <NoRuns chat={() => bridge.showRouter()} /> : undefined} />
             </>
           )}
-          {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} avatar={avatar} board={board} modelOf={modelOf} openMates={(ids) => ids.forEach((id) => void bridge.openBox(id).catch(() => {}))} />}
+          {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={handle} avatar={avatar} board={board} modelOf={modelOf} openMates={(ids) => ids.forEach((id) => void bridge.openBox(id).catch(() => {}))} />}
           {view === 'stream' && <Stream events={events} who={who} live={!down} />}
           {view === 'feed' && <Feed key={workspace} bridge={bridge} workspace={workspace} events={events} roster={roster} own={mate} who={who} handle={handle} avatar={avatar} />}
         </>

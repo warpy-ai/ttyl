@@ -3625,7 +3625,6 @@ h2.crew-run-title { font-size: 20px; }
 .crew-axis .crew-axis-now { right: 0; left: auto; top: 13px; transform: none; color: var(--text); }
 .side-crew .crew-lane { grid-template-columns: 104px minmax(0, 1fr); }
 .side-crew .crew-axis { margin-left: 156px; }
-.side-crew .crew-axis span:not(.crew-axis-now):not(:nth-child(4n + 1)) { display: none; }
 .crew-lane { grid-template-columns: 150px minmax(0, 1fr); align-items: start; padding: 8px 0; }
 .crew-lane-who { align-items: flex-start; }
 .crew-lane-who p { margin: 1px 0 0; font-size: 11px; }
@@ -3642,3 +3641,11 @@ h2.crew-run-title { font-size: 20px; }
 .crew-clash > div { flex: 1; min-width: 0; }
 .crew-clash p { margin: 2px 0 0; }
 .crew-clash > i { width: 8px; height: 8px; border-radius: 50%; background: var(--ask); flex: none; }
+
+.crew-legend-states { margin-left: auto; padding: 0; }
+.crew-seg-bar.clash { box-shadow: 0 0 0 1.5px var(--ask); z-index: 1; }
+.crew-lane-model { display: flex; align-items: center; gap: 5px; }
+.crew-vendor { width: 6px; height: 6px; border-radius: 50%; background: var(--text-dim); flex: none; }
+.crew-vendor.claude { background: var(--ask); }
+.crew-vendor.codex { background: var(--text); }
+.crew-vendor.acp { background: var(--working); }
