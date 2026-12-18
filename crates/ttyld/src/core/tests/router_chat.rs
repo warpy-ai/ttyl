@@ -761,7 +761,28 @@ fn a_handoff_back_into_a_stage_the_run_left_posts_one_bounce() {
     note("to stage review, queued: again");
     let b = bounces();
     assert_eq!(b.len(), 2, "{b:?}");
-    assert_eq!(b[1].text, "#77 went implement → review 2 times");
+    // implement → review has not happened before, so it is still "came back".
+    assert_eq!(b[1].text, "#77 came back to review · 2nd time");
+    // The count is of that one move: implement → review, then design → review
+    // and implement → review again reads 2 times, not 3.
+    let visit = |id: &str, stage: &str, at: i64| {
+        db.execute(
+            "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                                      lease_until, claimed_at, renewed_at, ended_at, from_id,
+                                      from_label, task, handed_at)
+             VALUES (?1, 1, 'r_bnc', ?2, 'eng', 'm', 'completed', 0, 0, ?3, 0, ?3, 'm', 'M',
+                     'Fix #77', 0)",
+            rusqlite::params![id, stage, at],
+        )
+        .unwrap();
+    };
+    visit("c3", "review", 20);
+    visit("c4", "design", 30);
+    visit("c5", "review", 40);
+    visit("c6", "implement", 50);
+    note("to stage review, queued: once more");
+    let b = bounces();
+    assert_eq!(b[2].text, "#77 went implement → review 2 times");
 }
 
 #[test]

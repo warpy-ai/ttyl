@@ -620,20 +620,21 @@ test('a recall is a chip: the query, the hits and the mate the best one is from 
   await act(async () => (root.unmount(), el.remove()))
 })
 
-test('a consult in flight shows in the chat as Asking, with Stop that stops the asked mate (R2)', async () => {
+test('a consult in flight shows in the chat as Asking, and one mate asking another does not (R2)', async () => {
   const rev = { id: 'c_rev', number: 3, name: 'review', status: 'running', slot: 1, unread: 0, workspace: 2 }
   const talk = { id: 'lt1', kind: 'consult', workspace: 2, from_id: 'router', from_label: 'router', to_id: 'c_rev', to_label: '#3 review', summary: 'which reviewed #588', started_at: Date.now() - 12_000 }
-  const { bridge, calls, emit } = serve([], () => undefined, [talk])
+  const other = { ...talk, id: 'lt2', from_id: 'c_pm', from_label: '#2 pm' }
+  const { bridge, emit } = serve([], () => undefined, [talk, other])
   const { RouterPanel } = await import('./RouterChat.tsx')
   const el = document.createElement('div')
   document.body.appendChild(el)
   const root = createRoot(el)
   await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, mates: [rev] } as never)))
   await tick()
+  expect(el.querySelectorAll('.router-asking').length).toBe(1)
   const row = el.querySelector('.router-asking')!
-  expect(row.textContent).toMatch(/^Asking\s*review, which reviewed #588\s*· \d+s\s*Stop · esc$/)
-  await click(buttonNamed(row, 'Stop'))
-  expect(calls).toContainEqual(['POST', '/v1/mates/c_rev/stop', undefined])
+  expect(row.textContent).toMatch(/^Asking\s*review, which reviewed #588\s*· \d+s$/)
+  expect(row.querySelector('button')).toBeNull()
   // It goes when ttyld ends the talk.
   await act(async () => emit({ type: 'talking', talk: { ...talk, ended_at: Date.now(), ok: true } }))
   expect(el.querySelector('.router-asking')).toBeNull()

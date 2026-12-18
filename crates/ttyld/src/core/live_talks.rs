@@ -116,6 +116,30 @@ impl Core {
         Some(self.talk_open(inner, t))
     }
 
+    /// A consult of `question` by the router, for workspace `n`, starts: the
+    /// chat shows it as "Asking …" until it ends.
+    pub(super) fn open_router_consult(
+        &self,
+        inner: &mut Inner,
+        n: u32,
+        to: &str,
+        to_label: &str,
+        question: &str,
+    ) -> Option<String> {
+        let t = NewTalk {
+            kind: LiveTalkKind::Consult,
+            workspace: n,
+            from_id: router_chat::SENDER.to_owned(),
+            from_label: "Router".to_owned(),
+            to_id: to.to_owned(),
+            to_label: to_label.to_owned(),
+            summary: question.to_owned(),
+            run: None,
+            started_at: now_ms(),
+        };
+        Some(self.talk_open(inner, t))
+    }
+
     /// A box read by mate `from` of mate `to`.
     pub(super) fn instant_read_box(
         &self,

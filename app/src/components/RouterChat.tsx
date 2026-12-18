@@ -20,7 +20,6 @@ import { t, tn } from '../lib/i18n/index.ts'
 import { MergeCard } from './MergeCard.tsx'
 import { RouterMark, TalkIcon, type TalkState } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
-import { stopMate } from '../views/InlineComposer.tsx'
 import { RouterComposer, type RouterComposerHandle } from './RouterComposer.tsx'
 import { RouterSide, type SideTab } from './RouterSide.tsx'
 import { InlinePeek, ProposalCard, Roster } from './RouterCards.tsx'
@@ -467,7 +466,7 @@ function Words({ line }: { line: RouterChatLine }) {
   )
 }
 
-/** The clock "Working · 4m" reads: read again when the lines change, ticking while a run works (each second while a consult is in flight). */
+/** The clock "Working · 4m" reads: read again when the lines change, ticking while a run works . */
 function useNow(on: boolean, changed: string, every = 30_000) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => setNow(Date.now()), [changed])
@@ -508,13 +507,14 @@ function Recall({ line, mates }: { line: RouterChatLine; mates: Map<string, Mate
 
 /**
  * R2: the router waiting on a mate it asked, in the chat itself: "Asking
- * review, which reviewed #588 where it came up · 12s", with Stop (Esc) that
- * ends the asked mate's turn so the consult returns.
+ * review, <the question> · 12s". ttyld sends the question, not a reason (R2
+ * shows a reason); there is no Stop, as a consult is one tool-less call that
+ * nothing can end from outside yet. It keeps its own clock so the panel
+ * doesn't render each second.
  */
-function Asking({ bridge, talk, mates, now }: { bridge: Bridge; talk: LiveTalk; mates: Map<string, MateView>; now: number }) {
+function Asking({ talk, mates }: { talk: LiveTalk; mates: Map<string, MateView> }) {
   const mate = mates.get(talk.to_id)
-  const [error, setError] = useState<string | null>(null)
-  const stop = () => void stopMate(bridge, talk.to_id).catch((e) => setError(String((e as Error).message ?? e)))
+  const now = useNow(true, talk.id, 1000)
   return (
     <li className="router-asking" aria-live="polite">
       <TalkIcon kind="consult" state="live" size={14} />
@@ -525,10 +525,6 @@ function Asking({ bridge, talk, mates, now }: { bridge: Bridge; talk: LiveTalk; 
         {talk.summary ? `, ${talk.summary}` : ''}
       </span>
       <span className="dim">· {waited(now - talk.started_at)}</span>
-      <button type="button" className="inline-stop" onClick={stop}>
-        {t('Stop')} <span className="dim">· esc</span>
-      </button>
-      {error && <span className="router-result err">{error}</span>}
     </li>
   )
 }
@@ -616,8 +612,9 @@ export function RouterPanel({
   // Who the router is talking to this second: ttyld's own state (#874), not a guess (R2).
   const live = useLiveTalks(bridge, workspace)
   const talking = talkingNow(live, workspace)
-  const asking = talking.filter((x) => x.kind === 'consult')
-  const now = useNow(runs > 0 || asking.length > 0, lines ? lines.map((l) => `${l.id}:${l.state ?? ''}`).join() : '', asking.length > 0 ? 1000 : 30_000)
+  // Only the router's own consults: a mate asking a mate is not the router waiting.
+  const asking = talking.filter((x) => x.kind === 'consult' && x.from_id === 'router')
+  const now = useNow(runs > 0, lines ? lines.map((l) => `${l.id}:${l.state ?? ''}`).join() : '')
   // The mate peeked into from a card, and the row the mouse is over (Space peeks it).
   const [peek, setPeek] = useState<{ at: string; mate: string } | null>(null)
   const hover = useRef<{ at: string; mate: string } | null>(null)
@@ -687,10 +684,6 @@ export function RouterPanel({
         } else if (e.key === 'Escape' && peek) {
           e.stopPropagation()
           setPeek(null)
-        } else if (e.key === 'Escape' && asking.length > 0 && !el.closest?.('textarea, input')) {
-          // Stop · esc on the Asking row (R2).
-          e.stopPropagation()
-          void stopMate(bridge, asking[0]!.to_id).catch(() => {})
         }
       }}
     >
@@ -743,7 +736,7 @@ export function RouterPanel({
             ),
           )}
           {asking.map((x) => (
-            <Asking key={x.id} bridge={bridge} talk={x} mates={byId} now={now} />
+            <Asking key={x.id} talk={x} mates={byId} />
           ))}
           {busy && <li className="router-line router pending dim">{t('The router is thinking…')}</li>}
           <li ref={end} aria-hidden className="router-end" />
