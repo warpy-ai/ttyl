@@ -657,3 +657,37 @@ async fn a_routine_can_switch_its_target_and_back() {
         .patch_routine(&routine.id, patch("stage", None))
         .is_err());
 }
+
+#[tokio::test]
+async fn a_stage_handoff_to_a_free_mate_posts_the_bounce_note() {
+    use ttyl_api::api::RouterMessageKind::Bounce;
+    let f = fixture();
+    team_on(&f);
+    let eng = named(&f.core, "eng", None);
+    let r1 = named(&f.core, "review", None);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (r1c, _r1rx) = connect(&f.core, &r1.id);
+    let bounces = || -> Vec<String> {
+        crate::core::router_chat::messages(&f.core.lock().db, 1, 50, false)
+            .unwrap()
+            .into_iter()
+            .filter(|m| m.kind == Bounce)
+            .map(|m| m.text)
+            .collect()
+    };
+
+    // The first visit to review is no bounce.
+    handoff(&f.core, &eng.id, ec, "review", "Fix #77").unwrap();
+    assert_eq!(taken_by(&f, "Fix #77"), Some(r1.id.clone()));
+    assert!(bounces().is_empty());
+
+    // Review sends it back to eng (the run goes along), then eng hands it to
+    // review again: a free mate takes it at once, and the note is still posted.
+    handoff(&f.core, &r1.id, r1c, "eng", "Needs work").unwrap();
+    free(&f, &eng.id, ec);
+    handoff(&f.core, &eng.id, ec, "review", "Fix #77 again").unwrap();
+    assert_eq!(taken_by(&f, "Fix #77 again"), Some(r1.id.clone()));
+    let b = bounces();
+    assert_eq!(b.len(), 1, "{b:?}");
+    assert!(b[0].ends_with("came back to review · 2nd time"), "{b:?}");
+}

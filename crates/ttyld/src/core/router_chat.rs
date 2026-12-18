@@ -153,6 +153,7 @@ fn kind_str(k: RouterMessageKind) -> &'static str {
         RouterMessageKind::Status => "status",
         RouterMessageKind::Answer => "answer",
         RouterMessageKind::Ask => "ask",
+        RouterMessageKind::Bounce => "bounce",
     }
 }
 
@@ -163,6 +164,7 @@ fn kind_of(s: &str) -> RouterMessageKind {
         "status" => RouterMessageKind::Status,
         "answer" => RouterMessageKind::Answer,
         "ask" => RouterMessageKind::Ask,
+        "bounce" => RouterMessageKind::Bounce,
         _ => RouterMessageKind::Text,
     }
 }
@@ -178,6 +180,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<RouterChatMessage> {
         created_at: r.get(4)?,
         kind: kind_of(&r.get::<_, String>(5)?),
         run: r.get(6)?,
+        run_tag: None,
         state: r.get(7)?,
         from_label: r.get(8)?,
         to_label: r.get(9)?,
@@ -196,6 +199,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<RouterChatMessage> {
 /// Fills what a `task` message reads from the crew: its mate (the latest
 /// claim) and the runs it waits on.
 fn decorate(db: &Connection, m: &mut RouterChatMessage) {
+    m.run_tag = m.run.as_deref().map(|r| super::live_talks::run_tag(db, r));
     if m.kind == RouterMessageKind::Status
         && matches!(m.state.as_deref(), Some("fanout" | "decided" | "resolved"))
     {
@@ -245,7 +249,7 @@ fn load(db: &Connection, id: &str) -> rusqlite::Result<RouterChatMessage> {
 }
 
 /// The latest `limit` lines; `texts` keeps only the words (kind `text`).
-fn messages(
+pub(super) fn messages(
     db: &Connection,
     n: u32,
     limit: usize,
@@ -340,9 +344,12 @@ pub(super) fn note_event(
     kind: &str,
     mate_id: Option<&str>,
     run: Option<&str>,
-    _detail: &str,
+    detail: &str,
 ) {
     let Some(run) = run else { return };
+    if kind == "handoff" {
+        post_bounce(db, n, mate_id, run, detail);
+    }
     if kind != "handoff" || mate_id.is_none() || mate_id == Some(SENDER) {
         return;
     }
@@ -352,6 +359,69 @@ pub(super) fn note_event(
         params![n, run],
     ) {
         tracing::warn!("couldn't refresh the router's message for run {run}: {e}");
+    }
+}
+
+/// The stage a stage handoff's event detail names: `to stage review (…)`,
+/// `to stage review, queued: …`.
+fn stage_of(detail: &str) -> Option<&str> {
+    let rest = detail.strip_prefix("to stage ")?;
+    let end = rest.find([' ', ',']).unwrap_or(rest.len());
+    Some(&rest[..end]).filter(|s| !s.is_empty())
+}
+
+/// A handoff of `run` into a stage the run already left is a bounce (#874,
+/// R3): the router says so, in a `bounce` message. The run's claim on that
+/// stage must have ended, else the handoff is a reassign inside the stage.
+/// A claim the sender's own handoff just made (`from_id` is the sender) is
+/// not that: a free mate is claimed before the event that logs the handoff.
+fn post_bounce(db: &Connection, n: u32, from: Option<&str>, run: &str, detail: &str) {
+    let Some(stage) = stage_of(detail) else {
+        return;
+    };
+    let counts = |state: &str| -> i64 {
+        db.query_row(
+            "SELECT COUNT(*) FROM crew_claims WHERE workspace = ?1 AND run = ?2 AND stage = ?3
+             AND state = ?4
+             AND (?4 <> 'claimed' OR ?5 IS NULL OR from_id IS NULL OR from_id <> ?5)",
+            params![n, run, stage, state, from],
+            |r| r.get(0),
+        )
+        .unwrap_or(0)
+    };
+    let back = counts("completed");
+    if back == 0 || counts("claimed") > 0 {
+        return;
+    }
+    let sender: Option<String> = from.and_then(|id| {
+        db.query_row("SELECT name FROM mates WHERE id = ?1", [id], |r| r.get(0))
+            .ok()
+    });
+    let tag = super::live_talks::run_tag(db, run);
+    let text = format!(
+        "{tag} came back to {stage} · {} time",
+        match back + 1 {
+            2 => "2nd".to_owned(),
+            3 => "3rd".to_owned(),
+            k => format!("{k}th"),
+        }
+    );
+    if let Err(e) = store_as(
+        db,
+        n,
+        "router",
+        &text,
+        &[],
+        now_ms(),
+        Extra {
+            kind: Some(RouterMessageKind::Bounce),
+            run: Some(run),
+            from_label: sender.as_deref(),
+            to_label: Some(stage),
+            ..Default::default()
+        },
+    ) {
+        tracing::warn!("couldn't post the bounce note of run {run}: {e}");
     }
 }
 
@@ -481,6 +551,7 @@ fn waits_of(db: &Connection, task: &str) -> Vec<RouterWait> {
                 [&id],
                 |r| {
                     Ok(RouterWait {
+                        run_tag: super::live_talks::run_tag(db, &r.get::<_, String>(0)?),
                         run: r.get(0)?,
                         task_id: id.clone(),
                         stage: r.get(1)?,
