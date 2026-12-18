@@ -505,3 +505,75 @@ fn a_reason_comes_with_a_code_and_its_arguments() {
     assert_eq!(w.args.len(), 2);
     assert!(w.args[1].to_lowercase().contains("bar.tsx"), "{:?}", w.args);
 }
+
+// ---- the fast-model score (#569) ---------------------------------------
+
+#[test]
+fn a_model_answer_is_read_through_prose_and_out_of_range_entries() {
+    use crate::core::crew_feed_model::parse;
+    let raw = "Here you go:\n[{\"i\": 1, \"score\": 0.8, \"why\": \"on your run\"},\
+               {\"i\": 1, \"score\": 0.1}, {\"i\": 0, \"score\": 0.5}, {\"i\": 3, \"score\": 0.5},\
+               {\"i\": 2, \"score\": 0.2}]\nDone.";
+    let got = parse(raw, 2);
+    assert_eq!(got.iter().map(|s| s.i).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(got[0].why, "on your run");
+    assert!(parse("no json here", 2).is_empty());
+    assert!(parse("[{\"i\": \"x\"}]", 2).is_empty());
+}
+
+#[tokio::test]
+async fn a_model_score_replaces_the_static_one_below_urgent_and_each_row_is_tried_once() {
+    use crate::core::crew_feed_model::{apply, pending, prompt, Scored};
+    let f = fixture();
+    team_on(&f);
+    let (pm, eng) = eng_on_run(&f);
+    f.core.crew_feed(1, &eng.id, None, 0).unwrap();
+    // A mention without a run is 0.5: held as low, so it waits for a model.
+    log(
+        &f,
+        "reply",
+        Some(&pm.id),
+        None,
+        "eng, the preview needs a timeout",
+    );
+    log(&f, "reply", Some(&pm.id), None, "eng, the docs have a typo");
+    f.core.crew_feed(1, &eng.id, None, 0).unwrap();
+    let inner = f.core.lock();
+    let items = pending(&inner.db, 1, 20).unwrap();
+    assert_eq!(items.len(), 2, "{items:?}");
+    let text = prompt(&items);
+    assert!(
+        text.contains("1. mate eng") && text.contains("2. mate eng"),
+        "{text}"
+    );
+    assert!(text.contains("preview needs a timeout"), "{text}");
+    // The first is promoted past urgent: it stops just under. The second
+    // the model did not answer: it keeps its static score.
+    let answers = [Scored {
+        i: 1,
+        score: 1.0,
+        why: "blocks the preview work\nsecond line".into(),
+    }];
+    assert_eq!(apply(&inner.db, 1, &items, &answers).unwrap(), 1);
+    let row = |seq: i64| -> (f64, Option<f64>, String, Option<i64>) {
+        inner
+            .db
+            .query_row(
+                "SELECT score, static_score, reason, model_at FROM crew_feed
+                 WHERE workspace = 1 AND mate_id = ?1 AND seq = ?2",
+                rusqlite::params![eng.id, seq],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap()
+    };
+    let (s1, st1, why1, at1) = row(items[0].seq);
+    assert!(s1 < URGENT_FROM && s1 > 0.8, "{s1}");
+    assert_eq!(st1, Some(0.5));
+    assert_eq!(why1, "blocks the preview work");
+    assert!(at1.is_some());
+    let (s2, st2, _, at2) = row(items[1].seq);
+    assert_eq!(s2, 0.5);
+    assert_eq!(st2, None);
+    assert!(at2.is_some(), "tried once");
+    assert!(pending(&inner.db, 1, 20).unwrap().is_empty());
+}

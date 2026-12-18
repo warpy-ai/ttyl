@@ -603,7 +603,7 @@ fn rows(db: &Connection, n: u32, mate: &str, run: Option<&str>) -> rusqlite::Res
 /// The feed of `mate` in workspace `n` as it stands: no scoring, no writes.
 /// `run` keeps one run's events; `held_items` how many held items come with
 /// it (0 for none).
-fn view(
+pub(super) fn view(
     db: &Connection,
     n: u32,
     mate: &str,
@@ -966,5 +966,7 @@ impl Core {
                 }
             }
         }
+        // The fast-model score of what is left (core/crew_feed_model.rs).
+        self.tick_feed_model(&mut inner);
     }
 }
