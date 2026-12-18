@@ -3717,4 +3717,5 @@ h2.crew-run-title { font-size: 20px; }
 .crew-raw-lines > div.bad { color: var(--error); }
 .crew-raw-lines > div.bad i { position: absolute; left: 8px; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: var(--error); }
 .crew-raw-hl { position: absolute; left: 0; width: 100000px; background: color-mix(in srgb, var(--error) 14%, transparent); pointer-events: none; }
-.crew-raw textarea { flex: 1; min-width: 0; margin-left: 44px; padding: 8px 8px 8px 4px !important; border: 0; border-radius: 0 !important; background: none !important; resize: none; font: 12px/20px var(--mono) !important; white-space: pre-wrap; overflow-x: hidden; overflow-y: auto; tab-size: 2; min-height: 0 !important; position: relative; z-index: 1; }
+.crew-raw textarea { flex: 1; min-width: 0; margin-left: 44px; padding: 8px 8px 8px 4px !important; border: 0; border-radius: 0 !important; background: none !important; resize: none !important; font: 12px/20px var(--mono) !important; white-space: pre-wrap; overflow-x: hidden; overflow-y: auto; tab-size: 2; min-height: 0 !important; position: relative; z-index: 1; }
+.crew-raw textarea::-webkit-resizer { display: none; }
