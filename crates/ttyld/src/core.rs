@@ -290,6 +290,8 @@ struct Inner {
     routing: HashSet<u32>,
     /// Workspaces whose feed batch is with the model (core/crew_feed_model.rs).
     feed_scoring: HashSet<u32>,
+    /// Workspaces whose finished run is with the judge (core/crew_run_scores.rs).
+    run_scoring: HashSet<u32>,
     /// The heavy builds running now, machine-wide (core/builds.rs).
     builds: builds::Builds,
     /// ttyld's data dir, where crew maps live (core/crew.rs).
@@ -495,6 +497,7 @@ impl Core {
                 budget_resumed: HashMap::new(),
                 routing: HashSet::new(),
                 feed_scoring: HashSet::new(),
+                run_scoring: HashSet::new(),
                 builds: Default::default(),
                 data_dir: cfg.data_dir.clone(),
                 talking: Vec::new(),
@@ -5411,6 +5414,7 @@ mod crew_map_pins;
 mod crew_proposals;
 mod crew_queue;
 mod crew_rubrics;
+mod crew_run_scores;
 pub mod crew_scan;
 mod crew_scan_collect;
 mod crew_scores;

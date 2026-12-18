@@ -968,5 +968,7 @@ impl Core {
         }
         // The fast-model score of what is left (core/crew_feed_model.rs).
         self.tick_feed_model(&mut inner);
+        // The grade of a finished run (core/crew_run_scores.rs).
+        self.tick_run_scores(&mut inner);
     }
 }

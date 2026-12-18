@@ -18,7 +18,7 @@ The crew fixes that with one map per workspace, stage queues that free mates pul
 | 5. Map view in the app | #579 | Done (all sub-issues closed) |
 | 6. Sessions as the backend | #582 | Not started: #583-#586 |
 | 7. Crew and feed visualization | #587 | Done |
-| 8. Scorers | #590 | Score store (#646) and rubrics (#591) done; #592 left |
+| 8. Scorers | #590 | Score store (#646), rubrics (#591) and run scoring (#592) done |
 | 9. Factory mode | #593 | Closed, not planned |
 | Adaptive map (new) | #706 | Backlog, after #582 |
 
@@ -225,7 +225,7 @@ The [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec) (v0.1, 
 | Human `gates` on a stage | Merge cards and asks; `gates:` reserved in the map | Parses, not enforced |
 | `skills/` shared + per worker | Shared plugins, huddle | Built |
 | `automations/`: cron, events, webhooks, target a worker or a stage | Routines can target a mate, a stage or the router | Built (#705, #712) |
-| `scorers/`: LLM-as-judge rubrics per worker, stage or task | Score store, 1-5 per subject (#646) | Rubrics built (#591: `crew/<n>.rubrics.yml`, `GET /v1/crew/rubrics`); scoring left (#592) |
+| `scorers/`: LLM-as-judge rubrics per worker, stage or task | Score store, 1-5 per subject (#646) | Rubrics built (#591: `crew/<n>.rubrics.yml`, `GET /v1/crew/rubrics`); scoring of finished runs built (#592: `GET /v1/crew/runs/{run}/score`, one router chat line) |
 | `benchmarks/`: replay tasks at pinned SHAs | Nothing | Later |
 | `runners/`: cloud sandboxes | Your Mac, worktree slots, Hosts over Tailscale | Map to Hosts later |
 | `networkPolicy`, secrets, cloud identity | Profile settings, Keychain | Partly, when Hosts lands |
@@ -281,7 +281,7 @@ Decisions made while building, which the sections above now include:
 
 **7. Crew and feed visualization (#587): done.** The Crew tab: graph, lanes, event stream, feed with scores and reasons, the full view and run detail.
 
-**8. Scorers (#590).** Rubrics per stage, mate or run (#591), and scoring finished runs with results shown (#592). The score store exists (#646).
+**8. Scorers (#590).** Rubrics per stage, mate or run (#591), and scoring finished runs (#592: a background judge on the router's agent, 0 to 1 per criterion, stored in `crew_run_scores`, one line in the router chat). The score store exists (#646). The score view in the Crew tab reads `GET /v1/crew/runs/{run}/score` (#872).
 
 **Adaptive map (#706).** Draft the map from the import and propose changes as the scope shifts. After phase 6.
 
