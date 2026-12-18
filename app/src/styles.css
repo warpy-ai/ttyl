@@ -3619,7 +3619,7 @@ h2.crew-run-title { font-size: 20px; }
 .changes-error { color: var(--error); }
 
 .crew-lanes-count { font-size: 12px; }
-.crew-chip-limit { padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--ask) 22%, transparent); color: var(--ask); font-size: 11px; }
+.crew-chip-limit { flex: none; white-space: nowrap; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--ask) 22%, transparent); color: var(--ask); font-size: 11px; }
 .crew-axis { position: relative; height: 28px; margin: 4px 10px 0 202px; font-size: 10.5px; color: var(--text-dim); }
 .crew-axis span { position: absolute; top: 0; transform: translateX(-50%); }
 .crew-axis .crew-axis-now { right: 0; left: auto; top: 13px; transform: none; color: var(--text); }
