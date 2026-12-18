@@ -3127,14 +3127,14 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .side-crew { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 2px; }
 .crew-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .crew-map-link { font-size: 12px; }
-.crew-seg { display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--p-card); align-self: flex-start; }
+.crew-seg { display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--p-raised); align-self: flex-start; }
 .crew-seg button { height: 26px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; }
 .crew-seg button.on { background: var(--p-active); color: var(--text); font-weight: 500; }
 .crew-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 10px; }
 .crew-filters .crew-pills { border-radius: 14px; }
 .crew-filters select { min-width: 0; flex: 1; height: 28px; border: 1px solid var(--p-card); border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 12px; }
 .crew-pick { position: relative; }
-.crew-chip-btn { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--p-card); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.crew-chip-btn { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--p-raised); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .crew-chip-btn svg { flex: none; color: var(--text-dim); }
 .crew-chip-btn.on { background: var(--p-active); font-weight: 500; }
 .crew-chip-btn:hover, .crew-chip-btn[aria-expanded='true'] { background: var(--p-active); }
@@ -3154,7 +3154,8 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-min ol { list-style: none; margin: 0; padding: 0; }
 .crew-ev { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 4px 0; font-size: 12.5px; }
 .crew-text { overflow-wrap: anywhere; }
-.crew-tag { justify-self: start; padding: 1px 6px; border-radius: 5px; background: var(--p-card); color: var(--text); font-size: 11px; font-weight: 600; }
+.crew-run-tag { white-space: nowrap; }
+.crew-tag { justify-self: start; padding: 1px 6px; border-radius: 5px; background: var(--p-raised); color: var(--text); font-size: 11px; font-weight: 600; }
 .crew-tag.good { color: var(--done); background: color-mix(in srgb, var(--done) 16%, transparent); }
 .crew-tag.bad { color: var(--error); background: color-mix(in srgb, var(--error) 16%, transparent); }
 .crew-tag.warn { color: var(--ask); background: color-mix(in srgb, var(--ask) 16%, transparent); }
@@ -3196,11 +3197,11 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-stage li { padding: 2px 0; }
 .crew-tag.rework { color: var(--ask); }
 /* C5 Feed: a mate picker and run pills, then urgent, the digest and the held card; each score sits over its bar. */
-.crew-pills { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 999px; background: var(--p-card); }
+.crew-pills { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 999px; background: var(--p-raised); }
 .crew-pills button { height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; }
 .crew-pills button.mono { font-family: var(--mono); font-size: 11.5px; }
 .crew-pills button.on { background: var(--p-active); color: var(--text); font-weight: 500; }
-.crew-chip { padding: 0 6px; border-radius: 5px; background: var(--p-card); font-weight: 500; }
+.crew-chip { padding: 0 6px; border-radius: 5px; background: var(--p-raised); font-weight: 500; }
 .crew-feed { display: flex; flex-direction: column; gap: 12px; }
 .crew-feed.stale .crew-feed-part, .crew-feed.stale .crew-held { opacity: 0.45; filter: grayscale(1); }
 .crew-feed h4 { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 4px; padding: 0 10px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }

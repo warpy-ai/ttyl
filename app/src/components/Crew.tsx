@@ -134,7 +134,7 @@ export function Stream({ events, who, live = true }: { events: CrewEvent[]; who:
                       <span className={`crew-tag ${kindFamily(e.kind)} ${tag.tone}`}>{tag.word}</span>
                       <span className="crew-text">
                         {e.mate_id && <b>{who(e.mate_id)}</b>} {e.detail}
-                        {e.run && <span className="dim mono"> {e.run}</span>}
+                        {e.run && <>{' '}<span className="dim mono crew-run-tag">{e.run}</span></>}
                       </span>
                     </li>
                   )

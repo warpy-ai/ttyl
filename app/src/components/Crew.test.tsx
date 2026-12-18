@@ -95,6 +95,10 @@ test('Stream groups rows by minute, tags them in colour, filters by run, and say
     ['Claim', 'bad'],
   ])
   expect(el.querySelector('.crew-live')!.textContent).toBe('Live')
+  // A run tag stays whole: it carries its own no-wrap class and a plain space before it.
+  const runTag = el.querySelector('.crew-ev .crew-run-tag')!
+  expect(runTag.textContent).toMatch(/^(LIN-\d+)$/)
+  expect(runTag.previousSibling!.textContent).toBe(' ')
   expect(el.querySelector('.crew-foot')!.textContent).toBe('Newest first · 4 kept of 10,000Hover a time for the date')
   // Run is a chip too, and narrows the rows.
   await act(async () => el.querySelector<HTMLButtonElement>('.crew-chip-btn[aria-label="Filter by run"]')!.click())
