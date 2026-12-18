@@ -504,7 +504,7 @@ export function Feed({ bridge, workspace, events, roster, own, who, handle, avat
           chip={
             <>
               {mate && avatar(mate)}
-              <span>{name}</span>
+              <b>{name}</b>
               <span className="dim">{tn(lanes.length, '{n} lane', '{n} lanes')}</span>
             </>
           }
