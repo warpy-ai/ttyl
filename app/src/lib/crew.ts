@@ -804,6 +804,41 @@ export function packRows(segs: LaneSeg[]): LaneSeg[][] {
   return rows
 }
 
+/** One mate's lanes: how many it has and how many are running now. */
+export interface MateLanes {
+  total: number
+  running: number
+  /** On the crew map: only these count toward the totals and MAX_RUNNING. */
+  staged: boolean
+}
+
+/**
+ * The lane counts the head and the Lanes view both show, computed once. A staged
+ * mate has the lanes ttyld says it has open (else one), or more if more run at
+ * once; a mate no stage names has none of the crew's lanes and isn't summed.
+ * Running is the board's (ttyld's lane `busy`, else busy or not); a mate off the map has the log's open stretches.
+ */
+export function laneTotals(events: CrewEvent[], mates: string[], board: CrewBoard | null, idle: Map<string, number>, now: number): { by: Map<string, MateLanes>; total: number; running: number } {
+  const staged = new Map((board?.stages ?? []).flatMap((s) => s.mates).map((m) => [m.mate_id, m]))
+  const ids = board?.crew ? [...new Set([...staged.keys(), ...mates])] : mates
+  const by = new Map<string, MateLanes>()
+  let total = 0
+  let running = 0
+  for (const l of buildLanes(events, ids, now - 240 * 60_000, now, idle)) {
+    const m = staged.get(l.mate)
+    const live = l.segs.filter((s) => s.state === 'running' && s.to >= now - 1000).length
+    const isStaged = !board?.crew || m !== undefined
+    const tot = Math.max(m?.lanes?.open ?? 1, live, 1)
+    const r = Math.min(tot, m ? (m.lanes?.busy ?? (m.busy ? 1 : 0)) : live)
+    by.set(l.mate, { total: tot, running: r, staged: isStaged })
+    if (isStaged) {
+      total += tot
+      running += r
+    }
+  }
+  return { by, total, running }
+}
+
 /** Two sessions that touch one file (`lane_clash` events, #585): the file, since when, and whose lanes. */
 export interface LaneClash {
   file: string

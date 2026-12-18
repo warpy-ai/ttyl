@@ -13,6 +13,7 @@ import {
   pickableRuns,
   runJourney,
   runScores,
+  laneTotals,
   stageRuns,
   useCrewBoard,
   useCrewEvents,
@@ -253,16 +254,12 @@ function RunDetail({ bridge, workspace, repos, j, roles, who, agent }: { bridge:
   )
 }
 
-/** The head's counts: mates on the map, runs live, mates busy. */
-function counts(board: CrewBoard | null): string {
+/** The head's counts: mates on the map, runs live, lanes running (the same numbers the Lanes view shows). */
+function counts(board: CrewBoard | null, lanes: { total: number; running: number }): string {
   if (!board?.crew) return ''
   const mates = new Set(board.stages.flatMap((s) => s.mates.map((m) => m.mate_id)))
-  // Lanes: what ttyld says each mate has open and busy, else one lane that is busy or not.
-  const ms = board.stages.flatMap((s) => s.mates)
-  const lanes = ms.reduce((n, m) => n + (m.lanes?.open ?? 1), 0)
-  const busy = ms.reduce((n, m) => n + (m.lanes?.busy ?? (m.busy ? 1 : 0)), 0)
   const runs = new Set(board.stages.flatMap((s) => stageRuns(s, board.queue, board.leases).map((d) => d.run)))
-  return [tn(mates.size, '{n} mate', '{n} mates'), tn(runs.size, '{n} run live', '{n} runs live'), t('{n} of {of} lanes running', { n: busy, of: lanes })].join(' · ')
+  return [tn(mates.size, '{n} mate', '{n} mates'), tn(runs.size, '{n} run live', '{n} runs live'), t('{n} of {of} lanes running', { n: lanes.running, of: lanes.total })].join(' · ')
 }
 
 export function CrewFull({
@@ -362,7 +359,7 @@ export function CrewFull({
             </button>
           ))}
         </div>
-        <span className="dim crew-full-counts">{counts(board)}</span>
+        <span className="dim crew-full-counts">{counts(board, laneTotals(events, roster, board, idle, Date.now()))}</span>
         <button type="button" className="icon-btn" title={t('Close ({key})', { key: 'Esc' })} aria-label={t('Close')} onClick={close}>
           ×
         </button>

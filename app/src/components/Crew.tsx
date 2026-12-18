@@ -22,6 +22,7 @@ import {
   axisTicks,
   buildLanes,
   laneClashes,
+  laneTotals,
   packRows,
   heldLabel,
   heldWord,
@@ -176,9 +177,12 @@ function segWord(s: LaneSeg['state']): string {
 }
 
 /** What a stretch says on its bar: a claim's run and epoch (`LIN-42 · e2`), else its status words. */
-function segText(s: LaneSeg): string {
+function segText(s: LaneSeg, px = Infinity): string {
   if (!s.run || s.label !== s.run) return s.label
-  return s.epoch === null ? s.run : `${s.run} · e${s.epoch}`
+  if (s.epoch === null) return s.run
+  const full = `${s.run} · e${s.epoch}`
+  // On a short bar the epoch goes first, so the id stays whole (about 6.2 px a character).
+  return px < full.length * 6.2 + 10 ? s.run : full
 }
 
 /** The tick kinds the legend explains, as C3 colours them. */
@@ -247,17 +251,17 @@ export function Lanes({
   const pct = (at: number) => `${(((at - since) / span) * 100).toFixed(2)}%`
   const wide = (a: number, b: number) => `${(((b - a) / span) * 100).toFixed(2)}%`
   const hm = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+  // One count for the head and this view: staged mates' lanes, running now.
+  const totals = laneTotals(events, mates, board, idle, now)
   // "All runs" keeps the stretches and ticks of one run.
   const blocks = lanes.map((l) => {
     const segs = run ? l.segs.filter((s) => s.run === run) : l.segs
     const rows = packRows(segs)
-    const open = board?.stages.flatMap((s) => s.mates).find((m) => m.mate_id === l.mate)?.lanes?.open ?? 0
-    const total = Math.max(rows.length, open, 1)
-    const running = rows.filter((r) => r[r.length - 1]!.state === 'running' && r[r.length - 1]!.to >= now - 1000).length
-    return { ...l, segs, rows, total, running, marks: run ? l.marks.filter((m) => m.run === run) : l.marks }
+    const mine = totals.by.get(l.mate) ?? { total: 1, running: 0, staged: true }
+    return { ...l, segs, rows, total: Math.max(mine.total, rows.length), running: mine.running, marks: run ? l.marks.filter((m) => m.run === run) : l.marks }
   })
-  const totalLanes = blocks.reduce((n, b) => n + b.total, 0)
-  const totalRunning = blocks.reduce((n, b) => n + b.running, 0)
+  const totalLanes = totals.total
+  const totalRunning = totals.running
   const cap = board?.max_running
   const atLimit = cap !== undefined && totalRunning >= cap
   const clashes = laneClashes(events)
@@ -267,6 +271,20 @@ export function Lanes({
   const waiting = (mate: string) => {
     const stage = board?.stages.find((s) => s.mates.some((m) => m.mate_id === mate))
     return stage ? board?.queue.find((q) => q.stage === stage.stage) : undefined
+  }
+  // A free lane of a staged mate says where it pulls from.
+  const freeText = (mate: string) => {
+    const mine = board?.stages.find((s) => s.mates.some((m) => m.mate_id === mate))
+    const from = mine && board?.stages.find((s) => s.stage !== mine.stage && s.to?.some((e) => e.stage === mine.stage && !e.when?.includes('rework')))
+    return from ? t('free · pulls from {stage} when a run is ready for it', { stage: from.stage }) : t('free')
+  }
+  // "eng lane 1 (LIN-42)": which lane of a mate holds a run, for the clash banner.
+  const party = (mate: string, c: { runs: Map<string, Set<string>> }) => {
+    const b = blocks.find((x) => x.mate === mate)
+    const r = [...(c.runs.get(mate) ?? [])][0]
+    const n = b && r ? b.rows.findIndex((row) => row.some((sg) => sg.run === r)) : -1
+    if (n < 0 || !r) return who(mate)
+    return t('{mate} lane {n} ({run})', { mate: who(mate), n: n + 1, run: r })
   }
   return (
     <div className="crew-lanes">
@@ -359,9 +377,9 @@ export function Lanes({
                       return (
                         <div key={n} className="crew-lane-row">
                           <span className="crew-lane-no mono dim">{t('lane {n}', { n: n + 1 })}</span>
-                          <div className="crew-track">
+                          <div className={`crew-track${row.length === 0 ? ' free' : ''}`}>
                             {cover !== null && <span className="crew-unloaded" style={{ width: wide(since, cover) }} />}
-                            {row.length === 0 && <span className="crew-lane-free dim">{t('free')}</span>}
+                            {row.length === 0 && <span className="crew-lane-free dim">{freeText(l.mate)}</span>}
                             {row.map((s, i) => (
                               <div
                                 key={i}
@@ -369,7 +387,7 @@ export function Lanes({
                                 style={{ left: pct(s.from), width: wide(s.from, s.to) }}
                                 title={`${s.label || segWord(s.state)}${s.run && s.run !== s.label ? ` · ${s.run}` : ''}${s.epoch !== null ? ` · e${s.epoch}` : ''} · ${segWord(s.state)} · ${t('{n} min', { n: mins(s.to - s.from) })}`}
                               >
-                                {s.state === 'parked' ? t('parked, waiting') : segText(s)}
+                                {s.state === 'parked' ? t('parked, waiting') : segText(s, (axisW * (s.to - s.from)) / span)}
                               </div>
                             ))}
                             {n === 0 &&
@@ -395,7 +413,7 @@ export function Lanes({
               {t('Clash since {time} on', { time: hm(c.at) })} <span className="mono">{c.file}</span>
             </b>
             <p className="dim">
-              {c.own ? t('Two of {mate}\'s lanes both edit it.', { mate: who(c.mates[0]!) }) : t('{a} and {b} both edit it. Both feeds have it as urgent.', { a: who(c.mates[0]!), b: who(c.mates[1] ?? c.mates[0]!) })} {t('Outlined in amber above.')}
+              {c.own ? t('Two of {mate}\'s lanes both edit it.', { mate: who(c.mates[0]!) }) : t('{a} and {b} both edit it. Both feeds have it as urgent.', { a: party(c.mates[0]!, c), b: party(c.mates[1] ?? c.mates[0]!, c) })} {t('Outlined in amber above.')}
             </p>
           </div>
           {openMates && (

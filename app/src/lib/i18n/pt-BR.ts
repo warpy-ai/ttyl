@@ -2274,6 +2274,8 @@ const ptBR: Record<string, string> = {
   '{run} waits for a lane': '{run} espera uma raia',
   'lane {n}': 'raia {n}',
   'free': 'livre',
+  'free · pulls from {stage} when a run is ready for it': 'livre · puxa de {stage} quando uma execução estiver pronta',
+  '{mate} lane {n} ({run})': 'raia {n} de {mate} ({run})',
   'Clash since {time} on': 'Conflito desde {time} em',
   'Two of {mate}\'s lanes both edit it.': 'Duas raias de {mate} editam o arquivo.',
   '{a} and {b} both edit it. Both feeds have it as urgent.': '{a} e {b} editam o arquivo. Os dois feeds tratam como urgente.',

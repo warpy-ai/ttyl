@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { FULL_GRAPH, axisTicks, laneClashes, packRows, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, runJourney, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
+import { FULL_GRAPH, axisTicks, laneTotals, laneClashes, packRows, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, runJourney, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
 
 const ev = (seq: number, kind = 'handoff', mate_id: string | null = 'c_1'): CrewEvent => ({ seq, at: seq * 1000, kind, mate_id, run: null, detail: `d${seq}` })
 
@@ -436,4 +436,12 @@ test('axisTicks rounds to the quarter hour for a two-hour window', () => {
   const ticks = axisTicks(now - 120 * 60_000, now)
   expect(ticks.map((x) => new Date(x).getMinutes() % 15)).toEqual(ticks.map(() => 0))
   expect(ticks.length).toBe(8)
+})
+
+test('laneTotals counts staged mates once: ttyld lanes, else one each; mates off the map are not summed', () => {
+  const m = (mate_id: string, busy: boolean, lanes?: { open: number; busy: number }) => ({ mate_id, label: mate_id, busy, run: null, lanes })
+  const board = { crew: true, warnings: [], queue: [], stages: [{ stage: 'implement', role: 'eng', queued: 0, mates: [m('eng', true, { open: 2, busy: 1 }), m('eng-2', false)] }] }
+  const r = laneTotals([], ['eng', 'eng-2', 'perf'], board, new Map(), 1_000_000)
+  expect([r.total, r.running]).toEqual([3, 1])
+  expect(r.by.get('perf')?.staged).toBe(false)
 })

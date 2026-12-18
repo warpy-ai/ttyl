@@ -232,9 +232,9 @@ test('Lanes gives each mate of the workspace a lane, with its stretches', async 
   await tab(el, 'Lanes')
   const lanes = [...el.querySelectorAll('.crew-lane')]
   expect(lanes.map((l) => l.querySelector('b')!.textContent)).toEqual(['lead', 'desktop-ui'])
-  // A lost claim reads as its run and epoch, then the run sits parked.
+  // A lost claim reads as its run (a short bar drops the epoch before it cuts the id), then the run sits parked.
   expect([...lanes[0].querySelectorAll('.crew-seg-bar')].map((b) => [b.className, b.textContent])).toEqual([
-    ['crew-seg-bar failed', 'LIN-42 · e2'],
+    ['crew-seg-bar failed', 'LIN-42'],
     ['crew-seg-bar parked', 'parked, waiting'],
   ])
   const bar = lanes[1].querySelector<HTMLElement>('.crew-seg-bar.running')!
