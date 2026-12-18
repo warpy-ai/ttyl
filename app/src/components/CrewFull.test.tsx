@@ -50,11 +50,16 @@ const debug = {
   queue: [],
 }
 
-function harness(scores: unknown[] = []) {
+function harness(scores: unknown[] = [], extra: { rubric?: unknown; touches?: unknown[] } = {}) {
   const calls: string[] = []
   const bridge = {
     api: async (_m: string, path: string) => {
       if (path.startsWith('/v1/crew/debug')) return debug
+      if (path.startsWith('/v1/crew/runs/') && path.includes('/score')) {
+        if (!extra.rubric) throw new Error('404')
+        return extra.rubric
+      }
+      if (path.startsWith('/v1/crew/touches')) return { workspace: 1, touches: extra.touches ?? [] }
       if (path.startsWith('/v1/crew/scores')) return { workspace: 1, scores, mean: null }
       return { events: [], cursor: seq, more: false }
     },
@@ -121,6 +126,45 @@ test("the run's detail: badge, chips, each step's agent, scores; Esc goes back t
   await render(null)
   await esc()
   expect(calls).toEqual(['showCrew:', 'hideCrew'])
+  await done()
+})
+
+test("C6 reads the run's 0-1 rubric score, the first-match line, the lane and the branch", async () => {
+  const crit = (id: string, label: string, score: number) => ({ id, label, hint: `${label} hint`, score })
+  const rubric = {
+    workspace: 1,
+    run: 'LIN-42',
+    scored_at: T0 + 90 * 60_000,
+    sampling: 'every',
+    run_score: { rubric: 'eng-pr', score: 0.84, passing: 0.7, pass: true, criteria: [crit('scope', 'Scope matches the issue', 0.92), crit('tests', 'Tests cover the change', 0.62)] },
+    stages: [{ stage: 'review', rubric: 'eng-review', score: 0.83, passing: 0.7, pass: true, criteria: [crit('real', 'Caught a real problem', 0.9)] }],
+  }
+  const touches = [{ session: 's1', mate_id: 'eng', kind: 'branch', name: 'ttyl/lin-42', first_at: T0 + 6 * 60_000, last_at: T0 + 20 * 60_000, count: 3 }]
+  const { bridge } = harness([], { rubric, touches })
+  const { el, done } = await mount(bridge, 'LIN-42')
+  const side = el.querySelector('.crew-full-side')!
+  expect(side.querySelector('.crew-score-big')!.textContent).toBe('0.84Passrubric eng-pr · passing 0.70')
+  expect(side.querySelector('.crew-score-when')!.textContent).toContain('every finished run')
+  expect([...side.querySelectorAll('.crew-crit-n')].map((n) => [n.textContent, n.className.includes('low')])).toEqual([
+    ['0.92', false],
+    ['0.62', true],
+    ['0.90', false],
+  ])
+  expect(side.querySelector('.crew-stage-rubric .crew-full-cap')!.textContent).toContain('Stage rubric · review')
+  expect(side.querySelector('.crew-crit-bar u')!.getAttribute('style')).toContain('left: 70%')
+  const steps = [...el.querySelectorAll('.crew-journey.full .crew-step')]
+  expect(steps[0]!.textContent).toContain('First match: small, well understood → implement.')
+  expect(steps[0]!.textContent).toContain('lane 1')
+  expect(steps[1]!.querySelector('.crew-step-claim')!.textContent).toBe('Claim epoch 1 · branch ttyl/lin-42')
+  expect(el.querySelector('.crew-run-foot')!.textContent).toContain('branch ttyl/lin-42')
+  await done()
+})
+
+test('a run no rubric has scored falls back to the evals grades', async () => {
+  const { bridge } = harness([{ subject: 'LIN-42', scorer: 'evals', mate_id: 'eng', score: 4, reason: 'ok', at: T0 }])
+  const { el, done } = await mount(bridge, 'LIN-42')
+  expect(el.querySelector('.crew-crit')).toBeNull()
+  expect(el.querySelector('.crew-scores')).not.toBeNull()
   await done()
 })
 
