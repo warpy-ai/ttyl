@@ -3848,6 +3848,9 @@ pub struct PullDetail {
     pub base: String,
     #[serde(default)]
     pub head_sha: String,
+    /// The commit a merged pull request landed as, when GitHub says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_sha: Option<String>,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]

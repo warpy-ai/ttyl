@@ -1463,6 +1463,11 @@ impl Core {
         let mut inner = self.lock();
         let m = Self::merge_row(&inner, id)
             .ok_or_else(|| CoreError::NotFound(format!("no merge request `{id}`")))?;
+        // Settled already (the poller saw GitHub's merge first, #795): the
+        // mate was told once.
+        if m.state == MergeState::Merged && result.is_ok() {
+            return Ok(m);
+        }
         let now = now_ms();
         let pr = format!("{}#{}", m.repo, m.number);
         match &result {

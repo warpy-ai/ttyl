@@ -13,7 +13,10 @@ use std::collections::HashMap;
 
 use super::prs::check_failed;
 use super::*;
-use ttyl_api::api::{MergeView, PullDetail};
+use ttyl_api::api::{MergeState, MergeView, PrState, PullDetail};
+
+/// How long a card may sit in `merging` before GitHub's word decides it.
+const MERGING_STALE_MS: i64 = 5 * 60_000;
 
 /// What GitHub says of a merge card's pull request.
 #[derive(Debug, Clone, PartialEq)]
@@ -101,6 +104,103 @@ impl Core {
                 Err(e) => tracing::debug!("couldn't read {repo}#{number} for its merge card: {e}"),
             }
         });
+    }
+
+    /// Cards of lone pull requests that wait on GitHub's word: `merging`
+    /// ones (the merge may have finished with nobody to record it), and
+    /// `open` ones the watch no longer follows because their pull request
+    /// left `open` and `draft`.
+    fn unsettled_cards(&self) -> Vec<(String, String, u64)> {
+        let inner = self.lock();
+        let ids: Vec<String> = inner
+            .db
+            .prepare(
+                "SELECT id FROM merges m
+                 WHERE state = 'merging'
+                    OR (state = 'open' AND NOT EXISTS (
+                          SELECT 1 FROM mate_prs p
+                          WHERE p.repo = m.repo AND p.number = m.number
+                            AND p.state IN ('open', 'draft')))",
+            )
+            .and_then(|mut stmt| {
+                stmt.query_map([], |r| r.get::<_, String>(0))
+                    .map(|rows| rows.filter_map(|r| r.ok()).collect())
+            })
+            .unwrap_or_default();
+        ids.iter()
+            .filter_map(|id| Self::merge_row(&inner, id))
+            .filter(|m| m.set.is_empty())
+            .map(|m| (m.id, m.repo, m.number))
+            .collect()
+    }
+
+    /// Closes the cards GitHub already merged, and gives a `merging` card
+    /// back to its owner when the merge never finished (#795). A merge the
+    /// owner approved can end with nobody to record it: the request was
+    /// dropped or ttyld went down between GitHub's answer and the write.
+    /// Runs from the poller, so a restart settles them too.
+    pub(super) async fn reconcile_merges(self: &Arc<Self>) {
+        let Ok(github) = self.github().cloned() else {
+            return;
+        };
+        for (id, repo, number) in self.unsettled_cards() {
+            match github.pull(&repo, number).await {
+                Ok(pr) => self.reconcile_card(&id, &pr, now_ms()),
+                Err(e) => tracing::debug!("couldn't reconcile {repo}#{number}: {e}"),
+            }
+        }
+    }
+
+    /// One card against what GitHub says of its pull request.
+    pub(crate) fn reconcile_card(&self, id: &str, pr: &PullDetail, now: i64) {
+        if pr.state == PrState::Merged {
+            // The same line the owner's merge writes, with the mate told.
+            let sha = pr
+                .merge_sha
+                .clone()
+                .unwrap_or_else(|| "merged on GitHub".into());
+            if let Err(e) = self.finish_merge(id, Ok(sha)) {
+                tracing::warn!("couldn't close the merge card {id}: {e}");
+            }
+            return;
+        }
+        let mut inner = self.lock();
+        let Some(m) = Self::merge_row(&inner, id) else {
+            return;
+        };
+        if m.state != MergeState::Merging {
+            return;
+        }
+        let pr_name = format!("{}#{}", m.repo, m.number);
+        let started: Option<i64> = inner
+            .db
+            .query_row(
+                "SELECT MAX(at) FROM audit_log WHERE kind = 'merge_approved' AND detail = ?1",
+                [&pr_name],
+                |r| r.get(0),
+            )
+            .ok()
+            .flatten();
+        if started.is_some_and(|at| now - at < MERGING_STALE_MS) {
+            return;
+        }
+        let _ = inner.db.execute(
+            "UPDATE merges SET state = 'open', note = ?2 WHERE id = ?1 AND state = 'merging'",
+            params![
+                id,
+                "The merge didn't finish and GitHub hasn't merged it. Try again."
+            ],
+        );
+        Self::audit(
+            &inner,
+            "merge_failed",
+            Some(&m.mate_id),
+            &format!("{pr_name}: the merge never finished"),
+        );
+        if let Some(out) = Self::merge_row(&inner, id) {
+            self.emit(StreamEvent::Merge { merge: out });
+        }
+        self.refresh(&mut inner, &m.mate_id.clone(), false);
     }
 
     /// Keeps what GitHub said of a pull request on its open merge cards,
@@ -197,6 +297,7 @@ mod tests {
             head: "feat".into(),
             base: "main".into(),
             head_sha: "a".into(),
+            merge_sha: None,
             created_at: None,
             updated_at: None,
             additions: 212,

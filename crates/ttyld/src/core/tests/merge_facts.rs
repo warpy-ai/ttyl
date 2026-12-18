@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::github::{Github, GithubConfig};
-use ttyl_api::api::{CrewScore, MergeView, PullCheckRun, PullDetail, PullEvent};
+use ttyl_api::api::{CrewScore, MergeView, PrState, PullCheckRun, PullDetail, PullEvent};
 
 /// Receivers kept open while a test runs.
 type Conns = (
@@ -39,6 +39,7 @@ fn pull(checks: Vec<PullCheckRun>, timeline: Vec<PullEvent>) -> PullDetail {
         head: "feat".into(),
         base: "main".into(),
         head_sha: "abc".into(),
+        merge_sha: None,
         created_at: None,
         updated_at: None,
         additions: 212,
@@ -276,4 +277,44 @@ async fn a_merge_card_shows_at_once_and_fills_in_once_github_answers() {
     let missing = card(9);
     assert_eq!(missing.state, MergeState::Open);
     assert_eq!((missing.title, missing.ci_state), (None, None));
+}
+
+/// A merge the owner approved can end with nobody to record it (#795): the
+/// request was dropped after GitHub answered. The poller closes the card from
+/// GitHub's word, once, and gives back one that never finished.
+#[tokio::test]
+async fn a_card_stuck_merging_is_settled_from_github() {
+    let f = fixture();
+    let (_review, _run, _conns) = asked(&f, &["o/r#7", "o/r#8"]);
+    let cards = f.core.merges().unwrap();
+    let (stuck, hung) = (cards[0].id.clone(), cards[1].id.clone());
+    f.core.begin_merge(&stuck).unwrap();
+    f.core.begin_merge(&hung).unwrap();
+    assert_eq!(f.core.merges().unwrap()[0].state, MergeState::Merging);
+
+    // GitHub merged it: the card closes with the commit it landed as.
+    let mut merged = pull(vec![], vec![]);
+    merged.state = PrState::Merged;
+    merged.merge_sha = Some("57ab0bb4".into());
+    let mut rx = f.core.event_sender().subscribe();
+    f.core.reconcile_card(&stuck, &merged, now_ms());
+    let m = f.core.merges().unwrap().remove(0);
+    assert_eq!(m.state, MergeState::Merged);
+    assert_eq!(m.note.as_deref(), Some("57ab0bb4"));
+    assert_eq!(shown(&mut rx).len(), 1);
+    // Told once: the next poll, or the merge call finishing late, change nothing.
+    f.core.reconcile_card(&stuck, &merged, now_ms());
+    f.core.finish_merge(&stuck, Ok("57ab0bb4".into())).unwrap();
+    assert!(shown(&mut rx).is_empty());
+
+    // Not merged: a merge still fresh is left to finish; one that never did
+    // goes back to the owner with a note.
+    let mut open = pull(vec![], vec![]);
+    open.number = 8;
+    f.core.reconcile_card(&hung, &open, now_ms());
+    assert_eq!(f.core.merges().unwrap()[1].state, MergeState::Merging);
+    f.core.reconcile_card(&hung, &open, now_ms() + 6 * 60_000);
+    let m = f.core.merges().unwrap().remove(1);
+    assert_eq!(m.state, MergeState::Open);
+    assert!(m.note.as_deref().is_some_and(|n| n.contains("Try again")));
 }
