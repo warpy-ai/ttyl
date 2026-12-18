@@ -3377,7 +3377,7 @@ h2.crew-run-title { font-size: 20px; }
 .crew-map-stage { padding: 14px 4px; border-bottom: 1px solid var(--set-line, var(--edge)); overflow-wrap: anywhere; }
 .crew-map-live { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 12px; }
 .crew-map-live .on::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--working); vertical-align: 1px; }
-.crew-map-head { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(70px, auto) 110px 90px; gap: 4px 14px; align-items: center; }
+.crew-map-head { display: grid; grid-template-columns: 170px 90px 120px minmax(60px, 1fr); gap: 4px 14px; align-items: center; }
 .crew-map-head b { font-weight: 600; font-size: 13.5px; }
 .crew-map-live { display: contents; }
 .crew-map-mates { display: inline-flex; gap: 4px; }
@@ -3677,6 +3677,8 @@ h2.crew-run-title { font-size: 20px; }
 .crew-fr-label { color: var(--text-dim); font-size: 12.5px; }
 .crew-fr-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .crew-fr-field > .crew-seg { align-self: flex-start; }
+.crew-fr-field.inline { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.crew-fr-field.inline > .crew-seg { align-self: center; }
 .crew-edit input { width: 100%; box-sizing: border-box; }
 .crew-edit-hint { margin: 0; padding-top: 10px; font-size: 12.5px; }
 .crew-edge-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--raised); }
@@ -3702,7 +3704,7 @@ h2.crew-run-title { font-size: 20px; }
 .crew-edit-toggle .sw { position: relative; width: 34px; height: 20px; border-radius: 999px; background: var(--accent, var(--working)); }
 .crew-edit-toggle .sw::after { content: ''; position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 50%; background: white; }
 .crew-edit-showraw { align-self: flex-end; }
-.crew-raw { position: relative; display: flex; height: 520px; overflow: hidden; border-radius: 10px; background: var(--set-chip, var(--raised)); font: 12px/20px var(--mono); }
+.crew-raw { position: relative; display: flex; overflow: hidden; border-radius: 10px; background: var(--set-chip, var(--raised)); font: 12px/20px var(--mono); }
 .crew-raw-lines { position: absolute; left: 0; top: 0; width: 44px; padding: 8px 0; color: var(--text-dim); text-align: right; }
 .crew-raw-lines > div { position: relative; height: 20px; padding-right: 10px; }
 .crew-raw-lines > div.bad { color: var(--error); }

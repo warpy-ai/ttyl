@@ -83,7 +83,9 @@ test('shows the map as written, stage by stage', async () => {
   const stage = el.querySelector('.crew-map-stage')!.textContent
   expect(stage).toContain('build')
   expect(stage).toContain(', when done')
-  expect(stage).toContain('Split to Helper: long work')
+  // The rows read as the frame's do: what goes in, out and splits off is the editor's, unless the owner pinned it.
+  expect(stage).not.toContain('Split to')
+  expect(stage).not.toContain('In:')
   await done()
 })
 

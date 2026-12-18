@@ -113,13 +113,14 @@ function MapRead({
               <Counts c={counts.get(s.stage)} />
             </div>
             {reasons.get(s.stage) && <div className="dim crew-map-reason">{reasons.get(s.stage)}</div>}
-            {s.in && (
+            {/* The rows read as C8 does: name, edges. What goes in and out shows only where the owner pinned it; the editor has it all. */}
+            {s.in && pins.has(`${s.stage}.in`) && (
               <div className="dim">
                 {t('In: {text}', { text: s.in })}
                 {pin(`${s.stage}.in`)}
               </div>
             )}
-            {s.out && (
+            {s.out && pins.has(`${s.stage}.out`) && (
               <div className="dim">
                 {t('Out: {text}', { text: s.out })}
                 {pin(`${s.stage}.out`)}
@@ -143,7 +144,7 @@ function MapRead({
                 </li>
               ))}
             </ol>
-            {SPLITS.filter((k) => s.split[k]).map((k) => (
+            {SPLITS.filter((k) => s.split[k] && pins.has(`${s.stage}.split.${k}`)).map((k) => (
               <div key={k} className="dim">
                 {t('Split to {kind}: {text}', { kind: splitName(k), text: s.split[k]! })}
                 {pin(`${s.stage}.split.${k}`)}

@@ -67,11 +67,11 @@ function Choice<T extends string | number>({ label, value, options, name, disabl
 }
 
 /** One labelled row of the form: the label on the left, the field on the right. */
-function Row({ label, children, top = false }: { label: string; children: ReactNode; top?: boolean }) {
+function Row({ label, children, top = false, inline = false }: { label: string; children: ReactNode; top?: boolean; inline?: boolean }) {
   return (
     <div className={`crew-fr${top ? ' top' : ''}`}>
       <span className="crew-fr-label">{label}</span>
-      <div className="crew-fr-field">{children}</div>
+      <div className={`crew-fr-field${inline ? ' inline' : ''}`}>{children}</div>
     </div>
   )
 }
@@ -228,11 +228,11 @@ function StageForm({
           </div>
         ))}
       </Row>
-      <Row label={t('Bounces')}>
+      <Row label={t('Bounces')} inline>
         <Choice label={t('Bounces')} value={stageBounces(stages, i)} options={BOUNCES} name={String} disabled={back.length === 0} pick={(n) => set(setStageBounces(stages, i, n))} />
         <span className="dim">{backTo ? t('rounds back to {stage}, then the router asks you', { stage: backTo === END ? t('Done') : backTo }) : t('No rule sends work back from here.')}</span>
       </Row>
-      <Row label={t('Stuck after')}>
+      <Row label={t('Stuck after')} inline>
         <Choice label={t('Stuck after')} value={stuck} options={STUCK_AFTER} name={(v) => (v === 'off' ? t('Off') : v)} pick={(v) => set(stages, v)} />
         <span className="dim">{t('In any stage, then the router tells you')}</span>
       </Row>
@@ -249,9 +249,9 @@ function RawFile({ text, bad, onChange, focus }: { text: string; bad: number | n
   }, [focus])
   const n = text.split('\n').length
   return (
-    <div className="crew-raw">
+    <div className="crew-raw" style={{ height: Math.min(n * LINE + 16, 680) }}>
       <div className="crew-raw-lines" aria-hidden style={{ transform: `translateY(${-top}px)` }}>
-        {bad && <div className="crew-raw-hl" style={{ top: 8 + (bad - 1) * LINE, height: LINE }} />}
+        {bad && <span className="crew-raw-hl" style={{ top: 8 + (bad - 1) * LINE, height: LINE }} />}
         {Array.from({ length: n }, (_, i) => (
           <div key={i} className={bad === i + 1 ? 'bad' : ''}>
             {bad === i + 1 && <i />}
