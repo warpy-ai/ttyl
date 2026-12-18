@@ -8,7 +8,7 @@ import { useAgents, type AgentView } from '../lib/agents.ts'
 import { useCrewBoard } from '../lib/crew.ts'
 import { keyLabel } from '../lib/keys.ts'
 import { proposalPath, type RouterChatLine } from '../lib/routerChat.ts'
-import { label, useMessages } from '../lib/store.ts'
+import { label, useMessages, useTurns } from '../lib/store.ts'
 import type { MateView } from '../lib/types.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 import { holding, mateState } from './CrewRail.tsx'
@@ -59,8 +59,12 @@ const PEEK_LINES = 3
  * latest lines, a line to reply to it (a plain message to that mate), and Open
  * box for the real thing. Esc closes it.
  */
-export function InlinePeek({ bridge, mate, task, words, onClose, onOpen }: { bridge: Bridge; mate: MateView; task?: string; words: string; onClose(): void; onOpen(id: string): void }) {
+export function InlinePeek({ bridge, mate, tag, task, words, onClose, onOpen }: { bridge: Bridge; mate: MateView; tag?: string; task?: string; words: string; onClose(): void; onOpen(id: string): void }) {
   const messages = useMessages(bridge, mate.id)
+  // The steps line (R3 7): the tool steps of its last turn that took any, and the one it is on.
+  const turns = useTurns(bridge, mate.id)
+  const steps = (turns.map((x) => x.entries.filter((e) => e.kind === 'tool')).filter((x) => x.length).pop() ?? [])
+  const lastStep = steps[steps.length - 1]?.text.split('\n')[0]
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const field = useRef<HTMLInputElement>(null)
@@ -95,13 +99,20 @@ export function InlinePeek({ bridge, mate, task, words, onClose, onOpen }: { bri
       <div className="router-peek-head">
         <Tile mate={mate} emoji={false} />
         <b>{mate.name || label(mate)}</b>
-        {task && <span className="router-task dim">{task}</span>}
+        {tag && <span className="router-run mono dim">{tag}</span>}
+        {task && <span className="router-task dim">{tag ? `· ${task}` : task}</span>}
         <span className="router-peek-state">{words}</span>
         <button type="button" className="icon-btn router-peek-close" aria-label={t('Close')} onClick={onClose}>
           ×
         </button>
       </div>
       <div className="router-peek-body">
+        {steps.length > 0 && (
+          <p className="router-peek-steps mono dim">
+            {tn(steps.length, '{n} step', '{n} steps')}
+            {lastStep && <> · {lastStep}</>}
+          </p>
+        )}
         {lines.length === 0 ? (
           <p className="dim">{t('Nothing in this box yet.')}</p>
         ) : (

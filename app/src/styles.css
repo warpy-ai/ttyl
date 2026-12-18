@@ -3491,6 +3491,7 @@ h2.crew-run-title { font-size: 20px; }
 .router-peek-close { flex: none; width: 20px; height: 20px; font-size: 16px; line-height: 1; }
 .router-peek-body { display: flex; flex-direction: column; gap: 6px; max-height: 180px; overflow-y: auto; font-size: 13px; }
 .router-peek-body p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.router-peek-steps { font-size: 12px; white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; }
 .router-peek-foot { display: flex; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid var(--edge); }
 .router-peek-field { flex: 1; min-width: 0; padding: 4px 0; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 14px; }
 .router-peek-field::placeholder { color: var(--text-dim); }

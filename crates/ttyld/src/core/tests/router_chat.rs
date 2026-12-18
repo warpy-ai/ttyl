@@ -708,3 +708,34 @@ fn a_handoff_back_into_a_stage_the_run_left_posts_one_bounce() {
     assert_eq!(b[0].to_label.as_deref(), Some("review"));
     assert_eq!(b[0].run.as_deref(), Some("r_bnc"));
 }
+
+#[test]
+fn a_bounce_note_names_the_limit_the_crew_map_sets() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = crate::db::open(&dir.path().join("ttyl.db")).unwrap();
+    // No map: the default one sets no limit.
+    assert_eq!(
+        crate::core::router_chat::bounce_limit(&db, 1, "review"),
+        None
+    );
+    std::fs::create_dir_all(dir.path().join("crew")).unwrap();
+    std::fs::write(
+        dir.path().join("crew/1.yml"),
+        "stages:\n  implement:\n    role: eng\n    in: i\n    out: o\n    to:\n      - stage: review\n        bounces: 2\n      - stage: end\n  review:\n    role: review\n    to:\n      - stage: implement\n        when: changes are needed\n      - stage: end\n",
+    )
+    .unwrap();
+    assert_eq!(
+        crate::core::router_chat::bounce_limit(&db, 1, "review"),
+        Some(2)
+    );
+    assert_eq!(
+        crate::core::router_chat::bounce_limit(&db, 1, "implement"),
+        None
+    );
+    // In memory there is no folder to read a map from.
+    let mem = crate::db::open_memory().unwrap();
+    assert_eq!(
+        crate::core::router_chat::bounce_limit(&mem, 1, "review"),
+        None
+    );
+}

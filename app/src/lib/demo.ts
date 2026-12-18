@@ -2026,6 +2026,8 @@ export function createDemoBridge(): Shell {
     sessionsOf(eng).push({ ...newSession(eng, 'login redirect loop'), state: 'done', updated_at: now() - 5 * 86_400_000, last_message: 'Fixed the redirect, #57.' })
     // pm set aside a spec it hadn't finished: one to reassign from its session menu.
     sessionsOf(pm).push({ ...newSession(pm, 'Spec for CSV import'), state: 'waiting', outcome: 'Drafted the import spec; open question on duplicate rows.', updated_at: now() - 3 * 3_600_000, last_message: 'Open question: skip or merge duplicate rows?' })
+    // What the router's peek shows of eng's turn: its steps so far (R3 7).
+    turns.set(eng.id, [{ turn: 'demo-eng', started_at: now() - 240_000, entries: ['Read crates/ttyld/src/share.rs', 'Edit crates/ttyld/src/share.rs', 'Bash cargo test -p ttyld share'].map((text, i) => ({ kind: 'tool' as const, text, at: now() - 200_000 + i * 20_000 })) }])
     // `?team=setup`: the workspace before its team is set up.
     if (new URLSearchParams(location.search).get('team') === 'setup') teamWs.delete(1)
   }
@@ -2137,6 +2139,17 @@ export function createDemoBridge(): Shell {
     if (res === 'workspaces' && sub === 'call') return demoCall.api(method, parts, body) as T
     if (res === 'workspaces' && sub === 'memory') return { path: `/Users/you/ttyl/memory/projects/${rid}` } as T
     if (res === 'workspaces' && sub === 'roster') return rosterApi(method, Number(rid), method === 'POST' ? (body as { mate_id: string }).mate_id : parts[4]!) as T
+    // `?team`: the router's chat in workspace 1, for the R3 frames: a run in flight with a peek-able mate, and a bounce past its limit.
+    if (team && res === 'workspaces' && rid === '1' && sub === 'router' && parts[4] === 'chat' && method === 'GET') {
+      const eng = [...mates.values()].find((c) => c.name === 'eng')
+      const t = now()
+      const lines = [
+        { id: 'rc1', role: 'owner', text: 'Is the rate limit going to be in Friday’s build?', tasks: [], created_at: t - 300_000 },
+        { id: 'rc2', role: 'router', text: 'Rate limit /share', tasks: [], created_at: t - 240_000, kind: 'task', run: 'r_73', run_tag: 'LIN-73', state: 'running', mate_id: eng?.id, since: t - 240_000 },
+        { id: 'rc3', role: 'router', text: 'LIN-57 came back to review · 3rd time. Limit is 2.', tasks: [], created_at: t - 60_000, kind: 'bounce', run: 'r_57', run_tag: 'LIN-57', from_label: 'eng', to_label: 'review' },
+      ]
+      return { workspace: 1, messages: lines } as T
+    }
     // A project's sessions, `?state=backlog` for its backlog (docs/PROJECTS-PHASE-5.md, 5.4).
     if (res === 'workspaces' && sub === 'routes' && method === 'GET') {
       // The project's routing history, newest first: what the demo router placed.
