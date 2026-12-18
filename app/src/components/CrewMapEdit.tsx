@@ -132,9 +132,19 @@ function StageForm({
 }) {
   const put = (patch: Partial<CrewMapStage>) => set(stages.map((x, j) => (j === i ? { ...x, ...patch } : x)))
   const edges = (to: CrewMapStage['to']) => put({ to })
-  const patchEdge = (k: number, patch: Partial<CrewMapStage['to'][number]>) => edges(s.to.map((x, j) => (j === k ? { ...x, ...patch } : x)))
+  // A rule sent forward is no rework loop: it drops the bounce limit it had.
+  const patchEdge = (k: number, patch: Partial<CrewMapStage['to'][number]>) =>
+    edges(s.to.map((x, j) => (j === k ? { ...x, ...patch, ...(patch.stage !== undefined && !stages.slice(0, i + 1).some((y) => y.stage === patch.stage) ? { bounces: undefined } : {}) } : x)))
   const targets = [...stages.filter((x) => x.stage !== s.stage).map((x) => x.stage), END]
   const [drag, setDrag] = useState<number | null>(null)
+  // Cards are keyed by index, so after a keyboard move the focus goes to where the rule went.
+  const grips = useRef<HTMLDivElement>(null)
+  const refocus = useRef<number | null>(null)
+  useEffect(() => {
+    if (refocus.current === null) return
+    grips.current?.querySelectorAll<HTMLElement>('.crew-grip')[refocus.current]?.focus()
+    refocus.current = null
+  })
   const back = backEdges(stages, i)
   const backTo = back.length > 0 ? s.to[back[0]!]!.stage : null
   return (
@@ -152,6 +162,7 @@ function StageForm({
         <input aria-label={t('Hands out')} value={s.out ?? ''} onChange={(e) => put({ out: e.target.value || null })} />
       </Row>
       <Row label={t('Next')} top>
+        <div ref={grips} style={{ display: 'contents' }}>
         <p className="dim crew-edit-hint">{t('Read top to bottom. The first match wins. Drag to reorder.')}</p>
         {s.to.map((e, k) => {
           const bad = problems.find((p) => p.stage === s.stage && p.edge === k)
@@ -176,7 +187,9 @@ function StageForm({
                   onKeyDown={(ev) => {
                     if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
                       ev.preventDefault()
-                      edges(move(s.to, k, ev.key === 'ArrowUp' ? -1 : 1))
+                      const by = ev.key === 'ArrowUp' ? -1 : 1
+                      refocus.current = Math.max(0, Math.min(s.to.length - 1, k + by))
+                      edges(move(s.to, k, by))
                     }
                   }}
                 >
@@ -216,7 +229,7 @@ function StageForm({
                   <button type="button" className="link" onClick={() => patchEdge(k, { guard: (e.guard ?? '').split(/([\s,]+)/).map((w) => (w === bad.word ? bad.suggest : w)).join('') })}>
                     {bad.suggest}
                   </button>
-                  {t('? Guards: pr_open, ci_green, needs_done, approved, or a command. Leave it to keep it as prose.')}
+                  {t('? Guards: pr_open, ci_green, needs_done, or a command. Leave it to keep it as prose.')}
                 </p>
               )}
             </div>
@@ -225,6 +238,7 @@ function StageForm({
         <button type="button" className="btn" onClick={() => edges([...s.to, { stage: END, when: null, guard: null }])}>
           {t('Add an edge')}
         </button>
+        </div>
       </Row>
       <Row label={t('Split')} top>
         {SPLITS.map((k) => (
@@ -235,7 +249,7 @@ function StageForm({
         ))}
       </Row>
       <Row label={t('Bounces')} inline>
-        <Choice label={t('Bounces')} value={stageBounces(stages, i)} options={BOUNCES} name={String} disabled={back.length === 0} pick={(n) => set(setStageBounces(stages, i, n))} />
+        <Choice label={t('Bounces')} value={stageBounces(stages, i)} options={BOUNCES} name={String} disabled={back.length === 0} pick={(n) => set(setStageBounces(stages, i, n === stageBounces(stages, i) ? null : n))} />
         <span className="dim">{backTo ? t('rounds back to {stage}, then the router asks you', { stage: backTo === END ? t('Done') : backTo }) : t('No rule sends work back from here.')}</span>
       </Row>
       <Row label={t('Stuck after')} inline>
@@ -285,6 +299,7 @@ export function MapEdit({
   board = null,
   mates = new Map(),
   slot = null,
+  onDirty,
 }: {
   file: CrewMapFile
   check: (text: string) => Promise<CrewMapFile>
@@ -297,6 +312,8 @@ export function MapEdit({
   board?: CrewBoard | null
   mates?: Map<string, MateView>
   slot?: HTMLElement | null
+  /** Whether the draft differs from the file, so the page can ask before dropping it. */
+  onDirty?: (dirty: boolean) => void
 }) {
   const [text, setText] = useState(file.text)
   const [result, setResult] = useState<CrewMapFile>(file)
@@ -312,10 +329,21 @@ export function MapEdit({
   const seq = useRef(0)
   // The last edit was typed in the file, so a good check rebuilds the form from it.
   const fromRaw = useRef(false)
+  // The file is ahead of the form (typed, not yet read back): the form waits, or a form edit would rewrite the file from old stages.
+  const [ahead, setAhead] = useState(false)
 
   useEffect(() => {
     const mine = ++seq.current
-    if (text === result.text) return setChecking(false)
+    if (text === result.text) {
+      setChecking(false)
+      if (fromRaw.current && !result.error) {
+        fromRaw.current = false
+        setAhead(false)
+        setForm(result.stages)
+        setStuck(result.stuck_after || STUCK_DEFAULT)
+      }
+      return
+    }
     setChecking(true)
     const timer = setTimeout(() => {
       check(text).then(
@@ -325,6 +353,7 @@ export function MapEdit({
           setChecking(false)
           if (fromRaw.current && !r.error) {
             fromRaw.current = false
+            setAhead(false)
             setForm(r.stages)
             setStuck(r.stuck_after || STUCK_DEFAULT)
           }
@@ -341,6 +370,7 @@ export function MapEdit({
 
   const fromForm = (stages: CrewMapStage[], stuckAfter: string = stuck) => {
     fromRaw.current = false
+    setAhead(false)
     setForm(stages)
     setStuck(stuckAfter)
     setText(mapText(stages, stuckAfter))
@@ -352,6 +382,11 @@ export function MapEdit({
   const changed = text !== file.text || !!card
   // A guard that looks like a typo is a warning: ttyld reads it as prose and saves it, and it may be meant.
   const problems = result.error ? 1 : 0
+  const dirty = text !== file.text
+  useEffect(() => {
+    onDirty?.(dirty)
+    return () => onDirty?.(false)
+  }, [dirty])
   const canSave = changed && !checking && !saving && problems === 0
   const onSave = async () => {
     setSaving(true)
@@ -391,7 +426,7 @@ export function MapEdit({
       {slot ? createPortal(head, slot) : head}
       <div className={`crew-edit-grid${showRaw ? '' : ' one'}`}>
         <section className="set-card crew-edit-form" aria-label={t('Edit as a form')}>
-          {hasComments(file.text) && <p className="dim crew-empty">{t('Saving from the form drops the comments in the file.')}</p>}
+          {(hasComments(file.text) || hasComments(text)) && <p className="dim crew-empty">{t('Saving from the form drops the comments in the file.')}</p>}
           {form ? (
             <>
               <div className="crew-edit-tabs" role="tablist" aria-label={t('Stages')}>
@@ -412,7 +447,9 @@ export function MapEdit({
                   + {t('Stage')}
                 </button>
               </div>
+              {ahead && <p className="dim crew-empty">{t('The form waits while the file is checked.')}</p>}
               {stages[at] && (
+                <fieldset className="crew-edit-lock" disabled={ahead}>
                 <StageForm
                   key={at}
                   s={stages[at]!}
@@ -425,6 +462,7 @@ export function MapEdit({
                   stuck={stuck}
                   set={fromForm}
                 />
+                </fieldset>
               )}
               {stages.length > 1 && (
                 <div className="crew-edit-foot">
@@ -455,6 +493,7 @@ export function MapEdit({
               focus={raw}
               onChange={(v) => {
                 fromRaw.current = true
+                setAhead(true)
                 setText(v)
                 setSaveError(null)
               }}

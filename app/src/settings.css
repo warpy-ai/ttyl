@@ -558,3 +558,14 @@
 .set-router-row .set-link { margin-left: auto; padding: 0; border: 0; background: none; color: var(--text-dim); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .set-router-row .set-link:hover { color: var(--text); }
 .set-kbd { padding: 0 5px; border-radius: 4px; background: var(--set-chip); font: 11px var(--mono); }
+
+/* The form waits while the raw file is ahead of it (#873). */
+.crew-edit-lock {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.crew-edit-lock:disabled {
+  opacity: 0.55;
+}

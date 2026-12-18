@@ -114,6 +114,7 @@ export function WorkspaceSettings({
   const [tab, setTab] = useState<WorkspaceSection>(section?.name ?? 'general')
   /** The crew map editor is open (C9): it takes the page's width and puts Discard and Save by the title. */
   const [mapEditing, setMapEditing] = useState(false)
+  const [mapDirty, setMapDirty] = useState(false)
   const [slot, setSlot] = useState<HTMLElement | null>(null)
   const [crewBusy, setCrewBusy] = useState(false)
   const [crewError, setCrewError] = useState<string | null>(null)
@@ -292,7 +293,10 @@ export function WorkspaceSettings({
             <div className="set-ws-tabrow">
               <div className="seg set-ws-tabs" role="tablist" aria-label={t('Workspace settings')}>
                 {(['general', 'crew', 'routines'] as const).map((k) => (
-                  <button key={k} type="button" role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => setTab(k)}>
+                  <button key={k} type="button" role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => {
+                      if (k !== shown && mapDirty && editingMap && !window.confirm(t('Discard your changes to the crew map?'))) return
+                      setTab(k)
+                    }}>
                     {k === 'general' ? t('General') : k === 'crew' ? t('Crew map') : t('Routines')}
                   </button>
                 ))}
@@ -308,7 +312,7 @@ export function WorkspaceSettings({
           {current && !composing && shown === 'routines' ? (
             <WorkspaceRoutines bridge={bridge} mates={mates} workspaces={list} workspace={workspace} />
           ) : current && !composing && shown === 'crew' ? (
-            <CrewSection bridge={bridge} workspace={current} mates={mates} error={crewError} slot={slot} onEditing={setMapEditing} />
+            <CrewSection bridge={bridge} workspace={current} mates={mates} error={crewError} slot={slot} onEditing={setMapEditing} onDirty={setMapDirty} />
           ) : composing && current ? (
             <RoutineForm card bridge={bridge} mates={mates} workspaces={list} workspace={workspace} routine={null} from={composing} onDone={() => setComposing(null)} />
           ) : (
@@ -456,14 +460,14 @@ export function WorkspaceSettings({
 }
 
 /** The Crew map tab (C8): its map with live counts, or its editor (C9). Crew on or off is the tab row's switch. */
-function CrewSection({ bridge, workspace, mates, error, slot, onEditing }: { bridge: Bridge; workspace: WorkspaceView; mates: MateView[]; error: string | null; slot: HTMLElement | null; onEditing(on: boolean): void }) {
+function CrewSection({ bridge, workspace, mates, error, slot, onEditing, onDirty }: { bridge: Bridge; workspace: WorkspaceView; mates: MateView[]; error: string | null; slot: HTMLElement | null; onEditing(on: boolean): void; onDirty(dirty: boolean): void }) {
   const on = !!workspace.crew
   const { board } = useCrewBoard(bridge, workspace.n, on)
   return (
     <div className="crew-map-card">
       {!on && <p className="dim">{t('Crew is off here: mates take work from you and each other, not from this map.')}</p>}
       {error && <p className="set-error">{error}</p>}
-      <CrewMap bridge={bridge} workspace={workspace.n} board={on ? board : null} mates={mates} slot={slot} onEditing={onEditing} />
+      <CrewMap bridge={bridge} workspace={workspace.n} board={on ? board : null} mates={mates} slot={slot} onEditing={onEditing} onDirty={onDirty} />
     </div>
   )
 }

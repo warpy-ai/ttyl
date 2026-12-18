@@ -114,6 +114,8 @@ test('guardProblems flags a word that nearly names a check, and leaves prose and
   expect(guardProblems([stage('ci_pass')], 'a\n  guard: ci_pass\n')).toEqual([{ stage: 'qa', edge: 0, word: 'ci_pass', suggest: 'ci_green', line: 2 }])
   expect(guardProblems([stage('pr_open, ci_gren')]).map((p) => [p.word, p.suggest])).toEqual([['ci_gren', 'ci_green']])
   expect(guardProblems([stage('pr_open, ci_green'), stage('approved'), stage('the owner is happy'), stage('cmd: make check'), stage(null)])).toEqual([])
+  // Backticked commands and a later `cmd:` hold the command's words; `approved` is not a check ttyld runs.
+  expect(guardProblems([stage('`bun run ci_lint` passes'), stage('pr_open, cmd: ci_lint'), stage('owner will approve')])).toEqual([])
 })
 
 test('errorLine reads the line ttyld names; stageBounces reads and sets the limit on the rework rules', () => {
@@ -126,5 +128,6 @@ test('errorLine reads the line ttyld names; stageBounces reads and sets the limi
   const set = setStageBounces(stages, 1, 2)
   expect(stageBounces(set, 1)).toBe(2)
   expect(set[1]!.to[1]!.bounces).toBeUndefined()
+  expect(stageBounces(setStageBounces(set, 1, null), 1)).toBeNull()
   expect(backEdges(stages, 0)).toEqual([])
 })

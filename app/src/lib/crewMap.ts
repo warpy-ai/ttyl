@@ -120,7 +120,7 @@ export function move<T>(list: T[], i: number, by: number): T[] {
 }
 
 /** The checks a guard can name; anything else stays prose for the people reading the map (`cmd: …` runs a command). */
-export const KNOWN_GUARDS = ['pr_open', 'ci_green', 'needs_done', 'approved'] as const
+export const KNOWN_GUARDS = ['pr_open', 'ci_green', 'needs_done'] as const
 
 /** Edit distance, for "did you mean". */
 function distance(a: string, b: string): number {
@@ -158,8 +158,10 @@ export function guardProblems(stages: CrewMapStage[], text = ''): GuardProblem[]
   const lines = text.split('\n')
   for (const s of stages)
     s.to.forEach((e, edge) => {
-      if (!e.guard || /^\s*cmd\s*:/.test(e.guard)) return
-      for (const word of e.guard.split(/[\s,]+/).filter(Boolean)) {
+      if (!e.guard) return
+      // Backticked commands and everything after a `cmd:` are the command's words, not guard names.
+      const prose = e.guard.replace(/`[^`]*`/g, ' ').split(/\bcmd\s*:/)[0]!
+      for (const word of prose.split(/[\s,]+/).filter(Boolean)) {
         if ((KNOWN_GUARDS as readonly string[]).includes(word)) continue
         // One slip away (`ci_gren`), or a snake_case word that starts like a check (`ci_pass`, `pr_merged`): a typo, not prose.
         const head = word.includes('_') ? word.split('_')[0] : null
@@ -192,8 +194,8 @@ export function stageBounces(stages: CrewMapStage[], i: number): number | null {
   return vals.length > 0 && vals.every((v) => v === vals[0]) ? vals[0]! : null
 }
 
-/** Sets the bounce limit on every rework rule of stage `i`. */
-export function setStageBounces(stages: CrewMapStage[], i: number, n: number): CrewMapStage[] {
+/** Sets the bounce limit on every rework rule of stage `i`; null clears it. */
+export function setStageBounces(stages: CrewMapStage[], i: number, n: number | null): CrewMapStage[] {
   const back = new Set(backEdges(stages, i))
   return stages.map((s, j) => (j === i ? { ...s, to: s.to.map((e, k) => (back.has(k) ? { ...e, bounces: n } : e)) } : s))
 }

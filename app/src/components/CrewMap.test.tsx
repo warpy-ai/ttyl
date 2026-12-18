@@ -144,6 +144,19 @@ test('a broken raw draft shows the error, blocks Save and the form', async () =>
   await done()
 })
 
+test('the form is locked while the file is ahead of it, so a form edit cannot wipe the raw edit', async () => {
+  const { el, done } = await mount(bridgeWith([], (t) => (t.includes('nobody') ? 'stage `build` uses unknown role `nobody`' : null)))
+  await click(button(el, 'Edit map'))
+  await type(el.querySelector<HTMLTextAreaElement>('textarea')!, TEXT.replace('role: eng', 'role: nobody'))
+  expect(el.querySelector<HTMLFieldSetElement>('fieldset.crew-edit-lock')!.disabled).toBe(true)
+  await settle()
+  expect(el.querySelector<HTMLFieldSetElement>('fieldset.crew-edit-lock')!.disabled).toBe(true)
+  await type(el.querySelector<HTMLTextAreaElement>('textarea')!, TEXT)
+  await settle()
+  expect(el.querySelector<HTMLFieldSetElement>('fieldset.crew-edit-lock')!.disabled).toBe(false)
+  await done()
+})
+
 test('the form and the file sit side by side, and the line ttyld names is marked in the file', async () => {
   const calls: Call[] = []
   const { el, done } = await mount(bridgeWith(calls, (t) => (t.includes('nobody') ? 'line 3: stage `build` uses unknown role `nobody`' : null)))
@@ -191,6 +204,9 @@ test('bounces are a segmented control on the stage, set on its rework rules', as
   await click(bounce()[1]!)
   await settle()
   expect(calls.at(-1)![2]).toEqual({ text: expect.stringContaining('when: changes asked\n        bounces: 2') })
+  await click(bounce()[1]!)
+  await settle()
+  expect(calls.at(-1)![2]).toEqual({ text: expect.not.stringContaining('bounces') })
   await done()
 })
 

@@ -260,6 +260,7 @@ export function CrewMap({
   mates = [],
   slot = null,
   onEditing,
+  onDirty,
 }: {
   bridge: Bridge
   workspace: number
@@ -269,6 +270,8 @@ export function CrewMap({
   slot?: HTMLElement | null
   /** The editor opens or closes: the page gives it the width. */
   onEditing?: (on: boolean) => void
+  /** The open draft differs from the file. */
+  onDirty?: (dirty: boolean) => void
 }) {
   const { file, error, check, save, reset, reload, setFile } = useCrewMap(bridge, workspace)
   const plan = useCrewMapPlan(bridge, workspace)
@@ -289,7 +292,7 @@ export function CrewMap({
     setEditing(null)
     void plan.refresh()
   }
-  if (editing) return <MapEdit file={editing.file ?? file} check={check} save={save} raw={editing.kind === 'raw'} card={editing.card} done={stop} board={board} mates={new Map(mates.map((m) => [m.id, m]))} slot={slot} />
+  if (editing) return <MapEdit file={editing.file ?? file} check={check} save={save} raw={editing.kind === 'raw'} card={editing.card} done={stop} board={board} mates={new Map(mates.map((m) => [m.id, m]))} slot={slot} onDirty={onDirty} />
   const run = async (f: () => Promise<void>, as: 'scan' | 'other' = 'other') => {
     setBusy(as)
     setFailed(false)
