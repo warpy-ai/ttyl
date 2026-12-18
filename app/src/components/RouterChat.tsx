@@ -366,7 +366,7 @@ type Decision = (typeof DECISIONS)[number]
  * re-sends the line as `decided` (or `resolved` when the task moved on from
  * the CLI), which turns the buttons into the outcome.
  */
-function Fanout({ bridge, workspace, line }: { bridge: Bridge; workspace: number; line: RouterChatLine }) {
+function Fanout({ bridge, workspace, line, mates }: { bridge: Bridge; workspace: number; line: RouterChatLine; mates: Map<string, MateView> }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Set once the POST lands, before ttyld's re-sent line does.
@@ -404,9 +404,11 @@ function Fanout({ bridge, workspace, line }: { bridge: Bridge; workspace: number
         <ul className="router-waits">
           {waits.map((w, i) => (
             <li key={w.task_id} className={`router-wait ${w.state}`} title={w.task}>
+              <TalkIcon kind="delegate" state={w.state === 'failed' || w.state === 'canceled' ? 'failed' : w.state === 'completed' ? 'done' : 'waiting'} size={14} />
               <span className="router-run mono dim">{i + 1}/{waits.length}</span>
               <span className="router-run mono dim">{runTagOf(w.run, w.run_tag)}</span>
               <span className="router-task">{w.task}</span>
+              {w.mate_id && mates.get(w.mate_id) && <Tile mate={mates.get(w.mate_id)!} emoji={false} />}
               <span className="router-wait-state">{waitState(w.state)}</span>
             </li>
           ))}
@@ -651,7 +653,7 @@ export function RouterPanel({
       ) : (
         <div className="router-body">
         <div className="router-scroll" ref={list}>
-        {!routerOnly && <Roster bridge={bridge} workspace={workspace} mates={mates} onOpen={(id) => onPeek?.(id)} />}
+        {!routerOnly && <Roster bridge={bridge} workspace={workspace} mates={mates} lines={lines ?? []} onOpen={(id) => onPeek?.(id)} />}
         <ol className="router-lines" aria-live="polite" ref={inner}>
           {lines.length === 0 && <li className="dim router-empty">{t('Ask the router for work, or where something is. It queues work for the crew and never touches the code itself.')}</li>}
           {withMerges(routerRows(lines), merges).map((r) =>
@@ -672,7 +674,7 @@ export function RouterPanel({
             ) : r.kind === 'ask' ? (
               <Ask key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} mate={mateNamed(byId, r.line.from_label ?? '')} />
             ) : r.kind === 'fanout' ? (
-              <Fanout key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} />
+              <Fanout key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} mates={byId} />
             ) : (
               <Words key={r.line.id} line={r.line} />
             ),

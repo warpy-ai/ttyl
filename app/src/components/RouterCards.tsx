@@ -25,20 +25,24 @@ export const crewOf = (mates: MateView[], workspace: number): MateView[] =>
  * chat. A click opens that mate's box. Router only has the rail for this, so
  * the panel leaves it out there.
  */
-export function Roster({ bridge, workspace, mates, onOpen }: { bridge: Bridge; workspace: number; mates: MateView[]; onOpen?(id: string): void }) {
+export function Roster({ bridge, workspace, mates, lines = [], onOpen }: { bridge: Bridge; workspace: number; mates: MateView[]; lines?: RouterChatLine[]; onOpen?(id: string): void }) {
   const { board } = useCrewBoard(bridge, workspace)
   const crew = crewOf(mates, workspace)
   if (crew.length === 0) return null
   return (
     <ul className="router-roster" aria-label={t('Mates')}>
       {crew.map((m) => {
-        const st = mateState(m, holding(board, m.id))
+        const held = holding(board, m.id)
+        const st = mateState(m, held)
+        // The run it holds, as the router's chat named it: "#612 paste images".
+        const title = held?.run ? lines.find((l) => l.kind === 'task' && l.run === held.run)?.text : undefined
+        const words = held?.tag && title ? `${held.tag} ${title}` : st.words
         return (
           <li key={m.id}>
             <button type="button" className="router-roster-row" title={t('Open {name}', { name: label(m) })} onClick={() => onOpen?.(m.id)}>
               <Tile mate={m} emoji={false} />
               <b>{m.name || label(m)}</b>
-              <span className={`router-roster-state ${st.signal}`}>{st.words}</span>
+              <span className={`router-roster-state ${st.signal}`}>{words}</span>
             </button>
           </li>
         )
@@ -60,7 +64,9 @@ export function InlinePeek({ bridge, mate, task, words, onClose, onOpen }: { bri
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const field = useRef<HTMLInputElement>(null)
-  useEffect(() => field.current?.scrollIntoView?.({ block: 'nearest' }), [])
+  useEffect(() => {
+    field.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [])
   const lines = messages.filter((m) => m.role !== 'user' && m.text.trim()).slice(-PEEK_LINES)
   const send = async () => {
     const said = text.trim()

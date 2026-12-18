@@ -3431,7 +3431,7 @@ h2.crew-run-title { font-size: 20px; }
 .router-alert .router-card-head .talk-icon { color: var(--ask); }
 .router-alert .router-run { color: var(--text); }
 .router-waits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
-.router-wait { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.router-wait { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .router-wait .router-task { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .router-wait-state { flex: none; color: var(--text-dim); }
 .router-wait.failed .router-wait-state, .router-wait.canceled .router-wait-state { color: var(--error); }
@@ -3444,6 +3444,7 @@ h2.crew-run-title { font-size: 20px; }
 .router-end { height: 0; }
 /* Router only (R2): the chat is the whole panel, so its column stays a readable width, centred. */
 .router-panel.only .router-lines, .router-panel.only .router-compose, .router-panel.only .router-error { box-sizing: border-box; width: 100%; max-width: 742px; margin-inline: auto; }
+.router-panel.only .turn-rail { left: max(18px, calc(50% - 415px)); }
 .router-talking { color: var(--working); font-size: 12px; }
 .router-roster { list-style: none; margin: 0; padding: 2px 14px 6px; display: flex; flex-direction: column; gap: 1px; }
 .router-roster-row { width: 100%; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 0; border: 0; border-radius: 6px; background: none; color: var(--body); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }

@@ -47,7 +47,7 @@ export type RouterChatLine = {
   waits?: RouterWait[]
 }
 /** One run a blocked task waits on: `state` is the crew task's (`failed`, `canceled`, `completed`, ...). */
-export type RouterWait = { run: string; run_tag?: string; task_id: string; stage: string; state: string; task: string }
+export type RouterWait = { run: string; run_tag?: string; task_id: string; stage: string; state: string; task: string; /** The mate that holds or last held the task, when ttyld says. */ mate_id?: string }
 export type RouterChat = { workspace: number; messages: RouterChatLine[] }
 
 const path = (workspace: number) => `/v1/workspaces/${workspace}/router/chat`
