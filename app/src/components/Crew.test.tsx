@@ -62,12 +62,49 @@ test('Stream lists the tail newest first and the mate filter narrows it', async 
   await tab(el, 'Stream')
   const rows = () => [...el.querySelectorAll('.crew-ev')].map((r) => r.querySelector('.crew-text')!.textContent)
   expect(rows()).toEqual(['#1 lead merged', '#2 desktop-ui CI red', '#1 lead to desktop-ui'])
-  const mate = el.querySelector<HTMLSelectElement>('select[aria-label="Filter by mate"]')!
-  await act(async () => {
-    mate.value = 'c_2'
-    mate.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+  const chip = (label: string) => el.querySelector<HTMLButtonElement>(`.crew-chip-btn[aria-label="${label}"]`)!
+  const choose = async (label: string, name: string) => {
+    await act(async () => chip(label).click())
+    const opt = [...el.querySelectorAll<HTMLButtonElement>('.crew-pick-list [role="option"]')].find((o) => o.textContent === name)!
+    await act(async () => opt.click())
+  }
+  await choose('Filter by mate', '#2 desktop-ui')
   expect(rows()).toEqual(['#2 desktop-ui CI red'])
+  await done()
+})
+
+test('Stream groups rows by minute, tags them in colour, filters by run, and says what it keeps', async () => {
+  const at = new Date(2026, 11, 18, 14, 40, 10).getTime()
+  const ev = (seq: number, ms: number, kind: string, detail: string, run: string | null) => ({ seq, at: at + ms, kind, mate_id: 'c_1', run, detail })
+  const events = [
+    ev(1, 0, 'claim_lost', 'implement epoch 1: its session is gone', 'LIN-42'),
+    ev(2, 20_000, 'ci', 'o/r#614 failing: Bar.test.tsx', 'LIN-42'),
+    ev(3, 70_000, 'merge', 'merged: o/r#611', 'LIN-48'),
+    ev(4, 80_000, 'ci', 'o/r#614 passing', 'LIN-51'),
+  ]
+  const { el, done } = await mount(bridgeWith({ crew: true, events, last_seq: 4, stages: [], queue: [], warnings: [] }))
+  await tab(el, 'Stream')
+  // Two minutes, newest first, the time once each.
+  expect([...el.querySelectorAll('.crew-min time')].map((x) => x.textContent)).toEqual(['14:41', '14:40'])
+  expect([...el.querySelectorAll('.crew-min')].map((g) => g.querySelectorAll('.crew-ev').length)).toEqual([2, 2])
+  const tags = [...el.querySelectorAll('.crew-tag')].map((x) => [x.textContent, [...x.classList].filter((c) => ['good', 'bad', 'warn', 'fill'].includes(c))[0] ?? ''])
+  expect(tags).toEqual([
+    ['CI', 'good'],
+    ['Merged', 'fill'],
+    ['CI', 'bad'],
+    ['Claim', 'bad'],
+  ])
+  expect(el.querySelector('.crew-live')!.textContent).toBe('Live')
+  expect(el.querySelector('.crew-foot')!.textContent).toBe('Newest first · 4 kept of 10,000Hover a time for the date')
+  // Run is a chip too, and narrows the rows.
+  await act(async () => el.querySelector<HTMLButtonElement>('.crew-chip-btn[aria-label="Filter by run"]')!.click())
+  expect([...el.querySelectorAll('.crew-pick-list [role="option"]')].map((o) => o.textContent)).toEqual(['All runs', 'LIN-51', 'LIN-48', 'LIN-42'])
+  await act(async () => [...el.querySelectorAll<HTMLButtonElement>('.crew-pick-list [role="option"]')].find((o) => o.textContent === 'LIN-42')!.click())
+  expect(el.querySelectorAll('.crew-ev')).toHaveLength(2)
+  expect(el.querySelector('.crew-pick-list')).toBeNull()
+  // Claims lost, ended or requeued all answer to the one Claim kind.
+  await act(async () => el.querySelector<HTMLButtonElement>('.crew-chip-btn[aria-label="Filter by kind"]')!.click())
+  expect([...el.querySelectorAll('.crew-pick-list [role="option"]')].map((o) => o.textContent)).toEqual(['All kinds', 'Claim', 'CI', 'Merged'])
   await done()
 })
 

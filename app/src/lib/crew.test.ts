@@ -373,3 +373,25 @@ test('feedLanes lists the acting mates in the order they first show', () => {
   expect(feedLanes(feed)).toEqual(['c_2', 'c_1'])
   expect(feedLanes(null)).toEqual([])
 })
+
+test('minuteGroups shows each minute once, and tagOf colours by what happened', async () => {
+  const { minuteGroups, tagOf, runsIn, newestFirst, kindsIn } = await import('./crew.ts')
+  const e = (seq: number, at: number, kind: string, detail = '', run: string | null = null) => ({ seq, at, kind, mate_id: 'c_1', run, detail })
+  const m = 60_000
+  const rows = [e(4, 3 * m + 5, 'ci'), e(3, 3 * m, 'ci'), e(2, 2 * m + 59_000, 'ci'), e(1, m, 'ci')]
+  expect(minuteGroups(rows).map((g) => g.events.map((x) => x.seq))).toEqual([[4, 3], [2], [1]])
+  expect(tagOf(e(1, 0, 'ci', 'o/r#7 failing: a.test.ts'))).toEqual({ word: 'CI', tone: 'bad' })
+  expect(tagOf(e(1, 0, 'ci', 'o/r#7 passing'))).toEqual({ word: 'CI', tone: 'good' })
+  expect(tagOf(e(1, 0, 'ci', 'o/r#7 running'))).toEqual({ word: 'CI', tone: '' })
+  expect(tagOf(e(1, 0, 'claim_lost'))).toEqual({ word: 'Claim', tone: 'bad' })
+  expect(tagOf(e(1, 0, 'claim'))).toEqual({ word: 'Claim', tone: '' })
+  expect(tagOf(e(1, 0, 'requeue'))).toEqual({ word: 'Rework', tone: 'warn' })
+  expect(tagOf(e(1, 0, 'ask'))).toEqual({ word: 'Ask', tone: 'warn' })
+  expect(tagOf(e(1, 0, 'merge', 'merged: o/r#7'))).toEqual({ word: 'Merged', tone: 'fill' })
+  expect(tagOf(e(1, 0, 'merge', 'merge_declined: o/r#7'))).toEqual({ word: 'Merged', tone: '' })
+  const log = [e(1, 0, 'claim', '', 'A'), e(2, 1, 'claim_lost', '', 'B'), e(3, 2, 'ci', '', 'A')]
+  expect(runsIn(log)).toEqual(['A', 'B'])
+  expect(kindsIn(log)).toEqual(['claim', 'ci'])
+  expect(newestFirst(log, { mate: null, kind: 'claim', run: null }).map((x) => x.seq)).toEqual([2, 1])
+  expect(newestFirst(log, { mate: null, kind: null, run: 'A' }).map((x) => x.seq)).toEqual([3, 1])
+})

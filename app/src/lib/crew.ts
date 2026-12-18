@@ -44,6 +44,8 @@ export const KINDS = ['handoff', 'claim', 'reply', 'status', 'pr', 'ci', 'merge'
 
 /** How many events the tab keeps: the log itself holds 10,000. */
 export const KEEP = 500
+/** What the log itself holds, for the Stream's footer. */
+export const LOG_KEEP = 10_000
 const TAIL = 200
 const POLL_MS = 3000
 /** How often the tab asks ttyld again, in seconds, for "Trying again every 3 seconds". */
@@ -87,11 +89,17 @@ export function mergeEvents(held: CrewEvent[], page: CrewEvent[], keep = KEEP): 
 export interface CrewFilter {
   mate: string | null
   kind: string | null
+  run?: string | null
 }
 
-/** Newest first, narrowed to a mate and a kind. */
+/** The kind the filter and the tag go by: a claim that ended, was lost or went back to its queue is still a claim. */
+export function kindFamily(kind: string): string {
+  return kind.startsWith('claim') || kind === 'requeue' ? 'claim' : kind
+}
+
+/** Newest first, narrowed to a mate, a kind and a run. */
 export function newestFirst(events: CrewEvent[], f: CrewFilter): CrewEvent[] {
-  const out = events.filter((e) => (!f.mate || e.mate_id === f.mate) && (!f.kind || e.kind === f.kind))
+  const out = events.filter((e) => (!f.mate || e.mate_id === f.mate) && (!f.kind || kindFamily(e.kind) === f.kind) && (!f.run || e.run === f.run))
   return out.reverse()
 }
 
@@ -102,11 +110,61 @@ export function matesIn(events: CrewEvent[]): string[] {
   return [...seen]
 }
 
+/** The runs that have events, newest first. */
+export function runsIn(events: CrewEvent[]): string[] {
+  const out: string[] = []
+  for (let i = events.length - 1; i >= 0; i--) {
+    const r = events[i]!.run
+    if (r && !out.includes(r)) out.push(r)
+  }
+  return out
+}
+
 /** The kinds that have events, in `KINDS` order. */
 export function kindsIn(events: CrewEvent[]): string[] {
-  const seen = new Set(events.map((e) => e.kind))
+  const seen = new Set(events.map((e) => kindFamily(e.kind)))
   const known: string[] = KINDS.filter((k) => seen.has(k))
   return [...known, ...[...seen].filter((k) => !known.includes(k))]
+}
+
+/** What a stream row's tag says, and how it is coloured (C4): `good` green, `bad` red, `warn` amber, `fill` a solid green, else plain. */
+export type TagTone = 'good' | 'bad' | 'warn' | 'fill' | ''
+
+export function tagOf(e: CrewEvent): { word: string; tone: TagTone } {
+  switch (e.kind) {
+    case 'claim_lost':
+    case 'claim_refused':
+      return { word: t('Claim'), tone: 'bad' }
+    case 'requeue':
+      return { word: t('Rework'), tone: 'warn' }
+    case 'ci':
+      // ttyld writes `o/r#614 passing`, `failing: Bar.test.tsx` or `running`.
+      return { word: t('CI'), tone: /\b(failing|failed|red)\b/i.test(e.detail) ? 'bad' : /\b(passing|passed|green)\b/i.test(e.detail) ? 'good' : '' }
+    case 'ask':
+      return { word: kindWord('ask'), tone: 'warn' }
+    case 'merge':
+      return { word: kindWord('merge'), tone: /^merged\b/i.test(e.detail) ? 'fill' : '' }
+    default:
+      return { word: kindWord(kindFamily(e.kind)), tone: '' }
+  }
+}
+
+/** Events with the same minute, newest first, for the Stream to show the time once. */
+export interface MinuteGroup {
+  minute: number
+  at: number
+  events: CrewEvent[]
+}
+
+export function minuteGroups(rows: CrewEvent[]): MinuteGroup[] {
+  const out: MinuteGroup[] = []
+  for (const e of rows) {
+    const minute = Math.floor(e.at / 60_000)
+    const last = out[out.length - 1]
+    if (last && last.minute === minute) last.events.push(e)
+    else out.push({ minute, at: e.at, events: [e] })
+  }
+  return out
 }
 
 /**

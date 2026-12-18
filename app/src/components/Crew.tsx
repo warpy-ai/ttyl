@@ -10,6 +10,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
+import { ChipSelect } from './CrewChip.tsx'
 import { RouterMark } from './TalkIcon.tsx'
 import {
   CREW_VIEWS,
@@ -24,7 +25,12 @@ import {
   useCrewFeed,
   lanesCoverFrom,
   kindWord,
+  kindFamily,
   kindsIn,
+  LOG_KEEP,
+  minuteGroups,
+  runsIn,
+  tagOf,
   layoutGraph,
   mapProblems,
   matesIn,
@@ -68,48 +74,75 @@ function viewName(v: CrewView): string {
   }
 }
 
-export function Stream({ events, who }: { events: CrewEvent[]; who: (id: string) => string }) {
+/**
+ * C4, the event log newest first: rows grouped by the minute they happened
+ * (the time once per group), a coloured tag per kind, chip filters for mate,
+ * kind and run, and "● Live" while the tab keeps following the log.
+ */
+export function Stream({ events, who, live = true }: { events: CrewEvent[]; who: (id: string) => string; live?: boolean }) {
   const [mate, setMate] = useState('')
   const [kind, setKind] = useState('')
-  const rows = newestFirst(events, { mate: mate || null, kind: kind || null })
+  const [run, setRun] = useState('')
+  const rows = newestFirst(events, { mate: mate || null, kind: kind || null, run: run || null })
   return (
     <>
       <div className="crew-filters">
-        <select value={mate} onChange={(e) => setMate(e.target.value)} aria-label={t('Filter by mate')}>
-          <option value="">{t('All mates')}</option>
-          {matesIn(events).map((id) => (
-            <option key={id} value={id}>
-              {who(id)}
-            </option>
-          ))}
-        </select>
-        <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label={t('Filter by kind')}>
-          <option value="">{t('All kinds')}</option>
-          {kindsIn(events).map((k) => (
-            <option key={k} value={k}>
-              {kindWord(k)}
-            </option>
-          ))}
-        </select>
+        <ChipSelect
+          label={t('Filter by mate')}
+          value={mate}
+          onChange={setMate}
+          options={[{ value: '', label: t('All mates'), text: t('All mates') }, ...matesIn(events).map((id) => ({ value: id, label: who(id), text: who(id) }))]}
+        />
+        <ChipSelect
+          label={t('Filter by kind')}
+          value={kind}
+          onChange={setKind}
+          options={[{ value: '', label: t('All kinds'), text: t('All kinds') }, ...kindsIn(events).map((k) => ({ value: k, label: kindWord(k), text: kindWord(k) }))]}
+        />
+        <ChipSelect
+          label={t('Filter by run')}
+          value={run}
+          onChange={setRun}
+          options={[{ value: '', label: t('All runs'), text: t('All runs') }, ...runsIn(events).map((r) => ({ value: r, label: r, text: r }))]}
+        />
+        {live && (
+          <span className="crew-live dim">
+            <i aria-hidden="true" />
+            {t('Live')}
+          </span>
+        )}
       </div>
       {rows.length === 0 ? (
         <p className="dim crew-empty">{t('Nothing yet.')}</p>
       ) : (
-        <ol className="crew-events">
-          {rows.map((e) => (
-            <li key={e.seq} className="crew-ev">
-              <span className="dim mono" title={new Date(e.at).toLocaleString()}>
-                {when(e.at)}
-              </span>
-              <span className={`crew-tag ${e.kind}`}>{kindWord(e.kind)}</span>
-              <span className="crew-text">
-                {e.mate_id && <b>{who(e.mate_id)}</b>} {e.detail}
-                {e.run && <span className="dim mono"> {e.run}</span>}
-              </span>
-            </li>
+        <div className="crew-events">
+          {minuteGroups(rows).map((g) => (
+            <section key={g.minute} className="crew-min">
+              <time className="dim mono" dateTime={new Date(g.at).toISOString()} title={new Date(g.at).toLocaleString()}>
+                {when(g.at)}
+              </time>
+              <ol>
+                {g.events.map((e) => {
+                  const tag = tagOf(e)
+                  return (
+                    <li key={e.seq} className="crew-ev">
+                      <span className={`crew-tag ${kindFamily(e.kind)} ${tag.tone}`}>{tag.word}</span>
+                      <span className="crew-text">
+                        {e.mate_id && <b>{who(e.mate_id)}</b>} {e.detail}
+                        {e.run && <span className="dim mono"> {e.run}</span>}
+                      </span>
+                    </li>
+                  )
+                })}
+              </ol>
+            </section>
           ))}
-        </ol>
+        </div>
       )}
+      <p className="crew-foot dim">
+        <span>{t('Newest first · {n} kept of {of}', { n: events.length.toLocaleString(), of: LOG_KEEP.toLocaleString() })}</span>
+        <span>{t('Hover a time for the date')}</span>
+      </p>
     </>
   )
 }
@@ -705,7 +738,7 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
             </>
           )}
           {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} />}
-          {view === 'stream' && <Stream events={events} who={who} />}
+          {view === 'stream' && <Stream events={events} who={who} live={!down} />}
           {view === 'feed' && <Feed key={workspace} bridge={bridge} workspace={workspace} events={events} roster={roster} own={mate} who={who} handle={handle} />}
         </>
       )}
