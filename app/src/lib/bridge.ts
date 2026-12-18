@@ -350,8 +350,8 @@ export interface Bridge extends Shell {
   quote(mateId: string, text: string, note?: string): void
   onQuote(cb: (q: { mateId: string; text: string; note?: string }) => void): () => void
   /** Mod+K: the input bar with the command palette open. */
-  palette(): void
-  onPalette(cb: () => void): () => void
+  palette(open?: boolean): void
+  onPalette(cb: (open?: boolean) => void): () => void
   /** Mod+1–Mod+9 (`mate`) or Alt+Mod+1–Alt+Mod+9 (`project`) from anywhere in the window: the input bar acts on it. */
   numberKey(which: NumberKey, n: number): void
   onNumberKey(cb: (which: NumberKey, n: number) => void): () => void

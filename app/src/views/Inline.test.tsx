@@ -410,6 +410,18 @@ describe('the window: inline lines and the Mod+K bar', () => {
     expect(document.activeElement?.closest('.bar-wrap')).toBeNull()
   })
 
+  test('View › Command Palette / Help › Keyboard Shortcuts opens the palette straight from rest', async () => {
+    expect($('.window-bar .bar-wrap.away')).not.toBeNull()
+    await act(async () => bridge.palette(true))
+    await until(() => $('.palette-field'))
+    expect($('.window-bar .bar-wrap.away')).toBeNull()
+    await esc($('.palette-field')!)
+    await until(() => !$('.palette-field'))
+    const field = $<HTMLTextAreaElement>('.window-bar .bar-wrap textarea')!
+    await esc(field)
+    await until(() => $('.window-bar .bar-wrap.away'))
+  })
+
   test("a box's line asks its own mate, as the box sends", async () => {
     await act(async () => void (await bridge.openBox('c_demo1', { focus: true })))
     const line = $<HTMLTextAreaElement>('[data-composer="c_demo1"] textarea')!

@@ -379,7 +379,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .tooltip("ttyl")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| menus::handle(app, event.id().as_ref()))
+        // Builder::on_menu_event is process-wide and already handles tray menu clicks;
+        // registering a second listener here would fire menus::handle twice per click/shortcut.
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
@@ -408,4 +409,27 @@ pub(crate) fn set_voice(app: &AppHandle, mode: voice::Mode) {
         }
         refresh_voice_menu(&app);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn on_menu_event_is_registered_once() {
+        // Tauri's Builder::on_menu_event and TrayIconBuilder::on_menu_event both push onto
+        // the same process-wide global_event_listeners list. Registering more than once
+        // fires menus::handle twice per menu click or macOS NSMenuItem shortcut.
+        let src = include_str!("lib.rs");
+        let prod = src.split("#[cfg(test)]").next().unwrap_or(src);
+        let calls = prod
+            .lines()
+            .filter(|line| {
+                let trimmed = line.trim();
+                !trimmed.starts_with("//") && trimmed.contains(".on_menu_event(")
+            })
+            .count();
+        assert_eq!(
+            calls, 1,
+            "expected exactly one .on_menu_event( registration in lib.rs"
+        );
+    }
 }

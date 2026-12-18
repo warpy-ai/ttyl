@@ -179,31 +179,37 @@ export function Window({ shell, sheet }: Props) {
   useEffect(() => bridge.setRouterOnly(onlyList), [bridge, onlyKey])
   // The View menu acts on the current box itself (lib/menuKey.ts): the box the bar addresses, else the focused one.
   const currentBox = useRef<string | null>(null)
-  useEffect(() => {
-    const onMenu = (e: Event) => {
-      if (runMenuAction((e as CustomEvent<string>).detail, { bridge, box: currentBox.current, inBox: keyboardIn(currentBox.current) })) e.preventDefault()
-    }
-    window.addEventListener(MENU_KEY_EVENT, onMenu)
-    return () => window.removeEventListener(MENU_KEY_EVENT, onMenu)
-  }, [bridge])
   const routerRef = useRef({ crewOn, routerOn, routerOnly })
   routerRef.current = { crewOn, routerOn, routerOnly }
   // Mod+0: the router panel and its field; again from the panel closes it.
   // Where Crew is off there is no router: the stand-up dialog opens, or closes if it is up.
-  // The key acts on this window's current workspace only (#766).
+  // The key acts on this window's current workspace only (#766). The key press and the
+  // View › Router menu item (macOS takes the accelerator natively) share this one rule.
+  const routerKey = () => {
+    const r = routerRef.current
+    if (!r.crewOn) void (stage.get().standup ? bridge.hideHuddle() : bridge.showHuddle(true))
+    // Router only has no other chat to go back to: Mod+0 only brings the caret back.
+    else if (r.routerOn && !r.routerOnly && (document.activeElement as HTMLElement | null)?.closest?.('.router-panel')) bridge.hideRouter()
+    else bridge.showRouter()
+  }
+  const routerKeyRef = useRef(routerKey)
+  routerKeyRef.current = routerKey
+  useEffect(() => {
+    const onMenu = (e: Event) => {
+      if (runMenuAction((e as CustomEvent<string>).detail, { bridge, box: currentBox.current, inBox: keyboardIn(currentBox.current), toggleRouter: () => routerKeyRef.current() })) e.preventDefault()
+    }
+    window.addEventListener(MENU_KEY_EVENT, onMenu)
+    return () => window.removeEventListener(MENU_KEY_EVENT, onMenu)
+  }, [bridge])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (terminalKeeps(e) || !matches(e, 'router')) return
       e.preventDefault()
-      const r = routerRef.current
-      if (!r.crewOn) void (stage.get().standup ? bridge.hideHuddle() : bridge.showHuddle(true))
-      // Router only has no other chat to go back to: Mod+0 only brings the caret back.
-      else if (r.routerOn && !r.routerOnly && (document.activeElement as HTMLElement | null)?.closest?.('.router-panel')) bridge.hideRouter()
-      else bridge.showRouter()
+      routerKeyRef.current()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [bridge, stage])
+  }, [])
   // Esc from a peek goes back to the router's chat, unless something in the box took it or a field has the caret.
   useEffect(() => {
     if (!peek) return
@@ -530,14 +536,15 @@ export function Window({ shell, sheet }: Props) {
         // Router only: no boxes but the one you peek into, over the router's chat.
         const peeking = routerOnly && id === peek
         const away = s.call || s.crew || (routerOnly && !peeking)
-        const place = peeking ? { x: routerX, y: area.y, w: routerW, h: area.h } : id === focus ? panel : id === zoomed ? area : r
+        const full = routerOnly ? boxArea(view, margin, panelStyle) : area
+        const place = id === focus ? panel : id === zoomed ? full : peeking ? { x: routerX, y: area.y, w: routerW, h: area.h } : r
         const at = g ? { left: g.x, top: g.y } : { left: place.x, top: place.y }
         const focused = s.focused === id && !s.sheet && !away
         return (
           <div
             key={id}
             className={`tile${g || active?.kind === 'resize' ? ' still' : ''}${active?.kind === 'drag' && active.target === id ? ' tile-drop' : ''}`}
-            style={{ position: 'absolute', ...at, width: place.w, height: place.h, zIndex: g || id === zoomed || peeking ? 6 : s.focused === id ? 3 : 2, visibility: away ? 'hidden' : undefined }}
+            style={{ position: 'absolute', ...at, width: place.w, height: place.h, zIndex: g || id === zoomed || id === focus || peeking ? 6 : s.focused === id ? 3 : 2, visibility: away ? 'hidden' : undefined }}
             onMouseDownCapture={(e) => {
               if (s.focused !== id) void bridge.openBox(id, { focus: true })
               // Clicking a box addresses the input to its mate, as Mod+1–9 does.

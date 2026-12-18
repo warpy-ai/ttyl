@@ -212,7 +212,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   /** Remembers the boxes open in the workspace you're leaving. */
   const keep = () => kept.set(s.workspace, [...s.open].map(([id, w]) => [id, w.expanded]))
   const bus = new Bus<StageState>()
-  const palettes = new Bus<null>()
+  const palettes = new Bus<boolean>()
   const numberKeys = new Bus<{ which: NumberKey; n: number }>()
   const quotes = new Bus<{ mateId: string; text: string; note?: string }>()
   const routeAsks = new Bus<{ route: RouteView; move: RouteMove }>()
@@ -319,6 +319,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       const w = s.open.get(id)
       if (w) w.expanded = !w.expanded
       for (const [other, ow] of s.open) if (other !== id) ow.expanded = false
+      if (routerOnlyHere() && w?.expanded) (s.peek = id), (s.focused = id)
       publish()
     },
     boxPanel: async (id, open) => {
@@ -330,7 +331,12 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     toggleFocus: async (id) => {
       if (!s.open.has(id)) return
       s.focus = s.focus === id ? null : id
-      if (s.focus) (s.focused = id), (s.call = null), (s.crew = null)
+      if (s.focus) {
+        s.focused = id
+        s.call = null
+        s.crew = null
+        if (routerOnlyHere()) s.peek = id
+      }
       publish()
     },
     showHuddle: async (standup) => {
@@ -379,6 +385,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
         for (const id of here) s.open.delete(id)
         s.focus = null
         s.focused = null
+        s.peek = null
       } else {
         for (const id of s.minimized) s.open.set(id, { expanded: false })
         s.focused = s.minimized.at(-1) ?? s.focused
@@ -418,10 +425,11 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       s.focused = ids[(ids.indexOf(s.focused ?? '') + 1) % ids.length]!
       s.call = null
       s.crew = null
+      if (routerOnlyHere()) s.peek = s.focused
       publish()
     },
-    palette: () => (palettes.emit(null), void focusBar()),
-    onPalette: (cb) => palettes.on(() => cb()),
+    palette: (open = false) => (palettes.emit(open), void focusBar()),
+    onPalette: (cb) => palettes.on(cb),
     numberKey: (which, n) => numberKeys.emit({ which, n }),
     onNumberKey: (cb) => numberKeys.on(({ which, n }) => cb(which, n)),
     quote: (mateId, text, note) => quotes.emit({ mateId, text, ...(note !== undefined ? { note } : {}) }),
