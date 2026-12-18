@@ -493,6 +493,7 @@ export function Window({ shell, sheet }: Props) {
             onSideTab={(tab) => patchSide({ tab })}
             onFocused={() => bridge.routerFocused()}
             onPeek={(id) => void bridge.openBox(id, { focus: true })}
+            routerOnly={routerOnly}
           />
         </div>
       )}
