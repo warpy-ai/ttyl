@@ -3617,3 +3617,28 @@ h2.crew-run-title { font-size: 20px; }
 .changes { gap: 8px; }
 .changes-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 8px; border-top: 1px solid var(--edge); font-size: 12px; color: var(--text-dim); }
 .changes-error { color: var(--error); }
+
+.crew-lanes-count { margin-left: auto; font-size: 12px; }
+.crew-chip-limit { padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--ask) 22%, transparent); color: var(--ask); font-size: 11px; }
+.crew-axis { position: relative; height: 28px; margin: 4px 10px 0 202px; font-size: 10.5px; color: var(--text-dim); }
+.crew-axis span { position: absolute; top: 0; transform: translateX(-50%); }
+.crew-axis .crew-axis-now { right: 0; left: auto; top: 13px; transform: none; color: var(--text); }
+.side-crew .crew-lane { grid-template-columns: 104px minmax(0, 1fr); }
+.side-crew .crew-axis { margin-left: 156px; }
+.side-crew .crew-axis span:not(.crew-axis-now):not(:nth-child(4n + 1)) { display: none; }
+.crew-lane { grid-template-columns: 150px minmax(0, 1fr); align-items: start; padding: 8px 0; }
+.crew-lane-who { align-items: flex-start; }
+.crew-lane-who p { margin: 1px 0 0; font-size: 11px; }
+.crew-lane-limit { display: flex; gap: 6px; align-items: center; }
+.crew-lane-rows { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.crew-lane-row { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 6px; align-items: center; }
+.crew-lane-no { font-size: 10.5px; }
+.crew-lane-free { position: absolute; left: 6px; line-height: 22px; font-size: 10.5px; }
+.crew-seg-bar.running { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 60%, transparent); }
+.crew-track { overflow: visible; }
+.crew-mark { top: -2px; bottom: 0; z-index: 1; }
+.crew-mark::before { content: ''; position: absolute; top: 0; left: 50%; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: inherit; }
+.crew-clash { display: flex; align-items: center; gap: 10px; margin: 6px 10px 0; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--ask) 12%, var(--p-card)); font-size: 12px; }
+.crew-clash > div { flex: 1; min-width: 0; }
+.crew-clash p { margin: 2px 0 0; }
+.crew-clash > i { width: 8px; height: 8px; border-radius: 50%; background: var(--ask); flex: none; }

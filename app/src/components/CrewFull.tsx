@@ -23,7 +23,7 @@ import {
   type RunStep,
 } from '../lib/crew.ts'
 import { label, type DaemonState } from '../lib/store.ts'
-import { modelLabel } from '../lib/agents.ts'
+import { modelLabel, railModel } from '../lib/agents.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 import { CrewOff, Feed, Graph, Lanes, Stream, Unreachable, codeSpans, mateAvatar, when } from './Crew.tsx'
 
@@ -415,7 +415,7 @@ export function CrewFull({
             </div>
           ) : (
             <div className="crew-full-body one">
-              {tab === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} avatar={avatar} />}
+              {tab === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} avatar={avatar} board={board} modelOf={(id) => railModel(all.get(id) ?? {})?.name ?? null} openMates={(ids) => ids.forEach(openMate)} />}
               {tab === 'stream' && <Stream events={events} who={who} />}
               {tab === 'feed' && <Feed key={workspace} bridge={bridge} workspace={workspace} events={events} roster={roster} who={who} handle={handle} avatar={avatar} />}
             </div>

@@ -313,6 +313,8 @@ export interface CrewBoard {
   queue: CrewQueued[]
   /** The claims held now; a mate with several lanes shows one per run. */
   leases?: CrewLease[]
+  /** The owner's `TTYL_MAX_RUNNING`, once ttyld sends it; the Lanes header reads "· MAX_RUNNING 9" from it. */
+  max_running?: number
   warnings: string[]
 }
 
@@ -666,6 +668,7 @@ export interface LaneMark {
   at: number
   kind: string
   detail: string
+  run?: string | null
   failed: boolean
 }
 
@@ -764,7 +767,7 @@ export function buildLanes(events: CrewEvent[], mates: string[], since: number, 
           parked = { from: e.at, to: now, state: 'parked', label: e.run, run: e.run, epoch: null, until: nextClaim(e.run, e.at) }
         }
       } else if (MARKED.has(e.kind) && e.at >= since && e.at <= now) {
-        marks.push({ at: e.at, kind: e.kind, detail: e.detail, failed: e.kind === 'ci' && /\bfailing\b/.test(e.detail) })
+        marks.push({ at: e.at, kind: e.kind, detail: e.detail, run: e.run, failed: e.kind === 'ci' && /\bfailing\b/.test(e.detail) })
       }
     }
     if (open) {
@@ -785,6 +788,59 @@ export function buildLanes(events: CrewEvent[], mates: string[], since: number, 
     })
   }
   return lanes
+}
+
+/**
+ * A mate's stretches split over its lanes: each goes on the first lane that is
+ * free when it starts, so two that overlap sit on lanes 1 and 2 (C3's sub-rows).
+ */
+export function packRows(segs: LaneSeg[]): LaneSeg[][] {
+  const rows: LaneSeg[][] = []
+  for (const s of [...segs].sort((a, b) => a.from - b.from)) {
+    const row = rows.find((r) => r[r.length - 1]!.to <= s.from)
+    if (row) row.push(s)
+    else rows.push([s])
+  }
+  return rows
+}
+
+/** Two sessions that touch one file (`lane_clash` events, #585): the file, since when, and whose lanes. */
+export interface LaneClash {
+  file: string
+  at: number
+  mates: string[]
+  /** One mate's own two lanes, not two mates'. */
+  own: boolean
+}
+
+const CLASH_FILE = /(?:also touches|both touch) (.+)$/
+
+/** The clashes in the log, newest first, one per file; the log has one event per mate, so both of a pair fold into one. */
+export function laneClashes(events: CrewEvent[]): LaneClash[] {
+  const byFile = new Map<string, LaneClash>()
+  for (const e of events) {
+    if (e.kind !== 'lane_clash' || !e.mate_id) continue
+    const file = CLASH_FILE.exec(e.detail)?.[1]?.trim()
+    if (!file) continue
+    const c = byFile.get(file) ?? { file, at: e.at, mates: [], own: false }
+    c.at = Math.max(c.at, e.at)
+    if (!c.mates.includes(e.mate_id)) c.mates.push(e.mate_id)
+    if (e.detail.startsWith('two of your')) c.own = true
+    byFile.set(file, c)
+  }
+  return [...byFile.values()].sort((a, b) => b.at - a.at)
+}
+
+/** The ticks of C3's time axis: the smallest round step that leaves a label (about 56 px) room over `width` px, as epoch ms inside `[since, now]`. */
+export function axisTicks(since: number, now: number, width = 600): number[] {
+  const span = now - since
+  const room = Math.max(2, Math.floor(width / 56))
+  const step = ([5, 10, 15, 30, 60, 120, 240].find((m) => span / (m * 60_000) <= room) ?? 240) * 60_000
+  const out: number[] = []
+  // Round to the local clock, so the labels read :00, :15, :30.
+  const off = new Date(since).getTimezoneOffset() * 60_000
+  for (let at = Math.ceil((since - off) / step) * step + off; at <= now; at += step) out.push(at)
+  return out
 }
 
 // ---- Run detail (C6) and the full view's selected run (C2). ----

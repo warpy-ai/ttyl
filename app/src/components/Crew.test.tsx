@@ -242,6 +242,7 @@ test('Lanes gives each mate of the workspace a lane, with its stretches', async 
   expect(parseFloat(bar.style.left)).toBeCloseTo(75, 0)
   expect(lanes[1].querySelectorAll('.crew-mark.merge')).toHaveLength(1)
   expect(lanes[1].querySelectorAll('.crew-mark.ci.green')).toHaveLength(1)
+  expect(lanes[0].querySelector('.crew-lane-who p')!.textContent).toBe('0 of 1 lane running')
   expect([...el.querySelectorAll('.crew-ticks span')].map((s) => s.textContent)).toEqual(['handoff', 'ask or sent back', 'merge or CI green', 'CI red'])
   await done()
 })
