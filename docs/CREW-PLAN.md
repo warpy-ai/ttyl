@@ -18,7 +18,7 @@ The crew fixes that with one map per workspace, stage queues that free mates pul
 | 5. Map view in the app | #579 | Done (all sub-issues closed) |
 | 6. Sessions as the backend | #582 | Not started: #583-#586 |
 | 7. Crew and feed visualization | #587 | Done |
-| 8. Scorers | #590 | Score store done (#646); #591, #592 left |
+| 8. Scorers | #590 | Score store (#646) and rubrics (#591) done; #592 left |
 | 9. Factory mode | #593 | Closed, not planned |
 | Adaptive map (new) | #706 | Backlog, after #582 |
 
@@ -225,7 +225,7 @@ The [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec) (v0.1, 
 | Human `gates` on a stage | Merge cards and asks; `gates:` reserved in the map | Parses, not enforced |
 | `skills/` shared + per worker | Shared plugins, huddle | Built |
 | `automations/`: cron, events, webhooks, target a worker or a stage | Routines can target a mate, a stage or the router | Built (#705, #712) |
-| `scorers/`: LLM-as-judge rubrics per worker, stage or task | Score store, 1-5 per subject (#646) | Rubrics and scoring left (#591, #592) |
+| `scorers/`: LLM-as-judge rubrics per worker, stage or task | Score store, 1-5 per subject (#646) | Rubrics built (#591: `crew/<n>.rubrics.yml`, `GET /v1/crew/rubrics`); scoring left (#592) |
 | `benchmarks/`: replay tasks at pinned SHAs | Nothing | Later |
 | `runners/`: cloud sandboxes | Your Mac, worktree slots, Hosts over Tailscale | Map to Hosts later |
 | `networkPolicy`, secrets, cloud identity | Profile settings, Keychain | Partly, when Hosts lands |

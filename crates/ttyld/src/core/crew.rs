@@ -426,7 +426,7 @@ fn edge_from(item: &Value, line: usize) -> Result<Edge, String> {
     })
 }
 
-fn scalar<'a>(v: &'a Value, line: usize, key: &str) -> Result<&'a str, String> {
+pub(super) fn scalar<'a>(v: &'a Value, line: usize, key: &str) -> Result<&'a str, String> {
     match v {
         Value::Str(s) if !s.is_empty() => Ok(s),
         Value::Str(_) => Err(format!("line {line}: `{key}` is empty")),
@@ -482,7 +482,7 @@ fn check_reachability(stages: &[Stage]) -> Result<(), String> {
 // A tiny tree for the YAML subset: maps, lists of maps, plain text.
 
 #[derive(Debug)]
-enum Value {
+pub(super) enum Value {
     Str(String),
     /// key, value, 1-based line
     Map(Vec<(String, Value, usize)>),
@@ -496,7 +496,7 @@ struct Line {
     no: usize,
 }
 
-fn parse_tree(text: &str) -> Result<Value, String> {
+pub(super) fn parse_tree(text: &str) -> Result<Value, String> {
     let mut lines = vec![];
     for (i, raw) in text.lines().enumerate() {
         let no = i + 1;
