@@ -106,6 +106,8 @@ pub enum PullCheck {
         state: PrState,
         title: Option<String>,
         etag: Option<String>,
+        /// The commit a merged pull request landed as.
+        merge_sha: Option<String>,
     },
     /// 304: same as last time.
     Unchanged,
@@ -583,10 +585,15 @@ impl Github {
         } else {
             PrState::Open
         };
+        let merge_sha = body["merge_commit_sha"]
+            .as_str()
+            .filter(|_| state == PrState::Merged)
+            .map(str::to_owned);
         PullCheck::Now {
             state,
             title: body["title"].as_str().map(str::to_owned),
             etag,
+            merge_sha,
         }
     }
 

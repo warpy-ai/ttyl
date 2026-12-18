@@ -1745,9 +1745,17 @@ async fn answer_merge(
 ) -> ApiResult<impl IntoResponse> {
     let view = match req.action {
         MergeAction::Decline => core.decline_merge(&id, req.note)?,
+        // Its own task: a client that drops the connection mid-merge (the
+        // phone in the background) must not cancel the write that follows
+        // GitHub's answer (#795).
         MergeAction::Merge => {
-            core.merge_card(&id, req.scope, req.method.unwrap_or_default())
-                .await?
+            let (scope, method) = (req.scope, req.method.unwrap_or_default());
+            let task = tokio::spawn({
+                let core = Arc::clone(&core);
+                async move { core.merge_card(&id, scope, method).await }
+            });
+            task.await
+                .map_err(|e| crate::core::CoreError::Internal(e.into()))??
         }
     };
     Ok(Json(view))

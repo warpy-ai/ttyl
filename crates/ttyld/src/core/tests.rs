@@ -5815,6 +5815,7 @@ fn pr_state(state: PrState) -> crate::github::PullCheck {
         state,
         title: Some("Ship it".into()),
         etag: Some("\"e1\"".into()),
+        merge_sha: None,
     }
 }
 
@@ -5925,6 +5926,7 @@ async fn a_watched_pull_request_wakes_its_mate_with_news() {
         head: "feat".into(),
         base: "main".into(),
         head_sha: "a".into(),
+        merge_sha: None,
         created_at: None,
         updated_at: None,
         additions: 1,
@@ -6386,6 +6388,7 @@ async fn a_set_merge_card_asks_when_only_some_are_green() {
         head: "ttyl/ship".into(),
         base: "main".into(),
         head_sha: "a".into(),
+        merge_sha: None,
         created_at: None,
         updated_at: None,
         additions: 1,

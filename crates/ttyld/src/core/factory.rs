@@ -1470,6 +1470,11 @@ impl Core {
         let mut inner = self.lock();
         let m = Self::merge_row(&inner, id)
             .ok_or_else(|| CoreError::NotFound(format!("no merge request `{id}`")))?;
+        // Settled already (the poller saw GitHub's merge first, #795): the
+        // mate was told once, and a late failure of the call doesn't undo it.
+        if m.state == MergeState::Merged {
+            return Ok(m);
+        }
         let now = now_ms();
         let pr = format!("{}#{}", m.repo, m.number);
         match &result {
@@ -1542,6 +1547,36 @@ impl Core {
             Some(n) => format!("The owner isn't merging {pr} yet: \"{n}\". Don't merge it yourself. Act on the note if it asks for changes, otherwise wait."),
             None => format!("The owner isn't merging {pr} yet. Don't merge it yourself; wait for instructions."),
         };
+        self.tell(&mut inner, &m.mate_id, &tell, m.run.as_deref());
+        let out = Self::merge_row(&inner, id).expect("merge row");
+        self.emit(StreamEvent::Merge { merge: out.clone() });
+        self.refresh(&mut inner, &m.mate_id, false);
+        Ok(out)
+    }
+
+    /// Closes a card whose pull request was closed on GitHub without
+    /// merging (#795): nothing is left to merge, and the mate is told.
+    pub(super) fn decline_merge_closed(&self, id: &str) -> Result<MergeView> {
+        let mut inner = self.lock();
+        let m = Self::merge_row(&inner, id)
+            .ok_or_else(|| CoreError::NotFound(format!("no merge request `{id}`")))?;
+        if !matches!(m.state, MergeState::Open | MergeState::Merging) {
+            return Ok(m);
+        }
+        inner.db.execute(
+            "UPDATE merges SET state = 'declined', note = ?2, resolved_at = ?3, wait_green = 0
+             WHERE id = ?1",
+            params![
+                id,
+                "The pull request was closed on GitHub without merging.",
+                now_ms()
+            ],
+        )?;
+        let pr = format!("{}#{}", m.repo, m.number);
+        Self::audit(&inner, "merge_closed", Some(&m.mate_id), &pr);
+        let tell = format!(
+            "{pr} was closed on GitHub without merging, so its merge request is over. Don't merge it."
+        );
         self.tell(&mut inner, &m.mate_id, &tell, m.run.as_deref());
         let out = Self::merge_row(&inner, id).expect("merge row");
         self.emit(StreamEvent::Merge { merge: out.clone() });

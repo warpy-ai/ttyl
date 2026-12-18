@@ -260,6 +260,7 @@ impl Core {
             self.record_pr(&mate_id, &repo, number, check, first);
         }
         self.settle_merged();
+        self.reconcile_merges().await;
         if github.view().signed_in {
             for (mate_id, repo, number, prev) in self.prs_to_watch(now_ms()) {
                 if let Ok(pr) = github.pull(&repo, number).await {
@@ -367,7 +368,9 @@ impl Core {
         let now = now_ms();
         let n = number as i64;
         let changed = match check {
-            PullCheck::Now { state, title, etag } => {
+            PullCheck::Now {
+                state, title, etag, ..
+            } => {
                 let before: Option<(String, Option<String>)> = inner
                     .db
                     .query_row(
@@ -519,6 +522,7 @@ mod tests {
             head: "feat".into(),
             base: "main".into(),
             head_sha: "a".into(),
+            merge_sha: None,
             created_at: None,
             updated_at: None,
             additions: 0,

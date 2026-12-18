@@ -13,7 +13,16 @@ use std::collections::HashMap;
 
 use super::prs::check_failed;
 use super::*;
-use ttyl_api::api::{MergeView, PullDetail};
+use crate::github::PullCheck;
+use ttyl_api::api::{MergeState, MergeView, PrState, PullDetail};
+
+/// How long a card may sit in `merging` before GitHub's word decides it.
+const MERGING_STALE_MS: i64 = 5 * 60_000;
+/// How often the cards waiting on GitHub's word are looked at.
+const RECONCILE_EVERY_MS: i64 = 2 * 60_000;
+/// How long to leave them alone after GitHub couldn't be asked.
+const RECONCILE_BACKOFF_MS: i64 = 10 * 60_000;
+const RECONCILE_KEY: &str = "merge_reconcile_next";
 
 /// What GitHub says of a merge card's pull request.
 #[derive(Debug, Clone, PartialEq)]
@@ -101,6 +110,173 @@ impl Core {
                 Err(e) => tracing::debug!("couldn't read {repo}#{number} for its merge card: {e}"),
             }
         });
+    }
+
+    /// Cards of lone pull requests that wait on GitHub's word: `merging`
+    /// ones (the merge may have finished with nobody to record it), and
+    /// `open` ones the watch no longer follows because their pull request
+    /// left `open` and `draft`.
+    pub(super) fn unsettled_cards(&self) -> Vec<(String, String, u64)> {
+        let inner = self.lock();
+        let ids: Vec<String> = inner
+            .db
+            .prepare(
+                "SELECT id FROM merges m
+                 WHERE state = 'merging'
+                    OR (state = 'open' AND NOT EXISTS (
+                          SELECT 1 FROM mate_prs p
+                          WHERE p.repo = m.repo AND p.number = m.number
+                            AND p.state IN ('open', 'draft')))",
+            )
+            .and_then(|mut stmt| {
+                stmt.query_map([], |r| r.get::<_, String>(0))
+                    .map(|rows| rows.filter_map(|r| r.ok()).collect())
+            })
+            .unwrap_or_default();
+        ids.iter()
+            .filter_map(|id| Self::merge_row(&inner, id))
+            .filter(|m| m.set.is_empty())
+            .map(|m| (m.id, m.repo, m.number))
+            .collect()
+    }
+
+    /// Closes the cards GitHub already merged, and gives a `merging` card
+    /// back to its owner when the merge never finished (#795). A merge the
+    /// owner approved can end with nobody to record it: the request was
+    /// dropped or ttyld went down between GitHub's answer and the write.
+    /// Runs from the poller, so a restart settles them too.
+    pub(super) async fn reconcile_merges(self: &Arc<Self>) {
+        let Ok(github) = self.github().cloned() else {
+            return;
+        };
+        // The merge ran with the owner's sign-in; without it there is
+        // nothing to settle, and the anonymous quota is too small to spend.
+        if !github.view().signed_in {
+            return;
+        }
+        let now = now_ms();
+        if !self.reconcile_due(now) {
+            return;
+        }
+        for (id, repo, number) in self.unsettled_cards() {
+            // Only the pull request itself: its state and merge commit.
+            match github.pull_state(&repo, number, None).await {
+                PullCheck::Now {
+                    state, merge_sha, ..
+                } => self.reconcile_state(&id, state, merge_sha, now_ms()),
+                PullCheck::Unknown => {
+                    // Offline or rate limited: leave the rest for later.
+                    self.reconcile_next(now_ms() + RECONCILE_BACKOFF_MS);
+                    return;
+                }
+                PullCheck::Unchanged | PullCheck::Missing => {
+                    tracing::debug!("couldn't reconcile {repo}#{number}: no answer");
+                }
+            }
+        }
+    }
+
+    /// Whether the cards are due another look at GitHub, and the next one
+    /// is booked: the poller runs every few seconds, a card's pull request
+    /// doesn't need that.
+    fn reconcile_due(&self, now: i64) -> bool {
+        let inner = self.lock();
+        let next: i64 = inner
+            .db
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                [RECONCILE_KEY],
+                |r| r.get::<_, String>(0),
+            )
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        if now < next {
+            return false;
+        }
+        drop(inner);
+        self.reconcile_next(now + RECONCILE_EVERY_MS);
+        true
+    }
+
+    fn reconcile_next(&self, at: i64) {
+        let _ = self.lock().db.execute(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![RECONCILE_KEY, at.to_string()],
+        );
+    }
+
+    /// One card against what GitHub says of its pull request.
+    #[cfg(test)]
+    pub(crate) fn reconcile_card(&self, id: &str, pr: &PullDetail, now: i64) {
+        self.reconcile_state(id, pr.state, pr.merge_sha.clone(), now);
+    }
+
+    pub(crate) fn reconcile_state(
+        &self,
+        id: &str,
+        state: PrState,
+        merge_sha: Option<String>,
+        now: i64,
+    ) {
+        if state == PrState::Merged {
+            // The same line the owner's merge writes, with the mate told.
+            let sha = merge_sha.unwrap_or_else(|| "merged on GitHub".into());
+            if let Err(e) = self.finish_merge(id, Ok(sha)) {
+                tracing::warn!("couldn't close the merge card {id}: {e}");
+            }
+            return;
+        }
+        if state == PrState::Closed {
+            // Closed without merging: nothing is left to merge, and the
+            // card would otherwise be asked about for ever.
+            let open = Self::merge_row(&self.lock(), id)
+                .is_some_and(|m| matches!(m.state, MergeState::Open | MergeState::Merging));
+            if open {
+                if let Err(e) = self.decline_merge_closed(id) {
+                    tracing::warn!("couldn't settle the closed merge card {id}: {e}");
+                }
+            }
+            return;
+        }
+        let mut inner = self.lock();
+        let Some(m) = Self::merge_row(&inner, id) else {
+            return;
+        };
+        if m.state != MergeState::Merging {
+            return;
+        }
+        let pr_name = format!("{}#{}", m.repo, m.number);
+        let started: Option<i64> = inner
+            .db
+            .query_row(
+                "SELECT MAX(at) FROM audit_log WHERE kind = 'merge_approved' AND detail = ?1",
+                [&pr_name],
+                |r| r.get(0),
+            )
+            .ok()
+            .flatten();
+        if started.is_some_and(|at| now - at < MERGING_STALE_MS) {
+            return;
+        }
+        let _ = inner.db.execute(
+            "UPDATE merges SET state = 'open', note = ?2 WHERE id = ?1 AND state = 'merging'",
+            params![
+                id,
+                "The merge didn't finish and GitHub hasn't merged it. Try again."
+            ],
+        );
+        Self::audit(
+            &inner,
+            "merge_failed",
+            Some(&m.mate_id),
+            &format!("{pr_name}: the merge never finished"),
+        );
+        if let Some(out) = Self::merge_row(&inner, id) {
+            self.emit(StreamEvent::Merge { merge: out });
+        }
+        self.refresh(&mut inner, &m.mate_id.clone(), false);
     }
 
     /// Keeps what GitHub said of a pull request on its open merge cards,
@@ -197,6 +373,7 @@ mod tests {
             head: "feat".into(),
             base: "main".into(),
             head_sha: "a".into(),
+            merge_sha: None,
             created_at: None,
             updated_at: None,
             additions: 212,

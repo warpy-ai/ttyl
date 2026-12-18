@@ -620,6 +620,7 @@ pub(super) fn pull_detail(repo: &str, pr: &Value, parts: &Parts, can_act: bool) 
         head: s(&pr["head"]["ref"]).unwrap_or_default(),
         base: s(&pr["base"]["ref"]).unwrap_or_default(),
         head_sha: s(&pr["head"]["sha"]).unwrap_or_default(),
+        merge_sha: s(&pr["merge_commit_sha"]).filter(|_| state == PrState::Merged),
         created_at: s(&pr["created_at"]),
         updated_at: s(&pr["updated_at"]),
         additions: n(&pr["additions"]),
