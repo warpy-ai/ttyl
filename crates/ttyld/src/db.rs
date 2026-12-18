@@ -590,6 +590,10 @@ const MIGRATIONS: &[&str] = &[
     // The Crew Feed's reason as a code and JSON arguments (core/crew_feed.rs).
     "ALTER TABLE crew_feed ADD COLUMN reason_code TEXT",
     "ALTER TABLE crew_feed ADD COLUMN reason_args TEXT",
+    // The fast-model score (core/crew_feed_model.rs): when it was tried, and
+    // the static score it replaced.
+    "ALTER TABLE crew_feed ADD COLUMN model_at INTEGER",
+    "ALTER TABLE crew_feed ADD COLUMN static_score REAL",
     "ALTER TABLE messages ADD COLUMN routine_id TEXT",
     "ALTER TABLE messages ADD COLUMN speak TEXT",
     "ALTER TABLE messages ADD COLUMN from_label TEXT",

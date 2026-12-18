@@ -288,6 +288,8 @@ struct Inner {
     budget_resumed: HashMap<u32, i64>,
     /// Projects whose deciding routes are being decided (core/router.rs).
     routing: HashSet<u32>,
+    /// Workspaces whose feed batch is with the model (core/crew_feed_model.rs).
+    feed_scoring: HashSet<u32>,
     /// The heavy builds running now, machine-wide (core/builds.rs).
     builds: builds::Builds,
     /// ttyld's data dir, where crew maps live (core/crew.rs).
@@ -492,6 +494,7 @@ impl Core {
                 budget_ws_paused: HashMap::new(),
                 budget_resumed: HashMap::new(),
                 routing: HashSet::new(),
+                feed_scoring: HashSet::new(),
                 builds: Default::default(),
                 data_dir: cfg.data_dir.clone(),
                 talking: Vec::new(),
@@ -5400,6 +5403,7 @@ mod crew_claims;
 mod crew_drift;
 mod crew_events;
 mod crew_feed;
+mod crew_feed_model;
 mod crew_guard;
 mod crew_map_apply;
 mod crew_map_edit;
