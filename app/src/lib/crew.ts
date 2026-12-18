@@ -279,6 +279,8 @@ export interface CrewStage {
 export interface CrewLease {
   stage: string
   run: string
+  /** `run` as a person reads it (`#613`); ttyld sets it (#874). */
+  run_tag?: string
   mate_id: string
 }
 
@@ -295,6 +297,7 @@ export interface CrewQueued {
   /** `rework`, `needs` or `new`. */
   kind: string
   run: string
+  run_tag?: string
   from: string
   task: string
   enqueued_at: number

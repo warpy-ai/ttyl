@@ -12,7 +12,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { TalkKind, TalkState, TalkDir } from '../components/TalkIcon.tsx'
 import type { Shell } from './bridge.ts'
 import { t } from './i18n/index.ts'
-import type { MessageView, TalkView } from './types.ts'
+import type { LiveTalk, MessageView, TalkView } from './types.ts'
 
 /** How long a finished talk stays live in the header. */
 export const LIVE_MS = 90_000
@@ -167,4 +167,45 @@ export function useHoveredTalk(): string | null {
     () => hovered,
     () => null,
   )
+}
+
+/** How long an ended live talk is kept: its start time still dates a consult's "asked" chip. */
+const LIVE_KEEP_MS = 60 * 60_000
+
+/** A live talk from the stream or the snapshot: a known `id` is replaced in place, the newest first. */
+export function mergeLive(list: LiveTalk[], talk: LiveTalk, now = Date.now()): LiveTalk[] {
+  const rest = list.filter((x) => x.id !== talk.id && (x.ended_at === undefined || now - x.ended_at < LIVE_KEEP_MS))
+  return [talk, ...rest].sort((a, b) => b.started_at - a.started_at)
+}
+
+/** The talks in flight in `workspace`: those ttyld has not ended. */
+export const talkingNow = (list: LiveTalk[], workspace: number): LiveTalk[] => list.filter((x) => x.workspace === workspace && x.ended_at === undefined)
+
+/**
+ * Who is talking to whom right now (#874, R2): ttyld's own state, not a guess.
+ * The snapshot is `GET /v1/crew/debug` (`talking`), then each `talking` event
+ * replaces its talk by `id`; ended ones stay a while for the consult's start.
+ */
+export function useLiveTalks(bridge: Shell, workspace: number): LiveTalk[] {
+  const [talks, setTalks] = useState<LiveTalk[]>([])
+  useEffect(() => {
+    setTalks([])
+    let live = true
+    const load = () =>
+      bridge
+        .api<{ talking?: LiveTalk[] }>('GET', `/v1/crew/debug?workspace=${workspace}&tail=1`)
+        .then((d) => live && setTalks((l) => (d.talking ?? []).reduce((acc, x) => mergeLive(acc, x), l)))
+        .catch(() => {})
+    const off = bridge.onEvent?.((ev) => {
+      if (!ev) return
+      if (ev.type === 'hello') void load()
+      else if (ev.type === 'talking' && ev.talk.workspace === workspace) setTalks((l) => mergeLive(l, ev.talk))
+    })
+    void load()
+    return () => {
+      live = false
+      off?.()
+    }
+  }, [bridge, workspace])
+  return talks
 }

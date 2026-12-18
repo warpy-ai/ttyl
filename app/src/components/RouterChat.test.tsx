@@ -105,7 +105,8 @@ test('a slow first load does not overwrite a newer answer', async () => {
 })
 
 test('typed lines: a delegation row follows its run in place, then its finish note takes over', async () => {
-  let emit!: Listener
+  const subs = new Set<Listener>()
+  const emit: Listener = (ev) => subs.forEach((cb) => cb(ev))
   const eng = { id: 'c_eng', number: 2, name: 'eng', status: 'running', slot: 1, unread: 0 }
   const task = { id: 't1', role: 'router', text: 'Rate limit the share endpoint', tasks: [{ id: 'k', run: 'r_abc123', stage: 'implement', task: 'x' }], created_at: 2, kind: 'task', run: 'r_abc123', state: 'ready' }
   const bridge = {
@@ -118,7 +119,7 @@ test('typed lines: a delegation row follows its run in place, then its finish no
           task,
         ],
       }),
-    onEvent: (cb: Listener) => ((emit = cb), () => {}),
+    onEvent: (cb: Listener) => (subs.add(cb), () => void subs.delete(cb)),
   } as unknown as Shell
   const { el, done } = await mount(bridge, [eng])
   const row = () => el.querySelector('.router-delegation .router-row')
@@ -156,10 +157,11 @@ test('an answer says whose it is', async () => {
 })
 
 test('the owner line ttyld streams while the router thinks shows once', async () => {
-  let emit!: Listener
+  const subs = new Set<Listener>()
+  const emit: Listener = (ev) => subs.forEach((cb) => cb(ev))
   const bridge = {
     api: (m: string) => (m === 'GET' ? Promise.resolve({ workspace: 2, messages: [] }) : new Promise(() => {})),
-    onEvent: (cb: Listener) => ((emit = cb), () => {}),
+    onEvent: (cb: Listener) => (subs.add(cb), () => void subs.delete(cb)),
   } as unknown as Shell
   const { el, done } = await mount(bridge)
   type(el, 'ship it')
@@ -211,7 +213,8 @@ test('a stuck run and a stage with no free mate draw as amber cards; Peek opens 
   const peek = [...cards[0]!.querySelectorAll('button')].find((b) => b.textContent === 'Peek')!
   await act(async () => peek.dispatchEvent(new MouseEvent('click', { bubbles: true })))
   expect(peeked).toEqual(['c_rev'])
-  expect(cards[1]!.querySelector('button')).toBeNull()
+  // The proposal answers with Start, Send to another mate… and Not now (below).
+  expect([...cards[1]!.querySelectorAll('.router-actions button')].map((b) => b.textContent)).toEqual(['Claude', 'Codex', 'ACP', 'Start another mate', 'Send to another mate…', 'Not now'])
   await act(async () => (root.unmount(), el.remove()))
 })
 
@@ -345,8 +348,8 @@ test('a blocked fanout is an amber card: the runs it waits on, three decisions, 
   const { el, done } = await mount(bridge)
   const c = el.querySelector('.router-fanout')!
   expect(c.querySelector('.router-card-head')!.textContent).toContain('blocked on 2 runs')
-  expect([...c.querySelectorAll('.router-wait')].map((w) => w.textContent)).toEqual(['def456Add the tableFailed', 'def457Add the routeDone'])
-  expect([...c.querySelectorAll('.router-actions button')].map((b) => b.textContent)).toEqual(['Retry', 'Continue', 'Cancel'])
+  expect([...c.querySelectorAll('.router-wait')].map((w) => w.textContent)).toEqual(['1/2def456Add the tableFailed', '2/2def457Add the routeDone'])
+  expect([...c.querySelectorAll('.router-actions button')].map((b) => b.textContent)).toEqual(['Retry the slice', 'Continue without it', 'Cancel the run'])
   await act(async () => c.querySelectorAll('.router-actions button')[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
   expect(calls).toEqual([['POST', '/v1/workspaces/2/router/fanouts/f1', { decision: 'retry' }]])
   expect(c.querySelector('.router-actions')).toBeNull()
@@ -417,4 +420,180 @@ test('a blocked delegation row says its stage and how long (#720)', async () => 
   const line = { id: 't', role: 'router', text: 'x', tasks: [{ id: 'k', run: 'r_a', stage: 'review', task: 'x' }], created_at: 0, kind: 'task', state: 'blocked', since: 0 } as never
   expect(stateWords(line, 12 * 60_000)).toBe('Blocked · review · 12m')
   expect(stateWords({ ...(line as object), tasks: [] } as never, 5 * 60_000)).toBe('Blocked · 5m')
+})
+
+/** A bridge that serves `messages` for the chat, `talking` for the board and fans stream events out to every subscriber. */
+function serve(messages: unknown[], extra: (m: string, path: string, body?: unknown) => unknown = () => undefined, talking: unknown[] = []) {
+  const subs = new Set<Listener>()
+  const calls: [string, string, unknown][] = []
+  const bridge = {
+    api: (m: string, path: string, body?: unknown) => {
+      calls.push([m, path, body])
+      const x = extra(m, path, body)
+      if (x !== undefined) return x instanceof Error ? Promise.reject(x) : Promise.resolve(x)
+      if (path.includes('/router/chat')) return Promise.resolve({ workspace: 2, messages })
+      if (path.startsWith('/v1/crew/debug')) return Promise.resolve({ workspace: 2, crew: true, stages: [], queue: [], warnings: [], talking })
+      return Promise.resolve([])
+    },
+    onEvent: (cb: Listener) => (subs.add(cb), () => void subs.delete(cb)),
+    onConnection: () => () => {},
+    showCrew: (run?: string) => (calls.push(['SHOW', 'crew', run]), Promise.resolve()),
+  } as unknown as Shell
+  return { bridge, calls, emit: (ev: unknown) => subs.forEach((cb) => cb(ev)) }
+}
+
+const click = (el: Element) => act(async () => el.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+const buttonNamed = (el: ParentNode, name: string) => [...el.querySelectorAll('button')].find((b) => b.textContent!.trim().startsWith(name))!
+
+test('run tags are ttyld’s readable ones, and fall back to the id without r_', async () => {
+  const eng = { id: 'c_eng', number: 2, name: 'eng', status: 'running', slot: 1, unread: 0 }
+  const mk = (id: string, run: string, tag?: string) => ({ id, role: 'router', text: 'Task ' + id, tasks: [], created_at: 2, kind: 'task', run, ...(tag ? { run_tag: tag } : {}), state: 'running', mate_id: 'c_eng' })
+  const { bridge } = serve([mk('a', 'r_abcdef123', 'LIN-73'), mk('b', 'r_9f8e7d6c5b')])
+  const { el, done } = await mount(bridge, [eng])
+  expect([...el.querySelectorAll('.router-row .router-run')].map((r) => r.textContent)).toEqual(['LIN-73', '9f8e7d6c'])
+  await done()
+})
+
+test('the roster lists the crew above the chat, helpers left out', async () => {
+  const mates = [
+    { id: 'c_eng', number: 2, name: 'eng', status: 'running', status_note: 'writing tests', slot: 1, unread: 0, workspace: 2 },
+    { id: 'c_h', number: 9, name: 'helper', status: 'running', slot: 3, unread: 0, workspace: 2, parent: 'c_eng' },
+    { id: 'c_o', number: 4, name: 'other', status: 'waiting', slot: 2, unread: 0, workspace: 1 },
+  ]
+  const { bridge } = serve([])
+  const { el, done } = await mount(bridge, mates)
+  expect([...el.querySelectorAll('.router-roster-row')].map((r) => r.textContent)).toEqual(['engwriting tests'])
+  await done()
+})
+
+test('the header says router only, and Talking to who from ttyld’s live talks, not a guess', async () => {
+  const { bridge, emit } = serve([])
+  const { RouterPanel } = await import('./RouterChat.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, name: 'ttyl', routerOnly: true, mates: [] } as never)))
+  await tick()
+  expect(el.querySelector('.router-sub')!.textContent).toBe('ttyl · router only')
+  expect(el.querySelector('.router-roster')).toBeNull()
+  expect(el.querySelector('.router-talking')).toBeNull()
+  const talk = { id: 'lt1', kind: 'consult', workspace: 2, from_id: 'router', from_label: 'router', to_id: 'c_rev', to_label: '#3 review', summary: '', started_at: 10 }
+  await act(async () => emit({ type: 'talking', talk }))
+  expect(el.querySelector('.router-talking')!.textContent).toBe('Talking to review')
+  // Another workspace's talk is not ours; ending ours clears the header.
+  await act(async () => emit({ type: 'talking', talk: { ...talk, id: 'lt2', workspace: 1 } }))
+  expect(el.querySelector('.router-talking')!.textContent).toBe('Talking to review')
+  await act(async () => emit({ type: 'talking', talk: { ...talk, ended_at: 20, ok: true } }))
+  expect(el.querySelector('.router-talking')).toBeNull()
+  await act(async () => (root.unmount(), el.remove()))
+})
+
+test('an answer: asked and answered chips, whose box it came from, and two ways on', async () => {
+  const review = { id: 'c_rev', number: 3, name: 'review', status: 'waiting', slot: 2, unread: 0, workspace: 2 }
+  const answer = { id: 'a1', role: 'router', text: 'Safe for Friday.', tasks: [], created_at: 1_700_000_100_000, kind: 'answer', from_label: '#3 review', talk_id: 'tk1', run: 'r_613', run_tag: '#613' }
+  const talking = [{ id: 'lt1', kind: 'consult', workspace: 2, from_id: 'router', from_label: 'router', to_id: 'c_rev', to_label: '#3 review', summary: '', started_at: 1_700_000_000_000, ended_at: 1_700_000_100_000, ok: true, talk_id: 'tk1' }]
+  const { bridge, calls } = serve([answer], () => undefined, talking)
+  const opened: string[] = []
+  const { RouterPanel } = await import('./RouterChat.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, mates: [review], onPeek: (id: string) => opened.push(id) } as never)))
+  await tick()
+  const chips = [...el.querySelectorAll('.router-chip')].map((c) => c.textContent)
+  expect(chips.length).toBe(2)
+  expect(chips[0]).toMatch(/^→?asked \d\d:\d\d$/)
+  expect(el.querySelector('.router-answer .router-card-head')!.textContent).toContain('review answered · from its box on #613')
+  expect(el.querySelector('.router-per')!.textContent).toBe('Per #3 review:')
+  await click(buttonNamed(el, "Open review's box"))
+  expect(opened).toEqual(['c_rev'])
+  // Ask directly opens an inline reply to review, without leaving the chat.
+  await click(buttonNamed(el, 'Ask review directly'))
+  expect(el.querySelector('.router-peek')!.getAttribute('aria-label')).toBe('Peek into #3 review')
+  expect(calls.some((c) => c[1] === '/v1/mates/c_rev/messages?limit=200')).toBe(true)
+  await act(async () => (root.unmount(), el.remove()))
+})
+
+test('an ask names its mate and run, and says nobody in the crew knew', async () => {
+  const eng = { id: 'c_eng', number: 2, name: 'eng', status: 'running', slot: 1, unread: 0, workspace: 2 }
+  const ask = { id: 'k1', role: 'router', text: 'Which port?', tasks: [], created_at: 2, kind: 'ask', state: 'open', from_label: 'eng', run: 'r_42', run_tag: 'LIN-42', options: ['8080'] }
+  const { bridge } = serve([ask])
+  const { el, done } = await mount(bridge, [eng])
+  const head = el.querySelector('.router-ask .router-card-head')!
+  expect(head.textContent).toContain('eng asks')
+  expect(head.textContent).toContain('LIN-42')
+  expect(head.textContent).toContain('nobody in the crew knew')
+  expect(head.querySelector('.mate-tile')).not.toBeNull()
+  await done()
+})
+
+test('a bounce is an amber note with the run to open; a fanout says Blocked fanout and its slices', async () => {
+  const bounce = { id: 'b1', role: 'router', text: 'LIN-57 came back to review · 3rd time', tasks: [], created_at: 2, kind: 'bounce', run: 'r_57', run_tag: 'LIN-57', to_label: 'review' }
+  const fan = { id: 'f1', role: 'router', text: 'Slice 2 failed CI twice.', tasks: [], created_at: 3, kind: 'status', state: 'fanout', run: 'r_60', run_tag: 'LIN-60', task_id: 'k', waits: [{ run: 'r_a', run_tag: 'LIN-61', task_id: 'a', stage: 'implement', state: 'failed', task: 'Wake handler' }] }
+  const { bridge, calls } = serve([bounce, fan])
+  const { el, done } = await mount(bridge)
+  const note = el.querySelector('.router-note.bounce')!
+  expect(note.textContent).toContain('LIN-57 came back to review · 3rd time')
+  expect(note.querySelector('.talk-icon.waiting')).not.toBeNull()
+  await click(buttonNamed(note, 'Open the run'))
+  expect(calls).toContainEqual(['SHOW', 'crew', 'r_57'])
+  const head = el.querySelector('.router-fanout .router-card-head')!
+  expect(head.textContent).toContain('Blocked fanout')
+  expect(head.textContent).toContain('LIN-60')
+  expect(el.querySelector('.router-wait')!.textContent).toBe('1/1LIN-61Wake handlerFailed')
+  await done()
+})
+
+test('a proposal: pick an agent, Start, Send to another mate…, or Not now, each posted to the card', async () => {
+  const eng = { id: 'c_eng', number: 2, name: 'eng', status: 'waiting', slot: 1, unread: 0, workspace: 2 }
+  const card = { id: 'p1', role: 'router', text: 'review has no free mate: 2 waiting, the oldest for 14 min. Start review-2?', tasks: [], created_at: 2, kind: 'status', state: 'proposal', run: 'r_80', to_label: 'review' }
+  const { bridge, calls } = serve([card], (m) => (m === 'POST' ? { state: 'started' } : undefined))
+  const { el, done } = await mount(bridge, [eng])
+  const c = el.querySelector('.router-alert.proposal')!
+  expect(c.querySelector('.router-card-head')!.textContent).toContain('review stage')
+  expect(c.querySelector('.router-card-head')!.textContent).toContain('2 runs waiting 14 min')
+  expect(c.querySelector('.router-chip')!.textContent).toBe('Profile · review')
+  // No Codex or ACP agent installed here: only Claude can be picked.
+  expect([...c.querySelectorAll('[role=radio]')].map((r) => [r.textContent, (r as HTMLButtonElement).disabled])).toEqual([['Claude', false], ['Codex', true], ['ACP', true]])
+  const posts = () => calls.filter((x) => x[0] === 'POST')
+  await click(buttonNamed(c, 'Start review-2'))
+  expect(posts()).toEqual([['POST', '/v1/workspaces/2/router/proposals/p1', { answer: 'start' }]])
+  await click(buttonNamed(c, 'Not now'))
+  expect(posts()[1]).toEqual(['POST', '/v1/workspaces/2/router/proposals/p1', { answer: 'not_now' }])
+  await click(buttonNamed(c, 'Send to another mate…'))
+  await click(c.querySelector('[role=menuitem]')!)
+  expect(posts()[2]).toEqual(['POST', '/v1/workspaces/2/router/proposals/p1', { answer: 'send', mate_id: 'c_eng' }])
+  await done()
+})
+
+test('Peek on a delegation row opens the mate inline; Esc closes it and the chat stays', async () => {
+  const eng = { id: 'c_eng', number: 2, name: 'eng', status: 'running', slot: 1, unread: 0, workspace: 2 }
+  const task = { id: 't1', role: 'router', text: 'Rate limit', tasks: [], created_at: 2, kind: 'task', run: 'r_73', run_tag: 'LIN-73', state: 'running', mate_id: 'c_eng', since: Date.now() }
+  const msgs = [{ id: 'm1', mate_id: 'c_eng', role: 'mate', text: 'The bucket is in.', group: null, recipients: null, reply_to: null, file: null, created_at: 1 }]
+  const { bridge, calls } = serve([task], (m, path) => (m === 'GET' && path.includes('/v1/mates/c_eng/messages') ? msgs : undefined))
+  const opened: string[] = []
+  const { RouterPanel } = await import('./RouterChat.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, mates: [eng], onPeek: (id: string) => opened.push(id) } as never)))
+  await tick()
+  expect(el.querySelector('.router-peek')).toBeNull()
+  await click(buttonNamed(el.querySelector('.router-row')!, 'Peek'))
+  await tick()
+  const peek = el.querySelector('.router-peek')!
+  expect(peek.textContent).toContain('The bucket is in.')
+  expect(peek.querySelector('input')!.getAttribute('aria-label')).toBe('Reply to eng')
+  // Open box hands the mate to the window; the reply is a plain message to it.
+  await click(buttonNamed(peek, 'Open box'))
+  expect(opened).toEqual(['c_eng'])
+  const field = peek.querySelector('input')!
+  const key = Object.keys(field).find((k) => k.startsWith('__reactProps$'))!
+  act(() => (field as unknown as Record<string, { onChange: (e: unknown) => void }>)[key].onChange({ target: { value: ' hold on ' } }))
+  await act(async () => peek.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(calls).toContainEqual(['POST', '/v1/messages', { targets: { ids: ['c_eng'] }, text: 'hold on', via: 'box' }])
+  await act(async () => peek.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  expect(el.querySelector('.router-peek')).toBeNull()
+  expect(el.querySelector('.router-row')).not.toBeNull()
+  await act(async () => (root.unmount(), el.remove()))
 })

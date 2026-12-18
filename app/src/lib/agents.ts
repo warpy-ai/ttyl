@@ -104,3 +104,14 @@ export function modelLabel(id: string | null | undefined): string {
   if (!model) return name
   return `${name} · ${known?.label ?? model}`
 }
+
+/** A mate's model as the Router only rail words it: `Opus 5.5` for what it runs now, `GPT-5.5 · Codex`, `Gemini 3 · ACP`, with its family for the dot. */
+export function railModel(m: { model?: string | null; model_running?: string | null }): { name: string; family: 'claude' | 'codex' | 'acp' } | null {
+  const id = m.model_running || m.model
+  if (!id) return null
+  const { id: agent, model } = agentOf(id)
+  if (agent === 'claude') return { name: m.model_running ? runningLabel(m.model_running) : modelLabel(id), family: 'claude' }
+  const a = agentView(agent)
+  const name = model ? (a?.models.find((x) => x.id === id)?.label ?? model) : (a?.models[0]?.label ?? a?.label ?? agent)
+  return { name: `${name} · ${agent === 'codex' ? 'Codex' : 'ACP'}`, family: agent === 'codex' ? 'codex' : 'acp' }
+}

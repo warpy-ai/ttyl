@@ -376,7 +376,6 @@
 .set-rt-mate { color: var(--text); }
 .set-rt-key { margin-left: 6px; padding: 0 5px; border: 1px solid var(--edge); border-radius: 4px; font: 11px var(--mono); color: var(--text-dim); }
 .set-rt-sq { flex: none; color: var(--text-dim); }
-.set-rt-stage-tile { --t: var(--text-dim); background: var(--set-chip); color: var(--text); }
 .set-rt-target-chip {
   flex: none; display: inline-flex; align-items: center; gap: 6px;
   height: 26px; padding: 0 10px; border-radius: 999px;
@@ -413,7 +412,7 @@
 .set-rt-kind-chip .mate-tile { --under: var(--set-chip); }
 .set-rt-when { flex: 0 1 190px; min-width: 0; display: flex; flex-direction: column; }
 .set-rt-when > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.set-rt-failed { color: var(--error); font-weight: 500; }
+.set-rt-failed { flex: none; width: 44px; color: var(--error); font-weight: 500; }
 /* A routine's form: under its row, or the card "New routine…" opens. */
 .set-rt-form, .set-card > .set-rt-form { display: flex; flex-direction: column; gap: 12px; padding: 16px; box-shadow: inset 0 1px 0 var(--set-line), inset 3px 0 0 var(--text); }
 .set-card > .set-rt-form + .set-row { box-shadow: inset 0 1px 0 var(--set-line); }

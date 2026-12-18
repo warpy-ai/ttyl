@@ -3,11 +3,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:te
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
-import type { RouterChatLine } from '../lib/routerChat.ts'
 import type { MateView, WorkspaceView } from '../lib/types.ts'
 import { WorkspaceSettings } from '../views/WorkspaceSettings.tsx'
 import { NewWorkspace } from '../views/NewWorkspace.tsx'
-import { CrewRail, ago, mateState, talkingNow } from './CrewRail.tsx'
+import { CrewRail, ago, mateState, talkingRows } from './CrewRail.tsx'
+import { mergeLive, talkingNow } from '../lib/talks.ts'
+import type { LiveTalk } from '../lib/types.ts'
+import type { RouterChatLine } from '../lib/routerChat.ts'
 
 // Chat with (brief #644 R6/R6b) and the Router only rail (R2), #668.
 
@@ -117,21 +119,34 @@ test('New workspace: Mates and router by default; Router only also turns Crew on
   }
 })
 
-test('Talking now: live handovers and answers, newest first; old or ended ones drop out', () => {
-  const now = 1_000_000
-  const line = (id: string, over: Partial<RouterChatLine>): RouterChatLine => ({ id, role: 'router', text: '', tasks: [], created_at: now - 5_000, ...over })
-  const lines = [
-    line('a', { kind: 'task', run: 'r_lin74abc', state: 'running', mate_id: 'eng', since: now - 2_000 }),
-    line('b', { kind: 'answer', from_label: 'review', created_at: now - 12_000 }),
-    line('c', { kind: 'task', run: 'r_old', state: 'running', mate_id: 'eng', since: now - 200_000 }),
-    line('d', { kind: 'task', run: 'r_done', state: 'done', mate_id: 'eng', since: now - 1_000 }),
-    line('e', { kind: 'text', text: 'hello' }),
+test('Talking now: the talks ttyld has open, newest first; ended and other workspaces drop out', () => {
+  const talk = (id: string, over: Partial<LiveTalk>): LiveTalk => ({ id, kind: 'consult', workspace: 2, from_id: 'router', from_label: 'router', to_id: 'review', to_label: '#3 review', summary: '', started_at: 1_000, ...over })
+  const talks = [
+    talk('a', { run_tag: '#588', started_at: 5_000 }),
+    talk('b', { kind: 'handoff', to_id: 'eng', to_label: '#2 eng', run_tag: 'LIN-74', started_at: 6_000 }),
+    talk('c', { kind: 'read_box', started_at: 4_000 }),
+    talk('d', { ended_at: 7_000, ok: true }),
+    talk('e', { workspace: 1 }),
+    talk('f', { from_id: 'eng', from_label: '#2 eng', started_at: 3_000 }),
   ]
-  expect(talkingNow(lines, [mate('eng', 2)], now).map((x) => [x.id, x.kind, x.what])).toEqual([
-    ['a', 'delegate', 'Handing over lin74abc'],
-    ['b', 'answer', 'review answered'],
+  expect(talkingRows(talks, 2).map((x) => [x.id, x.kind, x.router, x.words])).toEqual([
+    ['b', 'delegate', true, 'Handing over LIN-74'],
+    ['a', 'consult', true, 'Asking about #588'],
+    ['c', 'read_box', true, "Reading review's box"],
+    ['f', 'consult', false, 'eng · Asking review'],
   ])
   expect([ago(3_000), ago(12_000), ago(130_000)]).toEqual(['now', '12s', '2m'])
+})
+
+test('a talking event adds and ends a talk in place, by id', () => {
+  const t0: LiveTalk = { id: 'lt_1', kind: 'consult', workspace: 2, from_id: 'router', from_label: 'router', to_id: 'r', to_label: 'review', summary: '', started_at: 10 }
+  const open = mergeLive([], t0)
+  expect(talkingNow(open, 2).length).toBe(1)
+  const closed = mergeLive(open, { ...t0, ended_at: 20, ok: true, talk_id: 'tk_1' }, 30)
+  expect(closed.length).toBe(1)
+  expect(talkingNow(closed, 2)).toEqual([])
+  // The ended one stays to date a consult's "asked" chip.
+  expect(closed[0]!.talk_id).toBe('tk_1')
 })
 
 test("a mate's state: asks first, then its run on the board, then its own note", () => {

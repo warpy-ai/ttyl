@@ -22,6 +22,8 @@ export type RouterChatLine = {
   kind?: RouterMessageKind
   /** The run a `task`, `handoff` or `status` line is about. */
   run?: string
+  /** `run` as a person reads it (`#613`, `LIN-73`, a slug); ttyld sets it, older builds leave it out. */
+  run_tag?: string
   /** A `task`'s state, or the state a `status` line closed its run with. */
   state?: RouterTaskState | string
   /** A `handoff`'s sender, an `answer`'s mate. */
@@ -45,7 +47,7 @@ export type RouterChatLine = {
   waits?: RouterWait[]
 }
 /** One run a blocked task waits on: `state` is the crew task's (`failed`, `canceled`, `completed`, ...). */
-export type RouterWait = { run: string; task_id: string; stage: string; state: string; task: string }
+export type RouterWait = { run: string; run_tag?: string; task_id: string; stage: string; state: string; task: string; /** The mate that holds or last held the task, when ttyld says. */ mate_id?: string }
 export type RouterChat = { workspace: number; messages: RouterChatLine[] }
 
 const path = (workspace: number) => `/v1/workspaces/${workspace}/router/chat`
@@ -193,6 +195,12 @@ export function useRouterChat(bridge: Shell, workspace: number) {
 
   return { lines: lines === null && !pending ? null : withPending(lines ?? [], pending), error, busy: pending !== null, say }
 }
+
+/** A run as the chat names it: ttyld's `run_tag` (`#613`), else the run id without its `r_` prefix. */
+export const runTagOf = (run?: string, tag?: string): string => tag || (run ?? '').replace(/^r_/, '').slice(0, 8)
+
+/** The path a "no free mate" card is answered at: `POST` it a `ProposalAnswer` (`{answer: 'start' | 'send' | 'not_now', ...}`). */
+export const proposalPath = (workspace: number, id: string) => `/v1/workspaces/${workspace}/router/proposals/${encodeURIComponent(id)}`
 
 /** The path an `ask` is answered at: `POST` it `{text}`. */
 export const askPath = (workspace: number, id: string) => `/v1/workspaces/${workspace}/router/asks/${encodeURIComponent(id)}`

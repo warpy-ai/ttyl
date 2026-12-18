@@ -10,50 +10,49 @@
 import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { stageCounts, useCrewBoard, type CrewBoard } from '../lib/crew.ts'
-import { modelLabel } from '../lib/agents.ts'
-import { useRouterChat, type RouterChatLine } from '../lib/routerChat.ts'
-import { LIVE_MS } from '../lib/talks.ts'
+import { railModel } from '../lib/agents.ts'
+import { runTagOf } from '../lib/routerChat.ts'
+import { shortLabel, talkingNow, useLiveTalks } from '../lib/talks.ts'
 import { label } from '../lib/store.ts'
-import type { MateView } from '../lib/types.ts'
+import type { LiveTalk, MateView } from '../lib/types.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 import { RouterMark, TalkIcon } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
 
 export const RAIL_W = 280
 
-/** A row of Talking now: the router handing a run to a mate, or a mate answering it. */
-export interface TalkingNow {
+/** A row of Talking now: one talk ttyld has open (#874), as the rail words it. */
+export interface TalkingRow {
   id: string
-  kind: 'delegate' | 'answer'
+  kind: 'delegate' | 'consult' | 'read_box'
+  /** The mate the talk is with (its tile). */
   mate?: string
-  /** The mate's name as the line gave it, for one the roster no longer has. */
-  who: string
-  what: string
+  /** True when the router started it; else the row names who did. */
+  router: boolean
+  words: string
   at: number
 }
 
-const runTag = (run?: string) => (run ?? '').replace(/^r_/, '').slice(0, 8)
-
 /**
- * Who the router is talking to now, newest first: a delegation that changed
- * state within LIVE_MS and hasn't ended, and an answer the router passed on
- * within LIVE_MS. ttyld keeps no "talking" state of its own yet, so this
- * reads the router chat the way talk chips read talks (lib/talks.ts).
+ * The rows of Talking now, newest first: the talks ttyld has in flight, not
+ * a guess from how recent a chat line is. A consult reads "Asking about #588",
+ * a box read "Reading review's box", a handoff "Handing over LIN-74".
  */
-export function talkingNow(lines: RouterChatLine[], mates: MateView[], now: number): TalkingNow[] {
-  const byId = new Map(mates.map((m) => [m.id, m]))
-  const out: TalkingNow[] = []
-  for (const l of lines) {
-    const at = l.since ?? l.created_at
-    if (now - at > LIVE_MS) continue
-    if (l.kind === 'task' && (l.state === 'ready' || l.state === 'running' || l.state === undefined) && l.mate_id) {
-      const m = byId.get(l.mate_id)
-      out.push({ id: l.id, kind: 'delegate', mate: l.mate_id, who: m ? m.name || label(m) : l.mate_id, what: t('Handing over {run}', { run: runTag(l.run) }), at })
-    } else if (l.kind === 'answer') {
-      out.push({ id: l.id, kind: 'answer', who: l.from_label ?? '', what: t('{mate} answered', { mate: l.from_label ?? '' }), at })
-    }
-  }
-  return out.sort((a, b) => b.at - a.at)
+export function talkingRows(talks: LiveTalk[], workspace: number): TalkingRow[] {
+  return [...talkingNow(talks, workspace)].sort((a, b) => b.started_at - a.started_at).map((x) => {
+    const to = shortLabel(x.to_label)
+    const router = x.from_id === 'router' || x.from_label === 'router'
+    const kind = x.kind === 'handoff' ? 'delegate' : x.kind
+    const words =
+      x.kind === 'consult'
+        ? x.run_tag
+          ? t('Asking about {run}', { run: x.run_tag })
+          : t('Asking {mate}', { mate: to })
+        : x.kind === 'read_box'
+          ? t("Reading {mate}'s box", { mate: to })
+          : t('Handing over {run}', { run: x.run_tag || x.summary || to })
+    return { id: x.id, kind, mate: x.to_id, router, words: router ? words : `${shortLabel(x.from_label)} · ${words}`, at: x.started_at }
+  })
 }
 
 /** "now" under 10 s, then "12s", "3m". */
@@ -64,16 +63,18 @@ export function ago(ms: number): string {
 }
 
 /** The stage and run a mate holds on the board, if any. */
-function holding(board: CrewBoard | null, mateId: string): { stage: string; run: string | null } | null {
-  for (const s of board?.stages ?? []) for (const m of s.mates) if (m.mate_id === mateId && m.busy) return { stage: s.stage, run: m.run }
+export function holding(board: CrewBoard | null, mateId: string): { stage: string; run: string | null; tag?: string } | null {
+  for (const s of board?.stages ?? [])
+    for (const m of s.mates)
+      if (m.mate_id === mateId && m.busy) return { stage: s.stage, run: m.run, tag: board?.leases?.find((l) => l.mate_id === mateId && l.run === m.run)?.run_tag }
   return null
 }
 
 /** The mate's state in a few words, and the signal its dot takes. */
-export function mateState(m: MateView, held: { stage: string; run: string | null } | null): { words: string; signal: 'working' | 'ask' | 'error' | 'idle' } {
+export function mateState(m: MateView, held: { stage: string; run: string | null; tag?: string } | null): { words: string; signal: 'working' | 'ask' | 'error' | 'idle' } {
   if (m.status === 'ask' || m.status === 'stalled') return { words: m.status_note || t('Needs you'), signal: 'ask' }
   if (m.status === 'error' || m.status === 'unreachable') return { words: m.status_note || t('Stopped'), signal: 'error' }
-  const run = held?.run ? t('{stage} · {run}', { stage: held.stage, run: runTag(held.run) }) : null
+  const run = held?.run ? t('{stage} · {run}', { stage: held.stage, run: runTagOf(held.run, held.tag) }) : null
   if (m.status === 'running') return { words: m.status_note || run || t('Working'), signal: 'working' }
   return { words: run || m.status_note || t('Idle'), signal: held ? 'working' : 'idle' }
 }
@@ -89,10 +90,10 @@ function useClock(ms: number) {
 
 export function CrewRail({ bridge, workspace, mates, peek, onPeek }: { bridge: Bridge; workspace: number; mates: MateView[]; peek: string | null; onPeek(id: string | null): void }) {
   const { board } = useCrewBoard(bridge, workspace)
-  const { lines } = useRouterChat(bridge, workspace)
+  const live = useLiveTalks(bridge, workspace)
   const now = useClock(5_000)
   const crew = mates.filter((m) => !m.parent && (m.workspace ?? 1) === workspace).sort((a, b) => a.number - b.number)
-  const talking = talkingNow(lines ?? [], crew, now)
+  const talking = talkingRows(live, workspace)
   const counts = stageCounts(board)
   const runs = new Set<string>()
   for (const c of counts.values()) for (const r of [...c.running, ...c.queued]) runs.add(r)
@@ -118,12 +119,11 @@ export function CrewRail({ bridge, workspace, mates, peek, onPeek }: { bridge: B
             {talking.map((x) => {
               const m = x.mate ? byId.get(x.mate) : undefined
               return (
-                <li key={x.id} title={x.kind === 'delegate' ? `${x.who} · ${x.what}` : x.what}>
-                  <RouterMark size={14} />
+                <li key={x.id} title={x.words}>
+                  {x.router && <RouterMark size={14} />}
                   <TalkIcon kind={x.kind} state="live" size={14} />
                   {m ? <Tile mate={m} emoji={false} /> : null}
-                  {/* The tile names the mate; a mate the roster no longer has keeps its name in the words. */}
-                  <span className="crew-rail-what">{x.kind === 'delegate' && !m ? `${x.who} · ${x.what}` : x.what}</span>
+                  <span className="crew-rail-what">{x.words}</span>
                   <span className="mono dim">{ago(now - x.at)}</span>
                 </li>
               )
@@ -136,7 +136,13 @@ export function CrewRail({ bridge, workspace, mates, peek, onPeek }: { bridge: B
         <ul>
           {crew.map((m) => {
             const st = mateState(m, holding(board, m.id))
-            const model = m.model ? modelLabel(m.model) : ''
+            const model = railModel(m)
+            // A live talk with this mate, in the mate's own words; an idle mate with a run waiting in its stage gets the amber ring.
+            const talk = talkingNow(live, workspace).find((x) => x.to_id === m.id)
+            const held = holding(board, m.id)
+            const waits = !held && m.status !== 'running' && (board?.queue ?? []).filter((q) => board?.stages.find((s) => s.stage === q.stage)?.mates.some((x) => x.mate_id === m.id)).length
+            const words = talk ? (talk.kind === 'consult' ? t('Answering the router') : talk.kind === 'handoff' ? t('Picking up {run}', { run: talk.run_tag || talk.summary || '' }) : st.words) : st.words
+            const signal = talk ? 'talk' : waits ? 'wait' : st.signal
             return (
               <li key={m.id}>
                 <button
@@ -157,11 +163,17 @@ export function CrewRail({ bridge, workspace, mates, peek, onPeek }: { bridge: B
                   <span className="crew-rail-who">
                     <span className="crew-rail-name">
                       <b>{m.name || label(m)}</b>
-                      {model && <span className="dim"> · {model}</span>}
+                      {model && (
+                        <span className="dim">
+                          {' '}
+                          <i className="mp-dot" data-family={model.family} aria-hidden /> {model.name}
+                        </span>
+                      )}
                     </span>
-                    <span className="crew-rail-state dim">{st.words}</span>
+                    <span className="crew-rail-state dim">{waits && st.signal === 'idle' ? t('Idle · {n} waiting', { n: waits }) : words}</span>
                   </span>
-                  {st.signal !== 'idle' && <i className={`crew-rail-dot ${st.signal}`} aria-hidden />}
+                  {talk && <TalkIcon kind={talk.kind === 'handoff' ? 'delegate' : 'consult'} state="live" size={14} />}
+                  {!talk && signal !== 'idle' && <i className={`crew-rail-dot ${signal}`} aria-hidden />}
                 </button>
               </li>
             )

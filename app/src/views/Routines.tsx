@@ -291,7 +291,10 @@ function RoutineRow({
           {t('Last: {what}', { what: last })}
         </span>
       </span>
-      {failed && <span className="set-rt-failed">{t('Failed')}</span>}
+      {/* Always there, so the target chip keeps its column on rows that did not fail. */}
+      <span className="set-rt-failed" aria-hidden={!failed}>
+        {failed ? t('Failed') : ''}
+      </span>
       <Switch on={r.enabled} onChange={onToggle} label={r.enabled ? t('Pause @{mate}', { mate: who(r) }) : t('Resume @{mate}', { mate: who(r) })} />
     </div>
   )
