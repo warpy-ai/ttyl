@@ -108,6 +108,39 @@ test('Stream groups rows by minute, tags them in colour, filters by run, and say
   await done()
 })
 
+test("Feed's picker lists the roster with tiles, and the lane pills are the mate's runs", async () => {
+  const paths: string[] = []
+  const feed = (mate: string) => ({ workspace: 1, mate_id: mate, urgent_from: 0.9, digest_from: 0.6, urgent: [], digest: { of: 5, used: 0, items: [] }, held: { total: 0, by_reason: [], items: [] } })
+  const claim = (seq: number, mate_id: string, run: string) => ({ seq, at: Date.now(), kind: 'claim', mate_id, run, detail: 'took it' })
+  const debug = { crew: true, events: [claim(1, 'c_1', 'LIN-42'), claim(2, 'c_1', 'LIN-51'), claim(3, 'c_2', 'LIN-60')], last_seq: 3, stages: [], queue: [], warnings: [] }
+  const bridge = {
+    api: async (_m: string, path: string) => {
+      paths.push(path)
+      return path.startsWith('/v1/crew/debug') ? debug : path.startsWith('/v1/crew/feed') ? feed(path.includes('mate=c_2') ? 'c_2' : 'c_1') : { events: [], cursor: 3, more: false }
+    },
+    onEvent: () => () => {},
+  } as unknown as Bridge
+  const { el, done } = await mount(bridge)
+  await tab(el, 'Feed')
+  const picker = () => el.querySelector<HTMLButtonElement>('.crew-chip-btn[aria-label="Whose feed"]')!
+  expect(picker().textContent).toBe('lead2 lanes')
+  expect([...el.querySelectorAll('.crew-pills button')].map((b) => b.textContent)).toEqual(['All lanes', 'LIN-51', 'LIN-42'])
+  // A lane narrows the feed to that run.
+  await act(async () => [...el.querySelectorAll<HTMLButtonElement>('.crew-pills button')].find((b) => b.textContent === 'LIN-42')!.click())
+  expect(paths.some((p) => p.includes('mate=c_1') && p.includes('run=LIN-42'))).toBe(true)
+  // The list has every mate of the workspace, each with its tile.
+  await act(async () => picker().click())
+  const options = [...el.querySelectorAll('.crew-pick-list [role="option"]')]
+  expect(options.map((o) => o.textContent)).toEqual(['#1 lead', '#2 desktop-ui'])
+  expect(options.every((o) => o.querySelector('.mate-tile'))).toBe(true)
+  await act(async () => (options[1] as HTMLButtonElement).click())
+  // Another mate: its own lanes, and the run narrowing is cleared.
+  expect(picker().textContent).toBe('desktop-ui1 lane')
+  expect([...el.querySelectorAll('.crew-pills button')].map((b) => b.textContent)).toEqual(['All lanes', 'LIN-60'])
+  expect(el.querySelector('.crew-pills button.on')!.textContent).toBe('All lanes')
+  await done()
+})
+
 test('says Crew is off, and polls nothing more, when ttyld says so', async () => {
   const paths: string[] = []
   const { el, done } = await mount(bridgeWith({ crew: false, events: [], last_seq: 0 }, paths))
@@ -379,7 +412,10 @@ test("Feed shows the box mate's urgent, digest and held, and reads held items on
   })
   await tab(el, 'Feed')
   expect(paths).toContain('/v1/crew/feed?workspace=1&mate=c_2')
-  expect(el.querySelector<HTMLSelectElement>('.crew-feed select')!.value).toBe('c_2')
+  // The picker is a chip: the mate's tile, its name, and how many lanes it has.
+  const picker = el.querySelector<HTMLButtonElement>('.crew-chip-btn[aria-label="Whose feed"]')!
+  expect(picker.querySelector('.mate-tile')).not.toBeNull()
+  expect(picker.textContent).toBe('desktop-ui1 lane')
   const parts = [...el.querySelectorAll('.crew-feed-part')]
   expect(parts[0]!.querySelector('h4')!.textContent).toBe('Urgent · now0.90 and up')
   expect(parts[0]!.querySelector('.crew-score')!.textContent).toBe('0.94')
@@ -390,8 +426,8 @@ test("Feed shows the box mate's urgent, digest and held, and reads held items on
   // Counts at zero stay out; the mate tool line names the mate.
   expect([...el.querySelectorAll('.crew-held li')].map((li) => li.textContent)).toEqual(['29 dropped by the free filter: not your run, stage or files', '3 scored under 0.6, such as qa merged #611 (0.31)'])
   expect(el.querySelector('.crew-held code')!.textContent).toBe('feed desktop-ui --why')
-  // Run pills: the mate's claimed runs.
-  expect([...el.querySelectorAll('.crew-pills button')].map((b) => b.textContent)).toEqual(['All runs', 'LIN-42'])
+  // Lane pills: the mate's claimed runs.
+  expect([...el.querySelectorAll('.crew-pills button')].map((b) => b.textContent)).toEqual(['All lanes', 'LIN-42'])
   const show = [...el.querySelectorAll<HTMLButtonElement>('.crew-held button')].find((b) => b.textContent === 'Show what was held')!
   await act(async () => {
     show.click()

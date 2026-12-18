@@ -2137,6 +2137,8 @@ const ptBR: Record<string, string> = {
   'Whose feed': 'Feed de quem',
   'Filter by lane': 'Filtrar por faixa',
   'All lanes': 'Todas as faixas',
+  '{n} lane': '{n} faixa',
+  '{n} lanes': '{n} faixas',
   'scored under {min}, such as {detail} ({score})': 'nota abaixo de {min}, como {detail} ({score})',
   'scored under {min}': 'nota abaixo de {min}',
   'folded: {n} CI updates on {pr} became 1 line': 'agrupado: {n} atualizações de CI em {pr} viraram 1 linha',
