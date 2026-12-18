@@ -226,7 +226,7 @@ function StageForm({
                 <p className="crew-guard-error" role="alert">
                   <span aria-hidden>⚠ </span>
                   {t("{word} isn't a guard. Did you mean", { word: bad.word })}{' '}
-                  <button type="button" className="link" onClick={() => patchEdge(k, { guard: (e.guard ?? '').split(/([\s,]+)/).map((w) => (w === bad.word ? bad.suggest : w)).join('') })}>
+                  <button type="button" className="link" onClick={() => patchEdge(k, { guard: bad.fix ?? (e.guard ?? '').split(/([\s,]+)/).map((w) => (w === bad.word ? bad.suggest : w)).join('') })}>
                     {bad.suggest}
                   </button>
                   {t('? Guards: pr_open, ci_green, needs_done, or a command. Leave it to keep it as prose.')}
@@ -439,6 +439,7 @@ export function MapEdit({
                 <button
                   type="button"
                   className="crew-edit-add"
+                  disabled={ahead}
                   onClick={() => {
                     fromForm([...stages, newStage(stages, file.roles.includes('eng') ? 'eng' : (file.roles[0] ?? ''))])
                     setSel(stages.length)
@@ -466,7 +467,7 @@ export function MapEdit({
               )}
               {stages.length > 1 && (
                 <div className="crew-edit-foot">
-                  <button type="button" className="btn" aria-label={t('Remove stage')} onClick={() => (fromForm(stages.filter((_, j) => j !== at)), setSel(Math.max(0, at - 1)))}>
+                  <button type="button" className="btn" aria-label={t('Remove stage')} disabled={ahead} onClick={() => (fromForm(stages.filter((_, j) => j !== at)), setSel(Math.max(0, at - 1)))}>
                     {t('Remove stage')}
                   </button>
                 </div>

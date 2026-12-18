@@ -144,6 +144,8 @@ export interface GuardProblem {
   edge: number
   word: string
   suggest: string
+  /** The whole guard with the fix applied, when the fix isn't a word swap. */
+  fix?: string
   /** The line of the file it is on, when the text has it. */
   line: number | null
 }
@@ -161,6 +163,15 @@ export function guardProblems(stages: CrewMapStage[], text = ''): GuardProblem[]
       if (!e.guard) return
       // Backticked commands and everything after a `cmd:` are the command's words, not guard names.
       const prose = e.guard.replace(/`[^`]*`/g, ' ').split(/\bcmd\s*:/)[0]!
+      // ttyld splits a guard on commas only: `ci_green pr_open` is one unknown word, read as prose.
+      for (const clause of prose.split(',').map((c) => c.trim())) {
+        const parts = clause.split(/\s+/)
+        if (parts.length < 2 || !parts.every((w) => (KNOWN_GUARDS as readonly string[]).includes(w))) continue
+        const from = Math.max(0, lines.findIndex((l) => l.trim() === `${s.stage}:`))
+        const at = lines.findIndex((l, n) => n >= from && /guard\s*:/.test(l) && l.includes(parts[0]!))
+        const suggest = parts.join(', ')
+        out.push({ stage: s.stage, edge, word: clause, suggest, fix: e.guard.split(',').map((c) => (c.trim() === clause ? ` ${suggest}` : c)).join(',').trim(), line: at < 0 ? null : at + 1 })
+      }
       for (const word of prose.split(/[\s,]+/).filter(Boolean)) {
         if ((KNOWN_GUARDS as readonly string[]).includes(word)) continue
         // One slip away (`ci_gren`), or a snake_case word that starts like a check (`ci_pass`, `pr_merged`): a typo, not prose.

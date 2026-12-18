@@ -151,9 +151,11 @@ test('the form is locked while the file is ahead of it, so a form edit cannot wi
   expect(el.querySelector<HTMLFieldSetElement>('fieldset.crew-edit-lock')!.disabled).toBe(true)
   await settle()
   expect(el.querySelector<HTMLFieldSetElement>('fieldset.crew-edit-lock')!.disabled).toBe(true)
+  expect(button(el, '+ Stage').disabled).toBe(true)
   await type(el.querySelector<HTMLTextAreaElement>('textarea')!, TEXT)
   await settle()
   expect(el.querySelector<HTMLFieldSetElement>('fieldset.crew-edit-lock')!.disabled).toBe(false)
+  expect(button(el, '+ Stage').disabled).toBe(false)
   await done()
 })
 
