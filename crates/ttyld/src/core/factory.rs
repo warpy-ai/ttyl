@@ -1050,6 +1050,11 @@ impl Core {
             Some(c) => format!("{}\n\n{c}", h.task),
             None => h.task.clone(),
         };
+        // A task the router queued from a say with files carries them (#914).
+        let attached = stage
+            .map(|st| crew_tasks::attachments_of(&inner.db, h, st))
+            .unwrap_or_default();
+        let content = with_attachment_list(&content, &attached);
         let mut msg = insert_message(
             inner,
             to,
@@ -1069,6 +1074,13 @@ impl Core {
                 "UPDATE sessions SET state = ?2 WHERE id = ?1",
                 params![session, SessionState::Active.as_str()],
             )?;
+        }
+        if !attached.is_empty() {
+            inner.db.execute(
+                "UPDATE messages SET attachments = ?2 WHERE id = ?1",
+                params![msg.id, serde_json::to_string(&attached).unwrap_or_default()],
+            )?;
+            msg.attachments = attached;
         }
         msg.from = Some(h.from_label.clone());
         msg.run = Some(h.run.clone());

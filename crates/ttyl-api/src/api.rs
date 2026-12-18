@@ -5017,6 +5017,9 @@ pub struct RouterChatMessage {
     #[serde(default)]
     pub tasks: Vec<RouterChatTask>,
     pub created_at: i64,
+    /// What the owner attached to a say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
     #[serde(default)]
     pub kind: RouterMessageKind,
     /// The run a `task`, `handoff` or `status` message is about.
@@ -5149,7 +5152,14 @@ pub struct ProposalAnswered {
 /// `POST /v1/workspaces/{n}/router/chat`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RouterChatSay {
+    /// What the owner says; may be empty when `attachments` has something.
+    #[serde(default)]
     pub text: String,
+    /// Files, folders or images sent with the say, by full path, as for
+    /// `POST /v1/messages`. The router lists them and every task it queues
+    /// from this say carries them to the mate that takes it.
+    #[serde(default)]
+    pub attachments: Vec<AttachIn>,
 }
 
 /// `GET /v1/crew/debug`: queues in the order they drain, who works each

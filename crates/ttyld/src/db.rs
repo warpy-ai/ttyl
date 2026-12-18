@@ -889,6 +889,11 @@ const MIGRATIONS: &[&str] = &[
     // A blocked-fanout card (#719): the waits last sent (JSON), to tell
     // when they changed.
     "ALTER TABLE router_chat ADD COLUMN waits TEXT",
+    // What the owner attached to a say (#914): the resolved list (JSON).
+    "ALTER TABLE router_chat ADD COLUMN attachments TEXT",
+    // The same list on a task the router queued from that say; the mate
+    // that takes the task gets it on the delivered message.
+    "ALTER TABLE crew_tasks ADD COLUMN attachments TEXT",
     "CREATE INDEX IF NOT EXISTS router_chat_unsent ON router_chat(created_at) WHERE emitted = 0",
     // The model an ask (core/router.rs) picked for the mate it starts: a
     // routed message waiting for the router keeps it until it lands,

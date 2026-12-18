@@ -949,7 +949,9 @@ async fn router_say(
     Path(n): Path<u32>,
     Json(req): Json<ttyl_api::api::RouterChatSay>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.router_say(n, &req.text).await?))
+    Ok(Json(
+        core.router_say_with(n, &req.text, &req.attachments).await?,
+    ))
 }
 
 /// What a draft of the map parses to, without saving it.
