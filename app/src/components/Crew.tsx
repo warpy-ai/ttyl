@@ -272,11 +272,10 @@ export function Lanes({
     const stage = board?.stages.find((s) => s.mates.some((m) => m.mate_id === mate))
     return stage ? board?.queue.find((q) => q.stage === stage.stage) : undefined
   }
-  // A free lane of a staged mate says where it pulls from.
+  // A free lane of a staged mate takes its next run from the queue of the stage it serves.
   const freeText = (mate: string) => {
     const mine = board?.stages.find((s) => s.mates.some((m) => m.mate_id === mate))
-    const from = mine && board?.stages.find((s) => s.stage !== mine.stage && s.to?.some((e) => e.stage === mine.stage && !e.when?.includes('rework')))
-    return from ? t('free · pulls from {stage} when a run is ready for it', { stage: from.stage }) : t('free')
+    return mine ? t('free · pulls from {stage} when a run is ready for it', { stage: mine.stage }) : t('free')
   }
   // "eng lane 1 (LIN-42)": which lane of a mate holds a run, for the clash banner.
   const party = (mate: string, c: { runs: Map<string, Set<string>> }) => {
