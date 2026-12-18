@@ -119,6 +119,83 @@ export function move<T>(list: T[], i: number, by: number): T[] {
   return out
 }
 
+/** The checks a guard can name; anything else stays prose for the people reading the map (`cmd: …` runs a command). */
+export const KNOWN_GUARDS = ['pr_open', 'ci_green', 'needs_done', 'approved'] as const
+
+/** Edit distance, for "did you mean". */
+function distance(a: string, b: string): number {
+  const row = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0]!
+    row[0] = i
+    for (let j = 1; j <= b.length; j++) {
+      const hold = row[j]!
+      row[j] = Math.min(row[j]! + 1, row[j - 1]! + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1))
+      prev = hold
+    }
+  }
+  return row[b.length]!
+}
+
+/** A guard word that is one slip from a real check: `ci_pass` for `ci_green`. */
+export interface GuardProblem {
+  stage: string
+  /** Index of the edge in the stage's `to`. */
+  edge: number
+  word: string
+  suggest: string
+  /** The line of the file it is on, when the text has it. */
+  line: number | null
+}
+
+/**
+ * The guard words that nearly name a check but don't: ttyld reads a guard
+ * it doesn't know as prose and enforces nothing, so a typo would pass
+ * silently. Words that look nothing like a check are plain prose and fine.
+ */
+export function guardProblems(stages: CrewMapStage[], text = ''): GuardProblem[] {
+  const out: GuardProblem[] = []
+  const lines = text.split('\n')
+  for (const s of stages)
+    s.to.forEach((e, edge) => {
+      if (!e.guard || /^\s*cmd\s*:/.test(e.guard)) return
+      for (const word of e.guard.split(/[\s,]+/).filter(Boolean)) {
+        if ((KNOWN_GUARDS as readonly string[]).includes(word)) continue
+        // One slip away (`ci_gren`), or a snake_case word that starts like a check (`ci_pass`, `pr_merged`): a typo, not prose.
+        const head = word.includes('_') ? word.split('_')[0] : null
+        const near = KNOWN_GUARDS.map((k) => ({ k, d: distance(word, k), same: head !== null && k.startsWith(`${head}_`) })).sort((a, b) => Number(b.same) - Number(a.same) || a.d - b.d)[0]!
+        if ((near.d > 2 && !near.same) || word.length < 4) continue
+        const at = lines.findIndex((l) => /guard\s*:/.test(l) && l.includes(word))
+        out.push({ stage: s.stage, edge, word, suggest: near.k, line: at < 0 ? null : at + 1 })
+      }
+    })
+  return out
+}
+
+/** The line ttyld's error names (`line 12: …`). */
+export function errorLine(error: string | null | undefined): number | null {
+  const m = /^line (\d+):/.exec(error ?? '')
+  return m ? Number(m[1]) : null
+}
+
+/** Indexes of stage `i`'s rules that go back to an earlier stage: the rework loops a bounce limit counts. */
+export function backEdges(stages: CrewMapStage[], i: number): number[] {
+  const at = (n: string) => stages.findIndex((x) => x.stage === n)
+  return (stages[i]?.to ?? []).flatMap((e, k) => (at(e.stage) >= 0 && at(e.stage) <= i ? [k] : []))
+}
+
+/** The bounce limit stage `i` sets on its rework rules: the one they share, or null when none has one or they differ. */
+export function stageBounces(stages: CrewMapStage[], i: number): number | null {
+  const vals = backEdges(stages, i).map((k) => stages[i]!.to[k]!.bounces ?? null)
+  return vals.length > 0 && vals.every((v) => v === vals[0]) ? vals[0]! : null
+}
+
+/** Sets the bounce limit on every rework rule of stage `i`. */
+export function setStageBounces(stages: CrewMapStage[], i: number, n: number): CrewMapStage[] {
+  const back = new Set(backEdges(stages, i))
+  return stages.map((s, j) => (j === i ? { ...s, to: s.to.map((e, k) => (back.has(k) ? { ...e, bounces: n } : e)) } : s))
+}
+
 /** Whether the text has comments a form edit would drop. */
 export const hasComments = (text: string) => text.split('\n').some((l) => l.trimStart().startsWith('#'))
 

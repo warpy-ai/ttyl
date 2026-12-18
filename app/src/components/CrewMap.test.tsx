@@ -30,7 +30,7 @@ const file = (over: Partial<CrewMapFile> = {}): CrewMapFile => ({
 
 type Call = [string, string, unknown]
 /** What the map tab's other calls answer (#785); a test sets what it needs. */
-type Plan = { settings?: unknown; scan?: unknown; proposal?: { card: string; text: string }; undo?: boolean; rescan?: unknown; answered?: unknown }
+type Plan = { file?: CrewMapFile; settings?: unknown; scan?: unknown; proposal?: { card: string; text: string }; undo?: boolean; rescan?: unknown; answered?: unknown }
 const SCAN_TEXT = TEXT.replace('role: eng', 'role: review')
 function bridgeWith(calls: Call[], checkError: (text: string) => string | null = () => null, plan: Plan = {}) {
   return {
@@ -40,7 +40,7 @@ function bridgeWith(calls: Call[], checkError: (text: string) => string | null =
       if (path.endsWith('/crew/map/scan')) return plan.scan ?? { workspace: 1, text: TEXT, changed: false, valid: true, error: null, stages: [], reasons: [], pinned: [] }
       if (path.endsWith('/crew/map/rescan')) return plan.rescan ?? { outcome: 'unchanged' }
       if (path.includes('/router/map/')) return plan.answered ?? { state: 'accepted', map: file({ text: SCAN_TEXT }) }
-      if (method === 'GET') return file()
+      if (method === 'GET') return plan.file ?? file()
       if (method === 'DELETE') return file({ stored: false, text: 'default', stages: [] })
       const error = checkError(body!.text)
       if (method === 'PUT' && error) throw new Error(error)
@@ -132,14 +132,81 @@ test('a form edit is checked by ttyld, then saved with PUT', async () => {
 test('a broken raw draft shows the error, blocks Save and the form', async () => {
   const calls: Call[] = []
   const { el, done } = await mount(bridgeWith(calls, (t) => (t.includes('nobody') ? 'stage `build` uses unknown role `nobody`' : null)))
-  await click(button(el, 'Edit map'))
   await click(button(el, 'Raw file'))
   await type(el.querySelector<HTMLTextAreaElement>('textarea')!, TEXT.replace('role: eng', 'role: nobody'))
   await settle()
   expect(el.querySelector('.crew-map-error')!.textContent).toBe('stage `build` uses unknown role `nobody`')
   expect(button(el, 'Save').disabled).toBe(true)
-  expect(button(el, 'Form').disabled).toBe(true)
+  expect(el.querySelector('.crew-edit-problems')!.textContent).toBe('1 problem to fix before saving')
   expect(calls.some(([m]) => m === 'PUT')).toBe(false)
+  await done()
+})
+
+test('the form and the file sit side by side, and the line ttyld names is marked in the file', async () => {
+  const calls: Call[] = []
+  const { el, done } = await mount(bridgeWith(calls, (t) => (t.includes('nobody') ? 'line 3: stage `build` uses unknown role `nobody`' : null)))
+  await click(button(el, 'Edit map'))
+  expect(el.querySelector('.crew-edit-form')).not.toBeNull()
+  expect(el.querySelector('.crew-edit-raw')).not.toBeNull()
+  // The gutter numbers every line of the file.
+  expect(el.querySelectorAll('.crew-raw-lines > div').length).toBe(TEXT.split('\n').length)
+  await type(el.querySelector<HTMLTextAreaElement>('textarea')!, TEXT.replace('role: eng', 'role: nobody'))
+  await settle()
+  expect(el.querySelector('.crew-raw-lines .bad')!.textContent).toBe('3')
+  await done()
+})
+
+const TWO: CrewMapFile = file({
+  text: 'stages:\n  plan:\n    role: pm\n    to:\n      - stage: build\n  build:\n    role: eng\n    to:\n      - stage: plan\n        when: changes asked\n      - stage: end\n        guard: ci_green\n',
+  stages: [
+    { stage: 'plan', role: 'pm', in: null, out: null, to: [{ stage: 'build', when: null, guard: null }], split: { subagent: null, helper: null, mate: null } },
+    { stage: 'build', role: 'eng', in: null, out: null, to: [{ stage: 'plan', when: 'changes asked', guard: null }, { stage: 'end', when: null, guard: 'ci_green' }], split: { subagent: null, helper: null, mate: null } },
+  ],
+})
+
+test('the form shows one stage at a time, from the tabs', async () => {
+  const { el, done } = await mount(bridgeWith([], () => null, { file: TWO }))
+  await click(button(el, 'Edit map'))
+  const tabs = [...el.querySelectorAll<HTMLButtonElement>('.crew-edit-tabs [role="tab"]')]
+  expect(tabs.map((b) => b.textContent)).toEqual(['plan', 'build'])
+  expect(el.querySelector<HTMLInputElement>('input[aria-label="Stage name"]')!.value).toBe('plan')
+  await click(tabs[1]!)
+  expect(el.querySelector<HTMLInputElement>('input[aria-label="Stage name"]')!.value).toBe('build')
+  expect(el.querySelectorAll('.crew-edge-card').length).toBe(2)
+  await click(button(el, '+ Stage'))
+  expect(el.querySelectorAll('.crew-edit-tabs [role="tab"]').length).toBe(3)
+  await done()
+})
+
+test('bounces are a segmented control on the stage, set on its rework rules', async () => {
+  const calls: Call[] = []
+  const { el, done } = await mount(bridgeWith(calls, () => null, { file: TWO }))
+  await click(button(el, 'Edit map'))
+  await click([...el.querySelectorAll<HTMLButtonElement>('.crew-edit-tabs [role="tab"]')][1]!)
+  const bounce = () => [...el.querySelectorAll<HTMLButtonElement>('[role="radiogroup"][aria-label="Bounces"] button')]
+  expect(bounce().map((b) => b.textContent)).toEqual(['1', '2', '3'])
+  expect(el.textContent).toContain('rounds back to plan, then the router asks you')
+  await click(bounce()[1]!)
+  await settle()
+  expect(calls.at(-1)![2]).toEqual({ text: expect.stringContaining('when: changes asked\n        bounces: 2') })
+  await done()
+})
+
+test('a guard one slip from a real check is flagged on its field, offers the fix and blocks Save', async () => {
+  const { el, done } = await mount(bridgeWith([], () => null, { file: TWO }))
+  await click(button(el, 'Edit map'))
+  await click([...el.querySelectorAll<HTMLButtonElement>('.crew-edit-tabs [role="tab"]')][1]!)
+  const guard = [...el.querySelectorAll<HTMLInputElement>('input[aria-label="Guard"]')][1]!
+  await type(guard, 'ci_pass')
+  await settle()
+  expect(el.querySelector('.crew-guard-error')!.textContent).toContain("ci_pass isn't a guard. Did you mean ci_green?")
+  expect(el.querySelector('.crew-edit-problems')!.textContent).toBe('1 problem to fix before saving')
+  expect(button(el, 'Save').disabled).toBe(true)
+  await click(el.querySelector<HTMLButtonElement>('.crew-guard-error .link')!)
+  await settle()
+  expect(el.querySelector('.crew-guard-error')).toBeNull()
+  expect(el.querySelector('.crew-edit-problems')).toBeNull()
+  expect(el.querySelector<HTMLInputElement>('.crew-edge-card input.mono')!.value || [...el.querySelectorAll<HTMLInputElement>('input[aria-label="Guard"]')][1]!.value).toBe('ci_green')
   await done()
 })
 
@@ -217,7 +284,7 @@ test('Edit opens the editor on the proposal without answering it, so Cancel keep
   await click(button(el, 'Edit'))
   expect(el.querySelector('.crew-map-edit')).not.toBeNull()
   expect(calls.some(([, p]) => p.includes('/router/map/'))).toBe(false)
-  await click(button(el, 'Cancel'))
+  await click(button(el, 'Discard'))
   expect(el.querySelector('.crew-proposal')).not.toBeNull()
   await click(button(el, 'Edit'))
   expect(button(el, 'Save').disabled).toBe(false)
