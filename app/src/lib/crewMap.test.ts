@@ -115,6 +115,8 @@ test('guardProblems flags a word that nearly names a check, and leaves prose and
   expect(guardProblems([stage('pr_open, ci_gren')]).map((p) => [p.word, p.suggest])).toEqual([['ci_gren', 'ci_green']])
   expect(guardProblems([stage('pr_open, ci_green'), stage('approved'), stage('the owner is happy'), stage('cmd: make check'), stage(null)])).toEqual([])
   // Backticked commands and a later `cmd:` hold the command's words; `approved` is not a check ttyld runs.
+  // No comma: ttyld reads `ci_green pr_open` as one prose word.
+  expect(guardProblems([stage('ci_green pr_open')])).toEqual([{ stage: 'qa', edge: 0, word: 'ci_green pr_open', suggest: 'ci_green, pr_open', fix: 'ci_green, pr_open', line: null }])
   expect(guardProblems([stage('`bun run ci_lint` passes'), stage('pr_open, cmd: ci_lint'), stage('owner will approve')])).toEqual([])
 })
 
