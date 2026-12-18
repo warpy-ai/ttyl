@@ -56,6 +56,8 @@ export interface SlashCommand {
   usage?: string
   /** Who added it, for grouping in the menu. */
   source: string
+  /** It acts on a mate: a panel with none (the router's) leaves it out of its menu (#915). */
+  needsMate?: boolean
   /** Completions for the text after the name. */
   complete?(args: string, ctx: CommandContext): ArgSuggestion[]
   run(args: string, ctx: CommandContext): Promise<CommandResult> | CommandResult
@@ -127,6 +129,7 @@ export function passthrough(name: string, description: string, source: string): 
     name,
     description,
     source,
+    needsMate: true,
     async run(args, ctx) {
       if (!ctx.targets.length) return { error: t('Pick a mate for /{name} first: @name or {mod}number.', { mod: keyLabel('Mod+'), name }) }
       await ctx.send(args ? `/${name} ${args}` : `/${name}`)

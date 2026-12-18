@@ -87,6 +87,16 @@ describe('menu bar items act on the current box', () => {
     expect(seen).toEqual([])
   })
 
+  test('View › Expand acts on the router panel when the keyboard is in it, not on the addressed box (#915)', () => {
+    const { seen, target } = calls('c1')
+    const expandRouter = () => void seen.push('router-expand')
+    expect(runMenuAction('CmdOrCtrl+Shift+E', { ...target, inRouter: true, toggleRouterExpand: expandRouter })).toBe(true)
+    expect(seen).toEqual(['router-expand'])
+    // Elsewhere it is the box's.
+    expect(runMenuAction('CmdOrCtrl+Shift+E', { ...target, toggleRouterExpand: expandRouter })).toBe(true)
+    expect(seen).toEqual(['router-expand', 'expand c1'])
+  })
+
   test('with the keyboard inside the box, its box items are replayed so the box decides (terminal close, switcher toggle)', () => {
     for (const accel of ['CmdOrCtrl+Shift+W', 'CmdOrCtrl+Shift+S', 'CmdOrCtrl+Shift+E', 'CmdOrCtrl+Shift+F', 'CmdOrCtrl+W']) {
       const { seen, target } = calls('c1')

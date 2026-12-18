@@ -161,6 +161,8 @@ export function Window({ shell, sheet }: Props) {
   const routerOnly = crewOn && wsList.get(s.workspace)?.chat_with === 'router'
   // Open wherever Crew is on (#868) until the owner closes it here.
   const routerOn = crewOn && (!s.routerClosed.includes(s.workspace) || routerOnly)
+  // Expanded over the boxes (#915); Router only already gives the chat the whole window.
+  const routerExpanded = routerOn && !routerOnly && s.routerExpanded.includes(s.workspace)
   // The router's side panel: kept for the window, widening the router's place.
   // Per workspace (#767): each keeps its own open state and tab.
   const [sides, setSides] = useState(() => readSides(localStorage.getItem(SIDE_KEY)))
@@ -197,7 +199,7 @@ export function Window({ shell, sheet }: Props) {
   routerKeyRef.current = routerKey
   useEffect(() => {
     const onMenu = (e: Event) => {
-      if (runMenuAction((e as CustomEvent<string>).detail, { bridge, box: currentBox.current, inBox: keyboardIn(currentBox.current), toggleRouter: () => routerKeyRef.current() })) e.preventDefault()
+      if (runMenuAction((e as CustomEvent<string>).detail, { bridge, box: currentBox.current, inBox: keyboardIn(currentBox.current), toggleRouter: () => routerKeyRef.current(), inRouter: !!routerRef.current.routerOn && !!(document.activeElement as HTMLElement | null)?.closest?.('.router-panel'), toggleRouterExpand: () => bridge.toggleRouterExpand() })) e.preventDefault()
     }
     window.addEventListener(MENU_KEY_EVENT, onMenu)
     return () => window.removeEventListener(MENU_KEY_EVENT, onMenu)
@@ -248,8 +250,10 @@ export function Window({ shell, sheet }: Props) {
     const onKey = (e: KeyboardEvent) => {
       const st = stage.get()
       const ch = strayChar(e)
-      if (ch === null || st.sheet || !st.focused || document.querySelector('.window-bar .bar-wrap:not(.away)')) return
-      const id = st.focused
+      // A key pressed inside the router panel (on a button, say) goes to its line.
+      const inRouter = !!(e.target as Element | null)?.closest?.('.router-panel') && !!document.querySelector('[data-composer="router"] textarea')
+      const id = inRouter ? 'router' : st.focused
+      if (ch === null || st.sheet || !id || document.querySelector('.window-bar .bar-wrap:not(.away)')) return
       if (![...document.querySelectorAll<HTMLElement>('[data-composer]')].some((el) => el.dataset.composer === id && el.querySelector('textarea'))) return
       // After every other listener had the key: a box's 1–9 option or a
       // menu's letter that took it (preventDefault) keeps it.
@@ -307,6 +311,8 @@ export function Window({ shell, sheet }: Props) {
   const routerW = sized.w
   const left = routerOnly ? routerX : routerX + (routerOn ? routerW + gap : 0)
   const area = boxArea(view, left, panelStyle)
+  // Expanded, the router covers the whole box area, the inbox and rail columns included (as an expanded box does).
+  const routerFull = boxArea(view, margin, panelStyle)
   // Focus mode: the box is the bar's width, centred, as tall as the boxes.
   const barW = Math.min(BAR_W, Math.max(0, view.w - 16))
   const panel: Rect = { x: (view.w - barW) / 2, y: area.y, w: barW, h: area.h }
@@ -501,7 +507,10 @@ export function Window({ shell, sheet }: Props) {
         </div>
       )}
       {routerOn && (
-        <div className="tile router-tile" style={{ position: 'absolute', left: routerX, top: area.y, width: routerW, height: area.h, zIndex: 2 }}>
+        <div
+          className={`tile router-tile${routerExpanded ? ' expanded' : ''}`}
+          style={routerExpanded ? { position: 'absolute', left: routerFull.x, top: routerFull.y, width: routerFull.w, height: routerFull.h, zIndex: 6 } : { position: 'absolute', left: routerX, top: area.y, width: routerW, height: area.h, zIndex: 2 }}
+        >
           <RouterPanel
             key={s.workspace}
             bridge={bridge}
@@ -511,8 +520,9 @@ export function Window({ shell, sheet }: Props) {
             merges={state.merges.filter((m) => (state.mates.find((x) => x.id === m.mate_id)?.workspace ?? 1) === s.workspace)}
             focus={s.routerFocus}
             state={state}
-            side={sized.side}
-            sideFits={sized.fits}
+            side={routerExpanded ? routerSide : sized.side}
+            sideFits={routerExpanded || sized.fits}
+            expanded={routerExpanded}
             onSide={toggleRouterSide}
             sideTab={sideNow.tab}
             onSideTab={(tab) => patchSide({ tab })}
@@ -561,7 +571,7 @@ export function Window({ shell, sheet }: Props) {
         const g = active?.kind === 'drag' && active.id === id && active.moved ? active : null
         // Router only: no boxes but the one you peek into, over the router's chat.
         const peeking = routerOnly && id === peek
-        const away = s.call || s.crew || (routerOnly && !peeking)
+        const away = s.call || s.crew || routerExpanded || (routerOnly && !peeking)
         const full = routerOnly ? boxArea(view, margin, panelStyle) : area
         const place = id === focus ? panel : id === zoomed ? full : peeking ? { x: routerX, y: area.y, w: routerW, h: area.h } : r
         const at = g ? { left: g.x, top: g.y } : { left: place.x, top: place.y }
@@ -602,6 +612,7 @@ export function Window({ shell, sheet }: Props) {
         )
       })}
       {!zoomed &&
+        !routerExpanded &&
         !focus &&
         !s.call &&
         !s.crew &&
@@ -632,7 +643,7 @@ export function Window({ shell, sheet }: Props) {
         </div>
       )}
       <div className="window-bar floating" ref={barRef} style={{ ['--bar-room' as string]: `${Math.max(120, view.h - TITLE_H - BAR_BOTTOM - barH - MARGIN)}px` }}>
-        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && !s.crew && (!routerOnly || id === peek) && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} ringed={ringed} call={s.call} />
+        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => !s.call && !s.crew && (!routerOnly || id === peek) && here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed) && !routerExpanded} ringed={ringed} call={s.call} />
       </div>
       {s.sheet && (
         <div className="window-sheet" style={{ top: TITLE_H }} ref={sheetRef} tabIndex={-1}>

@@ -325,6 +325,8 @@ export interface Bridge extends Shell {
   toggleInboxColumn(): Promise<void>
   /** Mod+0, Mod+K "Router": the router panel, open, with the caret in its field (#663). */
   showRouter(): void
+  /** Mod+Shift+E from the router panel, its header button or menu, a double-click on its header: expands it over the boxes, or back to its place (#915). */
+  toggleRouterExpand(): void
   /** The router panel's field took the caret Mod+0 asked for. */
   routerFocused(): void
   /** Mod+0 from the router panel: closes it, and the keyboard goes back to the input bar. */

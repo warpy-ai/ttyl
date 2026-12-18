@@ -1,6 +1,7 @@
 // A stand-in for ttyld that runs in the browser, so the design can be
 // previewed without a Mac: `bun run dev`, then open the printed URL.
 
+import type { RouterChatLine } from './routerChat.ts'
 import { createDemoTerms } from './demo-terms.ts'
 import { createDemoBrowser } from './demo-browser.ts'
 import { createDemoImport } from './demo-import.ts'
@@ -1452,6 +1453,7 @@ export function createDemoBridge(): Shell {
   // ---- the router (docs/PROJECTS-PHASE-4.md, 4.4), by keywords ---------
   let routerPick: RouterPick | null = null
   let routerAsk = false
+  const routerSaid: RouterChatLine[] = []
   const ROUTER_WORDS: [RegExp, string][] = [
     [/\b(spec|plan|issue|linear|roadmap|priorit)/i, 'pm'],
     [/\b(review|pull request|approve)/i, 'review'],
@@ -2017,6 +2019,17 @@ export function createDemoBridge(): Shell {
       { repo: 'acme/api', number: 31, url: 'https://github.com/acme/api/pull/31', title: 'CSV endpoint for reports', state: 'open', green: false },
       { repo: REPO, number: 57, url: `https://github.com/${REPO}/pull/57`, title: 'Export CSV on reports', state: 'open', green: true },
     ]
+    // A single pull request too (#915), so the router's slim card shows both shapes.
+    askMerge(review, 61, 'Faster cold start for ttyld: lazy-loads the model list. 188 passed.', 'r_solo', 80_000, {
+      title: 'Faster cold start for ttyld',
+      additions: 212,
+      deletions: 40,
+      files: 6,
+      review_state: 'approved',
+      ci_state: 'green',
+      score: 0.88,
+      scorer: 'eng-pr',
+    })
     // An everyday handoff outside the team, which the Team tab leaves out.
     const home = newMate(5, 'home', 'waiting')
     mates.set(home.id, home)
@@ -2140,17 +2153,32 @@ export function createDemoBridge(): Shell {
     if (res === 'workspaces' && sub === 'memory') return { path: `/Users/you/ttyl/memory/projects/${rid}` } as T
     if (res === 'workspaces' && sub === 'roster') return rosterApi(method, Number(rid), method === 'POST' ? (body as { mate_id: string }).mate_id : parts[4]!) as T
     // `?team`: the router's chat in workspace 1, for the R3 frames: a run in flight with a peek-able mate, and a bounce past its limit.
-    if (team && res === 'workspaces' && rid === '1' && sub === 'router' && parts[4] === 'chat' && method === 'GET') {
-      const eng = [...mates.values()].find((c) => c.name === 'eng')
-      const t = now()
-      const lines = [
-        { id: 'rc1', role: 'owner', text: 'Is the rate limit going to be in Friday’s build?', tasks: [], created_at: t - 300_000 },
-        { id: 'rc2', role: 'router', text: 'Rate limit /share', tasks: [], created_at: t - 240_000, kind: 'task', run: 'r_73', run_tag: 'LIN-73', state: 'running', mate_id: eng?.id, since: t - 240_000 },
-        { id: 'rc2r', role: 'router', text: 'queued writes', tasks: [], created_at: t - 200_000, kind: 'recall', to_label: 'eng', state: '1' },
-        { id: 'rc2p', role: 'router', text: 'review has no free mate: 2 waiting, the oldest for 14 min. Start review-2?', tasks: [], created_at: t - 100_000, kind: 'status', state: 'proposal', to_label: 'review' },
-        { id: 'rc3', role: 'router', text: 'LIN-57 went implement → review 3 times. Limit is 2.', tasks: [], created_at: t - 60_000, kind: 'bounce', run: 'r_57', run_tag: 'LIN-57', from_label: 'eng', to_label: 'review' },
-      ]
-      return { workspace: 1, messages: lines } as T
+    // `?team`: the router's chat in workspace 1, for the R3 frames: a run in flight with a peek-able mate, and a bounce past its limit.
+    // It takes the owner's words with their attachments (#914's contract), and the demo router acknowledges.
+    if (res === 'workspaces' && sub === 'router' && parts[4] === 'chat') {
+      const n = Number(rid)
+      const seeded = (): RouterChatLine[] => {
+        if (!team || n !== 1) return []
+        const eng = [...mates.values()].find((c) => c.name === 'eng')
+        const t = now()
+        return [
+          { id: 'rc1', role: 'owner', text: 'Is the rate limit going to be in Friday’s build?', tasks: [], created_at: t - 300_000 },
+          { id: 'rc2', role: 'router', text: 'Rate limit /share', tasks: [], created_at: t - 240_000, kind: 'task', run: 'r_73', run_tag: 'LIN-73', state: 'running', mate_id: eng?.id, since: t - 240_000 },
+          { id: 'rc2r', role: 'router', text: 'queued writes', tasks: [], created_at: t - 200_000, kind: 'recall', to_label: 'eng', state: '1' },
+          { id: 'rc2p', role: 'router', text: 'review has no free mate: 2 waiting, the oldest for 14 min. Start review-2?', tasks: [], created_at: t - 100_000, kind: 'status', state: 'proposal', to_label: 'review' },
+          { id: 'rc3', role: 'router', text: 'LIN-57 went implement → review 3 times. Limit is 2.', tasks: [], created_at: t - 60_000, kind: 'bounce', run: 'r_57', run_tag: 'LIN-57', from_label: 'eng', to_label: 'review' },
+        ]
+      }
+      if (method === 'POST') {
+        const b = body as { text: string; attachments?: { path: string }[] }
+        const t = now()
+        const attachments = (b.attachments ?? []).map((a) => ({ path: a.path, name: a.path.split('/').pop() ?? a.path }))
+        routerSaid.push(
+          { id: id('rcs'), role: 'owner', text: b.text, tasks: [], created_at: t, ...(attachments.length ? { attachments } : {}) },
+          { id: id('rcr'), role: 'router', text: attachments.length ? `Got it, with ${attachments.length === 1 ? 'the file' : `${attachments.length} files`}.` : 'Got it.', tasks: [], created_at: t + 1 },
+        )
+      }
+      if (method === 'GET' || method === 'POST') return { workspace: n, messages: [...seeded(), ...(n === 1 ? routerSaid : [])] } as T
     }
     // A project's sessions, `?state=backlog` for its backlog (docs/PROJECTS-PHASE-5.md, 5.4).
     if (res === 'workspaces' && sub === 'routes' && method === 'GET') {

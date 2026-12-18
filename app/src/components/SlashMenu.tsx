@@ -20,6 +20,8 @@ export interface PanelCommands {
   targets: string[]
   /** Sends a raw line to those mates (commands Claude Code runs itself). */
   send(text: string): Promise<void>
+  /** The panel has no mate (the router's): the commands that act on one are left out of its menu and refused if typed (#915). */
+  mateless?: boolean | undefined
   /** The model picker's action: the panel's own model, `null` for its default. */
   chooseModel(model: string | null): Promise<void>
   state?: DaemonState | undefined
@@ -92,14 +94,15 @@ export function useSlashMenu(text: string, setText: (t: string) => void, panel: 
     }
   }
 
+  const commands = () => (panelRef.current.mateless ? allCommands().filter((c) => !c.needsMate) : allCommands())
   const slashName = /^\/(\S*)$/.exec(text)
   const slashArgs = /^\/(\S+)\s+([\s\S]*)$/.exec(text)
   const rows: Row[] = useMemo(() => {
     if (slashName) {
-      return matchCommands(slashName[1]!.toLowerCase()).map((c) => ({ key: `cmd:${c.name}`, text: `/${c.name} `, name: `/${c.name}`, usage: c.usage, hint: c.description }))
+      return matchCommands(slashName[1]!.toLowerCase(), commands()).map((c) => ({ key: `cmd:${c.name}`, text: `/${c.name} `, name: `/${c.name}`, usage: c.usage, hint: c.description }))
     }
     if (slashArgs) {
-      const cmd = allCommands().find((c) => c.name === slashArgs[1]!.toLowerCase())
+      const cmd = commands().find((c) => c.name === slashArgs[1]!.toLowerCase())
       if (!cmd?.complete) return []
       const typed = slashArgs[2]!
       return cmd
@@ -160,6 +163,10 @@ export function useSlashMenu(text: string, setText: (t: string) => void, panel: 
       const cmd = allCommands().find((c) => c.name === parsed.name)
       onError(null)
       formAsked.current = null
+      if (cmd?.needsMate && panelRef.current.mateless) {
+        onError(t("/{name} acts on a mate: use it in the mate's box, or address one in the workspace bar.", { name: parsed.name }))
+        return true
+      }
       if (!cmd) {
         onError(t("There's no /{name} command. Type / to see them, or start with \\ to send the line as text.", { name: parsed.name }))
         return true

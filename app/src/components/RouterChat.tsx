@@ -10,12 +10,15 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { ENDED, askPath, fanoutPath, routerRows, runTagOf, useRouterChat, watching, withMerges, type RouterChatLine } from '../lib/routerChat.ts'
+import { ENDED, askPath, fanoutPath, routerRows, runTagOf, useRouterChat, watching, withMerges, type RouterChatAttachment, type RouterChatLine } from '../lib/routerChat.ts'
 import { shortLabel, talkingNow, useLiveTalks } from '../lib/talks.ts'
-import type { LiveTalk, MateView, MergeView } from '../lib/types.ts'
+import type { Attachment, LiveTalk, MateView, MergeView } from '../lib/types.ts'
+import { fromPath, preview, sizeLabel } from '../lib/attach.ts'
+import { Thumb } from './Thumb.tsx'
+import { ImageViewer, type ViewerImage } from './ImageViewer.tsx'
 import type { DaemonState } from '../lib/store.ts'
 import { label } from '../lib/store.ts'
-import { keyLabel } from '../lib/keys.ts'
+import { keyLabel, matches } from '../lib/keys.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 import { MergeCard } from './MergeCard.tsx'
 import { RouterMark, TalkIcon, type TalkState } from './TalkIcon.tsx'
@@ -24,6 +27,7 @@ import { RouterComposer, type RouterComposerHandle } from './RouterComposer.tsx'
 import { RouterSide, type SideTab } from './RouterSide.tsx'
 import { InlinePeek, ProposalCard, Roster } from './RouterCards.tsx'
 import { TurnRail, type RailTurn } from '../views/TurnRail.tsx'
+import { HeaderMenu } from '../views/HeaderMenu.tsx'
 import { followBottom, newBelow, type Follow } from '../lib/follow.ts'
 
 const two = (n: number) => String(n).padStart(2, '0')
@@ -456,12 +460,42 @@ function waitState(state: string) {
   }
 }
 
-function Words({ line }: { line: RouterChatLine }) {
+/** What an owner line carried (#914), as chips: an image opens in the viewer, a file shows its name. */
+function Attached({ bridge, files }: { bridge: Bridge; files: RouterChatAttachment[] }) {
+  const list = useMemo<Attachment[]>(() => files.map((f) => ({ ...fromPath(f.path), ...(f.name ? { name: f.name } : {}), ...(f.kind ? { kind: f.kind } : {}), ...(f.size != null ? { size: f.size } : {}) })), [files])
+  const images = useMemo(() => list.filter((a) => a.kind === 'image'), [list])
+  const viewable = useMemo<ViewerImage[]>(() => images.map((a) => ({ name: a.name, title: a.path, load: () => preview(bridge, a.path) })), [bridge, images])
+  const [viewing, setViewing] = useState<number | null>(null)
+  return (
+    <div className="inline-chips router-attached" aria-label={t('Attached')}>
+      {list.map((a) => {
+        const at = a.kind === 'image' ? images.indexOf(a) : -1
+        return (
+          <span key={a.path} className={`inline-chip ${a.kind}`} title={a.path}>
+            <button type="button" className="inline-chip-open" disabled={at < 0} aria-label={t('Open {name}', { name: a.name })} onClick={() => setViewing(at)}>
+              <Thumb bridge={bridge} a={a} />
+              {a.kind !== 'image' && (
+                <span className="inline-chip-name">
+                  {a.name}
+                  {sizeLabel(a) && <span className="dim"> {sizeLabel(a)}</span>}
+                </span>
+              )}
+            </button>
+          </span>
+        )
+      })}
+      {viewing !== null && viewing >= 0 && <ImageViewer images={viewable} start={viewing} onClose={() => setViewing(null)} />}
+    </div>
+  )
+}
+
+function Words({ line, bridge }: { line: RouterChatLine; bridge: Bridge }) {
   const owner = line.role === 'owner'
   const pending = line.id.startsWith('pending:')
   return (
     <li id={lineId(line.id)} className={`router-line ${owner ? 'owner' : 'router'}${pending ? ' pending' : ''}`} title={`${owner ? t('You') : t('Router')} ${new Date(line.created_at).toLocaleString()}`}>
-      <p className="router-text">{line.text}</p>
+      {line.text && <p className="router-text">{line.text}</p>}
+      {owner && line.attachments && line.attachments.length > 0 && <Attached bridge={bridge} files={line.attachments} />}
     </li>
   )
 }
@@ -574,6 +608,7 @@ export function RouterPanel({
   state,
   side = false,
   sideFits = true,
+  expanded = false,
   onSide,
   sideTab,
   onSideTab,
@@ -597,6 +632,8 @@ export function RouterPanel({
   side?: boolean
   /** False on a window too narrow for the boxes beside the panel: the button is off. */
   sideFits?: boolean
+  /** Expanded over the other panels (Mod+Shift+E, #915). */
+  expanded?: boolean
   onSide?(open: boolean): void
   /** The side panel's tab, kept for the workspace by the window. */
   sideTab?: SideTab
@@ -663,6 +700,38 @@ export function RouterPanel({
   // What the owner said here, newest first, for ↑ in the empty line.
   const said = lines ? [...new Set(lines.filter((l) => l.role === 'owner').map((l) => l.text).reverse())].slice(0, 50) : []
 
+  const [moreOpen, setMoreOpen] = useState(false)
+  // Router only gives the chat the whole window already: nothing to expand over.
+  const expandLabel = expanded ? t('Back to its place') : t('Expand over the others')
+  const expandBtn = !routerOnly && (
+    <button className={`icon-btn router-expand${expanded ? ' on' : ''}`} aria-label={expandLabel} aria-pressed={expanded} title={`${expandLabel} (${keyLabel('Mod+Shift+E')})`} onClick={() => bridge.toggleRouterExpand()}>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />
+      </svg>
+    </button>
+  )
+  const moreMenu = !routerOnly && (
+    <HeaderMenu
+      open={moreOpen}
+      setOpen={setMoreOpen}
+      label={t('More')}
+      title={t('More')}
+      button={
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+          <circle cx="5" cy="12" r="1.6" />
+          <circle cx="12" cy="12" r="1.6" />
+          <circle cx="19" cy="12" r="1.6" />
+        </svg>
+      }
+    >
+      <button role="menuitem" onClick={() => (setMoreOpen(false), bridge.toggleRouterExpand())}>
+        {expandLabel} <kbd className="key">{keyLabel('Mod+Shift+E')}</kbd>
+      </button>
+      <button role="menuitem" onClick={() => (setMoreOpen(false), bridge.hideRouter())}>
+        {t('Hide the router')} <kbd className="key">{keyLabel('Mod+0')}</kbd>
+      </button>
+    </HeaderMenu>
+  )
   const sideBtn = onSide && state && (
     <button className={`icon-btn side-btn${side ? ' on' : ''}`} aria-label={t('Side panel')} aria-pressed={side} disabled={!sideFits} title={sideFits ? t('Side panel') : t('Not enough room beside the boxes')} onClick={() => onSide(!side)}>
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -673,9 +742,10 @@ export function RouterPanel({
   )
   return (
     <section
-      className={`router-panel${side && state ? ' with-side' : ''}${routerOnly ? ' only' : ''}`}
+      className={`router-panel${side && state ? ' with-side' : ''}${routerOnly ? ' only' : ''}${expanded ? ' expanded' : ''}`}
       aria-label={t('Router')}
       onKeyDown={(e) => {
+        if (!routerOnly && matches(e, 'box-expand')) return (e.preventDefault(), bridge.toggleRouterExpand())
         // Space peeks the delegation row under the cursor, unless a field has the caret; Esc closes the peek (R3).
         const el = e.target as HTMLElement
         if (e.key === ' ' && hover.current && !el.closest?.('textarea, input, button, [contenteditable]')) {
@@ -688,7 +758,13 @@ export function RouterPanel({
       }}
     >
       <div className="router-main">
-      <header className="router-head">
+      <header
+        className="router-head"
+        onMouseDown={(e) => {
+          // A double-click on the header expands it, as a mate's box does.
+          if (!routerOnly && e.detail === 2 && !(e.target as HTMLElement).closest('button, input')) bridge.toggleRouterExpand()
+        }}
+      >
         <RouterMark size={20} />
         <b>{t('router')}</b>
         <span className="router-sub dim">{name ? (routerOnly ? t('{name} · router only', { name }) : t('{name} · runs the crew', { name })) : routerOnly ? t('router only') : t('runs the crew')}</span>
@@ -701,6 +777,8 @@ export function RouterPanel({
         )}
         <kbd className="dim">{keyLabel('Mod+0')}</kbd>
         {sideBtn}
+        {expandBtn}
+        {moreMenu}
       </header>
       {lines === null ? (
         <p className="dim router-empty">{error ? t("Can't reach ttyld.") : ''}</p>
@@ -732,7 +810,7 @@ export function RouterPanel({
             ) : r.kind === 'fanout' ? (
               <Fanout key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} mates={byId} />
             ) : (
-              <Words key={r.line.id} line={r.line} />
+              <Words key={r.line.id} line={r.line} bridge={bridge} />
             ),
           )}
           {asking.map((x) => (
@@ -751,7 +829,7 @@ export function RouterPanel({
         </div>
       )}
       {error && lines !== null && <p className="router-error">{error}</p>}
-      <RouterComposer ref={field} bridge={bridge} busy={busy} history={said} onSay={say} />
+      <RouterComposer ref={field} bridge={bridge} workspace={workspace} busy={busy} history={said} onSay={say} />
       </div>
       {side && state && <RouterSide bridge={bridge} state={state} workspace={workspace} name={name} runs={runs} tab={sideTab} onTab={onSideTab} />}
     </section>

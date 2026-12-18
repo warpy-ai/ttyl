@@ -473,3 +473,45 @@ describe('Router only (R2, #668): the box you ask to see is a peek, and only it 
     expect(stage.get().peek).toBe(null)
   })
 })
+
+describe('the router panel expanded over the boxes (Mod+Shift+E, #915)', () => {
+  const noDoc = () => {
+    if (!(globalThis as { document?: unknown }).document) Object.defineProperty(globalThis, 'document', { configurable: true, value: { querySelector: () => null, querySelectorAll: () => [] } })
+  }
+
+  test('toggles per workspace, and asks for the caret on the way in', () => {
+    noDoc()
+    const stage = createStage(shell, () => [])
+    expect(stage.get().routerExpanded).toEqual([])
+    stage.bridge.toggleRouterExpand()
+    expect(stage.get()).toMatchObject({ routerExpanded: [1], routerFocus: true })
+    stage.bridge.toggleRouterExpand()
+    expect(stage.get().routerExpanded).toEqual([])
+  })
+
+  test('it ends the other expansions, and a box expanding or opening ends it', async () => {
+    noDoc()
+    const stage = createStage(shell, () => [])
+    await stage.bridge.openBox('c_a', { focus: true })
+    await stage.bridge.toggleExpand('c_a')
+    stage.bridge.toggleRouterExpand()
+    expect(stage.get().open.get('c_a')!.expanded).toBe(false)
+    expect(stage.get().routerExpanded).toEqual([1])
+    await stage.bridge.toggleExpand('c_a')
+    expect(stage.get().routerExpanded).toEqual([])
+    expect(stage.get().open.get('c_a')!.expanded).toBe(true)
+    stage.bridge.toggleRouterExpand()
+    await stage.bridge.openBox('c_b', { focus: true })
+    expect(stage.get().routerExpanded).toEqual([])
+  })
+
+  test('hiding the router ends it; expanding opens a closed one', () => {
+    noDoc()
+    const stage = createStage(shell, () => [])
+    stage.bridge.hideRouter()
+    stage.bridge.toggleRouterExpand()
+    expect(stage.get()).toMatchObject({ routerClosed: [], routerExpanded: [1] })
+    stage.bridge.hideRouter()
+    expect(stage.get().routerExpanded).toEqual([])
+  })
+})
