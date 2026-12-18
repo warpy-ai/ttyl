@@ -263,6 +263,9 @@ const ptBR: Record<string, string> = {
   'Status, issues and pull requests, artifacts and background tasks': 'Status, issues e pull requests, artefatos e tarefas em segundo plano',
   'Needs you': 'Precisa de você',
   'Working': 'Trabalhando',
+  'Asking': 'Perguntando a',
+  '1 hit': '1 resultado',
+  '{n} hits': '{n} resultados',
   'Later': 'Depois',
   'Settled': 'Resolvidos',
   'Waiting on you': 'Esperando você',
@@ -1405,7 +1408,6 @@ const ptBR: Record<string, string> = {
   '{n} failed': '{n} falharam',
   '1 step': '1 passo',
   '{n} steps': '{n} passos',
-  '{n} step': '{n} passo',
   // Renaming a mate (lib/names.ts, /rename)
   'Rename #{n}': 'Renomear #{n}',
   'A name needs 1 to 16 characters.': 'Um nome precisa ter de 1 a 16 caracteres.',

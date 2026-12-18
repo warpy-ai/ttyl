@@ -51,8 +51,8 @@ export function Roster({ bridge, workspace, mates, lines = [], onOpen }: { bridg
   )
 }
 
-/** The text of a peek's latest messages: the mate's and the system's, newest last, clipped. */
-const PEEK_LINES = 3
+/** How many of a peek's latest lines show (the mate's and the system's): the frame shows the newest. */
+const PEEK_LINES = 1
 
 /**
  * R3 7: a look into a mate's box without leaving the router's chat. Its
@@ -109,9 +109,14 @@ export function InlinePeek({ bridge, mate, tag, task, words, onClose, onOpen }: 
       </div>
       <div className="router-peek-body">
         {steps.length > 0 && (
-          <p className="router-peek-steps mono dim">
-            {tn(steps.length, '{n} step', '{n} steps')}
-            {lastStep && <> · {lastStep}</>}
+          <p className="router-peek-steps dim">
+            <span aria-hidden>›</span> {tn(steps.length, '1 step', '{n} steps')}
+            {lastStep && (
+              <>
+                {' '}
+                · <span className="mono">{lastStep}</span>
+              </>
+            )}
           </p>
         )}
         {lines.length === 0 ? (
@@ -124,10 +129,10 @@ export function InlinePeek({ bridge, mate, tag, task, words, onClose, onOpen }: 
           ))
         )}
       </div>
-      {mate.status === 'running' && (
+      {(mate.status === 'running' || words.startsWith(t('Working'))) && (
         <div className="inline-stalled">
           <span className="inline-dot" aria-hidden />
-          {t('Working')}
+          {words || t('Working')}
           <button type="button" className="inline-stop" onClick={() => void stopMate(bridge, mate.id).catch((e) => setError(String((e as Error).message ?? e)))}>
             {t('Stop')} <span className="dim">· esc</span>
           </button>
@@ -226,7 +231,7 @@ export function ProposalCard({ bridge, workspace, line, mates, onTime }: { bridg
         </span>
         {info && (
           <span className="router-chip" title={t("The role's own profile")}>
-            {t('Profile · {role}', { role: info.role })}
+            {t('Profile · {role}', { role: info.role })} <span aria-hidden>⌄</span>
           </span>
         )}
       </div>

@@ -20,6 +20,7 @@ import { t, tn } from '../lib/i18n/index.ts'
 import { MergeCard } from './MergeCard.tsx'
 import { RouterMark, TalkIcon, type TalkState } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
+import { stopMate } from '../views/InlineComposer.tsx'
 import { RouterComposer, type RouterComposerHandle } from './RouterComposer.tsx'
 import { RouterSide, type SideTab } from './RouterSide.tsx'
 import { InlinePeek, ProposalCard, Roster } from './RouterCards.tsx'
@@ -466,16 +467,70 @@ function Words({ line }: { line: RouterChatLine }) {
   )
 }
 
-/** The clock "Working · 4m" reads: read again when the lines change, ticking while a run works. */
-function useNow(on: boolean, changed: string) {
+/** The clock "Working · 4m" reads: read again when the lines change, ticking while a run works (each second while a consult is in flight). */
+function useNow(on: boolean, changed: string, every = 30_000) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => setNow(Date.now()), [changed])
   useEffect(() => {
     if (!on) return
-    const tick = setInterval(() => setNow(Date.now()), 30_000)
+    const tick = setInterval(() => setNow(Date.now()), every)
     return () => clearInterval(tick)
-  }, [on])
+  }, [on, every])
   return now
+}
+
+/** "12s" under a minute, then "4m": how long a consult has been out. */
+const waited = (ms: number) => (ms < 60_000 ? `${Math.max(0, Math.floor(ms / 1000))}s` : lasted(ms))
+
+/**
+ * R2: the router searched the mates' memory for what you said. A chip with
+ * the recall glyph, the mate the best hit is from, the query and the number
+ * of hits: "🔍 → [pm] “queued writes” · 1 hit".
+ */
+function Recall({ line, mates }: { line: RouterChatLine; mates: Map<string, MateView> }) {
+  const hits = Number(line.state) || 0
+  const mate = line.to_label ? mateNamed(mates, line.to_label) : undefined
+  return (
+    <li className="router-recall">
+      <span className="router-chip" title={new Date(line.created_at).toLocaleString()}>
+        <TalkIcon kind="recall" state="done" size={12} />
+        <span aria-hidden>→</span>
+        {mate && <Tile mate={mate} emoji={false} />}
+        <span>
+          {'\u201c'}
+          {line.text}
+          {'\u201d'} · {tn(hits, '1 hit', '{n} hits')}
+        </span>
+      </span>
+    </li>
+  )
+}
+
+/**
+ * R2: the router waiting on a mate it asked, in the chat itself: "Asking
+ * review, which reviewed #588 where it came up · 12s", with Stop (Esc) that
+ * ends the asked mate's turn so the consult returns.
+ */
+function Asking({ bridge, talk, mates, now }: { bridge: Bridge; talk: LiveTalk; mates: Map<string, MateView>; now: number }) {
+  const mate = mates.get(talk.to_id)
+  const [error, setError] = useState<string | null>(null)
+  const stop = () => void stopMate(bridge, talk.to_id).catch((e) => setError(String((e as Error).message ?? e)))
+  return (
+    <li className="router-asking" aria-live="polite">
+      <TalkIcon kind="consult" state="live" size={14} />
+      <span>{t('Asking')}</span>
+      {mate && <Tile mate={mate} emoji={false} />}
+      <span className="router-asking-why">
+        <b>{shortLabel(talk.to_label)}</b>
+        {talk.summary ? `, ${talk.summary}` : ''}
+      </span>
+      <span className="dim">· {waited(now - talk.started_at)}</span>
+      <button type="button" className="inline-stop" onClick={stop}>
+        {t('Stop')} <span className="dim">· esc</span>
+      </button>
+      {error && <span className="router-result err">{error}</span>}
+    </li>
+  )
 }
 
 /** The element id of a chat line, for the rail to scroll to. */
@@ -557,11 +612,12 @@ export function RouterPanel({
   const count = lines?.length ?? 0
   const runs = lines ? watching(lines) : 0
   // A line's state changing reads the clock again (the list is a new array each render).
-  const now = useNow(runs > 0, lines ? lines.map((l) => `${l.id}:${l.state ?? ''}`).join() : '')
   const byId = new Map(mates.map((m) => [m.id, m]))
   // Who the router is talking to this second: ttyld's own state (#874), not a guess (R2).
   const live = useLiveTalks(bridge, workspace)
   const talking = talkingNow(live, workspace)
+  const asking = talking.filter((x) => x.kind === 'consult')
+  const now = useNow(runs > 0 || asking.length > 0, lines ? lines.map((l) => `${l.id}:${l.state ?? ''}`).join() : '', asking.length > 0 ? 1000 : 30_000)
   // The mate peeked into from a card, and the row the mouse is over (Space peeks it).
   const [peek, setPeek] = useState<{ at: string; mate: string } | null>(null)
   const hover = useRef<{ at: string; mate: string } | null>(null)
@@ -631,6 +687,10 @@ export function RouterPanel({
         } else if (e.key === 'Escape' && peek) {
           e.stopPropagation()
           setPeek(null)
+        } else if (e.key === 'Escape' && asking.length > 0 && !el.closest?.('textarea, input')) {
+          // Stop · esc on the Asking row (R2).
+          e.stopPropagation()
+          void stopMate(bridge, asking[0]!.to_id).catch(() => {})
         }
       }}
     >
@@ -672,6 +732,8 @@ export function RouterPanel({
               <Note key={r.line.id} line={r.line} bridge={bridge} />
             ) : r.kind === 'answer' ? (
               <Answer key={r.line.id} line={r.line} mates={byId} talks={live} onOpen={(id) => onPeek?.(id)} peekAt={peekAt} peekFor={peekFor} />
+            ) : r.kind === 'recall' ? (
+              <Recall key={r.line.id} line={r.line} mates={byId} />
             ) : r.kind === 'ask' ? (
               <Ask key={r.line.id} bridge={bridge} workspace={workspace} line={r.line} mate={mateNamed(byId, r.line.from_label ?? '')} />
             ) : r.kind === 'fanout' ? (
@@ -680,6 +742,9 @@ export function RouterPanel({
               <Words key={r.line.id} line={r.line} />
             ),
           )}
+          {asking.map((x) => (
+            <Asking key={x.id} bridge={bridge} talk={x} mates={byId} now={now} />
+          ))}
           {busy && <li className="router-line router pending dim">{t('The router is thinking…')}</li>}
           <li ref={end} aria-hidden className="router-end" />
         </ol>

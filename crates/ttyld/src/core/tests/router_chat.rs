@@ -445,6 +445,47 @@ fn other_task(f: &Fixture, id: &str, run: &str, state: &str, ended: Option<i64>)
 
 #[cfg(unix)]
 #[tokio::test]
+async fn a_memory_hit_posts_a_recall_chip_naming_the_mate() {
+    let f = routed_fixture();
+    team_on(&f);
+    let pm = named(&f.core, "pm", None);
+    let dir = f
+        .core
+        .cfg
+        .memory_dir
+        .join("mates")
+        .join(&pm.id)
+        .join("memory");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("feed.md"),
+        "Feed scoring is deterministic: a model score costs a call per event.\n",
+    )
+    .unwrap();
+    answering(&f, r#"{"reply": "Per pm: deterministic.", "tasks": []}"#);
+    let chat = f
+        .core
+        .router_say(1, "why is the feed deterministic?")
+        .await
+        .unwrap();
+    let chip = chat
+        .messages
+        .iter()
+        .find(|m| m.kind == ttyl_api::api::RouterMessageKind::Recall)
+        .expect("a recall chip");
+    assert_eq!(chip.role, "router");
+    assert_eq!(chip.text, "why is the feed deterministic?");
+    assert_eq!(
+        chip.to_label.as_deref(),
+        Some(format!("#{} pm", pm.number).as_str())
+    );
+    assert_eq!(chip.state.as_deref(), Some("1"));
+    // The owner's line comes first, then the chip, then the router's answer.
+    assert_eq!(chat.messages.len(), 3);
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn a_question_the_mates_know_is_answered_through_them_and_says_whose() {
     let f = routed_fixture();
     team_on(&f);
@@ -707,6 +748,20 @@ fn a_handoff_back_into_a_stage_the_run_left_posts_one_bounce() {
     assert_eq!(b[0].text, "#77 came back to review · 2nd time");
     assert_eq!(b[0].to_label.as_deref(), Some("review"));
     assert_eq!(b[0].run.as_deref(), Some("r_bnc"));
+    // With a stage the run left on the way back, the note names it (R3 6).
+    db.execute(
+        "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                                  lease_until, claimed_at, renewed_at, ended_at, from_id,
+                                  from_label, task, handed_at)
+         VALUES ('c2', 1, 'r_bnc', 'implement', 'eng', 'm', 'completed', 0, 0, 0, 0, 9, 'm', 'M',
+                 'Fix #77', 0)",
+        [],
+    )
+    .unwrap();
+    note("to stage review, queued: again");
+    let b = bounces();
+    assert_eq!(b.len(), 2, "{b:?}");
+    assert_eq!(b[1].text, "#77 went implement → review 2 times");
 }
 
 #[test]
