@@ -414,10 +414,11 @@ async fn superseding_a_live_claim_tells_the_old_holder_only() {
         }
         v
     };
-    assert_eq!(lost(&mut rrx), [Some(1)]);
+    // Epoch 1 is eng's, from the lead's direct handoff (#675).
+    assert_eq!(lost(&mut rrx), [Some(2)]);
     assert!(lost(&mut r2rx).is_empty());
-    assert_eq!(rows(&f, &rev.id), [("canceled".to_string(), 1)]);
-    assert_eq!(rows(&f, &rev2.id), [("claimed".to_string(), 2)]);
+    assert_eq!(rows(&f, &rev.id), [("canceled".to_string(), 2)]);
+    assert_eq!(rows(&f, &rev2.id), [("claimed".to_string(), 3)]);
 }
 
 #[tokio::test]
@@ -830,4 +831,157 @@ async fn a_direct_handoff_does_not_end_the_run_in_the_router_chat() {
             )
             .unwrap();
     assert_eq!((state.as_str(), notes), ("running", 0));
+
+    // The receiver holds the run from the handoff (#675), so its `complete`
+    // ends it: the row reads done and the note is the finish note.
+    assert_eq!(rows(&h.f, &h.eng.id), [("claimed".to_string(), 2)]);
+    assert!(matches!(
+        frame(
+            &h,
+            &h.eng.id,
+            h.ec,
+            ChannelFrame::Complete {
+                req: 5,
+                epoch: Some(2),
+                note: Some("merged #612".into()),
+                outcome: None,
+            },
+        ),
+        Some(DaemonFrame::Ack { ok: true, .. })
+    ));
+    for _ in 0..2 {
+        h.f.core.flush_router_chat();
+    }
+    let (state, note): (String, String) =
+        h.f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT (SELECT state FROM router_chat WHERE id = 'rc_t'),
+                    (SELECT text FROM router_chat WHERE kind = 'status' AND state = 'done')",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+    assert_eq!(state, "done");
+    assert!(note.contains("merged #612"), "{note}");
+}
+
+/// `rev` hands the run straight to `eng` (#675) and `eng` is left holding
+/// the direct claim; returns the run.
+fn direct_to_eng(h: &Held) -> String {
+    let run: String =
+        h.f.core
+            .lock()
+            .db
+            .query_row("SELECT run FROM crew_claims", [], |r| r.get(0))
+            .unwrap();
+    assert!(matches!(
+        frame(
+            h,
+            &h.rev.id,
+            h.rc,
+            ChannelFrame::Handoff {
+                req: 4,
+                to: "eng".into(),
+                task: "approved".into(),
+                context: None,
+                needs: vec![],
+                epoch: Some(1),
+                cwd: None,
+            },
+        ),
+        Some(DaemonFrame::Ack { ok: true, .. })
+    ));
+    assert_eq!(rows(&h.f, &h.eng.id), [("claimed".to_string(), 2)]);
+    run
+}
+
+/// A direct receiver that only replies and goes idle keeps its claim: it is
+/// not told it was lost, its epoch still passes the fence, and it can still
+/// complete (#675).
+#[tokio::test]
+async fn an_idle_direct_receiver_keeps_its_claim_and_is_not_fenced() {
+    let h = held();
+    direct_to_eng(&h);
+    let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + 3 * IDLE_GRACE_MS);
+    assert_eq!(rows(&h.f, &h.eng.id), [("claimed".to_string(), 2)]);
+    assert!(!kinds(&h.f).contains(&"claim_lost".to_string()));
+    // It doesn't keep eng from queued work.
+    assert!(!crew_claims::holds_stage(&h.f.core.lock().db, &h.eng.id));
+    assert!(matches!(
+        frame(
+            &h,
+            &h.eng.id,
+            h.ec,
+            ChannelFrame::Complete {
+                req: 5,
+                epoch: Some(2),
+                note: None,
+                outcome: None,
+            },
+        ),
+        Some(DaemonFrame::Ack { ok: true, .. })
+    ));
+    assert_eq!(rows(&h.f, &h.eng.id), [("completed".to_string(), 2)]);
+}
+
+/// A direct receiver that finishes `failed` ends the run failed, not done.
+#[tokio::test]
+async fn a_direct_receiver_that_fails_ends_the_run_failed() {
+    let h = held();
+    let run = direct_to_eng(&h);
+    h.f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO router_chat (id, workspace, role, text, tasks, created_at, kind, run,
+                                      state, emitted, state_at)
+             VALUES ('rc_t', 1, 'router', 'PR 1', '[]', 1, 'task', ?1, 'running', 1, 1)",
+            [&run],
+        )
+        .unwrap();
+    assert!(matches!(
+        frame(
+            &h,
+            &h.eng.id,
+            h.ec,
+            ChannelFrame::Complete {
+                req: 5,
+                epoch: Some(2),
+                note: Some("CI never went green".into()),
+                outcome: Some("failed".into()),
+            },
+        ),
+        Some(DaemonFrame::Ack { ok: true, .. })
+    ));
+    for _ in 0..2 {
+        h.f.core.flush_router_chat();
+    }
+    let (state, note): (String, String) =
+        h.f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT (SELECT state FROM router_chat WHERE id = 'rc_t'),
+                    (SELECT text FROM router_chat WHERE kind = 'status')",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+    assert_eq!(state, "failed");
+    assert!(note.contains("CI never went green"), "{note}");
+}
+
+/// A direct claim whose session is gone ends quietly: nothing is queued.
+#[tokio::test]
+async fn a_direct_claim_ends_with_its_session_and_queues_nothing() {
+    let h = held();
+    direct_to_eng(&h);
+    h.f.core.lock().live.remove(&h.eng.id);
+    let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + 3 * IDLE_GRACE_MS);
+    assert_eq!(rows(&h.f, &h.eng.id), [("completed".to_string(), 2)]);
+    assert!(queued(&h.f).is_empty());
 }
