@@ -170,3 +170,79 @@ describe("a workspace's Delete…", () => {
     expect([...host.querySelectorAll('button')].some((b) => b.textContent === 'Delete…')).toBe(false)
   })
 })
+
+describe('C12: routine sent to a stage (#876)', () => {
+  test('inline stage list shows role and mate counts, summary updates, rows show target chips and Three kinds of target card', async () => {
+    const sent: [string, string, unknown][] = []
+    const routines = [
+      { id: 'r1', workspace: 2, mate: '', target: 'stage', stage: 'implement', profile: 'default', schedule: '0 3 * * *', title: 'Dependabot sweep', prompt: 'Bump PRs', enabled: true, next_run_at: Date.now() + 3_600_000, last_result: null },
+      { id: 'r2', workspace: 2, mate: 'eng', target: 'mate', profile: 'default', schedule: '0 * * * *', title: 'PR hygiene', prompt: 'Check PRs', enabled: true, next_run_at: Date.now() + 600_000, last_result: null },
+      { id: 'r3', workspace: 2, mate: '', target: 'router', profile: 'default', schedule: '0 16 * * 5', title: 'Friday status', prompt: 'Status', enabled: true, next_run_at: Date.now() + 7_200_000, last_result: null },
+    ]
+    const bridge = {
+      api: (method: string, path: string, body?: unknown) => {
+        if (method === 'GET') {
+          if (path === '/v1/routines') return Promise.resolve(routines)
+          if (path === '/v1/profiles') return Promise.resolve([{ name: 'default' }])
+          if (path === '/v1/workspaces') return Promise.resolve(WORKSPACES)
+          if (path === '/v1/mates') return Promise.resolve(MATES)
+          if (path.startsWith('/v1/crew/map'))
+            return Promise.resolve({
+              stages: [
+                { stage: 'triage', role: 'pm', edges: [] },
+                { stage: 'implement', role: 'eng', edges: [] },
+              ],
+            })
+          if (path.startsWith('/v1/crew/debug'))
+            return Promise.resolve({
+              crew: true,
+              stages: [
+                { stage: 'triage', role: 'pm', queued: 0, mates: [{ mate_id: 'c_4', label: '#4 pm', busy: false, run: null }] },
+                {
+                  stage: 'implement',
+                  role: 'eng',
+                  queued: 0,
+                  mates: [
+                    { mate_id: 'c_7', label: '#7 eng', busy: true, run: 'r_1' },
+                    { mate_id: 'c_8', label: '#8 eng-2', busy: false, run: null },
+                  ],
+                },
+              ],
+              queue: [],
+              warnings: [],
+            })
+          return Promise.reject(new Error(`unexpected ${path}`))
+        }
+        sent.push([method, path, body])
+        return Promise.resolve(null)
+      },
+      onEvent: () => () => {},
+      onConnection: () => () => {},
+      showManage: async () => {},
+    } as unknown as Bridge
+
+    await act(async () => root.render(<RoutinesOverview bridge={bridge} mates={MATES} workspace={2} onChange={() => {}} />))
+    await settle()
+
+    // Row target chips and tiles (stage gets stage tile, router gets RouterMark)
+    const chips = [...host.querySelectorAll('.set-rt-target-chip')].map((c) => c.getAttribute('data-target'))
+    expect(chips).toEqual(['stage:implement', 'router', 'mate'])
+    expect(host.querySelector('.set-rt-stage-tile')).not.toBeNull()
+    expect(host.querySelector('.set-rt .router-mark')).not.toBeNull()
+    expect(host.querySelector('.set-rt-kinds')!.textContent).toContain('Three kinds of target')
+
+    // Open New routine -> A stage -> inline list with role & mate counts
+    await act(async () => button('New routine').click())
+    await settle()
+    await act(async () => button('A stage').click())
+    await settle()
+    const opts = [...host.querySelectorAll('.set-rt-stage-opt')]
+    expect(opts.map((o) => o.textContent)).toEqual(['triagepm1 mate', 'implementeng2 mates · 1 free'])
+    await act(async () => (opts[1] as HTMLElement).click())
+    expect(host.querySelector('.set-rt-summary')!.textContent).toContain('Each run goes into the implement queue. The first free mate with the eng role takes it')
+    await type(host.querySelector('textarea')!, 'Bump Dependabot PRs.')
+    await submit()
+    await settle()
+    expect(sent).toEqual([['POST', '/v1/routines', { mate: '', profile: 'default', schedule: '0 9 * * 1-5', prompt: 'Bump Dependabot PRs.', target: 'stage', stage: 'implement', workspace: 2 }]])
+  })
+})
