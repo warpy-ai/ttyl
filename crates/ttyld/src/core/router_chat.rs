@@ -373,6 +373,8 @@ fn stage_of(detail: &str) -> Option<&str> {
 /// A handoff of `run` into a stage the run already left is a bounce (#874,
 /// R3): the router says so, in a `bounce` message. The run's claim on that
 /// stage must have ended, else the handoff is a reassign inside the stage.
+/// A claim the sender's own handoff just made (`from_id` is the sender) is
+/// not that: a free mate is claimed before the event that logs the handoff.
 fn post_bounce(db: &Connection, n: u32, from: Option<&str>, run: &str, detail: &str) {
     let Some(stage) = stage_of(detail) else {
         return;
@@ -380,8 +382,9 @@ fn post_bounce(db: &Connection, n: u32, from: Option<&str>, run: &str, detail: &
     let counts = |state: &str| -> i64 {
         db.query_row(
             "SELECT COUNT(*) FROM crew_claims WHERE workspace = ?1 AND run = ?2 AND stage = ?3
-             AND state = ?4",
-            params![n, run, stage, state],
+             AND state = ?4
+             AND (?4 <> 'claimed' OR ?5 IS NULL OR from_id IS NULL OR from_id <> ?5)",
+            params![n, run, stage, state, from],
             |r| r.get(0),
         )
         .unwrap_or(0)
