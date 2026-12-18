@@ -2009,6 +2009,8 @@ export function createDemoBridge(): Shell {
     talk('consult', eng, pm, 'Should the CSV keep the filters the page shows?', 1_500_000)
     talk('read_box', review, eng, 'LIN-42', 500_000)
     talk('consult', review, eng, 'Does the export stream, or build the whole file in memory?', 30_000)
+    // One consult still open, as ttyld's `talking` event sends it (#874): it lights the header chip and the strip.
+    setTimeout(() => events.emit({ type: 'talking', talk: { id: id('lt'), kind: 'consult', workspace: eng.workspace ?? 1, from_id: pm.id, from_label: labelOf(pm), to_id: eng.id, to_label: labelOf(eng), summary: 'Is the CSV endpoint ready for the page?', started_at: now() - 9_000 } }), 1_500)
     // The run touched two repositories from one branch, so the card is a set.
     const open = [...merges.values()].find((m) => m.number === 57)!
     open.set = [

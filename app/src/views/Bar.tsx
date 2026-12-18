@@ -1,6 +1,7 @@
 // The input bar: one text field for every mate. Shows who a message goes
 // to as chips before it is sent (docs/DESIGN.md, "Input bar").
 
+import { toggleChatWith } from '../lib/chatWith.ts'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Bridge, RouteMove } from '../lib/bridge.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
@@ -1243,6 +1244,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         crewFull: () => void bridge.showCrew(),
         crewMap: (n) => void bridge.showManage('workspaces', n, undefined, 'crew'),
         router: () => (wsList.get(workspace)?.crew ? bridge.showRouter() : void bridge.showManage('workspaces', workspace, undefined, 'crew')),
+        chatWith: () => void toggleChatWith(bridge, workspace, wsList.get(workspace)),
       },
     )
   }

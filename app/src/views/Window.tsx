@@ -9,6 +9,7 @@
 // first). Setup opens as a sheet over the sessions; Settings has its own
 // window (views/SettingsWindow.tsx), a sheet here only in the browser demo.
 
+import { toggleChatWith } from '../lib/chatWith.ts'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge, Shell } from '../lib/bridge.ts'
 import type { Attention, MateView } from '../lib/types.ts'
@@ -210,6 +211,25 @@ export function Window({ shell, sheet }: Props) {
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
+  // Mod+Shift+0: Chat with, the other way for this workspace (R6); Router only turns Crew on.
+  const [chatWithError, setChatWithError] = useState<string | null>(null)
+  const chatWithKey = () => {
+    setChatWithError(null)
+    toggleChatWith(bridge, s.workspace, wsList.get(s.workspace)).catch((e: unknown) =>
+      setChatWithError(t("Couldn't switch Chat with: {reason}", { reason: e instanceof Error ? e.message : String(e) })),
+    )
+  }
+  const chatWithKeyRef = useRef(chatWithKey)
+  chatWithKeyRef.current = chatWithKey
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (terminalKeeps(e) || !matches(e, 'chat-with')) return
+      e.preventDefault()
+      chatWithKeyRef.current()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
   // Esc from a peek goes back to the router's chat, unless something in the box took it or a field has the caret.
   useEffect(() => {
     if (!peek) return
@@ -401,6 +421,11 @@ export function Window({ shell, sheet }: Props) {
               </button>
             ))}
           </div>
+          {chatWithError && (
+            <button type="button" className="update-pill" role="alert" title={t('Dismiss')} onClick={() => setChatWithError(null)}>
+              {chatWithError}
+            </button>
+          )}
           {update.banner && (
             <button
               type="button"

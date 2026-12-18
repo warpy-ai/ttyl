@@ -1,8 +1,9 @@
 // The Chat with choice (docs/CREW-ROUTER-DESIGN.md, R6 and R6b): Mates and
 // router, or Router only. Settings › Workspaces › General shows it as two
 // cards; the New workspace form as two compact rows. Each has a small
-// drawing of its layout. Talk on panels and a shortcut to switch were not
-// in the owner's request (brief, open decision 7), so neither is here.
+// drawing of its layout, and its radio sits beside the title. Talk on panels
+// was not in the owner's request (brief, open decision 7), so it is not here;
+// Mod+Shift+0 switches the choice from anywhere (lib/chatWith.ts).
 
 import { t } from '../lib/i18n/index.ts'
 import type { ChatWith } from '../lib/types.ts'
@@ -70,10 +71,12 @@ export function ChatWithChoice({ value, onChange, compact = false }: { value: Ch
           <input type="radio" name="chat-with" value={m} checked={value === m} onChange={() => onChange(m)} />
           <Drawing mode={m} />
           <span className="chat-with-words">
-            <b>{title(m)}</b>
+            <span className="chat-with-title">
+              <b>{title(m)}</b>
+              <i className="chat-with-radio" aria-hidden />
+            </span>
             <span className="dim">{words(m, compact)}</span>
           </span>
-          <i className="chat-with-radio" aria-hidden />
         </label>
       ))}
     </div>

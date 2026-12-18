@@ -7,6 +7,7 @@ import type { MateView, WorkspaceView } from '../lib/types.ts'
 import { WorkspaceSettings } from '../views/WorkspaceSettings.tsx'
 import { NewWorkspace } from '../views/NewWorkspace.tsx'
 import { CrewRail, ago, mateState, talkingRows } from './CrewRail.tsx'
+import { chatWithBody, otherChatWith } from '../lib/chatWith.ts'
 import { mergeLive, talkingNow } from '../lib/talks.ts'
 import type { LiveTalk } from '../lib/types.ts'
 import type { RouterChatLine } from '../lib/routerChat.ts'
@@ -180,4 +181,38 @@ test('the rail lists the mates and stage counts; Space on a row peeks, again sto
   await act(async () => draw('eng'))
   await act(async () => (host.querySelector('.crew-rail-mate.on') as HTMLButtonElement).click())
   expect(peeks).toEqual(['eng', null])
+})
+
+test('Settings › General (R6): the radio sits beside the title, the hint names the key, and the Router row opens its settings', async () => {
+  const { bridge } = fakeTtyld(ws())
+  const asked: unknown[][] = []
+  ;(bridge as { showManage: (...a: unknown[]) => Promise<void> }).showManage = async (...a) => void asked.push(a)
+  await act(async () => root.render(<WorkspaceSettings bridge={bridge} workspace={2} setWorkspace={() => {}} />))
+  await settle()
+  for (const opt of host.querySelectorAll('.chat-with-opt')) {
+    const head = opt.querySelector('.chat-with-title')!
+    expect([...head.children].map((c) => c.tagName)).toEqual(['B', 'I'])
+  }
+  expect(host.querySelector('.set-kbd')!.textContent).toMatch(/⇧0$|Shift\+0$/)
+  const row = host.querySelector('.set-router-row')!
+  // ttyld isn't answering /v1/router here: Auto's fast model.
+  expect(row.textContent).toContain('Fast model · Auto')
+  await act(async () => (row.querySelector('.set-link') as HTMLButtonElement).click())
+  expect(asked).toEqual([['router']])
+})
+
+test('New workspace (R6b): the subtitle says what the form is, and the key moves to the button', async () => {
+  const { bridge } = fakeTtyld(ws())
+  await act(async () => root.render(<NewWorkspace bridge={bridge} name="kit" onDone={() => {}} />))
+  await settle()
+  expect(host.querySelector('.new-ws-title')!.textContent).toContain('A folder, the mates that work in it, and how you talk to them.')
+  expect(host.querySelector('.crew-line')).toBeNull()
+  expect(host.querySelector<HTMLButtonElement>('button[type=submit]')!.title).toContain('to create')
+})
+
+test('Mod+Shift+0 switches Chat with the other way, and Router only turns Crew on', () => {
+  expect(chatWithBody({ chat_with: 'mates', crew: true })).toEqual({ chat_with: 'router' })
+  expect(chatWithBody({ chat_with: undefined, crew: false })).toEqual({ chat_with: 'router', crew: true })
+  expect(chatWithBody({ chat_with: 'router', crew: true })).toEqual({ chat_with: 'mates' })
+  expect(otherChatWith(undefined)).toBe('router')
 })

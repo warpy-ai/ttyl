@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { TalkHeader, TalkNote } from '../components/TalkPanel.tsx'
+import { TalkHeader, TalkNote, TalkStrip } from '../components/TalkPanel.tsx'
 import type { Bridge } from './bridge.ts'
-import { HEADER_MAX, LIVE_MS, mergeTalk, nextChange, noteText, panelTalks, shortLabel, talkSide, withTalks } from './talks.ts'
-import type { MessageView, TalkView } from './types.ts'
+import { HEADER_MAX, STRIP_MAX, mergeTalk, noteText, panelTalks, shortLabel, talkRows, talkSide, withTalks } from './talks.ts'
+import type { LiveTalk, MateView, MessageView, TalkView } from './types.ts'
 
 const NOW = 1_000_000_000
 
@@ -45,26 +45,52 @@ test('a box keeps the talks it made or was the target of, newest first, once eac
 })
 
 test('a chip names the other party with the arrow for its side; a recall names its query', () => {
-  expect(talkSide(talk(), 'eng', NOW)).toEqual({ kind: 'consult', state: 'live', dir: 'out', party: 'pm' })
-  expect(talkSide(talk(), 'pm', NOW)).toEqual({ kind: 'consult', state: 'live', dir: 'in', party: 'eng' })
-  expect(talkSide(talk({ kind: 'recall', to_id: undefined, to_label: undefined, summary: 'queued writes' }), 'eng', NOW).party).toBe('“queued writes”')
+  expect(talkSide(talk(), 'eng')).toEqual({ kind: 'consult', state: 'done', dir: 'out', party: 'pm' })
+  expect(talkSide(talk(), 'pm')).toEqual({ kind: 'consult', state: 'done', dir: 'in', party: 'eng' })
+  expect(talkSide(talk({ kind: 'recall', to_id: undefined, to_label: undefined, summary: 'queued writes' }), 'eng').party).toBe('“queued writes”')
   expect(shortLabel('#3 review')).toBe('review')
   expect(shortLabel('#3')).toBe('#3')
 })
 
-test('a talk is live for a while after it ends, failed when it failed, then done', () => {
-  expect(talkSide(talk(), 'eng', NOW + LIVE_MS - 1).state).toBe('live')
-  expect(talkSide(talk(), 'eng', NOW + LIVE_MS).state).toBe('done')
-  expect(talkSide(talk({ ok: false }), 'eng', NOW).state).toBe('failed')
-  expect(nextChange([talk()], NOW + 1000)).toBe(LIVE_MS - 1000)
-  expect(nextChange([talk()], NOW + LIVE_MS)).toBeNull()
+const live = (over: Partial<LiveTalk> = {}): LiveTalk => ({
+  id: 'lt1',
+  kind: 'consult',
+  workspace: 1,
+  from_id: 'eng',
+  from_label: '#2 eng',
+  to_id: 'review',
+  to_label: '#3 review',
+  summary: 'is it safe?',
+  started_at: NOW + 10,
+  ...over,
 })
 
-test('the header holds at most 2 live talks', () => {
-  const list = Array.from({ length: 8 }, (_, i) => talk({ id: `t${i}`, at: i < 3 ? NOW - i : NOW - LIVE_MS - i }))
-  const { header } = panelTalks(list, NOW)
-  expect(header.map((x) => x.id)).toEqual(['t0', 't1'])
+test('a stored talk is done, or failed; only a talk ttyld has open is live, however recent', () => {
+  expect(talkSide(talk({ at: Date.now() }), 'eng').state).toBe('done')
+  expect(talkSide(talk({ ok: false }), 'eng').state).toBe('failed')
+  const rows = talkRows([talk({ at: NOW + 5 })], [live()], 'eng')
+  expect(rows.map((r) => [r.id, r.state])).toEqual([['lt1', 'live'], ['tk1', 'done']])
+  // Ended: no longer live, failed when it failed.
+  expect(talkRows([], [live({ ended_at: NOW + 20, ok: false })], 'eng')[0]!.state).toBe('failed')
+  expect(talkRows([], [live({ ended_at: NOW + 20, ok: true })], 'eng')[0]!.state).toBe('done')
+})
+
+test('a live consult that ended is its stored talk once; handoffs name their run and the router has no box', () => {
+  const rows = talkRows([talk({ id: 'tk9', at: NOW + 20 })], [live({ ended_at: NOW + 20, ok: true, talk_id: 'tk9' }), live({ id: 'h1', kind: 'handoff', from_id: 'router', from_label: 'router', to_id: 'eng', to_label: '#2 eng', run_tag: 'LIN-73', started_at: NOW + 30 })], 'eng')
+  expect(rows.map((r) => r.id)).toEqual(['h1', 'tk9'])
+  expect(rows[0]).toMatchObject({ kind: 'handoff', dir: 'in', party: 'LIN-73', other: undefined, state: 'live' })
+  // Someone else's talk is not this box's.
+  expect(talkRows([], [live({ from_id: 'pm', to_id: 'qa' })], 'eng')).toEqual([])
+})
+
+test('the header holds at most 2 live talks, the strip the latest 4', () => {
+  const lives = Array.from({ length: 5 }, (_, i) => live({ id: `l${i}`, started_at: NOW + i }))
+  const old = Array.from({ length: 3 }, (_, i) => talk({ id: `t${i}`, at: NOW - 10 - i }))
+  const { header, strip } = panelTalks(talkRows(old, lives, 'eng'))
+  expect(header.map((x) => x.id)).toEqual(['l4', 'l3'])
   expect(header.length).toBe(HEADER_MAX)
+  expect(strip.map((x) => x.id)).toEqual(['l4', 'l3', 'l2', 'l1'])
+  expect(strip.length).toBe(STRIP_MAX)
 })
 
 test('each note reads from its box’s side', () => {
@@ -92,14 +118,33 @@ test('notes sit in the column at their time, and a consult says it once', () => 
   expect(withTalks(messages, [], 'eng')).toBe(messages)
 })
 
-test('the panel draws live chips and a note, in theme tokens', () => {
+test('the panel draws live chips, the strip and a note, in theme tokens', () => {
   const bridge = { openBox: () => {} } as unknown as Bridge
-  const head = renderToStaticMarkup(<TalkHeader bridge={bridge} talks={[talk()]} mateId="eng" now={NOW} />)
+  const pm = { id: 'pm', number: 1, name: 'pm', slot: 1, status: 'waiting', unread: 0 } as unknown as MateView
+  const mates = new Map([['pm', pm]])
+  const rows = talkRows([talk()], [live({ to_id: 'pm', to_label: '#1 pm' })], 'eng')
+  const head = renderToStaticMarkup(<TalkHeader bridge={bridge} rows={panelTalks(rows).header} mates={mates} />)
   expect(head).toContain('talk-head')
   expect(head).toContain('talk-chip live')
   expect(head).toContain('→')
-  expect(head).toContain('pm')
+  // The header chip carries the other end's tile, not its name.
+  expect(head).toContain('mate-tile')
+  const strip = renderToStaticMarkup(<TalkStrip bridge={bridge} rows={panelTalks(rows).strip} mates={mates} />)
+  expect(strip).toContain('talk-strip')
+  expect(strip).toContain('talk-chip live')
+  expect(strip).toContain('talk-chip done')
+  expect(strip).toContain('pm')
+  expect(renderToStaticMarkup(<TalkStrip bridge={bridge} rows={[]} mates={mates} />)).toBe('')
   const note = renderToStaticMarkup(<TalkNote talk={talk()} mateId="eng" text="Asked pm: x" time="14:51" />)
   expect(note).toContain('msg talk-note')
   expect(note).toContain('14:51')
+})
+
+test('the strip chip says what happened, not who: asked, reading, a failed run', () => {
+  const word = (rows: ReturnType<typeof talkRows>) => rows[0]!.word
+  expect(word(talkRows([talk()], [], 'eng'))).toBe('asked')
+  expect(word(talkRows([talk({ kind: 'read_box' })], [], 'eng'))).toBe('read')
+  expect(word(talkRows([talk({ ok: false })], [], 'eng'))).toBe('failed')
+  expect(word(talkRows([], [live({ kind: 'read_box' })], 'eng'))).toBe('reading')
+  expect(word(talkRows([], [live({ id: 'h1', kind: 'handoff', to_id: 'eng', to_label: '#2 eng', from_id: 'router', run_tag: '#13', started_at: NOW, ended_at: NOW + 1, ok: false })], 'eng'))).toBe('#13 failed')
 })
