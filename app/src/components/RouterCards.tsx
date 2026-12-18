@@ -12,6 +12,7 @@ import { label, useMessages } from '../lib/store.ts'
 import type { MateView } from '../lib/types.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 import { holding, mateState } from './CrewRail.tsx'
+import { stopMate } from '../views/InlineComposer.tsx'
 import { TalkIcon } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
 
@@ -105,6 +106,15 @@ export function InlinePeek({ bridge, mate, task, words, onClose, onOpen }: { bri
           ))
         )}
       </div>
+      {mate.status === 'running' && (
+        <div className="inline-stalled">
+          <span className="inline-dot" aria-hidden />
+          {t('Working')}
+          <button type="button" className="inline-stop" onClick={() => void stopMate(bridge, mate.id).catch((e) => setError(String((e as Error).message ?? e)))}>
+            {t('Stop')} <span className="dim">· esc</span>
+          </button>
+        </div>
+      )}
       <form
         className="router-peek-foot"
         onSubmit={(e) => {

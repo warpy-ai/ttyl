@@ -3541,6 +3541,11 @@ h2.crew-run-title { font-size: 20px; }
 .crew-rail-dot.working { background: var(--working); }
 .crew-rail-dot.ask { box-shadow: inset 0 0 0 1.5px var(--ask); }
 .crew-rail-dot.error { background: var(--error); }
+.crew-rail-dot.wait { box-shadow: inset 0 0 0 1.5px var(--ask); }
+.crew-rail-name .mp-dot { display: inline-block; margin: 0 2px 1px 0; vertical-align: middle; }
+.crew-rail-name .mp-dot[data-family='acp'] { background: #4fb3a9; }
+.router-spin { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--tint-6); border-top-color: var(--text-dim); animation: spin 0.9s linear infinite; }
+.router-foot { gap: 10px; }
 .crew-rail-stages { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--edge); }
 .crew-rail-stages li { display: flex; justify-content: space-between; gap: 8px; padding: 0 8px; font-size: 12px; }
 .crew-rail-stages .mono { font-size: 11px; }

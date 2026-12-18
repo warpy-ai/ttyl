@@ -46,7 +46,7 @@ function RouterModel({ bridge, returnFocus }: { bridge: Bridge; returnFocus(): v
   }
   return (
     <span className="model-corner router-model" title={error ?? undefined}>
-      <ModelPick defaultName={t('Auto')} agents={routerAgents(agents)} current={pickModel(view?.pick)} forNew={false} mate={null} onOpenChange={setOpen} onPick={(m) => save(modelPick(m))} onSettings={() => {}} returnFocus={returnFocus} />
+      <ModelPick defaultName={t('Fast model · Auto')} agents={routerAgents(agents)} current={pickModel(view?.pick)} forNew={false} mate={null} onOpenChange={setOpen} onPick={(m) => save(modelPick(m))} onSettings={() => {}} returnFocus={returnFocus} />
       {error && <span className="inline-error" role="alert">{error}</span>}
     </span>
   )
@@ -139,6 +139,7 @@ export const RouterComposer = forwardRef<RouterComposerHandle, { bridge: Bridge;
         ) : (
           <span />
         )}
+        {busy && <i className="router-spin" role="status" aria-label={t('Working')} />}
         <RouterModel bridge={bridge} returnFocus={() => field.current?.focus()} />
       </div>
     </form>

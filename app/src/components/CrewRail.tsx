@@ -10,7 +10,7 @@
 import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { stageCounts, useCrewBoard, type CrewBoard } from '../lib/crew.ts'
-import { modelLabel } from '../lib/agents.ts'
+import { railModel } from '../lib/agents.ts'
 import { runTagOf } from '../lib/routerChat.ts'
 import { shortLabel, talkingNow, useLiveTalks } from '../lib/talks.ts'
 import { label } from '../lib/store.ts'
@@ -136,7 +136,13 @@ export function CrewRail({ bridge, workspace, mates, peek, onPeek }: { bridge: B
         <ul>
           {crew.map((m) => {
             const st = mateState(m, holding(board, m.id))
-            const model = m.model ? modelLabel(m.model) : ''
+            const model = railModel(m)
+            // A live talk with this mate, in the mate's own words; an idle mate with a run waiting in its stage gets the amber ring.
+            const talk = talkingNow(live, workspace).find((x) => x.to_id === m.id)
+            const held = holding(board, m.id)
+            const waits = !held && m.status !== 'running' && (board?.queue ?? []).filter((q) => board?.stages.find((s) => s.stage === q.stage)?.mates.some((x) => x.mate_id === m.id)).length
+            const words = talk ? (talk.kind === 'consult' ? t('Answering the router') : talk.kind === 'handoff' ? t('Picking up {run}', { run: talk.run_tag || talk.summary || '' }) : st.words) : st.words
+            const signal = talk ? 'talk' : waits ? 'wait' : st.signal
             return (
               <li key={m.id}>
                 <button
@@ -157,11 +163,17 @@ export function CrewRail({ bridge, workspace, mates, peek, onPeek }: { bridge: B
                   <span className="crew-rail-who">
                     <span className="crew-rail-name">
                       <b>{m.name || label(m)}</b>
-                      {model && <span className="dim"> · {model}</span>}
+                      {model && (
+                        <span className="dim">
+                          {' '}
+                          <i className="mp-dot" data-family={model.family} aria-hidden /> {model.name}
+                        </span>
+                      )}
                     </span>
-                    <span className="crew-rail-state dim">{st.words}</span>
+                    <span className="crew-rail-state dim">{waits && st.signal === 'idle' ? t('Idle · {n} waiting', { n: waits }) : words}</span>
                   </span>
-                  {st.signal !== 'idle' && <i className={`crew-rail-dot ${st.signal}`} aria-hidden />}
+                  {talk && <TalkIcon kind={talk.kind === 'handoff' ? 'delegate' : 'consult'} state="live" size={14} />}
+                  {!talk && signal !== 'idle' && <i className={`crew-rail-dot ${signal}`} aria-hidden />}
                 </button>
               </li>
             )
