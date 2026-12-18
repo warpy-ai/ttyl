@@ -1994,6 +1994,51 @@ pub struct TalkView {
     pub at: i64,
 }
 
+/// What kind of exchange is happening between two mates (#874, R2/R4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LiveTalkKind {
+    /// `consult`: open from the question until the answer (or failure).
+    Consult,
+    /// `read_box`: instant, so it starts and ends in the same event.
+    ReadBox,
+    /// A handoff, from when the sender sent it until the receiver's box got
+    /// it (a queued one waits in the stage's queue until then).
+    Handoff,
+}
+
+/// Who is talking to whom right now (#874): one consult, box read or
+/// handoff, with its start and end. Sent as `StreamEvent::Talking` when it
+/// starts and again (same `id`, `ended_at` set) when it ends, and listed in
+/// `CrewDebug.talking` with the ones that ended in the last few seconds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveTalk {
+    pub id: String,
+    pub kind: LiveTalkKind,
+    pub workspace: u32,
+    pub from_id: String,
+    pub from_label: String,
+    pub to_id: String,
+    pub to_label: String,
+    /// The question, the box read or the task, in one short line.
+    pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// `run` as a person reads it (see `RouterChatMessage.run_tag`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_tag: Option<String>,
+    pub started_at: i64,
+    /// When it ended; none while it is in flight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<i64>,
+    /// False when it failed or was refused; none while in flight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ok: Option<bool>,
+    /// The stored talk of a consult or box read once it ended (`TalkView.id`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub talk_id: Option<String>,
+}
+
 /// `GET /v1/talks`: newest first.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Talks {
@@ -2487,6 +2532,10 @@ pub enum StreamEvent {
     /// A mate consulted another, read its box or searched memory (R4).
     Talk {
         talk: TalkView,
+    },
+    /// A talk between two mates started or ended (#874): same `id`, replace.
+    Talking {
+        talk: LiveTalk,
     },
     /// A mate's Crew Feed changed (#667): the feed as `GET /v1/crew/feed`
     /// answers it, without the held items (`held.items` is empty).
@@ -4526,6 +4575,9 @@ pub struct CrewQueued {
     /// `rework`, `needs` or `new`.
     pub kind: String,
     pub run: String,
+    /// `run` as a person reads it (#874; see `RouterChatMessage.run_tag`).
+    #[serde(default)]
+    pub run_tag: String,
     pub from: String,
     pub task: String,
     pub enqueued_at: i64,
@@ -4778,6 +4830,9 @@ pub struct CrewStageView {
 pub struct CrewLease {
     pub stage: String,
     pub run: String,
+    /// `run` as a person reads it (#874; see `RouterChatMessage.run_tag`).
+    #[serde(default)]
+    pub run_tag: String,
     pub mate_id: String,
     pub epoch: i64,
     /// When the lease runs out (ms), if nothing renews it.
@@ -4854,6 +4909,11 @@ pub enum RouterMessageKind {
     /// question, `options` the choices, `state` `open` until the owner
     /// answers (`answered`, with `answer`; see [`RouterAskAnswer`]).
     Ask,
+    /// A run was sent back to a stage it had already left (#874, R3): the
+    /// guard or reviewer bounced it. `run` is the run, `from_label` who sent
+    /// it back, `to_label` the stage it returned to, `text` the router's
+    /// line ("… came back to build · 2nd time").
+    Bounce,
 }
 
 /// One line of a workspace's router chat: what the owner said (`owner`) or
@@ -4872,6 +4932,10 @@ pub struct RouterChatMessage {
     /// The run a `task`, `handoff` or `status` message is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
+    /// `run` as a person reads it (#874): `#874` when the run's task names an
+    /// issue or pull request, else a short slug of the task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_tag: Option<String>,
     /// A `task`'s state: `ready`, `running`, `done`, `failed`, `blocked` or
     /// `canceled`. Changes arrive as `StreamEvent::RouterChat` with the same
     /// `id`.
@@ -4910,6 +4974,9 @@ pub struct RouterChatMessage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RouterWait {
     pub run: String,
+    /// `run` as a person reads it (see `RouterChatMessage.run_tag`).
+    #[serde(default)]
+    pub run_tag: String,
     pub task_id: String,
     pub stage: String,
     /// The needed task's state: `waiting`, `ready`, `claimed`, `completed`,
@@ -5010,6 +5077,10 @@ pub struct CrewDebug {
     /// Tasks that wait on others or are blocked, and the ones they wait on.
     #[serde(default)]
     pub tasks: Vec<CrewTask>,
+    /// Talks between mates in flight, and those that ended in the last few
+    /// seconds (#874).
+    #[serde(default)]
+    pub talking: Vec<LiveTalk>,
     pub claims: Vec<CrewEvent>,
     pub events: Vec<CrewEvent>,
     /// The newest seq in the log.

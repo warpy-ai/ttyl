@@ -41,13 +41,12 @@ impl Core {
         to: Option<&str>,
         summary: &str,
         ok: bool,
-    ) {
-        let Some(asker) = inner.live.get(from) else {
-            return;
-        };
+    ) -> Option<String> {
+        let asker = inner.live.get(from)?;
         let workspace = sessions::runs_in(&inner.db, &asker.rec);
+        let id = new_id("tk");
         let talk = TalkView {
-            id: new_id("tk"),
+            id: id.clone(),
             kind,
             workspace: Some(workspace),
             from_id: from.to_owned(),
@@ -91,6 +90,7 @@ impl Core {
             tracing::warn!("couldn't store a talk of {from}: {e}");
         }
         self.emit(StreamEvent::Talk { talk });
+        Some(id)
     }
 
     /// Workspace `n`'s talks, newest first, at most `limit`; `mate` keeps

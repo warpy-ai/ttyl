@@ -2328,6 +2328,14 @@ async fn main() -> anyhow::Result<()> {
                         t.to_label.as_deref().unwrap_or("memory"),
                         t.summary
                     ),
+                    StreamEvent::Talking { talk: t } => println!(
+                        "{} {:?} {}{}: {}",
+                        t.from_label,
+                        t.kind,
+                        t.to_label,
+                        if t.ended_at.is_some() { " (ended)" } else { "" },
+                        t.summary
+                    ),
                     StreamEvent::CrewFeed { feed: f } => println!(
                         "feed {}: {} urgent, {} digest, {} held",
                         f.mate_id,

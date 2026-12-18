@@ -292,6 +292,8 @@ struct Inner {
     builds: builds::Builds,
     /// ttyld's data dir, where crew maps live (core/crew.rs).
     data_dir: PathBuf,
+    /// Talks between mates in flight and just ended (core/live_talks.rs).
+    talking: Vec<ttyl_api::api::LiveTalk>,
 }
 
 pub struct Core {
@@ -492,6 +494,7 @@ impl Core {
                 routing: HashSet::new(),
                 builds: Default::default(),
                 data_dir: cfg.data_dir.clone(),
+                talking: Vec::new(),
             }),
             started: std::sync::Condvar::new(),
             events,
@@ -3214,7 +3217,7 @@ impl Core {
             session,
         } = frame
         {
-            let inner = self.lock();
+            let mut inner = self.lock();
             let current = inner
                 .live
                 .get(mate_id)
@@ -3226,17 +3229,21 @@ impl Core {
             let read = read_box(&inner, mate_id, &mate, limit, session.as_deref());
             let to = open_mate(&inner, mate_id, &mate).ok();
             let shown = limit.unwrap_or(READ_BOX_DEFAULT).clamp(1, READ_BOX_MAX);
-            self.note_talk(
+            let summary = match session.as_deref() {
+                Some(s) => format!("latest {shown} messages of session {}", s.trim()),
+                None => format!("latest {shown} messages"),
+            };
+            let stored = self.note_talk(
                 &inner,
                 TalkKind::ReadBox,
                 mate_id,
                 to.as_deref(),
-                &match session.as_deref() {
-                    Some(s) => format!("latest {shown} messages of session {}", s.trim()),
-                    None => format!("latest {shown} messages"),
-                },
+                &summary,
                 read.is_ok(),
             );
+            if let Some(to) = to.as_deref() {
+                self.instant_read_box(&mut inner, mate_id, to, &summary, read.is_ok(), stored);
+            }
             return Some(match read {
                 Ok(text) => DaemonFrame::Answer { req, text },
                 Err(e) => DaemonFrame::Ack {
@@ -5412,6 +5419,7 @@ mod helpers;
 mod host;
 mod import;
 mod lanes;
+mod live_talks;
 mod locale;
 mod mem_caps;
 mod memory;
