@@ -548,7 +548,7 @@
 .crew-diff .del { display: block; color: var(--error); background: color-mix(in srgb, var(--error) 10%, transparent); }
 
 /* Settings › Workspaces › General: the router's model, and the way to its settings (R6). */
-.set-router-row { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; }
+.set-router-row { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 36px; }
 .set-router-row .set-link { margin-left: auto; padding: 0; border: 0; background: none; color: var(--text-dim); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .set-router-row .set-link:hover { color: var(--text); }
 .set-kbd { padding: 0 5px; border-radius: 4px; background: var(--set-chip); font: 11px var(--mono); }

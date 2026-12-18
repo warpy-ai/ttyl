@@ -321,7 +321,7 @@ export function WorkspaceSettings({
                 hint={
                   current && !current.crew
                     ? t('The router needs Crew: turn it on in the Crew map tab. Until then every mate keeps its own panel.')
-                    : tx('Mates keep their runs either way. Switch any time with {key}.', { key: <kbd className="set-kbd">{keyLabel('Mod+Shift+0')}</kbd> })
+                    : tx('Mates keep their runs either way. Switch any time with {key} or from the router’s header.', { key: <kbd className="set-kbd">{keyLabel('Mod+Shift+0')}</kbd> })
                 }
               >
                 <ChatWithChoice value={draft.chatWith} onChange={(chatWith) => set({ chatWith })} />

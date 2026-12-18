@@ -9,7 +9,7 @@
 // LiveTalk until it ends (`useLiveTalks`, below). A stored talk is done, or
 // failed when it failed.
 
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type { TalkKind, TalkState, TalkDir } from '../components/TalkIcon.tsx'
 import type { Shell } from './bridge.ts'
 import { t } from './i18n/index.ts'
@@ -243,10 +243,10 @@ export const talkingNow = (list: LiveTalk[], workspace: number): LiveTalk[] => l
  * replaces its talk by `id`; ended ones stay a while for the consult's start.
  */
 export function useLiveTalks(bridge: Shell, workspace: number): LiveTalk[] {
-  return useSyncExternalStore(
-    (notify) => subscribeLive(bridge, workspace, notify),
-    () => liveSnapshot(bridge, workspace),
-  )
+  // Stable callbacks: a new `subscribe` each render would drop and restart the feed.
+  const subscribe = useCallback((notify: () => void) => subscribeLive(bridge, workspace, notify), [bridge, workspace])
+  const snapshot = useCallback(() => liveSnapshot(bridge, workspace), [bridge, workspace])
+  return useSyncExternalStore(subscribe, snapshot)
 }
 
 // One feed per workspace, shared by every box and the rail: one
