@@ -10,7 +10,7 @@ import type { Shell } from './bridge.ts'
 import type { MergeView } from './types.ts'
 
 export type RouterChatTask = { id: string; run: string; stage: string; task: string }
-export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer' | 'ask'
+export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer' | 'ask' | 'bounce'
 /** A task's state: the run's, as ttyld reads it from the crew tasks. */
 export type RouterTaskState = 'ready' | 'running' | 'blocked' | 'done' | 'failed' | 'canceled'
 export type RouterChatLine = {
@@ -115,7 +115,7 @@ export function routerRows(lines: RouterChatLine[]): RouterRow[] {
       if (last?.kind === 'delegation' && last.lines[0]!.created_at === l.created_at) last.lines.push(l)
       else out.push({ kind: 'delegation', id: l.id, lines: [l] })
     } else if (kind === 'status' && l.state && FANOUT_STATES.has(l.state)) out.push({ kind: 'fanout', line: l })
-    else if (kind === 'status' || kind === 'handoff') out.push({ kind: 'note', line: l })
+    else if (kind === 'status' || kind === 'handoff' || kind === 'bounce') out.push({ kind: 'note', line: l })
     else if (kind === 'answer') out.push({ kind: 'answer', line: l })
     else if (kind === 'ask') out.push({ kind: 'ask', line: l })
     else out.push({ kind: 'words', line: l })

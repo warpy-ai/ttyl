@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { FULL_GRAPH, buildLanes, feedLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, runJourney, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
+import { FULL_GRAPH, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, runJourney, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
 
 const ev = (seq: number, kind = 'handoff', mate_id: string | null = 'c_1'): CrewEvent => ({ seq, at: seq * 1000, kind, mate_id, run: null, detail: `d${seq}` })
 
@@ -367,9 +367,43 @@ test('reasonLine and heldLabel build the line from codes, and fall back to ttyld
   expect(heldLabel({ code: 'folded', count: 9, label: 'en' }, 5)).toBe('en')
 })
 
-test('feedLanes lists the acting mates in the order they first show', () => {
-  const i = (seq: number, mate_id: string | null) => ({ seq, at: 0, kind: 'reply', mate_id, detail: '', score: 0.5, reason: '', delivered: false })
-  const feed = { workspace: 1, mate_id: 'a', urgent_from: 0.9, digest_from: 0.6, urgent: [i(1, 'c_2')], digest: { of: 5, used: 1, items: [i(2, null), i(3, 'c_1'), i(4, 'c_2')] }, held: { total: 0, by_reason: [], items: [] } }
-  expect(feedLanes(feed)).toEqual(['c_2', 'c_1'])
-  expect(feedLanes(null)).toEqual([])
+test('minuteGroups shows each minute once, and tagOf colours by what happened', async () => {
+  const { minuteGroups, tagOf, runsIn, newestFirst, kindsIn } = await import('./crew.ts')
+  const e = (seq: number, at: number, kind: string, detail = '', run: string | null = null) => ({ seq, at, kind, mate_id: 'c_1', run, detail })
+  const m = 60_000
+  const rows = [e(4, 3 * m + 5, 'ci'), e(3, 3 * m, 'ci'), e(2, 2 * m + 59_000, 'ci'), e(1, m, 'ci')]
+  expect(minuteGroups(rows).map((g) => g.events.map((x) => x.seq))).toEqual([[4, 3], [2], [1]])
+  expect(tagOf(e(1, 0, 'ci', 'o/r#7 failing: a.test.ts'))).toEqual({ word: 'CI', tone: 'bad' })
+  expect(tagOf(e(1, 0, 'ci', 'o/r#7 passing'))).toEqual({ word: 'CI', tone: 'good' })
+  expect(tagOf(e(1, 0, 'ci', 'o/r#7 running'))).toEqual({ word: 'CI', tone: '' })
+  expect(tagOf(e(1, 0, 'claim_lost'))).toEqual({ word: 'Claim', tone: 'bad' })
+  expect(tagOf(e(1, 0, 'claim'))).toEqual({ word: 'Claim', tone: '' })
+  expect(tagOf(e(1, 0, 'requeue'))).toEqual({ word: 'Rework', tone: 'warn' })
+  expect(tagOf(e(1, 0, 'ask'))).toEqual({ word: 'Ask', tone: 'warn' })
+  expect(tagOf(e(1, 0, 'merge', 'merged: o/r#7'))).toEqual({ word: 'Merged', tone: 'fill' })
+  expect(tagOf(e(1, 0, 'merge', 'merge_declined: o/r#7'))).toEqual({ word: 'Merged', tone: '' })
+  const log = [e(1, 0, 'claim', '', 'A'), e(2, 1, 'claim_lost', '', 'B'), e(3, 2, 'ci', '', 'A')]
+  expect(runsIn(log)).toEqual(['A', 'B'])
+  expect(kindsIn(log)).toEqual(['claim', 'ci'])
+  expect(newestFirst(log, { mate: null, kind: 'claim', run: null }).map((x) => x.seq)).toEqual([2, 1])
+  expect(newestFirst(log, { mate: null, kind: null, run: 'A' }).map((x) => x.seq)).toEqual([3, 1])
+})
+
+test('stageRuns lists every run a mate holds in a stage: the last handoff and each claim', () => {
+  const stage = { stage: 'implement', role: 'eng', queued: 0, mates: [{ mate_id: 'c_1', label: 'eng', busy: true, run: 'LIN-42' }, { mate_id: 'c_2', label: 'eng-2', busy: false, run: null }] }
+  const leases = [
+    { stage: 'implement', run: 'LIN-42', mate_id: 'c_1' },
+    { stage: 'implement', run: 'LIN-51', mate_id: 'c_1' },
+    { stage: 'review', run: 'LIN-9', mate_id: 'c_1' },
+  ]
+  expect(stageRuns(stage, [], leases).map((d) => d.run)).toEqual(['LIN-42', 'LIN-51'])
+  expect(stageRuns(stage, []).map((d) => d.run)).toEqual(['LIN-42'])
+})
+
+test('layoutGraph puts a stage below every stage that feeds it, so a shortcut skips a row on the left', () => {
+  const m = (stage: string, to: string[]) => ({ stage, role: 'r', mates: [], queued: 0, to: to.map((s) => ({ stage: s })) })
+  const g = layoutGraph([m('triage', ['plan', 'implement']), m('plan', ['implement']), m('implement', [])])
+  const y = (id: string) => g.nodes.find((n) => n.id === id)!.y
+  expect(y('plan')).toBeLessThan(y('implement'))
+  expect(y('triage')).toBeLessThan(y('plan'))
 })

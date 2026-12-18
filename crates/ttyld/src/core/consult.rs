@@ -95,22 +95,23 @@ impl Core {
         want: &str,
         question: &str,
     ) -> Option<Result<String, String>> {
-        let call = {
-            let inner = self.lock();
+        let (call, live) = {
+            let mut inner = self.lock();
             if !inner.live.get(from).is_some_and(|l| on(l, conn)) {
                 return None;
             }
-            self.prepare_consult(&inner, from, want, question)
-        };
-        let call = match call {
-            Ok(call) => call,
-            Err(e) => return Some(Err(e)),
+            let call = match self.prepare_consult(&inner, from, want, question) {
+                Ok(call) => call,
+                Err(e) => return Some(Err(e)),
+            };
+            let live = self.open_consult(&mut inner, from, &call, question);
+            (call, live)
         };
         let answer = match self.quick_call(&call.to, call.ask).await {
             Ok(answer) => answer,
             Err(e) => {
-                let inner = self.lock();
-                self.note_talk(
+                let mut inner = self.lock();
+                let stored = self.note_talk(
                     &inner,
                     TalkKind::Consult,
                     from,
@@ -118,11 +119,14 @@ impl Core {
                     question,
                     false,
                 );
+                if let Some(id) = live {
+                    self.talk_close(&mut inner, &id, false, stored);
+                }
                 return Some(Err(format!("{} couldn't answer: {e}", call.to_label)));
             }
         };
         let mut inner = self.lock();
-        self.note_talk(
+        let stored = self.note_talk(
             &inner,
             TalkKind::Consult,
             from,
@@ -130,6 +134,9 @@ impl Core {
             question,
             true,
         );
+        if let Some(id) = live {
+            self.talk_close(&mut inner, &id, true, stored);
+        }
         let line = truncate(first_line(question), LINE_CHARS);
         for (id, text) in [
             (from, format!("Consulted {}: {line}", call.to_label)),

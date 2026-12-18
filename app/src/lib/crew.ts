@@ -44,6 +44,8 @@ export const KINDS = ['handoff', 'claim', 'reply', 'status', 'pr', 'ci', 'merge'
 
 /** How many events the tab keeps: the log itself holds 10,000. */
 export const KEEP = 500
+/** What the log itself holds, for the Stream's footer. */
+export const LOG_KEEP = 10_000
 const TAIL = 200
 const POLL_MS = 3000
 /** How often the tab asks ttyld again, in seconds, for "Trying again every 3 seconds". */
@@ -87,11 +89,17 @@ export function mergeEvents(held: CrewEvent[], page: CrewEvent[], keep = KEEP): 
 export interface CrewFilter {
   mate: string | null
   kind: string | null
+  run?: string | null
 }
 
-/** Newest first, narrowed to a mate and a kind. */
+/** The kind the filter and the tag go by: a claim that ended, was lost or went back to its queue is still a claim. */
+export function kindFamily(kind: string): string {
+  return kind.startsWith('claim') || kind === 'requeue' ? 'claim' : kind
+}
+
+/** Newest first, narrowed to a mate, a kind and a run. */
 export function newestFirst(events: CrewEvent[], f: CrewFilter): CrewEvent[] {
-  const out = events.filter((e) => (!f.mate || e.mate_id === f.mate) && (!f.kind || e.kind === f.kind))
+  const out = events.filter((e) => (!f.mate || e.mate_id === f.mate) && (!f.kind || kindFamily(e.kind) === f.kind) && (!f.run || e.run === f.run))
   return out.reverse()
 }
 
@@ -102,11 +110,61 @@ export function matesIn(events: CrewEvent[]): string[] {
   return [...seen]
 }
 
+/** The runs that have events, newest first. */
+export function runsIn(events: CrewEvent[]): string[] {
+  const out: string[] = []
+  for (let i = events.length - 1; i >= 0; i--) {
+    const r = events[i]!.run
+    if (r && !out.includes(r)) out.push(r)
+  }
+  return out
+}
+
 /** The kinds that have events, in `KINDS` order. */
 export function kindsIn(events: CrewEvent[]): string[] {
-  const seen = new Set(events.map((e) => e.kind))
+  const seen = new Set(events.map((e) => kindFamily(e.kind)))
   const known: string[] = KINDS.filter((k) => seen.has(k))
   return [...known, ...[...seen].filter((k) => !known.includes(k))]
+}
+
+/** What a stream row's tag says, and how it is coloured (C4): `good` green, `bad` red, `warn` amber, `fill` a solid green, else plain. */
+export type TagTone = 'good' | 'bad' | 'warn' | 'fill' | ''
+
+export function tagOf(e: CrewEvent): { word: string; tone: TagTone } {
+  switch (e.kind) {
+    case 'claim_lost':
+    case 'claim_refused':
+      return { word: t('Claim'), tone: 'bad' }
+    case 'requeue':
+      return { word: t('Rework'), tone: 'warn' }
+    case 'ci':
+      // ttyld writes `o/r#614 passing`, `failing: Bar.test.tsx` or `running`.
+      return { word: t('CI'), tone: /\b(failing|failed|red)\b/i.test(e.detail) ? 'bad' : /\b(passing|passed|green)\b/i.test(e.detail) ? 'good' : '' }
+    case 'ask':
+      return { word: kindWord('ask'), tone: 'warn' }
+    case 'merge':
+      return { word: kindWord('merge'), tone: /^merged\b/i.test(e.detail) ? 'fill' : '' }
+    default:
+      return { word: kindWord(kindFamily(e.kind)), tone: '' }
+  }
+}
+
+/** Events with the same minute, newest first, for the Stream to show the time once. */
+export interface MinuteGroup {
+  minute: number
+  at: number
+  events: CrewEvent[]
+}
+
+export function minuteGroups(rows: CrewEvent[]): MinuteGroup[] {
+  const out: MinuteGroup[] = []
+  for (const e of rows) {
+    const minute = Math.floor(e.at / 60_000)
+    const last = out[out.length - 1]
+    if (last && last.minute === minute) last.events.push(e)
+    else out.push({ minute, at: e.at, events: [e] })
+  }
+  return out
 }
 
 /**
@@ -205,6 +263,8 @@ export interface CrewStageMate {
   label: string
   busy: boolean
   run: string | null
+  /** Lanes it has open and how many hold a claim; ttyld doesn't send these yet, so the card falls back to busy or idle. */
+  lanes?: { open: number; busy: number }
 }
 
 export interface CrewStage {
@@ -213,6 +273,20 @@ export interface CrewStage {
   mates: CrewStageMate[]
   queued: number
   to?: CrewEdge[]
+}
+
+/** A claim a mate holds (`leases` of `GET /v1/crew/debug`): one per lane at work. */
+export interface CrewLease {
+  stage: string
+  run: string
+  mate_id: string
+}
+
+/** Every run a busy mate has in a stage: the one it was last handed, then each claim it holds there (a mate with lanes has several). */
+export function stageMateRuns(stage: CrewStage, m: CrewStageMate, leases: CrewLease[] = []): string[] {
+  if (!m.busy) return []
+  const runs = [...(m.run ? [m.run] : []), ...leases.filter((l) => l.stage === stage.stage && l.mate_id === m.mate_id).map((l) => l.run)]
+  return [...new Set(runs)]
 }
 
 export interface CrewQueued {
@@ -224,6 +298,9 @@ export interface CrewQueued {
   from: string
   task: string
   enqueued_at: number
+  /** The mate offered the work first, and until when (ms). */
+  prefer?: string | null
+  prefer_until?: number | null
 }
 
 /** `GET /v1/crew/debug`, the parts the graph reads. */
@@ -231,6 +308,8 @@ export interface CrewBoard {
   crew: boolean
   stages: CrewStage[]
   queue: CrewQueued[]
+  /** The claims held now; a mate with several lanes shows one per run. */
+  leases?: CrewLease[]
   warnings: string[]
 }
 
@@ -270,9 +349,9 @@ export interface GraphLayout {
 }
 
 export const GRAPH_W = 320
-const NODE_H = 58
+const NODE_H = 50
 const END_H = 26
-const ROW = 92
+const ROW = 62
 const GAP = 10
 const PAD = 8
 /** Room on the right for the edges that go back up. */
@@ -290,7 +369,7 @@ export interface GraphSize {
   row: number
 }
 
-const SIDE: GraphSize = { width: GRAPH_W, left: 0, right: 0, node: 210, row: ROW }
+const SIDE: GraphSize = { width: GRAPH_W, left: 0, right: 0, node: 250, row: ROW }
 /** The full view's map (C2). */
 export const FULL_GRAPH: GraphSize = { width: 860, left: 190, right: 150, node: 430, row: 102 }
 
@@ -317,6 +396,24 @@ export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE): GraphL
         todo.push(e.stage)
       }
     }
+  }
+  // A stage sits below every stage that feeds it forward (longest path), so a shortcut like triage → implement skips a row on the left instead of sharing plan's. Edges that close a cycle are back edges and don't count.
+  if (names.length > 0) {
+    const state = new Map<string, 1 | 2>()
+    const post: string[] = []
+    const preds = new Map<string, string[]>()
+    const visit = (n: string) => {
+      state.set(n, 1)
+      for (const e of stages.find((x) => x.stage === n)?.to ?? []) {
+        if (!known.has(e.stage) || state.get(e.stage) === 1) continue
+        preds.set(e.stage, [...(preds.get(e.stage) ?? []), n])
+        if (!state.has(e.stage)) visit(e.stage)
+      }
+      state.set(n, 2)
+      post.push(n)
+    }
+    visit(names[0])
+    for (const n of post.reverse()) depth.set(n, Math.max(0, ...(preds.get(n) ?? []).map((p) => depth.get(p)! + 1)))
   }
   let deepest = Math.max(-1, ...depth.values())
   for (const n of names) if (!depth.has(n)) depth.set(n, ++deepest)
@@ -393,13 +490,15 @@ export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE): GraphL
 const r = (n: number) => Math.round(n * 10) / 10
 
 /** One stage's dots: busy mates' runs, then what waits in its queue. */
-export function stageRuns(stage: CrewStage, queue: CrewQueued[]): { run: string; queued: boolean; rework: boolean }[] {
+export function stageRuns(stage: CrewStage, queue: CrewQueued[], leases: CrewLease[] = []): { run: string; queued: boolean; rework: boolean }[] {
   const out: { run: string; queued: boolean; rework: boolean }[] = []
   const seen = new Set<string>()
   for (const m of stage.mates) {
-    if (!m.busy || !m.run || seen.has(m.run)) continue
-    seen.add(m.run)
-    out.push({ run: m.run, queued: false, rework: false })
+    for (const run of stageMateRuns(stage, m, leases)) {
+      if (seen.has(run)) continue
+      seen.add(run)
+      out.push({ run, queued: false, rework: false })
+    }
   }
   // A run can be busy here and queued here again (handed back while its
   // reviewer finishes): one dot, the busy one.
@@ -430,7 +529,7 @@ export function stageCounts(board: CrewBoard | null): Map<string, StageCount> {
   if (!board?.crew) return out
   for (const s of board.stages) {
     const c: StageCount = { running: [], queued: [], rework: [], kinds: [] }
-    for (const d of stageRuns(s, board.queue)) {
+    for (const d of stageRuns(s, board.queue, board.leases)) {
       if (!d.queued) c.running.push(d.run)
       else {
         c.queued.push(d.run)
@@ -857,7 +956,7 @@ export function runJourney(events: CrewEvent[], run: string, order: string[]): R
 /** The runs worth picking in the full view: live on the board first, then the newest in the log. */
 export function pickableRuns(board: CrewBoard | null, events: CrewEvent[], max = 12): string[] {
   const out: string[] = []
-  for (const s of board?.stages ?? []) for (const d of stageRuns(s, board!.queue)) if (!out.includes(d.run)) out.push(d.run)
+  for (const s of board?.stages ?? []) for (const d of stageRuns(s, board!.queue, board!.leases)) if (!out.includes(d.run)) out.push(d.run)
   for (let i = events.length - 1; i >= 0 && out.length < max; i--) {
     const r = events[i]!.run
     if (r && !out.includes(r)) out.push(r)
@@ -970,14 +1069,6 @@ export function reasonLine(i: Pick<FeedItem, 'reason' | 'reason_code' | 'reason_
     default:
       return i.reason
   }
-}
-
-/** The mates whose events a feed holds, in the order they first show: its lanes. */
-export function feedLanes(feed: CrewFeed | null): string[] {
-  if (!feed) return []
-  const out: string[] = []
-  for (const i of [...feed.urgent, ...feed.digest.items, ...feed.held.items]) if (i.mate_id && !out.includes(i.mate_id)) out.push(i.mate_id)
-  return out
 }
 
 /** The tag on a held item, by its code. */

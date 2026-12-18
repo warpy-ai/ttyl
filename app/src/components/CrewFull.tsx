@@ -25,7 +25,7 @@ import {
 import { label, type DaemonState } from '../lib/store.ts'
 import { modelLabel } from '../lib/agents.ts'
 import { t, tn } from '../lib/i18n/index.ts'
-import { CrewOff, Feed, Graph, Lanes, Stream, Unreachable, codeSpans, when } from './Crew.tsx'
+import { CrewOff, Feed, Graph, Lanes, Stream, Unreachable, codeSpans, mateAvatar, when } from './Crew.tsx'
 
 /** The full view's tabs: the side tab's, less Chat, which has its own panel. */
 const TABS = ['graph', 'lanes', 'stream', 'feed'] as const
@@ -258,7 +258,7 @@ function counts(board: CrewBoard | null): string {
   if (!board?.crew) return ''
   const mates = new Set(board.stages.flatMap((s) => s.mates.map((m) => m.mate_id)))
   const busy = new Set(board.stages.flatMap((s) => s.mates.filter((m) => m.busy).map((m) => m.mate_id)))
-  const runs = new Set(board.stages.flatMap((s) => stageRuns(s, board.queue).map((d) => d.run)))
+  const runs = new Set(board.stages.flatMap((s) => stageRuns(s, board.queue, board.leases).map((d) => d.run)))
   return [tn(mates.size, '{n} mate', '{n} mates'), tn(runs.size, '{n} run live', '{n} runs live'), t('{n} of {of} busy', { n: busy.size, of: mates.size })].join(' · ')
 }
 
@@ -295,6 +295,7 @@ export function CrewFull({
     return m ? label(m) : id
   }
   const handle = (id: string) => all.get(id)?.name || who(id)
+  const avatar = (id: string) => mateAvatar(all.get(id))
   const agent = (id: string) => modelLabel(all.get(id)?.model)
   const roster = [...state.mates]
     .filter((m) => (m.workspace ?? 1) === workspace)
@@ -381,7 +382,7 @@ export function CrewFull({
                   {t('Crew map · live')} <span className="dim">{t('Edges read top to bottom, first match wins. Dashed edges have a guard ttyld checks.')}</span>
                 </h4>
                 {board?.crew ? (
-                  <Graph board={board} who={who} problems={problems} stale={boardError} size={FULL_GRAPH} run={selected} path={journey?.path} onRun={setPicked} />
+                  <Graph board={board} who={who} mateOf={(id) => all.get(id)} problems={problems} stale={boardError} size={FULL_GRAPH} run={selected} path={journey?.path} onRun={setPicked} />
                 ) : (
                   !boardError && <p className="dim crew-empty">{t('Loading…')}</p>
                 )}
@@ -414,9 +415,9 @@ export function CrewFull({
             </div>
           ) : (
             <div className="crew-full-body one">
-              {tab === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} />}
+              {tab === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} avatar={avatar} />}
               {tab === 'stream' && <Stream events={events} who={who} />}
-              {tab === 'feed' && <Feed key={workspace} bridge={bridge} workspace={workspace} events={events} roster={roster} who={who} handle={handle} />}
+              {tab === 'feed' && <Feed key={workspace} bridge={bridge} workspace={workspace} events={events} roster={roster} who={who} handle={handle} avatar={avatar} />}
             </div>
           )}
         </>

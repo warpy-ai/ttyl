@@ -730,6 +730,8 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         StreamEvent::MessageRated { .. } => {}
         // A mate consulted, read a box or searched memory: the panels show it.
         StreamEvent::Talk { .. } => {}
+        // A talk between mates started or ended: the panels show it.
+        StreamEvent::Talking { .. } => {}
         // A mate's Crew Feed changed: the Feed view reads it.
         StreamEvent::CrewFeed { .. } => {}
         StreamEvent::Merge { merge } => {

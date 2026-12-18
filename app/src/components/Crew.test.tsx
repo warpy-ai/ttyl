@@ -62,12 +62,86 @@ test('Stream lists the tail newest first and the mate filter narrows it', async 
   await tab(el, 'Stream')
   const rows = () => [...el.querySelectorAll('.crew-ev')].map((r) => r.querySelector('.crew-text')!.textContent)
   expect(rows()).toEqual(['#1 lead merged', '#2 desktop-ui CI red', '#1 lead to desktop-ui'])
-  const mate = el.querySelector<HTMLSelectElement>('select[aria-label="Filter by mate"]')!
-  await act(async () => {
-    mate.value = 'c_2'
-    mate.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+  const chip = (label: string) => el.querySelector<HTMLButtonElement>(`.crew-chip-btn[aria-label="${label}"]`)!
+  const choose = async (label: string, name: string) => {
+    await act(async () => chip(label).click())
+    const opt = [...el.querySelectorAll<HTMLButtonElement>('.crew-pick-list [role="option"]')].find((o) => o.textContent === name)!
+    await act(async () => opt.click())
+  }
+  await choose('Filter by mate', '#2 desktop-ui')
   expect(rows()).toEqual(['#2 desktop-ui CI red'])
+  await done()
+})
+
+test('Stream groups rows by minute, tags them in colour, filters by run, and says what it keeps', async () => {
+  const at = new Date(2026, 11, 18, 14, 40, 10).getTime()
+  const ev = (seq: number, ms: number, kind: string, detail: string, run: string | null) => ({ seq, at: at + ms, kind, mate_id: 'c_1', run, detail })
+  const events = [
+    ev(1, 0, 'claim_lost', 'implement epoch 1: its session is gone', 'LIN-42'),
+    ev(2, 20_000, 'ci', 'o/r#614 failing: Bar.test.tsx', 'LIN-42'),
+    ev(3, 70_000, 'merge', 'merged: o/r#611', 'LIN-48'),
+    ev(4, 80_000, 'ci', 'o/r#614 passing', 'LIN-51'),
+  ]
+  const { el, done } = await mount(bridgeWith({ crew: true, events, last_seq: 4, stages: [], queue: [], warnings: [] }))
+  await tab(el, 'Stream')
+  // Two minutes, newest first, the time once each.
+  expect([...el.querySelectorAll('.crew-min time')].map((x) => x.textContent)).toEqual(['14:41', '14:40'])
+  expect([...el.querySelectorAll('.crew-min')].map((g) => g.querySelectorAll('.crew-ev').length)).toEqual([2, 2])
+  const tags = [...el.querySelectorAll('.crew-tag')].map((x) => [x.textContent, [...x.classList].filter((c) => ['good', 'bad', 'warn', 'fill'].includes(c))[0] ?? ''])
+  expect(tags).toEqual([
+    ['CI', 'good'],
+    ['Merged', 'fill'],
+    ['CI', 'bad'],
+    ['Claim', 'bad'],
+  ])
+  expect(el.querySelector('.crew-live')!.textContent).toBe('Live')
+  // A run tag stays whole: it carries its own no-wrap class and a plain space before it.
+  const runTag = el.querySelector('.crew-ev .crew-run-tag')!
+  expect(runTag.textContent).toMatch(/^(LIN-\d+)$/)
+  expect(runTag.previousSibling!.textContent).toBe(' ')
+  expect(el.querySelector('.crew-foot')!.textContent).toBe('Newest first · 4 kept of 10,000Hover a time for the date')
+  // Run is a chip too, and narrows the rows.
+  await act(async () => el.querySelector<HTMLButtonElement>('.crew-chip-btn[aria-label="Filter by run"]')!.click())
+  expect([...el.querySelectorAll('.crew-pick-list [role="option"]')].map((o) => o.textContent)).toEqual(['All runs', 'LIN-51', 'LIN-48', 'LIN-42'])
+  await act(async () => [...el.querySelectorAll<HTMLButtonElement>('.crew-pick-list [role="option"]')].find((o) => o.textContent === 'LIN-42')!.click())
+  expect(el.querySelectorAll('.crew-ev')).toHaveLength(2)
+  expect(el.querySelector('.crew-pick-list')).toBeNull()
+  // Claims lost, ended or requeued all answer to the one Claim kind.
+  await act(async () => el.querySelector<HTMLButtonElement>('.crew-chip-btn[aria-label="Filter by kind"]')!.click())
+  expect([...el.querySelectorAll('.crew-pick-list [role="option"]')].map((o) => o.textContent)).toEqual(['All kinds', 'Claim', 'CI', 'Merged'])
+  await done()
+})
+
+test("Feed's picker lists the roster with tiles, and the lane pills are the mate's runs", async () => {
+  const paths: string[] = []
+  const feed = (mate: string) => ({ workspace: 1, mate_id: mate, urgent_from: 0.9, digest_from: 0.6, urgent: [], digest: { of: 5, used: 0, items: [] }, held: { total: 0, by_reason: [], items: [] } })
+  const claim = (seq: number, mate_id: string, run: string) => ({ seq, at: Date.now(), kind: 'claim', mate_id, run, detail: 'took it' })
+  const debug = { crew: true, events: [claim(1, 'c_1', 'LIN-42'), claim(2, 'c_1', 'LIN-51'), claim(3, 'c_2', 'LIN-60')], last_seq: 3, stages: [], queue: [], warnings: [] }
+  const bridge = {
+    api: async (_m: string, path: string) => {
+      paths.push(path)
+      return path.startsWith('/v1/crew/debug') ? debug : path.startsWith('/v1/crew/feed') ? feed(path.includes('mate=c_2') ? 'c_2' : 'c_1') : { events: [], cursor: 3, more: false }
+    },
+    onEvent: () => () => {},
+  } as unknown as Bridge
+  const { el, done } = await mount(bridge)
+  await tab(el, 'Feed')
+  const picker = () => el.querySelector<HTMLButtonElement>('.crew-chip-btn[aria-label="Whose feed"]')!
+  expect(picker().textContent).toBe('lead2 lanes')
+  expect([...el.querySelectorAll('.crew-pills button')].map((b) => b.textContent)).toEqual(['All lanes', 'LIN-51', 'LIN-42'])
+  // A lane narrows the feed to that run.
+  await act(async () => [...el.querySelectorAll<HTMLButtonElement>('.crew-pills button')].find((b) => b.textContent === 'LIN-42')!.click())
+  expect(paths.some((p) => p.includes('mate=c_1') && p.includes('run=LIN-42'))).toBe(true)
+  // The list has every mate of the workspace, each with its tile.
+  await act(async () => picker().click())
+  const options = [...el.querySelectorAll('.crew-pick-list [role="option"]')]
+  expect(options.map((o) => o.textContent)).toEqual(['#1 lead', '#2 desktop-ui'])
+  expect(options.every((o) => o.querySelector('.mate-tile'))).toBe(true)
+  await act(async () => (options[1] as HTMLButtonElement).click())
+  // Another mate: its own lanes, and the run narrowing is cleared.
+  expect(picker().textContent).toBe('desktop-ui1 lane')
+  expect([...el.querySelectorAll('.crew-pills button')].map((b) => b.textContent)).toEqual(['All lanes', 'LIN-60'])
+  expect(el.querySelector('.crew-pills button.on')!.textContent).toBe('All lanes')
   await done()
 })
 
@@ -100,7 +174,7 @@ test('Graph draws the stages with their counts, run dots, and opens a stage', as
   expect(paths).toContain('/v1/crew/debug?workspace=1&tail=1')
   const nodes = [...el.querySelectorAll('.crew-node[role="button"]')].map((n) => n.getAttribute('aria-label'))
   // review has no mate: a map problem, marked on its stage.
-  expect(nodes).toEqual(['implement: 1 mate busy · 0 queued', 'review: no mate has the role review. 2 runs wait.'])
+  expect(nodes).toEqual(['implement: 1 busy · 0 queued', 'review: no mate has the role review. 2 runs wait.'])
   expect(el.querySelector('.crew-node.end')!.textContent).toBe('Done')
   expect(el.querySelectorAll('.crew-run')).toHaveLength(3)
   expect(el.querySelectorAll('.crew-run.queued.rework')).toHaveLength(1)
@@ -109,7 +183,39 @@ test('Graph draws the stages with their counts, run dots, and opens a stage', as
     el.querySelectorAll<SVGGElement>('.crew-node[role="button"]')[1].dispatchEvent(new MouseEvent('click', { bubbles: true }))
   })
   const items = [...el.querySelectorAll('.crew-queue li')].map((li) => li.textContent)
-  expect(items).toEqual(['Rework fix it r_b from #1 lead', 'New look r_c from #1 lead'])
+  expect(items.map((i) => i!.replace(/Waiting \d+ min/, 'Waiting N min'))).toEqual([
+    '1Reworkr_bfix itBack from #1 lead, so it goes first.',
+    '2Newr_clookNew work, oldest first. Waiting N min.',
+  ])
+  // The card says "N of M mates busy" until ttyld sends lanes, and the legend sits under the graph.
+  expect(el.querySelector('.crew-stage-count')!.textContent).toBe('0 of 0 mates busy')
+  expect(el.querySelector('.crew-queue-head')!.textContent).toBe('Queue · priority order')
+  expect([...el.querySelectorAll('.crew-key span')].map((x) => x.textContent)).toEqual(['running', 'queued', 'rework', 'guarded'])
+  await done()
+})
+
+test('Graph: a fresh handoff rides its edge with its label; an open stage counts lanes once ttyld sends them', async () => {
+  const debug = {
+    crew: true,
+    events: [],
+    last_seq: 0,
+    warnings: [],
+    stages: [
+      { stage: 'implement', role: 'eng', mates: [{ mate_id: 'c_2', label: '#2 desktop-ui', busy: true, run: 'r_a', lanes: { open: 3, busy: 2 } }], queued: 0, to: [{ stage: 'review' }] },
+      { stage: 'review', role: 'review', mates: [{ mate_id: 'c_3', label: '#3 review', busy: false, run: null, lanes: { open: 2, busy: 0 } }], queued: 1, to: [{ stage: 'end' }] },
+    ],
+    queue: [{ stage: 'review', role: 'review', kind: 'new', run: 'r_c', from: '#2 desktop-ui', task: 'look', enqueued_at: Date.now() }],
+  }
+  const { el, done } = await mount(bridgeWith(debug))
+  await tab(el, 'Graph')
+  expect(el.querySelector('.crew-fly-label')!.textContent).toBe('r_c → review')
+  // The flying run is not also a dot in its queue.
+  expect(el.querySelectorAll('.crew-run')).toHaveLength(2)
+  await act(async () => {
+    el.querySelectorAll<SVGGElement>('.crew-node[role="button"]')[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  expect(el.querySelector('.crew-stage-count')!.textContent).toBe('2 of 3 lanes busy')
+  expect(el.querySelector('.crew-mates li')!.textContent).toContain('busy · 2 of 3 lanes')
   await done()
 })
 
@@ -347,7 +453,10 @@ test("Feed shows the box mate's urgent, digest and held, and reads held items on
   })
   await tab(el, 'Feed')
   expect(paths).toContain('/v1/crew/feed?workspace=1&mate=c_2')
-  expect(el.querySelector<HTMLSelectElement>('.crew-feed select')!.value).toBe('c_2')
+  // The picker is a chip: the mate's tile, its name, and how many lanes it has.
+  const picker = el.querySelector<HTMLButtonElement>('.crew-chip-btn[aria-label="Whose feed"]')!
+  expect(picker.querySelector('.mate-tile')).not.toBeNull()
+  expect(picker.textContent).toBe('desktop-ui1 lane')
   const parts = [...el.querySelectorAll('.crew-feed-part')]
   expect(parts[0]!.querySelector('h4')!.textContent).toBe('Urgent · now0.90 and up')
   expect(parts[0]!.querySelector('.crew-score')!.textContent).toBe('0.94')
@@ -358,8 +467,8 @@ test("Feed shows the box mate's urgent, digest and held, and reads held items on
   // Counts at zero stay out; the mate tool line names the mate.
   expect([...el.querySelectorAll('.crew-held li')].map((li) => li.textContent)).toEqual(['29 dropped by the free filter: not your run, stage or files', '3 scored under 0.6, such as qa merged #611 (0.31)'])
   expect(el.querySelector('.crew-held code')!.textContent).toBe('feed desktop-ui --why')
-  // Run pills: the mate's claimed runs.
-  expect([...el.querySelectorAll('.crew-pills button')].map((b) => b.textContent)).toEqual(['All runs', 'LIN-42'])
+  // Lane pills: the mate's claimed runs.
+  expect([...el.querySelectorAll('.crew-pills button')].map((b) => b.textContent)).toEqual(['All lanes', 'LIN-42'])
   const show = [...el.querySelectorAll<HTMLButtonElement>('.crew-held button')].find((b) => b.textContent === 'Show what was held')!
   await act(async () => {
     show.click()
