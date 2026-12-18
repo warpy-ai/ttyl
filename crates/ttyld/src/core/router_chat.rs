@@ -980,6 +980,27 @@ pub(super) fn post_text(db: &Connection, n: u32, text: &str, at: i64) {
     }
 }
 
+/// The line for a graded run (#592): a `status` message in the run's name,
+/// state `scored`, so the card for the run can show it under the finish note.
+pub(super) fn post_scored(db: &Connection, n: u32, run: &str, text: &str) {
+    if let Err(e) = store_as(
+        db,
+        n,
+        "router",
+        text,
+        &[],
+        now_ms(),
+        Extra {
+            kind: Some(RouterMessageKind::Status),
+            run: Some(run),
+            state: Some("scored"),
+            ..Default::default()
+        },
+    ) {
+        tracing::warn!("couldn't post the grade of run {run}: {e}");
+    }
+}
+
 /// Posts the finish note of each run whose `task` message just reached an
 /// end state (the update above left it unsent), once per run.
 fn finish_notes(db: &Connection) {
@@ -990,7 +1011,7 @@ fn finish_notes(db: &Connection) {
                AND state IN ('done', 'failed', 'canceled')
                AND NOT EXISTS (SELECT 1 FROM router_chat f WHERE f.workspace = router_chat.workspace
                                AND f.run = router_chat.run AND f.kind = 'status'
-                               AND COALESCE(f.state, '') NOT IN ('stuck', 'released', 'proposal', 'started', 'sent', 'declined', 'fanout', 'decided', 'resolved'))",
+                               AND COALESCE(f.state, '') NOT IN ('stuck', 'released', 'proposal', 'started', 'sent', 'declined', 'fanout', 'decided', 'resolved', 'scored'))",
         )?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect()

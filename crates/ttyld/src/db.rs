@@ -322,6 +322,22 @@ CREATE TABLE IF NOT EXISTS crew_feed_cursor (
     PRIMARY KEY (workspace, mate_id)
 );
 
+-- The 0 to 1 grade of a finished run by the workspace's rubrics (core/
+-- crew_run_scores.rs, #592). One row per run the scorer has looked at:
+-- `scored` has `body` (the JSON of `CrewRunScore`), `skipped` was left out
+-- by sampling, `failed` could not be graded (the judge did not answer; tried
+-- again a few times). The row's `ordinal` is what sampling counts.
+CREATE TABLE IF NOT EXISTS crew_run_scores (
+    workspace  INTEGER NOT NULL,
+    run        TEXT NOT NULL,
+    ordinal    INTEGER NOT NULL,
+    state      TEXT NOT NULL,
+    tries      INTEGER NOT NULL DEFAULT 0,
+    at         INTEGER NOT NULL,
+    body       TEXT,
+    PRIMARY KEY (workspace, run)
+);
+
 -- Evals scores (core/crew_scores.rs): one 1 to 5 grade and a reason per
 -- (workspace, subject, scorer), e.g. subject `pr:643` by scorer `evals`.
 -- A new grade of the same subject by the same scorer replaces the old one.

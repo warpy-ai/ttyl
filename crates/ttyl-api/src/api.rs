@@ -4520,6 +4520,48 @@ pub struct CrewRubrics {
     pub error: Option<String>,
 }
 
+/// One criterion of a scored run or stage (#592): `score` is 0 to 1 and
+/// `hint` the judge's one line about it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RunScoreCriterion {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub hint: String,
+    pub score: f64,
+}
+
+/// What one rubric gave a run or one of its stages: the mean of its
+/// criteria against the score that passes.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RunScorePart {
+    pub rubric: String,
+    /// The stage a stage rubric graded; empty for the run's own.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub stage: String,
+    pub score: f64,
+    pub passing: f64,
+    pub pass: bool,
+    pub criteria: Vec<RunScoreCriterion>,
+}
+
+/// `GET /v1/crew/runs/{run}/score` (#592): the 0 to 1 grade of a finished
+/// run, by the workspace's rubrics (#591). 404 until the run is scored.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrewRunScore {
+    pub workspace: u32,
+    pub run: String,
+    pub scored_at: i64,
+    /// How often finished runs are scored (`every`, `1 in N`).
+    pub sampling: String,
+    /// The `run` rubric's grade; `None` when the workspace has none.
+    #[serde(default)]
+    pub run_score: Option<RunScorePart>,
+    /// One for each stage of the run a stage rubric covers.
+    #[serde(default)]
+    pub stages: Vec<RunScorePart>,
+}
+
 /// One crew event as the Crew Feed scored it for one mate (#667).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct FeedItem {
