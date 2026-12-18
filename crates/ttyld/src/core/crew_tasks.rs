@@ -12,7 +12,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use ttyl_api::api::{CrewDecision, CrewTask};
+use ttyl_api::api::{Attachment, CrewDecision, CrewTask};
 
 use super::crew_queue::{NEEDS, NEW, REWORK};
 use super::factory::Handing;
@@ -182,6 +182,21 @@ pub(super) fn raise_needed(db: &Connection, needs: &[String]) {
             params![id, NEEDS],
         );
     }
+}
+
+/// The files the router attached to the task of `h`'s run waiting in `stage`
+/// (#914): the oldest such task of the run, if it has any.
+pub(super) fn attachments_of(db: &Connection, h: &Handing, stage: &str) -> Vec<Attachment> {
+    db.query_row(
+        "SELECT attachments FROM crew_tasks
+         WHERE workspace = ?1 AND run = ?2 AND stage = ?3 AND attachments IS NOT NULL
+         ORDER BY created_at, rowid LIMIT 1",
+        params![h.workspace, h.run, stage],
+        |r| r.get::<_, String>(0),
+    )
+    .ok()
+    .and_then(|a| serde_json::from_str(&a).ok())
+    .unwrap_or_default()
 }
 
 /// Puts the task back in its stage's queue: as `priority` (at least NEEDS

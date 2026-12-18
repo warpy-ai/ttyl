@@ -82,7 +82,7 @@ pub(super) fn calls(f: &Fixture) -> usize {
 }
 
 /// The last call's rules, prompt and model.
-fn asked(f: &Fixture) -> (String, String, String) {
+pub(super) fn asked(f: &Fixture) -> (String, String, String) {
     let q: serde_json::Value =
         serde_json::from_slice(&std::fs::read(quick(&f.core).join("question.json")).unwrap())
             .unwrap();

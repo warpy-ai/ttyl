@@ -1,13 +1,13 @@
 // The workspace's router chat (#578, API #574, typed lines #649): `GET
 // /v1/workspaces/{n}/router/chat` for the latest lines, `POST` the same path
-// with `{text}` to say something. The POST returns once the router has
+// with `{text, attachments?: [{path}]}` to say something. The POST returns once the router has
 // answered (up to ttyld's 45 s deadline), so the owner's line shows at once
 // and the answer replaces it. Between calls the stream's `router_chat` event
 // brings new lines and the task lines' new states, under the same `id`.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
-import type { MergeView } from './types.ts'
+import type { Attachment, MergeView } from './types.ts'
 
 export type RouterChatTask = { id: string; run: string; stage: string; task: string }
 export type RouterMessageKind = 'text' | 'task' | 'handoff' | 'status' | 'answer' | 'ask' | 'bounce' | 'recall'
@@ -19,6 +19,8 @@ export type RouterChatLine = {
   text: string
   tasks: RouterChatTask[]
   created_at: number
+  /** What the owner attached to this line (#914); ttyld leaves it out when empty. */
+  attachments?: Attachment[]
   kind?: RouterMessageKind
   /** The run a `task`, `handoff` or `status` line is about. */
   run?: string

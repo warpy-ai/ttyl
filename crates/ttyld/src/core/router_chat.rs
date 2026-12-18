@@ -18,7 +18,8 @@ use std::time::Duration;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use ttyl_api::api::{
-    RouterChat, RouterChatMessage, RouterChatTask, RouterMessageKind, RouterWait, StreamEvent,
+    AttachIn, Attachment, AttachmentKind, RouterChat, RouterChatMessage, RouterChatTask,
+    RouterMessageKind, RouterWait, StreamEvent,
 };
 
 use super::crew_queue::NEW;
@@ -145,7 +146,7 @@ pub(super) fn parse(raw: &str) -> Answer {
 }
 
 const COLUMNS: &str =
-    "id, role, text, tasks, created_at, kind, run, state, from_label, to_label, state_at, talk_id, ask_mate, options, answer";
+    "id, role, text, tasks, created_at, kind, run, state, from_label, to_label, state_at, talk_id, ask_mate, options, answer, attachments";
 
 fn kind_str(k: RouterMessageKind) -> &'static str {
     match k {
@@ -197,6 +198,10 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<RouterChatMessage> {
             .unwrap_or_default(),
         answer: r.get(14)?,
         waits: Vec::new(),
+        attachments: r
+            .get::<_, Option<String>>(15)?
+            .and_then(|a| serde_json::from_str(&a).ok())
+            .unwrap_or_default(),
     })
 }
 
@@ -286,6 +291,7 @@ struct Extra<'a> {
     to_label: Option<&'a str>,
     ask_mate: Option<&'a str>,
     options: Option<&'a [String]>,
+    attachments: &'a [Attachment],
 }
 
 fn store(
@@ -311,8 +317,8 @@ fn store_as(
     db.execute(
         "INSERT INTO router_chat (id, workspace, role, text, tasks, created_at, kind, run,
                                   task_id, state, from_label, to_label, emitted, state_at,
-                                  ask_mate, options)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?6, ?13, ?14)",
+                                  ask_mate, options, attachments)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?6, ?13, ?14, ?15)",
         params![
             new_id("rc"),
             n,
@@ -329,6 +335,8 @@ fn store_as(
             x.ask_mate,
             x.options
                 .map(|o| serde_json::to_string(o).unwrap_or_else(|_| "[]".into())),
+            (!x.attachments.is_empty())
+                .then(|| serde_json::to_string(x.attachments).unwrap_or_default()),
         ],
     )?;
     Ok(())
@@ -566,6 +574,7 @@ fn prompt(
     data_dir: &Path,
     n: u32,
     say: &str,
+    attachments: &[Attachment],
     known: &str,
 ) -> rusqlite::Result<String> {
     let loaded = factory::crew_map(db, data_dir, n);
@@ -616,7 +625,27 @@ fn prompt(
             ));
         }
     }
-    out.push_str(&format!("\nThe owner now says:\n{say}\n"));
+    out.push_str("\nThe owner now says:\n");
+    if !say.is_empty() {
+        out.push_str(say);
+        out.push('\n');
+    }
+    if !attachments.is_empty() {
+        // Names, kinds and paths only: no image goes to this model. Tasks the
+        // router queues from this say carry the files themselves.
+        out.push_str(
+            "\nThe owner attached these (every task you queue from this message gets them; \
+             mention them in a task only where it helps):\n",
+        );
+        for a in attachments {
+            let what = match a.kind {
+                AttachmentKind::Image => "image",
+                AttachmentKind::File => "file",
+                AttachmentKind::Folder => "folder",
+            };
+            out.push_str(&format!("- {} ({what}): {}\n", a.name, a.path));
+        }
+    }
     Ok(out)
 }
 
@@ -1282,13 +1311,26 @@ impl Core {
     /// The owner says `say` to workspace `n`'s router. It answers in the
     /// same call, and what it asked for is queued in the first stage.
     pub async fn router_say(&self, n: u32, say: &str) -> Result<RouterChat> {
+        self.router_say_with(n, say, &[]).await
+    }
+
+    /// [`Self::router_say`] with files, folders or images attached by path.
+    /// A say of attachments alone is valid; every task the router queues from
+    /// it carries them (#914).
+    pub async fn router_say_with(
+        &self,
+        n: u32,
+        say: &str,
+        attached: &[AttachIn],
+    ) -> Result<RouterChat> {
         workspaces::check_n(n)?;
         let say = say.trim();
-        if say.is_empty() {
+        let attachments = check_attachments(attached)?;
+        if say.is_empty() && attachments.is_empty() {
             return Err(CoreError::BadRequest("say something to the router".into()));
         }
         let say = truncate(say, SAY_CHARS);
-        if wants_rescan(&say) {
+        if attachments.is_empty() && wants_rescan(&say) {
             return self.say_rescan(n, &say);
         }
         let (prompt, profile) = {
@@ -1298,7 +1340,18 @@ impl Core {
                     "workspace {n} has no crew: turn `crew` on to talk to its router"
                 )));
             }
-            store(&inner.db, n, "owner", &say, &[], now_ms())?;
+            store_as(
+                &inner.db,
+                n,
+                "owner",
+                &say,
+                &[],
+                now_ms(),
+                Extra {
+                    attachments: &attachments,
+                    ..Default::default()
+                },
+            )?;
             let (known, found) = self.known(&inner, n, &say);
             // The recall chip (R2): what the search was and whose memory had it.
             if let Some((mate, hits)) = found {
@@ -1322,7 +1375,7 @@ impl Core {
                 }
             }
             (
-                prompt(&inner.db, &inner.data_dir, n, &say, &known)?,
+                prompt(&inner.db, &inner.data_dir, n, &say, &attachments, &known)?,
                 crate::core::team::PROFILE.to_owned(),
             )
         };
@@ -1431,7 +1484,7 @@ impl Core {
         };
         let queued = {
             let mut inner = self.lock();
-            let queued = self.queue_router_tasks(&mut inner, n, &wanted);
+            let queued = self.queue_router_tasks(&mut inner, n, &wanted, &attachments);
             let mut reply = if reply.is_empty() {
                 queued_line(&queued)
             } else {
@@ -1606,6 +1659,7 @@ impl Core {
         inner: &mut Inner,
         n: u32,
         wanted: &[String],
+        attachments: &[Attachment],
     ) -> Vec<RouterChatTask> {
         if !factory::crew_on(&inner.db, n) {
             return Vec::new();
@@ -1618,7 +1672,7 @@ impl Core {
         else {
             return Vec::new();
         };
-        Self::queue_tasks(inner, n, &first, wanted)
+        Self::queue_tasks(inner, n, &first, wanted, attachments)
     }
 
     /// One new run of `task` in `stage` of workspace `n`'s map, queued with
@@ -1635,7 +1689,7 @@ impl Core {
             .map
             .stage(stage)
             .map(|s| (s.name.clone(), s.role.clone()))?;
-        Self::queue_tasks(inner, n, &st, &[task.to_owned()]).pop()
+        Self::queue_tasks(inner, n, &st, &[task.to_owned()], &[]).pop()
     }
 
     fn queue_tasks(
@@ -1643,6 +1697,7 @@ impl Core {
         n: u32,
         first: &(String, String),
         wanted: &[String],
+        attachments: &[Attachment],
     ) -> Vec<RouterChatTask> {
         let mut out = Vec::new();
         for task in wanted {
@@ -1660,6 +1715,12 @@ impl Core {
             let _ = inner.db.execute_batch("SAVEPOINT router_task");
             let queued = sessions::note_run(&inner.db, &h.run, n, &h.task, h.at).and_then(|()| {
                 crew_tasks::create(&inner.db, &id, &h, &first.0, &first.1, &[], "ready", None);
+                if !attachments.is_empty() {
+                    inner.db.execute(
+                        "UPDATE crew_tasks SET attachments = ?2 WHERE id = ?1",
+                        params![id, serde_json::to_string(attachments).unwrap_or_default()],
+                    )?;
+                }
                 inner
                     .db
                     .execute(

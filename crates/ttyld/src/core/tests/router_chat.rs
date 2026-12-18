@@ -2,7 +2,7 @@
 #![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 use super::crew_queue::{queued, taken_by, team_on};
-use super::router::{answering, routed_fixture, script};
+use super::router::{answering, asked, routed_fixture, script};
 use super::*;
 use crate::core::router_chat::{parse, Answer};
 
@@ -855,4 +855,153 @@ fn a_bounce_note_names_the_limit_the_crew_map_sets() {
         crate::core::router_chat::bounce_limit(&mem, 1, "review"),
         None
     );
+}
+
+// Attachments in the router chat (#914).
+
+#[cfg(unix)]
+fn attach(paths: &[&std::path::Path]) -> Vec<AttachIn> {
+    paths
+        .iter()
+        .map(|p| AttachIn {
+            path: p.display().to_string(),
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_say_of_files_alone_is_stored_with_them_and_the_router_is_told() {
+    let f = routed_fixture();
+    team_on(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let spec = dir.path().join("spec.md");
+    std::fs::write(&spec, "# spec").unwrap();
+    let shot = dir.path().join("shot.png");
+    std::fs::write(&shot, [0u8; 8]).unwrap();
+    answering(&f, &say("read the attached spec"));
+    let chat = f
+        .core
+        .router_say_with(1, "", &attach(&[&spec, &shot, dir.path()]))
+        .await
+        .unwrap();
+    let owner = &chat.messages[0];
+    assert_eq!(owner.role, "owner");
+    assert_eq!(owner.text, "");
+    let got: Vec<_> = owner
+        .attachments
+        .iter()
+        .map(|a| (a.name.as_str(), a.kind, a.size))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("spec.md", AttachmentKind::File, 6),
+            ("shot.png", AttachmentKind::Image, 8),
+            (
+                dir.path().file_name().unwrap().to_str().unwrap(),
+                AttachmentKind::Folder,
+                0
+            ),
+        ]
+    );
+    // The line comes back from the store the same, and only the owner's has any.
+    let again = f.core.router_chat(1).unwrap();
+    assert_eq!(again.messages[0].attachments, owner.attachments);
+    assert!(again.messages[1..].iter().all(|m| m.attachments.is_empty()));
+    // The router's prompt lists them by name, kind and path.
+    let (_, prompt, _) = asked(&f);
+    assert!(prompt.contains(&format!("- spec.md (file): {}", spec.display())));
+    assert!(prompt.contains(&format!("- shot.png (image): {}", shot.display())));
+    assert!(prompt.contains("(folder)"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_task_from_a_say_with_files_delivers_them_to_the_mate_that_takes_it() {
+    let f = routed_fixture();
+    team_on(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let spec = dir.path().join("spec.md");
+    std::fs::write(&spec, "# spec").unwrap();
+    // No pm yet: the task waits in the queue with its files.
+    answering(&f, &say("write the spec for the attached notes"));
+    let chat = f
+        .core
+        .router_say_with(1, "spec these", &attach(&[&spec]))
+        .await
+        .unwrap();
+    assert_eq!(queued(&f).len(), 1);
+    assert_eq!(chat.messages[0].attachments.len(), 1);
+    let pm = named(&f.core, "pm", None);
+    f.core.drain_queues();
+    assert_eq!(
+        taken_by(&f, "write the spec for the attached notes"),
+        Some(pm.id.clone())
+    );
+    let got = f.core.messages(&pm.id, None, 50).unwrap();
+    let handoff = got
+        .iter()
+        .find(|m| m.run.is_some() && m.role == Role::User)
+        .expect("the task reached the mate");
+    assert_eq!(handoff.attachments.len(), 1);
+    assert_eq!(handoff.attachments[0].path, spec.display().to_string());
+    assert!(handoff
+        .text
+        .contains(&format!("- {} (file)", spec.display())));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_task_from_a_say_without_files_delivers_none() {
+    let f = routed_fixture();
+    team_on(&f);
+    let pm = named(&f.core, "pm", None);
+    answering(&f, &say("write the spec"));
+    f.core.router_say(1, "spec it").await.unwrap();
+    let got = f.core.messages(&pm.id, None, 50).unwrap();
+    let handoff = got
+        .iter()
+        .find(|m| m.run.is_some() && m.role == Role::User)
+        .unwrap();
+    assert!(handoff.attachments.is_empty());
+    assert!(!handoff.text.contains("Attached:"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_bad_path_is_refused_and_nothing_is_stored_or_asked() {
+    let f = routed_fixture();
+    team_on(&f);
+    answering(&f, &say("x"));
+    for bad in ["relative/spec.md", "/no/such/file-914"] {
+        let r = f
+            .core
+            .router_say_with(
+                1,
+                "look at this",
+                &[AttachIn {
+                    path: bad.to_owned(),
+                }],
+            )
+            .await;
+        assert!(matches!(r, Err(CoreError::BadRequest(_))), "{bad}");
+    }
+    // Nothing to say and nothing attached is still refused.
+    assert!(matches!(
+        f.core.router_say_with(1, " ", &[]).await,
+        Err(CoreError::BadRequest(_))
+    ));
+    assert!(f.core.router_chat(1).unwrap().messages.is_empty());
+    assert!(queued(&f).is_empty());
+}
+
+#[test]
+fn the_say_body_takes_attachments_and_text_is_optional() {
+    let s: ttyl_api::api::RouterChatSay =
+        serde_json::from_str(r#"{"attachments":[{"path":"/tmp/a.md"}]}"#).unwrap();
+    assert_eq!(s.text, "");
+    assert_eq!(s.attachments[0].path, "/tmp/a.md");
+    let s: ttyl_api::api::RouterChatSay = serde_json::from_str(r#"{"text":"hi"}"#).unwrap();
+    assert!(s.attachments.is_empty());
 }
