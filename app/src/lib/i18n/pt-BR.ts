@@ -2350,7 +2350,6 @@ const ptBR: Record<string, string> = {
   '{stage} queue': 'fila de {stage}',
   '{from} handed {run} to {stage}': '{from} passou {run} para {stage}',
   'Per {mate}:': 'Segundo {mate}:',
-  'Fast model · Auto': 'Modelo rápido · Auto',
   'Talk': 'Conversa',
   'Switch Chat with': 'Trocar com quem você conversa',
   'Mates and router, or Router only': 'Parças e roteador, ou só o roteador',
