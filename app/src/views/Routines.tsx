@@ -9,11 +9,13 @@ import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactN
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import { clock, DAYS, describe, fromCron, GH_EVENTS, isGithub, outcome, toCron, until, type Preset } from '../lib/schedule.ts'
+import { useCrewBoard } from '../lib/crew.ts'
 import { useCrewMap } from '../lib/crewMap.ts'
 import { byWorkspace, openMate, targetKey, useRoutines } from '../lib/routines.ts'
 import type { MateView, ProfileView, RoutineView, WorkspaceView } from '../lib/types.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 import { Card, Field, Menu, Page, Section, Seg, Switch } from '../components/SettingsKit.tsx'
+import { RouterMark } from '../components/TalkIcon.tsx'
 
 /** The longest prompt ttyld keeps (docs/ROUTINES.md). */
 const PROMPT_MAX = 4000
@@ -47,6 +49,12 @@ const chevron = (
   </svg>
 )
 
+const stageSquare = (
+  <svg aria-hidden width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" className="set-rt-sq">
+    <rect x="2" y="2" width="10" height="10" rx="2.5" />
+  </svg>
+)
+
 /** A mate's tile; a mate that isn't open has no slot, so its tile is a plain clock. */
 function MateTile({ slot, size }: { slot?: number; size: number }) {
   return (
@@ -60,6 +68,40 @@ function MateTile({ slot, size }: { slot?: number; size: number }) {
         <Glyph slot={slot} />
       )}
     </span>
+  )
+}
+
+/** "Three kinds of target" explainer card (C12). */
+function ThreeKindsCard() {
+  return (
+    <Card className="set-rt-kinds">
+      <div className="set-rt-kinds-inner">
+        <b>{t('Three kinds of target')}</b>
+        <ul className="set-rt-kinds-list">
+          <li>
+            <span className="set-rt-kind-chip">
+              {stageSquare}
+              <span>{t('stage')}</span>
+            </span>
+            <span className="dim">{t("The run joins that stage's queue, and any free mate with the role takes it. Best for work any eng can do.")}</span>
+          </li>
+          <li>
+            <span className="set-rt-kind-chip">
+              <MateTile slot={3} size={14} />
+              <span>{t('mate')}</span>
+            </span>
+            <span className="dim">{t("One named mate, as today. Use it when that mate's memory matters.")}</span>
+          </li>
+          <li>
+            <span className="set-rt-kind-chip">
+              <RouterMark size={14} />
+              <span>{t('router')}</span>
+            </span>
+            <span className="dim">{t('The router reads the prompt and puts the run in the first stage that fits.')}</span>
+          </li>
+        </ul>
+      </div>
+    </Card>
   )
 }
 
@@ -160,6 +202,7 @@ export function RoutinesOverview({ bridge, mates, workspace, onChange }: { bridg
           )
         })}
       </Section>
+      <ThreeKindsCard />
     </Page>
   )
 }
@@ -197,6 +240,7 @@ export function WorkspaceRoutines({ bridge, mates, workspaces, workspace }: { br
           </Fragment>
         ))}
       </Card>
+      <ThreeKindsCard />
     </div>
   )
 }
@@ -226,17 +270,20 @@ function RoutineRow({
   const o = outcome(r.last_result)
   const failed = !!r.last_result?.startsWith('failed')
   const last = o.tone === 'warn' && !failed ? t('skipped: {why}', { why: o.text }) : o.text
+  const mateSlot = openMate(mates, r.mate, r.workspace)?.slot
+  const targetLabel = r.target === 'router' ? t('router') : r.target === 'stage' ? (r.stage ?? '') : r.mate
   return (
     <div className={`set-row set-rt${open ? ' open' : ''}`} onClick={(e) => !(e.target as HTMLElement).closest('button') && onOpen()}>
-      {(r.target ?? 'mate') === 'mate' ? <MateTile slot={openMate(mates, r.mate, r.workspace)?.slot} size={24} /> : <MateTile size={24} />}
       <span className="set-l">
         <button type="button" className="set-rt-title" aria-expanded={open} onClick={onOpen}>
           {routineTitle(r)}
         </button>
-        <span className="dim">
-          <span className="set-rt-mate">{r.target === 'router' ? t('Router') : r.target === 'stage' ? t('Stage {stage}', { stage: r.stage ?? '' }) : r.mate}</span>
-          {r.target && r.target !== 'mate' && <kbd className="set-rt-key" title={t('Where each run goes')}>{targetKey(r)}</kbd>} · {describe(r.schedule)}
-        </span>
+        <span className="dim">{describe(r.schedule)}</span>
+      </span>
+      <span className="set-rt-target-chip" title={t('Where each run goes')} data-target={targetKey(r)}>
+        <span className="dim" aria-hidden>→</span>
+        {r.target === 'router' ? <RouterMark size={14} /> : r.target === 'stage' ? stageSquare : <MateTile slot={mateSlot} size={14} />}
+        <span>{targetLabel}</span>
       </span>
       <span className="dim set-rt-when">
         <span>{!r.enabled ? t('Paused') : isGithub(r.schedule) ? t('Runs on GitHub events') : t('Next: {when}', { when: until(r.next_run_at, now) })}</span>
@@ -298,7 +345,27 @@ export function RoutineForm({
   const [target, setTarget] = useState<'mate' | 'stage' | 'router'>(routine?.target ?? 'mate')
   const [stage, setStage] = useState(routine?.stage ?? '')
   const crewMap = useCrewMap(bridge, workspace, target === 'stage')
-  const stageNames = crewMap.file?.stages.map((x) => x.stage) ?? []
+  const { board } = useCrewBoard(bridge, workspace, target === 'stage')
+  const stages = useMemo(() => {
+    const list = crewMap.file?.stages ?? []
+    const byName = new Map(list.map((s) => [s.stage, { stage: s.stage, role: s.role }]))
+    for (const bs of board?.stages ?? []) {
+      if (!byName.has(bs.stage)) byName.set(bs.stage, { stage: bs.stage, role: bs.role })
+    }
+    if (stage && !byName.has(stage)) byName.set(stage, { stage, role: '' })
+    return [...byName.values()]
+  }, [crewMap.file, board, stage])
+  const pickedStage = stages.find((s) => s.stage === stage)
+  const stageCountsFor = (name: string, role: string) => {
+    const bs = board?.stages.find((x) => x.stage === name)
+    if (bs) {
+      const total = bs.mates.length
+      const free = bs.mates.filter((m) => !m.busy).length
+      return { total, free }
+    }
+    const matching = own.filter((m) => (m.role || m.profile || m.name) === role)
+    return { total: matching.length, free: matching.filter((m) => m.status !== 'running').length }
+  }
   const [profile, setProfile] = useState(routine?.profile ?? 'default')
   const [profiles, setProfiles] = useState<string[]>([])
   const [prompt, setPrompt] = useState(routine?.prompt ?? '')
@@ -438,7 +505,7 @@ export function RoutineForm({
           />
         )}
       </Field>
-      <Field label={t('Send to')} hint={target === 'stage' ? t("Each run joins the stage's queue; a free mate of its role takes it (Crew only).") : target === 'router' ? t("The prompt is posted in the workspace's router chat.") : undefined}>
+      <Field label={t('Send to')}>
         <Seg<'mate' | 'stage' | 'router'>
           value={target}
           label={t('Send to')}
@@ -450,12 +517,30 @@ export function RoutineForm({
           onChange={setTarget}
         />
         {target === 'stage' && (
-          <Menu
-            value={stage}
-            label={t('Stage')}
-            options={[...new Set([...(stage ? [stage] : []), ...stageNames])].map((n) => ({ value: n, label: n }))}
-            onChange={setStage}
-          />
+          <div role="group" className="set-rt-stages" aria-label={t('Stage')}>
+            {stages.length === 0 ? (
+              <span className="dim set-rt-stage-empty">{t('No stages in this workspace yet.')}</span>
+            ) : (
+              stages.map((s) => {
+                const { total, free } = stageCountsFor(s.stage, s.role)
+                const selected = stage === s.stage
+                const countText =
+                  total === 0
+                    ? t('0 mates')
+                    : total > 1
+                      ? t('{mates} · {free} free', { mates: tn(total, '{n} mate', '{n} mates'), free })
+                      : tn(total, '{n} mate', '{n} mates')
+                return (
+                  <button type="button" key={s.stage} aria-pressed={selected} className={`set-rt-stage-opt${selected ? ' on' : ''}`} onClick={() => setStage(s.stage)}>
+                    {stageSquare}
+                    <b>{s.stage}</b>
+                    {s.role && <span className="dim">{s.role}</span>}
+                    <span className="set-rt-stage-count dim">{countText}</span>
+                  </button>
+                )
+              })
+            )}
+          </div>
         )}
       </Field>
       {target === 'mate' && (
@@ -517,14 +602,28 @@ export function RoutineForm({
           />
         </Field>
       )}
-      {from && !routine && (
-        <p className="dim">
-          {from.mate
-            ? t('Workspace and mate are already set, because you started from {mate} in {workspace}.', { mate: from.mate, workspace: wsName })
-            : own.length
-              ? tn(own.length, 'The workspace is set. The list only has the {n} mate in {workspace}.', 'The workspace is set. The list only has the {n} mates in {workspace}.', { workspace: wsName })
-              : t('The workspace is set.')}
+      {target === 'stage' && stage ? (
+        <p className="dim set-rt-summary">
+          {pickedStage?.role
+            ? t('Each run goes into the {stage} queue. The first free mate with the {role} role takes it, and the run follows the map from there.', {
+                stage,
+                role: pickedStage.role,
+              })
+            : t('Each run goes into the {stage} queue. The first free mate takes it, and the run follows the map from there.', { stage })}
         </p>
+      ) : target === 'router' ? (
+        <p className="dim set-rt-summary">{t('The router reads the prompt and puts the run in the first stage that fits.')}</p>
+      ) : (
+        from &&
+        !routine && (
+          <p className="dim">
+            {from.mate
+              ? t('Workspace and mate are already set, because you started from {mate} in {workspace}.', { mate: from.mate, workspace: wsName })
+              : own.length
+                ? tn(own.length, 'The workspace is set. The list only has the {n} mate in {workspace}.', 'The workspace is set. The list only has the {n} mates in {workspace}.', { workspace: wsName })
+                : t('The workspace is set.')}
+          </p>
+        )
       )}
       {error && <p className="set-error">{error}</p>}
       <div className="set-actions">

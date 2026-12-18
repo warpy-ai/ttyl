@@ -388,3 +388,22 @@ test('minuteGroups shows each minute once, and tagOf colours by what happened', 
   expect(newestFirst(log, { mate: null, kind: 'claim', run: null }).map((x) => x.seq)).toEqual([2, 1])
   expect(newestFirst(log, { mate: null, kind: null, run: 'A' }).map((x) => x.seq)).toEqual([3, 1])
 })
+
+test('stageRuns lists every run a mate holds in a stage: the last handoff and each claim', () => {
+  const stage = { stage: 'implement', role: 'eng', queued: 0, mates: [{ mate_id: 'c_1', label: 'eng', busy: true, run: 'LIN-42' }, { mate_id: 'c_2', label: 'eng-2', busy: false, run: null }] }
+  const leases = [
+    { stage: 'implement', run: 'LIN-42', mate_id: 'c_1' },
+    { stage: 'implement', run: 'LIN-51', mate_id: 'c_1' },
+    { stage: 'review', run: 'LIN-9', mate_id: 'c_1' },
+  ]
+  expect(stageRuns(stage, [], leases).map((d) => d.run)).toEqual(['LIN-42', 'LIN-51'])
+  expect(stageRuns(stage, []).map((d) => d.run)).toEqual(['LIN-42'])
+})
+
+test('layoutGraph puts a stage below every stage that feeds it, so a shortcut skips a row on the left', () => {
+  const m = (stage: string, to: string[]) => ({ stage, role: 'r', mates: [], queued: 0, to: to.map((s) => ({ stage: s })) })
+  const g = layoutGraph([m('triage', ['plan', 'implement']), m('plan', ['implement']), m('implement', [])])
+  const y = (id: string) => g.nodes.find((n) => n.id === id)!.y
+  expect(y('plan')).toBeLessThan(y('implement'))
+  expect(y('triage')).toBeLessThan(y('plan'))
+})

@@ -174,7 +174,7 @@ test('Graph draws the stages with their counts, run dots, and opens a stage', as
   expect(paths).toContain('/v1/crew/debug?workspace=1&tail=1')
   const nodes = [...el.querySelectorAll('.crew-node[role="button"]')].map((n) => n.getAttribute('aria-label'))
   // review has no mate: a map problem, marked on its stage.
-  expect(nodes).toEqual(['implement: 1 mate busy · 0 queued', 'review: no mate has the role review. 2 runs wait.'])
+  expect(nodes).toEqual(['implement: 1 busy · 0 queued', 'review: no mate has the role review. 2 runs wait.'])
   expect(el.querySelector('.crew-node.end')!.textContent).toBe('Done')
   expect(el.querySelectorAll('.crew-run')).toHaveLength(3)
   expect(el.querySelectorAll('.crew-run.queued.rework')).toHaveLength(1)
@@ -183,7 +183,39 @@ test('Graph draws the stages with their counts, run dots, and opens a stage', as
     el.querySelectorAll<SVGGElement>('.crew-node[role="button"]')[1].dispatchEvent(new MouseEvent('click', { bubbles: true }))
   })
   const items = [...el.querySelectorAll('.crew-queue li')].map((li) => li.textContent)
-  expect(items).toEqual(['Rework fix it r_b from #1 lead', 'New look r_c from #1 lead'])
+  expect(items.map((i) => i!.replace(/Waiting \d+ min/, 'Waiting N min'))).toEqual([
+    '1Reworkr_bfix itBack from #1 lead, so it goes first.',
+    '2Newr_clookNew work, oldest first. Waiting N min.',
+  ])
+  // The card says "N of M mates busy" until ttyld sends lanes, and the legend sits under the graph.
+  expect(el.querySelector('.crew-stage-count')!.textContent).toBe('0 of 0 mates busy')
+  expect(el.querySelector('.crew-queue-head')!.textContent).toBe('Queue · priority order')
+  expect([...el.querySelectorAll('.crew-key span')].map((x) => x.textContent)).toEqual(['running', 'queued', 'rework', 'guarded'])
+  await done()
+})
+
+test('Graph: a fresh handoff rides its edge with its label; an open stage counts lanes once ttyld sends them', async () => {
+  const debug = {
+    crew: true,
+    events: [],
+    last_seq: 0,
+    warnings: [],
+    stages: [
+      { stage: 'implement', role: 'eng', mates: [{ mate_id: 'c_2', label: '#2 desktop-ui', busy: true, run: 'r_a', lanes: { open: 3, busy: 2 } }], queued: 0, to: [{ stage: 'review' }] },
+      { stage: 'review', role: 'review', mates: [{ mate_id: 'c_3', label: '#3 review', busy: false, run: null, lanes: { open: 2, busy: 0 } }], queued: 1, to: [{ stage: 'end' }] },
+    ],
+    queue: [{ stage: 'review', role: 'review', kind: 'new', run: 'r_c', from: '#2 desktop-ui', task: 'look', enqueued_at: Date.now() }],
+  }
+  const { el, done } = await mount(bridgeWith(debug))
+  await tab(el, 'Graph')
+  expect(el.querySelector('.crew-fly-label')!.textContent).toBe('r_c → review')
+  // The flying run is not also a dot in its queue.
+  expect(el.querySelectorAll('.crew-run')).toHaveLength(2)
+  await act(async () => {
+    el.querySelectorAll<SVGGElement>('.crew-node[role="button"]')[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  expect(el.querySelector('.crew-stage-count')!.textContent).toBe('2 of 3 lanes busy')
+  expect(el.querySelector('.crew-mates li')!.textContent).toContain('busy · 2 of 3 lanes')
   await done()
 })
 

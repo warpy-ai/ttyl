@@ -37,11 +37,14 @@ import {
   matesIn,
   newestFirst,
   reasonLine,
+  stageMateRuns,
   stageRuns,
   useCrewBoard,
   useCrewEvents,
   type CrewBoard,
   type CrewEvent,
+  type CrewQueued,
+  type CrewStage,
   type CrewView,
   type GraphSize,
   type LaneSeg,
@@ -269,10 +272,72 @@ export function Lanes({ events, mates, idle, who, avatar = () => null }: { event
 }
 
 const DOT = 14
+/** How long a fresh handoff rides its edge before it settles as a dot in the queue. */
+const FLIGHT_MS = 6000
+
+/** The clock: every 30 s, and again at each of `at`'s times still to come, so a flight lands on time and the waits on the card keep growing. */
+function useNow(at: number[]): number {
+  const [now, setNow] = useState(() => Date.now())
+  const next = Math.min(Infinity, ...at.filter((x) => x > now))
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(id)
+  }, [])
+  useEffect(() => {
+    if (next === Infinity) return
+    const id = setTimeout(() => setNow(Date.now()), Math.max(50, next - Date.now() + 20))
+    return () => clearTimeout(id)
+  }, [next])
+  return now
+}
+
+/** The line under a queued run: why it sits where it does in the drain order. */
+function queueWhy(q: CrewQueued, who: (id: string) => string, now: number): string {
+  if (q.kind === 'rework') {
+    const held = q.prefer && q.prefer_until && q.prefer_until > now ? ' ' + t('Held for {mate}, which last had it, until {time}.', { mate: who(q.prefer), time: when(q.prefer_until, now) }) : ''
+    return t('Back from {from}, so it goes first.', { from: q.from }) + held
+  }
+  if (q.kind === 'needs') return t('{from} needs it before it can finish.', { from: q.from })
+  return t('New work, oldest first. Waiting {n} min.', { n: mins(Math.max(0, now - q.enqueued_at)) })
+}
+
+/** "3 of 5 lanes busy" once ttyld sends lanes, else how many mates are on a run. */
+function stageBusy(s: CrewStage): string {
+  if (s.mates.length > 0 && s.mates.every((m) => m.lanes)) {
+    const open = s.mates.reduce((n, m) => n + m.lanes!.open, 0)
+    const busy = s.mates.reduce((n, m) => n + m.lanes!.busy, 0)
+    return t('{busy} of {open} lanes busy', { busy, open })
+  }
+  return t('{busy} of {n} mates busy', { busy: s.mates.filter((m) => m.busy).length, n: s.mates.length })
+}
+
+/** The key under the graph: what each dot and edge means. */
+function GraphLegend() {
+  return (
+    <div className="crew-key" aria-hidden>
+      <span>
+        <i className="dot run" />
+        {t('running')}
+      </span>
+      <span>
+        <i className="dot queued" />
+        {t('queued')}
+      </span>
+      <span>
+        <i className="dot rework" />
+        {t('rework')}
+      </span>
+      <span>
+        <i className="dash" />
+        {t('guarded')}
+      </span>
+    </div>
+  )
+}
 
 /** What a stage says under its name: who is busy and what waits. */
 function stageLine(busy: number, queued: number, rework: number): string {
-  const parts = [busy > 0 ? tn(busy, '{n} mate busy', '{n} mates busy') : t('idle'), t('{n} queued', { n: queued })]
+  const parts = [busy > 0 ? t('{n} busy', { n: busy }) : t('idle'), t('{n} queued', { n: queued })]
   if (rework > 0) parts.push(t('{n} rework', { n: rework }))
   return parts.join(' · ')
 }
@@ -286,6 +351,7 @@ function stageLine(busy: number, queued: number, rework: number): string {
 export function Graph({
   board,
   who,
+  mateOf,
   problems,
   stale,
   foot,
@@ -296,6 +362,8 @@ export function Graph({
 }: {
   board: CrewBoard
   who: (id: string) => string
+  /** A mate's view, for its tile on the open stage's card. */
+  mateOf?: (id: string) => MateView | undefined
   problems: MapProblem[]
   stale: boolean
   foot?: ReactNode
@@ -311,17 +379,30 @@ export function Graph({
   const badEdge = (from: string, to: string) => problems.some((p) => p.edge?.from === from && p.edge.to === to)
   const g = layoutGraph(board.stages, size)
   const at = new Map(g.nodes.map((n) => [n.id, n]))
+  const now = useNow(board.queue.map((q) => q.enqueued_at + FLIGHT_MS))
+  // A run handed off a moment ago rides the edge to its stage, labelled `#604 → qa`, until it settles in the queue.
+  const flying = new Map<string, { x: number; y: number; to: string }>()
+  for (const q of board.queue) {
+    // `from` is the sending mate's label (or a stage's name): its node is the stage that mate works.
+    const a = at.get(board.stages.find((s) => s.stage === q.from || s.mates.some((m) => m.label === q.from))?.stage ?? '')
+    const b = at.get(q.stage)
+    // Only a hop down to the next row has an edge to ride; a rework or long hop shows as a queued dot.
+    if (!a || !b || b.y < a.y + a.h || b.y - (a.y + a.h) > 40 || now - q.enqueued_at >= FLIGHT_MS || flying.has(q.run)) continue
+    flying.set(q.run, { x: (a.x + a.w / 2 + b.x + b.w / 2) / 2, y: (a.y + a.h + b.y) / 2, to: q.stage })
+  }
   const dots: { run: string; x: number; y: number; queued: boolean; rework: boolean }[] = []
   const more = new Map<string, number>()
   const placed = new Set<string>()
   for (const s of board.stages) {
     const n = at.get(s.stage)
     if (!n) continue
-    const fit = Math.max(1, Math.floor((n.w - 20) / DOT))
-    const runs = stageRuns(s, board.queue).filter((d) => !placed.has(d.run))
-    runs.slice(0, fit).forEach((d, i) => {
+    // Top right, beside the stage name, filling leftward from the edge as in C1.
+    const fit = Math.max(3, Math.floor((n.w - 120) / DOT))
+    const runs = stageRuns(s, board.queue, board.leases).filter((d) => !placed.has(d.run) && !flying.has(d.run))
+    const shown = runs.slice(0, fit)
+    shown.forEach((d, i) => {
       placed.add(d.run)
-      dots.push({ ...d, x: n.x + 12 + i * DOT, y: n.y + n.h - 11 })
+      dots.push({ ...d, x: n.x + n.w - 14 - (shown.length - 1 - i) * DOT, y: n.y + 15 })
     })
     if (runs.length > fit) more.set(s.stage, runs.length - fit)
   }
@@ -396,13 +477,21 @@ export function Graph({
                 {line}
               </text>
               {extra != null && (
-                <text x={n.x + n.w - 8} y={n.y + n.h - 7} textAnchor="end" className="dim small">
+                <text x={n.x + n.w - 8} y={n.y + n.h - 9} textAnchor="end" className="dim small">
                   +{extra}
                 </text>
               )}
             </g>
           )
         })}
+        {[...flying].map(([id, f]) => (
+          <g key={`fly:${id}`} className="crew-fly">
+            <text x={f.x - 9} y={f.y + 3.5} textAnchor="end" className="crew-fly-label mono">
+              {id} → {f.to}
+            </text>
+            <circle r={5} className="crew-run" style={{ transform: `translate(${f.x}px, ${f.y}px)` }} />
+          </g>
+        ))}
         {dots.map((d) => (
           <circle
             key={d.run}
@@ -415,27 +504,46 @@ export function Graph({
           </circle>
         ))}
       </svg>
+      <GraphLegend />
       {sel ? (
         <div className="crew-stage">
-          <b>{sel.stage}</b> <span className="dim">{sel.role}</span>
-          <ul>
+          <div className="crew-stage-head">
+            <b>{sel.stage}</b>
+            <span className="dim">{t('role {role}', { role: sel.role })}</span>
+            <span className="dim crew-stage-count">{stageBusy(sel)}</span>
+          </div>
+          <ul className="crew-mates">
             {sel.mates.length === 0 && <li className="dim">{t('No mate works this stage.')}</li>}
-            {sel.mates.map((m) => (
-              <li key={m.mate_id}>
-                {who(m.mate_id) === m.mate_id ? m.label : who(m.mate_id)} <span className="dim">{m.busy ? t('busy') : t('idle')}</span>
-                {m.run && m.busy && <span className="dim mono"> {m.run}</span>}
-              </li>
-            ))}
+            {sel.mates.map((m) => {
+              const view = mateOf?.(m.mate_id)
+              const runs = stageMateRuns(sel, m, board.leases)
+              return (
+                <li key={m.mate_id}>
+                  {view && <Tile mate={view} />}
+                  <b>{who(m.mate_id) === m.mate_id ? m.label : who(m.mate_id)}</b>
+                  <span className="dim">{m.lanes ? t('busy · {busy} of {open} lanes', { busy: m.lanes.busy, open: m.lanes.open }) : m.busy ? t('busy') : t('idle')}</span>
+                  {runs.length > 0 && <span className="dim mono crew-mate-run">{runs.join(', ')}</span>}
+                </li>
+              )
+            })}
           </ul>
           {waiting.length > 0 && (
-            <ol className="crew-queue">
-              {waiting.map((q) => (
-                <li key={`${q.run}:${q.enqueued_at}`}>
-                  <span className={`crew-tag ${q.kind}`}>{q.kind === 'rework' ? t('Rework') : q.kind === 'needs' ? t('Needs') : t('New')}</span> {q.task}
-                  <span className="dim mono"> {q.run}</span> <span className="dim">{t('from {who}', { who: q.from })}</span>
-                </li>
-              ))}
-            </ol>
+            <>
+              <h4 className="crew-queue-head">{t('Queue · priority order')}</h4>
+              <ol className="crew-queue">
+                {waiting.map((q, i) => (
+                  <li key={`${q.run}:${q.enqueued_at}`}>
+                    <span className="crew-queue-n dim">{i + 1}</span>
+                    <span className="crew-queue-row">
+                      <span className={`crew-tag ${q.kind}`}>{q.kind === 'rework' ? t('Rework') : q.kind === 'needs' ? t('Needs') : t('New')}</span>
+                      <b className="mono">{q.run}</b>
+                      <span className="crew-queue-task" title={q.task}>{q.task}</span>
+                    </span>
+                    <span className="crew-queue-why dim">{queueWhy(q, who, now)}</span>
+                  </li>
+                ))}
+              </ol>
+            </>
           )}
         </div>
       ) : (
@@ -738,7 +846,7 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
           {view === 'graph' && board?.crew && (
             <>
               {problems.length > 0 && <Problems problems={problems} fix={crewMap} />}
-              <Graph board={board} who={who} problems={problems} stale={down} foot={!down && noRuns(board, events) ? <NoRuns chat={() => bridge.showRouter()} /> : undefined} />
+              <Graph board={board} who={who} mateOf={(id) => mates.get(id)} problems={problems} stale={down} foot={!down && noRuns(board, events) ? <NoRuns chat={() => bridge.showRouter()} /> : undefined} />
             </>
           )}
           {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={who} avatar={avatar} />}

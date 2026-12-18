@@ -661,3 +661,50 @@ async fn a_question_from_a_run_the_router_didnt_start_still_reaches_the_owner() 
     let none = crate::core::router_chat::post_ask(&f.core.lock().db, &pm.id, "#4 pm", "q", &[]);
     assert!(!none);
 }
+
+#[test]
+fn a_handoff_back_into_a_stage_the_run_left_posts_one_bounce() {
+    use ttyl_api::api::RouterMessageKind::Bounce;
+    let f = routed_fixture();
+    team_on(&f);
+    let inner = f.core.lock();
+    let db = &inner.db;
+    let claim = |id: &str, state: &str| {
+        db.execute(
+            "INSERT INTO crew_claims (id, workspace, run, stage, role, mate_id, state, epoch,
+                                      lease_until, claimed_at, renewed_at, ended_at, from_id,
+                                      from_label, task, handed_at)
+             VALUES (?1, 1, 'r_bnc', 'review', 'review', 'm', ?2, 0, 0, 0, 0, 0, 'm', 'M',
+                     'Fix #77', 0)",
+            rusqlite::params![id, state],
+        )
+        .unwrap();
+    };
+    let bounces = || -> Vec<_> {
+        crate::core::router_chat::messages(db, 1, 50, false)
+            .unwrap()
+            .into_iter()
+            .filter(|m| m.kind == Bounce)
+            .collect()
+    };
+    let note = |detail: &str| {
+        crate::core::router_chat::note_event(db, 1, "handoff", None, Some("r_bnc"), detail)
+    };
+    // First visit: nothing to bounce from. A claim still held is a reassign.
+    note("to stage review (#2 review): fix");
+    claim("c1", "claimed");
+    note("to stage review (#2 review): fix");
+    assert!(bounces().is_empty());
+    // The visit ended: the next handoff into the stage is the 2nd time.
+    db.execute(
+        "UPDATE crew_claims SET state = 'completed' WHERE id = 'c1'",
+        [],
+    )
+    .unwrap();
+    note("to stage review, queued: fix again");
+    let b = bounces();
+    assert_eq!(b.len(), 1, "{b:?}");
+    assert_eq!(b[0].text, "#77 came back to review · 2nd time");
+    assert_eq!(b[0].to_label.as_deref(), Some("review"));
+    assert_eq!(b[0].run.as_deref(), Some("r_bnc"));
+}

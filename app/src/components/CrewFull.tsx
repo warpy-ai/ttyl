@@ -258,7 +258,7 @@ function counts(board: CrewBoard | null): string {
   if (!board?.crew) return ''
   const mates = new Set(board.stages.flatMap((s) => s.mates.map((m) => m.mate_id)))
   const busy = new Set(board.stages.flatMap((s) => s.mates.filter((m) => m.busy).map((m) => m.mate_id)))
-  const runs = new Set(board.stages.flatMap((s) => stageRuns(s, board.queue).map((d) => d.run)))
+  const runs = new Set(board.stages.flatMap((s) => stageRuns(s, board.queue, board.leases).map((d) => d.run)))
   return [tn(mates.size, '{n} mate', '{n} mates'), tn(runs.size, '{n} run live', '{n} runs live'), t('{n} of {of} busy', { n: busy.size, of: mates.size })].join(' · ')
 }
 
@@ -382,7 +382,7 @@ export function CrewFull({
                   {t('Crew map · live')} <span className="dim">{t('Edges read top to bottom, first match wins. Dashed edges have a guard ttyld checks.')}</span>
                 </h4>
                 {board?.crew ? (
-                  <Graph board={board} who={who} problems={problems} stale={boardError} size={FULL_GRAPH} run={selected} path={journey?.path} onRun={setPicked} />
+                  <Graph board={board} who={who} mateOf={(id) => all.get(id)} problems={problems} stale={boardError} size={FULL_GRAPH} run={selected} path={journey?.path} onRun={setPicked} />
                 ) : (
                   !boardError && <p className="dim crew-empty">{t('Loading…')}</p>
                 )}

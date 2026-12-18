@@ -213,6 +213,16 @@ async fn by_name_finds_a_global_mate_in_a_workspace_once_invited() {
     assert_eq!(talks[0].to_id, None);
     assert_eq!(talks[0].summary, "latest 5 messages");
 
+    // The first read is on the live snapshot too: started and ended at once,
+    // linked to its stored talk. The refused one has no mate to name.
+    let live = f.core.crew_debug(2, 1).unwrap().talking;
+    assert_eq!(live.len(), 1, "{live:?}");
+    assert_eq!(live[0].kind, ttyl_api::api::LiveTalkKind::ReadBox);
+    assert_eq!(live[0].to_id, research.id);
+    assert_eq!(live[0].ok, Some(true));
+    assert!(live[0].ended_at.is_some_and(|e| e >= live[0].started_at));
+    assert_eq!(live[0].talk_id.as_deref(), Some(talks[1].id.as_str()));
+
     f.core.uninvite(2, &research.id).unwrap();
     assert_eq!(found(&f, "research", 2), None);
 }

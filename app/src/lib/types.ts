@@ -582,6 +582,26 @@ export interface HandoffView {
 export type TalkKindView = 'consult' | 'read_box' | 'recall'
 
 /** One use of `consult`, `read_box` or `recall`, stored once it ended (`GET /v1/talks`, `talk` events). */
+/** One consult, box read or handoff in flight or just ended; `GET /v1/crew/debug` lists them as `talking` (#874). */
+export interface LiveTalk {
+  id: string
+  kind: 'consult' | 'read_box' | 'handoff'
+  workspace: number
+  from_id: string
+  from_label: string
+  to_id: string
+  to_label: string
+  summary: string
+  run?: string
+  run_tag?: string
+  started_at: number
+  /** Absent while it is in flight. */
+  ended_at?: number
+  ok?: boolean
+  /** The stored talk of a consult or box read once it ended. */
+  talk_id?: string
+}
+
 export interface TalkView {
   id: string
   kind: TalkKindView
@@ -789,6 +809,8 @@ export type StreamEvent =
   | { type: 'router_chat'; workspace: number; message: RouterChatLine }
   /** A mate consulted another, read its box or searched memory (R4). */
   | { type: 'talk'; talk: TalkView }
+  /** A consult, box read or handoff between mates started or ended (same `id`: replace it; #874). */
+  | { type: 'talking'; talk: LiveTalk }
   /** A mate's Crew Feed changed (C5); `held.items` is empty. */
   | { type: 'crew_feed'; feed: CrewFeed }
   | { type: 'workspace'; workspace: WorkspaceView }
