@@ -464,7 +464,7 @@ function FeedRow({ item, who }: { item: FeedItem; who: (id: string) => string })
       <span className="crew-feed-text">
         <span>
           {item.held && <span className={`crew-tag ${item.held}`}>{heldWord(item.held)}</span>} {item.mate_id && <b className="crew-chip">{item.mate_name || who(item.mate_id)}</b>} {codeSpans(item.detail)}
-          {item.run && <span className="dim mono"> {item.run}</span>}
+          {item.run && <>{' '}<span className="dim mono crew-run-tag">{item.run}</span></>}
           {!!item.folded && <span className="dim"> {t('(+{n} folded)', { n: item.folded })}</span>}
         </span>
         <span className="dim">
@@ -565,7 +565,8 @@ export function Feed({ bridge, workspace, events, roster, own, who, handle, avat
                   .filter((c) => c.count > 0)
                   .map((c) => (
                     <li key={c.code}>
-                      <b className="mono">{c.count}</b> {heldLabel(c, feed.digest.of)}
+                      <b className="mono">{c.count}</b>{' '}
+                      <span>{heldLabel(c, feed.digest.of)}</span>
                     </li>
                   ))}
               </ul>

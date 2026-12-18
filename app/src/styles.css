@@ -3219,7 +3219,10 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-held { gap: 8px; }
 .crew-held h4 { padding: 0; margin: 0; }
 .crew-held ul { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.crew-held ul b { display: inline-block; min-width: 22px; text-align: right; margin-right: 6px; }
+.crew-held { background: var(--p-raised); }
+.crew-held ul li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; }
+.crew-held ul b { text-align: right; }
+.crew-held .btn { background: var(--p-active); }
 .crew-held .crew-feed-item { padding: 6px 0; border-top-color: var(--p-active); }
 .crew-held .crew-tag { background: var(--p-active); }
 .crew-feed-foot { position: sticky; bottom: -4px; margin: 0; padding: 8px 10px; background: var(--card); font-size: 11.5px; }
