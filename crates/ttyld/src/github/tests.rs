@@ -316,6 +316,7 @@ async fn pull_state_reads_merged_and_uses_the_etag() {
             state: PrState::Merged,
             title: Some("Ship".into()),
             etag: Some("\"v1\"".into()),
+            merge_sha: None,
         }
     );
     assert_eq!(

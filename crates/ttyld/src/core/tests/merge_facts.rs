@@ -318,3 +318,44 @@ async fn a_card_stuck_merging_is_settled_from_github() {
     assert_eq!(m.state, MergeState::Open);
     assert!(m.note.as_deref().is_some_and(|n| n.contains("Try again")));
 }
+
+/// The merge call can fail after the poller already saw GitHub's merge
+/// (#795): the card stays merged and nobody is told twice.
+#[tokio::test]
+async fn a_late_failure_does_not_reopen_a_card_the_poller_settled() {
+    let f = fixture();
+    let (_review, _run, _conns) = asked(&f, &["o/r#7"]);
+    let id = f.core.merges().unwrap()[0].id.clone();
+    f.core.begin_merge(&id).unwrap();
+    let mut merged = pull(vec![], vec![]);
+    merged.state = PrState::Merged;
+    merged.merge_sha = Some("57ab0bb4".into());
+    f.core.reconcile_card(&id, &merged, now_ms());
+    let mut rx = f.core.event_sender().subscribe();
+    f.core.finish_merge(&id, Err("timed out".into())).unwrap();
+    let m = f.core.merges().unwrap().remove(0);
+    assert_eq!(m.state, MergeState::Merged);
+    assert_eq!(m.note.as_deref(), Some("57ab0bb4"));
+    assert!(shown(&mut rx).is_empty());
+}
+
+/// A pull request closed without merging settles its card, and the poller
+/// stops asking about it.
+#[tokio::test]
+async fn a_card_whose_pull_request_was_closed_unmerged_is_declined() {
+    let f = fixture();
+    let (_review, _run, _conns) = asked(&f, &["o/r#7"]);
+    let id = f.core.merges().unwrap()[0].id.clone();
+    // The watch no longer follows it: the card waits on GitHub's word.
+    f.core
+        .lock()
+        .db
+        .execute("DELETE FROM mate_prs", [])
+        .unwrap();
+    assert_eq!(f.core.unsettled_cards().len(), 1);
+    f.core.reconcile_state(&id, PrState::Closed, None, now_ms());
+    let m = f.core.merges().unwrap().remove(0);
+    assert_eq!(m.state, MergeState::Declined);
+    assert!(m.note.as_deref().is_some_and(|n| n.contains("closed")));
+    assert!(f.core.unsettled_cards().is_empty());
+}

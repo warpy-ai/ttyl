@@ -5815,6 +5815,7 @@ fn pr_state(state: PrState) -> crate::github::PullCheck {
         state,
         title: Some("Ship it".into()),
         etag: Some("\"e1\"".into()),
+        merge_sha: None,
     }
 }
 

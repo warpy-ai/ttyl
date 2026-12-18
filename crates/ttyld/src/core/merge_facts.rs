@@ -13,10 +13,16 @@ use std::collections::HashMap;
 
 use super::prs::check_failed;
 use super::*;
+use crate::github::PullCheck;
 use ttyl_api::api::{MergeState, MergeView, PrState, PullDetail};
 
 /// How long a card may sit in `merging` before GitHub's word decides it.
 const MERGING_STALE_MS: i64 = 5 * 60_000;
+/// How often the cards waiting on GitHub's word are looked at.
+const RECONCILE_EVERY_MS: i64 = 2 * 60_000;
+/// How long to leave them alone after GitHub couldn't be asked.
+const RECONCILE_BACKOFF_MS: i64 = 10 * 60_000;
+const RECONCILE_KEY: &str = "merge_reconcile_next";
 
 /// What GitHub says of a merge card's pull request.
 #[derive(Debug, Clone, PartialEq)]
@@ -110,7 +116,7 @@ impl Core {
     /// ones (the merge may have finished with nobody to record it), and
     /// `open` ones the watch no longer follows because their pull request
     /// left `open` and `draft`.
-    fn unsettled_cards(&self) -> Vec<(String, String, u64)> {
+    pub(super) fn unsettled_cards(&self) -> Vec<(String, String, u64)> {
         let inner = self.lock();
         let ids: Vec<String> = inner
             .db
@@ -143,24 +149,94 @@ impl Core {
         let Ok(github) = self.github().cloned() else {
             return;
         };
+        // The merge ran with the owner's sign-in; without it there is
+        // nothing to settle, and the anonymous quota is too small to spend.
+        if !github.view().signed_in {
+            return;
+        }
+        let now = now_ms();
+        if !self.reconcile_due(now) {
+            return;
+        }
         for (id, repo, number) in self.unsettled_cards() {
-            match github.pull(&repo, number).await {
-                Ok(pr) => self.reconcile_card(&id, &pr, now_ms()),
-                Err(e) => tracing::debug!("couldn't reconcile {repo}#{number}: {e}"),
+            // Only the pull request itself: its state and merge commit.
+            match github.pull_state(&repo, number, None).await {
+                PullCheck::Now {
+                    state, merge_sha, ..
+                } => self.reconcile_state(&id, state, merge_sha, now_ms()),
+                PullCheck::Unknown => {
+                    // Offline or rate limited: leave the rest for later.
+                    self.reconcile_next(now_ms() + RECONCILE_BACKOFF_MS);
+                    return;
+                }
+                PullCheck::Unchanged | PullCheck::Missing => {
+                    tracing::debug!("couldn't reconcile {repo}#{number}: no answer");
+                }
             }
         }
     }
 
+    /// Whether the cards are due another look at GitHub, and the next one
+    /// is booked: the poller runs every few seconds, a card's pull request
+    /// doesn't need that.
+    fn reconcile_due(&self, now: i64) -> bool {
+        let inner = self.lock();
+        let next: i64 = inner
+            .db
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                [RECONCILE_KEY],
+                |r| r.get::<_, String>(0),
+            )
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        if now < next {
+            return false;
+        }
+        drop(inner);
+        self.reconcile_next(now + RECONCILE_EVERY_MS);
+        true
+    }
+
+    fn reconcile_next(&self, at: i64) {
+        let _ = self.lock().db.execute(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![RECONCILE_KEY, at.to_string()],
+        );
+    }
+
     /// One card against what GitHub says of its pull request.
+    #[cfg(test)]
     pub(crate) fn reconcile_card(&self, id: &str, pr: &PullDetail, now: i64) {
-        if pr.state == PrState::Merged {
+        self.reconcile_state(id, pr.state, pr.merge_sha.clone(), now);
+    }
+
+    pub(crate) fn reconcile_state(
+        &self,
+        id: &str,
+        state: PrState,
+        merge_sha: Option<String>,
+        now: i64,
+    ) {
+        if state == PrState::Merged {
             // The same line the owner's merge writes, with the mate told.
-            let sha = pr
-                .merge_sha
-                .clone()
-                .unwrap_or_else(|| "merged on GitHub".into());
+            let sha = merge_sha.unwrap_or_else(|| "merged on GitHub".into());
             if let Err(e) = self.finish_merge(id, Ok(sha)) {
                 tracing::warn!("couldn't close the merge card {id}: {e}");
+            }
+            return;
+        }
+        if state == PrState::Closed {
+            // Closed without merging: nothing is left to merge, and the
+            // card would otherwise be asked about for ever.
+            let open = Self::merge_row(&self.lock(), id)
+                .is_some_and(|m| matches!(m.state, MergeState::Open | MergeState::Merging));
+            if open {
+                if let Err(e) = self.decline_merge_closed(id) {
+                    tracing::warn!("couldn't settle the closed merge card {id}: {e}");
+                }
             }
             return;
         }

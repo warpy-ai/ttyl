@@ -368,7 +368,9 @@ impl Core {
         let now = now_ms();
         let n = number as i64;
         let changed = match check {
-            PullCheck::Now { state, title, etag } => {
+            PullCheck::Now {
+                state, title, etag, ..
+            } => {
                 let before: Option<(String, Option<String>)> = inner
                     .db
                     .query_row(
