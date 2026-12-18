@@ -32,6 +32,7 @@ import {
   newestFirst,
   reasonLine,
   feedLanes,
+  stageMateRuns,
   stageRuns,
   useCrewBoard,
   useCrewEvents,
@@ -231,10 +232,14 @@ const DOT = 14
 /** How long a fresh handoff rides its edge before it settles as a dot in the queue. */
 const FLIGHT_MS = 6000
 
-/** The clock, ticking again at each of `at`'s times still to come, so an in-flight dot lands on time. */
+/** The clock: every 30 s, and again at each of `at`'s times still to come, so a flight lands on time and the waits on the card keep growing. */
 function useNow(at: number[]): number {
   const [now, setNow] = useState(() => Date.now())
   const next = Math.min(Infinity, ...at.filter((x) => x > now))
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(id)
+  }, [])
   useEffect(() => {
     if (next === Infinity) return
     const id = setTimeout(() => setNow(Date.now()), Math.max(50, next - Date.now() + 20))
@@ -338,7 +343,8 @@ export function Graph({
     // `from` is the sending mate's label (or a stage's name): its node is the stage that mate works.
     const a = at.get(board.stages.find((s) => s.stage === q.from || s.mates.some((m) => m.label === q.from))?.stage ?? '')
     const b = at.get(q.stage)
-    if (!a || !b || a === b || now - q.enqueued_at >= FLIGHT_MS || flying.has(q.run)) continue
+    // Only a hop down to the next row has an edge to ride; a rework or long hop shows as a queued dot.
+    if (!a || !b || b.y < a.y + a.h || b.y - (a.y + a.h) > 40 || now - q.enqueued_at >= FLIGHT_MS || flying.has(q.run)) continue
     flying.set(q.run, { x: (a.x + a.w / 2 + b.x + b.w / 2) / 2, y: (a.y + a.h + b.y) / 2, to: q.stage })
   }
   const dots: { run: string; x: number; y: number; queued: boolean; rework: boolean }[] = []
@@ -349,7 +355,7 @@ export function Graph({
     if (!n) continue
     // Top right, beside the stage name, filling leftward from the edge as in C1.
     const fit = Math.max(3, Math.floor((n.w - 120) / DOT))
-    const runs = stageRuns(s, board.queue).filter((d) => !placed.has(d.run) && !flying.has(d.run))
+    const runs = stageRuns(s, board.queue, board.leases).filter((d) => !placed.has(d.run) && !flying.has(d.run))
     const shown = runs.slice(0, fit)
     shown.forEach((d, i) => {
       placed.add(d.run)
@@ -437,8 +443,8 @@ export function Graph({
         })}
         {[...flying].map(([id, f]) => (
           <g key={`fly:${id}`} className="crew-fly">
-            <text x={f.x - 9} y={f.y + 3.5} textAnchor="end" className="crew-fly-label">
-              <tspan className="mono">{id}</tspan> → {f.to}
+            <text x={f.x - 9} y={f.y + 3.5} textAnchor="end" className="crew-fly-label mono">
+              {id} → {f.to}
             </text>
             <circle r={5} className="crew-run" style={{ transform: `translate(${f.x}px, ${f.y}px)` }} />
           </g>
@@ -467,12 +473,13 @@ export function Graph({
             {sel.mates.length === 0 && <li className="dim">{t('No mate works this stage.')}</li>}
             {sel.mates.map((m) => {
               const view = mateOf?.(m.mate_id)
+              const runs = stageMateRuns(sel, m, board.leases)
               return (
                 <li key={m.mate_id}>
                   {view && <Tile mate={view} />}
                   <b>{who(m.mate_id) === m.mate_id ? m.label : who(m.mate_id)}</b>
                   <span className="dim">{m.lanes ? t('busy · {busy} of {open} lanes', { busy: m.lanes.busy, open: m.lanes.open }) : m.busy ? t('busy') : t('idle')}</span>
-                  {m.run && m.busy && <span className="dim mono crew-mate-run">{m.run}</span>}
+                  {runs.length > 0 && <span className="dim mono crew-mate-run">{runs.join(', ')}</span>}
                 </li>
               )
             })}
@@ -487,7 +494,7 @@ export function Graph({
                     <span className="crew-queue-row">
                       <span className={`crew-tag ${q.kind}`}>{q.kind === 'rework' ? t('Rework') : q.kind === 'needs' ? t('Needs') : t('New')}</span>
                       <b className="mono">{q.run}</b>
-                      <span className="crew-queue-task">{q.task}</span>
+                      <span className="crew-queue-task" title={q.task}>{q.task}</span>
                     </span>
                     <span className="crew-queue-why dim">{queueWhy(q, who, now)}</span>
                   </li>

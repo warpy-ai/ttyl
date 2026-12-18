@@ -3175,7 +3175,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-node.fault rect { stroke: var(--error); stroke-width: 1.5; }
 .crew-edge.fault { stroke: var(--error); stroke-dasharray: 3 3; }
 /* C1/C11 open stage: a card with its mates, then the queue in drain order with a reason under each run. */
-.crew-stage { margin: 0 2px; padding: 12px 14px; border-radius: 10px; background: var(--p-card); display: flex; flex-direction: column; gap: 8px; }
+.crew-stage { margin: 0 2px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--text) 6%, var(--p-card)); display: flex; flex-direction: column; gap: 8px; }
 .crew-stage-head { display: flex; align-items: baseline; gap: 6px; }
 .crew-stage-head b { font-size: 13.5px; }
 .crew-stage-count { margin-left: auto; font-size: 11.5px; }
@@ -3184,13 +3184,13 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-mates li { display: flex; align-items: center; gap: 8px; }
 .crew-mates .mate-tile { --size: 16px; }
 .crew-mate-run { margin-left: auto; font-size: 11px; }
-.crew-queue-head { margin: 6px 0 0; padding-bottom: 6px; border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent); font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
-.crew-queue li { display: grid; grid-template-columns: 16px 1fr; column-gap: 8px; padding: 7px 0; border-bottom: 1px solid color-mix(in srgb, var(--text) 8%, transparent); }
+.crew-queue-head { margin: 2px 0 0; padding-bottom: 6px; border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent); font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+.crew-queue li { display: grid; grid-template-columns: 16px 1fr; align-items: baseline; column-gap: 8px; padding: 6px 0; border-bottom: 1px solid color-mix(in srgb, var(--text) 8%, transparent); }
 .crew-queue li:last-child { border-bottom: 0; }
 .crew-queue-n { font-size: 11.5px; }
 .crew-queue-row { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .crew-queue-row b { font-size: 11.5px; font-weight: 600; white-space: nowrap; }
-.crew-queue-task { min-width: 0; overflow-wrap: anywhere; }
+.crew-queue-task { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crew-queue-row .crew-tag { font-size: 10.5px; font-weight: 600; }
 .crew-queue-row .crew-tag.rework { background: color-mix(in srgb, var(--ask) 18%, transparent); }
 .crew-queue-why { grid-column: 2; font-size: 11.5px; line-height: 1.4; }
@@ -3201,7 +3201,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-key .dot.queued { border: 1.6px solid var(--text-dim); }
 .crew-key .dot.rework { border: 1.6px solid var(--ask); }
 .crew-key .dash { width: 14px; border-top: 1.4px dashed var(--text-dim); }
-.crew-fly-label { fill: var(--text); font-size: 10.5px; }
+.crew-fly-label { fill: var(--text); font-size: 10.5px; font-family: var(--mono); }
 .crew-tag.rework { color: var(--ask); }
 /* C5 Feed: a mate picker and run pills, then urgent, the digest and the held card; each score sits over its bar. */
 .crew-pills { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 999px; background: var(--p-card); }

@@ -217,6 +217,20 @@ export interface CrewStage {
   to?: CrewEdge[]
 }
 
+/** A claim a mate holds (`leases` of `GET /v1/crew/debug`): one per lane at work. */
+export interface CrewLease {
+  stage: string
+  run: string
+  mate_id: string
+}
+
+/** Every run a busy mate has in a stage: the one it was last handed, then each claim it holds there (a mate with lanes has several). */
+export function stageMateRuns(stage: CrewStage, m: CrewStageMate, leases: CrewLease[] = []): string[] {
+  if (!m.busy) return []
+  const runs = [...(m.run ? [m.run] : []), ...leases.filter((l) => l.stage === stage.stage && l.mate_id === m.mate_id).map((l) => l.run)]
+  return [...new Set(runs)]
+}
+
 export interface CrewQueued {
   stage: string
   role: string
@@ -236,6 +250,8 @@ export interface CrewBoard {
   crew: boolean
   stages: CrewStage[]
   queue: CrewQueued[]
+  /** The claims held now; a mate with several lanes shows one per run. */
+  leases?: CrewLease[]
   warnings: string[]
 }
 
@@ -277,7 +293,7 @@ export interface GraphLayout {
 export const GRAPH_W = 320
 const NODE_H = 50
 const END_H = 26
-const ROW = 64
+const ROW = 62
 const GAP = 10
 const PAD = 8
 /** Room on the right for the edges that go back up. */
@@ -295,7 +311,7 @@ export interface GraphSize {
   row: number
 }
 
-const SIDE: GraphSize = { width: GRAPH_W, left: 0, right: 0, node: 270, row: ROW }
+const SIDE: GraphSize = { width: GRAPH_W, left: 0, right: 0, node: 250, row: ROW }
 /** The full view's map (C2). */
 export const FULL_GRAPH: GraphSize = { width: 860, left: 190, right: 150, node: 430, row: 102 }
 
@@ -322,6 +338,24 @@ export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE): GraphL
         todo.push(e.stage)
       }
     }
+  }
+  // A stage sits below every stage that feeds it forward (longest path), so a shortcut like triage → implement skips a row on the left instead of sharing plan's. Edges that close a cycle are back edges and don't count.
+  if (names.length > 0) {
+    const state = new Map<string, 1 | 2>()
+    const post: string[] = []
+    const preds = new Map<string, string[]>()
+    const visit = (n: string) => {
+      state.set(n, 1)
+      for (const e of stages.find((x) => x.stage === n)?.to ?? []) {
+        if (!known.has(e.stage) || state.get(e.stage) === 1) continue
+        preds.set(e.stage, [...(preds.get(e.stage) ?? []), n])
+        if (!state.has(e.stage)) visit(e.stage)
+      }
+      state.set(n, 2)
+      post.push(n)
+    }
+    visit(names[0])
+    for (const n of post.reverse()) depth.set(n, Math.max(0, ...(preds.get(n) ?? []).map((p) => depth.get(p)! + 1)))
   }
   let deepest = Math.max(-1, ...depth.values())
   for (const n of names) if (!depth.has(n)) depth.set(n, ++deepest)
@@ -398,13 +432,15 @@ export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE): GraphL
 const r = (n: number) => Math.round(n * 10) / 10
 
 /** One stage's dots: busy mates' runs, then what waits in its queue. */
-export function stageRuns(stage: CrewStage, queue: CrewQueued[]): { run: string; queued: boolean; rework: boolean }[] {
+export function stageRuns(stage: CrewStage, queue: CrewQueued[], leases: CrewLease[] = []): { run: string; queued: boolean; rework: boolean }[] {
   const out: { run: string; queued: boolean; rework: boolean }[] = []
   const seen = new Set<string>()
   for (const m of stage.mates) {
-    if (!m.busy || !m.run || seen.has(m.run)) continue
-    seen.add(m.run)
-    out.push({ run: m.run, queued: false, rework: false })
+    for (const run of stageMateRuns(stage, m, leases)) {
+      if (seen.has(run)) continue
+      seen.add(run)
+      out.push({ run, queued: false, rework: false })
+    }
   }
   // A run can be busy here and queued here again (handed back while its
   // reviewer finishes): one dot, the busy one.
@@ -435,7 +471,7 @@ export function stageCounts(board: CrewBoard | null): Map<string, StageCount> {
   if (!board?.crew) return out
   for (const s of board.stages) {
     const c: StageCount = { running: [], queued: [], rework: [], kinds: [] }
-    for (const d of stageRuns(s, board.queue)) {
+    for (const d of stageRuns(s, board.queue, board.leases)) {
       if (!d.queued) c.running.push(d.run)
       else {
         c.queued.push(d.run)
@@ -862,7 +898,7 @@ export function runJourney(events: CrewEvent[], run: string, order: string[]): R
 /** The runs worth picking in the full view: live on the board first, then the newest in the log. */
 export function pickableRuns(board: CrewBoard | null, events: CrewEvent[], max = 12): string[] {
   const out: string[] = []
-  for (const s of board?.stages ?? []) for (const d of stageRuns(s, board!.queue)) if (!out.includes(d.run)) out.push(d.run)
+  for (const s of board?.stages ?? []) for (const d of stageRuns(s, board!.queue, board!.leases)) if (!out.includes(d.run)) out.push(d.run)
   for (let i = events.length - 1; i >= 0 && out.length < max; i--) {
     const r = events[i]!.run
     if (r && !out.includes(r)) out.push(r)
