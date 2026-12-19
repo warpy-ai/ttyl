@@ -59,6 +59,34 @@ switch stays off.
    It should list `darwin-aarch64`, `darwin-x86_64`, `linux-x86_64`,
    `linux-aarch64`, `windows-x86_64` and `windows-aarch64`.
 
+### Release notes
+
+Every release carries a short human note above the generated PR list: what
+changed for a user, and one GIF or screenshot. The workflow writes the
+"Install" section and the generated list; you add the note on top.
+
+1. Copy `docs/RELEASE-NOTES-TEMPLATE.md` to a scratch file, fill it in and
+   delete the comments. Say only what the release does today.
+2. Upload the GIF or screenshot first: drag it into the release editor
+   (or a draft comment) to get its URL, and put that URL in the note.
+   Do this before step 3, because the note is published as-is.
+
+3. When the workflow has published the release, put the note first:
+
+   ```sh
+   TAG=v0.2.0
+   gh release view "$TAG" --json body -q .body > /tmp/generated.md
+   cat /tmp/human.md <(echo) /tmp/generated.md > /tmp/notes.md
+   gh release edit "$TAG" --notes-file /tmp/notes.md
+   ```
+
+4. Open the release page and check the GIF or screenshot shows.
+
+Run step 3 once per release. Running it twice puts the note in twice.
+
+Once a month, write a "what shipped" post in `site/src/blog/posts/` (EN and
+`pt-BR/`) from the month's release notes.
+
 ### What to expect
 
 - The first release that carries the public key has to be installed by
