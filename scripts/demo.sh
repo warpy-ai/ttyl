@@ -7,7 +7,7 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 port=${PORT:-5199}
-url="http://localhost:$port/?crew&team"
+url="http://localhost:$port/?crew&team&story"
 echo "ttyl demo: $url"
 echo "  window 1440x900, then in the page console run:"
 echo "  for (const k of ['ttyl.demo.appearance','ttyl.appearance']) localStorage.setItem(k, JSON.stringify({scheme:'dark'})); location.reload()"

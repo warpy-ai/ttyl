@@ -26,6 +26,7 @@ import { parseAppearance } from './theme.ts'
 import { defaultModel } from './defaults.ts'
 import { fromPath } from './attach.ts'
 import { demoIssue, demoPull } from './demo-pulls.ts'
+import { createDemoStory, type DemoStory } from './demo-story.ts'
 import { mapLine } from './docEdit.ts'
 import { inRoster, leadOf } from './roster.ts'
 import type {
@@ -247,6 +248,7 @@ export function createDemoBridge(): Shell {
   // history) touches that one, not the session the mate is leaving.
   const emitEvent = events.emit.bind(events)
   events.emit = (ev) => {
+    if (ev.type === 'merge') story?.merged(ev.merge)
     const c = ev.type === 'message' ? mates.get(ev.message.mate_id) : undefined
     const into = ev.type === 'message' ? (ev.message.session ?? c?.session) : undefined
     const s = c && into ? sessions.get(c.id)?.find((x) => x.id === into) : undefined
@@ -812,6 +814,9 @@ export function createDemoBridge(): Shell {
 
   // ---- the coding team (`?team`): pm, eng and review mid-run ----------
   const team = typeof location !== 'undefined' && new URLSearchParams(location.search).has('team')
+  // `?story`: the scripted launch demo (docs/DEMO.md): goal, crew map, three lanes, an ask, a scored PR.
+  const storyOn = team && typeof location !== 'undefined' && new URLSearchParams(location.search).has('story')
+  let story: DemoStory | null = null
   const handoffs: HandoffView[] = []
   const merges = new Map<string, MergeView>()
   // Consults, box reads and recalls (R4), newest last, as `GET /v1/talks` keeps them.
@@ -927,6 +932,20 @@ export function createDemoBridge(): Shell {
       })
       events.emit({ type: 'message', message: (() => { const m = msg(review.id, 'mate', `PR #${pr} looks good. Asked you to merge.`); messages.get(review.id)!.push(m); return m })() })
     }, 8200)
+  }
+  if (storyOn) {
+    story = createDemoStory({
+      workspace: 1,
+      now,
+      mateId: (name) => mate(name)?.id,
+      repo: REPO,
+      emit: (ev) => events.emit(ev),
+      askMerge: (number, run, summary) => {
+        const review = mate('review')
+        if (review) askMerge(review, number, summary, run, 0, { title: 'Rate limit /share', additions: 94, deletions: 6, files: 4, review_state: 'approved', ci_state: 'green', score: 0.86, scorer: 'evals' })
+      },
+      later: (fn, ms) => setTimeout(fn, ms),
+    })
   }
   const profiles = team ? ['default', 'pm', 'eng', 'review'] : ['default', 'code', 'codex']
   const routines = new Map<string, RoutineView>()
@@ -2012,7 +2031,7 @@ export function createDemoBridge(): Shell {
     talk('read_box', review, eng, 'LIN-42', 500_000)
     talk('consult', review, eng, 'Does the export stream, or build the whole file in memory?', 30_000)
     // One consult still open, as ttyld's `talking` event sends it (#874): it lights the header chip and the strip.
-    setTimeout(() => events.emit({ type: 'talking', talk: { id: id('lt'), kind: 'consult', workspace: eng.workspace ?? 1, from_id: pm.id, from_label: labelOf(pm), to_id: eng.id, to_label: labelOf(eng), summary: 'Is the CSV endpoint ready for the page?', started_at: now() - 9_000 } }), 1_500)
+    if (!storyOn) setTimeout(() => events.emit({ type: 'talking', talk: { id: id('lt'), kind: 'consult', workspace: eng.workspace ?? 1, from_id: pm.id, from_label: labelOf(pm), to_id: eng.id, to_label: labelOf(eng), summary: 'Is the CSV endpoint ready for the page?', started_at: now() - 9_000 } }), 1_500)
     // The run touched two repositories from one branch, so the card is a set.
     const open = [...merges.values()].find((m) => m.number === 57)!
     open.set = [
@@ -2041,6 +2060,21 @@ export function createDemoBridge(): Shell {
     sessionsOf(pm).push({ ...newSession(pm, 'Spec for CSV import'), state: 'waiting', outcome: 'Drafted the import spec; open question on duplicate rows.', updated_at: now() - 3 * 3_600_000, last_message: 'Open question: skip or merge duplicate rows?' })
     // What the router's peek shows of eng's turn: its steps so far (R3 7).
     turns.set(eng.id, [{ turn: 'demo-eng', started_at: now() - 240_000, entries: ['Read crates/ttyld/src/share.rs', 'Edit crates/ttyld/src/share.rs', 'Bash cargo test -p ttyld share'].map((text, i) => ({ kind: 'tool' as const, text, at: now() - 200_000 + i * 20_000 })) }])
+    // `?story`: start from rest. No earlier runs, merge cards or consults in the router, and two more eng mates for the three lanes.
+    if (storyOn) {
+      merges.clear()
+      handoffs.length = 0
+      talks.length = 0
+      mates.delete(home.id)
+      Object.assign(review, { status: 'waiting', status_note: null })
+      for (const c of mates.values()) c.unread = 0
+      for (const [i, name] of ['eng-2', 'eng-3'].entries()) {
+        const c = newMate(5 + i, name, 'waiting')
+        Object.assign(c, { profile: 'eng', role: TEAM_BLURBS.eng })
+        mates.set(c.id, c)
+        messages.set(c.id, [])
+      }
+    }
     // `?team=setup`: the workspace before its team is set up.
     if (new URLSearchParams(location.search).get('team') === 'setup') teamWs.delete(1)
   }
@@ -2155,6 +2189,30 @@ export function createDemoBridge(): Shell {
     // `?team`: the router's chat in workspace 1, for the R3 frames: a run in flight with a peek-able mate, and a bounce past its limit.
     // `?team`: the router's chat in workspace 1, for the R3 frames: a run in flight with a peek-able mate, and a bounce past its limit.
     // It takes the owner's words with their attachments (#914's contract), and the demo router acknowledges.
+    if (story && res === 'workspaces' && sub === 'router' && parts[4] === 'chat') {
+      if (method === 'POST') {
+        const b = body as { text: string }
+        story.goal(b.text)
+      }
+      return { workspace: Number(rid), messages: story.chat() } as T
+    }
+    if (story && res === 'workspaces' && sub === 'router' && parts[4] === 'asks' && method === 'POST') {
+      story.answer((body as { text: string }).text)
+      return { ok: true } as T
+    }
+    if (story && res === 'workspaces' && sub === 'crew' && parts[4] === 'map' && !parts[5] && method === 'GET') return story.map(Number(rid)) as T
+    if (story && res === 'crew') {
+      const q = new URLSearchParams(path.split('?')[1] ?? '')
+      if (rid === 'debug') return { ...story.debug(Number(q.get('tail') ?? 1)), talking: [] } as T
+      if (rid === 'events') return story.page(Number(q.get('after') ?? 0), Number(q.get('limit') ?? 100)) as T
+      if (rid === 'scores') return { scores: story.scores() } as T
+      if (rid === 'touches') return { touches: [] } as T
+      if (rid === 'runs' && parts[4] === 'score') {
+        const sc = story.score()
+        if (!sc) fail('not scored yet')
+        return sc as T
+      }
+    }
     if (res === 'workspaces' && sub === 'router' && parts[4] === 'chat') {
       const n = Number(rid)
       const seeded = (): RouterChatLine[] => {
