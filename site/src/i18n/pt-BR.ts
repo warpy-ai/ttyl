@@ -68,9 +68,8 @@ const ptBR: Record<string, string> = {
   // home/hero.tsx
   'Hand it off.': 'Passa pra frente.',
   'Hear back later.': 'Recebe a resposta depois.',
-  'ttyl puts your coding agents side by side in one window on your Mac. {agents} run as mates on your own subscriptions, and a mate that needs you outlines its tab in amber.': 'O ttyl põe seus agentes de código lado a lado numa janela só no seu Mac. {agents} rodam como parças nas suas próprias assinaturas, e o parça que precisa de você contorna a aba dele em âmbar.',
+  'ttyl puts your coding agents side by side in one window on your desktop. {agents} run as mates on your own subscriptions, and a mate that needs you outlines its tab in amber.': 'O ttyl põe seus agentes de código lado a lado numa janela só no seu desktop. {agents} rodam como parças nas suas próprias assinaturas, e o parça que precisa de você contorna a aba dele em âmbar.',
   'Claude Code, Codex, Gemini CLI, Cursor and six more': 'Claude Code, Codex, Gemini CLI, Cursor e mais seis',
-  'Download for Mac': 'Baixar pra Mac',
   'A crew, not a cockpit: a crew map shows each run moving between mates, and the router picks who hears a message you did not address.': 'Uma galera, não um cockpit: o mapa da galera mostra cada execução passando de parça em parça, e o roteador escolhe quem ouve a mensagem que você não endereçou.',
   'Read the docs': 'Ler a documentação',
   'Beta · Apple silicon and Intel · Apache 2.0': 'Beta · Apple silicon e Intel · Apache 2.0',

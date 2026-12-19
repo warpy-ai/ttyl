@@ -5,7 +5,7 @@ date: 2026-12-19
 author: Lucas Oliveira
 ---
 
-Se você usa o Claude Code, você já tem a parte que importa: o agente. O ttyl não substitui ele. É um app de Mac que roda o `claude` que você já instalou e logou com `claude auth login`, pelo Claude Agent SDK, e coloca ele numa janela com mais algumas coisas em volta.
+Se você usa o Claude Code, você já tem a parte que importa: o agente. O ttyl não substitui ele. É um app de desktop pra macOS, Windows e Linux que roda o `claude` que você já instalou e logou com `claude auth login`, pelo Claude Agent SDK, e coloca ele numa janela com mais algumas coisas em volta.
 
 Esta página é sobre essas outras coisas. Não é uma análise da CLI do Claude Code, que faz o que a Anthropic diz que faz.
 
@@ -13,7 +13,7 @@ Esta página é sobre essas outras coisas. Não é uma análise da CLI do Claude
 
 - **O Claude Code é o agente.** O ttyl usa o seu próprio binário `claude`. Não traz modelo nem agente próprio.
 - **Sua assinatura.** Você loga uma vez no Claude Code. O ttyl nunca lê, copia nem guarda credenciais.
-- **Sua máquina.** As sessões rodam no seu Mac, nos seus diretórios.
+- **Sua máquina.** As sessões rodam na sua máquina, nos seus diretórios.
 - **Grátis e open source.** Apache 2.0. Não existe nuvem do ttyl no meio.
 
 ## O que o ttyl acrescenta {#what-ttyl-adds}
@@ -30,7 +30,7 @@ Esta página é sobre essas outras coisas. Não é uma análise da CLI do Claude
 
 **Voz.** Aperta pra falar ou microfone aberto, transcrito localmente com Whisper.
 
-**Seu celular.** Pareie um celular pelo Tailscale pra ler seus parças e responder aos pedidos deles quando você estiver longe do Mac. Vem desligado até você ligar. Veja o [acesso pelo celular](/docs/phone/).
+**Seu celular.** Pareie um celular pelo Tailscale pra ler seus parças e responder aos pedidos deles quando você estiver longe do computador. Vem desligado até você ligar. Veja o [acesso pelo celular](/docs/phone/).
 
 **Outros agentes na mesma galera.** Codex, Gemini CLI, Cursor, OpenCode e outros rodam como parças ao lado do Claude Code, cada um na própria CLI e no próprio login. Dá pra ignorar isso e usar só o Claude Code.
 
@@ -38,7 +38,7 @@ Esta página é sobre essas outras coisas. Não é uma análise da CLI do Claude
 
 - Ele não muda como o Claude Code funciona dentro de uma sessão. O que o Claude Code faz sozinho, um parça Claude faz do mesmo jeito.
 - É um app de desktop, não um programa de terminal. Se você quer seus agentes dentro do terminal, o ttyl não entrega isso; olhe um multiplexador como o [herdr](/blog/herdr-alternative/).
-- O app de iPhone ainda não saiu; o pareamento e a API do celular já estão no app do Mac.
+- O app de iPhone ainda não saiu; o pareamento e a API do celular já estão no app de desktop.
 - É software em beta.
 
 ## Pra quem é {#who-it-is-for}

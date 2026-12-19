@@ -75,7 +75,7 @@ export function Hero() {
           <span>{t('Hear back later.')}</span>
         </h1>
         <p className="lede">
-          {tx('ttyl puts your coding agents side by side in one window on your Mac. {agents} run as mates on your own subscriptions, and a mate that needs you outlines its tab in amber.', {
+          {tx('ttyl puts your coding agents side by side in one window on your desktop. {agents} run as mates on your own subscriptions, and a mate that needs you outlines its tab in amber.', {
             agents: <b>{t('Claude Code, Codex, Gemini CLI, Cursor and six more')}</b>,
           })}
         </p>
@@ -85,7 +85,7 @@ export function Hero() {
         <div className="ctas">
           <a className="btn-a" href={href(DOWNLOAD)}>
             {ICONS.download}
-            {t('Download for Mac')}
+            {t('Download ttyl')}
           </a>
           <a className="btn-b" href={href('/docs/')}>
             {t('Read the docs')}

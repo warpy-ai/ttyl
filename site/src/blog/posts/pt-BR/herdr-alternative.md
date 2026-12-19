@@ -1,6 +1,6 @@
 ---
 title: Alternativa ao herdr: ttyl e herdr comparados
-description: O ttyl e o herdr ajudam a rodar vários agentes de código ao mesmo tempo. O herdr é um multiplexador de terminal; o ttyl é um app de Mac feito em volta de parças, uma barra de entrada só e um roteador. Uma comparação justa, com as diferenças ditas na lata.
+description: O ttyl e o herdr ajudam a rodar vários agentes de código ao mesmo tempo. O herdr é um multiplexador de terminal; o ttyl é um app de desktop pra macOS, Windows e Linux feito em volta de parças, uma barra de entrada só e um roteador. Uma comparação justa, com as diferenças ditas na lata.
 date: 2026-12-19
 author: Lucas Oliveira
 ---
@@ -19,20 +19,20 @@ Esta comparação se baseia no README do próprio herdr e na nossa documentaçã
 
 | | herdr | ttyl |
 | --- | --- | --- |
-| O que é | Multiplexador de terminal pra agentes de código | App de desktop pro Mac |
+| O que é | Multiplexador de terminal pra agentes de código | App de desktop pra macOS, Windows e Linux |
 | Onde roda | No seu terminal; um binário em Rust | Numa janela de desktop |
 | Licença | Apache 2.0 | Apache 2.0 |
 | Agentes | Roda as CLIs de agentes que você usa nos painéis (Claude Code, Codex, Cursor, OpenCode e outros) | Roda Claude Code, Codex, Gemini CLI, Cursor, OpenCode e outros como parças, pelo Claude Agent SDK, `codex app-server` ou Agent Client Protocol |
 | Suas credenciais | Os agentes não são modificados | Os agentes não são modificados; o ttyl nunca lê nem guarda as credenciais deles |
 | Ver quem precisa de você | Cada painel é marcado como trabalhando, bloqueado ou parado | Cada parça tem um status; um `ask` contorna a aba em âmbar; a caixa de entrada separa eles |
 | Falar com os agentes | Você digita no painel do agente | Uma barra de entrada só: `@nome`, `⌘1`–`⌘9`, `@all`, ou deixa o roteador escolher |
-| Continuar vivo quando você sai | Um servidor em segundo plano mantém os terminais rodando quando você desanexa ou perde o SSH | Os parças rodam em segundo plano no seu Mac; não tem terminal pra desanexar |
+| Continuar vivo quando você sai | Um servidor em segundo plano mantém os terminais rodando quando você desanexa ou perde o SSH | Os parças rodam em segundo plano na sua máquina; não tem terminal pra desanexar |
 | Várias máquinas | Máquinas locais e SSH salvas numa janela só | Parças podem rodar em [outros hosts](/docs/hosts/): suas próprias máquinas na sua própria conta do Tailscale |
 | Agentes usando a ferramenta | CLI e API por socket; agentes podem abrir painéis e conversar entre si | Parças podem chamar [ajudantes](/docs/helpers/) e passar trabalho entre si num time de código; existe uma [CLI](/docs/cli/) e um [servidor MCP](/docs/mcp-server/) |
 | Pipeline | Não é um recurso declarado | Mapa da galera: etapas, papéis e pra onde o trabalho vai, num time de código |
 | Voz | Não é um recurso declarado | Aperta pra falar ou microfone aberto, transcrito localmente |
 | Celular | Não é um recurso declarado | Pareie um celular pelo Tailscale pra ler os parças e responder aos pedidos |
-| Plataformas | macOS, Linux e Windows (beta), segundo o README | App de macOS; builds de Windows e Linux na [página de download](/pt-BR/download/) |
+| Plataformas | macOS, Linux e Windows (beta), segundo o README | Builds de macOS, Windows e Linux na [página de download](/pt-BR/download/); Windows e Linux estão em beta |
 | Extensão | Plugins; um marketplace foi anunciado | [Plugins](/docs/plugins/), [rotinas](/docs/routines/) e [perfis](/docs/profiles/) |
 
 "Não é um recurso declarado" quer dizer que não achamos no README do herdr, não que seja impossível. Se erramos alguma linha, [abra uma issue](https://github.com/warpy-ai/ttyl/issues) e a gente corrige.

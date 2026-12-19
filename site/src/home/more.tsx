@@ -151,7 +151,7 @@ export function Cta() {
         </a>
         <a className="btn-a" href={href(DOWNLOAD)}>
           {ICONS.download}
-          {t('Download for Mac')}
+          {t('Download ttyl')}
         </a>
       </div>
     </section>
