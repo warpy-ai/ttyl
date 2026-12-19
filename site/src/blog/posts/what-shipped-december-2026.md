@@ -41,7 +41,7 @@ Release builds now include:
 - a **Windows** installer, `x64` and `arm64`, and a CLI zip;
 - on **Linux**, a `.deb`, an `AppImage` and an Arch package, plus CLI tarballs, and ttyld can run as a systemd user service.
 
-They are beta, like the Mac app, and the installers are not signed yet. Download from [ttyl.sh/download](/download/).
+They are beta, like the macOS build, and the installers are not signed yet. Download from [ttyl.sh/download](/download/).
 
 ## Quieter and faster {#quieter-and-faster}
 

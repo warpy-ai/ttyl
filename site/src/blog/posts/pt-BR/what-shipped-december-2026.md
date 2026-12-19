@@ -41,7 +41,7 @@ As builds de cada versão agora incluem:
 - um instalador de **Windows**, `x64` e `arm64`, e um zip da CLI;
 - no **Linux**, um `.deb`, um `AppImage` e um pacote do Arch, além de tarballs da CLI, e o ttyld pode rodar como serviço de usuário do systemd.
 
-Elas estão em beta, que nem o app de Mac, e os instaladores ainda não são assinados. Baixe em [ttyl.sh/download](/pt-BR/download/).
+Elas estão em beta, que nem a build de macOS, e os instaladores ainda não são assinados. Baixe em [ttyl.sh/download](/pt-BR/download/).
 
 ## Mais quieto e mais rápido {#quieter-and-faster}
 
