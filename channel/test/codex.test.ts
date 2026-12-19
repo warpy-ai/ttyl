@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { liveTurn } from '../src/activity.ts'
 import { createCodex } from '../src/codex.ts'
 import type { PermissionMode } from '../src/protocol.ts'
 import { Rpc, type Transport } from '../src/rpc.ts'
@@ -9,7 +10,7 @@ import { Rpc, type Transport } from '../src/rpc.ts'
 const SOCKET = '/data/mates/7/tools-123.sock'
 
 /** Codex's side of the pipe: answers the requests one turn needs and keeps what it was sent. */
-function fakeCodex(userAgent: string) {
+function fakeCodex(userAgent: string, beforeComplete?: (send: (o: unknown) => void) => Promise<void>) {
   const seen: any[] = []
   let line: (l: string) => void = () => {}
   const send = (o: unknown) => queueMicrotask(() => line(JSON.stringify(o)))
@@ -21,7 +22,7 @@ function fakeCodex(userAgent: string) {
       if (m.method === 'thread/start' || m.method === 'thread/resume') send({ id: m.id, result: { thread: { id: 'th1' } } })
       if (m.method === 'turn/start') {
         send({ id: m.id, result: { turn: { id: 't1' } } })
-        send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id: 't1', status: 'completed', error: null } } })
+        void Promise.resolve(beforeComplete?.(send)).then(() => send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id: 't1', status: 'completed', error: null } } }))
       }
     },
     onLine: (cb) => (line = cb),
@@ -43,6 +44,17 @@ async function oneTurn(o: { userAgent?: string; mode?: PermissionMode; toolsSock
   const turn = a.seen.find((m) => m.method === 'turn/start').params
   return { thread, turn }
 }
+
+test('Codex uses its auto reviewer only in Auto on thread start, resume and each turn', async () => {
+  for (const resume of [false, true]) {
+    for (const mode of ['auto', 'accept_edits', 'ask', 'plan'] as const) {
+      const { thread, turn } = await oneTurn({ mode, resume })
+      const reviewer = mode === 'auto' ? 'auto_review' : 'user'
+      expect(thread.approvalsReviewer).toBe(reviewer)
+      expect(turn.approvalsReviewer).toBe(reviewer)
+    }
+  }
+})
 
 describe('codex and the tools socket', () => {
   test("a new thread and a resumed one let commands reach the socket's folder and nothing else", async () => {
@@ -67,7 +79,7 @@ describe('codex and the tools socket', () => {
   test('without a tools socket the network stays off', async () => {
     for (const mode of ['auto', 'plan'] as const) {
       const { thread, turn } = await oneTurn({ mode })
-      expect(Object.keys(thread.config)).toEqual(['mcp_servers'])
+      expect(thread.config).toEqual({ 'features.code_mode': true, mcp_servers: {} })
       expect(thread.sandbox).toBe(mode === 'plan' ? 'read-only' : 'workspace-write')
       expect(turn.sandboxPolicy.networkAccess).toBe(false)
     }
@@ -76,7 +88,7 @@ describe('codex and the tools socket', () => {
   test('a Codex older than 0.160.0, or one that hides its version, gets no socket and no network', async () => {
     for (const userAgent of ['ttyl/0.159.9 (Mac OS 26.6.2; arm64)', 'codex']) {
       const { thread, turn } = await oneTurn({ toolsSocket: SOCKET, userAgent })
-      expect(Object.keys(thread.config)).toEqual(['mcp_servers'])
+      expect(thread.config).toEqual({ 'features.code_mode': true, mcp_servers: {} })
       expect(turn.sandboxPolicy.networkAccess).toBe(false)
     }
   })
@@ -181,4 +193,27 @@ describe('codex going away', () => {
     await Bun.sleep(1)
     expect(drafts.filter((d) => d !== null)).toEqual([])
   })
+})
+
+test('Codex streams command output and opens and closes an artifact on the same live turn', async () => {
+  const frames: any[] = []
+  const live = liveTurn((f) => frames.push(f), Date.now, 1)
+  live.begin('owner-message')
+  const call = { type: 'mcpToolCall', id: 'art', server: 'ttyl', tool: 'artifact', arguments: { path: 'report.md', content: '# Findings' } }
+  const cmd = { type: 'commandExecution', id: 'cmd', command: 'build' }
+  const rpc = fakeCodex('codex', async (send) => {
+    const event = (method: string, params: object) => send({ method, params: { turnId: 't1', ...params } })
+    event('item/started', { item: cmd })
+    event('item/commandExecution/outputDelta', { itemId: 'cmd', delta: 'building' })
+    event('item/started', { item: call })
+    await Bun.sleep(10)
+    event('item/completed', { item: { ...cmd, status: 'completed', aggregatedOutput: 'built' } })
+    event('item/completed', { item: { ...call, status: 'completed' } })
+  })
+  const codex = createCodex({ rpc: new Rpc(rpc.t), ask: async () => 'deny', cwd: '/w', writableRoots: [], instructions: '', home: mkdtempSync(join(tmpdir(), 'ttyl-codex-')), version: '0', live })
+  await codex.turn({ text: 'build', images: [] })
+  live.end()
+  codex.close()
+  expect(frames.flatMap((f) => f.updates ?? []).filter((u) => u.id === 'cmd').map((u) => u.output)).toEqual(['building', 'built'])
+  expect(frames.filter((f) => f.type === 'step_input').map((f) => f.end ?? f.append)).toEqual(['report.md', '# Findings', 'done'])
 })

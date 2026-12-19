@@ -79,14 +79,15 @@ function hasSocketProxy(userAgent: unknown): boolean {
 export function codexPolicy(mode: PermissionMode, writableRoots: string[], toolsSocket?: string) {
   const networkAccess = !!toolsSocket
   const write = { type: 'workspaceWrite', writableRoots, networkAccess }
+  const approvalsReviewer = mode === 'auto' ? 'auto_review' : 'user'
   switch (mode) {
     case 'plan':
-      return { approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly', networkAccess } }
+      return { approvalsReviewer, approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly', networkAccess } }
     case 'accept_edits':
     case 'auto':
-      return { approvalPolicy: 'on-request', sandboxPolicy: write }
+      return { approvalsReviewer, approvalPolicy: 'on-request', sandboxPolicy: write }
     default:
-      return { approvalPolicy: 'untrusted', sandboxPolicy: write }
+      return { approvalsReviewer, approvalPolicy: 'untrusted', sandboxPolicy: write }
   }
 }
 
@@ -110,6 +111,7 @@ function codexConfig(servers: Record<string, McpServer>, shellEnv: Record<string
     }
   }
   return {
+    'features.code_mode': true,
     mcp_servers: mcp,
     ...(Object.keys(shellEnv).length ? { shell_environment_policy: { set: shellEnv } } : {}),
     ...(toolsSocket
@@ -329,6 +331,9 @@ export function createCodex(o: CodexOptions): Backend {
     chunks.flush()
     live.plan?.(planItems(p?.plan, 'step'))
   })
+  o.rpc.on('item/commandExecution/outputDelta', (p: any) => {
+    if (ours(p) && commands.has(p.itemId) && typeof p.delta === 'string') live.toolOutput?.(p.itemId, p.delta)
+  })
   // Each tool as it starts.
   o.rpc.on('item/started', (p: any) => {
     if (p?.item?.type === 'fileChange' && typeof p.item.id === 'string') changes.set(p.item.id, codexChangePaths(p.item))
@@ -342,6 +347,9 @@ export function createCodex(o: CodexOptions): Backend {
     const id = typeof p.item.id === 'string' ? p.item.id : undefined
     live.step({ kind: 'tool', text: line, id, input: p.item.type === 'commandExecution' && typeof p.item.command === 'string' ? p.item.command : undefined })
     if (id) live.toolStart?.(id, line)
+    if (id && p.item.type === 'mcpToolCall' && p.item.server === 'ttyl' && p.item.tool === 'artifact') {
+      live.artifactInput?.(id, p.item.arguments)
+    }
   })
 
   o.rpc.on('item/completed', (p: any) => {
@@ -484,6 +492,7 @@ export function createCodex(o: CodexOptions): Backend {
     const base = {
       cwd: o.cwd,
       approvalPolicy: policy.approvalPolicy,
+      approvalsReviewer: policy.approvalsReviewer,
       // Codex starts the proxy only for a thread that starts with the network on.
       // A turn that turns it on later gets no proxy, and every socket and host.
       // So with a socket the thread starts writable, and each turn sets the mode's sandbox.
@@ -538,6 +547,7 @@ export function createCodex(o: CodexOptions): Backend {
         threadId,
         input: inputs(input),
         approvalPolicy: policy.approvalPolicy,
+        approvalsReviewer: policy.approvalsReviewer,
         sandboxPolicy: policy.sandboxPolicy,
         ...(o.model ? { model: o.model } : {}),
         ...(codexEffort(effort) ? { effort: codexEffort(effort) } : {}),
