@@ -157,6 +157,18 @@ pub(super) fn bind_session(db: &Connection, mate_id: &str, run: &str) {
     );
 }
 
+/// Whether `mate_id` handed work on in `run` since it claimed (a later
+/// handoff of its own): then its claim isn't lost work to redo (#921).
+fn handed_on(db: &Connection, mate_id: &str, run: &str, since: i64) -> bool {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM crew_claims WHERE from_id = ?1 AND run = ?2 AND claimed_at >= ?3)
+             OR EXISTS (SELECT 1 FROM crew_queue WHERE from_id = ?1 AND run = ?2 AND handed_at >= ?3)",
+        params![mate_id, run, since],
+        |r| r.get(0),
+    )
+    .unwrap_or(false)
+}
+
 /// A claim whose work was never delivered is called off.
 pub(super) fn cancel(db: &Connection, mate_id: &str, run: &str, reason: &str) {
     end(db, mate_id, Some(run), "failed", "ready", reason);
@@ -499,10 +511,23 @@ impl Core {
         }
         // After the gap check: a machine that slept hasn't had work stuck.
         self.stuck_notes(&inner, now);
-        type Row = (String, u32, String, String, String, String, i64, i64, i64);
+        type Row = (
+            String,
+            u32,
+            String,
+            String,
+            String,
+            String,
+            i64,
+            i64,
+            i64,
+            Option<String>,
+            i64,
+        );
         let rows: Vec<Row> = {
             let Ok(mut stmt) = inner.db.prepare(
-                "SELECT id, workspace, run, stage, role, mate_id, epoch, lease_until, renewed_at
+                "SELECT id, workspace, run, stage, role, mate_id, epoch, lease_until, renewed_at,
+                        session_id, claimed_at
                  FROM crew_claims WHERE state = 'claimed'",
             ) else {
                 return;
@@ -518,6 +543,8 @@ impl Core {
                     r.get(6)?,
                     r.get(7)?,
                     r.get(8)?,
+                    r.get(9)?,
+                    r.get(10)?,
                 ))
             })
             .into_iter()
@@ -525,13 +552,30 @@ impl Core {
             .flatten()
             .collect()
         };
-        for (id, ws, run, stage, role, mate, epoch, lease_until, renewed_at) in rows {
+        for (id, ws, run, stage, role, mate, epoch, lease_until, renewed_at, session, claimed_at) in
+            rows
+        {
             let live = inner.live.get(&mate).filter(|l| !l.closing);
             let is_live = live.is_some();
             // In a turn, or waiting on the owner (an ask, a merge card). A
             // stalled or errored mate is not working, so its lease runs down.
-            let busy =
-                live.is_some_and(|l| matches!(l.derived.status, Status::Running | Status::Ask));
+            // Only in the claim's own session: a mate busy on another run, or
+            // in a later session, doesn't keep this claim alive (#921).
+            let current = super::wrap_up::current_session(&inner.db, &mate)
+                .ok()
+                .flatten();
+            let same_session = match (&session, &current) {
+                (Some(s), Some(c)) => s == c,
+                _ => true,
+            };
+            let busy = same_session
+                && live.is_some_and(|l| matches!(l.derived.status, Status::Running | Status::Ask));
+            if !same_session && stage != DIRECT {
+                // Its session wrapped up or ended: the work was delivered or
+                // handed on, so it is done, not lost and re-queued.
+                self.end_with_session(&mut inner, &mate, &run);
+                continue;
+            }
             if busy {
                 let _ = inner.db.execute(
                     "UPDATE crew_claims SET lease_until = ?2, renewed_at = ?3 WHERE id = ?1",
@@ -593,8 +637,24 @@ impl Core {
                 epoch,
                 is_live,
             };
+            // Work the mate already handed on in this run isn't lost.
+            if handed_on(&inner.db, &mate, &run, claimed_at) {
+                self.end_with_session(&mut inner, &mate, &run);
+                continue;
+            }
             self.lose_claim(&mut inner, &lost, why, REWORK, now);
         }
+    }
+
+    /// Ends the claim of a mate whose session is over as completed: no rework.
+    fn end_with_session(&self, inner: &mut super::Inner, mate: &str, run: &str) {
+        complete(
+            &inner.db,
+            mate,
+            Some(run),
+            Outcome::Done,
+            "its session ended",
+        );
     }
 
     /// Ends a claim that is lost (`why`) and puts its work back at the head of

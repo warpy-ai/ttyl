@@ -617,6 +617,35 @@ async fn a_mate_in_a_turn_keeps_its_lease() {
     assert_eq!(lease, t0 + 3 * IDLE_GRACE_MS + LEASE_MS);
 }
 
+/// A mate busy in a later session doesn't keep a claim of an earlier one
+/// alive (#921): the claim ends as done, and its work isn't queued again.
+#[tokio::test]
+async fn a_mate_busy_in_another_session_does_not_renew_an_old_claim() {
+    let h = held();
+    {
+        let inner = h.f.core.lock();
+        inner
+            .db
+            .execute(
+                "UPDATE crew_claims SET session_id = 'old-session' WHERE mate_id = ?1",
+                [&h.rev.id],
+            )
+            .unwrap();
+        inner
+            .db
+            .execute(
+                "UPDATE mates SET session_id = 'new-session' WHERE id = ?1",
+                [&h.rev.id],
+            )
+            .unwrap();
+    }
+    busy(&h.f, &h.rev.id);
+    let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + 2 * MIN);
+    assert_eq!(rows(&h.f, &h.rev.id), [("completed".to_string(), 1)]);
+    assert!(queued(&h.f).is_empty());
+}
+
 fn stuck_notes(f: &Fixture) -> Vec<String> {
     let inner = f.core.lock();
     let mut stmt = inner
