@@ -359,3 +359,27 @@ async fn a_card_whose_pull_request_was_closed_unmerged_is_declined() {
     assert!(m.note.as_deref().is_some_and(|n| n.contains("closed")));
     assert!(f.core.unsettled_cards().is_empty());
 }
+
+#[tokio::test]
+async fn a_merge_after_owner_chat_still_records_its_run() {
+    // Owner chat after the handoff has no run; the merge keeps the real one (#918).
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let review = named(&f.core, "review", None);
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (rc, mut rrx) = connect(&f.core, &review.id);
+    f.core.send(to(&[&pm.id], "take LIN-42")).unwrap();
+    handoff(&f.core, &pm.id, pc, "review", "Review o/r#7").unwrap();
+    let run = events(&mut rrx)[0].1.run.clone();
+    assert!(run.is_some());
+    f.core.send(to(&[&review.id], "status?")).unwrap();
+    let ok = request_merge(&f.core, &review.id, rc, "o/r#7");
+    assert!(matches!(ok, Some(DaemonFrame::Ack { ok: true, .. })));
+    let recorded: Option<String> = f
+        .core
+        .lock()
+        .db
+        .query_row("SELECT run FROM merges WHERE number = 7", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(recorded, run);
+}
