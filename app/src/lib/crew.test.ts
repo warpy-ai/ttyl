@@ -132,6 +132,7 @@ test('buildLanes turns statuses and claims into stretches, coloured by how they 
     [55, 60, 'running', '#588 lanes', null],
   ])
   expect(one.segs[2].epoch).toBe(1)
+  expect(one.segs[2].slot).toBeNull()
   expect(one.marks).toEqual([{ at: 45 * 60_000, kind: 'ci', detail: 'warpy-ai/ttyl#1 failing: test', run: null, failed: true }])
   // A mate on the roster with no events still gets its lane; others follow.
   expect(idle).toEqual({ mate: 'c_3', segs: [], marks: [] })
@@ -142,7 +143,7 @@ test('buildLanes turns statuses and claims into stretches, coloured by how they 
 
 test('buildLanes leaves a blocked stretch open as waiting', () => {
   const [l] = buildLanes([at(1, 10, 'status', 'Blocked: which DB?')], [], 0, 20 * 60_000)
-  expect(l.segs).toEqual([{ from: 10 * 60_000, to: 20 * 60_000, state: 'waiting', label: 'which DB?', run: null, epoch: null }])
+  expect(l.segs).toEqual([{ from: 10 * 60_000, to: 20 * 60_000, state: 'waiting', label: 'which DB?', run: null, epoch: null, slot: null }])
 })
 
 test('buildLanes ends an open Working stretch when the mate went idle without Done', () => {
@@ -152,7 +153,7 @@ test('buildLanes ends an open Working stretch when the mate went idle without Do
     ['c_2', 18 * 60_000],
   ])
   const [one, two] = buildLanes(events, ['c_1', 'c_2'], 0, 60 * 60_000, idle)
-  expect(one.segs).toEqual([{ from: 10 * 60_000, to: 25 * 60_000, state: 'done', label: '#633', run: null, epoch: null }])
+  expect(one.segs).toEqual([{ from: 10 * 60_000, to: 25 * 60_000, state: 'done', label: '#633', run: null, epoch: null, slot: null }])
   // A wait stays open: it ends with the next status, not the turn.
   expect(two.segs[0]).toMatchObject({ to: 60 * 60_000, state: 'waiting' })
   // Idle since before the stretch opened (a stale view): left running.
@@ -409,7 +410,7 @@ test('layoutGraph puts a stage below every stage that feeds it, so a shortcut sk
 })
 
 test('packRows puts overlapping stretches on separate lanes and reuses a freed one', () => {
-  const seg = (from: number, to: number) => ({ from, to, state: 'done' as const, label: '', run: null, epoch: null })
+  const seg = (from: number, to: number) => ({ from, to, state: 'done' as const, label: '', run: null, epoch: null, slot: null })
   const rows = packRows([seg(0, 10), seg(5, 15), seg(10, 20), seg(16, 30)])
   expect(rows.map((r) => r.map((s) => [s.from, s.to]))).toEqual([
     [[0, 10], [10, 20]],
@@ -516,4 +517,9 @@ test('two runs on one mate: a claim made the instant the first run was handed on
   expect(a.merged).toBe(false)
   expect(a.prs).toEqual([])
   expect(b.merge).toEqual({ at: 480_000, ref: '#650' })
+})
+
+test('a claim line that names a slot puts it on the stretch', () => {
+  const l = buildLanes([at(1, 10, 'claim', 'took stage implement, epoch 2, slot B', 'c_1', 'LIN-42')], ['c_1'], 0, 60 * 60_000)[0]!
+  expect(l.segs[0]).toMatchObject({ run: 'LIN-42', epoch: 2, slot: 'B' })
 })
