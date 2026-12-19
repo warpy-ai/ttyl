@@ -12,7 +12,7 @@ O ttyl lançou 29 betas entre 1 e 19 de dezembro. A mais recente é a `0.1.3-bet
 Um time de código são três parças, pm, eng e review, que levam uma issue até o pull request. Neste mês o ttyl ganhou um **mapa da galera** por trás disso: um mapa que nomeia as etapas, o papel que cuida de cada uma e pra onde o trabalho vai depois.
 
 - A **aba Crew** mostra isso de quatro jeitos: um **Grafo** das etapas com a contagem de execuções ao vivo, um **Stream** do que está acontecendo, um **Feed** de cada parça e uma visão de **Lanes** com as execuções em andamento.
-- Uma **visão completa** abre o detalhe de uma execução, e **Configurações › Workspaces › Mapa da galera** edita o mapa.
+- Uma **visão completa** abre o detalhe de uma execução, e **Ajustes › Workspaces › Mapa do Crew** edita o mapa.
 - O trabalho espera em **filas por etapa** com prioridade, e a reivindicação de uma tarefa tem **prazo (lease)**, então dois parças não pegam a mesma.
 - O Crew agora vem ligado por padrão. A chave continua nas Configurações.
 

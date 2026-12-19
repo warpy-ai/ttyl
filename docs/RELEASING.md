@@ -67,7 +67,11 @@ changed for a user, and one GIF or screenshot. The workflow writes the
 
 1. Copy `docs/RELEASE-NOTES-TEMPLATE.md` to a scratch file, fill it in and
    delete the comments. Say only what the release does today.
-2. When the workflow has published the release, put the note first:
+2. Upload the GIF or screenshot first: drag it into the release editor
+   (or a draft comment) to get its URL, and put that URL in the note.
+   Do this before step 3, because the note is published as-is.
+
+3. When the workflow has published the release, put the note first:
 
    ```sh
    TAG=v0.2.0
@@ -76,11 +80,9 @@ changed for a user, and one GIF or screenshot. The workflow writes the
    gh release edit "$TAG" --notes-file /tmp/notes.md
    ```
 
-3. Open the release page and check the GIF or screenshot shows. Attach it
-   by dragging it into the release editor, which gives the URL for the
-   note.
+4. Open the release page and check the GIF or screenshot shows.
 
-Run step 2 once per release. Running it twice puts the note in twice.
+Run step 3 once per release. Running it twice puts the note in twice.
 
 Once a month, write a "what shipped" post in `site/src/blog/posts/` (EN and
 `pt-BR/`) from the month's release notes.
