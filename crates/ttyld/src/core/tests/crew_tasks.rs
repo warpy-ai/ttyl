@@ -503,7 +503,7 @@ fn a_task_names_only_one_pull_request() {
         "re-review → #904 — é PR 904 é",
         "é/pull/ → o/r#904",
     ] {
-        assert!(names_only(t, "o/r", 904), "{t}");
+        assert!(names_only(t, "o/r", 904, &[]), "{t}");
     }
     for t in [
         "re-review #904 and #905",
@@ -513,8 +513,22 @@ fn a_task_names_only_one_pull_request() {
         "re-review #9041",
         "→ #904 — #905 é",
     ] {
-        assert!(!names_only(t, "o/r", 904), "{t}");
+        assert!(!names_only(t, "o/r", 904, &[]), "{t}");
     }
+}
+
+#[test]
+fn pr_refs_survive_non_ascii_text() {
+    use crate::core::crew_tasks::names_only;
+    for t in [
+        "Review PR #904 `lucas` → `sam`",
+        "é — PR 904 — é",
+        "→ https://github.com/o/r/pull/904 →",
+        "résumé → re-review #904 é",
+    ] {
+        assert!(names_only(t, "o/r", 904, &[]), "{t}");
+    }
+    assert!(!names_only("→ PR 905 → #904", "o/r", 904, &[]));
 }
 
 /// A merged (or closed) pull request takes its queued re-review tasks with
@@ -526,7 +540,7 @@ async fn a_merged_pull_request_drops_the_queued_tasks_that_name_only_it() {
         t.f.core.send(to(&[id], "busy")).unwrap();
     }
     for task in [
-        "re-review o/r#7",
+        "check o/r#7",
         "re-review o/r#7 again",
         "re-review o/r#8",
         "fix #592 in o/r#7",
@@ -553,11 +567,244 @@ async fn a_merged_pull_request_drops_the_queued_tasks_that_name_only_it() {
     assert!(left.contains(&"re-review o/r#8".to_string()), "{left:?}");
     assert!(left.contains(&"fix #592 in o/r#7".to_string()), "{left:?}");
     assert!(
-        !left.iter().any(|t| t.starts_with("re-review o/r#7")),
+        !left
+            .iter()
+            .any(|t| t.starts_with("re-review o/r#7") || t == "check o/r#7"),
         "{left:?}"
     );
-    assert_eq!(state(&t, "re-review o/r#7").0, "completed");
+    assert_eq!(state(&t, "check o/r#7").0, "completed");
     // A task that needed a dropped one moves on instead of blocking.
     assert_ne!(state(&t, "merge after").0, "blocked");
     assert_eq!(kinds(&t).iter().filter(|k| *k == "task_dropped").count(), 2);
+}
+
+#[test]
+fn issues_a_pull_request_closes_count_as_the_pull_request() {
+    use crate::core::crew_tasks::{closing_issues, names_only};
+    assert_eq!(
+        closing_issues("Closes #910.\n\nfixes: #12, and resolved #13. Prefixes #14"),
+        vec![910, 12, 13]
+    );
+    assert!(closing_issues("Refs #5").is_empty());
+    assert!(names_only("Fix #910", "o/r", 911, &[910]));
+    assert!(names_only(
+        "Re-review PR #916: add-on to #915",
+        "o/r",
+        916,
+        &[915]
+    ));
+    assert!(!names_only("Fix #910", "o/r", 911, &[]));
+    assert!(!names_only("Fix #910 and #912", "o/r", 911, &[910]));
+}
+
+/// The settled pull request ends the claims on its tasks too, even when the
+/// task names only the issue it closes (#920).
+#[tokio::test]
+async fn a_merged_pull_request_ends_the_claims_on_its_tasks() {
+    let t = team();
+    handoff_needs(&t, "review", "Fix #910", &[]).unwrap();
+    handoff_needs(&t, "review", "review o/r#8", &[]).unwrap();
+    assert_eq!(
+        t.f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM crew_claims WHERE state = 'claimed'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+        2
+    );
+    t.f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO merges (id, mate_id, run, repo, number, summary, state, created_at, closes)
+             VALUES ('pr_card', ?1, NULL, 'o/r', 911, 's', 'open', 0, '910')",
+            rusqlite::params![t.pm.id],
+        )
+        .unwrap();
+    t.f.core.finish_merge("pr_card", Ok("abc".into())).unwrap();
+
+    let held: Vec<String> = {
+        let inner = t.f.core.lock();
+        let mut s = inner
+            .db
+            .prepare("SELECT task FROM crew_claims WHERE state = 'claimed'")
+            .unwrap();
+        s.query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    assert_eq!(held, vec!["review o/r#8".to_string()]);
+    assert_eq!(state(&t, "Fix #910").0, "completed");
+}
+
+/// `Review PR #942 (closes #920)` is about #942: its issue isn't a second
+/// pull request, so a re-review supersedes it.
+#[tokio::test]
+async fn a_review_task_naming_its_issue_still_supersedes() {
+    let t = team();
+    for id in [&t.rev1.id, &t.rev2.id] {
+        t.f.core.send(to(&[id], "busy")).unwrap();
+    }
+    handoff_needs(&t, "review", "Review PR #942 (closes #920) at aaa", &[]).unwrap();
+    handoff_needs(&t, "review", "Review PR #942 (closes #920) at bbb", &[]).unwrap();
+    let left: Vec<String> = queue_tasks(&t).into_iter().map(|(t, _)| t).collect();
+    assert_eq!(
+        left,
+        vec!["Review PR #942 (closes #920) at bbb".to_string()]
+    );
+}
+
+/// A pull request closed without merging doesn't end claims, and its issue
+/// stays open, so a task naming only the issue stays too.
+#[tokio::test]
+async fn a_closed_pull_request_leaves_claims_and_issue_tasks() {
+    let t = team();
+    handoff_needs(&t, "review", "Fix #910", &[]).unwrap();
+    handoff_needs(&t, "review", "review o/r#911", &[]).unwrap();
+    let db = &t.f.core.lock().db;
+    let ws = 1;
+    let ended = crate::core::crew_tasks::drop_for_pr(db, ws, "o/r", 911, &[910], false);
+    assert!(ended.is_empty());
+    let n: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM crew_claims WHERE state = 'claimed'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 2);
+}
+
+/// `request_merge` for one pull request doesn't end the claim on another.
+#[tokio::test]
+async fn request_merge_keeps_a_review_claim_on_another_pull_request() {
+    let t = team();
+    handoff_needs(&t, "review", "review o/r#8", &[]).unwrap();
+    let mate = {
+        let inner = t.f.core.lock();
+        inner
+            .db
+            .query_row(
+                "SELECT mate_id FROM crew_claims WHERE state = 'claimed'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .unwrap()
+    };
+    let claimed = |t: &Team| -> i64 {
+        t.f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM crew_claims WHERE state = 'claimed'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    {
+        let mut inner = t.f.core.lock();
+        let _ =
+            t.f.core
+                .on_request_merge(&mut inner, &mate, "o/r#9", "ready");
+    }
+    assert_eq!(claimed(&t), 1);
+    {
+        let mut inner = t.f.core.lock();
+        let _ =
+            t.f.core
+                .on_request_merge(&mut inner, &mate, "o/r#8", "ready");
+    }
+    assert_eq!(claimed(&t), 0);
+}
+
+/// Only the review stage supersedes: three `implement` tasks about one pull
+/// request all stay queued.
+#[tokio::test]
+async fn implement_tasks_for_one_pull_request_all_stay_queued() {
+    let t = team();
+    t.f.core.send(to(&[&t.eng.id], "busy")).unwrap();
+    for f in ["A", "B", "C"] {
+        handoff_needs(
+            &t,
+            "implement",
+            &format!("fix review finding {f} on o/r#7"),
+            &[],
+        )
+        .unwrap();
+    }
+    assert_eq!(queue_tasks(&t).len(), 3);
+}
+
+/// A re-review of a pull request replaces the queued ones for it (#920).
+#[tokio::test]
+async fn a_new_review_task_supersedes_the_queued_ones_for_the_same_pull_request() {
+    let t = team();
+    for id in [&t.rev1.id, &t.rev2.id] {
+        t.f.core.send(to(&[id], "busy")).unwrap();
+    }
+    handoff_needs(&t, "review", "re-review o/r#7 at aaa", &[]).unwrap();
+    handoff_needs(&t, "review", "re-review o/r#8 at bbb", &[]).unwrap();
+    handoff_needs(&t, "review", "re-review o/r#7 at ccc", &[]).unwrap();
+    let left: Vec<String> = queue_tasks(&t).into_iter().map(|(t, _)| t).collect();
+    assert_eq!(left.len(), 2, "{left:?}");
+    assert!(
+        !left.contains(&"re-review o/r#7 at aaa".to_string()),
+        "{left:?}"
+    );
+    assert_eq!(state(&t, "re-review o/r#7 at aaa").0, "canceled");
+}
+
+/// Asking for the merge ends the reviewer's claim (#920).
+#[tokio::test]
+async fn request_merge_ends_the_review_claim() {
+    let t = team();
+    handoff_needs(&t, "review", "review o/r#7", &[]).unwrap();
+    let (mate, conn) = if crew_claims::held(&t.f.core.lock().db, &t.rev1.id).is_some() {
+        (t.rev1.id.clone(), t.c1)
+    } else {
+        (t.rev2.id.clone(), t.c2)
+    };
+    assert!(matches!(
+        t.f.core.channel_frame(
+            &mate,
+            conn,
+            ChannelFrame::RequestMerge {
+                req: 3,
+                pr: "o/r#7".into(),
+                summary: "ready".into(),
+                epoch: None,
+            },
+        ),
+        Some(DaemonFrame::Ack { ok: true, .. })
+    ));
+    assert!(crew_claims::held(&t.f.core.lock().db, &mate).is_none());
+    assert_eq!(state(&t, "review o/r#7").0, "completed");
+}
+
+/// The crew's own task format names an issue too; with no `closes` row yet
+/// (a first card), the claim still ends.
+#[tokio::test]
+async fn request_merge_ends_a_claim_whose_task_names_the_closing_issue() {
+    let t = team();
+    let task = "Review PR #942 (closes #920)";
+    handoff_needs(&t, "review", task, &[]).unwrap();
+    let mate = if crew_claims::held(&t.f.core.lock().db, &t.rev1.id).is_some() {
+        t.rev1.id.clone()
+    } else {
+        t.rev2.id.clone()
+    };
+    {
+        let mut inner = t.f.core.lock();
+        let _ =
+            t.f.core
+                .on_request_merge(&mut inner, &mate, "o/r#942", "ready");
+    }
+    assert!(crew_claims::held(&t.f.core.lock().db, &mate).is_none());
+    assert_eq!(state(&t, task).0, "completed");
 }

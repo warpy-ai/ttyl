@@ -760,6 +760,9 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE merges ADD COLUMN files INTEGER",
     "ALTER TABLE merges ADD COLUMN review_state TEXT",
     "ALTER TABLE merges ADD COLUMN ci_state TEXT",
+    // The issues the pull request closes, comma-separated (#920): tasks that
+    // name only them end with the pull request.
+    "ALTER TABLE merges ADD COLUMN closes TEXT",
     // Where a mate's box left a session (core/sessions.rs, `arrive`): what
     // lands in it after this `seq` waits to show until the mate moves back
     // in. 0 for one it hasn't been in; NULL for its current one, and ones

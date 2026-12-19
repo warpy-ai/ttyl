@@ -418,6 +418,7 @@ impl Core {
             return Ok(Routed::Taken(to, task_id));
         }
         self.hand_over_from(inner, h, &format!("Queued for {}", st.stage))?;
+        crew_tasks::supersede_queued(&inner.db, h.workspace, &st.stage, &h.task, Some(&task_id));
         inner.db.execute(
             "INSERT INTO crew_queue (id, workspace, stage, role, run, from_id, from_label, task,
                                      context, priority, prefer_id, prefer_until, enqueued_at,

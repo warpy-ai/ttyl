@@ -1238,11 +1238,10 @@ impl Core {
         if summary.is_empty() {
             return Err("say in a line or two why it's ready to merge".into());
         }
-        // Already merged (#939): no second card; the mate's claim ends.
-        let merged = inner
+        let merged: bool = inner
             .db
             .query_row(
-                "SELECT 1 FROM merges WHERE repo = ?1 AND number = ?2 AND state = 'merged' LIMIT 1",
+                "SELECT 1 FROM merges WHERE repo = ?1 AND number = ?2 AND state = 'merged'",
                 params![repo, number as i64],
                 |_| Ok(()),
             )
@@ -1250,17 +1249,9 @@ impl Core {
             .map_err(|e| e.to_string())?
             .is_some();
         if merged {
-            let run = current_run(inner, mate_id);
-            crew_claims::complete(
-                &inner.db,
-                mate_id,
-                run.as_deref(),
-                crew_tasks::Outcome::Done,
-                &format!("{repo}#{number} is already merged"),
-            );
-            return Err(format!(
-                "{repo}#{number} is already merged; no merge card opened and your claim is done"
-            ));
+            // Nothing to ask: end the review claim and say so (#939).
+            Self::end_review_claim(inner, mate_id, &repo, number, "already merged");
+            return Err(format!("{repo}#{number} is already merged; no card needed"));
         }
         Self::link_prs(inner, mate_id, &[(repo.clone(), number)]);
         let now = now_ms();
@@ -1324,8 +1315,47 @@ impl Core {
         if let Some(m) = Self::merge_row(inner, &id) {
             self.emit(StreamEvent::Merge { merge: m });
         }
+        // The review is done once the card is asked (`review -> end when
+        // approved and the merge card is asked`).
+        Self::end_review_claim(inner, mate_id, &repo, number, "the merge card is asked");
         self.fetch_merge_facts(repo, number);
         Ok(())
+    }
+
+    /// End the review claim `mate_id` holds on `repo#number`. A claim on
+    /// another pull request goes on.
+    fn end_review_claim(inner: &Inner, mate_id: &str, repo: &str, number: u64, why: &str) {
+        let Some((_, run, stage)) = super::crew_claims::held(&inner.db, mate_id) else {
+            return;
+        };
+        let task: Option<String> = inner
+            .db
+            .query_row(
+                "SELECT task FROM crew_claims WHERE mate_id = ?1 AND run = ?2 AND state = 'claimed'",
+                params![mate_id, run],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        // The facts row is empty on a first card (`fetch_merge_facts` runs
+        // after), so the task's own closing issues count too: `Review PR
+        // #942 (closes #920)` is about #942.
+        let mut closes = super::crew_tasks::closes_of(&inner.db, repo, number);
+        if let Some(t) = &task {
+            closes.extend(super::crew_tasks::closing_issues(t));
+        }
+        if stage == "review"
+            && task.is_some_and(|t| super::crew_tasks::names_only(&t, repo, number, &closes))
+        {
+            super::crew_claims::complete(
+                &inner.db,
+                mate_id,
+                Some(&run),
+                super::crew_tasks::Outcome::Done,
+                why,
+            );
+        }
     }
 
     pub(super) fn merge_row(inner: &Inner, id: &str) -> Option<MergeView> {
@@ -1537,7 +1567,13 @@ impl Core {
                     params![id, sha, now],
                 )?;
                 Self::audit(&inner, "merged", Some(&m.mate_id), &pr);
-                Self::drop_settled_tasks(&inner, &m.mate_id, &m.repo, m.number);
+                let ended = Self::drop_settled_tasks(&inner, &m.mate_id, &m.repo, m.number, true);
+                for holder in ended {
+                    let tell = format!(
+                        "{pr} was merged, so your claim on it is over. Reply with one line.",
+                    );
+                    self.tell(&mut inner, &holder, &tell, None);
+                }
                 let tell = format!(
                     "The owner approved and ttyl merged {pr} ({}). Don't merge it again. \
                      Reply with one line for the team stand-up.",
@@ -1628,7 +1664,7 @@ impl Core {
         )?;
         let pr = format!("{}#{}", m.repo, m.number);
         Self::audit(&inner, "merge_closed", Some(&m.mate_id), &pr);
-        Self::drop_settled_tasks(&inner, &m.mate_id, &m.repo, m.number);
+        Self::drop_settled_tasks(&inner, &m.mate_id, &m.repo, m.number, false);
         let tell = format!(
             "{pr} was closed on GitHub without merging, so its merge request is over. Don't merge it."
         );
@@ -1641,9 +1677,19 @@ impl Core {
 
     /// A pull request merged or closed (#906): the queued tasks that name
     /// only it have no work left.
-    pub(super) fn drop_settled_tasks(inner: &Inner, mate_id: &str, repo: &str, number: u64) {
-        if let Ok(Some(ws)) = super::sessions::workspace_of(&inner.db, mate_id) {
-            super::crew_tasks::drop_for_pr(&inner.db, ws, repo, number);
+    pub(super) fn drop_settled_tasks(
+        inner: &Inner,
+        mate_id: &str,
+        repo: &str,
+        number: u64,
+        merged: bool,
+    ) -> Vec<String> {
+        match super::sessions::workspace_of(&inner.db, mate_id) {
+            Ok(Some(ws)) => {
+                let closes = super::crew_tasks::closes_of(&inner.db, repo, number);
+                super::crew_tasks::drop_for_pr(&inner.db, ws, repo, number, &closes, merged)
+            }
+            _ => Vec::new(),
         }
     }
 
