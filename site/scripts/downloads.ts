@@ -2,7 +2,9 @@
 // Reads `gh api repos/warpy-ai/ttyl/releases` and sums download_count per
 // installer file. Leaves out what the updater and checksum tooling fetch
 // (latest.json, *.sig, the updater's .app.tar.gz, SHA256SUMS) and the DMG
-// background images, so the numbers are people, not auto-updates.
+// background images. The Windows `-setup.exe` and Linux `.AppImage` are also
+// what the updater downloads, so those counts include auto-updates; the
+// `.app.zip` is not an updater file and stays counted.
 
 import { spawnSync } from 'node:child_process'
 
