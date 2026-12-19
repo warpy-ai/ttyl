@@ -350,11 +350,11 @@ fn pr_refs(text: &str) -> Vec<(Option<String>, u64)> {
                 let repo = repo_before(i).filter(|r| !r.contains("//"));
                 out.push((repo, n));
             }
-        } else if text[i..].starts_with("/pull/") {
+        } else if b[i..].starts_with(b"/pull/") {
             if let Some((n, _)) = digits(i + 6) {
                 out.push((repo_before(i), n));
             }
-        } else if text[i..].starts_with("PR ")
+        } else if b[i..].starts_with(b"PR ")
             && (i == 0 || !b[i - 1].is_ascii_alphanumeric())
             && b.get(i + 3).is_some_and(|c| c.is_ascii_digit())
         {

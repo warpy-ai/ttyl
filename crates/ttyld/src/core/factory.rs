@@ -1228,6 +1228,30 @@ impl Core {
         if summary.is_empty() {
             return Err("say in a line or two why it's ready to merge".into());
         }
+        // Already merged (#939): no second card; the mate's claim ends.
+        let merged = inner
+            .db
+            .query_row(
+                "SELECT 1 FROM merges WHERE repo = ?1 AND number = ?2 AND state = 'merged' LIMIT 1",
+                params![repo, number as i64],
+                |_| Ok(()),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .is_some();
+        if merged {
+            let run = current_run(inner, mate_id);
+            crew_claims::complete(
+                &inner.db,
+                mate_id,
+                run.as_deref(),
+                crew_tasks::Outcome::Done,
+                &format!("{repo}#{number} is already merged"),
+            );
+            return Err(format!(
+                "{repo}#{number} is already merged; no merge card opened and your claim is done"
+            ));
+        }
         Self::link_prs(inner, mate_id, &[(repo.clone(), number)]);
         let now = now_ms();
         let existing: Option<String> = inner
