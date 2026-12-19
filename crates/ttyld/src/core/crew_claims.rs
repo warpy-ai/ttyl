@@ -292,8 +292,29 @@ pub(super) fn take_direct(db: &Connection, h: &Handing, role: &str, mate_id: &st
     write(db, h, DIRECT, role, mate_id, None)
 }
 
-/// The claim row itself, with the next epoch of the run.
+/// The claim row itself, with the next epoch of the run. The epoch only
+/// counts once the claim is in: a failed insert rolls the bump back and is
+/// logged, not dropped (#919).
 fn write(
+    db: &Connection,
+    h: &Handing,
+    stage: &str,
+    role: &str,
+    mate_id: &str,
+    task_id: Option<&str>,
+) -> Option<i64> {
+    db.execute_batch("SAVEPOINT claim_write").ok()?;
+    let epoch = write_in(db, h, stage, role, mate_id, task_id);
+    let end = if epoch.is_some() {
+        "RELEASE claim_write"
+    } else {
+        "ROLLBACK TO claim_write; RELEASE claim_write"
+    };
+    let _ = db.execute_batch(end);
+    epoch
+}
+
+fn write_in(
     db: &Connection,
     h: &Handing,
     stage: &str,
@@ -349,6 +370,12 @@ fn write(
             task_id
         ],
     )
+    .map_err(|e| {
+        tracing::warn!(
+            "claim for {mate_id} on run {} stage {stage} not written: {e}",
+            h.run
+        )
+    })
     .ok()?;
     if let Some(t) = task_id {
         crew_tasks::set_state(db, t, "claimed");

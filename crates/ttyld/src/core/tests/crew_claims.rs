@@ -1146,6 +1146,47 @@ async fn a_direct_claim_ends_with_its_session_and_queues_nothing() {
     assert!(queued(&h.f).is_empty());
 }
 
+/// One run handed straight to two mates gives both a live claim, each with
+/// its own epoch (#919): the second used to fail the unique index and burn
+/// an epoch.
+#[tokio::test]
+async fn a_second_direct_handoff_from_one_run_gets_its_own_claim() {
+    let h = held();
+    let run = direct_to_eng(&h);
+    let pm = named(&h.f.core, "pm", None);
+    let (_pc, _prx) = connect(&h.f.core, &pm.id);
+    assert!(matches!(
+        frame(
+            &h,
+            &h.rev.id,
+            h.rc,
+            ChannelFrame::Handoff {
+                req: 6,
+                to: "pm".into(),
+                task: "also this".into(),
+                context: None,
+                needs: vec![],
+                epoch: None,
+                cwd: None,
+            },
+        ),
+        Some(DaemonFrame::Ack { ok: true, .. })
+    ));
+    assert_eq!(rows(&h.f, &h.eng.id), [("claimed".to_string(), 2)]);
+    assert_eq!(rows(&h.f, &pm.id), [("claimed".to_string(), 3)]);
+    let runs: i64 =
+        h.f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM crew_claims WHERE run = ?1 AND state = 'claimed'",
+                [&run],
+                |r| r.get(0),
+            )
+            .unwrap();
+    assert_eq!(runs, 2);
+}
+
 /// A worker restarted mid-claim missed the event with its epoch (#910): ttyld
 /// tells it the current one on connect, and a mate with no claim hears nothing.
 #[tokio::test]
