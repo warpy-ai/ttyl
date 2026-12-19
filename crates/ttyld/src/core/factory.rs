@@ -1306,9 +1306,6 @@ impl Core {
             self.emit(StreamEvent::Merge { merge: m });
         }
         // The review is done once the card is asked (`review -> end when
-        // approved and the merge card is asked`): the claim ends without
-        // the mate having to call `complete`.
-        // The review is done once the card is asked (`review -> end when
         // approved and the merge card is asked`).
         Self::end_review_claim(inner, mate_id, &repo, number, "the merge card is asked");
         self.fetch_merge_facts(repo, number);
@@ -1331,7 +1328,13 @@ impl Core {
             .optional()
             .ok()
             .flatten();
-        let closes = super::crew_tasks::closes_of(&inner.db, repo, number);
+        // The facts row is empty on a first card (`fetch_merge_facts` runs
+        // after), so the task's own closing issues count too: `Review PR
+        // #942 (closes #920)` is about #942.
+        let mut closes = super::crew_tasks::closes_of(&inner.db, repo, number);
+        if let Some(t) = &task {
+            closes.extend(super::crew_tasks::closing_issues(t));
+        }
         if stage == "review"
             && task.is_some_and(|t| super::crew_tasks::names_only(&t, repo, number, &closes))
         {

@@ -786,3 +786,25 @@ async fn request_merge_ends_the_review_claim() {
     assert!(crew_claims::held(&t.f.core.lock().db, &mate).is_none());
     assert_eq!(state(&t, "review o/r#7").0, "completed");
 }
+
+/// The crew's own task format names an issue too; with no `closes` row yet
+/// (a first card), the claim still ends.
+#[tokio::test]
+async fn request_merge_ends_a_claim_whose_task_names_the_closing_issue() {
+    let t = team();
+    let task = "Review PR #942 (closes #920)";
+    handoff_needs(&t, "review", task, &[]).unwrap();
+    let mate = if crew_claims::held(&t.f.core.lock().db, &t.rev1.id).is_some() {
+        t.rev1.id.clone()
+    } else {
+        t.rev2.id.clone()
+    };
+    {
+        let mut inner = t.f.core.lock();
+        let _ =
+            t.f.core
+                .on_request_merge(&mut inner, &mate, "o/r#942", "ready");
+    }
+    assert!(crew_claims::held(&t.f.core.lock().db, &mate).is_none());
+    assert_eq!(state(&t, task).0, "completed");
+}
