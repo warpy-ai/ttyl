@@ -21,8 +21,6 @@ export type RouterChatLine = {
   text: string
   tasks: RouterChatTask[]
   created_at: number
-  /** What the owner attached to this line (#914); ttyld leaves it out when empty. */
-  attachments?: Attachment[]
   kind?: RouterMessageKind
   /** The run a `task`, `handoff` or `status` line is about. */
   run?: string
