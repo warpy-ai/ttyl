@@ -514,6 +514,20 @@ fn a_task_names_only_one_pull_request() {
     }
 }
 
+#[test]
+fn pr_refs_survive_non_ascii_text() {
+    use crate::core::crew_tasks::names_only;
+    for t in [
+        "Review PR #904 `lucas` → `sam`",
+        "é — PR 904 — é",
+        "→ https://github.com/o/r/pull/904 →",
+        "résumé → re-review #904 é",
+    ] {
+        assert!(names_only(t, "o/r", 904, &[]), "{t}");
+    }
+    assert!(!names_only("→ PR 905 → #904", "o/r", 904, &[]));
+}
+
 /// A merged (or closed) pull request takes its queued re-review tasks with
 /// it (#906); a task naming something else, and one a mate holds, stay.
 #[tokio::test]
