@@ -169,14 +169,12 @@ fn handed_on(db: &Connection, mate_id: &str, run: &str, since: i64) -> bool {
     .unwrap_or(false)
 }
 
-/// Whether `session` is over: gone, done or archived, or wrapped up after its
-/// newest message (a session wrapped up before the claim has newer ones).
+/// Whether `session` is over: gone, done or archived. A wrap-up only means the
+/// session paused (every switch and idle sleep wraps up), not that the work
+/// was delivered, so it doesn't end a claim.
 fn session_over(db: &Connection, session: &str) -> bool {
     db.query_row(
-        "SELECT state IN ('done', 'archived')
-             OR (wrapped_at IS NOT NULL
-                 AND wrapped_at >= COALESCE((SELECT MAX(seq) FROM messages WHERE session_id = ?1), 0))
-         FROM sessions WHERE id = ?1",
+        "SELECT state IN ('done', 'archived') FROM sessions WHERE id = ?1",
         [session],
         |r| r.get(0),
     )

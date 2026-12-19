@@ -680,20 +680,14 @@ async fn a_mate_in_another_open_session_keeps_its_claim_unrenewed() {
 async fn a_claim_ends_when_its_own_session_is_over() {
     for over in [
         "UPDATE sessions SET state = 'done' WHERE id = ?1",
-        "UPDATE sessions SET wrapped_at = COALESCE((SELECT MAX(seq) FROM messages WHERE session_id = ?1), 0)
-         WHERE id = ?1",
         "DELETE FROM sessions WHERE id = ?1",
     ] {
         let h = held();
         let session = claim_session(&h);
         move_to_open_session(&h);
-        h.f.core
-            .lock()
-            .db
-            .execute(over, [&session])
-            .unwrap();
+        h.f.core.lock().db.execute(over, [&session]).unwrap();
         let t0 = now_ms();
-    tick_through(&h.f, t0, t0 + MIN);
+        tick_through(&h.f, t0, t0 + MIN);
         assert_eq!(
             rows(&h.f, &h.rev.id),
             [("completed".to_string(), 1)],
@@ -701,6 +695,28 @@ async fn a_claim_ends_when_its_own_session_is_over() {
         );
         assert!(queued(&h.f).is_empty(), "{over}");
     }
+}
+
+/// A wrap-up (what every switch and idle sleep does to the session it
+/// leaves) only pauses the session: the claim stays, its lease just lapses
+/// as before.
+#[tokio::test]
+async fn a_wrapped_up_session_does_not_end_its_claim() {
+    let h = held();
+    let session = claim_session(&h);
+    move_to_open_session(&h);
+    h.f.core
+        .lock()
+        .db
+        .execute(
+            "UPDATE sessions SET wrapped_at = COALESCE((SELECT MAX(seq) FROM messages WHERE session_id = ?1), 0)
+             WHERE id = ?1",
+            [&session],
+        )
+        .unwrap();
+    let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + MIN);
+    assert_eq!(rows(&h.f, &h.rev.id), [("claimed".to_string(), 1)]);
 }
 
 /// A claim just taken (as `next` does mid-turn) while the mate's current
