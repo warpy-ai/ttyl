@@ -79,6 +79,9 @@ export function Hero() {
             agents: <b>{t('Claude Code, Codex, Gemini CLI, Cursor and six more')}</b>,
           })}
         </p>
+        <p className="lede">
+          {t('A crew, not a cockpit: a crew map shows each run moving between mates, and the router picks who hears a message you did not address.')}
+        </p>
         <div className="ctas">
           <a className="btn-a" href={href(DOWNLOAD)}>
             {ICONS.download}

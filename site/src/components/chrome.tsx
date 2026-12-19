@@ -89,6 +89,8 @@ export function Footer() {
         <a href={REPO}>GitHub</a>
         <a href={href('/docs/')}>{t('Docs')}</a>
         <a href={href('/blog/')}>{t('Blog')}</a>
+        <a href={href('/blog/claude-code-desktop-app/')}>{t('Claude Code desktop app')}</a>
+        <a href={href('/blog/herdr-alternative/')}>{t('herdr alternative')}</a>
         <a href="https://rareui.com">{t('Components by Rare UI')}</a>
       </div>
     </footer>
