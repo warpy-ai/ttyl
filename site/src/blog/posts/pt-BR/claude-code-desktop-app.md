@@ -24,7 +24,7 @@ Esta página é sobre essas outras coisas. Não é uma análise da CLI do Claude
 
 **Um roteador.** Escreva num projeto sem citar ninguém e algumas regras fixas, e depois uma chamada rápida a um agente, decidem quem ouve você, ou se é hora de abrir um parça novo. [Como ele decide](/blog/the-router/), inclusive como ele erra e como desfazer.
 
-**Um mapa da galera.** Num workspace de [time de código](/docs/coding-team/) com o Crew ligado, um mapa nomeia as etapas (pm, eng e review por padrão), quem cuida de cada uma e pra onde o trabalho vai depois, e a visão Crew mostra as execuções passando por elas. O Crew vem desligado até você ligar.
+**Um mapa da galera.** Num workspace de [time de código](/docs/coding-team/), um mapa da galera nomeia as etapas (pm, eng e review por padrão), quem cuida de cada uma e pra onde o trabalho vai depois, e a visão Crew mostra as execuções passando por elas. O Crew vem ligado por padrão; a chave fica nas Configurações.
 
 **Pedidos que acham você.** O parça que precisa de um sim, de uma resposta ou de um merge contorna a aba dele em âmbar. Aprovar exige [[⌘ ⏎]], pra terminar uma frase não aceitar nada sem querer.
 
