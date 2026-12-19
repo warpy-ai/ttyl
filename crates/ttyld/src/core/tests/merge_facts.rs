@@ -361,25 +361,51 @@ async fn a_card_whose_pull_request_was_closed_unmerged_is_declined() {
 }
 
 #[tokio::test]
-async fn a_merge_after_owner_chat_still_records_its_run() {
-    // Owner chat after the handoff has no run; the merge keeps the real one (#918).
+async fn an_owner_message_after_a_handoff_starts_a_new_run() {
+    // Without a live claim, owner chat starts work: a later handoff must not
+    // reuse the previous handoff's run (#918 review).
     let f = fixture();
     let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
     let review = named(&f.core, "review", None);
     let (pc, _prx) = connect(&f.core, &pm.id);
-    let (rc, mut rrx) = connect(&f.core, &review.id);
+    let (ec, mut erx) = connect(&f.core, &eng.id);
+    let (_rc, mut rrx) = connect(&f.core, &review.id);
     f.core.send(to(&[&pm.id], "take LIN-42")).unwrap();
-    handoff(&f.core, &pm.id, pc, "review", "Review o/r#7").unwrap();
-    let run = events(&mut rrx)[0].1.run.clone();
-    assert!(run.is_some());
-    f.core.send(to(&[&review.id], "status?")).unwrap();
-    let ok = request_merge(&f.core, &review.id, rc, "o/r#7");
-    assert!(matches!(ok, Some(DaemonFrame::Ack { ok: true, .. })));
-    let recorded: Option<String> = f
-        .core
-        .lock()
-        .db
-        .query_row("SELECT run FROM merges WHERE number = 7", [], |r| r.get(0))
+    handoff(&f.core, &pm.id, pc, "eng", "Build LIN-42").unwrap();
+    let first = events(&mut erx)[0].1.run.clone();
+    assert!(first.is_some());
+    f.core
+        .send(to(&[&eng.id], "separately, fix LIN-99"))
         .unwrap();
-    assert_eq!(recorded, run);
+    handoff(&f.core, &eng.id, ec, "review", "Review LIN-99").unwrap();
+    let second = events(&mut rrx)[0].1.run.clone();
+    assert!(second.is_some());
+    assert_ne!(first, second);
+}
+
+#[tokio::test]
+async fn a_feed_digest_after_a_handoff_keeps_the_run_without_a_claim() {
+    // A Crew feed digest is a handoff with no run; it must not hide the
+    // run of the real handoff before it (#918).
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let review = named(&f.core, "review", None);
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (ec, mut erx) = connect(&f.core, &eng.id);
+    let (_rc, mut rrx) = connect(&f.core, &review.id);
+    f.core.send(to(&[&pm.id], "take LIN-42")).unwrap();
+    handoff(&f.core, &pm.id, pc, "eng", "Build LIN-42").unwrap();
+    let first = events(&mut erx)[0].1.run.clone();
+    assert!(first.is_some());
+    {
+        let mut inner = f.core.lock();
+        f.core
+            .deliver_from(&mut inner, &eng.id, "crew feed", "Crew feed, urgent.")
+            .unwrap();
+    }
+    handoff(&f.core, &eng.id, ec, "review", "Review LIN-42").unwrap();
+    let second = events(&mut rrx)[0].1.run.clone();
+    assert_eq!(first, second);
 }

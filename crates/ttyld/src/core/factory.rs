@@ -585,8 +585,10 @@ fn row_to_handoff(r: &rusqlite::Row<'_>) -> rusqlite::Result<HandoffView> {
 }
 
 /// The run a mate is working in. Its live claim names it first; failing
-/// that, the run of the newest delivered message that carries one. Feed
-/// digests, owner chat and wrap-ups have no run and must not hide it.
+/// that, the run of the newest delivered message that starts work: a
+/// handoff carries one; owner chat and routines have none, so they start a
+/// new run. Wrap-ups, memory passes and Crew feed digests (a handoff with no
+/// run) don't start work and are skipped.
 pub(super) fn current_run(inner: &Inner, mate_id: &str) -> Option<String> {
     if let Some((_, run, _)) = super::crew_claims::held_on(&inner.db, mate_id, None) {
         return Some(run);
@@ -595,14 +597,16 @@ pub(super) fn current_run(inner: &Inner, mate_id: &str) -> Option<String> {
         .db
         .query_row(
             "SELECT run FROM messages
-             WHERE mate_id = ?1 AND role = 'user' AND kind NOT IN ('system', 'memory_pass')
-               AND delivered_at IS NOT NULL AND run IS NOT NULL
+             WHERE mate_id = ?1 AND role = 'user' AND kind NOT IN ('system', 'memory_pass', 'wrap_up')
+               AND NOT (kind = 'handoff' AND run IS NULL)
+               AND delivered_at IS NOT NULL
              ORDER BY seq DESC LIMIT 1",
             [mate_id],
-            |r| r.get::<_, String>(0),
+            |r| r.get::<_, Option<String>>(0),
         )
         .optional()
         .ok()
+        .flatten()
         .flatten()
 }
 
