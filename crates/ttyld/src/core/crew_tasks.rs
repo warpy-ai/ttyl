@@ -428,7 +428,11 @@ pub(super) fn drop_for_pr(
     repo: &str,
     number: u64,
     closes: &[u64],
-) -> usize {
+    merged: bool,
+) -> Vec<String> {
+    // A pull request closed without merging only takes the queued tasks that
+    // name it: its issues stay open, and a mate's claim is its own to end.
+    let closes: &[u64] = if merged { closes } else { &[] };
     let queued: Vec<(String, Option<String>, String, String, String)> = db
         .prepare("SELECT id, task_id, task, run, stage FROM crew_queue WHERE workspace = ?1")
         .and_then(|mut s| {
@@ -438,7 +442,7 @@ pub(super) fn drop_for_pr(
             .map(|rows| rows.flatten().collect())
         })
         .unwrap_or_default();
-    let mut dropped = 0;
+    let mut ended_mates = Vec::new();
     for (qid, task_id, task, run, stage) in queued {
         if !names_only(&task, repo, number, closes) {
             continue;
@@ -450,7 +454,6 @@ pub(super) fn drop_for_pr(
         {
             continue;
         }
-        dropped += 1;
         if let Some(t) = &task_id {
             ended(db, workspace, t, "completed", "its pull request is settled");
         }
@@ -466,19 +469,29 @@ pub(super) fn drop_for_pr(
             ),
         );
     }
-    let claimed: Vec<(String, Option<String>, String, String, String)> = db
+    if !merged {
+        return ended_mates;
+    }
+    let claimed: Vec<(String, Option<String>, String, String, String, String)> = db
         .prepare(
-            "SELECT id, task_id, task, run, stage FROM crew_claims
+            "SELECT id, task_id, task, run, stage, mate_id FROM crew_claims
              WHERE workspace = ?1 AND state = 'claimed'",
         )
         .and_then(|mut s| {
             s.query_map([workspace], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
             })
             .map(|rows| rows.flatten().collect())
         })
         .unwrap_or_default();
-    for (cid, task_id, task, run, stage) in claimed {
+    for (cid, task_id, task, run, stage, mate) in claimed {
         if !names_only(&task, repo, number, closes) {
             continue;
         }
@@ -493,7 +506,7 @@ pub(super) fn drop_for_pr(
         if ended_now == 0 {
             continue;
         }
-        dropped += 1;
+        ended_mates.push(mate);
         if let Some(t) = &task_id {
             ended(db, workspace, t, "completed", why);
         }
@@ -509,7 +522,22 @@ pub(super) fn drop_for_pr(
             ),
         );
     }
-    dropped
+    ended_mates
+}
+
+/// The issues a pull request's body closes, as recorded with its merge card.
+pub(super) fn closes_of(db: &Connection, repo: &str, number: u64) -> Vec<u64> {
+    db.query_row(
+        "SELECT closes FROM merges WHERE repo = ?1 AND number = ?2 AND closes IS NOT NULL
+         ORDER BY created_at DESC LIMIT 1",
+        params![repo, number as i64],
+        |r| r.get::<_, String>(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .map(|c| c.split(',').filter_map(|n| n.parse().ok()).collect())
+    .unwrap_or_default()
 }
 
 /// A new task for a pull request replaces the review tasks queued for the
@@ -526,7 +554,13 @@ pub(super) fn supersede_queued(
         if !text.to_ascii_lowercase().contains("review") {
             return None;
         }
-        let mut nums: Vec<u64> = pr_refs(text).into_iter().map(|(_, n)| n).collect();
+        // `Review PR #942 (closes #920)` is about #942 alone.
+        let closing = closing_issues(text);
+        let mut nums: Vec<u64> = pr_refs(text)
+            .into_iter()
+            .map(|(_, n)| n)
+            .filter(|n| !closing.contains(n))
+            .collect();
         nums.sort_unstable();
         nums.dedup();
         (nums.len() == 1).then(|| nums[0])

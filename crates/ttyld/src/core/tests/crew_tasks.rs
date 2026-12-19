@@ -639,6 +639,87 @@ async fn a_merged_pull_request_ends_the_claims_on_its_tasks() {
     assert_eq!(state(&t, "Fix #910").0, "completed");
 }
 
+/// `Review PR #942 (closes #920)` is about #942: its issue isn't a second
+/// pull request, so a re-review supersedes it.
+#[tokio::test]
+async fn a_review_task_naming_its_issue_still_supersedes() {
+    let t = team();
+    for id in [&t.rev1.id, &t.rev2.id] {
+        t.f.core.send(to(&[id], "busy")).unwrap();
+    }
+    handoff_needs(&t, "review", "Review PR #942 (closes #920) at aaa", &[]).unwrap();
+    handoff_needs(&t, "review", "Review PR #942 (closes #920) at bbb", &[]).unwrap();
+    let left: Vec<String> = queue_tasks(&t).into_iter().map(|(t, _)| t).collect();
+    assert_eq!(
+        left,
+        vec!["Review PR #942 (closes #920) at bbb".to_string()]
+    );
+}
+
+/// A pull request closed without merging doesn't end claims, and its issue
+/// stays open, so a task naming only the issue stays too.
+#[tokio::test]
+async fn a_closed_pull_request_leaves_claims_and_issue_tasks() {
+    let t = team();
+    handoff_needs(&t, "review", "Fix #910", &[]).unwrap();
+    handoff_needs(&t, "review", "review o/r#911", &[]).unwrap();
+    let db = &t.f.core.lock().db;
+    let ws = 1;
+    let ended = crate::core::crew_tasks::drop_for_pr(db, ws, "o/r", 911, &[910], false);
+    assert!(ended.is_empty());
+    let n: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM crew_claims WHERE state = 'claimed'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 2);
+}
+
+/// `request_merge` for one pull request doesn't end the claim on another.
+#[tokio::test]
+async fn request_merge_keeps_a_review_claim_on_another_pull_request() {
+    let t = team();
+    handoff_needs(&t, "review", "review o/r#8", &[]).unwrap();
+    let mate = {
+        let inner = t.f.core.lock();
+        inner
+            .db
+            .query_row(
+                "SELECT mate_id FROM crew_claims WHERE state = 'claimed'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .unwrap()
+    };
+    let claimed = |t: &Team| -> i64 {
+        t.f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM crew_claims WHERE state = 'claimed'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    {
+        let mut inner = t.f.core.lock();
+        let _ =
+            t.f.core
+                .on_request_merge(&mut inner, &mate, "o/r#9", "ready");
+    }
+    assert_eq!(claimed(&t), 1);
+    {
+        let mut inner = t.f.core.lock();
+        let _ =
+            t.f.core
+                .on_request_merge(&mut inner, &mate, "o/r#8", "ready");
+    }
+    assert_eq!(claimed(&t), 0);
+}
+
 /// A re-review of a pull request replaces the queued ones for it (#920).
 #[tokio::test]
 async fn a_new_review_task_supersedes_the_queued_ones_for_the_same_pull_request() {
