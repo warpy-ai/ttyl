@@ -24,7 +24,7 @@ This page is about those other things. It is not a review of the Claude Code CLI
 
 **A router.** Type into a project without naming anyone and a few fixed rules, then one short call to an agent, decide who hears you, or whether to start a new mate. [How it decides](/blog/the-router/), including how it fails and how to undo it.
 
-**A crew map.** In a [coding-team](/docs/coding-team/) workspace, a crew map names the stages (pm, eng, review by default), who works each one and where work goes next, and the Crew view shows runs moving through them. Crew is on by default; Settings has the switch.
+**A crew map.** In a [coding-team](/docs/coding-team/) workspace, a crew map names the stages (triage, implement and review by default), who works each one and where work goes next, and the Crew view shows runs moving through them. Crew is on by default; Settings has the switch.
 
 **Asks that find you.** A mate that needs a yes, an answer or a merge outlines its tab in amber. Approving takes [[⌘ ⏎]], so finishing a sentence can't accept one by accident.
 

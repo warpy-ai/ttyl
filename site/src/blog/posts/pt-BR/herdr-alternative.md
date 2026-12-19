@@ -33,7 +33,7 @@ Esta comparação se baseia no README do próprio herdr e na nossa documentaçã
 | Voz | Não é um recurso declarado | Aperta pra falar ou microfone aberto, transcrito localmente |
 | Celular | Não é um recurso declarado | Pareie um celular pelo Tailscale pra ler os parças e responder aos pedidos |
 | Plataformas | macOS, Linux e Windows (beta), segundo o README | App de macOS; builds de Windows e Linux na [página de download](/pt-BR/download/) |
-| Extensão | Plugins e um marketplace | [Plugins](/docs/plugins/), [rotinas](/docs/routines/) e [perfis](/docs/profiles/) |
+| Extensão | Plugins; um marketplace foi anunciado | [Plugins](/docs/plugins/), [rotinas](/docs/routines/) e [perfis](/docs/profiles/) |
 
 "Não é um recurso declarado" quer dizer que não achamos no README do herdr, não que seja impossível. Se erramos alguma linha, [abra uma issue](https://github.com/warpy-ai/ttyl/issues) e a gente corrige.
 

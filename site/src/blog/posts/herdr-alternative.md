@@ -33,7 +33,7 @@ This comparison is based on herdr's own README and our docs on the date above. W
 | Voice | Not a stated feature | Push-to-talk or open mic, transcribed locally |
 | Phone | Not a stated feature | Pair a phone over Tailscale to read mates and answer asks |
 | Platforms | macOS, Linux and Windows (beta), per its README | macOS app; Windows and Linux builds are on the [download page](/download/) |
-| Extending | Plugins and a marketplace | [Plugins](/docs/plugins/), [routines](/docs/routines/) and [profiles](/docs/profiles/) |
+| Extending | Plugins; a marketplace is announced | [Plugins](/docs/plugins/), [routines](/docs/routines/) and [profiles](/docs/profiles/) |
 
 "Not a stated feature" means we did not find it in herdr's README, not that it is impossible. If we got a row wrong, [open an issue](https://github.com/warpy-ai/ttyl/issues) and we will fix it.
 
