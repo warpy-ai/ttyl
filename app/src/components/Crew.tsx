@@ -181,8 +181,10 @@ function segText(s: LaneSeg, px = Infinity): string {
   if (!s.run || s.label !== s.run) return s.label
   if (s.epoch === null) return s.run
   const full = `${s.run} · e${s.epoch}`
-  // On a short bar the epoch goes first, so the id stays whole (about 6.2 px a character).
-  return px < full.length * 6.2 + 10 ? s.run : full
+  const withSlot = s.slot ? `${full} · ${t('slot {n}', { n: s.slot })}` : full
+  // On a short bar the slot goes first, then the epoch, so the id stays whole (about 6.2 px a character).
+  const fits = (text: string) => px >= text.length * 6.2 + 10
+  return fits(withSlot) ? withSlot : fits(full) ? full : s.run
 }
 
 /** The tick kinds the legend explains, as C3 colours them. */
@@ -254,6 +256,7 @@ export function Lanes({
   // One count for the head and this view: staged mates' lanes, running now.
   const totals = laneTotals(events, mates, board, idle, now)
   // "All runs" keeps the stretches and ticks of one run.
+  const gridAt = axisTicks(since, now, axisW)
   const blocks = lanes.map((l) => {
     const segs = run ? l.segs.filter((s) => s.run === run) : l.segs
     const rows = packRows(segs)
@@ -330,7 +333,7 @@ export function Lanes({
       ) : (
         <>
           <div className="crew-axis" aria-hidden ref={axis}>
-            {axisTicks(since, now, axisW).map((at) => (
+            {gridAt.map((at) => (
               <span key={at} className="mono" style={{ left: pct(at) }}>
                 {hm(at)}
               </span>
@@ -377,6 +380,9 @@ export function Lanes({
                         <div key={n} className="crew-lane-row">
                           <span className="crew-lane-no mono dim">{t('lane {n}', { n: n + 1 })}</span>
                           <div className={`crew-track${row.length === 0 ? ' free' : ''}`}>
+                            {gridAt.map((at) => (
+                              <span key={at} className="crew-grid" aria-hidden style={{ left: pct(at) }} />
+                            ))}
                             {cover !== null && <span className="crew-unloaded" style={{ width: wide(since, cover) }} />}
                             {row.length === 0 && <span className="crew-lane-free dim">{freeText(l.mate)}</span>}
                             {row.map((s, i) => (
@@ -384,7 +390,7 @@ export function Lanes({
                                 key={i}
                                 className={`crew-seg-bar ${s.state}${clashing(l.mate, s) ? ' clash' : ''}`}
                                 style={{ left: pct(s.from), width: wide(s.from, s.to) }}
-                                title={`${s.label || segWord(s.state)}${s.run && s.run !== s.label ? ` · ${s.run}` : ''}${s.epoch !== null ? ` · e${s.epoch}` : ''} · ${segWord(s.state)} · ${t('{n} min', { n: mins(s.to - s.from) })}`}
+                                title={`${s.label || segWord(s.state)}${s.run && s.run !== s.label ? ` · ${s.run}` : ''}${s.epoch !== null ? ` · e${s.epoch}` : ''}${s.slot ? ` · ${t('slot {n}', { n: s.slot })}` : ''} · ${segWord(s.state)} · ${t('{n} min', { n: mins(s.to - s.from) })}`}
                               >
                                 {s.state === 'parked' ? t('parked, waiting') : segText(s, (axisW * (s.to - s.from)) / span)}
                               </div>

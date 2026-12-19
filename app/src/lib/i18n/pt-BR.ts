@@ -2263,6 +2263,7 @@ const ptBR: Record<string, string> = {
   '{n} of {of} lanes running': '{n} de {of} raias rodando',
   '{run} waits for a lane': '{run} espera uma raia',
   'lane {n}': 'raia {n}',
+  'slot {n}': 'vaga {n}',
   'free': 'livre',
   'free · pulls from {stage} when a run is ready for it': 'livre · puxa de {stage} quando uma execução estiver pronta',
   '{mate} lane {n} ({run})': 'raia {n} de {mate} ({run})',

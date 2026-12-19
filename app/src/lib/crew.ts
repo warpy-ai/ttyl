@@ -668,6 +668,8 @@ export interface LaneSeg {
   run: string | null
   /** The claim's epoch (`took stage X, epoch N`), when a claim is in it. */
   epoch: number | null
+  /** The slot (worktree) the claim took, `A`, when ttyld's claim line names one. */
+  slot: string | null
 }
 
 /** A moment on a lane: a handoff, merge, ask or red CI. */
@@ -690,6 +692,7 @@ export const LANE_WINDOWS = [30, 120, 480] as const
 
 const STATUS = /^(Working|Blocked|Done):\s?([\s\S]*)$/
 const EPOCH = /\bepoch (\d+)/
+const SLOT = /\bslot (\S+)/
 const MARKED = new Set(['handoff', 'merge', 'ask', 'ci', 'pr'])
 
 /**
@@ -756,22 +759,24 @@ export function buildLanes(events: CrewEvent[], mates: string[], since: number, 
         close(e.at, 'done')
         if (m[1] !== 'Done') {
           unpark(e.at)
-          open = { from: e.at, to: now, state: m[1] === 'Working' ? 'running' : 'waiting', label: m[2].trim(), run: null, epoch: null }
+          open = { from: e.at, to: now, state: m[1] === 'Working' ? 'running' : 'waiting', label: m[2].trim(), run: null, epoch: null, slot: null }
         }
       } else if (e.kind === 'claim') {
         const epoch = Number(EPOCH.exec(e.detail)?.[1] ?? NaN)
+        const slot = SLOT.exec(e.detail)?.[1] ?? null
         unpark(e.at)
         if (open) {
           open.run ??= e.run
           open.epoch ??= Number.isFinite(epoch) ? epoch : null
-        } else open = { from: e.at, to: now, state: 'running', label: e.run ?? '', run: e.run, epoch: Number.isFinite(epoch) ? epoch : null }
+          open.slot ??= slot
+        } else open = { from: e.at, to: now, state: 'running', label: e.run ?? '', run: e.run, epoch: Number.isFinite(epoch) ? epoch : null, slot }
       } else if (e.kind === 'claim_done') {
         close(e.at, 'done')
       } else if (e.kind === 'claim_lost' || e.kind === 'claim_refused') {
         close(e.at, 'failed')
         if (e.kind === 'claim_lost' && e.run) {
           unpark(e.at)
-          parked = { from: e.at, to: now, state: 'parked', label: e.run, run: e.run, epoch: null, until: nextClaim(e.run, e.at) }
+          parked = { from: e.at, to: now, state: 'parked', label: e.run, run: e.run, epoch: null, slot: null, until: nextClaim(e.run, e.at) }
         }
       } else if (MARKED.has(e.kind) && e.at >= since && e.at <= now) {
         marks.push({ at: e.at, kind: e.kind, detail: e.detail, run: e.run, failed: e.kind === 'ci' && /\bfailing\b/.test(e.detail) })
