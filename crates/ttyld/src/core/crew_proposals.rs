@@ -81,23 +81,28 @@ impl Core {
         model: Option<String>,
         profile: Option<String>,
     ) -> Result<ProposalAnswered> {
-        let (role, first) = {
+        let (role, first, profile) = {
             let inner = self.lock();
             let (_, role) = self.proposal_stage(&inner, n, card)?;
-            (role.clone(), role_mates(&inner, n, &role).len() + 1)
+            let mates = role_mates(&inner, n, &role);
+            // The new mate is named `{role}-N`, which serves the role under
+            // any profile. Default to its siblings' profile, else the role's
+            // own, else `default` (roles are often mate names, not profiles).
+            let profile = profile
+                .or_else(|| mates.first().map(|l| l.rec.profile.clone()))
+                .unwrap_or_else(|| {
+                    if self.cfg.profiles_dir.join(&role).join("CLAUDE.md").exists() {
+                        role.clone()
+                    } else {
+                        "default".into()
+                    }
+                });
+            (role.clone(), mates.len() + 1, profile)
         };
-        // Only a mate whose profile is the role (or named for it) serves the
-        // stage, so another profile would start a mate that never takes work.
-        if let Some(p) = profile.as_deref().filter(|p| *p != role) {
-            return Err(CoreError::Conflict(format!(
-                "profile `{p}` doesn't serve role `{role}`: a mate takes a stage's work only \
-                 when its profile is `{role}`"
-            )));
-        }
         let mut started = None;
         for k in first..first + 20 {
             match self.create(CreateMate {
-                profile: Some(role.clone()),
+                profile: Some(profile.clone()),
                 name: Some(format!("{role}-{k}")),
                 workspace: Some(n),
                 model: model.clone(),
