@@ -77,13 +77,14 @@ fn has_role(db: &rusqlite::Connection, live: Option<&Live>, mate_id: &str, role:
 /// the role (`review`) or numbered under it (`review-2`, what the proposal
 /// card starts), or its profile is the role.
 pub(super) fn serves(name: Option<&str>, profile: &str, role: &str) -> bool {
-    profile == role
-        || name.is_some_and(|n| {
-            n == role
-                || n.strip_prefix(role)
-                    .and_then(|r| r.strip_prefix('-'))
-                    .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
-        })
+    profile == role || name.is_some_and(|n| n == role || numbered_under(n, role))
+}
+
+/// Whether `name` is `{role}-N`, N digits: a mate started beside the role's first.
+pub(super) fn numbered_under(name: &str, role: &str) -> bool {
+    name.strip_prefix(role)
+        .and_then(|r| r.strip_prefix('-'))
+        .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The stage `to` names in the sender's workspace, when Crew is on there.

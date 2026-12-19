@@ -755,3 +755,20 @@ async fn a_stage_handoff_to_a_free_mate_posts_the_bounce_note() {
     assert_eq!(b.len(), 1, "{b:?}");
     assert!(b[0].ends_with("came back to review · 2nd time"), "{b:?}");
 }
+
+#[tokio::test]
+async fn a_numbered_mate_has_its_role_in_the_crew_tool_and_the_listing() {
+    // #922: `review-2` on the default profile fills `review`.
+    let f = fixture();
+    team_on(&f);
+    let _eng = named(&f.core, "eng", None);
+    let _r1 = named(&f.core, "review", None);
+    let r2 = named(&f.core, "review-2", None);
+    let (r2c, _r2rx) = connect(&f.core, &r2.id);
+    let crew = helper_frame(&f.core, &r2.id, r2c, ChannelFrame::Crew { req: 3 }).unwrap();
+    assert!(!crew.contains("serves no stage"), "{crew}");
+    assert!(crew.contains("Your role, review, serves:"), "{crew}");
+    let listed = crew.split("Who works each stage now:").nth(1).unwrap();
+    assert!(listed.contains("review-2"), "{crew}");
+    assert!(listed.contains("review"), "{crew}");
+}
