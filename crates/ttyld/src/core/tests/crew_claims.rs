@@ -735,6 +735,17 @@ async fn a_lapsed_claim_whose_work_was_handed_on_is_not_redone() {
     let t0 = now_ms();
     tick_through(&h.f, t0, t0 + IDLE_GRACE_MS + 2 * MIN);
     assert_eq!(rows(&h.f, &h.rev.id), [("completed".to_string(), 1)]);
+    let why: String =
+        h.f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT reason FROM crew_claims WHERE mate_id = ?1 ORDER BY rowid DESC LIMIT 1",
+                [&h.rev.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+    assert_eq!(why, "its work was handed on");
     assert!(
         !queued(&h.f).iter().any(|t| t.contains("PR 1")),
         "no rework"

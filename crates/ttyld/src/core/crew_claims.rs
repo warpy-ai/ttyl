@@ -624,7 +624,7 @@ impl Core {
                     .as_deref()
                     .is_some_and(|s| session_over(&inner.db, s))
             {
-                self.end_with_session(&mut inner, &mate, &run);
+                self.end_done(&mut inner, &mate, &run, "its session ended");
                 continue;
             }
             if busy {
@@ -690,22 +690,17 @@ impl Core {
             };
             // Work the mate already handed on in this run isn't lost.
             if handed_on(&inner.db, &mate, &run, claimed_at) {
-                self.end_with_session(&mut inner, &mate, &run);
+                self.end_done(&mut inner, &mate, &run, "its work was handed on");
                 continue;
             }
             self.lose_claim(&mut inner, &lost, why, REWORK, now);
         }
     }
 
-    /// Ends the claim of a mate whose session is over as completed: no rework.
-    fn end_with_session(&self, inner: &mut super::Inner, mate: &str, run: &str) {
-        complete(
-            &inner.db,
-            mate,
-            Some(run),
-            Outcome::Done,
-            "its session ended",
-        );
+    /// Ends a claim as completed, with no rework: its session is over, or its
+    /// work was already handed on.
+    fn end_done(&self, inner: &mut super::Inner, mate: &str, run: &str, why: &str) {
+        complete(&inner.db, mate, Some(run), Outcome::Done, why);
     }
 
     /// Ends a claim that is lost (`why`) and puts its work back at the head of
