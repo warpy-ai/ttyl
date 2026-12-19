@@ -5,7 +5,7 @@
 A crew of coding agents on your desktop: Claude Code, Codex, Gemini, Cursor and more, from one input bar. Each mate is a real agent session running on your own machine, on your own subscriptions.
 
 <p align="center">
-  <a href="https://ttyl.sh/download?utm_source=github&utm_medium=readme&utm_campaign=launch&utm_content=download_button"><img src="https://img.shields.io/badge/Download%20ttyl-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-111111?style=for-the-badge" alt="Download ttyl for macOS, Windows and Linux"></a>
+  <a href="https://ttyl.sh/download?utm_source=github&utm_medium=repo&utm_campaign=launch&utm_content=download_button"><img src="https://img.shields.io/badge/Download%20ttyl-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-111111?style=for-the-badge" alt="Download ttyl for macOS, Windows and Linux"></a>
 </p>
 
 <!-- TODO(#928): replace this still with the 20-30 s GIF of the crew map and router once the demo exists. -->
