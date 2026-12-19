@@ -9,6 +9,8 @@ const ptBR: Record<string, string> = {
   'Components by Rare UI': 'Componentes da Rare UI',
   'Language': 'Idioma',
   Blog: 'Blog',
+  'Claude Code desktop app': 'App de desktop pro Claude Code',
+  'herdr alternative': 'Alternativa ao herdr',
   'Projects': 'Projetos',
   'Download': 'Baixar',
   'ttyl runs Claude Code, Codex, Gemini CLI and other coding agents, unmodified and signed in by you. It is not affiliated with Anthropic, OpenAI, Google or any other agent maker. Agent marks from LobeHub Icons (MIT).': 'O ttyl roda Claude Code, Codex, Gemini CLI e outros agentes de código, sem modificações e com o login feito por você. Ele não tem vínculo com a Anthropic, a OpenAI, o Google nem nenhuma outra criadora de agentes. Marcas dos agentes do LobeHub Icons (MIT).',
@@ -66,9 +68,9 @@ const ptBR: Record<string, string> = {
   // home/hero.tsx
   'Hand it off.': 'Passa pra frente.',
   'Hear back later.': 'Recebe a resposta depois.',
-  'ttyl puts your coding agents side by side in one window on your Mac. {agents} run as mates on your own subscriptions, and a mate that needs you outlines its tab in amber.': 'O ttyl põe seus agentes de código lado a lado numa janela só no seu Mac. {agents} rodam como parças nas suas próprias assinaturas, e o parça que precisa de você contorna a aba dele em âmbar.',
+  'ttyl puts your coding agents side by side in one window on your desktop. {agents} run as mates on your own subscriptions, and a mate that needs you outlines its tab in amber.': 'O ttyl põe seus agentes de código lado a lado numa janela só no seu desktop. {agents} rodam como parças nas suas próprias assinaturas, e o parça que precisa de você contorna a aba dele em âmbar.',
   'Claude Code, Codex, Gemini CLI, Cursor and six more': 'Claude Code, Codex, Gemini CLI, Cursor e mais seis',
-  'Download for Mac': 'Baixar pra Mac',
+  'A crew, not a cockpit: a crew map shows each run moving between mates, and the router picks who hears a message you did not address.': 'Uma galera, não um cockpit: o mapa da galera mostra cada execução passando de parça em parça, e o roteador escolhe quem ouve a mensagem que você não endereçou.',
   'Read the docs': 'Ler a documentação',
   'Beta · Apple silicon and Intel · Apache 2.0': 'Beta · Apple silicon e Intel · Apache 2.0',
 
