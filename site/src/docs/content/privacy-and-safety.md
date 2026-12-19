@@ -30,10 +30,10 @@ A mate's permission mode (ask first, accept edits, auto or plan) is set with eac
 | Agent | How ttyl holds it back |
 | --- | --- |
 | Claude Code | Its permission mode (default, accept edits, auto or plan) with narrow allow lists. `--dangerously-skip-permissions` is never passed. |
-| Codex | Its sandbox and approval policy: workspace writes only inside the mate's folders (read-only in plan mode), no internet (its network proxy lets commands reach only ttyl's tools socket), and commands that need more come to you. Full access is never asked for. |
+| Codex | Its sandbox and approval policy: workspace writes only inside the mate's folders (read-only in plan mode), no internet (its network proxy lets commands reach only ttyl's tools socket). In Auto, Codex reviews approval requests and can approve or deny them. In other modes those requests come to you. Full access is never asked for. |
 | ACP agents | Every permission request the agent sends becomes your approval card. ttyl answers "allow once" or "reject once", never "always". It picks the agent's own mode closest to the mate's. |
 
-- Writes outside the mate's folder, network calls that send data, and git pushes need your approval.
+- Writes outside the mate's folder, network calls that send data, and git pushes need approval. In Codex Auto, its reviewer can make that decision.
 - ttyl's own tools (reply, handoff, status…) run without a card on every agent. Anything else goes through the agent's checks above.
 - Approval text is shown as **plain text**, never as rendered Markdown or links, and its headline is written by ttyl, not the model.
 - [[⌘⏎]] or a click allows; a plain [[⏎]] never does. Profiles can require Touch ID.

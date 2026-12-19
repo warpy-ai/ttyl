@@ -167,6 +167,8 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
         stop(true)
       }
     },
+    toolOutput: (id, delta) => live.toolOutput(id, delta),
+    artifactInput: (id, args) => live.artifactInput(id, args),
     draft: (d) => live.draft(d),
     plan: (items) => live.plan(items),
     toolStart: (id, line) => live.toolStart(id, line),

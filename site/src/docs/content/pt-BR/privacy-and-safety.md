@@ -30,10 +30,10 @@ O modo de permissão de um parça (perguntar antes, aceitar edições, auto ou p
 | Agente | Como o ttyl segura ele |
 | --- | --- |
 | Claude Code | O modo de permissão dele (padrão, aceitar edições, auto ou plano) com listas de permitidos bem estreitas. `--dangerously-skip-permissions` nunca é passado. |
-| Codex | O sandbox e a política de aprovação dele: escrita só nas pastas do parça (só leitura no modo plano), sem internet (o proxy de rede dele só deixa os comandos chegarem ao socket de ferramentas do ttyl), e comandos que precisam de mais vêm pra você. Acesso total nunca é pedido. |
+| Codex | O sandbox e a política de aprovação dele: escrita só nas pastas do parça (só leitura no modo plano), sem internet (o proxy de rede dele só deixa os comandos chegarem ao socket de ferramentas do ttyl). No modo Automático, o Codex analisa os pedidos e pode aprovar ou negar cada um. Nos outros modos, os pedidos vêm pra você. Acesso total nunca é pedido. |
 | Agentes ACP | Todo pedido de permissão que o agente manda vira o seu cartão de aprovação. O ttyl responde "permitir uma vez" ou "recusar uma vez", nunca "sempre". Ele escolhe o modo do próprio agente mais perto do modo do parça. |
 
-- Escritas fora da pasta do parça, chamadas de rede que mandam dados e pushes no git precisam da sua aprovação.
+- Escritas fora da pasta do parça, chamadas de rede que mandam dados e pushes no git precisam de aprovação. No modo Automático do Codex, o revisor dele pode tomar essa decisão.
 - As ferramentas do próprio ttyl (resposta, handoff, status…) rodam sem cartão em todo agente. O resto passa pelas verificações do agente acima.
 - O texto da aprovação aparece como **texto puro**, nunca como Markdown renderizado ou link, e a manchete dele é escrita pelo ttyl, não pelo modelo.
 - [[⌘⏎]] ou um clique permite; um [[⏎]] simples nunca permite. Perfis podem exigir Touch ID.

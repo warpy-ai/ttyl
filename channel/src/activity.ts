@@ -176,6 +176,8 @@ export interface LiveSink {
   toolStart?(id: string, line: string): void
   /** That tool call ended; `end` closes its step, when the turn sent one with that id. */
   toolEnd?(id: string, end?: ToolEnd): void
+  toolOutput?(id: string, delta: string): void
+  artifactInput?(id: string, args: unknown): void
   /** A web search started or ended (src/search.ts). */
   search?(frame: SearchRequest): void
 }
@@ -225,6 +227,9 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
   let changedAt: number | null = null
   /** The turn's tool steps still running, by call id. */
   const running = new Set<string>()
+  const outputs = new Map<string, string>()
+  const pendingOutput = new Set<string>()
+  const artifacts = inputStreamer(send, now, throttleMs)
 
   const draftKey = (d: ActivityDraft | null) => (d && d.text.trim() ? `${d.kind}:${d.text}` : '')
 
@@ -232,6 +237,8 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
     if (timer) clearTimeout(timer)
     timer = null
     if (!turn) return
+    for (const id of pendingOutput) updates.push({ id, output: outputs.get(id) })
+    pendingOutput.clear()
     lastDraftAt = now()
     const d = typeof draft === 'function' ? draft() : draft
     // A lazy draft with nothing yet leaves the one shown.
@@ -298,6 +305,9 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
       if (timer) clearTimeout(timer)
       timer = null
       toolsDone()
+      artifacts.abort()
+      outputs.clear()
+      pendingOutput.clear()
       // A stop before a call's result: its step must not stay running.
       if (running.size) {
         const at = now()
@@ -338,6 +348,15 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
       if (wait === 0) return flush()
       timer = setTimeout(() => flush(), wait)
     },
+    artifactInput(id: string, args: unknown) {
+      if (turn && running.has(id)) artifacts.land(id, 'mcp__ttyl__artifact', args)
+    },
+    toolOutput(id: string, delta: string) {
+      if (!turn || !running.has(id) || !delta) return
+      outputs.set(id, tail((outputs.get(id) ?? '') + delta, MAX_OUTPUT))
+      pendingOutput.add(id)
+      if (!timer) timer = setTimeout(() => flush(), throttleMs)
+    },
     toolStart(id: string, line: string) {
       if (!turn) return
       const clipped = clip(line.trim() || 'a tool', 200)
@@ -361,7 +380,10 @@ export function liveTurn(send: (f: LiveRequest) => void, now: () => number = Dat
      */
     toolEnd(id: string, end?: ToolEnd) {
       if (end && turn && running.delete(id)) {
-        const output = end.output?.trimEnd()
+        artifacts.end(id, end.failed)
+        const output = (end.output || outputs.get(id))?.trimEnd()
+        pendingOutput.delete(id)
+        outputs.delete(id)
         const exited = end.exit_code !== undefined
         // ttyld reads it as an i32: one out of range would cost the whole frame.
         const code = exited && (end.exit_code! | 0) === end.exit_code ? end.exit_code : undefined
