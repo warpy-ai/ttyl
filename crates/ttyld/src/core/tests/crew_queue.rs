@@ -485,6 +485,49 @@ async fn start_adds_a_mate_of_the_role_with_its_siblings_profile() {
 }
 
 #[tokio::test]
+async fn start_still_works_when_the_queue_drained_before_the_click() {
+    use ttyl_api::api::ProposalAnswer;
+    // #951: the run left the queue between the card showing and Start.
+    let (f, id, _, r) = proposal_card();
+    assert_eq!(queued(&f), ["PR 1"]);
+    f.core
+        .lock()
+        .db
+        .execute("DELETE FROM crew_queue", [])
+        .unwrap();
+    // Send has nothing to hand over and is still refused.
+    let sent = f.core.answer_proposal(
+        1,
+        &id,
+        ProposalAnswer::Send {
+            mate_id: r.id.clone(),
+        },
+    );
+    assert!(
+        matches!(&sent, Err(CoreError::Conflict(message)) if message == "nothing waits in `review` any more"),
+        "{sent:?}"
+    );
+    assert_eq!(card_state(&f, &id), "proposal");
+    let done = f
+        .core
+        .answer_proposal(
+            1,
+            &id,
+            ProposalAnswer::Start {
+                model: None,
+                profile: Some("review".into()),
+            },
+        )
+        .unwrap();
+    assert_eq!(done.state, "started");
+    assert_eq!(done.label.as_deref(), Some("review-2"));
+    let started = f.core.get(done.mate_id.as_deref().unwrap()).unwrap();
+    assert_eq!(started.name.as_deref(), Some("review-2"));
+    assert_eq!(started.profile, "review");
+    assert_eq!(card_state(&f, &id), "started");
+}
+
+#[tokio::test]
 async fn start_works_when_roles_are_mate_names_on_the_default_profile() {
     use ttyl_api::api::ProposalAnswer;
     // #922: no `review` profile exists; the reviewer is a mate named `review`.
