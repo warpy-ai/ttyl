@@ -40,8 +40,18 @@ impl Core {
         Ok(done)
     }
 
-    /// The stage and role the card is about, with its queue row still there.
-    fn proposal_stage(&self, inner: &Inner, n: u32, card: &str) -> Result<(String, String)> {
+    /// Resolve the stage and role of an open proposal.
+    ///
+    /// `need_waiting` is false for Start: the owner asked for a mate, and the
+    /// queue may have drained between the card showing and the click (#951).
+    /// Sending needs a waiting run to hand over.
+    fn proposal_stage(
+        &self,
+        inner: &Inner,
+        n: u32,
+        card: &str,
+        need_waiting: bool,
+    ) -> Result<(String, String)> {
         let (run, stage) = router_chat::open_proposal(&inner.db, n, card)?;
         let stage = if stage.is_empty() {
             inner
@@ -56,15 +66,17 @@ impl Core {
         } else {
             stage
         };
-        let waiting: i64 = inner.db.query_row(
-            "SELECT COUNT(*) FROM crew_queue WHERE workspace = ?1 AND stage = ?2",
-            params![n, stage],
-            |r| r.get(0),
-        )?;
-        if waiting == 0 {
-            return Err(CoreError::Conflict(format!(
-                "nothing waits in `{stage}` any more"
-            )));
+        if need_waiting {
+            let waiting: bool = inner.db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM crew_queue WHERE workspace = ?1 AND stage = ?2)",
+                params![n, stage],
+                |r| r.get(0),
+            )?;
+            if !waiting {
+                return Err(CoreError::Conflict(format!(
+                    "nothing waits in `{stage}` any more"
+                )));
+            }
         }
         let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
         let role = map
@@ -83,7 +95,7 @@ impl Core {
     ) -> Result<ProposalAnswered> {
         let (role, first, profile) = {
             let inner = self.lock();
-            let (_, role) = self.proposal_stage(&inner, n, card)?;
+            let (_, role) = self.proposal_stage(&inner, n, card, false)?;
             let mates = role_mates(&inner, n, &role);
             // The new mate is named `{role}-N`, which serves the role under
             // any profile. Default to its siblings' profile, else the role's
@@ -132,7 +144,7 @@ impl Core {
     fn send_for_proposal(&self, n: u32, card: &str, mate_id: &str) -> Result<ProposalAnswered> {
         let mut inner = self.lock();
         let (run, _) = router_chat::open_proposal(&inner.db, n, card)?;
-        let (stage, role) = self.proposal_stage(&inner, n, card)?;
+        let (stage, role) = self.proposal_stage(&inner, n, card, true)?;
         let l = open_live(&inner, mate_id)?;
         if l.rec.workspace != n {
             return Err(CoreError::Conflict(format!(
