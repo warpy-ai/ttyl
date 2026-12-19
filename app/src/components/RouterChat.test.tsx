@@ -552,7 +552,7 @@ test('a proposal: pick an agent, Start, Send to another mate…, or Not now, eac
   const c = el.querySelector('.router-alert.proposal')!
   expect(c.querySelector('.router-card-head')!.textContent).toContain('review stage')
   expect(c.querySelector('.router-card-head')!.textContent).toContain('2 runs waiting 14 min')
-  expect(c.querySelector('.router-chip')!.textContent).toBe('Profile · review ⌄')
+  expect(c.querySelector('.router-chip')!.textContent).toBe('Profile · default ⌄')
   // No Codex or ACP agent installed here: only Claude can be picked.
   expect([...c.querySelectorAll('[role=radio]')].map((r) => [r.textContent, (r as HTMLButtonElement).disabled])).toEqual([['Claude', false], ['Codex', true], ['ACP', true]])
   const posts = () => calls.filter((x) => x[0] === 'POST')
