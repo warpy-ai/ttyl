@@ -254,6 +254,7 @@ export function Lanes({
   // One count for the head and this view: staged mates' lanes, running now.
   const totals = laneTotals(events, mates, board, idle, now)
   // "All runs" keeps the stretches and ticks of one run.
+  const gridAt = axisTicks(since, now, axisW)
   const blocks = lanes.map((l) => {
     const segs = run ? l.segs.filter((s) => s.run === run) : l.segs
     const rows = packRows(segs)
@@ -330,7 +331,7 @@ export function Lanes({
       ) : (
         <>
           <div className="crew-axis" aria-hidden ref={axis}>
-            {axisTicks(since, now, axisW).map((at) => (
+            {gridAt.map((at) => (
               <span key={at} className="mono" style={{ left: pct(at) }}>
                 {hm(at)}
               </span>
@@ -377,6 +378,9 @@ export function Lanes({
                         <div key={n} className="crew-lane-row">
                           <span className="crew-lane-no mono dim">{t('lane {n}', { n: n + 1 })}</span>
                           <div className={`crew-track${row.length === 0 ? ' free' : ''}`}>
+                            {gridAt.map((at) => (
+                              <span key={at} className="crew-grid" aria-hidden style={{ left: pct(at) }} />
+                            ))}
                             {cover !== null && <span className="crew-unloaded" style={{ width: wide(since, cover) }} />}
                             {row.length === 0 && <span className="crew-lane-free dim">{freeText(l.mate)}</span>}
                             {row.map((s, i) => (
