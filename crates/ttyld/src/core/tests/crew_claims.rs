@@ -1087,3 +1087,37 @@ async fn a_restarted_worker_is_told_the_epoch_it_holds() {
         Some(DaemonFrame::Ack { ok: true, .. })
     ));
 }
+
+#[tokio::test]
+async fn a_run_less_message_after_the_handoff_does_not_split_the_run() {
+    // A feed digest, owner chat or wrap-up lands after the handoff (#918).
+    let h = held();
+    let run: String =
+        h.f.core
+            .lock()
+            .db
+            .query_row("SELECT run FROM crew_claims", [], |r| r.get(0))
+            .unwrap();
+    h.f.core
+        .send(super::to(&[&h.rev.id], "how is it going?"))
+        .unwrap();
+    assert_eq!(
+        crate::core::factory::current_run(&h.f.core.lock(), &h.rev.id),
+        Some(run.clone())
+    );
+    handoff(&h.f.core, &h.rev.id, h.rc, "eng", "changes requested").unwrap();
+    // The claim on the real run ended, and the handoff stayed in that run.
+    assert_eq!(rows(&h.f, &h.rev.id), [("completed".to_string(), 1)]);
+    let runs: Vec<String> = {
+        let inner = h.f.core.lock();
+        let mut stmt = inner
+            .db
+            .prepare("SELECT DISTINCT run FROM crew_claims")
+            .unwrap();
+        stmt.query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    assert_eq!(runs, [run]);
+}

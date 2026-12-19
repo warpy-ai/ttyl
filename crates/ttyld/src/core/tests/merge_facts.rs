@@ -359,3 +359,53 @@ async fn a_card_whose_pull_request_was_closed_unmerged_is_declined() {
     assert!(m.note.as_deref().is_some_and(|n| n.contains("closed")));
     assert!(f.core.unsettled_cards().is_empty());
 }
+
+#[tokio::test]
+async fn an_owner_message_after_a_handoff_starts_a_new_run() {
+    // Without a live claim, owner chat starts work: a later handoff must not
+    // reuse the previous handoff's run (#918 review).
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let review = named(&f.core, "review", None);
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (ec, mut erx) = connect(&f.core, &eng.id);
+    let (_rc, mut rrx) = connect(&f.core, &review.id);
+    f.core.send(to(&[&pm.id], "take LIN-42")).unwrap();
+    handoff(&f.core, &pm.id, pc, "eng", "Build LIN-42").unwrap();
+    let first = events(&mut erx)[0].1.run.clone();
+    assert!(first.is_some());
+    f.core
+        .send(to(&[&eng.id], "separately, fix LIN-99"))
+        .unwrap();
+    handoff(&f.core, &eng.id, ec, "review", "Review LIN-99").unwrap();
+    let second = events(&mut rrx)[0].1.run.clone();
+    assert!(second.is_some());
+    assert_ne!(first, second);
+}
+
+#[tokio::test]
+async fn a_feed_digest_after_a_handoff_keeps_the_run_without_a_claim() {
+    // A Crew feed digest is a handoff with no run; it must not hide the
+    // run of the real handoff before it (#918).
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let review = named(&f.core, "review", None);
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (ec, mut erx) = connect(&f.core, &eng.id);
+    let (_rc, mut rrx) = connect(&f.core, &review.id);
+    f.core.send(to(&[&pm.id], "take LIN-42")).unwrap();
+    handoff(&f.core, &pm.id, pc, "eng", "Build LIN-42").unwrap();
+    let first = events(&mut erx)[0].1.run.clone();
+    assert!(first.is_some());
+    {
+        let mut inner = f.core.lock();
+        f.core
+            .deliver_from(&mut inner, &eng.id, "crew feed", "Crew feed, urgent.")
+            .unwrap();
+    }
+    handoff(&f.core, &eng.id, ec, "review", "Review LIN-42").unwrap();
+    let second = events(&mut rrx)[0].1.run.clone();
+    assert_eq!(first, second);
+}
