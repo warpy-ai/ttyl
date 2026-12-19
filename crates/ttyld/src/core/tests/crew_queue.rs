@@ -772,3 +772,89 @@ async fn a_numbered_mate_has_its_role_in_the_crew_tool_and_the_listing() {
     assert!(listed.contains("review-2"), "{crew}");
     assert!(listed.contains("review"), "{crew}");
 }
+
+#[tokio::test]
+async fn a_held_stage_hands_nothing_out_until_released() {
+    let f = fixture();
+    team_on(&f);
+    let eng = named(&f.core, "eng", None);
+    let r1 = named(&f.core, "review", None);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (r1c, _r1rx) = connect(&f.core, &r1.id);
+
+    // A task claimed before the hold is untouched by it.
+    handoff(&f.core, &eng.id, ec, "review", "PR 1").unwrap();
+    assert_eq!(taken_by(&f, "PR 1"), Some(r1.id.clone()));
+    assert!(f.core.crew_stage_hold(1, "review", true).unwrap());
+    assert!(!f.core.crew_stage_hold(1, "review", true).unwrap());
+    assert_eq!(taken_by(&f, "PR 1"), Some(r1.id.clone()));
+    assert!(
+        f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM crew_claims WHERE mate_id = ?1 AND state = 'claimed'",
+                [&r1.id],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap()
+            == 1
+    );
+
+    // New work queues and keeps growing, though the mate frees up.
+    free(&f, &r1.id, r1c);
+    f.core.channel_frame(
+        &r1.id,
+        r1c,
+        ChannelFrame::Complete {
+            req: 7,
+            epoch: None,
+            note: None,
+            outcome: None,
+        },
+    );
+    assert!(said(&f, &eng.id, ec, "review", "PR 2").contains("queued in stage `review`"));
+    assert!(said(&f, &eng.id, ec, "review", "PR 3").contains("queued in stage `review`"));
+    f.core.drain_queues();
+    assert_eq!(queued(&f), ["PR 2", "PR 3"]);
+    assert_eq!(taken_by(&f, "PR 2"), None);
+
+    // `next` skips it too, and says why.
+    let said_next = f.core.on_next(&r1.id, None).unwrap();
+    assert!(said_next.contains("held by the owner"), "{said_next}");
+    assert_eq!(queued(&f), ["PR 2", "PR 3"]);
+
+    // The debug view and the log show it.
+    let debug = f.core.crew_debug(1, 20).unwrap();
+    let review = debug.stages.iter().find(|s| s.stage == "review").unwrap();
+    assert!(review.held && review.held_at.is_some());
+    assert_eq!(review.held_by.as_deref(), Some("owner"));
+    assert_eq!(review.queued, 2);
+
+    // Releasing hands out in the usual order.
+    assert!(f.core.crew_stage_hold(1, "review", false).unwrap());
+    assert_eq!(taken_by(&f, "PR 2"), Some(r1.id.clone()));
+    assert_eq!(queued(&f), ["PR 3"]);
+    let kinds: Vec<String> = f
+        .core
+        .crew_events(1, None, None, 100)
+        .unwrap()
+        .events
+        .into_iter()
+        .map(|e| e.kind)
+        .collect();
+    assert!(kinds.contains(&"stage_held".to_string()));
+    assert!(kinds.contains(&"stage_released".to_string()));
+    let debug = f.core.crew_debug(1, 20).unwrap();
+    assert!(
+        !debug
+            .stages
+            .iter()
+            .find(|s| s.stage == "review")
+            .unwrap()
+            .held
+    );
+
+    // An unknown stage is refused.
+    assert!(f.core.crew_stage_hold(1, "nope", true).is_err());
+}

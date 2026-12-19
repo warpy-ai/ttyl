@@ -251,6 +251,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/crew/events", get(crew_events))
         .route("/v1/crew/touches", get(crew_touches))
         .route("/v1/crew/debug", get(crew_debug))
+        .route("/v1/crew/stages/{stage}/hold", post(crew_stage_hold))
         .route("/v1/crew/scores", get(crew_scores).post(put_crew_score))
         .route("/v1/crew/rubrics", get(crew_rubrics))
         .route("/v1/crew/runs/{run}/score", get(crew_run_score))
@@ -1640,6 +1641,19 @@ async fn crew_debug(
         q.workspace.unwrap_or(1),
         q.tail.unwrap_or(20),
     )?))
+}
+
+/// Holds or releases a stage of the crew map (#948).
+async fn crew_stage_hold(
+    State(core): State<Arc<Core>>,
+    Path(stage): Path<String>,
+    Query(q): Query<DebugQuery>,
+    Json(body): Json<ttyl_api::api::CrewStageHold>,
+) -> ApiResult<impl IntoResponse> {
+    let changed = core.crew_stage_hold(q.workspace.unwrap_or(1), &stage, body.held)?;
+    Ok(Json(
+        serde_json::json!({ "ok": true, "held": body.held, "changed": changed }),
+    ))
 }
 
 /// The owner's decision on a task blocked by a failed need (#562).

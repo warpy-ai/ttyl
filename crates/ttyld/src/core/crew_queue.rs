@@ -171,6 +171,17 @@ fn classify(inner: &Inner, run: &str, role: &str) -> (i64, Option<String>) {
     (NEW, None)
 }
 
+/// Whether the owner holds `stage` of workspace `n` (#948): nothing is handed
+/// out of it, though work still queues and claims already held go on.
+pub(super) fn stage_held(db: &rusqlite::Connection, n: u32, stage: &str) -> bool {
+    db.query_row(
+        "SELECT 1 FROM crew_holds WHERE workspace = ?1 AND stage = ?2",
+        params![n, stage],
+        |_| Ok(()),
+    )
+    .is_ok()
+}
+
 /// Whether `id` is open and has a free lane: waiting, not budget-paused,
 /// holding no claim.
 fn has_free_lane(inner: &Inner, id: &str) -> bool {
@@ -387,16 +398,20 @@ impl Core {
         );
         let (priority, prefer) = classify(inner, &h.run, &st.role);
         let until = h.at + AFFINITY_MS;
-        let free = pick_free(
-            inner,
-            h.workspace,
-            &st.role,
-            &h.from,
-            prefer.as_deref(),
-            until,
-            h.at,
-            &HashSet::new(),
-        );
+        let free = if stage_held(&inner.db, h.workspace, &st.stage) {
+            None
+        } else {
+            pick_free(
+                inner,
+                h.workspace,
+                &st.role,
+                &h.from,
+                prefer.as_deref(),
+                until,
+                h.at,
+                &HashSet::new(),
+            )
+        };
         if let Some(to) = free {
             let label = inner.live.get(&to).map(Live::label).unwrap_or_default();
             self.hand_over_from(inner, h, &format!("Handed to {label} ({})", st.stage))?;
@@ -494,6 +509,9 @@ impl Core {
         for (n, stage, role, run, oldest, count) in rows {
             let key = format!("crew_propose:{n}:{stage}");
             waiting.insert(key.clone());
+            if stage_held(&inner.db, n, &stage) {
+                continue;
+            }
             let mates = role_mates(&inner, n, &role);
             if mates.is_empty() || mates.iter().any(|l| has_free_lane(&inner, &l.rec.id)) {
                 continue;
@@ -600,6 +618,9 @@ impl Core {
                 .collect()
             };
             for (id, h, stage, role, prefer, until, avoid, enqueued_at, task_id) in rows {
+                if stage_held(&inner.db, h.workspace, &stage) {
+                    continue;
+                }
                 // The mate whose claim lapsed isn't offered the work again
                 // for a while.
                 let mut skip = taken.clone();
@@ -729,6 +750,7 @@ impl Core {
             .into_iter()
             .find(|(_, h, stage, _, prefer, until, avoid, enq, _)| {
                 served.contains(stage)
+                    && !stage_held(&inner.db, n, stage)
                     && h.from != mate_id
                     && !(avoid.as_deref() == Some(mate_id) && now < enq + AFFINITY_MS)
                     && match prefer.as_deref() {
@@ -737,8 +759,23 @@ impl Core {
                     }
             });
         let Some((id, h, stage, role, _, _, _, _, task_id)) = pick else {
+            let held: Vec<&String> = served
+                .iter()
+                .filter(|s| stage_held(&inner.db, n, s))
+                .collect();
+            let held = if held.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " ({} held by the owner)",
+                    held.iter()
+                        .map(|s| format!("`{s}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
             return Ok(format!(
-                "Nothing is waiting in {}. Pause (end your turn) or read the feed; ttyl hands \
+                "Nothing is waiting in {}{held}. Pause (end your turn) or read the feed; ttyl hands \
                  you work when it arrives.",
                 served
                     .iter()
@@ -877,6 +914,59 @@ impl Core {
         )
     }
 
+    /// The owner holds (`held`) or releases stage `stage` of workspace `n`
+    /// (#948). A held stage hands nothing out, to a free mate or to `next`;
+    /// claims already held go on and handoffs still queue. Releasing it gives
+    /// the queue to free mates at once. True when this changed anything.
+    pub fn crew_stage_hold(&self, n: u32, stage: &str, held: bool) -> Result<bool> {
+        let changed = {
+            let inner = self.lock();
+            if !factory::crew_on(&inner.db, n) {
+                return Err(CoreError::Conflict(
+                    "Crew is off in this workspace: there are no stages to hold".into(),
+                ));
+            }
+            let map = factory::crew_map(&inner.db, &inner.data_dir, n).map;
+            if !map.stages.iter().any(|s| s.name == stage) {
+                return Err(CoreError::NotFound(format!(
+                    "no stage `{stage}` in the crew map"
+                )));
+            }
+            let changed = if held {
+                inner.db.execute(
+                    "INSERT OR IGNORE INTO crew_holds (workspace, stage, held_by, held_at)
+                     VALUES (?1, ?2, 'owner', ?3)",
+                    params![n, stage, now_ms()],
+                )?
+            } else {
+                inner.db.execute(
+                    "DELETE FROM crew_holds WHERE workspace = ?1 AND stage = ?2",
+                    params![n, stage],
+                )?
+            } > 0;
+            if changed {
+                let (kind, text) = if held {
+                    ("stage_held", "the owner held")
+                } else {
+                    ("stage_released", "the owner released")
+                };
+                crew_events::record(
+                    &inner.db,
+                    n,
+                    kind,
+                    None,
+                    None,
+                    &format!("{text} stage {stage}"),
+                );
+            }
+            changed
+        };
+        if changed && !held {
+            self.drain_queues();
+        }
+        Ok(changed)
+    }
+
     /// What `ttyl crew debug` shows for workspace `n` (#565): the queues in
     /// drain order, who works each stage, the latest claims and the log's
     /// tail (`tail` events, newest last).
@@ -953,7 +1043,18 @@ impl Core {
                     }
                 })
                 .collect();
+            let hold: Option<(i64, String)> = inner
+                .db
+                .query_row(
+                    "SELECT held_at, held_by FROM crew_holds WHERE workspace = ?1 AND stage = ?2",
+                    params![n, s.name],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
             out.stages.push(CrewStageView {
+                held: hold.is_some(),
+                held_at: hold.as_ref().map(|h| h.0),
+                held_by: hold.map(|h| h.1),
                 stage: s.name.clone(),
                 role: s.role.clone(),
                 mates,
