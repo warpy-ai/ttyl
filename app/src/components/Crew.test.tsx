@@ -74,7 +74,8 @@ test('Stream lists the tail newest first and the mate filter narrows it', async 
 })
 
 test('Stream groups rows by minute, tags them in colour, filters by run, and says what it keeps', async () => {
-  const at = new Date(2026, 11, 18, 14, 40, 10).getTime()
+  // Today, so `when` shows the bare clock whatever day the suite runs on.
+  const at = new Date().setHours(14, 40, 10, 0)
   const ev = (seq: number, ms: number, kind: string, detail: string, run: string | null) => ({ seq, at: at + ms, kind, mate_id: 'c_1', run, detail })
   const events = [
     ev(1, 0, 'claim_lost', 'implement epoch 1: its session is gone', 'LIN-42'),
