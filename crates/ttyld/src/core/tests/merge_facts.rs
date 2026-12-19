@@ -360,6 +360,36 @@ async fn a_card_whose_pull_request_was_closed_unmerged_is_declined() {
     assert!(f.core.unsettled_cards().is_empty());
 }
 
+/// A second request for a pull request that already merged opens no card and
+/// ends the mate's claim (#939).
+#[tokio::test]
+async fn a_merged_pull_request_gets_no_second_card() {
+    let f = fixture();
+    let (review, _run, _conns) = asked(&f, &["o/r#7"]);
+    let id = f.core.merges().unwrap()[0].id.clone();
+    f.core.reconcile_state(&id, PrState::Merged, None, now_ms());
+    assert_eq!(f.core.merges().unwrap()[0].state, MergeState::Merged);
+    let e = {
+        let mut inner = f.core.lock();
+        f.core
+            .on_request_merge(&mut inner, &review.id, "o/r#7", "Ready again.")
+            .unwrap_err()
+    };
+    assert!(e.contains("already merged"), "{e}");
+    assert_eq!(f.core.merges().unwrap().len(), 1, "no second card");
+    let open: i64 = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM crew_claims WHERE mate_id = ?1 AND state = 'claimed'",
+            [&review.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(open, 0, "its claim ends");
+}
+
 #[tokio::test]
 async fn an_owner_message_after_a_handoff_starts_a_new_run() {
     // Without a live claim, owner chat starts work: a later handoff must not

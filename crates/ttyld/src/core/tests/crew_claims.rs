@@ -617,6 +617,157 @@ async fn a_mate_in_a_turn_keeps_its_lease() {
     assert_eq!(lease, t0 + 3 * IDLE_GRACE_MS + LEASE_MS);
 }
 
+/// The claim's session id, bound when the work was taken.
+fn claim_session(h: &Held) -> String {
+    h.f.core
+        .lock()
+        .db
+        .query_row(
+            "SELECT session_id FROM crew_claims WHERE mate_id = ?1",
+            [&h.rev.id],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .unwrap()
+        .expect("the claim is bound to its session")
+}
+
+/// Moves the mate's current session to a new open one.
+fn move_to_open_session(h: &Held) {
+    let inner = h.f.core.lock();
+    inner
+        .db
+        .execute(
+            "INSERT INTO sessions (id, workspace, mate_id, title, state, agent, created_at, updated_at)
+             VALUES ('other', 1, ?1, 'other', 'active', 'claude', 1, 1)",
+            [&h.rev.id],
+        )
+        .unwrap();
+    inner
+        .db
+        .execute(
+            "UPDATE mates SET session_id = 'other' WHERE id = ?1",
+            [&h.rev.id],
+        )
+        .unwrap();
+}
+
+/// A mate busy in another open session doesn't renew a claim, but the claim
+/// isn't over either (#921): it stays, and nothing is queued again.
+#[tokio::test]
+async fn a_mate_in_another_open_session_keeps_its_claim_unrenewed() {
+    let h = held();
+    claim_session(&h);
+    busy(&h.f, &h.rev.id);
+    move_to_open_session(&h);
+    let lease = |h: &Held| -> i64 {
+        h.f.core
+            .lock()
+            .db
+            .query_row("SELECT renewed_at FROM crew_claims", [], |r| r.get(0))
+            .unwrap()
+    };
+    let t0 = now_ms();
+    h.f.core.tick_claims(t0);
+    let before = lease(&h);
+    h.f.core.tick_claims(t0 + MIN);
+    assert_eq!(rows(&h.f, &h.rev.id), [("claimed".to_string(), 1)]);
+    assert_eq!(lease(&h), before, "not renewed");
+    assert!(queued(&h.f).is_empty());
+}
+
+/// The claim's own session wrapping up or ending ends the claim as done.
+#[tokio::test]
+async fn a_claim_ends_when_its_own_session_is_over() {
+    for over in [
+        "UPDATE sessions SET state = 'done' WHERE id = ?1",
+        "DELETE FROM sessions WHERE id = ?1",
+    ] {
+        let h = held();
+        let session = claim_session(&h);
+        move_to_open_session(&h);
+        h.f.core.lock().db.execute(over, [&session]).unwrap();
+        let t0 = now_ms();
+        tick_through(&h.f, t0, t0 + MIN);
+        assert_eq!(
+            rows(&h.f, &h.rev.id),
+            [("completed".to_string(), 1)],
+            "{over}"
+        );
+        assert!(queued(&h.f).is_empty(), "{over}");
+    }
+}
+
+/// A wrap-up (what every switch and idle sleep does to the session it
+/// leaves) only pauses the session: the claim stays, its lease just lapses
+/// as before.
+#[tokio::test]
+async fn a_wrapped_up_session_does_not_end_its_claim() {
+    let h = held();
+    let session = claim_session(&h);
+    move_to_open_session(&h);
+    h.f.core
+        .lock()
+        .db
+        .execute(
+            "UPDATE sessions SET wrapped_at = COALESCE((SELECT MAX(seq) FROM messages WHERE session_id = ?1), 0)
+             WHERE id = ?1",
+            [&session],
+        )
+        .unwrap();
+    let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + MIN);
+    assert_eq!(rows(&h.f, &h.rev.id), [("claimed".to_string(), 1)]);
+}
+
+/// A claim just taken (as `next` does mid-turn) while the mate's current
+/// session is another one isn't ended before its work arrives.
+#[tokio::test]
+async fn a_claim_taken_before_the_mate_switches_in_is_not_ended() {
+    let h = held();
+    claim_session(&h);
+    move_to_open_session(&h);
+    let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + MIN);
+    assert_eq!(rows(&h.f, &h.rev.id), [("claimed".to_string(), 1)]);
+}
+
+/// A mate that handed the run's work on before going idle isn't asked to
+/// redo it: the lapsed claim ends as completed and nothing is queued (#921).
+#[tokio::test]
+async fn a_lapsed_claim_whose_work_was_handed_on_is_not_redone() {
+    let h = held();
+    h.f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO crew_queue (id, workspace, stage, role, run, from_id, from_label, task,
+                                     priority, prefer_until, enqueued_at, handed_at)
+             SELECT 'q_next', workspace, 'implement', 'implement', run, mate_id, 'x', 'next step',
+                    0, 0, claimed_at + 1, claimed_at + 1
+             FROM crew_claims",
+            [],
+        )
+        .unwrap();
+    let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + IDLE_GRACE_MS + 2 * MIN);
+    assert_eq!(rows(&h.f, &h.rev.id), [("completed".to_string(), 1)]);
+    let why: String =
+        h.f.core
+            .lock()
+            .db
+            .query_row(
+                "SELECT reason FROM crew_claims WHERE mate_id = ?1 ORDER BY rowid DESC LIMIT 1",
+                [&h.rev.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+    assert_eq!(why, "its work was handed on");
+    assert!(
+        !queued(&h.f).iter().any(|t| t.contains("PR 1")),
+        "no rework"
+    );
+}
+
 fn stuck_notes(f: &Fixture) -> Vec<String> {
     let inner = f.core.lock();
     let mut stmt = inner
