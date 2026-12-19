@@ -812,6 +812,15 @@ const MIGRATIONS: &[&str] = &[
         handed_at    INTEGER NOT NULL
     )",
     "CREATE INDEX IF NOT EXISTS crew_claims_mate ON crew_claims(mate_id, state)",
+    // Held stages (#948): the owner paused a stage, so nothing is handed out
+    // of it. A row means held; releasing deletes it.
+    "CREATE TABLE IF NOT EXISTS crew_holds (
+        workspace  INTEGER NOT NULL,
+        stage      TEXT NOT NULL,
+        held_by    TEXT NOT NULL,
+        held_at    INTEGER NOT NULL,
+        PRIMARY KEY (workspace, stage)
+    )",
     "CREATE TABLE IF NOT EXISTS crew_epoch (
         workspace  INTEGER NOT NULL,
         run        TEXT NOT NULL,

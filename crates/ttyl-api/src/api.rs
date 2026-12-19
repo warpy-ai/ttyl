@@ -4909,6 +4909,20 @@ pub struct CrewStageView {
     /// The stage's `to` rules, first match first (#588's graph).
     #[serde(default)]
     pub to: Vec<CrewStageEdge>,
+    /// The owner holds the stage: nothing is handed out of it (#948).
+    #[serde(default)]
+    pub held: bool,
+    /// When it was held (ms), and by whom, while `held`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_by: Option<String>,
+}
+
+/// `POST /v1/crew/stages/{stage}/hold`: hold or release a stage (#948).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrewStageHold {
+    pub held: bool,
 }
 
 /// A claim a mate holds now (#561), for `ttyl crew debug`.
