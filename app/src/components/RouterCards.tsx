@@ -158,6 +158,16 @@ export function InlinePeek({ bridge, mate, tag, task, words, onClose, onOpen }: 
   )
 }
 
+/**
+ * The profile the new mate starts on, as ttyld picks it (#922): the profile of
+ * a mate that already serves the role (named for it, numbered under it, or on
+ * a profile of that name), else `default`. A role is not a profile.
+ */
+export function startProfile(role: string, mates: MateView[], workspace: number): string {
+  const serves = (m: MateView) => m.name === role || m.profile === role || (m.name ?? '').startsWith(`${role}-`) && /^\d+$/.test((m.name ?? '').slice(role.length + 1))
+  return crewOf(mates, workspace).find(serves)?.profile || 'default'
+}
+
 /** The proposal card's words, as ttyld wrote them: the stage, how many runs wait and for how long, and the name it would start. */
 export function parseProposal(line: Pick<RouterChatLine, 'text' | 'to_label'>): { stage: string; count: number; minutes: number; name: string; role: string } | null {
   const m = /^(.+?) has no free mate: (\d+) waiting, the oldest for (\d+) min\. Start (.+?)\?/.exec(line.text)
@@ -180,7 +190,7 @@ export function agentFor(kind: Kind, agents: AgentView[]): string | null {
 /**
  * R3 8: a stage with no free mate. The router's words, then what you can do
  * about it: start another mate of the role (on Claude, Codex or an ACP agent,
- * with the role's own profile), give a run to a mate that has room, or leave
+ * with the profile of the role's mates), give a run to a mate that has room, or leave
  * it. ttyld re-sends the card with its answer, which closes it.
  */
 export function ProposalCard({ bridge, workspace, line, mates, onTime }: { bridge: Bridge; workspace: number; line: RouterChatLine; mates: MateView[]; onTime: (ms: number) => string }) {
@@ -230,8 +240,8 @@ export function ProposalCard({ bridge, workspace, line, mates, onTime }: { bridg
           ))}
         </span>
         {info && (
-          <span className="router-chip" title={t("The role's own profile")}>
-            {t('Profile · {role}', { role: info.role })} <span aria-hidden>⌄</span>
+          <span className="router-chip" title={t('The profile of the mate that already serves this role')}>
+            {t('Profile · {profile}', { profile: startProfile(info.role, mates, workspace) })} <span aria-hidden>⌄</span>
           </span>
         )}
       </div>
