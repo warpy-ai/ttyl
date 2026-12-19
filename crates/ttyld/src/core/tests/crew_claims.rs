@@ -715,6 +715,32 @@ async fn a_claim_taken_before_the_mate_switches_in_is_not_ended() {
     assert_eq!(rows(&h.f, &h.rev.id), [("claimed".to_string(), 1)]);
 }
 
+/// A mate that handed the run's work on before going idle isn't asked to
+/// redo it: the lapsed claim ends as completed and nothing is queued (#921).
+#[tokio::test]
+async fn a_lapsed_claim_whose_work_was_handed_on_is_not_redone() {
+    let h = held();
+    h.f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO crew_queue (id, workspace, stage, role, run, from_id, from_label, task,
+                                     priority, prefer_until, enqueued_at, handed_at)
+             SELECT 'q_next', workspace, 'implement', 'implement', run, mate_id, 'x', 'next step',
+                    0, 0, claimed_at + 1, claimed_at + 1
+             FROM crew_claims",
+            [],
+        )
+        .unwrap();
+    let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + IDLE_GRACE_MS + 2 * MIN);
+    assert_eq!(rows(&h.f, &h.rev.id), [("completed".to_string(), 1)]);
+    assert!(
+        !queued(&h.f).iter().any(|t| t.contains("PR 1")),
+        "no rework"
+    );
+}
+
 fn stuck_notes(f: &Fixture) -> Vec<String> {
     let inner = f.core.lock();
     let mut stmt = inner
