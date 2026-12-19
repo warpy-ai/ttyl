@@ -14,7 +14,7 @@ Um time de código são três parças, pm, eng e review, que levam uma issue at�
 - A **aba Crew** mostra isso de quatro jeitos: um **Grafo** das etapas com a contagem de execuções ao vivo, um **Stream** do que está acontecendo, um **Feed** de cada parça e uma visão de **Lanes** com as execuções em andamento.
 - Uma **visão completa** abre o detalhe de uma execução, e **Ajustes › Workspaces › Mapa do Crew** edita o mapa.
 - O trabalho espera em **filas por etapa** com prioridade, e a reivindicação de uma tarefa tem **prazo (lease)**, então dois parças não pegam a mesma.
-- O Crew agora vem ligado por padrão. A chave continua nas Configurações.
+- O Crew agora vem ligado por padrão. A chave continua nos Ajustes.
 
 ## O painel do roteador {#router}
 
