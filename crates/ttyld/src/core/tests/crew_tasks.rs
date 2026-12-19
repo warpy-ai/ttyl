@@ -720,6 +720,24 @@ async fn request_merge_keeps_a_review_claim_on_another_pull_request() {
     assert_eq!(claimed(&t), 0);
 }
 
+/// Only the review stage supersedes: three `implement` tasks about one pull
+/// request all stay queued.
+#[tokio::test]
+async fn implement_tasks_for_one_pull_request_all_stay_queued() {
+    let t = team();
+    t.f.core.send(to(&[&t.eng.id], "busy")).unwrap();
+    for f in ["A", "B", "C"] {
+        handoff_needs(
+            &t,
+            "implement",
+            &format!("fix review finding {f} on o/r#7"),
+            &[],
+        )
+        .unwrap();
+    }
+    assert_eq!(queue_tasks(&t).len(), 3);
+}
+
 /// A re-review of a pull request replaces the queued ones for it (#920).
 #[tokio::test]
 async fn a_new_review_task_supersedes_the_queued_ones_for_the_same_pull_request() {

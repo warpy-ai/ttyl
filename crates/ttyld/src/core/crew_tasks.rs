@@ -550,6 +550,11 @@ pub(super) fn supersede_queued(
     task: &str,
     keep: Option<&str>,
 ) -> usize {
+    // Only review work is a re-review of the same thing; other stages keep
+    // every task ("fix finding A/B/C" are three tasks).
+    if stage != "review" {
+        return 0;
+    }
     let key = |text: &str| -> Option<u64> {
         if !text.to_ascii_lowercase().contains("review") {
             return None;
