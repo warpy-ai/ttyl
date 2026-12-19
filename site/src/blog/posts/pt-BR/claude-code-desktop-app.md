@@ -18,13 +18,13 @@ Esta página é sobre essas outras coisas. Não é uma análise da CLI do Claude
 
 ## O que o ttyl acrescenta {#what-ttyl-adds}
 
-**Uma galera, não uma sessão só.** Cada conversa é um *parça*: uma sessão do Claude Code com número, nome, cor e status (`running`, `waiting`, `ask`, `stalled`, `error`). Dá pra ter vários ao mesmo tempo, numa janela só, lado a lado. A [caixa de entrada](/docs/inbox/) separa eles em *Precisam de você*, *Trabalhando*, *Depois* e *Resolvidos*.
+**Uma galera, não uma sessão só.** Cada conversa é um *parça*: uma sessão do Claude Code com número, nome, cor e status (`rodando`, `esperando`, `perguntando`, `travado`, `erro`). Dá pra ter vários ao mesmo tempo, numa janela só, lado a lado. A [caixa de entrada](/docs/inbox/) separa eles em *Precisam de você*, *Trabalhando*, *Depois* e *Resolvidos*.
 
 **Uma barra de entrada só.** `@code conserta o teste instável`, `⌘2 roda de novo`, `@all como está todo mundo?`. Quem ouve você faz parte da frase. Veja a [barra de entrada](/docs/input-bar/).
 
 **Um roteador.** Escreva num projeto sem citar ninguém e algumas regras fixas, e depois uma chamada rápida a um agente, decidem quem ouve você, ou se é hora de abrir um parça novo. [Como ele decide](/blog/the-router/), inclusive como ele erra e como desfazer.
 
-**Um mapa da galera.** Num workspace de [time de código](/docs/coding-team/), um mapa da galera nomeia as etapas (`triagem`, `implementação` e `revisão` por padrão), quem cuida de cada uma e pra onde o trabalho vai depois, e a visão Crew mostra as execuções passando por elas. O Crew vem ligado por padrão; a chave fica nos Ajustes.
+**Um mapa da galera.** Num workspace de [time de código](/docs/coding-team/), um mapa da galera nomeia as etapas (`triage`, `implement` e `review` por padrão), quem cuida de cada uma e pra onde o trabalho vai depois, e a visão Crew mostra as execuções passando por elas. O Crew vem ligado por padrão; a chave fica nos Ajustes.
 
 **Pedidos que acham você.** O parça que precisa de um sim, de uma resposta ou de um merge contorna a aba dele em âmbar. Aprovar exige [[⌘ ⏎]], pra terminar uma frase não aceitar nada sem querer.
 
