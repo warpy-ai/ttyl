@@ -1290,6 +1290,20 @@ impl Core {
         if let Some(m) = Self::merge_row(inner, &id) {
             self.emit(StreamEvent::Merge { merge: m });
         }
+        // The review is done once the card is asked (`review -> end when
+        // approved and the merge card is asked`): the claim ends without
+        // the mate having to call `complete`.
+        if let Some((_, run, stage)) = super::crew_claims::held(&inner.db, mate_id) {
+            if stage == "review" {
+                super::crew_claims::complete(
+                    &inner.db,
+                    mate_id,
+                    Some(&run),
+                    super::crew_tasks::Outcome::Done,
+                    "the merge card is asked",
+                );
+            }
+        }
         self.fetch_merge_facts(repo, number);
         Ok(())
     }
@@ -1609,7 +1623,20 @@ impl Core {
     /// only it have no work left.
     pub(super) fn drop_settled_tasks(inner: &Inner, mate_id: &str, repo: &str, number: u64) {
         if let Ok(Some(ws)) = super::sessions::workspace_of(&inner.db, mate_id) {
-            super::crew_tasks::drop_for_pr(&inner.db, ws, repo, number);
+            let closes: Vec<u64> = inner
+                .db
+                .query_row(
+                    "SELECT closes FROM merges WHERE repo = ?1 AND number = ?2 AND closes IS NOT NULL
+                     ORDER BY created_at DESC LIMIT 1",
+                    params![repo, number as i64],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()
+                .ok()
+                .flatten()
+                .map(|c| c.split(',').filter_map(|n| n.parse().ok()).collect())
+                .unwrap_or_default();
+            super::crew_tasks::drop_for_pr(&inner.db, ws, repo, number, &closes);
         }
     }
 

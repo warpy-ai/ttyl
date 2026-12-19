@@ -367,20 +367,68 @@ fn pr_refs(text: &str) -> Vec<(Option<String>, u64)> {
     out
 }
 
-/// Whether `text` names `repo#number` and no other pull request or issue.
-pub(super) fn names_only(text: &str, repo: &str, number: u64) -> bool {
+/// Whether `text` names `repo#number` and nothing else. Refs to the issues
+/// the pull request closes (`closes`) count as the pull request itself, so a
+/// task that names only its issue ("Fix #910" for #911) matches too.
+pub(super) fn names_only(text: &str, repo: &str, number: u64, closes: &[u64]) -> bool {
     let refs = pr_refs(text);
     !refs.is_empty()
-        && refs
-            .iter()
-            .all(|(r, n)| *n == number && r.as_deref().is_none_or(|r| r.eq_ignore_ascii_case(repo)))
+        && refs.iter().all(|(r, n)| {
+            (*n == number || closes.contains(n))
+                && r.as_deref().is_none_or(|r| r.eq_ignore_ascii_case(repo))
+        })
+}
+
+/// The issues a pull request body closes: `closes #1`, `Fixes #2`,
+/// `resolved #3` and the rest of GitHub's keywords.
+pub(super) fn closing_issues(body: &str) -> Vec<u64> {
+    let lower = body.to_ascii_lowercase();
+    let b = lower.as_bytes();
+    let mut out = Vec::new();
+    for kw in [
+        "close", "closes", "closed", "fix", "fixes", "fixed", "resolve", "resolves", "resolved",
+    ] {
+        let mut from = 0;
+        while let Some(at) = lower[from..].find(kw) {
+            let start = from + at;
+            let mut i = start + kw.len();
+            from = i;
+            if start > 0 && b[start - 1].is_ascii_alphanumeric() {
+                continue;
+            }
+            if b.get(i) == Some(&b':') {
+                i += 1;
+            }
+            while b.get(i) == Some(&b' ') {
+                i += 1;
+            }
+            if b.get(i) != Some(&b'#') {
+                continue;
+            }
+            let n = b[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
+            if let Ok(v) = lower[i + 1..i + 1 + n].parse::<u64>() {
+                if !out.contains(&v) {
+                    out.push(v);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The pull request `repo#number` merged or closed: queued tasks in
-/// `workspace` whose text names only it are dropped from the queue and marked
-/// done (their dependents go on), and each drop is in the crew log. Returns
-/// how many. A task a mate already holds is left alone.
-pub(super) fn drop_for_pr(db: &Connection, workspace: u32, repo: &str, number: u64) -> usize {
+/// `workspace` whose text names only it (or only the issues it closes) are
+/// dropped from the queue and marked done (their dependents go on), and live
+/// claims on such tasks end as completed, so a reviewer who never calls
+/// `complete` doesn't hold the stage. Each is in the crew log. Returns how
+/// many.
+pub(super) fn drop_for_pr(
+    db: &Connection,
+    workspace: u32,
+    repo: &str,
+    number: u64,
+    closes: &[u64],
+) -> usize {
     let queued: Vec<(String, Option<String>, String, String, String)> = db
         .prepare("SELECT id, task_id, task, run, stage FROM crew_queue WHERE workspace = ?1")
         .and_then(|mut s| {
@@ -392,7 +440,7 @@ pub(super) fn drop_for_pr(db: &Connection, workspace: u32, repo: &str, number: u
         .unwrap_or_default();
     let mut dropped = 0;
     for (qid, task_id, task, run, stage) in queued {
-        if !names_only(&task, repo, number) {
+        if !names_only(&task, repo, number, closes) {
             continue;
         }
         if db
@@ -418,7 +466,114 @@ pub(super) fn drop_for_pr(db: &Connection, workspace: u32, repo: &str, number: u
             ),
         );
     }
+    let claimed: Vec<(String, Option<String>, String, String, String)> = db
+        .prepare(
+            "SELECT id, task_id, task, run, stage FROM crew_claims
+             WHERE workspace = ?1 AND state = 'claimed'",
+        )
+        .and_then(|mut s| {
+            s.query_map([workspace], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
+            .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    for (cid, task_id, task, run, stage) in claimed {
+        if !names_only(&task, repo, number, closes) {
+            continue;
+        }
+        let why = "its pull request is settled";
+        let ended_now = db
+            .execute(
+                "UPDATE crew_claims SET state = 'completed', ended_at = ?2, reason = ?3
+                 WHERE id = ?1 AND state = 'claimed'",
+                params![cid, now_ms(), why],
+            )
+            .unwrap_or(0);
+        if ended_now == 0 {
+            continue;
+        }
+        dropped += 1;
+        if let Some(t) = &task_id {
+            ended(db, workspace, t, "completed", why);
+        }
+        crew_events::record(
+            db,
+            workspace,
+            "task_dropped",
+            None,
+            Some(&run),
+            &format!(
+                "ended claim ({stage}): {repo}#{number} is settled: {}",
+                truncate(&task, 120)
+            ),
+        );
+    }
     dropped
+}
+
+/// A new task for a pull request replaces the review tasks queued for the
+/// same one in its stage (older heads): they are canceled as `superseded`.
+/// Only tasks about a review that name a single reference are compared.
+pub(super) fn supersede_queued(
+    db: &Connection,
+    workspace: u32,
+    stage: &str,
+    task: &str,
+    keep: Option<&str>,
+) -> usize {
+    let key = |text: &str| -> Option<u64> {
+        if !text.to_ascii_lowercase().contains("review") {
+            return None;
+        }
+        let mut nums: Vec<u64> = pr_refs(text).into_iter().map(|(_, n)| n).collect();
+        nums.sort_unstable();
+        nums.dedup();
+        (nums.len() == 1).then(|| nums[0])
+    };
+    let Some(want) = key(task) else {
+        return 0;
+    };
+    let queued: Vec<(String, Option<String>, String, String)> = db
+        .prepare(
+            "SELECT id, task_id, task, run FROM crew_queue WHERE workspace = ?1 AND stage = ?2",
+        )
+        .and_then(|mut s| {
+            s.query_map(params![workspace, stage], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
+            .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    let mut n = 0;
+    for (qid, task_id, text, run) in queued {
+        if task_id.as_deref() == keep && keep.is_some() || key(&text) != Some(want) {
+            continue;
+        }
+        if db
+            .execute("DELETE FROM crew_queue WHERE id = ?1", [&qid])
+            .unwrap_or(0)
+            == 0
+        {
+            continue;
+        }
+        n += 1;
+        if let Some(t) = &task_id {
+            ended(db, workspace, t, "canceled", "superseded");
+        }
+        crew_events::record(
+            db,
+            workspace,
+            "task_dropped",
+            None,
+            Some(&run),
+            &format!(
+                "dropped queued task ({stage}): superseded: {}",
+                truncate(&text, 120)
+            ),
+        );
+    }
+    n
 }
 
 /// Counts for the limits: tasks that wait or are blocked are not in the

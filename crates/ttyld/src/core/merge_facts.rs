@@ -297,7 +297,16 @@ impl Core {
                 .map(|rows| rows.filter_map(|r| r.ok()).collect())
             })
             .unwrap_or_default();
+        let closes = super::crew_tasks::closing_issues(&pr.body)
+            .iter()
+            .map(u64::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
         for id in ids {
+            let _ = inner.db.execute(
+                "UPDATE merges SET closes = ?2 WHERE id = ?1 AND closes IS NOT ?2",
+                params![id, closes],
+            );
             let changed = inner
                 .db
                 .execute(
