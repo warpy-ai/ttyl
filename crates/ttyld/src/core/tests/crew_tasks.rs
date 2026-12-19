@@ -500,6 +500,8 @@ fn a_task_names_only_one_pull_request() {
         "review o/r#904, CI green",
         "see https://github.com/o/r/pull/904",
         "PR 904",
+        "re-review → #904 — é PR 904 é",
+        "é/pull/ → o/r#904",
     ] {
         assert!(names_only(t, "o/r", 904), "{t}");
     }
@@ -509,6 +511,7 @@ fn a_task_names_only_one_pull_request() {
         "review other/repo#904",
         "no pull request here",
         "re-review #9041",
+        "→ #904 — #905 é",
     ] {
         assert!(!names_only(t, "o/r", 904), "{t}");
     }
