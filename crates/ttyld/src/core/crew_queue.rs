@@ -60,7 +60,7 @@ pub(super) enum Routed {
 
 fn has_role(db: &rusqlite::Connection, live: Option<&Live>, mate_id: &str, role: &str) -> bool {
     if let Some(l) = live {
-        return l.rec.name.as_deref() == Some(role) || l.rec.profile == role;
+        return serves(l.rec.name.as_deref(), &l.rec.profile, role);
     }
     db.query_row(
         "SELECT name, profile FROM mates WHERE id = ?1",
@@ -70,7 +70,21 @@ fn has_role(db: &rusqlite::Connection, live: Option<&Live>, mate_id: &str, role:
     .optional()
     .ok()
     .flatten()
-    .is_some_and(|(n, p)| n.as_deref() == Some(role) || p == role)
+    .is_some_and(|(n, p)| serves(n.as_deref(), &p, role))
+}
+
+/// Whether a mate with this name and profile serves `role`: it is named for
+/// the role (`review`) or numbered under it (`review-2`, what the proposal
+/// card starts), or its profile is the role.
+pub(super) fn serves(name: Option<&str>, profile: &str, role: &str) -> bool {
+    profile == role || name.is_some_and(|n| n == role || numbered_under(n, role))
+}
+
+/// Whether `name` is `{role}-N`, N digits: a mate started beside the role's first.
+pub(super) fn numbered_under(name: &str, role: &str) -> bool {
+    name.strip_prefix(role)
+        .and_then(|r| r.strip_prefix('-'))
+        .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The stage `to` names in the sender's workspace, when Crew is on there.
@@ -127,7 +141,7 @@ pub(super) fn role_mates<'a>(inner: &'a Inner, n: u32, role: &str) -> Vec<&'a Li
         .filter(|l| {
             !l.closing
                 && l.rec.workspace == n
-                && (l.rec.name.as_deref() == Some(role) || l.rec.profile == role)
+                && serves(l.rec.name.as_deref(), &l.rec.profile, role)
         })
         .collect();
     v.sort_by_key(|l| l.rec.number);

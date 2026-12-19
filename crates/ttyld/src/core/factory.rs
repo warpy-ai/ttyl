@@ -98,12 +98,22 @@ pub(super) fn crew_on(db: &Connection, n: u32) -> bool {
 }
 
 /// The role a mate fills in `map`: its name when that is one of the map's
-/// roles (a mate called `eng` on the default profile), else its profile.
+/// roles (a mate called `eng` on the default profile) or `{role}-N` of one
+/// (`review-2`), else its profile.
 pub(super) fn mate_role(map: &crew::CrewMap, rec: &Record) -> String {
-    match rec.name.as_deref() {
-        Some(n) if map.stages_for_role(n).next().is_some() => n.to_string(),
-        _ => rec.profile.clone(),
+    if let Some(n) = rec.name.as_deref() {
+        if map.stages_for_role(n).next().is_some() {
+            return n.to_string();
+        }
+        if let Some(s) = map
+            .stages
+            .iter()
+            .find(|s| crew_queue::numbered_under(n, &s.role))
+        {
+            return s.role.clone();
+        }
     }
+    rec.profile.clone()
 }
 
 /// What the `crew` tool answers: the workspace's map, then per stage the
@@ -126,7 +136,7 @@ pub(super) fn crew_status(inner: &Inner, mate_id: &str) -> Result<String, String
             .filter(|l| {
                 !l.closing
                     && l.rec.workspace == n
-                    && (l.rec.name.as_deref() == Some(s.role.as_str()) || l.rec.profile == s.role)
+                    && crew_queue::serves(l.rec.name.as_deref(), &l.rec.profile, &s.role)
             })
             .collect();
         mates.sort_by_key(|l| l.rec.number);

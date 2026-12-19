@@ -450,7 +450,7 @@ async fn send_gives_the_waiting_run_to_another_free_mate() {
 }
 
 #[tokio::test]
-async fn start_adds_a_mate_of_the_role_and_refuses_another_profile() {
+async fn start_adds_a_mate_of_the_role_with_its_siblings_profile() {
     use ttyl_api::api::ProposalAnswer;
     let (f, id, _, _) = proposal_card();
     let e = f.core.answer_proposal(
@@ -458,10 +458,10 @@ async fn start_adds_a_mate_of_the_role_and_refuses_another_profile() {
         &id,
         ProposalAnswer::Start {
             model: None,
-            profile: Some("default".into()),
+            profile: Some("nope".into()),
         },
     );
-    assert!(matches!(e, Err(CoreError::Conflict(_))), "{e:?}");
+    assert!(matches!(e, Err(CoreError::NotFound(_))), "{e:?}");
     assert_eq!(card_state(&f, &id), "proposal");
     let done = f
         .core
@@ -482,6 +482,66 @@ async fn start_adds_a_mate_of_the_role_and_refuses_another_profile() {
         .iter()
         .any(|m| m.name.as_deref() == Some("review-2") && m.profile == "review"));
     assert_eq!(card_state(&f, &id), "started");
+}
+
+#[tokio::test]
+async fn start_works_when_roles_are_mate_names_on_the_default_profile() {
+    use ttyl_api::api::ProposalAnswer;
+    // #922: no `review` profile exists; the reviewer is a mate named `review`.
+    let f = fixture();
+    team_on(&f);
+    let eng = named(&f.core, "eng", None);
+    let (_ec, _erx) = connect(&f.core, &eng.id);
+    std::mem::forget(_erx);
+    let r = named(&f.core, "review", None);
+    let (_rc, _rrx) = connect(&f.core, &r.id);
+    std::mem::forget(_rrx);
+    busy(&f, &r.id);
+    let t0 = now_ms();
+    stage_handoff(&f, &eng.id, "r_a", "PR 1", t0);
+    f.core.propose_mates(t0 + 5 * 60_000);
+    let id: String = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT id FROM router_chat WHERE state = 'proposal'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let done = f
+        .core
+        .answer_proposal(
+            1,
+            &id,
+            ProposalAnswer::Start {
+                model: None,
+                profile: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(done.label.as_deref(), Some("review-2"));
+    let m2 = f.core.get(done.mate_id.as_deref().unwrap()).unwrap();
+    assert_eq!(m2.profile, r.profile);
+    // It serves the role: it is a `review` mate and takes the queued work.
+    let inner = f.core.lock();
+    let ids: Vec<_> = crate::core::crew_queue::role_mates(&inner, 1, "review")
+        .iter()
+        .filter_map(|l| l.rec.name.clone())
+        .collect();
+    assert_eq!(ids, ["review", "review-2"]);
+}
+
+#[test]
+fn numbered_names_serve_their_role_only() {
+    use crate::core::crew_queue::serves;
+    assert!(serves(Some("review-2"), "default", "review"));
+    assert!(serves(Some("review"), "default", "review"));
+    assert!(serves(Some("x"), "review", "review"));
+    assert!(!serves(Some("review-"), "default", "review"));
+    assert!(!serves(Some("review-two"), "default", "review"));
+    assert!(!serves(Some("reviewer-2"), "default", "review"));
 }
 
 #[tokio::test]
@@ -694,4 +754,21 @@ async fn a_stage_handoff_to_a_free_mate_posts_the_bounce_note() {
     let b = bounces();
     assert_eq!(b.len(), 1, "{b:?}");
     assert!(b[0].ends_with("came back to review · 2nd time"), "{b:?}");
+}
+
+#[tokio::test]
+async fn a_numbered_mate_has_its_role_in_the_crew_tool_and_the_listing() {
+    // #922: `review-2` on the default profile fills `review`.
+    let f = fixture();
+    team_on(&f);
+    let _eng = named(&f.core, "eng", None);
+    let _r1 = named(&f.core, "review", None);
+    let r2 = named(&f.core, "review-2", None);
+    let (r2c, _r2rx) = connect(&f.core, &r2.id);
+    let crew = helper_frame(&f.core, &r2.id, r2c, ChannelFrame::Crew { req: 3 }).unwrap();
+    assert!(!crew.contains("serves no stage"), "{crew}");
+    assert!(crew.contains("Your role, review, serves:"), "{crew}");
+    let listed = crew.split("Who works each stage now:").nth(1).unwrap();
+    assert!(listed.contains("review-2"), "{crew}");
+    assert!(listed.contains("review"), "{crew}");
 }
