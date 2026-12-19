@@ -169,6 +169,22 @@ fn handed_on(db: &Connection, mate_id: &str, run: &str, since: i64) -> bool {
     .unwrap_or(false)
 }
 
+/// Whether `session` is over: gone, done or archived, or wrapped up after its
+/// newest message (a session wrapped up before the claim has newer ones).
+fn session_over(db: &Connection, session: &str) -> bool {
+    db.query_row(
+        "SELECT state IN ('done', 'archived')
+             OR (wrapped_at IS NOT NULL
+                 AND wrapped_at >= COALESCE((SELECT MAX(seq) FROM messages WHERE session_id = ?1), 0))
+         FROM sessions WHERE id = ?1",
+        [session],
+        |r| r.get(0),
+    )
+    .optional()
+    .ok()
+    .map_or(false, |o| o.unwrap_or(true))
+}
+
 /// A claim whose work was never delivered is called off.
 pub(super) fn cancel(db: &Connection, mate_id: &str, run: &str, reason: &str) {
     end(db, mate_id, Some(run), "failed", "ready", reason);
@@ -564,15 +580,23 @@ impl Core {
             let current = super::wrap_up::current_session(&inner.db, &mate)
                 .ok()
                 .flatten();
+            // Unbound on either side (not yet bound, or no session) counts as
+            // the same on purpose: renewal is only withheld on a known switch.
             let same_session = match (&session, &current) {
                 (Some(s), Some(c)) => s == c,
                 _ => true,
             };
             let busy = same_session
                 && live.is_some_and(|l| matches!(l.derived.status, Status::Running | Status::Ask));
-            if !same_session && stage != DIRECT {
-                // Its session wrapped up or ended: the work was delivered or
-                // handed on, so it is done, not lost and re-queued.
+            // Elsewhere is not over: a mate moved to another open session, or
+            // a claim taken with `next` before the mate switches in, keeps its
+            // claim; the lease just isn't renewed. Only when the claim's own
+            // session wrapped up or ended is the work delivered, so it is done.
+            if stage != DIRECT
+                && session
+                    .as_deref()
+                    .is_some_and(|s| session_over(&inner.db, s))
+            {
                 self.end_with_session(&mut inner, &mate, &run);
                 continue;
             }

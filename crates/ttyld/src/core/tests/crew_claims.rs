@@ -617,33 +617,102 @@ async fn a_mate_in_a_turn_keeps_its_lease() {
     assert_eq!(lease, t0 + 3 * IDLE_GRACE_MS + LEASE_MS);
 }
 
-/// A mate busy in a later session doesn't keep a claim of an earlier one
-/// alive (#921): the claim ends as done, and its work isn't queued again.
+/// The claim's session id, bound when the work was taken.
+fn claim_session(h: &Held) -> String {
+    h.f.core
+        .lock()
+        .db
+        .query_row(
+            "SELECT session_id FROM crew_claims WHERE mate_id = ?1",
+            [&h.rev.id],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .unwrap()
+        .expect("the claim is bound to its session")
+}
+
+/// Moves the mate's current session to a new open one.
+fn move_to_open_session(h: &Held) {
+    let inner = h.f.core.lock();
+    inner
+        .db
+        .execute(
+            "INSERT INTO sessions (id, workspace, mate_id, title, state, agent, created_at, updated_at)
+             VALUES ('other', 1, ?1, 'other', 'active', 'claude', 1, 1)",
+            [&h.rev.id],
+        )
+        .unwrap();
+    inner
+        .db
+        .execute(
+            "UPDATE mates SET session_id = 'other' WHERE id = ?1",
+            [&h.rev.id],
+        )
+        .unwrap();
+}
+
+/// A mate busy in another open session doesn't renew a claim, but the claim
+/// isn't over either (#921): it stays, and nothing is queued again.
 #[tokio::test]
-async fn a_mate_busy_in_another_session_does_not_renew_an_old_claim() {
+async fn a_mate_in_another_open_session_keeps_its_claim_unrenewed() {
     let h = held();
-    {
-        let inner = h.f.core.lock();
-        inner
-            .db
-            .execute(
-                "UPDATE crew_claims SET session_id = 'old-session' WHERE mate_id = ?1",
-                [&h.rev.id],
-            )
-            .unwrap();
-        inner
-            .db
-            .execute(
-                "UPDATE mates SET session_id = 'new-session' WHERE id = ?1",
-                [&h.rev.id],
-            )
-            .unwrap();
-    }
+    claim_session(&h);
     busy(&h.f, &h.rev.id);
+    move_to_open_session(&h);
+    let lease = |h: &Held| -> i64 {
+        h.f.core
+            .lock()
+            .db
+            .query_row("SELECT renewed_at FROM crew_claims", [], |r| r.get(0))
+            .unwrap()
+    };
     let t0 = now_ms();
-    tick_through(&h.f, t0, t0 + 2 * MIN);
-    assert_eq!(rows(&h.f, &h.rev.id), [("completed".to_string(), 1)]);
+    h.f.core.tick_claims(t0);
+    let before = lease(&h);
+    h.f.core.tick_claims(t0 + MIN);
+    assert_eq!(rows(&h.f, &h.rev.id), [("claimed".to_string(), 1)]);
+    assert_eq!(lease(&h), before, "not renewed");
     assert!(queued(&h.f).is_empty());
+}
+
+/// The claim's own session wrapping up or ending ends the claim as done.
+#[tokio::test]
+async fn a_claim_ends_when_its_own_session_is_over() {
+    for over in [
+        "UPDATE sessions SET state = 'done' WHERE id = ?1",
+        "UPDATE sessions SET wrapped_at = COALESCE((SELECT MAX(seq) FROM messages WHERE session_id = ?1), 0)
+         WHERE id = ?1",
+        "DELETE FROM sessions WHERE id = ?1",
+    ] {
+        let h = held();
+        let session = claim_session(&h);
+        move_to_open_session(&h);
+        h.f.core
+            .lock()
+            .db
+            .execute(over, [&session])
+            .unwrap();
+        let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + MIN);
+        assert_eq!(
+            rows(&h.f, &h.rev.id),
+            [("completed".to_string(), 1)],
+            "{over}"
+        );
+        assert!(queued(&h.f).is_empty(), "{over}");
+    }
+}
+
+/// A claim just taken (as `next` does mid-turn) while the mate's current
+/// session is another one isn't ended before its work arrives.
+#[tokio::test]
+async fn a_claim_taken_before_the_mate_switches_in_is_not_ended() {
+    let h = held();
+    claim_session(&h);
+    move_to_open_session(&h);
+    let t0 = now_ms();
+    tick_through(&h.f, t0, t0 + MIN);
+    assert_eq!(rows(&h.f, &h.rev.id), [("claimed".to_string(), 1)]);
 }
 
 fn stuck_notes(f: &Fixture) -> Vec<String> {
