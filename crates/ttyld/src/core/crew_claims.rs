@@ -182,7 +182,7 @@ fn session_over(db: &Connection, session: &str) -> bool {
     )
     .optional()
     .ok()
-    .map_or(false, |o| o.unwrap_or(true))
+    .is_some_and(|o| o.unwrap_or(true))
 }
 
 /// A claim whose work was never delivered is called off.
