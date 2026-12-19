@@ -877,6 +877,7 @@ impl Core {
         if !out.crew {
             return Ok(out);
         }
+        out.max_running = Some(self.running_cap(&inner));
         let loaded = factory::crew_map(&inner.db, &inner.data_dir, n);
         out.warnings = loaded.warnings.clone();
         out.warnings.extend(loaded.error.clone());

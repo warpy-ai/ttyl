@@ -518,8 +518,12 @@ async fn a_stage_with_no_mate_starts_one_and_crew_off_changes_nothing() {
 async fn crew_debug_shows_queue_stages_claims_and_the_log_tail() {
     let f = fixture();
     // Off: nothing to show.
-    assert!(!f.core.crew_debug(1, 20).unwrap().crew);
+    let off = f.core.crew_debug(1, 20).unwrap();
+    assert!(!off.crew);
+    assert_eq!(off.max_running, None);
     team_on(&f);
+    // On: the cap the Lanes header reads (#912).
+    assert!(f.core.crew_debug(1, 20).unwrap().max_running.unwrap_or(0) > 0);
     let eng = named(&f.core, "eng", None);
     let r1 = named(&f.core, "review", None);
     let (ec, _erx) = connect(&f.core, &eng.id);

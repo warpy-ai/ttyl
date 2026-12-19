@@ -259,6 +259,24 @@ impl Core {
             .ok_or(Full { running: n, cap })
     }
 
+    /// The cap on running sessions as `room` reads it now: the owner's
+    /// `TTYL_MAX_RUNNING`, else what memory allows with those running.
+    /// `crew/debug` sends it so the Lanes header can show the limit (#912).
+    pub(super) fn running_cap(&self, inner: &Inner) -> u32 {
+        let now = now_ms();
+        let running: Vec<&Live> = inner
+            .live
+            .values()
+            .filter(|l| l.rec.parent.is_none() && !l.closing && l.asleep.is_none())
+            .collect();
+        let loading = running
+            .iter()
+            .filter(|l| now - l.started_at < cap::LOADING_MS)
+            .count();
+        let n = running.len() as u32 + self.lanes.lock().unwrap().len() as u32;
+        cap::cap(&self.memory(), n, loading as u32, cap::setting()).n
+    }
+
     /// [`Core::room`], settling the mate it picks. Returns that mate; the
     /// caller stops its worker once the lock is released. The start waiting
     /// for its slot doesn't wait for a wrap-up: the mate's session gets the

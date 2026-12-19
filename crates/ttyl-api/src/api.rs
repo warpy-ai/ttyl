@@ -5187,6 +5187,11 @@ pub struct CrewDebug {
     pub last_seq: i64,
     /// Problems with the crew map file, if any.
     pub warnings: Vec<String>,
+    /// The cap on running sessions on this Mac now (`TTYL_MAX_RUNNING`, or
+    /// what memory allows); the Lanes header reads "MAX_RUNNING n" from it
+    /// (#912). Left out when Crew is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_running: Option<u32>,
 }
 
 /// One stretch of time of a workspace's team flow, measured from what ttyld
