@@ -113,7 +113,7 @@ export function demoPull(repo: string, n: number): PullDetail | null {
     timeline: [
       { kind: 'review', author: 'reviewer', state: 'changes_requested', body: 'The poll runs for every PR on every tick. Can it skip merged ones?', created_at: minutesAgo(95) },
       { kind: 'line', author: 'reviewer', path: 'crates/ttyld/src/core/prs.rs', line: 8, body: 'Keep the `etag` even when the state is unchanged.', created_at: minutesAgo(94) },
-      { kind: 'comment', author: 'lucas', body: 'Looks right to me once #76 skips merged PRs.', created_at: minutesAgo(40) },
+      { kind: 'comment', author: 'sam', body: 'Looks right to me once #76 skips merged PRs.', created_at: minutesAgo(40) },
     ],
     can_act: true,
   }
@@ -129,7 +129,7 @@ export function demoIssue(repo: string, n: number): IssueDetail | null {
     body: 'After waking from sleep the menu bar icon is gone until ttyl restarts.\n\nSeen on macOS 26.1 with two screens. `ttyld` keeps running.',
     state: 'open',
     state_reason: null,
-    author: 'lucas',
+    author: 'sam',
     labels: ['bug', 'macOS'],
     assignees: [],
     created_at: minutesAgo(60 * 26),

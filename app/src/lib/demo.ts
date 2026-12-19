@@ -441,7 +441,7 @@ export function createDemoBridge(): Shell {
   const github: GithubView = {
     available: true,
     signed_in: ghSignedIn,
-    login: ghSignedIn ? 'lucas' : null,
+    login: ghSignedIn ? 'sam' : null,
     avatar_url: null,
     install_url: 'https://github.com/apps/ttyl-codes/installations/new',
     pending: null,
@@ -451,8 +451,8 @@ export function createDemoBridge(): Shell {
     ['warpy-ai/ttyl', true, 'ttyl: a desk of coding-agent mates for macOS', '2026-11-26T08:00:00Z'],
     ['warpy-ai/site', false, 'ttyl.sh', '2026-11-25T18:00:00Z'],
     ['warpy-ai/rare-ui', false, 'Rare UI components', '2026-11-20T10:00:00Z'],
-    ['lucas/dotfiles', false, null, '2026-11-02T10:00:00Z'],
-    ['lucas/blog', false, 'Notes and essays', '2026-10-12T10:00:00Z'],
+    ['sam/dotfiles', false, null, '2026-11-02T10:00:00Z'],
+    ['sam/blog', false, 'Notes and essays', '2026-10-12T10:00:00Z'],
     ['warpy-ai/infra', true, 'Terraform and deploys', '2026-09-30T10:00:00Z'],
     ['warpy-ai/billing', true, 'Stripe webhooks and invoices', '2026-09-01T10:00:00Z'],
   ].map(([full_name, priv, description, pushed_at]) => ({
@@ -475,7 +475,7 @@ export function createDemoBridge(): Shell {
       // The owner types the code on GitHub a few seconds later.
       setTimeout(() => {
         if (!github.pending) return
-        Object.assign(github, { signed_in: true, login: 'lucas', pending: null })
+        Object.assign(github, { signed_in: true, login: 'sam', pending: null })
         emit()
       }, 4000)
       emit()
@@ -2034,7 +2034,7 @@ export function createDemoBridge(): Shell {
     const home = newMate(5, 'home', 'waiting')
     mates.set(home.id, home)
     messages.set(home.id, [])
-    handoff(home, research, "Lucas asks: how's the heater today?", 'context', 'r_home', 300_000)
+    handoff(home, research, "Sam asks: how's the heater today?", 'context', 'r_home', 300_000)
     // eng fixed a login redirect loop last week: the router can send it back there.
     sessionsOf(eng).push({ ...newSession(eng, 'login redirect loop'), state: 'done', updated_at: now() - 5 * 86_400_000, last_message: 'Fixed the redirect, #57.' })
     // pm set aside a spec it hadn't finished: one to reassign from its session menu.
