@@ -1,8 +1,19 @@
 # ttyl
 
-*ttyl: talk to you later.* [ttyl.sh](https://ttyl.sh)
+*ttyl: talk to you later.*
 
-A crew of coding agents that lives on your Mac. Every conversation is a small "mate" parked beside one input bar, and each mate is a real coding agent session running on your own machine: Claude Code, Codex, Antigravity, Gemini CLI, Cursor, OpenCode and more, on your own subscriptions. Talk to one, several or all of them from a single input bar, by typing or by voice.
+A crew of coding agents on your desktop: Claude Code, Codex, Gemini, Cursor and more, from one input bar. Each mate is a real agent session running on your own machine, on your own subscriptions.
+
+<p align="center">
+  <a href="https://ttyl.sh/download?utm_source=github&utm_medium=repo&utm_campaign=launch&utm_content=download_button"><img src="https://img.shields.io/badge/Download%20ttyl-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-111111?style=for-the-badge" alt="Download ttyl for macOS, Windows and Linux"></a>
+</p>
+
+<!-- TODO(#928): replace this still with the 20-30 s GIF of the crew map and router once the demo exists. -->
+<p align="center">
+  <img src="docs/designs/crew-router/shots/C2CrewFull.dark.png" alt="The ttyl crew view: every mate and what it is doing" width="860">
+</p>
+
+Every conversation is a small "mate" parked beside one input bar, and each mate is a real coding agent session running on your own machine: Claude Code, Codex, Antigravity, Gemini CLI, Cursor, OpenCode and more. Talk to one, several or all of them from a single input bar, by typing or by voice. [ttyl.sh](https://ttyl.sh)
 
 ## Supported agents
 
