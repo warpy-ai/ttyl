@@ -849,8 +849,13 @@ const MIGRATIONS: &[&str] = &[
     // Slices of one run can work the same stage side by side: a live claim
     // is unique per task, not per stage.
     "DROP INDEX IF EXISTS crew_claims_live",
-    "CREATE UNIQUE INDEX IF NOT EXISTS crew_claims_live_task
-        ON crew_claims(workspace, run, stage, COALESCE(task_id, '')) WHERE state = 'claimed'",
+    // One run can hand work straight to several mates (#919): a live direct
+    // claim is unique per mate, not per run.
+    "DROP INDEX IF EXISTS crew_claims_live_task",
+    "CREATE UNIQUE INDEX IF NOT EXISTS crew_claims_live_slice
+        ON crew_claims(workspace, run, stage,
+                       COALESCE(task_id, CASE WHEN stage = 'direct' THEN mate_id ELSE '' END))
+        WHERE state = 'claimed'",
     // "Always allow" rules a mate's ask wrote (core.rs, `answer`): a later
     // ask for the same mate, tool and folder resolves as allow with no
     // card, for every backend (issue #608). Only `Core::always_allow_folder`
