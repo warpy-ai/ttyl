@@ -2550,7 +2550,7 @@ const ptBR: Record<string, string> = {
   // Chat with (R6, R6b) and the Router only rail (R2), #668
   'Mates and Captain': 'Parças e capitão',
   'Captain only': 'Só o Capitão',
-  'A captain panel at the left, a panel per mate.': 'Um painel do Capitão à esquerda, um painel por parça.',
+  'A Captain panel at the left, a panel per mate.': 'Um painel do Capitão à esquerda, um painel por parça.',
   'The Captain gets a panel at the left. Every mate keeps its own panel, and you can talk to any of them.': 'O Capitão ganha um painel à esquerda. Cada parça mantém o próprio painel, e você fala com qualquer um.',
   'One chat. The Captain delegates; mates sit in a rail.': 'Um chat só. O Capitão delega; os parças ficam num trilho.',
   'One chat. The Captain hands work to mates and brings back what needs you. Mates sit in a rail; peek into any box.': 'Um chat só. O Capitão passa o trabalho aos parças e traz o que precisa de você. Os parças ficam num trilho; dá para espiar qualquer caixa.',

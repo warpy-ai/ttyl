@@ -15,7 +15,7 @@ const title = (m: ChatWith) => (m === 'mates' ? t('Mates and Captain') : t('Capt
 const words = (m: ChatWith, compact: boolean) =>
   m === 'mates'
     ? compact
-      ? t('A captain panel at the left, a panel per mate.')
+      ? t('A Captain panel at the left, a panel per mate.')
       : t('The Captain gets a panel at the left. Every mate keeps its own panel, and you can talk to any of them.')
     : compact
       ? t('One chat. The Captain delegates; mates sit in a rail.')

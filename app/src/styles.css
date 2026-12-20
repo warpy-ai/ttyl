@@ -1793,6 +1793,7 @@ input, textarea, [contenteditable] { caret-color: var(--cursor); }
 }
 .new-ws input:focus, .new-ws textarea:focus { box-shadow: inset 0 0 0 1px var(--edge); }
 .new-ws footer { display: flex; justify-content: flex-end; gap: 6px; }
+.new-ws footer > .btn { flex: none; white-space: nowrap; }
 .new-ws .team-check { flex-direction: row; align-items: center; gap: 7px; margin-right: auto; cursor: default; min-width: 0; }
 .new-ws .team-check input { width: 14px; height: 14px; padding: 0; margin: 0; flex: none; accent-color: var(--text); box-shadow: none; }
 .new-ws .team-check > span { display: flex; flex-direction: column; font-size: 12px; color: var(--text); line-height: 15px; }
@@ -3818,7 +3819,7 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-per { margin: 0; }
 .router-end { height: 0; }
 /* Router only (R2): the chat is the whole panel, so its column stays a readable width, centred. */
-.router-panel.only .router-lines, .router-panel.only .router-error, .router-panel.expanded .router-lines, .router-panel.expanded .router-error { box-sizing: border-box; width: 100%; max-width: 742px; margin-inline: auto; }
+.router-panel.only .router-lines, .router-panel.only .router-error, .router-panel.expanded .router-lines, .router-panel.expanded .router-error, .router-panel:is(.only, .expanded) .router-roster { box-sizing: border-box; width: 100%; max-width: 742px; margin-inline: auto; }
 /* R1, R2: the line starts where the chat's lines do, in their column. */
 .router-panel .inline-composer { padding-inline: 22px; }
 .router-panel:is(.only, .expanded) .inline-col { width: min(100%, 698px); }
@@ -3898,10 +3899,11 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 
 /* Chat with (components/ChatWith.tsx, brief #644 R6/R6b): two cards in
    Settings › Workspaces, two rows in the New workspace form. */
+/* R6, R6b: two raised cards (Settings) or two rows (New workspace); the chosen one ringed in the accent. */
 .chat-with { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.chat-with.compact { grid-template-columns: 1fr; gap: 6px; }
-.chat-with .chat-with-opt { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 10px; background: var(--fill-soft); box-shadow: inset 0 0 0 1px var(--edge); cursor: pointer; }
-.chat-with.compact .chat-with-opt { flex-direction: row; align-items: center; gap: 12px; padding: 8px 10px; }
+.chat-with.compact { grid-template-columns: 1fr; gap: 8px; }
+.chat-with .chat-with-opt { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: var(--p-raised); box-shadow: inset 0 0 0 1px var(--edge); cursor: pointer; }
+.chat-with.compact .chat-with-opt { flex-direction: row; align-items: center; gap: 14px; padding: 10px; }
 .chat-with .chat-with-opt.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .chat-with .chat-with-opt:focus-within { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 3px var(--accent-ring); }
 .chat-with .chat-with-opt input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
@@ -3916,15 +3918,16 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .chat-with-drawing .mate.m1 { fill: var(--tint-5); }
 .chat-with-drawing .mate.m2 { fill: var(--tint-8); }
 .chat-with-drawing .mate.m3 { fill: var(--tint-4); }
-.chat-with .chat-with-words { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.chat-with .chat-with-words { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.chat-with.compact .chat-with-words { gap: 2px; }
 .chat-with .chat-with-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .chat-with .chat-with-words b { font-size: 13px; font-weight: 600; color: var(--text); }
-.chat-with .chat-with-words .dim { font-size: 12px; line-height: 1.45; color: var(--text-dim); }
-.chat-with .chat-with-radio { flex: none; width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--text-dim); }
+.chat-with .chat-with-words .dim { font-size: 12px; line-height: 18px; color: var(--text-dim); }
+.chat-with .chat-with-radio { flex: none; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--text-dim); }
 .chat-with.compact .chat-with-title { display: block; }
 .chat-with.compact .chat-with-words { padding-right: 30px; }
-.chat-with.compact .chat-with-radio { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); }
-.chat-with .chat-with-opt.on .chat-with-radio { box-shadow: inset 0 0 0 4px var(--accent); background: var(--on-accent); }
+.chat-with.compact .chat-with-radio { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); }
+.chat-with .chat-with-opt.on .chat-with-radio { border: 5px solid var(--accent); background: var(--on-accent); }
 .new-ws .field small { font-size: 11px; }
 
 /* The Router only rail (components/CrewRail.tsx, brief #644 R2): Talking
