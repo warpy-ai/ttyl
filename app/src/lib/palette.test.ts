@@ -101,13 +101,13 @@ describe('command palette', () => {
     const code = mate(2, 'code', 'running')
     const rows = (crew?: MateView) => paletteActions({ mates: [code], workspaces: [1, 3], active: 3, commands: [], crew }, hooks)
     const crewRows = (all: ReturnType<typeof rows>) => all.filter((a) => ['router-panel', 'crew', 'crew-feed', 'crew-map'].includes(a.id))
-    expect(crewRows(rows()).map((a) => a.label)).toEqual(['Captain', 'Settings: Crew map'])
+    expect(crewRows(rows()).map((a) => a.label)).toEqual(['Captain', 'Crew map'])
     const all = rows(code)
     expect(crewRows(all).map((a) => [a.label, a.group])).toEqual([
       ['Captain', 'Windows'],
       ['Crew', 'Windows'],
       ['Crew feed', 'Windows'],
-      ['Settings: Crew map', 'Settings'],
+      ['Crew map', 'Settings'],
     ])
     for (const a of crewRows(all)) a.run()
     expect(calls).toEqual(['router', 'crew c_2 graph', 'crew c_2 feed', 'crewMap 3'])

@@ -44,6 +44,8 @@ export interface MenuTarget {
   /** The keyboard is in the router panel: View › Expand acts on it (#915). */
   inRouter?: boolean
   toggleRouterExpand?: () => unknown
+  /** The Project home shows: Mod+K is its key (`home-captain`), so the key is replayed for the home to answer. */
+  inHome?: boolean
 }
 
 /**
@@ -52,7 +54,7 @@ export interface MenuTarget {
  * keyboard is mostly in the box's input line or the bar. False when the
  * item has no direct action (the window's own handlers take its key).
  */
-export function runMenuAction(accel: string, { bridge, box, inBox, toggleRouter, inRouter, toggleRouterExpand }: MenuTarget): boolean {
+export function runMenuAction(accel: string, { bridge, box, inBox, toggleRouter, inRouter, toggleRouterExpand, inHome }: MenuTarget): boolean {
   const press = parseAccelerator(accel)
   if (!press) return false
   const run = (act: () => unknown) => (void act(), true)
@@ -67,7 +69,7 @@ export function runMenuAction(accel: string, { bridge, box, inBox, toggleRouter,
   if (matches(press, 'arrange')) return run(() => bridge.arrangeBoxes())
   if (matches(press, 'minimize-all')) return run(() => bridge.minimizeAll())
   if (matches(press, 'cycle')) return run(() => bridge.cycleBoxes())
-  if (matches(press, 'palette')) return run(() => bridge.palette(true))
+  if (matches(press, 'palette')) return inHome ? false : run(() => bridge.palette(true))
   if (matches(press, 'router')) return toggleRouter ? run(toggleRouter) : false
   return false
 }

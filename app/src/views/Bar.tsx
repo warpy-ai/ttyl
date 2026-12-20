@@ -1246,7 +1246,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         openProject: (n) => void bridge.showProject(n),
         crew: (m, view) => void bridge.askCrew(m.id, view),
         crewFull: () => void bridge.showCrew(),
-        crewMap: (n) => void bridge.showManage('workspaces', n, undefined, 'crew'),
+        crewMap: (n) => (bridge.setWorkspace(n), void bridge.showCrew(null, 'map').catch(() => {})),
         router: () => (wsList.get(workspace)?.crew ? bridge.showRouter() : void bridge.showManage('workspaces', workspace, undefined, 'crew')),
         chatWith: () => void toggleChatWith(bridge, workspace, wsList.get(workspace)),
       },

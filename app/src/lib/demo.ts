@@ -5,6 +5,7 @@ import type { RouterChatLine } from './routerChat.ts'
 import { createDemoTerms } from './demo-terms.ts'
 import { createDemoBrowser } from './demo-browser.ts'
 import { createDemoImport } from './demo-import.ts'
+import { createDemoCrewMap } from './demo-crewmap.ts'
 import { createDemoCall } from './demo-call.ts'
 import type { Shell } from './bridge.ts'
 import hostedApps from '../../../crates/ttyld/src/apps.json'
@@ -2205,6 +2206,9 @@ export function createDemoBridge(): Shell {
   })
 
   // The import sheet (docs/PROJECTS-PHASE-5.md, 5.5).
+  // Each workspace's crew map, its proposal and its editor's checks (H8, C9).
+  const demoCrewMap = createDemoCrewMap()
+
   const demoImport = createDemoImport({
     emit: (ev) => events.emit(ev),
     createWorkspace: (name, dir) => (workspaceApi('POST', undefined, { name, dirs: [dir] }) as { workspace: WorkspaceView }).workspace.n,
@@ -2253,6 +2257,8 @@ export function createDemoBridge(): Shell {
       return { ok: true } as T
     }
     if (story && inStory && sub === 'crew' && parts[4] === 'map' && !parts[5] && method === 'GET') return story.map(Number(rid)) as T
+    if (res === 'workspaces' && sub === 'crew' && parts[4] === 'map') return demoCrewMap.api(method, Number(rid), parts[5] ?? '', body) as T
+    if (res === 'workspaces' && sub === 'router' && parts[4] === 'map' && parts[5]) return demoCrewMap.api(method, Number(rid), 'answer', body) as T
     if (story && res === 'crew' && story.owns(Number(new URLSearchParams(path.split('?')[1] ?? '').get('workspace') ?? 1))) {
       const q = new URLSearchParams(path.split('?')[1] ?? '')
       const ws = Number(q.get('workspace') ?? 1)

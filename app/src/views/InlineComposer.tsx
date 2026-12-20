@@ -76,7 +76,7 @@ export const stopMate = (bridge: Pick<Bridge, 'api'>, id: string) => bridge.api(
  * the dot and Stop here. Esc in the box stops it too (views/Box.tsx).
  * Attachments (#697) go through lib/attach.ts like the bar's.
  */
-export function InlineComposer({ bridge, mate, working = false, captain, history = [], focused = false, state }: { bridge: Bridge; history?: string[]; focused?: boolean } & Aim) {
+export function InlineComposer({ bridge, mate, working = false, captain, history = [], focused = false, state, placeholder: asked }: { bridge: Bridge; history?: string[]; focused?: boolean; /** The line's own words in place of "Ask the Captain" (the Project home's, H4). */ placeholder?: string } & Aim) {
   const id = mate ? mate.id : `${CAPTAIN}:${captain.workspace}`
   const aim = mate ? mate.id : CAPTAIN
   const [text, setText] = useState(() => drafts.get(id)?.text ?? '')
@@ -207,7 +207,7 @@ export function InlineComposer({ bridge, mate, working = false, captain, history
 
   const running = mate?.status === 'running'
   const name = mate ? (mate.name ?? label(mate)) : ''
-  const placeholder = !mate ? t('Ask the Captain') : running ? t("Add to {name}'s turn", { name }) : t('Ask {name} a follow-up', { name })
+  const placeholder = asked ?? (!mate ? t('Ask the Captain') : running ? t("Add to {name}'s turn", { name }) : t('Ask {name} a follow-up', { name }))
   const send = async () => {
     const body = text.trim()
     if (!body && !attached.length && !notes.length && !attach.busy()) return
