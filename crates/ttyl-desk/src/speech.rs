@@ -6,19 +6,34 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// When replies are read aloud.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpeakMode {
     /// Never on its own. "Read aloud" in a box still works.
-    Off,
-    /// Only replies to something you said out loud. The default: talk to a
-    /// mate and it talks back, type and it stays quiet.
+    Never,
+    /// Only while a call is on, and only the call's mates. The default.
     #[default]
-    Conversation,
-    /// Every reply to you, cut to a sentence or two.
-    Short,
+    InCall,
     /// Every reply, routines included, up to about a minute of speech.
     Always,
+}
+
+impl<'de> Deserialize<'de> for SpeakMode {
+    /// Reads older settings too: a plain on/off, and the four modes before
+    /// these three (`off`, `conversation`, `short`, `always`). Anything else
+    /// is the default, so one unknown word keeps the rest of the settings.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(match serde_json::Value::deserialize(d)? {
+            serde_json::Value::Bool(true) => SpeakMode::Always,
+            serde_json::Value::Bool(false) => SpeakMode::Never,
+            serde_json::Value::String(s) => match s.as_str() {
+                "never" | "off" => SpeakMode::Never,
+                "always" | "on" | "short" => SpeakMode::Always,
+                _ => SpeakMode::InCall,
+            },
+            _ => SpeakMode::InCall,
+        })
+    }
 }
 
 /// Who makes the sound.
@@ -154,14 +169,13 @@ pub struct Reply<'a> {
     pub text: &'a str,
     /// The mate's own spoken version, when it gave one.
     pub speak: Option<&'a str>,
-    /// It answers a message the owner said out loud.
-    pub to_voice: bool,
+    /// Its mate is in the call that is on.
+    pub in_call: bool,
     /// It answers a routine's prompt.
     pub routine: bool,
 }
 
-pub const SHORT_CHARS: usize = 220;
-pub const CONVERSATION_CHARS: usize = 420;
+pub const CALL_CHARS: usize = 420;
 pub const ALWAYS_CHARS: usize = 1200;
 pub const THE_REST: &str = "The rest is in the box.";
 
@@ -169,11 +183,9 @@ pub const THE_REST: &str = "The rest is in the box.";
 /// `speaker` is prefixed when several mates could be talking.
 pub fn utterance(mode: SpeakMode, reply: Reply<'_>, speaker: Option<&str>) -> Option<String> {
     let limit = match mode {
-        SpeakMode::Off => return None,
-        SpeakMode::Conversation if !reply.to_voice => return None,
-        SpeakMode::Conversation => CONVERSATION_CHARS,
-        SpeakMode::Short if reply.routine => return None,
-        SpeakMode::Short => SHORT_CHARS,
+        SpeakMode::Never => return None,
+        SpeakMode::InCall if !reply.in_call || reply.routine => return None,
+        SpeakMode::InCall => CALL_CHARS,
         SpeakMode::Always => ALWAYS_CHARS,
     };
     read_aloud(reply, speaker, limit)
@@ -541,22 +553,32 @@ mod tests {
             text: "All 212 tests pass.",
             ..Default::default()
         };
-        let spoken = Reply {
-            to_voice: true,
+        let in_call = Reply {
+            in_call: true,
             ..typed
         };
         let routine = Reply {
             routine: true,
             ..typed
         };
-        assert_eq!(utterance(SpeakMode::Off, spoken, None), None);
-        assert_eq!(utterance(SpeakMode::Conversation, typed, None), None);
+        assert_eq!(utterance(SpeakMode::Never, in_call, None), None);
+        assert_eq!(utterance(SpeakMode::InCall, typed, None), None);
         assert_eq!(
-            utterance(SpeakMode::Conversation, spoken, None).as_deref(),
+            utterance(SpeakMode::InCall, in_call, None).as_deref(),
             Some("All 212 tests pass.")
         );
-        assert!(utterance(SpeakMode::Short, typed, None).is_some());
-        assert_eq!(utterance(SpeakMode::Short, routine, None), None);
+        assert_eq!(
+            utterance(
+                SpeakMode::InCall,
+                Reply {
+                    routine: true,
+                    ..in_call
+                },
+                None
+            ),
+            None
+        );
+        assert!(utterance(SpeakMode::Always, typed, None).is_some());
         assert_eq!(
             utterance(SpeakMode::Always, routine, Some("research")).as_deref(),
             Some("research says: All 212 tests pass.")
@@ -564,16 +586,25 @@ mod tests {
     }
 
     #[test]
-    fn the_mates_own_spoken_version_wins() {
-        let r = Reply {
-            text: "```diff\n- a\n+ b\n```",
-            speak: Some("Fixed the typo in the header."),
-            to_voice: true,
-            routine: false,
+    fn older_speak_settings_still_load() {
+        let mode = |json: &str| {
+            serde_json::from_str::<SpeechPrefs>(&format!(r#"{{"mode":{json},"rate":200}}"#))
+                .unwrap()
+                .mode
         };
+        assert_eq!(mode("true"), SpeakMode::Always);
+        assert_eq!(mode("false"), SpeakMode::Never);
+        assert_eq!(mode(r#""off""#), SpeakMode::Never);
+        assert_eq!(mode(r#""conversation""#), SpeakMode::InCall);
+        assert_eq!(mode(r#""short""#), SpeakMode::Always);
+        assert_eq!(mode(r#""always""#), SpeakMode::Always);
+        assert_eq!(mode(r#""whisper""#), SpeakMode::InCall);
+        for m in [SpeakMode::Never, SpeakMode::InCall, SpeakMode::Always] {
+            assert_eq!(mode(&serde_json::to_string(&m).unwrap()), m);
+        }
         assert_eq!(
-            utterance(SpeakMode::Conversation, r, None).as_deref(),
-            Some("Fixed the typo in the header.")
+            serde_json::to_string(&SpeakMode::InCall).unwrap(),
+            r#""in_call""#
         );
     }
 
@@ -686,11 +717,11 @@ mod tests {
     #[test]
     fn prefs_load_with_defaults_and_clamp() {
         let p: SpeechPrefs = serde_json::from_str(
-            r#"{"mode":"short","rate":900,"voices":{"a":"nope","b":"openai:onyx"}}"#,
+            r#"{"mode":"always","rate":900,"voices":{"a":"nope","b":"openai:onyx"}}"#,
         )
         .unwrap();
         let p = p.clamped();
-        assert_eq!(p.mode, SpeakMode::Short);
+        assert_eq!(p.mode, SpeakMode::Always);
         assert_eq!(p.provider, Provider::System);
         assert_eq!(p.rate, MAX_RATE);
         assert_eq!(p.voices.len(), 1);

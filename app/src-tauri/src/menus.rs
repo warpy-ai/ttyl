@@ -221,18 +221,9 @@ pub fn speak_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
         .unwrap_or_default();
     let menu = Submenu::with_id(app, "speak", tr("Speak replies"), true)?;
     for (id, text, m) in [
-        ("speak:off", tr("Off"), SpeakMode::Off),
-        (
-            "speak:conversation",
-            tr("When I talk"),
-            SpeakMode::Conversation,
-        ),
-        (
-            "speak:short",
-            tr("Short version of every reply"),
-            SpeakMode::Short,
-        ),
-        ("speak:always", tr("Every reply in full"), SpeakMode::Always),
+        ("speak:never", tr("Never"), SpeakMode::Never),
+        ("speak:in_call", tr("In a call"), SpeakMode::InCall),
+        ("speak:always", tr("Always"), SpeakMode::Always),
     ] {
         menu.append(&CheckMenuItem::with_id(
             app,
@@ -279,9 +270,8 @@ pub fn handle(app: &AppHandle, id: &str) {
         "voice:off" => crate::set_voice(app, voice::Mode::Off),
         "voice:ptt" => crate::set_voice(app, voice::Mode::PushToTalk),
         "voice:open" => crate::set_voice(app, voice::Mode::OpenMic),
-        "speak:off" => speech::set_mode(app, SpeakMode::Off),
-        "speak:conversation" => speech::set_mode(app, SpeakMode::Conversation),
-        "speak:short" => speech::set_mode(app, SpeakMode::Short),
+        "speak:never" => speech::set_mode(app, SpeakMode::Never),
+        "speak:in_call" => speech::set_mode(app, SpeakMode::InCall),
         "speak:always" => speech::set_mode(app, SpeakMode::Always),
         "speak:stop" => speech::stop(app),
         "speak:settings" => settings(app, "voice"),

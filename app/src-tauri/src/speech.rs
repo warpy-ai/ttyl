@@ -7,7 +7,7 @@
 //! spoken at a time, in order; push-to-talk or "Stop speaking" cuts it off,
 //! and open mic ignores the speakers while a mate talks.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -23,8 +23,6 @@ use ttyl_desk::speech::{self as rules, Provider, Reply, SpeechPrefs};
 /// Open mic stays deaf this long after a mate stops talking, for the
 /// room's echo.
 const ECHO_TAIL_MS: i64 = 600;
-/// Owner messages sent by voice that are remembered for talking back.
-const VOICED_KEEP: usize = 64;
 
 static SPEAKING: AtomicBool = AtomicBool::new(false);
 static QUIET_UNTIL: AtomicI64 = AtomicI64::new(0);
@@ -64,7 +62,8 @@ pub struct Speech {
     prefs: Mutex<SpeechPrefs>,
     queue: Mutex<VecDeque<Item>>,
     current: Mutex<Option<Child>>,
-    voiced: Mutex<VecDeque<String>>,
+    /// The mates of the call that is on; empty when none is.
+    call: Mutex<HashSet<String>>,
     /// Ranked Mac voices, read once from `say -v ?`.
     system_voices: Mutex<Option<Vec<String>>>,
     elevenlabs_voices: Mutex<Option<Vec<VoiceOption>>>,
@@ -111,10 +110,7 @@ fn emit(app: &AppHandle, ev: SpeechEvent) {
 pub fn on_reply(app: &AppHandle, m: &MessageView, mate: Option<&MateView>, routine: bool) {
     let speech = app.state::<Speech>();
     let prefs = speech.prefs();
-    let to_voice = m
-        .reply_to
-        .as_ref()
-        .is_some_and(|r| speech.voiced.lock().unwrap().contains(r));
+    let in_call = speech.call.lock().unwrap().contains(&m.mate_id);
     if crate::voice::screen_locked() {
         return;
     }
@@ -125,7 +121,7 @@ pub fn on_reply(app: &AppHandle, m: &MessageView, mate: Option<&MateView>, routi
     let reply = Reply {
         text: &m.text,
         speak: m.speak.as_deref(),
-        to_voice,
+        in_call,
         routine,
     };
     if let Some(text) = rules::utterance(prefs.mode, reply, speaker.as_deref()) {
@@ -551,7 +547,7 @@ pub fn speech_set_prefs(app: AppHandle, prefs: SpeechPrefs) -> Result<(), String
     )
     .map_err(|e| e.to_string())?;
     *app.state::<Speech>().prefs.lock().unwrap() = prefs.clone();
-    if prefs.mode == rules::SpeakMode::Off {
+    if prefs.mode == rules::SpeakMode::Never {
         stop(&app);
     }
     emit(&app, SpeechEvent::Prefs { prefs });
@@ -645,14 +641,10 @@ pub fn speech_stop(app: AppHandle) {
     emit(&app, SpeechEvent::Idle);
 }
 
-/// Owner messages that were spoken, so replies to them can talk back.
+/// The mates of the call on screen, or none when it closes, for "In a call".
 #[tauri::command]
-pub fn speech_expect(speech: tauri::State<'_, Speech>, msg_ids: Vec<String>) {
-    let mut v = speech.voiced.lock().unwrap();
-    v.extend(msg_ids);
-    while v.len() > VOICED_KEEP {
-        v.pop_front();
-    }
+pub fn speech_set_call(speech: tauri::State<'_, Speech>, mate_ids: Vec<String>) {
+    *speech.call.lock().unwrap() = mate_ids.into_iter().collect();
 }
 
 /// Which providers have a key saved. Never the keys themselves.
