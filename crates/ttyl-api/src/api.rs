@@ -4339,6 +4339,10 @@ pub struct WorkspaceView {
     pub chat_with: ChatWith,
     /// The first of `dirs`, for older clients.
     pub dir: Option<String>,
+    /// The branch its first repository has checked out, for the Project
+    /// home's header. `None` while detached, or with no repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
     /// The git checkouts among `dirs`, for older clients.
     #[serde(default)]
     pub repos: Vec<String>,
