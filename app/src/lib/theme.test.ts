@@ -118,6 +118,15 @@ describe('tokens', () => {
   test('a running ring is ink, whatever the accent', () => {
     expect(tokens(ink, 'dark', h('#3d6ef5'))['--ring']).toBe('rgba(255, 255, 255, 0.8)')
   })
+
+  test('a link is the accent when it reads apart from the text, otherwise the text', () => {
+    expect(tokens(ink, 'dark', h('#6cb4ff'))['--link']).toBe('#6cb4ff')
+    expect(tokens(paper, 'light')['--link']).toBe('#0000ff')
+    // The accent is the text colour, or too faint on a card to read.
+    expect(tokens(ink, 'dark', h('#ffffff'))['--link']).toBe('#ffffff')
+    expect(tokens(ink, 'dark', h('#202020'))['--link']).toBe('#ffffff')
+    expect(tokens(paper, 'light', h('#f2c94c'))['--link']).toBe('#000000')
+  })
 })
 
 describe('the cursor, caret and selection slots (E6)', () => {
@@ -183,7 +192,7 @@ const declared = (t: Theme) => (['dark', 'light'] as const).flatMap((s) => (t[s]
 const TOKENS = [
   'window-bg', 'solid', 'glass', 'glass-idle', 'sidebar', 'card', 'raised', 'hover', 'text', 'body', 'text-dim', 'faint',
   'edge', 'edge-strong', 'fill', 'fill-soft', 'ring', 'accent', 'on-accent', 'accent-soft', 'accent-ring',
-  'cursor', 'cursor-text', 'caret', 'selection', 'selection-text',
+  'cursor', 'cursor-text', 'caret', 'selection', 'selection-text', 'link',
 ].map((k) => `--${k}`)
 
 const COLOUR = /^#[0-9a-f]{6}$|^rgba\(\d+(\.\d+)?, \d+(\.\d+)?, \d+(\.\d+)?, (0|1|0?\.\d+)\)$/

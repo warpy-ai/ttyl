@@ -16,6 +16,8 @@ const DRAWN = [
   '.mp-dot[data-family', // each agent family's own colour
   '.ob-duo .ic', '.crew-edit-toggle .sw::after', // white on a fixed gradient, a switch knob
   '.viewer', '.msg .attachments span.image-more', // the image viewer is always on a dark scrim
+  '.ob-hero', // white light on each step's hero gradient
+  '.app-tile', // an app's icon tile, its own hue (views/Apps.tsx)
 ]
 
 /** Whether every selector in the list is a drawn thing or a part of one (`.mwin .tl`), never a name that only starts alike. */
