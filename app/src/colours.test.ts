@@ -92,7 +92,7 @@ test('colours outside theme tokens are only drawn things', () => {
  * signals, the mate tints, the note's paper and the shadow.
  */
 const FIXED_BY_DESIGN = new Set([
-  'ask', 'on-ask', 'working', 'error', 'done', 'on-tint', 'note', 'on-note', 'shadow',
+  'ask', 'on-ask', 'working', 'error', 'done', 'route', 'handoff', 'bounce', 'on-tint', 'note', 'on-note', 'shadow',
   ...Array.from({ length: 9 }, (_, i) => `tint-${i + 1}`),
 ])
 

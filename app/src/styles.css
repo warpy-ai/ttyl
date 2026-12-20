@@ -17,6 +17,8 @@
   --working: #1f6fd1;
   --error: #c2413b;
   --done: #16845c;
+  /* The crew graph's lines (H7, C11): a run routed, handed on, bounced back. */
+  --route: #0e86ae; --handoff: #6d4fd0; --bounce: #c2620f;
   --tint-1: #1f6fd1; --tint-2: #16845c; --tint-3: #9a6410; --tint-4: #b23a66; --tint-5: #6446c8;
   --tint-6: #0e7e86; --tint-7: #b44a26; --tint-8: #5d7a10; --tint-9: #7d6740;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -63,6 +65,7 @@
   --working: #6cb4ff;
   --error: #ff6b5e;
   --done: #5fd3a7;
+  --route: #5ac8e8; --handoff: #a78bfa; --bounce: #ff9f43;
   --tint-1: #6cb4ff; --tint-2: #5fd3a7; --tint-3: #f2b451; --tint-4: #f27ba3; --tint-5: #a98bff;
   --tint-6: #4fcfd6; --tint-7: #ff8f6b; --tint-8: #b4d660; --tint-9: #d8c29a;
 }
@@ -3356,10 +3359,10 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-inspector-runs { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; font: var(--t-small) var(--font); }
 .crew-inspector-runs li { display: flex; justify-content: space-between; height: 21px; align-items: center; color: var(--body); }
 .crew-flow-kind { font: var(--t-tag) var(--mono); color: var(--text-dim); }
-.crew-flow-kind.route { color: var(--working); }
+.crew-flow-kind.route { color: var(--route); }
 .crew-flow-kind.result { color: var(--done); }
-.crew-flow-kind.bounce, .crew-bounced { color: color-mix(in srgb, var(--error) 55%, var(--ask)); }
-.crew-flow-kind.handoff { color: var(--pr-merged); }
+.crew-flow-kind.bounce, .crew-bounced { color: var(--bounce); }
+.crew-flow-kind.handoff { color: var(--handoff); }
 .crew-flow-kind.ask { color: var(--ask); }
 .crew-fly-label { fill: var(--text); font-size: 11px; font-family: var(--mono); }
 .crew-tag.rework { color: var(--ask); }
@@ -3456,10 +3459,10 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-flow-canvas { position: relative; }
 .crew-flow-lines { position: absolute; left: 0; top: 0; overflow: visible; }
 .crew-lane, .crew-pill, .crew-flow-key .line { --k: var(--text-dim); }
-.crew-lane.route, .crew-pill.route { --k: var(--working); }
-.crew-lane.handoff, .crew-pill.handoff { --k: var(--pr-merged); }
+.crew-lane.route, .crew-pill.route { --k: var(--route); }
+.crew-lane.handoff, .crew-pill.handoff { --k: var(--handoff); }
 .crew-lane.result { --k: var(--done); }
-.crew-lane.bounce { --k: color-mix(in srgb, var(--error) 55%, var(--ask)); }
+.crew-lane.bounce { --k: var(--bounce); }
 .crew-lane.ask { --k: var(--ask); }
 .crew-lane path { fill: none; }
 .crew-lane .halo { stroke: var(--k); stroke-opacity: 0.16; stroke-width: 5; }
@@ -3493,7 +3496,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-fn.captain .crew-fn-rule { height: 1px; background: var(--edge-strong); }
 .crew-fn.captain .crew-fn-row { display: flex; justify-content: space-between; margin: 0; font: var(--t-small) var(--font); }
 .crew-fn.captain .crew-fn-row .mono { font: var(--t-tag) var(--mono); }
-.crew-fn.captain .route { color: var(--working); }
+.crew-fn.captain .route { color: var(--route); }
 .crew-fn.captain .result { color: var(--done); }
 .crew-flow:not(.wide) .crew-fn { gap: 8px; padding: 0 9px 0 8px; border-radius: 8px; }
 .crew-flow:not(.wide) .crew-fn .crew-fn-bar { height: 20px; }
@@ -3502,12 +3505,12 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-pill { position: absolute; display: flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 999px; font: var(--t-tag) var(--mono); white-space: nowrap; color: var(--k); background: color-mix(in srgb, var(--k) 12%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 35%, transparent); pointer-events: none; }
 .crew-flow.wide .crew-pill { transform: translateX(-50%); }
 .crew-flow:not(.wide) .crew-pill { height: 20px; padding: 0 8px; }
-.crew-flow-key .line.route { --k: var(--working); }
-.crew-flow-key .line.handoff { --k: var(--pr-merged); }
+.crew-flow-key .line.route { --k: var(--route); }
+.crew-flow-key .line.handoff { --k: var(--handoff); }
 .crew-flow-key .line.result { --k: var(--done); }
 .crew-flow-key .line.ask { --k: var(--ask); }
 .crew-flow-key .line { background: var(--k); }
-.crew-flow-key .line.bounce { background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--error) 55%, var(--ask)) 0 4px, transparent 4px 7px); }
+.crew-flow-key .line.bounce { background: repeating-linear-gradient(90deg, var(--bounce) 0 4px, transparent 4px 7px); }
 .crew-flow-key.caps { gap: 6px 14px; font: var(--t-small) var(--font); }
 .crew-full-body.flow { grid-template-columns: minmax(0, 1fr) minmax(280px, 380px); grid-template-rows: minmax(0, 1fr) auto; background: var(--window-bg) radial-gradient(color-mix(in srgb, var(--text) 9%, transparent) 1px, transparent 1px) 0 0 / 16px 16px; }
 .crew-full-body.flow .crew-full-main { padding: 12px 22px; gap: 10px; }
