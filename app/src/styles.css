@@ -18,8 +18,37 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --font: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
-  --text-size: 14px;
+  /* The ui step's size (E5, D6: 13px), one value for the legacy --text-size and --t-ui. */
+  --t-ui-size: 13px;
+  --text-size: var(--t-ui-size);
+  /* The body step's size: a mate's reply reads at it (components/reply.css). */
+  --t-body-size: 14px;
+  /* The Quiet type scale (canvas frame E5): weight, size / line height, as
+     the first part of a `font` shorthand. Weights are 400, 500 and 600 only;
+     mono sits one step under the Inter beside it; nothing under 11px is a
+     sentence. Use the .t-* classes below, or `font: var(--t-ui) var(--font)`. */
+  --t-display: 600 24px / 30px;
+  --t-title: 600 17px / 24px;
+  --t-heading: 600 15px / 22px;
+  --t-body: 400 var(--t-body-size) / 22px;
+  --t-ui: 400 var(--t-ui-size) / 18px;
+  --t-small: 400 12px / 16px;
+  --t-label: 600 11px / 16px;
+  --t-code: 400 12.5px / 20px;
+  --t-tag: 400 11px / 16px;
+  --t-key: 500 10px / 14px;
 }
+
+.t-display { font: var(--t-display) var(--font); letter-spacing: -0.01em; }
+.t-title { font: var(--t-title) var(--font); }
+.t-heading { font: var(--t-heading) var(--font); }
+.t-body { font: var(--t-body) var(--font); }
+.t-ui { font: var(--t-ui) var(--font); }
+.t-small { font: var(--t-small) var(--font); }
+.t-label { font: var(--t-label) var(--font); letter-spacing: 0.06em; text-transform: uppercase; }
+.t-code { font: var(--t-code) var(--mono); }
+.t-tag { font: var(--t-tag) var(--mono); }
+.t-key { font: var(--t-key) var(--mono); }
 
 :root.dark {
   --code-glass: rgba(0, 0, 0, 0.28);
