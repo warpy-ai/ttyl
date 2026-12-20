@@ -128,26 +128,64 @@ export function kindsIn(events: CrewEvent[]): string[] {
   return [...known, ...[...seen].filter((k) => !known.includes(k))]
 }
 
-/** What a stream row's tag says, and how it is coloured (C4): `good` green, `bad` red, `warn` amber, `fill` a solid green, else plain. */
-export type TagTone = 'good' | 'bad' | 'warn' | 'fill' | ''
+/** The signal a stream row's tag and dot take (C4): a handoff violet, sent back orange, the Captain's route cyan, a reply in body ink, the rest dim. */
+export type TagTone = 'done' | 'error' | 'ask' | 'route' | 'handoff' | 'bounce' | 'body' | 'dim'
 
-export function tagOf(e: CrewEvent): { word: string; tone: TagTone } {
+/** What a stream row's tag says, and its colour; `back` is a handoff up the map (`streamMoves`). */
+export function tagOf(e: CrewEvent, back = false): { word: string; tone: TagTone } {
   switch (e.kind) {
     case 'claim_lost':
     case 'claim_refused':
-      return { word: t('Claim'), tone: 'bad' }
+      return { word: t('Claim'), tone: 'error' }
     case 'requeue':
-      return { word: t('Rework'), tone: 'warn' }
+      return { word: t('Rework'), tone: 'bounce' }
     case 'ci':
       // ttyld writes `o/r#614 passing`, `failing: Bar.test.tsx` or `running`.
-      return { word: t('CI'), tone: /\b(failing|failed|red)\b/i.test(e.detail) ? 'bad' : /\b(passing|passed|green)\b/i.test(e.detail) ? 'good' : '' }
+      return { word: t('CI'), tone: /\b(failing|failed|red)\b/i.test(e.detail) ? 'error' : /\b(passing|passed|green)\b/i.test(e.detail) ? 'done' : 'dim' }
     case 'ask':
-      return { word: kindWord('ask'), tone: 'warn' }
+      return { word: kindWord('ask'), tone: 'ask' }
     case 'merge':
-      return { word: kindWord('merge'), tone: /^merged\b/i.test(e.detail) ? 'fill' : '' }
+      return { word: kindWord('merge'), tone: /^merged\b/i.test(e.detail) ? 'done' : 'dim' }
+    case 'handoff':
+      return { word: kindWord('handoff'), tone: !e.mate_id ? 'route' : back ? 'bounce' : 'handoff' }
+    case 'reply':
+      return { word: kindWord('reply'), tone: 'body' }
+    case 'pr':
+      return { word: kindWord('pr'), tone: 'route' }
+    case 'lane_clash':
+      return { word: t('Clash'), tone: 'ask' }
     default:
-      return { word: kindWord(kindFamily(e.kind)), tone: '' }
+      return { word: kindWord(kindFamily(e.kind)), tone: 'dim' }
   }
+}
+
+/** Where a mate's handoff went, for the Stream's arrow: the mate that took it there, and whether it went back up the map. */
+export interface StreamMove {
+  to: string | null
+  back: boolean
+}
+
+/**
+ * Each mate's handoff by seq: `back` when its run had already been claimed at
+ * the stage it went to; `to` is the mate that claimed it there next, else the
+ * one that held that stage of the run before (a rework is offered to it first).
+ */
+export function streamMoves(events: CrewEvent[]): Map<number, StreamMove> {
+  const byRun = new Map<string, { seq: number; stage: string; mate: string | null }[]>()
+  for (const e of events) {
+    const m = e.kind === 'claim' && e.run ? CLAIM.exec(e.detail) : null
+    if (m) byRun.set(e.run!, [...(byRun.get(e.run!) ?? []), { seq: e.seq, stage: m[1]!, mate: e.mate_id }])
+  }
+  const out = new Map<number, StreamMove>()
+  for (const e of events) {
+    const stage = e.kind === 'handoff' && e.mate_id && e.run ? STAGE_OF_HANDOFF.exec(e.detail)?.[1] : undefined
+    if (!stage) continue
+    const there = (byRun.get(e.run!) ?? []).filter((c) => c.stage === stage).sort((a, b) => a.seq - b.seq)
+    const before = there.filter((c) => c.seq < e.seq)
+    const next = there.find((c) => c.seq > e.seq)
+    out.set(e.seq, { to: next?.mate ?? before[before.length - 1]?.mate ?? null, back: before.length > 0 })
+  }
+  return out
 }
 
 /** Events with the same minute, newest first, for the Stream to show the time once. */
@@ -2186,8 +2224,11 @@ export function heldLabel(c: FeedHeldCount, slots: number): string {
   }
 }
 
-/** A feed item's "why", in the app's language from `reason_code`; ttyld's English `reason` for an unknown code. */
-export function reasonLine(i: Pick<FeedItem, 'reason' | 'reason_code' | 'reason_args'>): string {
+/**
+ * A feed item's "why", in the app's language from `reason_code`; ttyld's
+ * English `reason` for an unknown code. `tag` reads a run id as its tag.
+ */
+export function reasonLine(i: Pick<FeedItem, 'reason' | 'reason_code' | 'reason_args' | 'run'>, tag: (run: string) => string = (r) => r): string {
   const a = i.reason_args ?? []
   switch (i.reason_code) {
     case 'claim_lost':
@@ -2203,7 +2244,7 @@ export function reasonLine(i: Pick<FeedItem, 'reason' | 'reason_code' | 'reason_
     case 'mention':
       return t('mentions you')
     case 'needs_ready':
-      return t('a task your run needs is ready')
+      return i.run ? t('{run} needs it', { run: tag(i.run) }) : t('a task your run needs is ready')
     case 'needs_failed':
       return t('a task your run needs failed')
     case 'on_run':
@@ -2213,7 +2254,8 @@ export function reasonLine(i: Pick<FeedItem, 'reason' | 'reason_code' | 'reason_
     case 'in_stage':
       return t('in your stage {stage}', { stage: a[0] ?? '' })
     case 'file_clash':
-      return a[0] ? t('a file clash with your lane on {run} ({file})', { run: a[0], file: a[1] ?? '' }) : t('a file clash with your lane ({file})', { file: a[1] ?? '' })
+      // The item's own line already names the file (ttyld finds it there).
+      return a[0] ? t('a file clash with your lane on {run}', { run: tag(a[0]) }) : t('a file clash with your lane')
     case 'files_touched':
       return t('touches files your lanes edit')
     case 'keyword':

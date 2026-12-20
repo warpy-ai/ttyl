@@ -45,11 +45,12 @@ import {
   useCrewFeed,
   lanesCoverFrom,
   kindWord,
-  kindFamily,
   kindsIn,
   LOG_KEEP,
   minuteGroups,
   runsIn,
+  streamMoves,
+  LIVE_MS,
   tagOf,
   layoutGraph,
   mapProblems,
@@ -107,16 +108,76 @@ function viewName(v: CrewView): string {
   }
 }
 
+/** The Stream's mate lines (C4): the first this far in, the next each this far on. */
+const LINE_X = 8
+const LINE_GAP = 14
+/** How far down its row a Stream dot sits: half the first line, under the row's 6px top. */
+const DOT_Y = 15
+
+/** A mate's line on the Stream: where it runs, its tint, and whether it flows (the mate is working). */
+interface StreamLine {
+  id: string
+  x: number
+  tint: string
+  working: boolean
+}
+
+/** A row's mark on its mate's line: a dot, a dashed ring on an ask, and on a handoff an arrow to the mate that took it, flowing while recent. */
+function StreamDot({ from, to, back, ask, live, width }: { from: number; to?: number; back: boolean; ask: boolean; live: boolean; width: number }) {
+  const wire = to === undefined ? '' : `M${from} ${DOT_Y}L${to} ${DOT_Y}`
+  const s = to === undefined ? 0 : Math.sign(to - from)
+  return (
+    <svg className="crew-ev-dot" width={width} height={DOT_Y * 2} aria-hidden="true">
+      {to !== undefined && (
+        <>
+          <path className="halo" d={wire} />
+          <path className={back ? 'wire back' : 'wire'} d={wire} />
+          {live && <path className={back ? 'flow rev' : 'flow'} d={wire} />}
+          <path className="head" d={`M${to - 4 * s} ${DOT_Y - 3}L${to} ${DOT_Y}L${to - 4 * s} ${DOT_Y + 3}`} />
+        </>
+      )}
+      <circle className="glow" cx={from} cy={DOT_Y} r={6} />
+      <circle className="dot" cx={from} cy={DOT_Y} r={3.2} />
+      {ask && <circle className="ring" cx={from} cy={DOT_Y} r={7.5} />}
+    </svg>
+  )
+}
+
 /**
- * C4, the event log newest first: rows grouped by the minute they happened
- * (the time once per group), a coloured tag per kind, chip filters for mate,
- * kind and run, and "● Live" while the tab keeps following the log.
+ * C4, the event log newest first: a line per mate down the left, each event a
+ * dot on its mate's line (a handoff an arrow to the mate that took it), rows
+ * grouped by the minute they happened (the time once per group), a coloured
+ * tag per kind, chip filters for mate, kind and run, and "● Live" while the
+ * tab keeps following the log. `roster` orders the lines; `tag` reads a run id
+ * as its tag (`#613`).
  */
-export function Stream({ events, who, live = true }: { events: CrewEvent[]; who: (id: string) => string; live?: boolean }) {
+export function Stream({
+  events,
+  who,
+  live = true,
+  roster = [],
+  mateOf = () => undefined,
+  tag = (r) => r,
+}: {
+  events: CrewEvent[]
+  who: (id: string) => string
+  live?: boolean
+  roster?: string[]
+  mateOf?: (id: string) => MateView | undefined
+  tag?: (run: string) => string
+}) {
   const [mate, setMate] = useState('')
   const [kind, setKind] = useState('')
   const [run, setRun] = useState('')
   const rows = newestFirst(events, { mate: mate || null, kind: kind || null, run: run || null })
+  const moves = streamMoves(events)
+  const lines: StreamLine[] = [...roster, ...matesIn(events).filter((id) => !roster.includes(id))].map((id, i) => {
+    const m = mateOf(id)
+    return { id, x: LINE_X + i * LINE_GAP, tint: m ? tintVar(m.slot) : 'var(--text-dim)', working: m?.status === 'running' || m?.status === 'stalled' }
+  })
+  const line = new Map(lines.map((l) => [l.id, l]))
+  const gutter = lines.length ? lines[lines.length - 1]!.x + LINE_X : 0
+  const now = Date.now()
   return (
     <>
       <div className="crew-filters">
@@ -136,7 +197,7 @@ export function Stream({ events, who, live = true }: { events: CrewEvent[]; who:
           label={t('Filter by run')}
           value={run}
           onChange={setRun}
-          options={[{ value: '', label: t('All runs'), text: t('All runs') }, ...runsIn(events).map((r) => ({ value: r, label: r, text: r }))]}
+          options={[{ value: '', label: t('All runs'), text: t('All runs') }, ...runsIn(events).map((r) => ({ value: r, label: tag(r), text: tag(r) }))]}
         />
         {live && (
           <span className="crew-live dim">
@@ -148,28 +209,48 @@ export function Stream({ events, who, live = true }: { events: CrewEvent[]; who:
       {rows.length === 0 ? (
         <p className="dim crew-empty">{t('Nothing yet.')}</p>
       ) : (
-        <div className="crew-events">
-          {minuteGroups(rows).map((g) => (
-            <section key={g.minute} className="crew-min">
-              <time className="dim mono" dateTime={new Date(g.at).toISOString()} title={new Date(g.at).toLocaleString()}>
-                {when(g.at)}
-              </time>
-              <ol>
-                {g.events.map((e) => {
-                  const tag = tagOf(e)
-                  return (
-                    <li key={e.seq} className="crew-ev">
-                      <span className={`crew-tag ${kindFamily(e.kind)} ${tag.tone}`}>{tag.word}</span>
-                      <span className="crew-text">
-                        {e.mate_id && <b>{who(e.mate_id)}</b>} {e.detail}
-                        {e.run && <>{' '}<span className="dim mono crew-run-tag">{e.run}</span></>}
-                      </span>
-                    </li>
-                  )
-                })}
-              </ol>
-            </section>
-          ))}
+        <div className="crew-stream" style={{ '--w': lines.length ? `${gutter + 8}px` : '0px' } as React.CSSProperties}>
+          <div className="crew-stream-scroll">
+            <div className="crew-events" aria-label={t('Crew stream, newest first; each mate has a line, events sit on their mate’s line.')}>
+              {lines.length > 0 && (
+                <svg className="crew-stream-lines" width={gutter} aria-hidden="true">
+                  {lines.map((l, i) => (
+                    <g key={l.id} style={{ '--k': l.tint } as React.CSSProperties}>
+                      <line x1={l.x} x2={l.x} y1={0} y2="100%" />
+                      {l.working && <line className="flow" x1={l.x} x2={l.x} y1={0} y2="100%" style={{ animationDuration: `${(2 + i * 0.3).toFixed(1)}s` }} />}
+                    </g>
+                  ))}
+                </svg>
+              )}
+              {minuteGroups(rows).map((g) => (
+                <section key={g.minute} className="crew-min">
+                  <time dateTime={new Date(g.at).toISOString()} title={new Date(g.at).toLocaleString()}>
+                    {when(g.at)}
+                  </time>
+                  <ol>
+                    {g.events.map((e) => {
+                      const move = moves.get(e.seq)
+                      const kind = tagOf(e, move?.back)
+                      const from = e.mate_id ? line.get(e.mate_id) : undefined
+                      const to = move?.to && move.to !== e.mate_id ? line.get(move.to) : undefined
+                      return (
+                        <li key={e.seq} className="crew-ev" data-tone={kind.tone}>
+                          {from && <StreamDot from={from.x} to={to?.x} back={!!move?.back} ask={e.kind === 'ask'} live={now - e.at < LIVE_MS} width={gutter} />}
+                          <span className="crew-ev-kind" title={kind.word}>
+                            {kind.word}
+                          </span>
+                          <span className="crew-text">
+                            {e.mate_id && <b>{who(e.mate_id)}</b>} {e.detail}
+                            {e.run && <>{' '}<span className="crew-run-tag">{tag(e.run)}</span></>}
+                          </span>
+                        </li>
+                      )
+                    })}
+                  </ol>
+                </section>
+              ))}
+            </div>
+          </div>
         </div>
       )}
       <p className="crew-foot dim">
@@ -1204,25 +1285,28 @@ export function codeSpans(text: string): ReactNode[] {
   return text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))
 }
 
-/** The score bar's width in px, as `.crew-score::after` draws it. */
-const BAR = 34
-
 /** One scored item: its score over a bar, the line, and why it matters (or why it was held). */
-function FeedRow({ item, who }: { item: FeedItem; who: (id: string) => string }) {
+function FeedRow({ item, who, tag }: { item: FeedItem; who: (id: string) => string; tag: (run: string) => string }) {
+  const name = item.mate_id ? item.mate_name || who(item.mate_id) : ''
   return (
     <li className={`crew-feed-item${item.delivered ? ' sent' : ''}`}>
-      <span className="crew-score mono" title={t('Relevance to this mate, 0 to 1')}>
-        {scoreText(item.score)}
-        <i style={{ width: `${Math.round(Math.max(0, Math.min(1, item.score)) * BAR)}px` }} />
+      <span className="crew-score" title={t('Relevance to this mate, 0 to 1')}>
+        <span className="mono">{scoreText(item.score)}</span>
+        <i aria-hidden="true">
+          <i style={{ width: `${Math.round(Math.max(0, Math.min(1, item.score)) * 100)}%` }} />
+        </i>
       </span>
       <span className="crew-feed-text">
         <span>
-          {item.held && <span className={`crew-tag ${item.held}`}>{heldWord(item.held)}</span>} {item.mate_id && <b className="crew-chip">{item.mate_name || who(item.mate_id)}</b>} {codeSpans(item.detail)}
-          {item.run && <>{' '}<span className="dim mono crew-run-tag">{item.run}</span></>}
+          {item.held && <><span className={`crew-tag ${item.held}`}>{heldWord(item.held)}</span>{' '}</>}
+          {/* A reply reads as said: `review: "…"`. */}
+          {name && `${name}${item.kind === 'reply' ? ':' : ''} `}
+          {codeSpans(item.detail)}
+          {item.run && <>{' '}<span className="crew-run-tag">{tag(item.run)}</span></>}
           {!!item.folded && <span className="dim"> {t('(+{n} folded)', { n: item.folded })}</span>}
         </span>
         <span className="dim">
-          {t('why: {reason}', { reason: reasonLine(item) })}
+          {t('why: {reason}', { reason: reasonLine(item, tag) })}
           {item.delivered && <span className="crew-feed-sent"> · {t('delivered')}</span>}
         </span>
       </span>
@@ -1235,7 +1319,27 @@ function FeedRow({ item, who }: { item: FeedItem; who: (id: string) => string })
  * message, the digest goes out with its next turn, the rest is held with the
  * reason, for the mate's `feed` tool. Narrowed to one of its runs.
  */
-export function Feed({ bridge, workspace, events, roster, own, who, handle, avatar = () => null }: { bridge: Bridge; workspace: number; events: CrewEvent[]; roster: string[]; own?: string; who: (id: string) => string; handle: (id: string) => string; avatar?: (id: string) => ReactNode }) {
+export function Feed({
+  bridge,
+  workspace,
+  events,
+  roster,
+  own,
+  who,
+  handle,
+  avatar = () => null,
+  tag = (r) => r,
+}: {
+  bridge: Bridge
+  workspace: number
+  events: CrewEvent[]
+  roster: string[]
+  own?: string
+  who: (id: string) => string
+  handle: (id: string) => string
+  avatar?: (id: string) => ReactNode
+  tag?: (run: string) => string
+}) {
   const [mate, setMate] = useState(() => (own && roster.includes(own) ? own : (roster[0] ?? own ?? '')))
   const [run, setRun] = useState<string | null>(null)
   const [held, setHeld] = useState(false)
@@ -1248,7 +1352,7 @@ export function Feed({ bridge, workspace, events, roster, own, who, handle, avat
   return (
     <div className={`crew-feed${error && feed ? ' stale' : ''}`}>
       {error && <Unreachable at={null} retry={retry} />}
-      <div className="crew-filters">
+      <div className="crew-filters crew-feed-head">
         <ChipSelect
           label={t('Whose feed')}
           value={mate}
@@ -1268,8 +1372,8 @@ export function Feed({ bridge, workspace, events, roster, own, who, handle, avat
             {t('All lanes')}
           </button>
           {lanes.map((r) => (
-            <button key={r} type="button" className={`mono${run === r ? ' on' : ''}`} aria-pressed={run === r} onClick={() => setRun(r)}>
-              {r}
+            <button key={r} type="button" className={run === r ? 'on' : ''} aria-pressed={run === r} onClick={() => setRun(r)}>
+              {tag(r)}
             </button>
           ))}
         </div>
@@ -1281,14 +1385,15 @@ export function Feed({ bridge, workspace, events, roster, own, who, handle, avat
           <section className="crew-feed-part urgent">
             <h4>
               <span>{t('Urgent · now')}</span>
-              <span className="dim">{t('{n} and up', { n: scoreText(feed.urgent_from) })}</span>
+              {/* The threshold reads as set (0.9); scores keep two places (0.94). */}
+              <span>{t('{n} and up', { n: String(Number(scoreText(feed.urgent_from))) })}</span>
             </h4>
             {feed.urgent.length === 0 ? (
               <p className="dim crew-empty">{t('Nothing urgent.')}</p>
             ) : (
               <ol className="crew-feed-list">
                 {feed.urgent.map((i) => (
-                  <FeedRow key={i.seq} item={i} who={who} />
+                  <FeedRow key={i.seq} item={i} who={handle} tag={tag} />
                 ))}
               </ol>
             )}
@@ -1296,14 +1401,14 @@ export function Feed({ bridge, workspace, events, roster, own, who, handle, avat
           <section className="crew-feed-part">
             <h4>
               <span>{t('Digest · next turn')}</span>
-              <span className="dim">{t('{used} of {of} slots', { used: feed.digest.used, of: feed.digest.of })}</span>
+              <span>{t('{used} of {of} slots', { used: feed.digest.used, of: feed.digest.of })}</span>
             </h4>
             {feed.digest.items.length === 0 ? (
               <p className="dim crew-empty">{t('Nothing waits for its next turn.')}</p>
             ) : (
               <ol className="crew-feed-list">
                 {feed.digest.items.map((i) => (
-                  <FeedRow key={i.seq} item={i} who={who} />
+                  <FeedRow key={i.seq} item={i} who={handle} tag={tag} />
                 ))}
               </ol>
             )}
@@ -1312,27 +1417,25 @@ export function Feed({ bridge, workspace, events, roster, own, who, handle, avat
             <section className="crew-card crew-held">
               <h4>
                 <span>{t('Held · {n} more', { n: feed.held.total })}</span>
-                <code className="dim">feed {name} --why</code>
+                <code>feed {name} --why</code>
               </h4>
               <ul>
                 {feed.held.by_reason
                   .filter((c) => c.count > 0)
                   .map((c) => (
                     <li key={c.code}>
-                      <b className="mono">{c.count}</b>{' '}
+                      <span className="mono">{c.count}</span>{' '}
                       <span>{heldLabel(c, feed.digest.of)}</span>
                     </li>
                   ))}
               </ul>
-              <div className="crew-card-actions">
-                <button type="button" className="btn" aria-expanded={held} onClick={() => setHeld(!held)}>
-                  {held ? t('Hide what was held') : t('Show what was held')}
-                </button>
-              </div>
+              <button type="button" className="crew-held-more" aria-expanded={held} onClick={() => setHeld(!held)}>
+                {held ? t('Hide what was held') : t('Show what was held')}
+              </button>
               {held && feed.held.items.length > 0 && (
                 <ol className="crew-feed-list">
                   {feed.held.items.map((i) => (
-                    <FeedRow key={i.seq} item={i} who={who} />
+                    <FeedRow key={i.seq} item={i} who={handle} tag={tag} />
                   ))}
                 </ol>
               )}
@@ -1449,7 +1552,12 @@ export function CrewTab({ bridge, state, workspace, mate, on, view, onView }: { 
 
 function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { bridge: Bridge; state: DaemonState; workspace: number; mate?: string; view: CrewView; setView(v: CrewView): void; reload(): void }) {
   const { events, crew, error, retry: retryEvents } = useCrewEvents(bridge, workspace)
-  const { board, error: boardError, at, retry: retryBoard, refresh } = useCrewBoard(bridge, workspace, view === 'graph' || view === 'lanes')
+  // Every view reads the board: the graph and lanes draw it, the Stream and Feed read run tags (`#613`) from it.
+  const { board, error: boardError, at, retry: retryBoard, refresh } = useCrewBoard(bridge, workspace)
+  // Back on the graph or lanes, read the board at once rather than at the next poll.
+  useEffect(() => {
+    if (view === 'graph' || view === 'lanes') retryBoard()
+  }, [view])
   const mates = new Map([...state.mates, ...state.helpers].map((m) => [m.id, m]))
   // This workspace's own mates, so an idle one still gets its (empty) lane.
   const roster = [...state.mates]
@@ -1525,8 +1633,8 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
             </>
           )}
           {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={handle} mateOf={(id) => mates.get(id)} board={board} openMates={(ids) => ids.forEach((id) => void bridge.openBox(id).catch(() => {}))} narrow />}
-          {view === 'stream' && <Stream events={events} who={who} live={!down} />}
-          {view === 'feed' && <Feed key={workspace} bridge={bridge} workspace={workspace} events={events} roster={roster} own={mate} who={who} handle={handle} avatar={avatar} />}
+          {view === 'stream' && <Stream events={events} who={handle} live={!down} roster={roster} mateOf={(id) => mates.get(id)} tag={(r) => runTag(board, r)} />}
+          {view === 'feed' && <Feed key={workspace} bridge={bridge} workspace={workspace} events={events} roster={roster} own={mate} who={who} handle={handle} avatar={avatar} tag={(r) => runTag(board, r)} />}
         </>
       )}
     </div>

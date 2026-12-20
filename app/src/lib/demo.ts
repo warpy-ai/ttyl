@@ -6,6 +6,7 @@ import { createDemoTerms } from './demo-terms.ts'
 import { createDemoBrowser } from './demo-browser.ts'
 import { createDemoImport } from './demo-import.ts'
 import { createDemoCrewMap } from './demo-crewmap.ts'
+import { demoCrewFeed } from './demo-crewfeed.ts'
 import { createDemoCall } from './demo-call.ts'
 import type { Shell } from './bridge.ts'
 import hostedApps from '../../../crates/ttyld/src/apps.json'
@@ -2405,6 +2406,8 @@ export function createDemoBridge(): Shell {
         return sc as T
       }
     }
+    // `?crew`: one mate's Feed (C5).
+    if (res === 'crew' && method === 'GET' && rid === 'feed' && typeof location !== 'undefined' && new URLSearchParams(location.search).has('crew')) return demoCrewFeed(path, (name) => mate(name)?.id ?? name) as T
     // `?crew` without the story: work in every column of the Board's Tasks view (H7, frame B2).
     if (res === 'crew' && method === 'GET' && (rid === 'debug' || rid === 'events') && typeof location !== 'undefined' && new URLSearchParams(location.search).has('crew')) {
       const q = new URLSearchParams(path.split('?')[1] ?? '')

@@ -461,8 +461,11 @@ test('a handoff back into the same stage is a reassign, not a bounce', () => {
 
 test('reasonLine and heldLabel build the line from codes, and fall back to ttyld\'s English', () => {
   expect(reasonLine({ reason: 'x', reason_code: 'ref_in_task', reason_args: ['LIN-42'] })).toBe('LIN-42 is in your task')
-  expect(reasonLine({ reason: 'x', reason_code: 'file_clash', reason_args: ['LIN-9', 'Bar.tsx'] })).toBe('a file clash with your lane on LIN-9 (Bar.tsx)')
-  expect(reasonLine({ reason: 'a file clash with your lane (Bar.tsx)', reason_code: 'file_clash', reason_args: ['', 'Bar.tsx'] })).toBe('a file clash with your lane (Bar.tsx)')
+  // The item's own line names the file; the why names the run, by its tag.
+  expect(reasonLine({ reason: 'x', reason_code: 'file_clash', reason_args: ['r_9', 'Bar.tsx'] }, (r) => (r === 'r_9' ? 'LIN-9' : r))).toBe('a file clash with your lane on LIN-9')
+  expect(reasonLine({ reason: 'a file clash with your lane (Bar.tsx)', reason_code: 'file_clash', reason_args: ['', 'Bar.tsx'] })).toBe('a file clash with your lane')
+  expect(reasonLine({ reason: 'x', reason_code: 'needs_ready', run: 'r_42' }, () => 'LIN-42')).toBe('LIN-42 needs it')
+  expect(reasonLine({ reason: 'x', reason_code: 'needs_ready' })).toBe('a task your run needs is ready')
   expect(reasonLine({ reason: 'old row' })).toBe('old row')
   expect(reasonLine({ reason: 'future', reason_code: 'new_code' })).toBe('future')
   expect(heldLabel({ code: 'low', count: 3, label: 'en', args: ['0.6', 'qa merged #611', '0.31'] }, 5)).toBe('scored under 0.6, such as qa merged #611 (0.31)')
@@ -476,20 +479,47 @@ test('minuteGroups shows each minute once, and tagOf colours by what happened', 
   const m = 60_000
   const rows = [e(4, 3 * m + 5, 'ci'), e(3, 3 * m, 'ci'), e(2, 2 * m + 59_000, 'ci'), e(1, m, 'ci')]
   expect(minuteGroups(rows).map((g) => g.events.map((x) => x.seq))).toEqual([[4, 3], [2], [1]])
-  expect(tagOf(e(1, 0, 'ci', 'o/r#7 failing: a.test.ts'))).toEqual({ word: 'CI', tone: 'bad' })
-  expect(tagOf(e(1, 0, 'ci', 'o/r#7 passing'))).toEqual({ word: 'CI', tone: 'good' })
-  expect(tagOf(e(1, 0, 'ci', 'o/r#7 running'))).toEqual({ word: 'CI', tone: '' })
-  expect(tagOf(e(1, 0, 'claim_lost'))).toEqual({ word: 'Claim', tone: 'bad' })
-  expect(tagOf(e(1, 0, 'claim'))).toEqual({ word: 'Claim', tone: '' })
-  expect(tagOf(e(1, 0, 'requeue'))).toEqual({ word: 'Rework', tone: 'warn' })
-  expect(tagOf(e(1, 0, 'ask'))).toEqual({ word: 'Ask', tone: 'warn' })
-  expect(tagOf(e(1, 0, 'merge', 'merged: o/r#7'))).toEqual({ word: 'Merged', tone: 'fill' })
-  expect(tagOf(e(1, 0, 'merge', 'merge_declined: o/r#7'))).toEqual({ word: 'Merged', tone: '' })
+  expect(tagOf(e(1, 0, 'ci', 'o/r#7 failing: a.test.ts'))).toEqual({ word: 'CI', tone: 'error' })
+  expect(tagOf(e(1, 0, 'ci', 'o/r#7 passing'))).toEqual({ word: 'CI', tone: 'done' })
+  expect(tagOf(e(1, 0, 'ci', 'o/r#7 running'))).toEqual({ word: 'CI', tone: 'dim' })
+  expect(tagOf(e(1, 0, 'claim_lost'))).toEqual({ word: 'Claim', tone: 'error' })
+  expect(tagOf(e(1, 0, 'claim'))).toEqual({ word: 'Claim', tone: 'dim' })
+  expect(tagOf(e(1, 0, 'requeue'))).toEqual({ word: 'Rework', tone: 'bounce' })
+  expect(tagOf(e(1, 0, 'ask'))).toEqual({ word: 'Ask', tone: 'ask' })
+  expect(tagOf(e(1, 0, 'merge', 'merged: o/r#7'))).toEqual({ word: 'Merged', tone: 'done' })
+  expect(tagOf(e(1, 0, 'merge', 'merge_declined: o/r#7'))).toEqual({ word: 'Merged', tone: 'dim' })
+  expect(tagOf(e(1, 0, 'reply'))).toEqual({ word: 'Reply', tone: 'body' })
+  expect(tagOf(e(1, 0, 'pr'))).toEqual({ word: 'PR', tone: 'route' })
+  expect(tagOf(e(1, 0, 'lane_clash'))).toEqual({ word: 'Clash', tone: 'ask' })
+  // A handoff: the Captain's route, a mate's handoff on, and one sent back up the map.
+  expect(tagOf({ ...e(1, 0, 'handoff'), mate_id: null })).toEqual({ word: 'Handoff', tone: 'route' })
+  expect(tagOf(e(1, 0, 'handoff'))).toEqual({ word: 'Handoff', tone: 'handoff' })
+  expect(tagOf(e(1, 0, 'handoff'), true)).toEqual({ word: 'Handoff', tone: 'bounce' })
   const log = [e(1, 0, 'claim', '', 'A'), e(2, 1, 'claim_lost', '', 'B'), e(3, 2, 'ci', '', 'A')]
   expect(runsIn(log)).toEqual(['A', 'B'])
   expect(kindsIn(log)).toEqual(['claim', 'ci'])
   expect(newestFirst(log, { mate: null, kind: 'claim', run: null }).map((x) => x.seq)).toEqual([2, 1])
   expect(newestFirst(log, { mate: null, kind: null, run: 'A' }).map((x) => x.seq)).toEqual([3, 1])
+})
+
+test('streamMoves points a handoff at the mate that took it there, and marks one sent back', async () => {
+  const { streamMoves } = await import('./crew.ts')
+  const e = (seq: number, kind: string, mate: string | null, detail: string, run: string | null = 'A') => ({ seq, at: seq, kind, mate_id: mate, run, detail })
+  const log = [
+    e(1, 'claim', 'eng', 'took stage implement, epoch 1'),
+    e(2, 'handoff', 'eng', 'to stage review, queued: A'),
+    e(3, 'claim', 'rev', 'took stage review, epoch 2'),
+    // Sent back: implement held the run before, so it goes back to eng, who has not claimed it yet.
+    e(4, 'handoff', 'rev', 'to stage implement, queued: Rework: A'),
+    // Still queued, and the run never was at qa: no one to point at.
+    e(5, 'handoff', 'eng', 'to stage qa, queued: B', 'B'),
+    e(6, 'handoff', null, 'router to stage triage, queued: C', 'C'),
+  ]
+  const moves = streamMoves(log)
+  expect(moves.get(2)).toEqual({ to: 'rev', back: false })
+  expect(moves.get(4)).toEqual({ to: 'eng', back: true })
+  expect(moves.get(5)).toEqual({ to: null, back: false })
+  expect(moves.has(6)).toBe(false)
 })
 
 test('stageRuns lists every run a mate holds in a stage: the last handoff and each claim', () => {

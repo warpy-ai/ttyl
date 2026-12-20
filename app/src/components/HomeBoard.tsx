@@ -182,7 +182,7 @@ function Tasks({ bridge, state, workspace }: { bridge: Bridge; state: DaemonStat
         <h3 className="home-board-sub">
           {t('In the background')} <span className="dim">· {t('what ttyld does for the crew')}</span>
         </h3>
-        <Stream events={events} who={name} live={!logDown} />
+        <Stream events={events} who={name} live={!logDown} mateOf={(id) => byId.get(id)} tag={tag} />
       </section>
     </div>
   )

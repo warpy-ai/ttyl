@@ -3222,11 +3222,10 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-seg button { height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer; }
 .crew-seg button.on { background: var(--p-active); color: var(--text); }
 .crew-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 10px; }
-.crew-filters .crew-pills { border-radius: 14px; }
 .crew-filters select { min-width: 0; flex: 1; height: 28px; border: 1px solid var(--p-card); border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 12px; }
 .crew-pick { position: relative; }
-.crew-chip-btn { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--p-raised); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
-.crew-chip-btn svg { flex: none; color: var(--text-dim); }
+.crew-chip-btn { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--p-raised); color: var(--body); font: var(--t-small) var(--font); font-weight: 500; line-height: 18px; cursor: pointer; white-space: nowrap; }
+.crew-chip-btn svg { flex: none; }
 .crew-chip-btn.on { background: var(--p-active); font-weight: 500; }
 .crew-chip-btn:hover, .crew-chip-btn[aria-expanded='true'] { background: var(--p-active); }
 .crew-chip-btn:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 1px; }
@@ -3235,22 +3234,46 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-pick-list button { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 12px; text-align: left; white-space: nowrap; cursor: pointer; }
 .crew-pick-list button:hover, .crew-pick-list button:focus-visible { background: var(--hover); outline: none; }
 .crew-pick-list button.on { background: var(--edge-strong); font-weight: 500; }
-.crew-live { display: flex; align-items: center; gap: 6px; margin-left: auto; font-size: 12px; }
-.crew-live i { width: 6px; height: 6px; border-radius: 50%; background: var(--working); }
-.crew-foot { position: sticky; bottom: -4px; display: flex; justify-content: space-between; gap: 8px; margin: 6px 0 0; padding: 8px 10px; border-top: 1px solid var(--p-card); background: var(--card); font-size: 12px; }
+.crew-live { display: flex; align-items: center; gap: 6px; margin-left: auto; font: var(--t-small) var(--font); line-height: 18px; }
+.crew-live i { width: 6px; height: 6px; border-radius: 50%; background: var(--working); box-shadow: 0 0 0 3px color-mix(in srgb, var(--working) 18%, transparent); }
+.crew-foot { display: flex; gap: 12px; margin: 0; padding: 0 10px 8px; font: var(--t-small) var(--font); line-height: 18px; }
+.crew-foot > :last-child { margin-left: auto; }
 .crew-empty { margin: 0; padding: 0 10px; }
-.crew-events { display: flex; flex-direction: column; }
-.crew-min { padding: 6px 10px 2px; }
-.crew-min time { display: block; font-size: 11px; line-height: 16px; }
+/* C4: a line per mate down the left, flowing while the mate works, each
+   event a dot on its mate's line, the newest at the top over a fade. */
+.crew-stream { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 14px 10px 0; }
+.crew-stream::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 64px; background: linear-gradient(transparent, var(--card)); pointer-events: none; }
+.crew-stream-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.crew-events { position: relative; padding-bottom: 40px; }
+.crew-stream-lines { position: absolute; left: 0; top: 0; height: 100%; overflow: visible; pointer-events: none; }
+.crew-stream-lines line { stroke: var(--k); stroke-opacity: 0.28; stroke-width: 1.5; }
+.crew-stream-lines line.flow { stroke: color-mix(in srgb, var(--k) 45%, var(--text)); stroke-opacity: 1; stroke-width: 2; stroke-linecap: round; stroke-dasharray: 1.5 24; animation: crew-pulse-rev 2s linear infinite; filter: drop-shadow(0 0 2px var(--k)); }
+.crew-min time { display: flex; align-items: center; height: 24px; padding-left: var(--w); color: var(--text-dim); font: var(--t-tag) var(--mono); }
 .crew-min ol { list-style: none; margin: 0; padding: 0; }
-.crew-ev { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 4px 0; font-size: 12px; }
-.crew-text { overflow-wrap: anywhere; }
-.crew-run-tag { white-space: nowrap; }
+.crew-ev { --c: var(--text-dim); position: relative; display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 8px; align-items: start; padding: 6px 0 6px var(--w); font: var(--t-small) var(--font); line-height: 18px; }
+.crew-ev[data-tone='done'] { --c: var(--done); }
+.crew-ev[data-tone='error'] { --c: var(--error); }
+.crew-ev[data-tone='ask'] { --c: var(--ask); }
+.crew-ev[data-tone='route'] { --c: var(--route); }
+.crew-ev[data-tone='handoff'] { --c: var(--handoff); }
+.crew-ev[data-tone='bounce'] { --c: var(--bounce); }
+.crew-ev[data-tone='body'] { --c: var(--body); }
+.crew-ev-kind { overflow: hidden; color: var(--c); font: var(--t-tag) var(--mono); line-height: 18px; white-space: nowrap; text-overflow: ellipsis; }
+.crew-ev .crew-text { color: var(--body); overflow-wrap: anywhere; }
+.crew-ev .crew-text b { color: var(--text); font-weight: 600; }
+.crew-ev-dot { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.crew-ev-dot .glow { fill: var(--c); fill-opacity: 0.16; }
+.crew-ev-dot .dot { fill: var(--c); stroke: var(--card); stroke-width: 1.5; }
+.crew-ev-dot .ring { fill: none; stroke: var(--c); stroke-width: 1; stroke-dasharray: 2 2; }
+.crew-ev-dot .halo { fill: none; stroke: var(--c); stroke-opacity: 0.16; stroke-width: 5; }
+.crew-ev-dot .wire { fill: none; stroke: var(--c); stroke-opacity: 0.75; stroke-width: 1.5; }
+.crew-ev-dot .wire.back { stroke-dasharray: 5 4; }
+.crew-ev-dot .head { fill: none; stroke: var(--c); stroke-width: 1.2; }
+.crew-ev-dot .flow { fill: none; stroke: color-mix(in srgb, var(--c) 35%, var(--text)); stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 1.5 24; animation: crew-pulse 1.4s linear infinite; filter: drop-shadow(0 0 2px var(--c)); }
+.crew-ev-dot .flow.rev { animation-name: crew-pulse-rev; }
+@media (prefers-reduced-motion: reduce) { .crew-stream-lines line.flow, .crew-ev-dot .flow { animation: none; opacity: 0; } }
+.crew-run-tag { color: var(--text-dim); font: var(--t-tag) var(--mono); white-space: nowrap; }
 .crew-tag { justify-self: start; padding: 1px 6px; border-radius: 5px; background: var(--p-raised); color: var(--text); font-size: 11px; font-weight: 600; }
-.crew-tag.good { color: var(--done); background: color-mix(in srgb, var(--done) 16%, transparent); }
-.crew-tag.bad { color: var(--error); background: color-mix(in srgb, var(--error) 16%, transparent); }
-.crew-tag.warn { color: var(--ask); background: color-mix(in srgb, var(--ask) 16%, transparent); }
-.crew-tag.fill { color: var(--on-ask); background: var(--done); }
 .crew-graph { display: flex; flex-direction: column; gap: 8px; padding: 0 6px; }
 /* C10: the side tab's map at its own size, stages on raised cards, every line faint, the fault in red. */
 .crew-graph.side { gap: 12px; padding: 0; }
@@ -3407,36 +3430,43 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-flow-kind.ask { color: var(--ask); }
 .crew-fly-label { fill: var(--text); font-size: 11px; font-family: var(--mono); }
 .crew-tag.rework { color: var(--ask); }
-/* C5 Feed: a mate picker and run pills, then urgent, the digest and the held card; each score sits over its bar. */
+/* C5 Feed: a mate picker and lane pills, then urgent, the digest and the held card; each score sits over its bar. */
+.crew-feed-head { gap: 8px; }
+.crew-feed-head .crew-chip-btn { gap: 8px; height: 32px; padding: 0 10px 0 7px; border-radius: 10px; color: var(--text); font: var(--t-ui) var(--font); line-height: 1.5; }
+.crew-feed-head .crew-chip-val { gap: 8px; }
 .crew-pills { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 999px; background: var(--p-raised); }
-.crew-pills button { height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; }
-.crew-pills button.mono { font-family: var(--mono); font-size: 11px; }
-.crew-pills button.on { background: var(--p-active); color: var(--text); font-weight: 500; }
-.crew-chip { padding: 0 6px; border-radius: 5px; background: var(--p-raised); font-weight: 500; }
-.crew-feed { display: flex; flex-direction: column; gap: 12px; }
+.crew-pills button { height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: none; color: var(--text-dim); font: var(--t-small) var(--font); font-weight: 500; line-height: 18px; white-space: nowrap; cursor: pointer; }
+.crew-pills button.on { background: var(--p-active); color: var(--text); }
+.crew-feed { flex: 1; display: flex; flex-direction: column; gap: 10px; }
 .crew-feed.stale .crew-feed-part, .crew-feed.stale .crew-held { opacity: 0.45; filter: grayscale(1); }
-.crew-feed h4 { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 4px; padding: 0 10px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
-.crew-feed h4 .dim { font-weight: 400; letter-spacing: 0; text-transform: none; }
-.crew-feed-part.urgent h4 > span:first-child::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: var(--ask); vertical-align: middle; }
-.crew-feed-list { list-style: none; margin: 0; padding: 0; }
-.crew-feed-item { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 12px; align-items: start; padding: 8px 10px; font-size: 12px; border-top: 1px solid var(--p-card); }
-.crew-feed-item:first-child { border-top: 0; }
+.crew-feed h4 { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 10px; color: var(--text-dim); font: var(--t-label) var(--font); line-height: 1.5; letter-spacing: 0.06em; text-transform: uppercase; }
+.crew-feed h4 > :last-child { margin-left: auto; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.crew-feed-part.urgent h4::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ask); }
+.crew-feed-list { list-style: none; margin: 0 10px; padding: 4px 0 0; }
+.crew-feed-item { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; padding: 8px 0; box-shadow: inset 0 1px 0 var(--edge); font: var(--t-ui) var(--font); line-height: 1.5; }
 .crew-feed-item.sent { opacity: 0.7; }
-.crew-score { position: relative; padding-bottom: 6px; font-size: 12px; font-weight: 600; }
-.crew-score::after { content: ''; position: absolute; left: 0; bottom: 0; width: 34px; height: 3px; border-radius: 2px; background: var(--p-active); }
-.crew-score i { position: absolute; left: 0; bottom: 0; z-index: 1; max-width: 34px; height: 3px; border-radius: 2px; background: var(--text); }
-.crew-feed-text { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.crew-score { display: flex; flex-direction: column; gap: 5px; padding-top: 2px; }
+.crew-score .mono { color: var(--text); font: var(--t-code) var(--mono); line-height: 1.5; }
+.crew-score > i { display: block; width: 36px; height: 4px; border-radius: 999px; background: var(--p-active); overflow: hidden; }
+.crew-score > i > i { display: block; height: 100%; background: var(--body); }
+.crew-feed-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; color: var(--body); overflow-wrap: anywhere; }
+.crew-feed-text > .dim { font: var(--t-small) var(--font); line-height: 18px; }
+.crew-feed-text code, .crew-feed-foot code { padding: 0; border-radius: 0; background: none; color: inherit; font: var(--t-code) var(--mono); line-height: inherit; }
+/* The foot names the tool in the sentence's own size. */
+.crew-feed-foot code { font-size: inherit; }
 .crew-feed-sent { color: var(--done); }
-.crew-held { gap: 8px; }
-.crew-held h4 { padding: 0; margin: 0; }
-.crew-held ul { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.crew-held { background: var(--p-raised); }
-.crew-held ul li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; }
-.crew-held ul b { text-align: right; }
-.crew-held .btn { background: var(--p-active); }
-.crew-held .crew-feed-item { padding: 6px 0; border-top-color: var(--p-active); }
+.crew-held { gap: 6px; margin: 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--p-raised); }
+.crew-held h4 { padding: 0; }
+.crew-held h4 code { color: var(--text-dim); font: var(--t-tag) var(--mono); font-weight: 500; line-height: inherit; }
+.crew-held ul { list-style: none; display: flex; flex-direction: column; gap: 4px; padding: 0; color: var(--body); font: var(--t-small) var(--font); line-height: 18px; }
+.crew-held ul li { display: flex; gap: 8px; min-width: 0; }
+.crew-held ul .mono { flex: none; width: 22px; color: var(--text); font: var(--t-code) var(--mono); line-height: 18px; text-align: right; }
+.crew-held ul li > :last-child { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.crew-held-more { align-self: flex-start; height: 24px; margin-top: 2px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--p-active); color: var(--text); font: var(--t-small) var(--font); font-weight: 500; cursor: pointer; }
+.crew-held .crew-feed-list { margin: 0; }
+.crew-held .crew-feed-item { padding: 6px 0; box-shadow: inset 0 1px 0 var(--p-active); }
 .crew-held .crew-tag { background: var(--p-active); }
-.crew-feed-foot { position: sticky; bottom: -4px; margin: 0; padding: 8px 10px; background: var(--card); font-size: 12px; }
+.crew-feed-foot { margin: auto 0 0; padding: 0 10px 8px; font: var(--t-small) var(--font); line-height: 18px; }
 .crew-chip-val b { font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .crew-run { transition: none; } }
 

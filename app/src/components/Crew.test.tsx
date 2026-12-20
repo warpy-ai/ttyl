@@ -64,15 +64,15 @@ test('Stream lists the tail newest first and the mate filter narrows it', async 
   expect(paths).toContain('/v1/crew/debug?workspace=1&tail=200')
   await tab(el, 'Stream')
   const rows = () => [...el.querySelectorAll('.crew-ev')].map((r) => r.querySelector('.crew-text')!.textContent)
-  expect(rows()).toEqual(['#1 lead merged', '#2 desktop-ui CI red', '#1 lead to desktop-ui'])
+  expect(rows()).toEqual(['lead merged', 'desktop-ui CI red', 'lead to desktop-ui'])
   const chip = (label: string) => el.querySelector<HTMLButtonElement>(`.crew-chip-btn[aria-label="${label}"]`)!
   const choose = async (label: string, name: string) => {
     await act(async () => chip(label).click())
     const opt = [...el.querySelectorAll<HTMLButtonElement>('.crew-pick-list [role="option"]')].find((o) => o.textContent === name)!
     await act(async () => opt.click())
   }
-  await choose('Filter by mate', '#2 desktop-ui')
-  expect(rows()).toEqual(['#2 desktop-ui CI red'])
+  await choose('Filter by mate', 'desktop-ui')
+  expect(rows()).toEqual(['desktop-ui CI red'])
   await done()
 })
 
@@ -91,12 +91,12 @@ test('Stream groups rows by minute, tags them in colour, filters by run, and say
   // Two minutes, newest first, the time once each.
   expect([...el.querySelectorAll('.crew-min time')].map((x) => x.textContent)).toEqual(['14:41', '14:40'])
   expect([...el.querySelectorAll('.crew-min')].map((g) => g.querySelectorAll('.crew-ev').length)).toEqual([2, 2])
-  const tags = [...el.querySelectorAll('.crew-tag')].map((x) => [x.textContent, [...x.classList].filter((c) => ['good', 'bad', 'warn', 'fill'].includes(c))[0] ?? ''])
+  const tags = [...el.querySelectorAll('.crew-ev')].map((x) => [x.querySelector('.crew-ev-kind')!.textContent, x.getAttribute('data-tone')])
   expect(tags).toEqual([
-    ['CI', 'good'],
-    ['Merged', 'fill'],
-    ['CI', 'bad'],
-    ['Claim', 'bad'],
+    ['CI', 'done'],
+    ['Merged', 'done'],
+    ['CI', 'error'],
+    ['Claim', 'error'],
   ])
   expect(el.querySelector('.crew-live')!.textContent).toBe('Live')
   // A run tag stays whole: it carries its own no-wrap class and a plain space before it.
@@ -591,6 +591,38 @@ test('Map problems: listed on top, the stage and the edge at fault marked', asyn
   await done()
 })
 
+test('Stream draws a line per mate, each event a dot on its line, and a handoff an arrow to the mate that took it', async () => {
+  const { Stream } = await import('./Crew.tsx')
+  const mates = new Map([
+    ['c_1', { id: 'c_1', number: 1, name: 'lead', slot: 1, status: 'waiting' }],
+    ['c_2', { id: 'c_2', number: 2, name: 'desktop-ui', slot: 2, status: 'running' }],
+  ])
+  const at = Date.now()
+  const ev = (seq: number, mate_id: string | null, kind: string, detail: string) => ({ seq, at: at - (9 - seq) * 1000, kind, mate_id, run: 'r_1', detail })
+  const events = [ev(1, 'c_1', 'claim', 'took stage implement, epoch 1'), ev(2, 'c_1', 'handoff', 'to stage review, queued: Share'), ev(3, 'c_2', 'claim', 'took stage review, epoch 1'), ev(4, 'c_2', 'ask', 'May I push?')]
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  await act(async () => root.render(createElement(Stream, { events, who: (id: string) => mates.get(id)?.name ?? id, roster: ['c_1', 'c_2'], mateOf: (id: string) => mates.get(id) as never, tag: (r: string) => (r === 'r_1' ? 'LIN-1' : r) })))
+  // Two lines, 14px apart; the working mate's flows.
+  expect([...el.querySelectorAll('.crew-stream-lines line:not(.flow)')].map((l) => l.getAttribute('x1'))).toEqual(['8', '22'])
+  expect([...el.querySelectorAll('.crew-stream-lines line.flow')].map((l) => l.getAttribute('x1'))).toEqual(['22'])
+  const row = (text: string) => [...el.querySelectorAll('.crew-ev')].find((r) => r.textContent!.includes(text))!
+  // Each dot sits on its mate's line; the ask is ringed.
+  expect(row('May I push?').querySelector('.dot')!.getAttribute('cx')).toBe('22')
+  expect(row('May I push?').querySelector('.ring')).not.toBeNull()
+  expect(row('May I push?').getAttribute('data-tone')).toBe('ask')
+  // lead handed the run on to review, and desktop-ui took it there: an arrow from lead's line to desktop-ui's.
+  const handoff = row('to stage review')
+  expect(handoff.getAttribute('data-tone')).toBe('handoff')
+  expect(handoff.querySelector('.wire')!.getAttribute('d')).toBe('M8 15L22 15')
+  expect(handoff.querySelector('.head')!.getAttribute('d')).toBe('M18 12L22 15L18 18')
+  expect(handoff.querySelector('.flow')).not.toBeNull()
+  // Runs read as their tags.
+  expect(handoff.querySelector('.crew-run-tag')!.textContent).toBe('LIN-1')
+  await act(async () => (root.unmount(), el.remove()))
+})
+
 // C5: the Feed for one mate.
 
 const item = (seq: number, score: number, detail: string, reason: string, more: Record<string, unknown> = {}) => ({ seq, at: Date.now(), kind: 'reply', mate_id: 'c_1', run: 'LIN-42', detail, score, reason, delivered: false, ...more })
@@ -644,9 +676,13 @@ test("Feed shows the box mate's urgent, digest and held, and reads held items on
   expect(picker.querySelector('.mate-tile')).not.toBeNull()
   expect(picker.textContent).toBe('desktop-ui1 lane')
   const parts = [...el.querySelectorAll('.crew-feed-part')]
-  expect(parts[0]!.querySelector('h4')!.textContent).toBe('Urgent · now0.90 and up')
+  expect(parts[0]!.querySelector('h4')!.textContent).toBe('Urgent · now0.9 and up')
   expect(parts[0]!.querySelector('.crew-score')!.textContent).toBe('0.94')
   expect(parts[0]!.querySelector('.crew-feed-item.sent code')!.textContent).toBe('Bar.tsx')
+  // The mate reads by its bare name, a reply as said, and the run by its tag after the line.
+  expect(parts[0]!.querySelector('.crew-feed-text > span')!.textContent).toBe('lead: is editing Bar.tsx on #612 too LIN-42')
+  expect(parts[0]!.querySelector('.crew-feed-text .crew-run-tag')!.textContent).toBe('LIN-42')
+  expect(parts[1]!.querySelector('.crew-feed-text > span')!.textContent).toBe('CI on main is red (+3 folded)')
   expect(parts[0]!.textContent).toContain('why: a file clash with your lane on LIN-42')
   expect(parts[1]!.querySelector('h4')!.textContent).toContain('1 of 5 slots')
   expect(parts[1]!.textContent).toContain('(+3 folded)')

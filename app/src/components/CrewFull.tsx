@@ -928,8 +928,8 @@ export function CrewFull({
           ) : (
             <div className="crew-full-body one">
               {tab === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={handle} mateOf={(id) => all.get(id)} board={board} openMates={(ids) => ids.forEach(openMate)} />}
-              {tab === 'stream' && <Stream events={events} who={who} />}
-              {tab === 'feed' && <Feed key={workspace} bridge={bridge} workspace={workspace} events={events} roster={roster} who={who} handle={handle} avatar={avatar} />}
+              {tab === 'stream' && <Stream events={events} who={handle} live={!error} roster={roster} mateOf={(id) => all.get(id)} tag={(r) => runTag(board, r)} />}
+              {tab === 'feed' && <Feed key={workspace} bridge={bridge} workspace={workspace} events={events} roster={roster} who={who} handle={handle} avatar={avatar} tag={(r) => runTag(board, r)} />}
             </div>
           )}
         </>
