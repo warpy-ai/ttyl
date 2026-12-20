@@ -120,6 +120,42 @@ describe('tokens', () => {
   })
 })
 
+describe('the cursor, caret and selection slots (E6)', () => {
+  const slots = (v: Record<string, string>) => ({
+    cursor: v['--cursor'],
+    cursorText: v['--cursor-text'],
+    caret: v['--caret'],
+    selection: v['--selection'],
+    selectionText: v['--selection-text'],
+  })
+
+  test('left out, each is worked out from the accent and the ground, and selected text keeps its colour', () => {
+    expect(slots(tokens(ink, 'dark'))).toEqual({
+      cursor: '#ff0000',
+      cursorText: '#000000',
+      caret: '#ff0000',
+      selection: 'rgba(255, 0, 0, 0.28)',
+      selectionText: 'currentcolor',
+    })
+    expect(tokens(themeOf('ttyl-dark').dark!, 'dark')['--cursor-text']).toBe('#0e0e10')
+  })
+
+  test('left out, they follow an accent the owner picked', () => {
+    expect(slots(tokens(paper, 'light', h('#00ff00')))).toMatchObject({ cursor: '#00ff00', caret: '#00ff00', selection: 'rgba(0, 255, 0, 0.28)' })
+  })
+
+  test("a theme's own slots win, over a picked accent too", () => {
+    const set: Palette = { ...ink, cursor: h('#ffd166'), cursor_text: h('#101010'), caret: h('#35b27a'), selection: h('#264f78'), selection_text: h('#ffffff') }
+    expect(slots(tokens(set, 'dark', h('#00ff00')))).toEqual({
+      cursor: '#ffd166',
+      cursorText: '#101010',
+      caret: '#35b27a',
+      selection: '#264f78',
+      selectionText: '#ffffff',
+    })
+  })
+})
+
 describe('Warm ink, the default theme', () => {
   const warm = themeOf('default')
 
@@ -147,6 +183,7 @@ const declared = (t: Theme) => (['dark', 'light'] as const).flatMap((s) => (t[s]
 const TOKENS = [
   'window-bg', 'solid', 'glass', 'glass-idle', 'sidebar', 'card', 'raised', 'hover', 'text', 'body', 'text-dim', 'faint',
   'edge', 'edge-strong', 'fill', 'fill-soft', 'ring', 'accent', 'on-accent', 'accent-soft', 'accent-ring',
+  'cursor', 'cursor-text', 'caret', 'selection', 'selection-text',
 ].map((k) => `--${k}`)
 
 const COLOUR = /^#[0-9a-f]{6}$|^rgba\(\d+(\.\d+)?, \d+(\.\d+)?, \d+(\.\d+)?, (0|1|0?\.\d+)\)$/
@@ -171,7 +208,8 @@ describe('themes.json', () => {
       for (const [s, p] of declared(t)) {
         const v = tokens(p, s)
         expect([t.id, s, Object.keys(v).sort()]).toEqual([t.id, s, [...TOKENS].sort()])
-        expect([t.id, s, Object.values(v).filter((c) => !COLOUR.test(c))]).toEqual([t.id, s, []])
+        // Selected text keeps its colour unless the theme sets one.
+        expect([t.id, s, Object.values(v).filter((c) => !COLOUR.test(c) && c !== 'currentcolor')]).toEqual([t.id, s, []])
       }
   })
 
@@ -309,6 +347,28 @@ describe('parseThemeFile', () => {
     })
     const both = parseThemeFile(file({ id: 'both', name: 'Both', dark, light: { bg: '#fafafa', fg: '#111111', accent: '#3d6ef5' } }))
     expect([!!both.dark, !!both.light]).toEqual([true, true])
+  })
+
+  test('reads the slots and the 16 terminal colours a scheme may set, lowercased', () => {
+    const ansi = Array.from({ length: 16 }, (_, i) => `#${i.toString(16).repeat(6).toUpperCase()}`)
+    const t = parseThemeFile(file({ id: 'my-sea', name: 'My sea', dark: { ...dark, cursor: '#FFD166', selection_text: '#000000', ansi } }))
+    expect(t.dark).toEqual({
+      bg: h('#101010'),
+      fg: h('#f0f0f0'),
+      accent: h('#3d6ef5'),
+      cursor: h('#ffd166'),
+      selection_text: h('#000000'),
+      ansi: ansi.map((c) => c.toLowerCase()) as never,
+    })
+    expect(parseAppearance({ themes: [t] }).themes).toEqual([t])
+  })
+
+  test('refuses a bad slot colour, and terminal colours that are not 16 #rrggbb', () => {
+    expect(refusal(file({ id: 'x', name: 'X', dark: { ...dark, caret: 'gold' } }))).toEqual({ why: 'bad-colour', key: 'dark.caret', value: '"gold"' })
+    expect(refusal(file({ id: 'x', name: 'X', dark: { ...dark, ansi: ['#000000'] } }))).toEqual({ why: 'bad-ansi', key: 'dark.ansi' })
+    expect(refusal(file({ id: 'x', name: 'X', dark: { ...dark, ansi: '#000000' } }))).toEqual({ why: 'bad-ansi', key: 'dark.ansi' })
+    const ansi = Array.from({ length: 16 }, (_, i) => (i === 9 ? 'red' : '#000000'))
+    expect(refusal(file({ id: 'x', name: 'X', dark: { ...dark, ansi } }))).toEqual({ why: 'bad-colour', key: 'dark.ansi.9', value: '"red"' })
   })
 
   test('refuses a file that misses a token, naming it', () => {

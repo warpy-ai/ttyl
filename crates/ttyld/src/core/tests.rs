@@ -6782,6 +6782,7 @@ fn imported_themes_are_validated_kept_and_sent_with_the_appearance() {
         bg: bg.into(),
         fg: "#F0F0F0".into(),
         accent: "#3d6ef5".into(),
+        ..ThemePalette::default()
     };
     let mine = ImportedTheme {
         id: "mine".into(),
@@ -6828,6 +6829,26 @@ fn imported_themes_are_validated_kept_and_sent_with_the_appearance() {
             light: Some(palette("black")),
             ..mine.clone()
         }),
+        with(ImportedTheme {
+            dark: Some(ThemePalette {
+                cursor: Some("yellow".into()),
+                ..palette("#101010")
+            }),
+            ..mine.clone()
+        }),
+        with(ImportedTheme {
+            dark: Some(ThemePalette {
+                ansi: Some(std::array::from_fn(|i| {
+                    if i == 9 {
+                        "red".into()
+                    } else {
+                        "#000000".into()
+                    }
+                })),
+                ..palette("#101010")
+            }),
+            ..mine.clone()
+        }),
         Appearance {
             themes: vec![mine.clone(), mine.clone()],
             ..saved.clone()
@@ -6839,6 +6860,28 @@ fn imported_themes_are_validated_kept_and_sent_with_the_appearance() {
         ));
     }
     assert_eq!(f.core.appearance(), saved, "a refused one changes nothing");
+
+    let slotted = f
+        .core
+        .set_appearance(with(ImportedTheme {
+            dark: Some(ThemePalette {
+                selection: Some("#FFD166".into()),
+                ansi: Some(std::array::from_fn(|_| "#ABCDEF".into())),
+                ..palette("#101010")
+            }),
+            ..mine.clone()
+        }))
+        .unwrap();
+    let dark = slotted.themes[0].dark.as_ref().unwrap();
+    assert_eq!(
+        (
+            dark.selection.as_deref(),
+            dark.ansi.as_ref().map(|a| a[15].as_str()),
+            dark.cursor.as_deref()
+        ),
+        (Some("#ffd166"), Some("#abcdef"), None),
+        "the slots and the 16 colours are kept, lowercased, and an unset one stays unset"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

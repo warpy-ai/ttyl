@@ -68,7 +68,19 @@ impl Core {
                 )));
             }
             for p in [&mut t.light, &mut t.dark].into_iter().flatten() {
-                for c in [&mut p.bg, &mut p.fg, &mut p.accent] {
+                let slots = [
+                    &mut p.cursor,
+                    &mut p.cursor_text,
+                    &mut p.caret,
+                    &mut p.selection,
+                    &mut p.selection_text,
+                ];
+                let ansi = p.ansi.iter_mut().flatten();
+                for c in [&mut p.bg, &mut p.fg, &mut p.accent]
+                    .into_iter()
+                    .chain(slots.into_iter().flatten())
+                    .chain(ansi)
+                {
                     *c = colour(c)?;
                 }
             }

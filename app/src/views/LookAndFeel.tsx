@@ -161,9 +161,11 @@ export function refusalText(r: Refusal): string {
     case 'not-a-palette':
       return t('{key} must hold bg, fg and accent.', { key: r.key })
     case 'unknown-token':
-      return t("“{key}” isn't a token. A scheme has bg, fg and accent.", { key: r.key })
+      return t("“{key}” isn't a token. A scheme has bg, fg and accent, and may set cursor, cursor_text, caret, selection, selection_text and ansi.", { key: r.key })
     case 'bad-colour':
       return t('{key} is {value}, not a #rrggbb colour.', { key: r.key, value: r.value })
+    case 'bad-ansi':
+      return t('{key} must list 16 #rrggbb colours.', { key: r.key })
     case 'no-palette':
       return t('The theme has no palette. Give it light, dark or both.')
   }
