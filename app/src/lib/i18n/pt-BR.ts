@@ -1810,8 +1810,8 @@ const ptBR: Record<string, string> = {
     'Um tema define o fundo, as superfícies, o texto e o destaque. As cores de status são as mesmas em todo tema: perguntas em âmbar, erros em vermelho, trabalhando em azul.',
   'Active': 'Ativo',
   'Import a theme file': 'Importar um arquivo de tema',
-  'Ghostty and iTerm colour files, or a ttyl theme in JSON. ttyl files it under Dark or Light by its background, next to the built-in themes.':
-    'Arquivos de cores do Ghostty e do iTerm, ou um tema do ttyl em JSON. O ttyl coloca em Escuro ou Claro pelo fundo, junto dos temas que vêm com ele.',
+  'Ghostty and iTerm files bring their cursor, cursor text, selection and all 16 colours, and a ttyl theme in JSON brings all it sets. ttyl files it under Dark or Light by its background, next to the built-in themes.':
+    'Arquivos do Ghostty e do iTerm trazem o cursor, o texto sob o cursor, a seleção e as 16 cores, e um tema do ttyl em JSON traz tudo o que define. O ttyl coloca em Escuro ou Claro pelo fundo, junto dos temas que vêm com ele.',
   'Import…': 'Importar…',
   'Cursor & selection': 'Cursor e seleção',
   'Cursor': 'Cursor',
