@@ -43,7 +43,7 @@ button.talk-chip:hover { background: var(--hover); }
 .talk-chip.live { display: inline-flex; flex-direction: row; gap: 4px; color: var(--text); } /* beats the global .live column */
 .msg.talk-note {
   display: flex; align-self: stretch; align-items: center; gap: 8px; margin: 2px 0; padding: 4px 8px;
-  border-radius: 8px; color: var(--text-dim); font-size: 12.5px; line-height: 1.4;
+  border-radius: 8px; color: var(--text-dim); font-size: 12px; line-height: 1.4;
 }
 .msg.talk-note .talk-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--body); }
 .msg.talk-note .talk-time { flex: none; font-family: var(--mono); font-size: 11px; color: var(--text-dim); }

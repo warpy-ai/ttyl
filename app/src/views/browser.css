@@ -17,7 +17,7 @@
 .browser-nav:disabled { opacity: 0.5; }
 .browser-address {
   flex: 1 1 220px; min-width: 0; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 999px;
-  background: var(--browser-well); font: 12px var(--mono); color: var(--text-dim); white-space: nowrap; overflow: hidden;
+  background: var(--browser-well); font: 12.5px var(--mono); color: var(--text-dim); white-space: nowrap; overflow: hidden;
 }
 .browser-dot { width: 6px; height: 6px; flex: none; border-radius: 999px; background: var(--faint); }
 .browser-dot.on { background: var(--tint-2); }
@@ -43,7 +43,7 @@
 .browser-face .mate-tile { --size: 20px; }
 .browser-you {
   width: 20px; height: 20px; display: grid; place-items: center; border-radius: 999px; background: var(--text); color: var(--solid);
-  font-size: 10px; font-weight: 600;
+  font-size: 11px; font-weight: 600;
 }
 
 .browser-width { flex: none; display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--browser-well); }
@@ -81,7 +81,7 @@
   background: var(--who); color: var(--on-tint); font-size: 11px; font-weight: 600; pointer-events: auto; cursor: default;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
 }
-.browser-pin.small { position: static; width: 18px; height: 18px; flex: none; font-size: 10px; box-shadow: none; }
+.browser-pin.small { position: static; width: 18px; height: 18px; flex: none; font-size: 11px; box-shadow: none; }
 .browser-tag {
   position: absolute; left: 0; top: calc(100% + 4px); display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 6px;
   background: var(--who); color: var(--on-tint); font-size: 11px; font-weight: 600; white-space: nowrap;
@@ -113,7 +113,7 @@
 .chip.browser-chip { display: inline-flex; align-items: center; gap: 6px; }
 .chip.browser-chip .mono { font: 11px var(--mono); }
 .browser-chip-pin {
-  width: 16px; height: 16px; display: grid; place-items: center; border-radius: 999px; color: var(--on-tint); font-size: 10px; font-weight: 600;
+  width: 16px; height: 16px; display: grid; place-items: center; border-radius: 999px; color: var(--on-tint); font-size: 11px; font-weight: 600;
 }
 
 .browser-drawn { position: absolute; inset: 0; overflow: visible; }
