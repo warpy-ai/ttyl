@@ -215,13 +215,6 @@ describe('themes.json', () => {
     }
   })
 
-  test("a theme's tile dots are six valid colours, the first its accent", () => {
-    for (const t of THEMES.filter((t) => t.dots)) {
-      expect([t.id, t.dots!.length, t.dots!.every((c) => parseHex(c) === c)]).toEqual([t.id, 6, true])
-      expect([t.id, t.dots![0]]).toEqual([t.id, (t.dark ?? t.light)!.accent])
-    }
-  })
-
   test('accent swatches are valid colours, and none is red', () => {
     for (const a of ACCENTS) expect(parseHex(a)).toBe(a)
     expect(ACCENTS).not.toContain(h('#f25c5c'))

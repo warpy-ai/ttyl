@@ -216,30 +216,42 @@
 .look-preview-panes .topic + .when, .look-preview-panes .topic + .ask { margin-left: auto; white-space: nowrap; }
 .look-preview-ask { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--raised); }
 .look-preview-btn { flex: none; padding: 3px 10px; border-radius: 999px; background: var(--ask); color: var(--on-ask); font: 600 12px var(--font); }
+.look-preview:not(.seamless) .look-preview-panes > div:first-child { box-shadow: inset 0 0 0 1px var(--edge-strong); }
 .look-preview-panes b { font-weight: 600; }
 .look-preview-panes .when { font-size: 12px; color: var(--text-dim); }
 .look-preview-panes .ask { font-size: 12px; font-weight: 500; }
 
 .look-grid { padding: 16px; }
-.look-grid > [role='radiogroup'] { display: flex; flex-wrap: wrap; gap: 14px 12px; }
+.look-grid > [role='radiogroup'] { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 28px 24px; }
 .look-tile {
-  width: 128px; display: flex; flex-direction: column; gap: 6px; padding: 0; border: 0; background: none;
+  min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 0; border: 0; background: none;
   font: inherit; font-size: 12px; color: var(--text-dim); text-align: left; cursor: pointer;
 }
 .look-tile.on { color: var(--text); font-weight: 600; }
-.look-tile-sample {
-  height: 76px; display: flex; flex-direction: column; justify-content: space-between; padding: 10px 12px;
-  border-radius: 12px; box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.3);
-}
+.look-tile-sample { display: block; border-radius: 10px; }
 .look-tile.on .look-tile-sample { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--text); }
 .look-tile:focus-visible { outline: none; }
 .look-tile:focus-visible .look-tile-sample { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ring); }
-.look-tile-top { display: flex; align-items: center; justify-content: space-between; }
-.look-tile-top > span:first-child { font-size: 17px; font-weight: 600; }
-.look-tile-chip { display: flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 6px; font: 12.5px/1.45 var(--mono); }
-.look-tile-chip span { width: 6px; height: 12px; border-radius: 2px; }
-.look-tile-dots { display: flex; gap: 4px; }
-.look-tile-dots span { width: 10px; height: 10px; border-radius: 50%; }
+/* The tile's window: the Preview at the size of a tile, its two cards side by side. */
+.look-tile .look-preview {
+  --gap: 4px; --r: 8px;
+  height: 210px; overflow: hidden; gap: 0; padding: 0 4px 4px; border-radius: 10px;
+  font: 400 11px/14px var(--font); color: var(--text);
+}
+.look-tile .look-preview-tabs { flex: none; height: 24px; gap: 6px; padding: 0 6px; font-size: 11px; }
+.look-tile .look-preview-tabs .on { padding: 1px 7px; }
+.look-tile .look-preview-panes { flex: 1; min-height: 0; flex-wrap: nowrap; }
+.look-tile .look-preview-panes > div { flex: 1 1 0; overflow: hidden; gap: 5px; padding: 6px 9px 9px; }
+.look-tile .look-preview-panes > div:first-child { flex-grow: 1.45; }
+.look-tile .look-preview-panes p:first-child { gap: 6px; }
+.look-tile .look-preview-panes .mate-tile { width: 12px; height: 12px; }
+.look-tile .look-preview-panes .when, .look-tile .look-preview-panes .ask { font-size: 11px; }
+.look-tile .look-preview .mono { font: 10px/14px var(--mono); }
+.look-tile .look-preview-ask { flex-wrap: wrap; padding: 5px 6px; border-radius: 6px; }
+.look-tile .look-preview-btn { padding: 1px 7px; font: 600 11px/14px var(--font); }
+.look-tile .look-preview-line { font-size: 11px; }
+.look-tile .look-preview-line .caret { width: 1px; height: 11px; }
+.look-tile .look-preview-k { flex: none; padding: 2px 6px 0; font-size: 11px; }
 
 .look-import { padding: 14px 16px; }
 .look-import .set-l { flex-basis: 280px; gap: 2px; }
