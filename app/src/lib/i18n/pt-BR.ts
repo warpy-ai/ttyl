@@ -2688,6 +2688,22 @@ const ptBR: Record<string, string> = {
   "{run}'s path": 'Caminho de {run}',
   'Click a run for its path, a stage for its queue. Reduced motion turns the pulses off.': 'Clique numa run para ver o caminho, numa etapa para ver a fila. Com movimento reduzido, os pulsos param.',
   '{n} open · each cell is two minutes on a stage': '{n} abertas · cada célula é dois minutos numa etapa',
+  'Route': 'Rota',
+  'Result': 'Resultado',
+  'Bounce': 'Devolução',
+  '{model} · routing': '{model} · roteando',
+  'routing': 'roteando',
+  'Routed': 'Roteadas',
+  'Returned': 'Devolvidos',
+  'handoffs {n}': 'repasses {n}',
+  'bounce {n}': 'devoluções {n}',
+  'Click a mate for its stage and queue.': 'Clique num mate para ver a etapa e a fila.',
+  '{n} result': '{n} resultado',
+  '{n} results': '{n} resultados',
+  '1 Captain': '1 Capitão',
+  'Graph drawing': 'Desenho do grafo',
+  'mates': 'mates',
+  'stages': 'etapas',
 }
 
 export default ptBR

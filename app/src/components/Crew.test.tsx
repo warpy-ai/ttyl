@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
@@ -13,6 +13,9 @@ beforeAll(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 })
 afterAll(() => GlobalRegistrator.unregister())
+// The Graph tab draws mates unless the stages drawing was picked; tests of the stages drawing pick it.
+beforeEach(() => localStorage.removeItem('ttyl.crew.graph'))
+const stagesView = () => localStorage.setItem('ttyl.crew.graph', 'stages')
 
 const state = {
   mates: [
@@ -155,6 +158,7 @@ test('says Crew is off, and polls nothing more, when ttyld says so', async () =>
 })
 
 test('Graph draws the stages with their counts, run dots, and opens a stage', async () => {
+  stagesView()
   const debug = {
     crew: true,
     events: [],
@@ -197,6 +201,7 @@ test('Graph draws the stages with their counts, run dots, and opens a stage', as
 })
 
 test('Graph: a fresh handoff rides its edge with its label; an open stage counts lanes once ttyld sends them', async () => {
+  stagesView()
   const debug = {
     crew: true,
     events: [],
@@ -222,6 +227,7 @@ test('Graph: a fresh handoff rides its edge with its label; an open stage counts
 })
 
 test('Graph: the Captain and You beside the stages, today on Captain and Done, and the lines that moved lately pulse', async () => {
+  stagesView()
   const now = Date.now()
   const ev = (seq: number, kind: string, mate_id: string | null, run: string, detail: string) => ({ seq, at: now - (10 - seq) * 1000, kind, mate_id, run, detail })
   const debug = {
@@ -265,6 +271,67 @@ test('Graph: the Captain and You beside the stages, today on Captain and Done, a
   // What moved in the last minutes pulses; the edge to Done saw nothing.
   expect([...el.querySelectorAll('.crew-pulse')].map((p) => p.getAttribute('class'))).toEqual(['crew-pulse handoff', 'crew-pulse route', 'crew-pulse result', 'crew-pulse ask'])
   await act(async () => (root.unmount(), el.remove()))
+})
+
+test('Graph draws the crew as mates (C1): the Captain, You, each mate with its stage and runs, Done; a lane per open run; a mate opens its stage', async () => {
+  const now = Date.now()
+  const ev = (seq: number, kind: string, mate_id: string | null, run: string, detail: string) => ({ seq, at: now - (10 - seq) * 1000, kind, mate_id, run, detail })
+  const debug = {
+    crew: true,
+    events: [],
+    last_seq: 0,
+    warnings: [],
+    today: { since: 0, routed: 2, returned: 1, merged: 3 },
+    stages: [
+      { stage: 'triage', role: 'pm', mates: [{ mate_id: 'c_1', label: '#1 lead', busy: false, run: null }], queued: 1, to: [{ stage: 'implement' }] },
+      { stage: 'implement', role: 'eng', mates: [{ mate_id: 'c_2', label: '#2 desktop-ui', busy: true, run: 'r_a' }], queued: 0, to: [{ stage: 'end' }] },
+    ],
+    queue: [{ stage: 'triage', role: 'pm', kind: 'new', run: 'r_b', run_tag: 'LIN-2', from: 'router', task: 'b', enqueued_at: now - 60_000 }],
+    leases: [{ stage: 'implement', run: 'r_a', run_tag: 'LIN-1', mate_id: 'c_2', claimed_at: now - 5000 }],
+  }
+  const events = [
+    ev(1, 'handoff', null, 'r_a', 'router to stage triage, queued: a'),
+    ev(2, 'claim', 'c_1', 'r_a', 'took stage triage, epoch 1'),
+    ev(3, 'handoff', 'c_1', 'r_a', 'to stage implement, queued: a'),
+    ev(4, 'claim', 'c_2', 'r_a', 'took stage implement, epoch 1'),
+  ]
+  const posts: string[] = []
+  const bridge = {
+    api: async (m: string, path: string) => {
+      if (m === 'POST') return void posts.push(path)
+      return path.startsWith('/v1/crew/debug') ? { ...debug, events: path.includes('tail=200') ? events : [], last_seq: 4 } : { events: [], cursor: 4, more: false }
+    },
+    onEvent: () => () => {},
+  } as unknown as Bridge
+  const { el, done } = await mount(bridge)
+  await tab(el, 'Graph')
+  // The Captain on top with today's counts, then You, the mates in map order and Done.
+  expect([...el.querySelectorAll('.crew-fn')].map((n) => n.getAttribute('aria-label'))).toEqual([
+    'Captain: routing, routed 2 · returned 1',
+    'You: nothing waiting',
+    'lead: triage · idle',
+    'desktop-ui: implement · LIN-1',
+    'Done: merged today · 3',
+  ])
+  // Every line is a run between the Captain and a mate: the held run to its holder, the queued one to its stage's only mate; the handoff goes between the mates.
+  expect([...el.querySelectorAll('.crew-lane .wire title')].map((x) => x.textContent)).toEqual([
+    'asks you: Captain → You',
+    'route: Captain → lead · LIN-2',
+    'route: Captain → desktop-ui · LIN-1',
+    'result: Captain → Done',
+    'handoff: lead → desktop-ui',
+  ])
+  // What moved in the last minutes carries dots; nobody waits on you, so that line is still.
+  expect([...el.querySelectorAll('.crew-dots')].map((d) => d.parentElement!.getAttribute('class'))).toEqual(['crew-lane route', 'crew-lane route', 'crew-lane handoff'])
+  expect(el.querySelector('.crew-pill.route')!.textContent).toBe('↑ 2 runs')
+  expect([...el.querySelectorAll('.crew-key span')].map((x) => x.textContent)).toEqual(['route', 'handoff', 'result', 'bounce', 'asks you'])
+  // A mate opens its stage's card, with Hold.
+  await act(async () => el.querySelector<HTMLButtonElement>('.crew-fn.mate[aria-label^="desktop-ui"]')!.click())
+  expect(el.querySelector('.crew-fn.mate.on')!.getAttribute('aria-label')).toBe('desktop-ui: implement · LIN-1')
+  expect(el.querySelector('.crew-stage-head b')!.textContent).toBe('implement')
+  await act(async () => [...el.querySelectorAll<HTMLButtonElement>('.crew-stage-head button')].find((b) => b.textContent === 'Hold')!.click())
+  expect(posts).toEqual(['/v1/crew/stages/implement/hold?workspace=1'])
+  await done()
 })
 
 test('Lanes gives each mate of the workspace a lane, with its stretches', async () => {
@@ -425,6 +492,7 @@ test('Crew off, then on in Settings: the tab hears it from the workspace list an
 })
 
 test('No runs yet: the idle map, and a card that opens the Captain panel', async () => {
+  stagesView()
   const bridge = bridgeWith(idleMap)
   let shown = 0
   ;(bridge as unknown as { showRouter(): void }).showRouter = () => void shown++
@@ -442,6 +510,7 @@ test('No runs yet: the idle map, and a card that opens the Captain panel', async
 })
 
 test("Can't reach ttyld: the last board stays, greyed, with its time and Retry", async () => {
+  stagesView()
   let up = true
   let asked = 0
   const bridge = {
@@ -483,6 +552,7 @@ test("Can't reach ttyld: the last board stays, greyed, with its time and Retry",
 })
 
 test('Map problems: listed on top, the stage and the edge at fault marked', async () => {
+  stagesView()
   const debug = {
     ...idleMap,
     stages: [...idleMap.stages, stage('qa', 'reviewer', [], [{ stage: 'end' }])],
@@ -587,6 +657,7 @@ test("Feed shows the box mate's urgent, digest and held, and reads held items on
 })
 
 test('Hold and Release post to the stage, and the card follows the board; At limit shows on Lanes', async () => {
+  stagesView()
   const posts: { path: string; body: unknown }[] = []
   let held = false
   const board = () => ({
@@ -639,6 +710,7 @@ test('Hold and Release post to the stage, and the card follows the board; At lim
 })
 
 test('A failed hold shows on its own stage only, and a deferred board read keeps the button off until it lands', async () => {
+  stagesView()
   let held = false
   let failing = true
   const gates: (() => void)[] = []
@@ -729,6 +801,7 @@ async function openBuild(el: HTMLElement) {
 }
 
 test('A hold written while an older board read is in flight ends on the new state, not the old snapshot', async () => {
+  stagesView()
   const { s, bridge } = holdBridge()
   const { el, done } = await mount(bridge)
   await tab(el, 'Graph')
@@ -757,6 +830,7 @@ test('A hold written while an older board read is in flight ends on the new stat
 })
 
 test('The action stays off while the board is stale: write ok, read fails, retry lands', async () => {
+  stagesView()
   const { s, bridge } = holdBridge()
   const { el, done } = await mount(bridge)
   await tab(el, 'Graph')

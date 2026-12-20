@@ -15,7 +15,7 @@ import { CrewOff, mateAvatar } from '../components/Crew.tsx'
 import { Threads } from '../components/Threads.tsx'
 import { HOME_TABS, homeTabName, stepTab, type HomeTab } from '../lib/home.ts'
 import { hint, keyIndex, matches } from '../lib/keys.ts'
-import { useCrewBoard } from '../lib/crew.ts'
+import { useCrewBoard, useGraphMode } from '../lib/crew.ts'
 import type { DaemonState } from '../lib/store.ts'
 import type { WorkspaceView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
@@ -54,6 +54,8 @@ export function ProjectHome({
   const crewOn = !!ws?.crew
   const mates = state.mates.filter((m) => (m.workspace ?? 1) === workspace && m.id !== ws?.retired_lead).sort((a, b) => a.number - b.number)
   const { board } = useCrewBoard(bridge, workspace, tab === 'map')
+  // The Graph tab draws mates (H7) or the map's stages; the pick is kept.
+  const [graph, setGraph] = useGraphMode()
   const go = (to: HomeTab) => void bridge.showCrew(null, to)
   const close = () => void bridge.hideCrew().then(() => bridge.focusBar())
 
@@ -140,13 +142,25 @@ export function ProjectHome({
               {homeTabName(v)}
             </button>
           ))}
+          {tab === 'graph' && crewOn && (
+            <span className="home-graph-mode dim" role="group" aria-label={t('Graph drawing')}>
+              {t('Live')} ·{' '}
+              <button type="button" className={graph === 'mates' ? 'on' : ''} aria-pressed={graph === 'mates'} onClick={() => setGraph('mates')}>
+                {t('mates')}
+              </button>{' '}
+              ·{' '}
+              <button type="button" className={graph === 'stages' ? 'on' : ''} aria-pressed={graph === 'stages'} onClick={() => setGraph('stages')}>
+                {t('stages')}
+              </button>
+            </span>
+          )}
         </nav>
       </header>
       <div className="home-body">
         {tab === 'activity' ? (
           <HomeActivity bridge={bridge} state={state} workspace={workspace} />
         ) : tab === 'graph' || tab === 'lanes' ? (
-          <CrewFull bridge={bridge} state={state} workspace={workspace} run={run} name={name} repos={ws?.github?.length ?? 1} covered={covered} tab={tab} bare />
+          <CrewFull bridge={bridge} state={state} workspace={workspace} run={run} name={name} repos={ws?.github?.length ?? 1} covered={covered} tab={tab} graph={graph} bare />
         ) : tab === 'threads' ? (
           <Threads bridge={bridge} state={state} workspace={workspace} />
         ) : tab === 'map' && !crewOn ? (

@@ -406,7 +406,21 @@ export function createDemoBridge(): Shell {
       [4, 'handoff', 'inbox', 'r_77', 'to stage implement, queued: Rework: tidy the share sheet errors'],
       [3, 'merge', 'code', null, 'merged: warpy-ai/ttyl#71'],
       [2, 'handoff', null, 'r_82', 'router to stage triage, queued: Faster cold start on battery'],
+      // A second implementer and a qa stage, so the mates graph (H7) has a stage with two mates and a run past review.
+      [110, 'handoff', null, 'r_604', 'router to stage triage, queued: Share sheet copy'],
+      [109, 'claim', 'research', 'r_604', 'took stage triage, epoch 1'],
+      [100, 'handoff', 'research', 'r_604', 'to stage implement, queued: Share sheet copy'],
+      [99, 'claim', 'code', 'r_604', 'took stage implement, epoch 1'],
+      [95, 'handoff', null, 'r_74', 'router to stage triage, queued: Link previews in the bar'],
+      [94, 'claim', 'research', 'r_74', 'took stage triage, epoch 1'],
+      [85, 'handoff', 'research', 'r_74', 'to stage implement, queued: Link previews in the bar'],
+      [84, 'claim', 'perf', 'r_74', 'took stage implement, epoch 1'],
+      [62, 'handoff', 'code', 'r_604', 'to stage review, queued: Share sheet copy'],
+      [61, 'claim', 'inbox', 'r_604', 'took stage review, epoch 1'],
+      [35, 'handoff', 'inbox', 'r_604', 'to stage qa, queued: Share sheet copy'],
+      [34, 'claim', 'release', 'r_604', 'took stage qa, epoch 1'],
     ]
+    raw.sort((a, b) => b[0] - a[0])
     return raw.map(([ago, kind, name, run, detail], i) => ({ seq: i + 1, at: t - ago * min, kind, mate_id: name ? who(name) : null, run, detail }))
   }
   /** `GET /v1/crew/debug` under `?crew`: a run waiting on another, four queued (one offered to a mate first), two claims and a block, the log (with a lane clash) and today's counts. */
@@ -418,8 +432,9 @@ export function createDemoBridge(): Shell {
       crew: true,
       stages: [
         stage('triage', 'research', null, [{ stage: 'implement' }]),
-        stage('implement', 'code', 'r_73', [{ stage: 'review' }]),
-        stage('review', 'inbox', 'r_613', [{ stage: 'implement', when: 'changes asked' }, { stage: 'end' }]),
+        { ...stage('implement', 'code', 'r_73', [{ stage: 'review' }]), mates: [{ mate_id: who('code'), label: 'code', busy: true, run: 'r_73' }, { mate_id: who('perf'), label: 'perf', busy: true, run: 'r_74' }] },
+        stage('review', 'inbox', 'r_613', [{ stage: 'implement', when: 'changes asked' }, { stage: 'qa' }]),
+        stage('qa', 'release', 'r_604', [{ stage: 'end' }]),
       ],
       queue: [
         { stage: 'implement', role: 'code', kind: 'rework', run: 'r_77', run_tag: 'LIN-77', from: 'review', task: 'Rework: tidy the share sheet errors', enqueued_at: t - 4 * 60_000, prefer: who('code'), prefer_until: t + 6 * 60_000 },
@@ -430,6 +445,8 @@ export function createDemoBridge(): Shell {
       leases: [
         { stage: 'implement', run: 'r_73', run_tag: 'LIN-73', mate_id: who('code'), epoch: 3, lease_until: t + 221_000, task: 'Rate limit the share endpoint', claimed_at: t - 25 * 60_000 },
         { stage: 'review', run: 'r_613', run_tag: '#613', mate_id: who('inbox'), epoch: 2, lease_until: t + 69_000, task: 'Share links: 3 s timeout', claimed_at: t - 125 * 60_000 },
+        { stage: 'implement', run: 'r_74', run_tag: 'LIN-74', mate_id: who('perf'), epoch: 1, lease_until: t + 300_000, task: 'Link previews in the bar', claimed_at: t - 84 * 60_000 },
+        { stage: 'qa', run: 'r_604', run_tag: '#604', mate_id: who('release'), epoch: 1, lease_until: t + 120_000, task: 'Share sheet copy', claimed_at: t - 34 * 60_000 },
       ],
       tasks: [
         { id: 'k_73', run: 'r_73', stage: 'implement', state: 'claimed', needs: [], task: 'Rate limit the share endpoint' },
@@ -439,7 +456,7 @@ export function createDemoBridge(): Shell {
       talking: [],
       claims: [],
       events: crewEventsDemo(t, who),
-      last_seq: 29,
+      last_seq: crewEventsDemo(t, who).length,
       warnings: [],
       max_running: 9,
       today: { since: new Date(t).setHours(0, 0, 0, 0), routed: 6, returned: 2, merged: 4 },

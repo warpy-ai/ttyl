@@ -22,6 +22,13 @@ import {
   YOU,
   POLL_SECONDS,
   crewFlows,
+  crewLanes,
+  crewMates,
+  crewMoves,
+  graphMode,
+  layoutFlow,
+  runTag,
+  type FlowNode,
   graphEnds,
   liveLines,
   LANE_WINDOWS,
@@ -64,7 +71,8 @@ import {
   type MapProblem,
 } from '../lib/crew.ts'
 import { label, type DaemonState } from '../lib/store.ts'
-import type { FeedItem, MateView } from '../lib/types.ts'
+import type { FeedItem, MateView, RouterView } from '../lib/types.ts'
+import { tintVar } from '../lib/glyphs.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
 import { hint } from '../lib/keys.ts'
 
@@ -653,10 +661,7 @@ export function Graph({
   onMate?(id: string): void
 }) {
   const [open, setOpen] = useState<string | null>(null)
-  // Per stage: a write in flight, and one that failed, so opening another card shows neither.
-  const [holding, setHolding] = useState<ReadonlySet<string>>(new Set())
-  const [holdErr, setHoldErr] = useState<ReadonlySet<string>>(new Set())
-  const mark = (set: typeof setHolding, stage: string, on: boolean) => set((s) => { const n = new Set(s); on ? n.add(stage) : n.delete(stage); return n })
+  const holds = useHolds(onHold)
   const badStage = new Map(problems.flatMap((p) => (p.stage ? [[p.stage, p.text] as const] : [])))
   const badEdge = (from: string, to: string) => problems.some((p) => p.edge?.from === from && p.edge.to === to)
   const ends = graphEnds(board, flows, asking)
@@ -692,7 +697,6 @@ export function Graph({
     if (runs.length > fit) more.set(s.stage, runs.length - fit)
   }
   const sel = board.stages.find((s) => s.stage === open)
-  const waiting = sel ? board.queue.filter((q) => q.stage === sel.stage) : []
   return (
     <div className={`crew-graph${stale ? ' stale' : ''}`}>
       <svg viewBox={`0 0 ${g.width} ${g.height}`} width="100%" role="img" aria-label={t('Crew graph')}>
@@ -826,73 +830,332 @@ export function Graph({
       </svg>
       {!size && <GraphLegend />}
       {sel ? (
-        <div className="crew-stage">
-          <div className="crew-stage-head">
-            <b>{sel.stage}</b>
-            <span className="dim">{t('role {role}', { role: sel.role })}</span>
-            {sel.held && <span className="crew-chip-limit">{t('Held')}</span>}
-            <span className="dim crew-stage-count">{stageBusy(sel)}</span>
-            {onHold && (
-              <button
-                type="button"
-                className="btn"
-                disabled={holding.has(sel.stage) || stale}
-                title={sel.held ? t('Hand out queued runs again') : t('Stop handing out runs; claims already held carry on')}
-                onClick={() => {
-                  const stage = sel.stage
-                  mark(setHolding, stage, true)
-                  mark(setHoldErr, stage, false)
-                  onHold(stage, !sel.held).catch(() => mark(setHoldErr, stage, true)).finally(() => mark(setHolding, stage, false))
-                }}
-              >
-                {sel.held ? t('Release') : t('Hold')}
-              </button>
-            )}
-          </div>
-          {holdErr.has(sel.stage) && <p className="crew-error" role="alert">{t('Could not change the hold. Try again.')}</p>}
-          <ul className="crew-mates">
-            {sel.mates.length === 0 && <li className="dim">{t('No mate works this stage.')}</li>}
-            {sel.mates.map((m) => {
-              const view = mateOf?.(m.mate_id)
-              const runs = stageMateRuns(sel, m, board.leases)
-              return (
-                <li key={m.mate_id}>
-                  {view && <Tile mate={view} />}
-                  {onMate ? (
-                    <button type="button" className="link crew-mate-pick" onClick={() => onMate(m.mate_id)}>
-                      {who(m.mate_id) === m.mate_id ? m.label : who(m.mate_id)}
-                    </button>
-                  ) : (
-                    <b>{who(m.mate_id) === m.mate_id ? m.label : who(m.mate_id)}</b>
-                  )}
-                  <span className="dim">{m.lanes ? t('busy · {busy} of {open} lanes', { busy: m.lanes.busy, open: m.lanes.open }) : m.busy ? t('busy') : t('idle')}</span>
-                  {runs.length > 0 && <span className="dim mono crew-mate-run">{runs.join(', ')}</span>}
-                </li>
-              )
-            })}
-          </ul>
-          {waiting.length > 0 && (
-            <>
-              <h4 className="crew-queue-head">{t('Queue · priority order')}</h4>
-              <ol className="crew-queue">
-                {waiting.map((q, i) => (
-                  <li key={`${q.run}:${q.enqueued_at}`}>
-                    <span className="crew-queue-n dim">{i + 1}</span>
-                    <span className="crew-queue-row">
-                      <span className={`crew-tag ${q.kind}`}>{q.kind === 'rework' ? t('Rework') : q.kind === 'needs' ? t('Needs') : t('New')}</span>
-                      <b className="mono">{q.run}</b>
-                      <span className="crew-queue-task" title={q.task}>{q.task}</span>
-                    </span>
-                    <span className="crew-queue-why dim">{queueWhy(q, who, now)}</span>
-                  </li>
-                ))}
-              </ol>
-            </>
-          )}
-        </div>
+        <StageCard sel={sel} board={board} who={who} mateOf={mateOf} onMate={onMate} holds={holds} stale={stale} now={now} />
       ) : (
         (foot ?? (size ? null : <p className="dim crew-empty">{t('Click a stage for its mates and queue.')}</p>))
       )}
+    </div>
+  )
+}
+
+/** Holds in flight and failed, per stage, so opening another card shows neither (#948). */
+interface Holds {
+  on: boolean
+  holding: ReadonlySet<string>
+  failed: ReadonlySet<string>
+  hold(stage: string, held: boolean): void
+}
+
+function useHolds(onHold?: (stage: string, held: boolean) => Promise<void>): Holds {
+  const [holding, setHolding] = useState<ReadonlySet<string>>(new Set())
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set())
+  const mark = (set: typeof setHolding, stage: string, on: boolean) => set((s) => { const n = new Set(s); on ? n.add(stage) : n.delete(stage); return n })
+  return {
+    on: !!onHold,
+    holding,
+    failed,
+    hold: (stage, held) => {
+      if (!onHold) return
+      mark(setHolding, stage, true)
+      mark(setFailed, stage, false)
+      onHold(stage, held).catch(() => mark(setFailed, stage, true)).finally(() => mark(setHolding, stage, false))
+    },
+  }
+}
+
+/** An open stage's card: its mates and lanes, Hold or Release, and its queue in priority order. */
+function StageCard({ sel, board, who, mateOf, onMate, holds, stale, now }: { sel: CrewStage; board: CrewBoard; who: (id: string) => string; mateOf?: (id: string) => MateView | undefined; onMate?(id: string): void; holds: Holds; stale: boolean; now: number }) {
+  const waiting = board.queue.filter((q) => q.stage === sel.stage)
+  return (
+    <div className="crew-stage">
+      <div className="crew-stage-head">
+        <b>{sel.stage}</b>
+        <span className="dim">{t('role {role}', { role: sel.role })}</span>
+        {sel.held && <span className="crew-chip-limit">{t('Held')}</span>}
+        <span className="dim crew-stage-count">{stageBusy(sel)}</span>
+        {holds.on && (
+          <button
+            type="button"
+            className="btn"
+            disabled={holds.holding.has(sel.stage) || stale}
+            title={sel.held ? t('Hand out queued runs again') : t('Stop handing out runs; claims already held carry on')}
+            onClick={() => holds.hold(sel.stage, !sel.held)}
+          >
+            {sel.held ? t('Release') : t('Hold')}
+          </button>
+        )}
+      </div>
+      {holds.failed.has(sel.stage) && <p className="crew-error" role="alert">{t('Could not change the hold. Try again.')}</p>}
+      <ul className="crew-mates">
+        {sel.mates.length === 0 && <li className="dim">{t('No mate works this stage.')}</li>}
+        {sel.mates.map((m) => {
+          const view = mateOf?.(m.mate_id)
+          const runs = stageMateRuns(sel, m, board.leases)
+          return (
+            <li key={m.mate_id}>
+              {view && <Tile mate={view} />}
+              {onMate ? (
+                <button type="button" className="link crew-mate-pick" onClick={() => onMate(m.mate_id)}>
+                  {who(m.mate_id) === m.mate_id ? m.label : who(m.mate_id)}
+                </button>
+              ) : (
+                <b>{who(m.mate_id) === m.mate_id ? m.label : who(m.mate_id)}</b>
+              )}
+              <span className="dim">{m.lanes ? t('busy · {busy} of {open} lanes', { busy: m.lanes.busy, open: m.lanes.open }) : m.busy ? t('busy') : t('idle')}</span>
+              {runs.length > 0 && <span className="dim mono crew-mate-run">{runs.join(', ')}</span>}
+            </li>
+          )
+        })}
+      </ul>
+      {waiting.length > 0 && (
+        <>
+          <h4 className="crew-queue-head">{t('Queue · priority order')}</h4>
+          <ol className="crew-queue">
+            {waiting.map((q, i) => (
+              <li key={`${q.run}:${q.enqueued_at}`}>
+                <span className="crew-queue-n dim">{i + 1}</span>
+                <span className="crew-queue-row">
+                  <span className={`crew-tag ${q.kind}`}>{q.kind === 'rework' ? t('Rework') : q.kind === 'needs' ? t('Needs') : t('New')}</span>
+                  <b className="mono">{q.run}</b>
+                  <span className="crew-queue-task" title={q.task}>{q.task}</span>
+                </span>
+                <span className="crew-queue-why dim">{queueWhy(q, who, now)}</span>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** Each lane's pulse speed, varied a little so the dots don't march in step (H7). */
+const pace = (i: number) => `${(1.7 + ((i * 0.37) % 1.3)).toFixed(1)}s`
+
+/** The Captain's model, from `GET /v1/router`: its pick, else what Auto picks now. */
+function useCaptainModel(bridge?: Bridge): string | null {
+  const [name, setName] = useState<string | null>(null)
+  useEffect(() => {
+    if (!bridge) return
+    let live = true
+    bridge.api<RouterView>('GET', '/v1/router').then(
+      (v) => {
+        const p = v?.pick ?? v?.auto
+        if (!live || !p?.agent) return
+        const id = p.agent === 'claude' ? p.model : p.model ? `${p.agent}/${p.model}` : p.agent
+        setName(id ? (railModel({ model: id })?.name ?? null) : null)
+      },
+      () => {},
+    )
+    return () => void (live = false)
+  }, [bridge])
+  return name
+}
+
+/** The width an element gets, kept current; `fallback` until it is measured (and where nothing measures, as in tests). */
+export function useWidth<T extends HTMLElement>(fallback: number): [React.RefObject<T | null>, number] {
+  const ref = useRef<T>(null)
+  const [width, setWidth] = useState(fallback)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(([e]) => e && e.contentRect.width > 0 && setWidth(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, width]
+}
+
+/** The mates graph's key: what each line carries. H7 writes it capitalised in the head, C1 under the drawer's graph. */
+export function FlowLegend({ caps = false, extra }: { caps?: boolean; extra?: ReactNode }) {
+  const word = (k: EdgeKind) => (!caps ? edgeWord(k) : k === 'route' ? t('Route') : k === 'handoff' ? t('Handoff') : k === 'result' ? t('Result') : k === 'bounce' ? t('Bounce') : t('Asks you'))
+  return (
+    <p className={`crew-key crew-flow-key${caps ? ' caps' : ''}`}>
+      {EDGE_KINDS.map((k) => (
+        <span key={k}>
+          <i className={`line ${k}`} aria-hidden />
+          {word(k)}
+        </span>
+      ))}
+      {extra}
+    </p>
+  )
+}
+
+/**
+ * The crew as a flow of mates (H7, C1, C2): the Captain on the left with a
+ * lane per run it routed to a mate or got back from one, You and Done in
+ * the middle, the mates in a column on the right, each with its colour bar,
+ * stage and runs; handoffs and bounces between mates go round the right.
+ * Dots run along the lanes something moved on lately, the way the work
+ * went; reduced motion stops them. Laid out at the width it gets, so its
+ * text keeps its size; narrow, it is C1's column.
+ */
+export function MatesGraph({
+  bridge,
+  board,
+  flows,
+  asking,
+  who,
+  mateOf,
+  stale = false,
+  width: fallback,
+  mate,
+  run,
+  onMate,
+}: {
+  bridge?: Bridge
+  board: CrewBoard
+  flows: CrewFlow[]
+  asking: string[]
+  who: (id: string) => string
+  mateOf?: (id: string) => MateView | undefined
+  stale?: boolean
+  /** The width to lay out at until the graph's box is measured. */
+  width: number
+  /** The mate picked, ringed. */
+  mate?: string | null
+  /** The selected run: its lanes are drawn as its path (C2). */
+  run?: string | null
+  onMate?(id: string): void
+}) {
+  const [box, width] = useWidth<HTMLDivElement>(fallback)
+  const model = useCaptainModel(bridge)
+  const now = Date.now()
+  const mates = crewMates(board, asking)
+  const done = !!board.today || board.stages.some((s) => (s.to ?? []).some((e) => e.stage === END))
+  const lanes = crewLanes(board, flows, mates, asking, now, done)
+  const moves = crewMoves(board, flows, now)
+  const g = layoutFlow(mates, lanes, width, { moves: moves.handoffs + moves.bounces > 0 })
+  const runs = new Set(board.stages.flatMap((s) => stageRuns(s, board.queue, board.leases).map((d) => d.run))).size
+  const waiting = mates.filter((m) => m.state === 'asking').length
+  const byId = new Map(mates.map((m) => [m.id, m]))
+  const name = (id: string) => (id === CAPTAIN ? t('Captain') : id === YOU ? t('You') : id === END ? t('Done') : who(id))
+  const card = (n: FlowNode) => {
+    const at = { left: n.x, top: n.y, width: n.w, height: n.h }
+    if (n.kind === 'captain') {
+      const sub = model ? t('{model} · routing', { model }) : t('routing')
+      const today = board.today
+      return (
+        <div key={n.id} className="crew-fn captain" style={at} aria-label={`${t('Captain')}: ${sub}${today ? `, ${t('routed {n} · returned {m}', { n: today.routed, m: today.returned })}` : ''}`}>
+          <p className="crew-fn-head">
+            <i className="crew-fn-bar" aria-hidden />
+            <span className="crew-fn-txt">
+              <b>{t('Captain')}</b>
+              <span className="crew-fn-sub">{g.wide || !today ? sub : t('routed {n} · returned {m}', { n: today.routed, m: today.returned })}</span>
+            </span>
+            <i className="crew-fn-dot" aria-hidden />
+          </p>
+          {g.wide && today && (
+            <>
+              <i className="crew-fn-rule" aria-hidden />
+              <p className="crew-fn-row">
+                <span className="dim">{t('Routed')}</span>
+                <span className="mono route">{tn(today.routed, '{n} run', '{n} runs')}</span>
+              </p>
+              <p className="crew-fn-row">
+                <span className="dim">{t('Returned')}</span>
+                <span className="mono result">{tn(today.returned, '{n} result', '{n} results')}</span>
+              </p>
+            </>
+          )}
+        </div>
+      )
+    }
+    const m = byId.get(n.id)
+    const sub =
+      n.kind === 'you'
+        ? waiting > 0
+          ? t('asks · {n} waiting', { n: waiting })
+          : t('nothing waiting')
+        : n.kind === 'done'
+          ? board.today
+            ? t('merged today · {n}', { n: board.today.merged })
+            : ''
+          : m!.runs.length
+            ? `${m!.stage} · ${m!.runs.join(', ')}`
+            : `${m!.stage} · ${t('idle')}`
+    const state = n.kind === 'you' ? (waiting > 0 ? 'asking' : 'idle') : n.kind === 'done' ? 'busy' : m!.state
+    const view = m ? mateOf?.(m.id) : undefined
+    const style = { ...at, ...(view ? { '--t': tintVar(view.slot) } : {}) } as React.CSSProperties
+    const inner = (
+      <>
+        <i className="crew-fn-bar" aria-hidden />
+        <span className="crew-fn-txt">
+          <b>{name(n.id)}</b>
+          {sub && (
+            <span className="crew-fn-sub" title={sub}>
+              {sub}
+            </span>
+          )}
+        </span>
+        <i className={`crew-fn-dot ${state}`} aria-hidden />
+      </>
+    )
+    return m ? (
+      <button key={n.id} type="button" className={`crew-fn mate${mate === n.id ? ' on' : ''}`} style={style} aria-pressed={mate === n.id} aria-label={`${name(n.id)}: ${sub}`} onClick={() => onMate?.(n.id)}>
+        {inner}
+      </button>
+    ) : (
+      <div key={n.id} className={`crew-fn ${n.kind}`} style={style} aria-label={`${name(n.id)}: ${sub}`}>
+        {inner}
+      </div>
+    )
+  }
+  return (
+    <div className={`crew-flow${g.wide ? ' wide' : ''}${stale ? ' stale' : ''}`} ref={box} role="group" aria-label={t('Crew graph')}>
+      <div className="crew-flow-canvas" style={{ height: g.height }}>
+        <svg className="crew-flow-lines" width={g.width} height={g.height} aria-hidden>
+          {g.lines.map((l, i) => (
+            <g key={l.key} className={`crew-lane ${l.kind}${run && l.run === run ? ' path' : ''}`}>
+              <path d={l.d} className="halo" />
+              <path d={l.d} className="wire">
+                <title>{`${edgeWord(l.kind)}: ${name(l.from)} → ${name(l.to)}${l.run ? ` · ${runTag(board, l.run)}` : ''}`}</title>
+              </path>
+              {l.live && <path d={l.d} className={`crew-dots${l.rev ? ' rev' : ''}`} style={{ animationDuration: pace(i) }} />}
+            </g>
+          ))}
+          {g.tie && (
+            <g className="crew-tie">
+              <rect x={g.tie.x} y={g.tie.y} width={g.tie.w} height={g.tie.h} rx={4} />
+              {g.wide ? (
+                <path d={`M${g.tie.x + 2.5},${g.tie.y + g.tie.h / 2 - 4}v8M${g.tie.x + 5.5},${g.tie.y + g.tie.h / 2 - 4}v8`} />
+              ) : (
+                <path d={`M${g.tie.x + g.tie.w / 2 - 4},${g.tie.y + 2.5}h8M${g.tie.x + g.tie.w / 2 - 4},${g.tie.y + 5.5}h8`} />
+              )}
+            </g>
+          )}
+          {g.ports.map((p, i) => (
+            <circle key={i} cx={p.x} cy={p.y} r={p.captain ? 1.6 : 2} className={`crew-port${p.captain ? ' captain' : ''}`} />
+          ))}
+        </svg>
+        {g.nodes.map(card)}
+        {runs > 0 && (
+          <span className="crew-pill route" style={{ left: g.runs.x, top: g.runs.y }}>
+            ↑ {tn(runs, '{n} run', '{n} runs')}
+          </span>
+        )}
+        {g.moves && (
+          <span className="crew-pill handoff" style={{ left: g.moves.x, top: g.moves.y }}>
+            {[t('handoffs {n}', { n: moves.handoffs }), ...(moves.bounces ? [t('bounce {n}', { n: moves.bounces })] : [])].join(' · ')}
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** C1: the drawer's mates graph at its size; a mate picked opens its stage's card (mates, Hold, queue) below. */
+function DrawerFlow({ bridge, board, flows, asking, who, mateOf, stale, onHold, foot }: { bridge: Bridge; board: CrewBoard; flows: CrewFlow[]; asking: string[]; who: (id: string) => string; mateOf: (id: string) => MateView | undefined; stale: boolean; onHold(stage: string, held: boolean): Promise<void>; foot?: ReactNode }) {
+  const [picked, setPicked] = useState<string | null>(null)
+  const holds = useHolds(onHold)
+  const now = useNow([])
+  const sel = picked ? board.stages.find((s) => s.mates.some((m) => m.mate_id === picked)) : undefined
+  return (
+    <div className="crew-graph">
+      <MatesGraph bridge={bridge} board={board} flows={flows} asking={asking} who={who} mateOf={mateOf} stale={stale} width={376} mate={sel ? picked : null} onMate={(id) => setPicked(picked === id ? null : id)} />
+      <FlowLegend />
+      {sel ? <StageCard sel={sel} board={board} who={who} mateOf={mateOf} holds={holds} stale={stale} now={now} /> : (foot ?? <p className="dim crew-empty">{t('Click a mate for its stage and queue.')}</p>)}
     </div>
   )
 }
@@ -1217,7 +1480,11 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
           {view === 'graph' && board?.crew && (
             <>
               {problems.length > 0 && <Problems problems={problems} fix={crewMap} />}
-              <Graph board={board} who={who} mateOf={(id) => mates.get(id)} problems={problems} stale={down} onHold={hold} flows={flows} asking={asking} foot={!down && noRuns(board, events) ? <NoRuns chat={() => bridge.showRouter()} /> : undefined} />
+              {graphMode() === 'mates' ? (
+                <DrawerFlow bridge={bridge} board={board} flows={flows} asking={asking} who={handle} mateOf={(id) => mates.get(id)} stale={down} onHold={hold} foot={!down && noRuns(board, events) ? <NoRuns chat={() => bridge.showRouter()} /> : undefined} />
+              ) : (
+                <Graph board={board} who={who} mateOf={(id) => mates.get(id)} problems={problems} stale={down} onHold={hold} flows={flows} asking={asking} foot={!down && noRuns(board, events) ? <NoRuns chat={() => bridge.showRouter()} /> : undefined} />
+              )}
             </>
           )}
           {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={handle} avatar={avatar} board={board} modelOf={modelOf} openMates={(ids) => ids.forEach((id) => void bridge.openBox(id).catch(() => {}))} />}

@@ -7,6 +7,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import {
+  CAPTAIN,
   END,
   fullGraphAt,
   mapProblems,
@@ -19,7 +20,11 @@ import {
   laneTotals,
   stageRuns,
   crewFlows,
+  crewMates,
+  graphMode,
   runStrip,
+  runTag,
+  type GraphMode,
   CELL_MS,
   useCrewBoard,
   useCrewEvents,
@@ -42,7 +47,8 @@ import { t, tn } from '../lib/i18n/index.ts'
 import { hint } from '../lib/keys.ts'
 import { statusLabel } from '../lib/status.ts'
 import type { MateView } from '../lib/types.ts'
-import { CrewOff, Feed, Graph, GraphLegend, Lanes, Stream, Unreachable, codeSpans, edgeWord, mateAvatar, nodeName, when } from './Crew.tsx'
+import { CrewOff, Feed, FlowLegend, Graph, GraphLegend, Lanes, MatesGraph, Stream, Unreachable, codeSpans, edgeWord, mateAvatar, nodeName, when } from './Crew.tsx'
+import { tintVar } from '../lib/glyphs.tsx'
 import { settingsDetail } from './ModelPick.tsx'
 
 /** The full view's tabs: the side tab's, less Chat, which has its own panel. */
@@ -478,25 +484,36 @@ function RunDetail({ bridge, workspace, repos, j, x }: { bridge: Bridge; workspa
   )
 }
 
-/** A run as a person reads it: its tag from the board (`#613`), else its id. */
-function tagOf(board: CrewBoard | null, run: string): string {
-  return board?.leases?.find((l) => l.run === run)?.run_tag || board?.queue.find((q) => q.run === run)?.run_tag || run
-}
-
 /** `2nd pass`: how many times the run has been at its stage. */
 const ORD = (n: number) => (n === 2 ? t('2nd pass') : n === 3 ? t('3rd pass') : t('pass {n}', { n }))
 
-/** H7's Runs: each open run's place in the map and two-minute cells, coloured by whether it sat on a stage or waited between. */
-function RunsStrip({ rows, who, asking, pick }: { rows: StripRow[]; who: (id: string) => string; asking: string[]; pick(run: string): void }) {
+/** H7's Runs: each open run's place in the map and two-minute cells, each in the colour of the mate who held the run then; grey between stages. */
+function RunsStrip({ rows, who, view, asking, pick }: { rows: StripRow[]; who: (id: string) => string; view: (id: string) => MateView | undefined; asking: string[]; pick(run: string): void }) {
   if (rows.length === 0) return null
+  const tint = (id: string | null) => {
+    const v = id ? view(id) : undefined
+    return v ? ({ '--t': tintVar(v.slot) } as React.CSSProperties) : undefined
+  }
+  const held = [...new Set(rows.flatMap((r) => r.cells.flatMap((c) => (c.state === 'work' && c.mate ? [c.mate] : []))))]
   return (
     <section className="crew-strip" aria-label={t('Runs')}>
-      <h4 className="crew-full-cap">
-        {t('Runs')} <span className="dim">{tn(rows.length, '{n} open · each cell is two minutes on a stage', '{n} open · each cell is two minutes on a stage')}</span>
+      <h4 className="crew-strip-head">
+        <b>{t('Runs')}</b>
+        <span className="dim">{tn(rows.length, '{n} open · each cell is two minutes on a stage', '{n} open · each cell is two minutes on a stage')}</span>
+        {held.length > 0 && (
+          <span className="crew-strip-mates">
+            {held.map((id) => (
+              <span key={id} style={tint(id)}>
+                <i aria-hidden />
+                {who(id)}
+              </span>
+            ))}
+          </span>
+        )}
       </h4>
       <ol>
         {rows.map((r) => {
-          const note = r.mate && asking.includes(r.mate) ? t('asks you') : r.waiting ? t('waiting') : r.pass > 1 ? ORD(r.pass) : null
+          const note = r.mate && asking.includes(r.mate) ? t('asks you') : r.pass > 1 ? ORD(r.pass) : null
           return (
             <li key={r.run}>
               <button type="button" className="link mono crew-strip-run" onClick={() => pick(r.run)}>
@@ -511,10 +528,10 @@ function RunsStrip({ rows, who, asking, pick }: { rows: StripRow[]; who: (id: st
               </span>
               <span className="crew-strip-cells" aria-hidden>
                 {r.cells.map((c, i) => (
-                  <i key={i} className={`${c.state}${c.shade ? ' alt' : ''}`} title={c.stage ? `${c.stage}${c.mate ? ` · ${who(c.mate)}` : ''}` : undefined} />
+                  <i key={i} className={`${c.state}${c.shade ? ' alt' : ''}`} style={c.state === 'work' ? tint(c.mate) : undefined} title={c.stage ? `${c.stage}${c.mate ? ` · ${who(c.mate)}` : ''}` : undefined} />
                 ))}
               </span>
-              <span className="dim crew-strip-age">{t('{time} in', { time: span(Math.ceil((Date.now() - r.start) / CELL_MS) * CELL_MS) })}</span>
+              <span className="dim crew-strip-age">{r.waiting ? t('waiting') : t('{time} in', { time: span(Math.ceil((Date.now() - r.start) / CELL_MS) * CELL_MS) })}</span>
             </li>
           )
         })}
@@ -539,26 +556,34 @@ function MateInspector({ id, view, board, flows, who, avatar, open }: { id: stri
   const until = Math.max(0, ...leases.map((l) => l.lease_until ?? 0))
   const runs = new Set([...leases.map((l) => l.run), ...flows.filter((f) => f.mate === id && f.run).map((f) => f.run!)])
   const bounced = flows.filter((f) => f.kind === 'bounce' && f.run && runs.has(f.run))
-  const recent = flows.filter((f) => mine.has(f.from) || mine.has(f.to) || f.mate === id).slice(-6).reverse()
-  const tag = (r: string) => tagOf(board, r)
+  const tagOfRun = (r: string) => runTag(board, r)
+  // What it holds first, each a line from the Captain as the graph draws it, then the lines its work took lately.
+  const recent = [
+    ...leases.map((l) => ({ text: `${tagOfRun(l.run)} ← ${nodeName(CAPTAIN)}`, kind: 'route' as const })),
+    ...flows
+      .filter((f) => mine.has(f.from) || mine.has(f.to) || f.mate === id)
+      .slice(-6)
+      .reverse()
+      .map((f) => ({ text: flowLine(f, mine, tagOfRun), kind: f.kind })),
+  ].slice(0, 6)
+  const tag = (r: string) => runTag(board, r)
   const model = view ? railModel(view) : null
   const settings = view ? settingsDetail(view.effort ?? null, view.permission_mode ?? 'ask', view.mode_applied) : ''
   const rows: [string, ReactNode][] = [
     [t('Stage'), stages.length ? `${stages.join(', ')}${leases.length ? ` · ${span(now - since)}` : ''}` : t('none on the map')],
     ...(view ? [[t('Turn'), `${statusLabel(view.status)} · ${span(now - view.status_since)}`] as [string, ReactNode]] : []),
-    [t('Bounces'), bounced.length ? `${bounced.length} · ${[...new Set(bounced.map((f) => tag(f.run!)))].join(', ')}` : '0'],
+    [t('Bounces'), bounced.length ? <span className="crew-bounced">{`${bounced.length} · ${[...new Set(bounced.map((f) => tag(f.run!)))].join(', ')}`}</span> : '0'],
     ...(until > 0 ? [[t('Lease'), t('until {time}', { time: when(until, now) })] as [string, ReactNode]] : []),
   ]
   return (
     <div className="crew-inspector">
       <h4 className="crew-full-cap">{t('Mate inspector')}</h4>
-      <div className="crew-inspector-head">
-        {avatar(id)}
-        <span>
-          <b>{who(id)}</b>
-          {(model || settings) && <span className="dim">{[model?.name, settings].filter(Boolean).join(' · ')}</span>}
-        </span>
+      <div className="crew-inspector-head" style={view ? ({ '--t': tintVar(view.slot) } as React.CSSProperties) : undefined}>
+        <i aria-hidden />
+        <b>{who(id)}</b>
+        {view && <span className="mono dim">#{view.number}</span>}
       </div>
+      {(model || settings) && <p className="dim crew-inspector-sub">{[model?.name, settings].filter(Boolean).join(' · ')}</p>}
       <dl>
         {rows.map(([k, v]) => (
           <Fragment key={k}>
@@ -574,7 +599,7 @@ function MateInspector({ id, view, board, flows, who, avatar, open }: { id: stri
         <ul className="crew-inspector-runs">
           {recent.map((f, i) => (
             <li key={i}>
-              <span>{flowLine(f, mine, tag)}</span>
+              <span>{f.text}</span>
               <span className={`mono crew-flow-kind ${f.kind}`}>{edgeWord(f.kind)}</span>
             </li>
           ))}
@@ -598,6 +623,13 @@ function counts(board: CrewBoard | null, lanes: { total: number; running: number
   return [tn(mates.size, '{n} mate', '{n} mates'), tn(runs.size, '{n} run live', '{n} runs live'), t('{n} of {of} lanes running', { n: lanes.running, of: lanes.total })].join(' · ')
 }
 
+/** H7's head: `5 mates · 1 Captain · 6 runs`. */
+function flowCounts(board: CrewBoard | null): string {
+  if (!board?.crew) return ''
+  const runs = new Set(board.stages.flatMap((s) => stageRuns(s, board.queue, board.leases).map((d) => d.run)))
+  return [tn(crewMates(board, []).length, '{n} mate', '{n} mates'), t('1 Captain'), tn(runs.size, '{n} run', '{n} runs')].join(' · ')
+}
+
 export function CrewFull({
   bridge,
   state,
@@ -609,6 +641,7 @@ export function CrewFull({
   covered = false,
   tab: shown,
   bare = false,
+  graph = graphMode(),
 }: {
   bridge: Bridge
   state: DaemonState
@@ -624,6 +657,8 @@ export function CrewFull({
   tab?: Tab
   /** Inside the Project home: no header, no autofocus, and Esc is the home's. */
   bare?: boolean
+  /** The Graph tab's drawing: the mates graph (H7) or the stages of the map. */
+  graph?: GraphMode
 }) {
   const [own, setTab] = useState<Tab>('graph')
   const tab = shown ?? own
@@ -757,6 +792,46 @@ export function CrewFull({
             ) : (
               <p className="dim crew-empty">{events.length ? t('{run} has no events in the last {n} the view keeps.', { run, n: events.length }) : t('Loading…')}</p>
             )
+          ) : tab === 'graph' && graph === 'mates' ? (
+            <div className="crew-full-body flow">
+              <section className="crew-full-main" ref={main}>
+                <div className="crew-flow-head">
+                  <b>{t('Crew')}</b>
+                  <span className="dim">{flowCounts(board)}</span>
+                  <FlowLegend
+                    caps
+                    extra={
+                      selected && !mate ? (
+                        <span>
+                          <i className="line path" aria-hidden />
+                          {t("{run}'s path", { run: runTag(board, selected) })}
+                        </span>
+                      ) : undefined
+                    }
+                  />
+                </div>
+                {board?.crew ? (
+                  <MatesGraph bridge={bridge} board={board} flows={flows} asking={asking} who={handle} mateOf={(id) => all.get(id)} stale={boardError} width={mainWidth - 44} mate={mate} run={mate ? null : selected} onMate={setMate} />
+                ) : (
+                  !boardError && <p className="dim crew-empty">{t('Loading…')}</p>
+                )}
+              </section>
+              <aside className="crew-full-side">
+                {mate && board?.crew ? (
+                  <MateInspector id={mate} view={all.get(mate)} board={board} flows={flows} who={handle} avatar={avatar} open={() => openMate(mate)} />
+                ) : (
+                  <>
+                    <h4 className="crew-full-cap">{t('Selected run')}</h4>
+                    {journey ? (
+                      <SelectedRun j={journey} x={x} open={() => openRun(journey.run)} openMate={openMate} />
+                    ) : (
+                      <p className="dim">{runs.length ? t('Click a run on the map.') : t('No runs yet')}</p>
+                    )}
+                  </>
+                )}
+              </aside>
+              {board?.crew && <RunsStrip rows={runStrip(board, events, Date.now())} who={handle} view={(id) => all.get(id)} asking={asking} pick={pickRun} />}
+            </div>
           ) : tab === 'graph' ? (
             <div className="crew-full-body">
               <section className="crew-full-main" ref={main}>
@@ -773,13 +848,13 @@ export function CrewFull({
                     <>
                       <span className="path">
                         <i className="line path" aria-hidden />
-                        {selected ? t("{run}'s path", { run: tagOf(board, selected) }) : t("selected run's path")}
+                        {selected ? t("{run}'s path", { run: runTag(board, selected) }) : t("selected run's path")}
                       </span>
                       <span className="crew-full-hint">{t('Click a run for its path, a stage for its queue. Reduced motion turns the pulses off.')}</span>
                     </>
                   }
                 />
-                {board?.crew && <RunsStrip rows={runStrip(board, events, Date.now())} who={handle} asking={asking} pick={pickRun} />}
+                {board?.crew && <RunsStrip rows={runStrip(board, events, Date.now())} who={handle} view={(id) => all.get(id)} asking={asking} pick={pickRun} />}
               </section>
               <aside className="crew-full-side">
                 {mate && board?.crew ? (
