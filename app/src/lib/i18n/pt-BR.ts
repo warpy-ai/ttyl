@@ -2621,6 +2621,12 @@ const ptBR: Record<string, string> = {
   'the file mates read': 'o arquivo que os mates leem',
   '{n} problem to fix before saving': '{n} problema para corrigir antes de salvar',
   '{n} problems to fix before saving': '{n} problemas para corrigir antes de salvar',
+  // The Threads tab (components/Threads.tsx, lib/threads.ts, H2).
+  'No threads yet. Ask the Captain, or press {key} to start a mate.': 'Nenhuma conversa ainda. Pergunte ao Capitão, ou aperte {key} para começar um parça.',
+  'Show {n} more': 'Mostrar mais {n}',
+  'Load older': 'Carregar mais antigas',
+  'Earlier': 'Antes',
+  'Asks you': 'Pergunta a você',
 }
 
 export default ptBR
