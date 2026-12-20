@@ -297,38 +297,18 @@ async fn live_claim_gets_the_slot_of_its_leased_git_worktree() {
     let (core, engine, dir) = setup();
     let repo = dir.path().join("repo");
     std::fs::create_dir(&repo).unwrap();
-    for args in [
-        vec!["init", "-q"],
-        vec![
-            "-c",
-            "user.name=Lane Test",
-            "-c",
-            "user.email=test@example.com",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-            "seed",
-        ],
-    ] {
-        let out = factory::git_in(&repo, &args).unwrap();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-    }
-    core.lock()
-        .db
-        .execute(
-            "INSERT INTO workspaces (n, repos, context, updated_at, team, crew)
-         VALUES (1, ?1, '', 0, 1, 1)
-         ON CONFLICT(n) DO UPDATE SET repos = excluded.repos, team = 1, crew = 1",
-            [serde_json::json!([repo]).to_string()],
-        )
-        .unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "seed"]);
+    core.put_workspace(
+        1,
+        ttyl_api::api::PutWorkspace {
+            dirs: Some(vec![repo.display().to_string()]),
+            worktrees: Some(true),
+            crew: Some(true),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     let mate = new(&core);
     core.wait_started(&mate.id, std::time::Duration::from_secs(10));
     let delivery = factory::Handing {
@@ -374,8 +354,9 @@ async fn live_claim_gets_the_slot_of_its_leased_git_worktree() {
         .find(|s| s.lane.as_deref() == Some(&session))
         .unwrap()
         .clone();
-    assert!(spec.workspace.ends_with("lanes/1"));
+    assert!(spec.workspace.ends_with(Path::new("lanes").join("1")));
     let checkout = factory::worktree_path(&spec.workspace, &spec.repos, &repo);
+    assert_eq!(spec.cwd, checkout);
     assert!(checkout.join(".git").is_file(), "{checkout:?}");
 
     let page = core.crew_events(1, None, Some(before.cursor), 100).unwrap();
