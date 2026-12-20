@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Shell } from '../lib/bridge.ts'
@@ -647,6 +647,13 @@ test('a consult in flight shows in the chat as Asking, and one mate asking anoth
   await act(async () => emit({ type: 'talking', talk: { ...talk, ended_at: Date.now(), ok: true } }))
   expect(el.querySelector('.router-asking')).toBeNull()
   await act(async () => (root.unmount(), el.remove()))
+})
+
+// The bounce tests press ⌥ keys as on a Mac; later files expect the platform
+// the page reports, so put that back after each test.
+afterEach(async () => {
+  const { platformOf, setPlatformForTests } = await import('../lib/keys.ts')
+  setPlatformForTests(platformOf(navigator))
 })
 
 // K1, C7: a bounce the owner can still act on is a card with the loop it is
