@@ -557,8 +557,8 @@ Each step ships alone and ends in a check.
 
 ## Open questions
 
-- **Naming.** The designs say Captain; the code and docs say router. Renaming
-  is its own change, before or after this one.
+- **Naming.** Settled by #970: the app says Captain everywhere a person reads
+  it, and the API, types and code keep `router`. This spec follows that.
 - **Several Captains.** Bounds are per workspace. A global mate invited into
   two workspaces follows the bounds of the workspace its session runs in.
 - **Who may set Auto as a bound.** The designs keep Auto out of every bound
