@@ -43,6 +43,11 @@ export type Token =
   | 'on-accent'
   | 'accent-soft'
   | 'accent-ring'
+  | 'cursor'
+  | 'cursor-text'
+  | 'caret'
+  | 'selection'
+  | 'selection-text'
 
 /**
  * The quiet scale, darkest to lightest in dark: the window's ground, the
@@ -53,17 +58,27 @@ export type Token =
 export const QUIET_STEPS = ['ground', 'card', 'chip', 'hover', 'line', 'ink', 'body', 'muted', 'faint'] as const
 export type Quiet = Record<(typeof QUIET_STEPS)[number], Hex>
 
+/** The colours a theme may set for the cursor, the caret and selection (E6); each falls back when unset (`tokens`). */
+export const SLOTS = ['cursor', 'cursor_text', 'caret', 'selection', 'selection_text'] as const
+export type Slot = (typeof SLOTS)[number]
+
+type Tuple<T, N extends number, R extends T[] = []> = R['length'] extends N ? R : Tuple<T, N, [...R, T]>
+/** The terminal's 16 colours, normal 0–7 then bright 8–15. */
+export type Ansi = Readonly<Tuple<Hex, 16>>
+
 /**
  * One scheme of a theme. themes.json also carries `tuned` and `phone`
  * for the iPhone (ios/TtylKit/Sources/TtylKit/Themes.swift), which the
  * window doesn't read.
  */
-export interface Palette {
+export interface Palette extends Partial<Record<Slot, Hex>> {
   bg: Hex
   fg: Hex
   accent: Hex
   /** The scale written out, on every built-in theme. */
   quiet?: Quiet
+  /** Unset, the terminal keeps ttyl's own 16. */
+  ansi?: Ansi
 }
 
 /**
@@ -184,6 +199,7 @@ export type Refusal =
   | { why: 'not-a-palette'; key: string }
   | { why: 'unknown-token'; key: string }
   | { why: 'bad-colour'; key: string; value: string }
+  | { why: 'bad-ansi'; key: string }
   | { why: 'no-palette' }
 
 export class ThemeRefused extends Error {
@@ -209,9 +225,10 @@ export const MAX_THEME_FILE = 64 * 1024
 
 /**
  * One entry of themes.json, from outside: an `id`, a `name`, and a `bg`,
- * `fg` and `accent` for dark, light or both. Hand-tuned tokens are for the
- * built-in themes, so a palette takes nothing else. Throws ThemeRefused,
- * which names the missing token, the bad colour or the unknown scheme.
+ * `fg` and `accent` for dark, light or both, each of which may also set the
+ * slots and the 16 `ansi` colours. Hand-tuned tokens are for the built-in
+ * themes, so a palette takes nothing else. Throws ThemeRefused, which names
+ * the missing token, the bad colour or the unknown scheme.
  */
 export function parseTheme(raw: unknown): Theme {
   const refuse = (r: Refusal): never => {
@@ -228,13 +245,21 @@ export function parseTheme(raw: unknown): Theme {
   const palette = (scheme: Scheme): Palette | undefined => {
     if (o[scheme] === undefined) return undefined
     const p = record(o[scheme]) ?? refuse({ why: 'not-a-palette', key: scheme })
-    for (const key of Object.keys(p)) if (!['bg', 'fg', 'accent'].includes(key)) refuse({ why: 'unknown-token', key: `${scheme}.${key}` })
+    for (const key of Object.keys(p)) if (!['bg', 'fg', 'accent', ...SLOTS, 'ansi'].includes(key)) refuse({ why: 'unknown-token', key: `${scheme}.${key}` })
+    const hex = (key: string, v: unknown): Hex => parseHex(v) ?? refuse({ why: 'bad-colour', key, value: JSON.stringify(v) })
     const colour = (token: 'bg' | 'fg' | 'accent'): Hex => {
       const key = `${scheme}.${token}`
       if (p[token] === undefined) refuse({ why: 'missing', key })
-      return parseHex(p[token]) ?? refuse({ why: 'bad-colour', key, value: JSON.stringify(p[token]) })
+      return hex(key, p[token])
     }
-    return { bg: colour('bg'), fg: colour('fg'), accent: colour('accent') }
+    const out: Palette = { bg: colour('bg'), fg: colour('fg'), accent: colour('accent') }
+    for (const slot of SLOTS) if (p[slot] !== undefined) out[slot] = hex(`${scheme}.${slot}`, p[slot])
+    if (p.ansi !== undefined) {
+      const key = `${scheme}.ansi`
+      if (!Array.isArray(p.ansi) || p.ansi.length !== 16) refuse({ why: 'bad-ansi', key })
+      out.ansi = (p.ansi as unknown[]).map((v, i) => hex(`${key}.${i}`, v)) as unknown as Ansi
+    }
+    return out
   }
   const dark = palette('dark')
   const light = palette('light')
@@ -282,6 +307,7 @@ const RATIO = {
   /** Of the accent. */
   accentSoft: 9.2,
   accentRing: 12.7,
+  selection: 28,
 } as const
 
 /** `muted` text reads on a card at least this well (WCAG AA). */
@@ -390,6 +416,12 @@ export function tokens(p: Palette, scheme: Scheme, accentOverride: Hex | null = 
     'on-accent': !lightAccent(accent) ? WHITE : scheme === 'dark' ? q.ground : NEAR_BLACK,
     'accent-soft': alpha(accent, RATIO.accentSoft),
     'accent-ring': alpha(accent, RATIO.accentRing),
+    // A slot the theme leaves out (E6). Selected text keeps its own colour.
+    cursor: p.cursor ?? accent,
+    'cursor-text': p.cursor_text ?? q.ground,
+    caret: p.caret ?? accent,
+    selection: p.selection ?? alpha(accent, RATIO.selection),
+    'selection-text': p.selection_text ?? 'currentcolor',
   }
   const out = {} as Record<`--${Token}`, string>
   for (const [k, v] of Object.entries(made)) out[`--${k as Token}`] = v
