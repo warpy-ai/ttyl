@@ -280,10 +280,12 @@ test('H7: the runs strip lists open runs in two-minute cells; a mate picked on a
   // The head's key is the Project home's, from the key table.
   const { hint } = await import('../lib/keys.ts')
   expect(el.querySelector('.crew-full-key')!.textContent).toBe(hint('project-view')!)
-  // H7's head: the counts and the key, the selected run's lanes drawn as its path.
-  expect(el.querySelector('.crew-flow-head > .dim')!.textContent).toBe('3 mates · 1 Captain · 1 run')
-  expect([...el.querySelectorAll('.crew-flow-head .crew-key span')].map((x) => x.textContent)).toEqual(['Route', 'Handoff', 'Result', 'Bounce', 'Asks you', "LIN-42's path"])
-  expect([...el.querySelectorAll('.crew-lane.path .wire title')].map((x) => x.textContent)).toEqual(['route: Captain → eng · LIN-42'])
+  // H7's head: the counts and the key; it opens on the mate holding the most runs, ringed, its inspector on the side and no run's path.
+  expect(el.querySelector('.crew-flow-head > .dim')!.textContent).toBe('3 mates · 1 Captain / 1 run')
+  expect([...el.querySelectorAll('.crew-flow-head .crew-key span')].map((x) => x.textContent)).toEqual(['Route', 'Handoff', 'Result', 'Bounce', 'Asks you'])
+  expect(el.querySelector('.crew-fn.mate.on')!.getAttribute('aria-label')).toBe('eng: implement · LIN-42')
+  expect(el.querySelector('.crew-full-side .crew-inspector-head')!.textContent).toBe('eng#2')
+  expect(el.querySelectorAll('.crew-path')).toHaveLength(0)
   const strip = el.querySelector('.crew-strip')!
   expect(strip.querySelector('.crew-strip-head')!.textContent).toBe('Runs1 open · each cell is two minutes on a stageeng')
   const row = strip.querySelector('li')!
@@ -305,8 +307,12 @@ test('H7: the runs strip lists open runs in two-minute cells; a mate picked on a
   expect([...side.querySelectorAll('.crew-inspector-runs li')].map((li) => li.textContent)).toEqual(['LIN-42 ← Captainroute', 'LIN-42 ← reviewbounce', 'LIN-42 → reviewhandoff', 'LIN-42 ← triagehandoff'])
   await click(button(el, 'Open eng'))
   expect(calls).toContain('openBox:eng')
-  // A run picked in the strip brings the selected run back.
+  // A run picked in the strip is C2: its tag on the side, its lanes drawn over the others as its path, the head says what lines are.
   await click(row.querySelector('.crew-strip-run')!)
   expect(el.querySelector('.crew-full-side .crew-run-title')!.textContent).toBe('LIN-42 Link previews in the bar')
+  expect(el.querySelector('.crew-fn.mate.on')).toBeNull()
+  expect(el.querySelector('.crew-full-body.flow.run .crew-flow-head .crew-full-cap')!.textContent).toBe('Crew · live')
+  expect([...el.querySelectorAll('.crew-full-main > .crew-key span')].map((x) => x.textContent)).toEqual(['route', 'handoff', 'result', 'bounce', 'asks you', "LIN-42's path"])
+  expect(el.querySelectorAll('.crew-path').length).toBeGreaterThan(0)
   await act(async () => (root.unmount(), el.remove()))
 })

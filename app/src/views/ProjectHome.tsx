@@ -60,6 +60,8 @@ export function ProjectHome({
   const { board } = useCrewBoard(bridge, workspace, tab === 'map')
   // The Graph tab draws mates (H7) or the map's stages; the pick is kept.
   const [graph, setGraph] = useGraphMode()
+  // The run picked on the mates graph (C2), held here for the tab row.
+  const [picked, setPicked] = useState<{ run: string; tag: string } | null>(null)
   // The map editor's draft (C9): it takes the tab's width, and leaving it unsaved asks first.
   const [mapEditing, setMapEditing] = useState(false)
   const mapDirty = useRef(false)
@@ -181,7 +183,15 @@ export function ProjectHome({
             </button>
           ))}
           {tab === 'graph' && crewOn && run && <RunCrumb bridge={bridge} workspace={workspace} run={run} />}
-          {tab === 'graph' && crewOn && !run && (
+          {tab === 'graph' && crewOn && !run && graph === 'mates' && picked && (
+            // C2: the run picked on the mates graph; its tag clears it, back to the mates' switch.
+            <span className="home-graph-mode dim">
+              {t('Live · run {run} selected', { run: '\u0000' })
+                .split('\u0000')
+                .flatMap((part, i) => (i ? [<button key={i} type="button" className="on" title={t('Clear the run picked')} onClick={() => setPicked(null)}>{picked.tag}</button>, part] : [part]))}
+            </span>
+          )}
+          {tab === 'graph' && crewOn && !run && !(graph === 'mates' && picked) && (
             <span className="home-graph-mode dim" role="group" aria-label={t('Graph drawing')}>
               {t('Live')} ·{' '}
               <button type="button" className={graph === 'mates' ? 'on' : ''} aria-pressed={graph === 'mates'} onClick={() => setGraph('mates')}>
@@ -201,7 +211,7 @@ export function ProjectHome({
         {tab === 'activity' ? (
           <HomeActivity bridge={bridge} state={state} workspace={workspace} />
         ) : tab === 'graph' || tab === 'lanes' ? (
-          <CrewFull bridge={bridge} state={state} workspace={workspace} run={run} name={name} repos={ws?.github?.length ?? 1} covered={covered} tab={tab} graph={graph} bare />
+          <CrewFull bridge={bridge} state={state} workspace={workspace} run={run} name={name} repos={ws?.github?.length ?? 1} covered={covered} tab={tab} graph={graph} pick={picked?.run ?? null} onPick={(r, tag) => setPicked(r && tag ? { run: r, tag } : null)} bare />
         ) : tab === 'threads' ? (
           <Threads bridge={bridge} state={state} workspace={workspace} />
         ) : tab === 'map' && !crewOn ? (
