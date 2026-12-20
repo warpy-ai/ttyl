@@ -244,6 +244,8 @@
 .look-tile .look-preview-panes > div { flex: 1 1 0; overflow: hidden; gap: 5px; padding: 6px 9px 9px; }
 .look-tile .look-preview-panes > div:first-child { flex-grow: 1.45; }
 .look-tile .look-preview-panes p:first-child { gap: 6px; }
+.look-tile .look-preview-panes p:first-child b { flex: none; white-space: nowrap; }
+.look-tile .look-preview-panes p:first-child .ask { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .look-tile .look-preview-panes .mate-tile { width: 12px; height: 12px; }
 .look-tile .look-preview-panes .when, .look-tile .look-preview-panes .ask { font-size: 11px; }
 .look-tile .look-preview .mono { font: 10px/14px var(--mono); }
