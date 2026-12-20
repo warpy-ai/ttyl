@@ -1,9 +1,9 @@
 // The Project home (docs/DESKTOP-DESIGN-PLAN.md, H0; canvas frames H1–H12):
-// the project's name, its mates and where it runs, a line to the Captain,
-// then one tab per view of the project. It fills the place of the boxes:
-// Mod+P opens it, and a workspace with no panel open rests on it. Graph and
-// Lanes are Crew's full view (C2) and the run detail (C6); Map is the crew
-// map. Activity is the crew's year, Threads its talks, Board its tasks.
+// the project's name, its mates and where it runs, a line to the Captain
+// that Mod+K pulls inline (H3), then one tab per view of the project. It
+// fills the place of the boxes: Mod+P opens it, and a workspace with no
+// panel open rests on it. Graph and Lanes are Crew's full view (C2) and the
+// run detail (C6); Map is the crew map. Activity is the crew's year, Threads its talks, Board its tasks.
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
@@ -13,6 +13,9 @@ import { HomeActivity } from '../components/HomeActivity.tsx'
 import { HomeBoard } from '../components/HomeBoard.tsx'
 import { CrewOff, mateAvatar } from '../components/Crew.tsx'
 import { Threads } from '../components/Threads.tsx'
+import { RouterMark } from '../components/TalkIcon.tsx'
+import { InlineComposer, PanelCorner } from './InlineComposer.tsx'
+import { useRouterChat, type RouterChatLine } from '../lib/routerChat.ts'
 import { HOME_TABS, homeTabName, stepTab, type HomeTab } from '../lib/home.ts'
 import { hint, keyIndex, matches } from '../lib/keys.ts'
 import { useCrewBoard } from '../lib/crew.ts'
@@ -50,7 +53,8 @@ export function ProjectHome({
   style?: CSSProperties
 }) {
   const root = useRef<HTMLDivElement>(null)
-  const field = useRef<HTMLInputElement>(null)
+  const askBox = useRef<HTMLDivElement>(null)
+  const line = () => askBox.current?.querySelector('textarea')
   const crewOn = !!ws?.crew
   const mates = state.mates.filter((m) => (m.workspace ?? 1) === workspace && m.id !== ws?.retired_lead).sort((a, b) => a.number - b.number)
   const { board } = useCrewBoard(bridge, workspace, tab === 'map')
@@ -83,6 +87,26 @@ export function ProjectHome({
   }, [tab, run, resting, covered])
   useEffect(() => void (resting || root.current?.focus()), [])
 
+  // The Captain, inline above the tabs (H3, H4): its chat, said from the shared panel line, answered here.
+  const chat = useRouterChat(bridge, workspace)
+  const [asking, setAsking] = useState(false)
+  // Mod+K pulls it here in place of the palette, wherever the keyboard is in the home or the bar.
+  // From its own line Mod+K opens the palette; a box, the Captain's panel and the palette keep theirs.
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (!matches(e, 'home-captain') || covered || !crewOn) return
+      const at = document.activeElement
+      if (at?.closest?.('[data-box], .router-panel, .palette-field')) return
+      e.preventDefault()
+      if (askBox.current?.contains(at)) return bridge.palette(true)
+      setAsking(true)
+      line()?.focus()
+    }
+    window.addEventListener('keydown', on, true)
+    return () => window.removeEventListener('keydown', on, true)
+  }, [covered, crewOn])
+  const said = chat.lines ? [...new Set(chat.lines.filter((l) => l.role === 'owner').map((l) => l.text).reverse())].slice(0, 50) : []
+
   // ⌥1–6 while the home has the keyboard: the bar's ⌥digit answers a question, so the home takes it only here (D2).
   const onKeyDown = (e: ReactKeyboardEvent) => {
     if ((e.target as HTMLElement).closest('input, textarea, select')) return
@@ -90,16 +114,6 @@ export function ProjectHome({
     if (i < 0) return
     e.preventDefault()
     go(HOME_TABS[i]!)
-  }
-
-  // The Captain line: what you say goes to the Captain's chat, which opens to answer.
-  const ask = async () => {
-    const el = field.current
-    const text = el?.value.trim()
-    if (!el || !text) return
-    el.value = ''
-    // On a failure the words go back in the field, to send again.
-    if (await bridge.api('POST', `/v1/workspaces/${workspace}/router/chat`, { text }).then(() => true, () => ((el.value = text), false))) bridge.showRouter()
   }
 
   const meta: string[] = [
@@ -128,18 +142,29 @@ export function ProjectHome({
           ))}
         </div>
         {crewOn && (
-          <form className="home-ask" onSubmit={(e) => (e.preventDefault(), void ask())}>
-            <input
-              ref={field}
-              placeholder={t('Ask the Captain about {name}, or give the crew work', { name })}
-              aria-label={t('Talk to the Captain')}
-            />
-            <span className="home-ask-foot dim">
-              <span>{t('To the Captain')}</span>
-              <kbd className="key">{hint('router')}</kbd>
-            </span>
-          </form>
+          <div
+            className="home-ask"
+            ref={askBox}
+            onFocus={() => setAsking(true)}
+            onKeyDown={(e) => {
+              // Esc puts the Captain away and leaves the keyboard with the home; a menu in the line takes its Esc first.
+              if (e.key !== 'Escape' || e.isDefaultPrevented() || !asking) return
+              e.preventDefault()
+              e.stopPropagation()
+              setAsking(false)
+              root.current?.focus()
+            }}
+          >
+            <InlineComposer bridge={bridge} captain={{ workspace, busy: chat.busy, say: chat.say }} history={said} focused={asking} placeholder={t('Ask the Captain about {name}, or give the crew work', { name })} />
+            <div className="home-ask-foot">
+              <RouterMark size={16} />
+              <span>{t('Captain')}</span>
+              <kbd className="key">{hint('home-captain')}</kbd>
+              <PanelCorner bridge={bridge} mate={null} returnFocus={() => line()?.focus()} />
+            </div>
+          </div>
         )}
+        {crewOn && asking && <HomeCaptain lines={chat.lines} busy={chat.busy} error={chat.error} open={() => bridge.showRouter()} />}
         <nav className="home-tabs" role="tablist" aria-label={t('Project views')}>
           {HOME_TABS.map((v, i) => (
             <button key={v} role="tab" aria-selected={v === tab} className={v === tab ? 'on' : ''} title={hint('home-tab', i)} onClick={() => go(v)}>
@@ -167,5 +192,42 @@ export function ProjectHome({
         )}
       </div>
     </div>
+  )
+}
+
+/**
+ * The Captain's answer to what you just said, in the home (H4): the panel
+ * stays closed, and a button opens it for the whole chat.
+ */
+function HomeCaptain({ lines, busy, error, open }: { lines: RouterChatLine[] | null; busy: boolean; error: string | null; open(): void }) {
+  const all = lines ?? []
+  const asked = all.map((l) => l.role).lastIndexOf('owner')
+  const reply = asked < 0 ? [] : all.slice(asked + 1).filter((l) => l.text)
+  return (
+    <section className="home-captain" aria-label={t('Captain')} aria-live="polite">
+      <div className="home-captain-head">
+        <RouterMark size={18} />
+        <b>{t('Captain')}</b>
+        <span className="dim">{t('· answering here, the panel stays closed')}</span>
+      </div>
+      {busy ? (
+        <p className="dim">{t('The Captain is thinking…')}</p>
+      ) : error ? (
+        <p className="home-captain-error">{error}</p>
+      ) : reply.length ? (
+        reply.map((l) => (
+          <p key={l.id} className="home-captain-text">
+            {l.text}
+          </p>
+        ))
+      ) : (
+        <p className="dim">{t('Ask about the crew, or give it work: the answer shows here.')}</p>
+      )}
+      <div className="home-captain-links">
+        <button type="button" className="btn" onClick={open}>
+          {t('Open the Captain panel')} <kbd className="key">{hint('router')}</kbd>
+        </button>
+      </div>
+    </section>
   )
 }

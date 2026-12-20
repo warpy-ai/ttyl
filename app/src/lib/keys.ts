@@ -189,6 +189,7 @@ export const KEYS = [
   // ---- the project view (docs/PROJECTS-PHASE-6.md, 6.3) ----
   { id: 'project-view', scope: 'window', keys: ['Mod+P'], label: 'The Project home: the project’s header and Captain line, then Activity, Threads, Graph, Lanes, Board and Map', palette: 'home' },
   { id: 'home-tab', scope: 'home', keys: ['Alt+1', 'Alt+2', 'Alt+3', 'Alt+4', 'Alt+5', 'Alt+6'], label: 'Go to that tab of the Project home, in order' },
+  { id: 'home-captain', scope: 'home', keys: ['Mod+K'], shadows: 'palette', label: 'The Captain, inline above the tabs, in place of the palette; again from its line, the palette' },
   { id: 'home-tab-step', scope: 'home', keys: ['Ctrl+Tab', 'Ctrl+Shift+Tab'], label: 'The next or the previous tab of the Project home' },
   { id: 'project-column', scope: 'sheet:project', keys: ['Tab', 'Shift+Tab'], label: 'The next or the previous column' },
   { id: 'project-move', scope: 'sheet:project', keys: ['↑', '↓'], label: 'Move between rows. Typing filters the column: every word must match the title, the agent or the mate' },

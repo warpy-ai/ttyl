@@ -9,8 +9,9 @@ import type { DaemonState } from '../lib/store.ts'
 import type { WorkspaceView } from '../lib/types.ts'
 import { ProjectHome } from './ProjectHome.tsx'
 
-// The Project home (H0): the header with the Captain line, six tabs that ⌥1–6
-// and ⌃Tab reach, Esc back to the boxes, and a resting home that keeps no keys.
+// The Project home (H0): the header with the Captain line that ⌘K pulls
+// inline (H3), six tabs that ⌥1–6 and ⌃Tab reach, Esc back to the boxes, and
+// a resting home that keeps no keys.
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: 'http://localhost:5173/' })
@@ -30,14 +31,22 @@ const state = {
 } as unknown as DaemonState
 const ws = { n: 1, name: 'ttyl', dir: '~/ttyl', dirs: ['~/ttyl'], worktrees: true, crew: true, repos: [], context: '', env_keys: [], mates: ['pm', 'eng'] } as WorkspaceView
 
-async function mount(tab: HomeTab, opts: { resting?: boolean } = {}) {
+const line = (id: string, role: string, text: string) => ({ id, role, text, tasks: [], created_at: 1 })
+
+async function mount(tab: HomeTab, opts: { resting?: boolean; crew?: boolean } = {}) {
   const calls: string[] = []
+  const chat = [line('l1', 'owner', 'earlier'), line('l2', 'router', 'An earlier answer.')]
   const bridge = {
     api: async (m: string, path: string, body?: { text?: string }) => {
       if (m === 'POST') calls.push(`POST ${path} ${body?.text}`)
       if (path.startsWith('/v1/crew/debug')) return { crew: true, events: [], last_seq: 0, warnings: [], stages: [], queue: [] }
+      if (path.endsWith('/router/chat')) {
+        if (m === 'POST') chat.push(line(`l${chat.length + 1}`, 'owner', body!.text!), line(`l${chat.length + 2}`, 'router', 'Two runs wait on review.'))
+        return { workspace: 1, messages: [...chat] }
+      }
       return {}
     },
+    palette: (open?: boolean) => void calls.push(`palette ${open}`),
     showCrew: async (run: string | null, to?: HomeTab) => void calls.push(`home ${run} ${to}`),
     hideCrew: async () => void calls.push('hide'),
     focusBar: async () => void calls.push('bar'),
@@ -50,7 +59,8 @@ async function mount(tab: HomeTab, opts: { resting?: boolean } = {}) {
   const el = document.createElement('div')
   document.body.append(el)
   const root = createRoot(el)
-  await act(async () => root.render(createElement(ProjectHome, { bridge, state, workspace: 1, ws, name: 'ttyl', tab, resting: opts.resting })))
+  await act(async () => root.render(createElement(ProjectHome, { bridge, state, workspace: 1, ws: { ...ws, crew: opts.crew ?? true }, name: 'ttyl', tab, resting: opts.resting })))
+  await act(async () => void (await new Promise((r) => setTimeout(r, 40))))
   return { el, calls, done: () => act(() => root.unmount()) }
 }
 
@@ -85,13 +95,60 @@ test('a resting home leaves Esc to the bar', async () => {
   done()
 })
 
-test('the Captain line says it in the Captain’s chat and opens it', async () => {
+const mod = { key: 'k', code: 'KeyK', metaKey: true }
+const captainLine = (el: HTMLElement) => el.querySelector<HTMLTextAreaElement>('.home-ask textarea')!
+// happy-dom doesn't raise React's onChange for a textarea, so call the handler React put on it.
+async function typeIn(field: HTMLTextAreaElement, value: string) {
+  const props = Object.entries(field).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+  await act(async () => props.onChange({ target: { value }, currentTarget: field }))
+}
+
+test('⌘K in the home pulls the Captain inline above the tabs, with the caret in its line, not the palette', async () => {
+  const { el, calls, done } = await mount('graph', { resting: true })
+  expect(el.querySelector('.home-captain')).toBeNull()
+  await key(document.body, mod)
+  const card = el.querySelector('.home-captain')!
+  expect(card.nextElementSibling!.className).toBe('home-tabs')
+  expect(document.activeElement).toBe(captainLine(el))
+  expect(captainLine(el).placeholder).toBe('Ask the Captain about ttyl, or give the crew work')
+  // What it said last shows until you ask again.
+  expect(card.querySelector('.home-captain-text')!.textContent).toBe('An earlier answer.')
+  expect(calls.filter((c) => c.startsWith('palette'))).toEqual([])
+  done()
+})
+
+test('the Captain answers in the home and its panel stays closed until you open it', async () => {
   const { el, calls, done } = await mount('threads')
-  const field = el.querySelector<HTMLInputElement>('.home-ask input')!
-  field.value = 'ship the share limit'
-  await act(async () => void el.querySelector<HTMLFormElement>('.home-ask')!.requestSubmit())
-  expect(calls).toEqual(['POST /v1/workspaces/1/router/chat ship the share limit', 'captain'])
-  expect(field.value).toBe('')
+  await key(document.body, mod)
+  await typeIn(captainLine(el), 'who is blocked on review?')
+  await key(captainLine(el), { key: 'Enter', code: 'Enter' })
+  await act(async () => void (await new Promise((r) => setTimeout(r, 40))))
+  expect(calls).toEqual(['POST /v1/workspaces/1/router/chat who is blocked on review?'])
+  expect(el.querySelector('.home-captain-text')!.textContent).toBe('Two runs wait on review.')
+  expect(captainLine(el).value).toBe('')
+  await act(async () => [...el.querySelectorAll<HTMLButtonElement>('.home-captain button')].find((b) => b.textContent?.startsWith('Open the Captain panel'))!.click())
+  expect(calls.at(-1)).toBe('captain')
+  done()
+})
+
+test('⌘K again from the Captain’s line is the palette; Esc puts the Captain away and keeps the home', async () => {
+  const { el, calls, done } = await mount('threads')
+  await key(document.body, mod)
+  await key(captainLine(el), mod)
+  expect(calls).toEqual(['palette true'])
+  await key(captainLine(el), { key: 'Escape', code: 'Escape' })
+  expect(el.querySelector('.home-captain')).toBeNull()
+  // The home is still up: Esc in the line was the Captain's, not the home's.
+  expect(calls).toEqual(['palette true'])
+  expect(document.activeElement).toBe(el.querySelector('.project-home'))
+  done()
+})
+
+test('with Crew off there is no Captain line, and ⌘K stays the palette', async () => {
+  const { el, done } = await mount('threads', { crew: false })
+  const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...mod })
+  await act(async () => void document.body.dispatchEvent(e))
+  expect([!!el.querySelector('.home-ask'), e.defaultPrevented]).toEqual([false, false])
   done()
 })
 

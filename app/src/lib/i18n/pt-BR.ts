@@ -2627,8 +2627,9 @@ const ptBR: Record<string, string> = {
   'Map': 'Mapa',
   'Crew off': 'Crew desligado',
   'Ask the Captain about {name}, or give the crew work': 'Pergunte ao Capitão sobre {name}, ou dê trabalho ao Crew',
-  'Talk to the Captain': 'Falar com o Capitão',
-  'To the Captain': 'Para o Capitão',
+  '· answering here, the panel stays closed': '· respondendo aqui, o painel continua fechado',
+  'Ask about the crew, or give it work: the answer shows here.': 'Pergunte sobre o Crew, ou dê trabalho a ele: a resposta aparece aqui.',
+  'Open the Captain panel': 'Abrir o painel do Capitão',
   'Project views': 'Visões do projeto',
   'Coming next': 'Vem a seguir',
   // The Board tab (components/HomeBoard.tsx, H7).
