@@ -523,3 +523,18 @@ test('a claim line that names a slot puts it on the stretch', () => {
   const l = buildLanes([at(1, 10, 'claim', 'took stage implement, epoch 2, slot B', 'c_1', 'LIN-42')], ['c_1'], 0, 60 * 60_000)[0]!
   expect(l.segs[0]).toMatchObject({ run: 'LIN-42', epoch: 2, slot: 'B' })
 })
+
+test('a late lease labels the matching claim in lanes and the run journey', () => {
+  const events = [
+    at(1, 10, 'claim', 'took stage implement, epoch 1', 'c_1', 'LIN-42'),
+    at(2, 20, 'claim_done', 'moved on to new work', 'c_1', 'LIN-42'),
+    at(3, 21, 'claim', 'took stage review, epoch 2', 'c_1', 'LIN-42'),
+    at(4, 22, 'claim', 'took stage implement, epoch 1', 'c_2', 'LIN-43'),
+    at(5, 23, 'claim_slot', 'epoch 1, slot B', 'c_1', 'LIN-42'),
+  ]
+  const lanes = buildLanes(events, ['c_1', 'c_2'], 0, 60 * 60_000)
+  expect(lanes[0]!.segs.map(s => s.slot)).toEqual(['B', null])
+  expect(lanes[1]!.segs.map(s => s.slot)).toEqual([null])
+  const journey = runJourney(events, 'LIN-42', ['implement', 'review'])!
+  expect(journey.steps.map(s => [s.epoch, s.slot])).toEqual([[1, 'B'], [2, null]])
+})

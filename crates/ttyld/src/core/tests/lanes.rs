@@ -1,6 +1,7 @@
 //! A mate's extra workers, one per running session (core/lanes.rs, #583).
 
 use super::*;
+use crate::core::{crew_claims::bind_session, crew_queue::claim};
 use crate::engine::{Engine, LaunchSpec};
 
 /// Records each worker by the key it is started and stopped under.
@@ -290,6 +291,108 @@ async fn two_running_lanes_hold_separate_worktree_slots() {
         .clone();
     assert_ne!(w1, own, "a lane never shares the mate's own worktree");
     assert_ne!(w2, own);
+}
+
+#[tokio::test]
+async fn live_claim_and_its_leased_git_worktree_slot_stay_in_the_claim_workspace() {
+    let (core, engine, dir) = setup();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "seed"]);
+    core.put_workspace(
+        1,
+        ttyl_api::api::PutWorkspace {
+            dirs: Some(vec![repo.display().to_string()]),
+            worktrees: Some(true),
+            crew: Some(true),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    core.put_workspace(
+        2,
+        PutWorkspace {
+            crew: Some(true),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mate = core
+        .create(CreateMate {
+            workspace: Some(2),
+            ..Default::default()
+        })
+        .unwrap();
+    core.wait_started(&mate.id, std::time::Duration::from_secs(10));
+    core.patch(
+        &mate.id,
+        PatchMate {
+            global: Some(true),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    core.invite(1, &mate.id).unwrap();
+    let home_before = core.crew_events(2, None, Some(0), 100).unwrap();
+    let delivery = factory::Handing {
+        from: "router".into(),
+        from_label: "Router".into(),
+        workspace: 1,
+        run: "r_slot".into(),
+        task: "Lease a worktree".into(),
+        context: None,
+        at: now_ms(),
+    };
+    let session = {
+        let mut inner = core.lock();
+        claim(&inner, &mate.id, &delivery, "implement", "default", None);
+        let message = core
+            .receive_handoff(&mut inner, &delivery, &mate.id, None, Some("implement"))
+            .unwrap();
+        bind_session(&inner.db, &mate.id, &delivery.run);
+        message.session.unwrap()
+    };
+    set_state(&core, &session, "active");
+    let before = core.crew_events(1, None, Some(0), 100).unwrap();
+    let claim = before.events.iter().find(|e| e.kind == "claim").unwrap();
+    assert_eq!(claim.detail, "took stage implement, epoch 1");
+
+    let other = extra_session(&core, &mate.id);
+    core.start_lane(&mate.id, &other).unwrap();
+    core.start_lane(&mate.id, &session).unwrap();
+    core.start_lane(&mate.id, &session).unwrap(); // Starting an active lane is idempotent.
+    let spec = engine
+        .specs
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|s| s.lane.as_deref() == Some(&session))
+        .unwrap()
+        .clone();
+    assert!(spec.workspace.ends_with(Path::new("lanes").join("1")));
+    let checkout = factory::worktree_path(&spec.workspace, &spec.repos, &repo);
+    assert_eq!(spec.cwd, checkout);
+    assert!(checkout.join(".git").is_file(), "{checkout:?}");
+
+    let page = core.crew_events(1, None, Some(before.cursor), 100).unwrap();
+    let slots: Vec<_> = page
+        .events
+        .iter()
+        .filter(|e| e.kind == "claim_slot")
+        .collect();
+    assert_eq!(slots.len(), 1);
+    assert_eq!(slots[0].mate_id, claim.mate_id);
+    assert_eq!(slots[0].run, claim.run);
+    assert_eq!(slots[0].detail, "epoch 1, slot B");
+
+    let home = core
+        .crew_events(2, None, Some(home_before.cursor), 100)
+        .unwrap();
+    assert!(!home.events.iter().any(|e| {
+        e.run.as_deref() == Some(delivery.run.as_str())
+            && matches!(e.kind.as_str(), "claim" | "claim_slot")
+    }));
 }
 
 #[tokio::test]
