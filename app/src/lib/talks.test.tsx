@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { TalkHeader, TalkNote, TalkStrip } from '../components/TalkPanel.tsx'
+import { TalkHeader, TalkNote } from '../components/TalkPanel.tsx'
 import type { Bridge } from './bridge.ts'
-import { HEADER_MAX, STRIP_MAX, mergeTalk, noteText, panelTalks, shortLabel, talkRows, talkSide, withTalks } from './talks.ts'
+import { HEADER_MAX, mergeTalk, noteText, panelTalks, shortLabel, talkRows, talkSide, withTalks } from './talks.ts'
 import type { LiveTalk, MateView, MessageView, TalkView } from './types.ts'
 
 const NOW = 1_000_000_000
@@ -83,14 +83,12 @@ test('a live consult that ended is its stored talk once; handoffs name their run
   expect(talkRows([], [live({ from_id: 'pm', to_id: 'qa' })], 'eng')).toEqual([])
 })
 
-test('the header holds at most 2 live talks, the strip the latest 4', () => {
+test('the header holds at most 2 live talks', () => {
   const lives = Array.from({ length: 5 }, (_, i) => live({ id: `l${i}`, started_at: NOW + i }))
   const old = Array.from({ length: 3 }, (_, i) => talk({ id: `t${i}`, at: NOW - 10 - i }))
-  const { header, strip } = panelTalks(talkRows(old, lives, 'eng'))
+  const { header } = panelTalks(talkRows(old, lives, 'eng'))
   expect(header.map((x) => x.id)).toEqual(['l4', 'l3'])
   expect(header.length).toBe(HEADER_MAX)
-  expect(strip.map((x) => x.id)).toEqual(['l4', 'l3', 'l2', 'l1'])
-  expect(strip.length).toBe(STRIP_MAX)
 })
 
 test('each note reads from its box’s side', () => {
@@ -118,7 +116,7 @@ test('notes sit in the column at their time, and a consult says it once', () => 
   expect(withTalks(messages, [], 'eng')).toBe(messages)
 })
 
-test('the panel draws live chips, the strip and a note, in theme tokens', () => {
+test('the panel draws live chips and a note, in theme tokens', () => {
   const bridge = { openBox: () => {} } as unknown as Bridge
   const pm = { id: 'pm', number: 1, name: 'pm', slot: 1, status: 'waiting', unread: 0 } as unknown as MateView
   const mates = new Map([['pm', pm]])
@@ -129,22 +127,12 @@ test('the panel draws live chips, the strip and a note, in theme tokens', () => 
   expect(head).toContain('→')
   // The header chip carries the other end's tile, not its name.
   expect(head).toContain('mate-tile')
-  const strip = renderToStaticMarkup(<TalkStrip bridge={bridge} rows={panelTalks(rows).strip} mates={mates} />)
-  expect(strip).toContain('talk-strip')
-  expect(strip).toContain('talk-chip live')
-  expect(strip).toContain('talk-chip done')
-  expect(strip).toContain('pm')
-  expect(renderToStaticMarkup(<TalkStrip bridge={bridge} rows={[]} mates={mates} />)).toBe('')
-  const note = renderToStaticMarkup(<TalkNote talk={talk()} mateId="eng" text="Asked pm: x" time="14:51" />)
+  const note = renderToStaticMarkup(<TalkNote bridge={bridge} talk={talk()} mateId="eng" text="Asked pm: x" time="14:51" />)
   expect(note).toContain('msg talk-note')
   expect(note).toContain('14:51')
-})
-
-test('the strip chip says what happened, not who: asked, reading, a failed run', () => {
-  const word = (rows: ReturnType<typeof talkRows>) => rows[0]!.word
-  expect(word(talkRows([talk()], [], 'eng'))).toBe('asked')
-  expect(word(talkRows([talk({ kind: 'read_box' })], [], 'eng'))).toBe('read')
-  expect(word(talkRows([talk({ ok: false })], [], 'eng'))).toBe('failed')
-  expect(word(talkRows([], [live({ kind: 'read_box' })], 'eng'))).toBe('reading')
-  expect(word(talkRows([], [live({ id: 'h1', kind: 'handoff', to_id: 'eng', to_label: '#2 eng', from_id: 'router', run_tag: '#13', started_at: NOW, ended_at: NOW + 1, ok: false })], 'eng'))).toBe('#13 failed')
+  // A note opens the other mate's box, so past talks stay reachable.
+  expect(note).toContain('openable')
+  // It is a button, so the keyboard reaches it; a recall has no other mate and stays a plain line.
+  expect(note).toMatch(/^<button type="button" class="msg talk-note openable"/)
+  expect(renderToStaticMarkup(<TalkNote bridge={bridge} talk={talk({ kind: 'recall', to_id: undefined })} mateId="eng" text="Recall x" time="14:51" />)).toMatch(/^<div class="msg talk-note"/)
 })

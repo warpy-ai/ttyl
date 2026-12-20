@@ -61,7 +61,7 @@ import { renameMate } from '../lib/names.ts'
 import { hostTag, moveMate, moveTargets, multiHost, offlineLine, useHosts } from '../lib/hosts.ts'
 import { promptHistory } from '../lib/history.ts'
 import { addToDraft, InlineComposer, ModelCorner, sendToMate, stopMate } from './InlineComposer.tsx'
-import { TalkHeader, TalkNote, TalkStrip, useTalkRows } from '../components/TalkPanel.tsx'
+import { TalkHeader, TalkNote, useTalkRows } from '../components/TalkPanel.tsx'
 import { useLiveTalks, useTalks, withTalks } from '../lib/talks.ts'
 
 const TEN_MIN = 10 * 60_000
@@ -318,7 +318,7 @@ export const Message = memo(function Message({
         )
       )}
       {m.talk ? (
-        <TalkNote talk={m.talk} mateId={m.mate_id} text={m.text} time={time} />
+        <TalkNote bridge={bridge} talk={m.talk} mateId={m.mate_id} text={m.text} time={time} />
       ) : m.search ? (
         <div className="msg search-note" title={time}>
           <Search search={m.search} onOpen={onOpen} />
@@ -1756,7 +1756,6 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
           </kbd>
         )}
       </div>
-      <TalkStrip bridge={bridge} rows={talkRows.strip} mates={talkMates} />
       <div className={`box-row${dragging ? ' splitting' : ''}`} ref={row}>
       <div className="box-main">
       {pane.body}
