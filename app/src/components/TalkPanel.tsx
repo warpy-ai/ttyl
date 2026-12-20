@@ -52,17 +52,29 @@ export function TalkNote({ bridge, talk, mateId, text, time }: { bridge: Bridge;
   const otherId = side.dir === 'out' ? talk.to_id : talk.from_id
   const otherLabel = side.dir === 'out' ? talk.to_label : talk.from_label
   const other = otherId && otherId !== 'router' ? otherId : undefined
-  return (
-    <div
-      className={`msg talk-note${hovered === talk.id ? ' paired' : ''}${other ? ' openable' : ''}`}
-      title={other ? t('Open {name}', { name: shortLabel(otherLabel ?? '') }) : undefined}
-      onClick={other ? () => bridge.openBox(other, { focus: true }) : undefined}
-      onMouseEnter={() => hoverTalk(talk.id)}
-      onMouseLeave={() => hoverTalk(null)}
-    >
+  const body = (
+    <>
       <TalkIcon kind={side.kind} state={talk.ok ? 'done' : 'failed'} size={14} />
       <span className="talk-text">{text}</span>
       <span className="talk-time">{time}</span>
+    </>
+  )
+  const hover = { onMouseEnter: () => hoverTalk(talk.id), onMouseLeave: () => hoverTalk(null) }
+  const cls = `msg talk-note${hovered === talk.id ? ' paired' : ''}`
+  // A real button when it opens a box, so the keyboard reaches it; a plain line for a recall or the router.
+  return other ? (
+    <button
+      type="button"
+      className={`${cls} openable`}
+      title={t('Open {name}', { name: shortLabel(otherLabel ?? '') })}
+      onClick={() => bridge.openBox(other, { focus: true })}
+      {...hover}
+    >
+      {body}
+    </button>
+  ) : (
+    <div className={cls} {...hover}>
+      {body}
     </div>
   )
 }

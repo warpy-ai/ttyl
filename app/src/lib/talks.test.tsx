@@ -130,15 +130,9 @@ test('the panel draws live chips and a note, in theme tokens', () => {
   const note = renderToStaticMarkup(<TalkNote bridge={bridge} talk={talk()} mateId="eng" text="Asked pm: x" time="14:51" />)
   expect(note).toContain('msg talk-note')
   expect(note).toContain('14:51')
-  // A note opens the other mate's box, so past talks stay reachable without a strip.
+  // A note opens the other mate's box, so past talks stay reachable.
   expect(note).toContain('openable')
-})
-
-test('a chip says what happened, not who: asked, reading, a failed run', () => {
-  const word = (rows: ReturnType<typeof talkRows>) => rows[0]!.word
-  expect(word(talkRows([talk()], [], 'eng'))).toBe('asked')
-  expect(word(talkRows([talk({ kind: 'read_box' })], [], 'eng'))).toBe('read')
-  expect(word(talkRows([talk({ ok: false })], [], 'eng'))).toBe('failed')
-  expect(word(talkRows([], [live({ kind: 'read_box' })], 'eng'))).toBe('reading')
-  expect(word(talkRows([], [live({ id: 'h1', kind: 'handoff', to_id: 'eng', to_label: '#2 eng', from_id: 'router', run_tag: '#13', started_at: NOW, ended_at: NOW + 1, ok: false })], 'eng'))).toBe('#13 failed')
+  // It is a button, so the keyboard reaches it; a recall has no other mate and stays a plain line.
+  expect(note).toMatch(/^<button type="button" class="msg talk-note openable"/)
+  expect(renderToStaticMarkup(<TalkNote bridge={bridge} talk={talk({ kind: 'recall', to_id: undefined })} mateId="eng" text="Recall x" time="14:51" />)).toMatch(/^<div class="msg talk-note"/)
 })

@@ -1,7 +1,7 @@
 // Talk on mate panels (docs/CREW-ROUTER-DESIGN.md, R4): each consult,
 // box read and recall a mate made or was the target of shows on its panel.
-// The header holds what is live (at most 2 chips), a strip under it the
-// latest four, and the message column a note at the time it happened.
+// The header holds what is live (at most 2 chips), and the message column a note
+// at the time it happened; a note opens the other mate's box.
 // Hovering one end of a talk outlines the other end, in any box.
 //
 // ttyld stores a talk once it ended (#648). Whether one is live comes from
@@ -75,32 +75,21 @@ export function talkSide(talk: TalkView, mateId: string): TalkSide {
   return { kind: talk.kind, state: talkState(talk), dir: out ? 'out' : 'in', party }
 }
 
-/** One chip of the header or the strip: a stored talk or a live one, from this box's side. */
+/** One chip of the header: a stored talk or a live one, from this box's side. */
 export interface TalkRow extends TalkSide {
   id: string
   /** What hovering it pairs with: the other box's chip and the inline note share it. */
   pair: string
   /** The other mate, for a click to open; none for a recall or the router. */
   other?: string
-  /** What happened, in a word, for the strip: "asked", "reading", "#13 failed". */
-  word: string
   title: string
   at: number
-}
-
-/** The strip chip's word: what this box did or had done to it, and how it stands. */
-function chipWord(kind: TalkKind | 'handoff', state: TalkState, out: boolean, tag?: string): string {
-  if (kind === 'handoff') return state === 'failed' ? t('{tag} failed', { tag: tag ?? '' }).trim() : tag || t('handed off')
-  if (state === 'failed') return t('failed')
-  if (kind === 'read_box') return state === 'live' ? (out ? t('reading') : t('being read')) : out ? t('read') : t('read by')
-  if (kind === 'recall') return t('recalled')
-  return out ? t('asked') : state === 'live' ? t('answering') : t('asked you')
 }
 
 const storedRow = (x: TalkView, mateId: string): TalkRow => {
   const side = talkSide(x, mateId)
   const other = side.dir === 'out' ? x.to_id : x.from_id
-  return { ...side, id: x.id, pair: x.id, other: other && other !== 'router' ? other : undefined, word: chipWord(x.kind, side.state, side.dir === 'out'), title: noteText(x, mateId), at: x.at }
+  return { ...side, id: x.id, pair: x.id, other: other && other !== 'router' ? other : undefined, title: noteText(x, mateId), at: x.at }
 }
 
 /** A live talk this mate is part of (open, or ended a moment ago); null for someone else's. */
@@ -118,7 +107,6 @@ export function liveRow(x: LiveTalk, mateId: string): TalkRow | null {
     party: x.kind === 'handoff' ? x.run_tag || named : named,
     pair: x.talk_id ?? x.id,
     other: other && other !== 'router' ? other : undefined,
-    word: chipWord(x.kind, state, out, x.run_tag),
     title: x.summary ? `${named}: ${x.summary}` : named,
     at: x.started_at,
   }
