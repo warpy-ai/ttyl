@@ -337,6 +337,8 @@ export interface CrewLease {
 export interface CrewTask {
   id: string
   run: string
+  /** `run` as a person reads it. */
+  run_tag?: string
   stage: string
   /** `waiting`, `ready`, `claimed`, `completed`, `failed`, `blocked` or `canceled`. */
   state: string

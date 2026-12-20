@@ -214,6 +214,12 @@ async fn a_failed_or_blocked_need_blocks_its_dependents_with_needs_failed() {
     let blocked = t.f.core.crew_debug(1, 20).unwrap().tasks;
     let m = blocked.iter().find(|x| x.task == "merge").unwrap();
     assert!(m.block_reason.as_deref().unwrap().contains(&_a));
+    // Each task carries its run's tag, as the queue and the claims do (H7, B1).
+    assert!(!m.run_tag.is_empty());
+    assert_eq!(
+        m.run_tag,
+        crate::core::live_talks::run_tag(&t.f.core.lock().db, &m.run)
+    );
 }
 
 #[tokio::test]

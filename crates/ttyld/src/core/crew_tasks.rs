@@ -655,6 +655,7 @@ pub(super) fn listing(db: &Connection, n: u32) -> Vec<CrewTask> {
             Ok(CrewTask {
                 id: r.get(0)?,
                 run: r.get(1)?,
+                run_tag: String::new(),
                 stage: r.get(2)?,
                 state: r.get(3)?,
                 needs: needs_of(&r.get::<_, String>(4)?),
@@ -668,6 +669,9 @@ pub(super) fn listing(db: &Connection, n: u32) -> Vec<CrewTask> {
         .flatten()
         .collect();
     v.reverse();
+    for x in &mut v {
+        x.run_tag = super::live_talks::run_tag(db, &x.run);
+    }
     v
 }
 

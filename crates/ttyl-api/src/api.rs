@@ -5037,6 +5037,9 @@ pub struct CrewLease {
 pub struct CrewTask {
     pub id: String,
     pub run: String,
+    /// `run` as a person reads it (see `RouterChatMessage.run_tag`).
+    #[serde(default)]
+    pub run_tag: String,
     pub stage: String,
     /// `waiting`, `ready`, `claimed`, `completed`, `failed`, `blocked` or
     /// `canceled`.
