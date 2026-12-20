@@ -3285,13 +3285,28 @@ pub struct ImportedTheme {
 }
 
 /// A scheme's background, text colour and accent, each `#rrggbb`. The
-/// engine mixes every other token from them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// engine mixes every other token from them. The cursor, caret and
+/// selection slots and the terminal's 16 colours are optional; the app
+/// works each one out when it is left out (`tokens` in app/src/lib/theme.ts).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ThemePalette {
     pub bg: String,
     pub fg: String,
     pub accent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caret: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection_text: Option<String>,
+    /// Normal 0–7, then bright 8–15.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ansi: Option<[String; 16]>,
 }
 
 /// `Auto` follows the system's light or dark appearance.
@@ -3388,6 +3403,7 @@ mod appearance_tests {
                     bg: "#101010".into(),
                     fg: "#f0f0f0".into(),
                     accent: "#3d6ef5".into(),
+                    ..ThemePalette::default()
                 }),
             }],
             ..Appearance::default()
@@ -3402,9 +3418,16 @@ mod appearance_tests {
             r##"{"id":"x","name":"X","dim":{"bg":"#000000","fg":"#ffffff","accent":"#ffffff"}}"##,
             r##"{"id":"x","name":"X","dark":{"bg":"#000000","fg":"#ffffff"}}"##,
             r##"{"id":"x","name":"X","dark":{"bg":"#000000","fg":"#ffffff","accent":"#ffffff","tuned":{}}}"##,
+            r##"{"id":"x","name":"X","dark":{"bg":"#000000","fg":"#ffffff","accent":"#ffffff","ansi":["#000000"]}}"##,
         ] {
             assert!(serde_json::from_str::<ImportedTheme>(bad).is_err(), "{bad}");
         }
+        let slots = r##"{"id":"x","name":"X","dark":{"bg":"#000000","fg":"#ffffff","accent":"#ffffff","cursor":"#ffd166","selection_text":"#000000","ansi":["#000000","#111111","#222222","#333333","#444444","#555555","#666666","#777777","#888888","#999999","#aaaaaa","#bbbbbb","#cccccc","#dddddd","#eeeeee","#ffffff"]}}"##;
+        let t: ImportedTheme = serde_json::from_str(slots).unwrap();
+        assert_eq!(
+            serde_json::to_value(&t).unwrap(),
+            serde_json::from_str::<serde_json::Value>(slots).unwrap()
+        );
     }
 
     #[test]
