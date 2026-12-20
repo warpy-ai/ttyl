@@ -370,22 +370,84 @@ export function createDemoBridge(): Shell {
       ...(typeof location !== 'undefined' && n === 1 && new URLSearchParams(location.search).has('crew') ? { crew: true } : {}),
     }
   }
-  /** `GET /v1/crew/debug` under `?crew`: a run waiting on another, three queued (one offered to a mate first), two claims and a block. */
+  /**
+   * The log under `?crew` (H4): runs the Captain routed in, handoffs down the
+   * map, two bounces back to implement, a result returned and a merge, the
+   * newest within the last minutes so their lines pulse.
+   */
+  const crewEventsDemo = (t: number, who: (name: string) => string) => {
+    const min = 60_000
+    const raw: [number, string, string | null, string | null, string][] = [
+      [150, 'handoff', null, 'r_613', 'router to stage triage, queued: Share links: 3 s timeout'],
+      [149, 'claim', 'research', 'r_613', 'took stage triage, epoch 1'],
+      [140, 'handoff', 'research', 'r_613', 'to stage implement, queued: Share links: 3 s timeout'],
+      [139, 'claim', 'code', 'r_613', 'took stage implement, epoch 1'],
+      [127, 'handoff', 'code', 'r_613', 'to stage review, queued: Share links: 3 s timeout'],
+      [125, 'claim', 'inbox', 'r_613', 'took stage review, epoch 2'],
+      [70, 'handoff', null, 'r_73', 'router to stage triage, queued: Rate limit the share endpoint'],
+      [69, 'claim', 'research', 'r_73', 'took stage triage, epoch 1'],
+      [60, 'handoff', 'research', 'r_73', 'to stage implement, queued: Rate limit the share endpoint'],
+      [58, 'claim', 'code', 'r_73', 'took stage implement, epoch 1'],
+      [50, 'handoff', null, 'r_77', 'router to stage triage, queued: Tidy the share sheet errors'],
+      [49, 'claim', 'research', 'r_77', 'took stage triage, epoch 1'],
+      [44, 'handoff', 'research', 'r_77', 'to stage implement, queued: Tidy the share sheet errors'],
+      [40, 'handoff', 'code', 'r_73', 'to stage review, queued: Rate limit the share endpoint'],
+      [38, 'claim', 'inbox', 'r_73', 'took stage review, epoch 2'],
+      [30, 'handoff', 'inbox', 'r_73', 'to stage implement, queued: Changes asked: the limit needs a test'],
+      [25, 'claim', 'code', 'r_73', 'took stage implement, epoch 3'],
+      [22, 'claim', 'code', 'r_77', 'took stage implement, epoch 1'],
+      [16, 'claim', 'inbox', 'r_60', 'took stage review, epoch 1'],
+      [14, 'handoff', 'code', 'r_80', 'to stage review, queued: Review #618 Rate limit /share'],
+      [12, 'handoff', 'code', 'r_77', 'to stage review, queued: Tidy the share sheet errors'],
+      [11, 'claim', 'inbox', 'r_77', 'took stage review, epoch 2'],
+      [9, 'handoff', 'code', 'r_81', 'to stage review, queued: Review #620 Faster cold start'],
+      [8, 'lane_clash', 'code', null, "inbox's lane also touches app/src/share/limit.ts"],
+      [8, 'lane_clash', 'inbox', null, "code's lane also touches app/src/share/limit.ts"],
+      [6, 'claim_done', 'inbox', 'r_60', 'completed'],
+      [4, 'handoff', 'inbox', 'r_77', 'to stage implement, queued: Rework: tidy the share sheet errors'],
+      [3, 'merge', 'code', null, 'merged: warpy-ai/ttyl#71'],
+      [2, 'handoff', null, 'r_82', 'router to stage triage, queued: Faster cold start on battery'],
+      // A second implementer and a qa stage, so the mates graph (H7) has a stage with two mates and a run past review.
+      [110, 'handoff', null, 'r_604', 'router to stage triage, queued: Share sheet copy'],
+      [109, 'claim', 'research', 'r_604', 'took stage triage, epoch 1'],
+      [100, 'handoff', 'research', 'r_604', 'to stage implement, queued: Share sheet copy'],
+      [99, 'claim', 'code', 'r_604', 'took stage implement, epoch 1'],
+      [95, 'handoff', null, 'r_74', 'router to stage triage, queued: Link previews in the bar'],
+      [94, 'claim', 'research', 'r_74', 'took stage triage, epoch 1'],
+      [85, 'handoff', 'research', 'r_74', 'to stage implement, queued: Link previews in the bar'],
+      [84, 'claim', 'perf', 'r_74', 'took stage implement, epoch 1'],
+      [62, 'handoff', 'code', 'r_604', 'to stage review, queued: Share sheet copy'],
+      [61, 'claim', 'inbox', 'r_604', 'took stage review, epoch 1'],
+      [35, 'handoff', 'inbox', 'r_604', 'to stage qa, queued: Share sheet copy'],
+      [34, 'claim', 'release', 'r_604', 'took stage qa, epoch 1'],
+    ]
+    raw.sort((a, b) => b[0] - a[0])
+    return raw.map(([ago, kind, name, run, detail], i) => ({ seq: i + 1, at: t - ago * min, kind, mate_id: name ? who(name) : null, run, detail }))
+  }
+  /** `GET /v1/crew/debug` under `?crew`: a run waiting on another, four queued (one offered to a mate first), two claims and a block, the log (with a lane clash) and today's counts. */
   const crewBoardDemo = () => {
     const t = now()
     const who = (name: string) => mate(name)?.id ?? name
-    const stage = (name: string, role: string, to: string) => ({ stage: name, role, queued: 0, mates: [{ mate_id: who(role), label: role, busy: false, run: null }], to: [{ stage: to }] })
+    const stage = (name: string, role: string, run: string | null, to: { stage: string; when?: string }[]) => ({ stage: name, role, queued: 0, mates: [{ mate_id: who(role), label: role, busy: !!run, run }], to })
     return {
       crew: true,
-      stages: [stage('triage', 'research', 'implement'), stage('implement', 'code', 'review'), stage('review', 'inbox', 'end')],
+      stages: [
+        stage('triage', 'research', null, [{ stage: 'implement' }]),
+        { ...stage('implement', 'code', 'r_73', [{ stage: 'review' }]), mates: [{ mate_id: who('code'), label: 'code', busy: true, run: 'r_73' }, { mate_id: who('perf'), label: 'perf', busy: true, run: 'r_74' }] },
+        stage('review', 'inbox', 'r_613', [{ stage: 'implement', when: 'changes asked' }, { stage: 'qa' }]),
+        stage('qa', 'release', 'r_604', [{ stage: 'end' }]),
+      ],
       queue: [
         { stage: 'implement', role: 'code', kind: 'rework', run: 'r_77', run_tag: 'LIN-77', from: 'review', task: 'Rework: tidy the share sheet errors', enqueued_at: t - 4 * 60_000, prefer: who('code'), prefer_until: t + 6 * 60_000 },
         { stage: 'review', role: 'inbox', kind: 'new', run: 'r_80', run_tag: 'LIN-80', from: 'code', task: 'Review #618 Rate limit /share', enqueued_at: t - 14 * 60_000 },
         { stage: 'review', role: 'inbox', kind: 'new', run: 'r_81', run_tag: 'LIN-81', from: 'code', task: 'Review #620 Faster cold start', enqueued_at: t - 9 * 60_000 },
+        { stage: 'triage', role: 'research', kind: 'new', run: 'r_82', run_tag: 'LIN-82', from: 'router', task: 'Faster cold start on battery', enqueued_at: t - 2 * 60_000 },
       ],
       leases: [
         { stage: 'implement', run: 'r_73', run_tag: 'LIN-73', mate_id: who('code'), epoch: 3, lease_until: t + 221_000, task: 'Rate limit the share endpoint', claimed_at: t - 25 * 60_000 },
         { stage: 'review', run: 'r_613', run_tag: '#613', mate_id: who('inbox'), epoch: 2, lease_until: t + 69_000, task: 'Share links: 3 s timeout', claimed_at: t - 125 * 60_000 },
+        { stage: 'implement', run: 'r_74', run_tag: 'LIN-74', mate_id: who('perf'), epoch: 1, lease_until: t + 300_000, task: 'Link previews in the bar', claimed_at: t - 84 * 60_000 },
+        { stage: 'qa', run: 'r_604', run_tag: '#604', mate_id: who('release'), epoch: 1, lease_until: t + 120_000, task: 'Share sheet copy', claimed_at: t - 34 * 60_000 },
       ],
       tasks: [
         { id: 'k_73', run: 'r_73', stage: 'implement', state: 'claimed', needs: [], task: 'Rate limit the share endpoint' },
@@ -394,10 +456,11 @@ export function createDemoBridge(): Shell {
       ],
       talking: [],
       claims: [],
-      events: [],
-      last_seq: 0,
+      events: crewEventsDemo(t, who),
+      last_seq: crewEventsDemo(t, who).length,
       warnings: [],
       max_running: 9,
+      today: { since: new Date(t).setHours(0, 0, 0, 0), routed: 6, returned: 2, merged: 4 },
     }
   }
   // The highest workspace number ever used: as in ttyld, a removed one never comes back.
@@ -2274,7 +2337,7 @@ export function createDemoBridge(): Shell {
     }
     // `?crew` without the story: work in every column of the Board's Tasks view (H7, frame B2).
     if (res === 'crew' && method === 'GET' && (rid === 'debug' || rid === 'events') && typeof location !== 'undefined' && new URLSearchParams(location.search).has('crew')) {
-      if (rid === 'events') return { events: [], cursor: 0, more: false } as T
+      if (rid === 'events') return { events: [], cursor: 29, more: false } as T
       return crewBoardDemo() as T
     }
     if (res === 'workspaces' && sub === 'router' && parts[4] === 'chat') {
