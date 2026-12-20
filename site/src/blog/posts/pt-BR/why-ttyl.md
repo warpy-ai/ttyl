@@ -11,7 +11,7 @@ Toda ferramenta que eu testei respondia isso do mesmo jeito: mais uma tela pra f
 
 ## O que é o ttyl {#what-ttyl-is}
 
-O ttyl (*talk to you later*, "até mais") é um app open source pra Mac que transforma seus agentes de código numa galera. Cada conversa é um **parça**: uma sessão de agente de verdade rodando na sua máquina, com nome, número, cor e um status que você lê de relance.
+O ttyl (*talk to you later*, "até mais") é um app de desktop open source (macOS, Windows e Linux) que transforma seus agentes de código numa galera. Cada conversa é um **parça**: uma sessão de agente de verdade rodando na sua máquina, com nome, número, cor e um status que você lê de relance.
 
 - **Uma barra pra todo mundo.** `@code arruma o teste instável`, `⌘2 roda de novo`, `@all como tá todo mundo?`. Quem te ouve faz parte da frase.
 - **Status, não transcrições.** Cada parça está `rodando`, `esperando`, `perguntando`, `travado` ou com `erro`. A [caixa de entrada](/docs/inbox/) separa todos em *Precisa de você*, *Trabalhando*, *Depois* e *Resolvidos*, então você olha pra quem precisa de você e ignora o resto.
@@ -72,7 +72,7 @@ Esse canto está ficando mais cheio, e isso é um bom sinal. Os companheiros est
 
 ## Onde ele ainda deixa a desejar {#where-it-falls-short}
 
-Sendo honesto sobre as lacunas: o ttyl é só pra macOS. O app de iPhone está a caminho, mas o pareamento já funciona no app do Mac. Os parças com Claude são os mais completos; os outros agentes têm a mesma barra, os mesmos status e as mesmas perguntas, mas menos extras. É software novo, e ele muda rápido.
+Sendo honesto sobre as lacunas: o app de iPhone está a caminho, mas o pareamento já funciona no app de desktop. Os builds de Windows e Linux são mais novos que o de macOS e ainda não são assinados. Os parças com Claude são os mais completos; os outros agentes têm a mesma barra, os mesmos status e as mesmas perguntas, mas menos extras. É software novo, e ele muda rápido.
 
 ## Por que "talk to you later" {#why-the-name}
 

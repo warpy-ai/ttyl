@@ -1,6 +1,6 @@
 ---
 title: Releases
-description: How ttyl builds are made: tag a version, and CI builds the Mac app for Apple Silicon and Intel and attaches it to the GitHub release.
+description: How ttyl builds are made: tag a version, and CI builds the desktop app for macOS, Windows and Linux and attaches it to the GitHub release.
 ---
 
 ## Cut a release

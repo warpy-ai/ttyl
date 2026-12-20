@@ -11,7 +11,7 @@ Every tool I tried answered that question the same way: give me another screen t
 
 ## What ttyl is {#what-ttyl-is}
 
-ttyl (*talk to you later*) is an open-source Mac app that turns your coding agents into a crew. Every conversation is a **mate**: a real agent session running on your own machine, with a name, a number, a tint and a status you can read at a glance.
+ttyl (*talk to you later*) is an open-source desktop app (macOS, Windows and Linux) that turns your coding agents into a crew. Every conversation is a **mate**: a real agent session running on your own machine, with a name, a number, a tint and a status you can read at a glance.
 
 - **One input bar for everyone.** `@code fix the flaky test`, `⌘2 run it again`, `@all how is everyone doing?`. Who hears you is part of the sentence.
 - **Status, not transcripts.** Each mate is `running`, `waiting`, `ask`, `stalled` or `error`. The [inbox](/docs/inbox/) sorts them into *Needs you*, *Working*, *Later* and *Settled*, so you look at the ones that need you and ignore the rest.
@@ -72,7 +72,7 @@ That corner is getting busier, and that is a good sign. Companions are learning 
 
 ## Where it falls short today {#where-it-falls-short}
 
-Being honest about the gaps: ttyl is macOS only. The iPhone app is on its way, though pairing works in the Mac app today. Claude mates are the most complete; the other agents get the same input bar, status and asks, but fewer of the extras. It's early software, and it moves fast.
+Being honest about the gaps: the iPhone app is on its way, though pairing works in the desktop app today. Windows and Linux builds are newer than the macOS one and not signed yet. Claude mates are the most complete; the other agents get the same input bar, status and asks, but fewer of the extras. It's early software, and it moves fast.
 
 ## Why "talk to you later" {#why-the-name}
 

@@ -1,6 +1,6 @@
 ---
 title: Releases
-description: Como os builds do ttyl são feitos: crie a tag de uma versão, e o CI compila o app pro Mac em Apple Silicon e Intel e anexa à release no GitHub.
+description: Como os builds do ttyl são feitos: crie a tag de uma versão, e o CI compila o app de desktop pra macOS, Windows e Linux e anexa à release no GitHub.
 ---
 
 ## Fazer uma release {#cut-a-release}
