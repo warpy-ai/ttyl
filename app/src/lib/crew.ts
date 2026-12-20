@@ -273,6 +273,10 @@ export interface CrewStage {
   mates: CrewStageMate[]
   queued: number
   to?: CrewEdge[]
+  /** The owner held the stage (#948): it hands nothing out until released. */
+  held?: boolean
+  held_at?: number
+  held_by?: string
 }
 
 /** A claim a mate holds (`leases` of `GET /v1/crew/debug`): one per lane at work. */
@@ -559,13 +563,14 @@ export function stageCounts(board: CrewBoard | null): Map<string, StageCount> {
  * The crew map's stages and queues, kept current while `on`: every few
  * seconds, and soon after a handoff, merge or message. Stops when Crew is off.
  */
-export function useCrewBoard(bridge: Shell, workspace: number, on = true): { board: CrewBoard | null; error: boolean; at: number | null; retry(): void } {
+export function useCrewBoard(bridge: Shell, workspace: number, on = true): { board: CrewBoard | null; error: boolean; at: number | null; retry(): void; refresh(): Promise<void> } {
   const [board, setBoard] = useState<CrewBoard | null>(null)
   const [error, setError] = useState(false)
   // When the board was last read: while ttyld can't be reached, the tab keeps
   // showing it, as of then.
   const [at, setAt] = useState<number | null>(null)
   const again = useRef(() => {})
+  const fresh = useRef<() => Promise<void>>(async () => {})
   const shown = useRef<number | null>(null)
   useEffect(() => {
     if (!on) return
@@ -574,9 +579,14 @@ export function useCrewBoard(bridge: Shell, workspace: number, on = true): { boa
     let nudge: ReturnType<typeof setTimeout> | undefined
     let busy = false
     let stopped = false
-    const poll = async () => {
-      if (busy) return
+    let run: Promise<void> = Promise.resolve()
+    const poll = (): Promise<void> => {
+      if (busy) return run
       busy = true
+      run = go()
+      return run
+    }
+    const go = async () => {
       try {
         const d = await bridge.api<CrewBoard>('GET', `/v1/crew/debug?workspace=${workspace}&tail=1`)
         if (!live) return
@@ -599,6 +609,11 @@ export function useCrewBoard(bridge: Shell, workspace: number, on = true): { boa
     if (shown.current !== workspace) (setBoard(null), setAt(null))
     shown.current = workspace
     again.current = () => void poll()
+    // After a write: wait out a read already in flight (it may predate the write), then read once more.
+    fresh.current = async () => {
+      if (busy) await run
+      await poll()
+    }
     void poll()
     const off = bridge.onEvent((ev) => {
       if (stopped) return
@@ -613,7 +628,7 @@ export function useCrewBoard(bridge: Shell, workspace: number, on = true): { boa
       off()
     }
   }, [bridge, workspace, on])
-  return { board, error, at, retry: () => again.current() }
+  return { board, error, at, retry: () => again.current(), refresh: () => fresh.current() }
 }
 
 /** A problem with the crew map, and the stage or edge it is about, to mark on the graph. */

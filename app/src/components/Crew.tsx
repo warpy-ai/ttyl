@@ -543,6 +543,7 @@ export function Graph({
   run,
   path,
   onRun,
+  onHold,
 }: {
   board: CrewBoard
   who: (id: string) => string
@@ -557,8 +558,14 @@ export function Graph({
   run?: string | null
   path?: Set<string>
   onRun?(run: string): void
+  /** Hold or release a stage (`POST /v1/crew/stages/{stage}/hold`); rejects when ttyld refuses. */
+  onHold?(stage: string, held: boolean): Promise<void>
 }) {
   const [open, setOpen] = useState<string | null>(null)
+  // Per stage: a write in flight, and one that failed, so opening another card shows neither.
+  const [holding, setHolding] = useState<ReadonlySet<string>>(new Set())
+  const [holdErr, setHoldErr] = useState<ReadonlySet<string>>(new Set())
+  const mark = (set: typeof setHolding, stage: string, on: boolean) => set((s) => { const n = new Set(s); on ? n.add(stage) : n.delete(stage); return n })
   const badStage = new Map(problems.flatMap((p) => (p.stage ? [[p.stage, p.text] as const] : [])))
   const badEdge = (from: string, to: string) => problems.some((p) => p.edge?.from === from && p.edge.to === to)
   const g = layoutGraph(board.stages, size)
@@ -700,8 +707,26 @@ export function Graph({
           <div className="crew-stage-head">
             <b>{sel.stage}</b>
             <span className="dim">{t('role {role}', { role: sel.role })}</span>
+            {sel.held && <span className="crew-chip-limit">{t('Held')}</span>}
             <span className="dim crew-stage-count">{stageBusy(sel)}</span>
+            {onHold && (
+              <button
+                type="button"
+                className="btn"
+                disabled={holding.has(sel.stage) || stale}
+                title={sel.held ? t('Hand out queued runs again') : t('Stop handing out runs; claims already held carry on')}
+                onClick={() => {
+                  const stage = sel.stage
+                  mark(setHolding, stage, true)
+                  mark(setHoldErr, stage, false)
+                  onHold(stage, !sel.held).catch(() => mark(setHoldErr, stage, true)).finally(() => mark(setHolding, stage, false))
+                }}
+              >
+                {sel.held ? t('Release') : t('Hold')}
+              </button>
+            )}
           </div>
+          {holdErr.has(sel.stage) && <p className="crew-error" role="alert">{t('Could not change the hold. Try again.')}</p>}
           <ul className="crew-mates">
             {sel.mates.length === 0 && <li className="dim">{t('No mate works this stage.')}</li>}
             {sel.mates.map((m) => {
@@ -989,7 +1014,7 @@ export function CrewTab({ bridge, state, workspace, mate, on, view, onView }: { 
 
 function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { bridge: Bridge; state: DaemonState; workspace: number; mate?: string; view: CrewView; setView(v: CrewView): void; reload(): void }) {
   const { events, crew, error, retry: retryEvents } = useCrewEvents(bridge, workspace)
-  const { board, error: boardError, at, retry: retryBoard } = useCrewBoard(bridge, workspace, view === 'graph' || view === 'lanes')
+  const { board, error: boardError, at, retry: retryBoard, refresh } = useCrewBoard(bridge, workspace, view === 'graph' || view === 'lanes')
   const mates = new Map([...state.mates, ...state.helpers].map((m) => [m.id, m]))
   // This workspace's own mates, so an idle one still gets its (empty) lane.
   const roster = [...state.mates]
@@ -1012,6 +1037,10 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
     const m = mates.get(id)
     const r = m && railModel(m)
     return r ?? null
+  }
+  const hold = async (stage: string, held: boolean) => {
+    await bridge.api('POST', `/v1/crew/stages/${encodeURIComponent(stage)}/hold?workspace=${workspace}`, { held })
+    await refresh()
   }
   const crewMap = () => void bridge.showManage('workspaces', workspace, undefined, 'crew').catch(() => {})
   const retry = () => (retryEvents(), retryBoard())
@@ -1044,7 +1073,7 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
           {view === 'graph' && board?.crew && (
             <>
               {problems.length > 0 && <Problems problems={problems} fix={crewMap} />}
-              <Graph board={board} who={who} mateOf={(id) => mates.get(id)} problems={problems} stale={down} foot={!down && noRuns(board, events) ? <NoRuns chat={() => bridge.showRouter()} /> : undefined} />
+              <Graph board={board} who={who} mateOf={(id) => mates.get(id)} problems={problems} stale={down} onHold={hold} foot={!down && noRuns(board, events) ? <NoRuns chat={() => bridge.showRouter()} /> : undefined} />
             </>
           )}
           {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={handle} avatar={avatar} board={board} modelOf={modelOf} openMates={(ids) => ids.forEach((id) => void bridge.openBox(id).catch(() => {}))} />}
