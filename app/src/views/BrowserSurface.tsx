@@ -215,7 +215,7 @@ export function BrowserSurface({ bridge, mate, tab, n, mates }: Props) {
               role="tab"
               className="bsurf-tab shared"
               title={`${owner?.name ?? st.owner ?? ''}: ${name}\n${st.url}`}
-              style={{ '--who': owner ? tintVar(owner.slot) : '#ececee' } as CSSProperties}
+              style={{ '--who': owner ? tintVar(owner.slot) : 'var(--text-dim)' } as CSSProperties}
               onClick={() => openShared(st.url)}
             >
               <span className="bsurf-icon" aria-hidden>

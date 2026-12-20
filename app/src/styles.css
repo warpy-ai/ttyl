@@ -7,7 +7,7 @@
    on a white card; --on-ask labels a button filled with --ask. A Look &
    feel tile (.look-light, .look-dark) takes its own scheme's signals. */
 .look-light, :root {
-  --code-glass: rgba(255, 255, 255, 0.38);
+  --code-glass: color-mix(in srgb, var(--card) 38%, transparent);
   --shadow: 0 18px 48px rgba(30, 15, 5, 0.12);
   --ask: #a86400;
   --on-ask: #ffffff;
@@ -1128,7 +1128,7 @@ input, textarea, [contenteditable] { caret-color: var(--cursor); }
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 .app-tile.big { width: 44px; height: 44px; border-radius: 11px; font-size: 16px; }
-.app-tile.has-icon { overflow: hidden; box-sizing: border-box; box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.18); }
+.app-tile.has-icon { overflow: hidden; box-sizing: border-box; box-shadow: inset 0 0 0 1px var(--edge); }
 .app-tile.has-icon img { aspect-ratio: 1; object-fit: contain; display: block; }
 .app-who { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .app-who legend { font-size: 12px; font-weight: 600; color: var(--text-dim); padding: 0 0 6px; }
@@ -1323,13 +1323,13 @@ input, textarea, [contenteditable] { caret-color: var(--cursor); }
 .ob-tiles { display: flex; gap: 10px; }
 .ob-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font-size: 12px; color: var(--text-dim); }
 .ob-tile .th {
-  --th-a: color-mix(in srgb, var(--accent) 45%, #0c1230);
-  --th-b: color-mix(in srgb, var(--accent) 62%, #0c1230);
+  --th-a: color-mix(in srgb, var(--accent) 45%, var(--window-bg));
+  --th-b: color-mix(in srgb, var(--accent) 62%, var(--window-bg));
   position: relative; overflow: hidden; width: 72px; height: 72px; border-radius: 15px;
   background: linear-gradient(135deg, var(--th-a) 0 34%, var(--th-b) 34% 62%, var(--th-a) 62%);
   box-shadow: inset 0 0 0 1px var(--edge);
 }
-.ob-tile .th::after { content: ''; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 0 40%, rgb(255 255 255 / 0.07) 40% 70%, transparent 70%); }
+.ob-tile .th::after { content: ''; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 0 40%, color-mix(in srgb, var(--text) 7%, transparent) 40% 70%, transparent 70%); }
 .ob-tile.density .th { width: 104px; height: 64px; }
 [data-density='compact'] .ob-tile .th { width: 64px; height: 64px; }
 [data-density='compact'] .ob-tile.density .th { width: 96px; height: 58px; }
@@ -1514,9 +1514,9 @@ input, textarea, [contenteditable] { caret-color: var(--cursor); }
   border: 0;
   background: none;
   padding: 0;
-  color: var(--text);
+  color: var(--link);
   text-decoration: underline;
-  text-decoration-color: var(--edge);
+  text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent);
   text-underline-offset: 3px;
 }
 .merge-card .pr-link:hover { text-decoration-color: currentColor; }
@@ -2163,8 +2163,11 @@ button.route-chip:hover span { text-decoration: underline; }
 .sub-via { flex: none; font-size: 11px; color: var(--text-dim); line-height: 18px; }
 
 /* ---- pull request tab in the side panel: docs/DESIGN.md "Pull request tab" ---- */
-:root { --pr-add: #1a7f37; --pr-del: #cf222e; --pr-add-bg: rgba(46, 160, 67, 0.12); --pr-del-bg: rgba(248, 81, 73, 0.12); --pr-merged: #8250df; }
-:root.dark { --pr-add: #3fb950; --pr-del: #f85149; --pr-add-bg: rgba(46, 160, 67, 0.16); --pr-del-bg: rgba(248, 81, 73, 0.16); --pr-merged: #a371f7; }
+/* In ttyl's own signals, not GitHub's: added is done, removed is an error, merged the violet tint. */
+:root {
+  --pr-add: var(--done); --pr-del: var(--error); --pr-merged: var(--tint-5);
+  --pr-add-bg: color-mix(in srgb, var(--done) 14%, transparent); --pr-del-bg: color-mix(in srgb, var(--error) 14%, transparent);
+}
 .pr-glyph { flex: none; color: var(--text-dim); }
 .sub-tab.on .pr-glyph { color: var(--text); }
 .pr-meta { align-items: center; padding-bottom: 6px; flex-wrap: nowrap; white-space: nowrap; }
@@ -2322,8 +2325,7 @@ button.route-chip:hover span { text-decoration: underline; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 
 /* ---- References in a mate's words (lib/refs.ts): links, #N, and code it left unmarked ---- */
-:root { --link: #2f6bd3; }
-:root.dark { --link: #84b4ff; }
+/* --link is the theme's (lib/theme.ts): its accent, or its ink when the accent wouldn't read as a link. */
 .ref-link {
   color: var(--link); text-decoration: none; border-radius: 3px; cursor: pointer;
   background-image: linear-gradient(currentColor, currentColor); background-size: 100% 1px; background-repeat: no-repeat; background-position: 0 100%;
@@ -2585,9 +2587,6 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .window.focus-mode .window-bar .bar {
   border-top-left-radius: 0;
   border-top-right-radius: 0;
-  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.07), inset -1px 0 0 rgba(255, 255, 255, 0.07), inset 0 -1px 0 rgba(255, 255, 255, 0.07);
-}
-:root.light .window.focus-mode .window-bar .bar {
   box-shadow: inset 1px 0 0 var(--edge), inset -1px 0 0 var(--edge), inset 0 -1px 0 var(--edge);
 }
 .box.pane .hairline { display: none; }
@@ -2743,7 +2742,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .det-copy:hover { color: var(--text); }
 .det-ci.bad { color: var(--error); }
 .det-ci.ok { color: var(--done); }
-.det-card { position: absolute; z-index: 5; left: 10px; right: 10px; top: calc(100% + 4px); display: none; flex-direction: column; gap: 8px; padding: 14px; border-radius: 12px; background: var(--solid); box-shadow: 0 0 0 1px var(--edge), 0 8px 28px rgba(20, 20, 30, 0.14), 0 2px 6px rgba(20, 20, 30, 0.06); font-size: 13px; }
+.det-card { position: absolute; z-index: 5; left: 10px; right: 10px; top: calc(100% + 4px); display: none; flex-direction: column; gap: 8px; padding: 14px; border-radius: 12px; background: var(--solid); box-shadow: 0 0 0 1px var(--edge), 0 8px 28px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06); font-size: 13px; }
 :root.dark .det-card { box-shadow: 0 0 0 1px var(--edge), 0 10px 32px rgba(0, 0, 0, 0.5); }
 .det-card::before { content: ''; position: absolute; left: 0; right: 0; top: -8px; height: 8px; }
 .det-refwrap:hover .det-card, .det-refwrap:focus-within .det-card { display: flex; }

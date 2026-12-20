@@ -26,7 +26,7 @@
 /* On a Mac the window's traffic lights sit at the top left, over the bar. */
 body:has(.window-title:not(.own-controls)) .viewer-bar { padding-left: 84px; }
 .viewer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.viewer-count { flex: none; color: rgba(244, 244, 245, 0.6); font-variant-numeric: tabular-nums; }
+.viewer-count { flex: none; color: color-mix(in srgb, currentcolor 60%, transparent); font-variant-numeric: tabular-nums; }
 .viewer-error { color: var(--error); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .viewer button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; border-radius: 7px; }
 .viewer button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
@@ -34,7 +34,7 @@ body:has(.window-title:not(.own-controls)) .viewer-bar { padding-left: 84px; }
 .viewer button:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.6); outline-offset: 1px; }
 .viewer-act { padding: 5px 9px; white-space: nowrap; flex: none; }
 .viewer-icon { display: grid; place-items: center; width: 30px; height: 30px; flex: none; }
-.viewer-zoom { min-width: 48px; padding: 5px 4px; font-variant-numeric: tabular-nums; color: rgba(244, 244, 245, 0.75); flex: none; }
+.viewer-zoom { min-width: 48px; padding: 5px 4px; font-variant-numeric: tabular-nums; color: color-mix(in srgb, currentcolor 75%, transparent); flex: none; }
 .viewer-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 0 56px 24px; touch-action: none; user-select: none; cursor: zoom-in; }
 .viewer-stage.zoomed { cursor: grab; }
 .viewer-stage.zoomed:active { cursor: grabbing; }
@@ -42,7 +42,7 @@ body:has(.window-title:not(.own-controls)) .viewer-bar { padding-left: 84px; }
 .viewer-stage.zoomed img { transition: none; }
 /* A vector has no size of its own worth keeping: it fills the stage. */
 .viewer-stage img.vector { width: 100%; height: 100%; box-shadow: none; }
-.viewer-note { color: rgba(244, 244, 245, 0.6); font-size: 13px; }
+.viewer-note { color: color-mix(in srgb, currentcolor 60%, transparent); font-size: 13px; }
 .viewer .viewer-nav { position: absolute; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: rgba(255, 255, 255, 0.08); }
 .viewer-nav.prev { left: 10px; }
 .viewer-nav.next { right: 10px; }

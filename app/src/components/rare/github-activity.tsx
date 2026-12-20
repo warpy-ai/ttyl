@@ -1,7 +1,7 @@
 // Copied from Rare UI (https://rareui.com, https://github.com/swamimalode07/rare-ui).
 // Copyright (c) 2026 Swami Malode. MIT + Commons Clause License Condition v1.0 + Attribution.
 // The copyright notice and credit must stay; see app/THIRD_PARTY.md.
-// Changed for ttyl: nothing (fed with local data; no username, so it never fetches).
+// Changed for ttyl: fed with local data (no username, so it never fetches); its colours are the theme's tokens.
 
 
 import * as React from "react";
@@ -30,7 +30,7 @@ export type RepoContribution = {
   href?: string;
 };
 
-const DEFAULT_ACCENT = "#39d353";
+const DEFAULT_ACCENT = "var(--accent)";
 const DEFAULT_CELL_SIZE = 11;
 const DEFAULT_LABEL = t('Top contributions in:');
 const DEFAULT_MONTHS = 12;
@@ -477,7 +477,7 @@ const Chevron = ({
     strokeLinecap="round"
     strokeLinejoin="round"
     aria-hidden
-    className="size-7 text-[#C4C9CC] dark:text-[#3E4346]"
+    className="size-7 text-(--edge-strong)"
     initial={false}
     animate={{ rotate: open ? 180 : 0 }}
     transition={transition}
@@ -576,7 +576,7 @@ const GitHubActivity = ({
     <div
       data-slot="github-activity"
       className={cn(
-        "relative max-w-full overflow-hidden rounded-[28px] bg-white p-4 dark:bg-black",
+        "relative max-w-full overflow-hidden rounded-[28px] bg-(--card) p-4",
         repos.length > 0 && "pb-[76px]",
         className,
       )}

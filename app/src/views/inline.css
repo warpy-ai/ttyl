@@ -107,7 +107,7 @@
 .bar-wrap.away .bar-line { max-height: 0; overflow: hidden; }
 .bar-wrap.away :is(.bar-error, .cmd-note, .voice-note, .bar-offline) { visibility: visible; pointer-events: auto; }
 .bar-wrap.away :is(.voice-note, .bar-offline) { width: var(--bar-w); box-sizing: border-box; margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--edge); }
-.bar-scrim { position: fixed; inset: 48px 0 0 0; z-index: -1; background: rgba(8, 8, 10, 0.6); }
+.bar-scrim { position: fixed; inset: 48px 0 0 0; z-index: -1; background: rgba(0, 0, 0, 0.6); }
 :root.light .bar-scrim { background: rgba(0, 0, 0, 0.18); }
 .window .window-bar.floating .bar-wrap .bar-line {
   width: 680px; max-width: calc(100vw - 32px); box-sizing: border-box; border-radius: 12px; background: var(--card);

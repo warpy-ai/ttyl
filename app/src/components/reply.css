@@ -38,10 +38,10 @@
 .md :is(strong, b) { font-weight: 600; color: var(--rp-ink); }
 .md :is(del, s, strike) { color: var(--rp-muted); text-decoration-color: var(--rp-faint); }
 .md :is(.md-link, .ref-link) {
-  color: var(--rp-ink); text-decoration: underline; text-decoration-color: var(--rp-faint); text-underline-offset: 3px;
+  color: var(--link); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent); text-underline-offset: 3px;
   background-image: none; opacity: 1;
 }
-.md :is(.md-link, .ref-link):hover { text-decoration-color: var(--rp-ink); background-color: transparent; }
+.md :is(.md-link, .ref-link):hover { text-decoration-color: var(--link); background-color: transparent; }
 .md .ref-chip {
   display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 6px; vertical-align: 1px;
   background: var(--rp-chip); font-size: calc(1em * 12.5 / 14); font-weight: 500; line-height: 20px; text-decoration: none;

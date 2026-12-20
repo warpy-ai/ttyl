@@ -48,6 +48,7 @@ export type Token =
   | 'caret'
   | 'selection'
   | 'selection-text'
+  | 'link'
 
 /**
  * The quiet scale, darkest to lightest in dark: the window's ground, the
@@ -327,6 +328,8 @@ const RATIO = {
 
 /** `muted` text reads on a card at least this well (WCAG AA). */
 const MUTED_CONTRAST = 4.5
+/** A link takes the accent only when the accent reads on a card this well. */
+const LINK_CONTRAST = 3
 
 type RGB = readonly [number, number, number]
 
@@ -437,6 +440,8 @@ export function tokens(p: Palette, scheme: Scheme, accentOverride: Hex | null = 
     caret: p.caret ?? accent,
     selection: p.selection ?? alpha(accent, RATIO.selection),
     'selection-text': p.selection_text ?? 'currentcolor',
+    // Links are underlined, so one that can't take the accent stays ink.
+    link: accent !== q.ink && contrast(accent, q.card) >= LINK_CONTRAST ? accent : q.ink,
   }
   const out = {} as Record<`--${Token}`, string>
   for (const [k, v] of Object.entries(made)) out[`--${k as Token}`] = v

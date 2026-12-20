@@ -99,7 +99,7 @@ const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(pr
 function ink(): Ink {
   const root = document.documentElement
   const css = getComputedStyle(root)
-  const color = css.getPropertyValue('--ring').trim() || css.getPropertyValue('--text').trim() || '#ddd'
+  const color = css.getPropertyValue('--ring').trim() || css.getPropertyValue('--text').trim() || 'currentcolor'
   // lib/appearance.ts sets the scheme on <html>.
   return { color, peak: root.style.colorScheme === 'light' ? PEAK.light : PEAK.dark }
 }
