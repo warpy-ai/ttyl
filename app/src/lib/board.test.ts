@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test'
 import { boardThreads, doneThreads, inChannel, runPath } from './board.ts'
+import { isolate } from './testing.ts'
 import type { CrewBoard, CrewEvent } from './crew.ts'
 import type { LiveTalk, TalkView } from './types.ts'
 
 // The Board's Channels (H7, B1): threads from the board, the log and the talks.
 
+isolate()
 const MIN = 60_000
 const T = 1_000 * MIN
 

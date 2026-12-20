@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test'
 import type { CrewBoard, CrewEvent } from './crew.ts'
 import { handoffs, layout, offsets, strokeOf, talkGraph } from './talkgraph.ts'
+import { isolate } from './testing.ts'
 import type { LiveTalk, TalkView } from './types.ts'
 
 // The Board's Talk (H7, B3): who talked to whom, from the log and the talks.
 
+isolate()
 const MIN = 60_000
 const T = 1_000 * MIN
 const board = {
