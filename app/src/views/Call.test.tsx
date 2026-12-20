@@ -32,6 +32,8 @@ function fakeShell(mode: VoiceMode, slow = false) {
   const stream = new Set<(ev: StreamEvent) => void>()
   const modes: VoiceMode[] = []
   const calls: string[] = []
+  /** Each set of mates the shell was told are in the call, for "Speak replies: In a call". */
+  const inCall: string[][] = []
   const waiting: (() => void)[] = []
   /** ttyld's call room: what the app asked of it, and the view it answers with. */
   const requests: string[] = []
@@ -46,6 +48,7 @@ function fakeShell(mode: VoiceMode, slow = false) {
     voiceSetMode: (m: VoiceMode) => (slow ? new Promise<void>((done) => waiting.push(() => (take(m), done()))) : (take(m), Promise.resolve())),
     onVoice: (cb: (ev: VoiceEvent) => void) => (voice.add(cb), () => void voice.delete(cb)),
     onSpeech: (cb: (ev: SpeechEvent) => void) => (speech.add(cb), () => void speech.delete(cb)),
+    speechSetCall: async (ids: string[]) => void inCall.push(ids),
     onEvent: (cb: (ev: StreamEvent) => void) => (stream.add(cb), () => void stream.delete(cb)),
     hideCall: async () => void calls.push('hideCall'),
     focusBar: async () => void calls.push('focusBar'),
@@ -61,6 +64,7 @@ function fakeShell(mode: VoiceMode, slow = false) {
     bridge,
     modes,
     calls,
+    inCall,
     land: () => act(async () => void waiting.splice(0).forEach((f) => f())),
     voice: (ev: VoiceEvent) => act(() => hear(ev)),
     speech: (ev: SpeechEvent) => act(() => speech.forEach((cb) => cb(ev))),
@@ -106,6 +110,13 @@ describe('the call', () => {
     expect(host.querySelector('.call-head')!.textContent).toContain('shop · you and 3 mates')
     expect(shell.modes).toEqual(['open_mic'])
     expect(host.querySelector('[aria-label="Muted"]')).toBeNull()
+  })
+
+  test("the shell knows the call's mates while it is open, so In a call speaks only for them", async () => {
+    const shell = await call()
+    expect(shell.inCall).toEqual([['c_7', 'c_4', 'c_12']])
+    await hangUp()
+    expect(shell.inCall.at(-1)).toEqual([])
   })
 
   test('the wave shows only on the seat that is talking', async () => {
