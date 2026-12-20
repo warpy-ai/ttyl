@@ -189,7 +189,7 @@ const ptBR: Record<string, string> = {
   'Phone access': 'Acesso pelo celular',
   'Your mates keep running on this Mac. Your phone connects over Tailscale.': 'Seus parças continuam rodando neste Mac. O celular se conecta pelo Tailscale.',
   'Tailscale is on': 'Tailscale ligado',
-  'This Mac is on your tailnet as {host}. Only devices signed in as {login} get in.': 'Este Mac está na sua tailnet como {host}. Só entram aparelhos logados como {login}.',
+  'This Mac is on your tailnet as {host}.': 'Este Mac está na sua tailnet como {host}.',
   'New code': 'Novo código',
   'Show a pairing code': 'Mostrar um código de pareamento',
   'Scan it with ttyl on your phone. It works once, for five minutes.': 'Escaneie com o ttyl no celular. Vale uma vez, por cinco minutos.',

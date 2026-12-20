@@ -10,7 +10,7 @@
   --set-chip-on: color-mix(in srgb, var(--text) 12%, var(--raised));
   --set-chip-hover: color-mix(in srgb, var(--text) 5%, var(--raised));
   --set-danger: var(--error);
-  --set-line: color-mix(in srgb, var(--text) 7%, transparent);
+  --set-line: var(--edge);
   --set-hover: color-mix(in srgb, var(--text) 5%, transparent);
   height: 100%;
   display: flex;
@@ -536,7 +536,7 @@
 .phone-pair { gap: 20px; padding: 16px; }
 .phone-pair .set-l { gap: 6px; align-items: flex-start; }
 .phone-pair .set-l b { font-size: 15px; font-weight: 600; }
-.phone-qr { width: 132px; height: 132px; flex: none; padding: 10px; border-radius: 14px; background: #fff; line-height: 0; }
+.phone-qr { width: 132px; height: 132px; flex: none; padding: 10px; border-radius: 10px; background: #fff; line-height: 0; }
 .phone-qr svg { width: 100%; height: 100%; }
 .phone-code { letter-spacing: 0.12em; color: var(--text); }
 .phone-fix code { font-size: 12.5px; overflow-wrap: anywhere; }
