@@ -926,11 +926,22 @@ impl Core {
     }
 
     /// `POST /v1/runs/{id}/reassign`: [`Core::reassign_session`] for the
-    /// run's active step.
+    /// run's active step. A run the owner gives away is no longer paused,
+    /// and its open bounce cards say whom it went to.
     pub fn reassign_run(&self, run: &str, to: &str) -> Result<SessionView> {
         let s = active_step(&self.lock().db, run)?
             .ok_or_else(|| CoreError::NotFound(format!("no run `{run}`")))?;
-        self.reassign_session(&s, to)
+        let view = self.reassign_session(&s, to)?;
+        {
+            let inner = self.lock();
+            inner
+                .db
+                .execute("DELETE FROM crew_run_holds WHERE run = ?1", [run])?;
+            let label = inner.live.get(to).map(Live::label);
+            super::router_chat::settle_bounces(&inner.db, run, "reassigned", label.as_deref());
+        }
+        self.flush_router_chat();
+        Ok(view)
     }
 
     /// Carries each reassign on from where it stands: a session still its

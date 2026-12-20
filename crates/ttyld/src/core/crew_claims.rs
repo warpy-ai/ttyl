@@ -895,8 +895,27 @@ impl Core {
                 "run `{run}` has no claim to release"
             )));
         }
+        let out = self.end_claims(&mut inner, &held, run, "released by the owner", now);
+        super::router_chat::release_stuck(&inner.db, run);
+        drop(inner);
+        self.flush_router_chat();
+        // The queue may give it to a free mate of the role at once.
+        self.drain_queues();
+        Ok(out)
+    }
+
+    /// Ends the claims `held` on `run`, each back at the front of its stage
+    /// queue. Returns them as `(mate label, stage)`.
+    fn end_claims(
+        &self,
+        inner: &mut super::Inner,
+        held: &[Held],
+        run: &str,
+        why: &str,
+        now: i64,
+    ) -> Vec<(String, String)> {
         let mut out = vec![];
-        for c in &held {
+        for c in held {
             let is_live = inner.live.get(&c.mate).is_some_and(|l| !l.closing);
             let label = inner
                 .live
@@ -912,14 +931,70 @@ impl Core {
                 epoch: c.epoch,
                 is_live,
             };
-            self.lose_claim(&mut inner, &lost, "released by the owner", RELEASED, now);
+            self.lose_claim(inner, &lost, why, RELEASED, now);
             out.push((label, c.stage.clone()));
         }
-        super::router_chat::release_stuck(&inner.db, run);
+        out
+    }
+
+    /// The owner's Pause on a bounce card (`held`) and its Resume. A held
+    /// run is handed to no mate, from its stage queue or by a handoff (see
+    /// [`super::crew_queue::held`]); pausing also ends its claims, so no mate
+    /// works on it meanwhile, and their work waits at the front of the queue.
+    /// Resuming lets the queue give it out at once. Returns the claims a
+    /// pause ended, as `(mate label, stage)`.
+    pub fn hold_run(&self, run: &str, held: bool) -> super::Result<Vec<(String, String)>> {
+        let now = now_ms();
+        let mut inner = self.lock();
+        let n: u32 = inner
+            .db
+            .query_row(
+                "SELECT workspace FROM crew_claims WHERE run = ?1
+                 UNION ALL SELECT workspace FROM crew_tasks WHERE run = ?1 LIMIT 1",
+                [run],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| super::CoreError::NotFound(format!("no run `{run}` in the crew")))?;
+        let mut out = vec![];
+        if held {
+            inner.db.execute(
+                "INSERT OR IGNORE INTO crew_run_holds (workspace, run, held_at) VALUES (?1, ?2, ?3)",
+                params![n, run, now],
+            )?;
+            let claims = claimed_on(&inner.db, run);
+            out = self.end_claims(&mut inner, &claims, run, "paused by the owner", now);
+            crew_events::record(
+                &inner.db,
+                n,
+                "run_held",
+                None,
+                Some(run),
+                "the owner paused the run",
+            );
+            super::router_chat::settle_bounces(&inner.db, run, "held", None);
+        } else {
+            let freed = inner.db.execute(
+                "DELETE FROM crew_run_holds WHERE workspace = ?1 AND run = ?2",
+                params![n, run],
+            )?;
+            if freed > 0 {
+                crew_events::record(
+                    &inner.db,
+                    n,
+                    "run_resumed",
+                    None,
+                    Some(run),
+                    "the owner resumed the run",
+                );
+                super::router_chat::settle_bounces(&inner.db, run, "resumed", None);
+            }
+        }
         drop(inner);
         self.flush_router_chat();
-        // The queue may give it to a free mate of the role at once.
-        self.drain_queues();
+        if !held {
+            self.drain_queues();
+        }
         Ok(out)
     }
 

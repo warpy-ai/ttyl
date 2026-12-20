@@ -914,6 +914,21 @@ pub struct RunReleased {
     pub released: Vec<RunReleasedClaim>,
 }
 
+/// `POST /v1/runs/{id}/hold`: the owner pauses (`held`) or resumes a run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunHold {
+    pub held: bool,
+}
+
+/// The answer to `POST /v1/runs/{id}/hold`: whether the run is held now,
+/// and the claims a pause ended (their work waits in the queue).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunHeld {
+    pub held: bool,
+    #[serde(default)]
+    pub released: Vec<RunReleasedClaim>,
+}
+
 /// `POST /v1/sessions/{id}/pickup`: the mate that picks a backlog session
 /// up (docs/PROJECTS-PHASE-5.md, 5.4). The answer is the session, now that
 /// mate's, waiting until the mate moves in.
@@ -5148,6 +5163,29 @@ pub struct RouterChatMessage {
     /// and where each stands, refreshed as they change.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waits: Vec<RouterWait>,
+    /// A `bounce` line's facts, for the card that draws it. Its `state` is
+    /// absent while the bounce is open, then `held` (paused), `resumed` or
+    /// `reassigned` (with `answer` the mate it went to); `mate_id` is the
+    /// mate that holds or last held the run in the stage it came back to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bounce: Option<RouterBounce>,
+}
+
+/// What a `bounce` line says about the run it sent back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouterBounce {
+    /// The stage that sent it back, when the run came from one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<String>,
+    /// How many times it went `to_label` → `left` → `to_label`, or, with no
+    /// `left`, how many times it has been in `to_label`.
+    pub rounds: u32,
+    /// The crew map's `bounces` limit on that edge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    /// The first line of what the sender said handing it back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// One run a blocked task waits on (#719).

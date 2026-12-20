@@ -18,8 +18,8 @@ use std::time::Duration;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use ttyl_api::api::{
-    AttachIn, Attachment, AttachmentKind, RouterChat, RouterChatMessage, RouterChatTask,
-    RouterMessageKind, RouterWait, StreamEvent,
+    AttachIn, Attachment, AttachmentKind, RouterBounce, RouterChat, RouterChatMessage,
+    RouterChatTask, RouterMessageKind, RouterWait, StreamEvent,
 };
 
 use super::crew_queue::NEW;
@@ -146,7 +146,7 @@ pub(super) fn parse(raw: &str) -> Answer {
 }
 
 const COLUMNS: &str =
-    "id, role, text, tasks, created_at, kind, run, state, from_label, to_label, state_at, talk_id, ask_mate, options, answer, attachments";
+    "id, role, text, tasks, created_at, kind, run, state, from_label, to_label, state_at, talk_id, ask_mate, options, answer, attachments, bounce";
 
 fn kind_str(k: RouterMessageKind) -> &'static str {
     match k {
@@ -202,6 +202,9 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<RouterChatMessage> {
             .get::<_, Option<String>>(15)?
             .and_then(|a| serde_json::from_str(&a).ok())
             .unwrap_or_default(),
+        bounce: r
+            .get::<_, Option<String>>(16)?
+            .and_then(|b| serde_json::from_str(&b).ok()),
     })
 }
 
@@ -209,6 +212,19 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<RouterChatMessage> {
 /// claim) and the runs it waits on.
 fn decorate(db: &Connection, m: &mut RouterChatMessage) {
     m.run_tag = m.run.as_deref().map(|r| super::live_talks::run_tag(db, r));
+    if m.kind == RouterMessageKind::Bounce {
+        // The mate the run keeps coming back to: the latest claim in the
+        // stage it returned to.
+        m.mate_id = db
+            .query_row(
+                "SELECT mate_id FROM crew_claims WHERE run = ?1 AND stage = ?2
+                 ORDER BY claimed_at DESC, rowid DESC LIMIT 1",
+                params![m.run, m.to_label],
+                |r| r.get(0),
+            )
+            .ok();
+        return;
+    }
     if m.kind == RouterMessageKind::Status
         && matches!(m.state.as_deref(), Some("fanout" | "decided" | "resolved"))
     {
@@ -292,6 +308,7 @@ struct Extra<'a> {
     ask_mate: Option<&'a str>,
     options: Option<&'a [String]>,
     attachments: &'a [Attachment],
+    bounce: Option<&'a RouterBounce>,
 }
 
 fn store(
@@ -317,8 +334,8 @@ fn store_as(
     db.execute(
         "INSERT INTO router_chat (id, workspace, role, text, tasks, created_at, kind, run,
                                   task_id, state, from_label, to_label, emitted, state_at,
-                                  ask_mate, options, attachments)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?6, ?13, ?14, ?15)",
+                                  ask_mate, options, attachments, bounce)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?6, ?13, ?14, ?15, ?16)",
         params![
             new_id("rc"),
             n,
@@ -337,6 +354,7 @@ fn store_as(
                 .map(|o| serde_json::to_string(o).unwrap_or_else(|_| "[]".into())),
             (!x.attachments.is_empty())
                 .then(|| serde_json::to_string(x.attachments).unwrap_or_default()),
+            x.bounce.and_then(|b| serde_json::to_string(b).ok()),
         ],
     )?;
     Ok(())
@@ -462,9 +480,8 @@ fn post_bounce(db: &Connection, n: u32, from: Option<&str>, run: &str, detail: &
             .ok()
     });
     let tag = super::live_talks::run_tag(db, run);
-    let limit = bounce_limit(db, n, stage)
-        .map(|l| format!(". Limit is {l}."))
-        .unwrap_or_default();
+    let cap = bounce_limit(db, n, stage);
+    let limit = cap.map(|l| format!(". Limit is {l}.")).unwrap_or_default();
     // The stage the run just left: the one its last ended claim was on (a direct
     // handoff between mates is no stage).
     let left: Option<String> = db
@@ -476,28 +493,51 @@ fn post_bounce(db: &Connection, n: u32, from: Option<&str>, run: &str, detail: &
             |r| r.get(0),
         )
         .ok();
-    let text = match left {
+    let (text, rounds) = match &left {
         Some(left) => {
             // How many times the run went exactly `left` → `stage`: this one,
             // and each earlier entry into `stage` straight from `left`.
             let seen = stage_path(db, n, run, from);
             let times = 1 + seen
                 .windows(2)
-                .filter(|w| w[0] == left && w[1] == stage)
+                .filter(|w| w[0] == *left && w[1] == stage)
                 .count();
             if times > 1 {
-                format!("{tag} went {left} → {stage} {times} times{limit}")
+                (
+                    format!("{tag} went {left} → {stage} {times} times{limit}"),
+                    times,
+                )
             } else {
-                format!(
-                    "{tag} came back to {stage} · {} time{limit}",
-                    ordinal(back + 1)
+                (
+                    format!(
+                        "{tag} came back to {stage} · {} time{limit}",
+                        ordinal(back + 1)
+                    ),
+                    times,
                 )
             }
         }
-        None => format!(
-            "{tag} came back to {stage} · {} time{limit}",
-            ordinal(back + 1)
+        None => (
+            format!(
+                "{tag} came back to {stage} · {} time{limit}",
+                ordinal(back + 1)
+            ),
+            (back + 1) as usize,
         ),
+    };
+    // What the sender said handing it back: the event's detail after
+    // `to stage <stage> (…): ` or `to stage <stage>, queued: `.
+    let note = detail
+        .split_once(": ")
+        .and_then(|(_, said)| said.lines().next())
+        .map(str::trim)
+        .filter(|said| !said.is_empty())
+        .map(str::to_owned);
+    let facts = RouterBounce {
+        left,
+        rounds: rounds as u32,
+        limit: cap,
+        note,
     };
     if let Err(e) = store_as(
         db,
@@ -511,6 +551,7 @@ fn post_bounce(db: &Connection, n: u32, from: Option<&str>, run: &str, detail: &
             run: Some(run),
             from_label: sender.as_deref(),
             to_label: Some(stage),
+            bounce: Some(&facts),
             ..Default::default()
         },
     ) {
@@ -824,6 +865,21 @@ pub(super) fn release_stuck(db: &Connection, run: &str) {
         [run],
     ) {
         tracing::warn!("couldn't close the stuck notes of run {run}: {e}");
+    }
+}
+
+/// The owner acted on `run`'s open bounce cards (or resumed a paused one):
+/// each goes out again in `state` (`held`, `resumed`, `reassigned`) with
+/// `answer` saying to whom, and the app draws it as one line.
+pub(super) fn settle_bounces(db: &Connection, run: &str, state: &str, answer: Option<&str>) {
+    if let Err(e) = db.execute(
+        "UPDATE router_chat SET state = ?2, answer = ?3, emitted = 0,
+                state_at = CAST(strftime('%s','now') AS INTEGER) * 1000
+         WHERE run = ?1 AND kind = 'bounce'
+           AND (state IS NULL OR (state = 'held' AND ?2 <> 'held'))",
+        params![run, state, answer],
+    ) {
+        tracing::warn!("couldn't settle the bounce cards of run {run}: {e}");
     }
 }
 

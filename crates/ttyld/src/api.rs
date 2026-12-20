@@ -261,6 +261,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/runs/{id}/reassign", post(reassign_run))
         .route("/v1/runs/{id}/nudge", post(nudge_run))
         .route("/v1/runs/{id}/release", post(release_run))
+        .route("/v1/runs/{id}/hold", post(hold_run))
         .route("/v1/sessions/{id}/reassign", post(reassign_session))
         .route("/v1/sessions/{id}/pickup", post(pick_up))
         .route("/v1/factory/activity", get(activity))
@@ -1742,6 +1743,26 @@ async fn release_run(
         .await
         .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
     Ok(Json(ttyl_api::api::RunReleased {
+        released: released
+            .into_iter()
+            .map(|(mate, stage)| ttyl_api::api::RunReleasedClaim { mate, stage })
+            .collect(),
+    }))
+}
+
+/// The owner's Pause (`held`) or Resume on a bounce card: a held run is
+/// handed to no mate until resumed.
+async fn hold_run(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<ttyl_api::api::RunHold>,
+) -> ApiResult<impl IntoResponse> {
+    let held = req.held;
+    let released = tokio::task::spawn_blocking(move || core.hold_run(&id, held))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(ttyl_api::api::RunHeld {
+        held,
         released: released
             .into_iter()
             .map(|(mate, stage)| ttyl_api::api::RunReleasedClaim { mate, stage })

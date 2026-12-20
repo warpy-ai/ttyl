@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Shell } from '../lib/bridge.ts'
@@ -535,13 +535,13 @@ test('an ask names its mate and run, and says nobody in the crew knew', async ()
   await done()
 })
 
-test('a bounce is an amber note with the run to open; a fanout says Blocked fanout and its slices', async () => {
-  const bounce = { id: 'b1', role: 'router', text: 'LIN-57 came back to review · 3rd time', tasks: [], created_at: 2, kind: 'bounce', run: 'r_57', run_tag: 'LIN-57', to_label: 'review' }
+test('a bounce acted on is an amber note with the run to open; a fanout says Blocked fanout and its slices', async () => {
+  const bounce = { id: 'b1', role: 'router', text: 'LIN-57 came back to review · 3rd time', tasks: [], created_at: 2, kind: 'bounce', run: 'r_57', run_tag: 'LIN-57', to_label: 'review', state: 'reassigned', answer: 'eng-2' }
   const fan = { id: 'f1', role: 'router', text: 'Slice 2 failed CI twice.', tasks: [], created_at: 3, kind: 'status', state: 'fanout', run: 'r_60', run_tag: 'LIN-60', task_id: 'k', waits: [{ run: 'r_a', run_tag: 'LIN-61', task_id: 'a', stage: 'implement', state: 'failed', task: 'Wake handler' }] }
   const { bridge, calls } = serve([bounce, fan])
   const { el, done } = await mount(bridge)
   const note = el.querySelector('.router-note.bounce')!
-  expect(note.textContent).toContain('LIN-57 came back to review · 3rd time')
+  expect(note.textContent).toContain('LIN-57 came back to review · 3rd time · Gave it to eng-2')
   expect(note.querySelector('.talk-icon.waiting')).not.toBeNull()
   await click(buttonNamed(note, 'Open the run'))
   expect(calls).toContainEqual(['SHOW', 'crew', 'r_57'])
@@ -647,4 +647,90 @@ test('a consult in flight shows in the chat as Asking, and one mate asking anoth
   await act(async () => emit({ type: 'talking', talk: { ...talk, ended_at: Date.now(), ok: true } }))
   expect(el.querySelector('.router-asking')).toBeNull()
   await act(async () => (root.unmount(), el.remove()))
+})
+
+// The bounce tests press ⌥ keys as on a Mac; later files expect the platform
+// the page reports, so put that back after each test.
+afterEach(async () => {
+  const { platformOf, setPlatformForTests } = await import('../lib/keys.ts')
+  setPlatformForTests(platformOf(navigator))
+})
+
+// K1, C7: a bounce the owner can still act on is a card with the loop it is
+// in, the map's limit, the sender's note and three ways on, each on a key.
+const bounced = (over: Record<string, unknown> = {}) => ({
+  id: 'b2', role: 'router', text: 'LIN-57 went review → implement 3 times. Limit is 2.', tasks: [], created_at: 5, kind: 'bounce',
+  run: 'r_57', run_tag: 'LIN-57', from_label: 'review', to_label: 'implement', mate_id: 'c_eng',
+  bounce: { left: 'review', rounds: 3, limit: 2, note: 'the tests skip the empty state.' }, ...over,
+})
+const board = { stages: [{ stage: 'implement', mates: [{ mate_id: 'c_eng', label: 'eng', busy: true, run: 'r_57' }, { mate_id: 'c_busy', label: 'eng-3', busy: true, run: 'r_9' }, { mate_id: 'c_eng2', label: 'eng-2', busy: false }] }] }
+const debug = (m: string, p: string) => (p.startsWith('/v1/crew/debug') ? board : undefined)
+const pills = (el: ParentNode) => [...el.querySelectorAll('.router-pill')].map((b) => b.textContent)
+
+test('a live bounce is C7’s card: heading, the loop in a sentence, and its pills with their keys', async () => {
+  const { setPlatformForTests } = await import('../lib/keys.ts')
+  setPlatformForTests('mac')
+  const older = bounced({ id: 'b0', created_at: 1, text: 'LIN-57 came back to implement · 2nd time' })
+  const { bridge } = serve([older, bounced()], debug)
+  const { el, done } = await mount(bridge)
+  await tick()
+  const card = el.querySelector('.router-bounce')!
+  expect(card.querySelector('.router-bounce-head')!.textContent).toBe('Bouncing · LIN-57')
+  expect(card.querySelector('.router-bounce-dot')).not.toBeNull()
+  expect(card.querySelector('.router-bounce-text')!.textContent).toBe('LIN-57 has gone implement → review → implement 3 times. The limit is 2 rounds. review’s last note: the tests skip the empty state.')
+  // A free mate of the stage, not the one it keeps coming back to.
+  expect(pills(card)).toEqual(['⌥1Open the run', '⌥2Give it to eng-2', '⌥3Pause it'])
+  // The older bounce of the run is one line.
+  expect(el.querySelectorAll('.router-bounce').length).toBe(1)
+  expect(el.querySelector('.router-note.bounce')!.textContent).toContain('2nd time')
+  await done()
+})
+
+test('Give it to reassigns the run and the card collapses to a line saying so', async () => {
+  const { bridge, calls } = serve([bounced()], debug)
+  const { el, done } = await mount(bridge)
+  await tick()
+  await click([...el.querySelectorAll('.router-pill')].find((b) => b.textContent!.includes('Give it to'))!)
+  expect(calls).toContainEqual(['POST', '/v1/runs/r_57/reassign', { mate_id: 'c_eng2' }])
+  expect(el.querySelector('.router-bounce')).toBeNull()
+  expect(el.querySelector('.router-note.bounce')!.textContent).toContain('· Gave it to eng-2')
+  await done()
+})
+
+test('⌥3 pauses the run: the line says Paused, and Resume lets it go again', async () => {
+  const { setPlatformForTests } = await import('../lib/keys.ts')
+  setPlatformForTests('mac')
+  const { bridge, calls } = serve([bounced()], debug)
+  const { el, done } = await mount(bridge)
+  await tick()
+  const panel = el.querySelector('.router-panel')!
+  await act(async () => void panel.dispatchEvent(new KeyboardEvent('keydown', { key: '£', code: 'Digit3', altKey: true, bubbles: true, cancelable: true })))
+  await tick()
+  expect(calls).toContainEqual(['POST', '/v1/runs/r_57/hold', { held: true }])
+  const note = el.querySelector('.router-note.bounce')!
+  expect(note.textContent).toContain('· Paused')
+  await click(buttonNamed(note, 'Resume'))
+  expect(calls).toContainEqual(['POST', '/v1/runs/r_57/hold', { held: false }])
+  expect(el.querySelector('.router-note.bounce')!.textContent).toContain('· Resumed')
+  expect(buttonNamed(el.querySelector('.router-note.bounce')!, 'Resume')).toBeUndefined()
+  await done()
+})
+
+test('with no other mate in the stage there is no Give pill, and ⌥2 does nothing; ⌥1 opens the run', async () => {
+  const { setPlatformForTests } = await import('../lib/keys.ts')
+  setPlatformForTests('mac')
+  const { bridge, calls } = serve([bounced({ bounce: undefined })])
+  const { el, done } = await mount(bridge)
+  await tick()
+  const card = el.querySelector('.router-bounce')!
+  // An older ttyld sends no facts: its own line is the sentence.
+  expect(card.querySelector('.router-bounce-text')!.textContent).toBe('LIN-57 went review → implement 3 times. Limit is 2.')
+  expect(pills(card)).toEqual(['⌥1Open the run', '⌥3Pause it'])
+  const panel = el.querySelector('.router-panel')!
+  const key = (d: string) => act(async () => void panel.dispatchEvent(new KeyboardEvent('keydown', { key: d, code: `Digit${d}`, altKey: true, bubbles: true, cancelable: true })))
+  await key('2')
+  expect(calls.filter(([m]) => m === 'POST')).toEqual([])
+  await key('1')
+  expect(calls).toContainEqual(['SHOW', 'crew', 'r_57'])
+  await done()
 })

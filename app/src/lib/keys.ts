@@ -67,6 +67,7 @@ export const SCOPES = {
   sessions: { parent: 'box', where: 'A box’s session switcher' },
   terminal: { parent: 'box', where: 'A box’s terminal tab' },
   card: { parent: 'window', where: 'An approval, merge or memory card' },
+  captain: { parent: 'window', where: 'The Captain panel, with a bounce card open' },
   palette: { parent: 'window', where: 'The command palette' },
   huddle: { parent: 'window', where: 'The huddle' },
   'sheet:import': { parent: 'window', where: 'The import sheet' },
@@ -171,6 +172,7 @@ export const KEYS = [
   // ---- cards, the palette and the sheets ----
   { id: 'card-yes', scope: 'card', keys: ['Mod+Enter'], label: 'Allow, merge or accept' },
   { id: 'card-no', scope: 'card', keys: ['Mod+Backspace'], label: 'Deny, send back or reject' },
+  { id: 'bounce-action', scope: 'captain', keys: ['Alt+1', 'Alt+2', 'Alt+3'], label: 'On the newest bounce card: open the run, give it to the mate it names, or pause it' },
   { id: 'palette-move', scope: 'palette', keys: ['↑', '↓'], label: 'Move between actions' },
   { id: 'palette-run', scope: 'palette', keys: ['Enter'], label: 'Run the action' },
   { id: 'palette-close', scope: 'palette', keys: ['Esc'], label: 'Close the palette' },

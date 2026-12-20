@@ -420,6 +420,9 @@ for (const platform of ['mac', 'linux'] as const)
           await box('c_demo6')
           if (!$('.switcher input')) await press(document.body, 'Mod+Shift+S')
           return $('.switcher input')!
+        case 'captain':
+          // Crew only: not pressed here (see CREW_ONLY below).
+          return document.body
         case 'card':
           await box('c_demo3')
           await act(async () => emit({ type: 'approval', approval: approval('c_demo3') }))
@@ -674,13 +677,16 @@ for (const platform of ['mac', 'linux'] as const)
     }, 20_000)
     // The shell's own keys never reach the window (the test above checks lib.rs).
     const SHELL_ONLY = new Set(['summon', 'talk'])
+    // The Captain panel shows only with Crew on, which this window's demo is
+    // not: RouterChat.test.tsx presses its keys on the panel itself.
+    const CREW_ONLY = new Set<Scope>(['captain'])
     // Alt+Mod+V leaves the demo's bar transcribing for a while, so global goes last.
     // A routed send's Mod+R comes before the card's for 30 seconds, so the
     // proposal goes before the bar sends anything.
     const last = (s: Scope) => (s === 'global' ? 2 : s === 'proposal' ? -1 : 0)
     const order = (Object.keys(SCOPES) as Scope[]).sort((a, b) => last(a) - last(b))
     for (const scope of order) {
-      const defs = ALL.filter((k) => k.scope === scope && !SHELL_ONLY.has(k.id))
+      const defs = ALL.filter((k) => k.scope === scope && !SHELL_ONLY.has(k.id) && !CREW_ONLY.has(k.scope))
       if (!defs.length) continue
       test(scope, async () => {
         await calm()

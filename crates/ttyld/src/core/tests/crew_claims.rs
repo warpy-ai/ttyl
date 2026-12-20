@@ -579,6 +579,44 @@ async fn releasing_a_run_ends_the_claim_and_queues_it_at_the_front() {
     assert!(h.f.core.release_run(&run).is_err());
 }
 
+/// Pause on a bounce card: the claim ends, the run waits in the queue and
+/// no mate gets it, not even a free one, until the owner resumes it.
+#[tokio::test]
+async fn a_paused_run_waits_until_resumed() {
+    let h = held();
+    let run = run_of(&h);
+    let (_c, _rx) = connect(&h.f.core, &h.rev.id);
+    let out = h.f.core.hold_run(&run, true).unwrap();
+    assert_eq!(out.len(), 1);
+    assert_eq!(rows(&h.f, &h.rev.id), [("canceled".to_string(), 1)]);
+    assert_eq!(queued(&h.f), ["PR 1"]);
+    // The one it was taken from may have it again: the hold alone keeps it.
+    h.f.core
+        .lock()
+        .db
+        .execute("UPDATE crew_queue SET avoid_id = NULL", [])
+        .unwrap();
+    h.f.core.drain_queues();
+    assert_eq!(queued(&h.f), ["PR 1"]);
+    // Pausing again changes nothing and is no error.
+    assert!(h.f.core.hold_run(&run, true).unwrap().is_empty());
+    h.f.core.hold_run(&run, false).unwrap();
+    assert!(queued(&h.f).is_empty());
+    assert_eq!(taken_by(&h.f, "PR 1"), Some(h.rev.id.clone()));
+    let kinds: Vec<String> =
+        h.f.core
+            .crew_events(1, None, None, 100)
+            .unwrap()
+            .events
+            .into_iter()
+            .map(|e| e.kind)
+            .collect();
+    assert!(kinds.contains(&"run_held".to_string()), "{kinds:?}");
+    assert!(kinds.contains(&"run_resumed".to_string()), "{kinds:?}");
+    // An unknown run is refused.
+    assert!(h.f.core.hold_run("r_nope", true).is_err());
+}
+
 #[tokio::test]
 async fn nudging_a_run_asks_its_holder_and_a_free_run_is_refused() {
     let h = held();
