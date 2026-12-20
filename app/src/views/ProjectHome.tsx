@@ -5,7 +5,7 @@
 // Lanes are Crew's full view (C2) and the run detail (C6); Map is the crew
 // map. Activity, Threads and Board say what comes next until they land.
 
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useRef, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { CrewFull } from '../components/CrewFull.tsx'
 import { CrewMap } from '../components/CrewMap.tsx'
@@ -47,7 +47,7 @@ export function ProjectHome({
   style?: CSSProperties
 }) {
   const root = useRef<HTMLDivElement>(null)
-  const [said, setSaid] = useState('')
+  const field = useRef<HTMLInputElement>(null)
   const crewOn = !!ws?.crew
   const mates = state.mates.filter((m) => (m.workspace ?? 1) === workspace && m.id !== ws?.retired_lead).sort((a, b) => a.number - b.number)
   const { board } = useCrewBoard(bridge, workspace, tab === 'map')
@@ -85,11 +85,12 @@ export function ProjectHome({
 
   // The Captain line: what you say goes to the Captain's chat, which opens to answer.
   const ask = async () => {
-    const text = said.trim()
-    if (!text) return
-    setSaid('')
-    await bridge.api('POST', `/v1/workspaces/${workspace}/router/chat`, { text }).catch(() => setSaid(text))
-    bridge.showRouter()
+    const el = field.current
+    const text = el?.value.trim()
+    if (!el || !text) return
+    el.value = ''
+    // On a failure the words go back in the field, to send again.
+    if (await bridge.api('POST', `/v1/workspaces/${workspace}/router/chat`, { text }).then(() => true, () => ((el.value = text), false))) bridge.showRouter()
   }
 
   const meta: string[] = [
@@ -120,8 +121,7 @@ export function ProjectHome({
         {crewOn && (
           <form className="home-ask" onSubmit={(e) => (e.preventDefault(), void ask())}>
             <input
-              value={said}
-              onChange={(e) => setSaid(e.target.value)}
+              ref={field}
               placeholder={t('Ask the Captain about {name}, or give the crew work', { name })}
               aria-label={t('Talk to the Captain')}
             />

@@ -1,21 +1,22 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
-import { afterAll, expect, test } from 'bun:test'
+import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
 import type { HomeTab } from '../lib/home.ts'
 import { setPlatformForTests } from '../lib/keys.ts'
 import type { DaemonState } from '../lib/store.ts'
 import type { WorkspaceView } from '../lib/types.ts'
+import { ProjectHome } from './ProjectHome.tsx'
 
 // The Project home (H0): the header with the Captain line, six tabs that ⌥1–6
 // and ⌃Tab reach, Esc back to the boxes, and a resting home that keeps no keys.
 
-// The DOM comes up before React loads, so react-dom wires the field's input events.
-GlobalRegistrator.register({ url: 'http://localhost:5173/' })
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-setPlatformForTests('mac')
-const { act, createElement } = await import('react')
-const { createRoot } = await import('react-dom/client')
-const { ProjectHome } = await import('./ProjectHome.tsx')
+beforeAll(() => {
+  GlobalRegistrator.register({ url: 'http://localhost:5173/' })
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  setPlatformForTests('mac')
+})
 afterAll(() => GlobalRegistrator.unregister())
 
 const state = {
@@ -85,15 +86,10 @@ test('a resting home leaves Esc to the bar', async () => {
 test('the Captain line says it in the Captain’s chat and opens it', async () => {
   const { el, calls, done } = await mount('threads')
   const field = el.querySelector<HTMLInputElement>('.home-ask input')!
-  await act(async () => {
-    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
-    set.call(field, 'ship the share limit')
-    field.dispatchEvent(new Event('input', { bubbles: true }))
-    field.dispatchEvent(new Event('change', { bubbles: true }))
-  })
-  expect(field.value).toBe('ship the share limit')
+  field.value = 'ship the share limit'
   await act(async () => void el.querySelector<HTMLFormElement>('.home-ask')!.requestSubmit())
   expect(calls).toEqual(['POST /v1/workspaces/1/router/chat ship the share limit', 'captain'])
+  expect(field.value).toBe('')
   done()
 })
 
