@@ -4,7 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { setAppearance, startAppearance } from '../lib/appearance.ts'
 import type { Bridge } from '../lib/bridge.ts'
-import { ACCENTS, DEFAULT_APPEARANCE, DENSITIES, SCHEMES, STYLES, ThemeRefused, parseThemeFile, type Appearance, type Theme } from '../lib/theme.ts'
+import { ACCENTS, DEFAULT_APPEARANCE, DENSITIES, SCHEMES, STYLES, ThemeRefused, parseThemeFile, themeOf, themesOf, tokens, type Appearance, type Theme } from '../lib/theme.ts'
 import { setLocaleForTests } from '../lib/i18n/index.ts'
 import { LookAndFeel, accentName, optionLabel, refusalText } from './LookAndFeel.tsx'
 
@@ -108,11 +108,25 @@ describe('imported themes in Look & feel', () => {
     expect(tile('Dark', 'Graphite')?.getAttribute('aria-checked')).toBe('true')
   })
 
-  test('a tile shows the six colours themes.json gives it', async () => {
-    await open({})
-    const dots = [...tile('Dark', 'Deep Sea')!.querySelectorAll<HTMLElement>('.look-tile-dots span')].map((d) => d.style.background)
-    expect(dots.length).toBe(6)
-    expect(dots[1]).toMatch(/#5aa9ff|rgb\(90, 169, 255\)/)
+  test("every tile is a preview painted in its own theme's tokens, and picking one paints the window", async () => {
+    await open({ scheme: 'dark', dark_theme: 'graphite', light_theme: 'sky', themes: [mine, yours] })
+    for (const s of ['dark', 'light'] as const) {
+      const group = s === 'dark' ? 'Dark' : 'Light'
+      const shown = themesOf([mine, yours]).filter((theme) => theme[s])
+      expect(document.querySelectorAll(`[role=radiogroup][aria-label="${group}"] [role=radio]`).length).toBe(shown.length)
+      for (const theme of shown) {
+        const preview = tile(group, theme.name)!.querySelector<HTMLElement>('.look-preview')!
+        expect([theme.id, preview.classList.contains(`look-${s}`)]).toEqual([theme.id, true])
+        const painted = Object.fromEntries(Object.keys(tokens(theme[s]!, s)).map((k) => [k, preview.style.getPropertyValue(k)]))
+        expect([theme.id, painted]).toEqual([theme.id, tokens(theme[s]!, s)])
+        expect(preview.querySelector('.look-preview-line')).not.toBeNull()
+      }
+    }
+    await act(async () => (tile('Dark', 'Deep Sea') as HTMLButtonElement).click())
+    expect(saves.at(-1)).toMatchObject({ dark_theme: 'deep-sea', accent: null })
+    expect(tile('Dark', 'Deep Sea')?.getAttribute('aria-checked')).toBe('true')
+    const deepSea = tokens(themeOf('deep-sea').dark!, 'dark')
+    expect(document.documentElement.style.getPropertyValue('--window-bg')).toBe(deepSea['--window-bg'])
   })
 
   test('a file over 64 KB is refused without being read', async () => {

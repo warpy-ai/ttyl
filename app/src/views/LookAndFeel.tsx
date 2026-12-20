@@ -6,7 +6,7 @@
 import { useRef, useState, type CSSProperties } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { canBeTranslucent, setAppearance, useAppearance, useAskedScheme, usePaintedScheme } from '../lib/appearance.ts'
-import { Glyph, TINTS, tintVar } from '../lib/glyphs.tsx'
+import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import { readThemeFile } from '../lib/theme-files.ts'
 import {
   ACCENTS,
@@ -171,10 +171,14 @@ export function refusalText(r: Refusal): string {
   }
 }
 
-/** The painted theme on a small window: tabs, two panes and the input bar, spaced as the panel style spaces them. */
-function Preview({ seamless }: { seamless: boolean }) {
+/**
+ * A theme on a small window: tabs, two panes and the input line, spaced as
+ * the panel style spaces them. With `paint` it paints that theme's tokens
+ * and its scheme's signals on itself, not the window's.
+ */
+function Preview({ seamless, paint }: { seamless: boolean; paint?: { scheme: Scheme; vars: Record<string, string> } }) {
   return (
-    <div className={`look-preview${seamless ? ' seamless' : ''}`} aria-hidden>
+    <div className={`look-preview${seamless ? ' seamless' : ''}${paint ? ` look-${paint.scheme}` : ''}`} style={paint?.vars} aria-hidden>
       <div className="look-preview-tabs">
         <span className="on">ttyl</span>
         <span>lerio_front</span>
@@ -222,13 +226,11 @@ function Preview({ seamless }: { seamless: boolean }) {
 }
 
 /**
- * One scheme's themes as tiles: the ground with "Aa" in the text colour, a
- * `~/` prompt on a card with the accent as its caret, and the accent with
- * the mates' colours. The group the window paints is the active one.
+ * One scheme's themes as tiles, each a small window in cards painted in
+ * that theme. The group the window paints is the active one.
  */
 function ThemeGroup({ look: { a, scheme, pick }, s }: { look: Look; s: Scheme }) {
   const active = s === scheme
-  const mates = TINTS.slice(1, 6).map((x) => x[s])
   return (
     <Section
       title={
@@ -243,7 +245,6 @@ function ThemeGroup({ look: { a, scheme, pick }, s }: { look: Look; s: Scheme })
           {themesOf(a.themes).map((theme) => {
             const palette = theme[s]
             if (!palette) return null
-            const v = tokens(palette, s)
             const on = theme.id === pickOf(a, s)
             return (
               <button
@@ -255,19 +256,8 @@ function ThemeGroup({ look: { a, scheme, pick }, s }: { look: Look; s: Scheme })
                 className={`look-tile${on ? ' on' : ''}`}
                 onClick={() => pick(theme, s)}
               >
-                <span className="look-tile-sample" style={{ background: v['--window-bg'] }} aria-hidden>
-                  <span className="look-tile-top">
-                    <span style={{ color: v['--text'] }}>Aa</span>
-                    <span className="look-tile-chip" style={{ background: v['--card'], color: v['--text-dim'] }}>
-                      ~/
-                      <span style={{ background: v['--accent'] }} />
-                    </span>
-                  </span>
-                  <span className="look-tile-dots">
-                    {(theme.dots ?? [v['--accent'], ...mates]).map((c, i) => (
-                      <span key={i} style={{ background: c }} />
-                    ))}
-                  </span>
+                <span className="look-tile-sample">
+                  <Preview seamless={false} paint={{ scheme: s, vars: tokens(palette, s) }} />
                 </span>
                 {theme.name}
               </button>

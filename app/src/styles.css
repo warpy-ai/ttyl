@@ -4,8 +4,9 @@
    painted on <html> by lib/appearance.ts with `dark` or `light` as its
    class. The signals are the same in every theme: asks amber, working
    blue, errors red, done green, each a darker shade in light so it reads
-   on a white card; --on-ask labels a button filled with --ask. */
-:root {
+   on a white card; --on-ask labels a button filled with --ask. A Look &
+   feel tile (.look-light, .look-dark) takes its own scheme's signals. */
+.look-light, :root {
   --code-glass: rgba(255, 255, 255, 0.38);
   --shadow: 0 18px 48px rgba(30, 15, 5, 0.12);
   --ask: #a86400;
@@ -53,7 +54,7 @@
 .t-tag { font: var(--t-tag) var(--mono); }
 .t-key { font: var(--t-key) var(--mono); }
 
-:root.dark {
+.look-dark, :root.dark {
   --code-glass: rgba(0, 0, 0, 0.28);
   --shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
   --ask: #ffb020;
