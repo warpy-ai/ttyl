@@ -41,6 +41,7 @@ import type {
   PutWorkspace,
   DetectedSource,
   WorkspaceSource,
+  ChatWith,
   WorkspaceView,
   ActivityView,
   FactoryView,
@@ -343,7 +344,7 @@ export function createDemoBridge(): Shell {
     { id: 'gitlab', name: 'GitLab' },
     { id: 'clickup', name: 'ClickUp' },
   ]
-  const wsSettings = new Map<number, { name: string | null; dirs: string[]; worktrees: boolean; sources?: WorkspaceSource[]; context: string; env: Record<string, string> }>([
+  const wsSettings = new Map<number, { name: string | null; dirs: string[]; worktrees: boolean; sources?: WorkspaceSource[]; context: string; env: Record<string, string>; chat_with?: ChatWith }>([
     [1, { name: 'ttyl', dirs: ['~/code/ttyl'], worktrees: false, context: 'This is the ttyl repo. Use bun, never npm. Run `bun run test` before saying something works.', env: { API_BASE: 'http://localhost:5179' } }],
     [2, { name: 'site', dirs: ['~/code/site'], worktrees: false, context: 'ttyl.sh: the marketing site.', env: {} }],
   ])
@@ -371,6 +372,8 @@ export function createDemoBridge(): Shell {
       ...(st?.dirs.length ? { branch: 'main' } : {}),
       // `?crew`: Crew on in the first workspace, so the router panel can show (#683 screenshots), on worktrees as the home's frames (H1) have it.
       ...(typeof location !== 'undefined' && n === 1 && new URLSearchParams(location.search).has('crew') ? { crew: true, worktrees: true } : {}),
+      // How you talk to it (R6); `?only` starts the first workspace in Captain only (R2).
+      chat_with: st?.chat_with ?? (typeof location !== 'undefined' && n === 1 && new URLSearchParams(location.search).has('only') ? 'router' : 'mates'),
     }
   }
   /**
@@ -502,7 +505,25 @@ export function createDemoBridge(): Shell {
   /** The consult in flight under `?crew`: code asks inbox on LIN-73, so the Board's thread and the Talk graph light it. */
   const crewLiveDemo = (t: number, who: (name: string) => string): LiveTalk[] => [
     { id: 'lt_crew', kind: 'consult', workspace: 1, from_id: who('code'), from_label: 'code', to_id: who('inbox'), to_label: 'inbox', summary: 'Is the limiter test enough for review?', run: 'r_73', run_tag: 'LIN-73', started_at: t - 40_000 },
+    // `?crew&captain`: the Captain's ended consult with inbox, which dates R1's "asked" chip.
+    ...(captainOn() ? [{ id: 'lt_r1', kind: 'consult' as const, workspace: 1, from_id: 'router', from_label: 'Router', to_id: who('inbox'), to_label: 'inbox', summary: 'Can share links ship on Friday?', run: 'r_613', run_tag: '#613', started_at: t - 60_000, ended_at: t - 30_000, ok: true, talk_id: 'tk_r1' }] : []),
   ]
+  /** `?crew&captain`: the Captain chat R1 and R7 draw, with the demo's mates (code is eng, inbox is review), in place of the bounce and the live consult. */
+  const captainOn = () => typeof location !== 'undefined' && new URLSearchParams(location.search).has('captain')
+  const captainR1 = (who: (name: string) => string | undefined): RouterChatLine[] => {
+    const t = now()
+    const line = (ago: number, l: Omit<RouterChatLine, 'tasks' | 'created_at'>): RouterChatLine => ({ tasks: [], created_at: t - ago * 1000, ...l })
+    return [
+      line(400, { id: 'r1done', role: 'router', kind: 'status', state: 'done', run: 'r_48', run_tag: 'LIN-48', text: 'Copy link from the share sheet is done. #611 merged.' }),
+      line(120, { id: 'r1ask', role: 'owner', text: 'Can share links ship on Friday? And rate limit the share endpoint, it’s getting hammered.' }),
+      line(110, { id: 'r1two', role: 'router', text: 'Two parts. The rate limit is small and well understood, so it skipped plan:' }),
+      line(100, { id: 'r1task', role: 'router', kind: 'task', run: 'r_73', run_tag: 'LIN-73', state: 'running', mate_id: who('code'), since: t - 60_000, text: 'Rate limit the share endpoint' }),
+      line(90, { id: 'r1fri', role: 'router', text: 'For Friday I asked inbox, since it has #613 open.' }),
+      line(30, { id: 'r1ans', role: 'router', kind: 'answer', from_label: 'inbox', talk_id: 'tk_r1', run_tag: '#613', text: 'Safe for Friday once the 3 s timeout lands. It’s in #613 and CI is green. Still open: may previews fetch private addresses?' }),
+      line(20, { id: 'r1so', role: 'router', text: 'So Friday works if you settle code’s ask:' }),
+      line(10, { id: 'r1q', role: 'router', kind: 'ask', from_label: 'code', run: 'r_42', run_tag: 'LIN-42', options: ['Public only', 'Allow private'], text: 'Should link previews fetch from private addresses, like 10.x and 192.168.x?' }),
+    ]
+  }
   /** The bounce `?crew` shows in the Captain (C7): its state follows what the owner does with it. */
   const crewBounce: RouterChatLine = {
     id: 'rcb57', role: 'router', text: 'LIN-57 went review → implement 3 times. Limit is 2.', tasks: [], created_at: Date.now() - 4 * 60_000, kind: 'bounce',
@@ -655,6 +676,7 @@ export function createDemoBridge(): Shell {
       st.dirs = [...new Set(dirs.map((d) => d.trim()).filter(Boolean))]
     }
     if (p.worktrees !== undefined) st.worktrees = p.worktrees
+    if (p.chat_with !== undefined) st.chat_with = p.chat_with
     if (p.sources !== undefined) st.sources = p.sources
     if (p.context !== undefined) st.context = p.context ?? ''
     for (const [k, v] of Object.entries(p.env ?? {})) {
@@ -2539,13 +2561,14 @@ export function createDemoBridge(): Shell {
     if (res === 'workspaces' && sub === 'router' && parts[4] === 'chat') {
       const n = Number(rid)
       const inbox = mate('inbox')
-      if (!team && n === 1 && crewOn() && !crewConsult && inbox) {
+      if (!team && n === 1 && crewOn() && !captainOn() && !crewConsult && inbox) {
         crewConsult = { id: id('lt'), kind: 'consult', workspace: 1, from_id: 'router', from_label: 'Router', to_id: inbox.id, to_label: labelOf(inbox), summary: 'which reviewed #588 where it came up', started_at: now() - 12_000 }
         const talk = crewConsult
         setTimeout(() => events.emit({ type: 'talking', talk }), 300)
       }
       const seeded = (): RouterChatLine[] => {
         // `?crew` alone: C7's bounce card, LIN-57 back in implement with code, perf free to take it.
+        if (!team && n === 1 && crewOn() && captainOn()) return captainR1((name) => mate(name)?.id)
         if (!team && n === 1 && crewOn()) return [{ ...crewBounce, mate_id: mate('code')?.id }]
         if (!team || n !== 1) return []
         const eng = [...mates.values()].find((c) => c.name === 'eng')
