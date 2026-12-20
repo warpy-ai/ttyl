@@ -81,7 +81,8 @@ function useSeconds(): number {
 /** What a thread's pills do, in the order of their keys (`board-action`). */
 type Action = { id: string; words: string; run(): Promise<unknown> | void }
 
-export function BoardChannels({ bridge, state, workspace }: { bridge: Bridge; state: DaemonState; workspace: number }) {
+/** `focus`: a run to show first, as Talk opens it. */
+export function BoardChannels({ bridge, state, workspace, focus = null }: { bridge: Bridge; state: DaemonState; workspace: number; focus?: string | null }) {
   const { board, error, at, retry } = useCrewBoard(bridge, workspace)
   const { events } = useCrewEvents(bridge, workspace)
   const talks = useWorkspaceTalks(bridge, workspace)
@@ -105,7 +106,7 @@ export function BoardChannels({ bridge, state, workspace }: { bridge: Bridge; st
   if (!board) return <div className="bd-channels">{error && <Unreachable at={at} retry={retry} />}</div>
 
   const list = inChannel(channel, open, done, which)
-  const thread = list.find((x) => x.id === picked) ?? list[0] ?? null
+  const thread = list.find((x) => x.id === picked) ?? (focus ? list.find((x) => x.run === focus) : undefined) ?? list[0] ?? null
   const actions = thread ? threadActions(thread, bridge, name, setFailed) : []
   const onKeyDown = (e: ReactKeyboardEvent) => {
     // ⌥1–3 on the picked thread's row run its pills, in place of the home's tabs.

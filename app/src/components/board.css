@@ -118,3 +118,51 @@
 .bd-reply input { all: unset; flex: 1; min-width: 0; color: var(--text); font: var(--t-ui) var(--font); }
 .bd-reply input::placeholder { color: var(--text-dim); }
 .bd-kbd { padding: 1px 6px; border-radius: 6px; background: var(--raised); color: var(--text-dim); font: var(--t-key) var(--mono); }
+
+/* ---- Talk (B3) ---- */
+.bt { flex: 1; min-height: 0; display: flex; flex-direction: column; text-align: left; }
+.bt-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 14px 20px 0; }
+.bt-head > b { font: var(--t-title) var(--font); margin-right: 8px; }
+.bt-body { flex: 1; min-height: 0; display: flex; }
+.bt-graph-box { flex: 1 1 960px; min-width: 0; max-width: 960px; padding: 0 10px; box-sizing: border-box; overflow: hidden; }
+.bt-graph { position: relative; width: 100%; max-width: 940px; aspect-ratio: 940 / 760; max-height: 100%; }
+.bt-graph > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.bt-line { stroke: var(--text-dim); stroke-opacity: 0.45; }
+.bt-line.bounce { stroke: var(--ask); stroke-opacity: 0.9; }
+.bt-line.live { stroke: var(--working); stroke-opacity: 0.9; }
+.bt-glow { stroke: var(--working); stroke-opacity: 0.18; }
+.bt-chip { all: unset; position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px 0 7px; box-sizing: border-box; border-radius: 999px; background: var(--card); box-shadow: inset 0 0 0 1px var(--edge); color: var(--body); cursor: pointer; }
+.bt-chip .mono { font: var(--t-tag) var(--mono); }
+.bt-chip.live { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--working) 55%, transparent); }
+.bt-chip.on, .bt-chip:hover { box-shadow: inset 0 0 0 1px var(--edge-strong); }
+.bt-chip:focus-visible { outline: 1px solid var(--edge-strong); }
+.bt-node { position: absolute; transform: translate(-50%, -18px); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.bt-node.captain { transform: translate(-50%, -22px); }
+.bt-mark { display: inline-flex; border-radius: 12px; }
+.bt-node.live .bt-mark { box-shadow: 0 0 0 4px color-mix(in srgb, var(--working) 18%, transparent); }
+.bt-label { display: flex; flex-direction: column; align-items: center; padding: 2px 6px; border-radius: 6px; background: var(--card); }
+.bt-label b { font: var(--t-ui) var(--font); font-weight: 600; color: var(--text); }
+.bt-label .dim { font: var(--t-small) var(--font); white-space: nowrap; }
+
+.bt-aside { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding: 18px 20px; box-shadow: inset 1px 0 0 var(--edge); overflow: auto; }
+.bt-aside section { display: flex; flex-direction: column; gap: 8px; }
+.bt-aside h3 { margin: 0; color: var(--text-dim); font: var(--t-label) var(--font); letter-spacing: 0.06em; text-transform: uppercase; }
+.bt-aside ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.bt-now { gap: 6px; }
+.bt-now button { all: unset; box-sizing: border-box; width: 100%; display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; border-radius: 10px; background: var(--p-card); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--working) 35%, transparent); cursor: pointer; }
+.bt-now button:focus-visible { outline: 1px solid var(--edge-strong); }
+.bt-now-who { display: flex; align-items: center; gap: 7px; font: var(--t-small) var(--font); }
+.bt-now-who b { font-weight: 500; color: var(--text); }
+.bt-now-who .mate-tile { --under: var(--p-card); }
+.bt-now-text { font: var(--t-small) var(--font); line-height: 18px; }
+.bt-quiet { margin: 0; font: var(--t-small) var(--font); }
+.bt-edge { gap: 4px; }
+.bt-edge button { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 4px; border-radius: 6px; color: var(--body); font: var(--t-small) var(--font); cursor: pointer; }
+.bt-edge button:hover, .bt-edge button:focus-visible { background: var(--raised); }
+.bt-edge-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bt-kinds li { display: flex; align-items: center; gap: 8px; height: 24px; color: var(--body); font: var(--t-small) var(--font); }
+.bt-kind { width: 74px; flex: none; }
+.bt-bar { flex: 1; height: 6px; border-radius: 999px; background: var(--raised); }
+.bt-bar i { display: block; height: 100%; border-radius: 999px; background: var(--faint); }
+.bt-n { width: 22px; text-align: right; }
+.bt-foot { margin: auto 0 0; font: var(--t-small) var(--font); line-height: 17px; }

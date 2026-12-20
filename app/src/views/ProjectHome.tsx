@@ -265,7 +265,7 @@ export function ProjectHome({
             <CrewMap bridge={bridge} workspace={workspace} board={board} mates={mates} onEditing={setMapEditing} onDirty={(d) => (mapDirty.current = d)} />
           </div>
         ) : (
-          <HomeBoard bridge={bridge} state={state} workspace={workspace} crewOn={crewOn} view={boardView} />
+          <HomeBoard bridge={bridge} state={state} workspace={workspace} crewOn={crewOn} view={boardView} onView={setBoardView} />
         )}
       </div>
     </div>

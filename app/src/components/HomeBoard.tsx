@@ -10,6 +10,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import { useCrewBoard, useCrewEvents, type CrewBoard, type CrewLease, type CrewQueued, type CrewTask } from '../lib/crew.ts'
 import { label, type DaemonState } from '../lib/store.ts'
 import { BoardChannels } from './BoardChannels.tsx'
+import { BoardTalk } from './BoardTalk.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
 import { CrewOff, Stream, Unreachable } from './Crew.tsx'
 import { RouterMark } from './TalkIcon.tsx'
@@ -69,15 +70,19 @@ export function BoardSwitch({ view, onView }: { view: BoardView; onView(v: Board
   )
 }
 
-export function HomeBoard({ bridge, state, workspace, crewOn, view }: { bridge: Bridge; state: DaemonState; workspace: number; crewOn: boolean; view: BoardView }) {
+export function HomeBoard({ bridge, state, workspace, crewOn, view, onView }: { bridge: Bridge; state: DaemonState; workspace: number; crewOn: boolean; view: BoardView; onView?(v: BoardView): void }) {
+  // A run opened from Talk (an edge's row): Channels shows its thread.
+  const [focus, setFocus] = useState<string | null>(null)
   return (
-    <div className={`home-board${crewOn && view === 'channels' ? ' full' : ''}`}>
+    <div className={`home-board${crewOn && view !== 'tasks' ? ' full' : ''}`}>
       {!crewOn ? (
         <CrewOff bridge={bridge} workspace={workspace} on={() => {}} />
       ) : view === 'tasks' ? (
         <Tasks bridge={bridge} state={state} workspace={workspace} />
       ) : view === 'channels' ? (
-        <BoardChannels bridge={bridge} state={state} workspace={workspace} />
+        <BoardChannels bridge={bridge} state={state} workspace={workspace} focus={focus} />
+      ) : view === 'talk' ? (
+        <BoardTalk bridge={bridge} state={state} workspace={workspace} onOpen={(run) => (setFocus(run), onView?.('channels'))} />
       ) : (
         <div className="home-board-next">
           <b>{t('Coming next')}</b>
