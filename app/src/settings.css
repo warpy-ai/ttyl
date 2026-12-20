@@ -543,7 +543,7 @@
 
 /* About (views/About.tsx) */
 .about-hero { padding: 24px; gap: 6px; align-items: flex-start; }
-.about-hero .about-name { font-size: 24px; font-weight: 600; line-height: 1.45; }
+.about-hero .about-name { font-size: 24px; font-weight: 500; line-height: 1.45; }
 .about-hero .about-line { font-size: 15px; }
 .about-link {
   padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 500; cursor: pointer;

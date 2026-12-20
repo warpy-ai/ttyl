@@ -133,7 +133,7 @@ export function About({ bridge }: { bridge: Bridge }) {
         <Card>
           <Row title={t('Credits')}>
             <button type="button" className="btn" aria-expanded={credits} onClick={() => setCredits(!credits)}>
-              {credits ? t('Hide') : t('View all')}
+              {credits ? t('Hide') : t('Open')}
             </button>
           </Row>
           {credits &&
