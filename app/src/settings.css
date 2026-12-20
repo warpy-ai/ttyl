@@ -192,6 +192,21 @@
 .look-panels .set-seg button { height: 30px; padding: 0 14px; }
 .look-on { color: var(--text); }
 .look-name { text-transform: none; }
+/* E6: a section's heading with a switch at its end, the cursor and selection
+   rows, and the terminal's 16 colours. */
+.look-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.look-head .set-seg { text-transform: none; letter-spacing: normal; font: var(--t-small) var(--font); }
+.look-slot { display: flex; align-items: center; gap: 8px; margin-left: auto; font: var(--t-small) var(--font); color: var(--text-dim); }
+.look-slot .mono { font: var(--t-tag) var(--mono); color: var(--body); }
+.look-chip { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--set-line); }
+.look-chip > span { width: 14px; height: 14px; border-radius: 4px; }
+.look-ansi-card { gap: 10px; padding: 14px 16px; }
+.look-ansi-row { display: flex; align-items: center; gap: 6px; }
+.look-ansi-row > span:first-child { width: 52px; font: var(--t-small) var(--font); color: var(--text-dim); }
+.look-ansi { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.look-ansi > span:first-child { width: 26px; height: 26px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--set-line); }
+.look-ansi .mono { font: var(--t-tag) var(--mono); color: var(--text-dim); }
+.look-ansi-card .set-note { margin: 0; padding-top: 10px; box-shadow: inset 0 1px 0 var(--set-line); }
 
 .look-preview {
   --gap: 6px; --r: 12px; --pill: 999px;

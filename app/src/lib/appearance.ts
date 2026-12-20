@@ -8,7 +8,7 @@
 import { useSyncExternalStore } from 'react'
 import type { Shell } from './bridge.ts'
 import { platform } from './keys.ts'
-import { parseAppearance, pickOf, schemeOf, shown, themeOf, tokens, type Appearance, type Scheme } from './theme.ts'
+import { parseAppearance, pickOf, schemeOf, shown, terminalColours, themeOf, tokens, type Appearance, type Scheme } from './theme.ts'
 
 const KEY = 'ttyl.appearance'
 
@@ -32,6 +32,12 @@ const painting = () => {
 
 /** The scheme the window paints now: the asked one, or the theme's own when it has only the other. */
 export const paintedScheme = (): Scheme => painting().scheme
+
+/** The colours the terminal draws in now (TerminalView). */
+export const paintedTerminal = () => {
+  const { scheme, palette } = painting()
+  return terminalColours(palette, scheme, current.accent, current.terminal_colours)
+}
 
 /** Only the Mac's window is see-through (app/src-tauri/src/windows.rs). */
 export const canBeTranslucent = (): boolean => platform === 'mac'
