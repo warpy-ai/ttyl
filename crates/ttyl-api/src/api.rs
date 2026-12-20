@@ -2214,6 +2214,17 @@ pub struct RunView {
 pub struct ActivityView {
     pub days: Vec<ActivityDay>,
     pub repos: Vec<RepoActivity>,
+    /// Each mate's handoffs sent plus pull requests merged over the last
+    /// 7 days, most first. Older ttyld builds leave it out.
+    #[serde(default)]
+    pub mates: Vec<MateActivity>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MateActivity {
+    /// A mate's id, or `router` for the router.
+    pub mate_id: String,
+    pub count: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

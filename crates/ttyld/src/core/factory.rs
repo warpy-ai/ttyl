@@ -11,8 +11,9 @@ use std::process::Command;
 
 use super::*;
 use ttyl_api::api::{
-    ActivityDay, ActivityView, CreateRoutine, FactoryView, HandoffView, IssueSource, MergeState,
-    MergeView, PutWorkspace, RepoActivity, RoleView, RouteDecision, RouteState, RouteView, RunView,
+    ActivityDay, ActivityView, CreateRoutine, FactoryView, HandoffView, IssueSource, MateActivity,
+    MergeState, MergeView, PutWorkspace, RepoActivity, RoleView, RouteDecision, RouteState,
+    RouteView, RunView,
 };
 
 /// Handoffs allowed in one run before mates must go back to the owner.
@@ -1392,9 +1393,10 @@ impl Core {
     }
 
     /// Handoffs and merged pull requests per local day over the last
-    /// `days` days, and merges per repository, for the Team tab's graph.
-    /// Only the coding team's handoffs count, not mates passing work
-    /// around outside it.
+    /// `days` days, merges per repository, and each mate's share of the
+    /// last 7 days, for the Team tab's graph and the Project home's
+    /// Activity tab. Only the coding team's handoffs count, not mates
+    /// passing work around outside it.
     pub fn activity(&self, days: u32, workspace: Option<u32>) -> Result<ActivityView> {
         let inner = self.lock();
         let since = now_ms() - i64::from(days.clamp(7, 400)) * 86_400_000;
@@ -1436,7 +1438,22 @@ impl Core {
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
-        Ok(ActivityView { days, repos })
+        let mut stmt = inner.db.prepare(&format!(
+            "SELECT id, COUNT(*) FROM (
+                 SELECT from_id AS id FROM handoffs WHERE created_at >= ?1 AND run IN ({runs})
+                 UNION ALL
+                 SELECT mate_id FROM merges WHERE state = 'merged' AND resolved_at >= ?1 {in_ws}
+             ) GROUP BY id ORDER BY 2 DESC, id"
+        ))?;
+        let mates = stmt
+            .query_map([now_ms() - 7 * 86_400_000], |r| {
+                Ok(MateActivity {
+                    mate_id: r.get(0)?,
+                    count: r.get(1)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(ActivityView { days, repos, mates })
     }
 
     /// The newest runs, each with its steps and merge cards. With

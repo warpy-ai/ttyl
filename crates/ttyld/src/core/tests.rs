@@ -3866,6 +3866,56 @@ async fn merge_cards_wait_for_the_owner_and_report_back() {
     assert_eq!(act.repos[0].merged, 1);
 }
 
+/// The Project home's Activity tab (H1): each mate's handoffs sent and pull
+/// requests merged over the last 7 days, most first, the router's too.
+/// Older ones don't count, even inside the graph's wider window.
+#[test]
+fn activity_counts_each_mates_last_seven_days() {
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let now = now_ms();
+    let old = now - 8 * 86_400_000;
+    {
+        let inner = f.core.lock();
+        let db = &inner.db;
+        for (id, from, to, at) in [
+            ("h1", pm.id.as_str(), eng.id.as_str(), now - 3_600_000),
+            ("h2", pm.id.as_str(), eng.id.as_str(), now - 1_800_000),
+            ("h3", eng.id.as_str(), pm.id.as_str(), now - 60_000),
+            ("h4", "router", pm.id.as_str(), now - 7_200_000),
+            ("h5", pm.id.as_str(), eng.id.as_str(), old),
+        ] {
+            db.execute(
+                "INSERT INTO handoffs (id, run, from_id, from_label, to_id, to_label, task, msg_id, created_at)
+                 VALUES (?1, 'r1', ?2, '', ?3, '', 't', 'm', ?4)",
+                params![id, from, to, at],
+            )
+            .unwrap();
+        }
+        for (id, at) in [("g1", now - 60_000), ("g2", now - 30_000), ("g3", old)] {
+            db.execute(
+                "INSERT INTO merges (id, mate_id, run, repo, number, summary, state, created_at, resolved_at)
+                 VALUES (?1, ?2, 'r1', 'o/r', 1, 's', 'merged', ?3, ?3)",
+                params![id, eng.id, at],
+            )
+            .unwrap();
+        }
+    }
+    let act = f.core.activity(30, None).unwrap();
+    let got: Vec<(&str, u32)> = act
+        .mates
+        .iter()
+        .map(|m| (m.mate_id.as_str(), m.count))
+        .collect();
+    assert_eq!(
+        got,
+        [(eng.id.as_str(), 3), (pm.id.as_str(), 2), ("router", 1)]
+    );
+    // The graph's 30 days still hold the older two.
+    assert_eq!(act.days.iter().map(|d| d.count).sum::<u32>(), 8);
+}
+
 #[tokio::test]
 async fn declining_a_merge_tells_the_mate() {
     let f = fixture();
