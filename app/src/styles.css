@@ -18,7 +18,9 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --font: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
-  --text-size: 14px;
+  /* The ui step's size (E5, D6: 13px), one value for the legacy --text-size and --t-ui. */
+  --t-ui-size: 13px;
+  --text-size: var(--t-ui-size);
   /* The Quiet type scale (canvas frame E5): weight, size / line height, as
      the first part of a `font` shorthand. Weights are 400, 500 and 600 only;
      mono sits one step under the Inter beside it; nothing under 11px is a
@@ -27,7 +29,7 @@
   --t-title: 600 17px / 24px;
   --t-heading: 600 15px / 22px;
   --t-body: 400 14px / 22px;
-  --t-ui: 400 13px / 18px;
+  --t-ui: 400 var(--t-ui-size) / 18px;
   --t-small: 400 12px / 16px;
   --t-label: 600 11px / 16px;
   --t-code: 400 12.5px / 20px;

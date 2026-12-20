@@ -24,7 +24,10 @@ const SCALE: Record<string, [weight: number, size: number, line: number, family:
 describe('type scale', () => {
   for (const [step, [weight, size, line, family]] of Object.entries(SCALE)) {
     test(`${step} is ${size}/${line} at ${weight}`, () => {
-      const v = root.match(new RegExp(`--t-${step}:\\s*([^;]+);`))?.[1]?.trim()
+      const v = root
+        .match(new RegExp(`--t-${step}:\\s*([^;]+);`))?.[1]
+        ?.trim()
+        .replace(/var\((--[\w-]+)\)/g, (all, name: string) => root.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1]?.trim() ?? all)
       expect(v).toBe(`${weight} ${size}px / ${line}px`)
       const cls = css.match(new RegExp(`\\.t-${step}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
       expect(cls).toContain(`font: var(--t-${step}) var(--${family})`)
@@ -34,6 +37,12 @@ describe('type scale', () => {
   test('weights stay at 400, 500 and 600', () => {
     const weights = [...root.matchAll(/--t-[a-z]+:\s*(\d+)/g)].map((m) => Number(m[1]))
     expect(weights.every((w) => [400, 500, 600].includes(w))).toBe(true)
+  })
+
+  test('the legacy --text-size and the ui step read one size', () => {
+    expect(root).toMatch(/--t-ui-size:\s*13px;/)
+    expect(root).toMatch(/--text-size:\s*var\(--t-ui-size\);/)
+    expect(root).toMatch(/--t-ui:\s*400 var\(--t-ui-size\) \/ 18px;/)
   })
 
   test('the label step is caps with tracking', () => {
