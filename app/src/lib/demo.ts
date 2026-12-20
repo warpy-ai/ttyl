@@ -400,6 +400,8 @@ export function createDemoBridge(): Shell {
       [12, 'handoff', 'code', 'r_77', 'to stage review, queued: Tidy the share sheet errors'],
       [11, 'claim', 'inbox', 'r_77', 'took stage review, epoch 2'],
       [9, 'handoff', 'code', 'r_81', 'to stage review, queued: Review #620 Faster cold start'],
+      [8, 'lane_clash', 'code', null, "inbox's lane also touches app/src/share/limit.ts"],
+      [8, 'lane_clash', 'inbox', null, "code's lane also touches app/src/share/limit.ts"],
       [6, 'claim_done', 'inbox', 'r_60', 'completed'],
       [4, 'handoff', 'inbox', 'r_77', 'to stage implement, queued: Rework: tidy the share sheet errors'],
       [3, 'merge', 'code', null, 'merged: warpy-ai/ttyl#71'],
@@ -407,7 +409,7 @@ export function createDemoBridge(): Shell {
     ]
     return raw.map(([ago, kind, name, run, detail], i) => ({ seq: i + 1, at: t - ago * min, kind, mate_id: name ? who(name) : null, run, detail }))
   }
-  /** `GET /v1/crew/debug` under `?crew`: a run waiting on another, four queued (one offered to a mate first), two claims and a block, the log and today's counts. */
+  /** `GET /v1/crew/debug` under `?crew`: a run waiting on another, four queued (one offered to a mate first), two claims and a block, the log (with a lane clash) and today's counts. */
   const crewBoardDemo = () => {
     const t = now()
     const who = (name: string) => mate(name)?.id ?? name
@@ -437,7 +439,7 @@ export function createDemoBridge(): Shell {
       talking: [],
       claims: [],
       events: crewEventsDemo(t, who),
-      last_seq: 27,
+      last_seq: 29,
       warnings: [],
       max_running: 9,
       today: { since: new Date(t).setHours(0, 0, 0, 0), routed: 6, returned: 2, merged: 4 },
@@ -2312,7 +2314,7 @@ export function createDemoBridge(): Shell {
     }
     // `?crew` without the story: work in every column of the Board's Tasks view (H7, frame B2).
     if (res === 'crew' && method === 'GET' && (rid === 'debug' || rid === 'events') && typeof location !== 'undefined' && new URLSearchParams(location.search).has('crew')) {
-      if (rid === 'events') return { events: [], cursor: 27, more: false } as T
+      if (rid === 'events') return { events: [], cursor: 29, more: false } as T
       return crewBoardDemo() as T
     }
     if (res === 'workspaces' && sub === 'router' && parts[4] === 'chat') {

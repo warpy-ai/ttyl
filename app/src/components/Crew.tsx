@@ -8,7 +8,7 @@
 // The tab is always there. Its states (C10): Crew off, with the switch; no runs yet, under an idle map; ttyld out of reach, the last board
 // greyed with Retry; map problems on top, their stage or edge marked.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { railModel } from '../lib/agents.ts'
 import { ChipSelect } from './CrewChip.tsx'
@@ -206,6 +206,42 @@ const TICKS = [
 
 const mins = (ms: number) => Math.max(1, Math.round(ms / 60_000))
 
+/** Where the dotted line of a clash runs, in px within the lanes: down from one clashing stretch to the other. */
+export interface ClashLink {
+  file: string
+  x: number
+  y1: number
+  y2: number
+  /** The file's tag goes left of the line, so it stays inside the lanes. */
+  flip: boolean
+}
+
+/**
+ * The lines joining each clash's stretches (`data-clash` holds its index in
+ * `clashes`): from the bottom of the topmost row's stretch to the top of the
+ * lowest one's, at the moment the clash began (`at`, a fraction of the
+ * track), kept within where the two stretches overlap.
+ */
+export function clashLinks(root: HTMLElement, clashes: { file: string; at: number }[]): ClashLink[] {
+  const box = root.getBoundingClientRect()
+  return clashes.flatMap(({ file, at }, i) => {
+    const byRow = new Map<number, DOMRect>()
+    for (const bar of root.querySelectorAll<HTMLElement>(`[data-clash="${i}"]`)) {
+      const r = bar.getBoundingClientRect()
+      byRow.set(Math.round(r.top), r)
+    }
+    const rows = [...byRow.values()].sort((a, b) => a.top - b.top)
+    if (rows.length < 2) return []
+    const a = rows[0]!
+    const b = rows.at(-1)!
+    const lo = Math.max(a.left, b.left)
+    const hi = Math.min(a.right, b.right)
+    const track = root.querySelector<HTMLElement>(`[data-clash="${i}"]`)!.parentElement!.getBoundingClientRect()
+    const x = lo <= hi ? Math.min(hi, Math.max(lo, track.left + at * track.width)) : (hi + lo) / 2
+    return [{ file, x: Math.round(x - box.left), y1: Math.round(a.bottom - box.top), y2: Math.round(b.top - box.top), flip: x - box.left > box.width / 2 }]
+  })
+}
+
 /**
  * C3: one block per mate, a sub-row per lane, time left to right over the chosen
  * window: a stretch per turn or claim, coloured by how it ended, ticks with pin
@@ -276,9 +312,16 @@ export function Lanes({
   const totalRunning = totals.running
   const cap = board?.max_running
   const atLimit = cap !== undefined && totalRunning >= cap
-  const clashes = laneClashes(events)
-  // A stretch is outlined when it is one of the runs the clash names, from the moment it began.
-  const clashing = (mate: string, s: LaneSeg) => clashes.slice(0, 2).some((c) => c.runs.has(mate) && s.to >= c.at && (c.runs.get(mate)!.size === 0 || c.runs.get(mate)!.has(s.run ?? '')))
+  const clashes = laneClashes(events).slice(0, 2)
+  // Which clash a stretch is part of (-1 for none): one of the runs the clash names, from the moment it began.
+  const clashOf = (mate: string, s: LaneSeg) => clashes.findIndex((c) => c.runs.has(mate) && s.to >= c.at && (c.runs.get(mate)!.size === 0 || c.runs.get(mate)!.has(s.run ?? '')))
+  // C3: a dotted line joins the clashing stretches of two lanes, labelled with the file, measured once they are laid out.
+  const body = useRef<HTMLDivElement>(null)
+  const [links, setLinks] = useState<ClashLink[]>([])
+  useLayoutEffect(() => {
+    const next = body.current ? clashLinks(body.current, clashes.map((c) => ({ file: c.file, at: (c.at - since) / span }))) : []
+    if (JSON.stringify(next) !== JSON.stringify(links)) setLinks(next)
+  })
   // A run waiting on a lane, for the mate whose stage holds it.
   const waiting = (mate: string) => {
     const stage = board?.stages.find((s) => s.mates.some((m) => m.mate_id === mate))
@@ -349,77 +392,88 @@ export function Lanes({
             ))}
             <span className="crew-axis-now mono">{t('now')}</span>
           </div>
-          <ul className="crew-lane-list">
-            {blocks.map((l) => {
-              const idleAt = idle.get(l.mate)
-              const model = modelOf(l.mate)
-              const queued = l.running >= l.total ? waiting(l.mate) : undefined
-              return (
-                <li key={l.mate} className="crew-lane">
-                  <div className="crew-lane-who">
-                    {avatar(l.mate)}
-                    <div>
-                      <b title={who(l.mate)}>{who(l.mate)}</b>
-                      <p className="dim">
-                        {idleAt !== undefined && l.running === 0
-                          ? l.total === 1
-                            ? t('idle since {time} · 1 lane', { time: hm(idleAt) })
-                            : t('idle since {time} · {n} lanes', { time: hm(idleAt), n: l.total })
-                          : l.total === 1
-                            ? t('{n} of 1 lane running', { n: l.running })
-                            : t('{n} of {of} lanes running', { n: l.running, of: l.total })}
-                      </p>
-                      {queued && (
-                        <p className="crew-lane-limit">
-                          <span className="crew-chip-limit">{t('At limit')}</span> {t('{run} waits for a lane', { run: queued.run_tag ?? queued.run })}
+          <div className="crew-lanes-body" ref={body}>
+            <ul className="crew-lane-list">
+              {blocks.map((l) => {
+                const idleAt = idle.get(l.mate)
+                const model = modelOf(l.mate)
+                const queued = l.running >= l.total ? waiting(l.mate) : undefined
+                return (
+                  <li key={l.mate} className="crew-lane">
+                    <div className="crew-lane-who">
+                      {avatar(l.mate)}
+                      <div>
+                        <b title={who(l.mate)}>{who(l.mate)}</b>
+                        <p className="dim">
+                          {idleAt !== undefined && l.running === 0
+                            ? l.total === 1
+                              ? t('idle since {time} · 1 lane', { time: hm(idleAt) })
+                              : t('idle since {time} · {n} lanes', { time: hm(idleAt), n: l.total })
+                            : l.total === 1
+                              ? t('{n} of 1 lane running', { n: l.running })
+                              : t('{n} of {of} lanes running', { n: l.running, of: l.total })}
                         </p>
-                      )}
-                      {model && (
-                        <p className="dim crew-lane-model">
-                          <i className={`crew-vendor ${model.family}`} aria-hidden />
-                          {model.name}
-                        </p>
-                      )}
+                        {queued && (
+                          <p className="crew-lane-limit">
+                            <span className="crew-chip-limit">{t('At limit')}</span> {t('{run} waits for a lane', { run: queued.run_tag ?? queued.run })}
+                          </p>
+                        )}
+                        {model && (
+                          <p className="dim crew-lane-model">
+                            <i className={`crew-vendor ${model.family}`} aria-hidden />
+                            {model.name}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                  <div className="crew-lane-rows">
-                    {Array.from({ length: l.total }, (_, n) => {
-                      const row = l.rows[n] ?? []
-                      return (
-                        <div key={n} className="crew-lane-row">
-                          <span className="crew-lane-no mono dim">{t('lane {n}', { n: n + 1 })}</span>
-                          <div className={`crew-track${row.length === 0 ? ' free' : ''}`}>
-                            {gridAt.map((at) => (
-                              <span key={at} className="crew-grid" aria-hidden style={{ left: pct(at) }} />
-                            ))}
-                            {cover !== null && <span className="crew-unloaded" style={{ width: wide(since, cover) }} />}
-                            {row.length === 0 && <span className="crew-lane-free dim">{freeText(l.mate)}</span>}
-                            {row.map((s, i) => (
-                              <div
-                                key={i}
-                                className={`crew-seg-bar ${s.state}${clashing(l.mate, s) ? ' clash' : ''}`}
-                                style={{ left: pct(s.from), width: wide(s.from, s.to) }}
-                                title={`${s.label || segWord(s.state)}${s.run && s.run !== s.label ? ` · ${s.run}` : ''}${s.epoch !== null ? ` · e${s.epoch}` : ''}${s.slot ? ` · ${t('slot {n}', { n: s.slot })}` : ''} · ${segWord(s.state)} · ${t('{n} min', { n: mins(s.to - s.from) })}`}
-                              >
-                                {s.state === 'parked' ? t('parked, waiting') : segText(s, (axisW * (s.to - s.from)) / span)}
-                              </div>
-                            ))}
-                            {n === 0 &&
-                              l.marks.map((m, i) => (
-                                <i key={i} className={`crew-mark ${m.kind}${m.failed ? ' failed' : m.kind === 'ci' ? ' green' : ''}`} style={{ left: pct(m.at) }} title={`${when(m.at)} ${kindWord(m.kind)}: ${m.detail}`} />
+                    <div className="crew-lane-rows">
+                      {Array.from({ length: l.total }, (_, n) => {
+                        const row = l.rows[n] ?? []
+                        return (
+                          <div key={n} className="crew-lane-row">
+                            <span className="crew-lane-no mono dim">{t('lane {n}', { n: n + 1 })}</span>
+                            <div className={`crew-track${row.length === 0 ? ' free' : ''}`}>
+                              {gridAt.map((at) => (
+                                <span key={at} className="crew-grid" aria-hidden style={{ left: pct(at) }} />
                               ))}
+                              {cover !== null && <span className="crew-unloaded" style={{ width: wide(since, cover) }} />}
+                              {row.length === 0 && <span className="crew-lane-free dim">{freeText(l.mate)}</span>}
+                              {row.map((s, i) => (
+                                <div
+                                  key={i}
+                                  className={`crew-seg-bar ${s.state}${clashOf(l.mate, s) >= 0 ? ' clash' : ''}`}
+                                  data-clash={clashOf(l.mate, s) >= 0 ? clashOf(l.mate, s) : undefined}
+                                  style={{ left: pct(s.from), width: wide(s.from, s.to) }}
+                                  title={`${s.label || segWord(s.state)}${s.run && s.run !== s.label ? ` · ${s.run}` : ''}${s.epoch !== null ? ` · e${s.epoch}` : ''}${s.slot ? ` · ${t('slot {n}', { n: s.slot })}` : ''} · ${segWord(s.state)} · ${t('{n} min', { n: mins(s.to - s.from) })}`}
+                                >
+                                  {s.state === 'parked' ? t('parked, waiting') : segText(s, (axisW * (s.to - s.from)) / span)}
+                                </div>
+                              ))}
+                              {n === 0 &&
+                                l.marks.map((m, i) => (
+                                  <i key={i} className={`crew-mark ${m.kind}${m.failed ? ' failed' : m.kind === 'ci' ? ' green' : ''}`} style={{ left: pct(m.at) }} title={`${when(m.at)} ${kindWord(m.kind)}: ${m.detail}`} />
+                                ))}
+                            </div>
                           </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
+                        )
+                      })}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+            {links.map((k) => (
+              <Fragment key={k.file}>
+                <span className="crew-clash-link" style={{ left: k.x, top: k.y1, height: k.y2 - k.y1 }} aria-hidden />
+                <span className={`crew-clash-tag${k.flip ? ' flip' : ''}`} style={{ left: k.x, top: (k.y1 + k.y2) / 2 }}>
+                  {t('clash · {file}', { file: k.file.split('/').pop() ?? k.file })}
+                </span>
+              </Fragment>
+            ))}
+          </div>
         </>
       )}
-      {clashes.slice(0, 2).map((c) => (
+      {clashes.map((c) => (
         <div key={c.file} className="crew-clash" role="status">
           <i aria-hidden />
           <div>
@@ -427,7 +481,7 @@ export function Lanes({
               {t('Clash since {time} on', { time: hm(c.at) })} <span className="mono">{c.file}</span>
             </b>
             <p className="dim">
-              {c.own ? t('Two of {mate}\'s lanes both edit it.', { mate: who(c.mates[0]!) }) : t('{a} and {b} both edit it. Both feeds have it as urgent.', { a: party(c.mates[0]!, c), b: party(c.mates[1] ?? c.mates[0]!, c) })} {t('Outlined in amber above.')}
+              {c.own ? t('Two of {mate}\'s lanes both edit it.', { mate: who(c.mates[0]!) }) : t('{a} and {b} both edit it. Both feeds have it as urgent.', { a: party(c.mates[0]!, c), b: party(c.mates[1] ?? c.mates[0]!, c) })} {t('Joined by the dotted line above.')}
             </p>
           </div>
           {openMates && (

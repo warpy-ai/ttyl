@@ -295,6 +295,50 @@ test('Lanes gives each mate of the workspace a lane, with its stretches', async 
   await done()
 })
 
+test('Lanes: a dotted line labelled with the file joins two lanes that clash, and the banner offers Open both but no Hold', async () => {
+  const now = Date.now()
+  const events = [
+    { seq: 1, at: now - 30 * 60_000, kind: 'status', mate_id: 'c_1', run: null, detail: 'Working: #612 composer' },
+    { seq: 2, at: now - 25 * 60_000, kind: 'status', mate_id: 'c_2', run: null, detail: 'Working: #588 lanes' },
+    { seq: 3, at: now - 8 * 60_000, kind: 'lane_clash', mate_id: 'c_1', run: null, detail: "desktop-ui's lane also touches app/src/views/Bar.tsx" },
+    { seq: 4, at: now - 8 * 60_000, kind: 'lane_clash', mate_id: 'c_2', run: null, detail: "lead's lane also touches app/src/views/Bar.tsx" },
+  ]
+  // happy-dom lays nothing out: the track is 400px wide over the last two hours, and each clashing
+  // bar runs 100px to 400px across, 40px under the last.
+  const rect = Element.prototype.getBoundingClientRect
+  let width = 800
+  const box = (left: number, top: number, width: number, height: number) => ({ x: left, y: top, left, top, width, height, right: left + width, bottom: top + height, toJSON: () => ({}) }) as DOMRect
+  Element.prototype.getBoundingClientRect = function (this: Element) {
+    if (this.classList.contains('crew-lanes-body')) return box(0, 0, width, 400)
+    if (this.querySelector(':scope > [data-clash]')) return box(0, 0, 400, 16)
+    const lane = this.closest('.crew-lane')
+    if (!this.hasAttribute('data-clash') || !lane) return rect.call(this)
+    return box(100, 10 + 40 * [...lane.parentElement!.children].indexOf(lane), 300, 16)
+  }
+  try {
+    const { el, done } = await mount(bridgeWith({ crew: true, events, last_seq: 4, stages: [], queue: [], warnings: [] }))
+    await tab(el, 'Lanes')
+    expect(el.querySelectorAll('.crew-seg-bar.clash')).toHaveLength(2)
+    const link = el.querySelector<HTMLElement>('.crew-clash-link')!
+    // At the clash, eight minutes before now: 112 of the window's 120 minutes across the track.
+    expect([link.style.left, link.style.top, link.style.height]).toEqual(['373px', '26px', '24px'])
+    expect(el.querySelector('.crew-clash-tag')!.textContent).toBe('clash · Bar.tsx')
+    expect(el.querySelector('.crew-clash-tag')!.className).toBe('crew-clash-tag')
+    // Past the middle of the lanes, the tag sits left of the line so it stays inside.
+    width = 600
+    await tab(el, 'Stream')
+    await tab(el, 'Lanes')
+    expect(el.querySelector('.crew-clash-tag')!.className).toBe('crew-clash-tag flip')
+    const banner = el.querySelector('.crew-clash')!
+    expect(banner.textContent).toContain('Joined by the dotted line above.')
+    // ttyld holds a stage, not one run, so the banner has no Hold for the run.
+    expect([...banner.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Open both'])
+    await done()
+  } finally {
+    Element.prototype.getBoundingClientRect = rect
+  }
+})
+
 test('the views are Graph, Lanes, Stream and Feed (the router chat has its own panel); the map opens in Settings', async () => {
   const asked: unknown[][] = []
   const bridge = bridgeWith({ crew: true, events: [], last_seq: 0, stages: [], queue: [], warnings: [] })
