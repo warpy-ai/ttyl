@@ -1,11 +1,13 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
 import type { HomeTab } from '../lib/home.ts'
 import { setPlatformForTests } from '../lib/keys.ts'
 import { useLaneView } from '../lib/crew.ts'
+import { setAgents } from '../lib/agents.ts'
+import { DEMO_AGENTS } from '../lib/demo-agents.ts'
 import type { DaemonState } from '../lib/store.ts'
 import type { WorkspaceView } from '../lib/types.ts'
 import { ProjectHome } from './ProjectHome.tsx'
@@ -70,6 +72,9 @@ async function mount(tab: HomeTab, opts: { resting?: boolean; crew?: boolean; ru
 }
 
 const key = (target: EventTarget, init: KeyboardEventInit) => act(async () => void target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })))
+
+// Model names come from the agent list, which other files also set: start each test from the demo's.
+beforeEach(() => setAgents(DEMO_AGENTS))
 
 test('the header: the name, the Captain and this project’s mates, where it runs, and the six tabs', async () => {
   const { el, done } = await mount('threads')
@@ -166,7 +171,7 @@ test('the Captain line’s row: who it talks to and whether it asks, the model i
   const { el, calls, done } = await mount('threads')
   const foot = el.querySelector('.home-ask-foot')!
   expect(foot.querySelector('.home-ask-who')!.textContent).toBe('Captain· Ask first')
-  expect(foot.querySelector('.mp-chip')!.textContent).toBe('haiku Auto')
+  expect(foot.querySelector('.mp-chip')!.textContent).toBe('Haiku 5.5 Auto')
   expect(el.querySelector('.home-ask-key')!.textContent).toBe('⌘K')
   // The chips open the model picker until steering sets them in place.
   await act(async () => foot.querySelector<HTMLButtonElement>('.home-ask-who')!.click())
