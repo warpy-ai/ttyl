@@ -508,6 +508,27 @@ export function createDemoBridge(): Shell {
     // `?crew&captain`: the Captain's ended consult with inbox, which dates R1's "asked" chip.
     ...(captainOn() ? [{ id: 'lt_r1', kind: 'consult' as const, workspace: 1, from_id: 'router', from_label: 'Router', to_id: who('inbox'), to_label: 'inbox', summary: 'Can share links ship on Friday?', run: 'r_613', run_tag: '#613', started_at: t - 60_000, ended_at: t - 30_000, ok: true, talk_id: 'tk_r1' }] : []),
   ]
+  /** `?crew&captain=r3`: R3's cards in one chat: a delegation in three states, a stage with no free mate, a blocked fanout, finished runs and a stuck run. */
+  const captainR3 = (who: (name: string) => string | undefined): RouterChatLine[] => {
+    const t = now()
+    const line = (ago: number, l: Omit<RouterChatLine, 'tasks' | 'created_at'>): RouterChatLine => ({ tasks: [], created_at: t - ago * 1000, ...l })
+    return [
+      line(900, { id: 'r3done', role: 'router', kind: 'status', state: 'done', run: 'r_48', run_tag: 'LIN-48', text: 'Copy link from the share sheet is done. #611 merged, 1h 33m, 1 bounce.' }),
+      line(800, { id: 'r3hand', role: 'router', kind: 'handoff', run: 'r_51', run_tag: 'LIN-51', from_label: 'research', to_label: 'implement', text: '' }),
+      line(700, { id: 'r3say', role: 'router', text: 'Split the way research’s plan says:' }),
+      line(600, { id: 'r3t1', role: 'router', kind: 'task', run: 'r_74', run_tag: 'LIN-74', state: 'running', mate_id: who('perf'), since: t - 120_000, text: 'Offline queue in TtylKit' }),
+      line(600, { id: 'r3t2', role: 'router', kind: 'task', run: 'r_75', run_tag: 'LIN-75', state: 'ready', mate_id: who('code'), needs: ['r_73'], text: 'Replay endpoint in ttyld' }),
+      line(600, { id: 'r3t3', role: 'router', kind: 'task', run: 'r_76', run_tag: 'LIN-76', state: 'ready', mate_id: who('release'), needs: ['r_74', 'r_75'], text: 'Airplane-mode test pass' }),
+      line(500, { id: 'r3prop', role: 'router', kind: 'status', state: 'proposal', to_label: 'review', text: 'review has no free mate: 2 waiting, the oldest for 14 min. Start review-2?' }),
+      line(400, { id: 'r3fan', role: 'router', kind: 'status', state: 'fanout', run: 'r_60', run_tag: 'LIN-60', task_id: 'k_60', text: 'Slice 2 failed CI twice. The merge step needs all three, so it’s blocked too.', waits: [
+        { run: 'r_61', run_tag: 'LIN-61', task_id: 'k_61', stage: 'implement', state: 'completed', task: 'Log wake reason in the shell', mate_id: who('code') },
+        { run: 'r_62', run_tag: 'LIN-62', task_id: 'k_62', stage: 'implement', state: 'failed', task: 'Wake handler in ttyld', mate_id: who('perf') },
+        { run: 'r_63', run_tag: 'LIN-63', task_id: 'k_63', stage: 'qa', state: 'completed', task: 'Repro script for sleep', mate_id: who('release') },
+      ] }),
+      line(300, { id: 'r3stuck', role: 'router', kind: 'status', state: 'stuck', run: 'r_66', run_tag: 'LIN-66', text: 'in review for 2h 05m · limit 1h\ninbox holds the claim, last active 48 min ago. No CI runs or messages since.' }),
+      line(200, { id: 'r3task', role: 'router', kind: 'task', run: 'r_66', run_tag: 'LIN-66', state: 'running', mate_id: who('inbox'), since: t - 7_500_000, text: 'Spec: offline drafts' }),
+    ]
+  }
   /** `?crew&captain`: the Captain chat R1 and R7 draw, with the demo's mates (code is eng, inbox is review), in place of the bounce and the live consult. */
   const captainOn = () => typeof location !== 'undefined' && new URLSearchParams(location.search).has('captain')
   const captainR1 = (who: (name: string) => string | undefined): RouterChatLine[] => {
@@ -2568,7 +2589,7 @@ export function createDemoBridge(): Shell {
       }
       const seeded = (): RouterChatLine[] => {
         // `?crew` alone: C7's bounce card, LIN-57 back in implement with code, perf free to take it.
-        if (!team && n === 1 && crewOn() && captainOn()) return captainR1((name) => mate(name)?.id)
+        if (!team && n === 1 && crewOn() && captainOn()) return new URLSearchParams(location.search).get('captain') === 'r3' ? captainR3((name) => mate(name)?.id) : captainR1((name) => mate(name)?.id)
         if (!team && n === 1 && crewOn()) return [{ ...crewBounce, mate_id: mate('code')?.id }]
         if (!team || n !== 1) return []
         const eng = [...mates.values()].find((c) => c.name === 'eng')
