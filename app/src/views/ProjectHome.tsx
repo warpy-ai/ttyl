@@ -171,6 +171,12 @@ export function ProjectHome({
           {HOME_TABS.map((v, i) => (
             <button key={v} role="tab" aria-selected={v === tab} className={v === tab ? 'on' : ''} title={hint('home-tab', i)} onClick={() => go(v)}>
               {homeTabName(v)}
+              {/* The open tab names its key (H1–H8: Map ⌥6). */}
+              {v === tab && hint('home-tab', i) && (
+                <kbd className="home-tab-key" aria-hidden>
+                  {hint('home-tab', i)}
+                </kbd>
+              )}
             </button>
           ))}
           {tab === 'graph' && crewOn && (

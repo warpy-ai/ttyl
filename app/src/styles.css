@@ -3998,18 +3998,20 @@ h2.crew-run-title { font-size: 24px; }
 .home-captain-error { color: var(--error); }
 .home-captain-links { display: flex; gap: 6px; }
 .home-captain-links .btn { height: 26px; padding: 0 11px; border-radius: 999px; }
-.home-tabs { display: flex; gap: 20px; margin-top: 8px; }
-.home-tabs button { all: unset; padding: 6px 0 10px; color: var(--text-dim); font: 500 13px / 18px var(--font); cursor: pointer; box-shadow: inset 0 -2px 0 transparent; }
+/* H1–H8: 14px tabs with no rule under them; the open one is bolder and names its key. */
+.home-tabs { display: flex; gap: 22px; margin-top: 8px; }
+.home-tabs button { all: unset; display: inline-flex; align-items: center; gap: 6px; padding-top: 6px; color: var(--text-dim); font: var(--t-body) var(--font); font-weight: 500; cursor: pointer; }
 .home-tabs button:hover { color: var(--text); }
-.home-tabs button.on { color: var(--text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--text); }
-.home-tabs-note { margin-left: auto; align-self: center; min-width: 0; padding-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--t-small) var(--font); }
+.home-tabs button.on { color: var(--text); font-weight: 600; }
+.home-tab-key { font: var(--t-key) var(--mono); color: var(--text-dim); }
+.home-tabs-note { margin-left: auto; align-self: center; min-width: 0; padding-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--t-small) var(--font); }
 .home-tabs button:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 2px; border-radius: 4px; }
-.home-tabs .home-graph-mode { margin-left: auto; align-self: center; padding-bottom: 4px; font: var(--t-small) var(--font); }
+.home-tabs .home-graph-mode { margin-left: auto; align-self: center; padding-top: 6px; font: var(--t-small) var(--font); }
 .home-tabs .home-graph-mode button { padding: 0; font: var(--t-small) var(--font); box-shadow: none; }
 .home-tabs .home-graph-mode button.on { color: var(--text); font-weight: 400; box-shadow: none; }
-.home-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--edge); }
+.home-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .home-body > .crew-full.bare { position: static; flex: 1; border-radius: 0; background: none; animation: none; }
-.home-map { flex: 1; min-height: 0; overflow: auto; width: 100%; max-width: 900px; box-sizing: border-box; margin: 0 auto; padding: 16px 24px; }
+.home-map { flex: 1; min-height: 0; overflow: auto; width: 100%; max-width: 900px; box-sizing: border-box; margin: 0 auto; padding: 19px 24px 24px; }
 .home-map .crew-map { container-type: inline-size; }
 /* A narrow home: where work goes next drops under the stage instead of squeezing to a letter a line. */
 @container (max-width: 620px) {

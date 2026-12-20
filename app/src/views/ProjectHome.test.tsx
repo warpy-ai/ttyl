@@ -71,8 +71,10 @@ test('the header: the name, this project’s mates only, where it runs, and the 
   expect(el.querySelector('h1')!.textContent).toBe('ttyl')
   expect(el.querySelectorAll('.home-face')).toHaveLength(2)
   expect(el.querySelector('.home-meta')!.textContent).toBe('~/ttylWorktreesCrew on')
-  expect([...el.querySelectorAll('.home-tabs [role=tab]')].map((b) => b.textContent)).toEqual(['Activity', 'Threads', 'Graph', 'Lanes', 'Board', 'Map'])
-  expect(el.querySelector('[aria-selected=true]')!.textContent).toBe('Threads')
+  expect([...el.querySelectorAll('.home-tabs [role=tab]')].map((b) => b.firstChild!.textContent)).toEqual(['Activity', 'Threads', 'Graph', 'Lanes', 'Board', 'Map'])
+  // Only the open tab names its key (H1–H8).
+  expect(el.querySelector('[aria-selected=true]')!.textContent).toBe('Threads⌥2')
+  expect(el.querySelectorAll('.home-tab-key')).toHaveLength(1)
   expect(el.querySelector('.threads')).not.toBeNull()
   done()
 })
