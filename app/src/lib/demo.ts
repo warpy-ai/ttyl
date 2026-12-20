@@ -1244,6 +1244,9 @@ export function createDemoBridge(): Shell {
     { mate: 'code', schedule: '0 17 * * 5', prompt: 'List my open PRs with failing CI or unanswered reviews.', next: [2, 17, 0], last: null, profile: 'code' },
     { mate: 'deps', schedule: '30 9 1 * *', prompt: 'Check the ttyl repo for outdated dependencies and draft a PR.', next: [6, 9, 30], last: 'skipped: 9 mates are open; close one first', profile: 'code', enabled: false, workspace: 2 },
     { mate: 'nightly', title: 'Nightly build', schedule: '30 7 * * *', prompt: 'Check the nightly build and tell me what broke.', next: [1, 7, 30], last: 'failed: could not start the mate', workspace: 2 },
+    // C12: a run into a crew stage's queue, and one the Captain places.
+    { mate: '', target: 'stage' as const, stage: 'implement', title: 'Dependabot sweep', schedule: '0 3 * * *', prompt: 'Bump the Dependabot PRs that pass CI into one branch and open a PR.', next: [1, 3, 0], last: null },
+    { mate: '', target: 'router' as const, title: 'Friday status', schedule: '0 16 * * 5', prompt: 'Write the Friday status from the week’s merged runs.', next: [5, 16, 0], last: 'sent' },
     // Its workspace is gone (no settings, no open mate): Settings → Routines asks where it belongs.
     { mate: 'payroll', schedule: '0 8 * * *', prompt: "Summarise yesterday's errors.", next: [1, 8, 0], last: null, enabled: false, workspace: 7 },
   ]) {
@@ -1261,6 +1264,7 @@ export function createDemoBridge(): Shell {
       last_run_at: r.last ? now() - 3_600_000 : null,
       last_result: r.last,
       ...('title' in r ? { title: r.title } : {}),
+      ...('target' in r ? { target: r.target, ...('stage' in r ? { stage: r.stage } : {}) } : {}),
     })
   }
   const modes = new Map<string, ProfileMode>([['code', 'api_key'], ['codex', 'codex']])
