@@ -10,6 +10,9 @@
   --shadow: 0 18px 48px rgba(30, 15, 5, 0.12);
   --ask: #a86400;
   --on-ask: #ffffff;
+  --on-tint: #ffffff;
+  --note: #f5e27a;
+  --on-note: #2a2414;
   --working: #1f6fd1;
   --error: #c2413b;
   --done: #16845c;
@@ -55,6 +58,7 @@
   --shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
   --ask: #ffb020;
   --on-ask: #17171a;
+  --on-tint: #121316;
   --working: #6cb4ff;
   --error: #ff6b5e;
   --done: #5fd3a7;
@@ -177,10 +181,10 @@ button { font: inherit; color: inherit; }
 }
 .tile-badge {
   top: -4px; right: -4px; width: 11px; height: 11px; border-radius: 50%; display: grid; place-items: center;
-  font: 600 8px/1 var(--font); color: #1b1208; box-shadow: 0 0 0 1.5px var(--under, var(--window-bg)); animation: pop-in 220ms var(--ease);
+  font: 600 8px/1 var(--font); color: var(--on-ask); box-shadow: 0 0 0 1.5px var(--under, var(--window-bg)); animation: pop-in 220ms var(--ease);
 }
 .tile-badge.ask { background: var(--ask); color: var(--on-ask); }
-.tile-badge.error { background: var(--error); color: white; animation: pop-in 220ms var(--ease), shake 360ms 220ms var(--ease) 1; }
+.tile-badge.error { background: var(--error); color: var(--on-tint); animation: pop-in 220ms var(--ease), shake 360ms 220ms var(--ease) 1; }
 /* A mate's emoji on a glass disc 2 px larger, so it reads on any tint; in
    `ask` the disc keeps an amber rim. */
 .tile-badge.emoji { top: -5px; right: -5px; width: 13px; height: 13px; font: 9px/1 var(--font); background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge); }
@@ -211,10 +215,8 @@ button { font: inherit; color: inherit; }
 /* A host's status dot and load bar (Settings › Hosts, the host picker, the
    Hosts panel): green when online, a hollow ring when not; the bar fills
    with mates over the host's most. */
-:root { --host-on: #1f8a5f; }
-:root.dark { --host-on: #52c79a; }
 .host-dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 999px; box-shadow: inset 0 0 0 1.5px var(--faint); }
-.host-dot.on { background: var(--host-on); box-shadow: 0 0 0 2px color-mix(in srgb, var(--host-on) 22%, transparent); }
+.host-dot.on { background: var(--done); box-shadow: 0 0 0 2px color-mix(in srgb, var(--done) 22%, transparent); }
 .host-load { flex: none; display: inline-block; width: 36px; height: 4px; border-radius: 999px; overflow: hidden; background: var(--fill); box-shadow: inset 0 0 0 0.5px var(--edge); }
 .host-load.wide { width: 64px; }
 .host-load > span { display: block; height: 100%; border-radius: inherit; background: var(--text-dim); transition: width 240ms var(--ease); }
@@ -547,10 +549,10 @@ button { font: inherit; color: inherit; }
   cursor: pointer;
 }
 .pr-chip:hover { color: var(--text); }
-.pr-chip .dot { width: 6px; height: 6px; border-radius: 50%; background: #3fb950; }
+.pr-chip .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--pr-add); }
 .pr-chip.draft .dot { background: var(--text-dim); }
-.pr-chip.merged .dot { background: #a371f7; }
-.pr-chip.closed .dot { background: #f85149; }
+.pr-chip.merged .dot { background: var(--pr-merged); }
+.pr-chip.closed .dot { background: var(--pr-del); }
 .pr-chip.merged, .pr-chip.closed { opacity: 0.7; }
 .icon-btn {
   width: 24px;
@@ -932,7 +934,7 @@ button { font: inherit; color: inherit; }
 
 .error-card { display: flex; align-items: center; gap: 8px; }
 .error-card .bang {
-  width: 18px; height: 18px; border-radius: 9px; background: var(--error); color: white;
+  width: 18px; height: 18px; border-radius: 9px; background: var(--error); color: var(--on-tint);
   font: 600 11px/18px var(--font); text-align: center; flex: none;
 }
 
@@ -1021,7 +1023,7 @@ button { font: inherit; color: inherit; }
 .outcome.warn { color: color-mix(in srgb, var(--ask) 55%, var(--text)); }
 .profiles .path { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-actions { display: flex; align-items: center; gap: 8px; flex: none; }
-.btn.danger { background: var(--error); color: white; }
+.btn.danger { background: var(--error); color: var(--on-tint); }
 .btn:disabled { opacity: 0.45; }
 .switch { position: relative; width: 30px; height: 18px; flex: none; }
 .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
@@ -1116,7 +1118,7 @@ button { font: inherit; color: inherit; }
 
 .app-tile {
   width: 30px; height: 30px; border-radius: 8px; flex: none; display: grid; place-items: center;
-  color: white; font-weight: 600; font-size: 12px; letter-spacing: 0.02em;
+  color: var(--on-tint); font-weight: 600; font-size: 12px; letter-spacing: 0.02em;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 .app-tile.big { width: 44px; height: 44px; border-radius: 11px; font-size: 16px; }
@@ -1179,7 +1181,7 @@ button { font: inherit; color: inherit; }
 /* ---- setup (docs/DESIGN.md "Setup"): one centred column per page ------ */
 
 .onboarding {
-  --ok: #1f8a5f;
+  --ok: var(--done);
   --ob-pad: 16px 18px;
   --ob-gap: 14px;
   position: relative;
@@ -1191,7 +1193,6 @@ button { font: inherit; color: inherit; }
   overflow: hidden;
   font-size: 14px;
 }
-.dark .onboarding { --ok: #52c79a; }
 /* Compact cuts padding and gaps by about a quarter; type stays. */
 [data-density='compact'] .onboarding { --ob-pad: 11px 13px; --ob-gap: 10px; }
 .onboarding header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 8px 10px 0 14px; min-height: 40px; }
@@ -1502,7 +1503,7 @@ button { font: inherit; color: inherit; }
 .handoff-title { font-weight: 600; font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .handoff-line { font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.merge-card .merge-q { background: var(--tint-2); color: white; display: grid; place-items: center; }
+.merge-card .merge-q { background: var(--tint-2); color: var(--on-tint); display: grid; place-items: center; }
 .merge-card .pr-link, .merge-done .pr-link {
   border: 0;
   background: none;
@@ -2122,7 +2123,7 @@ button.route-chip:hover span { text-decoration: underline; }
 .pr-meta > * { flex: none; }
 .pr-meta > .mono:not(.pr-delta) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pr-meta .link, .pr-event .link, .pr-hint .link, .pr-notes-foot .link { border: 0; background: none; padding: 0; color: var(--text-dim); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
-.pr-state { padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 600; color: #fff; background: var(--pr-add); }
+.pr-state { padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 600; color: var(--on-tint); background: var(--pr-add); }
 .pr-state.draft { background: var(--text-dim); }
 .pr-state.merged { background: var(--pr-merged); }
 .pr-state.closed { background: var(--pr-del); }
@@ -2204,7 +2205,7 @@ button.route-chip:hover span { text-decoration: underline; }
 .pr-btn:hover:not(:disabled) { background: var(--fill); }
 .pr-btn:disabled { opacity: 0.5; }
 .pr-btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
-.pr-btn.ok { background: var(--pr-add); color: #fff; border-color: transparent; }
+.pr-btn.ok { background: var(--pr-add); color: var(--on-tint); border-color: transparent; }
 .sub-card > .pr-btn { justify-self: start; margin-top: 4px; }
 .pr-desc { border-top: 1px solid var(--edge); padding-top: 8px; }
 .pr-merge { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; border-top: 1px solid var(--edge); padding-top: 10px; }
@@ -2329,7 +2330,7 @@ body { background: var(--window-bg); }
 /* Off a Mac the window draws its own title bar: no traffic lights on the left, its buttons on the right. */
 .window-title.own-controls { padding-left: 12px; padding-right: 10px; }
 .window-controls { display: flex; gap: 2px; margin-left: 8px; }
-.window-controls .window-close:hover { background: var(--error); color: #fff; }
+.window-controls .window-close:hover { background: var(--error); color: var(--on-tint); }
 .window .dim { color: var(--text-dim); }
 .window-empty { position: absolute; left: 0; right: 0; display: grid; place-content: center; text-align: center; font-size: 13px; gap: 4px; pointer-events: none; }
 .window-empty .head { font-weight: 600; }
@@ -2435,7 +2436,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .call-ctl:hover { color: var(--text); }
 .call-ctl.on { background: var(--fill); color: var(--text); }
 .call-ctl.pressed { background: var(--text); color: var(--window-bg); }
-.call-leave { height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--error); color: #1a0a0a; font: 600 13px var(--font); }
+.call-leave { height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--error); color: var(--on-tint); font: 600 13px var(--font); }
 .call-error { text-align: center; font-size: 12px; color: var(--error); }
 .call-transcript { flex: 0 1 300px; min-width: 240px; font-size: 13px; line-height: 1.5; }
 @container (max-width: 760px) { .call-transcript { display: none; } }
@@ -2488,11 +2489,11 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
   background: var(--text); color: var(--window-bg); cursor: grab; user-select: none;
 }
 .call-note.picked { box-shadow: 0 0 0 2px var(--tint-2); }
-.call-note.mate { background: var(--t); color: #121316; }
+.call-note.mate { background: var(--t); color: var(--on-tint); }
 .call-note.mate.titled { background: var(--solid); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--t); }
 .call-cursor, .call-pointing {
   position: absolute; z-index: 1; display: flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
-  background: var(--t); color: #121316; font-size: 11px; font-weight: 600; white-space: nowrap; pointer-events: none;
+  background: var(--t); color: var(--on-tint); font-size: 11px; font-weight: 600; white-space: nowrap; pointer-events: none;
 }
 .call-cursor-at::before { content: '·'; margin-right: 4px; }
 .call-note b { display: block; font-weight: 600; }
@@ -2926,7 +2927,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .waits-for-note { font-size: 11px; color: var(--text-dim); max-width: 80%; text-align: right; }
 
 /* ---- the memory pass (components/MemoryPass.tsx): docs/PROJECTS-PHASE-3.md, 3.6 ---- */
-.memory-pass .q { background: var(--tint-2); color: white; }
+.memory-pass .q { background: var(--tint-2); color: var(--on-tint); }
 .memory-pass .pass-counts { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0 26px; }
 .memory-pass .pass-files { display: grid; gap: 6px; margin: 8px 0 0 26px; }
 .memory-pass .pass-file summary { cursor: pointer; font-size: 12px; padding: 2px 0; }
