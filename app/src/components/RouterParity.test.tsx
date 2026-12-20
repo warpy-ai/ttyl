@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test'
 import { act, createElement } from 'react'
-import { createRoot } from 'react-dom/client'
+import { createRoot, isolate } from '../lib/testing.ts'
 import type { Shell } from '../lib/bridge.ts'
 
 // The router panel matches a mate's panel (#915): expand over the others,
@@ -13,6 +13,7 @@ beforeAll(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 })
 afterAll(() => GlobalRegistrator.unregister())
+isolate()
 
 const tick = () => act(async () => void (await new Promise((r) => setTimeout(r, 10))))
 const propsOf = (el: Element) => Object.entries(el).find(([k]) => k.startsWith('__reactProps$'))![1] as Record<string, (e: unknown) => unknown>

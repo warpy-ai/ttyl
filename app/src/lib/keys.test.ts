@@ -4,6 +4,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Bridge, Shell } from './bridge.ts'
 import { setLocaleForTests } from './i18n/index.ts'
+import { isolate } from './testing.ts'
 import * as stageModule from './stage.ts'
 import * as keys from './keys.ts'
 import { chord, chordId, hint, keyLabel, KEYS, pressOf, SCOPES, setPlatformForTests, type KeyDef, type KeyId, type KeyPress, type Platform, type Scope } from './keys.ts'
@@ -13,9 +14,8 @@ import type { ApprovalView, MateView, MessageView, RouteView, SessionView, Strea
 const ALL: readonly KeyDef[] = KEYS
 const byId = new Map(ALL.map((k) => [k.id, k]))
 const PLATFORMS: Platform[] = ['mac', 'linux', 'windows']
-/** The platform the tests found, put back after each one that switches it. */
-const home = keys.platform
-afterEach(() => setPlatformForTests(home))
+/** Each test starts on the platform the navigator reports, and none leaves a switched one to the files after it. */
+isolate()
 
 /** The scope and its outer scopes, innermost first. */
 function chain(s: Scope): Scope[] {
