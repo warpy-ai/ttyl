@@ -51,7 +51,7 @@ export type SpeechEvent =
   | { kind: 'prefs'; prefs: SpeechPrefs }
   | { kind: 'error'; message: string }
 
-export const DEFAULT_SPEECH: SpeechPrefs = { mode: 'in_call', provider: 'system', rate: 195, voices: {} }
+export const DEFAULT_SPEECH: SpeechPrefs = { mode: 'never', provider: 'system', rate: 195, voices: {} }
 export const DEFAULT_ALERTS: AlertPrefs = {
   enabled: true,
   replies: true,

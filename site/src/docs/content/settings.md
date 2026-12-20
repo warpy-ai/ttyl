@@ -25,7 +25,7 @@ Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu ba
 | Show the window | [[⌥Space]] |
 | Voice mode | Off |
 | Push-to-talk | [[⌃⌥Space]] (hold) |
-| Speak replies | In a call |
+| Speak replies | Never |
 | Voices | Mac voices, a different one per mate |
 | Notifications | On, except when the box is visible |
 | Max open mates | 9 (helpers don't count) |

@@ -50,8 +50,8 @@ Tauri, ttyld, LIN-42, huddle, Kubernetes, Priya
 
 | Modo | O que é lido em voz alta |
 | --- | --- |
-| Nunca | Nada sozinho. O `▶` numa resposta ainda lê ela. |
-| Numa chamada (padrão) | Com uma chamada ligada, as respostas dos parças dela, até uns 400 caracteres. Rotinas ficam quietas. |
+| Nunca (padrão) | Nada sozinho. O `▶` numa resposta ainda lê ela. |
+| Numa chamada | Com uma chamada ligada, as respostas dos parças dela, até uns 400 caracteres. Rotinas ficam quietas. |
 | Sempre | Toda resposta, rotinas incluídas, até mais ou menos um minuto. |
 
 - Blocos de código e tabelas viram "O código está na janela."; links leem as palavras deles.

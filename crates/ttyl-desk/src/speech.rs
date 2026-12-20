@@ -9,10 +9,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpeakMode {
-    /// Never on its own. "Read aloud" in a box still works.
-    Never,
-    /// Only while a call is on, and only the call's mates. The default.
+    /// Never on its own. "Read aloud" in a box still works. The default:
+    /// nothing is spoken until you turn it on.
     #[default]
+    Never,
+    /// Only while a call is on, and only the call's mates.
     InCall,
     /// Every reply, routines included, up to about a minute of speech.
     Always,
@@ -20,18 +21,19 @@ pub enum SpeakMode {
 
 impl<'de> Deserialize<'de> for SpeakMode {
     /// Reads older settings too: a plain on/off, and the four modes before
-    /// these three (`off`, `conversation`, `short`, `always`). Anything else
-    /// is the default, so one unknown word keeps the rest of the settings.
+    /// these three (`off`, `conversation`, `short`, `always`). `conversation`
+    /// was the old default, so it reads as Never like anything unknown, and
+    /// one unknown word keeps the rest of the settings.
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         Ok(match serde_json::Value::deserialize(d)? {
             serde_json::Value::Bool(true) => SpeakMode::Always,
             serde_json::Value::Bool(false) => SpeakMode::Never,
             serde_json::Value::String(s) => match s.as_str() {
-                "never" | "off" => SpeakMode::Never,
+                "in_call" => SpeakMode::InCall,
                 "always" | "on" | "short" => SpeakMode::Always,
-                _ => SpeakMode::InCall,
+                _ => SpeakMode::Never,
             },
-            _ => SpeakMode::InCall,
+            _ => SpeakMode::Never,
         })
     }
 }
@@ -595,10 +597,11 @@ mod tests {
         assert_eq!(mode("true"), SpeakMode::Always);
         assert_eq!(mode("false"), SpeakMode::Never);
         assert_eq!(mode(r#""off""#), SpeakMode::Never);
-        assert_eq!(mode(r#""conversation""#), SpeakMode::InCall);
+        assert_eq!(mode(r#""conversation""#), SpeakMode::Never);
         assert_eq!(mode(r#""short""#), SpeakMode::Always);
         assert_eq!(mode(r#""always""#), SpeakMode::Always);
-        assert_eq!(mode(r#""whisper""#), SpeakMode::InCall);
+        assert_eq!(mode(r#""whisper""#), SpeakMode::Never);
+        assert_eq!(SpeechPrefs::default().mode, SpeakMode::Never);
         for m in [SpeakMode::Never, SpeakMode::InCall, SpeakMode::Always] {
             assert_eq!(mode(&serde_json::to_string(&m).unwrap()), m);
         }
