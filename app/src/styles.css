@@ -21,6 +21,8 @@
   /* The ui step's size (E5, D6: 13px), one value for the legacy --text-size and --t-ui. */
   --t-ui-size: 13px;
   --text-size: var(--t-ui-size);
+  /* The body step's size: a mate's reply reads at it (components/reply.css). */
+  --t-body-size: 14px;
   /* The Quiet type scale (canvas frame E5): weight, size / line height, as
      the first part of a `font` shorthand. Weights are 400, 500 and 600 only;
      mono sits one step under the Inter beside it; nothing under 11px is a
@@ -28,7 +30,7 @@
   --t-display: 600 24px / 30px;
   --t-title: 600 17px / 24px;
   --t-heading: 600 15px / 22px;
-  --t-body: 400 14px / 22px;
+  --t-body: 400 var(--t-body-size) / 22px;
   --t-ui: 400 var(--t-ui-size) / 18px;
   --t-small: 400 12px / 16px;
   --t-label: 600 11px / 16px;

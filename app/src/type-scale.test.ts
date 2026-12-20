@@ -45,6 +45,13 @@ describe('type scale', () => {
     expect(root).toMatch(/--t-ui:\s*400 var\(--t-ui-size\) \/ 18px;/)
   })
 
+  test('a mate’s reply reads at the body step, 14px, not the 13px ui step', () => {
+    expect(root).toMatch(/--t-body-size:\s*14px;/)
+    expect(root).toMatch(/--t-body:\s*400 var\(--t-body-size\) \/ 22px;/)
+    const reply = readFileSync(join(import.meta.dir, 'components/reply.css'), 'utf8')
+    expect(reply).toContain('.msg.mate .reply { font-size: var(--t-body-size, 14px); }')
+  })
+
   test('the label step is caps with tracking', () => {
     const cls = css.match(/\.t-label\s*\{([^}]*)\}/)![1]!
     expect(cls).toContain('text-transform: uppercase')
