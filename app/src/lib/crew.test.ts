@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { FULL_GRAPH, axisTicks, laneTotals, laneClashes, packRows, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, firstMatch, stepBranch, runJourney, type RunStep, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage, type CrewBoard, CAPTAIN, YOU, STRIP_CELLS, crewFlows, graphEnds, liveLines, runStrip, crewMates, crewLanes, crewMoves, layoutFlow, END, type FlowLayout, type CrewLane } from './crew.ts'
+import { FULL_GRAPH, axisTicks, laneLink, layoutLanes, laneTotals, laneClashes, packRows, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, firstMatch, guardChecks, stepBranch, runJourney, type RunStep, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage, type CrewBoard, CAPTAIN, YOU, STRIP_CELLS, crewFlows, graphEnds, liveLines, runStrip, crewMates, crewLanes, crewMoves, layoutFlow, END, type FlowLayout, type CrewLane, type LaneSeg } from './crew.ts'
 
 const ev = (seq: number, kind = 'handoff', mate_id: string | null = 'c_1'): CrewEvent => ({ seq, at: seq * 1000, kind, mate_id, run: null, detail: `d${seq}` })
 
@@ -49,7 +49,8 @@ test('layoutGraph puts stages on rows by distance and sends rework back around t
   // triage > end skips two rows: around the left, clear of the stages between.
   const skip = g.edges.find((e) => e.from === 'triage' && e.to === 'end')!
   expect(skip.d).toMatch(/^M[\d.]+,[\d.]+ H[\d.]+ V/)
-  expect(g.edges.find((e) => e.from === 'review' && e.to === 'end')!.d).toContain(' C')
+  // review > end drops straight down the middle to Done, stopping a pixel short of it.
+  expect(g.edges.find((e) => e.from === 'review' && e.to === 'end')!.d).toBe('M143,186 V211')
   expect(g.edges.find((e) => e.from === 'review' && e.to === 'implement')!.guard).toBe(true)
   expect(g.edges).toHaveLength(5)
   for (const n of g.nodes) expect(n.x + n.w).toBeLessThanOrEqual(g.width)
@@ -143,7 +144,7 @@ test('buildLanes turns statuses and claims into stretches, coloured by how they 
 
 test('buildLanes leaves a blocked stretch open as waiting', () => {
   const [l] = buildLanes([at(1, 10, 'status', 'Blocked: which DB?')], [], 0, 20 * 60_000)
-  expect(l.segs).toEqual([{ from: 10 * 60_000, to: 20 * 60_000, state: 'waiting', label: 'which DB?', run: null, epoch: null, slot: null }])
+  expect(l.segs).toEqual([{ from: 10 * 60_000, to: 20 * 60_000, state: 'waiting', label: 'which DB?', run: null, epoch: null, slot: null, stage: null, rework: false, handed: null }])
 })
 
 test('buildLanes ends an open Working stretch when the mate went idle without Done', () => {
@@ -153,7 +154,7 @@ test('buildLanes ends an open Working stretch when the mate went idle without Do
     ['c_2', 18 * 60_000],
   ])
   const [one, two] = buildLanes(events, ['c_1', 'c_2'], 0, 60 * 60_000, idle)
-  expect(one.segs).toEqual([{ from: 10 * 60_000, to: 25 * 60_000, state: 'done', label: '#633', run: null, epoch: null, slot: null }])
+  expect(one.segs).toEqual([{ from: 10 * 60_000, to: 25 * 60_000, state: 'done', label: '#633', run: null, epoch: null, slot: null, stage: null, rework: false, handed: null }])
   // A wait stays open: it ends with the next status, not the turn.
   expect(two.segs[0]).toMatchObject({ to: 60 * 60_000, state: 'waiting' })
   // Idle since before the stretch opened (a stale view): left running.
@@ -177,9 +178,78 @@ test('buildLanes parks a run whose claim was lost until any mate claims it again
     [40, 60, 'running', 'LIN-51', 3],
   ])
   expect(two.segs.map((s) => [s.from / 60_000, s.state, s.epoch])).toEqual([[32, 'running', 2]])
+  // eng-2 took implement a second time for LIN-42: rework.
+  expect([one.segs[0]!.rework, two.segs[0]!.rework]).toEqual([false, true])
   // A refused claim (a stale epoch) isn't parked: the run is still held.
   const [refused] = buildLanes([at(1, 10, 'claim', 'epoch 1', 'c_1', 'r'), at(2, 12, 'claim_refused', 'x', 'c_1', 'r')], [], 0, 20 * 60_000)
   expect(refused.segs.map((s) => s.state)).toEqual(['failed'])
+})
+
+test('buildLanes keeps a mate\'s concurrent claims apart, and a handoff ends its run\'s stretch naming the stage it went to', () => {
+  const events = [
+    at(1, 10, 'claim', 'took stage implement, epoch 1', 'c_1', 'LIN-42'),
+    at(2, 15, 'claim', 'took stage implement, epoch 1', 'c_1', 'LIN-48'),
+    at(3, 30, 'handoff', 'to stage review, queued: Bar', 'c_1', 'LIN-42'),
+    at(4, 31, 'claim', 'took stage review, epoch 2', 'c_2', 'LIN-42'),
+    // ttyld's claim_done comes first: the handoff still names where it went.
+    at(5, 40, 'claim_done', 'handed off', 'c_1', 'LIN-48'),
+    at(6, 40, 'handoff', 'to stage triage, rework: too wide', 'c_1', 'LIN-48'),
+  ]
+  const [one, two] = buildLanes(events, ['c_1', 'c_2'], 0, 60 * 60_000)
+  const seg = (s: LaneSeg) => [s.from / 60_000, s.to / 60_000, s.state, s.run, s.stage, s.handed]
+  expect(one.segs.map(seg)).toEqual([
+    [10, 30, 'done', 'LIN-42', 'implement', 'review'],
+    [15, 40, 'done', 'LIN-48', 'implement', 'triage'],
+  ])
+  expect(packRows(one.segs)).toHaveLength(2)
+  expect(two.segs.map(seg)).toEqual([[31, 60, 'running', 'LIN-42', 'review', null]])
+})
+
+test('layoutLanes draws C3: a card per mate with its lanes centred, a link per handoff, a dot for a run sent back that nobody took', () => {
+  const events = [
+    at(1, 10, 'claim', 'took stage implement, epoch 1', 'c_1', 'LIN-42'),
+    at(2, 15, 'claim', 'took stage implement, epoch 1', 'c_1', 'LIN-48'),
+    at(3, 30, 'handoff', 'to stage review, queued: Bar', 'c_1', 'LIN-42'),
+    at(4, 31, 'claim', 'took stage review, epoch 2', 'c_2', 'LIN-42'),
+    at(5, 40, 'handoff', 'to stage triage, rework: too wide', 'c_1', 'LIN-48'),
+    at(6, 50, 'merge', 'merged: #42', 'c_2', 'LIN-42'),
+  ]
+  const blocks = buildLanes(events, ['c_1', 'c_2'], 0, 60 * 60_000).map((l) => ({ mate: l.mate, rows: packRows(l.segs), lanes: 1, marks: l.marks }))
+  const g = layoutLanes(blocks, { since: 0, now: 60 * 60_000, width: 1380, order: ['triage', 'implement', 'review'] })
+  // The axis runs from past the cards and lane names to 65.4 px short of the drawing's right edge, 12 px past its box.
+  expect([g.width, g.x0, g.now, g.x(30 * 60_000)]).toEqual([1392, 300, 1326.6, 813.3])
+  // Two lanes 46 px apart in an 86 px card, a one-lane card 64 px tall, 26 px between them.
+  expect(g.cards.map((c) => [c.top, c.height, c.bar, c.ys])).toEqual([
+    [47, 86, 52, [67, 113]],
+    [159, 64, 46, [191]],
+  ])
+  expect(g.height).toBe(246)
+  // LIN-42 went on to review: a handoff from where c_1 let it go to where c_2 took it.
+  expect(g.links).toEqual([{ d: laneLink(813.3, 67, 830.4, 191), kind: 'handoff' }])
+  // LIN-48 went back up the map to triage and nobody has taken it: an orange dot where it ended; the merge sits on c_2's LIN-42.
+  expect(g.dots).toEqual([
+    { x: 984.4, y: 113, tone: 'bounce' },
+    { x: 1155.5, y: 191, tone: 'green' },
+  ])
+  // A run handed back to a stage already passed is a bounce.
+  const back = layoutLanes(blocks, { since: 0, now: 60 * 60_000, width: 1380, order: ['review', 'implement', 'triage'] })
+  expect(back.links.map((k) => k.kind)).toEqual(['bounce'])
+})
+
+test('laneLink turns once halfway between close lanes, else drops by its own lane and runs along the other', () => {
+  expect(laneLink(100, 10, 120, 50)).toBe('M100 10L105 10Q110 10 110 18L110 42Q110 50 115 50L120 50')
+  expect(laneLink(100, 10, 300, 100)).toBe('M100 10L105 10Q110 10 110 18L110 76Q110 84 118 84L282 84Q290 84 290 92Q290 100 295 100L300 100')
+  // Up the drawing, the run comes in under the lane it goes to.
+  expect(laneLink(100, 100, 300, 10)).toBe('M100 100L105 100Q110 100 110 92L110 34Q110 26 118 26L282 26Q290 26 290 18Q290 10 295 10L300 10')
+})
+
+test('layoutLanes glows the two stretches of a clash and joins them with a dotted line where it began', () => {
+  const events = [at(1, 10, 'status', 'Working: #612 composer', 'c_1'), at(2, 20, 'status', 'Working: #588 lanes', 'c_2')]
+  const blocks = buildLanes(events, ['c_1', 'c_2'], 0, 60 * 60_000).map((l) => ({ mate: l.mate, rows: packRows(l.segs), lanes: 1, marks: [] }))
+  const clash = { file: 'Bar.tsx', at: 40 * 60_000, mates: ['c_1', 'c_2'], own: false, runs: new Map([['c_1', new Set<string>()], ['c_2', new Set<string>()]]) }
+  const g = layoutLanes(blocks, { since: 0, now: 60 * 60_000, width: 1380, clashes: [clash] })
+  expect(g.runs.map((u) => u.clash)).toEqual([0, 0])
+  expect(g.clashes).toEqual([{ clash: 0, x: 984.4, y1: 85, y2: 163, tag: 124 }])
 })
 
 test('lanesCoverFrom says where held events start when older ones were not loaded', () => {
@@ -343,8 +413,40 @@ test('layoutGraph at the full size leaves room for rules on both sides and write
   expect(e('review', 'implement').back).toBe(true)
   expect(e('review', 'implement').label.x).toBeGreaterThan(Math.max(...full.nodes.map((n) => n.x + n.w)))
   expect(e('plan', 'implement')).toMatchObject({ guard: true, guardName: 'ci', when: 'to implement' })
-  // The side tab's layout is the one it always had.
-  expect(side.width).toBe(320)
+  // The side tab's layout is C10's.
+  expect(side.width).toBe(296)
+})
+
+test("layoutGraph's side tab is C10's: cards on 64 px rows, skips around the left, rework around the right", () => {
+  const g = layoutGraph([
+    stage('triage', 'pm', ['plan', 'implement', 'end']),
+    stage('plan', 'pm', ['implement']),
+    stage('implement', 'eng', ['review']),
+    stage('review', 'review', ['qa', 'implement']),
+    stage('qa', 'qa', ['end', 'implement']),
+  ])
+  expect([g.width, g.height]).toEqual([296, 376])
+  expect(g.nodes.map((n) => [n.id, n.x, n.y, n.w, n.h])).toEqual([
+    ['triage', 24, 8, 238, 50],
+    ['plan', 24, 72, 238, 50],
+    ['implement', 24, 136, 238, 50],
+    ['review', 24, 200, 238, 50],
+    ['qa', 24, 264, 238, 50],
+    ['end', 105, 340, 76, 26],
+  ])
+  const d = Object.fromEntries(g.edges.map((e) => [`${e.from}>${e.to}`, e.d]))
+  expect(d).toEqual({
+    'triage>plan': 'M143,58 V71',
+    // The shorter skip takes the inner lane and the upper port.
+    'triage>implement': 'M24,27 H16 V161 H23',
+    'triage>end': 'M24,39 H8 V353 H104',
+    'plan>implement': 'M143,122 V135',
+    'implement>review': 'M143,186 V199',
+    'review>qa': 'M143,250 V263',
+    'review>implement': 'M262,225 H270 V155 H263',
+    'qa>end': 'M143,314 V339',
+    'qa>implement': 'M262,289 H278 V167 H263',
+  })
 })
 
 test('a handoff back into the same stage is a reassign, not a bounce', () => {
@@ -359,8 +461,11 @@ test('a handoff back into the same stage is a reassign, not a bounce', () => {
 
 test('reasonLine and heldLabel build the line from codes, and fall back to ttyld\'s English', () => {
   expect(reasonLine({ reason: 'x', reason_code: 'ref_in_task', reason_args: ['LIN-42'] })).toBe('LIN-42 is in your task')
-  expect(reasonLine({ reason: 'x', reason_code: 'file_clash', reason_args: ['LIN-9', 'Bar.tsx'] })).toBe('a file clash with your lane on LIN-9 (Bar.tsx)')
-  expect(reasonLine({ reason: 'a file clash with your lane (Bar.tsx)', reason_code: 'file_clash', reason_args: ['', 'Bar.tsx'] })).toBe('a file clash with your lane (Bar.tsx)')
+  // The item's own line names the file; the why names the run, by its tag.
+  expect(reasonLine({ reason: 'x', reason_code: 'file_clash', reason_args: ['r_9', 'Bar.tsx'] }, (r) => (r === 'r_9' ? 'LIN-9' : r))).toBe('a file clash with your lane on LIN-9')
+  expect(reasonLine({ reason: 'a file clash with your lane (Bar.tsx)', reason_code: 'file_clash', reason_args: ['', 'Bar.tsx'] })).toBe('a file clash with your lane')
+  expect(reasonLine({ reason: 'x', reason_code: 'needs_ready', run: 'r_42' }, () => 'LIN-42')).toBe('LIN-42 needs it')
+  expect(reasonLine({ reason: 'x', reason_code: 'needs_ready' })).toBe('a task your run needs is ready')
   expect(reasonLine({ reason: 'old row' })).toBe('old row')
   expect(reasonLine({ reason: 'future', reason_code: 'new_code' })).toBe('future')
   expect(heldLabel({ code: 'low', count: 3, label: 'en', args: ['0.6', 'qa merged #611', '0.31'] }, 5)).toBe('scored under 0.6, such as qa merged #611 (0.31)')
@@ -374,20 +479,47 @@ test('minuteGroups shows each minute once, and tagOf colours by what happened', 
   const m = 60_000
   const rows = [e(4, 3 * m + 5, 'ci'), e(3, 3 * m, 'ci'), e(2, 2 * m + 59_000, 'ci'), e(1, m, 'ci')]
   expect(minuteGroups(rows).map((g) => g.events.map((x) => x.seq))).toEqual([[4, 3], [2], [1]])
-  expect(tagOf(e(1, 0, 'ci', 'o/r#7 failing: a.test.ts'))).toEqual({ word: 'CI', tone: 'bad' })
-  expect(tagOf(e(1, 0, 'ci', 'o/r#7 passing'))).toEqual({ word: 'CI', tone: 'good' })
-  expect(tagOf(e(1, 0, 'ci', 'o/r#7 running'))).toEqual({ word: 'CI', tone: '' })
-  expect(tagOf(e(1, 0, 'claim_lost'))).toEqual({ word: 'Claim', tone: 'bad' })
-  expect(tagOf(e(1, 0, 'claim'))).toEqual({ word: 'Claim', tone: '' })
-  expect(tagOf(e(1, 0, 'requeue'))).toEqual({ word: 'Rework', tone: 'warn' })
-  expect(tagOf(e(1, 0, 'ask'))).toEqual({ word: 'Ask', tone: 'warn' })
-  expect(tagOf(e(1, 0, 'merge', 'merged: o/r#7'))).toEqual({ word: 'Merged', tone: 'fill' })
-  expect(tagOf(e(1, 0, 'merge', 'merge_declined: o/r#7'))).toEqual({ word: 'Merged', tone: '' })
+  expect(tagOf(e(1, 0, 'ci', 'o/r#7 failing: a.test.ts'))).toEqual({ word: 'CI', tone: 'error' })
+  expect(tagOf(e(1, 0, 'ci', 'o/r#7 passing'))).toEqual({ word: 'CI', tone: 'done' })
+  expect(tagOf(e(1, 0, 'ci', 'o/r#7 running'))).toEqual({ word: 'CI', tone: 'dim' })
+  expect(tagOf(e(1, 0, 'claim_lost'))).toEqual({ word: 'Claim', tone: 'error' })
+  expect(tagOf(e(1, 0, 'claim'))).toEqual({ word: 'Claim', tone: 'dim' })
+  expect(tagOf(e(1, 0, 'requeue'))).toEqual({ word: 'Rework', tone: 'bounce' })
+  expect(tagOf(e(1, 0, 'ask'))).toEqual({ word: 'Ask', tone: 'ask' })
+  expect(tagOf(e(1, 0, 'merge', 'merged: o/r#7'))).toEqual({ word: 'Merged', tone: 'done' })
+  expect(tagOf(e(1, 0, 'merge', 'merge_declined: o/r#7'))).toEqual({ word: 'Merged', tone: 'dim' })
+  expect(tagOf(e(1, 0, 'reply'))).toEqual({ word: 'Reply', tone: 'body' })
+  expect(tagOf(e(1, 0, 'pr'))).toEqual({ word: 'PR', tone: 'route' })
+  expect(tagOf(e(1, 0, 'lane_clash'))).toEqual({ word: 'Clash', tone: 'ask' })
+  // A handoff: the Captain's route, a mate's handoff on, and one sent back up the map.
+  expect(tagOf({ ...e(1, 0, 'handoff'), mate_id: null })).toEqual({ word: 'Handoff', tone: 'route' })
+  expect(tagOf(e(1, 0, 'handoff'))).toEqual({ word: 'Handoff', tone: 'handoff' })
+  expect(tagOf(e(1, 0, 'handoff'), true)).toEqual({ word: 'Handoff', tone: 'bounce' })
   const log = [e(1, 0, 'claim', '', 'A'), e(2, 1, 'claim_lost', '', 'B'), e(3, 2, 'ci', '', 'A')]
   expect(runsIn(log)).toEqual(['A', 'B'])
   expect(kindsIn(log)).toEqual(['claim', 'ci'])
   expect(newestFirst(log, { mate: null, kind: 'claim', run: null }).map((x) => x.seq)).toEqual([2, 1])
   expect(newestFirst(log, { mate: null, kind: null, run: 'A' }).map((x) => x.seq)).toEqual([3, 1])
+})
+
+test('streamMoves points a handoff at the mate that took it there, and marks one sent back', async () => {
+  const { streamMoves } = await import('./crew.ts')
+  const e = (seq: number, kind: string, mate: string | null, detail: string, run: string | null = 'A') => ({ seq, at: seq, kind, mate_id: mate, run, detail })
+  const log = [
+    e(1, 'claim', 'eng', 'took stage implement, epoch 1'),
+    e(2, 'handoff', 'eng', 'to stage review, queued: A'),
+    e(3, 'claim', 'rev', 'took stage review, epoch 2'),
+    // Sent back: implement held the run before, so it goes back to eng, who has not claimed it yet.
+    e(4, 'handoff', 'rev', 'to stage implement, queued: Rework: A'),
+    // Still queued, and the run never was at qa: no one to point at.
+    e(5, 'handoff', 'eng', 'to stage qa, queued: B', 'B'),
+    e(6, 'handoff', null, 'router to stage triage, queued: C', 'C'),
+  ]
+  const moves = streamMoves(log)
+  expect(moves.get(2)).toEqual({ to: 'rev', back: false })
+  expect(moves.get(4)).toEqual({ to: 'eng', back: true })
+  expect(moves.get(5)).toEqual({ to: null, back: false })
+  expect(moves.has(6)).toBe(false)
 })
 
 test('stageRuns lists every run a mate holds in a stage: the last handoff and each claim', () => {
@@ -410,7 +542,7 @@ test('layoutGraph puts a stage below every stage that feeds it, so a shortcut sk
 })
 
 test('packRows puts overlapping stretches on separate lanes and reuses a freed one', () => {
-  const seg = (from: number, to: number) => ({ from, to, state: 'done' as const, label: '', run: null, epoch: null, slot: null })
+  const seg = (from: number, to: number) => ({ from, to, state: 'done' as const, label: '', run: null, epoch: null, slot: null, stage: null, rework: false, handed: null })
   const rows = packRows([seg(0, 10), seg(5, 15), seg(10, 20), seg(16, 30)])
   expect(rows.map((r) => r.map((s) => [s.from, s.to]))).toEqual([
     [[0, 10], [10, 20]],
@@ -498,7 +630,7 @@ test('a merge attaches to the run whose step held the claim, not to another run 
     ev(10, 'merge', 'rev', null, 'merged: acme/app#650'),
   ]
   expect(runJourney(events, 'LIN-48', ['review', 'qa'])!.merge).toBeNull()
-  expect(runJourney(events, 'LIN-50', ['review', 'qa'])!.merge).toEqual({ at: 600_000, ref: '#650' })
+  expect(runJourney(events, 'LIN-50', ['review', 'qa'])!.merge).toEqual({ asked: null, at: 600_000, ref: '#650' })
   // With no later claim, the merge that settles after the hand-on is still the run's.
   expect(runJourney(events.slice(0, 2).concat(ev(8, 'merge', 'rev', null, 'merged: acme/app#611')), 'LIN-48', ['review', 'qa'])!.merge?.ref).toBe('#611')
 })
@@ -516,7 +648,34 @@ test('two runs on one mate: a claim made the instant the first run was handed on
   const b = runJourney(events, 'LIN-50', ['review', 'qa'])!
   expect(a.merged).toBe(false)
   expect(a.prs).toEqual([])
-  expect(b.merge).toEqual({ at: 480_000, ref: '#650' })
+  expect(b.merge).toEqual({ asked: null, at: 480_000, ref: '#650' })
+})
+
+test('C6: the merge card starts when ttyld raised it for the same PR, and a refused guard is marked on its step', () => {
+  let seq = 0
+  const ev = (at: number, kind: string, mate_id: string | null, run: string | null, detail: string) => ({ seq: ++seq, at: at * 60_000, kind, mate_id, run, detail })
+  const events = [
+    ev(1, 'claim', 'eng', 'LIN-48', 'took stage implement, epoch 1'),
+    ev(3, 'guard_failed', 'eng', 'LIN-48', 'to stage review: ci_green failed: 2 failing'),
+    ev(4, 'handoff', 'eng', 'LIN-48', 'to stage review, queued: ready'),
+    ev(5, 'claim', 'rev', 'LIN-48', 'took stage review, epoch 2'),
+    ev(6, 'merge', 'rev', null, 'merge_request: acme/app#640'),
+    ev(7, 'merge', 'rev', null, 'merge_request: acme/app#611'),
+    ev(9, 'handoff', 'rev', 'LIN-48', 'to stage end, queued: approved'),
+    ev(10, 'merge', 'rev', null, 'merged: acme/app#611'),
+  ]
+  const j = runJourney(events, 'LIN-48', ['implement', 'review'])!
+  expect(j.merge).toEqual({ asked: 420_000, at: 600_000, ref: '#611' })
+  expect(j.steps[0]!.notes).toEqual([{ at: 180_000, tone: 'fail', what: 'ci_green', text: '2 failing', refused: true }])
+})
+
+test('guardChecks names the checks a guard holds, as ttyld reads it', () => {
+  expect(guardChecks('pr_open, ci_green')).toEqual(['pr_open', 'ci_green'])
+  expect(guardChecks(' needs_done, needs_done ')).toEqual(['needs_done'])
+  expect(guardChecks('pr_open, cmd: make check, fast')).toEqual(['pr_open', 'cmd: make check, fast'])
+  expect(guardChecks('the spec names the files')).toEqual([])
+  expect(guardChecks('ci_green pr_open')).toEqual([])
+  expect(guardChecks(null)).toEqual([])
 })
 
 test('a claim line that names a slot puts it on the stretch', () => {
@@ -768,4 +927,38 @@ test('layoutFlow, narrow (C1): one column of You, the mates and Done right of th
   // Laid out for the width it gets, never shrunk: a wider drawer gives a wider column.
   const wider = layoutFlow(mates, lanes, 520)
   expect(wider.nodes[1]!.w).toBeGreaterThan(col[0]!.w)
+})
+
+test('layoutFlow ties the lanes as H7 does: the bundle upright, the turns up and down, and the lanes round the right', () => {
+  const board = mateMap()
+  const mates = crewMates(board, [])
+  const lanes = crewLanes(board, crewFlows(mateEvents, board), mates, [], 30 * 60_000)
+  const g = layoutFlow(mates, lanes, 1000, { moves: true })
+  const [bundle, ...rest] = g.ties
+  // The bundle's tie stands across the Captain's lanes, the runs pill 46 px over the bundle's top, on the tie.
+  expect(bundle!.along).toBe(true)
+  expect(bundle!.w).toBe(8)
+  expect(g.runs.x).toBe(bundle!.x + 4)
+  expect(g.runs.y).toBe(bundle!.y + 8 - 46)
+  for (const k of rest) expect(k.along).toBe(false)
+  // You and Done take the mates' width; the You lane turns 80 px before them.
+  const at = new Map(g.nodes.map((n) => [n.id, n]))
+  expect(at.get(YOU)!.w).toBe(at.get('pm')!.w)
+  expect(g.lines.find((l) => l.to === YOU)!.d).toContain(`Q${at.get(YOU)!.x - 80},`)
+})
+
+test('layoutFlow keeps every card\'s own text whole: the narrow Captain widens to fit, and the wide layout gives way when it cannot', () => {
+  const board = mateMap()
+  const mates = crewMates(board, [])
+  const lanes = crewLanes(board, crewFlows(mateEvents, board), mates, [], 30 * 60_000)
+  const fit = (id: string) => (id === CAPTAIN ? 190 : 100)
+  const narrow = layoutFlow(mates, lanes, 376, { fit })
+  const cap = narrow.nodes.find((n) => n.id === CAPTAIN)!
+  expect(cap.w).toBe(190)
+  // The column gives way, never under the Captain.
+  const col = narrow.nodes.find((n) => n.id === YOU)!
+  expect(col.x).toBeGreaterThanOrEqual(cap.x + cap.w + 12)
+  // A Captain too wide for H7's cards draws C1's column instead.
+  expect(layoutFlow(mates, lanes, 1000, { fit: (id) => (id === CAPTAIN ? 260 : 100) }).wide).toBe(false)
+  expect(layoutFlow(mates, lanes, 1000, { fit }).wide).toBe(true)
 })

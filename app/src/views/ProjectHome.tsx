@@ -11,17 +11,17 @@ import { CrewFull } from '../components/CrewFull.tsx'
 import { CrewMap } from '../components/CrewMap.tsx'
 import { HomeActivity } from '../components/HomeActivity.tsx'
 import { HomeBoard } from '../components/HomeBoard.tsx'
-import { CrewOff, mateAvatar } from '../components/Crew.tsx'
+import { CrewOff, LanesShown, mateAvatar } from '../components/Crew.tsx'
 import { Threads } from '../components/Threads.tsx'
 import { RouterMark } from '../components/TalkIcon.tsx'
 import { InlineComposer, PanelCorner } from './InlineComposer.tsx'
 import { useRouterChat, type RouterChatLine } from '../lib/routerChat.ts'
 import { HOME_TABS, homeTabName, stepTab, type HomeTab } from '../lib/home.ts'
 import { hint, keyIndex, matches } from '../lib/keys.ts'
-import { useCrewBoard, useGraphMode } from '../lib/crew.ts'
+import { runTag, useCrewBoard, useGraphMode, type CrewBoard } from '../lib/crew.ts'
 import type { DaemonState } from '../lib/store.ts'
 import type { WorkspaceView } from '../lib/types.ts'
-import { t } from '../lib/i18n/index.ts'
+import { t, tx } from '../lib/i18n/index.ts'
 
 /** Faces in the header before the rest fold into `+N`. */
 const FACES = 6
@@ -60,6 +60,8 @@ export function ProjectHome({
   const { board } = useCrewBoard(bridge, workspace, tab === 'map')
   // The Graph tab draws mates (H7) or the map's stages; the pick is kept.
   const [graph, setGraph] = useGraphMode()
+  // The run picked on the mates graph (C2), held here for the tab row.
+  const [picked, setPicked] = useState<{ run: string; tag: string } | null>(null)
   // The map editor's draft (C9): it takes the tab's width, and leaving it unsaved asks first.
   const [mapEditing, setMapEditing] = useState(false)
   const mapDirty = useRef(false)
@@ -78,7 +80,8 @@ export function ProjectHome({
         go(stepTab(tab, keyIndex(e, 'home-tab-step') === 0 ? 1 : -1))
         return
       }
-      if (e.key !== 'Escape' || resting) return
+      // A resting home keeps no Esc of its own, but a run's detail goes back to the graph.
+      if (e.key !== 'Escape' || (resting && !run)) return
       if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]')) return
       e.preventDefault()
       if (run) void bridge.showCrew(null)
@@ -179,7 +182,16 @@ export function ProjectHome({
               )}
             </button>
           ))}
-          {tab === 'graph' && crewOn && (
+          {tab === 'graph' && crewOn && run && <RunCrumb bridge={bridge} workspace={workspace} run={run} />}
+          {tab === 'graph' && crewOn && !run && graph === 'mates' && picked && (
+            // C2: the run picked on the mates graph; its tag clears it, back to the mates' switch.
+            <span className="home-graph-mode dim">
+              {t('Live · run {run} selected', { run: '\u0000' })
+                .split('\u0000')
+                .flatMap((part, i) => (i ? [<button key={i} type="button" className="on" title={t('Clear the run picked')} onClick={() => setPicked(null)}>{picked.tag}</button>, part] : [part]))}
+            </span>
+          )}
+          {tab === 'graph' && crewOn && !run && !(graph === 'mates' && picked) && (
             <span className="home-graph-mode dim" role="group" aria-label={t('Graph drawing')}>
               {t('Live')} ·{' '}
               <button type="button" className={graph === 'mates' ? 'on' : ''} aria-pressed={graph === 'mates'} onClick={() => setGraph('mates')}>
@@ -191,6 +203,7 @@ export function ProjectHome({
               </button>
             </span>
           )}
+          {tab === 'lanes' && crewOn && <LanesShown />}
           {tab === 'map' && <span className="home-tabs-note dim">{t('Who works each stage, and where work goes next')}</span>}
         </nav>
       </header>
@@ -198,7 +211,7 @@ export function ProjectHome({
         {tab === 'activity' ? (
           <HomeActivity bridge={bridge} state={state} workspace={workspace} />
         ) : tab === 'graph' || tab === 'lanes' ? (
-          <CrewFull bridge={bridge} state={state} workspace={workspace} run={run} name={name} repos={ws?.github?.length ?? 1} covered={covered} tab={tab} graph={graph} bare />
+          <CrewFull bridge={bridge} state={state} workspace={workspace} run={run} name={name} repos={ws?.github?.length ?? 1} covered={covered} tab={tab} graph={graph} pick={picked?.run ?? null} onPick={(r, tag) => setPicked(r && tag ? { run: r, tag } : null)} bare />
         ) : tab === 'threads' ? (
           <Threads bridge={bridge} state={state} workspace={workspace} />
         ) : tab === 'map' && !crewOn ? (
@@ -250,4 +263,20 @@ function HomeCaptain({ lines, busy, error, open }: { lines: RouterChatLine[] | n
       </div>
     </section>
   )
+}
+
+/** The way back from a run's detail (C6), in place of the Graph's switch: where it is, the run's tag, and Esc. */
+function RunCrumb({ bridge, workspace, run }: { bridge: Bridge; workspace: number; run: string }) {
+  // The tag is on the board while the run is live; a run that left it is named by its id.
+  const [tag, setTag] = useState(run)
+  useEffect(() => {
+    let live = true
+    setTag(run)
+    bridge
+      .api<CrewBoard>('GET', `/v1/crew/debug?workspace=${workspace}&tail=1`)
+      .then((b) => live && setTag(runTag(b, run)))
+      .catch(() => {})
+    return () => void (live = false)
+  }, [bridge, workspace, run])
+  return <span className="home-tabs-note home-run-crumb dim">{tx('{tab} › {run} · esc back', { tab: homeTabName('graph'), run: <span className="ink">{tag}</span> })}</span>
 }

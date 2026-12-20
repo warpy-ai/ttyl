@@ -29,7 +29,7 @@ const DRAWN: Record<string, number> = {
   '.crew-x': 16,
   '.image-tile .glyph': 20,
   '.md blockquote::before': 26,
-  '.crew-score-big .mono': 32,
+  '.crew-score-big .mono': 28,
 }
 
 /** Whether every selector in `sel` is drawn at exactly `px`. */

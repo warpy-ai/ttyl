@@ -64,15 +64,15 @@ test('Stream lists the tail newest first and the mate filter narrows it', async 
   expect(paths).toContain('/v1/crew/debug?workspace=1&tail=200')
   await tab(el, 'Stream')
   const rows = () => [...el.querySelectorAll('.crew-ev')].map((r) => r.querySelector('.crew-text')!.textContent)
-  expect(rows()).toEqual(['#1 lead merged', '#2 desktop-ui CI red', '#1 lead to desktop-ui'])
+  expect(rows()).toEqual(['lead merged', 'desktop-ui CI red', 'lead to desktop-ui'])
   const chip = (label: string) => el.querySelector<HTMLButtonElement>(`.crew-chip-btn[aria-label="${label}"]`)!
   const choose = async (label: string, name: string) => {
     await act(async () => chip(label).click())
     const opt = [...el.querySelectorAll<HTMLButtonElement>('.crew-pick-list [role="option"]')].find((o) => o.textContent === name)!
     await act(async () => opt.click())
   }
-  await choose('Filter by mate', '#2 desktop-ui')
-  expect(rows()).toEqual(['#2 desktop-ui CI red'])
+  await choose('Filter by mate', 'desktop-ui')
+  expect(rows()).toEqual(['desktop-ui CI red'])
   await done()
 })
 
@@ -91,12 +91,12 @@ test('Stream groups rows by minute, tags them in colour, filters by run, and say
   // Two minutes, newest first, the time once each.
   expect([...el.querySelectorAll('.crew-min time')].map((x) => x.textContent)).toEqual(['14:41', '14:40'])
   expect([...el.querySelectorAll('.crew-min')].map((g) => g.querySelectorAll('.crew-ev').length)).toEqual([2, 2])
-  const tags = [...el.querySelectorAll('.crew-tag')].map((x) => [x.textContent, [...x.classList].filter((c) => ['good', 'bad', 'warn', 'fill'].includes(c))[0] ?? ''])
+  const tags = [...el.querySelectorAll('.crew-ev')].map((x) => [x.querySelector('.crew-ev-kind')!.textContent, x.getAttribute('data-tone')])
   expect(tags).toEqual([
-    ['CI', 'good'],
-    ['Merged', 'fill'],
-    ['CI', 'bad'],
-    ['Claim', 'bad'],
+    ['CI', 'done'],
+    ['Merged', 'done'],
+    ['CI', 'error'],
+    ['Claim', 'error'],
   ])
   expect(el.querySelector('.crew-live')!.textContent).toBe('Live')
   // A run tag stays whole: it carries its own no-wrap class and a plain space before it.
@@ -193,10 +193,10 @@ test('Graph draws the stages with their counts, run dots, and opens a stage', as
     '1Reworkr_bfix itBack from #1 lead, so it goes first.',
     '2Newr_clookNew work, oldest first. Waiting N min.',
   ])
-  // The card says "N of M mates busy" until ttyld sends lanes, and the legend sits under the graph.
+  // The card says "N of M mates busy" until ttyld sends lanes; the side tab draws no legend (C10).
   expect(el.querySelector('.crew-stage-count')!.textContent).toBe('0 of 0 mates busy')
   expect(el.querySelector('.crew-queue-head')!.textContent).toBe('Queue · priority order')
-  expect([...el.querySelectorAll('.crew-key span')].map((x) => x.textContent)).toEqual(['route', 'handoff', 'result', 'bounce', 'asks you', 'guarded'])
+  expect(el.querySelector('.crew-key')).toBeNull()
   await done()
 })
 
@@ -226,7 +226,7 @@ test('Graph: a fresh handoff rides its edge with its label; an open stage counts
   await done()
 })
 
-test('Graph: the Captain and You beside the stages, today on Captain and Done, and the lines that moved lately pulse', async () => {
+test('Graph: the full view puts the Captain and You beside the stages, today on Captain and Done, and the lines that moved lately pulse; the side tab draws the map alone (C10)', async () => {
   stagesView()
   const now = Date.now()
   const ev = (seq: number, kind: string, mate_id: string | null, run: string, detail: string) => ({ seq, at: now - (10 - seq) * 1000, kind, mate_id, run, detail })
@@ -261,15 +261,27 @@ test('Graph: the Captain and You beside the stages, today on Captain and Done, a
   const asking = { ...state, approvals: [{ id: 'a1', mate_id: 'c_2', tool_name: 'Bash', description: '', input_preview: '', created_at: now }] } as DaemonState
   await act(async () => root.render(createElement(CrewTab, { bridge, state: asking, workspace: 1 })))
   await act(async () => new Promise((r) => setTimeout(r, 20)))
+  const lines = () => [...el.querySelectorAll('.crew-edge')].map((p) => p.querySelector('title')!.textContent)
+  const pulses = () => [...el.querySelectorAll('.crew-pulse')].map((p) => p.getAttribute('class'))
+  // The side tab: the stages and Done, nothing above them, no count under Done.
+  expect(el.querySelector('.crew-node.captain')).toBeNull()
+  expect(el.querySelector('.crew-node.you')).toBeNull()
+  expect(el.querySelector('.crew-node.end')!.textContent).toBe('Done')
+  expect(lines()).toEqual(['handoff: triage → implement', 'handoff: implement → Done'])
+  expect(pulses()).toEqual(['crew-pulse handoff'])
+  // The full view's size draws the rest.
+  const { Graph } = await import('./Crew.tsx')
+  const { crewFlows, FULL_GRAPH } = await import('../lib/crew.ts')
+  const board = { ...debug, events } as unknown as Parameters<typeof crewFlows>[1]
+  await act(async () => root.render(createElement(Graph, { board, who: (id: string) => id, problems: [], stale: false, size: FULL_GRAPH, flows: crewFlows(events, board), asking: ['c_2'] })))
   const label = (cls: string) => el.querySelector(`.crew-node.${cls}`)!.getAttribute('aria-label')
   expect(label('captain')).toBe('Captain: routed 6 · returned 2')
   expect(label('you')).toBe('You: asks · 1 waiting')
   expect(el.querySelector('.crew-node.end')!.textContent).toBe('Donemerged today · 4')
   // One line of each kind: routed into triage, handed to implement, its result back, and the ask.
-  const lines = [...el.querySelectorAll('.crew-edge')].map((p) => p.querySelector('title')!.textContent)
-  expect(lines).toEqual(['handoff: triage → implement', 'handoff: implement → Done', 'route: Captain → triage', 'result: implement → Captain', 'asks you: implement → You'])
+  expect(lines()).toEqual(['handoff: triage → implement', 'handoff: implement → Done', 'route: Captain → triage', 'result: implement → Captain', 'asks you: implement → You'])
   // What moved in the last minutes pulses; the edge to Done saw nothing.
-  expect([...el.querySelectorAll('.crew-pulse')].map((p) => p.getAttribute('class'))).toEqual(['crew-pulse handoff', 'crew-pulse route', 'crew-pulse result', 'crew-pulse ask'])
+  expect(pulses()).toEqual(['crew-pulse handoff', 'crew-pulse route', 'crew-pulse result', 'crew-pulse ask'])
   await act(async () => (root.unmount(), el.remove()))
 })
 
@@ -334,7 +346,7 @@ test('Graph draws the crew as mates (C1): the Captain, You, each mate with its s
   await done()
 })
 
-test('Lanes gives each mate of the workspace a lane, with its stretches', async () => {
+test('Lanes gives each mate of the workspace a card and a line per lane, with its stretches', async () => {
   const now = Date.now()
   const events = [
     { seq: 1, at: now - 30 * 60_000, kind: 'status', mate_id: 'c_2', run: null, detail: 'Working: #588 lanes' },
@@ -345,20 +357,39 @@ test('Lanes gives each mate of the workspace a lane, with its stretches', async 
   ]
   const { el, done } = await mount(bridgeWith({ crew: true, events, last_seq: 2, stages: [], queue: [], warnings: [] }))
   await tab(el, 'Lanes')
-  const lanes = [...el.querySelectorAll('.crew-lane')]
-  expect(lanes.map((l) => l.querySelector('b')!.textContent)).toEqual(['lead', 'desktop-ui'])
-  // A lost claim reads as its run (a short bar drops the epoch before it cuts the id), then the run sits parked.
-  expect([...lanes[0].querySelectorAll('.crew-seg-bar')].map((b) => [b.className, b.textContent])).toEqual([
-    ['crew-seg-bar failed', 'LIN-42'],
-    ['crew-seg-bar parked', 'parked, waiting'],
+  expect([...el.querySelectorAll('.ln-card b')].map((b) => b.textContent)).toEqual(['lead', 'desktop-ui'])
+  expect([...el.querySelectorAll('.ln-card .ln-lanes')].map((b) => b.textContent)).toEqual(['0 of 1 lane running', '1 of 1 lane running'])
+  // The lost claim reads as its run, red and dashed; the run then sits parked until someone takes it; desktop-ui's turn runs to now.
+  expect([...el.querySelectorAll('.ln-run')].map((r) => r.getAttribute('class'))).toEqual(['ln-run failed', 'ln-run parked', 'ln-run running'])
+  expect([...el.querySelectorAll('.ln-label')].map((l) => [l.className, l.textContent])).toEqual([
+    ['ln-label parked', 'parked, waits'],
+    ['ln-label running', '#588 lanes'],
   ])
-  const bar = lanes[1].querySelector<HTMLElement>('.crew-seg-bar.running')!
-  expect(bar.textContent).toBe('#588 lanes')
-  expect(parseFloat(bar.style.left)).toBeCloseTo(75, 0)
-  expect(lanes[1].querySelectorAll('.crew-mark.merge')).toHaveLength(1)
-  expect(lanes[1].querySelectorAll('.crew-mark.ci.green')).toHaveLength(1)
-  expect(lanes[0].querySelector('.crew-lane-who p')!.textContent).toBe('0 of 1 lane running')
-  expect([...el.querySelectorAll('.crew-ticks span')].map((s) => s.textContent)).toEqual(['handoff', 'ask or sent back', 'merge or CI green', 'CI red'])
+  // Ten minutes is too short in the side panel for the lost claim's words: its tooltip has them.
+  expect(el.querySelector('.ln-run.failed title')!.textContent).toBe('LIN-42 · e2 · claim lost · 10 min')
+  expect(el.querySelectorAll('.ln-run.running .ln-dots')).toHaveLength(1)
+  // The merge and the green CI are dots on desktop-ui's line.
+  expect(el.querySelectorAll('.ln-dot.green')).toHaveLength(2)
+  expect([...el.querySelectorAll('.ln-no')].map((s) => s.textContent)).toEqual(['lane 1', 'lane 1'])
+  expect([...el.querySelectorAll('.ln-key span')].map((s) => s.textContent)).toEqual(['running', 'done', 'parked', 'handoff', 'sent back', 'claim lost', 'merge or CI green', 'CI red'])
+  expect(el.querySelector('.ln-tick.now')!.textContent).toBe('now')
+  await done()
+})
+
+test('Lanes says rework over a run back at a stage it went through, and names the stage for a mate that works several', async () => {
+  const now = Date.now()
+  const events = [
+    { seq: 1, at: now - 118 * 60_000, kind: 'claim', mate_id: 'c_1', run: 'LIN-60', detail: 'took stage triage, epoch 1' },
+    { seq: 2, at: now - 70 * 60_000, kind: 'claim_done', mate_id: 'c_1', run: 'LIN-60', detail: 'handed off' },
+    { seq: 3, at: now - 60 * 60_000, kind: 'claim', mate_id: 'c_1', run: 'LIN-66', detail: 'took stage plan, epoch 1' },
+    { seq: 4, at: now - 110 * 60_000, kind: 'claim', mate_id: 'c_2', run: 'LIN-42', detail: 'took stage implement, epoch 1' },
+    { seq: 5, at: now - 75 * 60_000, kind: 'claim_done', mate_id: 'c_2', run: 'LIN-42', detail: 'handed off' },
+    { seq: 6, at: now - 60 * 60_000, kind: 'claim', mate_id: 'c_2', run: 'LIN-42', detail: 'took stage implement, epoch 2' },
+  ]
+  const { el, done } = await mount(bridgeWith({ crew: true, events, last_seq: 6, stages: [], queue: [], warnings: [] }))
+  await tab(el, 'Lanes')
+  // Each says as much as its line has room for: the epoch goes before the stage word, and that before the run.
+  expect([...el.querySelectorAll('.ln-label')].map((l) => l.textContent)).toEqual(['LIN-60 triage', 'LIN-66 plan · e1', 'LIN-42', 'LIN-42 rework · e2'])
   await done()
 })
 
@@ -370,58 +401,40 @@ test('Lanes: a dotted line labelled with the file joins two lanes that clash, an
     { seq: 3, at: now - 8 * 60_000, kind: 'lane_clash', mate_id: 'c_1', run: null, detail: "desktop-ui's lane also touches app/src/views/Bar.tsx" },
     { seq: 4, at: now - 8 * 60_000, kind: 'lane_clash', mate_id: 'c_2', run: null, detail: "lead's lane also touches app/src/views/Bar.tsx" },
   ]
-  // happy-dom lays nothing out: the track is 400px wide over the last two hours, and each clashing
-  // bar runs 100px to 400px across, 40px under the last.
-  const rect = Element.prototype.getBoundingClientRect
-  let width = 800
-  const box = (left: number, top: number, width: number, height: number) => ({ x: left, y: top, left, top, width, height, right: left + width, bottom: top + height, toJSON: () => ({}) }) as DOMRect
-  Element.prototype.getBoundingClientRect = function (this: Element) {
-    if (this.classList.contains('crew-lanes-body')) return box(0, 0, width, 400)
-    if (this.querySelector(':scope > [data-clash]')) return box(0, 0, 400, 16)
-    const lane = this.closest('.crew-lane')
-    if (!this.hasAttribute('data-clash') || !lane) return rect.call(this)
-    return box(100, 10 + 40 * [...lane.parentElement!.children].indexOf(lane), 300, 16)
-  }
-  try {
-    const { el, done } = await mount(bridgeWith({ crew: true, events, last_seq: 4, stages: [], queue: [], warnings: [] }))
-    await tab(el, 'Lanes')
-    expect(el.querySelectorAll('.crew-seg-bar.clash')).toHaveLength(2)
-    const link = el.querySelector<HTMLElement>('.crew-clash-link')!
-    // At the clash, eight minutes before now: 112 of the window's 120 minutes across the track.
-    expect([link.style.left, link.style.top, link.style.height]).toEqual(['373px', '26px', '24px'])
-    expect(el.querySelector('.crew-clash-tag')!.textContent).toBe('clash · Bar.tsx')
-    expect(el.querySelector('.crew-clash-tag')!.className).toBe('crew-clash-tag')
-    // Past the middle of the lanes, the tag sits left of the line so it stays inside.
-    width = 600
-    await tab(el, 'Stream')
-    await tab(el, 'Lanes')
-    expect(el.querySelector('.crew-clash-tag')!.className).toBe('crew-clash-tag flip')
-    const banner = el.querySelector('.crew-clash')!
-    expect(banner.textContent).toContain('Joined by the dotted line above.')
-    // ttyld holds a stage, not one run, so the banner has no Hold for the run.
-    expect([...banner.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Open both'])
-    await done()
-  } finally {
-    Element.prototype.getBoundingClientRect = rect
-  }
+  const { el, done } = await mount(bridgeWith({ crew: true, events, last_seq: 4, stages: [], queue: [], warnings: [] }))
+  await tab(el, 'Lanes')
+  expect(el.querySelectorAll('.ln-run.clash .glow')).toHaveLength(2)
+  // The side panel's drawing: 340 px, each card over its lane, the axis from 48 to 318 over two hours; the clash
+  // began 112 minutes in, and the line runs from under lead's lane to over desktop-ui's.
+  expect(el.querySelector('.ln-clash-line')!.getAttribute('d')).toBe('M300 94V160')
+  // Its tag sits just over desktop-ui's lane, pulled in so it ends inside the drawing.
+  const tag = el.querySelector<HTMLElement>('.ln-clash-tag')!
+  expect([tag.textContent, tag.style.left, tag.style.top]).toEqual(['clash · Bar.tsx', '281.5px', '141px'])
+  const banner = el.querySelector('.ln-clash')!
+  expect(banner.textContent).toContain('Clash since')
+  expect(banner.textContent).toContain('Glowing amber above, joined by the dotted line.')
+  // ttyld holds a stage, not one run, so the banner has no Hold for the run.
+  expect([...banner.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Open both'])
+  await done()
 })
 
-test('the views are Graph, Lanes, Stream and Feed (the router chat has its own panel); the map opens in Settings', async () => {
-  const asked: unknown[][] = []
+test('the views are Graph, Lanes, Stream and Feed (the router chat has its own panel); the expand button opens the full view', async () => {
   const bridge = bridgeWith({ crew: true, events: [], last_seq: 0, stages: [], queue: [], warnings: [] })
-  ;(bridge as unknown as { showManage: (...a: unknown[]) => Promise<void> }).showManage = async (...a: unknown[]) => void asked.push(a)
   const { el, done } = await mount(bridge)
   expect([...el.querySelectorAll('.crew-seg button')].map((b) => b.textContent)).toEqual(['Graph', 'Lanes', 'Stream', 'Feed'])
   expect(el.querySelector('.crew-seg button.on')!.textContent).toBe('Graph')
-  await act(async () => el.querySelector<HTMLButtonElement>('.crew-map-link')!.click())
-  expect(asked).toEqual([['workspaces', 1, undefined, 'crew']])
-  // ↗ opens the full view (C1 → C2, #868).
+  // The head is C1's and C10's: the views, the Project home's key and the expand icon; the map opens from a problem's card.
+  expect([...el.querySelectorAll('.crew-head > *')].map((x) => x.className)).toEqual(['crew-seg', 'crew-home-key', 'crew-expand'])
+  // The expand button opens the full view (C1 → C2, #868).
   const full: unknown[][] = []
   ;(bridge as unknown as { showCrew: (...a: unknown[]) => Promise<void> }).showCrew = async (...a: unknown[]) => void full.push(a)
   // Beside it, the Project home's key, from the key table.
   const { hint } = await import('../lib/keys.ts')
-  expect(el.querySelector('.crew-home-key')!.textContent).toBe(hint('project-view')!)
-  await act(async () => el.querySelector<HTMLButtonElement>('.crew-expand')!.click())
+  const key = hint('project-view')!
+  expect(el.querySelector('.crew-home-key')!.textContent).toBe(key)
+  const expand = el.querySelector<HTMLButtonElement>('.crew-expand')!
+  expect([expand.getAttribute('aria-label'), expand.title]).toEqual([`Open on the project home, ${key}`, 'Open on the project home'])
+  await act(async () => expand.click())
   expect(full).toEqual([[null, 'graph']])
   await done()
 })
@@ -500,6 +513,8 @@ test('No runs yet: the idle map, and a card that opens the Captain panel', async
   await tab(el, 'Graph')
   expect(el.querySelectorAll('.crew-node[role="button"]')).toHaveLength(2)
   expect(el.textContent).toContain('No runs yet')
+  // The map stands a shade back over the card (C10).
+  expect(el.querySelector('.crew-graph.side.idle')).not.toBeNull()
   const open = [...el.querySelectorAll<HTMLButtonElement>('.crew-card button')].find((b) => b.textContent === 'Open the Captain chat')!
   await act(async () => {
     open.click()
@@ -567,8 +582,45 @@ test('Map problems: listed on top, the stage and the edge at fault marked', asyn
     'gates not enforced in Crew 1',
   ])
   expect([...el.querySelectorAll('.crew-node.fault')].map((n) => n.getAttribute('aria-label'))).toEqual(['qa: no mate has the role reviewer.'])
-  expect(el.querySelectorAll('.crew-edge.fault')).toHaveLength(1)
+  expect(el.querySelector('.crew-problems li code')!.textContent).toBe('reviewer')
+  expect(el.querySelector('.crew-problems p')!.textContent).toBe('Runs keep moving on the last map that worked.')
+  // The edge at fault ends in a red arrow.
+  const fault = el.querySelectorAll('.crew-edge.fault')
+  expect(fault).toHaveLength(1)
+  expect(fault[0]!.getAttribute('marker-end')).toBe('url(#crew-ar-side-fault)')
   await done()
+})
+
+test('Stream draws a line per mate, each event a dot on its line, and a handoff an arrow to the mate that took it', async () => {
+  const { Stream } = await import('./Crew.tsx')
+  const mates = new Map([
+    ['c_1', { id: 'c_1', number: 1, name: 'lead', slot: 1, status: 'waiting' }],
+    ['c_2', { id: 'c_2', number: 2, name: 'desktop-ui', slot: 2, status: 'running' }],
+  ])
+  const at = Date.now()
+  const ev = (seq: number, mate_id: string | null, kind: string, detail: string) => ({ seq, at: at - (9 - seq) * 1000, kind, mate_id, run: 'r_1', detail })
+  const events = [ev(1, 'c_1', 'claim', 'took stage implement, epoch 1'), ev(2, 'c_1', 'handoff', 'to stage review, queued: Share'), ev(3, 'c_2', 'claim', 'took stage review, epoch 1'), ev(4, 'c_2', 'ask', 'May I push?')]
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  await act(async () => root.render(createElement(Stream, { events, who: (id: string) => mates.get(id)?.name ?? id, roster: ['c_1', 'c_2'], mateOf: (id: string) => mates.get(id) as never, tag: (r: string) => (r === 'r_1' ? 'LIN-1' : r) })))
+  // Two lines, 14px apart; the working mate's flows.
+  expect([...el.querySelectorAll('.crew-stream-lines line:not(.flow)')].map((l) => l.getAttribute('x1'))).toEqual(['8', '22'])
+  expect([...el.querySelectorAll('.crew-stream-lines line.flow')].map((l) => l.getAttribute('x1'))).toEqual(['22'])
+  const row = (text: string) => [...el.querySelectorAll('.crew-ev')].find((r) => r.textContent!.includes(text))!
+  // Each dot sits on its mate's line; the ask is ringed.
+  expect(row('May I push?').querySelector('.dot')!.getAttribute('cx')).toBe('22')
+  expect(row('May I push?').querySelector('.ring')).not.toBeNull()
+  expect(row('May I push?').getAttribute('data-tone')).toBe('ask')
+  // lead handed the run on to review, and desktop-ui took it there: an arrow from lead's line to desktop-ui's.
+  const handoff = row('to stage review')
+  expect(handoff.getAttribute('data-tone')).toBe('handoff')
+  expect(handoff.querySelector('.wire')!.getAttribute('d')).toBe('M8 15L22 15')
+  expect(handoff.querySelector('.head')!.getAttribute('d')).toBe('M18 12L22 15L18 18')
+  expect(handoff.querySelector('.flow')).not.toBeNull()
+  // Runs read as their tags.
+  expect(handoff.querySelector('.crew-run-tag')!.textContent).toBe('LIN-1')
+  await act(async () => (root.unmount(), el.remove()))
 })
 
 // C5: the Feed for one mate.
@@ -624,9 +676,13 @@ test("Feed shows the box mate's urgent, digest and held, and reads held items on
   expect(picker.querySelector('.mate-tile')).not.toBeNull()
   expect(picker.textContent).toBe('desktop-ui1 lane')
   const parts = [...el.querySelectorAll('.crew-feed-part')]
-  expect(parts[0]!.querySelector('h4')!.textContent).toBe('Urgent · now0.90 and up')
+  expect(parts[0]!.querySelector('h4')!.textContent).toBe('Urgent · now0.9 and up')
   expect(parts[0]!.querySelector('.crew-score')!.textContent).toBe('0.94')
   expect(parts[0]!.querySelector('.crew-feed-item.sent code')!.textContent).toBe('Bar.tsx')
+  // The mate reads by its bare name, a reply as said, and the run by its tag after the line.
+  expect(parts[0]!.querySelector('.crew-feed-text > span')!.textContent).toBe('lead: is editing Bar.tsx on #612 too LIN-42')
+  expect(parts[0]!.querySelector('.crew-feed-text .crew-run-tag')!.textContent).toBe('LIN-42')
+  expect(parts[1]!.querySelector('.crew-feed-text > span')!.textContent).toBe('CI on main is red (+3 folded)')
   expect(parts[0]!.textContent).toContain('why: a file clash with your lane on LIN-42')
   expect(parts[1]!.querySelector('h4')!.textContent).toContain('1 of 5 slots')
   expect(parts[1]!.textContent).toContain('(+3 folded)')
@@ -705,7 +761,7 @@ test('Hold and Release post to the stage, and the card follows the board; At lim
   expect(posts[1]!.body).toEqual({ held: false })
   expect(btn().textContent).toBe('Hold')
   await tab(el, 'Lanes')
-  expect(el.querySelector('.crew-filters .crew-chip-limit')?.textContent).toBe('At limit')
+  expect(el.querySelector('.ln-top .ln-limit')?.textContent).toBe('At limit')
   await done()
 })
 

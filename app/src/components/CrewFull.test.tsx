@@ -50,11 +50,11 @@ const debug = {
   queue: [],
 }
 
-function harness(scores: unknown[] = [], extra: { rubric?: unknown; touches?: unknown[] } = {}) {
+function harness(scores: unknown[] = [], extra: { rubric?: unknown; touches?: unknown[]; debug?: unknown } = {}) {
   const calls: string[] = []
   const bridge = {
     api: async (_m: string, path: string) => {
-      if (path.startsWith('/v1/crew/debug')) return debug
+      if (path.startsWith('/v1/crew/debug')) return extra.debug ?? debug
       if (path.startsWith('/v1/crew/runs/') && path.includes('/score')) {
         if (!extra.rubric) throw new Error('404')
         return extra.rubric
@@ -109,6 +109,8 @@ test('the stages drawing writes each edge rule, rings the selected run and draws
   expect(side.querySelector('.crew-step-end.rework')!.textContent).toBe('Back to implement as rework')
   // The side keeps failed checks only; the detail has them all.
   expect(side.querySelector('.crew-run-notes .fail')!.textContent).toContain('ci_green')
+  // A handoff along a guarded edge passed its checks (C2).
+  expect(side.querySelector('.crew-step-checks')!.textContent).toBe('ci_greenhandoff to review')
   await click(button(el, 'Open the run'))
   await click(button(el, 'Open eng'))
   expect(calls).toEqual(['showCrew:LIN-42', 'openBox:eng'])
@@ -159,8 +161,76 @@ test("C6 reads the run's 0-1 rubric score, the first-match line, the lane and th
   const steps = [...el.querySelectorAll('.crew-journey.full .crew-step')]
   expect(steps[0]!.textContent).toContain('First match: small, well understood → implement.')
   expect(steps[0]!.textContent).toContain('lane 1')
-  expect(steps[1]!.querySelector('.crew-step-claim')!.textContent).toBe('Claim epoch 1 · branch ttyl/lin-42')
+  // The detail names the branch once, at the foot; a first claim with no slot says nothing of itself.
+  expect(steps[1]!.querySelector('.crew-step-claim')).toBeNull()
   expect(el.querySelector('.crew-run-foot')!.textContent).toContain('branch ttyl/lin-42')
+  await done()
+})
+
+test('C6 journey: how each claim came, refused and passed guards, the agent once per mate, a lost lease, the merge card', async () => {
+  let n = 0
+  const at = (min: number, kind: string, mate_id: string | null, run: string | null, detail: string) => ({ seq: ++n, at: T0 + min * 60_000, kind, mate_id, run, detail })
+  const log = [
+    at(0, 'handoff', null, 'LIN-48', 'router to stage triage, queued: Copy link from the share sheet'),
+    at(0, 'claim', 'pm', 'LIN-48', 'took stage triage, epoch 1'),
+    at(4, 'handoff', 'pm', 'LIN-48', 'to stage implement, queued: Copy link from the share sheet'),
+    at(5, 'claim', 'eng', 'LIN-48', 'took stage implement, epoch 2, slot B'),
+    at(36, 'guard_failed', 'eng', 'LIN-48', 'to stage review: ci_green failed: 2 failing in `share.test.ts`'),
+    at(39, 'handoff', 'eng', 'LIN-48', 'to stage review, queued: ready'),
+    at(40, 'claim', 'rev', 'LIN-48', 'took stage review, epoch 3'),
+    at(48, 'handoff', 'rev', 'LIN-48', 'to stage implement, queued: Changes asked: the toast stays'),
+    at(49, 'claim', 'eng', 'LIN-48', 'took stage implement, epoch 4'),
+    at(60, 'claim_lost', 'eng', 'LIN-48', 'implement epoch 4: the worker stopped'),
+    at(61, 'claim', 'eng', 'LIN-48', 'took stage implement, epoch 5, slot C'),
+    at(70, 'handoff', 'eng', 'LIN-48', 'to stage review, queued: ready'),
+    at(71, 'claim', 'rev', 'LIN-48', 'took stage review, epoch 6'),
+    at(76, 'handoff', 'rev', 'LIN-48', 'to stage end, queued: approved'),
+    at(77, 'merge', 'rev', null, 'merge_request: acme/app#611'),
+    at(78, 'merge', 'rev', null, 'merged: acme/app#611'),
+  ]
+  const board = {
+    ...debug,
+    events: log,
+    last_seq: n,
+    stages: [
+      { stage: 'triage', role: 'pm', mates: [{ mate_id: 'pm', label: '#1 pm', busy: false, run: null }], queued: 0, to: [{ stage: 'implement', when: 'small, well understood' }] },
+      { stage: 'implement', role: 'eng', mates: [{ mate_id: 'eng', label: '#2 eng', busy: false, run: null }], queued: 0, to: [{ stage: 'review', guard: 'pr_open, ci_green' }] },
+      { stage: 'review', role: 'review', mates: [{ mate_id: 'rev', label: '#3 review', busy: false, run: null }], queued: 0, to: [{ stage: 'implement', when: 'changes asked', bounces: 2 }, { stage: 'end' }] },
+    ],
+  }
+  const { bridge } = harness([], { debug: board })
+  const { el, done } = await mount(bridge, 'LIN-48')
+  expect(el.querySelector('.crew-badge')!.textContent).toBe('Merged')
+  expect(el.querySelector('.crew-chips .fail')).toBeNull()
+  const steps = [...el.querySelectorAll('.crew-journey.full .crew-step')]
+  expect(steps.map((s) => s.className)).toEqual(['crew-step done', 'crew-step done', 'crew-step back', 'crew-step lost', 'crew-step done', 'crew-step done', 'crew-step done'])
+  const text = (i: number, sel: string) => steps[i]!.querySelector(sel)?.textContent ?? null
+  // The first match says where triage sent it, so no handed-on row follows.
+  expect(steps[0]!.textContent).toContain('First match: small, well understood → implement.')
+  expect(text(0, '.crew-step-checks')).toBeNull()
+  // A slot taken after a minute in the queue; a guard refused, then both passed.
+  expect(text(1, '.crew-step-claim')).toBe('Waited 1 min as new work. Claim epoch 2 · slot B.')
+  expect(text(1, '.crew-run-notes li')).toMatch(/^ci_green.*\d\d:\d\d, handoff refused: 2 failing in share\.test\.ts$/)
+  expect(steps[1]!.querySelectorAll('.crew-run-notes .crew-check.fail').length).toBe(1)
+  expect(text(1, '.crew-step-checks')).toMatch(/^pr_openci_green.*\d\d:\d\d, handed to review$/)
+  expect(steps[1]!.querySelectorAll('.crew-step-checks .crew-check.ok').length).toBe(2)
+  // Review sent it back, against the rule's limit; no claim line where nothing was fenced.
+  expect(text(2, '.crew-step-claim')).toBeNull()
+  expect(steps[2]!.textContent).toContain('Changes asked: the toast stays')
+  expect(text(2, '.crew-step-end.rework')).toBe('Back to implement as rework · round 1 of 2')
+  // Rework went first; its lease was lost, and the next claim fenced it out.
+  expect(text(3, '.crew-step-claim')).toBe('Rework went first. Claim epoch 4.')
+  expect(text(3, '.crew-step-end.fail')).toMatch(/^Lease lost at .*\d\d:\d\dthe worker stopped$/)
+  expect(text(4, '.crew-step-claim')).toBe('Claim epoch 5 · slot C.')
+  expect(text(4, '.crew-step-checks')).toBe('pr_openci_greenhanded to review')
+  expect(text(5, '.crew-step-checks')).toBe('→ Done')
+  // Each mate's agent once, on its first step.
+  expect(steps.map((s) => !!s.querySelector('.crew-step-agent'))).toEqual([true, true, true, false, false, false, false])
+  // The merge card from when it was raised to when you merged; the merge isn't a note too.
+  expect(text(6, '.crew-step-head .mono')).toMatch(/\d\d:\d\d → .*\d\d:\d\d$/)
+  expect(text(6, 'p')).toBe('You merged #611.')
+  expect(steps[6]!.querySelector('p code')!.textContent).toBe('#611')
+  expect(steps[5]!.querySelector('.crew-run-notes')).toBeNull()
   await done()
 })
 
@@ -210,10 +280,12 @@ test('H7: the runs strip lists open runs in two-minute cells; a mate picked on a
   // The head's key is the Project home's, from the key table.
   const { hint } = await import('../lib/keys.ts')
   expect(el.querySelector('.crew-full-key')!.textContent).toBe(hint('project-view')!)
-  // H7's head: the counts and the key, the selected run's lanes drawn as its path.
-  expect(el.querySelector('.crew-flow-head > .dim')!.textContent).toBe('3 mates · 1 Captain · 1 run')
-  expect([...el.querySelectorAll('.crew-flow-head .crew-key span')].map((x) => x.textContent)).toEqual(['Route', 'Handoff', 'Result', 'Bounce', 'Asks you', "LIN-42's path"])
-  expect([...el.querySelectorAll('.crew-lane.path .wire title')].map((x) => x.textContent)).toEqual(['route: Captain → eng · LIN-42'])
+  // H7's head: the counts and the key; it opens on the mate holding the most runs, ringed, its inspector on the side and no run's path.
+  expect(el.querySelector('.crew-flow-head > .dim')!.textContent).toBe('3 mates · 1 Captain / 1 run')
+  expect([...el.querySelectorAll('.crew-flow-head .crew-key span')].map((x) => x.textContent)).toEqual(['Route', 'Handoff', 'Result', 'Bounce', 'Asks you'])
+  expect(el.querySelector('.crew-fn.mate.on')!.getAttribute('aria-label')).toBe('eng: implement · LIN-42')
+  expect(el.querySelector('.crew-full-side .crew-inspector-head')!.textContent).toBe('eng#2')
+  expect(el.querySelectorAll('.crew-path')).toHaveLength(0)
   const strip = el.querySelector('.crew-strip')!
   expect(strip.querySelector('.crew-strip-head')!.textContent).toBe('Runs1 open · each cell is two minutes on a stageeng')
   const row = strip.querySelector('li')!
@@ -235,8 +307,12 @@ test('H7: the runs strip lists open runs in two-minute cells; a mate picked on a
   expect([...side.querySelectorAll('.crew-inspector-runs li')].map((li) => li.textContent)).toEqual(['LIN-42 ← Captainroute', 'LIN-42 ← reviewbounce', 'LIN-42 → reviewhandoff', 'LIN-42 ← triagehandoff'])
   await click(button(el, 'Open eng'))
   expect(calls).toContain('openBox:eng')
-  // A run picked in the strip brings the selected run back.
+  // A run picked in the strip is C2: its tag on the side, its lanes drawn over the others as its path, the head says what lines are.
   await click(row.querySelector('.crew-strip-run')!)
   expect(el.querySelector('.crew-full-side .crew-run-title')!.textContent).toBe('LIN-42 Link previews in the bar')
+  expect(el.querySelector('.crew-fn.mate.on')).toBeNull()
+  expect(el.querySelector('.crew-full-body.flow.run .crew-flow-head .crew-full-cap')!.textContent).toBe('Crew · live')
+  expect([...el.querySelectorAll('.crew-full-main > .crew-key span')].map((x) => x.textContent)).toEqual(['route', 'handoff', 'result', 'bounce', 'asks you', "LIN-42's path"])
+  expect(el.querySelectorAll('.crew-path').length).toBeGreaterThan(0)
   await act(async () => (root.unmount(), el.remove()))
 })

@@ -37,6 +37,7 @@ const DRAWN_FILES: Record<string, string> = {
   'components/Mark.tsx': 'ttyl’s own mark',
   'lib/demo-browser.ts': 'the demo’s web page, a picture of someone else’s site',
   'lib/demo.ts': 'demo fixtures: a drawn artifact, and run tags like #613',
+  'lib/demo-crewfeed.ts': 'the demo Feed: PR tags like #614',
   'onboarding/steps.ts': 'each step’s hero gradient',
   'views/Onboarding.tsx': 'white glyphs on the hero and icon gradients',
   'views/LookAndFeel.tsx': 'the accent swatches offered',
@@ -89,10 +90,12 @@ test('colours outside theme tokens are only drawn things', () => {
 
 /**
  * Variables that keep one value in every theme (canvas E3 and E6): the
- * signals, the mate tints, the note's paper and the shadow.
+ * signals, the agent families' dots, the mate tints, the note's paper and
+ * the shadow.
  */
 const FIXED_BY_DESIGN = new Set([
-  'ask', 'on-ask', 'working', 'error', 'done', 'on-tint', 'note', 'on-note', 'shadow',
+  'ask', 'on-ask', 'working', 'error', 'done', 'route', 'handoff', 'bounce', 'on-tint', 'note', 'on-note', 'shadow',
+  'agent-claude', 'agent-codex', 'agent-acp',
   ...Array.from({ length: 9 }, (_, i) => `tint-${i + 1}`),
 ])
 
