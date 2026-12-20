@@ -1,7 +1,9 @@
 //! The Crew Feed engine (#667): scoring, tiers, folding and delivery.
 
 use super::*;
-use crate::core::crew_feed::{judge, Ctx, Ev, Verdict, DIGEST_SLOTS, URGENT_FROM};
+use crate::core::crew_feed::{
+    breakdown, judge, judge_owner, Ctx, Ev, Verdict, DIGEST_SLOTS, OWNER, URGENT_FROM,
+};
 
 fn ev(kind: &str, mate: Option<&str>, run: Option<&str>, detail: &str) -> Ev {
     Ev {
@@ -367,6 +369,17 @@ async fn an_urgent_reaches_the_mate_once_and_the_digest_rides_its_next_turn() {
     assert_eq!(feed.urgent.len(), 1);
     assert!(feed.urgent.iter().all(|i| i.delivered));
     assert_eq!(feed.digest.used, 0, "the digest went out once");
+    // The feed shows what reached the mate, how far it read and why the top item scored (H7, B4).
+    let sent = feed.sent.as_ref().expect("what reached the mate");
+    assert!(sent.text.starts_with("Crew feed, urgent."), "{}", sent.text);
+    assert!(
+        sent.text.contains("the preview needs a timeout"),
+        "{}",
+        sent.text
+    );
+    assert!(feed.read_to > 0);
+    let factors: Vec<_> = feed.why_top.iter().map(|x| x.factor.as_str()).collect();
+    assert_eq!(factors, ["mention", "run"], "{:?}", feed.why_top);
 
     // A new digest item waits for the next message, which carries it after its text.
     log(
@@ -391,10 +404,114 @@ async fn an_urgent_reaches_the_mate_once_and_the_digest_rides_its_next_turn() {
     assert!(got.starts_with("how is it going?"), "{got}");
     assert!(got.contains("Crew feed digest (1 of 5 slots"), "{got}");
     assert!(got.contains("LIN-42 needs the copy"), "{got}");
-    assert_eq!(
-        f.core.crew_feed(1, &eng.id, None, 0).unwrap().digest.used,
-        0
+    let feed = f.core.crew_feed(1, &eng.id, None, 0).unwrap();
+    assert_eq!(feed.digest.used, 0);
+    // The digest that rode the turn is now the last thing sent.
+    let sent = feed.sent.expect("the digest");
+    assert!(
+        sent.text.starts_with("Crew feed digest (1 of 5 slots"),
+        "{}",
+        sent.text
     );
+}
+
+#[test]
+fn a_breakdown_names_every_signal_strongest_first() {
+    let mut ctx = eng();
+    ctx.files.insert("app/share.rs".into());
+    let all = breakdown(
+        &ev(
+            "status",
+            Some("m-eng2"),
+            Some("LIN-9"),
+            "editing app/share.rs for LIN-42 in implement, previews too",
+        ),
+        Some(&ctx),
+    );
+    let got: Vec<_> = all.iter().map(|x| (x.factor.as_str(), x.weight)).collect();
+    assert_eq!(
+        got,
+        [
+            ("file", 0.94),
+            ("reference", 0.65),
+            ("stage", 0.3),
+            ("words", 0.3)
+        ],
+        "{all:?}"
+    );
+    // The mate's own doing has its one reason.
+    let own = breakdown(
+        &ev(
+            "claim_lost",
+            Some("m-eng"),
+            Some("LIN-42"),
+            "the worker stopped",
+        ),
+        Some(&ctx),
+    );
+    assert_eq!(own.len(), 1);
+    assert_eq!(
+        (own[0].factor.as_str(), own[0].code.as_str()),
+        ("run", "claim_lost")
+    );
+}
+
+#[test]
+fn the_owners_feed_keeps_what_needs_a_person() {
+    let (s, why) = scored(judge_owner(&ev(
+        "ask",
+        Some("m-eng"),
+        None,
+        "approval_request: rm -rf dist",
+    )));
+    assert!(s >= URGENT_FROM, "{s}");
+    assert_eq!(why, "asks you");
+    let (s, _) = scored(judge_owner(&ev(
+        "merge",
+        Some("m-qa"),
+        None,
+        "merge_request: warpy-ai/ttyl#611",
+    )));
+    assert!(s >= URGENT_FROM, "{s}");
+    assert!(matches!(
+        judge_owner(&ev(
+            "claim",
+            Some("m-eng"),
+            Some("LIN-9"),
+            "took stage implement, epoch 1"
+        )),
+        Verdict::Filtered
+    ));
+    let owner = breakdown(
+        &ev("needs_failed", None, Some("LIN-9"), "a slice failed"),
+        None,
+    );
+    assert_eq!(
+        (owner[0].factor.as_str(), owner[0].code.as_str()),
+        ("owner", "decide")
+    );
+}
+
+#[tokio::test]
+async fn the_owner_has_a_feed_that_is_never_delivered() {
+    let f = fixture();
+    team_on(&f);
+    let (_pm, eng) = eng_on_run(&f);
+    f.core.crew_feed(1, OWNER, None, 0).unwrap();
+    log(
+        &f,
+        "ask",
+        Some(&eng.id),
+        None,
+        "approval_request: push to main",
+    );
+    log(&f, "status", Some(&eng.id), None, "writing tests");
+    let feed = f.core.crew_feed(1, OWNER, None, 0).unwrap();
+    assert_eq!(feed.urgent.len(), 1, "{feed:?}");
+    assert_eq!(feed.urgent[0].reason_code, "asks_you");
+    assert_eq!(feed.held.total, 1);
+    assert_eq!(feed.why_top[0].factor, "owner");
+    assert!(feed.sent.is_none());
 }
 
 #[tokio::test]
