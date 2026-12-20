@@ -11,10 +11,14 @@ const DRAWN = [
   '.phone-qr', // a QR code needs a white ground to scan
   '.mwin', '.lay', '.panes-thumb', // the light and dark window thumbnails in onboarding
   '.sim-demo-bar .island', // the phone's camera island
-  '.mp-dot[data-family=', // each agent family's own colour
+  '.mp-dot[data-family', // each agent family's own colour
   '.ob-duo .ic', '.crew-edit-toggle .sw::after', // white on a fixed gradient, a switch knob
   '.viewer', '.msg .attachments span.image-more', // the image viewer is always on a dark scrim
 ]
+
+/** Whether every selector in the list is a drawn thing or a part of one (`.mwin .tl`), never a name that only starts alike. */
+const onlyDrawn = (sel: string) =>
+  sel.split(',').every((x) => DRAWN.some((d) => x.trim() === d || (x.trim().startsWith(d) && /^[\s.:[>(=]/.test(x.trim().slice(d.length)))))
 
 function sheets(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -36,7 +40,7 @@ test('colours outside theme tokens are only drawn things', () => {
     const css = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, sel, body]) => {
       const selector = sel!.trim()
-      if (DRAWN.some((d) => selector.includes(d))) return []
+      if (onlyDrawn(selector)) return []
       return body!
         .split(';')
         .map((d) => d.trim())
@@ -50,4 +54,13 @@ test('colours outside theme tokens are only drawn things', () => {
 test('text on a filled signal or mate tint has its own token in both themes', () => {
   const css = readFileSync(join(import.meta.dir, 'styles.css'), 'utf8')
   expect(css.match(/--on-tint:/g)?.length).toBe(2)
+})
+
+test('a drawn thing exempts only itself, not the selectors listed beside it', () => {
+  expect(onlyDrawn('.mwin')).toBe(true)
+  expect(onlyDrawn(".mwin[data-v='light']")).toBe(true)
+  expect(onlyDrawn('.mwin .tl')).toBe(true)
+  expect(onlyDrawn(".mp-dot[data-family='claude']")).toBe(true)
+  expect(onlyDrawn('.viewer-name')).toBe(false)
+  expect(onlyDrawn('.phone-qr, .review-sentence')).toBe(false)
 })
