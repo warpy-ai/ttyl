@@ -116,7 +116,7 @@ button { font: inherit; color: inherit; }
 .tab.error { animation: shake 360ms var(--ease) 1; }
 .tab-name { all: unset; font-weight: 500; font-size: 13px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
 .tab-name:focus-visible { box-shadow: 0 0 0 2px var(--accent-ring); border-radius: 4px; }
-.tab.empty .tab-name { color: var(--faint); }
+.tab.empty .tab-name { color: var(--text-dim); }
 /* The stack: 18 px tiles overlapping, spread apart while the pointer is on the tab. */
 .stack { display: flex; align-items: center; }
 .tile-btn { all: unset; position: relative; display: block; transition: margin 220ms var(--spring), opacity 160ms var(--ease); }
@@ -126,7 +126,7 @@ button { font: inherit; color: inherit; }
 .tile-btn.settled { opacity: 0.45; }
 .tab:hover .tile-btn.settled { opacity: 1; }
 .stack .tile-btn.targeted .mate-tile { box-shadow: 0 0 0 1.5px var(--under), 0 0 0 3px var(--text-dim); }
-.stack-more { margin-left: 4px; padding: 1px 3px; border-radius: 4px; font: 500 10px var(--mono); color: var(--faint); }
+.stack-more { margin-left: 4px; padding: 1px 3px; border-radius: 4px; font: 500 10px var(--mono); color: var(--text-dim); }
 .stack-more.needs { color: var(--ask); box-shadow: inset 0 0 0 1px var(--ask); }
 /* The workspaces that don't fit (OVERFLOW in Workspaces.tsx: 26 + 3 gap). */
 .ws-overflow {
@@ -204,7 +204,7 @@ button { font: inherit; color: inherit; }
 }
 .tile-host { left: 50%; bottom: -4px; transform: translateX(-50%); }
 .mate-tile.hosted .tile-globe { left: 88%; }
-.tile-host.offline, .host-tag.offline { text-decoration: line-through; color: var(--faint); }
+.tile-host.offline, .host-tag.offline { text-decoration: line-through; color: var(--text-dim); }
 .host-tag { display: inline-block; vertical-align: 1px; margin-left: 4px; }
 .mate-tile.offline { --t: var(--text-dim) !important; opacity: 0.7; }
 
@@ -256,9 +256,9 @@ button { font: inherit; color: inherit; }
   font-size: 12px; line-height: 16px; pointer-events: none; animation: page-in 140ms var(--ease);
 }
 @media (prefers-reduced-motion: reduce) { .tab-card { animation: none !important; } }
-.tab-card .num { font-size: 11px; color: var(--faint); }
+.tab-card .num { font-size: 11px; color: var(--text-dim); }
 .tab-card .head { display: flex; gap: 6px; align-items: baseline; margin-bottom: 6px; font-weight: 600; }
-.tab-card .head .sub { margin-left: auto; color: var(--faint); font-weight: 400; font-size: 11px; }
+.tab-card .head .sub { margin-left: auto; color: var(--text-dim); font-weight: 400; font-size: 11px; }
 .tab-card .row { display: flex; align-items: flex-start; gap: 9px; padding: 4px 0; }
 .tab-card .row .mate-tile { --size: 16px; margin-top: 1px; }
 .tab-card .text { flex: 1; min-width: 0; }
@@ -271,19 +271,19 @@ button { font: inherit; color: inherit; }
 .tab-card .routine-next { flex: none; display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; color: var(--text-dim); font-size: 11px; }
 .tab-card .note { color: var(--text-dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab-card .panel-status { display: flex; margin-top: 2px; font-size: 11px; }
-.tab-card kbd { margin-top: 1px; padding: 2px 4px; border-radius: 4px; background: var(--fill-soft); font: 500 10.5px/1 var(--mono); color: var(--faint); }
+.tab-card kbd { margin-top: 1px; padding: 2px 4px; border-radius: 4px; background: var(--fill-soft); font: 500 10.5px/1 var(--mono); color: var(--text-dim); }
 .tab-card .empty { padding: 2px 0 4px; color: var(--text-dim); }
 .tab-card .empty b { color: var(--text); font-weight: 500; }
-.tab-card .foot { margin-top: 5px; padding-top: 6px; border-top: 0.7px solid var(--edge); color: var(--faint); font-size: 11px; }
+.tab-card .foot { margin-top: 5px; padding-top: 6px; border-top: 0.7px solid var(--edge); color: var(--text-dim); font-size: 11px; }
 /* An empty workspace's backlog count: a tray and the number. */
-.tray { display: flex; align-items: center; gap: 3px; color: var(--faint); font: 500 10.5px var(--mono); }
+.tray { display: flex; align-items: center; gap: 3px; color: var(--text-dim); font: 500 10.5px var(--mono); }
 .tray svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 /* The workspaces folded into "…": number, stack, name and "needs you". */
 .menu.ws-folded { --under: var(--solid); min-width: 270px; }
 .menu.ws-folded button { display: flex; align-items: center; gap: 8px; }
 .menu.ws-folded .stack .mate-tile + .mate-tile { margin-left: -7px; }
 .menu.ws-folded kbd.needs { margin-left: auto; padding: 2px 4px; border-radius: 4px; background: var(--fill-soft); font: 500 10.5px/1 var(--mono); color: var(--ask); }
-.menu.ws-folded .foot { margin-top: 4px; padding: 6px 10px 4px; border-top: 0.7px solid var(--edge); color: var(--faint); font-size: 11px; }
+.menu.ws-folded .foot { margin-top: 4px; padding: 6px 10px 4px; border-top: 0.7px solid var(--edge); color: var(--text-dim); font-size: 11px; }
 
 .menu {
   position: fixed;
@@ -517,7 +517,7 @@ button { font: inherit; color: inherit; }
 .box-header .name-edit { width: 128px; border: 0; outline: none; background: var(--fill); color: var(--text); border-radius: 6px; padding: 2px 6px; font-size: 12px; box-shadow: inset 0 0 0 1px transparent; }
 .box-header .name-edit.bad { box-shadow: inset 0 0 0 1px var(--error); }
 /* The mate's Mod key, at the right of the status and chips. */
-.box-header .box-key { flex: none; margin-left: auto; font: 500 11px var(--mono); color: var(--faint); background: none; padding: 0 2px; }
+.box-header .box-key { flex: none; margin-left: auto; font: 500 11px var(--mono); color: var(--text-dim); background: none; padding: 0 2px; }
 .box.pane.focused .box-header .box-key { color: var(--text-dim); }
 /* The name, with the mate's role under it (docs/PROJECTS-PHASE-4.md, 4.1). */
 .box-header .who { display: flex; flex-direction: column; justify-content: center; min-width: 0; max-width: 45%; }
@@ -753,7 +753,7 @@ button { font: inherit; color: inherit; }
 .task-note code, .task-text code { font: 12px var(--mono); }
 .task-row:is([data-state='running'], [data-state='ask']) .task-text { color: var(--text); font-weight: 500; }
 .task-row[data-state='failed'] .task-text { color: var(--text); }
-.task-row[data-state='skipped'] .task-text { color: var(--faint); text-decoration: line-through; }
+.task-row[data-state='skipped'] .task-text { color: var(--text-dim); text-decoration: line-through; }
 .task-mate { display: flex; align-items: center; gap: 5px; flex: none; height: 20px; font-size: 12px; color: var(--text-dim); }
 .task-mate .mate-tile { --size: 18px; margin-left: 8px; }
 .task-mate .mate-tile > span { display: none; }
@@ -2259,7 +2259,7 @@ button.route-chip:hover span { text-decoration: underline; }
   padding: 7px 8px; border-radius: 9px; cursor: default;
 }
 .fleet-row.offline .fleet-icon { filter: grayscale(1); opacity: 0.55; }
-.fleet-row.offline .fleet-line { color: var(--faint); }
+.fleet-row.offline .fleet-line { color: var(--text-dim); }
 .fleet-icon {
   position: relative; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
   background: var(--fill-soft); box-shadow: inset 0 0 0 1px var(--edge);
@@ -3148,9 +3148,9 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 /* The session, branch and pull requests, at the foot like a status line. */
 .box-meta {
   flex: none; display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 var(--pane-x);
-  border-top: 1px solid var(--edge); overflow: hidden; font-size: 11px; color: var(--faint);
+  border-top: 1px solid var(--edge); overflow: hidden; font-size: 11px; color: var(--text-dim);
 }
-.box-meta .sessions-chip, .box-meta .branch-chip, .box-meta .pr-chip, .box-meta .away-chip { background: none; padding: 0; height: 18px; font-size: 11px; color: var(--faint); }
+.box-meta .sessions-chip, .box-meta .branch-chip, .box-meta .pr-chip, .box-meta .away-chip { background: none; padding: 0; height: 18px; font-size: 11px; color: var(--text-dim); }
 .box-meta .sessions-chip:hover, .box-meta .pr-chip:hover { color: var(--text); }
 .box-meta .sessions-anchor { margin-right: auto; min-width: 0; overflow: hidden; }
 .box-meta .sessions-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
