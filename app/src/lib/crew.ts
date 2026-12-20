@@ -342,11 +342,41 @@ export interface CrewBoard {
   tasks?: CrewTask[]
   /** The owner's `TTYL_MAX_RUNNING`, once ttyld sends it; the Lanes header reads "· MAX_RUNNING 9" from it. */
   max_running?: number
+  /** What the crew did since local midnight (`?since=`): the Captain's and Done's counts. An older ttyld leaves it out. */
+  today?: CrewToday
   warnings: string[]
+}
+
+/** `today` of `GET /v1/crew/debug?since=`: runs the Captain routed in, results mates returned, PRs merged. */
+export interface CrewToday {
+  since: number
+  routed: number
+  returned: number
+  merged: number
+}
+
+/** Local midnight before `now`, where "today" starts. */
+export function midnight(now = Date.now()): number {
+  return new Date(now).setHours(0, 0, 0, 0)
 }
 
 /** The pseudo-stage a `to` rule names for done. */
 export const END = 'end'
+
+/** The graph's two nodes beside the stages: the Captain, who routes runs in and gets results back, and you, whom mates ask. */
+export const CAPTAIN = '@captain'
+export const YOU = '@you'
+
+/** What a line of the graph carries: a run the Captain routed in, one stage handing to the next, a result back to the Captain, a run sent back, a mate asking you. */
+export type EdgeKind = 'route' | 'handoff' | 'result' | 'bounce' | 'ask'
+export const EDGE_KINDS: readonly EdgeKind[] = ['route', 'handoff', 'result', 'bounce', 'ask']
+
+/** The lines to the Captain and You nodes: stages the Captain routed runs into, stages that returned results, stages whose mates wait on you. */
+export interface GraphEnds {
+  routes: string[]
+  results: string[]
+  asks: string[]
+}
 
 export interface GraphNode {
   id: string
@@ -365,6 +395,7 @@ export interface GraphEdge {
   d: string
   /** Goes back up the map (rework), drawn around the right side. */
   back: boolean
+  kind: EdgeKind
   guard: boolean
   when: string
   /** The guard's name, `''` when none. */
@@ -414,7 +445,7 @@ export const FULL_GRAPH: GraphSize = { width: 860, left: 190, right: 150, node: 
  * go around the left side, and edges back up or across around the right,
  * one lane each.
  */
-export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE): GraphLayout {
+export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE, ends?: GraphEnds): GraphLayout {
   const names = stages.map((s) => s.stage)
   const known = new Set(names)
   const depth = new Map<string, number>()
@@ -453,11 +484,18 @@ export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE): GraphL
   for (const n of names) if (!depth.has(n)) depth.set(n, ++deepest)
   const hasEnd = stages.some((s) => (s.to ?? []).some((e) => e.stage === END)) && !known.has(END)
   if (hasEnd) depth.set(END, deepest + 1)
+  // The Captain and You sit on a row of their own above the first stage.
+  if (ends) {
+    for (const [n, d] of depth) depth.set(n, d + 1)
+    depth.set(CAPTAIN, 0)
+    depth.set(YOU, 0)
+  }
 
   const rows = new Map<number, string[]>()
   for (const [n, d] of depth) rows.set(d, [...(rows.get(d) ?? []), n])
   const inner = size.width - size.right - PAD - BACK
-  const first = size.left + PAD
+  // With the Captain's lines, a little room on the left for them to come round.
+  const first = size.left + PAD + (ends ? 14 : 0)
   const nodes: GraphNode[] = []
   for (const [d, row] of [...rows].sort((a, b) => a[0] - b[0])) {
     const w = Math.min(size.node, (inner - first - GAP * (row.length - 1)) / row.length)
@@ -466,8 +504,9 @@ export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE): GraphL
     row.forEach((id, i) => {
       const end = id === END && hasEnd
       const nodeH = size.h ?? NODE_H
-      const h = end ? END_H : nodeH
-      const ew = end ? Math.min(w, 72) : w
+      // Done carries its merged count once ttyld sends it: a stage-sized card, narrower.
+      const h = end && !ends ? END_H : nodeH
+      const ew = end ? Math.min(w, ends ? 160 : 72) : w
       nodes.push({ id, x: left + i * (w + GAP) + (w - ew) / 2, y: PAD + d * size.row + (nodeH - h) / 2, w: ew, h })
     })
   }
@@ -487,6 +526,11 @@ export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE): GraphL
       if (db > da + 1) skips++
       else if (db <= da) backs++
     }
+  const routes = ends ? [...new Set(ends.routes)].filter((s) => known.has(s)) : []
+  const results = ends ? [...new Set(ends.results)].filter((s) => known.has(s)) : []
+  const asks = ends ? [...new Set(ends.asks)].filter((s) => known.has(s)) : []
+  skips += routes.filter((s) => depth.get(s)! > 1).length + results.length
+  backs += asks.length
   const backStep = Math.min(7, (BACK - 8) / Math.max(1, backs - 1))
   const leftStep = Math.min(7, Math.max(0, minX - 10) / Math.max(1, skips - 1))
   for (const s of stages) {
@@ -495,6 +539,7 @@ export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE): GraphL
       const b = at.get(e.stage)
       if (!b) continue
       const base = { key: `${edges.length}:${s.stage}>${e.stage}`, from: s.stage, to: e.stage, guard: !!e.guard, when: e.when ?? '', guardName: e.guard ?? '' }
+      const kind = depth.get(e.stage)! <= depth.get(s.stage)! ? ('bounce' as const) : ('handoff' as const)
       const da = depth.get(s.stage)!
       const db = depth.get(e.stage)!
       if (db > da + 1) {
@@ -502,14 +547,14 @@ export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE): GraphL
         const x = Math.max(2, minX - 8 - left++ * leftStep)
         const y1 = a.y + a.h / 2
         const y2 = b.y + b.h / 2
-        edges.push({ ...base, back: false, d: `M${r(a.x)},${r(y1)} H${r(x)} V${r(y2)} H${r(b.x)}`, label: { x: r(x - 6), y: r((y1 + y2) / 2), anchor: 'end' } })
+        edges.push({ ...base, kind, back: false, d: `M${r(a.x)},${r(y1)} H${r(x)} V${r(y2)} H${r(b.x)}`, label: { x: r(x - 6), y: r((y1 + y2) / 2), anchor: 'end' } })
       } else if (db > da) {
         const x1 = a.x + a.w / 2
         const y1 = a.y + a.h
         const x2 = b.x + b.w / 2
         const y2 = b.y
         const m = (y1 + y2) / 2
-        edges.push({ ...base, back: false, d: `M${r(x1)},${r(y1)} C${r(x1)},${r(m)} ${r(x2)},${r(m)} ${r(x2)},${r(y2)}`, label: x2 < x1 - 1 ? { x: r(x2 - 8), y: r(m + 4), anchor: 'end' } : { x: r(x2 + 10), y: r(m + 4), anchor: 'start' } })
+        edges.push({ ...base, kind, back: false, d: `M${r(x1)},${r(y1)} C${r(x1)},${r(m)} ${r(x2)},${r(m)} ${r(x2)},${r(y2)}`, label: x2 < x1 - 1 ? { x: r(x2 - 8), y: r(m + 4), anchor: 'end' } : { x: r(x2 + 10), y: r(m + 4), anchor: 'start' } })
       } else {
         const x = inner + 6 + lane++ * backStep
         // Two rules between the same stages (changes asked, checks fail) leave and land a little apart, with their labels one above the other.
@@ -518,8 +563,40 @@ export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE): GraphL
         const off = k * 9
         const y1 = a.y + a.h / 2 + off
         const y2 = b.y + b.h / 2 + (b === a ? 0 : 6) + off
-        edges.push({ ...base, back: true, d: `M${r(a.x + a.w)},${r(y1)} H${r(x)} V${r(y2)} H${r(b.x + b.w)}`, label: { x: r(x + 8), y: r((y1 + y2) / 2 + 4 + k * 10 - (twins.length - 1) * 5), anchor: 'start' } })
+        edges.push({ ...base, kind, back: true, d: `M${r(a.x + a.w)},${r(y1)} H${r(x)} V${r(y2)} H${r(b.x + b.w)}`, label: { x: r(x + 8), y: r((y1 + y2) / 2 + 4 + k * 10 - (twins.length - 1) * 5), anchor: 'start' } })
       }
+    }
+  }
+  if (ends) {
+    const cap = at.get(CAPTAIN)!
+    const you = at.get(YOU)!
+    const mid = (n: GraphNode) => n.y + n.h / 2
+    const line = (kind: EdgeKind, from: string, to: string, d: string, back: boolean) =>
+      edges.push({ key: `${edges.length}:${kind}:${from}>${to}`, from, to, kind, back, guard: false, when: '', guardName: '', d, label: { x: 0, y: 0, anchor: 'start' } })
+    // Routes leave the Captain's foot for the first row, else go round the left like a skip.
+    for (const s of routes) {
+      const b = at.get(s)!
+      if (depth.get(s) === 1) {
+        const x1 = cap.x + cap.w / 2
+        const y1 = cap.y + cap.h
+        const x2 = b.x + b.w / 2
+        const m = (y1 + b.y) / 2
+        line('route', CAPTAIN, s, `M${r(x1)},${r(y1)} C${r(x1)},${r(m)} ${r(x2)},${r(m)} ${r(x2)},${r(b.y)}`, false)
+      } else {
+        const x = Math.max(2, minX - 8 - left++ * leftStep)
+        line('route', CAPTAIN, s, `M${r(cap.x)},${r(mid(cap) - 4)} H${r(x)} V${r(mid(b))} H${r(b.x)}`, false)
+      }
+    }
+    // Results go back up the left into the Captain's side; asks up the right into yours.
+    results.forEach((s, k) => {
+      const a = at.get(s)!
+      const x = Math.max(2, minX - 8 - left++ * leftStep)
+      line('result', s, CAPTAIN, `M${r(a.x)},${r(mid(a) + 4)} H${r(x)} V${r(mid(cap) + 4 + k * 3)} H${r(cap.x)}`, true)
+    })
+    for (const s of asks) {
+      const a = at.get(s)!
+      const x = inner + 6 + lane++ * backStep
+      line('ask', s, YOU, `M${r(a.x + a.w)},${r(mid(a) - 4)} H${r(x)} V${r(mid(you))} H${r(you.x + you.w)}`, true)
     }
   }
   const bottom = Math.max(0, ...nodes.map((n) => n.y + n.h))
@@ -611,7 +688,7 @@ export function useCrewBoard(bridge: Shell, workspace: number, on = true): { boa
     }
     const go = async () => {
       try {
-        const d = await bridge.api<CrewBoard>('GET', `/v1/crew/debug?workspace=${workspace}&tail=1`)
+        const d = await bridge.api<CrewBoard>('GET', `/v1/crew/debug?workspace=${workspace}&tail=1&since=${midnight()}`)
         if (!live) return
         setBoard(d)
         setAt(Date.now())
@@ -1210,6 +1287,146 @@ export function pickableRuns(board: CrewBoard | null, events: CrewEvent[], max =
     if (r && !out.includes(r)) out.push(r)
   }
   return out
+}
+
+// ---- Graph lines (H4): what moved between the Captain, the stages and you. ----
+
+/** One thing that moved along a line of the graph, read from the log. */
+export interface CrewFlow {
+  kind: EdgeKind
+  from: string
+  to: string
+  run: string | null
+  mate: string | null
+  at: number
+}
+
+const ROUTED = /^router to stage ([^,:\s]+)/
+/** `claim_done` lines that are not a result handed back: a mate moving on, a direct handoff's session ending (ttyld's `DIRECT_ENDED`). */
+const NOT_A_RESULT = new Set(['moved on to new work', 'direct handoff ended with its session'])
+/** How long a line keeps pulsing after something moved along it. */
+export const LIVE_MS = 10 * 60_000
+
+/** The stage a mate works on the board: the first that lists it. */
+function stageOfMate(board: CrewBoard, mate: string | null): string | null {
+  return (mate && board.stages.find((s) => s.mates.some((m) => m.mate_id === mate))?.stage) || null
+}
+
+/**
+ * The log as lines of the graph, oldest first: the Captain routing a run
+ * into a stage, a mate handing it to the next stage or back up the map (a
+ * bounce, by the map's order), and a mate returning its result with
+ * `complete`. A handoff leaves the stage its run was last claimed at.
+ */
+export function crewFlows(events: CrewEvent[], board: CrewBoard): CrewFlow[] {
+  const rank = (s: string) => (s === END ? Infinity : board.stages.findIndex((x) => x.stage === s))
+  const claimedAt = new Map<string, string>()
+  const out: CrewFlow[] = []
+  for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
+    const from = () => (e.run && claimedAt.get(e.run)) || stageOfMate(board, e.mate_id)
+    if (e.kind === 'claim') {
+      const m = CLAIM.exec(e.detail)
+      if (m && e.run) claimedAt.set(e.run, m[1]!)
+    } else if (e.kind === 'handoff' && !e.mate_id) {
+      const m = ROUTED.exec(e.detail)
+      if (m) out.push({ kind: 'route', from: CAPTAIN, to: m[1]!, run: e.run, mate: null, at: e.at })
+    } else if (e.kind === 'handoff') {
+      const m = STAGE_OF_HANDOFF.exec(e.detail)
+      const a = from()
+      if (m && a) out.push({ kind: rank(m[1]!) <= rank(a) ? 'bounce' : 'handoff', from: a, to: m[1]!, run: e.run, mate: e.mate_id, at: e.at })
+    } else if (e.kind === 'claim_done' && e.run && e.mate_id && !NOT_A_RESULT.has(e.detail)) {
+      const a = from()
+      if (a) out.push({ kind: 'result', from: a, to: CAPTAIN, run: e.run, mate: e.mate_id, at: e.at })
+    }
+  }
+  return out
+}
+
+/** The Captain's and your lines: the first stage always (the Captain queues new runs there) and any other it routed into, stages that returned results, and the stages of mates waiting on you. */
+export function graphEnds(board: CrewBoard, flows: CrewFlow[], asking: string[]): GraphEnds {
+  const first = board.stages[0]?.stage
+  return {
+    routes: [...(first ? [first] : []), ...flows.filter((f) => f.kind === 'route').map((f) => f.to)],
+    results: flows.filter((f) => f.kind === 'result').map((f) => f.from),
+    asks: asking.flatMap((m) => stageOfMate(board, m) ?? []),
+  }
+}
+
+/** The lines that pulse: those something moved along in the last `LIVE_MS`, as `kind:from>to`, and every ask while it waits. */
+export function liveLines(flows: CrewFlow[], ends: GraphEnds, now: number): Set<string> {
+  const live = new Set(flows.filter((f) => now - f.at < LIVE_MS).map((f) => `${f.kind}:${f.from}>${f.to}`))
+  for (const s of ends.asks) live.add(`ask:${s}>${YOU}`)
+  return live
+}
+
+// ---- Runs strip (H4): each open run, two minutes a cell. ----
+
+export const CELL_MS = 2 * 60_000
+/** Cells a row holds: two hours. */
+export const STRIP_CELLS = 60
+
+/** A cell of the strip: on a stage (`work`), between stages in a queue (`wait`), or not yet (`later`). `shade` alternates by stage, so a stage change shows. */
+export interface StripCell {
+  state: 'work' | 'wait' | 'later'
+  stage: string | null
+  mate: string | null
+  shade: 0 | 1
+}
+
+export interface StripRow {
+  run: string
+  /** The run as a person reads it (`#613`). */
+  tag: string
+  /** Where it is: the stage, its place in the map (`4 of 5`), and how many times it has been there. */
+  stage: string
+  place: number
+  of: number
+  pass: number
+  /** The mate on it now, if a claim is held. */
+  mate: string | null
+  /** No claim: it waits in the stage's queue. */
+  waiting: boolean
+  start: number
+  cells: StripCell[]
+}
+
+/** The open runs (claimed, then queued), each as two-minute cells from its start, or from two hours ago when it is older. */
+export function runStrip(board: CrewBoard, events: CrewEvent[], now: number): StripRow[] {
+  const order = board.stages.map((s) => s.stage)
+  const rows: StripRow[] = []
+  const seen = new Set<string>()
+  const open = [
+    ...(board.leases ?? []).map((l) => ({ run: l.run, tag: l.run_tag, stage: l.stage, mate: l.mate_id as string | null, since: l.claimed_at ?? now })),
+    ...board.queue.map((q) => ({ run: q.run, tag: q.run_tag, stage: q.stage, mate: null as string | null, since: q.enqueued_at })),
+  ]
+  for (const o of open) {
+    if (seen.has(o.run)) continue
+    seen.add(o.run)
+    const j = runJourney(events, o.run, order)
+    const steps: Pick<RunStep, 'stage' | 'mate' | 'from' | 'to'>[] = j?.steps.length ? j.steps : o.mate ? [{ stage: o.stage, mate: o.mate, from: o.since, to: null }] : []
+    const begun = Math.min(j?.start ?? o.since, o.since)
+    const from = Math.max(begun, now - STRIP_CELLS * CELL_MS)
+    const cells: StripCell[] = Array.from({ length: STRIP_CELLS }, (_, i) => {
+      const mid = from + (i + 0.5) * CELL_MS
+      if (mid > now) return { state: 'later', stage: null, mate: null, shade: 0 }
+      const st = steps.find((x) => x.from <= mid && (x.to ?? now) >= mid)
+      const stage = st?.stage ?? null
+      return { state: st ? 'work' : 'wait', stage, mate: st?.mate ?? null, shade: ((stage ? order.indexOf(stage) : 0) % 2) as 0 | 1 }
+    })
+    rows.push({
+      run: o.run,
+      tag: o.tag || o.run,
+      stage: o.stage,
+      place: order.indexOf(o.stage) + 1,
+      of: order.length,
+      pass: Math.max(1, (j?.steps ?? []).filter((x) => x.stage === o.stage).length),
+      mate: o.mate,
+      waiting: !o.mate,
+      start: begun,
+      cells,
+    })
+  }
+  return rows
 }
 
 /** `GET /v1/crew/scores` for a workspace: ttyld filters by mate only, so the run's are picked here. */

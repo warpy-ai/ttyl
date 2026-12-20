@@ -664,6 +664,62 @@ async fn crew_debug_shows_queue_stages_claims_and_the_log_tail() {
     assert_eq!(one.events[0].seq, d.last_seq);
 }
 
+#[tokio::test]
+async fn crew_today_counts_routes_results_and_merges_since_a_moment() {
+    let f = fixture();
+    team_on(&f);
+    let since = now_ms();
+    {
+        let inner = f.core.lock();
+        let rec = |kind, mate, run, detail| {
+            crate::core::crew_events::record(&inner.db, 1, kind, mate, run, detail)
+        };
+        rec(
+            "handoff",
+            None,
+            Some("r_1"),
+            "router to stage triage, queued: a",
+        );
+        rec(
+            "handoff",
+            None,
+            Some("r_2"),
+            "router to stage triage, queued: b",
+        );
+        // A mate's handoff is not a route.
+        rec(
+            "handoff",
+            Some("c_1"),
+            Some("r_1"),
+            "to stage review, queued: a",
+        );
+        rec("claim_done", Some("c_1"), Some("r_1"), "completed");
+        // A direct handoff ending with its session returns nothing.
+        rec(
+            "claim_done",
+            Some("c_1"),
+            Some("r_3"),
+            crate::core::crew_claims::DIRECT_ENDED,
+        );
+        rec("claim_done", Some("c_1"), None, "moved on to new work");
+        rec("merge", Some("c_1"), None, "merged: warpy-ai/ttyl#9");
+        rec(
+            "merge",
+            Some("c_1"),
+            None,
+            "merge_request: warpy-ai/ttyl#10",
+        );
+    }
+    let today = f.core.crew_today(1, since).unwrap();
+    assert_eq!(
+        (today.since, today.routed, today.returned, today.merged),
+        (since, 2, 1, 1)
+    );
+    // Nothing counts from after the newest event.
+    let later = f.core.crew_today(1, now_ms() + 60_000).unwrap();
+    assert_eq!((later.routed, later.returned, later.merged), (0, 0, 0));
+}
+
 fn routine_to(
     f: &Fixture,
     target: &str,

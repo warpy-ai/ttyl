@@ -1630,6 +1630,8 @@ struct DebugQuery {
     workspace: Option<u32>,
     /// How many events the tail shows; 20 by default.
     tail: Option<u32>,
+    /// Count what the crew did since this moment (ms) into `today`.
+    since: Option<i64>,
 }
 
 /// Queues, stages, claims and the event log tail of a workspace (#565).
@@ -1637,10 +1639,12 @@ async fn crew_debug(
     State(core): State<Arc<Core>>,
     Query(q): Query<DebugQuery>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.crew_debug(
-        q.workspace.unwrap_or(1),
-        q.tail.unwrap_or(20),
-    )?))
+    let n = q.workspace.unwrap_or(1);
+    let mut out = core.crew_debug(n, q.tail.unwrap_or(20))?;
+    if let (true, Some(since)) = (out.crew, q.since) {
+        out.today = Some(core.crew_today(n, since)?);
+    }
+    Ok(Json(out))
 }
 
 /// Holds or releases a stage of the crew map (#948).

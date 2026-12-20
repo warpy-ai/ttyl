@@ -16,8 +16,14 @@ import { RouterMark } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
 import {
   CREW_VIEWS,
+  CAPTAIN,
+  EDGE_KINDS,
   END,
+  YOU,
   POLL_SECONDS,
+  crewFlows,
+  graphEnds,
+  liveLines,
   LANE_WINDOWS,
   axisTicks,
   buildLanes,
@@ -51,6 +57,8 @@ import {
   type CrewQueued,
   type CrewStage,
   type CrewView,
+  type CrewFlow,
+  type EdgeKind,
   type GraphSize,
   type LaneSeg,
   type MapProblem,
@@ -58,6 +66,7 @@ import {
 import { label, type DaemonState } from '../lib/store.ts'
 import type { FeedItem, MateView } from '../lib/types.ts'
 import { t, tn } from '../lib/i18n/index.ts'
+import { hint } from '../lib/keys.ts'
 
 const two = (n: number) => String(n).padStart(2, '0')
 
@@ -472,27 +481,38 @@ function stageBusy(s: CrewStage): string {
   return t('{busy} of {n} mates busy', { busy: s.mates.filter((m) => m.busy).length, n: s.mates.length })
 }
 
-/** The key under the graph: what each dot and edge means. */
-function GraphLegend() {
+/** A line's kind as the legend names it. */
+export function edgeWord(k: EdgeKind): string {
+  switch (k) {
+    case 'route':
+      return t('route')
+    case 'handoff':
+      return t('handoff')
+    case 'result':
+      return t('result')
+    case 'bounce':
+      return t('bounce')
+    case 'ask':
+      return t('asks you')
+  }
+}
+
+/** The key under the graph: what each line means; a pulse runs the way the work goes. */
+export function GraphLegend({ extra }: { extra?: ReactNode }) {
   return (
-    <div className="crew-key" aria-hidden>
+    <p className="crew-key">
+      {EDGE_KINDS.map((k) => (
+        <span key={k}>
+          <i className={`line ${k}`} aria-hidden />
+          {edgeWord(k)}
+        </span>
+      ))}
       <span>
-        <i className="dot run" />
-        {t('running')}
-      </span>
-      <span>
-        <i className="dot queued" />
-        {t('queued')}
-      </span>
-      <span>
-        <i className="dot rework" />
-        {t('rework')}
-      </span>
-      <span>
-        <i className="dash" />
+        <i className="dash" aria-hidden />
         {t('guarded')}
       </span>
-    </div>
+      {extra}
+    </p>
   )
 }
 
@@ -526,10 +546,18 @@ function stageLine(busy: number, queued: number, rework: number): string {
   return parts.join(' · ')
 }
 
+/** A node as the graph names it: the Captain, You, Done, or the stage. */
+export function nodeName(id: string): string {
+  return id === CAPTAIN ? t('Captain') : id === YOU ? t('You') : id === END ? t('Done') : id
+}
+
 /**
  * The crew map as a graph: stages top to bottom, `to` rules as edges
  * (dashed when guarded), each live run a dot on its stage that slides to
  * the next one on handoff; hollow dots wait in the queue, rework in red.
+ * Above the stages sit the Captain, who routes runs in and gets results
+ * back, and You, whom mates ask; Done counts today's merges. A line
+ * something moved along lately pulses the way the work went (H4).
  * A stage opens its mates and queue below.
  */
 export function Graph({
@@ -544,6 +572,9 @@ export function Graph({
   path,
   onRun,
   onHold,
+  flows = [],
+  asking = [],
+  onMate,
 }: {
   board: CrewBoard
   who: (id: string) => string
@@ -560,6 +591,12 @@ export function Graph({
   onRun?(run: string): void
   /** Hold or release a stage (`POST /v1/crew/stages/{stage}/hold`); rejects when ttyld refuses. */
   onHold?(stage: string, held: boolean): Promise<void>
+  /** What moved along the lines, from the log (`crewFlows`). */
+  flows?: CrewFlow[]
+  /** Mates waiting on you (an approval open): their stages' lines to You pulse. */
+  asking?: string[]
+  /** A mate picked on the open stage's card. */
+  onMate?(id: string): void
 }) {
   const [open, setOpen] = useState<string | null>(null)
   // Per stage: a write in flight, and one that failed, so opening another card shows neither.
@@ -568,9 +605,12 @@ export function Graph({
   const mark = (set: typeof setHolding, stage: string, on: boolean) => set((s) => { const n = new Set(s); on ? n.add(stage) : n.delete(stage); return n })
   const badStage = new Map(problems.flatMap((p) => (p.stage ? [[p.stage, p.text] as const] : [])))
   const badEdge = (from: string, to: string) => problems.some((p) => p.edge?.from === from && p.edge.to === to)
-  const g = layoutGraph(board.stages, size)
+  const ends = graphEnds(board, flows, asking)
+  const g = layoutGraph(board.stages, size, ends)
   const at = new Map(g.nodes.map((n) => [n.id, n]))
   const now = useNow(board.queue.map((q) => q.enqueued_at + FLIGHT_MS))
+  const live = liveLines(flows, ends, now)
+  const waitingOnYou = asking.filter((m) => board.stages.some((s) => s.mates.some((x) => x.mate_id === m))).length
   // A run handed off a moment ago rides the edge to its stage, labelled `#604 → qa`, until it settles in the queue.
   const flying = new Map<string, { x: number; y: number; to: string }>()
   for (const q of board.queue) {
@@ -611,12 +651,17 @@ export function Graph({
           <path
             key={e.key}
             d={e.d}
-            className={`crew-edge${e.guard ? ' guard' : ''}${e.back ? ' back' : ''}${badEdge(e.from, e.to) ? ' fault' : ''}${path?.has(`${e.from}>${e.to}`) ? ' path' : ''}`}
+            className={`crew-edge ${e.kind}${e.guard ? ' guard' : ''}${e.back ? ' back' : ''}${badEdge(e.from, e.to) ? ' fault' : ''}${path?.has(`${e.from}>${e.to}`) ? ' path' : ''}`}
             markerEnd="url(#crew-ar)"
           >
-            <title>{e.when ? `${e.from} → ${e.to}: ${e.when}` : `${e.from} → ${e.to}`}</title>
+            <title>{`${edgeWord(e.kind)}: ${nodeName(e.from)} → ${nodeName(e.to)}${e.when ? `: ${e.when}` : ''}`}</title>
           </path>
         ))}
+        {g.edges
+          .filter((e) => live.has(`${e.kind}:${e.from}>${e.to}`))
+          .map((e) => (
+            <path key={`p${e.key}`} d={e.d} className={`crew-pulse ${e.kind}`} aria-hidden />
+          ))}
         {size &&
           g.edges.map(
             (e) =>
@@ -634,10 +679,34 @@ export function Graph({
           )}
         {g.nodes.map((n) => {
           const s = board.stages.find((x) => x.stage === n.id)
+          if (n.id === CAPTAIN || n.id === YOU || (n.id === END && board.today)) {
+            const line =
+              n.id === CAPTAIN
+                ? board.today
+                  ? t('routed {n} · returned {m}', { n: board.today.routed, m: board.today.returned })
+                  : t('routes new runs')
+                : n.id === YOU
+                  ? waitingOnYou > 0
+                    ? t('asks · {n} waiting', { n: waitingOnYou })
+                    : t('nothing waiting')
+                  : t('merged today · {n}', { n: board.today!.merged })
+            const cls = n.id === CAPTAIN ? 'captain' : n.id === YOU ? `you${waitingOnYou > 0 ? ' asking' : ''}` : 'end'
+            return (
+              <g key={n.id} className={`crew-node ${cls}`} aria-label={`${nodeName(n.id)}: ${line}`}>
+                <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={9} />
+                <text x={n.x + 10} y={n.y + 17} className="name">
+                  {nodeName(n.id)}
+                </text>
+                <text x={n.x + 10} y={n.y + 32} className="dim small">
+                  {line}
+                </text>
+              </g>
+            )
+          }
           if (!s)
             return (
               <g key={n.id} className="crew-node end">
-                <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={n.h / 2} />
+                <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={9} />
                 <text x={n.x + n.w / 2} y={n.y + n.h / 2 + 4} textAnchor="middle">
                   {n.id === END ? t('Done') : n.id}
                 </text>
@@ -735,7 +804,13 @@ export function Graph({
               return (
                 <li key={m.mate_id}>
                   {view && <Tile mate={view} />}
-                  <b>{who(m.mate_id) === m.mate_id ? m.label : who(m.mate_id)}</b>
+                  {onMate ? (
+                    <button type="button" className="link crew-mate-pick" onClick={() => onMate(m.mate_id)}>
+                      {who(m.mate_id) === m.mate_id ? m.label : who(m.mate_id)}
+                    </button>
+                  ) : (
+                    <b>{who(m.mate_id) === m.mate_id ? m.label : who(m.mate_id)}</b>
+                  )}
                   <span className="dim">{m.lanes ? t('busy · {busy} of {open} lanes', { busy: m.lanes.busy, open: m.lanes.open }) : m.busy ? t('busy') : t('idle')}</span>
                   {runs.length > 0 && <span className="dim mono crew-mate-run">{runs.join(', ')}</span>}
                 </li>
@@ -1043,6 +1118,10 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
     await refresh()
   }
   const crewMap = () => void bridge.showManage('workspaces', workspace, undefined, 'crew').catch(() => {})
+  // What moved along the graph's lines, and the mates waiting on you.
+  const flows = board?.crew ? crewFlows(events, board) : []
+  const asking = (state.approvals ?? []).map((a) => a.mate_id)
+  const home = hint('project-view')
   const retry = () => (retryEvents(), retryBoard())
   const down = view === 'graph' ? boardError : error
   const problems = view === 'graph' ? mapProblems(board) : []
@@ -1059,7 +1138,18 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
         <button type="button" className="link crew-map-link" title={t('Settings › Workspaces › Crew map')} onClick={crewMap}>
           {t('Crew map')}
         </button>
-        <button type="button" className="link crew-expand" aria-label={t('Open the full view')} title={t('Open the full view')} onClick={() => void bridge.showCrew().catch(() => {})}>
+        {home && (
+          <kbd className="crew-home-key" aria-hidden>
+            {home}
+          </kbd>
+        )}
+        <button
+          type="button"
+          className="link crew-expand"
+          aria-label={t('Open on the Project home ({key})', { key: home ?? '' })}
+          title={t('Open on the Project home ({key})', { key: home ?? '' })}
+          onClick={() => void (view === 'graph' || view === 'lanes' ? bridge.showCrew(null, view) : bridge.showCrew()).catch(() => {})}
+        >
           ↗
         </button>
       </div>
@@ -1073,7 +1163,7 @@ function CrewViews({ bridge, state, workspace, mate, view, setView, reload }: { 
           {view === 'graph' && board?.crew && (
             <>
               {problems.length > 0 && <Problems problems={problems} fix={crewMap} />}
-              <Graph board={board} who={who} mateOf={(id) => mates.get(id)} problems={problems} stale={down} onHold={hold} foot={!down && noRuns(board, events) ? <NoRuns chat={() => bridge.showRouter()} /> : undefined} />
+              <Graph board={board} who={who} mateOf={(id) => mates.get(id)} problems={problems} stale={down} onHold={hold} flows={flows} asking={asking} foot={!down && noRuns(board, events) ? <NoRuns chat={() => bridge.showRouter()} /> : undefined} />
             </>
           )}
           {view === 'lanes' && <Lanes events={events} mates={roster} idle={idle} who={handle} avatar={avatar} board={board} modelOf={modelOf} openMates={(ids) => ids.forEach((id) => void bridge.openBox(id).catch(() => {}))} />}

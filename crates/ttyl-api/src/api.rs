@@ -5260,6 +5260,21 @@ pub struct CrewDebug {
     /// (#912). Left out when Crew is off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_running: Option<u32>,
+    /// What the crew did since `since` (`GET /v1/crew/debug?since=`), for
+    /// the graph's Captain and Done nodes. Left out when not asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub today: Option<CrewToday>,
+}
+
+/// Counts of a workspace's Crew log since a moment (ms): runs the router
+/// routed into the map, results mates returned with `complete`, and pull
+/// requests merged.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrewToday {
+    pub since: i64,
+    pub routed: u32,
+    pub returned: u32,
+    pub merged: u32,
 }
 
 /// One stretch of time of a workspace's team flow, measured from what ttyld

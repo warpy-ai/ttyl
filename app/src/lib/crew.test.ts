@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { FULL_GRAPH, axisTicks, laneTotals, laneClashes, packRows, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, firstMatch, stepBranch, runJourney, type RunStep, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage } from './crew.ts'
+import { FULL_GRAPH, axisTicks, laneTotals, laneClashes, packRows, buildLanes, feedPath, heldLabel, reasonLine, kindsIn, lanesCoverFrom, layoutGraph, matesIn, mateRuns, mergeEvents, newestFirst, pickableRuns, firstMatch, stepBranch, runJourney, type RunStep, runScores, scoreText, stageCounts, stageRuns, type CrewEvent, type CrewStage, type CrewBoard, CAPTAIN, YOU, STRIP_CELLS, crewFlows, graphEnds, liveLines, runStrip } from './crew.ts'
 
 const ev = (seq: number, kind = 'handoff', mate_id: string | null = 'c_1'): CrewEvent => ({ seq, at: seq * 1000, kind, mate_id, run: null, detail: `d${seq}` })
 
@@ -537,4 +537,95 @@ test('a late lease labels the matching claim in lanes and the run journey', () =
   expect(lanes[1]!.segs.map(s => s.slot)).toEqual([null])
   const journey = runJourney(events, 'LIN-42', ['implement', 'review'])!
   expect(journey.steps.map(s => [s.epoch, s.slot])).toEqual([[1, 'B'], [2, null]])
+})
+
+// ---- H4: the Captain and You on the graph, the lines' flows, the runs strip ----
+
+const flowMap = (): CrewBoard => ({
+  crew: true,
+  warnings: [],
+  queue: [{ stage: 'implement', role: 'eng', kind: 'rework', run: 'r_b', run_tag: 'LIN-9', from: 'review', task: 'fix', enqueued_at: 0 }],
+  leases: [{ stage: 'review', run: 'r_a', run_tag: '#613', mate_id: 'rev', claimed_at: 50 * 60_000 }],
+  stages: [
+    { stage: 'triage', role: 'pm', mates: [{ mate_id: 'pm', label: 'pm', busy: false, run: null }], queued: 0, to: [{ stage: 'implement' }] },
+    { stage: 'implement', role: 'eng', mates: [{ mate_id: 'eng', label: 'eng', busy: false, run: null }], queued: 1, to: [{ stage: 'review' }] },
+    { stage: 'review', role: 'review', mates: [{ mate_id: 'rev', label: 'review', busy: true, run: 'r_a' }], queued: 0, to: [{ stage: 'implement', when: 'changes' }, { stage: 'end' }] },
+  ],
+})
+const fe = (seq: number, min: number, kind: string, mate_id: string | null, run: string, detail: string): CrewEvent => ({ seq, at: min * 60_000, kind, mate_id, run, detail })
+
+test('crewFlows reads routes, handoffs, bounces back up the map and results; a direct session ending is no result', () => {
+  const events = [
+    fe(1, 0, 'handoff', null, 'r_a', 'router to stage triage, queued: a'),
+    fe(2, 1, 'claim', 'pm', 'r_a', 'took stage triage, epoch 1'),
+    fe(3, 5, 'handoff', 'pm', 'r_a', 'to stage implement, queued: a'),
+    fe(4, 6, 'claim', 'eng', 'r_a', 'took stage implement, epoch 1'),
+    fe(5, 20, 'handoff', 'eng', 'r_a', 'to stage review, queued: a'),
+    fe(6, 21, 'claim', 'rev', 'r_a', 'took stage review, epoch 1'),
+    fe(7, 30, 'handoff', 'rev', 'r_a', 'to stage implement, queued: changes'),
+    fe(8, 40, 'claim_done', 'eng', 'r_a', 'completed'),
+    fe(9, 41, 'claim_done', 'eng', 'r_c', 'direct handoff ended with its session'),
+  ]
+  const flows = crewFlows(events, flowMap())
+  expect(flows.map((f) => `${f.kind} ${f.from}>${f.to}`)).toEqual([
+    `route ${CAPTAIN}>triage`,
+    'handoff triage>implement',
+    'handoff implement>review',
+    'bounce review>implement',
+    // The result leaves the stage the run was last claimed at, not where its mate is listed.
+    `result review>${CAPTAIN}`,
+  ])
+  // Lines pulse for ten minutes after something moved (the bounce at 30 min no longer does at 45), and an ask while it waits.
+  const ends = graphEnds(flowMap(), flows, ['eng'])
+  expect(ends).toEqual({ routes: ['triage', 'triage'], results: ['review'], asks: ['implement'] })
+  expect([...liveLines(flows, ends, 45 * 60_000)].sort()).toEqual([`ask:implement>${YOU}`, `result:review>${CAPTAIN}`])
+  expect(liveLines(flows, ends, 35 * 60_000).has('bounce:review>implement')).toBe(true)
+})
+
+test('layoutGraph puts the Captain and You on a row above the stages, routes into the first, results up the left, asks up the right', () => {
+  const g = layoutGraph(flowMap().stages, undefined, { routes: ['triage', 'review'], results: ['review'], asks: ['implement'] })
+  const at = new Map(g.nodes.map((n) => [n.id, n]))
+  const cap = at.get(CAPTAIN)!
+  const you = at.get(YOU)!
+  expect(cap.y).toBe(you.y)
+  expect(cap.x).toBeLessThan(you.x)
+  expect(at.get('triage')!.y).toBeGreaterThan(cap.y + cap.h)
+  // Done is a card now, as tall as a stage, with room for today's merges.
+  expect(at.get('end')!.h).toBe(at.get('triage')!.h)
+  const kinds = g.edges.map((e) => `${e.kind} ${e.from}>${e.to}`)
+  expect(kinds).toEqual(['handoff triage>implement', 'handoff implement>review', 'bounce review>implement', 'handoff review>end', `route ${CAPTAIN}>triage`, `route ${CAPTAIN}>review`, `result review>${CAPTAIN}`, `ask implement>${YOU}`])
+  const d = (k: string) => g.edges.find((e) => `${e.kind} ${e.from}>${e.to}` === k)!.d
+  // The first row's route is a curve from the Captain's foot; a deeper one goes round the left, as does the result.
+  expect(d(`route ${CAPTAIN}>triage`)).toStartWith(`M${cap.x + cap.w / 2},${cap.y + cap.h} C`)
+  expect(d(`result review>${CAPTAIN}`)).toEndWith(`H${cap.x}`)
+  // The ask lands on You's right side.
+  expect(d(`ask implement>${YOU}`)).toEndWith(`H${you.x + you.w}`)
+  // Without ends, the map is as before: no Captain, a small Done.
+  const plain = layoutGraph(flowMap().stages)
+  expect(plain.nodes.some((n) => n.id === CAPTAIN)).toBe(false)
+  expect(plain.nodes.find((n) => n.id === 'end')!.h).toBe(26)
+})
+
+test('runStrip: open runs, claimed first, two minutes a cell from their start, waits between stages, the rest later', () => {
+  const events = [
+    fe(1, 0, 'handoff', null, 'r_a', 'router to stage triage, queued: a'),
+    fe(2, 0, 'claim', 'pm', 'r_a', 'took stage triage, epoch 1'),
+    fe(3, 10, 'handoff', 'pm', 'r_a', 'to stage implement, queued: a'),
+    fe(4, 14, 'claim', 'eng', 'r_a', 'took stage implement, epoch 1'),
+    fe(5, 30, 'handoff', 'eng', 'r_a', 'to stage review, queued: a'),
+    fe(6, 30, 'claim', 'rev', 'r_a', 'took stage review, epoch 1'),
+  ]
+  const rows = runStrip(flowMap(), events, 40 * 60_000)
+  expect(rows.map((r) => [r.tag, r.stage, r.place, r.of, r.waiting])).toEqual([
+    ['#613', 'review', 3, 3, false],
+    ['LIN-9', 'implement', 2, 3, true],
+  ])
+  const cells = rows[0]!.cells
+  expect(cells).toHaveLength(STRIP_CELLS)
+  // 0-10 min triage (5 cells), 10-14 waiting (2), 14-30 implement (8), 30-40 review (5), then later.
+  expect(cells.slice(0, 21).map((c) => (c.state === 'work' ? c.stage![0] : c.state[0])).join('')).toBe('tttttwwiiiiiiiirrrrrl')
+  // Stages alternate their shade so a change shows.
+  expect([cells[0]!.shade, cells[8]!.shade, cells[16]!.shade]).toEqual([0, 1, 0])
+  // A queued run the log doesn't know yet waits from when it was queued.
+  expect(rows[1]!.cells.slice(0, 3).map((c) => c.state)).toEqual(['wait', 'wait', 'wait'])
 })

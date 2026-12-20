@@ -194,3 +194,46 @@ test('with a sheet over the view, Esc is the sheet\'s: the view stays', async ()
   expect(calls).toEqual([])
   await done()
 })
+
+test('H7: the runs strip lists open runs in two-minute cells; a mate picked on a stage opens its inspector, a run picked goes back', async () => {
+  const { bridge, calls } = harness()
+  const leased = { ...debug, leases: [{ stage: 'implement', run: 'LIN-42', run_tag: 'LIN-42', mate_id: 'eng', epoch: 2, claimed_at: T0 + 40 * 60_000, lease_until: T0 + 50 * 60_000 }] }
+  const api = bridge.api
+  ;(bridge as unknown as { api: Bridge['api'] }).api = (async (m: string, path: string) => (path.startsWith('/v1/crew/debug') ? leased : api(m, path))) as Bridge['api']
+  const withEng = { ...state, mates: state.mates.map((m) => (m.id === 'eng' ? { ...m, status: 'running', status_since: Date.now() - 4 * 60_000, effort: 'xhigh', permission_mode: 'accept_edits' } : m)) } as DaemonState
+  const { CrewFull } = await import('./CrewFull.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  await act(async () => root.render(createElement(CrewFull, { bridge, state: withEng, workspace: 1, run: null, name: 'ttyl' })))
+  await tick()
+  // The head's key is the Project home's, from the key table.
+  const { hint } = await import('../lib/keys.ts')
+  expect(el.querySelector('.crew-full-key')!.textContent).toBe(hint('project-view')!)
+  const strip = el.querySelector('.crew-strip')!
+  expect(strip.querySelector('h4')!.textContent).toBe('Runs 1 open · each cell is two minutes on a stage')
+  const row = strip.querySelector('li')!
+  // Back at implement for the second time: its place in the map, and which pass.
+  expect(row.querySelector('.crew-strip-where')!.textContent).toBe('2 of 3 · implement · 2nd pass')
+  expect(row.querySelectorAll('.crew-strip-cells i')).toHaveLength(60)
+  expect(row.querySelectorAll('.crew-strip-cells i.work').length).toBeGreaterThan(0)
+  // Pick eng on implement's card: the side becomes its inspector.
+  const implement = [...el.querySelectorAll<SVGGElement>('.crew-node[role="button"]')].find((n) => n.getAttribute('aria-label')!.startsWith('implement'))!
+  await act(async () => void implement.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+  await click(el.querySelector('.crew-mate-pick')!)
+  const side = el.querySelector('.crew-full-side')!
+  expect(side.querySelector('.crew-inspector-head')!.textContent).toContain('eng')
+  expect(side.querySelector('.crew-inspector-head')!.textContent).toContain('Extra high · Accept edits')
+  const facts = Object.fromEntries([...side.querySelectorAll('dt')].map((d) => [d.textContent, d.nextElementSibling!.textContent]))
+  expect(facts['Turn']).toBe('running · 4m')
+  expect(facts['Bounces']).toBe('1 · LIN-42')
+  expect(facts['Lease']).toMatch(/^until /)
+  // Its runs' latest lines, newest first.
+  expect([...side.querySelectorAll('.crew-inspector-runs li')].map((li) => li.textContent)).toEqual(['LIN-42 ← reviewbounce', 'LIN-42 → reviewhandoff', 'LIN-42 ← triagehandoff'])
+  await click(button(el, 'Open eng'))
+  expect(calls).toContain('openBox:eng')
+  // A run picked in the strip brings the selected run back.
+  await click(row.querySelector('.crew-strip-run')!)
+  expect(el.querySelector('.crew-full-side .crew-run-title')!.textContent).toBe('LIN-42 Link previews in the bar')
+  await act(async () => (root.unmount(), el.remove()))
+})

@@ -3244,6 +3244,21 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-graph svg { display: block; overflow: visible; font-size: 12px; }
 .crew-edge { fill: none; stroke: color-mix(in srgb, var(--text) 30%, transparent); stroke-width: 1.3; }
 .crew-edge.guard { stroke-dasharray: 4 3; }
+.crew-edge.route { stroke: color-mix(in srgb, var(--working) 70%, transparent); }
+.crew-edge.handoff { stroke: color-mix(in srgb, var(--text) 40%, transparent); }
+.crew-edge.result { stroke: color-mix(in srgb, var(--done) 70%, transparent); }
+.crew-edge.bounce { stroke: color-mix(in srgb, var(--error) 70%, transparent); stroke-dasharray: 5 4; }
+.crew-edge.ask { stroke: color-mix(in srgb, var(--ask) 75%, transparent); }
+.crew-pulse { fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 1.5 24; animation: crew-pulse 2s linear infinite; pointer-events: none; }
+.crew-pulse.route { stroke: var(--working); }
+.crew-pulse.handoff { stroke: var(--text); }
+.crew-pulse.result { stroke: var(--done); }
+.crew-pulse.bounce { stroke: var(--error); animation-duration: 1.6s; }
+.crew-pulse.ask { stroke: var(--ask); animation-duration: 2.6s; }
+@keyframes crew-pulse { to { stroke-dashoffset: -25.5; } }
+@media (prefers-reduced-motion: reduce) { .crew-pulse { animation: none; display: none; } }
+.crew-node.captain, .crew-node.you { cursor: default; }
+.crew-node.you.asking rect { stroke: color-mix(in srgb, var(--ask) 60%, transparent); }
 .crew-ar { fill: color-mix(in srgb, var(--text) 40%, transparent); }
 .crew-node rect { fill: var(--p-card); stroke: color-mix(in srgb, var(--text) 14%, transparent); }
 .crew-node { cursor: pointer; outline: none; }
@@ -3295,11 +3310,41 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-queue-why { grid-column: 2; font-size: 12px; line-height: 1.4; }
 .crew-key { display: flex; flex-wrap: wrap; gap: 6px 9px; padding: 0 4px; font-size: 11px; color: var(--text-dim); }
 .crew-key span { display: inline-flex; align-items: center; gap: 5px; }
-.crew-key .dot { width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; }
-.crew-key .dot.run { background: var(--working); }
-.crew-key .dot.queued { border: 1.6px solid var(--text-dim); }
-.crew-key .dot.rework { border: 1.6px solid var(--ask); }
 .crew-key .dash { width: 14px; border-top: 1.4px dashed var(--text-dim); }
+.crew-key .line { width: 14px; height: 2px; border-radius: 2px; background: var(--c); }
+.crew-key .line.route { --c: var(--working); }
+.crew-key .line.handoff { --c: var(--text-dim); }
+.crew-key .line.result { --c: var(--done); }
+.crew-key .line.bounce { background: repeating-linear-gradient(90deg, var(--error) 0 4px, transparent 4px 7px); }
+.crew-key .line.ask { --c: var(--ask); }
+.crew-key .line.path { --c: var(--text); }
+.crew-home-key { margin-left: auto; color: var(--text-dim); font: var(--t-tag) var(--mono); }
+.crew-home-key + .crew-expand { margin-left: 0; }
+.crew-mate-pick { font-weight: 600; color: var(--text); }
+.crew-strip { margin-top: 12px; }
+.crew-strip ol { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.crew-strip li { display: grid; grid-template-columns: 64px 170px 1fr 64px; align-items: center; gap: 12px; height: 28px; font: var(--t-small) var(--font); }
+.crew-strip-run { justify-self: start; font: var(--t-tag) var(--mono); color: var(--text); }
+.crew-strip-where { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crew-strip-cells { display: flex; gap: 2px; min-width: 0; }
+.crew-strip-cells i { flex: 1; height: 12px; border-radius: 2px; background: var(--fill); }
+.crew-strip-cells i.work { background: var(--working); }
+.crew-strip-cells i.work.alt { background: color-mix(in srgb, var(--working) 55%, transparent); }
+.crew-strip-cells i.wait { background: var(--edge-strong); }
+.crew-strip-age { text-align: right; }
+.crew-inspector { display: flex; flex-direction: column; gap: 10px; }
+.crew-inspector-head { display: flex; align-items: center; gap: 10px; }
+.crew-inspector-head > span { display: flex; flex-direction: column; min-width: 0; font: var(--t-small) var(--font); }
+.crew-inspector-head b { font: var(--t-ui) var(--font); font-weight: 600; }
+.crew-inspector dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font: var(--t-small) var(--font); }
+.crew-inspector dd { margin: 0; text-align: right; }
+.crew-inspector-runs { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; font: var(--t-small) var(--font); }
+.crew-inspector-runs li { display: flex; justify-content: space-between; height: 22px; align-items: center; }
+.crew-flow-kind { font: var(--t-tag) var(--mono); color: var(--text-dim); }
+.crew-flow-kind.route { color: var(--working); }
+.crew-flow-kind.result { color: var(--done); }
+.crew-flow-kind.bounce { color: var(--error); }
+.crew-flow-kind.ask { color: var(--ask); }
 .crew-fly-label { fill: var(--text); font-size: 11px; font-family: var(--mono); }
 .crew-tag.rework { color: var(--ask); }
 /* C5 Feed: a mate picker and run pills, then urgent, the digest and the held card; each score sits over its bar. */
@@ -3388,14 +3433,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-edge.path { stroke: var(--text); stroke-width: 1.8; }
 .crew-run.pick { cursor: pointer; }
 .crew-run.sel { stroke: var(--working); stroke-width: 2; stroke-opacity: 0.45; paint-order: stroke; }
-.crew-full-legend { margin-top: auto; padding: 0; }
-.crew-full-legend .queued::before { background: transparent; border: 1.5px solid var(--text-dim); border-radius: 50%; box-sizing: border-box; }
-.crew-full-legend .running::before { border-radius: 50%; }
-.crew-full-legend .rework::before { background: transparent; border: 1.5px solid var(--ask); border-radius: 50%; box-sizing: border-box; }
-.crew-full-legend .guarded::before { width: 14px; height: 0; border-radius: 0; background: none; border-top: 1.5px dashed var(--text-dim); vertical-align: middle; }
-.crew-full-legend .path::before { width: 14px; height: 0; border-radius: 0; background: none; border-top: 1.8px solid var(--text); vertical-align: middle; }
-.crew-full-legend .crew-full-hint { margin-left: auto; }
-.crew-full-legend .crew-full-hint::before { display: none; }
+.crew-key .crew-full-hint { margin-left: auto; }
 .crew-full-runs { align-self: flex-start; }
 .crew-full-actions { margin-top: auto; padding-top: 8px; }
 .crew-full-actions .btn { display: inline-flex; align-items: center; gap: 6px; }

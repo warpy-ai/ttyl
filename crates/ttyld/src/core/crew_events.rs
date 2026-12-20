@@ -10,7 +10,7 @@
 //! days old.
 
 use rusqlite::{params, Connection, OptionalExtension};
-use ttyl_api::api::{CrewEvent, CrewEvents};
+use ttyl_api::api::{CrewEvent, CrewEvents, CrewToday};
 
 use super::{factory, now_ms, truncate, Core, Result};
 
@@ -130,6 +130,30 @@ fn prune(db: &Connection, n: u32, now: i64) {
 }
 
 impl Core {
+    /// What workspace `n`'s log holds since `since` (ms): runs the router
+    /// queued into the map, results mates returned with `complete`, and
+    /// merges.
+    pub fn crew_today(&self, n: u32, since: i64) -> Result<CrewToday> {
+        let inner = self.lock();
+        let (routed, returned, merged) = inner.db.query_row(
+            "SELECT
+                 COUNT(*) FILTER (WHERE kind = 'handoff' AND mate_id IS NULL
+                                    AND detail LIKE 'router to stage %'),
+                 COUNT(*) FILTER (WHERE kind = 'claim_done' AND run IS NOT NULL
+                                    AND detail != ?3),
+                 COUNT(*) FILTER (WHERE kind = 'merge' AND detail LIKE 'merged:%')
+             FROM crew_events WHERE workspace = ?1 AND at >= ?2",
+            params![n, since, super::crew_claims::DIRECT_ENDED],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        Ok(CrewToday {
+            since,
+            routed,
+            returned,
+            merged,
+        })
+    }
+
     /// Events of workspace `n` after `after` (a peek, no cursor moves), or
     /// with `mate` and no `after` after that mate's cursor, which then moves
     /// to the last event returned. Oldest first, at most `limit`.

@@ -494,6 +494,10 @@ fn ended_by_mate(db: &Connection, mate_id: &str, run: Option<&str>, epoch: i64) 
     .is_some()
 }
 
+/// The `claim_done` detail of a direct handoff whose session ended: not a
+/// result the mate returned.
+pub(super) const DIRECT_ENDED: &str = "direct handoff ended with its session";
+
 /// The mate finished with its claim: `completed` by the `complete` tool or a
 /// handoff. Returns whether it held one.
 pub(super) fn complete(
@@ -696,7 +700,7 @@ impl Core {
                         &mate,
                         "claim_done",
                         Some(&run),
-                        "direct handoff ended with its session",
+                        DIRECT_ENDED,
                     );
                 }
                 continue;
