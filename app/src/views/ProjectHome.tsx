@@ -155,20 +155,19 @@ export function ProjectHome({
             <CrewMap bridge={bridge} workspace={workspace} board={board} mates={mates} />
           </div>
         ) : (
-          <Next tab={tab} />
+          <Next />
         )}
       </div>
     </div>
   )
 }
 
-/** A tab whose unit hasn't landed: what it will show, and where that lives today. */
-function Next({ tab }: { tab: 'activity' | 'board' }) {
-  const what = tab === 'activity' ? t('A year of runs, the busiest day and this week by mate.') : t('Channels, tasks, who talks to whom, and what is for you.')
+/** The Board tab until its unit lands: what it will show. */
+function Next() {
   return (
     <div className="home-next">
       <b>{t('Coming next')}</b>
-      <p className="dim">{what}</p>
+      <p className="dim">{t('Channels, tasks, who talks to whom, and what is for you.')}</p>
     </div>
   )
 }
