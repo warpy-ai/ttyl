@@ -229,7 +229,7 @@ export function Profiles({ bridge, version }: { bridge: Bridge; version: number 
       </Section>
       {list.length > 0 && (
         <Section title={t('Default')}>
-          <Card>
+          <Card className="set-pf-default">
             <Row title={t('New mates start in')}>
               <Menu
                 value={list.some((p) => p.name === defaults?.profile) ? defaults!.profile! : 'default'}

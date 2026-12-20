@@ -516,6 +516,7 @@
 .set-pf-new input, .set-pf-key input { flex: 1 1 200px; min-width: 0; }
 .set-pf-hint { flex: 1 1 100%; }
 .set-pf-missing { color: var(--ask); font-weight: 500; }
+.set-pf-default .set-menu { flex-basis: 200px; }
 
 /* Voice & alerts (views/VoiceSettings.tsx) */
 .set-voice-key { flex: 0 1 360px; min-width: 0; display: flex; gap: 8px; }
