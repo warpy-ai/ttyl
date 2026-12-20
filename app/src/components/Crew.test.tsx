@@ -439,6 +439,31 @@ test('the views are Graph, Lanes, Stream and Feed (the router chat has its own p
   await done()
 })
 
+test('with the keyboard in the drawer, ⌥1–4 switch its views and the home key opens the view on the home (H9)', async () => {
+  const bridge = bridgeWith({ crew: true, events: [], last_seq: 0, stages: [], queue: [], warnings: [] })
+  const full: unknown[][] = []
+  ;(bridge as unknown as { showCrew: (...a: unknown[]) => Promise<void> }).showCrew = async (...a: unknown[]) => void full.push(a)
+  const { el, done } = await mount(bridge)
+  const { pressOf } = await import('../lib/keys.ts')
+  // happy-dom reads AltGraph as any Alt, which off a Mac is typing; a browser holds it only for AltGr.
+  const press = (k: string) => {
+    const ev = new KeyboardEvent('keydown', { ...pressOf(k), bubbles: true, cancelable: true })
+    Object.defineProperty(ev, 'getModifierState', { value: () => false })
+    return act(async () => void document.activeElement!.dispatchEvent(ev))
+  }
+  el.querySelector<HTMLButtonElement>('.crew-seg button')!.focus()
+  const on = () => el.querySelector('.crew-seg button.on')!.textContent
+  await press('Alt+2')
+  expect(on()).toBe('Lanes')
+  await press('Alt+3')
+  expect(on()).toBe('Stream')
+  await press('Alt+1')
+  expect(on()).toBe('Graph')
+  await press('Mod+P')
+  expect(full).toEqual([[null, 'graph']])
+  await done()
+})
+
 test('Crew and router styles use signal tokens only, never a mate hue or a hex (QuietPalette)', async () => {
   const { readFileSync } = await import('node:fs')
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8')

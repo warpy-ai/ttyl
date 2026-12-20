@@ -577,7 +577,7 @@ function RunsStrip({ rows, who, view, asking, pick }: { rows: StripRow[]; who: (
           const note = r.mate && asking.includes(r.mate) ? t('asks you') : r.pass > 1 ? ORD(r.pass) : null
           return (
             <li key={r.run}>
-              <button type="button" className="mono crew-strip-run" onClick={() => pick(r.run)}>
+              <button type="button" className="mono crew-strip-run" data-row="pick" data-run={r.run} onClick={() => pick(r.run)}>
                 {r.tag}
               </button>
               <span className="crew-strip-where">
