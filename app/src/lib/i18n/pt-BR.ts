@@ -2729,6 +2729,7 @@ const ptBR: Record<string, string> = {
   '{n} results': '{n} resultados',
   '1 Captain': '1 Capitão',
   'Graph drawing': 'Desenho do grafo',
+  '{tab} › {run} · esc back': '{tab} › {run} · esc volta',
   'mates': 'mates',
   'stages': 'etapas',
   'edited {when}': 'editado {when}',

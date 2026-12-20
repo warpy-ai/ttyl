@@ -18,10 +18,10 @@ import { InlineComposer, PanelCorner } from './InlineComposer.tsx'
 import { useRouterChat, type RouterChatLine } from '../lib/routerChat.ts'
 import { HOME_TABS, homeTabName, stepTab, type HomeTab } from '../lib/home.ts'
 import { hint, keyIndex, matches } from '../lib/keys.ts'
-import { useCrewBoard, useGraphMode } from '../lib/crew.ts'
+import { runTag, useCrewBoard, useGraphMode, type CrewBoard } from '../lib/crew.ts'
 import type { DaemonState } from '../lib/store.ts'
 import type { WorkspaceView } from '../lib/types.ts'
-import { t } from '../lib/i18n/index.ts'
+import { t, tx } from '../lib/i18n/index.ts'
 
 /** Faces in the header before the rest fold into `+N`. */
 const FACES = 6
@@ -78,7 +78,8 @@ export function ProjectHome({
         go(stepTab(tab, keyIndex(e, 'home-tab-step') === 0 ? 1 : -1))
         return
       }
-      if (e.key !== 'Escape' || resting) return
+      // A resting home keeps no Esc of its own, but a run's detail goes back to the graph.
+      if (e.key !== 'Escape' || (resting && !run)) return
       if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]')) return
       e.preventDefault()
       if (run) void bridge.showCrew(null)
@@ -179,7 +180,8 @@ export function ProjectHome({
               )}
             </button>
           ))}
-          {tab === 'graph' && crewOn && (
+          {tab === 'graph' && crewOn && run && <RunCrumb bridge={bridge} workspace={workspace} run={run} />}
+          {tab === 'graph' && crewOn && !run && (
             <span className="home-graph-mode dim" role="group" aria-label={t('Graph drawing')}>
               {t('Live')} ·{' '}
               <button type="button" className={graph === 'mates' ? 'on' : ''} aria-pressed={graph === 'mates'} onClick={() => setGraph('mates')}>
@@ -251,4 +253,20 @@ function HomeCaptain({ lines, busy, error, open }: { lines: RouterChatLine[] | n
       </div>
     </section>
   )
+}
+
+/** The way back from a run's detail (C6), in place of the Graph's switch: where it is, the run's tag, and Esc. */
+function RunCrumb({ bridge, workspace, run }: { bridge: Bridge; workspace: number; run: string }) {
+  // The tag is on the board while the run is live; a run that left it is named by its id.
+  const [tag, setTag] = useState(run)
+  useEffect(() => {
+    let live = true
+    setTag(run)
+    bridge
+      .api<CrewBoard>('GET', `/v1/crew/debug?workspace=${workspace}&tail=1`)
+      .then((b) => live && setTag(runTag(b, run)))
+      .catch(() => {})
+    return () => void (live = false)
+  }, [bridge, workspace, run])
+  return <span className="home-tabs-note home-run-crumb dim">{tx('{tab} › {run} · esc back', { tab: homeTabName('graph'), run: <span className="ink">{tag}</span> })}</span>
 }

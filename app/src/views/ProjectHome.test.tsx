@@ -34,13 +34,13 @@ const ws = { n: 1, name: 'ttyl', dir: '~/ttyl', dirs: ['~/ttyl'], worktrees: tru
 
 const line = (id: string, role: string, text: string) => ({ id, role, text, tasks: [], created_at: 1 })
 
-async function mount(tab: HomeTab, opts: { resting?: boolean; crew?: boolean } = {}) {
+async function mount(tab: HomeTab, opts: { resting?: boolean; crew?: boolean; run?: string } = {}) {
   const calls: string[] = []
   const chat = [line('l1', 'owner', 'earlier'), line('l2', 'router', 'An earlier answer.')]
   const bridge = {
     api: async (m: string, path: string, body?: { text?: string }) => {
       if (m === 'POST') calls.push(`POST ${path} ${body?.text}`)
-      if (path.startsWith('/v1/crew/debug')) return { crew: true, events: [], last_seq: 0, warnings: [], stages: [], queue: [] }
+      if (path.startsWith('/v1/crew/debug')) return { crew: true, events: [], last_seq: 0, warnings: [], stages: [], queue: [], leases: [{ stage: 'review', run: 'r_48', run_tag: 'LIN-48', mate_id: 'eng' }] }
       if (path.endsWith('/router/chat')) {
         if (m === 'POST') chat.push(line(`l${chat.length + 1}`, 'owner', body!.text!), line(`l${chat.length + 2}`, 'router', 'Two runs wait on review.'))
         return { workspace: 1, messages: [...chat] }
@@ -60,9 +60,12 @@ async function mount(tab: HomeTab, opts: { resting?: boolean; crew?: boolean } =
   const el = document.createElement('div')
   document.body.append(el)
   const root = createRoot(el)
-  await act(async () => root.render(createElement(ProjectHome, { bridge, state, workspace: 1, ws: { ...ws, crew: opts.crew ?? true }, name: 'ttyl', tab, resting: opts.resting })))
-  await act(async () => void (await new Promise((r) => setTimeout(r, 40))))
-  return { el, calls, done: () => act(() => root.unmount()) }
+  const render = async (run: string | null) => {
+    await act(async () => root.render(createElement(ProjectHome, { bridge, state, workspace: 1, ws: { ...ws, crew: opts.crew ?? true }, name: 'ttyl', tab, run, resting: opts.resting })))
+    await act(async () => void (await new Promise((r) => setTimeout(r, 40))))
+  }
+  await render(opts.run ?? null)
+  return { el, calls, render, done: () => act(() => root.unmount()) }
 }
 
 const key = (target: EventTarget, init: KeyboardEventInit) => act(async () => void target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })))
@@ -88,6 +91,29 @@ test('⌥3 and ⌃Tab move between tabs; Esc goes back to the boxes', async () =
   await key(window, { key: 'Tab', code: 'Tab', ctrlKey: true, shiftKey: true })
   await key(window, { key: 'Escape', code: 'Escape' })
   expect(calls).toEqual(['home null graph', 'home null graph', 'home null activity', 'hide', 'bar'])
+  done()
+})
+
+test('a run’s detail (C6): the crumb takes the Graph switch’s place, and Esc closes the run before the home', async () => {
+  const { el, calls, render, done } = await mount('graph', { run: 'r_48' })
+  expect(el.querySelector('.home-graph-mode')).toBeNull()
+  expect(el.querySelector('.home-run-crumb')!.textContent).toBe('Graph › LIN-48 · esc back')
+  await key(window, { key: 'Escape', code: 'Escape' })
+  expect(calls).toEqual(['home null undefined'])
+  // The run is closed: the switch is back, and the next Esc leaves the home.
+  await render(null)
+  expect(el.querySelector('.home-run-crumb')).toBeNull()
+  expect(el.querySelector('.home-graph-mode')).not.toBeNull()
+  await key(window, { key: 'Escape', code: 'Escape' })
+  expect(calls).toEqual(['home null undefined', 'hide', 'bar'])
+  done()
+})
+
+test('a run off the board is named by its id; a resting home still goes back from it on Esc', async () => {
+  const { el, calls, done } = await mount('graph', { run: 'r_9', resting: true })
+  expect(el.querySelector('.home-run-crumb')!.textContent).toBe('Graph › r_9 · esc back')
+  await key(window, { key: 'Escape', code: 'Escape' })
+  expect(calls).toEqual(['home null undefined'])
   done()
 })
 

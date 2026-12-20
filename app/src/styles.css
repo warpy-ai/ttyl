@@ -4086,6 +4086,7 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .home-tab-key { font: var(--t-key) var(--mono); color: var(--text-dim); }
 .home-tabs-note { margin-left: auto; align-self: center; min-width: 0; padding-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--t-small) var(--font); }
 .home-tabs button:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 2px; border-radius: 4px; }
+.home-run-crumb .ink { color: var(--text); }
 .home-tabs .home-graph-mode { margin-left: auto; align-self: center; padding-top: 6px; font: var(--t-small) var(--font); }
 .home-tabs .home-graph-mode button { padding: 0; font: var(--t-small) var(--font); box-shadow: none; }
 .home-tabs .home-graph-mode button.on { color: var(--text); font-weight: 400; box-shadow: none; }
