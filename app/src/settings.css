@@ -7,10 +7,10 @@
 
 .settings {
   --set-chip: var(--raised);
-  --set-chip-on: color-mix(in srgb, var(--text) 12%, var(--raised));
+  --set-chip-on: var(--hover);
   --set-chip-hover: color-mix(in srgb, var(--text) 5%, var(--raised));
   --set-danger: color-mix(in srgb, var(--error) 70%, var(--text));
-  --set-line: color-mix(in srgb, var(--text) 7%, transparent);
+  --set-line: var(--edge);
   --set-hover: color-mix(in srgb, var(--text) 5%, transparent);
   height: 100%;
   display: flex;
@@ -87,7 +87,7 @@
 .set-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; min-height: 44px; padding: 10px 16px; }
 .set-row + .set-row, .set-card > * + .set-row, .set-card > .set-row + * { box-shadow: inset 0 1px 0 var(--set-line); }
 .set-l { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.set-l b { font-weight: 600; }
+.set-l b { font-weight: 500; }
 .set-note { font-size: 12px; color: var(--text-dim); }
 .set-error { color: var(--error); }
 
