@@ -158,7 +158,7 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
 
       <Section title={t('Voice')}>
         <Card>
-          <Row title={t('Speak replies')} hint={SPEAK_MODES.find((m) => m.mode === speech.mode)?.detail}>
+          <Row title={t('Speak replies')} hint={t('When mates speak')}>
             <Seg
               value={speech.mode}
               label={t('When mates speak')}

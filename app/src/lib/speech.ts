@@ -4,7 +4,7 @@
 import { t } from './i18n/index.ts'
 
 /** When replies are read aloud. */
-export type SpeakMode = 'off' | 'conversation' | 'short' | 'always'
+export type SpeakMode = 'never' | 'in_call' | 'always'
 export type SpeechProvider = 'system' | 'openai' | 'elevenlabs'
 
 export interface SpeechPrefs {
@@ -51,7 +51,7 @@ export type SpeechEvent =
   | { kind: 'prefs'; prefs: SpeechPrefs }
   | { kind: 'error'; message: string }
 
-export const DEFAULT_SPEECH: SpeechPrefs = { mode: 'conversation', provider: 'system', rate: 195, voices: {} }
+export const DEFAULT_SPEECH: SpeechPrefs = { mode: 'never', provider: 'system', rate: 195, voices: {} }
 export const DEFAULT_ALERTS: AlertPrefs = {
   enabled: true,
   replies: true,
@@ -62,11 +62,10 @@ export const DEFAULT_ALERTS: AlertPrefs = {
   sound: true,
 }
 
-export const SPEAK_MODES: { mode: SpeakMode; label: string; detail: string }[] = [
-  { mode: 'off', label: t('Off'), detail: t('Mates stay quiet. "Read aloud" in a box still works.') },
-  { mode: 'conversation', label: t('When I talk'), detail: t('Talk to a mate and it talks back. Type, and it stays quiet.') },
-  { mode: 'short', label: t('Short'), detail: t('A sentence or two of every reply to you. Routines stay quiet.') },
-  { mode: 'always', label: t('Everything'), detail: t('Every reply, routines included, up to about a minute.') },
+export const SPEAK_MODES: { mode: SpeakMode; label: string }[] = [
+  { mode: 'never', label: t('Never') },
+  { mode: 'in_call', label: t('In a call') },
+  { mode: 'always', label: t('Always') },
 ]
 
 export const PROVIDERS: { id: SpeechProvider; label: string; cloud: boolean }[] = [

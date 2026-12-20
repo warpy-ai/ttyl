@@ -3071,7 +3071,7 @@ export function createDemoBridge(): Shell {
       synth?.cancel()
       speechBus.emit({ kind: 'idle' })
     },
-    speechExpect: async () => {},
+    speechSetCall: async () => {},
     speechKeys: async () => ({ openai: false, elevenlabs: false }),
     speechSetKey: async () => {
       throw new Error('demo: keys are only kept in the app')
