@@ -5,7 +5,7 @@ date: 2026-12-19
 author: Lucas Oliveira
 ---
 
-ttyl shipped 29 beta releases between December 1 and 19. The latest is `0.1.3-beta.6`. This is what changed for you, grouped by what you will notice. Every item is in the app today; the release notes have the full list.
+ttyl shipped 31 beta releases between December 1 and 19. The latest is `0.1.3-beta.8`. This is what changed for you, grouped by what you will notice. Every item is in the app today; the release notes have the full list.
 
 ## A crew map {#crew-map}
 

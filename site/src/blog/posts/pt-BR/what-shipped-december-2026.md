@@ -5,7 +5,7 @@ date: 2026-12-19
 author: Lucas Oliveira
 ---
 
-O ttyl lançou 29 betas entre 1 e 19 de dezembro. A mais recente é a `0.1.3-beta.6`. Aqui está o que mudou pra você, agrupado pelo que você vai notar. Tudo isso está no app hoje; as notas de cada versão têm a lista completa.
+O ttyl lançou 31 betas entre 1 e 19 de dezembro. A mais recente é a `0.1.3-beta.8`. Aqui está o que mudou pra você, agrupado pelo que você vai notar. Tudo isso está no app hoje; as notas de cada versão têm a lista completa.
 
 ## Um mapa da galera {#crew-map}
 
