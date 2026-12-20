@@ -49,7 +49,8 @@ test('layoutGraph puts stages on rows by distance and sends rework back around t
   // triage > end skips two rows: around the left, clear of the stages between.
   const skip = g.edges.find((e) => e.from === 'triage' && e.to === 'end')!
   expect(skip.d).toMatch(/^M[\d.]+,[\d.]+ H[\d.]+ V/)
-  expect(g.edges.find((e) => e.from === 'review' && e.to === 'end')!.d).toContain(' C')
+  // review > end drops straight down the middle to Done, stopping a pixel short of it.
+  expect(g.edges.find((e) => e.from === 'review' && e.to === 'end')!.d).toBe('M143,186 V211')
   expect(g.edges.find((e) => e.from === 'review' && e.to === 'implement')!.guard).toBe(true)
   expect(g.edges).toHaveLength(5)
   for (const n of g.nodes) expect(n.x + n.w).toBeLessThanOrEqual(g.width)
@@ -412,8 +413,40 @@ test('layoutGraph at the full size leaves room for rules on both sides and write
   expect(e('review', 'implement').back).toBe(true)
   expect(e('review', 'implement').label.x).toBeGreaterThan(Math.max(...full.nodes.map((n) => n.x + n.w)))
   expect(e('plan', 'implement')).toMatchObject({ guard: true, guardName: 'ci', when: 'to implement' })
-  // The side tab's layout is the one it always had.
-  expect(side.width).toBe(320)
+  // The side tab's layout is C10's.
+  expect(side.width).toBe(296)
+})
+
+test("layoutGraph's side tab is C10's: cards on 64 px rows, skips around the left, rework around the right", () => {
+  const g = layoutGraph([
+    stage('triage', 'pm', ['plan', 'implement', 'end']),
+    stage('plan', 'pm', ['implement']),
+    stage('implement', 'eng', ['review']),
+    stage('review', 'review', ['qa', 'implement']),
+    stage('qa', 'qa', ['end', 'implement']),
+  ])
+  expect([g.width, g.height]).toEqual([296, 376])
+  expect(g.nodes.map((n) => [n.id, n.x, n.y, n.w, n.h])).toEqual([
+    ['triage', 24, 8, 238, 50],
+    ['plan', 24, 72, 238, 50],
+    ['implement', 24, 136, 238, 50],
+    ['review', 24, 200, 238, 50],
+    ['qa', 24, 264, 238, 50],
+    ['end', 105, 340, 76, 26],
+  ])
+  const d = Object.fromEntries(g.edges.map((e) => [`${e.from}>${e.to}`, e.d]))
+  expect(d).toEqual({
+    'triage>plan': 'M143,58 V71',
+    // The shorter skip takes the inner lane and the upper port.
+    'triage>implement': 'M24,27 H16 V161 H23',
+    'triage>end': 'M24,39 H8 V353 H104',
+    'plan>implement': 'M143,122 V135',
+    'implement>review': 'M143,186 V199',
+    'review>qa': 'M143,250 V263',
+    'review>implement': 'M262,225 H270 V155 H263',
+    'qa>end': 'M143,314 V339',
+    'qa>implement': 'M262,289 H278 V167 H263',
+  })
 })
 
 test('a handoff back into the same stage is a reassign, not a bounce', () => {

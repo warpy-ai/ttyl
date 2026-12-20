@@ -3212,11 +3212,12 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 /* The Crew tab (#588): a segmented control over views of the team's event log. */
 .side-crew { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 2px; }
 .crew-head { display: flex; align-items: center; justify-content: flex-start; gap: 8px; }
-.crew-map-link { font-size: 12px; }
-.crew-expand { margin-left: auto; font-size: 14px; line-height: 1; }
+/* C1, C10: Graph, Lanes, Stream, Feed; the Project home's key, then the button that opens it. */
+.crew-expand { flex: none; width: 26px; height: 26px; display: grid; place-items: center; margin-left: auto; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-dim); cursor: pointer; }
+.crew-expand:hover { background: var(--p-active); color: var(--text); }
 .crew-seg { display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--p-raised); align-self: flex-start; }
-.crew-seg button { height: 26px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; }
-.crew-seg button.on { background: var(--p-active); color: var(--text); font-weight: 500; }
+.crew-seg button { height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.crew-seg button.on { background: var(--p-active); color: var(--text); }
 .crew-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 10px; }
 .crew-filters .crew-pills { border-radius: 14px; }
 .crew-filters select { min-width: 0; flex: 1; height: 28px; border: 1px solid var(--p-card); border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 12px; }
@@ -3248,6 +3249,10 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-tag.warn { color: var(--ask); background: color-mix(in srgb, var(--ask) 16%, transparent); }
 .crew-tag.fill { color: var(--on-ask); background: var(--done); }
 .crew-graph { display: flex; flex-direction: column; gap: 8px; padding: 0 6px; }
+/* C10: the side tab's map at its own size, stages on raised cards, every line faint, the fault in red. */
+.crew-graph.side { gap: 12px; padding: 0; }
+.crew-graph.side svg { max-width: 100%; height: auto; }
+.crew-graph.side.idle svg { opacity: 0.9; }
 .crew-graph svg { display: block; overflow: visible; font-size: 12px; }
 .crew-edge { fill: none; stroke: color-mix(in srgb, var(--text) 30%, transparent); stroke-width: 1.3; }
 .crew-edge.guard { stroke-dasharray: 4 3; }
@@ -3286,15 +3291,48 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .crew-card p { margin: 0; }
 .crew-card ul { margin: 0; padding-left: 16px; }
 .crew-card li::marker { color: var(--error); }
-.crew-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.crew-card-head b::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--error); vertical-align: middle; }
 .crew-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.crew-down { background: color-mix(in srgb, var(--error) 14%, var(--p-card)); }
-.crew-off { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px 20px; text-align: center; font-size: 12px; }
-.crew-off p { margin: 0; max-width: 280px; }
-.crew-graph.stale { opacity: 0.45; filter: grayscale(1); }
+.crew-off { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 0 20px; text-align: center; font-size: 13px; line-height: 1.5; }
+.crew-off-mark { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; background: var(--p-raised); color: var(--text-dim); }
+.crew-off b { font-size: 14px; }
+.crew-off p { margin: 0; max-width: 260px; }
+.crew-off-actions { display: flex; gap: 6px; padding-top: 4px; }
+.crew-graph.stale { opacity: 0.4; filter: grayscale(1); }
 .crew-node.fault rect { stroke: var(--error); stroke-width: 1.5; }
 .crew-edge.fault { stroke: var(--error); stroke-dasharray: 3 3; }
+.crew-ar.fault { fill: var(--error); }
+.crew-graph.side .crew-edge { stroke: var(--faint); stroke-width: 1.2; stroke-dasharray: none; }
+.crew-graph.side .crew-edge.guard { stroke-dasharray: 4 3; }
+.crew-graph.side .crew-edge.fault { stroke: var(--error); }
+.crew-graph.side .crew-ar { fill: var(--faint); }
+.crew-graph.side .crew-ar.fault { fill: var(--error); }
+.crew-graph.side .crew-node rect { fill: var(--p-raised); stroke: none; }
+.crew-graph.side .crew-node.on rect, .crew-graph.side .crew-node:focus-visible rect { fill: var(--p-active); }
+.crew-graph.side .crew-node.fault rect { stroke: var(--error); stroke-width: 1.2; }
+.crew-graph.side .crew-node text.name { font-size: 13px; }
+.crew-graph.side .crew-node .role, .crew-graph.side .crew-node .small { font-size: 12px; }
+.crew-graph.side .crew-node.end text { fill: var(--body); }
+.crew-graph.side .crew-run.queued { stroke-width: 1.5; }
+/* C10's cards: ttyld out of reach, the map's problems, no runs yet. */
+.crew-card.crew-state { margin: 0; border-radius: 12px; background: var(--p-raised); font-size: 13px; line-height: 1.5; }
+/* The drawer's own inset (C1, C10: 12 px from the panel's side) and C10's 12 px between the head, a card and the map. */
+.side-crew > .crew-head { padding: 0 10px; }
+.side-crew > .crew-card.crew-state, .side-crew > .crew-graph.side { margin: 2px 10px 0; }
+.side-crew .crew-graph:not(.side) > .crew-card.crew-state { margin: 0 4px; }
+.crew-card.crew-none { padding: 12px 14px; }
+.crew-state-dot { flex: none; width: 7px; height: 7px; margin-top: 7px; border-radius: 999px; background: var(--error); }
+.crew-card.crew-down { flex-direction: row; align-items: flex-start; gap: 10px; background: color-mix(in srgb, var(--error) 10%, transparent); }
+.crew-down-text { display: flex; flex-direction: column; gap: 2px; }
+.crew-down .crew-btn.sm { margin-left: auto; background: var(--p-raised); }
+.crew-problems ul { display: flex; flex-direction: column; gap: 4px; padding: 0; list-style: none; color: var(--body); }
+.crew-problems li { display: flex; gap: 8px; }
+.crew-problems .crew-state-dot { width: 5px; height: 5px; margin-top: 8px; }
+.crew-problems code { font: 400 12.5px/1.5 var(--mono); color: inherit; }
+/* C10's pills: 28 px, the first filled; the small ones on a card. */
+.crew-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--p-raised); color: var(--text); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.crew-btn.pri { background: var(--text); color: var(--window-bg); font-weight: 600; }
+.crew-btn.sm { align-self: flex-start; height: 24px; padding: 0 10px; background: var(--p-active); font-size: 12px; }
+.crew-btn:disabled { opacity: 0.45; cursor: default; }
 /* C1/C11 open stage: a card with its mates, then the queue in drain order with a reason under each run. */
 .crew-stage { margin: 0 2px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--text) 6%, var(--p-card)); display: flex; flex-direction: column; gap: 8px; }
 .crew-stage-head { display: flex; align-items: baseline; gap: 6px; }

@@ -468,6 +468,51 @@ export function createDemoBridge(): Shell {
       today: { since: new Date(t).setHours(0, 0, 0, 0), routed: 6, returned: 2, merged: 4 },
     }
   }
+  /**
+   * The Crew tab's states (C10), each a switch beside `?crew`: `crewidle`, the
+   * map before any run; `crewproblems`, a stage no mate works and a guard
+   * ttyld doesn't know; `crewdown`, ttyld answering a tab as it opens, then
+   * out of reach.
+   */
+  const crewState = (): 'idle' | 'problems' | 'down' | null => {
+    if (typeof location === 'undefined') return null
+    const q = new URLSearchParams(location.search)
+    return q.has('crewidle') ? 'idle' : q.has('crewproblems') ? 'problems' : q.has('crewdown') ? 'down' : null
+  }
+  const crewStatesDemo = (state: 'idle' | 'problems' | 'down') => {
+    const t = now()
+    const on = (name: string, run: string | null = null) => ({ mate_id: mate(name)?.id ?? name, label: name, busy: !!run, run })
+    const queued = (stage: string, role: string, run: string, kind = 'new') => ({ stage, role, kind, run, from: 'router', task: `Run ${run}`, enqueued_at: t - 5 * 60_000 })
+    const base = { crew: true, events: [], last_seq: 0, talking: [], claims: [], leases: [], tasks: [] }
+    if (state === 'problems') {
+      return {
+        ...base,
+        stages: [
+          { stage: 'triage', role: 'pm', queued: 1, mates: [on('research', 'r_82')], to: [{ stage: 'implement' }] },
+          { stage: 'implement', role: 'eng', queued: 2, mates: [on('code', 'r_73'), on('perf', 'r_74')], to: [{ stage: 'review', guard: 'ci_pass' }] },
+          { stage: 'review', role: 'reviewer', queued: 1, mates: [], to: [{ stage: 'end' }, { stage: 'implement', when: 'changes asked' }] },
+        ],
+        queue: [queued('triage', 'pm', 'r_85'), queued('implement', 'eng', 'r_77'), queued('implement', 'eng', 'r_78'), queued('review', 'reviewer', 'r_613')],
+        warnings: ["implement → review: `ci_pass` isn't a guard. Did you mean `ci_green`?"],
+      }
+    }
+    const idle = state === 'idle'
+    const busy = (run: string) => (idle ? null : run)
+    return {
+      ...base,
+      stages: [
+        { stage: 'triage', role: 'pm', queued: idle ? 0 : 1, mates: [on('research', busy('r_82'))], to: [{ stage: 'plan', when: 'needs a plan' }, { stage: 'implement', when: 'small, well understood' }, { stage: 'end', when: 'not a task' }] },
+        { stage: 'plan', role: 'pm', queued: 0, mates: [on('scout', busy('r_84'))], to: [{ stage: 'implement' }] },
+        { stage: 'implement', role: 'eng', queued: idle ? 0 : 3, mates: [on('code', busy('r_73')), on('perf', busy('r_74'))], to: [{ stage: 'review', guard: 'ci_green' }] },
+        { stage: 'review', role: 'review', queued: 0, mates: [on('inbox', busy('r_613'))], to: [{ stage: 'qa', guard: 'approved' }, { stage: 'implement', when: 'changes asked' }] },
+        { stage: 'qa', role: 'qa', queued: idle ? 0 : 1, mates: [on('release')], to: [{ stage: 'end', guard: 'checks_pass' }, { stage: 'implement', when: 'checks fail' }] },
+      ],
+      queue: idle ? [] : [queued('triage', 'pm', 'r_85'), queued('implement', 'eng', 'r_77', 'rework'), queued('implement', 'eng', 'r_78'), queued('implement', 'eng', 'r_79'), queued('qa', 'qa', 'r_604')],
+      warnings: [],
+    }
+  }
+  // `crewdown`: when a tab last read the log's tail as it opened; the board read beside it is answered, every later read fails.
+  let crewOpened = 0
   // The highest workspace number ever used: as in ttyld, a removed one never comes back.
   let wsSeq = 0
   const workspaceApi = (method: string, rid: string | undefined, body: unknown): unknown => {
@@ -2342,8 +2387,17 @@ export function createDemoBridge(): Shell {
     }
     // `?crew` without the story: work in every column of the Board's Tasks view (H7, frame B2).
     if (res === 'crew' && method === 'GET' && (rid === 'debug' || rid === 'events') && typeof location !== 'undefined' && new URLSearchParams(location.search).has('crew')) {
-      if (rid === 'events') return { events: [], cursor: 29, more: false } as T
-      return crewBoardDemo() as T
+      const q = new URLSearchParams(path.split('?')[1] ?? '')
+      // Only the first workspace has Crew on (C10's Crew off is any other).
+      if (Number(q.get('workspace') ?? 1) !== 1) return (rid === 'events' ? { events: [], cursor: 0, more: false } : { crew: false, stages: [], queue: [], warnings: [], events: [], last_seq: 0, talking: [] }) as T
+      const st = crewState()
+      if (st === 'down') {
+        // The tab's first look gets the board; ttyld is gone after that.
+        if (rid === 'debug' && !q.has('since')) crewOpened = now()
+        else if (rid === 'events' || now() - crewOpened > 1000) fail('ttyld is not answering')
+      }
+      if (rid === 'events') return { events: [], cursor: st ? 0 : 29, more: false } as T
+      return (st ? crewStatesDemo(st) : crewBoardDemo()) as T
     }
     if (res === 'workspaces' && sub === 'router' && parts[4] === 'chat') {
       const n = Number(rid)

@@ -411,14 +411,20 @@ export interface GraphLayout {
   height: number
 }
 
-export const GRAPH_W = 320
+/** The side tab's map (C10): 238 px stages with room for two lanes on each side. */
+export const GRAPH_W = 296
 const NODE_H = 50
 const END_H = 26
-const ROW = 62
+const ROW = 64
 const GAP = 10
 const PAD = 8
+/** Room under the last row. */
+const FOOT = 10
 /** Room on the right for the edges that go back up. */
 const BACK = 26
+/** How far apart lanes, and the ports where edges meet a stage's side, are drawn. */
+const LANE = 8
+const PORT = 12
 
 /** Room and sizes for `layoutGraph`: the side tab's by default; the full view (C2) is wider and leaves room for rule labels. */
 export interface GraphSize {
@@ -434,7 +440,7 @@ export interface GraphSize {
   h?: number
 }
 
-const SIDE: GraphSize = { width: GRAPH_W, left: 0, right: 0, node: 250, row: ROW }
+const SIDE: GraphSize = { width: GRAPH_W, left: 16, right: 0, node: 238, row: ROW }
 /** The full view's map (C2). */
 export const FULL_GRAPH: GraphSize = { width: 860, left: 190, right: 150, node: 430, row: 102, h: 62 }
 /** The full map laid out for the width it gets, so its text stays at its own size instead of shrinking with the drawing. */
@@ -447,9 +453,11 @@ export function fullGraphAt(width: number): GraphSize {
 /**
  * Lays the map out top to bottom: each stage on the row of its shortest
  * path from the first stage (stages nothing reaches go after), `end` last
- * when a rule names it. Edges down one row are curves, edges that skip rows
- * go around the left side, and edges back up or across around the right,
- * one lane each.
+ * when a rule names it. Edges down one row are straight (curves when the
+ * stages sit apart), edges that skip rows go around the left side, and edges
+ * back up or across around the right, one lane each, the shortest innermost.
+ * Where several meet one side of a stage they spread out, 12 px apart, the
+ * innermost lane highest. Every arrow stops a pixel short of its stage.
  */
 export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE, ends?: GraphEnds): GraphLayout {
   const names = stages.map((s) => s.stage)
@@ -512,65 +520,71 @@ export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE, ends?: 
       const nodeH = size.h ?? NODE_H
       // Done carries its merged count once ttyld sends it: a stage-sized card, narrower.
       const h = end && !ends ? END_H : nodeH
-      const ew = end ? Math.min(w, ends ? 160 : 72) : w
+      const ew = end ? Math.min(w, ends ? 160 : 76) : w
       nodes.push({ id, x: left + i * (w + GAP) + (w - ew) / 2, y: PAD + d * size.row + (nodeH - h) / 2, w: ew, h })
     })
   }
   const at = new Map(nodes.map((n) => [n.id, n]))
   const edges: GraphEdge[] = []
-  let lane = 0
-  let left = 0
   const minX = Math.min(...nodes.map((n) => n.x))
-  // Lanes close up as edges grow, so the outermost stays inside the view.
-  let backs = 0
-  let skips = 0
-  for (const s of stages)
-    for (const e of s.to ?? []) {
-      if (!at.has(e.stage)) continue
-      const da = depth.get(s.stage)!
-      const db = depth.get(e.stage)!
-      if (db > da + 1) skips++
-      else if (db <= da) backs++
+  // Every rule with both ends on the map, and how many rows it goes down (none or less: back up).
+  const rules = stages.flatMap((s) => (s.to ?? []).flatMap((e) => (at.has(e.stage) ? [{ s, e, span: depth.get(e.stage)! - depth.get(s.stage)! }] : [])))
+  type Rule = (typeof rules)[number]
+  const skipping = rules.filter((x) => x.span > 1).sort((p, q) => p.span - q.span)
+  const going = rules.filter((x) => x.span <= 0).sort((p, q) => q.span - p.span)
+  const laneOf = new Map<Rule, number>([...skipping.map((x, i) => [x, i] as const), ...going.map((x, i) => [x, i] as const)])
+  // Ports: each edge's place on the side of the stage it leaves and the one it reaches, counted per side in lane order.
+  const sides = new Map<string, number>()
+  const slots = new Map<Rule, [number, number]>()
+  for (const [way, list] of [['left', skipping], ['right', going]] as const)
+    for (const x of list) {
+      const take = (id: string) => {
+        const k = sides.get(`${way}:${id}`) ?? 0
+        sides.set(`${way}:${id}`, k + 1)
+        return k
+      }
+      slots.set(x, [take(x.s.stage), take(x.e.stage)])
     }
+  const port = (n: GraphNode, way: 'left' | 'right', k: number) => n.y + n.h / 2 + (k - ((sides.get(`${way}:${n.id}`) ?? 1) - 1) / 2) * PORT
   const routes = ends ? [...new Set(ends.routes)].filter((s) => known.has(s)) : []
   const results = ends ? [...new Set(ends.results)].filter((s) => known.has(s)) : []
   const asks = ends ? [...new Set(ends.asks)].filter((s) => known.has(s)) : []
-  skips += routes.filter((s) => depth.get(s)! > 1).length + results.length
-  backs += asks.length
-  const backStep = Math.min(7, (BACK - 8) / Math.max(1, backs - 1))
-  const leftStep = Math.min(7, Math.max(0, minX - 10) / Math.max(1, skips - 1))
-  for (const s of stages) {
+  // Lanes close up as edges grow, so the outermost stays inside the view; the Captain's lines go outside the map's own.
+  let left = skipping.length
+  let lane = going.length
+  const skips = left + routes.filter((s) => depth.get(s)! > 1).length + results.length
+  const backs = lane + asks.length
+  const backStep = Math.min(LANE, (BACK - 10) / Math.max(1, backs - 1))
+  const leftStep = Math.min(LANE, Math.max(0, minX - 10) / Math.max(1, skips - 1))
+  for (const x of rules) {
+    const { s, e } = x
     const a = at.get(s.stage)!
-    for (const e of s.to ?? []) {
-      const b = at.get(e.stage)
-      if (!b) continue
-      const base = { key: `${edges.length}:${s.stage}>${e.stage}`, from: s.stage, to: e.stage, guard: !!e.guard, when: e.when ?? '', guardName: e.guard ?? '' }
-      const kind = depth.get(e.stage)! <= depth.get(s.stage)! ? ('bounce' as const) : ('handoff' as const)
-      const da = depth.get(s.stage)!
-      const db = depth.get(e.stage)!
-      if (db > da + 1) {
-        // Skips a row: around the left side, clear of the stages between.
-        const x = Math.max(2, minX - 8 - left++ * leftStep)
-        const y1 = a.y + a.h / 2
-        const y2 = b.y + b.h / 2
-        edges.push({ ...base, kind, back: false, d: `M${r(a.x)},${r(y1)} H${r(x)} V${r(y2)} H${r(b.x)}`, label: { x: r(x - 6), y: r((y1 + y2) / 2), anchor: 'end' } })
-      } else if (db > da) {
-        const x1 = a.x + a.w / 2
-        const y1 = a.y + a.h
-        const x2 = b.x + b.w / 2
-        const y2 = b.y
-        const m = (y1 + y2) / 2
-        edges.push({ ...base, kind, back: false, d: `M${r(x1)},${r(y1)} C${r(x1)},${r(m)} ${r(x2)},${r(m)} ${r(x2)},${r(y2)}`, label: x2 < x1 - 1 ? { x: r(x2 - 8), y: r(m + 4), anchor: 'end' } : { x: r(x2 + 10), y: r(m + 4), anchor: 'start' } })
-      } else {
-        const x = inner + 6 + lane++ * backStep
-        // Two rules between the same stages (changes asked, checks fail) leave and land a little apart, with their labels one above the other.
-        const twins = (stages.find((o) => o.stage === s.stage)?.to ?? []).filter((o) => o.stage === e.stage)
-        const k = twins.indexOf(e)
-        const off = k * 9
-        const y1 = a.y + a.h / 2 + off
-        const y2 = b.y + b.h / 2 + (b === a ? 0 : 6) + off
-        edges.push({ ...base, kind, back: true, d: `M${r(a.x + a.w)},${r(y1)} H${r(x)} V${r(y2)} H${r(b.x + b.w)}`, label: { x: r(x + 8), y: r((y1 + y2) / 2 + 4 + k * 10 - (twins.length - 1) * 5), anchor: 'start' } })
-      }
+    const b = at.get(e.stage)!
+    const base = { key: `${edges.length}:${s.stage}>${e.stage}`, from: s.stage, to: e.stage, guard: !!e.guard, when: e.when ?? '', guardName: e.guard ?? '' }
+    const kind = x.span <= 0 ? ('bounce' as const) : ('handoff' as const)
+    const [out, into] = slots.get(x) ?? [0, 0]
+    if (x.span > 1) {
+      // Skips a row: around the left side, clear of the stages between.
+      const lx = Math.max(2, minX - LANE - laneOf.get(x)! * leftStep)
+      const y1 = port(a, 'left', out)
+      const y2 = port(b, 'left', into)
+      edges.push({ ...base, kind, back: false, d: `M${r(a.x)},${r(y1)} H${r(lx)} V${r(y2)} H${r(b.x - 1)}`, label: { x: r(lx - 6), y: r((y1 + y2) / 2), anchor: 'end' } })
+    } else if (x.span === 1) {
+      const x1 = a.x + a.w / 2
+      const y1 = a.y + a.h
+      const x2 = b.x + b.w / 2
+      const y2 = b.y - 1
+      const m = (y1 + y2) / 2
+      const d = Math.abs(x1 - x2) < 0.5 ? `M${r(x1)},${r(y1)} V${r(y2)}` : `M${r(x1)},${r(y1)} C${r(x1)},${r(m)} ${r(x2)},${r(m)} ${r(x2)},${r(y2)}`
+      edges.push({ ...base, kind, back: false, d, label: x2 < x1 - 1 ? { x: r(x2 - 8), y: r(m + 4), anchor: 'end' } : { x: r(x2 + 10), y: r(m + 4), anchor: 'start' } })
+    } else {
+      const lx = inner + LANE + laneOf.get(x)! * backStep
+      // Two rules between the same stages (changes asked, checks fail) have their labels one above the other.
+      const twins = (s.to ?? []).filter((o) => o.stage === e.stage)
+      const k = twins.indexOf(e)
+      const y1 = port(a, 'right', out)
+      const y2 = port(b, 'right', into)
+      edges.push({ ...base, kind, back: true, d: `M${r(a.x + a.w)},${r(y1)} H${r(lx)} V${r(y2)} H${r(b.x + b.w + 1)}`, label: { x: r(lx + 8), y: r((y1 + y2) / 2 + 4 + k * 10 - (twins.length - 1) * 5), anchor: 'start' } })
     }
   }
   if (ends) {
@@ -589,24 +603,24 @@ export function layoutGraph(stages: CrewStage[], size: GraphSize = SIDE, ends?: 
         const m = (y1 + b.y) / 2
         line('route', CAPTAIN, s, `M${r(x1)},${r(y1)} C${r(x1)},${r(m)} ${r(x2)},${r(m)} ${r(x2)},${r(b.y)}`, false)
       } else {
-        const x = Math.max(2, minX - 8 - left++ * leftStep)
+        const x = Math.max(2, minX - LANE - left++ * leftStep)
         line('route', CAPTAIN, s, `M${r(cap.x)},${r(mid(cap) - 4)} H${r(x)} V${r(mid(b))} H${r(b.x)}`, false)
       }
     }
     // Results go back up the left into the Captain's side; asks up the right into yours.
     results.forEach((s, k) => {
       const a = at.get(s)!
-      const x = Math.max(2, minX - 8 - left++ * leftStep)
+      const x = Math.max(2, minX - LANE - left++ * leftStep)
       line('result', s, CAPTAIN, `M${r(a.x)},${r(mid(a) + 4)} H${r(x)} V${r(mid(cap) + 4 + k * 3)} H${r(cap.x)}`, true)
     })
     for (const s of asks) {
       const a = at.get(s)!
-      const x = inner + 6 + lane++ * backStep
+      const x = inner + LANE + lane++ * backStep
       line('ask', s, YOU, `M${r(a.x + a.w)},${r(mid(a) - 4)} H${r(x)} V${r(mid(you))} H${r(you.x + you.w)}`, true)
     }
   }
   const bottom = Math.max(0, ...nodes.map((n) => n.y + n.h))
-  return { nodes, edges, width: size.width, height: bottom + PAD }
+  return { nodes, edges, width: size.width, height: bottom + FOOT }
 }
 
 const r = (n: number) => Math.round(n * 10) / 10
@@ -756,7 +770,7 @@ export function mapProblems(board: CrewBoard | null): MapProblem[] {
   for (const s of board.stages) {
     if (s.mates.length > 0) continue
     const waiting = board.queue.filter((q) => q.stage === s.stage).length
-    const text = t('{stage}: no mate has the role {role}.', { stage: s.stage, role: s.role })
+    const text = t('{stage}: no mate has the role `{role}`.', { stage: s.stage, role: s.role })
     out.push({ text: waiting > 0 ? `${text} ${tn(waiting, '{n} run waits.', '{n} runs wait.')}` : text, stage: s.stage })
   }
   for (const w of board.warnings) {

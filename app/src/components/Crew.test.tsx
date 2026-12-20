@@ -193,10 +193,10 @@ test('Graph draws the stages with their counts, run dots, and opens a stage', as
     '1Reworkr_bfix itBack from #1 lead, so it goes first.',
     '2Newr_clookNew work, oldest first. Waiting N min.',
   ])
-  // The card says "N of M mates busy" until ttyld sends lanes, and the legend sits under the graph.
+  // The card says "N of M mates busy" until ttyld sends lanes; the side tab draws no legend (C10).
   expect(el.querySelector('.crew-stage-count')!.textContent).toBe('0 of 0 mates busy')
   expect(el.querySelector('.crew-queue-head')!.textContent).toBe('Queue · priority order')
-  expect([...el.querySelectorAll('.crew-key span')].map((x) => x.textContent)).toEqual(['route', 'handoff', 'result', 'bounce', 'asks you', 'guarded'])
+  expect(el.querySelector('.crew-key')).toBeNull()
   await done()
 })
 
@@ -226,7 +226,7 @@ test('Graph: a fresh handoff rides its edge with its label; an open stage counts
   await done()
 })
 
-test('Graph: the Captain and You beside the stages, today on Captain and Done, and the lines that moved lately pulse', async () => {
+test('Graph: the full view puts the Captain and You beside the stages, today on Captain and Done, and the lines that moved lately pulse; the side tab draws the map alone (C10)', async () => {
   stagesView()
   const now = Date.now()
   const ev = (seq: number, kind: string, mate_id: string | null, run: string, detail: string) => ({ seq, at: now - (10 - seq) * 1000, kind, mate_id, run, detail })
@@ -261,15 +261,27 @@ test('Graph: the Captain and You beside the stages, today on Captain and Done, a
   const asking = { ...state, approvals: [{ id: 'a1', mate_id: 'c_2', tool_name: 'Bash', description: '', input_preview: '', created_at: now }] } as DaemonState
   await act(async () => root.render(createElement(CrewTab, { bridge, state: asking, workspace: 1 })))
   await act(async () => new Promise((r) => setTimeout(r, 20)))
+  const lines = () => [...el.querySelectorAll('.crew-edge')].map((p) => p.querySelector('title')!.textContent)
+  const pulses = () => [...el.querySelectorAll('.crew-pulse')].map((p) => p.getAttribute('class'))
+  // The side tab: the stages and Done, nothing above them, no count under Done.
+  expect(el.querySelector('.crew-node.captain')).toBeNull()
+  expect(el.querySelector('.crew-node.you')).toBeNull()
+  expect(el.querySelector('.crew-node.end')!.textContent).toBe('Done')
+  expect(lines()).toEqual(['handoff: triage → implement', 'handoff: implement → Done'])
+  expect(pulses()).toEqual(['crew-pulse handoff'])
+  // The full view's size draws the rest.
+  const { Graph } = await import('./Crew.tsx')
+  const { crewFlows, FULL_GRAPH } = await import('../lib/crew.ts')
+  const board = { ...debug, events } as unknown as Parameters<typeof crewFlows>[1]
+  await act(async () => root.render(createElement(Graph, { board, who: (id: string) => id, problems: [], stale: false, size: FULL_GRAPH, flows: crewFlows(events, board), asking: ['c_2'] })))
   const label = (cls: string) => el.querySelector(`.crew-node.${cls}`)!.getAttribute('aria-label')
   expect(label('captain')).toBe('Captain: routed 6 · returned 2')
   expect(label('you')).toBe('You: asks · 1 waiting')
   expect(el.querySelector('.crew-node.end')!.textContent).toBe('Donemerged today · 4')
   // One line of each kind: routed into triage, handed to implement, its result back, and the ask.
-  const lines = [...el.querySelectorAll('.crew-edge')].map((p) => p.querySelector('title')!.textContent)
-  expect(lines).toEqual(['handoff: triage → implement', 'handoff: implement → Done', 'route: Captain → triage', 'result: implement → Captain', 'asks you: implement → You'])
+  expect(lines()).toEqual(['handoff: triage → implement', 'handoff: implement → Done', 'route: Captain → triage', 'result: implement → Captain', 'asks you: implement → You'])
   // What moved in the last minutes pulses; the edge to Done saw nothing.
-  expect([...el.querySelectorAll('.crew-pulse')].map((p) => p.getAttribute('class'))).toEqual(['crew-pulse handoff', 'crew-pulse route', 'crew-pulse result', 'crew-pulse ask'])
+  expect(pulses()).toEqual(['crew-pulse handoff', 'crew-pulse route', 'crew-pulse result', 'crew-pulse ask'])
   await act(async () => (root.unmount(), el.remove()))
 })
 
@@ -406,22 +418,23 @@ test('Lanes: a dotted line labelled with the file joins two lanes that clash, an
   await done()
 })
 
-test('the views are Graph, Lanes, Stream and Feed (the router chat has its own panel); the map opens in Settings', async () => {
-  const asked: unknown[][] = []
+test('the views are Graph, Lanes, Stream and Feed (the router chat has its own panel); the expand button opens the full view', async () => {
   const bridge = bridgeWith({ crew: true, events: [], last_seq: 0, stages: [], queue: [], warnings: [] })
-  ;(bridge as unknown as { showManage: (...a: unknown[]) => Promise<void> }).showManage = async (...a: unknown[]) => void asked.push(a)
   const { el, done } = await mount(bridge)
   expect([...el.querySelectorAll('.crew-seg button')].map((b) => b.textContent)).toEqual(['Graph', 'Lanes', 'Stream', 'Feed'])
   expect(el.querySelector('.crew-seg button.on')!.textContent).toBe('Graph')
-  await act(async () => el.querySelector<HTMLButtonElement>('.crew-map-link')!.click())
-  expect(asked).toEqual([['workspaces', 1, undefined, 'crew']])
-  // ↗ opens the full view (C1 → C2, #868).
+  // The head is C1's and C10's: the views, the Project home's key and the expand icon; the map opens from a problem's card.
+  expect([...el.querySelectorAll('.crew-head > *')].map((x) => x.className)).toEqual(['crew-seg', 'crew-home-key', 'crew-expand'])
+  // The expand button opens the full view (C1 → C2, #868).
   const full: unknown[][] = []
   ;(bridge as unknown as { showCrew: (...a: unknown[]) => Promise<void> }).showCrew = async (...a: unknown[]) => void full.push(a)
   // Beside it, the Project home's key, from the key table.
   const { hint } = await import('../lib/keys.ts')
-  expect(el.querySelector('.crew-home-key')!.textContent).toBe(hint('project-view')!)
-  await act(async () => el.querySelector<HTMLButtonElement>('.crew-expand')!.click())
+  const key = hint('project-view')!
+  expect(el.querySelector('.crew-home-key')!.textContent).toBe(key)
+  const expand = el.querySelector<HTMLButtonElement>('.crew-expand')!
+  expect([expand.getAttribute('aria-label'), expand.title]).toEqual([`Open on the project home, ${key}`, 'Open on the project home'])
+  await act(async () => expand.click())
   expect(full).toEqual([[null, 'graph']])
   await done()
 })
@@ -500,6 +513,8 @@ test('No runs yet: the idle map, and a card that opens the Captain panel', async
   await tab(el, 'Graph')
   expect(el.querySelectorAll('.crew-node[role="button"]')).toHaveLength(2)
   expect(el.textContent).toContain('No runs yet')
+  // The map stands a shade back over the card (C10).
+  expect(el.querySelector('.crew-graph.side.idle')).not.toBeNull()
   const open = [...el.querySelectorAll<HTMLButtonElement>('.crew-card button')].find((b) => b.textContent === 'Open the Captain chat')!
   await act(async () => {
     open.click()
@@ -567,7 +582,12 @@ test('Map problems: listed on top, the stage and the edge at fault marked', asyn
     'gates not enforced in Crew 1',
   ])
   expect([...el.querySelectorAll('.crew-node.fault')].map((n) => n.getAttribute('aria-label'))).toEqual(['qa: no mate has the role reviewer.'])
-  expect(el.querySelectorAll('.crew-edge.fault')).toHaveLength(1)
+  expect(el.querySelector('.crew-problems li code')!.textContent).toBe('reviewer')
+  expect(el.querySelector('.crew-problems p')!.textContent).toBe('Runs keep moving on the last map that worked.')
+  // The edge at fault ends in a red arrow.
+  const fault = el.querySelectorAll('.crew-edge.fault')
+  expect(fault).toHaveLength(1)
+  expect(fault[0]!.getAttribute('marker-end')).toBe('url(#crew-ar-side-fault)')
   await done()
 })
 
