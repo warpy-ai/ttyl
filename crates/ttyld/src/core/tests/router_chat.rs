@@ -742,10 +742,21 @@ fn a_handoff_back_into_a_stage_the_run_left_posts_one_bounce() {
         [],
     )
     .unwrap();
-    note("to stage review, queued: fix again");
+    note("to stage review, queued: fix again\nand the rest");
     let b = bounces();
     assert_eq!(b.len(), 1, "{b:?}");
     assert_eq!(b[0].text, "#77 came back to review · 2nd time");
+    // The card's facts: no stage left on the way, its 2nd time in review,
+    // no limit in the default map, and the first line the sender said.
+    assert_eq!(
+        b[0].bounce,
+        Some(ttyl_api::api::RouterBounce {
+            left: None,
+            rounds: 2,
+            limit: None,
+            note: Some("fix again".into()),
+        })
+    );
     assert_eq!(b[0].to_label.as_deref(), Some("review"));
     assert_eq!(b[0].run.as_deref(), Some("r_bnc"));
     // With a stage the run left on the way back, the note names it (R3 6).
@@ -783,6 +794,25 @@ fn a_handoff_back_into_a_stage_the_run_left_posts_one_bounce() {
     note("to stage review, queued: once more");
     let b = bounces();
     assert_eq!(b[2].text, "#77 went implement → review 2 times");
+    let facts = b[2].bounce.as_ref().unwrap();
+    assert_eq!(
+        (facts.left.as_deref(), facts.rounds),
+        (Some("implement"), 2)
+    );
+    // The mate it keeps coming back to: the latest claim in review.
+    assert_eq!(b[2].mate_id.as_deref(), Some("m"));
+    // The owner pauses it, then resumes it: the open cards say so, and an
+    // ended one stays as it is.
+    crate::core::router_chat::settle_bounces(db, "r_bnc", "held", None);
+    assert!(bounces().iter().all(|m| m.state.as_deref() == Some("held")));
+    crate::core::router_chat::settle_bounces(db, "r_bnc", "resumed", None);
+    assert!(bounces()
+        .iter()
+        .all(|m| m.state.as_deref() == Some("resumed")));
+    crate::core::router_chat::settle_bounces(db, "r_bnc", "reassigned", Some("#4 eng"));
+    assert!(bounces()
+        .iter()
+        .all(|m| m.state.as_deref() == Some("resumed")));
 }
 
 #[test]

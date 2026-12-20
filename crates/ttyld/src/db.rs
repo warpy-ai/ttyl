@@ -941,6 +941,17 @@ const MIGRATIONS: &[&str] = &[
         text        TEXT NOT NULL,
         created_at  INTEGER NOT NULL
     )",
+    // A bounce line's facts (`RouterBounce`, JSON): the stage the run left,
+    // its rounds, the map's limit and what the sender said sending it back.
+    "ALTER TABLE router_chat ADD COLUMN bounce TEXT",
+    // Held runs: the owner paused one run from its bounce card. A held run
+    // is handed to no mate, from its queue or by a handoff, until released.
+    "CREATE TABLE IF NOT EXISTS crew_run_holds (
+        workspace  INTEGER NOT NULL,
+        run        TEXT NOT NULL,
+        held_at    INTEGER NOT NULL,
+        PRIMARY KEY (workspace, run)
+    )",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

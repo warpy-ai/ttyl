@@ -182,6 +182,19 @@ pub(super) fn stage_held(db: &rusqlite::Connection, n: u32, stage: &str) -> bool
     .is_ok()
 }
 
+/// Whether `run` of workspace `n` may not be handed to a mate now: its
+/// stage is held (#948), or the owner paused the run itself.
+pub(super) fn held(db: &rusqlite::Connection, n: u32, stage: &str, run: &str) -> bool {
+    stage_held(db, n, stage)
+        || db
+            .query_row(
+                "SELECT 1 FROM crew_run_holds WHERE workspace = ?1 AND run = ?2",
+                params![n, run],
+                |_| Ok(()),
+            )
+            .is_ok()
+}
+
 /// Whether `id` is open and has a free lane: waiting, not budget-paused,
 /// holding no claim.
 fn has_free_lane(inner: &Inner, id: &str) -> bool {
@@ -398,7 +411,7 @@ impl Core {
         );
         let (priority, prefer) = classify(inner, &h.run, &st.role);
         let until = h.at + AFFINITY_MS;
-        let free = if stage_held(&inner.db, h.workspace, &st.stage) {
+        let free = if held(&inner.db, h.workspace, &st.stage, &h.run) {
             None
         } else {
             pick_free(
@@ -619,7 +632,7 @@ impl Core {
                 .collect()
             };
             for (id, h, stage, role, prefer, until, avoid, enqueued_at, task_id) in rows {
-                if stage_held(&inner.db, h.workspace, &stage) {
+                if held(&inner.db, h.workspace, &stage, &h.run) {
                     continue;
                 }
                 // The mate whose claim lapsed isn't offered the work again
@@ -751,7 +764,7 @@ impl Core {
             .into_iter()
             .find(|(_, h, stage, _, prefer, until, avoid, enq, _)| {
                 served.contains(stage)
-                    && !stage_held(&inner.db, n, stage)
+                    && !held(&inner.db, n, stage, &h.run)
                     && h.from != mate_id
                     && !(avoid.as_deref() == Some(mate_id) && now < enq + AFFINITY_MS)
                     && match prefer.as_deref() {
