@@ -163,13 +163,13 @@
 .box.pane.glass .box-stream > .sub-strip { justify-content: center; padding: 2px 16px 6px; border-top: 0; }
 
 /* ---- the bottom-right corner: the model, nothing on the left ---- */
-.box.pane.glass .box-meta {
+:is(.box.pane.glass, .router-panel) .box-meta {
   /* The pinned line sits under the conversation, so the corner needs no fade of its own (it dimmed the line and left a seam, #686). */
   position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; height: 64px; box-sizing: border-box;
   justify-content: flex-end; align-items: flex-end; padding: 0 12px 10px 16px; border-top: 0;
   font-size: 12px; color: var(--text-dim); pointer-events: none;
 }
-.box.pane.glass .box-meta > * { pointer-events: auto; }
+:is(.box.pane.glass, .router-panel) .box-meta > * { pointer-events: auto; }
 /* Its place, branch and pull requests live in the header's menu now. */
 .box.pane.glass .box-meta > :is(.away-chip, .branch-chip, .pr-chip) { display: none; }
 .box.pane.glass .box-meta:not(:has(.model-corner)) { display: none; }

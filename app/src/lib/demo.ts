@@ -2889,7 +2889,8 @@ export function createDemoBridge(): Shell {
   // Voice, simulated: a hold "hears" the next canned phrase; open mic hears
   // a short scripted scene, addressed and not.
   const voice = new Bus<VoiceEvent>()
-  let voiceMode: VoiceMode = 'off'
+  // Push to talk, so the bar's hotkey and each panel's mic hear a phrase in the browser.
+  let voiceMode: VoiceMode = 'push_to_talk'
   let held: ReturnType<typeof setInterval> | null = null
   let heardAt = 0
   let scene: ReturnType<typeof setTimeout>[] = []

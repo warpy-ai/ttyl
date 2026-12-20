@@ -1795,6 +1795,8 @@ const ptBR: Record<string, string> = {
   'Turn open mic on': 'Ligar o microfone aberto',
   'Turn open mic off': 'Desligar o microfone aberto',
   'Ask {name} a follow-up': 'Pergunte mais a {name}',
+  'Voice is off. Turn it on in Mates › Voice': 'A voz está desligada. Ligue em Parças › Voz',
+  'Hold to talk, or click to start and stop': 'Segure para falar, ou clique para começar e parar',
   "Add to {name}'s turn": 'Acrescente ao turno de {name}',
   'Attach files': 'Anexar arquivos',
   '{key} the workspace': '{key} o workspace',

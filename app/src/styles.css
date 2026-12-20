@@ -2854,7 +2854,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 [data-style='seamless'] .needs-none { font-size: 12px; }
 [data-style='seamless'] .window .tile, [data-style='seamless'] .box.pane { border-radius: 0; }
 [data-style='seamless'] .box.pane { --under: var(--p-card); background: var(--p-card); box-shadow: none; font-size: 13px; }
-[data-style='seamless'] .box.pane.focused { box-shadow: none; }
+[data-style='seamless'] :is(.box.pane, .router-panel).focused { box-shadow: none; }
 [data-style='seamless'] .box.pane :is(.box-more > .icon-btn, .box-views .icon-btn, .box-views .header-menu > .icon-btn) { border-radius: 4px; }
 [data-style='seamless'] .box.pane .box-header .box-key { padding: 0; background: none; }
 [data-style='seamless'] .box.pane .messages { padding-top: 6px; }
@@ -3500,9 +3500,11 @@ h2.crew-run-title { font-size: 24px; }
 
 /* The router panel, pinned leftmost while Crew is on (components/RouterChat.tsx,
    brief #644 R1/R3/R7, #663). Signals only for status, never a mate hue. */
-.router-panel { height: 100%; box-sizing: border-box; display: flex; flex-direction: row; overflow: hidden; border-radius: inherit; background: var(--p-card); font-size: 14px; line-height: 1.55; color: var(--body); }
-.router-panel:focus-within { box-shadow: inset 0 0 0 1px var(--p-ring); }
-.router-main { flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%; }
+.router-panel { --under: var(--p-card); container: box / inline-size; height: 100%; box-sizing: border-box; display: flex; flex-direction: row; overflow: hidden; border-radius: inherit; background: var(--p-card); font-size: 14px; line-height: 1.55; color: var(--body); outline: none; }
+/* It wears the focus ring as a focused box does (.box.pane.focused), when it has the keyboard. */
+.router-panel.focused { box-shadow: inset 0 0 0 1px var(--p-ring); }
+/* Its line and corner are a box's (views/inline.css, views/reading.css): the corner sits over the main column's foot. */
+.router-main { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%; }
 .router-side { flex: none; width: 380px; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--edge); }
 .router-side-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; }
 .router-side-body .set-page { padding: 0; min-height: 0; }
@@ -3569,7 +3571,7 @@ h2.crew-run-title { font-size: 24px; }
 .router-per { margin: 0; }
 .router-end { height: 0; }
 /* Router only (R2): the chat is the whole panel, so its column stays a readable width, centred. */
-.router-panel.only .router-lines, .router-panel.only .router-compose, .router-panel.only .router-error, .router-panel.expanded .router-lines, .router-panel.expanded .router-compose, .router-panel.expanded .router-error { box-sizing: border-box; width: 100%; max-width: 742px; margin-inline: auto; }
+.router-panel.only .router-lines, .router-panel.only .router-error, .router-panel.expanded .router-lines, .router-panel.expanded .router-error { box-sizing: border-box; width: 100%; max-width: 742px; margin-inline: auto; }
 .router-panel.only .turn-rail { left: max(18px, calc(50% - 415px)); }
 .router-panel.expanded .turn-rail { left: max(18px, calc((100% - 380px) / 2 - 415px)); }
 .router-panel.expanded:not(.with-side) .turn-rail { left: max(18px, calc(50% - 415px)); }
@@ -3618,11 +3620,6 @@ h2.crew-run-title { font-size: 24px; }
 .router-hint { margin: 0; font-size: 12px; }
 .router-alert .router-chip { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .router-error { margin: 0; padding: 0 14px; font-size: 12px; color: var(--error); overflow-wrap: anywhere; }
-.router-compose { flex: none; padding: 6px 14px 12px; }
-.router-compose textarea { width: 100%; box-sizing: border-box; resize: none; padding: 4px 0; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 15px; }
-.router-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
-.router-foot .model-corner { display: flex; align-items: center; gap: 6px; }
-.router-compose textarea::placeholder { color: var(--text-dim); }
 
 /* Chat with (components/ChatWith.tsx, brief #644 R6/R6b): two cards in
    Settings › Workspaces, two rows in the New workspace form. */
@@ -3684,8 +3681,6 @@ h2.crew-run-title { font-size: 24px; }
 .crew-rail-dot.error { background: var(--error); }
 .crew-rail-dot.wait { box-shadow: inset 0 0 0 1.5px var(--ask); }
 .crew-rail-name .mp-dot { display: inline-block; margin: 0 2px 1px 0; vertical-align: middle; }
-.router-spin { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--edge); border-top-color: var(--text-dim); animation: spin 0.9s linear infinite; }
-.router-foot { gap: 10px; }
 .crew-rail-stages { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--edge); }
 .crew-rail-stages li { display: flex; justify-content: space-between; gap: 8px; padding: 0 8px; font-size: 12px; }
 .crew-rail-stages .mono { font-size: 11px; }

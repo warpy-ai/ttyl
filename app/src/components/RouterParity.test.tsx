@@ -40,6 +40,13 @@ function make(extra: Record<string, unknown> = {}, messages: unknown[] = []) {
   return { bridge, calls }
 }
 
+/** Enter in the panel's line sends, as in a mate's box. */
+const enter = (el: HTMLElement) => {
+  const ta = el.querySelector('textarea')!
+  ta.focus()
+  return ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }))
+}
+
 /** A drop with no known place goes to the focused panel: the caret is in the Captain's line. */
 const focusLine = (el: HTMLElement) => act(async () => void el.querySelector('textarea')!.focus())
 
@@ -54,7 +61,7 @@ async function mount(bridge: Shell, props: Record<string, unknown> = {}) {
 }
 
 beforeEach(async () => {
-  ;(await import('./RouterComposer.tsx')).forgetRouterDrafts()
+  ;(await import('../views/InlineComposer.tsx')).forgetDrafts()
 })
 
 test('expand: the header button, the menu item, a double-click on the header and Mod+Shift+E toggle it', async () => {
@@ -151,15 +158,15 @@ test('files on the line: a drop attaches a chip, and the send carries {text, att
   const { el, done } = await mount(bridge)
   await focusLine(el)
   await act(async () => void drops.forEach((cb) => cb({ kind: 'drop', paths: ['/Users/me/shot.png', '/Users/me/notes.md'] })))
-  const chips = [...el.querySelectorAll('.router-compose .inline-chip')]
+  const chips = [...el.querySelectorAll('.inline-composer .inline-chip')]
   expect(chips.map((c) => c.className)).toEqual(['inline-chip image', 'inline-chip file'])
-  expect(el.querySelector('.router-compose .inline-plus')).not.toBeNull()
+  expect(el.querySelector('.inline-composer .inline-plus')).not.toBeNull()
   const ta = el.querySelector('textarea')!
   await act(async () => void propsOf(ta).onChange!({ target: { value: 'what is wrong here?' } }))
-  await act(async () => el.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  await act(async () => void enter(el))
   expect(calls.filter((c) => c[0] === 'POST' && c[1].endsWith('/router/chat'))).toEqual([['POST', '/v1/workspaces/2/router/chat', { text: 'what is wrong here?', attachments: [{ path: '/Users/me/shot.png' }, { path: '/Users/me/notes.md' }] }]])
   // Sent: the chips are gone from the line.
-  expect(el.querySelectorAll('.router-compose .inline-chip').length).toBe(0)
+  expect(el.querySelectorAll('.inline-composer .inline-chip').length).toBe(0)
   await done()
 })
 
@@ -168,10 +175,10 @@ test('an attachment alone sends, and a failed call gives the files back', async 
   const { el, done } = await mount(bridge)
   await focusLine(el)
   await act(async () => void drops.forEach((cb) => cb({ kind: 'drop', paths: ['/Users/me/shot.png'] })))
-  await act(async () => el.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  await act(async () => void enter(el))
   await tick()
   expect(calls.length).toBe(0)
-  expect(el.querySelectorAll('.router-compose .inline-chip').length).toBe(1)
+  expect(el.querySelectorAll('.inline-composer .inline-chip').length).toBe(1)
   await done()
 })
 
@@ -187,7 +194,7 @@ test('a draft with files survives a remount, and an owner line shows its attachm
   await a.done()
   const b = await mount(bridge)
   expect(b.el.querySelector('textarea')!.value).toBe('half typed')
-  expect(b.el.querySelectorAll('.router-compose .inline-chip').length).toBe(1)
+  expect(b.el.querySelectorAll('.inline-composer .inline-chip').length).toBe(1)
   await b.done()
 })
 
@@ -202,8 +209,187 @@ test('slash: commands that need a mate are left out of the router menu and refus
   expect(rows()).toEqual(expect.arrayContaining(['/ping', '/model']))
   for (const gone of ['/stop', '/clear', '/rename', '/branch', '/helper', '/view']) expect(rows()).not.toContain(gone)
   await act(async () => void propsOf(ta).onChange!({ target: { value: '/stop' } }))
-  await act(async () => el.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-  expect(el.querySelector('.router-compose .inline-error')!.textContent).toContain('acts on a mate')
+  await act(async () => void enter(el))
+  expect(el.querySelector('.inline-composer .inline-error')!.textContent).toContain('acts on a mate')
   off()
   await done()
+})
+
+/** A line's markup as its tags and classes, text left out. */
+const shape = (el: Element): string => `${el.tagName.toLowerCase()}.${[...el.classList].sort().join('.')}(${[...el.children].map(shape).join(',')})`
+
+test("one panel input: the Captain's line is a mate's line, with its picker in the panel's corner", async () => {
+  const { bridge } = make({ onQuote: () => () => {}, setWorkspace: () => {}, showManage: async () => {} })
+  const { el, done } = await mount(bridge)
+  const captain = el.querySelector('.inline-composer[data-composer="router"]')!
+  expect(el.querySelector('.router-compose, .router-foot')).toBeNull()
+  expect(captain.querySelector('textarea')!.placeholder).toBe('Ask the Captain')
+  // The same markup as a mate's box line, empty and typed in (the key hints included).
+  const { InlineComposer } = await import('../views/InlineComposer.tsx')
+  const box = document.createElement('div')
+  document.body.appendChild(box)
+  const root = createRoot(box)
+  const mate = { id: 'c_eng', number: 1, name: 'eng', status: 'waiting', slot: 1, unread: 0 }
+  await act(async () => root.render(createElement(InlineComposer, { bridge, mate, working: false } as never)))
+  const line = box.querySelector('.inline-composer')!
+  expect(shape(captain)).toBe(shape(line))
+  for (const l of [captain, line]) await act(async () => void propsOf(l.querySelector('textarea')!).onChange!({ target: { value: 'hi' } }))
+  expect(shape(captain)).toBe(shape(line))
+  expect(captain.querySelector('.inline-keys')!.textContent).toBe(line.querySelector('.inline-keys')!.textContent)
+  // The picker sits in the corner a box keeps for its mate's model, outside the line.
+  expect(captain.querySelector('.model-corner')).toBeNull()
+  expect(el.querySelector('.router-main > .box-meta > .panel-corner > .model-corner .mp-chip')!.textContent).toContain('Fast model · Auto')
+  // The mic sits just left of the picker, in both corners.
+  expect([...el.querySelector('.panel-corner')!.children].map((c) => c.className)).toEqual(['panel-mic off', 'model-corner'])
+  await act(async () => root.unmount())
+  box.remove()
+  await done()
+})
+
+test('focus: the panel wears the ring while it has the keyboard and tells the window, as a box does', async () => {
+  const { bridge } = make()
+  const keys: boolean[] = []
+  const { el, done } = await mount(bridge, { onKeys: (k: boolean) => keys.push(k) })
+  const panel = el.querySelector('.router-panel')!
+  expect(panel.classList.contains('focused')).toBe(false)
+  await focusLine(el)
+  expect(panel.classList.contains('focused')).toBe(true)
+  await act(async () => void el.querySelector('textarea')!.blur())
+  expect(panel.classList.contains('focused')).toBe(false)
+  expect(keys).toEqual([false, true, false])
+  // A stray key typed in the panel lands in its line, as a box's does (lib/typing.ts).
+  const { TYPE_EVENT } = await import('../lib/typing.ts')
+  await act(async () => void window.dispatchEvent(new CustomEvent(TYPE_EVENT, { detail: { id: 'router', text: 'w' } })))
+  expect(el.querySelector('textarea')!.value).toBe('w')
+  await done()
+})
+
+test('a click anywhere on the panel focuses it, as a click on a box does; a control keeps its click', async () => {
+  const { bridge } = make({}, [{ id: 'b', role: 'router', text: 'r_x is in review.', tasks: [], created_at: 2 }])
+  const keys: boolean[] = []
+  const { el, done } = await mount(bridge, { onKeys: (k: boolean) => keys.push(k) })
+  const panel = el.querySelector<HTMLElement>('.router-panel')!
+  const down = (at: Element) => act(async () => void at.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })))
+  // A control: the panel doesn't take the keyboard from it.
+  await down(el.querySelector('.router-expand')!)
+  expect(document.activeElement).not.toBe(panel)
+  // The transcript: the panel has the keyboard and wears the ring.
+  await down(el.querySelector('.router-lines .router-text')!)
+  expect(document.activeElement).toBe(panel)
+  expect(panel.classList.contains('focused')).toBe(true)
+  expect(keys.at(-1)).toBe(true)
+  // What you type then lands in its line (lib/typing.ts, views/Window.tsx).
+  const { TYPE_EVENT } = await import('../lib/typing.ts')
+  await act(async () => void window.dispatchEvent(new CustomEvent(TYPE_EVENT, { detail: { id: 'router', text: 'o' } })))
+  expect(el.querySelector('textarea')!.value).toBe('o')
+  expect(document.activeElement).toBe(el.querySelector('textarea'))
+  expect(panel.classList.contains('focused')).toBe(true)
+  await done()
+})
+
+/** A bridge whose voice the test drives: its mode, the push-to-talk calls, and the events. */
+function voiced(mode: 'off' | 'push_to_talk', extra: Record<string, unknown> = {}) {
+  const ptt: boolean[] = []
+  let emit: (ev: unknown) => void = () => {}
+  const made = make({
+    voiceState: async () => ({ mode, live: false }),
+    onVoice: (cb: (ev: unknown) => void) => ((emit = cb), () => {}),
+    voicePtt: async (down: boolean) => void ptt.push(down),
+    ...extra,
+  })
+  return { ...made, ptt, emit: (ev: unknown) => act(async () => emit(ev)) }
+}
+const mic = (el: Element) => el.querySelector<HTMLButtonElement>('.panel-mic')!
+const press = (b: HTMLButtonElement) => act(async () => void propsOf(b).onPointerDown!({ button: 0, pointerId: 1, currentTarget: b }))
+const lift = (b: HTMLButtonElement) => act(async () => void propsOf(b).onPointerUp!({}))
+
+test("the mic: a click listens, the next stops, and the words land in the Captain's own line and send", async () => {
+  ;(await import('../lib/panelVoice.ts')).forgetPanelVoice()
+  const v = voiced('push_to_talk')
+  const { el, done } = await mount(v.bridge)
+  await tick()
+  const b = mic(el)
+  expect(b.className).toBe('panel-mic')
+  await press(b)
+  await lift(b)
+  // A click: still listening, the orb and what it hears in the line.
+  expect(v.ptt).toEqual([true])
+  expect(b.getAttribute('aria-pressed')).toBe('true')
+  expect(el.querySelector('.inline-line.hearing .listening .partial')!.textContent).toBe('Listening…')
+  await v.emit({ kind: 'partial', text: 'what is' })
+  expect(el.querySelector('.inline-line .listening .partial')!.textContent).toBe('what is')
+  await press(b)
+  expect(v.ptt).toEqual([true, false])
+  expect(el.querySelector('.inline-line .listening .partial')!.textContent).toBe('Transcribing on this Mac…')
+  await v.emit({ kind: 'final', text: 'what is blocked?', mode: 'push_to_talk' })
+  expect(el.querySelector('textarea')!.value).toBe('what is blocked?')
+  expect(el.querySelector('.inline-line .sendbar')).not.toBeNull()
+  // After the bar's send window it says it to the Captain.
+  await act(async () => void (await new Promise((r) => setTimeout(r, 700))))
+  expect(v.calls.filter((c) => c[0] === 'POST')).toEqual([['POST', '/v1/workspaces/2/router/chat', { text: 'what is blocked?' }]])
+  await done()
+})
+
+test('the mic: Esc while it listens lands nothing; Esc in the send window takes the words back out', async () => {
+  ;(await import('../lib/panelVoice.ts')).forgetPanelVoice()
+  const v = voiced('push_to_talk')
+  const { el, done } = await mount(v.bridge)
+  await tick()
+  const ta = () => el.querySelector('textarea')!
+  const esc = () => act(async () => void ta().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })))
+  await press(mic(el))
+  await esc()
+  expect(v.ptt).toEqual([true, false])
+  expect(el.querySelector('.listening')).toBeNull()
+  await v.emit({ kind: 'final', text: 'never mind', mode: 'push_to_talk' })
+  expect(ta().value).toBe('')
+  // Typed first, then spoken: Esc in the send window leaves what you typed.
+  await act(async () => void propsOf(ta()).onChange!({ target: { value: 'and' } }))
+  await act(async () => void (await new Promise((r) => setTimeout(r, 600))))
+  await press(mic(el))
+  await press(mic(el))
+  await v.emit({ kind: 'final', text: 'the dock fix', mode: 'push_to_talk' })
+  expect(ta().value).toBe('and the dock fix')
+  await esc()
+  expect(ta().value).toBe('and')
+  await act(async () => void (await new Promise((r) => setTimeout(r, 700))))
+  expect(v.calls.filter((c) => c[0] === 'POST')).toEqual([])
+  await done()
+})
+
+test('the mic with voice off: dimmed, says where to turn it on, and records nothing', async () => {
+  ;(await import('../lib/panelVoice.ts')).forgetPanelVoice()
+  const v = voiced('off')
+  const { el, done } = await mount(v.bridge)
+  await tick()
+  const b = mic(el)
+  expect(b.className).toBe('panel-mic off')
+  expect(b.getAttribute('aria-disabled')).toBe('true')
+  expect(b.title).toBe('Voice is off. Turn it on in Mates › Voice')
+  await press(b)
+  expect([v.ptt, el.querySelector('.listening')]).toEqual([[], null])
+  await done()
+})
+
+test("a mate box's mic speaks to its own mate, the same way", async () => {
+  ;(await import('../lib/panelVoice.ts')).forgetPanelVoice()
+  const v = voiced('push_to_talk', { onQuote: () => () => {}, setWorkspace: () => {} })
+  const { InlineComposer, PanelCorner } = await import('../views/InlineComposer.tsx')
+  const box = document.createElement('div')
+  document.body.appendChild(box)
+  const root = createRoot(box)
+  const mate = { id: 'c_eng', number: 1, name: 'eng', status: 'waiting', slot: 1, unread: 0 }
+  await act(async () => root.render(createElement('div', { className: 'box' }, createElement(InlineComposer, { bridge: v.bridge, mate, working: false } as never), createElement(PanelCorner, { bridge: v.bridge, mate, returnFocus: () => {} } as never))))
+  await tick()
+  const b = mic(box)
+  await press(b)
+  // Held past a click: letting go ends it.
+  await act(async () => void (await new Promise((r) => setTimeout(r, 320))))
+  await lift(b)
+  expect(v.ptt).toEqual([true, false])
+  await v.emit({ kind: 'final', text: 'run the linter', mode: 'push_to_talk' })
+  await act(async () => void (await new Promise((r) => setTimeout(r, 700))))
+  expect(v.calls.filter((c) => c[0] === 'POST')).toEqual([['POST', '/v1/messages', { targets: { ids: ['c_eng'] }, text: 'run the linter', via: 'box' }]])
+  await act(async () => root.unmount())
+  box.remove()
 })

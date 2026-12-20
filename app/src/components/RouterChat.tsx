@@ -23,7 +23,7 @@ import { t, tn } from '../lib/i18n/index.ts'
 import { MergeCard } from './MergeCard.tsx'
 import { RouterMark, TalkIcon, type TalkState } from './TalkIcon.tsx'
 import { Tile } from './Tile.tsx'
-import { RouterComposer, type RouterComposerHandle } from './RouterComposer.tsx'
+import { InlineComposer, PanelCorner } from '../views/InlineComposer.tsx'
 import { RouterSide, type SideTab } from './RouterSide.tsx'
 import { InlinePeek, ProposalCard, Roster } from './RouterCards.tsx'
 import { TurnRail, type RailTurn } from '../views/TurnRail.tsx'
@@ -613,6 +613,7 @@ export function RouterPanel({
   onSide,
   sideTab,
   onSideTab,
+  onKeys,
 }: {
   bridge: Bridge
   workspace: number
@@ -641,10 +642,17 @@ export function RouterPanel({
   /** The side panel's tab, kept for the workspace by the window. */
   sideTab?: SideTab
   onSideTab?(tab: SideTab): void
+  /** Whether the panel has the keyboard, so the window rings it and not a box. */
+  onKeys?(keys: boolean): void
 }) {
   const { lines, error, busy, say } = useRouterChat(bridge, workspace)
   const end = useRef<HTMLLIElement>(null)
-  const field = useRef<RouterComposerHandle>(null)
+  const panel = useRef<HTMLElement>(null)
+  const field = () => panel.current?.querySelector<HTMLElement>('.inline-composer textarea')
+  // The panel has the keyboard: it wears the focus ring, as a focused box does, and a drop with no known place lands here.
+  const [keys, setKeys] = useState(false)
+  useEffect(() => void onKeys?.(keys), [keys, onKeys])
+  useEffect(() => () => void onKeys?.(false), [onKeys])
   const count = lines?.length ?? 0
   const runs = lines ? watching(lines) : 0
   // A line's state changing reads the clock again (the list is a new array each render).
@@ -696,7 +704,7 @@ export function RouterPanel({
   useEffect(() => follow.current?.follow(), [owned])
   useEffect(() => {
     if (!focus) return
-    field.current?.focus()
+    field()?.focus()
     onFocused?.()
   }, [focus, onFocused])
 
@@ -745,8 +753,19 @@ export function RouterPanel({
   )
   return (
     <section
-      className={`router-panel${side && state ? ' with-side' : ''}${routerOnly ? ' only' : ''}${fill ? ' expanded' : ''}`}
+      ref={panel}
+      className={`router-panel${keys ? ' focused' : ''}${side && state ? ' with-side' : ''}${routerOnly ? ' only' : ''}${fill ? ' expanded' : ''}`}
       aria-label={t('Captain')}
+      // A click anywhere in the panel gives it the keyboard, as a click in a box focuses the box:
+      // WebKit leaves the keyboard where it was on plain text. A control keeps its own click,
+      // and a drag still selects text.
+      tabIndex={-1}
+      onMouseDown={(e) => {
+        const el = e.target as Element
+        if (e.button === 0 && !el.closest?.('button, a[href], input, textarea, select, [contenteditable], [role=menu], [role=menuitem], [role=dialog], [role=alertdialog]') && !e.currentTarget.contains(document.activeElement)) e.currentTarget.focus({ preventScroll: true })
+      }}
+      onFocus={() => setKeys(true)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setKeys(false)}
       onKeyDown={(e) => {
         if (!routerOnly && matches(e, 'box-expand')) return (e.preventDefault(), bridge.toggleRouterExpand())
         // Space peeks the delegation row under the cursor, unless a field has the caret; Esc closes the peek (R3).
@@ -832,7 +851,11 @@ export function RouterPanel({
         </div>
       )}
       {error && lines !== null && <p className="router-error">{error}</p>}
-      <RouterComposer ref={field} bridge={bridge} workspace={workspace} busy={busy} history={said} onSay={say} />
+      <InlineComposer bridge={bridge} captain={{ workspace, busy, say }} history={said} focused={keys} />
+      {/* The bottom-right corner, as a box's: the Captain's model. */}
+      <div className="box-meta">
+        <PanelCorner bridge={bridge} mate={null} returnFocus={() => field()?.focus()} />
+      </div>
       </div>
       {side && state && <RouterSide bridge={bridge} state={state} workspace={workspace} name={name} runs={runs} tab={sideTab} onTab={onSideTab} />}
     </section>

@@ -6,7 +6,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import type { Bridge, RouteMove } from '../lib/bridge.ts'
 import { hint, keyIndex, keyLabel, matches } from '../lib/keys.ts'
 import { Glyph } from '../lib/glyphs.tsx'
-import MatrixOrb from '../components/rare/matrix-orb.tsx'
+import { VoiceOrb } from '../components/VoiceOrb.tsx'
+import { panelHolds, usePanelVoice } from '../lib/panelVoice.ts'
 import {
   chipped,
   waits,
@@ -616,10 +617,13 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         case 'error':
           setModelNote(null)
           setTranscribing(false)
-          return setError(ev.message)
+          // A panel's mic shows its own error in its line.
+          return panelHolds() || setError(ev.message)
         case 'final': {
           setPartial('')
           setTranscribing(false)
+          // A panel's mic started it: the words go to that panel's line (views/InlineComposer.tsx).
+          if (panelHolds()) return
           const { open, target, followUp, call } = ctx.current
           const d = decide(ev.text, ev.mode, open, target, followUp, Date.now(), !!call)
           if (d.kind === 'countdown') {
@@ -1677,7 +1681,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
               ? t('Ask this project…  @ picks a mate, / for commands')
               : t('Ask a new mate…  @ picks one, / for commands')
   // In a call the seats and the transcript show your voice, so the field stays free to type.
-  const listening = live && !text && !call
+  // A panel's mic shows its listening in that panel's line.
+  const panelHearing = usePanelVoice(bridge).hearing !== null
+  const listening = live && !text && !call && !panelHearing
   /** The pill's top tray: attachments, notes and context going with the message. */
   const tray = notes.length > 0 || contextIds.length > 0 || attached.length > 0 || saving > 0
 
@@ -1965,7 +1971,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
               <VoiceOrb state="listening" level={levels.length ? meter(levels, 1)[0] : 0} />
               <span className="partial">{partial || t('Listening…')}</span>
             </div>
-          ) : transcribing && !text ? (
+          ) : transcribing && !text && !panelHearing ? (
             <div className="listening" aria-live="polite">
               <VoiceOrb state="thinking" />
               <span className="partial">{t('Transcribing on this Mac…')}</span>
@@ -2352,23 +2358,6 @@ function AskStrip({ ask, mate, onAnswer }: { ask: Ask; mate: MateView; onAnswer(
         {approval ? t('Allow') : pass ? t('Accept') : t('Merge')}
       </button>
     </div>
-  )
-}
-
-/** Rare UI's matrix orb, drawn in the bar's text colour so it sits on the glass. */
-function VoiceOrb({ state, level }: { state: 'listening' | 'thinking'; level?: number }) {
-  const color = useMemo(() => getComputedStyle(document.documentElement).getPropertyValue('--text').trim() || '#888', [])
-  return (
-    <MatrixOrb
-      state={state}
-      level={level}
-      size={32}
-      dots={7}
-      color={color}
-      showLabel={false}
-      labels={{ listening: t('Listening'), thinking: t('Transcribing') }}
-      className="voice-orb"
-    />
   )
 }
 

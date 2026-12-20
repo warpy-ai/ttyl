@@ -192,6 +192,8 @@ export function Window({ shell, sheet }: Props) {
   useEffect(() => bridge.setRouterOnly(onlyList), [bridge, onlyKey])
   // The View menu acts on the current box itself (lib/menuKey.ts): the box the bar addresses, else the focused one.
   const currentBox = useRef<string | null>(null)
+  // The Captain's panel has the keyboard (components/RouterChat.tsx).
+  const [inRouter, setInRouter] = useState(false)
   const routerRef = useRef({ crewOn, routerOn, routerOnly })
   routerRef.current = { crewOn, routerOn, routerOnly }
   // Mod+0: the router panel and its field; again from the panel closes it.
@@ -356,6 +358,8 @@ export function Window({ shell, sheet }: Props) {
   const addressed = target.length === 1 && target[0]!.kind === 'mate' && here.includes(target[0]!.id) ? target[0]!.id : null
   const ringed = s.sheet ? null : (addressed ?? s.focused)
   currentBox.current = ringed
+  // One ring: while the Captain's panel has the keyboard it wears it, not a box.
+  const boxRing = inRouter ? null : ringed
   // Each box shows the Mod key that addresses its mate in this project.
   const roster = projectRoster(s.workspace, wsList.get(s.workspace)?.lead, state.mates, wsList.get(s.workspace)?.retired_lead)
 
@@ -540,6 +544,7 @@ export function Window({ shell, sheet }: Props) {
             sideTab={sideNow.tab}
             onSideTab={(tab) => patchSide({ tab })}
             onFocused={() => bridge.routerFocused()}
+            onKeys={setInRouter}
             onPeek={(id) => void bridge.openBox(id, { focus: true })}
             routerOnly={routerOnly}
           />
@@ -608,14 +613,14 @@ export function Window({ shell, sheet }: Props) {
                   mate={mate}
                   focused={focused}
                   focusAsks={s.focusAsks}
-                  ringed={ringed === id}
+                  ringed={boxRing === id}
                   mateKey={keyOf(roster, id)}
                   expanded={id === zoomed}
                   focusMode={id === focus}
                 />
               </>
             ) : (
-              <BrowserPanel bridge={bridge} n={browserWs!} ringed={ringed === id} mates={state.mates} />
+              <BrowserPanel bridge={bridge} n={browserWs!} ringed={boxRing === id} mates={state.mates} />
             )}
           </div>
         )

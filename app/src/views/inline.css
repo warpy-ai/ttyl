@@ -68,6 +68,25 @@
    out of the foot line, so the line lets it through. */
 .box-meta:has(.model-corner) { overflow: visible; }
 .model-corner { margin-left: auto; flex: none; }
+/* The corner's row: the mic, then the model. */
+.panel-corner { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 2px; }
+.panel-corner .model-corner { margin-left: 0; }
+
+/* The mic (lib/panelVoice.ts): quiet until hovered, the working blue while it listens, dimmed with voice off. */
+.panel-mic {
+  all: unset; box-sizing: border-box; cursor: pointer; flex: none; width: 22px; height: 20px; display: grid; place-items: center;
+  border-radius: 6px; color: var(--text-dim); touch-action: none;
+}
+.panel-mic:hover { color: var(--text); background: var(--fill-soft); }
+.panel-mic:focus-visible { outline: 1px solid var(--edge-strong); }
+.panel-mic.on, .panel-mic.on:hover { color: var(--working); }
+.panel-mic.off { opacity: 0.4; }
+.panel-mic.off:hover { color: var(--text-dim); background: none; }
+/* While it listens: the orb and what it hears in the line, where the placeholder was; the field keeps the caret. */
+.inline-line { position: relative; }
+.inline-line .listening { min-height: 0; }
+.inline-line.hearing textarea { position: absolute; width: 1px; opacity: 0; pointer-events: none; }
+.inline-line .sendbar { left: 0; right: 0; bottom: -4px; }
 .model-corner .mp-chip { height: 20px; padding: 0 6px; font-size: 12px; }
 .model-corner .mp-name { color: var(--text-dim); font-weight: 400; }
 /* effort · mode first, then the model, as the frames have it (QSeamless, #686). */

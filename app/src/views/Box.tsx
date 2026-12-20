@@ -60,7 +60,7 @@ import { editInPanel, queueAction, takeBack } from '../lib/queue.ts'
 import { renameMate } from '../lib/names.ts'
 import { hostTag, moveMate, moveTargets, multiHost, offlineLine, useHosts } from '../lib/hosts.ts'
 import { promptHistory } from '../lib/history.ts'
-import { addToDraft, InlineComposer, ModelCorner, sendToMate, stopMate } from './InlineComposer.tsx'
+import { addToDraft, InlineComposer, PanelCorner, sendToMate, stopMate } from './InlineComposer.tsx'
 import { TalkHeader, TalkNote, useTalkRows } from '../components/TalkPanel.tsx'
 import { useLiveTalks, useTalks, withTalks } from '../lib/talks.ts'
 
@@ -1235,6 +1235,8 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
       // and not to a key the input bar already acted on (its Mod+J or Mod+Shift+S
       // focuses this box in the same keypress).
       if (!focused || e.defaultPrevented) return
+      // The Captain's panel has the keyboard: its keys are its own.
+      if ((e.target as Element | null)?.closest?.('.router-panel')) return
       if (matches(e, 'box-archive-cancel') && archiving) return setArchiving(false)
       // Mod+Shift+S: the session switcher.
       if (matches(e, 'box-sessions')) return (e.preventDefault(), setSessionsOpen((o) => !o))
@@ -2010,7 +2012,7 @@ export function Box({ bridge, state, mateId, focused, ringed = focused, mateKey 
             <span className="dot" />#{pr.number}
           </button>
         ))}
-        <ModelCorner bridge={bridge} mate={mate} returnFocus={() => composerField()?.focus()} />
+        <PanelCorner bridge={bridge} mate={mate} mic={!approval} returnFocus={() => composerField()?.focus()} />
       </div>
       </div>
       {subActive && (
