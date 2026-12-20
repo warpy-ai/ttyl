@@ -424,6 +424,13 @@ export function createDemoBridge(): Shell {
     raw.sort((a, b) => b[0] - a[0])
     return raw.map(([ago, kind, name, run, detail], i) => ({ seq: i + 1, at: t - ago * min, kind, mate_id: name ? who(name) : null, run, detail }))
   }
+  const crewOn = () => typeof location !== 'undefined' && new URLSearchParams(location.search).has('crew')
+  /** The bounce `?crew` shows in the Captain (C7): its state follows what the owner does with it. */
+  const crewBounce: RouterChatLine = {
+    id: 'rcb57', role: 'router', text: 'LIN-57 went review → implement 3 times. Limit is 2.', tasks: [], created_at: Date.now() - 4 * 60_000, kind: 'bounce',
+    run: 'r_57', run_tag: 'LIN-57', from_label: 'review', to_label: 'implement',
+    bounce: { left: 'review', rounds: 3, limit: 2, note: 'the tests skip the empty state.' },
+  }
   /** `GET /v1/crew/debug` under `?crew`: H8's five stages, five queued (one offered to a mate first), six claims and a block, the log (with a lane clash) and today's counts. */
   const crewBoardDemo = () => {
     const t = now()
@@ -2348,6 +2355,8 @@ export function createDemoBridge(): Shell {
     if (res === 'workspaces' && sub === 'router' && parts[4] === 'chat') {
       const n = Number(rid)
       const seeded = (): RouterChatLine[] => {
+        // `?crew` alone: C7's bounce card, LIN-57 back in implement with code, perf free to take it.
+        if (!team && n === 1 && crewOn()) return [{ ...crewBounce, mate_id: mate('code')?.id }]
         if (!team || n !== 1) return []
         const eng = [...mates.values()].find((c) => c.name === 'eng')
         const t = now()
@@ -2510,6 +2519,13 @@ export function createDemoBridge(): Shell {
         .map((s) => ({ ...s })) as T
     if (res === 'sessions' && rid && sub === 'reassign' && method === 'POST') return reassignSession(rid, body) as T
     if (res === 'sessions' && rid && sub === 'pickup' && method === 'POST') return pickUpSession(rid, body) as T
+    // The `?crew` bounce card's Pause, Resume and Give it to: the card says what was done.
+    if (res === 'runs' && rid === crewBounce.run && crewOn() && method === 'POST' && (sub === 'hold' || sub === 'reassign')) {
+      const b = body as { held?: boolean; mate_id?: string }
+      if (sub === 'hold') crewBounce.state = b.held ? 'held' : 'resumed'
+      else Object.assign(crewBounce, { state: 'reassigned', answer: mates.get(b.mate_id ?? '')?.name ?? undefined })
+      return (sub === 'hold' ? { held: !!b.held, released: [] } : { ok: true }) as T
+    }
     if (res === 'runs' && rid && sub === 'reassign' && method === 'POST') {
       const run = runsView().find((r) => r.id === rid) ?? fail(`no run \`${rid}\``)!
       return reassignSession(run.active?.id ?? fail(`no run \`${rid}\``)!, body) as T

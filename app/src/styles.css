@@ -3746,7 +3746,7 @@ h2.crew-run-title { font-size: 24px; }
    as a sentence, and its ways on as small pills, each with its key. */
 .router-bounce { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; background: var(--p-raised); }
 .router-bounce p { margin: 0; }
-.router-bounce-head { display: flex; align-items: center; gap: 8px; font: var(--t-small) var(--font); color: var(--text-dim); }
+.router-bounce-head { display: flex; align-items: center; gap: 8px; font: var(--t-small) var(--font); line-height: 22px; color: var(--text-dim); }
 .router-bounce-dot { flex: none; width: 7px; height: 7px; border-radius: 999px; background: var(--ask); }
 .router-bounce-text { font: var(--t-body) var(--font); color: var(--body); overflow-wrap: anywhere; }
 .router-bounce-pills { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
