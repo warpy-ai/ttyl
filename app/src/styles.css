@@ -3764,8 +3764,9 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .router-empty { margin: 0; padding: 8px 14px; font-size: 13px; }
 .router-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 /* R1, R2: a short chat sits at the foot, by the line, and grows up. */
-.router-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding-top: 32px; box-sizing: border-box; }
-.router-scroll > :first-child { margin-top: auto; }
+.router-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+/* Room above the first line, so it clears the fade when scrolled to the top. */
+.router-scroll > :first-child { margin-top: auto; padding-top: 32px; }
 /* R1: what scrolls up under the header fades out instead of being cut. */
 .router-scroll::before { content: ''; position: sticky; top: 0; display: block; height: 56px; margin-bottom: -56px; flex: none; background: linear-gradient(var(--p-card), transparent); z-index: 1; pointer-events: none; }
 .router-lines { flex: none; list-style: none; margin: 0; padding: 0 22px 20px; display: flex; flex-direction: column; gap: 12px; line-height: 22px; }
