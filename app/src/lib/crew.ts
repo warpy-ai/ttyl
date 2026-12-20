@@ -2343,6 +2343,21 @@ export function reasonLine(i: Pick<FeedItem, 'reason' | 'reason_code' | 'reason_
       return t('keyword match on your task')
     case 'filtered':
       return t('not your run, stage or files')
+    // The owner's feed (`@you`, H7 B4): what needs a person.
+    case 'asks_you':
+      return t('asks you')
+    case 'decide':
+      return t('blocked until you decide')
+    case 'merge_waits':
+      return t('a merge waits on you')
+    case 'merge_moved':
+      return t('a merge moved')
+    case 'guard_failed_owner':
+      return t('a guard refused a handoff')
+    case 'claim_lost_owner':
+      return t('a mate lost its claim')
+    case 'ci_red':
+      return t('CI is red')
     default:
       return i.reason
   }
@@ -2370,6 +2385,9 @@ export function heldWord(code: string | undefined): string {
  * or the held items are showing, which the event leaves out), and every 30 s
  * so delivered urgents age out. On error it tries again every few seconds.
  */
+/** The owner's own feed in `GET /v1/crew/feed?mate=`: scored on what needs a person, never delivered. */
+export const OWNER_FEED = '@you'
+
 export function useCrewFeed(
   bridge: Shell,
   workspace: number,

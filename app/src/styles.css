@@ -4194,8 +4194,6 @@ h2.crew-run-title .mono { font: var(--t-code) var(--mono); color: var(--text); }
 .home-tabs .home-board-seg button { all: unset; display: flex; align-items: center; height: 26px; padding: 0 11px; border-radius: 999px; color: var(--text-dim); font: var(--t-small) var(--font); font-weight: 500; white-space: nowrap; cursor: pointer; }
 .home-tabs .home-board-seg button.on { background: var(--p-active); color: var(--text); font-weight: 500; }
 .home-tabs .home-board-seg button:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: -1px; }
-.home-board-next { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 20px 0; }
-.home-board-next p { margin: 0; }
 .home-board-tasks { display: flex; flex-direction: column; gap: 12px; }
 .home-board-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .home-board-head h3, .home-board-sub { margin: 0 auto 0 0; font: var(--t-ui) var(--font); font-weight: 600; }

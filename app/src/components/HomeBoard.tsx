@@ -11,6 +11,7 @@ import { useCrewBoard, useCrewEvents, type CrewBoard, type CrewLease, type CrewQ
 import { label, type DaemonState } from '../lib/store.ts'
 import { BoardChannels } from './BoardChannels.tsx'
 import { BoardTalk } from './BoardTalk.tsx'
+import { BoardForYou } from './BoardForYou.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
 import { CrewOff, Stream, Unreachable } from './Crew.tsx'
 import { RouterMark } from './TalkIcon.tsx'
@@ -21,8 +22,6 @@ export type BoardView = (typeof BOARD_VIEWS)[number]
 const BOARD_KEY = 'ttyl.home.board'
 
 const viewName = (v: BoardView) => (v === 'channels' ? t('Channels') : v === 'tasks' ? t('Tasks') : v === 'talk' ? t('Talk') : t('For You'))
-const viewNext = (v: BoardView) =>
-  v === 'channels' ? t('A channel per stage, with what its mates post there.') : v === 'talk' ? t('Who talks to whom, as it happens.') : t('What waits on you: asks, merges and blocked work.')
 
 const HOUR = 3_600_000
 const mins = (ms: number) => Math.max(1, Math.round(ms / 60_000))
@@ -84,10 +83,7 @@ export function HomeBoard({ bridge, state, workspace, crewOn, view, onView }: { 
       ) : view === 'talk' ? (
         <BoardTalk bridge={bridge} state={state} workspace={workspace} onOpen={(run) => (setFocus(run), onView?.('channels'))} />
       ) : (
-        <div className="home-board-next">
-          <b>{t('Coming next')}</b>
-          <p className="dim">{viewNext(view)}</p>
-        </div>
+        <BoardForYou bridge={bridge} state={state} workspace={workspace} />
       )}
     </div>
   )
