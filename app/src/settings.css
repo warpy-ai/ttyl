@@ -159,7 +159,8 @@
 }
 .settings textarea { min-height: 84px; resize: vertical; }
 .settings input:focus, .settings textarea:focus, .settings select:focus { box-shadow: inset 0 0 0 1.5px var(--ring); }
-.settings input.mono, .settings textarea.mono { font-family: var(--mono); font-size: 12.5px; }
+/* As specific as the field rule above, so a mono field (a time, a cron, a key) gets the mono face. */
+.settings input.mono:not([type='checkbox']):not([type='radio']):not([type='range']):not(.set-search), .settings textarea.mono { font-family: var(--mono); font-size: 12.5px; }
 
 .settings .switch { width: 36px; height: 22px; }
 .settings .switch span { border-radius: 999px; background: var(--set-chip); box-shadow: none; }
