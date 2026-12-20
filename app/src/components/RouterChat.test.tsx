@@ -793,3 +793,27 @@ test('with no other mate in the stage there is no Give pill, and ⌥2 does nothi
   expect(calls).toContainEqual(['SHOW', 'crew', 'r_57'])
   await done()
 })
+
+test("the header's More menu switches Chat with, in both modes, as Mod+Shift+0 does (R6)", async () => {
+  const bridge = { api: () => Promise.resolve({ workspace: 2, messages: [] }), onEvent: () => () => {}, toggleRouterExpand() {}, hideRouter() {} } as unknown as Shell
+  const { RouterPanel } = await import('./RouterChat.tsx')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  let switched = 0
+  const items = () => [...el.querySelectorAll('[role="menuitem"]')].map((b) => b.textContent?.replace(/\s+/g, ' ').trim())
+  const open = () => act(async () => (el.querySelector('.router-tools [aria-haspopup]') as HTMLElement).click())
+  for (const routerOnly of [false, true]) {
+    await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, name: 'ttyl', routerOnly, onChatWith: () => switched++ } as never)))
+    await tick()
+    await open()
+    const first = items()[0]!
+    expect(first.startsWith(routerOnly ? 'Mates and Captain' : 'Captain only')).toBe(true)
+    // Captain only has no boxes to expand over or hide behind: the switch is its only item.
+    expect(items().length).toBe(routerOnly ? 1 : 3)
+    await act(async () => (el.querySelector('[role="menuitem"]') as HTMLElement).click())
+    expect(items()).toEqual([])
+  }
+  expect(switched).toBe(2)
+  await act(async () => (root.unmount(), el.remove()))
+})

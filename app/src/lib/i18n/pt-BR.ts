@@ -2451,7 +2451,7 @@ const ptBR: Record<string, string> = {
   'Switch Chat with': 'Trocar com quem você conversa',
   'Mates and Captain, or Captain only': 'Parças e capitão, ou só o Capitão',
   'Settings › Captain': 'Ajustes › Capitão',
-  'Mates keep their runs either way. Switch any time with {key}.': 'Os parças mantêm as execuções de qualquer jeito. Troque quando quiser com {key}.',
+  'Mates keep their runs either way. Switch any time with {key} or from the Captain’s header.': 'Os parças mantêm as execuções de qualquer jeito. Troque quando quiser com {key} ou pelo cabeçalho do Capitão.',
   'A folder, the mates that work in it, and how you talk to them.': 'Uma pasta, os parças que trabalham nela e como você fala com eles.',
   'pm, eng, review · the coding team': 'pm, eng, review · o time de código',
   "Couldn't switch Chat with: {reason}": 'Não foi possível trocar o Chat com: {reason}',

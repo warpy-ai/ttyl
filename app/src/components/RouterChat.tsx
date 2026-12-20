@@ -718,6 +718,7 @@ export function RouterPanel({
   sideTab,
   onSideTab,
   onKeys,
+  onChatWith,
 }: {
   bridge: Bridge
   workspace: number
@@ -748,6 +749,8 @@ export function RouterPanel({
   onSideTab?(tab: SideTab): void
   /** Whether the panel has the keyboard, so the window rings it and not a box. */
   onKeys?(keys: boolean): void
+  /** Switches Chat with the other way for this workspace, as Mod+Shift+0 does (R6). */
+  onChatWith?(): void
 }) {
   const { lines, error, busy, say } = useRouterChat(bridge, workspace)
   const end = useRef<HTMLLIElement>(null)
@@ -867,7 +870,7 @@ export function RouterPanel({
       </svg>
     </button>
   )
-  const moreMenu = !routerOnly && (
+  const moreMenu = (!routerOnly || onChatWith) && (
     <HeaderMenu
       open={moreOpen}
       setOpen={setMoreOpen}
@@ -881,12 +884,21 @@ export function RouterPanel({
         </svg>
       }
     >
-      <button role="menuitem" onClick={() => (setMoreOpen(false), bridge.toggleRouterExpand())}>
-        {expandLabel} <kbd className="key">{keyLabel('Mod+Shift+E')}</kbd>
-      </button>
-      <button role="menuitem" onClick={() => (setMoreOpen(false), bridge.hideRouter())}>
-        {t('Hide the Captain')} <kbd className="key">{keyLabel('Mod+0')}</kbd>
-      </button>
+      {onChatWith && (
+        <button role="menuitem" onClick={() => (setMoreOpen(false), onChatWith())}>
+          {routerOnly ? t('Mates and Captain') : t('Captain only')} <kbd className="key">{keyLabel('Mod+Shift+0')}</kbd>
+        </button>
+      )}
+      {!routerOnly && (
+        <button role="menuitem" onClick={() => (setMoreOpen(false), bridge.toggleRouterExpand())}>
+          {expandLabel} <kbd className="key">{keyLabel('Mod+Shift+E')}</kbd>
+        </button>
+      )}
+      {!routerOnly && (
+        <button role="menuitem" onClick={() => (setMoreOpen(false), bridge.hideRouter())}>
+          {t('Hide the Captain')} <kbd className="key">{keyLabel('Mod+0')}</kbd>
+        </button>
+      )}
     </HeaderMenu>
   )
   const sideBtn = onSide && state && (
