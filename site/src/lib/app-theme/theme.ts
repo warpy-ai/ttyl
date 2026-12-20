@@ -66,11 +66,8 @@ export interface Palette {
   quiet?: Quiet
 }
 
-/**
- * A theme with one scheme paints it whatever scheme is asked for (`shown`).
- * `dots`: the six colours its Look & feel tile shows, when it names them.
- */
-export type Theme = { id: string; name: string; dots?: Hex[] } & ({ light: Palette; dark?: Palette } | { light?: Palette; dark: Palette })
+/** A theme with one scheme paints it whatever scheme is asked for (`shown`). */
+export type Theme = { id: string; name: string } & ({ light: Palette; dark?: Palette } | { light?: Palette; dark: Palette })
 
 // Our own file, so it is checked by theme.test.ts rather than parsed here.
 /** Default first. */
