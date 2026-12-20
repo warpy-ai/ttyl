@@ -149,7 +149,7 @@ button { font: inherit; color: inherit; }
   border-radius: 10px;
   font-size: 12px;
   color: var(--text-dim);
-  box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
+  box-shadow: inset 0 0 0 1px var(--edge);
   cursor: default;
   animation: drop-in 220ms var(--ease);
 }
@@ -332,14 +332,14 @@ button { font: inherit; color: inherit; }
   border-radius: 16px;
   display: flex;
   flex-direction: column;
-  box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
+  box-shadow: inset 0 0 0 1px var(--edge);
   transition: box-shadow 180ms var(--ease), background-color 180ms var(--ease);
 }
 /* Grown past its resting line (more text, or the tray), the bar floats
    over the boxes: opaque, and lifted further off them. */
 .bar.expanded {
   background: var(--solid);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-dim) 40%, var(--edge)), 0 14px 40px rgba(0, 0, 0, 0.32), var(--shadow);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-dim) 40%, var(--edge));
 }
 /* The field's row: +, the field, stop and the mic share one 32px line (the
    26px stop button centred on it, 3px above the bottom). Longer text grows
@@ -447,7 +447,7 @@ button { font: inherit; color: inherit; }
   align-items: center;
   gap: 6px;
   font-size: 13px;
-  box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 .ask-strip .who { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; margin-right: 2px; }
 .ask-strip .what { color: var(--text-dim); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -495,7 +495,7 @@ button { font: inherit; color: inherit; }
   overflow: hidden;
   transition: background 600ms var(--ease);
 }
-.box.focused { box-shadow: inset 0 0 0 1px var(--edge), var(--shadow); }
+.box.focused { box-shadow: inset 0 0 0 1px var(--edge); }
 .box .hairline { height: 2px; flex: none; }
 .box-header {
   height: 36px;
@@ -941,7 +941,7 @@ button { font: inherit; color: inherit; }
 .huddle {
   border-radius: 16px;
   padding: 12px;
-  box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
+  box-shadow: inset 0 0 0 1px var(--edge);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1626,7 +1626,7 @@ button { font: inherit; color: inherit; }
 /* A box another is being dragged over: dropping swaps the two. The ring
    outranks the pane's own, focused or seamless. */
 .tile.tile-drop > .box.pane {
-  box-shadow: inset 0 0 0 2px var(--text-dim), var(--shadow);
+  box-shadow: inset 0 0 0 2px var(--text-dim);
 }
 .tile-drop > .box::after {
   content: 'Drop to swap';
@@ -1897,7 +1897,7 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
   flex-direction: column;
   gap: 2px;
   font-size: 13px;
-  box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 .queue-strip .queued { display: flex; align-items: center; gap: 6px; min-height: 28px; }
 .queue-strip .label { font-size: 11px; flex: none; }
@@ -1915,7 +1915,7 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
   gap: 6px;
   min-height: 36px;
   font-size: 13px;
-  box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 .route-strip .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
 .msg .route-chip {
@@ -1970,7 +1970,7 @@ button.route-chip:hover span { text-decoration: underline; }
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 .attach-strip .attachment {
   display: inline-flex;
@@ -1991,7 +1991,7 @@ button.route-chip:hover span { text-decoration: underline; }
 .attach-strip .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attach-strip .size { font-size: 11px; flex: none; }
 .attach-strip .saving { padding: 0 4px; }
-.bar.drop-over { box-shadow: inset 0 0 0 2px var(--text-dim), var(--shadow); }
+.bar.drop-over { box-shadow: inset 0 0 0 2px var(--text-dim); }
 .msg .attachments { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; margin-top: 4px; }
 .msg .attachments span { font-size: 12px; padding: 1px 6px; border-radius: 6px; background: var(--fill-soft); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings .ws-input-row, .settings .repo-box { box-shadow: inset 0 0 0 1px var(--edge); border-radius: 8px; padding-top: 2px; padding-bottom: 2px; }
@@ -2250,7 +2250,7 @@ button.route-chip:hover span { text-decoration: underline; }
   padding: 6px;
   display: flex;
   flex-direction: column;
-  box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
+  box-shadow: inset 0 0 0 1px var(--edge);
   animation: rise 180ms var(--ease);
 }
 .fleet-list { max-height: 360px; overflow-y: auto; }
@@ -2396,7 +2396,7 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
    tile, which a ring of the seat's ground keeps clear of it. */
 .call { position: absolute; z-index: 2; display: flex; gap: 6px; container-type: inline-size; animation: rise 160ms var(--ease); }
 .call-stage, .call-transcript { min-width: 0; max-height: 100%; display: flex; flex-direction: column; border-radius: 14px; background: var(--solid); overflow: hidden; }
-.call-stage { flex: 1 1 0; box-shadow: inset 0 0 0 1px var(--edge-strong), 0 8px 24px rgba(0, 0, 0, 0.4); }
+.call-stage { flex: 1 1 0; box-shadow: inset 0 0 0 1px var(--edge-strong); }
 .call-head { min-height: 48px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 20px; font-size: 13px; }
 .call-head .mono { font-size: 12.5px; font-weight: 500; }
 .call-sub { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2536,10 +2536,10 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
 .window.focus-mode .window-bar .bar {
   border-top-left-radius: 0;
   border-top-right-radius: 0;
-  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.07), inset -1px 0 0 rgba(255, 255, 255, 0.07), inset 0 -1px 0 rgba(255, 255, 255, 0.07), 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.07), inset -1px 0 0 rgba(255, 255, 255, 0.07), inset 0 -1px 0 rgba(255, 255, 255, 0.07);
 }
 :root.light .window.focus-mode .window-bar .bar {
-  box-shadow: inset 1px 0 0 var(--edge), inset -1px 0 0 var(--edge), inset 0 -1px 0 var(--edge), var(--shadow);
+  box-shadow: inset 1px 0 0 var(--edge), inset -1px 0 0 var(--edge), inset 0 -1px 0 var(--edge);
 }
 .box.pane .hairline { display: none; }
 .box.pane .box-header { --under: var(--p-card); height: 40px; gap: 9px; padding: 0 12px 0 16px; font-size: 13px; }
@@ -2790,8 +2790,8 @@ button.needs-none { background: none; border: 0; font-family: inherit; color: in
    it goes to, what needs you and the model. */
 .window-bar { bottom: 16px; }
 .window-bar .bar-wrap { padding-bottom: 0; }
-.window-bar .bar { min-height: 56px; border-radius: 24px; background: var(--p-card); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), 0 8px 24px rgba(0, 0, 0, 0.4); }
-:root.light .window-bar .bar { box-shadow: inset 0 0 0 1px var(--edge), var(--shadow); }
+.window-bar .bar { min-height: 56px; border-radius: 24px; background: var(--p-card); box-shadow: inset 0 0 0 1px var(--edge); }
+:root.light .window-bar .bar { box-shadow: inset 0 0 0 1px var(--edge); }
 .window-bar .bar-row { align-items: flex-end; gap: 6px; padding: 6px; }
 .window-bar .bar textarea { font-size: 13px; padding: 11px 0; }
 .window-bar .bar-row > .stop-btn { margin-bottom: 9px; }
