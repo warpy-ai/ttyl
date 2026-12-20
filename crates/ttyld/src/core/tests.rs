@@ -3866,63 +3866,96 @@ async fn merge_cards_wait_for_the_owner_and_report_back() {
     assert_eq!(act.repos[0].merged, 1);
 }
 
-/// The Project home's Activity tab (H1): each mate's handoffs sent and pull
-/// requests merged over the last 7 days, most first, the router's too.
-/// Older ones don't count, even inside the graph's wider window.
+/// The Project home's Activity tab (H1, H2): runs shipped are the runs that
+/// reached a merge, each counted once on the day of its first merge. Each
+/// mate's share is the shipped runs it handed off, took or merged, with its
+/// role in the crew. A run that never merged, or merged before the window,
+/// doesn't count.
 #[test]
-fn activity_counts_each_mates_last_seven_days() {
+fn activity_counts_runs_shipped_and_each_mates_part() {
     let f = fixture();
     let pm = named(&f.core, "pm", None);
     let eng = named(&f.core, "eng", None);
+    let review = named(&f.core, "review", None);
     let now = now_ms();
-    let old = now - 8 * 86_400_000;
+    let day = 86_400_000;
+    let old = now - 40 * day;
     {
         let inner = f.core.lock();
         let db = &inner.db;
-        for (id, from, to, at) in [
-            ("h1", pm.id.as_str(), eng.id.as_str(), now - 3_600_000),
-            ("h2", pm.id.as_str(), eng.id.as_str(), now - 1_800_000),
-            ("h3", eng.id.as_str(), pm.id.as_str(), now - 60_000),
-            ("h4", "router", pm.id.as_str(), now - 7_200_000),
-            ("h5", pm.id.as_str(), eng.id.as_str(), old),
+        for (id, run, from, to, at) in [
+            // r1 ships: pm → eng → review, then two merges.
+            ("h1", "r1", pm.id.as_str(), eng.id.as_str(), now - 3 * day),
+            (
+                "h2",
+                "r1",
+                eng.id.as_str(),
+                review.id.as_str(),
+                now - 2 * day,
+            ),
+            // r2 ships: the router hands it to eng, who merges it.
+            ("h3", "r2", "router", eng.id.as_str(), now - day),
+            // r3 never merges.
+            ("h4", "r3", "router", pm.id.as_str(), now - day),
+            // r4 merged before the window.
+            ("h5", "r4", pm.id.as_str(), eng.id.as_str(), old),
         ] {
             db.execute(
                 "INSERT INTO handoffs (id, run, from_id, from_label, to_id, to_label, task, msg_id, created_at)
-                 VALUES (?1, 'r1', ?2, '', ?3, '', 't', 'm', ?4)",
-                params![id, from, to, at],
+                 VALUES (?1, ?2, ?3, '', ?4, '', 't', 'm', ?5)",
+                params![id, run, from, to, at],
             )
             .unwrap();
         }
-        for (id, at) in [("g1", now - 60_000), ("g2", now - 30_000), ("g3", old)] {
+        for (id, run, at) in [
+            ("g1", Some("r1"), now - 2 * day + 60_000),
+            ("g2", Some("r1"), now - 60_000),
+            ("g3", Some("r2"), now - 30_000),
+            ("g4", Some("r4"), old),
+            ("g5", None, now - 30_000),
+        ] {
             db.execute(
                 "INSERT INTO merges (id, mate_id, run, repo, number, summary, state, created_at, resolved_at)
-                 VALUES (?1, ?2, 'r1', 'o/r', 1, 's', 'merged', ?3, ?3)",
-                params![id, eng.id, at],
+                 VALUES (?1, ?2, ?3, 'o/r', 1, 's', 'merged', ?4, ?4)",
+                params![id, eng.id, run, at],
             )
             .unwrap();
         }
     }
     let act = f.core.activity(30, None).unwrap();
-    let got: Vec<(&str, u32)> = act
-        .mates
+    assert_eq!(act.shipped.iter().map(|d| d.count).sum::<u32>(), 2);
+    // r1 ships on its first merge's day, not on the second's.
+    let first = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT date(?1 / 1000, 'unixepoch', 'localtime')",
+            [now - 2 * day + 60_000],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap();
+    assert!(act.shipped.iter().any(|d| d.date == first));
+    let mut got: Vec<(&str, &str, u32)> = act
+        .mate_runs
         .iter()
-        .map(|m| (m.mate_id.as_str(), m.count))
+        .map(|m| {
+            (
+                m.mate_id.as_str(),
+                m.role.as_str(),
+                m.days.iter().map(|d| d.count).sum(),
+            )
+        })
         .collect();
-    assert_eq!(
-        got,
-        [(eng.id.as_str(), 3), (pm.id.as_str(), 2), ("router", 1)]
-    );
-    // The graph's 30 days still hold the older two.
-    assert_eq!(act.days.iter().map(|d| d.count).sum::<u32>(), 8);
-    // Each mate's own days cover the same 30, the older two included.
-    let year = |id: &str| -> u32 {
-        act.mate_days
-            .iter()
-            .filter(|d| d.mate_id == id)
-            .map(|d| d.count)
-            .sum()
-    };
-    assert_eq!((year(&eng.id), year(&pm.id), year("router")), (4, 3, 1));
+    got.sort();
+    let mut want = vec![
+        (eng.id.as_str(), "eng", 2),
+        (pm.id.as_str(), "pm", 1),
+        (review.id.as_str(), "review", 1),
+        ("router", "router", 1),
+    ];
+    want.sort();
+    assert_eq!(got, want);
 }
 
 #[tokio::test]
