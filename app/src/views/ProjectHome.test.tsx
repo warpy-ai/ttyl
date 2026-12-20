@@ -1,11 +1,13 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Bridge } from '../lib/bridge.ts'
 import type { HomeTab } from '../lib/home.ts'
 import { setPlatformForTests } from '../lib/keys.ts'
 import { useLaneView } from '../lib/crew.ts'
+import { setAgents } from '../lib/agents.ts'
+import { DEMO_AGENTS } from '../lib/demo-agents.ts'
 import type { DaemonState } from '../lib/store.ts'
 import type { WorkspaceView } from '../lib/types.ts'
 import { ProjectHome } from './ProjectHome.tsx'
@@ -30,7 +32,7 @@ const state = {
   helpers: [],
   approvals: [],
 } as unknown as DaemonState
-const ws = { n: 1, name: 'ttyl', dir: '~/ttyl', dirs: ['~/ttyl'], worktrees: true, crew: true, repos: [], context: '', env_keys: [], mates: ['pm', 'eng'] } as WorkspaceView
+const ws = { n: 1, name: 'ttyl', dir: '~/ttyl', dirs: ['~/ttyl'], branch: 'main', worktrees: true, crew: true, repos: [], context: '', env_keys: [], mates: ['pm', 'eng'] } as WorkspaceView
 
 const line = (id: string, role: string, text: string) => ({ id, role, text, tasks: [], created_at: 1 })
 
@@ -41,6 +43,7 @@ async function mount(tab: HomeTab, opts: { resting?: boolean; crew?: boolean; ru
     api: async (m: string, path: string, body?: { text?: string }) => {
       if (m === 'POST') calls.push(`POST ${path} ${body?.text}`)
       if (path.startsWith('/v1/crew/debug')) return { crew: true, events: [], last_seq: 0, warnings: [], stages: [], queue: [], leases: [{ stage: 'review', run: 'r_48', run_tag: 'LIN-48', mate_id: 'eng' }] }
+      if (path === '/v1/router') return { pick: null, auto: { agent: 'claude', model: 'haiku' }, answer_ms: {}, ask: true }
       if (path.endsWith('/router/chat')) {
         if (m === 'POST') chat.push(line(`l${chat.length + 1}`, 'owner', body!.text!), line(`l${chat.length + 2}`, 'router', 'Two runs wait on review.'))
         return { workspace: 1, messages: [...chat] }
@@ -70,11 +73,15 @@ async function mount(tab: HomeTab, opts: { resting?: boolean; crew?: boolean; ru
 
 const key = (target: EventTarget, init: KeyboardEventInit) => act(async () => void target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })))
 
-test('the header: the name, this project’s mates only, where it runs, and the six tabs', async () => {
+// Model names come from the agent list, which other files also set: start each test from the demo's.
+beforeEach(() => setAgents(DEMO_AGENTS))
+
+test('the header: the name, the Captain and this project’s mates, where it runs, and the six tabs', async () => {
   const { el, done } = await mount('threads')
   expect(el.querySelector('h1')!.textContent).toBe('ttyl')
-  expect(el.querySelectorAll('.home-face')).toHaveLength(2)
-  expect(el.querySelector('.home-meta')!.textContent).toBe('~/ttylWorktreesCrew on')
+  expect([...el.querySelectorAll('.home-face')].map((f) => f.getAttribute('title'))).toEqual(['Captain', 'pm', 'eng'])
+  expect([...el.querySelectorAll('.home-meta > span')].map((s) => s.textContent)).toEqual(['This Mac', 'main', 'Worktrees', 'Crew on'])
+  expect(el.querySelector('.home-meta > span')!.getAttribute('title')).toBe('~/ttyl')
   expect([...el.querySelectorAll('.home-tabs [role=tab]')].map((b) => b.firstChild!.textContent)).toEqual(['Activity', 'Threads', 'Graph', 'Lanes', 'Board', 'Map'])
   // Only the open tab names its key (H1–H8).
   expect(el.querySelector('[aria-selected=true]')!.textContent).toBe('Threads⌥2')
@@ -157,6 +164,26 @@ test('the Captain answers in the home and its panel stays closed until you open 
   expect(captainLine(el).value).toBe('')
   await act(async () => [...el.querySelectorAll<HTMLButtonElement>('.home-captain button')].find((b) => b.textContent?.startsWith('Open the Captain panel'))!.click())
   expect(calls.at(-1)).toBe('captain')
+  done()
+})
+
+test('the Captain line’s row: who it talks to and whether it asks, the model it runs, and send', async () => {
+  const { el, calls, done } = await mount('threads')
+  const foot = el.querySelector('.home-ask-foot')!
+  expect(foot.querySelector('.home-ask-who')!.textContent).toBe('Captain· Ask first')
+  expect(foot.querySelector('.mp-chip')!.textContent).toBe('Haiku 5.5 Auto')
+  expect(el.querySelector('.home-ask-key')!.textContent).toBe('⌘K')
+  // The chips open the model picker until steering sets them in place.
+  await act(async () => foot.querySelector<HTMLButtonElement>('.home-ask-who')!.click())
+  expect(foot.querySelector('.mp-panel')).not.toBeNull()
+  const send = foot.querySelector<HTMLButtonElement>('.home-ask-send')!
+  expect(send.disabled).toBe(true)
+  await typeIn(captainLine(el), 'who is blocked on review?')
+  expect(send.disabled).toBe(false)
+  await act(async () => send.click())
+  await act(async () => void (await new Promise((r) => setTimeout(r, 40))))
+  expect(calls).toEqual(['POST /v1/workspaces/1/router/chat who is blocked on review?'])
+  expect(captainLine(el).value).toBe('')
   done()
 })
 

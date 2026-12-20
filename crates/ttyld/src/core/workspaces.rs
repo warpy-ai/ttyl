@@ -421,10 +421,17 @@ impl Core {
             .collect();
         mates.sort_by_key(|l| l.rec.number);
         let hosts = self.hosts_for(&s.dirs, &resolved, &folders);
+        let branch = s
+            .dirs
+            .iter()
+            .map(|d| d.as_path())
+            .chain(resolved.iter().map(|r| Path::new(&r.path)))
+            .find_map(sources::head_branch);
         WorkspaceView {
             n,
             name: s.name.clone(),
             dir: s.dirs.first().map(|d| d.display().to_string()),
+            branch,
             repos: s
                 .git_dirs()
                 .iter()

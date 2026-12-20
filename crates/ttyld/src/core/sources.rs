@@ -319,30 +319,43 @@ pub(crate) fn github_slug(repo: &Path) -> Option<String> {
 /// The git config of a checkout or worktree (a worktree's `.git` file is
 /// followed to the main checkout's).
 fn git_config(repo: &Path) -> Option<String> {
-    let dot = repo.join(".git");
-    let git_dir = if dot.is_dir() {
-        dot
-    } else {
-        let text = std::fs::read_to_string(&dot).ok()?;
-        let dir = PathBuf::from(text.trim().strip_prefix("gitdir:")?.trim());
-        let dir = if dir.is_absolute() {
-            dir
-        } else {
-            repo.join(dir)
-        };
-        match std::fs::read_to_string(dir.join("commondir")) {
-            Ok(common) => {
-                let c = PathBuf::from(common.trim());
-                if c.is_absolute() {
-                    c
-                } else {
-                    dir.join(c)
-                }
+    let dir = git_dir(repo)?;
+    let common = match std::fs::read_to_string(dir.join("commondir")) {
+        Ok(c) => {
+            let c = PathBuf::from(c.trim());
+            if c.is_absolute() {
+                c
+            } else {
+                dir.join(c)
             }
-            Err(_) => dir,
         }
+        Err(_) => dir,
     };
-    std::fs::read_to_string(git_dir.join("config")).ok()
+    std::fs::read_to_string(common.join("config")).ok()
+}
+
+/// The branch a checkout or worktree has checked out, read from its
+/// `HEAD`; `None` while detached or when it isn't a checkout.
+pub(crate) fn head_branch(repo: &Path) -> Option<String> {
+    let head = std::fs::read_to_string(git_dir(repo)?.join("HEAD")).ok()?;
+    let branch = head.trim().strip_prefix("ref: refs/heads/")?;
+    (!branch.is_empty()).then(|| branch.to_string())
+}
+
+/// A checkout's own git directory: `.git`, or where a worktree's `.git`
+/// file points.
+fn git_dir(repo: &Path) -> Option<PathBuf> {
+    let dot = repo.join(".git");
+    if dot.is_dir() {
+        return Some(dot);
+    }
+    let text = std::fs::read_to_string(&dot).ok()?;
+    let dir = PathBuf::from(text.trim().strip_prefix("gitdir:")?.trim());
+    Some(if dir.is_absolute() {
+        dir
+    } else {
+        repo.join(dir)
+    })
 }
 
 /// The URL of a checkout's `origin` remote, as its config has it.
@@ -757,5 +770,36 @@ mod tests {
         git(&main, &["worktree", "add", "-q", wt.to_str().unwrap()]);
         assert_eq!(github_slug(&wt).as_deref(), Some("o/main"));
         assert_eq!(github_slug(tmp.path()), None);
+    }
+
+    #[test]
+    fn head_branch_of_checkout_and_worktree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let main = repo(&tmp.path().join("main"));
+        git(&main, &["checkout", "-q", "-b", "trunk"]);
+        assert_eq!(head_branch(&main).as_deref(), Some("trunk"));
+        git(
+            &main,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "x",
+            ],
+        );
+        let wt = tmp.path().join("wt");
+        git(
+            &main,
+            &["worktree", "add", "-q", "-b", "side", wt.to_str().unwrap()],
+        );
+        assert_eq!(head_branch(&wt).as_deref(), Some("side"));
+        git(&main, &["checkout", "-q", "--detach"]);
+        assert_eq!(head_branch(&main), None);
+        assert_eq!(head_branch(tmp.path()), None);
     }
 }
