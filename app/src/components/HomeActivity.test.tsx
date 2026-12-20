@@ -84,7 +84,7 @@ test('the headline counts the year and names its busiest day', async () => {
 test('the last 7 days rank the mates, the router by name, and skip ids no mate holds', async () => {
   const { el, done } = await mount(busy)
   expect(texts(el, '.home-activity-n')).toEqual(['1', '2', '3'])
-  expect(texts(el, '.home-activity-name')).toEqual(['#1 eng', 'Router', '#2 review'])
+  expect(texts(el, '.home-activity-name')).toEqual(['#1 eng', 'Captain', '#2 review'])
   expect(texts(el, '.home-activity-count')).toEqual(['8', '4', '2'])
   expect([...el.querySelectorAll<HTMLElement>('.home-activity-bar')].map((b) => b.style.width)).toEqual(['100%', '50%', '25%'])
   await done()

@@ -1,7 +1,7 @@
 // The Project home's Activity tab (H1; frames H1, H2, H5): the crew's year of
 // handoffs and merged pull requests on Rare UI's graph, its busiest day, and
-// the last 7 days by mate. A row opens that mate's box; the router's opens
-// the router panel. The sums are lib/team-activity.ts.
+// the last 7 days by mate. A row opens that mate's box; the Captain's opens
+// the Captain panel. The sums are lib/team-activity.ts.
 
 import { useEffect, useState } from 'react'
 import { WEEKS, activitySummary } from '../lib/team-activity.ts'
@@ -54,7 +54,7 @@ export function HomeActivity({ bridge, state, workspace }: { bridge: Bridge; sta
   const { total, busiest, mates } = activitySummary(activity, today)
   const byId = new Map(state.mates.map((m) => [m.id, m]))
   const rows = mates.flatMap((r) => {
-    if (r.mate_id === 'router') return [{ ...r, name: t('Router'), face: <RouterMark size={22} />, open: () => bridge.showRouter() }]
+    if (r.mate_id === 'router') return [{ ...r, name: t('Captain'), face: <RouterMark size={22} />, open: () => bridge.showRouter() }]
     const m = byId.get(r.mate_id)
     return m ? [{ ...r, name: label(m), face: <Tile mate={m} n={workspace} emoji={false} />, open: () => void openMate(m.id) }] : []
   })
