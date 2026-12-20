@@ -14,6 +14,7 @@ const CARDS: Record<string, string[]> = {
   ],
   'views/inline.css': [
     '.window .window-bar.floating .bar-wrap .bar-line', ':root.light .window .window-bar.floating .bar-wrap .bar-line',
+    '.window .window-bar.floating .bar-wrap .bar-line:has(.bar.drop-over)',
   ],
 }
 
@@ -49,3 +50,12 @@ for (const [file, selectors] of Object.entries(CARDS)) {
     })
   }
 }
+
+// The floating bar's .bar has no ring of its own; its drop ring must land on the visible card.
+test('a drop over the floating bar rings the card, in both themes', () => {
+  const css = readFileSync(join(import.meta.dir, 'views/inline.css'), 'utf8')
+  const rule = css.match(/\.window \.window-bar\.floating \.bar-wrap \.bar-line:has\(\.bar\.drop-over\)\s*\{([^}]*)\}/)?.[1] ?? ''
+  expect(rule).toContain('inset 0 0 0 2px var(--text-dim)')
+  // It must outrank the light theme's plain line: one more pseudo-class than `:root.light … .bar-line`.
+  expect(css.indexOf(':has(.bar.drop-over)')).toBeGreaterThan(css.indexOf(':root.light .window .window-bar.floating .bar-wrap .bar-line'))
+})

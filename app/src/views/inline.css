@@ -95,6 +95,8 @@
   box-shadow: inset 0 0 0 1px var(--edge-strong);
 }
 :root.light .window .window-bar.floating .bar-wrap .bar-line { box-shadow: inset 0 0 0 1px var(--edge-strong); }
+/* A file dragged over the floating bar rings the card you see, not the bare .bar inside it. */
+.window .window-bar.floating .bar-wrap .bar-line:has(.bar.drop-over) { box-shadow: inset 0 0 0 2px var(--text-dim); }
 .window .window-bar.floating .bar-wrap .bar { min-height: 0; border-radius: 0; background: none; box-shadow: none; padding: 6px 24px 0; }
 .window .window-bar.floating .bar-wrap .bar-row { padding: 0; gap: 8px; align-items: center; }
 .window .window-bar.floating .bar-wrap .bar textarea { font-size: 15px; line-height: 1.6; padding: 0; caret-color: var(--tint-1); }
