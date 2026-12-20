@@ -25,11 +25,11 @@
 .inline-composer textarea::-webkit-scrollbar { display: none; }
 .inline-composer textarea::placeholder { color: var(--text-dim); }
 /* A stalled mate: the dot, and Stop. */
-.inline-stalled { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--text-dim); }
+.inline-stalled { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text-dim); }
 .inline-dot { flex: none; width: 7px; height: 7px; border-radius: 999px; background: var(--tint-1); box-shadow: 0 0 0 4px color-mix(in srgb, var(--tint-1) 18%, transparent); }
 .inline-stop {
   all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
-  height: 22px; padding: 0 9px; border-radius: 999px; background: var(--fill); color: var(--text); font-size: 12.5px;
+  height: 22px; padding: 0 9px; border-radius: 999px; background: var(--fill); color: var(--text); font-size: 12px;
 }
 .inline-stop:hover { background: var(--edge-strong); }
 .inline-stop:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 1px; }
@@ -44,7 +44,7 @@
 .inline-chip.image .inline-chip-open { width: 48px; height: 48px; overflow: hidden; }
 .inline-chip.image .thumb { width: 48px; height: 48px; object-fit: cover; border-radius: 10px; display: block; }
 .inline-chip.image .glyph { width: 48px; text-align: center; }
-.inline-chip:not(.image) .inline-chip-open { height: 48px; padding: 0 28px 0 12px; max-width: 220px; font-size: 12.5px; color: var(--text); }
+.inline-chip:not(.image) .inline-chip-open { height: 48px; padding: 0 28px 0 12px; max-width: 220px; font-size: 12px; color: var(--text); }
 .inline-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inline-chip-x {
   all: unset; box-sizing: border-box; cursor: pointer; position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 999px;
@@ -58,7 +58,7 @@
 /* The + shows only while the line has the keyboard. */
 .inline-plus {
   all: unset; box-sizing: border-box; cursor: pointer; flex: none; width: 22px; height: 24px; display: grid; place-items: center;
-  border-radius: 6px; font-size: 18px; line-height: 1; color: var(--text-dim); opacity: 0; pointer-events: none;
+  border-radius: 6px; font-size: 17px; line-height: 1; color: var(--text-dim); opacity: 0; pointer-events: none;
 }
 .inline-composer:focus-within .inline-plus { opacity: 1; pointer-events: auto; }
 .inline-plus:hover { color: var(--text); background: var(--fill); }
@@ -68,14 +68,14 @@
    out of the foot line, so the line lets it through. */
 .box-meta:has(.model-corner) { overflow: visible; }
 .model-corner { margin-left: auto; flex: none; }
-.model-corner .mp-chip { height: 20px; padding: 0 6px; font-size: 11.5px; }
+.model-corner .mp-chip { height: 20px; padding: 0 6px; font-size: 12px; }
 .model-corner .mp-name { color: var(--text-dim); font-weight: 400; }
 /* effort · mode first, then the model, as the frames have it (QSeamless, #686). */
 .model-corner .mp-detail { order: -1; margin-right: 4px; }
 
 /* A key as a chip, in the hint rows under a line. */
 .key-chip { display: inline-block; padding: 1px 6px; border-radius: 6px; background: var(--fill); color: var(--text); font: 11px var(--mono); }
-.inline-keys, .float-keys { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; font-size: 11.5px; color: var(--text-dim); }
+.inline-keys, .float-keys { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; font-size: 12px; color: var(--text-dim); }
 
 /* The floating bar: away until Mod+K, then one card centred low over the
    boxes, over a dimmed window under the title bar (E4). */
@@ -92,9 +92,11 @@
 :root.light .bar-scrim { background: rgba(0, 0, 0, 0.18); }
 .window .window-bar.floating .bar-wrap .bar-line {
   width: 680px; max-width: calc(100vw - 32px); box-sizing: border-box; border-radius: 12px; background: var(--card);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 24px 60px rgba(0, 0, 0, 0.6);
+  box-shadow: inset 0 0 0 1px var(--edge-strong);
 }
-:root.light .window .window-bar.floating .bar-wrap .bar-line { box-shadow: inset 0 0 0 1px var(--edge-strong), var(--shadow); }
+:root.light .window .window-bar.floating .bar-wrap .bar-line { box-shadow: inset 0 0 0 1px var(--edge-strong); }
+/* A file dragged over the floating bar rings the card you see, not the bare .bar inside it. */
+.window .window-bar.floating .bar-wrap .bar-line:has(.bar.drop-over) { box-shadow: inset 0 0 0 2px var(--text-dim); }
 .window .window-bar.floating .bar-wrap .bar { min-height: 0; border-radius: 0; background: none; box-shadow: none; padding: 6px 24px 0; }
 .window .window-bar.floating .bar-wrap .bar-row { padding: 0; gap: 8px; align-items: center; }
 .window .window-bar.floating .bar-wrap .bar textarea { font-size: 15px; line-height: 1.6; padding: 0; caret-color: var(--tint-1); }
@@ -103,7 +105,7 @@
 .float-tile { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 30%; background: var(--fill); color: var(--tint-1); }
 .float-name { font-weight: 600; color: var(--text); }
 .float-sub { color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.float-tabs { margin-left: auto; display: flex; gap: 14px; font-size: 12.5px; }
+.float-tabs { margin-left: auto; display: flex; gap: 14px; font-size: 12px; }
 .float-tabs button { all: unset; cursor: pointer; height: 24px; padding: 0 2px; color: var(--text-dim); }
 .float-tabs button.on { color: var(--text); box-shadow: inset 0 -1.5px 0 var(--text); }
 .float-tabs button:focus-visible { outline: 1px solid var(--edge-strong); }
@@ -111,16 +113,16 @@
 .float-corner { margin-left: auto; display: inline-flex; align-items: center; gap: 12px; }
 .float-router { display: inline-flex; align-items: center; gap: 6px; }
 /* The plan's usage, left of the router's model: quiet until half used. */
-.usage-meter { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--text-dim); border: 0; background: none; padding: 0; }
+.usage-meter { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-dim); border: 0; background: none; padding: 0; }
 .usage-meter.warning { color: var(--ask); }
-.usage-meter.limited { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 6px; background: var(--fill); color: var(--text); font-size: 11.5px; }
+.usage-meter.limited { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 6px; background: var(--fill); color: var(--text); font-size: 12px; }
 .usage-meter.limited:focus-visible { outline: 1px solid var(--edge-strong); }
 .usage-meter.limited .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--error); }
 .usage-meter.limited.holding .dot { background: var(--ask); }
 .float-router .mp-dot { width: 6px; height: 6px; }
 /* The route's confirmation: a quiet line in the card, over the field. */
-.window .window-bar.floating .bar-line .route-strip { width: auto; margin: 0 24px; padding: 2px 0; background: none; box-shadow: none; border: 0; font-size: 12.5px; color: var(--text-dim); }
-.window .window-bar.floating .bar-line .route-strip .chip.answer { height: auto; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text-dim); font-size: 12.5px; }
+.window .window-bar.floating .bar-line .route-strip { width: auto; margin: 0 24px; padding: 2px 0; background: none; box-shadow: none; border: 0; font-size: 12px; color: var(--text-dim); }
+.window .window-bar.floating .bar-line .route-strip .chip.answer { height: auto; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text-dim); font-size: 12px; }
 .window .window-bar.floating .bar-line .route-strip .chip.answer:hover { color: var(--text); }
 .window .window-bar.floating .bar-line .route-strip .key { background: var(--fill); }
 
@@ -147,4 +149,4 @@
 .slash-menu .row .dim { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .slash-menu .row .usage { flex: 0 1 auto; max-width: 45%; }
 .slash-menu .row .dim:last-child { margin-left: auto; }
-.inline-note { font-size: 12.5px; }
+.inline-note { font-size: 12px; }

@@ -95,9 +95,9 @@ function ThreeKindsCard() {
           <li>
             <span className="set-rt-kind-chip">
               <RouterMark size={14} />
-              <span>{t('router')}</span>
+              <span>{t('captain')}</span>
             </span>
-            <span className="dim">{t('The router reads the prompt and puts the run in the first stage that fits.')}</span>
+            <span className="dim">{t('The Captain reads the prompt and puts the run in the first stage that fits.')}</span>
           </li>
         </ul>
       </div>
@@ -249,7 +249,7 @@ export function WorkspaceRoutines({ bridge, mates, workspaces, workspace }: { br
 export const routineTitle = (r: Pick<RoutineView, 'title' | 'prompt'>): string => r.title || r.prompt.split('\n')[0]!
 
 /** What a routine is aimed at, for labels: its mate, its stage or the router. */
-const who = (r: RoutineView): string => (r.target === 'router' ? t('Router') : r.target === 'stage' ? (r.stage ?? '') : r.mate)
+const who = (r: RoutineView): string => (r.target === 'router' ? t('Captain') : r.target === 'stage' ? (r.stage ?? '') : r.mate)
 
 /** A routine: its mate, its prompt, when it runs next and how the last run went, and its switch. A click opens its form. */
 function RoutineRow({
@@ -271,7 +271,7 @@ function RoutineRow({
   const failed = !!r.last_result?.startsWith('failed')
   const last = o.tone === 'warn' && !failed ? t('skipped: {why}', { why: o.text }) : o.text
   const mateSlot = openMate(mates, r.mate, r.workspace)?.slot
-  const targetLabel = r.target === 'router' ? t('router') : r.target === 'stage' ? (r.stage ?? '') : r.mate
+  const targetLabel = r.target === 'router' ? t('captain') : r.target === 'stage' ? (r.stage ?? '') : r.mate
   return (
     <div className={`set-row set-rt${open ? ' open' : ''}`} onClick={(e) => !(e.target as HTMLElement).closest('button') && onOpen()}>
       <span className="set-l">
@@ -515,7 +515,7 @@ export function RoutineForm({
           options={[
             { value: 'mate', label: t('A mate') },
             { value: 'stage', label: t('A stage') },
-            { value: 'router', label: t('The router') },
+            { value: 'router', label: t('The Captain') },
           ]}
           onChange={setTarget}
         />
@@ -615,7 +615,7 @@ export function RoutineForm({
             : t('Each run goes into the {stage} queue. The first free mate takes it, and the run follows the map from there.', { stage })}
         </p>
       ) : target === 'router' ? (
-        <p className="dim set-rt-summary">{t('The router reads the prompt and puts the run in the first stage that fits.')}</p>
+        <p className="dim set-rt-summary">{t('The Captain reads the prompt and puts the run in the first stage that fits.')}</p>
       ) : (
         from &&
         !routine && (

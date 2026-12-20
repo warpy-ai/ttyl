@@ -112,7 +112,7 @@ const TABS: { tab: ManageTab; label: string; icon: ReactNode; words: string[] }[
   },
   {
     tab: 'router',
-    label: t('Router'),
+    label: t('Captain'),
     // The router's own mark everywhere it shows (components/TalkIcon.tsx).
     icon: line(<path d={ROUTER_PATH} />),
     words: [t('Model')],

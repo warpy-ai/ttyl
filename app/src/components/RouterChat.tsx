@@ -493,7 +493,7 @@ function Words({ line, bridge }: { line: RouterChatLine; bridge: Bridge }) {
   const owner = line.role === 'owner'
   const pending = line.id.startsWith('pending:')
   return (
-    <li id={lineId(line.id)} className={`router-line ${owner ? 'owner' : 'router'}${pending ? ' pending' : ''}`} title={`${owner ? t('You') : t('Router')} ${new Date(line.created_at).toLocaleString()}`}>
+    <li id={lineId(line.id)} className={`router-line ${owner ? 'owner' : 'router'}${pending ? ' pending' : ''}`} title={`${owner ? t('You') : t('Captain')} ${new Date(line.created_at).toLocaleString()}`}>
       {line.text && <p className="router-text">{line.text}</p>}
       {owner && line.attachments && line.attachments.length > 0 && <Attached bridge={bridge} files={line.attachments} />}
     </li>
@@ -731,7 +731,7 @@ export function RouterPanel({
         {expandLabel} <kbd className="key">{keyLabel('Mod+Shift+E')}</kbd>
       </button>
       <button role="menuitem" onClick={() => (setMoreOpen(false), bridge.hideRouter())}>
-        {t('Hide the router')} <kbd className="key">{keyLabel('Mod+0')}</kbd>
+        {t('Hide the Captain')} <kbd className="key">{keyLabel('Mod+0')}</kbd>
       </button>
     </HeaderMenu>
   )
@@ -746,7 +746,7 @@ export function RouterPanel({
   return (
     <section
       className={`router-panel${side && state ? ' with-side' : ''}${routerOnly ? ' only' : ''}${fill ? ' expanded' : ''}`}
-      aria-label={t('Router')}
+      aria-label={t('Captain')}
       onKeyDown={(e) => {
         if (!routerOnly && matches(e, 'box-expand')) return (e.preventDefault(), bridge.toggleRouterExpand())
         // Space peeks the delegation row under the cursor, unless a field has the caret; Esc closes the peek (R3).
@@ -769,8 +769,8 @@ export function RouterPanel({
         }}
       >
         <RouterMark size={20} />
-        <b>{t('router')}</b>
-        <span className="router-sub dim">{name ? (routerOnly ? t('{name} · router only', { name }) : t('{name} · runs the crew', { name })) : routerOnly ? t('router only') : t('runs the crew')}</span>
+        <b>{t('captain')}</b>
+        <span className="router-sub dim">{name ? (routerOnly ? t('{name} · captain only', { name }) : t('{name} · runs the crew', { name })) : routerOnly ? t('captain only') : t('runs the crew')}</span>
         {talking.length > 0 ? (
           <span className="router-watch router-talking" aria-live="polite">
             {t('Talking to {who}', { who: [...new Set(talking.map((x) => shortLabel(x.to_label)))].join(', ') })}
@@ -790,7 +790,7 @@ export function RouterPanel({
         <div className="router-scroll" ref={list}>
         {!routerOnly && <Roster bridge={bridge} workspace={workspace} mates={mates} lines={lines ?? []} onOpen={(id) => onPeek?.(id)} />}
         <ol className="router-lines" aria-live="polite" ref={inner}>
-          {lines.length === 0 && <li className="dim router-empty">{t('Ask the router for work, or where something is. It queues work for the crew and never touches the code itself.')}</li>}
+          {lines.length === 0 && <li className="dim router-empty">{t('Ask the Captain for work, or where something is. It queues work for the crew and never touches the code itself.')}</li>}
           {withMerges(routerRows(lines), merges).map((r) =>
             r.kind === 'merge' ? (
               <li key={r.id} className="router-merge">
@@ -819,7 +819,7 @@ export function RouterPanel({
           {asking.map((x) => (
             <Asking key={x.id} talk={x} mates={byId} />
           ))}
-          {busy && <li className="router-line router pending dim">{t('The router is thinking…')}</li>}
+          {busy && <li className="router-line router pending dim">{t('The Captain is thinking…')}</li>}
           <li ref={end} aria-hidden className="router-end" />
         </ol>
         </div>

@@ -2182,7 +2182,7 @@ function FloatKeys({ router, meter }: { router: RouterView | null; meter: React.
         {model && on && (
           <span className="float-router">
             <span className="mp-dot" data-family={on.agent} aria-hidden />
-            {t('Router · {model}', { model: say(model) })}
+            {t('Captain · {model}', { model: say(model) })}
           </span>
         )}
       </span>

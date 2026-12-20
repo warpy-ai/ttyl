@@ -10,16 +10,16 @@ import type { ChatWith } from '../lib/types.ts'
 
 const MODES: ChatWith[] = ['mates', 'router']
 
-const title = (m: ChatWith) => (m === 'mates' ? t('Mates and router') : t('Router only'))
+const title = (m: ChatWith) => (m === 'mates' ? t('Mates and Captain') : t('Captain only'))
 
 const words = (m: ChatWith, compact: boolean) =>
   m === 'mates'
     ? compact
-      ? t('A router panel at the left, a panel per mate.')
-      : t('The router gets a panel at the left. Every mate keeps its own panel, and you can talk to any of them.')
+      ? t('A captain panel at the left, a panel per mate.')
+      : t('The Captain gets a panel at the left. Every mate keeps its own panel, and you can talk to any of them.')
     : compact
-      ? t('One chat. The router delegates; mates sit in a rail.')
-      : t('One chat. The router hands work to mates and brings back what needs you. Mates sit in a rail; peek into any box.')
+      ? t('One chat. The Captain delegates; mates sit in a rail.')
+      : t('One chat. The Captain hands work to mates and brings back what needs you. Mates sit in a rail; peek into any box.')
 
 /** A window at thumbnail size: the router's panel and four boxes, or a rail and one chat. */
 function Drawing({ mode }: { mode: ChatWith }) {

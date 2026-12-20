@@ -31,7 +31,7 @@ export function ruleLabel(rule: RouteRule): string {
     case 'only_mate':
       return t('only mate')
     case 'router':
-      return t('router')
+      return t('captain')
     case 'lead':
       return t('lead')
     case 'last_used':

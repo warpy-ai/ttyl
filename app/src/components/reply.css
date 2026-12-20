@@ -18,8 +18,8 @@
   line-height: calc(1em * 22 / 14);
   color: var(--rp-body);
 }
-/* A mate's reply reads at the app's text size, whatever the panel around it uses. */
-.msg.mate .reply { font-size: var(--text-size, 14px); }
+/* A mate's reply reads at the body step (E5: 14 / 22), whatever the panel around it uses. */
+.msg.mate .reply { font-size: var(--t-body-size, 14px); }
 .md > div:first-child { gap: 10px; }
 .md > div:first-child > :not(.md-cb, .md-table) { max-width: 640px; }
 .md :is(p, ul, ol, pre, blockquote, table, details, figure, dl, h1, h2, h3, h4, h5, h6) { margin: 0; }

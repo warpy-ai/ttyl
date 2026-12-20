@@ -40,10 +40,10 @@ describe('command palette', () => {
     expect(labels.at(-1)).toBe('/compact')
   })
 
-  test('Router model… opens the router settings', () => {
+  test('Captain model… opens the Captain settings', () => {
     const calls: string[] = []
     const all = build(calls)
-    expect(matchPalette(all, 'router model').map((a) => a.label)).toEqual(['Router model…'])
+    expect(matchPalette(all, 'captain model').map((a) => a.label)).toEqual(['Captain model…'])
     all.find((a) => a.id === 'router')?.run()
     expect(calls).toEqual(['settings router'])
   })
@@ -101,10 +101,10 @@ describe('command palette', () => {
     const code = mate(2, 'code', 'running')
     const rows = (crew?: MateView) => paletteActions({ mates: [code], workspaces: [1, 3], active: 3, commands: [], crew }, hooks)
     const crewRows = (all: ReturnType<typeof rows>) => all.filter((a) => ['router-panel', 'crew', 'crew-feed', 'crew-map'].includes(a.id))
-    expect(crewRows(rows()).map((a) => a.label)).toEqual(['Router', 'Settings: Crew map'])
+    expect(crewRows(rows()).map((a) => a.label)).toEqual(['Captain', 'Settings: Crew map'])
     const all = rows(code)
     expect(crewRows(all).map((a) => [a.label, a.group])).toEqual([
-      ['Router', 'Windows'],
+      ['Captain', 'Windows'],
       ['Crew', 'Windows'],
       ['Crew feed', 'Windows'],
       ['Settings: Crew map', 'Settings'],

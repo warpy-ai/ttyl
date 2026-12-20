@@ -2,6 +2,7 @@
 // Tauri shell (which talks to ttyld); in a plain browser it is the demo
 // daemon, so the design can be previewed and screenshotted without a Mac.
 
+import type { HomeTab } from './home.ts'
 import type { UpdateBanner, UpdateCheck } from './updates.ts'
 import type { BrowserIn, BrowserOut } from './browser.ts'
 import type { Pages } from './pages.ts'
@@ -370,8 +371,8 @@ export interface Bridge extends Shell {
   /** `@call`: the workspace's call in place of the boxes; Leave ends it. */
   showCall(mode?: CallMode): Promise<void>
   hideCall(): Promise<void>
-  /** Crew's full view (C2) in place of the boxes, on run `run`'s detail (C6) when set; Esc ends it. */
-  showCrew(run?: string | null): Promise<void>
+  /** The Project home (H0) in place of the boxes, on `tab` (its first tab when unset), and on run `run`'s detail (C6) when set; Esc ends it. */
+  showCrew(run?: string | null, tab?: HomeTab): Promise<void>
   hideCrew(): Promise<void>
   focusBar(): Promise<void>
   /** Alt+Mod+A: tile every open box again. */
