@@ -1634,47 +1634,88 @@ input, textarea, [contenteditable] { caret-color: var(--cursor); }
 /* The Team tab's activity graph (Rare UI's GitHub activity). */
 .team-activity { flex: none; background: var(--fill-soft); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--edge); }
 
-/* The Project home's Activity tab (components/HomeActivity.tsx, H1): the same
-   graph on the page itself, under its own headline, then the last 7 days by mate. */
-.home-activity { text-align: left; width: 100%; max-width: 948px; box-sizing: border-box; margin: 0 auto; padding: 12px 24px 24px; overflow: auto; }
-.home-activity-head { display: flex; align-items: center; gap: 12px; }
-.home-activity-head p { margin: 0; }
-.home-activity-head .home-activity-total { margin-right: auto; }
-.home-activity-total { font: var(--t-ui) var(--font); color: var(--text); }
-.home-activity-total b { font: var(--t-display) var(--font); letter-spacing: -0.01em; }
-.home-activity-busiest { font: var(--t-small) var(--font); white-space: nowrap; }
-.home-activity-grid { background: none; }
-/* The graph's own English heading: the headline above says it. */
-.home-activity-grid > p { display: none; }
-.home-activity-sub { margin: 16px 0 6px; font: var(--t-ui) var(--font); color: var(--text-dim); }
+/* The Project home's Activity tab (components/HomeActivity.tsx, H1, H2,
+   H6), 900 px wide like the frames: a headline, the year's map, its key, and
+   the mates by runs shipped. The map's shades step from the card to the ink,
+   each scheme its own steps (H1 dark, H6 light); a mate's year mixes its tint
+   into the empty shade (H2). */
+:root {
+  --heat-0: color-mix(in srgb, var(--text) 3%, var(--card));
+  --heat-1: color-mix(in srgb, var(--text) 11%, var(--card));
+  --heat-2: color-mix(in srgb, var(--text) 29%, var(--card));
+  --heat-3: color-mix(in srgb, var(--text) 60%, var(--card));
+  --heat-4: var(--text);
+}
+:root.light {
+  --heat-0: color-mix(in srgb, var(--text) 8.5%, var(--card));
+  --heat-1: color-mix(in srgb, var(--text) 19%, var(--card));
+  --heat-2: color-mix(in srgb, var(--text) 39.5%, var(--card));
+  --heat-3: color-mix(in srgb, var(--text) 70%, var(--card));
+}
+.home-activity { text-align: left; width: 100%; max-width: 948px; box-sizing: border-box; margin: 0 auto; padding: 0 24px 24px; overflow: auto; }
+.home-activity :where(p) { margin: 0; }
+.home-activity-head { display: flex; align-items: baseline; gap: 8px; padding-top: 24px; }
+.home-activity-total { font: var(--t-ui) var(--font); color: var(--text); white-space: nowrap; }
+.home-activity-total b { margin-right: 8px; font: var(--t-display) var(--font); letter-spacing: -0.01em; }
+.home-activity-busiest { margin-left: auto; font: var(--t-small) var(--font); white-space: nowrap; }
+.home-activity-pick { position: relative; }
+.home-activity-pick > button { all: unset; cursor: pointer; }
+.home-activity-pick > button:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 2px; border-radius: 4px; }
+.home-activity-caret { margin-left: 8px; }
+.home-activity-listhead .home-activity-caret { margin-left: 4px; }
+.home-activity-pick > .menu { position: absolute; left: -10px; top: calc(100% + 6px); font: var(--t-ui) var(--font); }
+.home-activity-pick > .menu button { color: var(--text); white-space: nowrap; }
+.home-activity-pick > .menu button[aria-checked='true'] { font-weight: 600; }
+.home-heat { display: block; margin-top: 18px; }
+.home-heat text { font: var(--t-tag) var(--font); fill: var(--text-dim); }
+.home-heat .l0, .home-activity-key .l0 { fill: var(--heat-0); background: var(--heat-0); }
+.home-heat .l1, .home-activity-key .l1 { fill: var(--heat-1); background: var(--heat-1); }
+.home-heat .l2, .home-activity-key .l2 { fill: var(--heat-2); background: var(--heat-2); }
+.home-heat .l3, .home-activity-key .l3 { fill: var(--heat-3); background: var(--heat-3); }
+.home-heat .l4, .home-activity-key .l4 { fill: var(--heat-4); background: var(--heat-4); }
+.home-heat.tinted .l1 { fill: color-mix(in srgb, var(--t) 28%, var(--heat-0)); }
+.home-heat.tinted .l2 { fill: color-mix(in srgb, var(--t) 50%, var(--heat-0)); }
+.home-heat.tinted .l3 { fill: color-mix(in srgb, var(--t) 75%, var(--heat-0)); }
+.home-heat.tinted .l4 { fill: var(--t); }
+.home-activity-key { display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding-top: 8px; font: var(--t-tag) var(--font); color: var(--text-dim); }
+.home-activity-key i { width: 10px; height: 10px; border-radius: 2px; }
+.home-activity-listhead { display: flex; align-items: center; gap: 8px; padding: 14px 0 7px; font: var(--t-small) var(--font); color: var(--text-dim); }
+.home-activity-listhead .home-activity-what { margin-left: auto; }
+.home-activity-link { all: unset; cursor: pointer; }
+.home-activity-link:hover { color: var(--text); }
+.home-activity-link:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 2px; border-radius: 4px; }
 .home-activity-mates ol { list-style: none; margin: 0; padding: 0; }
-.home-activity-mates > p { margin: 0; }
-.home-activity-row { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 16px 22px minmax(0, 1fr) 48px; align-items: center; gap: 12px; width: 100%; padding: 6px 0; cursor: pointer; }
+.home-activity-row { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 22px 24px minmax(0, 1fr) 36px; align-items: center; gap: 8px; width: 100%; height: 30px; cursor: pointer; }
 .home-activity-row:hover .home-activity-name { text-decoration: underline; text-decoration-color: var(--edge-strong); }
 .home-activity-row:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 2px; border-radius: 6px; }
-.home-activity-row .mate-tile { --size: 22px; }
+.home-activity-row .mate-tile { --size: 18px; --under: var(--card); }
 .home-activity-n { font: var(--t-tag) var(--mono); }
 .home-activity-who { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.home-activity-name { font: var(--t-ui) var(--font); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-activity-bar { display: block; height: 2px; min-width: 2px; border-radius: 1px; background: var(--faint); }
-.home-activity-count { font: var(--t-ui) var(--font); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; color: var(--text); }
-.home-activity-empty { margin: 0; padding: 24px 0; }
+.home-activity-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.home-activity-name { font: var(--t-ui) var(--font); font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-activity-did { font: var(--t-small) var(--font); white-space: nowrap; }
+.home-activity-bar { display: block; width: calc(var(--share) * 560px); max-width: 100%; min-width: 2px; height: 2px; border-radius: 999px; background: var(--faint); }
+.home-activity-count { font: var(--t-code) var(--mono); font-variant-numeric: tabular-nums; text-align: right; color: var(--text); }
+.home-activity-empty { padding: 24px 0; }
 .home-activity-error { margin: 8px 0 0; font: var(--t-small) var(--font); color: var(--error); }
-.home-activity-seg { flex: none; }
-.home-activity-seg button { font: var(--t-small) var(--font); }
-/* By mate (H2): name, its year in its own colour, its count. */
-.home-activity-years { list-style: none; margin: 12px 0 0; padding: 0; }
-.home-activity-years li { box-shadow: inset 0 -1px 0 var(--edge); }
-.home-activity-year { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 170px minmax(0, 1fr) auto; align-items: center; gap: 18px; width: 100%; padding: 10px 0; cursor: pointer; }
+/* By mate (H2): a heading with the switch, then each mate's year in its tint. */
+.home-activity-head.by-mate { align-items: center; gap: 10px; padding-top: 20px; }
+.home-activity-span { font: var(--t-ui) var(--font); color: var(--text); }
+.home-activity-note { font: var(--t-small) var(--font); }
+.home-activity-seg { margin-left: auto; flex: none; }
+.home-activity-years { list-style: none; margin: 0; padding: 8px 0 0; }
+.home-activity-years li { box-shadow: inset 0 -1px 0 var(--raised); }
+.home-activity-year { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 170px auto minmax(0, 1fr); align-items: center; gap: 18px; width: 100%; padding: 10px 0; cursor: pointer; }
 .home-activity-year:hover .home-activity-name { text-decoration: underline; text-decoration-color: var(--edge-strong); }
 .home-activity-year:focus-visible { outline: 1px solid var(--edge-strong); outline-offset: 2px; border-radius: 6px; }
-.home-activity-year .mate-tile { --size: 22px; }
-.home-activity-year .home-activity-grid { min-width: 0; padding: 0; border-radius: 0; }
+.home-activity-year .mate-tile { --size: 22px; --under: var(--card); }
+.home-activity-year .home-heat { margin: 0; }
 .home-activity-whois { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.home-activity-model { font: var(--t-small) var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-activity-year .home-activity-who { gap: 0; }
-.home-activity-year .home-activity-count { display: flex; flex-direction: column; align-items: flex-end; }
-.home-activity-noun { font: var(--t-small) var(--font); font-weight: 400; white-space: nowrap; }
+.home-activity-year .home-activity-name { font-weight: 600; }
+.home-activity-model { font: var(--t-small) var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-activity-sum { display: flex; flex-direction: column; gap: 1px; font: var(--t-tag) var(--mono); color: var(--text-dim); text-align: right; white-space: nowrap; }
+.home-activity-sum .home-activity-count { font: inherit; }
 
 /* ---- tiling -------------------------------------------------------- */
 

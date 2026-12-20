@@ -11,9 +11,9 @@ use std::process::Command;
 
 use super::*;
 use ttyl_api::api::{
-    ActivityDay, ActivityView, CreateRoutine, FactoryView, HandoffView, IssueSource, MateActivity,
-    MateDay, MergeState, MergeView, PutWorkspace, RepoActivity, RoleView, RouteDecision,
-    RouteState, RouteView, RunView,
+    ActivityDay, ActivityView, CreateRoutine, FactoryView, HandoffView, IssueSource, MateRuns,
+    MergeState, MergeView, PutWorkspace, RepoActivity, RoleView, RouteDecision, RouteState,
+    RouteView, RunView,
 };
 
 /// Handoffs allowed in one run before mates must go back to the owner.
@@ -1393,10 +1393,12 @@ impl Core {
     }
 
     /// Handoffs and merged pull requests per local day over the last
-    /// `days` days, merges per repository, and each mate's share of the
-    /// last 7 days, for the Team tab's graph and the Project home's
-    /// Activity tab. Only the coding team's handoffs count, not mates
-    /// passing work around outside it.
+    /// `days` days, merges per repository, and the runs that reached a
+    /// merge per day, the crew's and each mate's, for the Team tab's graph
+    /// and the Project home's Activity tab. Only the coding team's runs
+    /// count, not mates passing work around outside it. The counts come
+    /// from handoffs and merge cards, so a Claude, Codex or ACP mate counts
+    /// the same.
     pub fn activity(&self, days: u32, workspace: Option<u32>) -> Result<ActivityView> {
         let inner = self.lock();
         let since = now_ms() - i64::from(days.clamp(7, 400)) * 86_400_000;
@@ -1438,45 +1440,77 @@ impl Core {
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
+        // A run ships on the day of its first merged pull request.
+        let shipped_runs = format!(
+            "SELECT run, MIN(resolved_at) AS at FROM merges
+             WHERE state = 'merged' AND run IN ({runs})
+             GROUP BY run HAVING at >= ?1"
+        );
         let mut stmt = inner.db.prepare(&format!(
-            "SELECT id, COUNT(*) FROM (
-                 SELECT from_id AS id FROM handoffs WHERE created_at >= ?1 AND run IN ({runs})
-                 UNION ALL
-                 SELECT mate_id FROM merges WHERE state = 'merged' AND resolved_at >= ?1 {in_ws}
-             ) GROUP BY id ORDER BY 2 DESC, id"
+            "SELECT date(at / 1000, 'unixepoch', 'localtime') AS day, COUNT(*)
+             FROM ({shipped_runs}) GROUP BY day ORDER BY day"
         ))?;
-        let mates = stmt
-            .query_map([now_ms() - 7 * 86_400_000], |r| {
-                Ok(MateActivity {
-                    mate_id: r.get(0)?,
+        let shipped = stmt
+            .query_map([since], |r| {
+                Ok(ActivityDay {
+                    date: r.get(0)?,
                     count: r.get(1)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
+        // Who took part in each shipped run: who handed it off, took it, or
+        // merged it. UNION keeps each mate once per run.
         let mut stmt = inner.db.prepare(&format!(
-            "SELECT id, day, COUNT(*) FROM (
-                 SELECT from_id AS id, date(created_at / 1000, 'unixepoch', 'localtime') AS day
-                 FROM handoffs WHERE created_at >= ?1 AND run IN ({runs})
-                 UNION ALL
-                 SELECT mate_id, date(resolved_at / 1000, 'unixepoch', 'localtime')
-                 FROM merges WHERE state = 'merged' AND resolved_at >= ?1 {in_ws}
-             ) GROUP BY id, day ORDER BY id, day"
+            "SELECT p.id, date(s.at / 1000, 'unixepoch', 'localtime') AS day, COUNT(*)
+             FROM ({shipped_runs}) s JOIN (
+                 SELECT run, from_id AS id FROM handoffs
+                 UNION SELECT run, to_id FROM handoffs
+                 UNION SELECT run, mate_id FROM merges WHERE run IS NOT NULL
+             ) p ON p.run = s.run
+             GROUP BY p.id, day ORDER BY p.id, day"
         ))?;
-        let mate_days = stmt
-            .query_map([since], |r| {
-                Ok(MateDay {
-                    mate_id: r.get(0)?,
-                    date: r.get(1)?,
-                    count: r.get(2)?,
-                })
-            })?
+        let rows: Vec<(String, String, u32)> = stmt
+            .query_map([since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
+        let mut mate_runs: Vec<MateRuns> = vec![];
+        for (mate_id, date, count) in rows {
+            if mate_runs.last().is_none_or(|m| m.mate_id != mate_id) {
+                let role = Self::activity_role(&inner, &mate_id);
+                mate_runs.push(MateRuns {
+                    mate_id,
+                    role,
+                    days: vec![],
+                });
+            }
+            if let Some(m) = mate_runs.last_mut() {
+                m.days.push(ActivityDay { date, count });
+            }
+        }
         Ok(ActivityView {
             days,
             repos,
-            mates,
-            mate_days,
+            shipped,
+            mate_runs,
         })
+    }
+
+    /// The role `mate_id` fills in its workspace's crew map, for the words
+    /// its activity row uses: `router` for the router, empty for an id no
+    /// mate holds now.
+    fn activity_role(inner: &Inner, mate_id: &str) -> String {
+        if mate_id == "router" {
+            return mate_id.to_string();
+        }
+        let Some(l) = inner.live.get(mate_id) else {
+            return String::new();
+        };
+        let n = sessions::runs_in(&inner.db, &l.rec);
+        let map = if crew_on(&inner.db, n) {
+            crew_map(&inner.db, &inner.data_dir, n).map
+        } else {
+            crew::CrewMap::default_map()
+        };
+        mate_role(&map, &l.rec)
     }
 
     /// The newest runs, each with its steps and merge cards. With

@@ -3,15 +3,11 @@
 // is fetched from GitHub), and the repositories the team merged into.
 
 import { useEffect, useState } from 'react'
-import { GitHubActivity, type Contribution, type ContributionLevel } from './rare/github-activity.tsx'
-import { WEEKS, firstDay, ymd } from '../lib/team-activity.ts'
+import { GitHubActivity, type Contribution } from './rare/github-activity.tsx'
+import { WEEKS, firstDay, level, ymd } from '../lib/team-activity.ts'
 import type { Bridge } from '../lib/bridge.ts'
 import type { ActivityView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
-
-function level(count: number): ContributionLevel {
-  return count === 0 ? 0 : count === 1 ? 1 : count <= 3 ? 2 : count <= 6 ? 3 : 4
-}
 
 /** Every day from the Sunday `weeks` weeks back to today, zeros included. */
 export function toContributions(days: ActivityView['days'], today = new Date(), weeks = WEEKS): Contribution[] {

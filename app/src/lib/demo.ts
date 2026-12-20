@@ -1165,30 +1165,37 @@ export function createDemoBridge(): Shell {
   const modes = new Map<string, ProfileMode>([['code', 'api_key'], ['codex', 'codex']])
   /** Profiles whose Console key was saved in Settings → Profiles (ttyld keeps it in the Keychain). */
   const savedKeys = new Set<string>(['code'])
-  // A year of made-up team activity, quieter at weekends, workspace n's last 7 days by mate, and each mate's share of the year.
+  // A year of made-up team activity, quieter at weekends: handoffs and merges, the runs that shipped, and who took part in each.
   const activityView = (n: number): ActivityView => {
     const days: ActivityView['days'] = []
+    const shipped: ActivityView['days'] = []
     const today = new Date()
-    for (let back = 364; back >= 0; back--) {
+    for (let back = 370; back >= 0; back--) {
       const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - back)
       const weekend = d.getDay() === 0 || d.getDay() === 6
       const seed = Math.sin(back * 12.9898) * 43758.5453
       const r = seed - Math.floor(seed)
       const count = back > 330 ? 0 : weekend ? (r > 0.8 ? 1 : 0) : r < 0.3 ? 0 : Math.floor(r * 8)
-      if (count) days.push({ date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, count })
+      const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      if (count) days.push({ date, count })
+      if (count > 1) shipped.push({ date, count: Math.ceil(count * 0.6) })
     }
+    // The first five mates fill the crew's roles; each shipped run went through an eng, most through review, some through qa and pm.
     const roster = [...mates.values()].filter((c) => !c.parent && inRoster(c, n)).sort((a, b) => a.number - b.number)
-    const byMate = [...roster.slice(0, 5).map((c, i) => ({ mate_id: c.id, count: [29, 23, 21, 14, 9][i]! })), { mate_id: 'router', count: 6 }]
-    // Each day's count split over the same mates, the first ones busiest, for By mate.
-    const mate_days = days.flatMap(({ date, count }, i) => {
-      const split = new Map<string, number>()
-      for (let k = 0; k < count; k++) {
-        const who = byMate[(i * 7 + k * k) % (k % 3 === 0 ? 2 : byMate.length)]!.mate_id
-        split.set(who, (split.get(who) ?? 0) + 1)
-      }
-      return [...split].map(([mate_id, n]) => ({ mate_id, date, count: n }))
+    const crew = [...roster.slice(0, 5).map((c, i) => ({ mate_id: c.id, role: ['eng', 'eng', 'review', 'qa', 'pm'][i]! })), { mate_id: 'router', role: 'router' }]
+    const took = (i: number, k: number) => [crew[(i + k) % 2], (i + k) % 4 !== 0 && crew[2], (i * 3 + k) % 3 === 0 && crew[3], (i + 2 * k) % 5 === 0 && crew[4], (i + k) % 7 === 0 && crew[5]]
+    const per = new Map<string, Map<string, number>>()
+    shipped.forEach(({ date, count }, i) => {
+      for (let k = 0; k < count; k++)
+        for (const c of took(i, k)) {
+          if (!c) continue
+          const byDay = per.get(c.mate_id) ?? new Map<string, number>()
+          byDay.set(date, (byDay.get(date) ?? 0) + 1)
+          per.set(c.mate_id, byDay)
+        }
     })
-    return { days, repos: [{ repo: REPO, merged: 41 }, { repo: 'acme/api', merged: 17 }, { repo: 'acme/docs', merged: 6 }], mates: [...byMate].sort((a, b) => b.count - a.count), mate_days }
+    const mate_runs = crew.flatMap((c) => (per.has(c.mate_id) ? [{ ...c, days: [...per.get(c.mate_id)!].map(([date, count]) => ({ date, count })) }] : []))
+    return { days, repos: [{ repo: REPO, merged: 41 }, { repo: 'acme/api', merged: 17 }, { repo: 'acme/docs', merged: 6 }], shipped, mate_runs }
   }
   const factoryView = (n: number): FactoryView => {
     const issues = teamIssues.get(n) ?? 'linear'

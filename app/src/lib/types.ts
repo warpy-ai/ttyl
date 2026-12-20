@@ -746,14 +746,14 @@ export interface RoleView {
   missing: string[]
 }
 
-/** The coding team's handoffs and merges per local day, and merges per repo. */
+/** The coding team's handoffs and merges per local day, merges per repo, and the runs that reached a merge. */
 export interface ActivityView {
   days: { date: string; count: number }[]
   repos: { repo: string; merged: number }[]
-  /** Each mate's handoffs sent plus pull requests merged over the last 7 days, most first; `router` is the router. Older ttyld builds leave it out. */
-  mates?: { mate_id: string; count: number }[]
-  /** Each mate's handoffs and merges per day over the same days as `days`, for the by-mate graphs; days without any are left out. Older ttyld builds leave it out. */
-  mate_days?: { mate_id: string; date: string; count: number }[]
+  /** Runs shipped: the runs that reached a merge, each on the day of its first merge. Older ttyld builds leave it out. */
+  shipped?: { date: string; count: number }[]
+  /** Each mate's share of `shipped`, the runs it handed off, took or merged, with its role in the crew; `router` is the router. Older ttyld builds leave it out. */
+  mate_runs?: { mate_id: string; role: string; days: { date: string; count: number }[] }[]
 }
 
 /** A workspace's coding team. */
