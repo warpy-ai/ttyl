@@ -160,7 +160,7 @@ function MapRead({
 const modeName = (m: MapMode) => (m === 'auto' ? t('Auto') : m === 'propose' ? t('Propose') : t('Manual'))
 const modeHint = (m: MapMode) =>
   m === 'auto'
-    ? t('A scan that finds a better map applies it and says so in the router chat, with an undo.')
+    ? t('A scan that finds a better map applies it and says so in the Captain chat, with an undo.')
     : m === 'propose'
       ? t('A scan that finds a better map shows you the change: Accept, Edit or Not now.')
       : t('Nothing scans on its own. Rescan still does.')
@@ -313,7 +313,7 @@ export function CrewMap({
           : r.outcome === 'proposed'
             ? t('Scanned: a better map is waiting below.')
             : r.outcome === 'invalid'
-              ? t("Scanned, but the draft isn't a valid map, so nothing changed. The router chat says why.")
+              ? t("Scanned, but the draft isn't a valid map, so nothing changed. The Captain chat says why.")
               : t('Scanned: the map is already right.'),
       )
       await reload()

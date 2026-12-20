@@ -153,7 +153,7 @@ export function InlinePeek({ bridge, mate, tag, task, words, onClose, onOpen }: 
       </form>
       {error && <span className="router-result err">{error}</span>}
     </div>
-    <p className="router-hint dim">{t('Space peeks the row under the cursor · esc closes · you stay in the router chat')}</p>
+    <p className="router-hint dim">{t('Space peeks the row under the cursor · esc closes · you stay in the Captain chat')}</p>
     </>
   )
 }
@@ -265,7 +265,7 @@ export function ProposalCard({ bridge, workspace, line, mates, onTime }: { bridg
           ))}
         </div>
       )}
-      <p className="router-hint dim">{t('Not now keeps the runs queued. The router asks again for this stage only when the wait doubles.')}</p>
+      <p className="router-hint dim">{t('Not now keeps the runs queued. The Captain asks again for this stage only when the wait doubles.')}</p>
       {error && <span className="router-result err">{error}</span>}
     </li>
   )

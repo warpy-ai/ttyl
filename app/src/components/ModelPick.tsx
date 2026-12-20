@@ -200,7 +200,7 @@ export function ModelPick({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={t('Model: {model}', { model: shownName })}
-        title={forNew ? t('Model for the next new mate (/model)') : defaultName ? t('Router model') : t('Model for this mate (/model). An idle mate restarts on it.')}
+        title={forNew ? t('Model for the next new mate (/model)') : defaultName ? t('Captain model') : t('Model for this mate (/model). An idle mate restarts on it.')}
         onClick={() => toggle(!open)}
       >
         <span className="mp-dot" data-family={familyOf(on)} aria-hidden />

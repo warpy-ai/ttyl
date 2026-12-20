@@ -330,7 +330,7 @@ test('Crew off, then on in Settings: the tab hears it from the workspace list an
   await act(async () => (root.unmount(), el.remove()))
 })
 
-test('No runs yet: the idle map, and a card that opens the router panel', async () => {
+test('No runs yet: the idle map, and a card that opens the Captain panel', async () => {
   const bridge = bridgeWith(idleMap)
   let shown = 0
   ;(bridge as unknown as { showRouter(): void }).showRouter = () => void shown++
@@ -338,7 +338,7 @@ test('No runs yet: the idle map, and a card that opens the router panel', async 
   await tab(el, 'Graph')
   expect(el.querySelectorAll('.crew-node[role="button"]')).toHaveLength(2)
   expect(el.textContent).toContain('No runs yet')
-  const open = [...el.querySelectorAll<HTMLButtonElement>('.crew-card button')].find((b) => b.textContent === 'Open the router chat')!
+  const open = [...el.querySelectorAll<HTMLButtonElement>('.crew-card button')].find((b) => b.textContent === 'Open the Captain chat')!
   await act(async () => {
     open.click()
     await new Promise((r) => setTimeout(r, 10))

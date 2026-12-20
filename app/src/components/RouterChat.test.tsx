@@ -4,7 +4,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Shell } from '../lib/bridge.ts'
 
-// The router panel (#663): the owner's line shows at once with the router
+// The router panel (#663): the owner's line shows at once with the Captain
 // thinking, the answer replaces it; a failed call says why and gives the
 // words back. Typed lines draw as delegation rows that follow their run in
 // place, one-line finish notes and answers that name their mate.
@@ -50,12 +50,12 @@ test('says a line: shows it at once, then the router answer', async () => {
     },
   } as unknown as Shell
   const { el, done } = await mount(bridge)
-  expect(el.textContent).toContain('Ask the router for work')
+  expect(el.textContent).toContain('Ask the Captain for work')
   type(el, '  where is the dock fix? ')
   await act(async () => el.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
   expect(calls.filter((c) => c[0] === 'POST')).toEqual([['POST', '/v1/workspaces/2/router/chat', { text: 'where is the dock fix?' }]])
   expect(texts(el)).toEqual(['where is the dock fix?'])
-  expect(el.textContent).toContain('The router is thinking…')
+  expect(el.textContent).toContain('The Captain is thinking…')
   expect(el.querySelector('textarea')!.value).toBe('')
   await act(async () =>
     answer({
@@ -168,7 +168,7 @@ test('the owner line ttyld streams while the router thinks shows once', async ()
   await act(async () => el.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
   await act(async () => emit({ type: 'router_chat', workspace: 2, message: { id: 'o', role: 'owner', text: 'ship it', tasks: [], created_at: Date.now() } }))
   expect(texts(el)).toEqual(['ship it'])
-  expect(el.textContent).toContain('The router is thinking…')
+  expect(el.textContent).toContain('The Captain is thinking…')
   await done()
 })
 
@@ -474,7 +474,7 @@ test('the header says router only, and Talking to who from ttyld’s live talks,
   const root = createRoot(el)
   await act(async () => root.render(createElement(RouterPanel, { bridge, workspace: 2, name: 'ttyl', routerOnly: true, mates: [] } as never)))
   await tick()
-  expect(el.querySelector('.router-sub')!.textContent).toBe('ttyl · router only')
+  expect(el.querySelector('.router-sub')!.textContent).toBe('ttyl · captain only')
   expect(el.querySelector('.router-roster')).toBeNull()
   expect(el.querySelector('.router-talking')).toBeNull()
   const talk = { id: 'lt1', kind: 'consult', workspace: 2, from_id: 'router', from_label: 'router', to_id: 'c_rev', to_label: '#3 review', summary: '', started_at: 10 }

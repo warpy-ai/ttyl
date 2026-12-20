@@ -356,7 +356,7 @@ export function routeLine(r: RouteView, nameOf: (id: string) => string): string 
   const name = nameOf(to)
   if (r.rule === 'owner')
     return r.reassigned_from ? t('→ {name} · reassigned from {from}', { name, from: nameOf(r.reassigned_from) }) : t('→ {name} · reassigned', { name })
-  const why = r.why === 'timeout' ? t('the router timed out') : (r.why ?? '')
+  const why = r.why === 'timeout' ? t('the Captain timed out') : (r.why ?? '')
   if (r.rule === 'last_used') return t('→ {name} · last used: {why}', { name, why })
   if (r.rule === 'lead') return t('→ {name} · lead: {why}', { name, why })
   const d = r.decision!
@@ -406,7 +406,7 @@ export function routeKeysLive(last: SentRoute | null, text: string, now: number)
 
 /** A proposal's line: `new mate: billing (payments, Stripe webhooks)`. */
 export function proposalLine(r: RouteView): string {
-  if (r.state === 'asking') return t('which mate? The router couldn’t decide')
+  if (r.state === 'asking') return t('which mate? The Captain couldn’t decide')
   const p = r.decision && 'propose' in r.decision ? r.decision.propose : null
   if (!p) return t('new mate')
   return p.role ? t('new mate: {name} ({role})', { name: p.name, role: p.role }) : t('new mate: {name}', { name: p.name })

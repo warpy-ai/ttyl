@@ -65,17 +65,17 @@ export function RouterSettings({ bridge }: { bridge: Bridge }) {
   const now = view ? (view.pick ?? view.auto) : null
 
   return (
-    <Page title={t('Router')}>
-      <p className="set-intro">{t('The router reads a message with no mate named and decides which mate should get it.')}</p>
+    <Page title={t('Captain')}>
+      <p className="set-intro">{t('The Captain reads a message with no mate named and decides which mate should get it.')}</p>
       {error && <p className="set-error">{error}</p>}
       {view && (
         <>
-          <Section title={t('Router model')}>
+          <Section title={t('Captain model')}>
             <Card>
               <Row title={t('Model')} hint={t('Auto picks a fast model whose calls leave no history.')}>
                 <Seg
                   value={view.pick ? 'pick' : 'auto'}
-                  label={t('Router model')}
+                  label={t('Captain model')}
                   options={[
                     { value: 'auto', label: t('Auto') },
                     { value: 'pick', label: t('Pick one'), title: picks.length === 0 ? t('No agent is installed.') : undefined },
@@ -91,7 +91,7 @@ export function RouterSettings({ bridge }: { bridge: Bridge }) {
                 {view.pick && (
                   <Menu
                     value={key(view.pick)}
-                    label={t('Router model')}
+                    label={t('Captain model')}
                     options={[
                       ...picks.map((p) => ({ value: key(p.pick), label: p.label })),
                       ...(picks.some((p) => key(p.pick) === key(view.pick!)) ? [] : [{ value: key(view.pick), label: pickLabel(view.pick, agents) }]),

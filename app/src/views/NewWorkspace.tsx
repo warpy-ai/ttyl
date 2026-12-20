@@ -158,7 +158,7 @@ export function NewWorkspace({ bridge, name: initial, onDone }: { bridge: Bridge
           <span>{t('How do you want to talk to it?')}</span>
           <ChatWithChoice compact value={chatWith} onChange={setChatWith} />
           <small className="dim">
-            {chatWith === 'router' ? t('Router only turns Crew on: the router needs it. You can change this later in Settings › Workspaces.') : t('You can change this later in Settings › Workspaces.')}
+            {chatWith === 'router' ? t('Captain only turns Crew on: the Captain needs it. You can change this later in Settings › Workspaces.') : t('You can change this later in Settings › Workspaces.')}
           </small>
         </div>
       </div>

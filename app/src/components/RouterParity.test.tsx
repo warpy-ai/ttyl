@@ -40,7 +40,7 @@ function make(extra: Record<string, unknown> = {}, messages: unknown[] = []) {
   return { bridge, calls }
 }
 
-/** A drop with no known place goes to the focused panel: the caret is in the router's line. */
+/** A drop with no known place goes to the focused panel: the caret is in the Captain's line. */
 const focusLine = (el: HTMLElement) => act(async () => void el.querySelector('textarea')!.focus())
 
 async function mount(bridge: Shell, props: Record<string, unknown> = {}) {
@@ -69,7 +69,7 @@ test('expand: the header button, the menu item, a double-click on the header and
   // The ⋯ menu says the same, and hides the panel.
   await act(async () => el.querySelector<HTMLButtonElement>('.header-menu > button')!.click())
   const items = [...el.querySelectorAll('[role="menuitem"]')]
-  expect(items.map((i) => i.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('Expand over the others'), expect.stringContaining('Hide the router')]))
+  expect(items.map((i) => i.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('Expand over the others'), expect.stringContaining('Hide the Captain')]))
   await act(async () => (items[0] as HTMLElement).click())
   expect(expands()).toBe(2)
   // Double-click on the header (not on a button).
@@ -90,7 +90,7 @@ test('expand: the header button, the menu item, a double-click on the header and
   await done()
 })
 
-test('Router only has no other panels to expand over: no button, no menu', async () => {
+test('Captain only has no other panels to expand over: no button, no menu', async () => {
   const { bridge } = make()
   const { el, done } = await mount(bridge, { routerOnly: true })
   expect(el.querySelector('.router-expand')).toBeNull()

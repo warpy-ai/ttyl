@@ -72,7 +72,7 @@ const options = () => [...host.querySelectorAll<HTMLInputElement>('.chat-with in
 const pick = (v: string) => act(() => host.querySelector<HTMLInputElement>(`.chat-with input[value="${v}"]`)!.click())
 const button = (text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent === text)!
 
-test('Settings › General: Mates and router by default; Save sends Router only and nothing else', async () => {
+test('Settings › General: Mates and Captain by default; Save sends Captain only and nothing else', async () => {
   const { bridge, sent } = fakeTtyld(ws())
   await act(async () => root.render(<WorkspaceSettings bridge={bridge} workspace={2} setWorkspace={() => {}} />))
   await settle()
@@ -91,7 +91,7 @@ test('Settings › General: Mates and router by default; Save sends Router only 
   expect(sent).toEqual([['PUT', '/v1/workspaces/2', { chat_with: 'router' }]])
 })
 
-test('Settings › General: with Crew off, the choice says the router needs it', async () => {
+test('Settings › General: with Crew off, the choice says the Captain needs it', async () => {
   const { bridge } = fakeTtyld(ws({ crew: false, chat_with: 'router' }))
   await act(async () => root.render(<WorkspaceSettings bridge={bridge} workspace={2} setWorkspace={() => {}} />))
   await settle()
@@ -99,10 +99,10 @@ test('Settings › General: with Crew off, the choice says the router needs it',
     ['mates', false],
     ['router', true],
   ])
-  expect(host.textContent).toContain('The router needs Crew')
+  expect(host.textContent).toContain('The Captain needs Crew')
 })
 
-test('New workspace: Mates and router by default; Router only also turns Crew on', async () => {
+test('New workspace: Mates and Captain by default; Captain only also turns Crew on', async () => {
   for (const [choice, extra] of [
     [null, {}],
     ['router', { crew: true }],
@@ -210,7 +210,7 @@ test('New workspace (R6b): the subtitle says what the form is, and the key moves
   expect(host.querySelector<HTMLButtonElement>('button[type=submit]')!.title).toContain('to create')
 })
 
-test('Mod+Shift+0 switches Chat with the other way, and Router only turns Crew on', () => {
+test('Mod+Shift+0 switches Chat with the other way, and Captain only turns Crew on', () => {
   expect(chatWithBody({ chat_with: 'mates', crew: true })).toEqual({ chat_with: 'router' })
   expect(chatWithBody({ chat_with: undefined, crew: false })).toEqual({ chat_with: 'router', crew: true })
   expect(chatWithBody({ chat_with: 'router', crew: true })).toEqual({ chat_with: 'mates' })

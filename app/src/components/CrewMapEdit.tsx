@@ -250,11 +250,11 @@ function StageForm({
       </Row>
       <Row label={t('Bounces')} inline>
         <Choice label={t('Bounces')} value={stageBounces(stages, i)} options={BOUNCES} name={String} disabled={back.length === 0} pick={(n) => set(setStageBounces(stages, i, n === stageBounces(stages, i) ? null : n))} />
-        <span className="dim">{backTo ? t('rounds back to {stage}, then the router asks you', { stage: backTo === END ? t('Done') : backTo }) : t('No rule sends work back from here.')}</span>
+        <span className="dim">{backTo ? t('rounds back to {stage}, then the Captain asks you', { stage: backTo === END ? t('Done') : backTo }) : t('No rule sends work back from here.')}</span>
       </Row>
       <Row label={t('Stuck after')} inline>
         <Choice label={t('Stuck after')} value={stuck} options={STUCK_AFTER} name={(v) => (v === 'off' ? t('Off') : v)} pick={(v) => set(stages, v)} />
-        <span className="dim">{t('In any stage, then the router tells you')}</span>
+        <span className="dim">{t('In any stage, then the Captain tells you')}</span>
       </Row>
     </div>
   )
