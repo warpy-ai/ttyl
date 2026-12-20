@@ -22,7 +22,7 @@
 .browser-dot { width: 6px; height: 6px; flex: none; border-radius: 999px; background: var(--faint); }
 .browser-dot.on { background: var(--tint-2); }
 .browser-address input { all: unset; flex: 1; min-width: 0; color: var(--text); font: inherit; }
-.browser-address input::placeholder { color: var(--faint); }
+.browser-address input::placeholder { color: var(--text-dim); }
 .browser-url { all: unset; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; cursor: text; }
 .browser-url .host { color: var(--text); }
 
@@ -156,4 +156,4 @@
 .bsurf-more .icon-btn { width: 32px; height: 32px; }
 /* The page fills the panel edge to edge: the native webview lies over this spot. */
 .bsurf-page { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; }
-.bsurf-note { color: var(--faint); font-size: 12px; padding: 16px; text-align: center; }
+.bsurf-note { color: var(--text-dim); font-size: 12px; padding: 16px; text-align: center; }
