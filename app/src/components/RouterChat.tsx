@@ -756,8 +756,14 @@ export function RouterPanel({
       ref={panel}
       className={`router-panel${keys ? ' focused' : ''}${side && state ? ' with-side' : ''}${routerOnly ? ' only' : ''}${fill ? ' expanded' : ''}`}
       aria-label={t('Captain')}
-      // A click anywhere in the panel gives it the keyboard, as a click in a box focuses the box.
+      // A click anywhere in the panel gives it the keyboard, as a click in a box focuses the box:
+      // WebKit leaves the keyboard where it was on plain text. A control keeps its own click,
+      // and a drag still selects text.
       tabIndex={-1}
+      onMouseDown={(e) => {
+        const el = e.target as Element
+        if (e.button === 0 && !el.closest?.('button, a[href], input, textarea, select, [contenteditable], [role=menu], [role=menuitem], [role=dialog], [role=alertdialog]') && !e.currentTarget.contains(document.activeElement)) e.currentTarget.focus({ preventScroll: true })
+      }}
       onFocus={() => setKeys(true)}
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setKeys(false)}
       onKeyDown={(e) => {

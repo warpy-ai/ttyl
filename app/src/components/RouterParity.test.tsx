@@ -261,3 +261,27 @@ test('focus: the panel wears the ring while it has the keyboard and tells the wi
   expect(el.querySelector('textarea')!.value).toBe('w')
   await done()
 })
+
+test('a click anywhere on the panel focuses it, as a click on a box does; a control keeps its click', async () => {
+  const { bridge } = make({}, [{ id: 'b', role: 'router', text: 'r_x is in review.', tasks: [], created_at: 2 }])
+  const keys: boolean[] = []
+  const { el, done } = await mount(bridge, { onKeys: (k: boolean) => keys.push(k) })
+  const panel = el.querySelector<HTMLElement>('.router-panel')!
+  const down = (at: Element) => act(async () => void at.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })))
+  // A control: the panel doesn't take the keyboard from it.
+  await down(el.querySelector('.router-expand')!)
+  expect(document.activeElement).not.toBe(panel)
+  // The transcript: the panel has the keyboard and wears the ring.
+  await down(el.querySelector('.router-lines .router-text')!)
+  expect(document.activeElement).toBe(panel)
+  expect(panel.classList.contains('focused')).toBe(true)
+  expect(keys.at(-1)).toBe(true)
+  // What you type then lands in its line (lib/typing.ts, views/Window.tsx).
+  const { TYPE_EVENT } = await import('../lib/typing.ts')
+  await act(async () => void window.dispatchEvent(new CustomEvent(TYPE_EVENT, { detail: { id: 'router', text: 'o' } })))
+  expect(el.querySelector('textarea')!.value).toBe('o')
+  expect(document.activeElement).toBe(el.querySelector('textarea'))
+  expect(panel.classList.contains('focused')).toBe(true)
+  await done()
+})
+
