@@ -300,6 +300,9 @@ struct Inner {
     data_dir: PathBuf,
     /// Talks between mates in flight and just ended (core/live_talks.rs).
     talking: Vec<ttyl_api::api::LiveTalk>,
+    /// The router's consults in flight, by talk id, each with what stops it
+    /// (core/router_chat.rs, K2).
+    consult_stops: HashMap<String, router_chat::ConsultStop>,
 }
 
 pub struct Core {
@@ -504,6 +507,7 @@ impl Core {
                 builds: Default::default(),
                 data_dir: cfg.data_dir.clone(),
                 talking: Vec::new(),
+                consult_stops: HashMap::new(),
             }),
             started: std::sync::Condvar::new(),
             events,

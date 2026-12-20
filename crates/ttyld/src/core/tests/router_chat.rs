@@ -1035,3 +1035,190 @@ fn the_say_body_takes_attachments_and_text_is_optional() {
     let s: ttyl_api::api::RouterChatSay = serde_json::from_str(r#"{"text":"hi"}"#).unwrap();
     assert!(s.attachments.is_empty());
 }
+
+/// The router consults pm, whose call (the second) hangs until it is
+/// stopped, keeping its pid in `consult.pid`; the router's calls answer.
+#[cfg(unix)]
+fn hanging_consult(f: &Fixture) {
+    let dir = f.core.config().data_dir.join("quick");
+    let answers = [
+        r##"{"reply": "", "tasks": [], "consult": [{"mate": "pm", "question": "How long does the phone keep queued writes?"}]}"##,
+        "",
+        r##"{"reply": "pm didn't answer, so I can't say.", "tasks": []}"##,
+    ];
+    for (i, a) in answers.iter().enumerate() {
+        let line = serde_json::json!({ "text": a }).to_string();
+        std::fs::write(dir.join(format!("answer.{}", i + 1)), format!("{line}\n")).unwrap();
+    }
+    script(
+        f,
+        "cat > question.$$.json; echo called >> calls; n=$(wc -l < calls | tr -d ' '); \
+         cp question.$$.json question.$n.json; rm question.$$.json; \
+         if [ $n = 2 ]; then echo $$ > consult.pid; sleep 30; fi; cat answer.$n",
+    );
+}
+
+/// The router's consult in flight in workspace 1, once it is.
+#[cfg(unix)]
+async fn live_consult(f: &Fixture) -> ttyl_api::api::LiveTalk {
+    for _ in 0..200 {
+        let live = {
+            let inner = f.core.lock();
+            Core::talking(&inner, 1)
+                .into_iter()
+                .find(|t| t.from_id == "router" && t.ended_at.is_none())
+        };
+        let pid = f.core.config().data_dir.join("quick/consult.pid");
+        if let (Some(t), true) = (live, pid.exists()) {
+            return t;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("the router never consulted");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn stopping_a_consult_ends_its_call_and_the_router_goes_on_without_it() {
+    let f = routed_fixture();
+    team_on(&f);
+    let pm = named(&f.core, "pm", None);
+    hanging_consult(&f);
+    let core = f.core.clone();
+    let say = tokio::spawn(async move { core.router_say(1, "how long are writes kept?").await });
+    let talk = live_consult(&f).await;
+    let pid = std::fs::read_to_string(f.core.config().data_dir.join("quick/consult.pid"))
+        .unwrap()
+        .trim()
+        .to_owned();
+
+    let done = f.core.cancel_router_consult(1, &talk.id).unwrap();
+    assert!(done.stopped);
+    let chat = tokio::time::timeout(std::time::Duration::from_secs(10), say)
+        .await
+        .expect("the router went on")
+        .unwrap()
+        .unwrap();
+
+    // The asked mate's call is gone, with the process it ran.
+    let alive = || {
+        std::process::Command::new("kill")
+            .args(["-0", &pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    };
+    for _ in 0..100 {
+        if !alive() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(!alive(), "the consult's worker still runs");
+    // The router's second call heard no answer, and said so.
+    let last: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(f.core.config().data_dir.join("quick/question.3.json")).unwrap(),
+    )
+    .unwrap();
+    let last = last["prompt"].as_str().unwrap();
+    assert!(
+        last.contains("no answer (the owner stopped asking)"),
+        "{last}"
+    );
+    assert!(!last.contains("answered (information"), "{last}");
+    // Owner, the stop line, the router's reply.
+    let texts: Vec<_> = chat.messages.iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        [
+            "how long are writes kept?",
+            &format!("You stopped asking #{} pm", pm.number),
+            "pm didn't answer, so I can't say.",
+        ]
+    );
+    let line = &chat.messages[1];
+    assert_eq!(line.kind, ttyl_api::api::RouterMessageKind::Status);
+    assert_eq!(line.state.as_deref(), Some("stopped"));
+    assert_eq!(
+        line.to_label.as_deref(),
+        Some(format!("#{} pm", pm.number).as_str())
+    );
+    // The talk ended, not ok, and nothing is in flight.
+    let talks = Core::talking(&f.core.lock(), 1);
+    let ended = talks.iter().find(|t| t.id == talk.id).unwrap();
+    assert!(ended.ended_at.is_some());
+    assert_eq!(ended.ok, Some(false));
+    assert!(talks.iter().all(|t| t.ended_at.is_some()));
+    assert!(f.core.lock().consult_stops.is_empty());
+    // pm got no "Consulted by Router" line: it never answered.
+    let seen = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM messages WHERE mate_id = ?1 AND text LIKE 'Consulted by Router:%'",
+            [&pm.id],
+            |r| r.get::<_, u32>(0),
+        )
+        .unwrap();
+    assert_eq!(seen, 0);
+
+    // A second stop does nothing.
+    assert!(!f.core.cancel_router_consult(1, &talk.id).unwrap().stopped);
+    assert_eq!(f.core.router_chat(1).unwrap().messages.len(), 3);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stop_from_another_project_or_for_no_consult_does_nothing() {
+    let f = routed_fixture();
+    team_on(&f);
+    named(&f.core, "pm", None);
+    hanging_consult(&f);
+    let core = f.core.clone();
+    let say = tokio::spawn(async move { core.router_say(1, "how long are writes kept?").await });
+    let talk = live_consult(&f).await;
+
+    assert!(!f.core.cancel_router_consult(2, &talk.id).unwrap().stopped);
+    assert!(!f.core.cancel_router_consult(1, "lt_nope").unwrap().stopped);
+    let open = Core::talking(&f.core.lock(), 1);
+    assert!(open.iter().any(|t| t.id == talk.id && t.ended_at.is_none()));
+
+    assert!(f.core.cancel_router_consult(1, &talk.id).unwrap().stopped);
+    say.await.unwrap().unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stop_after_the_answer_came_does_nothing() {
+    let f = routed_fixture();
+    team_on(&f);
+    named(&f.core, "pm", None);
+    sequence(
+        &f,
+        &[
+            r##"{"reply": "", "tasks": [], "consult": [{"mate": "pm", "question": "Why is the feed deterministic?"}]}"##,
+            "Because a model score costs a call per event.",
+            r##"{"reply": "pm says: a model call per event.", "tasks": []}"##,
+        ],
+    );
+    let chat = f
+        .core
+        .router_say(1, "why is the feed deterministic?")
+        .await
+        .unwrap();
+    let talk = Core::talking(&f.core.lock(), 1)
+        .into_iter()
+        .find(|t| t.from_id == "router")
+        .expect("the consult's talk");
+    assert_eq!(talk.ok, Some(true));
+
+    assert!(!f.core.cancel_router_consult(1, &talk.id).unwrap().stopped);
+    let after = f.core.router_chat(1).unwrap();
+    assert_eq!(after.messages, chat.messages);
+    let again = Core::talking(&f.core.lock(), 1)
+        .into_iter()
+        .find(|t| t.id == talk.id)
+        .unwrap();
+    assert_eq!(again.ok, Some(true));
+}
