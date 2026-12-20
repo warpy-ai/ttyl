@@ -157,6 +157,34 @@ pub(super) fn bind_session(db: &Connection, mate_id: &str, run: &str) {
     );
 }
 
+/// Adds a leased worktree slot to the live claim bound to this lane session.
+/// A separate log entry reaches readers that already fetched the claim.
+pub(super) fn record_lane_slot(db: &Connection, mate: &str, session: &str, slot: u32) {
+    let claim: Option<(String, i64)> = db
+        .query_row(
+            "SELECT run, epoch FROM crew_claims
+             WHERE mate_id = ?1 AND session_id = ?2 AND state = 'claimed'
+             ORDER BY claimed_at DESC, rowid DESC LIMIT 1",
+            params![mate, session],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    if let Some((run, epoch)) = claim {
+        let label = (b'A'..=b'Z')
+            .nth(slot as usize)
+            .map_or_else(|| slot.to_string(), |letter| char::from(letter).to_string());
+        crew_events::record_for(
+            db,
+            mate,
+            "claim_slot",
+            Some(&run),
+            &format!("epoch {epoch}, slot {label}"),
+        );
+    }
+}
+
 /// Whether `mate_id` handed work on in `run` since it claimed (a later
 /// handoff of its own): then its claim isn't lost work to redo (#921).
 fn handed_on(db: &Connection, mate_id: &str, run: &str, since: i64) -> bool {

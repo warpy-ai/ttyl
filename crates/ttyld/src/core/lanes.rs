@@ -227,6 +227,9 @@ impl Core {
             self.park_lane(mate_id, session);
             return Err(CoreError::Internal(e));
         }
+        // The claim is logged before delivery so the worker gets its epoch.
+        // Publish the slot separately once the lane actually starts.
+        crew_claims::record_lane_slot(&self.lock().db, mate_id, session, slot);
         Ok(())
     }
 

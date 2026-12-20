@@ -695,6 +695,21 @@ const EPOCH = /\bepoch (\d+)/
 const SLOT = /\bslot (\S+)/
 const MARKED = new Set(['handoff', 'merge', 'ask', 'ci', 'pr'])
 
+function claimSlots(events: CrewEvent[]): Map<string, string> {
+  const slots = new Map<string, string>()
+  for (const e of events) {
+    if (e.kind !== 'claim_slot') continue
+    const epoch = EPOCH.exec(e.detail)?.[1]
+    const slot = SLOT.exec(e.detail)?.[1]
+    if (epoch && slot) slots.set(claimKey(e, epoch), slot)
+  }
+  return slots
+}
+
+function claimKey(e: CrewEvent, epoch: string): string {
+  return JSON.stringify([e.mate_id, e.run, epoch])
+}
+
 /**
  * One lane per mate in `mates` (in that order), then any other mate with
  * events, over [since, now]. A `Working` status opens a running stretch and a
@@ -718,6 +733,7 @@ export function lanesCoverFrom(events: CrewEvent[], since: number): number | nul
 }
 
 export function buildLanes(events: CrewEvent[], mates: string[], since: number, now: number, idleSince?: Map<string, number>): Lane[] {
+  const slots = claimSlots(events)
   const byMate = new Map<string, CrewEvent[]>()
   // When each run was claimed, by anyone: a parked run waits for the next.
   const claims = new Map<string, number[]>()
@@ -762,14 +778,15 @@ export function buildLanes(events: CrewEvent[], mates: string[], since: number, 
           open = { from: e.at, to: now, state: m[1] === 'Working' ? 'running' : 'waiting', label: m[2].trim(), run: null, epoch: null, slot: null }
         }
       } else if (e.kind === 'claim') {
-        const epoch = Number(EPOCH.exec(e.detail)?.[1] ?? NaN)
-        const slot = SLOT.exec(e.detail)?.[1] ?? null
+        const claimedEpoch = EPOCH.exec(e.detail)?.[1]
+        const epoch = claimedEpoch === undefined ? null : Number(claimedEpoch)
+        const slot = (claimedEpoch && slots.get(claimKey(e, claimedEpoch))) || SLOT.exec(e.detail)?.[1] || null
         unpark(e.at)
         if (open) {
           open.run ??= e.run
-          open.epoch ??= Number.isFinite(epoch) ? epoch : null
-          open.slot ??= slot
-        } else open = { from: e.at, to: now, state: 'running', label: e.run ?? '', run: e.run, epoch: Number.isFinite(epoch) ? epoch : null, slot }
+          open.epoch ??= epoch
+          if (open.run === e.run && open.epoch === epoch) open.slot ??= slot
+        } else open = { from: e.at, to: now, state: 'running', label: e.run ?? '', run: e.run, epoch, slot }
       } else if (e.kind === 'claim_done') {
         close(e.at, 'done')
       } else if (e.kind === 'claim_lost' || e.kind === 'claim_refused') {
@@ -974,6 +991,7 @@ const MERGE_GRACE = 15 * 60_000
 export function runJourney(events: CrewEvent[], run: string, order: string[]): RunJourney | null {
   const mine = events.filter((e) => e.run === run).sort((a, b) => a.seq - b.seq)
   if (mine.length === 0) return null
+  const slots = claimSlots(mine)
   const rank = (s: string) => (s === END ? Infinity : order.indexOf(s))
   const j: RunJourney = { run, task: null, steps: [], start: mine[0]!.at, last: mine.at(-1)!.at, handoffs: 0, bounces: 0, epochs: 0, refused: 0, merged: false, merge: null, waiting: null, path: new Set(), prs: [] }
   // In a holder: TypeScript would narrow a plain `let` to null across `close`.
@@ -996,7 +1014,8 @@ export function runJourney(events: CrewEvent[], run: string, order: string[]): R
         if (cur.open) close(e.at, 'handed')
         const stage = m[1]!
         if (prev && prev !== stage) j.path.add(`${prev}>${stage}`)
-        cur.open = { stage, mate: e.mate_id, epoch: Number(m[2]), from: e.at, to: null, end: 'running', next: null, rework: back, slot: m[3] ?? null, reason: null, notes: [] }
+        const slot = slots.get(claimKey(e, m[2]!)) ?? m[3] ?? null
+        cur.open = { stage, mate: e.mate_id, epoch: Number(m[2]), from: e.at, to: null, end: 'running', next: null, rework: back, slot, reason: null, notes: [] }
         j.steps.push(cur.open)
         j.epochs++
         j.waiting = null

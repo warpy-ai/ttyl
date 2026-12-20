@@ -293,6 +293,104 @@ async fn two_running_lanes_hold_separate_worktree_slots() {
 }
 
 #[tokio::test]
+async fn live_claim_gets_the_slot_of_its_leased_git_worktree() {
+    let (core, engine, dir) = setup();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    for args in [
+        vec!["init", "-q"],
+        vec![
+            "-c",
+            "user.name=Lane Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "seed",
+        ],
+    ] {
+        let out = factory::git_in(&repo, &args).unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    core.lock()
+        .db
+        .execute(
+            "INSERT INTO workspaces (n, repos, context, updated_at, team, crew)
+         VALUES (1, ?1, '', 0, 1, 1)
+         ON CONFLICT(n) DO UPDATE SET repos = excluded.repos, team = 1, crew = 1",
+            [serde_json::json!([repo]).to_string()],
+        )
+        .unwrap();
+    let mate = new(&core);
+    core.wait_started(&mate.id, std::time::Duration::from_secs(10));
+    let delivery = factory::Handing {
+        from: "router".into(),
+        from_label: "Router".into(),
+        workspace: 1,
+        run: "r_slot".into(),
+        task: "Lease a worktree".into(),
+        context: None,
+        at: now_ms(),
+    };
+    let session = {
+        let mut inner = core.lock();
+        // Keep the receiver's current session separate from the run.
+        inner
+            .db
+            .execute(
+                "UPDATE sessions SET run_id = 'r_other' WHERE mate_id = ?1",
+                [&mate.id],
+            )
+            .unwrap();
+        crew_queue::claim(&inner, &mate.id, &delivery, "implement", "default", None);
+        let message = core
+            .receive_handoff(&mut inner, &delivery, &mate.id, None, Some("implement"))
+            .unwrap();
+        crew_claims::bind_session(&inner.db, &mate.id, &delivery.run);
+        message.session.unwrap()
+    };
+    set_state(&core, &session, "active");
+    let before = core.crew_events(1, None, Some(0), 100).unwrap();
+    let claim = before.events.iter().find(|e| e.kind == "claim").unwrap();
+    assert_eq!(claim.detail, "took stage implement, epoch 1");
+
+    let other = extra_session(&core, &mate.id);
+    core.start_lane(&mate.id, &other).unwrap();
+    core.start_lane(&mate.id, &session).unwrap();
+    core.start_lane(&mate.id, &session).unwrap(); // Starting an active lane is idempotent.
+    let spec = engine
+        .specs
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|s| s.lane.as_deref() == Some(&session))
+        .unwrap()
+        .clone();
+    assert!(spec.workspace.ends_with("lanes/1"));
+    let checkout = factory::worktree_path(&spec.workspace, &spec.repos, &repo);
+    assert!(checkout.join(".git").is_file(), "{checkout:?}");
+
+    let page = core.crew_events(1, None, Some(before.cursor), 100).unwrap();
+    let slots: Vec<_> = page
+        .events
+        .iter()
+        .filter(|e| e.kind == "claim_slot")
+        .collect();
+    assert_eq!(slots.len(), 1);
+    assert_eq!(slots[0].mate_id, claim.mate_id);
+    assert_eq!(slots[0].run, claim.run);
+    assert_eq!(slots[0].detail, "epoch 1, slot B");
+}
+
+#[tokio::test]
 async fn a_parked_lanes_outcome_is_recorded_from_its_own_transcript() {
     let (core, _engine, _dir) = setup();
     let a = new(&core);
