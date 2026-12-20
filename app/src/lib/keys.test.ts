@@ -369,7 +369,7 @@ for (const platform of ['mac', 'linux'] as const)
     /** Back to the plain window: no palette, no sheet, no huddle. */
     async function calm() {
       for (const r of cards.splice(0)) await act(async () => emit({ type: 'route', route: { ...r, state: 'undone' } }))
-      await act(async () => void (await Promise.all([bridge.hideImport(), bridge.hideManage(), bridge.hideOnboarding(), bridge.hideProject(), bridge.hideHuddle()])))
+      await act(async () => void (await Promise.all([bridge.hideImport(), bridge.hideManage(), bridge.hideOnboarding(), bridge.hideProject(), bridge.hideHuddle(), bridge.hideCrew()])))
       const p = $('.palette-field')
       if (p) await act(async () => void p.dispatchEvent(eventFor('Esc')))
       await settle()
@@ -452,6 +452,12 @@ for (const platform of ['mac', 'linux'] as const)
           const picker = $('.project-pick .palette-field')
           if (picker) await press(picker, 'Esc')
           return $('.project-col.on .project-find')!
+        }
+        case 'home': {
+          // The Project home takes the place of the boxes; its tab keys work wherever it has the keyboard.
+          if (!$('.project-home')) await act(async () => void (await bridge.showCrew(null, 'threads')))
+          await settle()
+          return $('.project-home')!
         }
       }
     }

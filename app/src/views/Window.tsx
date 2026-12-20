@@ -37,7 +37,7 @@ import { ProjectSheet } from './Project.tsx'
 import { SessionPane } from './SessionPane.tsx'
 import { BrowserPanel } from './BrowserPanel.tsx'
 import { browserTile, browserTileOf } from '../lib/browser.ts'
-import { CrewFull } from '../components/CrewFull.tsx'
+import { ProjectHome } from './ProjectHome.tsx'
 import { Workspaces } from './Workspaces.tsx'
 import { Tile } from '../components/Tile.tsx'
 import { RouterPanel } from '../components/RouterChat.tsx'
@@ -555,25 +555,21 @@ export function Window({ shell, sheet }: Props) {
           style={{ left: area.x, top: area.y, width: area.w, height: area.h }}
         />
       )}
-      {s.crew && !s.call && (
-        <CrewFull
+      {/* The Project home (H0): Mod+P puts it over the boxes; a workspace with none open rests on it. */}
+      {!s.call && (s.crew || (here.length === 0 && !routerOnly && !(routerOn && sized.alone))) && (
+        <ProjectHome
+          key={s.workspace}
           bridge={bridge}
           state={state}
           workspace={s.workspace}
-          run={s.crew.run}
+          ws={wsList.get(s.workspace)}
           name={wsList.get(s.workspace)?.name || t('workspace {n}', { n: s.workspace })}
-          repos={wsList.get(s.workspace)?.github?.length ?? 1}
+          tab={s.crew?.tab ?? (crewOn ? 'graph' : 'threads')}
+          run={s.crew?.run ?? null}
+          resting={!s.crew}
           covered={!!s.sheet}
           style={{ left: area.x, top: area.y, width: area.w, height: area.h }}
         />
-      )}
-      {here.length === 0 && !s.call && !s.crew && !routerOnly && !(routerOn && sized.alone) && (
-        <div className="window-empty" style={{ top: area.y, height: area.h }}>
-          <div className="head">{t('No boxes open')}</div>
-          <div className="dim">
-            {t('Click a mate above, press {key}–9, or {palette} to start one.', { key: keyLabel('Mod+1'), palette: keyLabel('Mod+K') })}
-          </div>
-        </div>
       )}
       {rects.map(([id, r]) => {
         const mate = state.mates.find((m) => m.id === id)
