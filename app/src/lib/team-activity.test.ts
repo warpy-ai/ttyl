@@ -1,51 +1,59 @@
 import { expect, test } from 'bun:test'
-import { activitySummary, mateYears } from './team-activity.ts'
+import { mapStart, mateCounts, periodStart, seriesOf, summary, ymd } from './team-activity.ts'
 
-// The Activity tab's numbers (H1): the graph's year in total, its busiest
-// day, and each mate's bar against the top one.
+// The Activity tab's numbers (H1, H2): a map's days in total, its busiest
+// day, and each mate's runs shipped in a period against the top one.
 
-const today = new Date(2026, 11, 16) // a Wednesday; the graph starts Sunday 21 Dec 2025
+const today = new Date(2026, 11, 16) // a Wednesday
 const day = (date: string, count: number) => ({ date, count })
 
-test('the total counts the days the graph shows, from its first Sunday on', () => {
-  const view = { days: [day('2025-12-20', 50), day('2025-12-21', 1), day('2026-06-01', 4), day('2026-12-16', 2)], repos: [] }
-  expect(activitySummary(view, today).total).toBe(7)
+test('the map starts on the Monday a year of weeks before this one', () => {
+  expect(ymd(mapStart(today, 53))).toBe('2025-12-15')
+  expect(ymd(mapStart(new Date(2026, 11, 20), 53))).toBe('2025-12-15') // a Sunday ends its own week
 })
 
-test('the busiest day is the one with the most, the later of a tie', () => {
-  const view = { days: [day('2025-12-01', 20), day('2026-03-02', 6), day('2026-09-09', 8), day('2026-11-10', 8), day('2026-12-01', 2)], repos: [] }
-  expect(activitySummary(view, today).busiest).toEqual({ date: '2026-11-10', count: 8 })
+test('a period starts on this week’s Monday, the 1st, or 1 January', () => {
+  expect(periodStart('week', today)).toBe('2026-12-14')
+  expect(periodStart('week', new Date(2026, 11, 20))).toBe('2026-12-14')
+  expect(periodStart('month', today)).toBe('2026-12-01')
+  expect(periodStart('year', today)).toBe('2026-01-01')
 })
 
-test('a quiet year has no busiest day', () => {
-  const s = activitySummary({ days: [], repos: [] }, today)
-  expect(s.total).toBe(0)
-  expect(s.busiest).toBeNull()
+test('the total counts the days from the first on, and the busiest is the later of a tie', () => {
+  const days = [day('2025-12-14', 50), day('2026-03-02', 6), day('2026-09-09', 8), day('2026-11-10', 8), day('2026-12-16', 2)]
+  expect(summary(days, '2025-12-15')).toEqual({ total: 24, busiest: { date: '2026-11-10', count: 8 } })
+  expect(summary([], '2025-12-15')).toEqual({ total: 0, busiest: null })
 })
 
-test('each mate’s bar is its count over the top count, in ttyld’s order', () => {
-  const view = { days: [], repos: [], mates: [{ mate_id: 'eng', count: 8 }, { mate_id: 'router', count: 4 }, { mate_id: 'review', count: 2 }] }
-  expect(activitySummary(view, today).mates).toEqual([
-    { mate_id: 'eng', count: 8, share: 1 },
-    { mate_id: 'router', count: 4, share: 0.5 },
-    { mate_id: 'review', count: 2, share: 0.25 },
+test('the headline counts runs shipped or every handoff and merge; an older ttyld sends no runs', () => {
+  const view = { days: [day('2026-12-01', 5)], repos: [], shipped: [day('2026-12-01', 2)] }
+  expect(seriesOf(view, 'shipped')).toEqual([day('2026-12-01', 2)])
+  expect(seriesOf(view, 'moves')).toEqual([day('2026-12-01', 5)])
+  expect(seriesOf({ days: [], repos: [] }, 'shipped')).toEqual([])
+})
+
+test('each mate’s runs in the period rank it, and none leaves it out', () => {
+  const runs = (mate_id: string, role: string, ...days: { date: string; count: number }[]) => ({ mate_id, role, days })
+  const view = {
+    days: [],
+    repos: [],
+    mate_runs: [
+      runs('review', 'review', day('2026-12-15', 2)),
+      runs('eng', 'eng', day('2026-12-01', 9), day('2026-12-14', 3), day('2026-12-16', 1)),
+      runs('router', 'router', day('2026-12-14', 2)),
+      runs('pm', 'pm', day('2026-12-01', 4)),
+    ],
+  }
+  expect(mateCounts(view, periodStart('week', today))).toEqual([
+    { mate_id: 'eng', role: 'eng', count: 4 },
+    { mate_id: 'review', role: 'review', count: 2 },
+    { mate_id: 'router', role: 'router', count: 2 },
   ])
-})
-
-test('an older ttyld sends no mates, so there are no rows', () => {
-  expect(activitySummary({ days: [day('2026-12-01', 3)], repos: [] }, today).mates).toEqual([])
-})
-
-test('each mate’s year sums its days in the graph, busiest first, a tie by id', () => {
-  const md = (mate_id: string, date: string, count: number) => ({ mate_id, date, count })
-  const view = { days: [], repos: [], mate_days: [md('eng', '2025-12-20', 50), md('eng', '2026-02-01', 3), md('review', '2026-03-01', 4), md('router', '2026-04-01', 3), md('eng', '2026-05-01', 1)] }
-  expect(mateYears(view, today).map((y) => [y.mate_id, y.total, y.days.length])).toEqual([
-    ['eng', 4, 2],
-    ['review', 4, 1],
-    ['router', 3, 1],
+  expect(mateCounts(view, periodStart('month', today)).map((m) => [m.mate_id, m.count])).toEqual([
+    ['eng', 13],
+    ['pm', 4],
+    ['review', 2],
+    ['router', 2],
   ])
-})
-
-test('an older ttyld without mate days gives no years', () => {
-  expect(mateYears({ days: [], repos: [] }, today)).toEqual([])
+  expect(mateCounts({ days: [], repos: [] }, '2026-01-01')).toEqual([])
 })
