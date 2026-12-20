@@ -26,6 +26,7 @@ const state = {
     { id: 'other', number: 1, name: 'site', workspace: 2, model: 'opus', status: 'waiting' },
   ],
   helpers: [],
+  approvals: [],
 } as unknown as DaemonState
 const ws = { n: 1, name: 'ttyl', dir: '~/ttyl', dirs: ['~/ttyl'], worktrees: true, crew: true, repos: [], context: '', env_keys: [], mates: ['pm', 'eng'] } as WorkspaceView
 
@@ -44,6 +45,7 @@ async function mount(tab: HomeTab, opts: { resting?: boolean } = {}) {
     showProject: async () => void calls.push('project'),
     openBox: async (id: string) => void calls.push(`open ${id}`),
     onEvent: () => () => {},
+    onConnection: () => () => {},
   } as unknown as Bridge
   const el = document.createElement('div')
   document.body.append(el)
@@ -61,7 +63,7 @@ test('the header: the name, this project’s mates only, where it runs, and the 
   expect(el.querySelector('.home-meta')!.textContent).toBe('~/ttylWorktreesCrew on')
   expect([...el.querySelectorAll('.home-tabs [role=tab]')].map((b) => b.textContent)).toEqual(['Activity', 'Threads', 'Graph', 'Lanes', 'Board', 'Map'])
   expect(el.querySelector('[aria-selected=true]')!.textContent).toBe('Threads')
-  expect(el.querySelector('.home-next')!.textContent).toContain('Coming next')
+  expect(el.querySelector('.threads')).not.toBeNull()
   done()
 })
 
@@ -93,9 +95,9 @@ test('the Captain line says it in the Captain’s chat and opens it', async () =
   done()
 })
 
-test('Threads points at the roster, backlog and sessions until its tab lands', async () => {
-  const { el, calls, done } = await mount('threads')
-  await act(async () => void el.querySelector<HTMLButtonElement>('.home-next .btn')!.click())
-  expect(calls).toEqual(['project'])
+test('the Threads tab shows this project’s threads, not a placeholder', async () => {
+  const { el, done } = await mount('threads')
+  expect(el.querySelector('.home-next')).toBeNull()
+  expect(el.querySelector('.threads')).not.toBeNull()
   done()
 })
