@@ -91,6 +91,10 @@ pub(crate) fn ci_state(pr: &PullDetail) -> Option<&'static str> {
     }
 }
 
+fn set_has_merged(set: &[SetPr]) -> bool {
+    !set.is_empty() && set.iter().all(|member| member.state == PrState::Merged)
+}
+
 impl Core {
     /// Asks GitHub about `repo#number` off the caller's thread, and fills
     /// in its open merge cards when it answers. Without GitHub (sign-in
@@ -112,8 +116,8 @@ impl Core {
         });
     }
 
-    /// Merging cards whose result may have gone unrecorded, plus open lone
-    /// cards the watch no longer follows.
+    /// Interrupted merges, open lone cards the watch no longer follows,
+    /// and open groups whose last PR the watch saw merge.
     pub(super) fn unsettled_cards(&self) -> Vec<MergeView> {
         let inner = self.lock();
         let ids: Vec<String> = inner
@@ -123,7 +127,7 @@ impl Core {
                  WHERE state = 'merging'
                     OR (state = 'open' AND NOT EXISTS (
                           SELECT 1 FROM mate_prs p
-                          WHERE p.repo = m.repo AND p.number = m.number
+                          WHERE p.mate_id = m.mate_id AND p.repo = m.repo AND p.number = m.number
                             AND p.state IN ('open', 'draft')))",
             )
             .and_then(|mut stmt| {
@@ -134,7 +138,9 @@ impl Core {
         ids.iter()
             .filter(|id| !inner.active_set_merges.contains(*id))
             .filter_map(|id| Self::merge_row(&inner, id))
-            .filter(|m| m.set.is_empty() || m.state == MergeState::Merging)
+            .filter(|m| {
+                m.set.is_empty() || m.state == MergeState::Merging || set_has_merged(&m.set)
+            })
             .collect()
     }
 
@@ -161,20 +167,23 @@ impl Core {
                 id,
                 repo,
                 number,
+                state,
                 mut set,
                 ..
             } = card;
             if !set.is_empty() {
-                for member in &mut set {
-                    match github.pull_state(&member.repo, member.number, None).await {
-                        PullCheck::Now { state, .. } => member.state = state,
-                        PullCheck::Unknown => {
-                            self.reconcile_next(now_ms() + RECONCILE_BACKOFF_MS);
-                            return;
-                        }
-                        PullCheck::Unchanged | PullCheck::Missing => {
-                            // There is no reliable group result with one member unknown.
-                            continue 'cards;
+                if state == MergeState::Merging {
+                    for member in &mut set {
+                        match github.pull_state(&member.repo, member.number, None).await {
+                            PullCheck::Now { state, .. } => member.state = state,
+                            PullCheck::Unknown => {
+                                self.reconcile_next(now_ms() + RECONCILE_BACKOFF_MS);
+                                return;
+                            }
+                            PullCheck::Unchanged | PullCheck::Missing => {
+                                // There is no reliable group result with one member unknown.
+                                continue 'cards;
+                            }
                         }
                     }
                 }
@@ -200,13 +209,18 @@ impl Core {
         }
     }
 
-    /// An interrupted set merge, with a fresh state for every member.
+    /// Settles an interrupted merge or closes an open group that has merged.
     pub(super) fn reconcile_set_card(&self, id: &str, members: &[SetPr]) -> Result<()> {
         let mut inner = self.lock();
         let Some(card) = Self::merge_row(&inner, id) else {
             return Ok(());
         };
-        if card.state != MergeState::Merging
+        let can_settle = match card.state {
+            MergeState::Merging => true,
+            MergeState::Open => set_has_merged(&card.set) && set_has_merged(members),
+            _ => false,
+        };
+        if !can_settle
             || card.set.is_empty()
             || inner.active_set_merges.contains(id)
             || !card
