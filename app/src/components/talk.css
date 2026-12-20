@@ -18,15 +18,16 @@
 .talk-icon.waiting .talk-dot { background: var(--card); border: 1.2px solid currentColor; }
 
 .talk-chip {
-  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px 0 6px;
+  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px 0 7px;
   border: 0; border-radius: 999px; background: var(--raised); color: var(--body);
   font: inherit; font-size: 12px; line-height: 22px; white-space: nowrap; max-width: 100%;
 }
 button.talk-chip { cursor: pointer; }
 button.talk-chip:hover { background: var(--hover); }
 .talk-chip.paired { box-shadow: inset 0 0 0 1px var(--working); }
-.talk-arrow { color: var(--text-dim); }
-.talk-party { overflow: hidden; text-overflow: ellipsis; }
+.talk-arrow { color: var(--text-dim); font-size: 11px; }
+.talk-party { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.talk-chip .mate-tile { --size: 14px; }
 
 .router-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; border-radius: 50%; background: var(--hover); color: var(--text); }
 .router-mark .talk-glyph { display: block; }
@@ -34,7 +35,6 @@ button.talk-chip:hover { background: var(--hover); }
 /* R4: talk on a mate's panel (components/TalkPanel.tsx). */
 .talk-head { display: inline-flex; flex: none; align-items: center; gap: 4px; }
 .talk-head .talk-chip { max-width: 160px; }
-.talk-head .talk-chip .mate-tile { --tile: 14px; }
 .talk-chip.live { display: inline-flex; flex-direction: row; gap: 4px; color: var(--text); } /* beats the global .live column */
 .msg.talk-note {
   display: flex; align-self: stretch; align-items: center; gap: 8px; margin: 2px 0; padding: 4px 8px;
